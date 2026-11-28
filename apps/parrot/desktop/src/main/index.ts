@@ -3646,7 +3646,10 @@ const createWindow = () => {
     height: 780,
     // The shared top bar shows its actions from 768 px up (PAR-LOOK-01); below that they would vanish. Under 1280 px
     // Refresh, Plan, Pair a device and Send feedback shrink to icons, so the bar fits 800 px in every language (PAR-LOOK-04),
-    // like Badger desktop, and a half-screen window on a 1366 or 1440 px laptop still works.
+    // like Badger desktop, and a half-screen window on a 1366 or 1440 px laptop still works. These are the page's sizes
+    // (`useContentSize`): on Windows and macOS the frame and title bar come on top, so the smallest page is 800x560 on
+    // every system, the size the setup screens are made to fit (UX-SETUP-08), not 784x521 as it was in the Windows VM.
+    useContentSize: true,
     minWidth: 800,
     minHeight: 560,
     title: "Parrot",
