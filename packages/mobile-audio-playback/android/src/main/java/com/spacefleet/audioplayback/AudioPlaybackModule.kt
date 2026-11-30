@@ -74,12 +74,30 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
     /**
      * `itemsJson`: `[{id, url, mimeType?, title, artist?, album?, artworkUri?}]`. Replaces the queue and plays from
      * `startIndex`. `artworkUri` (a local `file://` picture) is the cover the notification and lock-screen card show.
+     * `orderJson`: "" for a fresh queue (its shuffle order drawn at random, `startIndex` first so every song plays once,
+     * PAR-PLAY-15), else a play order as list indices (each once), which turns shuffle on with exactly that order ("Jump
+     * back in" restoring a shuffled queue, PAR-HOME-01).
      */
     @ReactMethod
-    fun setQueue(itemsJson: String, startIndex: Double, startPositionMs: Double, promise: Promise) {
+    fun setQueue(itemsJson: String, startIndex: Double, startPositionMs: Double, orderJson: String, promise: Promise) {
         val items = parseItems(itemsJson)
+        val order = orderJson.takeIf { it.isNotEmpty() }?.let { json ->
+            JSONArray(json).let { array -> IntArray(array.length()) { array.getInt(it) } }
+        }?.takeIf { order ->
+            UpNextShuffleOrder.isPermutation(order, items.size).also { valid ->
+                if (!valid) Log.w(TAG, "audio.queue.set order_rejected n=${items.size} order=${order.joinToString(",")}")
+            }
+        }
+        Log.i(
+            TAG,
+            "audio.queue.set n=${items.size} start=${startIndex.toInt()} position_ms=${startPositionMs.toLong()} " +
+                "order=${order?.joinToString(",") ?: "-"}",
+        )
         withController(promise) { controller ->
+            UpNextShuffleOrder.nextFill = order
+            UpNextShuffleOrder.nextStart = startIndex.toInt()
             controller.setMediaItems(items, startIndex.toInt(), startPositionMs.toLong())
+            if (order != null) controller.shuffleModeEnabled = true
             controller.prepare()
             controller.play()
             snapshot(controller)
@@ -98,6 +116,9 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
             val empty = controller.mediaItemCount == 0
             val atEnd = empty || where != "next"
             UpNextShuffleOrder.insertAtEnd = atEnd
+            // An empty queue starts on its first song: its shuffle order is drawn with that song first (PAR-PLAY-15).
+            if (empty) UpNextShuffleOrder.nextStart = 0
+            Log.i(TAG, "audio.queue.add n=${items.size} where=$where empty=$empty")
             controller.addMediaItems(if (atEnd) controller.mediaItemCount else controller.currentMediaItemIndex + 1, items)
             if (empty) {
                 controller.prepare()
@@ -183,6 +204,35 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
             }.forEach { ids.pushString(controller.getMediaItemAt(it).mediaId) }
         }
         ids
+    }
+
+    /**
+     * The whole queue, for "Jump back in" (PAR-HOME-02): `ids` the songs in list order, `order` the play order as list
+     * indices (the shuffled order with shuffle on, else the list), `index` the current song's list index (-1 when
+     * empty). `setQueue` with `order` brings it back as it was, so Previous goes back through the songs before it.
+     */
+    @ReactMethod
+    fun getQueue(promise: Promise) = withController(promise) { controller ->
+        val timeline = controller.currentTimeline
+        val shuffle = controller.shuffleModeEnabled
+        val ids = Arguments.createArray()
+        val order = Arguments.createArray()
+        val count = timeline.windowCount
+        for (at in 0 until count) ids.pushString(controller.getMediaItemAt(at).mediaId)
+        var at = if (timeline.isEmpty) C.INDEX_UNSET else timeline.getFirstWindowIndex(shuffle)
+        var walked = 0
+        while (at != C.INDEX_UNSET && walked < count) {
+            order.pushInt(at)
+            walked++
+            at = timeline.getNextWindowIndex(at, Player.REPEAT_MODE_OFF, shuffle)
+        }
+        val index = if (timeline.isEmpty) -1 else controller.currentMediaItemIndex
+        Log.d(TAG, "audio.queue.get n=$count walked=$walked index=$index shuffle=$shuffle")
+        Arguments.createMap().apply {
+            putArray("ids", ids)
+            putArray("order", order)
+            putInt("index", index)
+        }
     }
 
     /** Plays the queue in a shuffled order (Media3 keeps the current song and draws the rest), or back in order. */

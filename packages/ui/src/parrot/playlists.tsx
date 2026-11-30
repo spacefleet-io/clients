@@ -3,7 +3,7 @@
 // wires them to the edits of @space/parrot-core. They take translated text and callbacks only; saving the edits is
 // the app's job.
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Heart, ListMusic, ListPlus, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Heart, ListMusic, Pencil, Plus, Trash2 } from "lucide-react";
 import { areAllLiked, isLikedPlaylist, newPlaylistEdit, toggleLikeAllEdits, toggleLikeEdit, type ParrotPlaylist, type ParrotPlaylistEdit } from "@space/parrot-core";
 import { Button } from "../button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../dialog";
@@ -295,8 +295,6 @@ export type ParrotPlaylistEditor<Song extends { id: string; title: string }> = {
   heart: (trackId: string, options?: { size?: "sm" | "md"; testId?: string }) => ReactNode;
   /** An album page's heart (PAR-LOOK-05): filled when all its songs are liked; likes them all, or unlikes them all. */
   heartAll: (songs: readonly { id: string }[], options?: { testId?: string }) => ReactNode;
-  /** A song row's heart and "Add to playlist", and "Remove" when given. */
-  songActions: (remove?: (song: Song, index: number) => void) => (song: Song, index: number) => ReactNode;
   removeSong: (playlist: ParrotPlaylist, trackId: string, position: number) => void;
   /** Rename and delete, for a playlist's page (not for Liked songs). */
   pageActions: (playlist: ParrotPlaylist) => ReactNode;
@@ -370,20 +368,6 @@ export function useParrotPlaylistEditor<Song extends { id: string; title: string
       />
     );
   };
-  /** The buttons at the end of a song row: the heart and "Add to playlist" (and, in a playlist, remove). */
-  const songActions = (remove?: (song: Song, index: number) => void) => (song: Song, index: number) => (
-    <>
-      {heart(song.id, { size: "sm", testId: "song-like" })}
-      <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("playlists.addTo")} title={t("playlists.addTo")} onClick={() => setAddSongs([song])} data-testid="song-add-to-playlist">
-        <ListPlus className="size-4" aria-hidden />
-      </Button>
-      {remove && (
-        <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("playlists.remove")} title={t("playlists.remove")} onClick={() => remove(song, index)} data-testid="song-remove">
-          <X className="size-4" aria-hidden />
-        </Button>
-      )}
-    </>
-  );
   /** Removes the song at `position` of the playlist's own order. */
   const removeSong = (playlist: ParrotPlaylist, trackId: string, position: number) => void saveEdits([{ kind: "remove", id: playlist.id, position, trackId }]);
   /** Rename and delete on a playlist's page; Liked songs has neither. */
@@ -456,5 +440,5 @@ export function useParrotPlaylistEditor<Song extends { id: string; title: string
     </>
   );
 
-  return { name, save: saveEdits, heart, heartAll, songActions, removeSong, pageActions, newTile, addTo: (songs: Song[]) => setAddSongs(songs), dialogs };
+  return { name, save: saveEdits, heart, heartAll, removeSong, pageActions, newTile, addTo: (songs: Song[]) => setAddSongs(songs), dialogs };
 }
