@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Image, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { parrotCoverArt, parrotWaveBars } from "@space/parrot-core/art";
+import { SEEK_SETTLE_MS, SeekScrub, seekFractionAt } from "@space/parrot-core/seekScrub";
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { phoneCoverFace, phoneCoverSource } from "../lib/covers";
 import { MobileSkeletonPulse } from "@space/mobile-shell/components";
@@ -190,12 +191,44 @@ type WaveProps = {
   seed: string;
   /** Played share, 0 to 1. */
   progress: number;
+  /** Asked once when a press on the wave is let go (PAR-PLAY-13). */
   onSeek: (fraction: number) => void;
+  /** The drag state, when the screen shows the time the wave points at (`useWaveSeekScrub`); else the wave keeps its own. */
+  scrub?: SeekScrub;
   accessibilityLabel: string;
   accessibilityValue: { min: number; max: number; now: number };
   onStep: (direction: 1 | -1) => void;
   bars?: number;
   height?: number;
+};
+
+/**
+ * The press-and-drag state of the phone's seek wave (PAR-PLAY-13), the same `SeekScrub` the desktop and web player
+ * bars use. A screen that shows the time the wave points at keeps it and passes it to `WaveSeek` as `scrub`.
+ */
+export const useWaveSeekScrub = (onSeek?: (fraction: number) => void): SeekScrub => {
+  const [, setTick] = useState(0);
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
+  const [scrub] = useState(
+    () =>
+      new SeekScrub({
+        onSeek: (fraction) => {
+          console.info("[parrot-seek] seek", JSON.stringify({ fraction, wired: Boolean(onSeekRef.current) }));
+          onSeekRef.current?.(fraction);
+        },
+        onChange: () => setTick((n) => n + 1),
+        log: (event, detail) => console.info(`[parrot-seek] ${event}`, JSON.stringify(detail)),
+      })
+  );
+  // A release the player never reaches lets go of the wave once the wait is over.
+  const settling = scrub.settling;
+  useEffect(() => {
+    if (settling === null) return;
+    const timer = setTimeout(() => setTick((n) => n + 1), SEEK_SETTLE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [settling]);
+  return scrub;
 };
 
 /** The bars of a song's wave (PAR-LOOK-01): the shared `parrotWaveBars` shape, green up to the played share. The TV draws them at its own size. */
@@ -211,25 +244,53 @@ export const WaveBars = ({ seed, progress, bars, height }: { seed: string; progr
   ))}</>;
 };
 
-/** The waveform seek bar (PAR-LOOK-01): green up to the playing point; tap to seek, swipe up/down with TalkBack to step. */
-export const WaveSeek = ({ seed, progress, onSeek, accessibilityLabel, accessibilityValue, onStep, bars = 56, height = 44 }: WaveProps) => {
+/**
+ * The waveform seek bar (PAR-LOOK-01): green up to the playing point. Press and drag to move through the song: the
+ * green part follows the finger, even off the wave, and the song plays from where the finger lifts (PAR-PLAY-13);
+ * a tap seeks to the tapped spot; swipe up/down with TalkBack to step.
+ */
+export const WaveSeek = ({ seed, progress, onSeek, scrub: given, accessibilityLabel, accessibilityValue, onStep, bars = 56, height = 44 }: WaveProps) => {
   const [width, setWidth] = useState(0);
+  const own = useWaveSeekScrub(onSeek);
+  const scrub = given ?? own;
+  // A new song or the wave going away mid-drag (no release or terminate will reach it): drop the drag without seeking.
+  useEffect(() => () => scrub.reset("song changed or seek wave gone"), [scrub, seed]);
+  // The wave's left edge on the screen, so moves off the wave (where locationX is relative to another view) still count.
+  const left = useRef(0);
+  const fractionAt = (pageX: number) => seekFractionAt(pageX - left.current, width);
   return (
-    <Pressable
+    <View
       testID="player-wave-seek"
+      accessible
       accessibilityRole="adjustable"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={accessibilityValue}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-      onAccessibilityAction={(event) => onStep(event.nativeEvent.actionName === "increment" ? 1 : -1)}
-      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
-      onPress={(event) => {
-        if (width > 0) onSeek(Math.max(0, Math.min(1, event.nativeEvent.locationX / width)));
+      onAccessibilityAction={(event) => {
+        scrub.forget();
+        onStep(event.nativeEvent.actionName === "increment" ? 1 : -1);
       }}
+      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
+      onStartShouldSetResponder={() => width > 0}
+      onMoveShouldSetResponder={() => width > 0}
+      // Held: a scroll or a sheet drag around the wave does not take the finger away mid-drag.
+      onResponderTerminationRequest={() => false}
+      onResponderGrant={(event) => {
+        const { locationX, pageX } = event.nativeEvent;
+        left.current = pageX - locationX;
+        const fraction = seekFractionAt(locationX, width);
+        if (fraction !== null) scrub.press(fraction);
+      }}
+      onResponderMove={(event) => {
+        const fraction = fractionAt(event.nativeEvent.pageX);
+        if (fraction !== null) scrub.move(fraction);
+      }}
+      onResponderRelease={(event) => void scrub.release(fractionAt(event.nativeEvent.pageX))}
+      onResponderTerminate={() => void scrub.cancel("responder-terminate")}
       style={[styles.wave, { height }]}
     >
-      <WaveBars seed={seed} progress={progress} bars={bars} height={height} />
-    </Pressable>
+      <WaveBars seed={seed} progress={scrub.shown(progress)} bars={bars} height={height} />
+    </View>
   );
 };
 

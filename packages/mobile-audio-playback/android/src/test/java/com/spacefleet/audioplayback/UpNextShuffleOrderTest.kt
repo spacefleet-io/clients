@@ -3,6 +3,9 @@ package com.spacefleet.audioplayback
 import androidx.media3.exoplayer.source.ShuffleOrder
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -119,5 +122,78 @@ class UpNextShuffleOrderTest {
         val after = played(queued.cloneAndInsert(1, 1))
         println("[PAR-CARD-01-SHUFFLE-END-THEN-NEXT] queued=${played(queued)} after=$after")
         assertEquals(listOf(3, 4, 0, 1, 2, 5), after)
+    }
+
+    /**
+     * PAR-HOME-01 on the phone: "Jump back in" restores a shuffled queue with its saved order, so Up next and Previous
+     * are what they were. Replacing the queue is Media3's remove-all then insert, as `setMediaItems` does.
+     *
+     * @req PAR-HOME-01[parrot]
+     */
+    @Test
+    fun aReplacedQueueTakesTheSavedOrder() {
+        println("[PAR-HOME-01-SHUFFLE-RESTORE] phase=start")
+        val playing = UpNextShuffleOrder(intArrayOf(1, 0, 2), Random(3))
+        val saved = intArrayOf(3, 0, 4, 1, 2)
+        UpNextShuffleOrder.nextFill = saved
+        val restored = playing.cloneAndRemove(0, 3).cloneAndInsert(0, 5)
+        println("[PAR-HOME-01-SHUFFLE-RESTORE] restored=${played(restored)}")
+        assertEquals(saved.toList(), played(restored))
+        // Previous from the restored song (list index 4) goes back through the songs played before it.
+        assertEquals(0, restored.getPreviousIndex(4))
+        assertEquals(3, restored.getPreviousIndex(0))
+        assertEquals(1, restored.getNextIndex(4))
+        assertNull(UpNextShuffleOrder.nextFill)
+        // The next fresh queue is drawn at random again.
+        val fresh = restored.cloneAndClear().cloneAndInsert(0, 5)
+        assertEquals((0 until 5).toList(), played(fresh).sorted())
+        println("[PAR-HOME-01-SHUFFLE-RESTORE] phase=done fresh=${played(fresh)}")
+    }
+
+    /** @req PAR-HOME-01[parrot] */
+    @Test
+    fun aSavedOrderThatDoesNotFitIsDrawnAtRandom() {
+        println("[PAR-HOME-01-SHUFFLE-MISFIT] phase=start")
+        UpNextShuffleOrder.nextFill = intArrayOf(0, 1, 1)
+        val order = UpNextShuffleOrder(IntArray(0), Random(5)).cloneAndInsert(0, 3)
+        println("[PAR-HOME-01-SHUFFLE-MISFIT] order=${played(order)}")
+        assertEquals(listOf(0, 1, 2), played(order).sorted())
+        assertNull(UpNextShuffleOrder.nextFill)
+        assertFalse(UpNextShuffleOrder.isPermutation(intArrayOf(0, 2), 2))
+        assertTrue(UpNextShuffleOrder.isPermutation(intArrayOf(1, 0), 2))
+    }
+
+    /**
+     * Shuffle on an album or an artist starts on a song picked at random and plays every song once: the drawn order
+     * starts with that song. Before, the order was drawn apart from the start, so the start could land anywhere in it
+     * and the songs before it in the order never played (3 songs, order 2,1,0, start 0: one song, then silence).
+     *
+     * @bugfix @regression-proof
+     * @req PAR-PLAY-15[parrot]
+     */
+    @Test
+    fun aShuffledQueueStartsWithTheChosenSongAndPlaysEverySongOnce() {
+        println("[PAR-PLAY-15-SHUFFLE-START] phase=start")
+        for (seed in 0 until 50) {
+            for (start in 0 until 4) {
+                UpNextShuffleOrder.nextStart = start
+                val order = UpNextShuffleOrder(IntArray(0), Random(seed)).cloneAndInsert(0, 4)
+                val walk = played(order)
+                if (walk.first() != start) println("[PAR-PLAY-15-SHUFFLE-START] seed=$seed start=$start order=$walk")
+                assertEquals("seed $seed: the chosen song plays first", start, walk.first())
+                assertEquals("seed $seed: every song plays once", (0 until 4).toList(), walk.sorted())
+                assertEquals(-1, UpNextShuffleOrder.nextStart)
+            }
+        }
+        // A start that does not fit the songs filled is ignored: the order is drawn at random.
+        UpNextShuffleOrder.nextStart = 9
+        assertEquals((0 until 3).toList(), played(UpNextShuffleOrder(IntArray(0), Random(1)).cloneAndInsert(0, 3)).sorted())
+        assertEquals(-1, UpNextShuffleOrder.nextStart)
+        // A saved order ("Jump back in") wins over the start: it is restored as it was.
+        UpNextShuffleOrder.nextStart = 1
+        UpNextShuffleOrder.nextFill = intArrayOf(2, 0, 1)
+        assertEquals(listOf(2, 0, 1), played(UpNextShuffleOrder(IntArray(0), Random(1)).cloneAndInsert(0, 3)))
+        assertEquals(-1, UpNextShuffleOrder.nextStart)
+        println("[PAR-PLAY-15-SHUFFLE-START] phase=done")
     }
 }

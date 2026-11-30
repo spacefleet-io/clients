@@ -19,7 +19,7 @@ import { listPlaylistSongs } from "../lib/library";
 import { isLikedPlaylist } from "../lib/playlists";
 import { colors, spacing } from "../theme";
 import { ParrotArt } from "./art";
-import { SongListRow, songRowNames } from "./SongListRow";
+import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongListRow";
 import { KeepButton, KeptLine, useKept, useOfflineReach } from "./kept";
 import { Body, ErrorText, PageTitle } from "./ui";
 import { PageBackButton, usePageTop } from "./pageBack";
@@ -111,8 +111,9 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
             unavailable={reach ? !reach.song(item.id) : false}
             accessibilityLabel={t(now?.trackId === item.id && now.playing ? "parrot.album.pause" : "parrot.album.play", { title: item.title })}
             onPress={() => void play(list, index)}
-            onMore={() => editor.openSong({ id: item.id, title: item.title }, { playlistId, position: index }, { onAddToQueue: () => queue([item], "end") })}
-            moreLabel={`${t("parrot.player.more")}, ${item.title}`}
+            onMore={() => editor.openSong({ id: item.id, title: item.title }, { playlistId, position: index }, { onPlayNext: () => queue([item], "next"), onAddToQueue: () => queue([item], "end"), ...songRowLinks(item, navigation) })}
+            moreLabel={t("shell.song.more", { title: item.title })}
+            kept={songKeptMark(kept, item.id, t)}
           />
         ))}
       />
