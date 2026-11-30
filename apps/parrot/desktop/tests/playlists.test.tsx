@@ -6,7 +6,8 @@
  *   design I expect you to follow it". The demo has a Playlists tab, a Playlists chip in the library, the heart on the
  *   album page and next to the playing song, and "Add to playlist". Liked songs comes first and is what the heart
  *   fills; a playlist can be made, renamed, filled from an album, emptied song by song and deleted; a save that fails
- *   says so and puts the playlists back.
+ *   says so and puts the playlists back. Tags (PAR-PL-06): a tag made on one playlist is picked on another, the tags
+ *   line filters All playlists, By tag plays a tag's playlists, and the search palette opens a tag's playlists.
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -52,6 +53,7 @@ const baseLibrary = (playlists: ParrotPlaylist[]): ParrotLibrary => ({
   albums: [{ id: "alb-1", title: "First Light", artistId: "art-1", artistName: "Test Band", year: 2020, trackCount: 3, coverUrl: null, coverThumbUrl: null }],
   tracks: [track("t1", "Harbour", 1), track("t2", "Lantern", 2), track("t3", "Gale", 3)],
   playlists,
+  tags: [],
 });
 
 describe("Parrot desktop playlists", () => {
@@ -72,6 +74,11 @@ describe("Parrot desktop playlists", () => {
     await act(async () => element!.click());
     await flush();
   };
+  /** Picks `item` in the "…" menu of the `index`th song row (PAR-PLAY-14). */
+  const pick = async (index: number, item: string) => {
+    await click(q("song-menu")[index]);
+    await click(q(`song-menu-${item}`)[0]);
+  };
   const type = async (id: string, value: string) => {
     const input = q(id)[0] as HTMLInputElement;
     await act(async () => {
@@ -85,6 +92,7 @@ describe("Parrot desktop playlists", () => {
   };
   const titles = (listId: string) => [...document.querySelectorAll(`[data-testid="${listId}"] [data-testid="library-track"]`)].map((row) => row.textContent ?? "");
   const tileNames = () => q("library-playlist").map((tile) => tile.querySelector("p")?.textContent);
+  const tile = (name: string) => q("library-playlist").find((el) => el.querySelector("p")?.textContent === name);
   const mount = async () => {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -127,7 +135,7 @@ describe("Parrot desktop playlists", () => {
         editPlaylists: vi.fn(async (edits: ParrotPlaylistEdit[]) => {
           saved.push(edits);
           if (failSaves) return { ok: false, error: "network down" };
-          server = { ...server, snapshotVersion: (server.snapshotVersion ?? 0) + 1, playlists: applyPlaylistEditsLocally(server.playlists, edits, Date.now()) };
+          server = { ...server, snapshotVersion: (server.snapshotVersion ?? 0) + 1, ...applyPlaylistEditsLocally({ playlists: server.playlists, tags: server.tags }, edits, Date.now()) };
           return { ok: true, library: server };
         }),
       },
@@ -170,7 +178,7 @@ describe("Parrot desktop playlists", () => {
     await click(q("library-tab")[0]);
     await click(q("library-album")[0]);
     // "Add to playlist" on Lantern (row 2) → Gym.
-    await click(q("song-add-to-playlist")[1]);
+    await pick(1, "add-to-playlist");
     expect(q("add-to-playlist-dialog")[0]!.textContent).toContain("Add “Lantern” to a playlist");
     await click(q("add-to-playlist-choice").find((row) => row.dataset.playlistId === "pl-gym"));
     expect(saved.at(-1)).toEqual([{ kind: "add", id: "pl-gym", trackIds: ["t2"] }]);
@@ -181,7 +189,7 @@ describe("Parrot desktop playlists", () => {
     expect(titles("playlist-tracks").map((row) => row.includes("Gale") || row.includes("Lantern"))).toEqual([true, true]);
     expect(titles("playlist-tracks")[1]).toContain("Lantern");
 
-    await click(q("song-remove")[0]);
+    await pick(0, "remove-from-playlist");
     expect(saved.at(-1)).toEqual([{ kind: "remove", id: "pl-gym", position: 0, trackId: "t3" }]);
     expect(titles("playlist-tracks")).toHaveLength(1);
     expect(titles("playlist-tracks")[0]).toContain("Lantern");
@@ -204,7 +212,7 @@ describe("Parrot desktop playlists", () => {
     await mount();
     await click(q("library-tab")[0]);
     await click(q("library-chip-songs")[0]);
-    await click(q("song-add-to-playlist")[0]);
+    await pick(0, "add-to-playlist");
     await click(q("add-to-playlist-new")[0]);
     await submitName("Calm");
     // The Songs list opens by title (PAR-LIB-06), so its first row is Gale (t3).
@@ -261,12 +269,90 @@ describe("Parrot desktop playlists", () => {
     failSaves = true;
     await click(q("playlists-tab")[0]);
     await click(q("library-playlist")[0]);
-    await click(q("song-remove")[0]);
+    await pick(0, "remove-from-playlist");
     console.log(SUITE, "after failed save", titles("playlist-tracks"));
     expect(titles("playlist-tracks")).toHaveLength(1);
     expect(titles("playlist-tracks")[0]).toContain("Gale");
     expect(q("nav-notifications-count")[0]?.textContent).toBe("1");
     await click(q("nav-notifications")[0]);
     expect(document.body.textContent).toContain("Your playlist change was not saved");
+  });
+  // @req PAR-PL-06[parrot]
+  it("tags: make one, put it on two playlists, filter All playlists, play it from By tag, find it in search", async () => {
+    server = baseLibrary([playlist("pl-gym", "Gym", ["t3"]), playlist("pl-quiet", "Quiet", ["t2"]), playlist("pl-road", "Road trip", ["t1", "t3"])]);
+    await mount();
+    await click(q("playlists-tab")[0]);
+    console.log(SUITE, "tiles", tileNames(), "mode", q("playlists-mode")[0]?.dataset.mode);
+    expect(tileNames()).toEqual(["Gym", "Quiet", "Road trip"]);
+    // No tags yet: no tags line, no stamps.
+    expect(q("tag-chip-line")).toHaveLength(0);
+
+    // Make "Workout" on Gym from its page.
+    await click(tile("Gym"));
+    await click(q("playlist-tag-add")[0]);
+    expect(q("tag-picker-dialog")[0]!.textContent).toContain("Gym");
+    await type("tag-picker-input", "  Workout ");
+    await click(q("tag-picker-make")[0]);
+    console.log(SUITE, "saved after make", JSON.stringify(saved.at(-1)));
+    expect(saved.at(-1)).toEqual([{ kind: "tag", id: "pl-gym", tagId: expect.stringMatching(/^tag-/), name: "Workout" }]);
+    const tagId = server.tags[0]!.id;
+    expect(server.tags).toEqual([expect.objectContaining({ id: tagId, name: "Workout", playlistIds: ["pl-gym"] })]);
+    expect(q("playlist-tag-chip").map((chip) => chip.textContent)).toEqual(["Workout"]);
+    await click(q("library-back")[0]);
+
+    // Put the same tag on Road trip by picking it, not by making a second one.
+    await click(tile("Road trip"));
+    await click(q("playlist-tag-add")[0]);
+    await click(q("tag-picker-choice").find((row) => row.textContent?.includes("Workout")));
+    console.log(SUITE, "saved after pick", JSON.stringify(saved.at(-1)));
+    expect(saved.at(-1)).toEqual([{ kind: "tag", id: "pl-road", tagId }]);
+    expect(server.tags).toHaveLength(1);
+    expect(server.tags[0]!.playlistIds.toSorted()).toEqual(["pl-gym", "pl-road"]);
+
+    // All playlists: stamps on the tagged tiles, the chip filters.
+    await click(q("playlists-tab")[0]);
+    const stamps = q("library-playlist").map((tile) => [tile.querySelector("p")?.textContent, tile.querySelector('[data-testid="library-playlist-tags"]')?.textContent ?? ""]);
+    console.log(SUITE, "stamps", JSON.stringify(stamps));
+    expect(stamps).toEqual([["Gym", "Workout"], ["Quiet", ""], ["Road trip", "Workout"]]);
+    await click(q("tag-chip").find((chip) => chip.dataset.tagId === tagId));
+    console.log(SUITE, "filtered", tileNames());
+    expect(tileNames()).toEqual(["Gym", "Road trip"]);
+    expect(saved.at(-1)).toEqual([{ kind: "useTag", tagIds: [tagId] }]);
+    await click(q("tag-chip").find((chip) => chip.dataset.tagId === tagId));
+    expect(tileNames()).toEqual(["Gym", "Quiet", "Road trip"]);
+
+    // By tag: one tile, its count, ▶ plays Gym then Road trip, each song once.
+    await click(q("playlists-mode-by-tag")[0]);
+    expect(q("tag-tile").map((tile) => tile.textContent)).toEqual([expect.stringContaining("Workout")]);
+    expect(q("tag-tile-count")[0]!.textContent).toBe("2 playlists");
+    await click(q("tag-tile-play")[0]);
+    const queued = q("player-title")[0]?.textContent;
+    console.log(SUITE, "playing", queued);
+    // Gym (Gale) first, then Road trip's Harbour; Gale is not queued twice (the order itself is the shared hook's test).
+    expect(queued).toMatch(/^Gale/);
+
+    // The search palette finds the tag and opens All playlists with only it picked.
+    await click(q("library-tab")[0]);
+    await act(async () => q("parrot-top-nav-search")[0]!.click());
+    await type("search-palette-input", "work");
+    const row = q("search-palette-result").find((el) => el.textContent?.includes("Workout"));
+    console.log(SUITE, "palette rows", q("search-palette-result").map((el) => el.textContent));
+    expect(row?.textContent).toContain("2 playlists");
+    await click(row);
+    expect(q("playlists-page")).toHaveLength(1);
+    expect(q("playlists-mode")[0]!.dataset.mode).toBe("all");
+    expect(q("tag-chip").filter((chip) => chip.dataset.picked === "true").map((chip) => chip.dataset.tagId)).toEqual([tagId]);
+    expect(tileNames()).toEqual(["Gym", "Road trip"]);
+
+    // Untagging the last playlist deletes the tag: the line goes away.
+    for (const name of ["Gym", "Road trip"]) {
+      await click(tile(name));
+      await click(q("playlist-tag-remove")[0]);
+      await click(q("playlists-tab")[0]);
+    }
+    console.log(SUITE, "tags after untagging", JSON.stringify(server.tags), JSON.stringify(saved.slice(-2)));
+    expect(server.tags).toEqual([]);
+    expect(q("tag-chip-line")).toHaveLength(0);
+    expect(tileNames()).toEqual(["Gym", "Quiet", "Road trip"]);
   });
 });

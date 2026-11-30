@@ -210,7 +210,7 @@ import {
   type ParrotImportSession,
   listParrotAlbums,
   listParrotArtists,
-  listParrotPlaylists,
+  listParrotPlaylistLibrary,
   getParrotLyrics,
   listParrotTracks,
   openParrotLibrary,
@@ -1180,7 +1180,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
   const artists = db ? listParrotArtists(db) : [];
   const albums = db ? listParrotAlbums(db) : [];
   const tracks = db ? listParrotTracks(db) : [];
-  const playlists = db ? listParrotPlaylists(db) : [];
+  const { playlists, tags } = db ? listParrotPlaylistLibrary(db) : { playlists: [], tags: [] };
   // Covers and artist photos are both served by the local server, by their storage keys.
   const server = albums.some((album) => album.coverObjectKey) || artists.some((artist) => artist.pictureObjectKey)
     ? await ensurePlayback().catch((error: unknown) => {
@@ -1206,6 +1206,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
       })),
       tracks,
       playlists,
+      tags,
     },
   };
   shownLibrary = result.library;
@@ -1256,6 +1257,14 @@ const isPlaylistEdit = (value: unknown): value is ParrotPlaylistEdit => {
       return text("id") && text("trackId") && Number.isInteger(edit.position);
     case "like":
       return text("trackId") && typeof edit.liked === "boolean";
+    case "tag":
+      return text("id") && text("tagId") && (edit.name === undefined || text("name"));
+    case "untag":
+      return text("id") && text("tagId");
+    case "pinTag":
+      return text("tagId") && typeof edit.pinned === "boolean";
+    case "useTag":
+      return ids("tagIds");
     default:
       return false;
   }
@@ -1274,7 +1283,7 @@ const editPlaylists = (edits: unknown): Promise<ParrotLibraryResult> => {
     if (!library) await loadLibrary();
     if (!library) return { ok: false, error: "library not loaded" };
     const opened = library.db;
-    const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylists(db), edits, { now: Date.now(), newId: randomUUID });
+    const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylistLibrary(db), edits, { now: Date.now(), newId: randomUUID });
     const result = await publishLibraryChange("playlists", `${edits.length} edit(s)`, opened, build(opened), build, token, key);
     if (result.ok && library) {
       keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
@@ -2589,10 +2598,14 @@ const writeImportResume = (record: ParrotImportResumeRecord) => {
   }
 };
 const removeImportResume = (importId: string) => rmSync(importResumeFile(importId), { force: true });
+/** The imports this run of Parrot started or resumed: the resume check at the first library load leaves them alone
+ *  (PAR-UP-13); an import confirmed before that load is not one a quit left unfinished. */
+const importsStartedHere = new Set<string>();
 
 /** Uploads the confirmed (or resumed) songs on the job engine, then reloads, as the import's end. */
 const runImport = (input: ImportRun) => {
   const { importId, files, edits, folders, unreadable, pictures, reviewPhotos, token, key, user, resumed } = input;
+  importsStartedHere.add(importId);
   setImportStatus({ ...idleImport, running: true, phase: "uploading", total: files.length, failed: unreadable.length }, unreadable);
   if (!resumed) writeImportResume(importResumeRecord({ importId, userId: user.id, files, edits, folders, unreadable, pictures }));
   loudnessGate.pause();
@@ -2734,7 +2747,8 @@ const resumeImports = async () => {
   resumeCheckedFor = user.id;
   await parrotJobsStarted;
   const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
-  const plan = resumePlan(jobs, user.id, (importId) => existsSync(importResumeFile(importId)));
+  const plan = resumePlan(jobs, user.id, (importId) => existsSync(importResumeFile(importId)), (importId) => importsStartedHere.has(importId));
+  if (importsStartedHere.size > 0) log(`[import] resume check: ${importsStartedHere.size} import(s) started in this run left out`);
   const drop = (dropped: IngestJobRecord[], why: string) => {
     for (const job of dropped) {
       importSessionOf(job.groupId).reject(new Error(why));

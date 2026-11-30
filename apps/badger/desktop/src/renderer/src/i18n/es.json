@@ -2175,7 +2175,7 @@
       "noMatchHint": "No pudimos identificar este archivo automáticamente. Usa la búsqueda manual de abajo.",
       "metadataUnavailableHint": "Este archivo no se buscó: la app no pudo conectarse con la búsqueda de títulos. Vuelve a intentarlo más tarde.",
       "metadataNotLookedUpHint": "Este archivo no se buscó: la búsqueda de títulos no está disponible en este momento. Vuelve a intentarlo más tarde.",
-      "ticketLimitHint": "Este archivo aún no se buscó: esta cuenta pidió demasiadas búsquedas de títulos en esta hora. La app lo volverá a intentar en unos {{minutes}} min.",
+      "ticketLimitHint": "Este archivo aún no se buscó: esta cuenta pidió demasiadas búsquedas de títulos en las últimas 24 horas. La app lo volverá a intentar en unos {{minutes}} min.",
       "searchFailedHint": "La búsqueda de títulos falló. Vuelve a intentarlo o usa la búsqueda manual de abajo.",
       "searchTimedOutHint": "La búsqueda de títulos no respondió a tiempo. Vuelve a intentarlo más tarde o usa la búsqueda manual de abajo.",
       "subtitleDetails": "Detalles del subtítulo",

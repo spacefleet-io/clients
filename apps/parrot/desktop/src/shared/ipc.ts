@@ -16,7 +16,7 @@ import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { CreditsProduct, SourceCredits } from "@space/metadata-client/credits";
 import type { ProfileFeatures } from "@space/shared/appFeatures";
 import type { ParrotImportEdit, ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
-import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit } from "@space/parrot-core";
+import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotTag } from "@space/parrot-core";
 import type { ParrotPhotoCredit } from "@space/parrot-library-db-definition";
 import type { ParrotCoverCrop, ParrotImportPlacedFile, ParrotImportUnidentifiedFile } from "@space/parrot-core";
 import type { ParrotLibraryPatch } from "./libraryPatch";
@@ -323,6 +323,8 @@ export type ParrotLibrary = {
   tracks: ParrotLibraryTrack[];
   /** Liked songs first, then the user's playlists by name (PAR-PL-01). */
   playlists: ParrotPlaylist[];
+  /** The user's playlist tags A–Z, each with the playlists carrying it (PAR-PL-06). */
+  tags: ParrotTag[];
 };
 
 export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string };

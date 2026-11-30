@@ -31,6 +31,7 @@ import { PlayerScreen } from "./src/screens/PlayerScreen";
 import { PlaylistScreen } from "./src/screens/PlaylistScreen";
 import { HistoryProvider } from "./src/state/history";
 import { PlaylistEditorProvider } from "./src/state/playlistEditor";
+import { PlaylistTagsProvider } from "./src/state/playlistTags";
 import { ManageProvider } from "./src/state/manage";
 import { PairDeviceScreen } from "./src/screens/PairDeviceScreen";
 import { DeleteAccountScreen } from "./src/screens/DeleteAccountScreen";
@@ -91,6 +92,7 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
     <HistoryProvider owner={owner}>
     <ManageProvider>
     <PlaylistEditorProvider>
+    <PlaylistTagsProvider>
     <View style={{ flex: 1 }}>
       <NavigationContainer
         ref={navigationRef}
@@ -137,6 +139,7 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
       {/* The Library tabs hold their own mini player, above the tab bar. */}
       {route !== "Player" && route !== "Main" ? <NowPlayingBar onOpen={() => navigationRef.isReady() && navigationRef.navigate("Player")} /> : null}
     </View>
+    </PlaylistTagsProvider>
     </PlaylistEditorProvider>
     </ManageProvider>
     </HistoryProvider>

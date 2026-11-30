@@ -7,7 +7,7 @@ import type { MusicAlbum } from "@space/shared/api";
 import {
   createParrotOp,
   parseParrotTracklist,
-  PARROT_LIBRARY_SCHEMA_VERSION,
+  PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION,
   type AlbumRow,
   type ArtistRow,
   type ParrotLibraryOp,
@@ -76,7 +76,7 @@ const chunkKeys = async (query: ParrotLibraryQuery, trackIds: readonly string[])
   if (trackIds.length === 0) return [];
   const version = (await first(query<{ user_version: number }>("PRAGMA user_version")))?.user_version ?? 0;
   const tags =
-    version >= PARROT_LIBRARY_SCHEMA_VERSION
+    version >= PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION
       ? `UNION ALL
            SELECT f.tags_object_key, f.track_id, f.id, 2147483647 FROM track_files f
            WHERE f.tags_object_key IS NOT NULL AND f.track_id IN (${placeholders(trackIds.length)})`

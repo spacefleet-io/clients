@@ -75,6 +75,13 @@ import {
   type ParrotPlaylistEdit,
   type ParrotPlaylistRow,
   type ParrotPlaylistTrackRow,
+  buildParrotTags,
+  PLAYLIST_TAGS_SQL,
+  TAG_TABLES_SQL,
+  TAGS_SQL,
+  type ParrotPlaylistTagRow,
+  type ParrotTag,
+  type ParrotTagRow,
 } from "@space/parrot-core";
 import { phonePlaylists, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
 import {
@@ -355,7 +362,16 @@ const openSession = () => {
   return session;
 };
 
-const openState = async (): Promise<PhoneLibraryState> => ({ baseVersion: openedVersion, playlists: await storedPlaylists() });
+/** The library's tags (PAR-PL-06), each with the playlists carrying it; none below schema 12. */
+export const listTags = async (): Promise<ParrotTag[]> => {
+  if ((await query<{ name: string }>(TAG_TABLES_SQL)).length === 0) return [];
+  return buildParrotTags(await query<ParrotTagRow>(TAGS_SQL), await query<ParrotPlaylistTagRow>(PLAYLIST_TAGS_SQL));
+};
+
+const openState = async (): Promise<PhoneLibraryState> => {
+  const [version] = await query<{ user_version: number }>("PRAGMA user_version");
+  return { baseVersion: openedVersion, schemaVersion: Number(version?.user_version ?? 0), playlists: await storedPlaylists(), tags: await listTags() };
+};
 
 const reopen = async () => {
   const { token, libraryKey } = openSession();

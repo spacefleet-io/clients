@@ -1,7 +1,8 @@
 // One playlist's songs in its order (opened from the Playlists tab or chip): a tap plays the list from that song on.
 // A song's sheet takes it out of the playlist; the title row keeps it on this phone (PAR-OFFL-01), "Liked songs"
 // included, and its "…" (never on "Liked songs") opens the actions sheet to rename it or, last and in red, delete it
-// after asking (PAR-PL-02).
+// after asking (PAR-PL-02). Under the title, its tags as chips (✕ takes one off) and "＋ Tag", which opens the tag
+// picker (PAR-PL-06); "Liked songs" can carry tags too.
 import React from "react";
 import { ActivityIndicator, FlatList, StyleSheet } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -15,11 +16,12 @@ import { useQuery } from "../state/useQuery";
 import { usePlay } from "../state/usePlay";
 import { useNowPlaying } from "../state/usePlayerState";
 import { usePlaylistEditor } from "../state/playlistEditor";
+import { PlaylistTagChips } from "../state/playlistTags";
 import { listPlaylistSongs } from "../lib/library";
 import { isLikedPlaylist } from "../lib/playlists";
 import { colors, spacing } from "../theme";
 import { ParrotArt } from "./art";
-import { SongListRow, songRowNames } from "./SongListRow";
+import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongListRow";
 import { KeepButton, KeptLine, useKept, useOfflineReach } from "./kept";
 import { Body, ErrorText, PageTitle } from "./ui";
 import { PageBackButton, usePageTop } from "./pageBack";
@@ -89,6 +91,7 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
               }
             />
             <KeptLine kind="playlist" id={playlistId} kept={kept} />
+            <PlaylistTagChips playlist={{ id: playlistId, name: liked ? t("shell.playlists.liked") : name }} />
             {error ? <ErrorText>{error}</ErrorText> : null}
           </>
         }
@@ -111,8 +114,9 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
             unavailable={reach ? !reach.song(item.id) : false}
             accessibilityLabel={t(now?.trackId === item.id && now.playing ? "parrot.album.pause" : "parrot.album.play", { title: item.title })}
             onPress={() => void play(list, index)}
-            onMore={() => editor.openSong({ id: item.id, title: item.title }, { playlistId, position: index }, { onAddToQueue: () => queue([item], "end") })}
-            moreLabel={`${t("parrot.player.more")}, ${item.title}`}
+            onMore={() => editor.openSong({ id: item.id, title: item.title }, { playlistId, position: index }, { onPlayNext: () => queue([item], "next"), onAddToQueue: () => queue([item], "end"), ...songRowLinks(item, navigation) })}
+            moreLabel={t("shell.song.more", { title: item.title })}
+            kept={songKeptMark(kept, item.id, t)}
           />
         ))}
       />

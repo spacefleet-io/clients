@@ -67,7 +67,10 @@ let faultUploadActive: { failAtChunk: number | null; hangMs: number | null } = {
   hangMs: null,
 };
 let faultUploadChunkCounter = 0;
-let faultUploadHangApplied = false;
+// One hang per job, shared by every piece: ingest-core uploads a job's pieces at
+// once, so holding only the first call let the rest through and the job passed
+// 30% in ~100 ms (desktop-e2e run 56599). Started by the job's first upload call.
+let faultUploadHang: Promise<void> | null = null;
 let faultUploadWrapperInstalled = false;
 
 export const installFaultUploadWrapperIfNeeded = () => {
@@ -81,16 +84,21 @@ export const installFaultUploadWrapperIfNeeded = () => {
   const passthroughUpload = passthroughTransport.uploadStorageObject;
   configureMediaIngestRuntime({
     uploadStorageObject: async (token, objectKey, payload, options) => {
+      const hangMs = faultUploadActive.hangMs;
+      if (hangMs !== null) {
+        if (!faultUploadHang) {
+          console.log(`sf_fault: holding the job's upload ${hangMs} ms via SF_FAULT_HANG_UPLOAD_MS (first piece ${objectKey})`);
+          const { promise, resolve } = Promise.withResolvers<void>();
+          setTimeout(resolve, hangMs);
+          faultUploadHang = promise;
+        }
+        await faultUploadHang;
+      }
       const failAt = faultUploadActive.failAtChunk;
       if (failAt !== null && faultUploadChunkCounter === failAt) {
         throw new Error(
           `sf_fault: STORAGE_GATEWAY_UNREACHABLE (synthetic, SF_FAULT_FAIL_UPLOAD_AT_CHUNK=${failAt})`
         );
-      }
-      const hangMs = faultUploadActive.hangMs;
-      if (hangMs !== null && !faultUploadHangApplied) {
-        faultUploadHangApplied = true;
-        await new Promise((resolve) => setTimeout(resolve, hangMs));
       }
       faultUploadChunkCounter += 1;
       return passthroughUpload(token, objectKey, payload, options);
@@ -115,7 +123,7 @@ export const armUploadFaultForJob = (): void => {
     installFaultUploadWrapperIfNeeded();
     faultUploadActive = { failAtChunk, hangMs };
     faultUploadChunkCounter = 0;
-    faultUploadHangApplied = false;
+    faultUploadHang = null;
   } else if (faultUploadWrapperInstalled) {
     // Wrapper installed by an earlier fault-injected job; pass-through now.
     faultUploadActive = { failAtChunk: null, hangMs: null };
