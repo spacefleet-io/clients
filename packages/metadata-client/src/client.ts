@@ -34,7 +34,7 @@ import type { FetchLike, FetchResponse } from "./types";
  * The reserve holds no ticket and no refill is running that could bring one (or the one running ended without
  * tickets). The client never starts a refill (META-ANON-02): callers show "unavailable" and look up again when the
  * reserve reports new tickets (`TicketReserve.onTickets`). `shortage` says why the last refill failed when the reserve
- * knows (META-ANON-15): `rate_limited` with `retryAfterSeconds` is the account's hourly ticket ceiling (META-PUB-02).
+ * knows (META-ANON-15): `rate_limited` with `retryAfterSeconds` is the account's daily ticket hard stop (META-PUB-02).
  */
 export class NoTicketError extends Error {
   readonly shortage: TicketShortage | null;

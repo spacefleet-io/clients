@@ -1,10 +1,10 @@
 // The full player in the approved Parrot design (PAR-LOOK-01, PAR-PLAY-05): over the sky with a teal wash, a header
 // ("PLAYING FROM ALBUM" over the album, a "…" opening the song sheet every song row opens, with Go to album and Go to
 // artist in it), the album art, what plays with a
-// heart when the song is liked, its position on the waveform (tap to seek) with the time played and the time left,
+// heart when the song is liked, its position on the waveform (press and drag to seek, PAR-PLAY-13) with the time played and the time left,
 // shuffle / previous / play-pause / next / repeat, a slider tied to the phone's media volume (the one its buttons move),
 // then the output switcher, the lyrics and the queue. The notification and lock screen carry the same transport.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useNavigation } from "@react-navigation/native";
@@ -40,7 +40,7 @@ import { usePlaylistEditor } from "../state/playlistEditor";
 import { usePlayerState } from "../state/usePlayerState";
 import { useUpNext } from "../state/useUpNext";
 import { colors, spacing } from "../theme";
-import { ParrotArt, WaveSeek } from "./art";
+import { ParrotArt, WaveSeek, useWaveSeekScrub } from "./art";
 import { Body, Centered, ErrorText } from "./ui";
 import { PLAYER_TINT, ParrotSky } from "./sky";
 import { PlayerLyrics } from "./PlayerLyrics";
@@ -103,6 +103,13 @@ export const PlayerScreen = () => {
   const dragDismiss = Platform.OS === "android";
   const headerPan = useMemo(() => makeDismissPan(dragDismiss), [makeDismissPan, dragDismiss]);
   const coverPan = useMemo(() => makeDismissPan(dragDismiss), [makeDismissPan, dragDismiss]);
+  // PAR-PLAY-13: while the wave is held, it and the time under it follow the finger; one seek when it lets go.
+  const durationRef = useRef(0);
+  const seekToFraction = useCallback((fraction: number) => {
+    const duration = durationRef.current;
+    if (duration > 0) void AudioPlayback.seekTo(fraction * duration);
+  }, []);
+  const scrub = useWaveSeekScrub(seekToFraction);
 
   if (!state || !state.mediaId) {
     return (
@@ -115,7 +122,9 @@ export const PlayerScreen = () => {
   }
   const meta = nowPlayingTitles.get(state.mediaId);
   const duration = state.durationMs > 0 ? state.durationMs : 0;
+  durationRef.current = duration;
   const progress = duration > 0 ? Math.min(1, state.positionMs / duration) : 0;
+  const shownMs = duration > 0 ? scrub.shown(progress) * duration : state.positionMs;
   const artSize = Math.min(width - spacing.xl * 2, height * 0.38);
   const repeatLabel = state.repeat === "one" ? t("shell.player.repeatOne") : state.repeat === "all" ? t("shell.player.repeatAll") : t("shell.player.repeatOff");
 
@@ -196,17 +205,16 @@ export const PlayerScreen = () => {
           <WaveSeek
             seed={state.mediaId}
             progress={progress}
+            scrub={scrub}
             accessibilityLabel={t("parrot.player.position")}
-            accessibilityValue={{ min: 0, max: Math.round(duration / 1000), now: Math.round(state.positionMs / 1000) }}
+            accessibilityValue={{ min: 0, max: Math.round(duration / 1000), now: Math.round(shownMs / 1000) }}
             onStep={(direction) => void AudioPlayback.seekTo(state.positionMs + direction * 15_000)}
-            onSeek={(fraction) => {
-              if (duration > 0) void AudioPlayback.seekTo(fraction * duration);
-            }}
+            onSeek={seekToFraction}
           />
           <View style={styles.times}>
-            <Text style={styles.time}>{formatDuration(state.positionMs)}</Text>
+            <Text style={styles.time} testID="player-position">{formatDuration(shownMs)}</Text>
             <Text style={styles.time} testID="player-remaining">
-              {remainingLabel(state.positionMs, duration)}
+              {remainingLabel(shownMs, duration)}
             </Text>
           </View>
         </View>

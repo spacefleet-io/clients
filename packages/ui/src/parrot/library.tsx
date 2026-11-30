@@ -4,7 +4,7 @@
  * back button, the album and artist page header and the song list. Texts come in already translated, so each app keeps
  * its own string table.
  */
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Loader2, Play } from "lucide-react";
 import { formatDuration, type ParrotAlbumRow } from "@space/parrot-core";
 import { BackButton } from "../button";
@@ -13,6 +13,7 @@ import { UNAVAILABLE_CLASS } from "../unavailable";
 import { cn } from "../utils";
 import { ParrotCardOverlay, type ParrotCardControls } from "./card-actions";
 import { ParrotCover, ParrotEqualizer, ParrotNameLink } from "./components";
+import { ParrotMenu, type ParrotMenuHandle, type ParrotMenuItem } from "./menu";
 
 /** The tile grid: about 10.5rem per tile, so a 1440px window shows 7 albums a row, as in the design. */
 export function ParrotTileGrid({ kind = "album", children, testId }: { kind?: "album" | "artist"; children: ReactNode; testId?: string }) {
@@ -320,13 +321,20 @@ type ParrotSongListProps<T extends ParrotSongListTrack> = {
     missing?: string;
     /** The mark on a song kept as is at import (PAR-UP-05). */
     unidentified?: string;
+    /** The name of a row's "…" ("More actions for {title}"); needed with `menu`. */
+    more?: (title: string) => string;
   };
   /** Plays this list from the picked song: the rest of the list follows in the queue. */
   onPlay: (index: number) => void;
   /** Pauses or resumes the song playing now: what its row and its play button do (PAR-PLAY-10). */
   onToggle: () => void;
-  /** Extra buttons at the end of a row (play next, add to queue, remove from a playlist); `index` is the row's place in the list. */
+  /** What a row shows at its end before its "…" (the heart, the offline mark); `index` is the row's place in the list. */
   actions?: (track: T, index: number) => ReactNode;
+  /**
+   * The row's "…" menu (PAR-PLAY-14), also opened by a right-click on the row: the song's actions, built only when the
+   * menu opens. `index` is the row's place in `tracks`.
+   */
+  menu?: (track: T, index: number) => ParrotMenuItem[];
   /** Offline: the songs not kept here, greyed out and not played; their row buttons stay (PAR-OFFL-04). */
   unavailable?: (track: T) => boolean;
   testId?: string;
@@ -404,15 +412,19 @@ const clickIsNotForRow = (event: MouseEvent<HTMLElement>) => {
 };
 
 /**
- * Songs one per row: play button (equaliser while playing), title, artist, album (in the Songs list), length. A click,
- * Enter or Space anywhere on a row does what its play button does (PAR-PLAY-10): plays the song from this list, or
- * pauses or resumes it when it is the song playing now. The list is a grid of rows (Spotify's pattern), so each row can
- * take the focus and still hold its own buttons.
+ * Songs one per row: play button (equaliser while playing), title, artist, album (in the Songs list), length, then the
+ * heart and the row's "…" (PAR-PLAY-14). A click, Enter or Space anywhere on a row does what its play button does
+ * (PAR-PLAY-10): plays the song from this list, or pauses or resumes it when it is the song playing now; the "…", a
+ * right-click or the keyboard's menu key open the row's menu instead and never play. The list is a grid of rows
+ * (Spotify's pattern), so each row can take the focus and still hold its own buttons.
  */
-export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingId, playing, showAlbum, labels, onPlay, onToggle, actions, unavailable, rows, links, testId = "library-tracks", rowTestId = "library-track" }: ParrotSongListProps<T>) {
-  const columns = SONG_LIST_COLUMNS[showAlbum ? (actions ? "albumActions" : "album") : actions ? "actions" : "plain"];
+export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingId, playing, showAlbum, labels, onPlay, onToggle, actions, menu, unavailable, rows, links, testId = "library-tracks", rowTestId = "library-track" }: ParrotSongListProps<T>) {
+  const trailing = Boolean(actions || menu);
+  const columns = SONG_LIST_COLUMNS[showAlbum ? (trailing ? "albumActions" : "album") : trailing ? "actions" : "plain"];
   const allRows = rows ?? tracks.map((track, index): ParrotAlbumRow<T> => ({ kind: "owned", track, index }));
   const { shown, endRef } = useGrowingRowCount(allRows.length);
+  // Each row's "…" list, so a right-click on the row opens that row's list where the pointer is.
+  const menus = useRef(new Map<number, ParrotMenuHandle>());
   return (
     <div className="@container text-sm">
       <div className={cn("grid gap-x-3", columns)}>
@@ -422,7 +434,7 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
           <span className="hidden @lg:block">{labels.artist}</span>
           {showAlbum && <span className="hidden @lg:block">{labels.album}</span>}
           <span className="text-right">{labels.time}</span>
-          {actions && <span className="hidden @lg:block" />}
+          {trailing && <span className="hidden @lg:block" />}
         </div>
         <ol className="col-span-full grid grid-cols-subgrid" role="grid" aria-label={labels.song} data-testid={testId}>
           {allRows.slice(0, shown).map((row) => {
@@ -447,7 +459,7 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                   <span className="hidden @lg:block" />
                   {showAlbum && <span className="hidden @lg:block" />}
                   <span role="gridcell" className="text-right tabular-nums text-muted-foreground">{formatDuration(listed.durationMs)}</span>
-                  {actions && <span className="hidden @lg:block" />}
+                  {trailing && <span className="hidden @lg:block" />}
                 </li>
               );
             }
@@ -485,6 +497,18 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                   if (away || event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
                   event.preventDefault();
                   activate();
+                }}
+                onContextMenu={(event) => {
+                  // Only the row's own right-click: one inside the open list (drawn in a portal) reaches the row too.
+                  if (!menu || !event.currentTarget.contains(event.target as Node)) return;
+                  const handle = menus.current.get(i);
+                  if (!handle) return;
+                  event.preventDefault();
+                  // The keyboard's menu key (Shift+F10) gives no pointer: the list opens under the row's start instead.
+                  const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  console.info("[parrot] song row menu by right-click", track.id, fromKeyboard ? "keyboard" : "pointer");
+                  handle.openAt(fromKeyboard ? rect.left + 40 : event.clientX, fromKeyboard ? rect.bottom : event.clientY, event.currentTarget);
                 }}
                 data-testid={rowTestId}
                 data-unavailable={away || undefined}
@@ -524,9 +548,22 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                   </span>
                 )}
                 <span role="gridcell" className={cn("text-right tabular-nums text-muted-foreground", away && UNAVAILABLE_CLASS)}>{formatDuration(track.durationMs)}</span>
-                {actions && (
-                  <span role="gridcell" className="col-span-2 col-start-2 flex items-center @lg:col-span-1 @lg:col-start-auto" data-testid="song-row-actions">
-                    {actions(track, i)}
+                {trailing && (
+                  <span role="gridcell" className="col-span-2 col-start-2 flex items-center @lg:col-span-1 @lg:col-start-auto @lg:justify-end" data-testid="song-row-actions">
+                    {actions?.(track, i)}
+                    {menu && (
+                      <ParrotMenu
+                        label={labels.more ? labels.more(track.title) : track.title}
+                        items={() => menu(track, i)}
+                        testId="song-menu"
+                        align="end"
+                        triggerClassName="size-8 w-8 h-8"
+                        handle={(handle) => {
+                          if (handle) menus.current.set(i, handle);
+                          else menus.current.delete(i);
+                        }}
+                      />
+                    )}
                   </span>
                 )}
               </li>

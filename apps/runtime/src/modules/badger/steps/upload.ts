@@ -61,7 +61,7 @@ export const uploadStepHandler: StepHandler = async (ctx) => {
   // Fault-injection (test-only). Arms the upload-fault wrapper before any
   // chunks are pushed; the wrapper sits in front of mediaProcessor's
   // `uploadStorageObject` via `configureMediaIngestRuntime`. Honors
-  // SF_FAULT_HANG_UPLOAD_MS (first-chunk hang) and SF_FAULT_FAIL_UPLOAD_AT_CHUNK
+  // SF_FAULT_HANG_UPLOAD_MS (one per-job hang that holds every piece) and SF_FAULT_FAIL_UPLOAD_AT_CHUNK
   // (synthetic gateway-unreachable). No-op when env unset.
   armUploadFaultForJob();
   const faultState = { ffmpegAborted: false, processExitFired: false };

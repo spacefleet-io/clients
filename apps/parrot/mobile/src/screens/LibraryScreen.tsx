@@ -58,8 +58,8 @@ import { PARROT_MASCOT } from "../brand";
 import { colors, spacing } from "../theme";
 import { ParrotArt } from "./art";
 import { AlbumGrid } from "./AlbumGrid";
-import { SongListRow, songRowNames } from "./SongListRow";
-import { useOfflineReach } from "./kept";
+import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongListRow";
+import { useKept, useOfflineReach } from "./kept";
 import { EmptyLibrary } from "./EmptyLibrary";
 import { Body, Centered, ErrorText } from "./ui";
 import type { RootStack } from "./routes";
@@ -365,6 +365,7 @@ const SongsView = ({ songs, loading, error: readError }: { songs: Array<WithCove
   const skyScroll = useSkyScroll();
   const editor = usePlaylistEditor();
   const reach = useOfflineReach();
+  const kept = useKept();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   return (
     <FlatList
@@ -393,8 +394,9 @@ const SongsView = ({ songs, loading, error: readError }: { songs: Array<WithCove
           unavailable={reach ? !reach.song(item.id) : false}
           accessibilityLabel={t(now?.trackId === item.id && now.playing ? "parrot.album.pause" : "parrot.album.play", { title: item.title })}
           onPress={() => void play(songs, index)}
-          onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, { onAddToQueue: () => queue([item], "end") })}
-          moreLabel={`${t("parrot.player.more")}, ${item.title}`}
+          onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, { onPlayNext: () => queue([item], "next"), onAddToQueue: () => queue([item], "end"), ...songRowLinks(item, navigation) })}
+          moreLabel={t("shell.song.more", { title: item.title })}
+          kept={songKeptMark(kept, item.id, t)}
         />
       ))}
     />

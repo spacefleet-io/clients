@@ -1,13 +1,14 @@
 // Home (PAR-HOME-01, PAR-HOME-02): the desktop's Home on the phone, with no page title: the tab bar names the page
-// (PAR-NAV-04). "Jump back in" with the album played last here
-// (Resume where it stopped, or Shuffle), then "Recently played", "Recently added" and "Your artists" as rows that
-// scroll sideways. What it picks is `homeView` and `homeRecentlyAdded` from @space/parrot-core, the same on every
-// surface; the history is this phone's own.
+// (PAR-NAV-04). "Jump back in" with the last listening session here: the song that was playing, its album and artist
+// as links, its album's cover, the wave with the part heard and Resume, which puts the whole last queue back. Then
+// "Recently played", "Recently added" and "Your artists" as rows that scroll sideways. What it picks is `homeJump`,
+// `homeView` and `homeRecentlyAdded` from @space/parrot-core, the same on every surface; the history and the last queue
+// are this phone's own.
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Pause, Play, Shuffle } from "lucide-react-native";
+import { Pause, Play } from "lucide-react-native";
 import { AudioPlayback, showsPause } from "@space/mobile-audio-playback";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileHomeRail, MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
@@ -16,20 +17,24 @@ import {
   formatDuration,
   homeAlbumDetail,
   homeAlbumStart,
-  homeJumpButton,
+  homeJump,
   homeRecentlyAdded,
   homeView,
   parrotArtistPictureThumbKey,
   parrotCoverThumbKey,
+  type HistoryAlbum,
   type ParrotAlbumSort,
+  type RestoredQueue,
 } from "@space/parrot-core";
+import { scopeLogger } from "@space/mobile-shell/logger";
 import { useSession } from "../state/session";
 import { useQuery } from "../state/useQuery";
 import { usePlay } from "../state/usePlay";
 import { usePlayerState } from "../state/usePlayerState";
 import { nowPlayingOf } from "../lib/nowPlaying";
-import { useListeningHistory } from "../state/history";
+import { useListeningHistory, useSavedQueue } from "../state/history";
 import { listAlbums, listArtists, listSongs } from "../lib/library";
+import { resumeSavedQueue } from "../lib/resumeQueue";
 import { PARROT_MASCOT } from "../brand";
 import { colors, spacing } from "../theme";
 import { HomeWave, ParrotArt } from "./art";
@@ -40,6 +45,7 @@ import type { RootStack } from "./routes";
 
 const TILE = 140;
 const idOf = (x: { id: string }) => x.id;
+const log = scopeLogger("home");
 
 /** Which library list a row's "See all" opens. */
 export type HomeSeeAll = "albums" | "artists";
@@ -54,6 +60,7 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
     return { albums, artists, songs };
   }, [version]);
   const history = useListeningHistory();
+  const savedQueue = useSavedQueue();
   const { play, starting, error } = usePlay();
   // Polled each second: Home's card names where the song stands while it plays or sits paused (PAR-HOME-01).
   const player = usePlayerState(1000);
@@ -76,19 +83,39 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
   if (content === "empty") return <EmptyLibrary />;
   const view = homeView(history, albums, artists, songs);
   const added = homeRecentlyAdded(albums);
-  const playAlbum = (albumId: string, shuffle: boolean) => {
-    const entry = view.jump?.album.id === albumId ? view.jump.entry : null;
-    const start = homeAlbumStart(songs, albumId, entry, shuffle);
+  type Song = (typeof songs)[number];
+  const playAlbum = (albumId: string, entry: HistoryAlbum | null) => {
+    const start = homeAlbumStart(songs, albumId, entry, false);
     if (start.tracks.length === 0) return;
-    console.info("[parrot-home] play album", { albumId, index: start.index, first: start.tracks[start.index]?.title, startMs: start.startMs, shuffle });
+    console.info("[parrot-home] play album", { albumId, index: start.index, first: start.tracks[start.index]?.title, startMs: start.startMs });
     const album = albums.find((row) => row.id === albumId);
-    void play(start.tracks, start.index, album ? { title: album.title, cover: album } : undefined, { shuffle, startPositionMs: start.startMs });
+    void play(start.tracks, start.index, album ? { title: album.title, cover: album } : undefined, { shuffle: false, startPositionMs: start.startMs });
   };
-  const jump = view.jump;
-  const entry = jump?.entry ?? null;
-  // While the card's album is queued the button follows the player: Pause while it plays, Resume where it stands.
-  const button = jump ? homeJumpButton(jump.album.id, entry, now && player ? { ...now, positionMs: player.positionMs, playing: showsPause(player) } : null) : null;
-  const waveTrack = button?.trackId ? songs.find((song) => song.id === button.trackId) : undefined;
+  // Resume puts the last queue back (PAR-HOME-01): its songs, its order, the songs before for Previous, its song where
+  // it stopped, shuffle and repeat.
+  const resumeQueue = (restored: RestoredQueue<Song>) => {
+    void resumeSavedQueue(play, restored);
+  };
+  // The last session: the song playing or paused now, else the last queue saved here, else the history's last album.
+  const jump = homeJump(view, savedQueue, songs, now && player ? { ...now, positionMs: player.positionMs, playing: showsPause(player) } : null);
+  const session = jump?.kind === "session" ? jump : null;
+  const button = session?.button ?? null;
+  const cardAlbum = jump?.kind === "start" ? jump.album : session ? (albums.find((album) => album.id === session.track.albumId) ?? null) : null;
+  const waveTrack = session?.track;
+  const openAlbum = (album: (typeof albums)[number]) =>
+    navigation.navigate("Album", {
+      albumId: album.id,
+      title: album.title,
+      artistName: album.artistName,
+      cover: { coverObjectKey: album.coverObjectKey ?? null, coverThumbObjectKey: album.coverThumbObjectKey ?? null },
+    });
+  const onPrimary = () => {
+    log.info("jump_press", { kind: jump?.kind ?? null, button: button?.kind ?? null, live: button?.live ?? false, restored: Boolean(session?.restored) });
+    if (button?.live) return void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play());
+    if (session?.restored) return resumeQueue(session.restored);
+    if (session) return playAlbum(session.track.albumId, session.entry);
+    if (jump?.kind === "start") playAlbum(jump.album.id, null);
+  };
   // The album tile of "Recently played" / "Albums" and "Recently added".
   const renderAlbum = (item: (typeof albums)[number]) => (
     <SkyCover>
@@ -96,14 +123,7 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
         album={item}
         size={TILE}
         playing={now?.albumId === item.id ? { animated: now.playing } : null}
-        onPress={() =>
-          navigation.navigate("Album", {
-            albumId: item.id,
-            title: item.title,
-            artistName: item.artistName,
-            cover: { coverObjectKey: item.coverObjectKey ?? null, coverThumbObjectKey: item.coverThumbObjectKey ?? null },
-          })
-        }
+        onPress={() => openAlbum(item)}
       />
     </SkyCover>
   );
@@ -143,21 +163,54 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
       {error ? <ErrorText>{error}</ErrorText> : null}
       {jump ? (
         <SkyCover style={styles.jump} testID="home-jump">
-          <ParrotArt seed={jump.album.id} size={96} radius={12} coverKey={parrotCoverThumbKey(jump.album)} playing={now?.albumId === jump.album.id} />
+          <ParrotArt
+            seed={cardAlbum?.id ?? session?.track.albumId ?? ""}
+            size={96}
+            radius={12}
+            coverKey={
+              cardAlbum
+                ? parrotCoverThumbKey(cardAlbum)
+                : session
+                  ? parrotCoverThumbKey({ coverObjectKey: session.track.coverObjectKey ?? null, coverThumbObjectKey: session.track.coverThumbObjectKey ?? null })
+                  : null
+            }
+            playing={now !== null && now.trackId === session?.track.id}
+          />
           <View style={styles.jumpText}>
-            <Text style={styles.kicker}>{(entry ? t("shell.home.jumpBackIn") : t("shell.home.startListening")).toUpperCase()}</Text>
-            <Text style={styles.jumpTitle} numberOfLines={2}>
-              {jump.album.title}
+            <Text style={styles.kicker}>{(session ? t("shell.home.jumpBackIn") : t("shell.home.startListening")).toUpperCase()}</Text>
+            <Text style={styles.jumpTitle} numberOfLines={2} testID="home-jump-title">
+              {session ? session.track.title : jump.kind === "start" ? jump.album.title : ""}
             </Text>
-            <Text style={styles.meta} numberOfLines={1} testID="home-jump-detail">
-              {homeAlbumDetail(jump.album, t("shell.library.unknownArtist"), t("parrot.library.songs", { count: jump.album.trackCount }))}
-            </Text>
+            {session ? (
+              <Text style={styles.meta} numberOfLines={1} testID="home-jump-detail">
+                <Text testID="home-jump-album" accessibilityRole="link" style={styles.link} onPress={cardAlbum ? () => openAlbum(cardAlbum) : undefined}>
+                  {cardAlbum?.title ?? session.track.albumTitle}
+                </Text>
+                {" · "}
+                <Text
+                  testID="home-jump-artist"
+                  accessibilityRole={session.track.artistId ? "link" : undefined}
+                  style={session.track.artistId ? styles.link : undefined}
+                  onPress={
+                    session.track.artistId
+                      ? () => navigation.navigate("Artist", { artistId: session.track.artistId!, name: session.track.artistName })
+                      : undefined
+                  }
+                >
+                  {session.track.artistName || t("shell.library.unknownArtist")}
+                </Text>
+              </Text>
+            ) : jump.kind === "start" ? (
+              <Text style={styles.meta} numberOfLines={1} testID="home-jump-detail">
+                {homeAlbumDetail(jump.album, t("shell.library.unknownArtist"), t("parrot.library.songs", { count: jump.album.trackCount }))}
+              </Text>
+            ) : null}
             <View style={styles.jumpActions}>
               <Pressable
                 testID="home-resume"
                 accessibilityRole="button"
                 disabled={starting !== null}
-                onPress={() => (button?.live ? void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play()) : playAlbum(jump.album.id, false))}
+                onPress={onPrimary}
                 style={({ pressed }) => [styles.primary, pressed && { opacity: 0.7 }]}
               >
                 {button?.kind === "pause" ? (
@@ -173,19 +226,9 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
                       : t("player.controls.play")}
                 </Text>
               </Pressable>
-              <Pressable
-                testID="home-shuffle"
-                accessibilityRole="button"
-                disabled={starting !== null}
-                onPress={() => playAlbum(jump.album.id, true)}
-                style={({ pressed }) => [styles.secondary, pressed && { opacity: 0.7 }]}
-              >
-                <Shuffle size={16} color={colors.text} />
-                <Text style={styles.secondaryText}>{t("shell.home.shuffle")}</Text>
-              </Pressable>
             </View>
             <HomeWave
-              seed={waveTrack?.id ?? jump.album.id}
+              seed={waveTrack?.id ?? cardAlbum?.id ?? ""}
               progress={waveTrack?.durationMs && button ? Math.min(1, button.positionMs / waveTrack.durationMs) : 0}
             />
           </View>
@@ -251,17 +294,7 @@ const styles = StyleSheet.create({
     minHeight: 36,
   },
   primaryText: { color: colors.accentText, fontWeight: "700", fontSize: 13 },
-  secondary: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: spacing.md,
-    minHeight: 36,
-  },
-  secondaryText: { color: colors.text, fontWeight: "600", fontSize: 13 },
+  link: { color: colors.text, fontWeight: "600" },
   shelf: { marginTop: spacing.xl, gap: spacing.md },
   shelfTitle: { color: colors.text, fontSize: 20, fontWeight: "800" },
   seeAll: { color: colors.accent, fontSize: 13, fontWeight: "600" },
