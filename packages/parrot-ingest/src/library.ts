@@ -6,15 +6,17 @@ import {
   type ParrotLibraryOp,
   type TrackFileChunkRow,
 } from "@space/parrot-library-db-definition";
-import { PARROT_LIBRARY_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
+import { PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
 import {
   parrotLibraryStatementsForOps,
   parrotLibraryUpgradeStatements,
   parrotOpStatements,
   readParrotLyrics,
+  readParrotPlaylistLibrary,
   readParrotPlaylists,
   type ParrotLyrics,
   type ParrotPlaylist,
+  type ParrotPlaylistLibrary,
 } from "@space/parrot-core";
 import { asRollbackJournalImage } from "@space/library-db-definition/sqliteImage";
 
@@ -211,6 +213,10 @@ export const listParrotTracks = (db: ParrotLibraryDb): ParrotLibraryTrack[] =>
 export const listParrotPlaylists = (db: ParrotLibraryDb): ParrotPlaylist[] =>
   readParrotPlaylists(<T>(sql: string) => db.prepare(sql).all() as T[]);
 
+/** The playlists and their tags (PAR-PL-06), what playlist edits are made against; no tags below schema 12. */
+export const listParrotPlaylistLibrary = (db: ParrotLibraryDb): ParrotPlaylistLibrary =>
+  readParrotPlaylistLibrary(<T>(sql: string) => db.prepare(sql).all() as T[]);
+
 /** One song's lyrics, or null when it has none (PAR-LYR-01). */
 export const getParrotLyrics = (db: ParrotLibraryDb, trackId: string): ParrotLyrics | null =>
   readParrotLyrics(<T>(sql: string, params: unknown[]) => db.prepare(sql).all(...(params as SQLInputValue[])) as T[], trackId);
@@ -219,7 +225,7 @@ export const getParrotLyrics = (db: ParrotLibraryDb, trackId: string): ParrotLyr
 export const getParrotFile = (db: ParrotLibraryDb, fileId: string): ParrotLibraryFile | null => {
   // Only a library at schema 11 has the layout columns of files stored in parts (API-VER-01).
   const layout =
-    userVersion(db) >= PARROT_LIBRARY_SCHEMA_VERSION
+    userVersion(db) >= PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION
       ? "header_bytes AS headerBytes, source_size_bytes AS sourceSizeBytes, tags_object_key AS tagsObjectKey"
       : "NULL AS headerBytes, NULL AS sourceSizeBytes, NULL AS tagsObjectKey";
   const file = db

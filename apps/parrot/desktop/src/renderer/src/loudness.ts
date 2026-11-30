@@ -92,15 +92,40 @@ const needsMeasuring = (track: ParrotLibraryTrack) =>
   !!track.fileId && track.gainDb === null && !measured.has(track.id) && !failed.has(track.id) && (track.durationMs ?? 0) <= GAPLESS_MAX_DECODED_MS;
 
 /**
+ * The songs being read and decoded, by file. The library reloads several times while an import publishes, and each
+ * reload starts a new pass; a pass that meets a song another pass is already reading waits for that reading, so the
+ * song is read and decoded once (PAR-PLAY-03: measured once), not once per reload (Parrot 0.1.89's macOS smoke, run
+ * 59738: 4 reads and decodes of its one song under Rosetta 2, its value known 37 s after the first pass started).
+ */
+const reading = new Map<string, Promise<Decoded>>();
+
+const readDecoded = (fileId: string, context: OfflineAudioContext): Promise<Decoded> => {
+  const running = reading.get(fileId);
+  if (running) return running;
+  const read = (async (): Promise<Decoded> => {
+    const url = await window.parrot.measureUrl(fileId);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return context.decodeAudioData(await response.arrayBuffer());
+  })().finally(() => reading.delete(fileId));
+  reading.set(fileId, read);
+  return read;
+};
+
+/**
  * Measures, one at a time in the background, every song of the library that has no loudness yet. Returns a stop
- * function; a later call with the refreshed library carries on where this one stopped.
+ * function; a later call with the refreshed library carries on where this one stopped, reusing a song the stopped pass
+ * was still reading.
  */
 export const startLoudnessPass = (tracks: readonly ParrotLibraryTrack[], saved: (library: ParrotLibrary) => void): (() => void) => {
   onSaved = saved;
   const todo = tracks.filter(needsMeasuring);
   let stopped = false;
   if (todo.length === 0) return () => undefined;
-  console.info(`[loudness] measuring ${todo.length} song(s) in the background`);
+  const alreadyReading = todo.filter((track) => reading.has(track.fileId!)).length;
+  console.info(
+    `[loudness] measuring ${todo.length} song(s) in the background${alreadyReading > 0 ? `, ${alreadyReading} of them already being read by an earlier pass` : ""}`
+  );
   void (async () => {
     // One decoder for the pass; decoded audio keeps its channels, resampled to this rate.
     const context = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: 48000 });
@@ -108,10 +133,7 @@ export const startLoudnessPass = (tracks: readonly ParrotLibraryTrack[], saved: 
       if (stopped) return;
       if (!needsMeasuring(track)) continue;
       try {
-        const url = await window.parrot.measureUrl(track.fileId!);
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const decoded = await context.decodeAudioData(await response.arrayBuffer());
+        const decoded = await readDecoded(track.fileId!, context);
         if (!stopped) measureDecodedLoudness(track.id, decoded);
       } catch (error) {
         failed.add(track.id);

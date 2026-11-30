@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, House, LibraryBig, ListEnd, ListMusic, Loader2, Pencil, Play, Search, Settings, Shuffle, Trash2 } from "lucide-react";
+import { Download, House, LibraryBig, ListMusic, Loader2, Play, Search, Settings, Shuffle, Trash2 } from "lucide-react";
 import { DesktopAppTopNav, DesktopFeedbackDialog, desktopTopNavIconActionClassName, desktopTopNavItemClassName, NoticeBell } from "@space/desktop-shell/components";
 import { createDesktopNoticeHistory } from "@space/desktop-shell/services/notifications";
 import { createNotify } from "@space/desktop-shell/services/notify";
@@ -9,7 +9,7 @@ import { useWindowFileDrop, WindowDropOverlay } from "@space/desktop-shell/windo
 import { DesktopTourHost, startDesktopTour } from "@space/desktop-shell/tour";
 import tourDropVideo from "./assets/tour-drop.webm";
 import { isParrotAudioFile } from "@space/parrot-ingest/audio-formats";
-import { isParrotLyricsFileName } from "@space/parrot-core";
+import { isParrotLyricsFileName, parrotSongActionList, type ParrotSongMenuContext } from "@space/parrot-core";
 import { useOwnLyrics } from "./ownLyrics";
 import { RenderBoundary } from "@space/ui/render-boundary";
 import { Button, Notifications, toast } from "@space/ui";
@@ -34,11 +34,11 @@ import {
   type ParrotNameLinks,
 } from "@space/ui/parrot/library";
 import { ParrotNameLink } from "@space/ui/parrot";
-import { ParrotAlbumMenu, parrotCardControls, type ParrotCardPlayer } from "@space/ui/parrot/card-actions";
+import { ParrotAlbumMenu, parrotCardControls, parrotSongMenuItems, type ParrotCardPlayer } from "@space/ui/parrot/card-actions";
 import { ParrotConfirmDialog, ParrotPlaylistArt, ParrotPlaylistTile, useParrotPlaylistEditor } from "@space/ui/parrot/playlists";
 import { ParrotMenu, type ParrotMenuItem } from "@space/ui/parrot/menu";
 import { parrotLibraryToolbarLabels, ParrotLibraryToolbar, useParrotLibraryPrefs, useParrotLibraryShown } from "@space/ui/parrot/library-toolbar";
-import { ParrotKeepButton, ParrotKeepChoiceDialog, ParrotKeptLine, type ParrotKeepState } from "@space/ui/parrot/offline";
+import { ParrotKeepButton, ParrotKeepChoiceDialog, ParrotKeptLine, ParrotKeptMark, type ParrotKeepState } from "@space/ui/parrot/offline";
 import {
   ParrotEditArtistDialog,
   ParrotEditMetadataDialog,
@@ -48,6 +48,7 @@ import {
 } from "@space/ui/parrot/manage";
 import { ParrotNowPlaying, type ParrotLyricsFetchControl, type ParrotNowPlayingTab } from "@space/ui/parrot/screens";
 import { ParrotSearchPalette } from "@space/ui/parrot/search-palette";
+import { useParrotPlaylistTags } from "@space/ui/parrot/playlist-tags";
 import { UnpaidAccessSign } from "./UnpaidAccessSign";
 import { useSearchPaletteShortcut } from "@space/ui";
 import { searchPaletteStrings } from "@space/shared/searchPaletteStrings";
@@ -66,6 +67,11 @@ import {
   parrotEditFields,
   parrotEditTarget,
   parseHistory,
+  parseSavedQueue,
+  queueStorageKey,
+  rememberPosition,
+  rememberQueue,
+  restoreQueue,
   playlistEntries,
   newToUpNext,
   playNext,
@@ -75,6 +81,8 @@ import {
   startQueue,
   type HistoryAlbum,
   type ListeningHistory,
+  type RestoredQueue,
+  type SavedQueue,
   type ParrotManageTarget,
   type ParrotLyrics,
   albumPageRows,
@@ -210,6 +218,12 @@ export default function Library({ t, state, onState }: Props) {
   usePlaybackUploadsLease(playing);
   const [startAt, setStartAt] = useState<{ key: number; ms: number } | null>(null);
   const [history, setHistory] = useState<ListeningHistory>(() => parseHistory(localStorage.getItem(historyStorageKey(userId))));
+  // PAR-HOME-02: the last queue played on this computer, next to the history: Home's "Jump back in" puts it back.
+  const [savedQueue, setSavedQueue] = useState<SavedQueue | null>(() => {
+    const saved = parseSavedQueue(localStorage.getItem(queueStorageKey(userId)));
+    console.info("[parrot-last-queue] loaded", { userId, songs: saved?.songs.length ?? 0, position: saved?.position ?? null, positionMs: saved?.positionMs ?? null });
+    return saved;
+  });
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
@@ -410,6 +424,23 @@ export default function Library({ t, state, onState }: Props) {
       }),
     [userId]
   );
+  const saveQueue = useCallback(
+    (change: (saved: SavedQueue | null) => SavedQueue | null) =>
+      setSavedQueue((current) => {
+        const next = change(current);
+        if (next !== current && next) {
+          localStorage.setItem(queueStorageKey(userId), JSON.stringify(next));
+          console.info("[parrot-last-queue] saved", { songs: next.songs.length, position: next.position, positionMs: next.positionMs, shuffle: next.shuffle, repeat: next.repeat });
+        }
+        return next;
+      }),
+    [userId]
+  );
+  // Every change of the queue (a song starts, Add to queue, shuffle, repeat, a jump) is saved as it stands; a stopped,
+  // empty queue keeps the session saved before, so Home still offers it.
+  useEffect(() => {
+    saveQueue((current) => rememberQueue(current, queue, songId, Date.now()));
+  }, [queue, saveQueue]);
 
   const keptSongs = useMemo(() => new Map((kept?.songs ?? []).map((song) => [song.trackId, song.onDevice])), [kept]);
   const keptEntries = useMemo(() => new Map((kept?.entries ?? []).map((entry) => [`${entry.kind}:${entry.id}`, entry])), [kept]);
@@ -556,15 +587,15 @@ export default function Library({ t, state, onState }: Props) {
   const playlistEditor = useParrotPlaylistEditor<ParrotLibraryTrack>({
     playlists,
     save: async (edits: ParrotPlaylistEdit[]) => {
-      const before = library?.playlists;
+      const before = library ? { playlists: library.playlists, tags: library.tags } : null;
       if (!before) return { ok: false, error: "library not loaded" };
-      setLibrary((current) => current && { ...current, playlists: applyPlaylistEditsLocally(current.playlists, edits, Date.now()) });
+      setLibrary((current) => current && { ...current, ...applyPlaylistEditsLocally({ playlists: current.playlists, tags: current.tags }, edits, Date.now()) });
       const result = await window.parrot.editPlaylists(edits);
       if (result.ok) {
         setLibrary(result.library);
         return { ok: true };
       }
-      setLibrary((current) => current && { ...current, playlists: before });
+      setLibrary((current) => current && { ...current, ...before });
       return result;
     },
     t: (key, vars) => t(key as Parameters<Translate>[0], vars),
@@ -576,33 +607,56 @@ export default function Library({ t, state, onState }: Props) {
     },
   });
   const playlistName = playlistEditor.name;
+  // PAR-PL-06: the tags line, By tag, a playlist's chips; opening a tag (By tag, the palette) shows its playlists.
+  const tagsUi = useParrotPlaylistTags({
+    tags: library?.tags ?? [],
+    playlists,
+    save: playlistEditor.save,
+    t: (key, vars) => t(key as Parameters<Translate>[0], vars),
+    playlistCount: (n) => countText(language, t, "playlist", n),
+    onPlay: (ids) => play(ids.flatMap((id) => tracksById.get(id) ?? []), 0, false),
+    onOpenPlaylists: () => {
+      if (route.kind !== "playlists") open({ kind: "playlists" });
+    },
+    name: playlistName,
+  });
   const like = (track: { id: string }) => playlistEditor.heart(track.id);
   /** "Download everything" (Settings, OFFL-FILE-01) runs in the background: its end shows as a notice. */
   const notifyExport: ExportNotify = ({ key, outcome, title, message }) => notifyJob(key, outcome, title, message);
   useExportNotifications(language, notifyExport);
-  /**
-   * A song row's "Add to queue" (PAR-CARD-02), heart and "Add to playlist", plus edit (PAR-META-16) and delete outside a
-   * playlist (PAR-LIB-03) or remove inside one.
-   */
-  const songActions = (remove?: (track: ParrotLibraryTrack, index: number) => void) => (track: ParrotLibraryTrack, index: number) => (
+  /** A song row's end (PAR-PLAY-14): its offline mark (PAR-OFFL-01) and its heart (PAR-PL-04); the rest is its "…". */
+  const songEnd = (track: ParrotLibraryTrack) => (
     <>
-      <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("card.addToQueue")} title={t("card.addToQueue")} onClick={() => enqueue([track], "end")} data-testid="song-add-to-queue">
-        <ListEnd className="size-4" aria-hidden />
-      </Button>
-      {playlistEditor.songActions(remove)(track, index)}
-      {keepButton("song", track.id, "sm", "song-keep")}
-      {!remove && (
-        <>
-          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("manage.edit")} title={t("manage.edit")} onClick={() => void askEdit({ kind: "track", id: track.id })} data-testid="song-edit">
-            <Pencil className="size-4" aria-hidden />
-          </Button>
-          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("manage.delete")} title={t("manage.delete")} onClick={() => void askDelete({ kind: "track", id: track.id }, track.title)} data-testid="song-delete">
-            <Trash2 className="size-4" aria-hidden />
-          </Button>
-        </>
-      )}
+      <ParrotKeptMark state={keepState("song", track.id)} labels={{ kept: t("song.kept"), keeping: t("song.keeping") }} />
+      {playlistEditor.heart(track.id, { size: "sm", testId: "song-like" })}
     </>
   );
+  /**
+   * A song row's "…" and right-click (PAR-PLAY-14), the shared list: Play next, Add to queue (PAR-CARD-02), Add to
+   * playlist, Go to album, Go to artist (PAR-NAV-05), Keep offline (PAR-OFFL-01), Edit details (PAR-META-16), then
+   * Delete from library (PAR-LIB-03) or, in a playlist, Remove from this playlist (PAR-PL-02).
+   */
+  const songMenu =
+    (context: ParrotSongMenuContext, remove?: (track: ParrotLibraryTrack, index: number) => void) =>
+    (track: ParrotLibraryTrack, index: number): ParrotMenuItem[] => {
+      const entry = keptEntry("song", track.id);
+      // A song a kept album or playlist holds: kept with it, not on its own (PAR-OFFL-01).
+      const held = !entry && keptSongs.has(track.id);
+      return parrotSongMenuItems(
+        parrotSongActionList(t, track, context, {
+          onPlayNext: () => enqueue([track], "next"),
+          onAddToQueue: () => enqueue([track], "end"),
+          onAddToPlaylist: () => playlistEditor.addTo([track]),
+          onGoToAlbum: (id) => open({ kind: "album", id }),
+          onGoToArtist: (id) => open({ kind: "artist", id }),
+          keep: { label: held ? t("kept.held") : entry ? t("kept.remove") : t("kept.keep"), held, onToggle: () => void toggleKeep("song", track.id) },
+          onEdit: () => void askEdit({ kind: "track", id: track.id }),
+          onDelete: () => void askDelete({ kind: "track", id: track.id }, track.title),
+          onRemoveFromPlaylist: remove ? () => remove(track, index) : undefined,
+        }),
+        Boolean(entry) || held
+      );
+    };
   /** Counts what the delete would remove, then asks (PAR-LIB-03). */
   const askDelete = async (target: ParrotManageTarget, title: string) => {
     const preview = await window.parrot.previewDelete(target);
@@ -738,6 +792,15 @@ export default function Library({ t, state, onState }: Props) {
     const first = currentEntry(next);
     setStartAt(start.startMs > 0 && first ? { key: first.key, ms: start.startMs } : null);
   };
+  /** "Jump back in"'s Resume (PAR-HOME-01): the last queue back as it was, its song from where it stopped. */
+  const resumeQueue = (restored: RestoredQueue<ParrotLibraryTrack>) => {
+    // The entries get keys after the ones already used, so the player sees a new song to load.
+    const rekeyed = restoreQueue(savedQueue, tracks, queue.nextKey) ?? restored;
+    const first = currentEntry(rekeyed.queue);
+    console.info("[parrot-last-queue] resume", { songs: rekeyed.queue.entries.length, position: rekeyed.queue.position, trackId: rekeyed.track.id, startMs: rekeyed.startMs, shuffle: rekeyed.queue.shuffle, repeat: rekeyed.queue.repeat });
+    setQueue(rekeyed.queue);
+    setStartAt(rekeyed.startMs > 0 && first ? { key: first.key, ms: rekeyed.startMs } : null);
+  };
   /**
    * Play next ("next") or Add to queue ("end"): a song is in Up next at most once (PAR-CARD-02), so the songs already
    * playing or up next are left out, and when none is left the usual short notice says so.
@@ -785,6 +848,7 @@ export default function Library({ t, state, onState }: Props) {
     pause: (title: string) => t("library.pauseSong", { title }),
     missing: t("library.missingTrack"),
     unidentified: t("library.unidentified"),
+    more: (title: string) => t("song.more", { title }),
   };
 
   const playlistTiles = (list = playlists) => (
@@ -798,6 +862,7 @@ export default function Library({ t, state, onState }: Props) {
             name={playlistName(playlist)}
             liked={isLikedPlaylist(playlist.id)}
             detail={countText(language, t, "song", songs.length)}
+            tags={tagsUi.stamps(playlist.id)}
             onOpen={() => open({ kind: "playlist", id: playlist.id })}
             unavailable={reach ? !reach.playlist(songs.map((song) => song.id)) : false}
             controls={songs.length > 0 ? playlistControls(playlist) : undefined}
@@ -898,7 +963,8 @@ export default function Library({ t, state, onState }: Props) {
               labels={songLabels}
               onPlay={(i) => play(shown.shownSongs, i)}
               onToggle={() => toggleRef.current?.()}
-              actions={songActions()}
+              actions={songEnd}
+              menu={songMenu({ kind: "list" })}
               unavailable={songAway}
               links={nameLinks}
             />
@@ -966,6 +1032,8 @@ export default function Library({ t, state, onState }: Props) {
           onOpenAlbum={(id) => open({ kind: "album", id })}
           onOpenArtist={(id) => open({ kind: "artist", id })}
           onPlayAlbum={playAlbum}
+          savedQueue={savedQueue}
+          onResumeQueue={resumeQueue}
           albumControls={albumControls}
           artistControls={artistControls}
           albumImporting={albumImporting}
@@ -1129,7 +1197,8 @@ export default function Library({ t, state, onState }: Props) {
               labels={songLabels}
               onPlay={(i) => play(songs, i)}
               onToggle={() => toggleRef.current?.()}
-              actions={songActions()}
+              actions={songEnd}
+              menu={songMenu({ kind: "album", albumId: route.id })}
               unavailable={songAway}
               links={nameLinks}
             />
@@ -1188,7 +1257,15 @@ export default function Library({ t, state, onState }: Props) {
               {t("playlists.empty")}
             </p>
           )}
-          {playlistTiles()}
+          {tagsUi.bar}
+          {tagsUi.mode === "all" ? (
+            <>
+              {tagsUi.noMatch(tagsUi.shown(playlists).length)}
+              {playlistTiles(tagsUi.shown(playlists))}
+            </>
+          ) : (
+            tagsUi.byTag
+          )}
         </section>
       );
     }
@@ -1213,6 +1290,7 @@ export default function Library({ t, state, onState }: Props) {
             kicker={t("playlists.kicker")}
             title={playlistName(playlist)}
             titleTestId="playlist-title"
+            underTitle={tagsUi.pageChips(playlist)}
             detail={
               <>
                 {liked ? `${t("playlists.likedBody")} · ${countText(language, t, "song", songs.length)}` : countText(language, t, "song", songs.length)}
@@ -1244,7 +1322,8 @@ export default function Library({ t, state, onState }: Props) {
               labels={songLabels}
               onPlay={(i) => play(songs, i)}
               onToggle={() => toggleRef.current?.()}
-              actions={songActions((track, index) => playlistEditor.removeSong(playlist, track.id, entries[index]?.position ?? index))}
+              actions={songEnd}
+              menu={songMenu({ kind: "playlist" }, (track, index) => playlistEditor.removeSong(playlist, track.id, entries[index]?.position ?? index))}
               testId="playlist-tracks"
               unavailable={songAway}
               links={nameLinks}
@@ -1391,7 +1470,10 @@ export default function Library({ t, state, onState }: Props) {
         onQueue={setQueue}
         onPlaying={setPlaying}
         startAt={startAt}
-        onPosition={(track, ms) => saveHistory((current) => recordPosition(current, track, ms))}
+        onPosition={(track, ms) => {
+          saveHistory((current) => recordPosition(current, track, ms));
+          saveQueue((current) => rememberPosition(current, track.id, ms, Date.now()));
+        }}
         // The lyrics (and the lyrics editor's taps, PAR-LYR-10) follow the exact time; elsewhere whole seconds are enough
         // (Home's "Resume 1:18", PAR-HOME-01), and Home redraws once a second rather than at every tick.
         onClock={route.kind === "nowPlaying" || ownLyrics.editing ? clock.write : (ms) => clock.write(ms - (ms % 1000))}
@@ -1446,6 +1528,8 @@ export default function Library({ t, state, onState }: Props) {
         albums={albums}
         songs={() => tracks}
         playlists={playlists.map((playlist) => ({ id: playlist.id, name: playlistName(playlist) }))}
+        tags={(library?.tags ?? []).map((tag) => ({ id: tag.id, name: tag.name, detail: countText(language, t, "playlist", tag.playlistIds.length) }))}
+        onOpenTag={tagsUi.openTag}
         language={language}
         onOpenArtist={(id) => open({ kind: "artist", id })}
         onOpenAlbum={(id) => open({ kind: "album", id })}
@@ -1463,6 +1547,7 @@ export default function Library({ t, state, onState }: Props) {
         }}
       />
       {playlistEditor.dialogs}
+      {tagsUi.dialogs}
       <ParrotConfirmDialog
         open={removing !== null}
         onOpenChange={(next) => !next && setRemoving(null)}

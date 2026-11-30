@@ -31,6 +31,6 @@
   "devDependencies": {
     "@space/desktop-platform-linux": "workspace:*",
     "@space/media-deps": "workspace:*",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }

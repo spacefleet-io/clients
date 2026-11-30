@@ -22,7 +22,7 @@ type LanguageStrings = {
   hint: string;
   badger: { placeholder: string; matchedVia: string };
   parrot: { placeholder: string; matchedVia: string };
-  kinds: { movie: string; tv: string; artist: string; album: string; song: string; playlist: string };
+  kinds: { movie: string; tv: string; artist: string; album: string; song: string; playlist: string; tag: string };
 };
 
 const STRINGS: Record<ClientUiLanguage, LanguageStrings> = {
@@ -31,40 +31,40 @@ const STRINGS: Record<ClientUiLanguage, LanguageStrings> = {
     empty: "Nothing matches.",
     hint: "Type to search. ↑ ↓ to move, Enter to open, Esc to close.",
     badger: { placeholder: "Search titles and people", matchedVia: "With" },
-    parrot: { placeholder: "Search artists, albums, songs and playlists", matchedVia: "By" },
-    kinds: { movie: "Movie", tv: "TV show", artist: "Artist", album: "Album", song: "Song", playlist: "Playlist" },
+    parrot: { placeholder: "Search artists, albums, songs, playlists and tags", matchedVia: "By" },
+    kinds: { movie: "Movie", tv: "TV show", artist: "Artist", album: "Album", song: "Song", playlist: "Playlist", tag: "Tag" },
   },
   fr: {
     title: "Rechercher",
     empty: "Aucun résultat.",
     hint: "Tapez pour chercher. ↑ ↓ pour vous déplacer, Entrée pour ouvrir, Échap pour fermer.",
     badger: { placeholder: "Chercher des titres et des personnes", matchedVia: "Avec" },
-    parrot: { placeholder: "Chercher des artistes, albums, morceaux et playlists", matchedVia: "Par" },
-    kinds: { movie: "Film", tv: "Série", artist: "Artiste", album: "Album", song: "Morceau", playlist: "Playlist" },
+    parrot: { placeholder: "Chercher des artistes, albums, morceaux, playlists et tags", matchedVia: "Par" },
+    kinds: { movie: "Film", tv: "Série", artist: "Artiste", album: "Album", song: "Morceau", playlist: "Playlist", tag: "Tag" },
   },
   nl: {
     title: "Zoeken",
     empty: "Niets gevonden.",
     hint: "Typ om te zoeken. ↑ ↓ om te bewegen, Enter om te openen, Esc om te sluiten.",
     badger: { placeholder: "Zoek titels en personen", matchedVia: "Met" },
-    parrot: { placeholder: "Zoek artiesten, albums, nummers en afspeellijsten", matchedVia: "Door" },
-    kinds: { movie: "Film", tv: "Serie", artist: "Artiest", album: "Album", song: "Nummer", playlist: "Afspeellijst" },
+    parrot: { placeholder: "Zoek artiesten, albums, nummers, afspeellijsten en tags", matchedVia: "Door" },
+    kinds: { movie: "Film", tv: "Serie", artist: "Artiest", album: "Album", song: "Nummer", playlist: "Afspeellijst", tag: "Tag" },
   },
   de: {
     title: "Suchen",
     empty: "Nichts gefunden.",
     hint: "Tippen zum Suchen. ↑ ↓ zum Bewegen, Enter zum Öffnen, Esc zum Schließen.",
     badger: { placeholder: "Titel und Personen suchen", matchedVia: "Mit" },
-    parrot: { placeholder: "Künstler, Alben, Songs und Playlists suchen", matchedVia: "Von" },
-    kinds: { movie: "Film", tv: "Serie", artist: "Künstler", album: "Album", song: "Song", playlist: "Playlist" },
+    parrot: { placeholder: "Künstler, Alben, Songs, Playlists und Tags suchen", matchedVia: "Von" },
+    kinds: { movie: "Film", tv: "Serie", artist: "Künstler", album: "Album", song: "Song", playlist: "Playlist", tag: "Tag" },
   },
   es: {
     title: "Buscar",
     empty: "No hay resultados.",
     hint: "Escribe para buscar. ↑ ↓ para moverte, Intro para abrir, Esc para cerrar.",
     badger: { placeholder: "Buscar títulos y personas", matchedVia: "Con" },
-    parrot: { placeholder: "Buscar artistas, álbumes, canciones y playlists", matchedVia: "De" },
-    kinds: { movie: "Película", tv: "Serie", artist: "Artista", album: "Álbum", song: "Canción", playlist: "Playlist" },
+    parrot: { placeholder: "Buscar artistas, álbumes, canciones, playlists y etiquetas", matchedVia: "De" },
+    kinds: { movie: "Película", tv: "Serie", artist: "Artista", album: "Álbum", song: "Canción", playlist: "Playlist", tag: "Etiqueta" },
   },
 };
 
@@ -98,7 +98,7 @@ export type PhoneSearchStrings = {
 type PhoneProductStrings<G extends string> = { placeholder: string; groups: Record<G, string> };
 type PhoneLanguageStrings = Omit<PhoneSearchStrings, "button" | "empty" | "placeholder" | "groups"> & {
   badger: PhoneProductStrings<"shows" | "movies" | "episodes">;
-  parrot: PhoneProductStrings<"artists" | "albums" | "songs">;
+  parrot: PhoneProductStrings<"artists" | "albums" | "songs" | "tags">;
 };
 
 const PHONE_STRINGS: Record<ClientUiLanguage, PhoneLanguageStrings> = {
@@ -108,7 +108,7 @@ const PHONE_STRINGS: Record<ClientUiLanguage, PhoneLanguageStrings> = {
     clear: "Clear",
     more: "{{count}} more",
     badger: { placeholder: "Shows, movies, episodes", groups: { shows: "TV shows", movies: "Movies", episodes: "Episodes" } },
-    parrot: { placeholder: "Artists, albums, songs", groups: { artists: "Artists", albums: "Albums", songs: "Songs" } },
+    parrot: { placeholder: "Artists, albums, songs, tags", groups: { artists: "Artists", albums: "Albums", songs: "Songs", tags: "Tags" } },
   },
   fr: {
     hint: "Les résultats s'affichent pendant la frappe, dans toute votre bibliothèque.",
@@ -116,7 +116,7 @@ const PHONE_STRINGS: Record<ClientUiLanguage, PhoneLanguageStrings> = {
     clear: "Effacer",
     more: "{{count}} autres",
     badger: { placeholder: "Séries, films, épisodes", groups: { shows: "Séries TV", movies: "Films", episodes: "Épisodes" } },
-    parrot: { placeholder: "Artistes, albums, titres", groups: { artists: "Artistes", albums: "Albums", songs: "Titres" } },
+    parrot: { placeholder: "Artistes, albums, titres, tags", groups: { artists: "Artistes", albums: "Albums", songs: "Titres", tags: "Tags" } },
   },
   nl: {
     hint: "Resultaten verschijnen terwijl je typt, uit je hele bibliotheek.",
@@ -124,7 +124,7 @@ const PHONE_STRINGS: Record<ClientUiLanguage, PhoneLanguageStrings> = {
     clear: "Wissen",
     more: "nog {{count}}",
     badger: { placeholder: "Series, films, afleveringen", groups: { shows: "Series", movies: "Films", episodes: "Afleveringen" } },
-    parrot: { placeholder: "Artiesten, albums, nummers", groups: { artists: "Artiesten", albums: "Albums", songs: "Nummers" } },
+    parrot: { placeholder: "Artiesten, albums, nummers, tags", groups: { artists: "Artiesten", albums: "Albums", songs: "Nummers", tags: "Tags" } },
   },
   de: {
     hint: "Ergebnisse erscheinen beim Tippen, aus deiner ganzen Bibliothek.",
@@ -132,7 +132,7 @@ const PHONE_STRINGS: Record<ClientUiLanguage, PhoneLanguageStrings> = {
     clear: "Löschen",
     more: "{{count}} weitere",
     badger: { placeholder: "Serien, Filme, Folgen", groups: { shows: "Serien", movies: "Filme", episodes: "Folgen" } },
-    parrot: { placeholder: "Künstler, Alben, Titel", groups: { artists: "Künstler", albums: "Alben", songs: "Titel" } },
+    parrot: { placeholder: "Künstler, Alben, Titel, Tags", groups: { artists: "Künstler", albums: "Alben", songs: "Titel", tags: "Tags" } },
   },
   es: {
     hint: "Los resultados aparecen mientras escribes, de toda tu biblioteca.",
@@ -140,7 +140,7 @@ const PHONE_STRINGS: Record<ClientUiLanguage, PhoneLanguageStrings> = {
     clear: "Borrar",
     more: "{{count}} más",
     badger: { placeholder: "Series, películas, episodios", groups: { shows: "Series", movies: "Películas", episodes: "Episodios" } },
-    parrot: { placeholder: "Artistas, álbumes, canciones", groups: { artists: "Artistas", albums: "Álbumes", songs: "Canciones" } },
+    parrot: { placeholder: "Artistas, álbumes, canciones, etiquetas", groups: { artists: "Artistas", albums: "Álbumes", songs: "Canciones", tags: "Etiquetas" } },
   },
 };
 

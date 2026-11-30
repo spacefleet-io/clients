@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./art": "./src/art.ts",
+    "./seekScrub": "./src/seekScrub.ts",
     "./gapless": "./src/gapless.ts",
     "./limiter": "./src/limiter.ts",
     "./shell-strings": "./src/shellStrings.ts",

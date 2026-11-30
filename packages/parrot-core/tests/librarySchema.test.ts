@@ -1,12 +1,14 @@
 /**
  * testLog: a Parrot build opening a library file saved at a schema newer than it knows latches the shared update
  * screen (reason `library_schema`) before the error propagates; a known schema latches nothing. Opening keeps a library
- * at schema 10; only a change storing a song in parts takes it to schema 11 (API-VER-01).
+ * at schema 10; only a change storing a song in parts takes it to schema 11, and only a change using tags to 12 (API-VER-01).
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   createParrotOp,
   PARROT_LIBRARY_SCHEMA_VERSION,
+  PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION,
+  PARROT_LIBRARY_TAGS_SCHEMA_VERSION,
   PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION,
   ParrotLibraryTooNewError,
 } from "@space/parrot-library-db-definition";
@@ -64,7 +66,25 @@ describe("parrotLibraryStatementsForOps", () => {
     const forSplit = parrotLibraryStatementsForOps(PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION, [whole, split]);
     console.log(T, "whole", forWhole, "split", forSplit);
     expect(forWhole).toEqual([]);
-    expect(forSplit.at(-1)).toBe(`PRAGMA user_version = ${PARROT_LIBRARY_SCHEMA_VERSION}`);
+    expect(forSplit.at(-1)).toBe(`PRAGMA user_version = ${PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION}`);
+    expect(parrotLibraryStatementsForOps(PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION, [split])).toEqual([]);
     expect(parrotLibraryStatementsForOps(PARROT_LIBRARY_SCHEMA_VERSION, [split])).toEqual([]);
+  });
+
+  it("@req PAR-PL-06 only a change using tags takes a schema-10 or 11 library to schema 12", () => {
+    const playlist = createParrotOp("playlist.upsert", { id: "p", name: "Gym", createdAt: 1, updatedAt: 1 }, meta);
+    const tag = createParrotOp("tag.upsert", { id: "t", name: "workout", pinned: false, usedAt: 1, createdAt: 1, updatedAt: 1 }, meta);
+    const carry = createParrotOp("playlist_tags.set", { playlistId: "p", tagIds: ["t"] }, meta);
+    const drop = createParrotOp("tag.delete", { id: "t" }, meta);
+    expect(parrotLibraryStatementsForOps(PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION, [playlist])).toEqual([]);
+    for (const ops of [[playlist, tag], [carry], [drop]]) {
+      const from10 = parrotLibraryStatementsForOps(PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION, ops);
+      const from11 = parrotLibraryStatementsForOps(PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION, ops);
+      console.log(T, "tags", ops.map((op) => op.type), from10.length, from11.length);
+      expect(from10.at(-1)).toBe(`PRAGMA user_version = ${PARROT_LIBRARY_TAGS_SCHEMA_VERSION}`);
+      expect(from11.at(-1)).toBe(`PRAGMA user_version = ${PARROT_LIBRARY_TAGS_SCHEMA_VERSION}`);
+      expect(from10.length).toBeGreaterThan(from11.length);
+      expect(parrotLibraryStatementsForOps(PARROT_LIBRARY_TAGS_SCHEMA_VERSION, ops)).toEqual([]);
+    }
   });
 });

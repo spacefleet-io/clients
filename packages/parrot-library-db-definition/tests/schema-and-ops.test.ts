@@ -12,6 +12,8 @@ import {
   buildParrotOpStatements,
   createParrotOp,
   PARROT_LIBRARY_SCHEMA_VERSION,
+  PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION,
+  PARROT_LIBRARY_TAGS_SCHEMA_VERSION,
   PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION,
   isSplitTrackFile,
   parrotLibraryMigrationStatements,
@@ -457,5 +459,58 @@ describe("parrot library ops", () => {
     expect(atEleven.query("SELECT header_bytes, source_size_bytes, tags_object_key FROM track_files").all()).toEqual([
       { header_bytes: 56_022, source_size_bytes: 8_793_338, tags_object_key: "media/p1/nook-tags" },
     ]);
+  });
+});
+
+describe("playlist tags", () => {
+  const tagRow = { id: "tag-1", name: "workout", pinned: false, usedAt: 5, createdAt: 1, updatedAt: 1 };
+  const migrate = (db: Database, from: number, to: number) =>
+    db.transaction(() => {
+      for (const sql of parrotLibraryMigrationStatements(from, to)) db.run(sql);
+    })();
+  const rows = (db: Database, sql: string) => db.query(sql).all();
+
+  // @req PAR-PL-06 @req LIB-FMT-02: a schema-10 or schema-11 library with playlists reaches 12 (and its tag tables)
+  // keeping every playlist row, and opening alone never takes it past where it was (API-VER-01).
+  it("@req PAR-PL-06 takes a schema-10 or 11 library with playlists to 12 keeping its rows", () => {
+    for (const from of [PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION, PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION]) {
+      const db = openLibrary(from);
+      apply(db, createParrotOp("playlist.upsert", { id: "pl-1", name: "Gym", createdAt: 1, updatedAt: 1 }, meta));
+      apply(db, createParrotOp("playlist_tracks.set", { playlistId: "pl-1", trackIds: ["t1", "t2"] }, meta));
+      expect(parrotLibraryMigrationStatements(from)).toEqual([]);
+      expect(rows(db, "SELECT name FROM sqlite_master WHERE name = 'tags'")).toEqual([]);
+      migrate(db, from, PARROT_LIBRARY_TAGS_SCHEMA_VERSION);
+      console.log("[PARROT-LIB-DB-001] tags upgrade", from, "->", userVersion(db));
+      expect(userVersion(db)).toBe(PARROT_LIBRARY_TAGS_SCHEMA_VERSION);
+      expect(rows(db, "SELECT id, name FROM playlists")).toEqual([{ id: "pl-1", name: "Gym" }]);
+      expect(count(db, "playlist_tracks")).toBe(2);
+      expect(count(db, "tags")).toBe(0);
+      expect(count(db, "playlist_tags")).toBe(0);
+    }
+  });
+
+  it("@req PAR-PL-06 upserts a tag, sets a playlist's tags deduped, and deletes a tag with its carriers", () => {
+    const db = openLibrary(PARROT_LIBRARY_TAGS_SCHEMA_VERSION);
+    apply(db, createParrotOp("tag.upsert", tagRow, meta));
+    apply(db, createParrotOp("tag.upsert", { ...tagRow, name: "Workout", pinned: true, usedAt: 9, updatedAt: 2 }, meta));
+    apply(db, createParrotOp("tag.upsert", { ...tagRow, id: "tag-2", name: "chill", usedAt: null }, meta));
+    expect(rows(db, "SELECT id, name, pinned, used_at AS usedAt, created_at AS createdAt FROM tags ORDER BY id")).toEqual([
+      { id: "tag-1", name: "Workout", pinned: 1, usedAt: 9, createdAt: 1 },
+      { id: "tag-2", name: "chill", pinned: 0, usedAt: null, createdAt: 1 },
+    ]);
+    apply(db, createParrotOp("playlist_tags.set", { playlistId: "pl-1", tagIds: ["tag-1", "tag-2", "tag-1"] }, meta));
+    apply(db, createParrotOp("playlist_tags.set", { playlistId: "pl-2", tagIds: ["tag-1"] }, meta));
+    expect(count(db, "playlist_tags")).toBe(3);
+    apply(db, createParrotOp("playlist_tags.set", { playlistId: "pl-1", tagIds: ["tag-2"] }, meta));
+    expect(rows(db, "SELECT playlist_id AS p, tag_id AS t FROM playlist_tags ORDER BY p, t")).toEqual([
+      { p: "pl-1", t: "tag-2" },
+      { p: "pl-2", t: "tag-1" },
+    ]);
+    apply(db, createParrotOp("tag.delete", { id: "tag-1" }, meta));
+    console.log("[PARROT-LIB-DB-001] after tag.delete", rows(db, "SELECT * FROM playlist_tags"));
+    expect(rows(db, "SELECT id FROM tags")).toEqual([{ id: "tag-2" }]);
+    expect(rows(db, "SELECT playlist_id AS p, tag_id AS t FROM playlist_tags")).toEqual([{ p: "pl-1", t: "tag-2" }]);
+    apply(db, createParrotOp("playlist_tags.set", { playlistId: "pl-1", tagIds: [] }, meta));
+    expect(count(db, "playlist_tags")).toBe(0);
   });
 });
