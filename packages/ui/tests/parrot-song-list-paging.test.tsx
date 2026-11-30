@@ -83,7 +83,7 @@ describe("[parrot] song list on a big library (#3350 C4)", () => {
     const playlists = [{ id: PARROT_LIKED_PLAYLIST_ID, name: "", trackIds: liked, trackCount: liked.length, createdAt: 0, updatedAt: 0 }];
     function Hearts() {
       const editor = useParrotPlaylistEditor({ playlists, save: async () => ({ ok: true }), t: (key) => key, detail: () => "", notify: () => undefined });
-      return <ParrotSongList tracks={all} labels={labels} playingId={undefined} playing={false} showAlbum={false} onPlay={() => undefined} onToggle={() => undefined} actions={editor.songActions()} />;
+      return <ParrotSongList tracks={all} labels={labels} playingId={undefined} playing={false} showAlbum={false} onPlay={() => undefined} onToggle={() => undefined} actions={(track) => editor.heart(track.id, { size: "sm", testId: "song-like" })} />;
     }
     const started = performance.now();
     act(() => root.render(<Hearts />));

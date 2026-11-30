@@ -9,13 +9,24 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   countParrotLibraryFilters,
+  formatParrotSongFieldValue,
+  nextParrotSongPrefs,
   parrotLibraryDecadeOptions,
   parrotLibraryGenreOptions,
+  parrotSongFieldBounds,
+  parrotSongOrderLabelKeys,
+  parrotSongRange,
+  parrotSongSortArrow,
+  parrotSongSortMark,
   parseParrotLibraryPrefs,
+  parseParrotSongFieldValue,
   PARROT_LIBRARY_FILTERS,
   PARROT_LIBRARY_PREFS_STORAGE_KEY,
   PARROT_LIBRARY_SORTS,
   PARROT_LIBRARY_TABS,
+  PARROT_SONG_DEFAULT_COLUMNS,
+  PARROT_SONG_FIELD_LABEL_KEYS,
+  PARROT_SONG_RANGE_FIELDS,
   shownParrotAlbums,
   shownParrotArtists,
   shownParrotSongs,
@@ -29,8 +40,12 @@ import {
   type ParrotLibrarySort,
   type ParrotLibraryTab,
   type ParrotLibraryTabPrefs,
+  type ParrotSongFieldId,
+  type ParrotSongOrder,
+  type ParrotSongRange,
 } from "@space/parrot-core";
 import type { ParrotShellKey } from "@space/parrot-core/shell-strings";
+import { Input } from "../input";
 import {
   LibraryFilterButton,
   LibraryModal,
@@ -42,6 +57,7 @@ import {
   LibrarySortButton,
   type LibraryCount,
 } from "../library-row";
+import type { ParrotSongColumnsControl } from "./library";
 
 // Every user of the picks reads the same value: Home's "Recently added" "See all" (PAR-HOME-01) picks "Recently
 // added" for the library's Albums tab, which is another component.
@@ -69,7 +85,7 @@ const subscribePrefs = (listener: () => void) => {
 };
 const writeTabPrefs = <T extends ParrotLibraryTab>(tab: T, next: ParrotLibraryTabPrefs<T>) => {
   const raw = JSON.stringify({ ...readPrefs(), [tab]: next });
-  console.info("[parrot-library] picks", JSON.stringify({ tab, sort: next.sort, filters: next.filters }));
+  console.info("[parrot-library] picks", JSON.stringify({ tab, sort: next.sort, order: next.order, columns: next.columns, filters: next.filters }));
   if (globalThis.localStorage) globalThis.localStorage.setItem(PARROT_LIBRARY_PREFS_STORAGE_KEY, raw);
   else prefsWithoutStorage = raw;
   for (const listener of prefsListeners) listener();
@@ -110,6 +126,11 @@ export function useParrotLibraryShown<A extends ParrotLibraryAlbumFacts, R exten
   const shownSongs = useMemo(() => (tab === "songs" ? shownParrotSongs(songs, prefs.songs, context) : []), [tab, songs, prefs.songs, context]);
   const genres = useMemo(() => parrotLibraryGenreOptions(tab, context), [tab, context]);
   const decades = useMemo(() => parrotLibraryDecadeOptions(tab, context), [tab, context]);
+  // Each number field's lowest and highest value in the library: the range filters' hints (PAR-LIB-08).
+  const rangeBounds = useMemo(
+    () => (tab === "songs" ? Object.fromEntries(PARROT_SONG_RANGE_FIELDS.map((field) => [field, parrotSongFieldBounds(songs, field)])) : {}) as ParrotSongRangeBounds,
+    [tab, songs]
+  );
   return {
     prefs: tabPrefs,
     setPrefs: (next: ParrotLibraryTabPrefs) => setPrefs(tab, next as never),
@@ -120,8 +141,28 @@ export function useParrotLibraryShown<A extends ParrotLibraryAlbumFacts, R exten
     shownCount: tab === "albums" ? shownAlbums.length : tab === "artists" ? shownArtists.length : shownSongs.length,
     genres,
     decades,
+    rangeBounds,
   };
 }
+
+/** Each number field's lowest and highest value in the library; null or absent: no song has one. */
+export type ParrotSongRangeBounds = Partial<Record<ParrotSongFieldId, { min: number; max: number } | null>>;
+
+/**
+ * What the Songs list's sortable, chosen columns need (PAR-LIB-08) from the Songs tab's picks: the columns shown, the
+ * arrow, a click on a column's name (ascending, descending, then the default order) and the ⚙ chooser's pick, both
+ * kept with the tab's other picks.
+ */
+export const parrotSongColumnsControl = (prefs: ParrotLibraryTabPrefs, setPrefs: (next: ParrotLibraryTabPrefs) => void, labels: ParrotLibraryToolbarLabels): ParrotSongColumnsControl => {
+  const songs = prefs as ParrotLibraryTabPrefs<"songs">;
+  return {
+    shown: songs.columns ?? PARROT_SONG_DEFAULT_COLUMNS,
+    sorted: parrotSongSortArrow(songs),
+    onSort: (field) => setPrefs(nextParrotSongPrefs(songs, field)),
+    onChange: (columns) => setPrefs({ ...songs, columns }),
+    labels: { year: labels.year, chooseColumns: labels.chooseColumns, done: labels.done, close: labels.close, sortedAsc: labels.columnSortedAsc, sortedDesc: labels.columnSortedDesc },
+  };
+};
 
 /** Every sort's name, shared by the tabs that offer it ("Title" on Albums and Songs). */
 export type ParrotLibrarySortLabels = Record<ParrotLibrarySort, string>;
@@ -152,6 +193,20 @@ export type ParrotLibraryToolbarLabels = {
   done: string;
   /** The panels' corner close button, for assistive tech. */
   close: string;
+  /** Songs' fields by name: the range filters' headings (PAR-LIB-08). */
+  fields: Record<ParrotSongFieldId, string>;
+  /** The Sort panel's extra line for a column order it has no name for: "Title (Z–A)", "BPM (highest first)". */
+  songOrder: (order: ParrotSongOrder) => string;
+  /** A range filter's two boxes. */
+  rangeFrom: string;
+  rangeTo: string;
+  /** The Songs list's Year column heading. */
+  year: string;
+  /** The ⚙ button's name and its panel's title. */
+  chooseColumns: string;
+  /** A sorted column's name for screen readers. */
+  columnSortedAsc: (column: string) => string;
+  columnSortedDesc: (column: string) => string;
 };
 
 /** The row's words from the shell's shared words (`@space/parrot-core/shell-strings`), in the app's language. */
@@ -193,6 +248,17 @@ export const parrotLibraryToolbarLabels = (t: (key: ParrotShellKey, vars?: Recor
     apply: t("library.filterApply"),
     done: t("library.sortDone"),
     close: t("library.close"),
+    fields: Object.fromEntries(Object.entries(PARROT_SONG_FIELD_LABEL_KEYS).map(([field, key]) => [field, t(key)])) as Record<ParrotSongFieldId, string>,
+    songOrder: (order) => {
+      const { key, fieldKey } = parrotSongOrderLabelKeys(order);
+      return t(key, { sort: t(fieldKey) });
+    },
+    rangeFrom: t("library.rangeFrom"),
+    rangeTo: t("library.rangeTo"),
+    year: t("library.year"),
+    chooseColumns: t("library.chooseColumns"),
+    columnSortedAsc: (column) => t("library.columnSortedAsc", { column }),
+    columnSortedDesc: (column) => t("library.columnSortedDesc", { column }),
   };
 };
 
@@ -205,6 +271,8 @@ export type ParrotLibraryToolbarProps = {
   /** What the Genre and Decade filters offer on this tab; a filter with nothing to offer is left out unless it is on. */
   genres: string[];
   decades: number[];
+  /** Songs: each number field's lowest and highest value (`useParrotLibraryShown`), so its range filter shows (PAR-LIB-08). */
+  rangeBounds?: ParrotSongRangeBounds;
   labels: ParrotLibraryToolbarLabels;
   /**
    * Where the row pins, against the top of its scroller's content: the height covered by the app's top bar (64 when
@@ -219,17 +287,33 @@ export type ParrotLibraryToolbarProps = {
 type ParrotFlagFilter = "liked" | "lyrics" | "lossless";
 const isFlag = (kind: ParrotLibraryFilterKind): kind is ParrotFlagFilter => kind === "liked" || kind === "lyrics" || kind === "lossless";
 
+/** A range filter's two boxes as the user typed them, kept apart from the draft so a half-typed "3:" stays. */
+type ParrotRangeText = Partial<Record<ParrotSongFieldId, { min: string; max: string }>>;
+const rangeTextOf = (ranges: ParrotLibraryFilters["ranges"]): ParrotRangeText =>
+  Object.fromEntries(
+    Object.entries(ranges ?? {}).map(([field, range]) => {
+      const id = field as ParrotSongFieldId;
+      const end = (value: number | undefined) => (value === undefined ? "" : formatParrotSongFieldValue(id, value));
+      return [id, { min: end(range?.min), max: end(range?.max) }];
+    })
+  );
+
 /** The Library page's pinned row (PAR-LIB-06). */
-export function ParrotLibraryToolbar({ tab, onTab, counts, prefs, onPrefs, genres, decades, labels, pinTop, className }: ParrotLibraryToolbarProps) {
+export function ParrotLibraryToolbar({ tab, onTab, counts, prefs, onPrefs, genres, decades, rangeBounds, labels, pinTop, className }: ParrotLibraryToolbarProps) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
+  // The range boxes' text (PAR-LIB-08): read into the filters' ranges when Apply keeps the draft.
+  const [rangeText, setRangeText] = useState<ParrotRangeText>({});
   // The panel edits a draft: Apply keeps it, Reset empties it, closing the panel drops it (as in Badger).
   const [draft, setDraft] = useState<ParrotLibraryFilters>({});
   const { filters } = prefs;
   const active = countParrotLibraryFilters(filters);
   const setFilters = (next: ParrotLibraryFilters) => onPrefs({ ...prefs, filters: next });
   const openFilters = (open: boolean) => {
-    if (open) setDraft(filters);
+    if (open) {
+      setDraft(filters);
+      setRangeText(rangeTextOf(filters.ranges));
+    }
     console.info("[parrot-library] filter panel", open ? "open" : "closed", JSON.stringify({ tab, filters }));
     setFilterOpen(open);
   };
@@ -247,8 +331,27 @@ export function ParrotLibraryToolbar({ tab, onTab, counts, prefs, onPrefs, genre
   const decadeOptions = draft.decade !== undefined && !decades.includes(draft.decade) ? [draft.decade, ...decades] : decades;
   const flags = kinds.filter(isFlag);
   // With no flag and no pick list to show (Artists in a library without genre tags), the panel would open empty.
-  const offersFilters = flags.length > 0 || active > 0 || (kinds.includes("genre") && genres.length > 0) || (kinds.includes("decade") && decades.length > 0);
+  // Songs: a range filter for each number field some song has a value for, or that is on (PAR-LIB-08).
+  const rangeFields = tab === "songs" ? PARROT_SONG_RANGE_FIELDS.filter((field) => rangeBounds?.[field] || filters.ranges?.[field]) : [];
+  const typed = (field: ParrotSongFieldId, end: "min" | "max") => parseParrotSongFieldValue(field, rangeText[field]?.[end] ?? "");
+  const rangeInvalid = rangeFields.some((field) => typed(field, "min") === null || typed(field, "max") === null);
+  const draftRanges = () => {
+    const ranges: Partial<Record<ParrotSongFieldId, ParrotSongRange>> = {};
+    for (const field of rangeFields) {
+      const range = parrotSongRange(typed(field, "min") ?? undefined, typed(field, "max") ?? undefined);
+      if (range) ranges[field] = range;
+    }
+    return Object.keys(ranges).length > 0 ? ranges : undefined;
+  };
+  // With no flag and no pick list to show (Artists in a library without genre tags), the panel would open empty.
+  const offersFilters = flags.length > 0 || active > 0 || rangeFields.length > 0 || (kinds.includes("genre") && genres.length > 0) || (kinds.includes("decade") && decades.length > 0);
   const sorts = PARROT_LIBRARY_SORTS[tab] as readonly ParrotLibrarySort[];
+  // Songs: the named sort running now, or a column order the panel has no name for, shown as one extra line (PAR-LIB-08).
+  const mark = tab === "songs" ? parrotSongSortMark(prefs as ParrotLibraryTabPrefs<"songs">) : { sort: prefs.sort };
+  const pickSort = (sort: ParrotLibrarySort) => {
+    const { order: _order, ...rest } = prefs;
+    onPrefs({ ...rest, sort } as ParrotLibraryTabPrefs);
+  };
 
   return (
     <LibraryRow
@@ -284,11 +387,21 @@ export function ParrotLibraryToolbar({ tab, onTab, counts, prefs, onPrefs, genre
             testId="library-filter-modal"
             footer={
               <LibraryModalButtons
-                secondary={{ label: labels.reset, onClick: () => setDraft({}), testId: "library-filter-reset" }}
+                secondary={{
+                  label: labels.reset,
+                  onClick: () => {
+                    setDraft({});
+                    setRangeText({});
+                  },
+                  testId: "library-filter-reset",
+                }}
                 primary={{
                   label: labels.apply,
+                  disabled: rangeInvalid,
                   onClick: () => {
-                    setFilters(draft);
+                    const { ranges: _ranges, ...rest } = draft;
+                    const ranges = draftRanges();
+                    setFilters(ranges ? { ...rest, ranges } : rest);
                     openFilters(false);
                   },
                   testId: "library-filter-apply",
@@ -333,6 +446,32 @@ export function ParrotLibraryToolbar({ tab, onTab, counts, prefs, onPrefs, genre
                 />
               </LibraryModalSection>
             )}
+            {rangeFields.map((field) => (
+              <LibraryModalSection key={field} label={labels.fields[field]} testId={`library-filter-range-${field}`}>
+                <div className="flex items-center gap-3" role="group" aria-label={labels.fields[field]}>
+                  {(["min", "max"] as const).map((end) => {
+                    const bound = rangeBounds?.[field]?.[end];
+                    return (
+                      <label key={end} className="flex items-center gap-2 text-sm text-muted-foreground">
+                        {end === "min" ? labels.rangeFrom : labels.rangeTo}
+                        <Input
+                          className="h-9 w-24 tabular-nums"
+                          inputMode={field === "duration" ? "text" : "numeric"}
+                          placeholder={bound === undefined ? undefined : formatParrotSongFieldValue(field, bound)}
+                          value={rangeText[field]?.[end] ?? ""}
+                          aria-invalid={typed(field, end) === null || undefined}
+                          onChange={(event) => {
+                            const text = event.target.value;
+                            setRangeText((now) => ({ ...now, [field]: { min: now[field]?.min ?? "", max: now[field]?.max ?? "", [end]: text } }));
+                          }}
+                          data-testid={`library-range-${field}-${end}`}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </LibraryModalSection>
+            ))}
           </LibraryModal>
           <LibraryModal
             open={sortOpen}
@@ -343,13 +482,17 @@ export function ParrotLibraryToolbar({ tab, onTab, counts, prefs, onPrefs, genre
             footer={<LibraryModalButtons primary={{ label: labels.done, onClick: () => setSortOpen(false), testId: "library-sort-done" }} />}
           >
             <LibraryPills
-              pills={sorts.map((sort) => ({
-                id: sort,
-                label: labels.sorts[sort],
-                on: sort === prefs.sort,
-                onClick: () => onPrefs({ ...prefs, sort } as ParrotLibraryTabPrefs),
-                testId: `library-sort-${sort}`,
-              }))}
+              pills={[
+                ...sorts.map((sort) => ({
+                  id: sort,
+                  label: labels.sorts[sort],
+                  on: "sort" in mark && sort === mark.sort,
+                  onClick: () => pickSort(sort),
+                  testId: `library-sort-${sort}`,
+                })),
+                // The column order the panel has no name for: marked; a named sort's click replaces it.
+                ...("order" in mark ? [{ id: "column", label: labels.songOrder(mark.order), on: true, onClick: () => {}, testId: "library-sort-column" }] : []),
+              ]}
             />
           </LibraryModal>
         </>

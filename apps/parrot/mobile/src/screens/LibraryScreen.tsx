@@ -6,7 +6,7 @@
 // library (UX-PHONE-12). Playlists live in their own tab. While the phone is offline, what is not kept on it is greyed
 // out and does not play (PAR-OFFL-04).
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
 import { MobileButton, MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import {
@@ -27,15 +27,24 @@ import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import {
   countParrotLibraryFilters,
   defaultParrotLibraryPrefs,
+  formatParrotSongFieldValue,
+  namedParrotSongSort,
   parrotArtistPictureThumbKey,
   parrotCoverThumbKey,
   parrotLibraryDecadeOptions,
   parrotLibraryGenreOptions,
+  parrotSongFieldBounds,
+  parrotSongOrderLabelKeys,
+  parrotSongRange,
+  parrotSongSortMark,
+  parseParrotSongFieldValue,
   shownParrotAlbums,
   shownParrotArtists,
   shownParrotSongs,
   PARROT_LIBRARY_FILTERS,
   PARROT_LIBRARY_SORTS,
+  PARROT_SONG_FIELD_LABEL_KEYS,
+  PARROT_SONG_RANGE_FIELDS,
   type ArtistRow,
   type ParrotAlbumSort,
   type ParrotLibraryContext,
@@ -43,6 +52,9 @@ import {
   type ParrotLibraryPrefs,
   type ParrotLibrarySort,
   type ParrotLibraryTab,
+  type ParrotSongFieldId,
+  type ParrotSongOrder,
+  type ParrotSongRange,
   type SongRow,
 } from "@space/parrot-core";
 import { shellCountKey } from "@space/parrot-core/shell-strings";
@@ -58,8 +70,8 @@ import { PARROT_MASCOT } from "../brand";
 import { colors, spacing } from "../theme";
 import { ParrotArt } from "./art";
 import { AlbumGrid } from "./AlbumGrid";
-import { SongListRow, songRowNames } from "./SongListRow";
-import { useOfflineReach } from "./kept";
+import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongListRow";
+import { useKept, useOfflineReach } from "./kept";
 import { EmptyLibrary } from "./EmptyLibrary";
 import { Body, Centered, ErrorText } from "./ui";
 import type { RootStack } from "./routes";
@@ -90,6 +102,25 @@ type LibraryScreenProps = {
   viewRequest: LibraryRequest | null;
 };
 
+/** A range filter's two boxes as typed, kept apart from the draft so a half-typed "3:" stays (PAR-LIB-08). */
+type RangeText = Partial<Record<ParrotSongFieldId, { min: string; max: string }>>;
+const rangeTextOf = (ranges: ParrotLibraryFilters["ranges"]): RangeText =>
+  Object.fromEntries(
+    Object.entries(ranges ?? {}).map(([field, range]) => {
+      const id = field as ParrotSongFieldId;
+      const end = (value: number | undefined) => (value === undefined ? "" : formatParrotSongFieldValue(id, value));
+      return [id, { min: end(range?.min), max: end(range?.max) }];
+    })
+  );
+
+/**
+ * The phone's number sorts with no named line in the Sort sheet (PAR-LIB-08: no columns to click on the phone): each
+ * number field's other direction, today "Release year (oldest first)" and "Shortest first".
+ */
+const EXTRA_SONG_ORDERS: readonly ParrotSongOrder[] = PARROT_SONG_RANGE_FIELDS.flatMap((field) =>
+  (["asc", "desc"] as const).map((dir) => ({ field, dir })).filter((order) => !namedParrotSongSort(order))
+);
+
 type Sheet = "filter" | "sort" | null;
 
 export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
@@ -99,6 +130,7 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
   const [prefs, setPrefs] = useState<ParrotLibraryPrefs>(() => withAlbumSort(defaultParrotLibraryPrefs(), viewRequest?.albumSort));
   const [sheet, setSheet] = useState<Sheet>(null);
   const [draft, setDraft] = useState<ParrotLibraryFilters>({});
+  const [rangeText, setRangeText] = useState<RangeText>({});
   // The Library tab itself always opens on Albums; only Home's "See all" picks another list or order.
   useEffect(() => {
     if (active) return;
@@ -132,6 +164,11 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
   // The picks a list offers: only a list with two or more choices shows (UX-LIB-01).
   const genres = useMemo(() => parrotLibraryGenreOptions(view, context), [view, context]);
   const decades = useMemo(() => parrotLibraryDecadeOptions(view, context), [view, context]);
+  // Songs: each number field's lowest and highest value, the range boxes' hints (PAR-LIB-08).
+  const rangeBounds = useMemo(
+    () => Object.fromEntries(PARROT_SONG_RANGE_FIELDS.map((field) => [field, parrotSongFieldBounds(songs.data ?? [], field)])) as Partial<Record<ParrotSongFieldId, { min: number; max: number } | null>>,
+    [songs.data]
+  );
 
   if (library.status === "error") {
     return (
@@ -163,26 +200,57 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
     filterCount > 0
       ? [{ n: shownCount, text: t("shell.library.shownOf", { shown: shownCount, total: countText(COUNT_KIND[view], totals[view]) }) }]
       : (["albums", "songs", "artists"] as const).map((tab) => ({ n: totals[tab], text: countText(COUNT_KIND[tab], totals[tab]) }));
+  // Songs: a range filter for each number field some song has a value for, or that is on (PAR-LIB-08).
+  const rangeFields = view === "songs" ? PARROT_SONG_RANGE_FIELDS.filter((field) => rangeBounds[field] || tabPrefs.filters.ranges?.[field]) : [];
+  const typed = (field: ParrotSongFieldId, end: "min" | "max") => parseParrotSongFieldValue(field, rangeText[field]?.[end] ?? "");
+  const rangeInvalid = rangeFields.some((field) => typed(field, "min") === null || typed(field, "max") === null);
   const openFilter = () => {
     setDraft(tabPrefs.filters);
+    setRangeText(rangeTextOf(tabPrefs.filters.ranges));
     setSheet("filter");
   };
   const apply = () => {
-    setFilters(draft);
+    const { ranges: _ranges, ...rest } = draft;
+    const ranges: Partial<Record<ParrotSongFieldId, ParrotSongRange>> = {};
+    for (const field of rangeFields) {
+      const range = parrotSongRange(typed(field, "min") ?? undefined, typed(field, "max") ?? undefined);
+      if (range) ranges[field] = range;
+    }
+    setFilters(Object.keys(ranges).length > 0 ? { ...rest, ranges } : rest);
     setSheet(null);
   };
   const allowed: readonly string[] = PARROT_LIBRARY_FILTERS[view];
   const flags = (["liked", "lyrics", "lossless"] as const).filter((flag) => allowed.includes(flag));
+  // Songs: the named sort running, or the extra number order picked (PAR-LIB-08).
+  const mark = view === "songs" ? parrotSongSortMark(prefs.songs) : { sort: tabPrefs.sort };
+  const pickSort = (sort: ParrotLibrarySort) =>
+    setPrefs((current) => {
+      const { order: _order, ...rest } = current[view];
+      return { ...current, [view]: { ...rest, sort } };
+    });
+  const orderLabel = (order: ParrotSongOrder) => {
+    const { key, fieldKey } = parrotSongOrderLabelKeys(order);
+    return t(`shell.${key}`, { sort: t(`shell.${fieldKey}`) });
+  };
   const sortSection = (
     <MobileLibrarySheetSection label={t("shell.library.sortHeading")} testID="library-sort-section">
       <MobileLibraryPills
-        pills={(PARROT_LIBRARY_SORTS[view] as readonly ParrotLibrarySort[]).map((sort) => ({
-          id: sort,
-          label: t(`shell.library.${SORT_LABEL[view][sort]}`),
-          on: tabPrefs.sort === sort,
-          onPress: () => setTab(view, { sort } as Partial<ParrotLibraryPrefs[typeof view]>),
-          testID: `library-sort-${sort}`,
-        }))}
+        pills={[
+          ...(PARROT_LIBRARY_SORTS[view] as readonly ParrotLibrarySort[]).map((sort) => ({
+            id: sort,
+            label: t(`shell.library.${SORT_LABEL[view][sort]}`),
+            on: "sort" in mark && mark.sort === sort,
+            onPress: () => pickSort(sort),
+            testID: `library-sort-${sort}`,
+          })),
+          ...(view === "songs" ? EXTRA_SONG_ORDERS : []).map((order) => ({
+            id: `${order.field}-${order.dir}`,
+            label: orderLabel(order),
+            on: "order" in mark && mark.order.field === order.field && mark.order.dir === order.dir,
+            onPress: () => setTab("songs", { order }),
+            testID: `library-sort-${order.field}-${order.dir}`,
+          })),
+        ]}
       />
     </MobileLibrarySheetSection>
   );
@@ -204,7 +272,7 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
         switcher={switcher}
         counts={counts}
         filterCount={filterCount}
-        filterDisabled={genres.length < 2 && decades.length < 2 && flags.length === 0}
+        filterDisabled={genres.length < 2 && decades.length < 2 && flags.length === 0 && rangeFields.length === 0}
         onOpenFilter={openFilter}
         onOpenSort={() => setSheet("sort")}
         onClear={() => setFilters({})}
@@ -234,8 +302,15 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
         testID="library-filter-sheet"
         footer={
           <MobileLibrarySheetButtons
-            secondary={{ label: t("shell.library.filterReset"), onPress: () => setDraft({}), testID: "library-filter-reset" }}
-            primary={{ label: t("shell.library.filterApply"), onPress: apply, testID: "library-filter-apply" }}
+            secondary={{
+              label: t("shell.library.filterReset"),
+              onPress: () => {
+                setDraft({});
+                setRangeText({});
+              },
+              testID: "library-filter-reset",
+            }}
+            primary={{ label: t("shell.library.filterApply"), onPress: apply, disabled: rangeInvalid, testID: "library-filter-apply" }}
           />
         }
       >
@@ -280,6 +355,33 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
             />
           </MobileLibrarySheetSection>
         ) : null}
+        {rangeFields.map((field) => (
+          <MobileLibrarySheetSection key={field} label={t(`shell.${PARROT_SONG_FIELD_LABEL_KEYS[field]}`)} testID={`library-filter-range-${field}`}>
+            <View style={styles.range}>
+              {(["min", "max"] as const).map((end) => {
+                const bound = rangeBounds[field]?.[end];
+                const label = t(end === "min" ? "shell.library.rangeFrom" : "shell.library.rangeTo");
+                const invalid = typed(field, end) === null;
+                return (
+                  <View key={end} style={styles.rangeEnd}>
+                    <Text style={styles.rangeLabel}>{label}</Text>
+                    <TextInput
+                      value={rangeText[field]?.[end] ?? ""}
+                      onChangeText={(text) => setRangeText((now) => ({ ...now, [field]: { min: now[field]?.min ?? "", max: now[field]?.max ?? "", [end]: text } }))}
+                      placeholder={bound === undefined ? undefined : formatParrotSongFieldValue(field, bound)}
+                      placeholderTextColor={colors.textMuted}
+                      keyboardType={field === "duration" ? "numbers-and-punctuation" : "number-pad"}
+                      accessibilityLabel={`${t(`shell.${PARROT_SONG_FIELD_LABEL_KEYS[field]}`)} ${label}`}
+                      autoCorrect={false}
+                      style={[styles.rangeInput, invalid && styles.rangeInvalid]}
+                      testID={`library-range-${field}-${end}`}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          </MobileLibrarySheetSection>
+        ))}
       </MobileLibrarySheet>
       <MobileLibrarySheet
         visible={sheet === "sort"}
@@ -365,6 +467,7 @@ const SongsView = ({ songs, loading, error: readError }: { songs: Array<WithCove
   const skyScroll = useSkyScroll();
   const editor = usePlaylistEditor();
   const reach = useOfflineReach();
+  const kept = useKept();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   return (
     <FlatList
@@ -393,8 +496,9 @@ const SongsView = ({ songs, loading, error: readError }: { songs: Array<WithCove
           unavailable={reach ? !reach.song(item.id) : false}
           accessibilityLabel={t(now?.trackId === item.id && now.playing ? "parrot.album.pause" : "parrot.album.play", { title: item.title })}
           onPress={() => void play(songs, index)}
-          onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, { onAddToQueue: () => queue([item], "end") })}
-          moreLabel={`${t("parrot.player.more")}, ${item.title}`}
+          onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, { onPlayNext: () => queue([item], "next"), onAddToQueue: () => queue([item], "end"), ...songRowLinks(item, navigation) })}
+          moreLabel={t("shell.song.more", { title: item.title })}
+          kept={songKeptMark(kept, item.id, t)}
         />
       ))}
     />
@@ -408,4 +512,20 @@ const styles = StyleSheet.create({
   artist: { paddingVertical: spacing.sm, minHeight: 64 },
   artistContent: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
   name: { color: colors.text, fontSize: 16, fontWeight: "600" },
+  range: { flexDirection: "row", gap: spacing.md },
+  rangeEnd: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  rangeLabel: { color: colors.textMuted, fontSize: 14 },
+  rangeInput: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    fontVariant: ["tabular-nums"],
+  },
+  rangeInvalid: { borderColor: colors.danger },
 });

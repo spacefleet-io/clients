@@ -17,6 +17,8 @@ export const parrotTableGroups: Readonly<Record<string, ParrotLibraryGroup>> = O
   settings: "catalog",
   playlists: "catalog",
   playlist_tracks: "catalog",
+  tags: "catalog",
+  playlist_tags: "catalog",
   lyrics: "catalog",
   track_files: "playback",
   track_file_chunks: "playback",

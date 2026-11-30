@@ -72,4 +72,38 @@ describe("ParrotSearchPalette (UX-SEARCH-01)", () => {
     expect(onOpenPlaylist).toHaveBeenCalledWith("pl-road");
     expect(onOpenAlbum).not.toHaveBeenCalled();
   });
+
+  // @req PAR-PL-06[parrot,parrot-web-player]
+  it("finds a playlist tag by name, shows it as a Tag with its playlist count, and Enter opens the tag's playlists", () => {
+    const onOpenTag = vi.fn();
+    const onOpenPlaylist = vi.fn();
+    const tags = [
+      { id: "tag-lindy", name: "Lindy hop", detail: "2 playlists" },
+      { id: "tag-gym", name: "Gym", detail: "1 playlist" },
+    ];
+    render(<ParrotSearchPalette open onOpenChange={() => undefined} artists={artists} albums={albums} songs={songs} playlists={playlists} tags={tags} language="en" onOpenArtist={vi.fn()} onOpenAlbum={vi.fn()} onOpenPlaylist={onOpenPlaylist} onOpenTag={onOpenTag} />);
+    fireEvent.change(screen.getByTestId("search-palette-input"), { target: { value: "lindy" } });
+    log(`rows: ${JSON.stringify(rows())}`);
+    expect(rows()[0]).toContain("Lindy hop");
+    expect(rows()[0]).toContain("Tag");
+    expect(rows()[0]).toContain("2 playlists");
+    fireEvent.keyDown(screen.getByTestId("search-palette-input"), { key: "Enter" });
+    log(`tag calls ${JSON.stringify(onOpenTag.mock.calls)}`);
+    expect(onOpenTag).toHaveBeenCalledWith("tag-lindy");
+    expect(onOpenPlaylist).not.toHaveBeenCalled();
+  });
+
+  // @req PAR-PL-06[parrot,parrot-web-player]
+  it("lists no tags when the app cannot open them, and shows the tag kind in the app's language", () => {
+    const tags = [{ id: "tag-gym", name: "Gym" }];
+    const { unmount } = render(<ParrotSearchPalette open onOpenChange={() => undefined} artists={artists} albums={albums} songs={songs} playlists={playlists} tags={tags} language="en" onOpenArtist={vi.fn()} onOpenAlbum={vi.fn()} onOpenPlaylist={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("search-palette-input"), { target: { value: "gym" } });
+    log(`rows without onOpenTag: ${JSON.stringify(rows())}`);
+    expect(rows().some((row) => row.includes("Gym"))).toBe(false);
+    unmount();
+    render(<ParrotSearchPalette open onOpenChange={() => undefined} artists={artists} albums={albums} songs={songs} playlists={playlists} tags={tags} language="es" onOpenArtist={vi.fn()} onOpenAlbum={vi.fn()} onOpenPlaylist={vi.fn()} onOpenTag={vi.fn()} />);
+    fireEvent.change(screen.getByTestId("search-palette-input"), { target: { value: "gym" } });
+    log(`rows in Spanish: ${JSON.stringify(rows())}`);
+    expect(rows()[0]).toContain("Etiqueta");
+  });
 });

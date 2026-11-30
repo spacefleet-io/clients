@@ -140,6 +140,26 @@ export const playlistTracks = sqliteTable(
   (table) => [primaryKey({ columns: [table.playlistId, table.position] }), index("playlist_tracks_track_id_idx").on(table.trackId)]
 );
 
+/** The user's own tags for playlists (PAR-PL-06); `used_at` orders the filter line, `pinned` puts a tag first. */
+export const tags = sqliteTable("tags", {
+  id: text("id").primaryKey().notNull(),
+  name: text("name").notNull(),
+  pinned: integer("pinned").notNull().default(0),
+  usedAt: integer("used_at"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Which tags a playlist carries (PAR-PL-06). */
+export const playlistTags = sqliteTable(
+  "playlist_tags",
+  {
+    playlistId: text("playlist_id").notNull(),
+    tagId: text("tag_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.playlistId, table.tagId] }), index("playlist_tags_tag_id_idx").on(table.tagId)]
+);
+
 /** A song's lyrics copied into the vault (PAR-COPY-01): from a lookup, never re-read from the file's tags. */
 export const lyrics = sqliteTable("lyrics", {
   trackId: text("track_id").primaryKey(),
@@ -149,4 +169,4 @@ export const lyrics = sqliteTable("lyrics", {
   fetchedAt: integer("fetched_at"),
 });
 
-export const parrotTables = { artists, albums, tracks, trackFiles, trackFileChunks, settings, playlists, playlistTracks, lyrics } as const;
+export const parrotTables = { artists, albums, tracks, trackFiles, trackFileChunks, settings, playlists, playlistTracks, tags, playlistTags, lyrics } as const;

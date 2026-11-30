@@ -288,7 +288,7 @@ export const MobileLibrarySheetSection = ({ label, children, testID }: { label: 
   );
 };
 
-type SheetButton = { label: string; onPress: () => void; testID?: string };
+type SheetButton = { label: string; onPress: () => void; testID?: string; disabled?: boolean };
 
 /** The sheet's quiet secondary button (Reset) and its filled primary one (Apply, Done). */
 export const MobileLibrarySheetButtons = ({ secondary, primary }: { secondary?: SheetButton; primary: SheetButton }) => {
@@ -302,9 +302,11 @@ export const MobileLibrarySheetButtons = ({ secondary, primary }: { secondary?: 
       ) : null}
       <Pressable
         accessibilityRole="button"
+        accessibilityState={primary.disabled ? { disabled: true } : undefined}
+        disabled={primary.disabled}
         onPress={primary.onPress}
         testID={primary.testID}
-        style={({ pressed }) => [styles.sheetButton, styles.sheetPrimary, { backgroundColor: theme.colors.accent }, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.sheetButton, styles.sheetPrimary, { backgroundColor: theme.colors.accent }, primary.disabled && styles.disabled, pressed && styles.pressed]}
       >
         <Text style={[styles.sheetButtonLabel, { color: theme.accentTextHex }]}>{primary.label}</Text>
       </Pressable>

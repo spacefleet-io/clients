@@ -10,7 +10,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   createParrotOp,
-  PARROT_LIBRARY_SCHEMA_VERSION,
+  PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION,
   PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION,
   type ParrotLibraryOp,
 } from "@space/parrot-library-db-definition";
@@ -250,7 +250,7 @@ describe("parrot library db", () => {
     const afterSplit = version();
     log("schema across imports", { afterWhole, afterSplit });
     expect(afterWhole).toBe(PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION);
-    expect(afterSplit).toBe(PARROT_LIBRARY_SCHEMA_VERSION);
+    expect(afterSplit).toBe(PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION);
     expect(getParrotFile(db, ids.fileId)).toMatchObject(split);
     expect(getParrotFile(db, nook.ids.fileId)).toMatchObject({ headerBytes: null, tagsObjectKey: null });
     db.close();
