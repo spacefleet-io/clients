@@ -12,7 +12,7 @@ import { GuardedItems, RenderBoundary } from "../render-boundary";
 import { usePlayPauseShortcut } from "../play-pause-shortcut";
 import { cn } from "../utils";
 import { ParrotCardOverlay, type ParrotCardControls } from "./card-actions";
-import { ParrotCover, ParrotEqualizer, ParrotNameLink, ParrotWaveSeek } from "./components";
+import { ParrotCover, ParrotEqualizer, ParrotNameLink, ParrotWaveSeek, useParrotSeekScrub } from "./components";
 import { ParrotAlbumTile, ParrotBackButton } from "./library";
 
 const time = (ms: number) => formatDuration(Math.max(0, ms)) || "0:00";
@@ -227,6 +227,10 @@ export function ParrotPlayerBar(props: ParrotPlayerBarProps) {
   const { track, coverSrc, playing, positionMs, durationMs, error, shuffle, repeat, canPrevious, canNext, labels, openTab = null } = props;
   const [waveWidth, waveBox] = useBoxWidth();
   usePlayPauseShortcut(props.onToggle);
+  // While the seek bar is held, the time on the left follows the pointer, not the player (PAR-PLAY-13).
+  const scrub = useParrotSeekScrub(durationMs ? props.onSeek : undefined);
+  const progress = durationMs ? positionMs / durationMs : 0;
+  const shownMs = durationMs ? scrub.shown(progress) * durationMs : positionMs;
   const repeatLabel = repeat === "one" ? labels.repeatOne : repeat === "all" ? labels.repeatAll : labels.repeatOff;
   return (
     <footer
@@ -293,14 +297,15 @@ export function ParrotPlayerBar(props: ParrotPlayerBarProps) {
           <div className="text-xs text-destructive">{labels.error}</div>
         ) : (
           <div className="flex w-full items-center gap-2 text-[11px] tabular-nums text-muted-foreground" data-testid="player-time">
-            <span className="w-10 text-right">{time(positionMs)}</span>
+            <span className="w-10 text-right">{time(shownMs)}</span>
             <div ref={waveBox} className="flex min-w-0 flex-1" data-testid="player-wave-box">
               <ParrotWaveSeek
                 seed={track.id}
-                progress={durationMs ? positionMs / durationMs : 0}
+                progress={progress}
                 onSeek={durationMs ? props.onSeek : undefined}
+                scrub={scrub}
                 label={labels.seek}
-                valueText={`${time(positionMs)} / ${time(durationMs)}`}
+                valueText={`${time(shownMs)} / ${time(durationMs)}`}
                 bars={waveBarsFor(waveWidth)}
                 testId="player-seek"
               />
