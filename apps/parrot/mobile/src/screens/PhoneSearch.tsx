@@ -84,6 +84,7 @@ export const PhoneSearch = ({ visible, onClose }: { visible: boolean; onClose: (
                   const { song } = item;
                   const { artistId } = song;
                   editor.openSong({ id: song.id, title: song.title, artist: song.artistName ?? undefined }, undefined, {
+                    onPlayNext: () => queue([song], "next"),
                     onAddToQueue: () => queue([song], "end"),
                     onGoToAlbum: () => openAlbum(song),
                     onGoToArtist: artistId ? () => navigation.navigate("Artist", { artistId, name: song.artistName ?? "" }) : undefined,

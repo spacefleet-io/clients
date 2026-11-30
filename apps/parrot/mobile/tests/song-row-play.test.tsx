@@ -25,7 +25,7 @@ vi.mock("react-native", () => ({
   Text: "Text",
   View: "View",
 }));
-vi.mock("lucide-react-native", () => ({ Ellipsis: "Icon:Ellipsis" }));
+vi.mock("lucide-react-native", () => ({ CircleCheck: "Icon:CircleCheck", Ellipsis: "Icon:Ellipsis" }));
 vi.mock("../src/screens/equalizer", () => ({ ParrotEqualizer: "ParrotEqualizer" }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: () => undefined, warn: () => undefined }) }));
 vi.mock("@space/mobile-audio-playback", () => ({
@@ -41,7 +41,7 @@ vi.mock("@space/mobile-audio-playback", () => ({
   showsPause: (s: { playWhenReady: boolean; suppressed: boolean; state: string }) => s.playWhenReady && !s.suppressed && s.state !== "ended",
 }));
 
-import { SongListRow } from "../src/screens/SongListRow";
+import { SongListRow, songKeptMark, type SongKeptMark } from "../src/screens/SongListRow";
 
 type Element = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
 const all = (node: unknown, match: (el: Element) => boolean, out: Element[] = []): Element[] => {
@@ -125,6 +125,35 @@ describe("a tap on a song row (PAR-PLAY-10)", () => {
     expect(sheets).toBe(2);
     expect(played).toBe(0);
     expect(player.calls).toEqual([]);
+  });
+
+  it("@req PAR-PLAY-14[parrot] @req PAR-OFFL-03[parrot] a kept song shows a mark before its more button; a song not kept shows none", () => {
+    const states: Record<string, "off" | "kept" | "downloading"> = { t1: "off", t2: "kept", t3: "downloading" };
+    const t = (key: string) => (key === "shell.song.kept" ? "Kept on this phone" : key === "shell.song.keeping" ? "Saving" : key);
+    const marks = ["t1", "t2", "t3"].map((id) => songKeptMark({ state: (_kind: string, songId: string) => states[songId]! } as never, id, t));
+    log("kept marks", marks);
+    expect(marks).toEqual([
+      { state: "off", label: "Kept on this phone" },
+      { state: "kept", label: "Kept on this phone" },
+      { state: "downloading", label: "Saving" },
+    ]);
+    const withMark = (kept: SongKeptMark) =>
+      SongListRow({ lead: 2, title: "Lantern", durationMs: 200_000, playing: null, starting: false, disabled: false, accessibilityLabel: "Play Lantern", onPress: () => undefined, onMore: () => undefined, moreLabel: "More, Lantern", kept }) as unknown as Element;
+    const rendered = (el: Element) => {
+      // The mark is its own small component: render it, and keep its place before the more button.
+      const ends = all(el, (child) => typeof child.type === "function" || child.props?.testID === "song-more");
+      return ends.map((child) => (typeof child.type === "function" ? (child.type as (p: unknown) => Element | null)(child.props) : child));
+    };
+    const kept = rendered(withMark(marks[1]!));
+    log("kept row", kept.map((el) => el?.props?.testID));
+    expect(kept.map((el) => el?.props?.testID)).toEqual(["song-kept-mark", "song-more"]);
+    expect(kept[0]!.props.accessibilityRole).toBe("image");
+    expect(kept[0]!.props.accessibilityLabel).toBe("Kept on this phone");
+    expect(kept[0]!.props.onPress).toBeUndefined();
+    expect(all(kept[0], (el) => el.type === "Icon:CircleCheck")).toHaveLength(1);
+    const saving = rendered(withMark(marks[2]!));
+    expect(all(saving[0], (el) => el.type === "ActivityIndicator")).toHaveLength(1);
+    expect(rendered(withMark(marks[0]!)).map((el) => el?.props?.testID ?? null)).toEqual([null, "song-more"]);
   });
 
   it("every language names the playing row's tap as a pause", () => {

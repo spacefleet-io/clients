@@ -153,10 +153,14 @@ describe("Parrot desktop: download music as plain files", () => {
     expect(q("album-menu-download-file")).toHaveLength(0);
     expect(items.map((item) => item.textContent)).not.toContain("Download file");
 
-    const songKeeps = q("song-keep");
-    console.log(SUITE, "song keep buttons", songKeeps.map((b) => b.getAttribute("aria-label")), "download buttons", q("song-download-file").length);
-    expect(songKeeps).toHaveLength(2);
-    expect(songKeeps[0]?.getAttribute("aria-label")).toBe("Save offline");
+    // A song's offline action is in its "…" (PAR-PLAY-14).
+    await click(q("album-menu")[0]);
+    expect(q("song-menu")).toHaveLength(2);
+    await click(q("song-menu")[0]);
+    const songItems = q("song-menu-list")[0]?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [];
+    console.log(SUITE, "song menu items", [...songItems].map((item) => item.textContent), "download buttons", q("song-download-file").length);
+    expect(q("song-menu-keep")[0]?.textContent).toBe("Save offline");
+    expect([...songItems].map((item) => item.textContent)).not.toContain("Download file");
     expect(q("song-download-file")).toHaveLength(0);
     expect(document.querySelector('[aria-label="Download file"]')).toBeNull();
     expect(bridge.exportMusic).not.toHaveBeenCalled();

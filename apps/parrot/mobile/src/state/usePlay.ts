@@ -54,25 +54,31 @@ export const usePlayWith = (openPlayer: () => void) => {
   const [starting, setStarting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /** Resolves to true once the songs play; false when they could not start (the error is shown and logged here). */
   const play = async (
     tracks: PlayTrack[],
     index: number,
     album?: { title: string; cover?: ParrotCoverKeys | null },
-    options: { startPositionMs?: number; shuffle?: boolean; openPlayer?: boolean } = {}
-  ) => {
+    options: { startPositionMs?: number; shuffle?: boolean; order?: number[]; openPlayer?: boolean } = {}
+  ): Promise<boolean> => {
     setError(null);
     setStarting(tracks[index].id);
     try {
       const queued = register(tracks, album);
       await playTracks({ token, libraryKey, albumTitle: album?.title, tracks: queued, startIndex: index, ...options });
       if (options.openPlayer !== false) openPlayer();
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       // Cancel at "Already playing on {device}. Play here instead?" (ACCT-STREAM-02): the music stays as it was.
-      if (message === "STREAM_CANCELLED") return log.info("play.stream_cancelled", {});
+      if (message === "STREAM_CANCELLED") {
+        log.info("play.stream_cancelled", {});
+        return false;
+      }
       log.warn("play.start_failed", { message });
       // The raw message is in the log line above, never on screen (PAR-PLAY-12, UX-COPY-02).
       setError(message === "NO_PLAYABLE_FILE" ? t("parrot.album.noPlayableFile") : t("parrot.album.playFailed"));
+      return false;
     } finally {
       setStarting(null);
     }

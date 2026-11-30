@@ -91,7 +91,12 @@ vi.mock("../src/state/playlistEditor", () => ({
 vi.mock("../src/screens/kept", () => ({ KeptLine: "KeptLine", useKept: () => ({ entry: () => null, state: () => "off" }), useOfflineReach: () => null }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt" }));
 vi.mock("../src/screens/equalizer", () => ({ PlayingBadge: "PlayingBadge" }));
-vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow", MissingSongRow: "MissingSongRow" }));
+vi.mock("../src/screens/SongListRow", () => ({
+  SongListRow: "SongListRow",
+  MissingSongRow: "MissingSongRow",
+  songKeptMark: () => ({ state: "off", label: "" }),
+  songRowLinks: () => ({}),
+}));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: ({ children }: { children: unknown }) => children }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 120 }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", error: null, version: 3 } }) }));

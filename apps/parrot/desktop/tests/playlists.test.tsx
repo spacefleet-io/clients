@@ -72,6 +72,11 @@ describe("Parrot desktop playlists", () => {
     await act(async () => element!.click());
     await flush();
   };
+  /** Picks `item` in the "…" menu of the `index`th song row (PAR-PLAY-14). */
+  const pick = async (index: number, item: string) => {
+    await click(q("song-menu")[index]);
+    await click(q(`song-menu-${item}`)[0]);
+  };
   const type = async (id: string, value: string) => {
     const input = q(id)[0] as HTMLInputElement;
     await act(async () => {
@@ -170,7 +175,7 @@ describe("Parrot desktop playlists", () => {
     await click(q("library-tab")[0]);
     await click(q("library-album")[0]);
     // "Add to playlist" on Lantern (row 2) → Gym.
-    await click(q("song-add-to-playlist")[1]);
+    await pick(1, "add-to-playlist");
     expect(q("add-to-playlist-dialog")[0]!.textContent).toContain("Add “Lantern” to a playlist");
     await click(q("add-to-playlist-choice").find((row) => row.dataset.playlistId === "pl-gym"));
     expect(saved.at(-1)).toEqual([{ kind: "add", id: "pl-gym", trackIds: ["t2"] }]);
@@ -181,7 +186,7 @@ describe("Parrot desktop playlists", () => {
     expect(titles("playlist-tracks").map((row) => row.includes("Gale") || row.includes("Lantern"))).toEqual([true, true]);
     expect(titles("playlist-tracks")[1]).toContain("Lantern");
 
-    await click(q("song-remove")[0]);
+    await pick(0, "remove-from-playlist");
     expect(saved.at(-1)).toEqual([{ kind: "remove", id: "pl-gym", position: 0, trackId: "t3" }]);
     expect(titles("playlist-tracks")).toHaveLength(1);
     expect(titles("playlist-tracks")[0]).toContain("Lantern");
@@ -204,7 +209,7 @@ describe("Parrot desktop playlists", () => {
     await mount();
     await click(q("library-tab")[0]);
     await click(q("library-chip-songs")[0]);
-    await click(q("song-add-to-playlist")[0]);
+    await pick(0, "add-to-playlist");
     await click(q("add-to-playlist-new")[0]);
     await submitName("Calm");
     // The Songs list opens by title (PAR-LIB-06), so its first row is Gale (t3).
@@ -261,7 +266,7 @@ describe("Parrot desktop playlists", () => {
     failSaves = true;
     await click(q("playlists-tab")[0]);
     await click(q("library-playlist")[0]);
-    await click(q("song-remove")[0]);
+    await pick(0, "remove-from-playlist");
     console.log(SUITE, "after failed save", titles("playlist-tracks"));
     expect(titles("playlist-tracks")).toHaveLength(1);
     expect(titles("playlist-tracks")[0]).toContain("Gale");
