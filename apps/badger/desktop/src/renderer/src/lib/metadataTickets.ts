@@ -8,8 +8,8 @@
  * `POST /metadata/tickets` (the issuance request made by the reserve).
  *
  * The session logic (generation guard, reserve, client) is `createSessionMetadata` in `@space/metadata-client`, shared
- * with the web player; `getDesktopMetadata()` is the one instance the app uses, wired to localStorage, fetch and the
- * API base URL.
+ * with the web player; `getDesktopMetadata()` is the one instance the app uses, wired to main's ticket file
+ * (META-ANON-16), fetch and the API base URL.
  */
 import {
   createMetadataImageResolver,
@@ -38,6 +38,7 @@ import { SPACE_APP_HEADER } from "@space/shared/appScope";
 import { AUTH_TOKEN_KEY } from "../../../shared/sessionKeys";
 import { closeArtworkSession, getRendererArtworkStore, openArtworkSession } from "./artworkCache";
 import { createLookupPacer } from "./lookupPacer";
+import { createDesktopTicketStorage, preloadTicketStore } from "./metadataTicketStorage";
 import { rendererLogger } from "../logger";
 
 const ticketsLog = rendererLogger.child({ scope: "metadata-tickets" });
@@ -85,7 +86,9 @@ export const getDesktopMetadata = (): SessionMetadata => {
   const pinnedKeys = desktopTicketKeys(currentDesktopBuildEnv());
   const tickets = desktopTickets();
   instance = createSessionMetadata({
-    storage: syncStorageAdapter(() => window.localStorage),
+    // META-ANON-16: main keeps the reserve in a file written before each take resolves; localStorage's late commits
+    // gave spent tickets back after a kill. A reserve an older build left in localStorage moves over once.
+    storage: createDesktopTicketStorage(preloadTicketStore(), () => window.localStorage),
     // Every lookup of the app shares one pace (META-PUB-02's per-connection limit): see lookupPacer.ts.
     fetch: createLookupPacer((url, init) => globalThis.fetch(url, init)),
     // The session is read at every refill, so a token that changed or went away is seen at once. These headers
@@ -127,6 +130,7 @@ export const metadataClient: MetadataClient = {
   musicCover: (album, size) => getDesktopMetadata().client.musicCover(album, size),
   musicArtistImage: (artist) => getDesktopMetadata().client.musicArtistImage(artist),
   musicCopyChanges: (since) => getDesktopMetadata().client.musicCopyChanges(since),
+  musicGenres: () => getDesktopMetadata().client.musicGenres(),
   musicSuggest: (query) => getDesktopMetadata().client.musicSuggest(query),
 };
 

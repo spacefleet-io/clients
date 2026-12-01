@@ -23,7 +23,7 @@
     "@space/shared": "workspace:*",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "hono": "^4.13.18",
+    "hono": "^4.13.23",
     "pngjs": "^7.0.0",
     "@space/content-core": "workspace:*",
     "@space/library-db-definition": "workspace:*",
@@ -37,6 +37,6 @@
     "@space/runtime-host": "workspace:*",
     "bun-types": "1.4.5",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }
