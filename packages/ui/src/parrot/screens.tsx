@@ -5,14 +5,14 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ListMusic, Loader2, Mic2, Pause, PenLine, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from "lucide-react";
-import { activeLyricIndex, formatDuration, homeJumpButton, homeRecentlyAdded, homeView } from "@space/parrot-core";
-import type { HistoryAlbum, HomeNowPlaying, ListeningHistory, ParrotAlbumSort, ParrotLyrics, RepeatMode } from "@space/parrot-core";
+import { activeLyricIndex, formatDuration, homeJump, homeRecentlyAdded, homeView } from "@space/parrot-core";
+import type { HistoryAlbum, HomeNowPlaying, ListeningHistory, ParrotAlbumSort, ParrotLyrics, RepeatMode, RestoredQueue, SavedQueue } from "@space/parrot-core";
 import { Button } from "../button";
 import { GuardedItems, RenderBoundary } from "../render-boundary";
 import { usePlayPauseShortcut } from "../play-pause-shortcut";
 import { cn } from "../utils";
 import { ParrotCardOverlay, type ParrotCardControls } from "./card-actions";
-import { ParrotCover, ParrotEqualizer, ParrotNameLink, ParrotWaveSeek } from "./components";
+import { ParrotCover, ParrotEqualizer, ParrotNameLink, ParrotWaveSeek, useParrotSeekScrub } from "./components";
 import { ParrotAlbumTile, ParrotBackButton } from "./library";
 
 const time = (ms: number) => formatDuration(Math.max(0, ms)) || "0:00";
@@ -109,19 +109,22 @@ export function ParrotArtistCircle({
 }
 
 type JumpBackInProps = {
-  album: { id: string; title: string };
+  /** The cover's album (its id seeds the drawn picture) and the name it is read out as. */
+  cover: { id: string; title: string };
   src?: string | null;
   /** The cover is still on its way (a shimmer, PAR-META-20). */
   fetching?: boolean;
   kicker: string;
-  detail: string;
-  /** "Pause" while the album plays, "Resume 1:18" where it stands or stopped, or "Play" for an album not started here. */
+  /** The last session's song, or the album "Start listening" offers. */
+  title: string;
+  /** The line under the title: the song's album and artist as links, or the album's artist, year and song count. */
+  detail: ReactNode;
+  /** "Pause" while the song plays, "Resume 1:18" where it stands or stopped, or "Play" for a song not started here. */
   primaryLabel: string;
   /** The main button pauses the playing song: it shows the pause icon. */
   primaryPauses: boolean;
-  shuffleLabel: string;
   onPrimary: () => void;
-  onShuffle: () => void;
+  /** The cover opens the album. */
   onOpen: () => void;
   playing: boolean;
   animated: boolean;
@@ -131,32 +134,30 @@ type JumpBackInProps = {
   waveLabel: string;
 };
 
-/** Home's "Jump back in" card: the last album played here, with Resume and Shuffle and the song's wave. */
+/** Home's "Jump back in" card: the last listening session's song, its album and artist, Resume and the song's wave (PAR-HOME-01). */
 export function ParrotJumpBackIn(props: JumpBackInProps) {
-  const { album, src, kicker, detail, primaryLabel, primaryPauses, shuffleLabel, onPrimary, onShuffle, onOpen, playing, animated, waveSeed, waveProgress, waveLabel } = props;
+  const { cover, src, kicker, title, detail, primaryLabel, primaryPauses, onPrimary, onOpen, playing, animated, waveSeed, waveProgress, waveLabel } = props;
   const [waveWidth, waveBox] = useBoxWidth();
   return (
     <section
       className="flex items-center gap-7 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-card/60 to-card/40 p-6 shadow-[0_0_40px_-20px_hsl(var(--primary))]"
       data-testid="home-jump-back-in"
     >
-      <button type="button" className="shrink-0" onClick={onOpen} aria-label={album.title} data-testid="home-jump-cover">
-        <ParrotCover seed={album.id} src={src} fetching={props.fetching} label={album.title} playing={playing} animated={animated} className="h-[148px] w-[148px]" />
+      <button type="button" className="shrink-0" onClick={onOpen} aria-label={cover.title} data-testid="home-jump-cover">
+        <ParrotCover seed={cover.id} src={src} fetching={props.fetching} label={cover.title} playing={playing} animated={animated} className="h-[148px] w-[148px]" />
       </button>
       <div className="min-w-0 flex-1">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">{kicker}</p>
         <h1 className="mt-1 truncate font-['Space_Grotesk'] text-4xl font-bold tracking-tight" data-testid="home-jump-title">
-          {album.title}
+          {title}
         </h1>
-        <p className="mt-1 truncate text-muted-foreground">{detail}</p>
+        <p className="mt-1 truncate text-muted-foreground" data-testid="home-jump-detail">
+          {detail}
+        </p>
         <div className="mt-5 flex flex-wrap gap-3">
           <Button className="rounded-full px-5" onClick={onPrimary} data-testid="home-resume">
             {primaryPauses ? <Pause className="mr-2 h-4 w-4 fill-current" aria-hidden /> : <Play className="mr-2 h-4 w-4 fill-current" aria-hidden />}
             {primaryLabel}
-          </Button>
-          <Button variant="outline" className="rounded-full px-5" onClick={onShuffle} data-testid="home-shuffle">
-            <Shuffle className="mr-2 h-4 w-4" aria-hidden />
-            {shuffleLabel}
           </Button>
         </div>
       </div>
@@ -227,6 +228,10 @@ export function ParrotPlayerBar(props: ParrotPlayerBarProps) {
   const { track, coverSrc, playing, positionMs, durationMs, error, shuffle, repeat, canPrevious, canNext, labels, openTab = null } = props;
   const [waveWidth, waveBox] = useBoxWidth();
   usePlayPauseShortcut(props.onToggle);
+  // While the seek bar is held, the time on the left follows the pointer, not the player (PAR-PLAY-13).
+  const scrub = useParrotSeekScrub(durationMs ? props.onSeek : undefined);
+  const progress = durationMs ? positionMs / durationMs : 0;
+  const shownMs = durationMs ? scrub.shown(progress) * durationMs : positionMs;
   const repeatLabel = repeat === "one" ? labels.repeatOne : repeat === "all" ? labels.repeatAll : labels.repeatOff;
   return (
     <footer
@@ -293,14 +298,15 @@ export function ParrotPlayerBar(props: ParrotPlayerBarProps) {
           <div className="text-xs text-destructive">{labels.error}</div>
         ) : (
           <div className="flex w-full items-center gap-2 text-[11px] tabular-nums text-muted-foreground" data-testid="player-time">
-            <span className="w-10 text-right">{time(positionMs)}</span>
+            <span className="w-10 text-right">{time(shownMs)}</span>
             <div ref={waveBox} className="flex min-w-0 flex-1" data-testid="player-wave-box">
               <ParrotWaveSeek
                 seed={track.id}
-                progress={durationMs ? positionMs / durationMs : 0}
+                progress={progress}
                 onSeek={durationMs ? props.onSeek : undefined}
+                scrub={scrub}
                 label={labels.seek}
-                valueText={`${time(positionMs)} / ${time(durationMs)}`}
+                valueText={`${time(shownMs)} / ${time(durationMs)}`}
                 bars={waveBarsFor(waveWidth)}
                 testId="player-seek"
               />
@@ -699,7 +705,6 @@ export type ParrotHomeLabels = {
   resume: (time: string) => string;
   play: string;
   pause: string;
-  shuffle: string;
   recentlyAdded: string;
   recentlyPlayed: string;
   albums: string;
@@ -710,17 +715,23 @@ export type ParrotHomeLabels = {
 
 type ParrotHomeAlbum = { id: string; title: string; artistName: string; year: number | null; addedAt: number };
 
-type ParrotHomeProps<A extends ParrotHomeAlbum, R extends { id: string; name: string }, T extends { id: string; title: string; albumId: string; durationMs: number | null }> = {
+type ParrotHomeTrack = { id: string; title: string; albumId: string; artistId?: string | null; artistName: string; disc: number; number: number | null; durationMs: number | null };
+
+type ParrotHomeProps<A extends ParrotHomeAlbum, R extends { id: string; name: string }, T extends ParrotHomeTrack> = {
   history: ListeningHistory;
   albums: readonly A[];
   artists: readonly R[];
   tracks: readonly T[];
   /** The song the player holds and where it stands; null with nothing queued. The card follows it (PAR-HOME-01). */
   now: HomeNowPlaying | null;
-  /** Pauses or continues the song the player holds, for the card's Pause and Resume while its album is queued. */
+  /** The last queue saved on this device (PAR-HOME-02): the card's song when the player holds nothing. */
+  savedQueue: SavedQueue | null;
+  /** Pauses or continues the song the player holds, for the card's Pause and Resume while that queue is loaded. */
   onToggle: () => void;
+  /** Resume: loads the saved queue back (same songs, order, song, place, shuffle and repeat) and plays it. */
+  onResumeQueue: (restored: RestoredQueue<T>) => void;
   labels: ParrotHomeLabels;
-  /** The card's line under the title: artist, year, song count. */
+  /** "Start listening"'s line under the album: artist, year, song count. */
   albumDetail: (album: A) => string;
   /**
    * A hook giving the card's large cover; the web player resolves it from its sealed store, the desktop from a URL.
@@ -745,43 +756,85 @@ type ParrotHomeProps<A extends ParrotHomeAlbum, R extends { id: string; name: st
 
 /**
  * Home in the approved design (PAR-HOME-01), the same on the desktop and in the browser: "Jump back in" with the last
- * album played on this device, "Recently played", "Recently added" (the library's albums, newest added first; under
- * "Recently played" as on Badger's Home) and "Your artists". Played rows come from this device's own listening history (PAR-HOME-02) and every row from the
- * user's own library, never from suggestions (PAR-PROD-02). Nothing played yet: the card offers the library's first
- * album, said plainly ("Start listening").
+ * listening session on this device (its song, the song's album and artist as links, Resume putting the whole queue
+ * back), "Recently played", "Recently added" (the library's albums, newest added first; under "Recently played" as on
+ * Badger's Home) and "Your artists". Played rows come from this device's own listening history (PAR-HOME-02) and every
+ * row from the user's own library, never from suggestions (PAR-PROD-02). Nothing played yet: the card offers the
+ * library's first album, said plainly ("Start listening").
  */
-export function ParrotHome<A extends ParrotHomeAlbum, R extends { id: string; name: string }, T extends { id: string; title: string; albumId: string; durationMs: number | null }>(
-  props: ParrotHomeProps<A, R, T>,
-) {
+export function ParrotHome<A extends ParrotHomeAlbum, R extends { id: string; name: string }, T extends ParrotHomeTrack>(props: ParrotHomeProps<A, R, T>) {
   const { labels, now } = props;
-  const { jump, played, albums, artists } = homeView(props.history, props.albums, props.artists, props.tracks);
-  const button = jump ? homeJumpButton(jump.album.id, jump.entry, now) : null;
+  const view = homeView(props.history, props.albums, props.artists, props.tracks);
+  const { played, albums, artists } = view;
+  const jump = homeJump(view, props.savedQueue, props.tracks, now);
   const added = homeRecentlyAdded(props.albums);
-  const waveTrack = button?.trackId ? props.tracks.find((track) => track.id === button.trackId) : undefined;
-  const jumpCover = props.useJumpCover(jump?.album ?? null);
+  const session = jump?.kind === "session" ? jump : null;
+  const coverAlbum = jump?.kind === "start" ? jump.album : session ? (props.albums.find((album) => album.id === session.track.albumId) ?? null) : null;
+  const jumpCover = props.useJumpCover(coverAlbum);
+  const resume = () => {
+    if (!session) return;
+    console.info("[parrot-home] jump back in", { button: session.button.kind, live: session.button.live, trackId: session.track.id, restored: session.restored?.queue.entries.length ?? null, fromHistory: session.entry !== null });
+    if (session.button.live) props.onToggle();
+    else if (session.restored) props.onResumeQueue(session.restored);
+    else props.onPlayAlbum(session.track.albumId, session.entry, false);
+  };
   return (
     <section className="space-y-10" data-testid="home">
       {/* UX-CRASH-01: a crashing row blanks only itself. */}
-      {jump && button && (
+      {jump && (
         <RenderBoundary name="home-row:jump-back-in">
-        <ParrotJumpBackIn
-          album={jump.album}
-          src={jumpCover}
-          fetching={jumpCover === undefined}
-          kicker={jump.entry ? labels.jumpBackIn : labels.startListening}
-          detail={props.albumDetail(jump.album)}
-          primaryLabel={button.kind === "pause" ? labels.pause : button.kind === "resume" ? labels.resume(formatDuration(button.positionMs)) : labels.play}
-          primaryPauses={button.kind === "pause"}
-          shuffleLabel={labels.shuffle}
-          onPrimary={() => (button.live ? props.onToggle() : props.onPlayAlbum(jump.album.id, jump.entry, false))}
-          onShuffle={() => props.onPlayAlbum(jump.album.id, null, true)}
-          onOpen={() => props.onOpenAlbum(jump.album.id)}
-          playing={button.live}
-          animated={button.kind === "pause"}
-          waveSeed={waveTrack?.id ?? jump.album.id}
-          waveProgress={waveTrack?.durationMs ? Math.min(1, button.positionMs / waveTrack.durationMs) : 0}
-          waveLabel={waveTrack?.title ?? jump.album.title}
-        />
+          {session ? (
+            <ParrotJumpBackIn
+              cover={{ id: session.track.albumId, title: coverAlbum?.title ?? session.track.title }}
+              src={jumpCover}
+              fetching={jumpCover === undefined}
+              kicker={labels.jumpBackIn}
+              title={session.track.title}
+              detail={
+                <>
+                  <ParrotNameLink onOpen={() => props.onOpenAlbum(session.track.albumId)} testId="home-jump-album">
+                    {coverAlbum?.title ?? ""}
+                  </ParrotNameLink>
+                  {" · "}
+                  <ParrotNameLink onOpen={session.track.artistId ? () => props.onOpenArtist(session.track.artistId!) : undefined} testId="home-jump-artist">
+                    {session.track.artistName || labels.unknownArtist}
+                  </ParrotNameLink>
+                </>
+              }
+              primaryLabel={session.button.kind === "pause" ? labels.pause : session.button.kind === "resume" ? labels.resume(formatDuration(session.button.positionMs)) : labels.play}
+              primaryPauses={session.button.kind === "pause"}
+              onPrimary={resume}
+              onOpen={() => props.onOpenAlbum(session.track.albumId)}
+              playing={session.button.live}
+              animated={session.button.kind === "pause"}
+              waveSeed={session.track.id}
+              waveProgress={session.track.durationMs ? Math.min(1, session.button.positionMs / session.track.durationMs) : 0}
+              waveLabel={session.track.title}
+            />
+          ) : (
+            jump.kind === "start" && (
+              <ParrotJumpBackIn
+                cover={jump.album}
+                src={jumpCover}
+                fetching={jumpCover === undefined}
+                kicker={labels.startListening}
+                title={jump.album.title}
+                detail={props.albumDetail(jump.album)}
+                primaryLabel={labels.play}
+                primaryPauses={false}
+                onPrimary={() => {
+                  console.info("[parrot-home] start listening", { albumId: jump.album.id });
+                  props.onPlayAlbum(jump.album.id, null, false);
+                }}
+                onOpen={() => props.onOpenAlbum(jump.album.id)}
+                playing={false}
+                animated={false}
+                waveSeed={jump.album.id}
+                waveProgress={0}
+                waveLabel={jump.album.title}
+              />
+            )
+          )}
         </RenderBoundary>
       )}
       <ParrotShelf title={played ? labels.recentlyPlayed : labels.albums} seeAll={labels.seeAll} onSeeAll={() => props.onSeeAll("albums")} testId="home-recent">

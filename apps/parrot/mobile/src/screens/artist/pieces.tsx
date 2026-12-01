@@ -13,7 +13,7 @@ import { colors, spacing } from "../../theme";
 import { ParrotArt } from "../art";
 import { PAGE_BACK_ROW } from "../pageBack";
 import { MOBILE_ICON_BUTTON_SIZE, MobileSkeletonPulse } from "@space/mobile-shell/components";
-import { SongListRow } from "../SongListRow";
+import { SongListRow, songKeptMark } from "../SongListRow";
 import type { ArtistPage, ArtistSong } from "./useArtistPage";
 
 const LICENCE_SLOT = "\u0000";
@@ -135,7 +135,8 @@ export const SongRows = ({ list, page, withCover = true }: { list: ArtistSong[];
         accessibilityLabel={page.t(page.now?.trackId === song.id && page.now.playing ? "parrot.album.pause" : "parrot.album.play", { title: song.title })}
         onPress={() => page.playFrom(list, index)}
         onMore={() => page.openSong(song)}
-        moreLabel={`${page.t("parrot.player.more")}, ${song.title}`}
+        moreLabel={page.t("shell.song.more", { title: song.title })}
+        kept={songKeptMark(page.kept, song.id, page.t)}
       />
     ))}
   </View>

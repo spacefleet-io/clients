@@ -4,15 +4,31 @@
  * back button, the album and artist page header and the song list. Texts come in already translated, so each app keeps
  * its own string table.
  */
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { Loader2, Play } from "lucide-react";
-import { formatDuration, type ParrotAlbumRow } from "@space/parrot-core";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, Loader2, Play, Settings } from "lucide-react";
+import {
+  formatDuration,
+  formatParrotBpm,
+  parrotDayText,
+  parrotSongColumns,
+  parrotSongFieldDef,
+  parrotSongFieldName,
+  type ParrotAlbumRow,
+  type ParrotSongColumn,
+  type ParrotSongFieldDef,
+  type ParrotSongFieldId,
+  type ParrotSongFieldStored,
+  type ParrotSongOrder,
+} from "@space/parrot-core";
+import { Checkbox } from "../checkbox";
+import { LibraryModal, LibraryModalButtons } from "../library-row";
 import { BackButton } from "../button";
 import { GuardedItems, RenderBoundary } from "../render-boundary";
 import { UNAVAILABLE_CLASS } from "../unavailable";
 import { cn } from "../utils";
 import { ParrotCardOverlay, type ParrotCardControls } from "./card-actions";
 import { ParrotCover, ParrotEqualizer, ParrotNameLink } from "./components";
+import { ParrotMenu, type ParrotMenuHandle, type ParrotMenuItem } from "./menu";
 
 /** The tile grid: about 10.5rem per tile, so a 1440px window shows 7 albums a row, as in the design. */
 export function ParrotTileGrid({ kind = "album", children, testId }: { kind?: "album" | "artist"; children: ReactNode; testId?: string }) {
@@ -195,6 +211,8 @@ type ParrotPageHeaderProps = {
   kicker: string;
   title: ReactNode;
   titleTestId?: string;
+  /** Right under the title, before the detail line: a playlist's tag chips (PAR-PL-06). */
+  underTitle?: ReactNode;
   /** The line under the title: artist · year · songs, or albums · songs. */
   detail: ReactNode;
   /** The play buttons. */
@@ -202,7 +220,7 @@ type ParrotPageHeaderProps = {
 };
 
 /** The head of an album or artist page: big art on the left, kicker, title, detail line and play buttons. */
-export function ParrotPageHeader({ cover, kicker, title, titleTestId, detail, actions }: ParrotPageHeaderProps) {
+export function ParrotPageHeader({ cover, kicker, title, titleTestId, underTitle, detail, actions }: ParrotPageHeaderProps) {
   return (
     <div className="mb-8 flex flex-wrap items-end gap-8">
       {cover}
@@ -211,6 +229,7 @@ export function ParrotPageHeader({ cover, kicker, title, titleTestId, detail, ac
         <h1 className="font-['Space_Grotesk'] text-4xl font-bold tracking-tight md:text-5xl" data-testid={titleTestId}>
           {title}
         </h1>
+        {underTitle}
         <p className="text-sm text-muted-foreground">{detail}</p>
         {actions}
       </div>
@@ -292,12 +311,49 @@ export type ParrotSongListTrack = {
   albumTitle?: string | null;
   albumId?: string | null;
   durationMs: number | null;
+  /** PAR-FIELD-02: the song's tempo, shown in the BPM column; none until measured, or when no beat was found ("—"). */
+  bpm?: number | null;
+  /** PAR-FIELD-01: the song's values for the user's fields, by field id. */
+  fields?: Readonly<Record<string, ParrotSongFieldStored>>;
+  /** The release year, shown in the Songs list's Year column (PAR-LIB-08); absent or 0: none. */
+  year?: number | null;
   /** Kept as is at import, matched to nothing: the row says so (PAR-UP-05). */
   unidentified?: boolean;
 };
 
 /** Where a song row's artist and album names lead (PAR-NAV-05). */
 export type ParrotNameLinks = { onOpenArtist: (id: string) => void; onOpenAlbum: (id: string) => void };
+
+/**
+ * The Songs list's own columns (PAR-LIB-08): which optional columns show, the order the list is in (the arrow on its
+ * column), what a click on a column's name does, and the ⚙ chooser at the header row's end.
+ */
+export type ParrotSongColumnsControl = {
+  /** The optional columns shown, in any order: the list draws them in `parrotSongColumns` order. Title always shows. */
+  shown: readonly ParrotSongColumn[];
+  /** The order the list is sorted in when it belongs to a column (`parrotSongSortArrow`); null: no arrow. */
+  sorted: ParrotSongOrder | null;
+  /** A click on a column's name (`nextParrotSongPrefs`). */
+  onSort: (field: ParrotSongFieldId) => void;
+  /** The chooser's new set of optional columns. */
+  onChange: (columns: ParrotSongColumn[]) => void;
+  /** The user's own fields (PAR-FIELD-01): each is a column the chooser offers, after the built-in ones. */
+  fields: readonly ParrotSongFieldDef[];
+  labels: {
+    year: string;
+    bpm: string;
+    /** A yes/no field's cell. */
+    yes: string;
+    no: string;
+    /** The ⚙ button's name and the chooser's title. */
+    chooseColumns: string;
+    done: string;
+    close: string;
+    /** A sorted column's name for screen readers: "{column}, sorted ascending". */
+    sortedAsc: (column: string) => string;
+    sortedDesc: (column: string) => string;
+  };
+};
 
 type ParrotSongListProps<T extends ParrotSongListTrack> = {
   tracks: T[];
@@ -320,13 +376,20 @@ type ParrotSongListProps<T extends ParrotSongListTrack> = {
     missing?: string;
     /** The mark on a song kept as is at import (PAR-UP-05). */
     unidentified?: string;
+    /** The name of a row's "…" ("More actions for {title}"); needed with `menu`. */
+    more?: (title: string) => string;
   };
   /** Plays this list from the picked song: the rest of the list follows in the queue. */
   onPlay: (index: number) => void;
   /** Pauses or resumes the song playing now: what its row and its play button do (PAR-PLAY-10). */
   onToggle: () => void;
-  /** Extra buttons at the end of a row (play next, add to queue, remove from a playlist); `index` is the row's place in the list. */
+  /** What a row shows at its end before its "…" (the heart, the offline mark); `index` is the row's place in the list. */
   actions?: (track: T, index: number) => ReactNode;
+  /**
+   * The row's "…" menu (PAR-PLAY-14), also opened by a right-click on the row: the song's actions, built only when the
+   * menu opens. `index` is the row's place in `tracks`.
+   */
+  menu?: (track: T, index: number) => ParrotMenuItem[];
   /** Offline: the songs not kept here, greyed out and not played; their row buttons stay (PAR-OFFL-04). */
   unavailable?: (track: T) => boolean;
   testId?: string;
@@ -338,6 +401,8 @@ type ParrotSongListProps<T extends ParrotSongListTrack> = {
   rows?: ParrotAlbumRow<T>[];
   /** Makes each row's artist and album names open their pages (PAR-NAV-05). */
   links?: ParrotNameLinks;
+  /** The Songs list's sortable, chosen columns (PAR-LIB-08). Absent: the fixed columns `showAlbum` picks. */
+  columns?: ParrotSongColumnsControl;
 };
 
 /**
@@ -354,6 +419,82 @@ const SONG_LIST_COLUMNS = {
   album: "grid-cols-[2.5rem_minmax(0,1fr)_auto] @lg:grid-cols-[2.5rem_minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_4rem]",
   albumActions: "grid-cols-[2.5rem_minmax(0,1fr)_auto] @lg:grid-cols-[2.5rem_minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_4rem_auto]",
 };
+
+/** A chosen column's width when the list is wide (PAR-LIB-08), as in `SONG_LIST_COLUMNS`; the user's fields share the rest. */
+const songColumnWidth = (column: ParrotSongColumn) =>
+  column === "artist" || column === "album" ? "minmax(0,1.4fr)" : column === "year" || column === "duration" || column === "bpm" ? "4rem" : "minmax(0,1fr)";
+
+/**
+ * The Songs list's columns when the user picks them (PAR-LIB-08): narrow as the other lists; wide, play, title, the
+ * chosen columns and an end column that holds the row's buttons and, in the header, the ⚙ chooser.
+ */
+const CHOSEN_COLUMNS_CLASS = "grid-cols-[2.5rem_minmax(0,1fr)_auto] @lg:grid-cols-[var(--song-cols)]";
+const chosenColumnsTemplate = (shown: readonly ParrotSongColumn[]) => ["2.5rem", "minmax(0,2fr)", ...shown.map(songColumnWidth), "auto"].join(" ");
+
+/** Where a column's cell shows: the length at every width, the others only when the list is wide; numbers right-aligned. */
+const columnCellClass = (column: ParrotSongColumn, defs: readonly ParrotSongFieldDef[]) =>
+  cn(column !== "duration" && "hidden @lg:block", (column === "year" || column === "duration" || column === "bpm" || parrotSongFieldDef(column, defs)?.kind === "number") && "text-right");
+
+/** A user's field's cell (PAR-FIELD-01): the number, the day as "2026-03-12", Yes or No, the picks, the note; empty when unset. */
+const songFieldText = (value: ParrotSongFieldStored | undefined, def: ParrotSongFieldDef | undefined, labels: { yes: string; no: string }): string => {
+  if (value === undefined || !def) return "";
+  if (typeof value === "boolean") return value ? labels.yes : labels.no;
+  if (Array.isArray(value)) return value.join(", ");
+  if (typeof value === "number") return def.kind === "date" ? parrotDayText(value) : String(value);
+  return value as string;
+};
+
+/**
+ * The ⚙ at the Songs header row's end and its small panel of checkboxes (PAR-LIB-08): each tick shows or hides its
+ * column at once; Title always shows.
+ */
+function ParrotSongColumnsChooser({ control, nameOf }: { control: ParrotSongColumnsControl; nameOf: (field: ParrotSongFieldId) => string }) {
+  const [open, setOpen] = useState(false);
+  const all = parrotSongColumns(control.fields);
+  const toggle = (column: ParrotSongColumn, on: boolean) => {
+    const next = all.filter((each) => (each === column ? on : control.shown.includes(each)));
+    console.info("[parrot-library] columns", { column, on, next });
+    control.onChange(next);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="flex h-7 w-7 items-center justify-center rounded-full normal-case tracking-normal hover:bg-secondary hover:text-foreground"
+        aria-label={control.labels.chooseColumns}
+        title={control.labels.chooseColumns}
+        onClick={() => setOpen(true)}
+        data-testid="song-columns-button"
+      >
+        <Settings className="h-4 w-4" aria-hidden />
+      </button>
+      <LibraryModal
+        open={open}
+        onOpenChange={setOpen}
+        title={control.labels.chooseColumns}
+        closeLabel={control.labels.close}
+        testId="library-columns-modal"
+        footer={<LibraryModalButtons primary={{ label: control.labels.done, onClick: () => setOpen(false), testId: "library-columns-done" }} />}
+      >
+        <ul className="grid gap-1 text-sm">
+          {(["title", ...all] as const).map((column) => (
+            <li key={column}>
+              <label className={cn("flex items-center gap-3 rounded-md px-2 py-2", column === "title" ? "text-muted-foreground" : "cursor-pointer hover:bg-secondary/60")}>
+                <Checkbox
+                  checked={column === "title" || control.shown.includes(column)}
+                  disabled={column === "title"}
+                  onCheckedChange={(on) => column !== "title" && toggle(column, on)}
+                  data-testid={`library-column-${column}`}
+                />
+                {nameOf(column)}
+              </label>
+            </li>
+          ))}
+        </ul>
+      </LibraryModal>
+    </>
+  );
+}
 
 /** Rows a song list draws at first, and adds each time its end comes near (#3350 C4). */
 const SONG_LIST_PAGE = 200;
@@ -404,25 +545,69 @@ const clickIsNotForRow = (event: MouseEvent<HTMLElement>) => {
 };
 
 /**
- * Songs one per row: play button (equaliser while playing), title, artist, album (in the Songs list), length. A click,
- * Enter or Space anywhere on a row does what its play button does (PAR-PLAY-10): plays the song from this list, or
- * pauses or resumes it when it is the song playing now. The list is a grid of rows (Spotify's pattern), so each row can
- * take the focus and still hold its own buttons.
+ * Songs one per row: play button (equaliser while playing), title, artist, album (in the Songs list), length, then the
+ * heart and the row's "…" (PAR-PLAY-14). A click, Enter or Space anywhere on a row does what its play button does
+ * (PAR-PLAY-10): plays the song from this list, or pauses or resumes it when it is the song playing now; the "…", a
+ * right-click or the keyboard's menu key open the row's menu instead and never play. The list is a grid of rows
+ * (Spotify's pattern), so each row can take the focus and still hold its own buttons.
  */
-export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingId, playing, showAlbum, labels, onPlay, onToggle, actions, unavailable, rows, links, testId = "library-tracks", rowTestId = "library-track" }: ParrotSongListProps<T>) {
-  const columns = SONG_LIST_COLUMNS[showAlbum ? (actions ? "albumActions" : "album") : actions ? "actions" : "plain"];
+export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingId, playing, showAlbum, labels, onPlay, onToggle, actions, menu, unavailable, rows, links, columns: chosen, testId = "library-tracks", rowTestId = "library-track" }: ParrotSongListProps<T>) {
+  const trailing = Boolean(actions || menu);
+  // The optional columns drawn, in their fixed order: the user's pick in the Songs list, else the list's fixed set.
+  const defs = chosen?.fields ?? [];
+  const visible: ParrotSongColumn[] = chosen ? parrotSongColumns(defs).filter((column) => chosen.shown.includes(column)) : showAlbum ? ["artist", "album", "duration"] : ["artist", "duration"];
+  const columns = chosen ? CHOSEN_COLUMNS_CLASS : SONG_LIST_COLUMNS[showAlbum ? (trailing ? "albumActions" : "album") : trailing ? "actions" : "plain"];
+  const style = chosen ? ({ "--song-cols": chosenColumnsTemplate(visible) } as CSSProperties) : undefined;
+  // The end column: the row's buttons, and in the Songs list the ⚙ chooser above them.
+  const endColumn = trailing || Boolean(chosen);
+  const builtinNames: Record<string, string> = { title: labels.song, artist: labels.artist, album: labels.album, year: chosen?.labels.year ?? "", duration: labels.time, bpm: chosen?.labels.bpm ?? "" };
+  // A column's name: the list's own words for the built-in ones, the user's name for his fields (PAR-FIELD-01).
+  const nameOf = (field: ParrotSongFieldId) => parrotSongFieldName(field, defs, () => "") || builtinNames[field] || "";
   const allRows = rows ?? tracks.map((track, index): ParrotAlbumRow<T> => ({ kind: "owned", track, index }));
   const { shown, endRef } = useGrowingRowCount(allRows.length);
+  // Each row's "…" list, so a right-click on the row opens that row's list where the pointer is.
+  const menus = useRef(new Map<number, ParrotMenuHandle>());
+  /** A column's name in the header: a sort button with its arrow in the Songs list (PAR-LIB-08), plain text elsewhere. */
+  const heading = (field: ParrotSongFieldId, className?: string) => {
+    if (!chosen)
+      return (
+        <span key={field} className={className}>
+          {nameOf(field)}
+        </span>
+      );
+    const dir = chosen.sorted?.field === field ? chosen.sorted.dir : undefined;
+    const Arrow = dir === "desc" ? ArrowDown : ArrowUp;
+    return (
+      <span key={field} className={cn("min-w-0", className)}>
+        <button
+          type="button"
+          className={cn("inline-flex max-w-full items-center gap-1 uppercase hover:text-foreground", dir && "text-foreground")}
+          aria-label={dir === "asc" ? chosen.labels.sortedAsc(nameOf(field)) : dir === "desc" ? chosen.labels.sortedDesc(nameOf(field)) : undefined}
+          onClick={() => {
+            console.info("[parrot-library] column sort click", { field, was: chosen.sorted });
+            chosen.onSort(field);
+          }}
+          data-testid={`song-sort-${field}`}
+          data-sort={dir ?? "none"}
+        >
+          <span className="truncate">{nameOf(field)}</span>
+          {dir && <Arrow className="h-3 w-3 shrink-0" aria-hidden data-testid="song-sort-arrow" />}
+        </button>
+      </span>
+    );
+  };
   return (
     <div className="@container text-sm">
-      <div className={cn("grid gap-x-3", columns)}>
-        <div className="col-span-full grid grid-cols-subgrid border-b border-border px-2 pb-2 text-[11px] font-black uppercase tracking-[0.12em] text-muted-foreground" aria-hidden>
+      <div className={cn("grid gap-x-3", columns)} style={style}>
+        <div
+          className="col-span-full grid grid-cols-subgrid items-center border-b border-border px-2 pb-2 text-[11px] font-black uppercase tracking-[0.12em] text-muted-foreground"
+          aria-hidden={chosen ? undefined : true}
+          data-testid={chosen ? "song-list-header" : undefined}
+        >
           <span />
-          <span>{labels.song}</span>
-          <span className="hidden @lg:block">{labels.artist}</span>
-          {showAlbum && <span className="hidden @lg:block">{labels.album}</span>}
-          <span className="text-right">{labels.time}</span>
-          {actions && <span className="hidden @lg:block" />}
+          {heading("title")}
+          {visible.map((column) => heading(column, columnCellClass(column, defs)))}
+          {endColumn && <span className="hidden @lg:flex @lg:justify-end">{chosen && <ParrotSongColumnsChooser control={chosen} nameOf={nameOf} />}</span>}
         </div>
         <ol className="col-span-full grid grid-cols-subgrid" role="grid" aria-label={labels.song} data-testid={testId}>
           {allRows.slice(0, shown).map((row) => {
@@ -444,10 +629,16 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">{labels.missing}</span>
                   </span>
-                  <span className="hidden @lg:block" />
-                  {showAlbum && <span className="hidden @lg:block" />}
-                  <span role="gridcell" className="text-right tabular-nums text-muted-foreground">{formatDuration(listed.durationMs)}</span>
-                  {actions && <span className="hidden @lg:block" />}
+                  {visible.map((column) =>
+                    column === "duration" ? (
+                      <span key={column} role="gridcell" className="text-right tabular-nums text-muted-foreground">
+                        {formatDuration(listed.durationMs)}
+                      </span>
+                    ) : (
+                      <span key={column} className="hidden @lg:block" />
+                    )
+                  )}
+                  {endColumn && <span className="hidden @lg:block" />}
                 </li>
               );
             }
@@ -486,6 +677,18 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                   event.preventDefault();
                   activate();
                 }}
+                onContextMenu={(event) => {
+                  // Only the row's own right-click: one inside the open list (drawn in a portal) reaches the row too.
+                  if (!menu || !event.currentTarget.contains(event.target as Node)) return;
+                  const handle = menus.current.get(i);
+                  if (!handle) return;
+                  event.preventDefault();
+                  // The keyboard's menu key (Shift+F10) gives no pointer: the list opens under the row's start instead.
+                  const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  console.info("[parrot] song row menu by right-click", track.id, fromKeyboard ? "keyboard" : "pointer");
+                  handle.openAt(fromKeyboard ? rect.left + 40 : event.clientX, fromKeyboard ? rect.bottom : event.clientY, event.currentTarget);
+                }}
                 data-testid={rowTestId}
                 data-unavailable={away || undefined}
               >
@@ -511,24 +714,69 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                     </ParrotNameLink>
                   </span>
                 </span>
-                <span role="gridcell" className={cn("hidden truncate text-muted-foreground @lg:block", away && UNAVAILABLE_CLASS)} title={artist}>
-                  <ParrotNameLink onOpen={openArtist} testId="song-artist-link">
-                    {artist}
-                  </ParrotNameLink>
-                </span>
-                {showAlbum && (
-                  <span role="gridcell" className={cn("hidden truncate text-muted-foreground @lg:block", away && UNAVAILABLE_CLASS)} title={track.albumTitle ?? undefined}>
-                    <ParrotNameLink onOpen={openAlbum} testId="song-album-link">
-                      {track.albumTitle}
-                    </ParrotNameLink>
+                {visible.map((column) => {
+                  if (column === "artist")
+                    return (
+                      <span key={column} role="gridcell" className={cn("hidden truncate text-muted-foreground @lg:block", away && UNAVAILABLE_CLASS)} title={artist}>
+                        <ParrotNameLink onOpen={openArtist} testId="song-artist-link">
+                          {artist}
+                        </ParrotNameLink>
+                      </span>
+                    );
+                  if (column === "album")
+                    return (
+                      <span key={column} role="gridcell" className={cn("hidden truncate text-muted-foreground @lg:block", away && UNAVAILABLE_CLASS)} title={track.albumTitle ?? undefined}>
+                        <ParrotNameLink onOpen={openAlbum} testId="song-album-link">
+                          {track.albumTitle}
+                        </ParrotNameLink>
+                      </span>
+                    );
+                  if (column === "year")
+                    return (
+                      <span key={column} role="gridcell" className={cn("hidden text-right tabular-nums text-muted-foreground @lg:block", away && UNAVAILABLE_CLASS)} data-testid="song-year">
+                        {track.year && track.year > 0 ? track.year : ""}
+                      </span>
+                    );
+                  if (column === "bpm")
+                    return (
+                      <span key={column} role="gridcell" className={cn("hidden text-right tabular-nums text-muted-foreground @lg:block", away && UNAVAILABLE_CLASS)} data-testid="song-bpm">
+                        {formatParrotBpm(track.bpm)}
+                      </span>
+                    );
+                  if (column !== "duration") {
+                    const def = parrotSongFieldDef(column, defs);
+                    const text = songFieldText(track.fields?.[column.slice(2)], def, chosen?.labels ?? { yes: "", no: "" });
+                    return (
+                      <span key={column} role="gridcell" className={cn("truncate text-muted-foreground", columnCellClass(column, defs), def?.kind === "number" && "tabular-nums", away && UNAVAILABLE_CLASS)} title={text || undefined} data-testid={`song-field-${column.slice(2)}`}>
+                        {text}
+                      </span>
+                    );
+                  }
+                  return (
+                    <span key={column} role="gridcell" className={cn("text-right tabular-nums text-muted-foreground", away && UNAVAILABLE_CLASS)} data-testid="song-duration">
+                      {formatDuration(track.durationMs)}
+                    </span>
+                  );
+                })}
+                {trailing && (
+                  <span role="gridcell" className="col-span-2 col-start-2 flex items-center @lg:col-span-1 @lg:col-start-auto @lg:justify-end" data-testid="song-row-actions">
+                    {actions?.(track, i)}
+                    {menu && (
+                      <ParrotMenu
+                        label={labels.more ? labels.more(track.title) : track.title}
+                        items={() => menu(track, i)}
+                        testId="song-menu"
+                        align="end"
+                        triggerClassName="size-8 w-8 h-8"
+                        handle={(handle) => {
+                          if (handle) menus.current.set(i, handle);
+                          else menus.current.delete(i);
+                        }}
+                      />
+                    )}
                   </span>
                 )}
-                <span role="gridcell" className={cn("text-right tabular-nums text-muted-foreground", away && UNAVAILABLE_CLASS)}>{formatDuration(track.durationMs)}</span>
-                {actions && (
-                  <span role="gridcell" className="col-span-2 col-start-2 flex items-center @lg:col-span-1 @lg:col-start-auto" data-testid="song-row-actions">
-                    {actions(track, i)}
-                  </span>
-                )}
+                {!trailing && chosen && <span className="hidden @lg:block" />}
               </li>
             );
             }}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, House, LibraryBig, ListEnd, ListMusic, Loader2, Pencil, Play, Search, Settings, Shuffle, Trash2 } from "lucide-react";
+import { Download, House, LibraryBig, ListMusic, Loader2, Play, Search, Settings, Shuffle, Trash2 } from "lucide-react";
 import { DesktopAppTopNav, DesktopFeedbackDialog, desktopTopNavIconActionClassName, desktopTopNavItemClassName, NoticeBell } from "@space/desktop-shell/components";
 import { createDesktopNoticeHistory } from "@space/desktop-shell/services/notifications";
 import { createNotify } from "@space/desktop-shell/services/notify";
@@ -9,12 +9,27 @@ import { useWindowFileDrop, WindowDropOverlay } from "@space/desktop-shell/windo
 import { DesktopTourHost, startDesktopTour } from "@space/desktop-shell/tour";
 import tourDropVideo from "./assets/tour-drop.webm";
 import { isParrotAudioFile } from "@space/parrot-ingest/audio-formats";
-import { isParrotLyricsFileName } from "@space/parrot-core";
+import {
+  isParrotLyricsFileName,
+  isSmartPlaylist,
+  nextParrotSmartPlaylistSort,
+  parrotSmartPlaylistName,
+  parrotSmartPlaylistSortArrow,
+  parrotSongActionList,
+  parrotSongsQueryKey,
+  sortParrotPageItems,
+  sortParrotPageSongs,
+  type ParrotSmartPlaylistSort,
+  type ParrotSongsQuery,
+  type ParrotSongMenuContext,
+} from "@space/parrot-core";
 import { useOwnLyrics } from "./ownLyrics";
 import { RenderBoundary } from "@space/ui/render-boundary";
 import { Button, Notifications, toast } from "@space/ui";
 import { BadgerIconButton, badgerTopBarIcons } from "@space/ui/badger";
 import { LibraryLoading } from "./LoadingMascot";
+import { parrotSongsView } from "./songsView";
+import { useParrotSongsQueries } from "@space/ui/parrot/songs-view";
 import { usePlayerClockStore, withPlayerClock } from "./playerClock";
 import { libraryContent } from "@space/shared/libraryContent";
 import { ImportJobList, ImportJobs, importErrorPart, useImportJobs } from "./ImportJobs";
@@ -34,11 +49,22 @@ import {
   type ParrotNameLinks,
 } from "@space/ui/parrot/library";
 import { ParrotNameLink } from "@space/ui/parrot";
-import { ParrotAlbumMenu, parrotCardControls, type ParrotCardPlayer } from "@space/ui/parrot/card-actions";
-import { ParrotConfirmDialog, ParrotPlaylistArt, ParrotPlaylistTile, useParrotPlaylistEditor } from "@space/ui/parrot/playlists";
+import { ParrotGenreGallery, ParrotGenrePageView, type ParrotGenreLabels } from "@space/ui/parrot/genres";
+import type { MusicGenres } from "@space/shared/api";
+import { ParrotAlbumMenu, parrotCardControls, parrotSongMenuItems, type ParrotCardPlayer } from "@space/ui/parrot/card-actions";
+import { ParrotConfirmDialog, ParrotPlaylistArt, ParrotPlaylistTile, ParrotSmartPlaylistBadge, useParrotPlaylistEditor } from "@space/ui/parrot/playlists";
 import { ParrotMenu, type ParrotMenuItem } from "@space/ui/parrot/menu";
-import { parrotLibraryToolbarLabels, ParrotLibraryToolbar, useParrotLibraryPrefs, useParrotLibraryShown } from "@space/ui/parrot/library-toolbar";
-import { ParrotKeepButton, ParrotKeepChoiceDialog, ParrotKeptLine, type ParrotKeepState } from "@space/ui/parrot/offline";
+import {
+  parrotLibraryToolbarLabels,
+  parrotSongColumnsControl,
+  ParrotLibraryToolbar,
+  ParrotSmartPlaylistControls,
+  useParrotLibraryPrefs,
+  useParrotLibraryShown,
+  useParrotSongFilterOptions,
+} from "@space/ui/parrot/library-toolbar";
+import { useParrotPageSongLists } from "@space/ui/parrot/page-song-columns";
+import { ParrotKeepButton, ParrotKeepChoiceDialog, ParrotKeptLine, ParrotKeptMark, type ParrotKeepState } from "@space/ui/parrot/offline";
 import {
   ParrotEditArtistDialog,
   ParrotEditMetadataDialog,
@@ -48,6 +74,7 @@ import {
 } from "@space/ui/parrot/manage";
 import { ParrotNowPlaying, type ParrotLyricsFetchControl, type ParrotNowPlayingTab } from "@space/ui/parrot/screens";
 import { ParrotSearchPalette } from "@space/ui/parrot/search-palette";
+import { useParrotPlaylistTags } from "@space/ui/parrot/playlist-tags";
 import { UnpaidAccessSign } from "./UnpaidAccessSign";
 import { useSearchPaletteShortcut } from "@space/ui";
 import { searchPaletteStrings } from "@space/shared/searchPaletteStrings";
@@ -66,6 +93,11 @@ import {
   parrotEditFields,
   parrotEditTarget,
   parseHistory,
+  parseSavedQueue,
+  queueStorageKey,
+  rememberPosition,
+  rememberQueue,
+  restoreQueue,
   playlistEntries,
   newToUpNext,
   playNext,
@@ -75,6 +107,8 @@ import {
   startQueue,
   type HistoryAlbum,
   type ListeningHistory,
+  type RestoredQueue,
+  type SavedQueue,
   type ParrotManageTarget,
   type ParrotLyrics,
   albumPageRows,
@@ -85,7 +119,12 @@ import {
   type KeepCopyChoice,
   type KeptKind,
   type KeptStatus,
+  type ParrotSongMoreEdit,
+  parrotSongFieldValueCounts,
+  parrotSongMoreLabels,
   PARROT_COVER_MAX_BYTES,
+  buildParrotGenreIndex,
+  buildParrotGenreLibrary,
 } from "@space/parrot-core";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import type { ParrotImportScan, ParrotImportStatus, ParrotLibrary, ParrotState } from "../../shared/ipc";
@@ -145,6 +184,8 @@ type Route =
   | { kind: "album"; id: string }
   | { kind: "artist"; id: string }
   | { kind: "playlist"; id: string }
+  /** A genre's page (PAR-LIB-07): its path from a family tile down, through the chips. */
+  | { kind: "genre"; path: string[] }
   | { kind: "nowPlaying"; tab: ParrotNowPlayingTab }
   /**
    * Settings: the gear opens it on General; the avatar menu opens it on Account, on the profiles (UX-TOP-02), with
@@ -154,7 +195,7 @@ type Route =
 
 /** The pages an empty library cannot show (UX-LIBTAB-01): the library, its playlists, and what opens from them. */
 const isLibraryRoute = (route: Route): boolean =>
-  route.kind === "library" || route.kind === "album" || route.kind === "artist" || route.kind === "playlists" || route.kind === "playlist";
+  route.kind === "library" || route.kind === "album" || route.kind === "artist" || route.kind === "playlists" || route.kind === "playlist" || route.kind === "genre";
 
 // #3350 C4: the two pages that show the playing position read it from the clock themselves.
 const ClockedHome = withPlayerClock(Home);
@@ -184,6 +225,8 @@ export default function Library({ t, state, onState }: Props) {
   const [library, setLibrary] = useState<ParrotLibrary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [view, setView] = useState<View>("albums");
+  // PAR-LIB-07: the library's fourth tab, Genres, is open instead of Albums, Artists or Songs.
+  const [genresTab, setGenresTab] = useState(false);
   const [route, setRoute] = useState<Route>({ kind: "home" });
   // OPS-BIZ-20: each page the library opens (home, an album, an artist, settings…) counts as one opened screen.
   useNoteScreen(JSON.stringify(route));
@@ -210,6 +253,12 @@ export default function Library({ t, state, onState }: Props) {
   usePlaybackUploadsLease(playing);
   const [startAt, setStartAt] = useState<{ key: number; ms: number } | null>(null);
   const [history, setHistory] = useState<ListeningHistory>(() => parseHistory(localStorage.getItem(historyStorageKey(userId))));
+  // PAR-HOME-02: the last queue played on this computer, next to the history: Home's "Jump back in" puts it back.
+  const [savedQueue, setSavedQueue] = useState<SavedQueue | null>(() => {
+    const saved = parseSavedQueue(localStorage.getItem(queueStorageKey(userId)));
+    console.info("[parrot-last-queue] loaded", { userId, songs: saved?.songs.length ?? 0, position: saved?.position ?? null, positionMs: saved?.positionMs ?? null });
+    return saved;
+  });
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
@@ -410,6 +459,23 @@ export default function Library({ t, state, onState }: Props) {
       }),
     [userId]
   );
+  const saveQueue = useCallback(
+    (change: (saved: SavedQueue | null) => SavedQueue | null) =>
+      setSavedQueue((current) => {
+        const next = change(current);
+        if (next !== current && next) {
+          localStorage.setItem(queueStorageKey(userId), JSON.stringify(next));
+          console.info("[parrot-last-queue] saved", { songs: next.songs.length, position: next.position, positionMs: next.positionMs, shuffle: next.shuffle, repeat: next.repeat });
+        }
+        return next;
+      }),
+    [userId]
+  );
+  // Every change of the queue (a song starts, Add to queue, shuffle, repeat, a jump) is saved as it stands; a stopped,
+  // empty queue keeps the session saved before, so Home still offers it.
+  useEffect(() => {
+    saveQueue((current) => rememberQueue(current, queue, songId, Date.now()));
+  }, [queue, saveQueue]);
 
   const keptSongs = useMemo(() => new Map((kept?.songs ?? []).map((song) => [song.trackId, song.onDevice])), [kept]);
   const keptEntries = useMemo(() => new Map((kept?.entries ?? []).map((entry) => [`${entry.kind}:${entry.id}`, entry])), [kept]);
@@ -470,7 +536,32 @@ export default function Library({ t, state, onState }: Props) {
   }, [libraryClosed, onLibraryRoute, route.kind]);
   // PAR-LIB-06: the open tab's list as its sort and filters leave them.
   const likedSongIds = useMemo(() => new Set((library?.playlists ?? []).find((playlist) => isLikedPlaylist(playlist.id))?.trackIds ?? []), [library]);
-  const shown = useParrotLibraryShown({ tab: view, albums, artists, songs: tracks, history, likedSongIds });
+  // PAR-GENRE-01: the catalog's genre list (kept on this computer, asked again weekly) tidies the shown genres and
+  // builds the Genres tab's tree; without it the genres split on ";" only and every one sits under Other.
+  const [genreCatalog, setGenreCatalog] = useState<MusicGenres | null>(null);
+  useEffect(() => {
+    void window.parrot.getGenreCatalog?.().then(
+      (catalog) => setGenreCatalog(catalog),
+      (error: unknown) => console.warn(`[parrot:genres] genre list unavailable: ${String(error)}`)
+    );
+  }, []);
+  const genreIndex = useMemo(() => (genreCatalog ? buildParrotGenreIndex(genreCatalog) : null), [genreCatalog]);
+  const genreLibrary = useMemo(() => buildParrotGenreLibrary(albums, tracks, genreIndex), [albums, tracks, genreIndex]);
+  // PAR-FIELD-01: the user's own song fields, as columns, sort lines and ranges beside the built-in ones.
+  const songFields = useMemo(() => library?.songFields ?? [], [library]);
+  // PAR-LIB-06: the fields are the library's once it holds songs; a remembered pick on a deleted field then goes.
+  const shown = useParrotLibraryShown({
+    tab: view,
+    albums,
+    artists,
+    songs: tracks,
+    history,
+    likedSongIds,
+    genreIndex,
+    songFields,
+    songFieldsKnown: tracks.length > 0,
+    songsView: parrotSongsView(),
+  });
   // PAR-OFFL-04: offline, what is not kept on this computer is greyed out and does not play. Null while online.
   const online = useOnline();
   const reach = useMemo(
@@ -548,7 +639,37 @@ export default function Library({ t, state, onState }: Props) {
   };
   const albumsById = useMemo(() => new Map((library?.albums ?? []).map((album) => [album.id, album])), [library]);
   const coverFor = (albumId: string) => albumsById.get(albumId);
-  const playlists = library?.playlists ?? [];
+  // PAR-PL-07: a playlist that keeps itself up to date holds the songs its filters keep, worked out on every read.
+  // PAR-PERF-01: on the songs worker, with the open one's sort (not kept, it opens newest added first); while a new
+  // answer is on its way the last full one stays.
+  const smartContext = useMemo(() => ({ likedSongIds, genreIndex, songFields }), [likedSongIds, genreIndex, songFields]);
+  const [smartSort, setSmartSort] = useState<{ id: string; sorted: ParrotSmartPlaylistSort } | null>(null);
+  const openSmartSort = route.kind === "playlist" && smartSort?.id === route.id ? smartSort : null;
+  const smartQueries = useMemo(() => {
+    const queries = new Map<string, ParrotSongsQuery>();
+    for (const playlist of library?.playlists ?? []) {
+      if (!playlist.filters) continue;
+      const query: ParrotSongsQuery = { kind: "smart", filters: playlist.filters };
+      queries.set(parrotSongsQueryKey(query), query);
+      if (openSmartSort?.id !== playlist.id) continue;
+      const sorted: ParrotSongsQuery = { ...query, sorted: openSmartSort.sorted };
+      queries.set(parrotSongsQueryKey(sorted), sorted);
+    }
+    return queries.size > 0 ? [...queries.values()] : null;
+  }, [library, openSmartSort]);
+  const smartRun = useParrotSongsQueries(parrotSongsView(), "smart-playlists", tracks, smartContext, smartQueries);
+  const smartLists = useMemo(() => new Map(smartRun.done?.keys.map((key, at) => [key, smartRun.done!.lists[at]!])), [smartRun.done]);
+  const playlists = useMemo(
+    () =>
+      (library?.playlists ?? []).map((playlist) => {
+        const list = playlist.filters && smartLists.get(parrotSongsQueryKey({ kind: "smart", filters: playlist.filters }));
+        if (!list) return playlist;
+        const trackIds = list.map((song) => song.id);
+        return { ...playlist, trackIds, trackCount: trackIds.length };
+      }),
+    [library, smartLists]
+  );
+  const smartFilterOptions = useParrotSongFilterOptions(tracks, genreIndex, songFields);
   const tracksById = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
   // A playlist's songs in its order; one no longer in the library is left out (as playlistEntries does).
   const playlistSongs = (playlist: ParrotPlaylist) => playlist.trackIds.flatMap((id) => tracksById.get(id) ?? []);
@@ -556,15 +677,15 @@ export default function Library({ t, state, onState }: Props) {
   const playlistEditor = useParrotPlaylistEditor<ParrotLibraryTrack>({
     playlists,
     save: async (edits: ParrotPlaylistEdit[]) => {
-      const before = library?.playlists;
+      const before = library ? { playlists: library.playlists, tags: library.tags } : null;
       if (!before) return { ok: false, error: "library not loaded" };
-      setLibrary((current) => current && { ...current, playlists: applyPlaylistEditsLocally(current.playlists, edits, Date.now()) });
+      setLibrary((current) => current && { ...current, ...applyPlaylistEditsLocally({ playlists: current.playlists, tags: current.tags }, edits, Date.now()) });
       const result = await window.parrot.editPlaylists(edits);
       if (result.ok) {
         setLibrary(result.library);
         return { ok: true };
       }
-      setLibrary((current) => current && { ...current, playlists: before });
+      setLibrary((current) => current && { ...current, ...before });
       return result;
     },
     t: (key, vars) => t(key as Parameters<Translate>[0], vars),
@@ -576,33 +697,56 @@ export default function Library({ t, state, onState }: Props) {
     },
   });
   const playlistName = playlistEditor.name;
+  // PAR-PL-06: the tags line, By tag, a playlist's chips; opening a tag (By tag, the palette) shows its playlists.
+  const tagsUi = useParrotPlaylistTags({
+    tags: library?.tags ?? [],
+    playlists,
+    save: playlistEditor.save,
+    t: (key, vars) => t(key as Parameters<Translate>[0], vars),
+    playlistCount: (n) => countText(language, t, "playlist", n),
+    onPlay: (ids) => play(ids.flatMap((id) => tracksById.get(id) ?? []), 0, false),
+    onOpenPlaylists: () => {
+      if (route.kind !== "playlists") open({ kind: "playlists" });
+    },
+    name: playlistName,
+  });
   const like = (track: { id: string }) => playlistEditor.heart(track.id);
   /** "Download everything" (Settings, OFFL-FILE-01) runs in the background: its end shows as a notice. */
   const notifyExport: ExportNotify = ({ key, outcome, title, message }) => notifyJob(key, outcome, title, message);
   useExportNotifications(language, notifyExport);
-  /**
-   * A song row's "Add to queue" (PAR-CARD-02), heart and "Add to playlist", plus edit (PAR-META-16) and delete outside a
-   * playlist (PAR-LIB-03) or remove inside one.
-   */
-  const songActions = (remove?: (track: ParrotLibraryTrack, index: number) => void) => (track: ParrotLibraryTrack, index: number) => (
+  /** A song row's end (PAR-PLAY-14): its offline mark (PAR-OFFL-01) and its heart (PAR-PL-04); the rest is its "…". */
+  const songEnd = (track: ParrotLibraryTrack) => (
     <>
-      <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("card.addToQueue")} title={t("card.addToQueue")} onClick={() => enqueue([track], "end")} data-testid="song-add-to-queue">
-        <ListEnd className="size-4" aria-hidden />
-      </Button>
-      {playlistEditor.songActions(remove)(track, index)}
-      {keepButton("song", track.id, "sm", "song-keep")}
-      {!remove && (
-        <>
-          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("manage.edit")} title={t("manage.edit")} onClick={() => void askEdit({ kind: "track", id: track.id })} data-testid="song-edit">
-            <Pencil className="size-4" aria-hidden />
-          </Button>
-          <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("manage.delete")} title={t("manage.delete")} onClick={() => void askDelete({ kind: "track", id: track.id }, track.title)} data-testid="song-delete">
-            <Trash2 className="size-4" aria-hidden />
-          </Button>
-        </>
-      )}
+      <ParrotKeptMark state={keepState("song", track.id)} labels={{ kept: t("song.kept"), keeping: t("song.keeping") }} />
+      {playlistEditor.heart(track.id, { size: "sm", testId: "song-like" })}
     </>
   );
+  /**
+   * A song row's "…" and right-click (PAR-PLAY-14), the shared list: Play next, Add to queue (PAR-CARD-02), Add to
+   * playlist, Go to album, Go to artist (PAR-NAV-05), Keep offline (PAR-OFFL-01), Edit details (PAR-META-16), then
+   * Delete from library (PAR-LIB-03) or, in a playlist, Remove from this playlist (PAR-PL-02).
+   */
+  const songMenu =
+    (context: ParrotSongMenuContext, remove?: (track: ParrotLibraryTrack, index: number) => void) =>
+    (track: ParrotLibraryTrack, index: number): ParrotMenuItem[] => {
+      const entry = keptEntry("song", track.id);
+      // A song a kept album or playlist holds: kept with it, not on its own (PAR-OFFL-01).
+      const held = !entry && keptSongs.has(track.id);
+      return parrotSongMenuItems(
+        parrotSongActionList(t, track, context, {
+          onPlayNext: () => enqueue([track], "next"),
+          onAddToQueue: () => enqueue([track], "end"),
+          onAddToPlaylist: () => playlistEditor.addTo([track]),
+          onGoToAlbum: (id) => open({ kind: "album", id }),
+          onGoToArtist: (id) => open({ kind: "artist", id }),
+          keep: { label: held ? t("kept.held") : entry ? t("kept.remove") : t("kept.keep"), held, onToggle: () => void toggleKeep("song", track.id) },
+          onEdit: () => void askEdit({ kind: "track", id: track.id }),
+          onDelete: () => void askDelete({ kind: "track", id: track.id }, track.title),
+          onRemoveFromPlaylist: remove ? () => remove(track, index) : undefined,
+        }),
+        Boolean(entry) || held
+      );
+    };
   /** Counts what the delete would remove, then asks (PAR-LIB-03). */
   const askDelete = async (target: ParrotManageTarget, title: string) => {
     const preview = await window.parrot.previewDelete(target);
@@ -663,13 +807,29 @@ export default function Library({ t, state, onState }: Props) {
   // PAR-LYR-10: the song's "Add lyrics" / "Edit lyrics" opens the editor over the dialog.
   const editLyrics =
     editLyricsSection?.kind === "track" && editing ? { ...editLyricsSection, onEditOwn: () => void ownLyrics.openEditor(editing.target.id) } : editLyricsSection;
-  const saveEdit = async (fields: ParrotEditFields, cover: ParrotCoverInput | null) => {
+  // PAR-FIELD-01 / PAR-FIELD-02: a song's "More options" opens with its tempo and its values for the user's fields. It is
+  // read when the dialog opens: a tempo measured in the background meanwhile must not read as the user clearing it.
+  const editMore = useMemo(() => {
+    const track = editing?.target.kind === "track" ? tracksById.get(editing.target.id) : undefined;
+    return track
+      ? {
+          defs: songFields,
+          values: track.fields,
+          bpm: track.bpm,
+          bpmSource: track.bpmSource,
+          counts: parrotSongFieldValueCounts(library?.tracks ?? []),
+          labels: parrotSongMoreLabels(t, language),
+        }
+      : undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tracksById on purpose: see above.
+  }, [editing, songFields, t, language]);
+  const saveEdit = async (fields: ParrotEditFields, cover: ParrotCoverInput | null, more?: ParrotSongMoreEdit) => {
     if (!editing) return;
     const { target } = editing;
     setEditBusy(true);
     setEditError(null);
     const result = await window.parrot.editDetails(
-      parrotEditTarget(target, fields),
+      { ...parrotEditTarget(target, fields), ...(more && target.kind === "track" ? { more } : {}) },
       target.kind === "album" ? cover : null
     );
     setEditBusy(false);
@@ -738,6 +898,15 @@ export default function Library({ t, state, onState }: Props) {
     const first = currentEntry(next);
     setStartAt(start.startMs > 0 && first ? { key: first.key, ms: start.startMs } : null);
   };
+  /** "Jump back in"'s Resume (PAR-HOME-01): the last queue back as it was, its song from where it stopped. */
+  const resumeQueue = (restored: RestoredQueue<ParrotLibraryTrack>) => {
+    // The entries get keys after the ones already used, so the player sees a new song to load.
+    const rekeyed = restoreQueue(savedQueue, tracks, queue.nextKey) ?? restored;
+    const first = currentEntry(rekeyed.queue);
+    console.info("[parrot-last-queue] resume", { songs: rekeyed.queue.entries.length, position: rekeyed.queue.position, trackId: rekeyed.track.id, startMs: rekeyed.startMs, shuffle: rekeyed.queue.shuffle, repeat: rekeyed.queue.repeat });
+    setQueue(rekeyed.queue);
+    setStartAt(rekeyed.startMs > 0 && first ? { key: first.key, ms: rekeyed.startMs } : null);
+  };
   /**
    * Play next ("next") or Add to queue ("end"): a song is in Up next at most once (PAR-CARD-02), so the songs already
    * playing or up next are left out, and when none is left the usual short notice says so.
@@ -774,7 +943,12 @@ export default function Library({ t, state, onState }: Props) {
       onAddToPlaylist: playlistEditor.addTo,
       onEdit: () => void askEditArtist(artist.id),
     });
-  const playlistControls = (playlist: ParrotPlaylist) => parrotCardControls(t, () => playlistSongs(playlist), cardPlayer);
+  // PAR-PL-06: "Edit tags…" after the play entries, then the page's "Rename…" and "Delete…", on every playlist tile.
+  const playlistControls = (playlist: ParrotPlaylist) =>
+    parrotCardControls(t, () => playlistSongs(playlist), cardPlayer, {}, [tagsUi.editTagsItem(playlist), ...playlistEditor.menuItems(playlist)]);
+  const toolbarLabels = parrotLibraryToolbarLabels(t);
+  // PAR-LIB-08: album, playlist and genre pages' song lists, their columns kept per kind of page.
+  const pageSongList = useParrotPageSongLists(toolbarLabels, songFields);
   const songLabels = {
     song: t("library.song"),
     artist: t("library.artist"),
@@ -785,6 +959,7 @@ export default function Library({ t, state, onState }: Props) {
     pause: (title: string) => t("library.pauseSong", { title }),
     missing: t("library.missingTrack"),
     unidentified: t("library.unidentified"),
+    more: (title: string) => t("song.more", { title }),
   };
 
   const playlistTiles = (list = playlists) => (
@@ -796,8 +971,10 @@ export default function Library({ t, state, onState }: Props) {
             key={playlist.id}
             id={playlist.id}
             name={playlistName(playlist)}
+            smartLabel={isSmartPlaylist(playlist) ? t("playlists.updatesItself") : undefined}
             liked={isLikedPlaylist(playlist.id)}
             detail={countText(language, t, "song", songs.length)}
+            tags={tagsUi.stamps(playlist.id)}
             onOpen={() => open({ kind: "playlist", id: playlist.id })}
             unavailable={reach ? !reach.playlist(songs.map((song) => song.id)) : false}
             controls={songs.length > 0 ? playlistControls(playlist) : undefined}
@@ -837,27 +1014,64 @@ export default function Library({ t, state, onState }: Props) {
     );
   };
   const albumTiles = (list: typeof albums) => <ParrotTileGrid testId="library-albums">{list.map(albumTile)}</ParrotTileGrid>;
+  const genreLabels: ParrotGenreLabels = {
+    genres: t("library.genres"),
+    other: t("genre.other"),
+    kicker: t("genre.kicker"),
+    albums: (n) => countText(language, t, "album", n),
+    detail: (albumCount, songCount) => `${countText(language, t, "album", albumCount)} · ${countText(language, t, "song", songCount)}`,
+    subgenres: t("genre.subgenres"),
+    albumsHeading: t("library.albums"),
+    songsHeading: t("library.songs"),
+    empty: t("genre.empty"),
+  };
+  // The palette's line under a genre is where it sits ("Electronic › Breakbeat"); Other has no name in the list.
+  const genreNames = new Map(genreLibrary.genres.map((genre) => [genre.id, genre.name]));
+  const genreCover = (albumId: string) => coverFor(albumId)?.coverThumbUrl ?? coverFor(albumId)?.coverUrl;
+  /** Opens a genre's page; the empty path is the Genres tab itself. */
+  const openGenre = (path: string[]) => {
+    if (path.length === 0) {
+      setGenresTab(true);
+      go({ kind: "library" });
+    } else open({ kind: "genre", path });
+  };
   // PAR-NAV-05: an artist or album named on a song row opens its page.
   const nameLinks: ParrotNameLinks = { onOpenArtist: (id) => open({ kind: "artist", id }), onOpenAlbum: (id) => open({ kind: "album", id }) };
 
   const libraryPage = () => {
     if (content === "empty") return <EmptyMusicLibrary t={t} onAddMusic={() => setAddOpen(true)} onAddFolder={() => void pickAndScan("folders")} />;
     const totals = { albums: { kind: "album" as const, n: albums.length }, artists: { kind: "artist" as const, n: artists.length }, songs: { kind: "song" as const, n: tracks.length } };
-    // PAR-LIB-06: the quiet counts; with a filter on, how many of the open tab's are shown.
-    const counts = shown.filtered
-      ? [{ n: shown.shownCount, text: t("library.shownOf", { shown: shown.shownCount, total: countText(language, t, totals[view].kind, totals[view].n) }) }]
-      : [totals.albums, totals.songs, totals.artists].map(({ kind, n }) => ({ n, text: countText(language, t, kind, n) }));
+    // PAR-LIB-06: the quiet counts; with a filter on, how many of the open tab's are shown. The Genres tab has no
+    // filter, so it always shows the library's counts.
+    const counts =
+      shown.filtered && !genresTab
+        ? [{ n: shown.shownCount, text: t("library.shownOf", { shown: shown.shownCount, total: countText(language, t, totals[view].kind, totals[view].n) }) }]
+        : [totals.albums, totals.songs, totals.artists].map(({ kind, n }) => ({ n, text: countText(language, t, kind, n) }));
+    const list = genresTab ? "genres" : view;
     return (
       <section>
         <ParrotLibraryToolbar
+          songFields={shown.songFields}
           tab={view}
-          onTab={setView}
+          onTab={(next) => {
+            setGenresTab(false);
+            setView(next);
+          }}
+          genresTab={{ label: t("library.genres"), open: genresTab, onOpen: () => setGenresTab(true) }}
           counts={counts}
           prefs={shown.prefs}
           onPrefs={shown.setPrefs}
           genres={shown.genres}
           decades={shown.decades}
-          labels={parrotLibraryToolbarLabels(t)}
+          rangeBounds={shown.rangeBounds}
+          labels={toolbarLabels}
+          // PAR-PL-07: Songs with filters on saves them as a playlist that keeps itself up to date.
+          onSaveAsPlaylist={() =>
+            playlistEditor.saveSmart(
+              shown.prefs.filters,
+              parrotSmartPlaylistName(shown.prefs.filters, shown.songFields, (key, vars) => t(key as Parameters<Translate>[0], vars))
+            )
+          }
           // The page scrolls inside <main>, whose 32px top padding the sticky top counts from: -32 pins the row flush
           // under the top bar.
           pinTop={-32}
@@ -865,8 +1079,12 @@ export default function Library({ t, state, onState }: Props) {
         />
         {/* UX-CRASH-01: a crashing list blanks only itself; the row keeps working and switching clears it;
             "Try again" reads the library afresh first. */}
-        <RenderBoundary name={`library-list:${view}`} resetKey={view} onRetry={() => load(true)}>
-          {() => shown.shownCount === 0 ? (
+        <RenderBoundary name={`library-list:${list}`} resetKey={list} onRetry={() => load(true)}>
+          {() => genresTab ? (
+            <ParrotGenreGallery tiles={genreLibrary.tiles} labels={genreLabels} coverSrc={genreCover} onOpen={(id) => openGenre([id])} />
+          ) : shown.songsPending && view === "songs" ? (
+            <LibraryLoading label={t("library.loading")} />
+          ) : shown.shownCount === 0 ? (
             <p className="text-muted-foreground" data-testid="library-no-match">
               {t("library.noFilterMatch")}
             </p>
@@ -896,9 +1114,11 @@ export default function Library({ t, state, onState }: Props) {
               playing={playing}
               showAlbum
               labels={songLabels}
+              columns={parrotSongColumnsControl(shown.prefs, shown.setPrefs, toolbarLabels, shown.songFields)}
               onPlay={(i) => play(shown.shownSongs, i)}
               onToggle={() => toggleRef.current?.()}
-              actions={songActions()}
+              actions={songEnd}
+              menu={songMenu({ kind: "list" })}
               unavailable={songAway}
               links={nameLinks}
             />
@@ -966,6 +1186,8 @@ export default function Library({ t, state, onState }: Props) {
           onOpenAlbum={(id) => open({ kind: "album", id })}
           onOpenArtist={(id) => open({ kind: "artist", id })}
           onPlayAlbum={playAlbum}
+          savedQueue={savedQueue}
+          onResumeQueue={resumeQueue}
           albumControls={albumControls}
           artistControls={artistControls}
           albumImporting={albumImporting}
@@ -977,6 +1199,7 @@ export default function Library({ t, state, onState }: Props) {
             // "See all" shows every album in that order, so a filter left on from before is cleared (PAR-HOME-01).
             if (sort) setLibraryPrefs("albums", { sort, filters: {} });
             setView(next);
+            setGenresTab(false);
             go({ kind: "library" });
           }}
         />
@@ -1054,9 +1277,68 @@ export default function Library({ t, state, onState }: Props) {
         />
       );
     }
+    if (route.kind === "genre") {
+      // PAR-LIB-07: a genre's page holds its own music and that of every genre under it. A path the library no longer
+      // leads to (its last album deleted) shows the Genres tab instead.
+      const genre = genreLibrary.page(route.path);
+      if (!genre) {
+        console.info("[parrot-genres] genre page gone: back to the Genres tab", JSON.stringify({ path: route.path }));
+        return (
+          <section>
+            <ParrotGenreGallery tiles={genreLibrary.tiles} labels={genreLabels} coverSrc={genreCover} onOpen={(id) => openGenre([id])} />
+          </section>
+        );
+      }
+      const genreList = pageSongList("genre", `genre:${route.path.join("/")}`);
+      const songs = sortParrotPageSongs(
+        genre.songIds.flatMap((id) => tracksById.get(id) ?? []),
+        genreList.order
+      );
+      const genreAlbums = genre.albumIds.flatMap((id) => albumsById.get(id) ?? []);
+      return (
+        <ParrotGenrePageView
+          key={route.path.join("/")}
+          page={genre}
+          labels={genreLabels}
+          coverSrc={genreCover}
+          onOpen={openGenre}
+          actions={
+            <div className="flex items-center gap-2.5">
+              <PlayAll t={t} disabled={songs.length === 0} onClick={() => play(songs, 0, false)} />
+              <Button variant="secondary" disabled={songs.length === 0} onClick={() => cardPlayer.shuffle(songs)} data-testid="genre-shuffle">
+                <Shuffle className="mr-2 h-4 w-4" aria-hidden />
+                {t("card.shuffle")}
+              </Button>
+            </div>
+          }
+          albums={albumTiles(genreAlbums)}
+          songs={
+            <ParrotSongList
+              tracks={songs}
+              playingId={playingTrack?.id}
+              playing={playing}
+              showAlbum
+              columns={genreList.columns}
+              labels={songLabels}
+              onPlay={(i) => play(songs, i)}
+              onToggle={() => toggleRef.current?.()}
+              actions={songEnd}
+              menu={songMenu({ kind: "list" })}
+              unavailable={songAway}
+              links={nameLinks}
+            />
+          }
+        />
+      );
+    }
     if (route.kind === "album") {
       const album = albums.find((row) => row.id === route.id);
-      const songs = tracks.filter((track) => track.albumId === route.id);
+      const albumList = pageSongList("album", `album:${route.id}`);
+      // Played, shuffled and liked as shown: in the order a click on a column's name picked, else track order.
+      const songs = sortParrotPageSongs(
+        tracks.filter((track) => track.albumId === route.id),
+        albumList.order
+      );
       const playingHere = playingTrack?.albumId === route.id;
       // UX-JOBS-02: the imports that touched this album, under a Jobs tab like a Badger title's; no tabs without one.
       const albumJobs = (importJobs ?? []).filter((job) => job.albumIds?.includes(route.id));
@@ -1119,17 +1401,20 @@ export default function Library({ t, state, onState }: Props) {
               <ImportJobList t={t} language={language} jobs={albumJobs} onReview={reviewImport} variant="row" />
             </div>
           ) : (
-            // The album's songs the user does not have sit greyed between them, never played (PAR-LIB-05).
+            // The album's songs the user does not have sit greyed between them, never played (PAR-LIB-05); in track
+            // order only, so they leave while a column order runs and come back with track order.
             <ParrotSongList
               tracks={songs}
-              rows={albumPageRows(songs, album?.tracklist)}
+              rows={albumList.order ? undefined : albumPageRows(songs, album?.tracklist)}
               playingId={playingTrack?.id}
               playing={playing}
               showAlbum={false}
               labels={songLabels}
+              columns={albumList.columns}
               onPlay={(i) => play(songs, i)}
               onToggle={() => toggleRef.current?.()}
-              actions={songActions()}
+              actions={songEnd}
+              menu={songMenu({ kind: "album", albumId: route.id })}
               unavailable={songAway}
               links={nameLinks}
             />
@@ -1188,7 +1473,15 @@ export default function Library({ t, state, onState }: Props) {
               {t("playlists.empty")}
             </p>
           )}
-          {playlistTiles()}
+          {tagsUi.bar}
+          {tagsUi.mode === "all" ? (
+            <>
+              {tagsUi.noMatch(tagsUi.shown(playlists).length)}
+              {playlistTiles(tagsUi.shown(playlists))}
+            </>
+          ) : (
+            tagsUi.byTag
+          )}
         </section>
       );
     }
@@ -1203,18 +1496,29 @@ export default function Library({ t, state, onState }: Props) {
         );
       }
       const liked = isLikedPlaylist(playlist.id);
-      const entries = playlistEntries(playlist, tracks);
-      const songs = entries.map((entry) => entry.song);
+      const smart = isSmartPlaylist(playlist) ? playlist : null;
+      const sorted = smart && smartSort?.id === playlist.id ? smartSort.sorted : null;
+      const playlistList = pageSongList("playlist", `playlist:${playlist.id}`);
+      // A column order sorts the entries, so taking a song out still names its place in the playlist.
+      const entries = smart ? [] : sortParrotPageItems(playlistEntries(playlist, tracks), playlistList.order, (entry) => entry.song);
+      // PAR-PERF-01: the worker's list in the picked sort; while that one is on its way, the playlist's newest-first one.
+      const smartKey = (query: ParrotSongsQuery) => smartLists.get(parrotSongsQueryKey(query));
+      const songs = smart
+        ? (smartKey({ kind: "smart", filters: smart.filters, ...(sorted ? { sorted } : {}) }) ?? smartKey({ kind: "smart", filters: smart.filters }) ?? [])
+        : entries.map((entry) => entry.song);
+      const setSorted = (next: ParrotSmartPlaylistSort | null) => setSmartSort(next ? { id: playlist.id, sorted: next } : null);
       return (
         <section data-testid="playlist-page">
           <ParrotBackButton label={t("back")} onClick={back} />
           <ParrotPageHeader
-            cover={<ParrotPlaylistArt id={playlist.id} liked={liked} className="w-56 shadow-2xl shadow-black/50" />}
+            cover={<ParrotPlaylistArt id={playlist.id} liked={liked} smart={Boolean(smart)} className="w-56 shadow-2xl shadow-black/50" />}
             kicker={t("playlists.kicker")}
             title={playlistName(playlist)}
             titleTestId="playlist-title"
+            underTitle={tagsUi.pageChips(playlist)}
             detail={
               <>
+                {smart && <ParrotSmartPlaylistBadge label={t("playlists.updatesItself")} className="mr-2" />}
                 {liked ? `${t("playlists.likedBody")} · ${countText(language, t, "song", songs.length)}` : countText(language, t, "song", songs.length)}
                 {keptLine("playlist", playlist.id)}
               </>
@@ -1228,12 +1532,25 @@ export default function Library({ t, state, onState }: Props) {
                   {t("player.shuffle")}
                 </Button>
                 {playlistEditor.pageActions(playlist)}
+                {smart && (
+                  <ParrotSmartPlaylistControls
+                    filters={smart.filters}
+                    onFilters={(filters) => void playlistEditor.save([{ kind: "setFilters", id: playlist.id, filters }])}
+                    sorted={sorted}
+                    onSorted={setSorted}
+                    genres={smartFilterOptions.genres}
+                    decades={smartFilterOptions.decades}
+                    rangeBounds={smartFilterOptions.rangeBounds}
+                    songFields={songFields}
+                    labels={toolbarLabels}
+                  />
+                )}
               </>
             }
           />
           {songs.length === 0 ? (
             <p className="text-muted-foreground" data-testid="playlist-empty">
-              {t("playlists.emptyPlaylist")}
+              {smart ? t("playlists.smartEmpty") : t("playlists.emptyPlaylist")}
             </p>
           ) : (
             <ParrotSongList
@@ -1242,9 +1559,21 @@ export default function Library({ t, state, onState }: Props) {
               playing={playing}
               showAlbum
               labels={songLabels}
+              columns={
+                smart
+                  ? {
+                      // The playlists' chosen columns; the sort is the smart playlist's own (PAR-PL-07): its third
+                      // click goes back to newest added.
+                      ...playlistList.columns,
+                      sorted: parrotSmartPlaylistSortArrow(sorted),
+                      onSort: (field) => setSorted(nextParrotSmartPlaylistSort(sorted, field)),
+                    }
+                  : playlistList.columns
+              }
               onPlay={(i) => play(songs, i)}
               onToggle={() => toggleRef.current?.()}
-              actions={songActions((track, index) => playlistEditor.removeSong(playlist, track.id, entries[index]?.position ?? index))}
+              actions={songEnd}
+              menu={smart ? songMenu({ kind: "list" }) : songMenu({ kind: "playlist" }, (track, index) => playlistEditor.removeSong(playlist, track.id, entries[index]?.position ?? index))}
               testId="playlist-tracks"
               unavailable={songAway}
               links={nameLinks}
@@ -1260,7 +1589,7 @@ export default function Library({ t, state, onState }: Props) {
     const disabled = kind !== "home" && libraryClosed;
     const active =
       !disabled &&
-      (route.kind === kind || (kind === "library" && (route.kind === "album" || route.kind === "artist")) || (kind === "playlists" && route.kind === "playlist"));
+      (route.kind === kind || (kind === "library" && (route.kind === "album" || route.kind === "artist" || route.kind === "genre")) || (kind === "playlists" && route.kind === "playlist"));
     return (
       <button
         type="button"
@@ -1391,7 +1720,10 @@ export default function Library({ t, state, onState }: Props) {
         onQueue={setQueue}
         onPlaying={setPlaying}
         startAt={startAt}
-        onPosition={(track, ms) => saveHistory((current) => recordPosition(current, track, ms))}
+        onPosition={(track, ms) => {
+          saveHistory((current) => recordPosition(current, track, ms));
+          saveQueue((current) => rememberPosition(current, track.id, ms, Date.now()));
+        }}
         // The lyrics (and the lyrics editor's taps, PAR-LYR-10) follow the exact time; elsewhere whole seconds are enough
         // (Home's "Resume 1:18", PAR-HOME-01), and Home redraws once a second rather than at every tick.
         onClock={route.kind === "nowPlaying" || ownLyrics.editing ? clock.write : (ms) => clock.write(ms - (ms % 1000))}
@@ -1446,6 +1778,17 @@ export default function Library({ t, state, onState }: Props) {
         albums={albums}
         songs={() => tracks}
         playlists={playlists.map((playlist) => ({ id: playlist.id, name: playlistName(playlist) }))}
+        tags={(library?.tags ?? []).map((tag) => ({ id: tag.id, name: tag.name, detail: countText(language, t, "playlist", tag.playlistIds.length) }))}
+        onOpenTag={tagsUi.openTag}
+        genres={genreLibrary.genres.map((genre) => ({
+          id: genre.id,
+          name: genre.name,
+          detail: genre.path.length > 1 ? genre.path.slice(0, -1).map((id) => genreNames.get(id) ?? genreLabels.other).join(" › ") : genreLabels.albums(genre.albumCount),
+        }))}
+        onOpenGenre={(id) => {
+          const found = genreLibrary.genres.find((genre) => genre.id === id);
+          if (found) openGenre(found.path);
+        }}
         language={language}
         onOpenArtist={(id) => open({ kind: "artist", id })}
         onOpenAlbum={(id) => open({ kind: "album", id })}
@@ -1463,6 +1806,7 @@ export default function Library({ t, state, onState }: Props) {
         }}
       />
       {playlistEditor.dialogs}
+      {tagsUi.dialogs}
       <ParrotConfirmDialog
         open={removing !== null}
         onOpenChange={(next) => !next && setRemoving(null)}
@@ -1526,7 +1870,8 @@ export default function Library({ t, state, onState }: Props) {
           suggestLabels={editSuggestLabels(t)}
           lyrics={editLyrics}
           lyricsLabels={editLyricsLabels(t)}
-          onSubmit={(fields, cover) => void saveEdit(fields, cover)}
+          more={editMore}
+          onSubmit={(fields, cover, more) => void saveEdit(fields, cover, more)}
         />
       ) : null}
       {editingArtist ? (

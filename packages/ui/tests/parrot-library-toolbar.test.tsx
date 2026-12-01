@@ -12,7 +12,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PARROT_LIBRARY_PREFS_STORAGE_KEY, parseHistory, type ParrotLibraryTab, type ParrotLibraryTabPrefs } from "@space/parrot-core";
+import { PARROT_LIBRARY_PREFS_STORAGE_KEY, parseHistory, type ParrotLibraryTab, type ParrotLibraryTabPrefs, type ParrotSongFieldDef } from "@space/parrot-core";
 import { SHELL_EN, type ParrotShellKey } from "@space/parrot-core/shell-strings";
 import { ParrotLibraryToolbar, parrotLibraryToolbarLabels, useParrotLibraryShown } from "../src/parrot/library-toolbar";
 
@@ -205,6 +205,37 @@ describe("ParrotLibraryToolbar (PAR-LIB-06)", () => {
     render(<Page />);
     expect(sortPanel()[0]).toBe("*Recently added");
     expect(JSON.parse(localStorage.getItem(PARROT_LIBRARY_PREFS_STORAGE_KEY) ?? "{}").albums.sort).toBe("recent");
+  });
+
+  // @req PAR-LIB-06[parrot,parrot-web-player]
+  it("drops a remembered pick on a field deleted since, once the library's fields are read, and stores the rest once", () => {
+    const energy: ParrotSongFieldDef = { id: "energy", name: "Energy", kind: "number", choices: [], position: 0 };
+    const remembered = {
+      albums: { sort: "title", filters: {} },
+      songs: { sort: "title", order: { field: "bpm", dir: "desc" }, columns: ["artist", "bpm", "f:energy", "f:gone"], filters: { liked: true, ranges: { bpm: { min: 120, max: 130 }, "f:gone": { min: 1 } } } },
+    };
+    localStorage.setItem(PARROT_LIBRARY_PREFS_STORAGE_KEY, JSON.stringify(remembered));
+    let renders = 0;
+    let seen: ParrotLibraryTabPrefs<"songs"> | null = null;
+    function Probe({ known }: { known: boolean }) {
+      renders += 1;
+      seen = useParrotLibraryShown({ tab: "songs", albums, artists, songs, history, likedSongIds: liked, songFields: [energy], songFieldsKnown: known }).prefs as ParrotLibraryTabPrefs<"songs">;
+      return null;
+    }
+    const view = render(<Probe known={false} />);
+    // The fields not read yet (a library still opening): nothing goes.
+    expect(JSON.parse(localStorage.getItem(PARROT_LIBRARY_PREFS_STORAGE_KEY) ?? "{}").songs.filters.ranges["f:gone"]).toEqual({ min: 1 });
+    view.rerender(<Probe known />);
+    const stored = JSON.parse(localStorage.getItem(PARROT_LIBRARY_PREFS_STORAGE_KEY) ?? "{}");
+    log("dropped gone field", { stored, renders });
+    expect(stored.songs).toEqual({ sort: "title", order: { field: "bpm", dir: "desc" }, columns: ["artist", "bpm", "f:energy"], filters: { liked: true, ranges: { bpm: { min: 120, max: 130 } } } });
+    expect(stored.albums).toEqual({ sort: "title", filters: {} });
+    expect((seen as ParrotLibraryTabPrefs<"songs"> | null)?.filters.ranges).toEqual({ bpm: { min: 120, max: 130 } });
+    // Stored once, then left alone: no write loop.
+    const settled = renders;
+    view.rerender(<Probe known />);
+    expect(renders).toBe(settled + 1);
+    expect(localStorage.getItem(PARROT_LIBRARY_PREFS_STORAGE_KEY)).toBe(JSON.stringify(stored));
   });
 
   // @req PAR-LIB-06[parrot,parrot-web-player]

@@ -2,14 +2,31 @@
 // is marked (green title, equaliser for its number) and the cover is ringed while the album plays (PAR-LOOK-01). Under
 // the title sit the design's Play, Shuffle, heart and "…" (PAR-LOOK-05): the "…" holds the album card's actions
 // (the shared `parrotCardActionList` of @space/parrot-core, PAR-CARD-01) without Play and Shuffle, Edit metadata among
-// them (PAR-META-16/17), then Save offline (PAR-OFFL-01) and last Delete (PAR-LIB-03). The album's songs the
-// user does not have sit greyed between them, never played (PAR-LIB-05).
-import React from "react";
+// them (PAR-META-16/17), then Sort (PAR-LIB-08), Save offline (PAR-OFFL-01) and last Delete (PAR-LIB-03). The album's
+// songs the user does not have sit greyed between them, never played (PAR-LIB-05). The Sort sheet offers the album's
+// track order first, then the Songs tab's sorts; the pick is not remembered, the missing songs show only in track order,
+// and Play, Shuffle, the queue actions and a tap follow the order shown (PAR-LIB-08).
+import React, { useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { ArrowDownToLine, CircleCheck, Disc3, Ellipsis, Heart, ListEnd, ListPlus, ListStart, MicVocal, Pencil, Play, Shuffle, Trash2 } from "lucide-react-native";
+import {
+  ArrowDownToLine,
+  ArrowUpDown,
+  CircleCheck,
+  Disc3,
+  Ellipsis,
+  Heart,
+  ListEnd,
+  ListPlus,
+  ListStart,
+  MicVocal,
+  Pencil,
+  Play,
+  Shuffle,
+  Trash2,
+} from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import {
@@ -19,6 +36,7 @@ import {
   parrotCoverThumbKey,
   type ParrotCardActionId,
   type ParrotCardPlayer,
+  type ParrotSmartPlaylistSort,
   type TrackRow,
 } from "@space/parrot-core";
 import { useQuery } from "../state/useQuery";
@@ -27,7 +45,7 @@ import { useNowPlaying } from "../state/usePlayerState";
 import { usePlaylistEditor, type SheetAction } from "../state/playlistEditor";
 import { ParrotArt } from "./art";
 import { PlayingBadge } from "./equalizer";
-import { MissingSongRow, SongListRow } from "./SongListRow";
+import { MissingSongRow, SongListRow, songKeptMark, songRowLinks } from "./SongListRow";
 import { KeptLine, useKept, useOfflineReach } from "./kept";
 import { albumHeader, listAlbumTracklist, listAlbumTracks } from "../lib/library";
 import { useManage } from "../state/manage";
@@ -38,6 +56,7 @@ import { Body, ErrorText, Title } from "./ui";
 import { PageBackButton, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
 import { ParrotSky } from "./sky";
+import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
 
 const COVER = 220;
 
@@ -74,9 +93,13 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
   const editor = usePlaylistEditor();
   const kept = useKept();
   const reach = useOfflineReach();
-  const songs = tracks.data ?? [];
-  // Play, shuffle, the heart and the queue use `songs` only; the missing rows are for reading.
-  const rows = albumPageRows(songs, tracklist.data);
+  // PAR-LIB-08: the songs in the order picked in the Sort sheet (track order until then). Play, shuffle, the heart and
+  // the queue use `songs` only; the missing rows are for reading and show only in track order.
+  const [sorted, setSorted] = useState<ParrotSmartPlaylistSort | null>(null);
+  const [sorting, setSorting] = useState(false);
+  const pageSort = usePageSongSort(sorted, sorting || sorted !== null);
+  const songs = pageSort.sort(tracks.data ?? [], (track) => track.id, (track) => ({ ...track, albumTitle: title }));
+  const rows = pageSort.order ? songs.map((track, index) => ({ kind: "owned" as const, track, index })) : albumPageRows(songs, tracklist.data);
   const songIds = songs.map((track) => track.id);
   const allLiked = editor.allLiked(songIds);
   const albumInfo = { title, cover };
@@ -101,6 +124,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
       title,
       [
         ...shared.map((action) => ({ id: action.id, label: action.label, icon: ACTION_ICONS[action.id], onSelect: action.onSelect, testID: `album-menu-${action.id}` })),
+        { id: "sort", label: t("shell.library.sort"), icon: ArrowUpDown, onSelect: () => setSorting(true), testID: "album-menu-sort" },
         {
           id: "keep",
           label: keptNow ? t("parrot.kept.remove") : t("parrot.kept.keep"),
@@ -205,13 +229,27 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
             unavailable={reach ? !reach.song(item.id) : false}
             accessibilityLabel={t(now?.trackId === item.id && now.playing ? "parrot.album.pause" : "parrot.album.play", { title: item.title })}
             onPress={() => void play(songs, index, { title, cover })}
-            onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, { onAddToQueue: () => queue([item], "end", albumInfo) })}
-            moreLabel={`${t("parrot.player.more")}, ${item.title}`}
+            onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, {
+                onPlayNext: () => queue([item], "next", albumInfo),
+                onAddToQueue: () => queue([item], "end", albumInfo),
+                ...songRowLinks(item, navigation, "album"),
+              })}
+            moreLabel={t("shell.song.more", { title: item.title })}
+            kept={songKeptMark(kept, item.id, t)}
           />
         );
       })}
     />
     <PageBackButton onPress={() => navigation.goBack()} />
+    <SongSortSheet
+      visible={sorting}
+      onClose={() => setSorting(false)}
+      testID="album-sort"
+      own={{ id: "own", label: t("shell.library.sortTrackOrder") }}
+      sorted={sorted}
+      onSort={setSorted}
+      songFields={pageSort.songFields}
+    />
     </ParrotSky>
   );
 };

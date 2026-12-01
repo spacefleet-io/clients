@@ -58,7 +58,7 @@ const skipFetchDeps = process.argv.includes("--skip-fetch-deps");
 const testBuild = process.argv.includes(TEST_BUILD_FLAG);
 const stageDir = stageDirFor(appDir, target);
 const pkg = createPackageRun({ appDir, target, testBuild });
-const { distDir, step, run } = pkg;
+const { distDir, step, run, runScript } = pkg;
 // PLAT-DESK-01: Badger always builds all four Linux formats.
 if (target.id === "linux-x64") pkg.assertLinuxTools(LINUX_FORMATS);
 
@@ -83,8 +83,9 @@ await step("build", async () => {
   // META-ANON-06: a release pins the production ticket key. The dev-key flag of test builds (`build:test`) is refused
   // here and blanked for the build, so neither the shell nor an .env file can slip it into a package. Only --test-build
   // (a `-devkey` test package the installer store refuses) builds with it: the app is then the same `build:test` test
-  // build the e2e runs use, packaged (packages/desktop-platform/packaging/test-build-lib.mjs).
-  run("bun", ["run", testBuild ? "build:test" : "build", "--sourcemap"], { env: packageBuildEnv({ testBuild, env: process.env }) });
+  // build the e2e runs use, packaged (packages/desktop-platform/packaging/test-build-lib.mjs). runScript runs the script
+  // as `bun x electron-vite …`, never a node_modules\.bin shim Smart App Control refuses on the Windows test laptop (REL-WIN-03).
+  runScript(testBuild ? "build:test" : "build", ["--sourcemap"], { env: packageBuildEnv({ testBuild, env: process.env }) });
   run("bun", ["run", "check:main-bundle"]);
 });
 

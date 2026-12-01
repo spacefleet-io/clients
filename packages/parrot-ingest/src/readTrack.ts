@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseFile, selectCover, type ICommonTagsResult, type ILyricsTag } from "music-metadata";
-import { parseLrc, splitTitleTrackNumber, toLrc } from "@space/parrot-core";
+import { parseLrc, parseParrotBpm, splitTitleTrackNumber, toLrc } from "@space/parrot-core";
 import type { ParrotListedTrack } from "@space/parrot-library-db-definition";
 import type { ParrotCoverCrop } from "@space/parrot-core";
 import type { ParrotCoverImage } from "./covers";
@@ -19,8 +19,16 @@ export type ParrotTrackInfo = {
   disc: number;
   number: number;
   year: number | null;
-  /** The file's first genre tag, when it has one. */
+  /**
+   * The file's genre tags as written, several joined with "; " (PAR-GENRE-01); the import tidies them. Never written
+   * back to the file.
+   */
   genre?: string | null;
+  /**
+   * The matched album's genres listeners voted for, most voted first, from the confirmed import (PAR-GENRE-01):
+   * they fill an album whose files carry no genre. Never read from the file.
+   */
+  albumGenreVotes?: string[] | null;
   durationMs: number | null;
   bitrateKbps: number | null;
   sampleRate: number | null;
@@ -36,6 +44,8 @@ export type ParrotTrackInfo = {
   lyrics?: { synced: string | null; plain: string | null; user?: boolean } | null;
   /** The file's own ReplayGain tags for even volume (PAR-PLAY-03); null when it has none and the app measures the song. */
   loudness?: { gainDb: number; peak: number | null; albumGainDb: number | null; albumPeak: number | null } | null;
+  /** The tempo in the file's tags (PAR-FIELD-02): kept over the one the app measures; null when the file has none. */
+  bpm?: number | null;
   /** The artist's and the album artist's ids in the metadata (PAR-META-15): from the file's tags, or the confirmed import's match; null when unknown or credited to several. */
   artistMusicId?: string | null;
   albumArtistMusicId?: string | null;
@@ -255,7 +265,7 @@ export const readParrotTrackInfo = async (file: string, root?: string): Promise<
     disc: common.disk?.no && common.disk.no > 0 ? common.disk.no : 1,
     number: titled.number ?? fromName.number ?? 0,
     year: common.year && common.year > 0 ? common.year : (fromFolder?.year ?? null),
-    genre: clean(common.genre?.[0]),
+    genre: clean((common.genre ?? []).map((genre) => clean(genre)).filter(Boolean).join("; ")),
     durationMs: typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds * 1000) : null,
     bitrateKbps: typeof stream.bitrate === "number" && Number.isFinite(stream.bitrate) ? Math.round(stream.bitrate / 1000) : null,
     sampleRate: typeof stream.sampleRate === "number" ? stream.sampleRate : null,
@@ -263,6 +273,7 @@ export const readParrotTrackInfo = async (file: string, root?: string): Promise<
     cover: picture ? { bytes: picture.data, mime: picture.format } : null,
     lyrics: await readOwnLyrics(file, common.lyrics),
     loudness: replayGain(common),
+    bpm: typeof common.bpm === "number" ? (parseParrotBpm(String(common.bpm)) ?? null) : null,
     ...artistTagIds(common),
   };
 };

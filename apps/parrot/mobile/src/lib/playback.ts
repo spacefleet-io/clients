@@ -230,10 +230,11 @@ subscribeEvenVolume(() => void applyEvenVolume());
 
 /**
  * The player items of `tracks` (tracks without a stored file, or not kept while offline, are left out) and where
- * `tracks[startIndex]` landed among them. The started song's large cover is fetched (alongside the proxy start) so the
- * lock-screen card shows it; the other songs carry theirs when it is already kept on the phone. `playsNow`: the song at
- * `startIndex` starts now, so its copy is picked for good. `streamed`: a queued song comes from the account rather
- * than the phone, so it takes one of the profile's streams (ACCT-STREAM-01/03).
+ * `tracks[startIndex]` landed among them (`itemAt`: each track's item index, -1 for one left out). The started song's
+ * large cover is fetched (alongside the proxy start) so the lock-screen card shows it; the other songs carry theirs when
+ * it is already kept on the phone. `playsNow`: the song at `startIndex` starts now, so its copy is picked for good.
+ * `streamed`: a queued song comes from the account rather than the phone, so it takes one of the profile's streams
+ * (ACCT-STREAM-01/03).
  */
 const queueItems = async (input: {
   token: string;
@@ -249,6 +250,7 @@ const queueItems = async (input: {
   const startArtwork = coverUri(startCover);
   const mode = await ensureProxy(input.token, input.libraryKey);
   const items: AudioQueueItem[] = [];
+  const itemAt: number[] = input.tracks.map(() => -1);
   let start = 0;
   let streamed = false;
   for (const [index, track] of input.tracks.entries()) {
@@ -265,6 +267,7 @@ const queueItems = async (input: {
           : copyPicker.peek(files, track.durationMs));
     if (!file) continue;
     if (index === input.startIndex) start = items.length;
+    itemAt[index] = items.length;
     if (mode === "online" && !keptFileId) streamed = true;
     // Each queue entry has its own key, so its copy can be settled before it plays without touching the others.
     const key = `${track.id}~${++queueKeyCounter}`;
@@ -288,7 +291,7 @@ const queueItems = async (input: {
     });
   }
   if (items.length === 0) throw new Error("NO_PLAYABLE_FILE");
-  return { items, start, streamed };
+  return { items, start, streamed, itemAt };
 };
 
 /**
@@ -306,6 +309,16 @@ const ensureStream = async (token: string, streamed: boolean, items: AudioQueueI
   throw new Error("STREAM_CANCELLED");
 };
 
+/**
+ * A play order over `tracks` (indices into them) moved onto the player items: the songs left out drop out of it.
+ * Undefined when there is none or it no longer holds every item once.
+ */
+export const itemOrder = (order: readonly number[] | undefined, itemAt: readonly number[], itemCount: number): number[] | undefined => {
+  if (!order) return undefined;
+  const moved = order.map((index) => itemAt[index] ?? -1).filter((index) => index >= 0);
+  return moved.length === itemCount && new Set(moved).size === itemCount ? moved : undefined;
+};
+
 /** Plays `tracks[startIndex]`, then the rest of the list. */
 export const playTracks = async (input: {
   token: string;
@@ -318,11 +331,16 @@ export const playTracks = async (input: {
   startPositionMs?: number;
   /** Plays the list in a random order (Home's "Shuffle"); otherwise in order, shuffle off. */
   shuffle?: boolean;
+  /**
+   * With `shuffle`, the play order to keep (indices into `tracks`), so nothing is drawn: Home's "Resume" of a shuffled
+   * session (PAR-HOME-01). Without it the player draws one.
+   */
+  order?: number[];
 }) => {
   const shuffled = Boolean(input.shuffle);
   const previousKeys = [...openCopies.keys()];
   const gains = parrotQueueGainsDb(input.tracks, shuffled, getEvenVolume());
-  const { items, start, streamed } = await queueItems({ ...input, playsNow: true, gains });
+  const { items, start, streamed, itemAt } = await queueItems({ ...input, playsNow: true, gains });
   await ensureStream(input.token, streamed, items);
   queuedTracks = input.tracks;
   queueMixed = false;
@@ -333,8 +351,12 @@ export const playTracks = async (input: {
   await AudioPlayback.setLimiting(parrotEvenVolumeLimits(getEvenVolume())).catch(() => undefined);
   // The new list replaces the queue: the songs of the old one never play.
   for (const key of previousKeys) openCopies.delete(key);
-  const state = await AudioPlayback.setQueue(items, start, input.startPositionMs ?? 0);
-  return AudioPlayback.setShuffle(Boolean(input.shuffle)).catch(() => state);
+  const order = shuffled ? itemOrder(input.order, itemAt, items.length) : undefined;
+  if (input.order) {
+    console.log("parrot.playback.saved_order", JSON.stringify({ asked: input.order.length, items: items.length, start, kept: Boolean(order), shuffle: shuffled }));
+  }
+  const state = await AudioPlayback.setQueue(items, start, input.startPositionMs ?? 0, order);
+  return AudioPlayback.setShuffle(shuffled).catch(() => state);
 };
 
 /**
