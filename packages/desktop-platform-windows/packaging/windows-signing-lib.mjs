@@ -189,15 +189,53 @@ export function listPortableExecutables(dir) {
 
 const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
-/** PowerShell (5.1 compatible) printing one JSON array: path, Authenticode status, signer subject, timestamped. */
+/**
+ * PowerShell function: the file's OWN (embedded) Authenticode signature, read from the PE certificate table: signer
+ * subject, timestamped, and valid (the CMS signature checks and its digest is the file's Authenticode hash).
+ * Get-AuthenticodeSignature cannot say this for a file Windows also knows from a system catalog: it reports the
+ * catalog's signer instead (run 61981 on the Windows test laptop: Electron's d3dcompiler_47.dll, signed by us, came back
+ * "Microsoft Windows" because that Windows ships the same file in a catalog; the Authenticode hash leaves the signature out).
+ */
+const EMBEDDED_SIGNATURE_PS = [
+  "Add-Type -AssemblyName System.Security",
+  "function Get-EmbeddedSignature([string]$f) {",
+  "  $none = [pscustomobject]@{ subject = ''; timestamped = $false; valid = $false }",
+  "  $b = [IO.File]::ReadAllBytes($f)",
+  "  $opt = [BitConverter]::ToInt32($b, 0x3C) + 24",
+  "  $sec = $opt + $(if ([BitConverter]::ToUInt16($b, $opt) -eq 0x20b) { 144 } else { 128 })",
+  "  $certOff = [BitConverter]::ToInt32($b, $sec); $certLen = [BitConverter]::ToInt32($b, $sec + 4)",
+  "  if ($certLen -le 8) { return $none }",
+  "  $cms = New-Object System.Security.Cryptography.Pkcs.SignedCms",
+  "  $cms.Decode([byte[]]$b[($certOff + 8)..($certOff + $certLen - 1)])",
+  "  $si = $cms.SignerInfos[0]",
+  "  try { $si.CheckSignature($true) } catch { return $none }",
+  "  $h = switch ($si.DigestAlgorithm.Value) { '2.16.840.1.101.3.4.2.1' { [Security.Cryptography.SHA256]::Create() } '2.16.840.1.101.3.4.2.2' { [Security.Cryptography.SHA384]::Create() } '2.16.840.1.101.3.4.2.3' { [Security.Cryptography.SHA512]::Create() } default { return $none } }",
+  "  $csum = $opt + 64",
+  "  foreach ($r in @(@(0, $csum), @(($csum + 4), $sec), @(($sec + 8), $certOff), @(($certOff + $certLen), $b.Length))) {",
+  "    if ($r[1] -gt $r[0]) { [void]$h.TransformBlock($b, $r[0], $r[1] - $r[0], $null, 0) }",
+  "  }",
+  "  [void]$h.TransformFinalBlock((New-Object byte[] 0), 0, 0)",
+  "  $c = $cms.ContentInfo.Content; $n = $h.HashSize / 8",
+  "  $valid = [BitConverter]::ToString($h.Hash) -eq [BitConverter]::ToString([byte[]]$c[($c.Length - $n)..($c.Length - 1)])",
+  "  $ts = @($si.UnsignedAttributes | Where-Object { $_.Oid.Value -in @('1.3.6.1.4.1.311.3.3.1', '1.2.840.113549.1.9.6') }).Count -gt 0",
+  "  [pscustomobject]@{ subject = $si.Certificate.Subject; timestamped = $ts; valid = $valid }",
+  "}",
+];
+
+/**
+ * PowerShell (5.1 compatible) printing one JSON array: path, Authenticode status, signature type, signer subject,
+ * timestamped, and for a catalog-signed file its own signature (`embedded`, Get-EmbeddedSignature above).
+ */
 export function authenticodeCheckScript(files) {
   return [
     "$ErrorActionPreference = 'Stop'",
+    ...EMBEDDED_SIGNATURE_PS,
     `$rows = foreach ($f in @(${files.map(psQuote).join(", ")})) {`,
     "  $s = Get-AuthenticodeSignature -LiteralPath $f",
-    "  [pscustomobject]@{ path = $f; status = [string]$s.Status; subject = $(if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' }); timestamped = ($null -ne $s.TimeStamperCertificate) }",
+    "  $type = [string]$s.SignatureType",
+    "  [pscustomobject]@{ path = $f; status = [string]$s.Status; signatureType = $type; subject = $(if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' }); timestamped = ($null -ne $s.TimeStamperCertificate); embedded = $(if ($type -eq 'Catalog') { Get-EmbeddedSignature $f } else { $null }) }",
     "}",
-    "ConvertTo-Json -Compress -InputObject @($rows)",
+    "ConvertTo-Json -Compress -Depth 3 -InputObject @($rows)",
   ].join("\n");
 }
 
@@ -211,7 +249,8 @@ export function subjectCommonName(subject) {
 /**
  * Problems in authenticodeCheckScript's output: a file not validly signed, signed without a timestamp (Artifact
  * Signing certificates live 3 days; an untimestamped signature dies with them), or signed by someone other than
- * the publisher the updater requires.
+ * the publisher the updater requires. A file Windows trusts through a system catalog is judged on its own embedded
+ * signature: the catalog says Microsoft shipped the bytes, not that we signed them.
  * @param {string} json
  * @param {readonly string[]} expectedFiles
  * @param {string | null} [publisherName]
@@ -224,10 +263,14 @@ export function authenticodeProblems(json, expectedFiles, publisherName = WINDOW
   const seen = new Set(list.map((row) => row.path));
   for (const file of expectedFiles) if (!seen.has(file)) problems.push(`${file}: not checked`);
   for (const row of list) {
+    const catalog = row.signatureType === "Catalog";
+    const sig = catalog ? (row.embedded ?? { subject: "", timestamped: false, valid: false }) : row;
     if (row.status !== "Valid") problems.push(`${row.path}: signature ${row.status || "missing"}`);
-    else if (!row.timestamped) problems.push(`${row.path}: signed without a timestamp`);
-    else if (publisherName != null && subjectCommonName(row.subject) !== publisherName) {
-      problems.push(`${row.path}: signed by "${subjectCommonName(row.subject)}", the updater requires "${publisherName}"`);
+    else if (catalog && !sig.valid) {
+      problems.push(`${row.path}: Windows trusts it through a catalog ("${subjectCommonName(row.subject)}"), but its own signature is missing or does not match the file`);
+    } else if (!sig.timestamped) problems.push(`${row.path}: signed without a timestamp`);
+    else if (publisherName != null && subjectCommonName(sig.subject) !== publisherName) {
+      problems.push(`${row.path}: signed by "${subjectCommonName(sig.subject)}", the updater requires "${publisherName}"`);
     }
   }
   return problems;

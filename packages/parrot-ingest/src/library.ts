@@ -6,15 +6,23 @@ import {
   type ParrotLibraryOp,
   type TrackFileChunkRow,
 } from "@space/parrot-library-db-definition";
-import { PARROT_LIBRARY_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
+import { PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
 import {
+  isLikedPlaylist,
+  isSmartPlaylist,
   parrotLibraryStatementsForOps,
   parrotLibraryUpgradeStatements,
   parrotOpStatements,
   readParrotLyrics,
+  readParrotPlaylistLibrary,
   readParrotPlaylists,
+  readParrotSongFieldLibrary,
+  withParrotSmartPlaylistSongs,
+  withParrotSongFields,
+  type ParrotGenreIndex,
   type ParrotLyrics,
   type ParrotPlaylist,
+  type ParrotPlaylistLibrary,
 } from "@space/parrot-core";
 import { asRollbackJournalImage } from "@space/library-db-definition/sqliteImage";
 
@@ -128,6 +136,8 @@ export type ParrotLibraryTrack = {
   /** Its original file is lossless, and it has stored lyrics: the library's filters (PAR-LIB-06). */
   lossless: boolean;
   hasLyrics: boolean;
+  /** When the song came into the library (its first file's import, else its album's), epoch ms (PAR-PL-07). */
+  addedAt?: number;
 };
 export type ParrotLibraryFile = {
   id: string;
@@ -194,7 +204,8 @@ export const listParrotTracks = (db: ParrotLibraryDb): ParrotLibraryTrack[] =>
               CASE WHEN t.year_edited THEN t.year ELSE COALESCE(t.year, al.year) END AS year,
               CASE WHEN t.genre_edited THEN t.genre ELSE COALESCE(t.genre, al.genre) END AS genre,
               COALESCE(f.lossless, 0) AS lossless,
-              EXISTS (SELECT 1 FROM lyrics l WHERE l.track_id = t.id AND (l.plain IS NOT NULL OR l.synced IS NOT NULL)) AS hasLyrics
+              EXISTS (SELECT 1 FROM lyrics l WHERE l.track_id = t.id AND (l.plain IS NOT NULL OR l.synced IS NOT NULL)) AS hasLyrics,
+              COALESCE((SELECT MIN(created_at) FROM track_files WHERE track_id = t.id), al.created_at) AS addedAt
        FROM tracks t
        JOIN albums al ON al.id = t.album_id
        JOIN artists ar ON ar.id = t.artist_id
@@ -207,9 +218,23 @@ export const listParrotTracks = (db: ParrotLibraryDb): ParrotLibraryTrack[] =>
       .all() as Array<Omit<ParrotLibraryTrack, "unidentified" | "lossless" | "hasLyrics"> & { unidentified: number; lossless: number; hasLyrics: number }>
   ).map((track) => ({ ...track, unidentified: track.unidentified === 1, lossless: track.lossless === 1, hasLyrics: track.hasLyrics === 1 }));
 
-/** The playlists with their songs in order, Liked songs first (PAR-PL-01, PAR-PL-04). */
-export const listParrotPlaylists = (db: ParrotLibraryDb): ParrotPlaylist[] =>
-  readParrotPlaylists(<T>(sql: string) => db.prepare(sql).all() as T[]);
+/**
+ * The playlists with their songs in order, Liked songs first (PAR-PL-01, PAR-PL-04). One that keeps itself up to date
+ * (PAR-PL-07) holds the songs its filters keep now, newest added first, its genre matched by `genreIndex` as the window
+ * matches it.
+ */
+export const listParrotPlaylists = (db: ParrotLibraryDb, genreIndex: ParrotGenreIndex | null = null): ParrotPlaylist[] => {
+  const all = <T>(sql: string) => db.prepare(sql).all() as T[];
+  const playlists = readParrotPlaylists(all);
+  if (!playlists.some(isSmartPlaylist)) return playlists;
+  const fields = readParrotSongFieldLibrary(all);
+  const likedSongIds = new Set(playlists.find((playlist) => isLikedPlaylist(playlist.id))?.trackIds ?? []);
+  return withParrotSmartPlaylistSongs(playlists, withParrotSongFields(listParrotTracks(db), fields), { likedSongIds, genreIndex, songFields: fields.defs });
+};
+
+/** The playlists and their tags (PAR-PL-06), what playlist edits are made against; no tags below schema 12. */
+export const listParrotPlaylistLibrary = (db: ParrotLibraryDb): ParrotPlaylistLibrary =>
+  readParrotPlaylistLibrary(<T>(sql: string) => db.prepare(sql).all() as T[]);
 
 /** One song's lyrics, or null when it has none (PAR-LYR-01). */
 export const getParrotLyrics = (db: ParrotLibraryDb, trackId: string): ParrotLyrics | null =>
@@ -219,7 +244,7 @@ export const getParrotLyrics = (db: ParrotLibraryDb, trackId: string): ParrotLyr
 export const getParrotFile = (db: ParrotLibraryDb, fileId: string): ParrotLibraryFile | null => {
   // Only a library at schema 11 has the layout columns of files stored in parts (API-VER-01).
   const layout =
-    userVersion(db) >= PARROT_LIBRARY_SCHEMA_VERSION
+    userVersion(db) >= PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION
       ? "header_bytes AS headerBytes, source_size_bytes AS sourceSizeBytes, tags_object_key AS tagsObjectKey"
       : "NULL AS headerBytes, NULL AS sourceSizeBytes, NULL AS tagsObjectKey";
   const file = db

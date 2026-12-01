@@ -51,10 +51,15 @@
     "./parrot/card-actions": "./src/parrot/card-actions.tsx",
     "./parrot/cover-frame": "./src/parrot/cover-frame.tsx",
     "./parrot/library": "./src/parrot/library.tsx",
+    "./parrot/genres": "./src/parrot/genres.tsx",
     "./parrot/library-toolbar": "./src/parrot/library-toolbar.tsx",
+    "./parrot/songs-view": "./src/parrot/songs-view.ts",
+    "./parrot/page-song-columns": "./src/parrot/page-song-columns.tsx",
     "./parrot/manage": "./src/parrot/manage.tsx",
     "./parrot/menu": "./src/parrot/menu.tsx",
     "./parrot/playlists": "./src/parrot/playlists.tsx",
+    "./parrot/song-fields": "./src/parrot/song-fields.tsx",
+    "./parrot/playlist-tags": "./src/parrot/playlist-tags.tsx",
     "./parrot/offline": "./src/parrot/offline.tsx",
     "./parrot/own-lyrics": "./src/parrot/own-lyrics.tsx",
     "./parrot/screens": "./src/parrot/screens.tsx",
@@ -79,17 +84,17 @@
     "@space/stream-slots": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.73.0",
+    "lucide-react": "^1.84.0",
     "react": "^19.3.1",
     "sonner": "2.0.8",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@testing-library/react": "^16.3.3",
     "jsdom": "^31.0.1",
     "react-dom": "^19.3.1",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }

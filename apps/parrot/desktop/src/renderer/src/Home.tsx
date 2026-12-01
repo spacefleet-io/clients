@@ -1,4 +1,4 @@
-import { homeAlbumDetail, type HistoryAlbum, type ListeningHistory, type ParrotAlbumSort } from "@space/parrot-core";
+import { homeAlbumDetail, type HistoryAlbum, type ListeningHistory, type ParrotAlbumSort, type RestoredQueue, type SavedQueue } from "@space/parrot-core";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import type { ParrotCardControls } from "@space/ui/parrot/card-actions";
 import { ParrotAlbumTile } from "@space/ui/parrot/library";
@@ -23,8 +23,11 @@ type HomeProps = {
   playing: boolean;
   /** Where the playing song stands, so the card's Resume names the live place (PAR-HOME-01). */
   positionMs: number;
-  /** Pauses or continues the playing song: the card's Pause and Resume while its album is queued. */
+  /** Pauses or continues the playing song: the card's Pause and Resume while that queue is loaded. */
   onToggle: () => void;
+  /** The last queue saved on this computer (PAR-HOME-02), and the card's Resume putting it back (PAR-HOME-01). */
+  savedQueue: SavedQueue | null;
+  onResumeQueue: (restored: RestoredQueue<ParrotLibraryTrack>) => void;
   onOpenAlbum: (id: string) => void;
   onOpenArtist: (id: string) => void;
   /** Plays the album: from the history's song and position when there is one, else from its first song. */
@@ -78,6 +81,8 @@ export default function Home({
   playing,
   positionMs,
   onToggle,
+  savedQueue,
+  onResumeQueue,
   onOpenAlbum,
   onOpenArtist,
   onPlayAlbum,
@@ -100,13 +105,14 @@ export default function Home({
       tracks={tracks}
       now={playingTrack ? { albumId: playingTrack.albumId, trackId: playingTrack.id, positionMs, playing } : null}
       onToggle={onToggle}
+      savedQueue={savedQueue}
+      onResumeQueue={onResumeQueue}
       labels={{
         jumpBackIn: t("home.jumpBackIn"),
         startListening: t("home.startListening"),
         resume: (time) => t("home.resume", { time }),
         play: t("player.play"),
         pause: t("player.pause"),
-        shuffle: t("home.shuffle"),
         recentlyAdded: t("home.recentlyAdded"),
         recentlyPlayed: t("home.recentlyPlayed"),
         albums: t("library.albums"),

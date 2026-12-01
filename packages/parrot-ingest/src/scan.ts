@@ -47,6 +47,8 @@ export type ParrotImportEdit = {
   albumMusicId?: string | null;
   /** The matched song's id in our music copy (PAR-LYR-01): its lyrics lookup reads our lyrics copy by it. */
   trackMusicId?: string | null;
+  /** The matched album's genres listeners voted for, most voted first (PAR-GENRE-01): an album its files tag with no genre takes them. */
+  albumGenres?: string[];
   coverId?: string;
   coverPicture?: string;
   coverCrop?: ParrotCoverCrop;
@@ -204,6 +206,7 @@ export const applyParrotImportEdit = (info: ParrotTrackInfo, edit: ParrotImportE
     ...(edit.tracklist?.length ? { tracklist: edit.tracklist } : {}),
     ...(edit.albumMusicId ? { albumMusicId: edit.albumMusicId } : {}),
     ...(edit.trackMusicId ? { trackMusicId: edit.trackMusicId } : {}),
+    ...(edit.albumGenres?.length ? { albumGenreVotes: edit.albumGenres } : {}),
     ...(edit.unidentified ? { unidentified: true } : {}),
     ...(edit.lyrics !== undefined ? { lyrics: edit.lyrics ? { ...edit.lyrics, user: true } : null } : {}),
   };

@@ -8,7 +8,7 @@
 // than one besides the light copy (PAR-OFFL-02).
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { ArrowDownToLine, CircleCheck, Disc3, FileAudio, Heart, HeartOff, ListEnd, ListMusic, ListPlus, ListX, MicVocal, Pencil, Plus, Trash2, X } from "lucide-react-native";
+import { ArrowDownToLine, CircleCheck, Disc3, FileAudio, Heart, HeartOff, ListEnd, ListMusic, ListPlus, ListStart, ListX, MicVocal, Pencil, Plus, Trash2, X } from "lucide-react-native";
 import crypto from "react-native-quick-crypto";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { KeyboardAvoidingForm } from "@space/mobile-shell/keyboard";
@@ -20,13 +20,19 @@ import {
   areAllLiked,
   cleanPlaylistName,
   isLikedSong,
+  isSmartPlaylist,
   newPlaylistEdit,
+  newSmartPlaylistEdit,
+  parrotSongActionList,
   PARROT_PLAYLIST_NAME_MAX,
   toggleLikeAllEdits,
   type KeepCopyChoice,
   type KeptKind,
+  type ParrotLibraryFilters,
   type ParrotPlaylist,
   type ParrotPlaylistEdit,
+  type ParrotSongAction,
+  type ParrotSongActionId,
 } from "@space/parrot-core";
 import { listPlaylists } from "../lib/library";
 import { keepChoices, keepItem, unkeepItem } from "../lib/kept";
@@ -49,17 +55,17 @@ export type SheetAction = {
   destructive?: boolean;
 };
 /**
- * The song sheet's way to the song's album and artist pages (the player's "…", PAR-NAV-05), and its "Add to queue"
- * (PAR-CARD-02, resolving to how many songs were added); each left out where the caller has none.
+ * The song sheet's way to the song's album and artist pages (PAR-NAV-05), and its "Play next" and "Add to queue"
+ * (PAR-CARD-02, resolving to how many songs were added); each left out where the caller has none (PAR-PLAY-14).
  */
-export type SongLinks = { onGoToAlbum?: () => void; onGoToArtist?: () => void; onAddToQueue?: () => Promise<number | null> };
+export type SongLinks = { onGoToAlbum?: () => void; onGoToArtist?: () => void; onPlayNext?: () => Promise<number | null>; onAddToQueue?: () => Promise<number | null> };
 /** Where a song row sits when it is a playlist's: removing it takes out that one entry. */
 export type SongPlace = { playlistId: string; position: number };
 
 type Dialog =
   | { kind: "song"; song: EditableSong; place?: SongPlace; links?: SongLinks }
   | { kind: "picker"; song: EditableSong }
-  | { kind: "new"; song?: EditableSong; onCreated?: (id: string, name: string) => void }
+  | { kind: "new"; song?: EditableSong; filters?: ParrotLibraryFilters; name?: string; onCreated?: (id: string, name: string) => void }
   | { kind: "rename"; playlist: Pick<ParrotPlaylist, "id" | "name"> }
   | { kind: "keep"; item: { kind: KeptKind; id: string }; choices: KeepCopyChoice[] }
   | { kind: "actions"; title: string; actions: SheetAction[]; testID: string };
@@ -78,9 +84,17 @@ export type PlaylistEditor = {
   toggleLikeAll: (trackIds: readonly string[]) => void;
   /** A sheet of actions under a title; picking one closes it and runs it. */
   openActions: (title: string, actions: SheetAction[], testID: string) => void;
-  /** The song sheet: heart, go to album and artist (with `links`), add to playlist, remove when the row is a playlist's, keep, edit, delete. */
+  /**
+   * The song sheet (PAR-PLAY-14): the heart, then Play next, Add to queue (with `links`), Add to playlist, Go to album and
+   * Go to artist (with `links`), keep, Edit details, then Delete from library or, a playlist's row, Remove from this playlist.
+   */
   openSong: (song: EditableSong, place?: SongPlace, links?: SongLinks) => void;
   newPlaylist: (onCreated?: (id: string, name: string) => void) => void;
+  /**
+   * The name dialog for a playlist that keeps these filters (PAR-PL-07), starting from `defaultName`; `onCreated` runs
+   * once it is saved.
+   */
+  saveSmart: (filters: ParrotLibraryFilters, defaultName: string, onCreated?: (id: string, name: string) => void) => void;
   /** The playlist picker straight away (an album added whole). */
   addToPlaylist: (song: EditableSong) => void;
   renamePlaylist: (playlist: Pick<ParrotPlaylist, "id" | "name">) => void;
@@ -90,6 +104,10 @@ export type PlaylistEditor = {
   toggleKeep: (kind: KeptKind, id: string) => void;
   /** After Play next or Add to queue: says "Already in Up next" when every song was there already (PAR-CARD-02). */
   queued: (added: number | null) => void;
+  /** Saves these edits (tags too, PAR-PL-06); true once saved, false after the failure notice. `done` is said once saved. */
+  save: (edits: ParrotPlaylistEdit[], done?: string) => Promise<boolean>;
+  /** A playlist's name as shown: "Liked songs" in the app's language, the others as named. */
+  nameOf: (playlist: Pick<ParrotPlaylist, "id" | "name">) => string;
 };
 
 const EditorContext = createContext<PlaylistEditor | null>(null);
@@ -200,6 +218,7 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
       openActions: (title, actions, testID) => setDialog({ kind: "actions", title, actions, testID }),
       openSong: (song, place, links) => setDialog({ kind: "song", song, place, links }),
       newPlaylist: (onCreated) => setDialog({ kind: "new", onCreated }),
+      saveSmart: (filters, name, onCreated) => setDialog({ kind: "new", filters, name, onCreated }),
       addToPlaylist: (song) => setDialog({ kind: "picker", song }),
       renamePlaylist: (playlist) => setDialog({ kind: "rename", playlist }),
       deletePlaylist: (playlist, onDeleted) =>
@@ -220,8 +239,10 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
       queued: (added) => {
         if (added === 0) show({ message: t("shell.card.alreadyInUpNext"), tone: "info" });
       },
+      save,
+      nameOf,
     }),
-    [playlists, liked, setLike, setLiked, allLiked, save, show, t, toggleKeep]
+    [playlists, liked, setLike, setLiked, allLiked, save, nameOf, show, t, toggleKeep]
   );
 
   const close = () => setDialog(null);
@@ -231,6 +252,53 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
     // The heart's playlist is filled by the heart: a like, never a plain add (PAR-PL-04).
     if (isLikedPlaylist(playlist.id)) setLiked(trackIds.filter((trackId) => !liked(trackId)), true);
     else void save([{ kind: "add", id: playlist.id, trackIds }], t("shell.playlists.added", { name: nameOf(playlist) }));
+  };
+
+  /**
+   * The song sheet under the heart (PAR-PLAY-14): the shared song menu (`parrotSongActionList`), so the phone lists what
+   * the desktop and the web player list in the same order. The caller passes only the links that lead somewhere else,
+   * so an album's own page has no "Go to album" and an artist's page no "Go to artist".
+   */
+  const songSheetActions = (dialog: Extract<Dialog, { kind: "song" }>) => {
+    const { song, place, links } = dialog;
+    const queue = (add: () => Promise<number | null>) => () => void add().then(value.queued);
+    return parrotSongActionList(
+      (key) => t(`shell.${key}`),
+      { albumId: links?.onGoToAlbum ? "linked" : null, artistId: links?.onGoToArtist ? "linked" : null },
+      place ? { kind: "playlist" } : { kind: "list" },
+      {
+        onPlayNext: links?.onPlayNext ? queue(links.onPlayNext) : undefined,
+        onAddToQueue: links?.onAddToQueue ? queue(links.onAddToQueue) : undefined,
+        onAddToPlaylist: () => setDialog({ kind: "picker", song }),
+        onGoToAlbum: links?.onGoToAlbum ? () => links.onGoToAlbum!() : undefined,
+        onGoToArtist: links?.onGoToArtist ? () => links.onGoToArtist!() : undefined,
+        // A song a kept album or playlist holds is kept with it: its row says so and does nothing on its own.
+        keep: { label: "", onToggle: () => (kept.entry("song", song.id) || !kept.holdsSong(song.id) ? toggleKeep("song", song.id) : undefined) },
+        onEdit: () => manage.edit({ kind: "track", id: song.id, title: song.title }),
+        onDelete: () => manage.remove({ kind: "track", id: song.id }, song.title),
+        onRemoveFromPlaylist: place ? () => void save([{ kind: "remove", id: place.playlistId, position: place.position, trackId: song.id }]) : undefined,
+      }
+    );
+  };
+  const songSheetRow = (dialog: Extract<Dialog, { kind: "song" }>, action: ParrotSongAction) => {
+    const pick = () => {
+      console.info("[parrot] song sheet pick", action.id, dialog.song.id);
+      close();
+      action.onSelect();
+    };
+    switch (action.id) {
+      case "add-to-playlist":
+        // Swaps this sheet for the playlist picker rather than closing it.
+        return <SheetRow key={action.id} testID="song-add-to" icon={ListPlus} label={action.label} onPress={action.onSelect} />;
+      case "keep":
+        return <SongKeepRow key={action.id} kept={kept} trackId={dialog.song.id} onPress={pick} />;
+      case "edit":
+      case "delete":
+        // Both open a dialog: only once the sheet is out of sight (#3350 S47).
+        return <ClosingSheetRow key={action.id} testID={SONG_SHEET_IDS[action.id]} icon={SONG_SHEET_ICONS[action.id]} label={action.label} destructive={action.destructive} then={action.onSelect} />;
+      default:
+        return <SheetRow key={action.id} testID={SONG_SHEET_IDS[action.id]} icon={SONG_SHEET_ICONS[action.id]} label={action.label} destructive={action.destructive} onPress={pick} />;
+    }
   };
 
   return (
@@ -261,76 +329,7 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
                 setLike(dialog.song.id, !liked(dialog.song.id));
               }}
             />
-            {dialog.links?.onAddToQueue ? (
-              <SheetRow
-                testID="song-add-to-queue"
-                icon={ListEnd}
-                label={t("shell.card.addToQueue")}
-                onPress={() => {
-                  const add = dialog.links!.onAddToQueue!;
-                  close();
-                  void add().then(value.queued);
-                }}
-              />
-            ) : null}
-            {dialog.links?.onGoToAlbum ? (
-              <SheetRow
-                testID="song-go-to-album"
-                icon={Disc3}
-                label={t("shell.card.goToAlbum")}
-                onPress={() => {
-                  const go = dialog.links!.onGoToAlbum!;
-                  close();
-                  go();
-                }}
-              />
-            ) : null}
-            {dialog.links?.onGoToArtist ? (
-              <SheetRow
-                testID="song-go-to-artist"
-                icon={MicVocal}
-                label={t("shell.card.goToArtist")}
-                onPress={() => {
-                  const go = dialog.links!.onGoToArtist!;
-                  close();
-                  go();
-                }}
-              />
-            ) : null}
-            <SheetRow testID="song-add-to" icon={ListPlus} label={t("shell.playlists.addTo")} onPress={() => setDialog({ kind: "picker", song: dialog.song })} />
-            {dialog.place ? (
-              <SheetRow
-                testID="song-remove"
-                icon={ListX}
-                label={t("shell.playlists.remove")}
-                onPress={() => {
-                  const place = dialog.place!;
-                  close();
-                  void save([{ kind: "remove", id: place.playlistId, position: place.position, trackId: dialog.song.id }]);
-                }}
-              />
-            ) : null}
-            <SongKeepRow
-              kept={kept}
-              trackId={dialog.song.id}
-              onPress={() => {
-                close();
-                if (kept.entry("song", dialog.song.id) || !kept.holdsSong(dialog.song.id)) toggleKeep("song", dialog.song.id);
-              }}
-            />
-            <ClosingSheetRow
-              testID="song-edit"
-              icon={Pencil}
-              label={t("shell.manage.edit")}
-              then={() => manage.edit({ kind: "track", id: dialog.song.id, title: dialog.song.title })}
-            />
-            <ClosingSheetRow
-              testID="song-delete"
-              icon={Trash2}
-              destructive
-              label={t("shell.manage.delete")}
-              then={() => manage.remove({ kind: "track", id: dialog.song.id }, dialog.song.title)}
-            />
+            {songSheetActions(dialog).map((action) => songSheetRow(dialog, action))}
           </>
         ) : dialog?.kind === "picker" ? (
           <>
@@ -339,7 +338,7 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
             </Text>
             <MobileSheetScrollView style={{ maxHeight: 420 }}>
               <ClosingSheetRow testID="picker-new" icon={Plus} label={t("shell.playlists.new")} then={() => setDialog({ kind: "new", song: dialog.song })} />
-              {playlists.map((playlist) => (
+              {playlists.filter((playlist) => !isSmartPlaylist(playlist)).map((playlist) => (
                 <SheetRow
                   key={playlist.id}
                   testID={isLikedPlaylist(playlist.id) ? "picker-liked" : "picker-playlist"}
@@ -405,7 +404,10 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
             return;
           }
           if (dialog.kind !== "new") return;
-          const edit = newPlaylistEdit(name, () => crypto.randomUUID(), dialog.song ? (dialog.song.trackIds ?? [dialog.song.id]) : []);
+          // PAR-PL-07: a playlist that keeps filters holds no songs of its own.
+          const edit = dialog.filters
+            ? newSmartPlaylistEdit(name, () => crypto.randomUUID(), dialog.filters)
+            : newPlaylistEdit(name, () => crypto.randomUUID(), dialog.song ? (dialog.song.trackIds ?? [dialog.song.id]) : []);
           const onCreated = dialog.onCreated;
           void save([edit], dialog.song ? t("shell.playlists.added", { name: edit.name }) : undefined).then((saved) => saved && onCreated?.(edit.id, edit.name));
         }}
@@ -415,7 +417,7 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
 };
 
 /** The phone's one bottom sheet (UX-SHEET-01); while it slides out it keeps showing what it showed. */
-const Sheet = ({ visible, onClose, testID, children }: { visible: boolean; onClose: () => void; testID: string; children: React.ReactNode }) => {
+export const Sheet = ({ visible, onClose, testID, children }: { visible: boolean; onClose: () => void; testID: string; children: React.ReactNode }) => {
   const shown = useRef<{ testID: string; children: React.ReactNode }>({ testID, children });
   if (visible) shown.current = { testID, children };
   return (
@@ -432,6 +434,28 @@ type SheetRowProps = {
   onPress: () => void;
   testID: string;
   destructive?: boolean;
+};
+
+/** The song sheet's rows: the phone's test ids (kept from before the shared list) and icons. */
+const SONG_SHEET_IDS: Record<Exclude<ParrotSongActionId, "keep">, string> = {
+  "play-next": "song-play-next",
+  "add-to-queue": "song-add-to-queue",
+  "add-to-playlist": "song-add-to",
+  "go-to-album": "song-go-to-album",
+  "go-to-artist": "song-go-to-artist",
+  edit: "song-edit",
+  delete: "song-delete",
+  "remove-from-playlist": "song-remove",
+};
+const SONG_SHEET_ICONS: Record<Exclude<ParrotSongActionId, "keep">, React.ComponentType<{ size?: number; color?: string }>> = {
+  "play-next": ListStart,
+  "add-to-queue": ListEnd,
+  "add-to-playlist": ListPlus,
+  "go-to-album": Disc3,
+  "go-to-artist": MicVocal,
+  edit: Pencil,
+  delete: Trash2,
+  "remove-from-playlist": ListX,
 };
 
 const SheetRow = ({ icon: Icon, label, detail, onPress, testID, destructive = false }: SheetRowProps) => (
@@ -474,16 +498,18 @@ const SongKeepRow = ({ kept, trackId, onPress }: { kept: KeptView; trackId: stri
 const NameDialog = ({ dialog, onClose, onSubmit }: { dialog: Extract<Dialog, { kind: "new" | "rename" }> | null; onClose: () => void; onSubmit: (name: string) => void }) => {
   const { t } = useTranslation();
   const [name, setName] = useState("");
-  useEffect(() => setName(dialog?.kind === "rename" ? dialog.playlist.name : ""), [dialog]);
+  useEffect(() => setName(dialog?.kind === "rename" ? dialog.playlist.name : (dialog?.name ?? "")), [dialog]);
   const cleaned = cleanPlaylistName(name);
   const rename = dialog?.kind === "rename";
+  const smart = dialog?.kind === "new" && !!dialog.filters;
   return (
     <Modal visible={dialog !== null} transparent animationType="fade" onRequestClose={onClose}>
       {/* UX-CRASH-01: a crash inside the name dialog closes it; the window guard says why. */}
       <MobileRenderBoundary name="modal:playlist-name" onDismiss={onClose}>
       <KeyboardAvoidingForm style={styles.dialogScrim}>
         <View style={styles.dialog} testID="playlist-name-dialog">
-          <Text style={styles.sheetTitle}>{rename ? t("shell.playlists.renameTitle") : t("shell.playlists.newTitle")}</Text>
+          <Text style={styles.sheetTitle}>{rename ? t("shell.playlists.renameTitle") : smart ? t("shell.playlists.smartTitle") : t("shell.playlists.newTitle")}</Text>
+          {smart ? <Text style={styles.detail}>{t("shell.playlists.smartBody")}</Text> : null}
           <TextInput
             testID="playlist-name-input"
             autoFocus

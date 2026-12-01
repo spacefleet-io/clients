@@ -5,7 +5,7 @@
 // the locale check, the Windows signature and macOS notarization checks, and the artifact report.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
 import {
@@ -32,6 +32,7 @@ import {
   windowsSigningLogLine,
   windowsUpdatePublisherFor,
 } from "@space/desktop-platform-windows/packaging/windows-signing-lib";
+import { parseBinScript } from "./bin-script.mjs";
 import { checkPackagedLocales } from "./packaged-locales-lib.mjs";
 import { TEST_BUILD_ENV } from "./test-build-lib.mjs";
 
@@ -121,6 +122,18 @@ export function createPackageRun({ appDir, target, testBuild, runEnv = {} }) {
     if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited with ${result.status ?? result.signal}`);
   };
 
+  /**
+   * Runs the app's package.json script `name` with `args` appended, as `bun x <bin>` (bin-script.mjs: never a
+   * node_modules\.bin shim, which Smart App Control refuses on the Windows test laptop), the script's K=V prefixes and `options.env` in its
+   * environment (`options.env` wins). The same command on every OS, so the Windows build is the one Linux CI runs.
+   */
+  const runScript = (name, args = [], options = {}) => {
+    const script = JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).scripts?.[name];
+    if (typeof script !== "string") throw new Error(`${join(appDir, "package.json")} has no "${name}" script`);
+    const parsed = parseBinScript(script);
+    run("bun", ["x", parsed.bin, ...parsed.args, ...args], { ...options, env: { ...parsed.env, ...options.env } });
+  };
+
   /** Runs a command and returns its output; the output is shown only when it fails (it may name keychain paths, never secrets). */
   const capture = (command, args) => {
     const result = spawnSync(command, args, { cwd: appDir, encoding: "utf8" });
@@ -149,6 +162,7 @@ export function createPackageRun({ appDir, target, testBuild, runEnv = {} }) {
     macSigning,
     step,
     run,
+    runScript,
     capture,
 
     /** PLAT-DESK-01: the .deb/.rpm/.pacman need host tools (fpm shells out to them): fail in seconds, naming the packages. */
