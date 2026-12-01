@@ -4,7 +4,7 @@ type Row = { id: string };
 /** What changed in one of the library's lists: rows new, changed or moved (each after the row before it, null: first), and rows gone. */
 export type ParrotListPatch<T extends Row> = { rows: Array<{ row: T; after: string | null }>; removed: string[] };
 /**
- * What a publish changed in the library the window shows (#2509): only the artists, albums, songs and playlists that
+ * What a publish changed in the library the window shows (#2509): only the artists, albums, songs, playlists and tags that
  * are new, changed or moved, so the window updates them in place instead of reading the whole library again.
  */
 export type ParrotLibraryPatch = {
@@ -15,6 +15,9 @@ export type ParrotLibraryPatch = {
   albums: ParrotListPatch<ParrotLibrary["albums"][number]>;
   tracks: ParrotListPatch<ParrotLibrary["tracks"][number]>;
   playlists: ParrotListPatch<ParrotLibrary["playlists"][number]>;
+  tags: ParrotListPatch<ParrotLibrary["tags"][number]>;
+  /** The user's own song fields (PAR-FIELD-01), always whole: a handful, so not worth a list patch. */
+  songFields: ParrotLibrary["songFields"];
 };
 
 const applyList = <T extends Row>(list: readonly T[], patch: ParrotListPatch<T>): T[] => {
@@ -51,6 +54,8 @@ export const diffParrotLibrary = (before: ParrotLibrary, after: ParrotLibrary): 
   albums: diffList(before.albums, after.albums),
   tracks: diffList(before.tracks, after.tracks),
   playlists: diffList(before.playlists, after.playlists),
+  tags: diffList(before.tags, after.tags),
+  songFields: after.songFields,
 });
 
 /** `library` with `patch` applied; the lists nothing changed in stay the same objects. */
@@ -60,8 +65,11 @@ export const applyParrotLibraryPatch = (library: ParrotLibrary, patch: ParrotLib
   albums: applyList(library.albums, patch.albums),
   tracks: applyList(library.tracks, patch.tracks),
   playlists: applyList(library.playlists, patch.playlists),
+  tags: applyList(library.tags, patch.tags),
+  // Kept as the same array while nothing changed, so the columns built from it are not rebuilt.
+  songFields: JSON.stringify(library.songFields) === JSON.stringify(patch.songFields) ? library.songFields : patch.songFields,
 });
 
 /** How many rows a patch carries, for the log. */
 export const parrotLibraryPatchSize = (patch: ParrotLibraryPatch) =>
-  [patch.artists, patch.albums, patch.tracks, patch.playlists].reduce((sum, list) => sum + list.rows.length + list.removed.length, 0);
+  [patch.artists, patch.albums, patch.tracks, patch.playlists, patch.tags].reduce((sum, list) => sum + list.rows.length + list.removed.length, 0);

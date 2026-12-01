@@ -1,5 +1,7 @@
 import {
-  PARROT_LIBRARY_SCHEMA_VERSION,
+  PARROT_LIBRARY_FIELDS_SCHEMA_VERSION,
+  PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION,
+  PARROT_LIBRARY_TAGS_SCHEMA_VERSION,
   ParrotLibraryTooNewError,
   parrotLibraryMigrationStatements,
 } from "@space/parrot-library-db-definition/migrations";
@@ -21,11 +23,23 @@ export const parrotLibraryUpgradeStatements = (fileVersion: number): string[] =>
   }
 };
 
+const TAG_OP_TYPES: ReadonlySet<ParrotLibraryOp["type"]> = new Set(["tag.upsert", "tag.delete", "playlist_tags.set"]);
+const FIELD_OP_TYPES: ReadonlySet<ParrotLibraryOp["type"]> = new Set(["song_field.upsert", "song_field.delete", "song_field_value.set", "track_bpm.set"]);
+
 /**
- * The statements to run before applying `ops` to a library at `fileVersion`: schema 11 when one of them stores a file
- * in parts (only imports for an account switched to it make such a change, API-VER-01), none otherwise.
+ * The statements to run before applying `ops` to a library at `fileVersion`: schema 13 when one of them uses song
+ * fields or tempo (PAR-FIELD-01, PAR-FIELD-02), schema 12 when one uses playlist tags (PAR-PL-06), schema 11 when one
+ * stores a file in parts (only imports for an account switched to it make such a change, API-VER-01), none otherwise.
+ * A library is never brought past what its own changes need, so an account that uses none of them stays readable by
+ * the builds released before them.
  */
-export const parrotLibraryStatementsForOps = (fileVersion: number, ops: readonly ParrotLibraryOp[]): string[] =>
-  ops.some((op) => op.type === "track_file.upsert" && isSplitTrackFile(op.payload.file))
-    ? parrotLibraryMigrationStatements(fileVersion, PARROT_LIBRARY_SCHEMA_VERSION)
-    : [];
+export const parrotLibraryStatementsForOps = (fileVersion: number, ops: readonly ParrotLibraryOp[]): string[] => {
+  const target = ops.some((op) => FIELD_OP_TYPES.has(op.type))
+    ? PARROT_LIBRARY_FIELDS_SCHEMA_VERSION
+    : ops.some((op) => TAG_OP_TYPES.has(op.type))
+      ? PARROT_LIBRARY_TAGS_SCHEMA_VERSION
+      : ops.some((op) => op.type === "track_file.upsert" && isSplitTrackFile(op.payload.file))
+        ? PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION
+        : null;
+  return target === null ? [] : parrotLibraryMigrationStatements(fileVersion, target);
+};

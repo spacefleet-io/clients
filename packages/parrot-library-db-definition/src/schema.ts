@@ -76,6 +76,10 @@ export const tracks = sqliteTable(
     albumPeak: real("album_peak"),
     /** 1 when the user kept the song as is at import, matched to nothing, so it can be identified later (PAR-UP-05). */
     unidentified: integer("unidentified", { mode: "boolean" }),
+    /** PAR-FIELD-02: the song's tempo (beats per minute); null until measured, or when no beat was found. */
+    bpm: real("bpm"),
+    /** Where `bpm` came from: `tags` (the file's), `detected` (measured on the device), `user`, or `none` (measured, no beat). */
+    bpmSource: text("bpm_source"),
   },
   (table) => [
     index("tracks_album_id_idx").on(table.albumId),
@@ -140,6 +144,51 @@ export const playlistTracks = sqliteTable(
   (table) => [primaryKey({ columns: [table.playlistId, table.position] }), index("playlist_tracks_track_id_idx").on(table.trackId)]
 );
 
+/** The user's own tags for playlists (PAR-PL-06); `used_at` orders the filter line, `pinned` puts a tag first. */
+export const tags = sqliteTable("tags", {
+  id: text("id").primaryKey().notNull(),
+  name: text("name").notNull(),
+  pinned: integer("pinned").notNull().default(0),
+  usedAt: integer("used_at"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** Which tags a playlist carries (PAR-PL-06). */
+export const playlistTags = sqliteTable(
+  "playlist_tags",
+  {
+    playlistId: text("playlist_id").notNull(),
+    tagId: text("tag_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.playlistId, table.tagId] }), index("playlist_tags_tag_id_idx").on(table.tagId)]
+);
+
+/**
+ * The user's own song fields (PAR-FIELD-01): `kind` is what a field holds (`number`, `choice`, `yesno`, `date`,
+ * `note`), `choices` a choice field's own list as JSON, `position` its place among the fields.
+ */
+export const songFields = sqliteTable("song_fields", {
+  id: text("id").primaryKey().notNull(),
+  name: text("name").notNull(),
+  kind: text("kind").notNull(),
+  choices: text("choices"),
+  position: integer("position").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+/** A song's value for one of the user's fields (PAR-FIELD-01), as text: see `ParrotSongFieldValue` in @space/parrot-core. */
+export const songFieldValues = sqliteTable(
+  "song_field_values",
+  {
+    trackId: text("track_id").notNull(),
+    fieldId: text("field_id").notNull(),
+    value: text("value").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.trackId, table.fieldId] }), index("song_field_values_field_id_idx").on(table.fieldId)]
+);
+
 /** A song's lyrics copied into the vault (PAR-COPY-01): from a lookup, never re-read from the file's tags. */
 export const lyrics = sqliteTable("lyrics", {
   trackId: text("track_id").primaryKey(),
@@ -149,4 +198,18 @@ export const lyrics = sqliteTable("lyrics", {
   fetchedAt: integer("fetched_at"),
 });
 
-export const parrotTables = { artists, albums, tracks, trackFiles, trackFileChunks, settings, playlists, playlistTracks, lyrics } as const;
+export const parrotTables = {
+  artists,
+  albums,
+  tracks,
+  trackFiles,
+  trackFileChunks,
+  settings,
+  playlists,
+  playlistTracks,
+  tags,
+  playlistTags,
+  songFields,
+  songFieldValues,
+  lyrics,
+} as const;

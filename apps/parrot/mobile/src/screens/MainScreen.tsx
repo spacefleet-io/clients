@@ -80,6 +80,7 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
   );
   const closeSearch = useCallback(() => setSearchOpen(false), []);
   const openSettings = useCallback(() => setTab("settings"), []);
+  const openPlaylists = useCallback(() => setTab("playlists"), []);
   const searchAction: MobileTabBarAction = {
     id: "search",
     label: phoneSearchStrings("parrot", i18n.language).button,
@@ -121,7 +122,7 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
         action={searchAction}
         badge={getUnpaidAccessInfo(access).unpaid ? <UnpaidAccessSign access={access} inline /> : undefined}
       />
-      <PhoneSearch visible={searchOpen} onClose={closeSearch} />
+      <PhoneSearch visible={searchOpen} onClose={closeSearch} onOpenPlaylists={openPlaylists} />
       {/* WAIT-FOUND-04 / UX-NOTICE-01: the one-time "Founder ticket recognised" notice floats over the page, as on
           Badger's phone; tapping it opens Settings, where the badge is. While the player covers this screen it waits. */}
       <MobileFounderNoticeHost token={session?.token} held={!isFocused} onOpen={() => setTab("settings")} />

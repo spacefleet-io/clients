@@ -15,7 +15,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { decryptMediaObject } from "@space/media-crypto";
 import { buildParrotOpStatements, parrotLibraryMigrationStatements, TRACK_FILE_CHUNK_SIZE_BYTES } from "@space/parrot-library-db-definition";
-import { parrotCoverMime, parrotLyricsQuery, type ParrotLibraryQuery } from "@space/parrot-core";
+import { buildParrotGenreIndex, parrotCoverMime, parrotLyricsQuery, type ParrotLibraryQuery } from "@space/parrot-core";
 import jpeg from "jpeg-js";
 import { openParrotCover } from "../src/covers";
 import { parrotAudioFormatFor } from "../src/formats";
@@ -1148,5 +1148,67 @@ describe("the matched song's catalog id", () => {
     const song = imported({ trackMusicId: "dQw4w9WgXcQ" });
     log("outside id", { musicId: song.musicId });
     expect(song.musicId).toBeNull();
+  });
+});
+
+// @req PAR-GENRE-01[parrot]
+describe("the genres an import stores (PAR-GENRE-01)", () => {
+  const genreIndex = buildParrotGenreIndex({
+    version: "test",
+    genres: [
+      { name: "rock", otherNames: [], parents: [] },
+      { name: "pop", otherNames: [], parents: [] },
+      { name: "electronic", otherNames: [], parents: [] },
+      { name: "drum and bass", otherNames: ["drum & bass", "drum n bass"], parents: ["electronic"] },
+      { name: "hip hop", otherNames: ["hip-hop"], parents: [] },
+    ],
+  });
+  /** Imports each song (file genre, the matched album's votes) as its own album; returns each album's and song's stored genre. */
+  const stored = (songs: Array<{ genre: string | null; votes?: string[] }>, index: typeof genreIndex | null = genreIndex) => {
+    const db = new Database(":memory:");
+    for (const sql of parrotLibraryMigrationStatements(0)) db.run(sql);
+    songs.forEach(({ genre, votes }, at) => {
+      const song = applyParrotImportEdit(info(`/music/${at} - Song.mp3`, { album: `Album ${at}`, genre }), { artist: "", album: "", title: "", ...(votes ? { albumGenres: votes } : {}) });
+      const ops = buildParrotTrackOps({ info: song, fileHash: `h${at}`, sizeBytes: 10, chunks: [{ idx: 0, objectKey: `h${at}/chunk-0`, plainOffset: 0, plainSize: 10 }], now: 1, genreIndex: index });
+      db.transaction(() => {
+        for (const op of ops)
+          for (const statements of Object.values(buildParrotOpStatements(op)))
+            for (const { sql, params } of statements ?? []) db.prepare(sql).run(...(params as never[]));
+      })();
+    });
+    const albums = db.prepare("SELECT title, genre FROM albums ORDER BY title").all() as Array<{ title: string; genre: string | null }>;
+    const tracks = db.prepare("SELECT al.title, t.genre FROM tracks t JOIN albums al ON al.id = t.album_id ORDER BY al.title").all() as Array<{ title: string; genre: string | null }>;
+    const result = { albums: albums.map((row) => row.genre), songs: tracks.map((row) => row.genre) };
+    log("stored genres", { songs, result });
+    return result;
+  };
+
+  it("tidies messy file genres: known names, '/' only between known genres, junk dropped, unknown kept as written", () => {
+    const { albums, songs } = stored([
+      { genre: "Drum & Bass" },
+      { genre: "drum n bass" },
+      { genre: "Rock/Pop" },
+      { genre: "AC/DC tribute" },
+      { genre: "Other" },
+      { genre: "Hip-Hop; 1999; Unknown; rock; pop; electronic" },
+    ]);
+    expect(albums).toEqual(["Drum and bass", "Drum and bass", "Rock; Pop", "AC/DC tribute", null, "Hip hop; Rock; Pop"]);
+    expect(songs).toEqual(albums);
+  });
+
+  it("fills only an album whose files carry no genre with the catalog's top 3 votes; its song shows the album's", () => {
+    const { albums, songs } = stored([
+      { genre: null, votes: ["electronic", "drum and bass", "pop", "rock"] },
+      { genre: "Other", votes: ["pop"] },
+      { genre: "AC/DC tribute", votes: ["rock"] },
+      { genre: "Rock", votes: ["pop"] },
+    ]);
+    expect(albums).toEqual(["Electronic; Drum and bass; Pop", "Pop", "AC/DC tribute", "Rock"]);
+    expect(songs).toEqual([null, null, "AC/DC tribute", "Rock"]);
+  });
+
+  it("without the genre list splits on ';' only and drops junk", () => {
+    const { albums } = stored([{ genre: "Rock/Pop; Other" }, { genre: "Drum & Bass" }], null);
+    expect(albums).toEqual(["Rock/Pop", "Drum & Bass"]);
   });
 });

@@ -9,7 +9,7 @@
 import { PARROT_LEGACY_ID_COLUMNS, PARROT_LEGACY_VERSION_1 } from "./legacyFormat";
 
 /** The newest schema this build reads. */
-export const PARROT_LIBRARY_SCHEMA_VERSION = 11;
+export const PARROT_LIBRARY_SCHEMA_VERSION = 13;
 
 /**
  * The schema a library is brought to when opened, and stays at until its account stores songs in parts (API-VER-01):
@@ -17,6 +17,21 @@ export const PARROT_LIBRARY_SCHEMA_VERSION = 11;
  * @space/parrot-core), so a library no switched account touched stays readable by the builds released before it.
  */
 export const PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION = 10;
+
+/** The schema whose `track_files` carry the layout of a song stored in parts (PAR-FMT-01). */
+export const PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION = 11;
+
+/**
+ * The schema that holds playlist tags (PAR-PL-06). Like schema 11 it is reached only by applying a change that uses
+ * tags (`parrotLibraryStatementsForOps`), so an account that never tags a playlist stays readable by older builds.
+ */
+export const PARROT_LIBRARY_TAGS_SCHEMA_VERSION = 12;
+
+/**
+ * The schema that holds a song's tempo and the user's own song fields (PAR-FIELD-01, PAR-FIELD-02). Like schema 12 it
+ * is reached only by applying a change that uses them (`parrotLibraryStatementsForOps`).
+ */
+export const PARROT_LIBRARY_FIELDS_SCHEMA_VERSION = 13;
 
 /** The first build's library (schema 1); its old id column names live in `legacyFormat.ts` (META-SRC-09). */
 const VERSION_1: readonly string[] = PARROT_LEGACY_VERSION_1;
@@ -183,6 +198,49 @@ const VERSION_11: readonly string[] = [
   `ALTER TABLE track_files ADD COLUMN tags_object_key TEXT`,
 ];
 
+/** PAR-PL-06: the user's own tags and which playlists carry them. */
+const VERSION_12: readonly string[] = [
+  `CREATE TABLE tags (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE playlist_tags (
+    playlist_id TEXT NOT NULL,
+    tag_id TEXT NOT NULL,
+    PRIMARY KEY (playlist_id, tag_id)
+  )`,
+  `CREATE INDEX playlist_tags_tag_id_idx ON playlist_tags (tag_id)`,
+];
+
+/**
+ * PAR-FIELD-02: a song's tempo and where it came from (`tags`, `detected`, `user`, or `none` once measured with no beat
+ * found). PAR-FIELD-01: the user's own song fields and their values, one row per song and field.
+ */
+const VERSION_13: readonly string[] = [
+  `ALTER TABLE tracks ADD COLUMN bpm REAL`,
+  `ALTER TABLE tracks ADD COLUMN bpm_source TEXT`,
+  `CREATE TABLE song_fields (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    choices TEXT,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE song_field_values (
+    track_id TEXT NOT NULL,
+    field_id TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (track_id, field_id)
+  )`,
+  `CREATE INDEX song_field_values_field_id_idx ON song_field_values (field_id)`,
+];
+
 /** `PARROT_LIBRARY_MIGRATIONS[n - 1]` takes a file from version n-1 to n. */
 export const PARROT_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [
   VERSION_1,
@@ -196,6 +254,8 @@ export const PARROT_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [
   VERSION_9,
   VERSION_10,
   VERSION_11,
+  VERSION_12,
+  VERSION_13,
 ];
 
 export class ParrotLibraryTooNewError extends Error {
