@@ -2175,7 +2175,7 @@
       "noMatchHint": "We couldn't identify this file automatically. Use manual search below.",
       "metadataUnavailableHint": "This file was not looked up: the app could not reach title search. Try again later.",
       "metadataNotLookedUpHint": "This file was not looked up: title search is unavailable right now. Try again later.",
-      "ticketLimitHint": "This file was not looked up yet: this account asked for too many title searches this hour. The app tries again in about {{minutes}} min.",
+      "ticketLimitHint": "This file was not looked up yet: this account asked for too many title searches in the last 24 hours. The app tries again in about {{minutes}} min.",
       "searchFailedHint": "Title search failed. Try again, or use manual search below.",
       "searchTimedOutHint": "Title search didn't answer in time. Try again later, or use manual search below.",
       "subtitleDetails": "Subtitle details",

@@ -74,15 +74,36 @@ describe("PARROT-DESKTOP-IMPORT-ENGINE-001 import resume and rows", () => {
       job({ index: 0, importId: "other", userId: "u2", status: "queued" }),
       job({ index: 0, importId: "badger", app: "badger", status: "queued" }),
     ];
-    const plan = resumePlan(jobs, "u1", (importId) => importId !== "missing");
+    const plan = resumePlan(jobs, "u1", (importId) => importId !== "missing", () => false);
     console.info(SUITE, "plan", { resume: plan.resume?.importId, drop: plan.drop.map((one) => one.jobId) });
     expect(plan.resume?.importId).toBe("new");
     expect(plan.resume?.jobs.map((one) => one.jobId)).toEqual(["new-source-0", "new-source-1"]);
     expect(plan.drop.map((one) => one.jobId)).toEqual(["old-source-0"]);
 
-    const noRecord = resumePlan(jobs, "u1", (importId) => importId === "nothing");
+    const noRecord = resumePlan(jobs, "u1", (importId) => importId === "nothing", () => false);
     expect(noRecord.resume).toBeNull();
     expect(noRecord.drop.map((one) => one.jobId).sort()).toEqual(["new-source-1", "old-source-0"]);
+  });
+
+  // @req PAR-UP-13
+  // @bugfix parrot-desktop-e2e windows run 59146 (window-drop.e2e.test.ts:116): the first library load came 12 s after
+  // the sign-in, after the user had confirmed an import; the resume check took that running import for one left by a
+  // quit and cancelled its two songs ("0 added · 2 failed").
+  it("never resumes or drops the import this run of Parrot started", () => {
+    const jobs = [
+      job({ index: 0, importId: "left", status: "queued", createdAt: "2026-11-25T10:00:00.000Z" }),
+      job({ index: 0, importId: "live", status: "running", createdAt: "2026-11-26T10:00:00.000Z" }),
+      job({ index: 1, importId: "live", status: "queued", createdAt: "2026-11-26T10:00:00.000Z" }),
+    ];
+    const plan = resumePlan(jobs, "u1", () => true, (importId) => importId === "live");
+    console.info(SUITE, "plan with a live import", { resume: plan.resume?.importId, drop: plan.drop.map((one) => one.jobId) });
+    expect(plan.resume?.importId).toBe("left");
+    expect(plan.resume?.jobs.map((one) => one.jobId)).toEqual(["left-source-0"]);
+    expect(plan.drop).toEqual([]);
+
+    const onlyLive = resumePlan(jobs.slice(1), "u1", () => true, (importId) => importId === "live");
+    expect(onlyLive.resume).toBeNull();
+    expect(onlyLive.drop).toEqual([]);
   });
 
   // @req UX-JOBS-02[parrot]

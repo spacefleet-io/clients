@@ -29,6 +29,8 @@ import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicCoverSize, Mu
 import type { MetadataClient } from "@space/metadata-client";
 import {
   buildParrotPlaylists,
+  queryParrotSongFieldLibrary,
+  type ParrotSongFieldLibrary,
   parrotAlbumEditValues,
   parrotArtistEditValues,
   parrotTrackEditValues,
@@ -75,6 +77,13 @@ import {
   type ParrotPlaylistEdit,
   type ParrotPlaylistRow,
   type ParrotPlaylistTrackRow,
+  buildParrotTags,
+  PLAYLIST_TAGS_SQL,
+  TAG_TABLES_SQL,
+  TAGS_SQL,
+  type ParrotPlaylistTagRow,
+  type ParrotTag,
+  type ParrotTagRow,
 } from "@space/parrot-core";
 import { phonePlaylists, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
 import {
@@ -338,6 +347,9 @@ export const listArtistAlbums = async (artistId: string): Promise<AlbumWithCover
 /** Every song with its album's cover keys (PAR-META-04). */
 export const listSongs = async (): Promise<Array<WithCoverKeys<SongRow>>> => withCoverKeys(await query<SongRow>(SONGS_SQL), (song) => song.albumId);
 
+/** The user's own fields and every song's tempo and values (PAR-FIELD-01, PAR-FIELD-02); none below schema 13. */
+export const listSongFields = (): Promise<ParrotSongFieldLibrary> => queryParrotSongFieldLibrary(query);
+
 /** The library's playlists, "Liked songs" first (empty when the library predates playlists). */
 export const listPlaylists = async (): Promise<ParrotPlaylist[]> => {
   if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return phonePlaylists([], []);
@@ -355,7 +367,16 @@ const openSession = () => {
   return session;
 };
 
-const openState = async (): Promise<PhoneLibraryState> => ({ baseVersion: openedVersion, playlists: await storedPlaylists() });
+/** The library's tags (PAR-PL-06), each with the playlists carrying it; none below schema 12. */
+export const listTags = async (): Promise<ParrotTag[]> => {
+  if ((await query<{ name: string }>(TAG_TABLES_SQL)).length === 0) return [];
+  return buildParrotTags(await query<ParrotTagRow>(TAGS_SQL), await query<ParrotPlaylistTagRow>(PLAYLIST_TAGS_SQL));
+};
+
+const openState = async (): Promise<PhoneLibraryState> => {
+  const [version] = await query<{ user_version: number }>("PRAGMA user_version");
+  return { baseVersion: openedVersion, schemaVersion: Number(version?.user_version ?? 0), playlists: await storedPlaylists(), tags: await listTags() };
+};
 
 const reopen = async () => {
   const { token, libraryKey } = openSession();

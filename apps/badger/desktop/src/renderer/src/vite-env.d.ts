@@ -309,6 +309,16 @@ interface Window {
       replace: (entries: Record<string, string>) => Promise<{ ok: boolean }>;
     };
     /**
+     * META-ANON-16: the metadata ticket reserve's blob, kept by main in `<userData>/metadata-tickets/`
+     * (main/metadataTicketsIpc.ts) and written before each call resolves, so a kill cannot give spent tickets back.
+     * Only the reserve's own key is accepted.
+     */
+    metadataTickets?: {
+      get: (key: string) => Promise<string | null>;
+      set: (key: string, value: string) => Promise<void>;
+      remove: (key: string) => Promise<void>;
+    };
+    /**
      * DEV-LIB-01: third-party tools that asked the local runtime for library access. Main holds the runtime
      * session (main/toolAccessIpc.ts); the renderer shows the approval prompt and the Connected tools list.
      */

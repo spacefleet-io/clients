@@ -122,12 +122,12 @@ vi.mock("../src/state/playlistEditor", () => ({
     addToPlaylist: () => undefined,
   }),
 }));
-vi.mock("../src/screens/kept", () => ({ useKept: () => ({ entry: () => undefined }), useOfflineReach: () => null }));
+vi.mock("../src/screens/kept", () => ({ useKept: () => ({ entry: () => undefined, state: () => "off" }), useOfflineReach: () => null }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky" }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt" }));
 vi.mock("../src/screens/ui", () => ({ ErrorText: "ErrorText" }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", PAGE_BACK_ROW: 60, usePageTop: () => 60 }));
-vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow" }));
+vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow", songKeptMark: () => ({ state: "off", label: "" }), songRowLinks: () => ({}) }));
 
 import { ARTIST_TABS, ArtistScreen } from "../src/screens/ArtistScreen";
 import { YEAR_JUMP_FROM } from "../src/screens/artist/Discography";

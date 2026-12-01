@@ -14,6 +14,8 @@ import { Input } from "../input";
 import { cn } from "../utils";
 import { ParrotCover } from "./components";
 import { ParrotCoverFrameDialog, ParrotFramedCover, type ParrotCoverFrameLabels } from "./cover-frame";
+import { ParrotSongMoreOptions, parrotSongMoreDraft, parrotSongMoreEditOf, type ParrotSongMore, type ParrotSongMoreDraft } from "./song-fields";
+import type { ParrotSongMoreEdit } from "@space/parrot-core";
 import {
   applyParrotEditSuggestion,
   PARROT_COVER_MAX_BYTES,
@@ -231,6 +233,7 @@ export function ParrotEditMetadataDialog({
   lyrics,
   lyricsLabels,
   onSubmit,
+  more,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -250,8 +253,12 @@ export function ParrotEditMetadataDialog({
   /** The Lyrics section (PAR-LYR-05); shown with `lyricsLabels`. */
   lyrics?: ParrotEditLyrics;
   lyricsLabels?: ParrotEditLyricsLabels;
-  onSubmit: (fields: ParrotEditFields, cover: ParrotCoverInput | null) => void;
+  /** A song's "More options" (PAR-FIELD-01, PAR-FIELD-02): its BPM and the user's own fields. */
+  more?: ParrotSongMore;
+  /** `more` holds what "More options" changed, absent when nothing. */
+  onSubmit: (fields: ParrotEditFields, cover: ParrotCoverInput | null, more?: ParrotSongMoreEdit) => void;
 }) {
+  const [moreDraft, setMoreDraft] = useState<ParrotSongMoreDraft | null>(() => (more ? parrotSongMoreDraft(more) : null));
   const [texts, setTexts] = useState<Texts>(() => textsOf(initial));
   const { cover, setCover, tooLarge, preview, takeFile, onDrop, onPaste } = usePictureInput(initialCover);
   const [framing, setFraming] = useState(false);
@@ -283,6 +290,7 @@ export function ParrotEditMetadataDialog({
     setList(null);
     setFilled(null);
     typedFrom.current = {};
+    setMoreDraft(more ? parrotSongMoreDraft(more) : null);
   }, [open, initial, initialCover]);
 
   const fieldsOf = (t: Texts): ParrotEditFields => ({
@@ -293,10 +301,12 @@ export function ParrotEditMetadataDialog({
     genre: t.genre.trim() || null,
   });
   const fields = fieldsOf(texts);
+  const moreResult = kind === "track" && more && moreDraft ? parrotSongMoreEditOf(more, moreDraft) : null;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!fields.title || busy) return;
-    onSubmit(fields, cover);
+    if (!fields.title || busy || moreResult?.invalid) return;
+    if (moreResult?.edit) console.info("[parrot-fields] more options saved", JSON.stringify(moreResult.edit));
+    onSubmit(fields, cover, moreResult?.edit ?? undefined);
   };
   const changed = (key: keyof ParrotEditFields) => parrotEditFieldChanged(fields, current, key);
 
@@ -455,7 +465,7 @@ export function ParrotEditMetadataDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-lg"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-lg flex-col"
         closeLabel={labels.cancel}
         data-testid="manage-edit-dialog"
         onPaste={onPaste}
@@ -466,11 +476,16 @@ export function ParrotEditMetadataDialog({
           closeList();
         }}
       >
-        <form onSubmit={submit} className="grid gap-4">
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{labels.title}</DialogTitle>
             {labels.body ? <DialogDescription>{labels.body}</DialogDescription> : null}
           </DialogHeader>
+          {/*
+            Never taller than the window (PAR-LIB-08): the fields scroll inside while the title and the buttons stay in
+            view. The side padding keeps the fields' focus rings inside the scroller.
+          */}
+          <div className="-mx-1 grid min-h-0 flex-1 gap-4 overflow-y-auto px-1 pb-1" data-testid="manage-edit-body">
           {filled && suggestLabels ? (
             <div className="flex items-center justify-between gap-3 rounded-lg bg-card/60 px-3 py-2 text-sm" role="status" data-testid="manage-suggest-filled">
               <span className="text-muted-foreground">{suggestLabels.filledFrom(filled.name)}</span>
@@ -546,17 +561,19 @@ export function ParrotEditMetadataDialog({
               </div>
             ) : null}
           </div>
+          {kind === "track" && more && moreDraft ? <ParrotSongMoreOptions more={more} draft={moreDraft} onDraft={setMoreDraft} /> : null}
           {lyrics && lyricsLabels ? <LyricsSection lyrics={lyrics} labels={lyricsLabels} /> : null}
           {error ? (
             <p className="text-sm text-destructive" role="alert" data-testid="manage-edit-error">
               {error}
             </p>
           ) : null}
+          </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {labels.cancel}
             </Button>
-            <Button type="submit" disabled={!fields.title || busy} data-testid="manage-edit-submit">
+            <Button type="submit" disabled={!fields.title || busy || moreResult?.invalid} data-testid="manage-edit-submit">
               {labels.submit}
             </Button>
           </DialogFooter>
