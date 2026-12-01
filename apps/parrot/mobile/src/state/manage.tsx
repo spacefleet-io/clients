@@ -4,10 +4,11 @@
 // the session (a new encrypted library snapshot) and says how it went in a short notice. The form looks things up on
 // its own (`useEditLookups`): the fields that name something suggest as the user types, connected to every other field
 // (PAR-META-18), and the song's or album's lyrics (PAR-LYR-05), with a shimmer while an answer is on its way, so
-// loading never looks like "nothing found" (PAR-META-20).
+// loading never looks like "nothing found" (PAR-META-20). A song's "More options" holds its BPM, typed or tapped, and
+// the user's own fields (PAR-FIELD-01, PAR-FIELD-02), with the draft and checks of @space/parrot-core `songMore.ts`.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
-import { ImagePlus, RotateCcw, RotateCw } from "lucide-react-native";
+import { ChevronDown, ImagePlus, Plus, RotateCcw, RotateCw } from "lucide-react-native";
 import { launchImageLibrary } from "react-native-image-picker";
 import { Buffer } from "buffer";
 import { KeyboardAvoidingForm } from "@space/mobile-shell/keyboard";
@@ -16,19 +17,45 @@ import { MobileNoticeBanner, MobileSkeletonPulse } from "@space/mobile-shell/com
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import {
   applyParrotEditSuggestion,
+  isParrotSongFieldTyped,
   parrotEditFieldChanged,
   parrotEditFields,
   parrotEditNumber,
   parrotEditTarget,
+  parrotNewSongField,
+  parrotSongExtras,
+  parrotSongMoreAddOption,
+  parrotSongMoreBpm,
+  parrotSongMoreDefs,
+  parrotSongMoreDeleteField,
+  parrotSongMoreDraft,
+  parrotSongMoreEditOf,
+  parrotSongFieldValueCounts,
+  parrotSongMoreLabels,
+  parrotSongMorePicked,
+  parrotSongMoreRemoveOption,
+  parrotSongMoreRenameField,
+  parrotSongMoreRenameOption,
+  parrotSongMoreTypedValue,
+  parrotSongMoreWithField,
+  parrotTapTempo,
   PARROT_COVER_MAX_BYTES,
+  PARROT_OFFERED_FIELD_KINDS,
+  toggleParrotSongChoice,
   type ParrotEditCover,
   type ParrotEditFields,
   type ParrotEditSuggestion,
   type ParrotEditSuggestQuery,
   type ParrotManageTarget,
+  type ParrotSongFieldDef,
+  type ParrotSongFieldStored,
+  type ParrotSongMore,
+  type ParrotSongMoreDraft,
+  type ParrotSongMoreEdit,
+  type ParrotUserFieldKind,
 } from "@space/parrot-core";
 import { shellPluralForm } from "@space/parrot-core/shell-strings";
-import { deleteFromLibrary, editDetails, getArtistEditValues, getEditValues, previewDelete } from "../lib/library";
+import { deleteFromLibrary, editDetails, getArtistEditValues, getEditValues, listSongFields, previewDelete } from "../lib/library";
 import { ParrotArt } from "../screens/art";
 import { colors, spacing } from "../theme";
 import { useEditLookups, type EditLookups } from "./editLookups";
@@ -37,7 +64,8 @@ import { useSession } from "./session";
 /** A song or an album the form edits; `coverKey` shows an album's current cover beside the picker. */
 export type EditableItem = { kind: "track" | "album"; id: string; title: string; coverKey?: string | null };
 
-type Editing = { item: EditableItem; fields: ParrotEditFields };
+/** `more`: a song's "More options" as it opens, its tempo and the user's own fields (PAR-FIELD-01, PAR-FIELD-02). */
+type Editing = { item: EditableItem; fields: ParrotEditFields; more?: ParrotSongMore };
 /** The artist the artist form edits (PAR-META-31): its name and the key of its current photo. */
 type EditingArtist = { id: string; name: string; pictureKey: string | null };
 
@@ -103,11 +131,24 @@ export const ManageProvider = ({ children }: { children: React.ReactNode }) => {
   const value = useMemo<Manage>(
     () => ({
       edit: (item) => {
-        void getEditValues(item).then(
-          (values) => {
+        // A song's form also opens its "More options" with the user's fields and the song's tempo and values.
+        void Promise.all([getEditValues(item), item.kind === "track" ? listSongFields() : null]).then(
+          ([values, songFields]) => {
             if (!values) return notify(t("shell.manage.saveFailed", { reason: "not found" }), "error");
             setEditError(null);
-            setEditing({ item, fields: parrotEditFields(values) });
+            const extras = songFields ? parrotSongExtras(songFields, item.id) : null;
+            const more: ParrotSongMore | undefined =
+              songFields && extras
+                ? {
+                    defs: songFields.defs,
+                    values: extras.fields,
+                    bpm: extras.bpm,
+                    bpmSource: extras.bpmSource,
+                    counts: parrotSongFieldValueCounts(songFields.songs.values()),
+                    labels: parrotSongMoreLabels((key, vars) => t(`shell.${key}`, vars), i18n.language),
+                  }
+                : undefined;
+            setEditing({ item, fields: parrotEditFields(values), ...(more ? { more } : {}) });
           },
           (error: unknown) => notify(t("shell.manage.saveFailed", { reason: errorText(error) }), "error")
         );
@@ -143,16 +184,19 @@ export const ManageProvider = ({ children }: { children: React.ReactNode }) => {
       },
       notify,
     }),
-    [changeLibrary, deleteBody, notify, t]
+    [changeLibrary, deleteBody, notify, t, i18n.language]
   );
 
-  const save = async (fields: ParrotEditFields, cover: ParrotEditCover | null) => {
+  /** `more`: what a song's "More options" changed, saved in the same library change as the details. */
+  const save = async (fields: ParrotEditFields, cover: ParrotEditCover | null, more?: ParrotSongMoreEdit) => {
     if (!editing) return;
     const { item } = editing;
     setBusy(true);
     setEditError(null);
+    const target = parrotEditTarget(item, fields);
+    if (more) console.info("[parrot-fields] phone more options saved", JSON.stringify(more));
     try {
-      await changeLibrary("edit", () => editDetails(parrotEditTarget(item, fields), item.kind === "album" ? cover : null));
+      await changeLibrary("edit", () => editDetails(target.kind === "track" && more ? { ...target, more } : target, item.kind === "album" ? cover : null));
       setEditing(null);
     } catch (error) {
       setEditError(t("shell.manage.saveFailed", { reason: errorText(error) }));
@@ -185,7 +229,13 @@ export const ManageProvider = ({ children }: { children: React.ReactNode }) => {
           <MobileNoticeBanner message={notice.message} tone={notice.tone} />
         </View>
       ) : null}
-      <EditDetailsDialog editing={editing} busy={busy} error={editError} onClose={() => !busy && setEditing(null)} onSubmit={(fields, cover) => void save(fields, cover)} />
+      <EditDetailsDialog
+        editing={editing}
+        busy={busy}
+        error={editError}
+        onClose={() => !busy && setEditing(null)}
+        onSubmit={(fields, cover, more) => void save(fields, cover, more)}
+      />
       <EditArtistDialog
         artist={editingArtist}
         busy={busy}
@@ -222,7 +272,8 @@ export const EditDetailsDialog = ({
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (fields: ParrotEditFields, cover: ParrotEditCover | null) => void;
+  /** `more` holds what a song's "More options" changed, absent when nothing. */
+  onSubmit: (fields: ParrotEditFields, cover: ParrotEditCover | null, more?: ParrotSongMoreEdit) => void;
 }) => {
   const { t } = useTranslation();
   const [title, setTitle] = useState("");
@@ -233,6 +284,9 @@ export const EditDetailsDialog = ({
   const [year, setYear] = useState("");
   const [genre, setGenre] = useState("");
   const [cover, setCover] = useState<ParrotEditCover | null>(null);
+  // A song's "More options" as the user left it; each opening of the form starts it again, folded.
+  const [moreDraft, setMoreDraft] = useState<ParrotSongMoreDraft | null>(null);
+  const [opened, setOpened] = useState(0);
   // The library's values a pick is marked against: the fields it changed show "changed", the old value and ↺ (PAR-META-18).
   const [current, setCurrent] = useState<ParrotEditFields | undefined>(undefined);
   const [filled, setFilled] = useState<Filled | null>(null);
@@ -260,6 +314,8 @@ export const EditDetailsDialog = ({
     setFilled(null);
     setTyping(null);
     coverAsked.current += 1;
+    setMoreDraft(editing.more ? parrotSongMoreDraft(editing.more) : null);
+    setOpened((count) => count + 1);
   }, [editing]);
 
   const lookups = useEditLookups({ item: editing?.item ?? null, original: editing ? { kind: editing.item.kind, values: editing.fields } : null, libraryVersion });
@@ -272,7 +328,8 @@ export const EditDetailsDialog = ({
     year: parrotEditNumber(year),
     genre: genre.trim() || null,
   });
-  const canSave = title.trim().length > 0 && !busy;
+  const more = kind === "track" && editing?.more && moreDraft ? { songMore: editing.more, ...parrotSongMoreEditOf(editing.more, moreDraft) } : null;
+  const canSave = title.trim().length > 0 && !busy && !more?.invalid;
 
   const [coverTooLarge, setCoverTooLarge] = useState<string | null>(null);
   const pickCover = async () => {
@@ -452,6 +509,7 @@ export const EditDetailsDialog = ({
                   {coverTooLarge}
                 </Text>
               ) : null}
+              {more && moreDraft ? <SongMoreOptions key={opened} more={more.songMore} draft={moreDraft} onDraft={setMoreDraft} /> : null}
               {lookups ? <LyricsSection lyrics={lookups.lyrics} /> : null}
               {error ? (
                 <Text style={styles.error} accessibilityRole="alert" testID="manage-edit-error">
@@ -467,7 +525,7 @@ export const EditDetailsDialog = ({
                   accessibilityRole="button"
                   accessibilityState={{ disabled: !canSave, busy }}
                   disabled={!canSave}
-                  onPress={() => onSubmit(fields(), cover)}
+                  onPress={() => onSubmit(fields(), cover, more?.edit ?? undefined)}
                   style={[styles.button, styles.submit, !canSave && { opacity: 0.4 }]}
                 >
                   <Text style={styles.submitText}>{t("shell.manage.save")}</Text>
@@ -478,6 +536,430 @@ export const EditDetailsDialog = ({
         </KeyboardAvoidingForm>
       </MobileRenderBoundary>
     </Modal>
+  );
+};
+
+const kindTestId = (kind: ParrotUserFieldKind) => `manage-own-kind-${kind}`;
+
+/** "Add a field" (PAR-FIELD-01): the kinds as plain examples, a free note as the smaller link, then the field's name. */
+const AddSongField = ({ defs, more, onAdd }: { defs: readonly ParrotSongFieldDef[]; more: ParrotSongMore; onAdd: (def: ParrotSongFieldDef) => void }) => {
+  const { labels } = more;
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<ParrotUserFieldKind | null>(null);
+  const [name, setName] = useState("");
+  const [choices, setChoices] = useState("");
+  const { taken, field } = kind ? parrotNewSongField(defs, kind, name, choices) : { taken: undefined, field: null };
+  const close = () => {
+    setOpen(false);
+    setKind(null);
+    setName("");
+    setChoices("");
+  };
+  const add = () => {
+    if (!field) return;
+    const def: ParrotSongFieldDef = { id: crypto.randomUUID(), ...field };
+    console.info("[parrot-fields] phone field added", JSON.stringify(def));
+    onAdd(def);
+    close();
+  };
+
+  if (!open)
+    return (
+      <Pressable testID="manage-own-add-open" accessibilityRole="button" onPress={() => setOpen(true)} style={styles.labelRow}>
+        <Plus size={18} color={colors.accent} />
+        <Text style={styles.pick}>{labels.addField}</Text>
+      </Pressable>
+    );
+  if (!kind)
+    return (
+      <View style={styles.kinds} testID="manage-own-kinds">
+        {PARROT_OFFERED_FIELD_KINDS.map((each) => (
+          <Pressable key={each} testID={kindTestId(each)} accessibilityRole="button" onPress={() => setKind(each)} style={styles.kind}>
+            <Text style={styles.kindText}>{labels.kinds[each]}</Text>
+          </Pressable>
+        ))}
+        <View style={styles.kindFoot}>
+          <Pressable testID={kindTestId("note")} accessibilityRole="link" onPress={() => setKind("note")} hitSlop={12}>
+            <Text style={styles.noteLink}>{labels.kinds.note}</Text>
+          </Pressable>
+          <Pressable testID="manage-own-cancel" accessibilityRole="button" onPress={close} style={styles.button}>
+            <Text style={styles.cancelText}>{labels.fieldCancel}</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  return (
+    <View style={styles.newField} testID="manage-own-new">
+      <Text style={styles.label}>{labels.kinds[kind]}</Text>
+      <View style={styles.field}>
+        <Text style={styles.label}>{labels.fieldName}</Text>
+        <TextInput
+          testID="manage-own-name"
+          value={name}
+          onChangeText={setName}
+          maxLength={60}
+          autoFocus
+          accessibilityLabel={labels.fieldName}
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+        />
+      </View>
+      {taken ? (
+        <Text style={styles.error} accessibilityRole="alert" testID="manage-own-taken">
+          {labels.fieldNameTaken(taken.name)}
+        </Text>
+      ) : null}
+      {kind === "choice" ? (
+        <View style={styles.field}>
+          <Text style={styles.label}>{labels.fieldChoices}</Text>
+          <TextInput
+            testID="manage-own-choices"
+            value={choices}
+            onChangeText={setChoices}
+            accessibilityLabel={labels.fieldChoices}
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+          />
+        </View>
+      ) : null}
+      <View style={styles.buttons}>
+        <Pressable testID="manage-own-cancel" accessibilityRole="button" onPress={close} style={styles.button}>
+          <Text style={styles.cancelText}>{labels.fieldCancel}</Text>
+        </Pressable>
+        <Pressable
+          testID="manage-own-save"
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !field }}
+          disabled={!field}
+          onPress={add}
+          style={[styles.button, styles.submit, !field && { opacity: 0.4 }]}
+        >
+          <Text style={styles.submitText}>{labels.fieldAdd}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+};
+
+/** A pill of a yes/no or a choice field, on or off. */
+const Pill = ({ testID, label, on, onPress }: { testID: string; label: string; on: boolean; onPress: () => void }) => (
+  <Pressable testID={testID} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress} style={[styles.pill, on && styles.pillOn]}>
+    <Text style={[styles.pillText, on && styles.pillTextOn]}>{label}</Text>
+  </Pressable>
+);
+
+/** One field's editor: a box for a number, a date (typed as YYYY-MM-DD) or a note, pills for yes/no and a choice. */
+const SongFieldEditor = ({
+  def,
+  defs,
+  more,
+  draft,
+  onDraft,
+}: {
+  def: ParrotSongFieldDef;
+  defs: readonly ParrotSongFieldDef[];
+  more: ParrotSongMore;
+  draft: ParrotSongMoreDraft;
+  onDraft: (next: ParrotSongMoreDraft) => void;
+}) => {
+  const { labels } = more;
+  const testId = `manage-own-${def.id}`;
+  if (isParrotSongFieldTyped(def.kind)) {
+    const text = draft.texts[def.id] ?? "";
+    const wrong = parrotSongMoreTypedValue(def, text, defs) === null;
+    return (
+      <TextInput
+        testID={testId}
+        value={text}
+        onChangeText={(value) => onDraft({ ...draft, texts: { ...draft.texts, [def.id]: value } })}
+        keyboardType={def.kind === "number" ? "decimal-pad" : def.kind === "date" ? "numbers-and-punctuation" : "default"}
+        placeholder={def.kind === "date" ? "YYYY-MM-DD" : undefined}
+        multiline={def.kind === "note"}
+        maxLength={def.kind === "note" ? 2000 : undefined}
+        accessibilityLabel={def.name}
+        placeholderTextColor={colors.textMuted}
+        style={[styles.input, def.kind === "note" && styles.note, wrong && styles.inputWrong]}
+      />
+    );
+  }
+  const now = parrotSongMorePicked(more, draft, def);
+  const setPick = (value: ParrotSongFieldStored | null) => onDraft({ ...draft, picks: { ...draft.picks, [def.id]: value } });
+  if (def.kind === "yesno") {
+    const options: Array<[string, boolean | null, string]> = [
+      ["yes", true, labels.yes],
+      ["no", false, labels.no],
+      ["unset", null, labels.unset],
+    ];
+    return (
+      <View style={styles.pills} accessibilityLabel={def.name} testID={testId}>
+        {options.map(([id, value, label]) => (
+          <Pill key={id} testID={`${testId}-${id}`} label={label} on={now === value} onPress={() => setPick(value)} />
+        ))}
+      </View>
+    );
+  }
+  const picked = Array.isArray(now) ? (now as readonly string[]) : [];
+  return (
+    <View style={styles.pills} accessibilityLabel={def.name} testID={testId}>
+      {def.choices.map((choice) => (
+        <Pill key={choice} testID={`${testId}-pick-${choice}`} label={choice} on={picked.includes(choice)} onPress={() => setPick(toggleParrotSongChoice(now, choice))} />
+      ))}
+    </View>
+  );
+};
+
+/** A one-line box to rename a field or an option: Save keeps the name, Cancel leaves it; a name in use says so. */
+const PhoneNameBox = ({
+  testID,
+  initial,
+  label,
+  more,
+  onSave,
+  onCancel,
+}: {
+  testID: string;
+  initial: string;
+  label: string;
+  more: ParrotSongMore;
+  /** The name taken by another (the box stays open and says so), or undefined once saved. */
+  onSave: (name: string) => string | undefined;
+  onCancel: () => void;
+}) => {
+  const { labels } = more;
+  const [name, setName] = useState(initial);
+  const [taken, setTaken] = useState<string | undefined>(undefined);
+  return (
+    <View style={styles.field}>
+      <View style={styles.labelRow}>
+        <TextInput
+          testID={testID}
+          value={name}
+          onChangeText={(text) => {
+            setName(text);
+            setTaken(undefined);
+          }}
+          autoFocus
+          accessibilityLabel={label}
+          placeholderTextColor={colors.textMuted}
+          style={[styles.input, { flex: 1 }]}
+        />
+        <Pressable testID={`${testID}-cancel`} accessibilityRole="button" onPress={onCancel} style={styles.undo}>
+          <Text style={styles.cancelText}>{labels.fieldCancel}</Text>
+        </Pressable>
+        <Pressable testID={`${testID}-save`} accessibilityRole="button" disabled={!name.trim()} accessibilityState={{ disabled: !name.trim() }} onPress={() => setTaken(onSave(name))} style={styles.undo}>
+          <Text style={styles.pick}>{labels.fieldSave}</Text>
+        </Pressable>
+      </View>
+      {taken ? (
+        <Text style={styles.error} accessibilityRole="alert" testID={`${testID}-taken`}>
+          {taken}
+        </Text>
+      ) : null}
+    </View>
+  );
+};
+
+/** A choice field's options (PAR-FIELD-01): each renamed or removed (the last one stays), and a box for a new one. */
+const PhoneOptionsEditor = ({ def, more, draft, onDraft }: { def: ParrotSongFieldDef; more: ParrotSongMore; draft: ParrotSongMoreDraft; onDraft: (next: ParrotSongMoreDraft) => void }) => {
+  const { labels } = more;
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [adding, setAdding] = useState("");
+  const [addTaken, setAddTaken] = useState<string | undefined>(undefined);
+  const add = () => {
+    const change = parrotSongMoreAddOption(more, draft, def.id, adding);
+    console.info("[parrot-fields] phone option add", JSON.stringify({ fieldId: def.id, option: adding, taken: change.taken ?? null }));
+    if (change.taken) return setAddTaken(labels.optionTaken(change.taken));
+    if (change.draft) onDraft(change.draft);
+    setAdding("");
+  };
+  return (
+    <View style={styles.field} testID={`manage-own-options-list-${def.id}`}>
+      {def.choices.map((option) =>
+        renaming === option ? (
+          <PhoneNameBox
+            key={option}
+            testID={`manage-own-option-name-${def.id}`}
+            initial={option}
+            label={labels.optionRename}
+            more={more}
+            onCancel={() => setRenaming(null)}
+            onSave={(name) => {
+              const change = parrotSongMoreRenameOption(more, draft, def.id, option, name);
+              console.info("[parrot-fields] phone option rename", JSON.stringify({ fieldId: def.id, from: option, to: name, taken: change.taken ?? null }));
+              if (change.taken) return labels.optionTaken(change.taken);
+              if (change.draft) onDraft(change.draft);
+              setRenaming(null);
+              return undefined;
+            }}
+          />
+        ) : (
+          <View key={option} style={styles.labelRow} testID={`manage-own-option-${def.id}-${option}`}>
+            <Text style={[styles.body, { flex: 1 }]}>{option}</Text>
+            <Pressable testID={`manage-own-option-rename-${def.id}-${option}`} accessibilityRole="button" accessibilityLabel={`${labels.optionRename} ${option}`} onPress={() => setRenaming(option)} style={styles.undo}>
+              <Text style={styles.pick}>{labels.fieldRename}</Text>
+            </Pressable>
+            <Pressable
+              testID={`manage-own-option-remove-${def.id}-${option}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${labels.optionRemove} ${option}`}
+              disabled={def.choices.length <= 1}
+              accessibilityState={{ disabled: def.choices.length <= 1 }}
+              onPress={() => {
+                const next = parrotSongMoreRemoveOption(more, draft, def.id, option);
+                console.info("[parrot-fields] phone option remove", JSON.stringify({ fieldId: def.id, option, done: next !== null }));
+                if (next) onDraft(next);
+              }}
+              style={[styles.undo, def.choices.length <= 1 && { opacity: 0.4 }]}
+            >
+              <Text style={styles.error}>{labels.optionRemove}</Text>
+            </Pressable>
+          </View>
+        )
+      )}
+      <View style={styles.labelRow}>
+        <TextInput
+          testID={`manage-own-option-new-${def.id}`}
+          value={adding}
+          onChangeText={(text) => {
+            setAdding(text);
+            setAddTaken(undefined);
+          }}
+          onSubmitEditing={add}
+          placeholder={labels.optionName}
+          accessibilityLabel={labels.optionName}
+          placeholderTextColor={colors.textMuted}
+          style={[styles.input, { flex: 1 }]}
+        />
+        <Pressable testID={`manage-own-option-add-${def.id}`} accessibilityRole="button" disabled={!adding.trim()} accessibilityState={{ disabled: !adding.trim() }} onPress={add} style={styles.undo}>
+          <Text style={styles.pick}>{labels.optionAdd}</Text>
+        </Pressable>
+      </View>
+      {addTaken ? (
+        <Text style={styles.error} accessibilityRole="alert" testID={`manage-own-option-new-${def.id}-taken`}>
+          {addTaken}
+        </Text>
+      ) : null}
+    </View>
+  );
+};
+
+/**
+ * One of the user's fields in "Your fields" (PAR-FIELD-01): its name with Rename, Options (a choice field) and Delete,
+ * then its value for this song. A stored field asks first, saying how many songs hold a value; one just added goes.
+ */
+const PhoneOwnField = ({ def, defs, more, draft, onDraft }: { def: ParrotSongFieldDef; defs: readonly ParrotSongFieldDef[]; more: ParrotSongMore; draft: ParrotSongMoreDraft; onDraft: (next: ParrotSongMoreDraft) => void }) => {
+  const { labels } = more;
+  const [renaming, setRenaming] = useState(false);
+  const [options, setOptions] = useState(false);
+  const remove = () => {
+    const stored = more.defs.some((each) => each.id === def.id);
+    const count = more.counts[def.id] ?? 0;
+    console.info("[parrot-fields] phone field delete asked", JSON.stringify({ fieldId: def.id, stored, songs: count }));
+    if (!stored) return onDraft(parrotSongMoreDeleteField(draft, def.id));
+    Alert.alert(labels.fieldDeleteTitle(def.name), labels.fieldDeleteBody(count), [
+      { text: labels.fieldCancel, style: "cancel" },
+      { text: labels.fieldDelete, style: "destructive", onPress: () => onDraft(parrotSongMoreDeleteField(draft, def.id)) },
+    ]);
+  };
+  return (
+    <View style={styles.field} testID={`manage-own-field-${def.id}`}>
+      {renaming ? (
+        <PhoneNameBox
+          testID={`manage-own-rename-input-${def.id}`}
+          initial={def.name}
+          label={labels.fieldRename}
+          more={more}
+          onCancel={() => setRenaming(false)}
+          onSave={(name) => {
+            const change = parrotSongMoreRenameField(more, draft, def.id, name);
+            console.info("[parrot-fields] phone field rename", JSON.stringify({ fieldId: def.id, to: name, taken: change.taken ?? null }));
+            if (change.taken) return labels.fieldNameTaken(change.taken);
+            if (change.draft) onDraft(change.draft);
+            setRenaming(false);
+            return undefined;
+          }}
+        />
+      ) : (
+        <View style={styles.labelRow}>
+          <Text style={[styles.label, { flex: 1 }]} testID={`manage-own-field-name-${def.id}`}>
+            {def.name}
+          </Text>
+          <Pressable testID={`manage-own-rename-${def.id}`} accessibilityRole="button" accessibilityLabel={`${labels.fieldRename} ${def.name}`} onPress={() => setRenaming(true)} style={styles.undo}>
+            <Text style={styles.pick}>{labels.fieldRename}</Text>
+          </Pressable>
+          {def.kind === "choice" ? (
+            <Pressable testID={`manage-own-options-${def.id}`} accessibilityRole="button" accessibilityState={{ expanded: options }} onPress={() => setOptions(!options)} style={styles.undo}>
+              <Text style={styles.pick}>{labels.fieldOptions}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable testID={`manage-own-delete-${def.id}`} accessibilityRole="button" accessibilityLabel={`${labels.fieldDelete} ${def.name}`} onPress={remove} style={styles.undo}>
+            <Text style={styles.error}>{labels.fieldDelete}</Text>
+          </Pressable>
+        </View>
+      )}
+      {options && def.kind === "choice" ? <PhoneOptionsEditor def={def} more={more} draft={draft} onDraft={onDraft} /> : null}
+      <SongFieldEditor def={def} defs={defs} more={more} draft={draft} onDraft={onDraft} />
+    </View>
+  );
+};
+
+/** A song's "More options" (PAR-FIELD-01, PAR-FIELD-02), folded at first: its BPM with Tap tempo, and "Your fields". */
+const SongMoreOptions = ({ more, draft, onDraft }: { more: ParrotSongMore; draft: ParrotSongMoreDraft; onDraft: (next: ParrotSongMoreDraft) => void }) => {
+  const { labels } = more;
+  const [open, setOpen] = useState(false);
+  const taps = useRef<number[]>([]);
+  const defs = parrotSongMoreDefs(more, draft);
+  const bpm = parrotSongMoreBpm(more, draft);
+  const tap = () => {
+    const next = parrotTapTempo([...taps.current, Date.now()]);
+    taps.current = next.taps;
+    console.info("[parrot-fields] phone tap", JSON.stringify({ taps: next.taps.length, bpm: next.bpm }));
+    if (next.bpm !== null) onDraft({ ...draft, bpmText: String(next.bpm) });
+  };
+  return (
+    <View style={styles.more} testID="manage-more">
+      <Pressable testID="manage-more-toggle" accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={styles.moreToggle}>
+        <View style={open ? undefined : styles.folded}>
+          <ChevronDown size={18} color={colors.textMuted} />
+        </View>
+        <Text style={styles.moreTitle}>{labels.moreOptions}</Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.moreBody} testID="manage-more-body">
+          <View style={styles.field}>
+            <Text style={styles.label}>{labels.bpm}</Text>
+            <View style={styles.labelRow}>
+              <TextInput
+                testID="manage-bpm"
+                value={draft.bpmText}
+                onChangeText={(text) => onDraft({ ...draft, bpmText: text })}
+                keyboardType="decimal-pad"
+                placeholder="—"
+                accessibilityLabel={labels.bpm}
+                placeholderTextColor={colors.textMuted}
+                style={[styles.input, styles.bpm, bpm.invalid && styles.inputWrong]}
+              />
+              <Pressable testID="manage-tap-tempo" accessibilityRole="button" onPress={tap} style={styles.undo}>
+                <Text style={styles.pick}>{labels.tapTempo}</Text>
+              </Pressable>
+            </View>
+            <Text style={bpm.invalid ? styles.error : styles.hint} testID="manage-bpm-source">
+              {bpm.note}
+            </Text>
+          </View>
+          <Text style={styles.moreTitle}>{labels.yourFields}</Text>
+          {defs.length > 0 ? (
+            <Text style={styles.hint} testID="manage-own-every-note">
+              {labels.fieldsEveryNote}
+            </Text>
+          ) : null}
+          {defs.map((def) => (
+            <PhoneOwnField key={def.id} def={def} defs={defs} more={more} draft={draft} onDraft={onDraft} />
+          ))}
+          <AddSongField defs={defs} more={more} onAdd={(def) => onDraft(parrotSongMoreWithField(draft, def))} />
+        </View>
+      ) : null}
+    </View>
   );
 };
 
@@ -823,4 +1305,24 @@ const styles = StyleSheet.create({
   submit: { backgroundColor: colors.accent },
   cancelText: { color: colors.textMuted, fontSize: 15, fontWeight: "700" },
   submitText: { color: colors.accentText, fontSize: 15, fontWeight: "800" },
+  more: { gap: spacing.sm },
+  moreToggle: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 },
+  folded: { transform: [{ rotate: "-90deg" }] },
+  moreTitle: { color: colors.text, fontSize: 15, fontWeight: "700" },
+  moreBody: { gap: spacing.md },
+  hint: { color: colors.textMuted, fontSize: 12 },
+  bpm: { width: 96 },
+  inputWrong: { borderColor: colors.danger },
+  note: { minHeight: 88, paddingVertical: spacing.sm, textAlignVertical: "top" },
+  pills: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  pill: { minHeight: 36, paddingHorizontal: spacing.md, borderRadius: 18, borderWidth: 1, borderColor: colors.border, justifyContent: "center" },
+  pillOn: { borderColor: colors.accent, backgroundColor: colors.surface },
+  pillText: { color: colors.textMuted, fontSize: 14 },
+  pillTextOn: { color: colors.text, fontWeight: "700" },
+  kinds: { gap: spacing.xs },
+  kind: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, borderRadius: 10, backgroundColor: colors.surface },
+  kindText: { color: colors.text, fontSize: 15 },
+  kindFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.sm },
+  noteLink: { color: colors.textMuted, fontSize: 12, textDecorationLine: "underline" },
+  newField: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md },
 });

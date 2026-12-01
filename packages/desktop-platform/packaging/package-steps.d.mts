@@ -22,6 +22,8 @@ export declare function createPackageRun(o: { appDir: string; target: PackageTar
   macSigning: { configured: boolean } | null;
   step: (name: string, fn: () => unknown) => Promise<void>;
   run: Run;
+  /** The app's package.json script `name` (+ `args`) as `bun x <bin>`: no node_modules\.bin shim (bin-script.mjs). */
+  runScript: (name: string, args?: string[], options?: { cwd?: string; env?: Record<string, string> }) => void;
   capture: (command: string, args: string[]) => string;
   assertLinuxTools: (formats: readonly string[], hint?: string) => void;
   symbols: (o: { project: string }) => Promise<void>;

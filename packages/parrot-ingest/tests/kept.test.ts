@@ -9,16 +9,18 @@
  * @covers packages/parrot-ingest/src/chunkReader.ts
  * @req PAR-OFFL-03[parrot]
  * @req OFFL-FILE-03[parrot]
+ * @req PAR-PL-07[parrot]
  */
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "bun:test";
 import { sealMediaObjectWithPadding } from "@space/media-crypto";
-import { readParrotFileRange } from "@space/parrot-core";
+import { buildParrotGenreIndex, newSmartPlaylistEdit, parrotPlaylistEditOps, readParrotFileRange } from "@space/parrot-core";
+import { createParrotOp } from "@space/parrot-library-db-definition";
 import { createParrotChunkLoader } from "../src/chunkReader";
 import { createParrotKeptFiles, openParrotLibraryCopy, parrotKeepLibrary, saveParrotLibraryCopy } from "../src/kept";
-import { openParrotLibrary, serializeParrotLibrary, type ParrotLibraryFile } from "../src/library";
+import { applyParrotOps, listParrotPlaylistLibrary, openParrotLibrary, serializeParrotLibrary, type ParrotLibraryFile } from "../src/library";
 import { makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-KEPT-001");
@@ -129,5 +131,36 @@ describe("songs kept on the computer", () => {
     expect(library.playlistTrackIds("none")).toEqual([]);
     expect(library.trackFiles("none")).toEqual([]);
     await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  // @req PAR-PL-07[parrot]
+  it("a kept playlist that keeps itself up to date keeps the songs its filters keep now, newest added first", () => {
+    const db = openParrotLibrary(null);
+    db.exec(`INSERT INTO artists (id, name, sort_name) VALUES ('ar-1', 'Count Basie', 'Basie, Count')`);
+    db.exec(`INSERT INTO albums (id, title, album_artist_id, year, genre, created_at) VALUES ('al-1', 'April in Paris', 'ar-1', 1957, NULL, 100)`);
+    const song = (id: string, number: number, genre: string, addedAt: number, bpm: number) => {
+      db.prepare(`INSERT INTO tracks (id, album_id, disc, number, title, artist_id, duration_ms, genre) VALUES (?, 'al-1', 1, ?, ?, 'ar-1', 180000, ?)`).run(id, number, id, genre);
+      db.prepare(
+        `INSERT INTO track_files (id, track_id, codec, container, mime, lossless, bitrate_kbps, sample_rate, size_bytes, light_copy, created_at)
+         VALUES (?, ?, 'aac', 'm4a', 'audio/mp4', 0, 256, 44100, 300, 0, ?)`
+      ).run(`tf-${id}`, id, addedAt);
+      applyParrotOps(db, [createParrotOp("track_bpm.set", { trackId: id, bpm, source: "tags" }, { id: `op-bpm-${id}`, createdAt: new Date(addedAt).toISOString() })]);
+    };
+    song("old-fast", 1, "Drum & Bass", 1_000, 174);
+    song("new-fast", 2, "DnB", 3_000, 172);
+    song("slow", 3, "Drum & Bass", 2_000, 90);
+    song("rock", 4, "Rock", 4_000, 170);
+    let counter = 0;
+    const edit = newSmartPlaylistEdit("Fast DnB", () => `smart-${(counter += 1)}`, { genre: "Drum and bass", ranges: { bpm: { min: 160, max: 180 } } });
+    applyParrotOps(db, parrotPlaylistEditOps(listParrotPlaylistLibrary(db), [edit], { now: Date.UTC(2026, 11, 1), newId: () => `op-${(counter += 1)}` }));
+    const genreIndex = buildParrotGenreIndex({ version: "test", genres: [{ name: "drum and bass", otherNames: ["dnb"], parents: [] }, { name: "rock", otherNames: [], parents: [] }] });
+    const kept = parrotKeepLibrary(db, genreIndex).playlistTrackIds(edit.id);
+    log("smart playlist kept songs", kept);
+    expect(kept).toEqual(["new-fast", "old-fast"]);
+    // Before the genre list loads, the genre is matched by its spelling: "DnB" is not seen as drum and bass yet.
+    expect(parrotKeepLibrary(db).playlistTrackIds(edit.id)).toEqual(["old-fast"]);
+    // A song edited to match joins on the next read.
+    applyParrotOps(db, [createParrotOp("track_bpm.set", { trackId: "slow", bpm: 165, source: "user" }, { id: "op-tap", createdAt: new Date(5_000).toISOString() })]);
+    expect(parrotKeepLibrary(db, genreIndex).playlistTrackIds(edit.id)).toEqual(["new-fast", "slow", "old-fast"]);
   });
 });

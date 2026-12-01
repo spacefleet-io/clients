@@ -6,6 +6,7 @@ import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { isParrotCoverCrop, PARROT_COVER_MAX_BYTES, parrotPictureSizeProblem, type ParrotCoverCopies, type ParrotCoverCrop } from "./covers";
 import { PARROT_EDIT_IDS } from "./ids";
 import { planParrotEdit, type ParrotEditTarget, type ParrotLibraryQuery } from "./manage";
+import { isParrotSongMoreEdit } from "./songFields";
 
 /**
  * The picture the user gave the edit dialog (PAR-META-16): a picked or dropped file, or a picture link dropped from a
@@ -15,7 +16,7 @@ export type ParrotEditCover = ({ kind: "file"; bytes: Uint8Array; mime: string }
 
 export const isParrotEditTarget = (value: unknown): value is ParrotEditTarget => {
   if (typeof value !== "object" || value === null) return false;
-  const { kind, id, edit } = value as Record<string, unknown>;
+  const { kind, id, edit, more } = value as Record<string, unknown>;
   if (typeof id !== "string" || !id || typeof edit !== "object" || edit === null) return false;
   const fields = edit as Record<string, unknown>;
   const text = (name: string) => typeof fields[name] === "string" && (fields[name] as string).trim().length > 0;
@@ -23,7 +24,8 @@ export const isParrotEditTarget = (value: unknown): value is ParrotEditTarget =>
   const genreOk = fields.genre === null || typeof fields.genre === "string";
   if (kind === "artist") return text("name") && (fields.picture === undefined || fields.picture === "automatic");
   if (kind === "album") return text("title") && text("albumArtist") && yearOk && genreOk;
-  return kind === "track" && text("title") && text("artist") && text("album") && typeof fields.disc === "number" && yearOk && genreOk;
+  const moreOk = more === undefined || isParrotSongMoreEdit(more);
+  return kind === "track" && text("title") && text("artist") && text("album") && typeof fields.disc === "number" && yearOk && genreOk && moreOk;
 };
 
 export const isParrotEditCover = (value: unknown): value is ParrotEditCover => {

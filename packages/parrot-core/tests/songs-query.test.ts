@@ -47,6 +47,8 @@ describe("SONGS_SQL", () => {
       genre: null,
       lossless: null,
       hasLyrics: 0,
+      // PAR-PL-07: no file stored, so it came in with its album.
+      addedAt: 2,
     });
     expect(rows[0].durationMs).toBeNull();
   });

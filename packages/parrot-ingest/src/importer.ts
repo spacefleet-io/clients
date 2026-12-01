@@ -14,7 +14,9 @@ import {
   PARROT_LYRICS_USER,
   parrotAutoLyricsOnError,
   planParrotLyrics,
+  parrotImportGenre,
   planParrotLyricsNotFound,
+  type ParrotGenreIndex,
 } from "@space/parrot-core";
 import {
   createParrotOp,
@@ -119,6 +121,8 @@ export type ParrotImportOptions = {
   signal?: AbortSignal;
   /** PAR-UP-15: this computer's uploads-while-playing gate; without it uploads always run at full. */
   uploadGate?: ParrotPlaybackGate;
+  /** PAR-GENRE-01: the catalog's genre list the songs' genres are tidied by; without it they split on ";" only. */
+  genreIndex?: ParrotGenreIndex | null;
   /**
    * PAR-LYR-01: asks the lyrics of each new song whose file carries none while the file uploads, so the song is
    * published with its words (or the final "no lyrics") and is never playable without them. A lookup that fails, or
@@ -345,8 +349,14 @@ export const buildParrotTrackOps = (input: {
    * library matched (an op with a catalog id), whichever of its songs created it. Absent: every artist keeps its name.
    */
   newArtist?: (artistId: string) => boolean;
+  /** The catalog's genre list (PAR-GENRE-01): the file's genres are tidied by it; without it they split on ";" only. */
+  genreIndex?: ParrotGenreIndex | null;
 }): ParrotLibraryOp[] => {
   const { info, now } = input;
+  // PAR-GENRE-01: the file's genres tidied (up to 3); an album with none takes the matched album's top 3 votes. A
+  // song with none shows its album's, so its own stays empty.
+  const albumGenre = parrotImportGenre(info.genre, info.albumGenreVotes, input.genreIndex);
+  const songGenre = parrotImportGenre(info.genre, null, input.genreIndex);
   const ids = parrotTrackIds({ ...info, fileHash: input.fileHash });
   const meta = () => ({ id: crypto.randomUUID(), createdAt: new Date(now).toISOString() });
   // PAR-META-31: an artist already in the library keeps its name, the one the user may have given it. One this import
@@ -392,7 +402,7 @@ export const buildParrotTrackOps = (input: {
         coverObjectKey: null,
         coverThumbObjectKey: null,
         createdAt: now,
-        genre: info.genre ?? null,
+        genre: albumGenre,
         // The matched album's full tracklist (PAR-LIB-05); none keeps the one stored.
         tracklist: info.tracklist ?? null,
       },
@@ -411,7 +421,7 @@ export const buildParrotTrackOps = (input: {
         // The matched song's id in our music copy (PAR-LYR-01), so its lyrics lookup reads our copy by it; an
         // outside source's id (PAR-META-26) is never stored.
         musicId: info.trackMusicId && isParrotCopyId(info.trackMusicId) ? info.trackMusicId : null,
-        genre: info.genre ?? null,
+        genre: songGenre,
         ...(info.loudness ?? {}),
         // Kept as is at import (PAR-UP-05); absent keeps the stored flag.
         ...(info.unidentified ? { unidentified: true } : {}),
@@ -443,6 +453,8 @@ export const buildParrotTrackOps = (input: {
     )
   );
   if (info.lyrics) ops.push(parrotFileLyricsOp(ids.trackId, info.lyrics, now, meta()));
+  // PAR-FIELD-02: a tempo in the file's tags is kept, over a measured one (never over the user's).
+  if (info.bpm) ops.push(createParrotOp("track_bpm.set", { trackId: ids.trackId, bpm: info.bpm, source: "tags" }, meta()));
   return ops;
 };
 
@@ -992,7 +1004,14 @@ export const createParrotImportSession = (files: readonly string[], options: Par
         options.onLyricsUnasked?.(trackId);
       }
       await apply(() => [
-        ...buildParrotTrackOps({ info, fileHash: probe.fileHash, ...stored, now: Date.now(), newArtist: (artistId) => !artistsBefore.has(artistId) }),
+        ...buildParrotTrackOps({
+          info,
+          fileHash: probe.fileHash,
+          ...stored,
+          now: Date.now(),
+          newArtist: (artistId) => !artistsBefore.has(artistId),
+          genreIndex: options.genreIndex,
+        }),
         ...extra,
       ]);
       songIn(file).resolve();

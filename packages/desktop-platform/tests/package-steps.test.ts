@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseBinScript } from "../packaging/bin-script.mjs";
 import { DEVELOPER_ID_INTERMEDIATE_CERT, absentArtifacts, sha256, sourcemapArchiveFiles } from "../packaging/package-steps.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
@@ -84,6 +85,29 @@ describe("both apps package through the shared steps", () => {
       for (const gone of ["createHash", "authenticodeProblems", "notarytoolSubmitArgs", "openSigningKeychain", "DeveloperIDG2CA", "process.umask"]) {
         expect(code).not.toContain(gone);
       }
+    }
+  });
+});
+
+// @bugfix: the Windows test laptop's package build (run 61951, 2026-12-01) died at `build` with "bun: unknown error": Smart App Control
+// refused node_modules\.bin\electron-vite.exe, bun's unsigned shim (CodeIntegrity 3033/3077, REL-WIN-03).
+describe("the renderer build runs without node_modules\\.bin shims", () => {
+  it("parses both apps' build scripts into env, bin and args, and refuses any other shape", () => {
+    for (const app of ["badger", "parrot"]) {
+      const scripts = JSON.parse(readFileSync(join(repoRoot, "apps", app, "desktop", "package.json"), "utf8")).scripts;
+      log(app, `build ${JSON.stringify(scripts.build)}, build:test ${JSON.stringify(scripts["build:test"])}`);
+      expect(parseBinScript(scripts.build)).toEqual({ env: {}, bin: "electron-vite", args: ["build"] });
+      expect(parseBinScript(scripts["build:test"])).toEqual({ env: { VITE_SF_DEV_TICKET_KEY: "1" }, bin: "electron-vite", args: ["build"] });
+    }
+    expect(parseBinScript("A=1 B= x --y z")).toEqual({ env: { A: "1", B: "" }, bin: "x", args: ["--y", "z"] });
+    expect(() => parseBinScript("bun run a && bun run b")).toThrow("no shim-free form");
+  });
+
+  it("both package.mjs build through runScript (`bun x`), never `bun run build`", () => {
+    for (const app of ["badger", "parrot"]) {
+      const code = readFileSync(join(repoRoot, "apps", app, "desktop", "scripts", "package.mjs"), "utf8");
+      expect(code).toMatch(/runScript\(testBuild \? "build:test" : "build"/);
+      expect(code).not.toMatch(/\["run", testBuild/);
     }
   });
 });

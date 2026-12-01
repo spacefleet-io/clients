@@ -3111,7 +3111,7 @@ export type IssueMetadataTicketsErrors = {
      */
     409: MetadataTicketKeyMismatch;
     /**
-     * The account's hourly ticket ceiling is reached; nothing of the batch was signed or charged.
+     * The account's daily ticket hard stop is reached (more than the ceiling in the last 24 hours); nothing of the batch was signed or charged.
      */
     429: MetadataTicketRateLimited;
     /**
