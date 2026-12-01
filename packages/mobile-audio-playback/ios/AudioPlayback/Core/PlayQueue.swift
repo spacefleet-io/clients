@@ -110,12 +110,38 @@ public struct PlayQueue<Item> {
   public var isEmpty: Bool { items.isEmpty }
   public var currentItem: Item? { current >= 0 && current < items.count ? items[current] : nil }
 
-  /// Replaces the queue; `start` plays first (its order is drawn with it first).
-  public mutating func set<G: RandomNumberGenerator>(_ newItems: [Item], start: Int, using random: inout G) {
+  /// Replaces the queue; `start` plays first (its order is drawn with it first). `order`, a play order holding each
+  /// list index once, turns shuffle on with exactly that order instead ("Jump back in" restoring a shuffled queue,
+  /// PAR-HOME-01, as Android's `UpNextShuffleOrder.nextFill`); one that does not fit is ignored. Returns true when
+  /// `order` was taken.
+  @discardableResult
+  public mutating func set<G: RandomNumberGenerator>(
+    _ newItems: [Item], start: Int, order explicit: [Int]? = nil, using random: inout G
+  ) -> Bool {
     items = newItems
     current = newItems.isEmpty ? -1 : min(max(0, start), newItems.count - 1)
+    if let explicit, !newItems.isEmpty, Self.isPermutation(explicit, count: newItems.count) {
+      order = ShuffleOrder(explicit)
+      shuffle = true
+      return true
+    }
     order = ShuffleOrder.drawn(count: newItems.count, first: current >= 0 ? current : nil, using: &random)
+    return false
   }
+
+  /// True when `order` holds each of 0..<count exactly once.
+  public static func isPermutation(_ order: [Int], count: Int) -> Bool {
+    guard order.count == count else { return false }
+    var seen = [Bool](repeating: false, count: count)
+    for index in order {
+      guard index >= 0 && index < count && !seen[index] else { return false }
+      seen[index] = true
+    }
+    return true
+  }
+
+  /// The play order as list indices: the shuffled order with shuffle on, else the list (what `getQueue` reports).
+  public var playOrder: [Int] { shuffle ? order.order : Array(0..<items.count) }
 
   /// Adds songs without moving the one playing: `atEnd` after the last song (Add to queue), else right after the
   /// current one (Play next), also with shuffle on. Returns true when the queue was empty, so they start now (from the

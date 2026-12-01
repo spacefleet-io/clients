@@ -2175,7 +2175,7 @@
       "noMatchHint": "We konden dit bestand niet automatisch herkennen. Zoek hieronder handmatig.",
       "metadataUnavailableHint": "Dit bestand is niet opgezocht: de app kon titels zoeken niet bereiken. Probeer het later opnieuw.",
       "metadataNotLookedUpHint": "Dit bestand is niet opgezocht: titels zoeken is nu niet beschikbaar. Probeer het later opnieuw.",
-      "ticketLimitHint": "Dit bestand is nog niet opgezocht: dit account vroeg dit uur te veel titelzoekopdrachten aan. De app probeert het over ongeveer {{minutes}} min opnieuw.",
+      "ticketLimitHint": "Dit bestand is nog niet opgezocht: dit account vroeg de afgelopen 24 uur te veel titelzoekopdrachten aan. De app probeert het over ongeveer {{minutes}} min opnieuw.",
       "searchFailedHint": "Titels zoeken is mislukt. Probeer het opnieuw of zoek hieronder handmatig.",
       "searchTimedOutHint": "Titels zoeken antwoordde niet op tijd. Probeer het later opnieuw of zoek hieronder handmatig.",
       "subtitleDetails": "Ondertiteldetails",

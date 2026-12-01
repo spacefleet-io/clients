@@ -75,7 +75,7 @@ describe("PARROT-MOBILE-PUSHED-PAGE-TOP-001 album, artist and playlist pages sta
     const app = source("App.tsx");
     expect(app).toContain("screenOptions={{ headerShown: false }}");
     expect(app).not.toMatch(/headerShown: true/);
-    for (const name of ["Album", "Artist", "Playlist", "PairDevice"]) {
+    for (const name of ["Album", "Artist", "Playlist", "Genre", "PairDevice"]) {
       const page = source(`src/screens/${name}Screen.tsx`);
       log("page", { name, back: page.includes("<PageBackButton") });
       expect(page).toContain("<PageBackButton onPress={() => navigation.goBack()} />");

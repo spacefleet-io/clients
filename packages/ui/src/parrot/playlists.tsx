@@ -1,10 +1,21 @@
-// Parrot's playlist pieces (PAR-PL-02, PAR-PL-04), shared by every Parrot app that shows playlists: the tile, the page
-// cover, the heart, the name and delete dialogs, the "Add to playlist" picker, and `useParrotPlaylistEditor`, which
-// wires them to the edits of @space/parrot-core. They take translated text and callbacks only; saving the edits is
-// the app's job.
+// Parrot's playlist pieces (PAR-PL-02, PAR-PL-04, PAR-PL-07), shared by every Parrot app that shows playlists: the
+// tile, the page cover, the heart, the name and delete dialogs, the "Add to playlist" picker, and
+// `useParrotPlaylistEditor`, which wires them to the edits of @space/parrot-core. They take translated text and
+// callbacks only; saving the edits is the app's job.
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Heart, ListMusic, ListPlus, Pencil, Plus, Trash2, X } from "lucide-react";
-import { areAllLiked, isLikedPlaylist, newPlaylistEdit, toggleLikeAllEdits, toggleLikeEdit, type ParrotPlaylist, type ParrotPlaylistEdit } from "@space/parrot-core";
+import { Heart, ListMusic, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import {
+  areAllLiked,
+  isLikedPlaylist,
+  isSmartPlaylist,
+  newPlaylistEdit,
+  newSmartPlaylistEdit,
+  toggleLikeAllEdits,
+  toggleLikeEdit,
+  type ParrotLibraryFilters,
+  type ParrotPlaylist,
+  type ParrotPlaylistEdit,
+} from "@space/parrot-core";
 import { Button } from "../button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../dialog";
 import { Input } from "../input";
@@ -26,22 +37,38 @@ function LikedArt({ className, rounded = "rounded-[calc(var(--radius)-2px)]" }: 
   );
 }
 
-/** A playlist's picture: its own drawn cover with the playlist mark, or the heart for Liked songs. */
-export function ParrotPlaylistArt({ id, liked, className, mark = true }: { id: string; liked: boolean; className?: string; mark?: boolean }) {
+/**
+ * A playlist's picture: its own drawn cover with the playlist mark, or the heart for Liked songs. A playlist that
+ * keeps itself up to date (PAR-PL-07) carries the turning arrows in place of the list mark.
+ */
+export function ParrotPlaylistArt({ id, liked, smart = false, className, mark = true }: { id: string; liked: boolean; smart?: boolean; className?: string; mark?: boolean }) {
   if (liked) return <LikedArt className={className} />;
   return (
     <div className={cn("relative", className)}>
       <ParrotCover seed={id} className="w-full" />
       {mark && (
-        <span className="absolute bottom-2 right-2 grid size-8 place-items-center rounded-full bg-background/80 text-primary" aria-hidden>
-          <ListMusic className="size-4" />
+        <span className="absolute bottom-2 right-2 grid size-8 place-items-center rounded-full bg-background/80 text-primary" aria-hidden data-smart-mark={smart || undefined}>
+          {smart ? <RefreshCw className="size-4" /> : <ListMusic className="size-4" />}
         </span>
       )}
     </div>
   );
 }
 
-/** One playlist in the grid: its picture, its name, then its song count. */
+/** Under a playlist's name, a playlist that keeps itself up to date says so (PAR-PL-07): "⟳ Updates itself". */
+export function ParrotSmartPlaylistBadge({ label, className, testId = "playlist-smart" }: { label: string; className?: string; testId?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs font-medium text-primary", className)} data-testid={testId}>
+      <RefreshCw className="size-3" aria-hidden />
+      {label}
+    </span>
+  );
+}
+
+/**
+ * One playlist in the grid: its picture, its name, its song count, then its tags as small stamps (PAR-PL-06); a
+ * playlist that keeps itself up to date says so under its count (PAR-PL-07).
+ */
 export function ParrotPlaylistTile({
   id,
   name,
@@ -50,6 +77,8 @@ export function ParrotPlaylistTile({
   onOpen,
   controls,
   unavailable = false,
+  tags,
+  smartLabel,
   testId = "playlist-tile",
 }: {
   id: string;
@@ -61,14 +90,37 @@ export function ParrotPlaylistTile({
   controls?: ParrotCardControls;
   /** Offline with no song kept here: greyed out, does not open, no card controls (PAR-OFFL-04). */
   unavailable?: boolean;
+  /** The names of the tags it carries, A–Z (PAR-PL-06). */
+  tags?: readonly string[];
+  /** A playlist that keeps itself up to date (PAR-PL-07): its mark's words ("Updates itself"). */
+  smartLabel?: string;
   testId?: string;
 }) {
   return (
     <li className="group relative">
-      <button type="button" className={cn("w-full text-left", unavailable && UNAVAILABLE_CLASS)} onClick={onOpen} disabled={unavailable} data-testid={testId} data-liked={liked} data-unavailable={unavailable || undefined}>
-        <ParrotPlaylistArt id={id} liked={liked} className="w-full transition-transform duration-200 group-hover:-translate-y-0.5" />
+      <button
+        type="button"
+        className={cn("w-full text-left", unavailable && UNAVAILABLE_CLASS)}
+        onClick={onOpen}
+        disabled={unavailable}
+        data-testid={testId}
+        data-liked={liked}
+        data-smart={smartLabel ? true : undefined}
+        data-unavailable={unavailable || undefined}
+      >
+        <ParrotPlaylistArt id={id} liked={liked} smart={!!smartLabel} className="w-full transition-transform duration-200 group-hover:-translate-y-0.5" />
         <p className="mt-2.5 truncate text-sm font-semibold">{name}</p>
         <p className="truncate text-xs text-muted-foreground">{detail}</p>
+        {smartLabel && <ParrotSmartPlaylistBadge label={smartLabel} className="mt-0.5" testId={`${testId}-smart`} />}
+        {tags && tags.length > 0 && (
+          <span className="mt-1.5 flex flex-wrap gap-1" data-testid={`${testId}-tags`}>
+            {tags.map((tag) => (
+              <span key={tag} className="max-w-full truncate rounded-sm border border-border px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-muted-foreground" data-testid={`${testId}-tag`}>
+                {tag}
+              </span>
+            ))}
+          </span>
+        )}
       </button>
       {controls && !unavailable && <ParrotCardOverlay controls={controls} testId={testId} />}
     </li>
@@ -117,6 +169,8 @@ type NameDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  /** A line under the title (PAR-PL-07: what a playlist that keeps itself up to date does). */
+  body?: string;
   label: string;
   submitLabel: string;
   cancelLabel: string;
@@ -125,7 +179,7 @@ type NameDialogProps = {
 };
 
 /** Asks for a playlist's name, to make one or to rename it. */
-export function ParrotPlaylistNameDialog({ open, onOpenChange, title, label, submitLabel, cancelLabel, initial = "", onSubmit }: NameDialogProps) {
+export function ParrotPlaylistNameDialog({ open, onOpenChange, title, body, label, submitLabel, cancelLabel, initial = "", onSubmit }: NameDialogProps) {
   const [name, setName] = useState(initial);
   useEffect(() => {
     if (open) setName(initial);
@@ -142,6 +196,7 @@ export function ParrotPlaylistNameDialog({ open, onOpenChange, title, label, sub
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
+            {body && <DialogDescription>{body}</DialogDescription>}
           </DialogHeader>
           <Input value={name} onChange={(event) => setName(event.target.value)} aria-label={label} placeholder={label} maxLength={100} autoFocus data-testid="playlist-name-input" />
           <DialogFooter>
@@ -284,7 +339,11 @@ export type ParrotPlaylistText = (key: string, vars?: Record<string, string>) =>
 
 export type ParrotPlaylistSaveResult = { ok: true } | { ok: false; error: string };
 
-type NameDialog = { mode: "new"; trackIds: string[] } | { mode: "rename"; id: string; name: string };
+type NameDialog =
+  | { mode: "new"; trackIds: string[] }
+  | { mode: "rename"; id: string; name: string }
+  /** PAR-PL-07: saving the Songs filters as a playlist that keeps itself up to date, offered `name`. */
+  | { mode: "smart"; filters: ParrotLibraryFilters; name: string };
 
 /** What `useParrotPlaylistEditor` gives the page: the pieces it places where the app's layout wants them. */
 export type ParrotPlaylistEditor<Song extends { id: string; title: string }> = {
@@ -295,13 +354,15 @@ export type ParrotPlaylistEditor<Song extends { id: string; title: string }> = {
   heart: (trackId: string, options?: { size?: "sm" | "md"; testId?: string }) => ReactNode;
   /** An album page's heart (PAR-LOOK-05): filled when all its songs are liked; likes them all, or unlikes them all. */
   heartAll: (songs: readonly { id: string }[], options?: { testId?: string }) => ReactNode;
-  /** A song row's heart and "Add to playlist", and "Remove" when given. */
-  songActions: (remove?: (song: Song, index: number) => void) => (song: Song, index: number) => ReactNode;
+  /** Takes a song out of a playlist; nothing for one that keeps itself up to date (PAR-PL-07). */
   removeSong: (playlist: ParrotPlaylist, trackId: string, position: number) => void;
   /** Rename and delete, for a playlist's page (not for Liked songs). */
   pageActions: (playlist: ParrotPlaylist) => ReactNode;
   newTile: ReactNode;
+  /** "Add to playlist": never offers a playlist that keeps itself up to date (PAR-PL-07). */
   addTo: (songs: Song[]) => void;
+  /** PAR-PL-07: asks for a name (offered `name`) and saves `filters` as a playlist that keeps itself up to date, then opens it. */
+  saveSmart: (filters: ParrotLibraryFilters, name: string) => void;
   dialogs: ReactNode;
 };
 
@@ -370,22 +431,11 @@ export function useParrotPlaylistEditor<Song extends { id: string; title: string
       />
     );
   };
-  /** The buttons at the end of a song row: the heart and "Add to playlist" (and, in a playlist, remove). */
-  const songActions = (remove?: (song: Song, index: number) => void) => (song: Song, index: number) => (
-    <>
-      {heart(song.id, { size: "sm", testId: "song-like" })}
-      <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("playlists.addTo")} title={t("playlists.addTo")} onClick={() => setAddSongs([song])} data-testid="song-add-to-playlist">
-        <ListPlus className="size-4" aria-hidden />
-      </Button>
-      {remove && (
-        <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={t("playlists.remove")} title={t("playlists.remove")} onClick={() => remove(song, index)} data-testid="song-remove">
-          <X className="size-4" aria-hidden />
-        </Button>
-      )}
-    </>
-  );
-  /** Removes the song at `position` of the playlist's own order. */
-  const removeSong = (playlist: ParrotPlaylist, trackId: string, position: number) => void saveEdits([{ kind: "remove", id: playlist.id, position, trackId }]);
+  /** Removes the song at `position` of the playlist's own order; a playlist that keeps itself up to date has none to remove. */
+  const removeSong = (playlist: ParrotPlaylist, trackId: string, position: number) => {
+    if (isSmartPlaylist(playlist)) return;
+    void saveEdits([{ kind: "remove", id: playlist.id, position, trackId }]);
+  };
   /** Rename and delete on a playlist's page; Liked songs has neither. */
   const pageActions = (playlist: ParrotPlaylist): ReactNode =>
     isLikedPlaylist(playlist.id) ? null : (
@@ -408,7 +458,7 @@ export function useParrotPlaylistEditor<Song extends { id: string; title: string
         title={addSongs?.length === 1 ? t("playlists.addSongTo", { title: addSongs[0]!.title }) : t("playlists.addTo")}
         newLabel={t("playlists.new")}
         cancelLabel={t("playlists.cancel")}
-        playlists={playlists.map((playlist) => ({ id: playlist.id, name: name(playlist), liked: isLikedPlaylist(playlist.id), detail: detail(playlist) }))}
+        playlists={playlists.filter((playlist) => !isSmartPlaylist(playlist)).map((playlist) => ({ id: playlist.id, name: name(playlist), liked: isLikedPlaylist(playlist.id), detail: detail(playlist) }))}
         onPick={(id) => {
           const songs = addSongs ?? [];
           const target = playlists.find((playlist) => playlist.id === id);
@@ -424,15 +474,22 @@ export function useParrotPlaylistEditor<Song extends { id: string; title: string
       <ParrotPlaylistNameDialog
         open={nameDialog !== null}
         onOpenChange={(next) => !next && setNameDialog(null)}
-        title={nameDialog?.mode === "rename" ? t("playlists.renameTitle") : t("playlists.newTitle")}
+        title={nameDialog?.mode === "rename" ? t("playlists.renameTitle") : nameDialog?.mode === "smart" ? t("playlists.smartTitle") : t("playlists.newTitle")}
+        body={nameDialog?.mode === "smart" ? t("playlists.smartBody") : undefined}
         label={t("playlists.name")}
-        submitLabel={nameDialog?.mode === "rename" ? t("playlists.save") : t("playlists.create")}
+        submitLabel={nameDialog?.mode === "new" ? t("playlists.create") : t("playlists.save")}
         cancelLabel={t("playlists.cancel")}
-        initial={nameDialog?.mode === "rename" ? nameDialog.name : ""}
+        initial={nameDialog?.mode === "rename" || nameDialog?.mode === "smart" ? nameDialog.name : ""}
         onSubmit={(value) => {
           if (!nameDialog) return;
           if (nameDialog.mode === "rename") {
             void saveEdits([{ kind: "rename", id: nameDialog.id, name: value }]);
+            return;
+          }
+          if (nameDialog.mode === "smart") {
+            const edit = newSmartPlaylistEdit(value, () => crypto.randomUUID(), nameDialog.filters);
+            void saveEdits([edit]);
+            onCreated?.(edit.id);
             return;
           }
           const edit = newPlaylistEdit(value, () => crypto.randomUUID(), nameDialog.trackIds);
@@ -456,5 +513,16 @@ export function useParrotPlaylistEditor<Song extends { id: string; title: string
     </>
   );
 
-  return { name, save: saveEdits, heart, heartAll, songActions, removeSong, pageActions, newTile, addTo: (songs: Song[]) => setAddSongs(songs), dialogs };
+  return {
+    name,
+    save: saveEdits,
+    heart,
+    heartAll,
+    removeSong,
+    pageActions,
+    newTile,
+    addTo: (songs: Song[]) => setAddSongs(songs),
+    saveSmart: (filters: ParrotLibraryFilters, defaultName: string) => setNameDialog({ mode: "smart", filters, name: defaultName }),
+    dialogs,
+  };
 }

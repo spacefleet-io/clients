@@ -675,6 +675,8 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
       ...(tracklistKnown ? { tracklist: album.tracks.map(({ disc, number, title, durationMs }) => ({ disc, number, title, durationMs })) } : {}),
       // The album's id in the metadata (PAR-COPY-01), so later refreshes and the cover pass find it.
       ...(album.id ? { albumMusicId: album.id } : {}),
+      // The album's top genres from the catalog's votes (PAR-GENRE-01): they fill the album only when its files carry no genre.
+      ...(album.genres?.length ? { albumGenres: album.genres } : {}),
       // The matched song's id in our music copy (PAR-LYR-01), so its lyrics lookup reads our copy by it; never an outside source's id (PAR-META-26).
       ...(track?.id && isParrotCopyId(track.id) ? { trackMusicId: track.id } : {}),
       ...(cover && album.id ? { coverId: album.id } : {}),
