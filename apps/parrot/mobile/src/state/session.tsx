@@ -16,6 +16,7 @@ import { autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRef
 import { followLibrarySnapshots } from "../lib/libraryStream";
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { aboveTicketFloor, lookupClient, startLookup, stopLookup } from "../lib/lookup";
+import { loadPhoneGenreCatalog, resetPhoneGenreIndex } from "../lib/genres";
 import { clearKeeping, keptLibraryLoaded, startKeeping } from "../lib/kept";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import type { ParrotPlaylistEdit } from "@space/parrot-core";
@@ -288,6 +289,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     stopCopyChanges();
     // The anonymous tickets go with the session (META-ANON-02).
     stopLookup();
+    resetPhoneGenreIndex();
     const keepKey = keyAfterSignedOut(reason) === "keep";
     const ownerId = session?.user.id ?? null;
     // The kept songs go before the library they belong to (PAR-OFFL-01): no account, nothing kept on this phone.
@@ -367,6 +369,8 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
         startAutoPictures();
         startAutoCovers();
         startCopyChanges();
+        // The catalog's genre list (PAR-GENRE-01, PAR-LIB-07): tidies the genres and builds the Genres tab once in.
+        void loadPhoneGenreCatalog().catch((error: unknown) => log.warn("genres.load_failed", { message: error instanceof Error ? error.message : String(error) }));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const outcome = libraryOpenOutcome(error);
