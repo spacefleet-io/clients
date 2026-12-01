@@ -182,6 +182,9 @@ export const isSplitTrackFile = (file: TrackFileRow) =>
 /** A playlist's own row (PAR-PL-01); its songs travel in `playlist_tracks.set`. */
 export type PlaylistRow = { id: string; name: string; createdAt: number; updatedAt: number };
 
+/** A playlist tag's own row (PAR-PL-06); which playlists carry it travels in `playlist_tags.set`. */
+export type TagRow = { id: string; name: string; pinned: boolean; usedAt: number | null; createdAt: number; updatedAt: number };
+
 /** One stored piece of a track file; `trackFileId` comes from the enclosing file. */
 export type TrackFileChunkRow = { idx: number; objectKey: string; plainOffset: number; plainSize: number };
 
@@ -203,6 +206,12 @@ export type ParrotLibraryOp =
   | OpBase<"playlist.delete", { id: string }>
   /** Replaces the playlist's whole song list with `trackIds`, in order. */
   | OpBase<"playlist_tracks.set", { playlistId: string; trackIds: string[] }>
+  /** PAR-PL-06: a tag's row; ops that use tags need schema 12 (`parrotLibraryStatementsForOps`). */
+  | OpBase<"tag.upsert", TagRow>
+  /** Deletes the tag and takes it off every playlist. */
+  | OpBase<"tag.delete", { id: string }>
+  /** Replaces the tags a playlist carries with `tagIds`. */
+  | OpBase<"playlist_tags.set", { playlistId: string; tagIds: string[] }>
   | OpBase<"lyrics.set", LyricsRow>
   | OpBase<"lyrics.delete", { trackId: string }>;
 
@@ -449,6 +458,29 @@ ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.update
           sql: "INSERT INTO playlist_tracks (playlist_id, position, track_id) VALUES (?, ?, ?)",
           params: [playlistId, position, trackId],
         })),
+      ];
+    }
+    case "tag.upsert": {
+      const tag = op.payload;
+      return [
+        {
+          sql: `INSERT INTO tags (id, name, pinned, used_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET name = excluded.name, pinned = excluded.pinned, used_at = excluded.used_at,
+  updated_at = excluded.updated_at`,
+          params: [tag.id, tag.name, tag.pinned ? 1 : 0, tag.usedAt, tag.createdAt, tag.updatedAt],
+        },
+      ];
+    }
+    case "tag.delete":
+      return [
+        { sql: "DELETE FROM playlist_tags WHERE tag_id = ?", params: [op.payload.id] },
+        { sql: "DELETE FROM tags WHERE id = ?", params: [op.payload.id] },
+      ];
+    case "playlist_tags.set": {
+      const { playlistId, tagIds } = op.payload;
+      return [
+        { sql: "DELETE FROM playlist_tags WHERE playlist_id = ?", params: [playlistId] },
+        ...[...new Set(tagIds)].map((tagId) => ({ sql: "INSERT INTO playlist_tags (playlist_id, tag_id) VALUES (?, ?)", params: [playlistId, tagId] })),
       ];
     }
     case "lyrics.set": {

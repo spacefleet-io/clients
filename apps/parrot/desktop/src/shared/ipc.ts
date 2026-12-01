@@ -16,7 +16,7 @@ import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { CreditsProduct, SourceCredits } from "@space/metadata-client/credits";
 import type { ProfileFeatures } from "@space/shared/appFeatures";
 import type { ParrotImportEdit, ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
-import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit } from "@space/parrot-core";
+import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotTag } from "@space/parrot-core";
 import type { ParrotPhotoCredit } from "@space/parrot-library-db-definition";
 import type { ParrotCoverCrop, ParrotImportPlacedFile, ParrotImportUnidentifiedFile } from "@space/parrot-core";
 import type { ParrotLibraryPatch } from "./libraryPatch";
@@ -63,7 +63,7 @@ export type ParrotImportLyricsChoice = { lyricsFile: string; song: { file: strin
 /** Settings › Manage offline content (OFFL-MANAGE-01): each kept item's song files, and the bytes each kept file takes here. */
 export type ParrotKeptSizes = { entries: Array<{ kind: KeptKind; id: string; fileIds: string[] }>; bytes: Record<string, number> };
 import type { BillingStatus, PaidPlanId, PaymentOutcome, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
-import type { MusicAlbum, MusicAlbumTrack, ScheduledPlanChange } from "@space/shared/api";
+import type { MusicAlbum, MusicAlbumTrack, MusicGenres, ScheduledPlanChange } from "@space/shared/api";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
 import type { BillingPeriod } from "@space/shared/storagePlans";
 import type { ApprovePairingProof, ApprovePairingResult, PairingRequestView } from "@space/pairing-crypto";
@@ -323,6 +323,8 @@ export type ParrotLibrary = {
   tracks: ParrotLibraryTrack[];
   /** Liked songs first, then the user's playlists by name (PAR-PL-01). */
   playlists: ParrotPlaylist[];
+  /** The user's playlist tags A–Z, each with the playlists carrying it (PAR-PL-06). */
+  tags: ParrotTag[];
 };
 
 export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string };
@@ -587,6 +589,8 @@ export type ParrotBridge = {
   suggestEdit(query: ParrotEditSuggestQuery): Promise<ParrotEditSuggestResult>;
   /** PAR-META-18: the cover of an album picked in the edit dialog (500 px), null when none or the lookup fails. */
   suggestEditCover(coverId: string): Promise<ParrotEditCover | null>;
+  /** PAR-GENRE-01: the catalog's genre list, kept a week on this computer; null before the first lookup answers. */
+  getGenreCatalog(): Promise<MusicGenres | null>;
   /** A local address the in-app player streams the file from (PAR-PLAY-01). */
   playbackUrl(fileId: string): Promise<string>;
   /**
@@ -768,6 +772,7 @@ export const PARROT_IPC = {
   saveLoudness: "parrot:library:save-loudness",
   suggestEdit: "parrot:library:suggest-edit",
   suggestEditCover: "parrot:library:suggest-edit-cover",
+  getGenreCatalog: "parrot:library:genre-catalog",
   playbackUrl: "parrot:player:url",
   measureUrl: "parrot:player:measure-url",
   streamAcquire: "parrot:stream:acquire",

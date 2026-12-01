@@ -455,7 +455,7 @@ export function ParrotEditMetadataDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-lg"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-lg flex-col"
         closeLabel={labels.cancel}
         data-testid="manage-edit-dialog"
         onPaste={onPaste}
@@ -466,11 +466,16 @@ export function ParrotEditMetadataDialog({
           closeList();
         }}
       >
-        <form onSubmit={submit} className="grid gap-4">
+        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{labels.title}</DialogTitle>
             {labels.body ? <DialogDescription>{labels.body}</DialogDescription> : null}
           </DialogHeader>
+          {/*
+            Never taller than the window (PAR-LIB-08): the fields scroll inside while the title and the buttons stay in
+            view. The side padding keeps the fields' focus rings inside the scroller.
+          */}
+          <div className="-mx-1 grid min-h-0 flex-1 gap-4 overflow-y-auto px-1 pb-1" data-testid="manage-edit-body">
           {filled && suggestLabels ? (
             <div className="flex items-center justify-between gap-3 rounded-lg bg-card/60 px-3 py-2 text-sm" role="status" data-testid="manage-suggest-filled">
               <span className="text-muted-foreground">{suggestLabels.filledFrom(filled.name)}</span>
@@ -552,6 +557,7 @@ export function ParrotEditMetadataDialog({
               {error}
             </p>
           ) : null}
+          </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {labels.cancel}

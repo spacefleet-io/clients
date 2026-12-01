@@ -19,8 +19,16 @@ export type ParrotTrackInfo = {
   disc: number;
   number: number;
   year: number | null;
-  /** The file's first genre tag, when it has one. */
+  /**
+   * The file's genre tags as written, several joined with "; " (PAR-GENRE-01); the import tidies them. Never written
+   * back to the file.
+   */
   genre?: string | null;
+  /**
+   * The matched album's genres listeners voted for, most voted first, from the confirmed import (PAR-GENRE-01):
+   * they fill an album whose files carry no genre. Never read from the file.
+   */
+  albumGenreVotes?: string[] | null;
   durationMs: number | null;
   bitrateKbps: number | null;
   sampleRate: number | null;
@@ -255,7 +263,7 @@ export const readParrotTrackInfo = async (file: string, root?: string): Promise<
     disc: common.disk?.no && common.disk.no > 0 ? common.disk.no : 1,
     number: titled.number ?? fromName.number ?? 0,
     year: common.year && common.year > 0 ? common.year : (fromFolder?.year ?? null),
-    genre: clean(common.genre?.[0]),
+    genre: clean((common.genre ?? []).map((genre) => clean(genre)).filter(Boolean).join("; ")),
     durationMs: typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds * 1000) : null,
     bitrateKbps: typeof stream.bitrate === "number" && Number.isFinite(stream.bitrate) ? Math.round(stream.bitrate / 1000) : null,
     sampleRate: typeof stream.sampleRate === "number" ? stream.sampleRate : null,

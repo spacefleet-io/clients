@@ -166,6 +166,7 @@ const bridge: ParrotBridge = {
   saveLoudness: (measured) => ipcRenderer.invoke(PARROT_IPC.saveLoudness, measured),
   suggestEdit: (query) => ipcRenderer.invoke(PARROT_IPC.suggestEdit, query),
   suggestEditCover: (coverId) => ipcRenderer.invoke(PARROT_IPC.suggestEditCover, coverId),
+  getGenreCatalog: () => ipcRenderer.invoke(PARROT_IPC.getGenreCatalog),
   playbackUrl: (fileId) => ipcRenderer.invoke(PARROT_IPC.playbackUrl, fileId),
   measureUrl: (fileId) => ipcRenderer.invoke(PARROT_IPC.measureUrl, fileId),
   streamAcquire: (trackId) => ipcRenderer.invoke(PARROT_IPC.streamAcquire, trackId),

@@ -47,6 +47,7 @@ import {
   updateSettings,
   updateSubscription,
 } from "@space/shared/api";
+import type { MusicGenres } from "@space/shared/api";
 import { keyOpensProbe } from "@space/pairing-crypto";
 import { paymentPageLang } from "@space/shared/billingCheckout";
 import { createProviderReturnMailbox, providerReturnAddress, type ProviderReturn } from "@space/shared/providerSignIn";
@@ -175,6 +176,9 @@ import {
   type ParrotLyricsSong,
   PARROT_LYRICS_KEEP_SQL,
   type ParrotOwnLyrics,
+  buildParrotGenreIndex,
+  loadParrotGenreCatalog,
+  type ParrotGenreIndex,
 } from "@space/parrot-core";
 import { createSessionMetadata, metadataTicketsForBuild, NEUTRAL_USER_AGENT, refillLogLine, resolveMetadataUrl } from "@space/metadata-client";
 import { createFileKeyValueStorage } from "@space/metadata-client/fileStorage";
@@ -210,7 +214,7 @@ import {
   type ParrotImportSession,
   listParrotAlbums,
   listParrotArtists,
-  listParrotPlaylists,
+  listParrotPlaylistLibrary,
   getParrotLyrics,
   listParrotTracks,
   openParrotLibrary,
@@ -1180,7 +1184,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
   const artists = db ? listParrotArtists(db) : [];
   const albums = db ? listParrotAlbums(db) : [];
   const tracks = db ? listParrotTracks(db) : [];
-  const playlists = db ? listParrotPlaylists(db) : [];
+  const { playlists, tags } = db ? listParrotPlaylistLibrary(db) : { playlists: [], tags: [] };
   // Covers and artist photos are both served by the local server, by their storage keys.
   const server = albums.some((album) => album.coverObjectKey) || artists.some((artist) => artist.pictureObjectKey)
     ? await ensurePlayback().catch((error: unknown) => {
@@ -1206,6 +1210,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
       })),
       tracks,
       playlists,
+      tags,
     },
   };
   shownLibrary = result.library;
@@ -1256,6 +1261,14 @@ const isPlaylistEdit = (value: unknown): value is ParrotPlaylistEdit => {
       return text("id") && text("trackId") && Number.isInteger(edit.position);
     case "like":
       return text("trackId") && typeof edit.liked === "boolean";
+    case "tag":
+      return text("id") && text("tagId") && (edit.name === undefined || text("name"));
+    case "untag":
+      return text("id") && text("tagId");
+    case "pinTag":
+      return text("tagId") && typeof edit.pinned === "boolean";
+    case "useTag":
+      return ids("tagIds");
     default:
       return false;
   }
@@ -1274,7 +1287,7 @@ const editPlaylists = (edits: unknown): Promise<ParrotLibraryResult> => {
     if (!library) await loadLibrary();
     if (!library) return { ok: false, error: "library not loaded" };
     const opened = library.db;
-    const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylists(db), edits, { now: Date.now(), newId: randomUUID });
+    const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylistLibrary(db), edits, { now: Date.now(), newId: randomUUID });
     const result = await publishLibraryChange("playlists", `${edits.length} edit(s)`, opened, build(opened), build, token, key);
     if (result.ok && library) {
       keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
@@ -1807,6 +1820,36 @@ const copyChangesCheck = {
       fail(`[copy-changes] could not remember the check: ${errorText(error)}`);
     }
   },
+};
+/**
+ * PAR-GENRE-01: the catalog's genre list, kept in `genre-catalog.json` and asked again once a week. The import tidies
+ * file genres by it and the window builds the Genres tab from it. Not tied to the account, so sign-out keeps it.
+ */
+const genreCatalogFile = join(userDataDir, "genre-catalog.json");
+let genreCatalogLoad: Promise<MusicGenres | null> | null = null;
+const genreCatalog = (): Promise<MusicGenres | null> => {
+  genreCatalogLoad ??= loadParrotGenreCatalog(
+    {
+      read: () => (existsSync(genreCatalogFile) ? readFileSync(genreCatalogFile, "utf8") : null),
+      write: (raw) => writeFileSync(genreCatalogFile, raw),
+    },
+    async () => (await lookupClient()).musicGenres(),
+    Date.now(),
+    log
+  ).then((catalog) => {
+    // No list yet (signed out, offline): the next ask tries again.
+    if (!catalog?.genres.length) genreCatalogLoad = null;
+    return catalog;
+  });
+  return genreCatalogLoad;
+};
+/** The genre index the import tidies by; an import never waits more than 15 s for the list (it then splits on ";" only). */
+const importGenreIndex = async (): Promise<ParrotGenreIndex | null> => {
+  const { promise: late, resolve } = Promise.withResolvers<null>();
+  const timer = setTimeout(() => resolve(null), 15_000);
+  const catalog = await Promise.race([genreCatalog(), late]).finally(() => clearTimeout(timer));
+  if (!catalog) log("[genres] importing without the genre list: genres split on \";\" only");
+  return catalog ? buildParrotGenreIndex(catalog) : null;
 };
 let autoCopyChangesStop: AbortController | null = null;
 const autoCopyChanges = () => {
@@ -2589,10 +2632,14 @@ const writeImportResume = (record: ParrotImportResumeRecord) => {
   }
 };
 const removeImportResume = (importId: string) => rmSync(importResumeFile(importId), { force: true });
+/** The imports this run of Parrot started or resumed: the resume check at the first library load leaves them alone
+ *  (PAR-UP-13); an import confirmed before that load is not one a quit left unfinished. */
+const importsStartedHere = new Set<string>();
 
 /** Uploads the confirmed (or resumed) songs on the job engine, then reloads, as the import's end. */
 const runImport = (input: ImportRun) => {
   const { importId, files, edits, folders, unreadable, pictures, reviewPhotos, token, key, user, resumed } = input;
+  importsStartedHere.add(importId);
   setImportStatus({ ...idleImport, running: true, phase: "uploading", total: files.length, failed: unreadable.length }, unreadable);
   if (!resumed) writeImportResume(importResumeRecord({ importId, userId: user.id, files, edits, folders, unreadable, pictures }));
   loudnessGate.pause();
@@ -2619,6 +2666,7 @@ const runImport = (input: ImportRun) => {
         libraryKeyBase64: key,
         clientType: CLIENT_TYPE,
         splitOriginals,
+        genreIndex: await importGenreIndex(),
         readInfo: parrotEditedReader(edits, undefined, covers),
         makeLightCopy: lightCopies.make,
         // PAR-META-22: album covers cut to their square, a WebP or GIF by the window.
@@ -2734,7 +2782,8 @@ const resumeImports = async () => {
   resumeCheckedFor = user.id;
   await parrotJobsStarted;
   const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
-  const plan = resumePlan(jobs, user.id, (importId) => existsSync(importResumeFile(importId)));
+  const plan = resumePlan(jobs, user.id, (importId) => existsSync(importResumeFile(importId)), (importId) => importsStartedHere.has(importId));
+  if (importsStartedHere.size > 0) log(`[import] resume check: ${importsStartedHere.size} import(s) started in this run left out`);
   const drop = (dropped: IngestJobRecord[], why: string) => {
     for (const job of dropped) {
       importSessionOf(job.groupId).reject(new Error(why));
@@ -3583,6 +3632,7 @@ const registerIpc = () => {
   );
   ipcMain.handle(PARROT_IPC.suggestEdit, (_event, query: unknown) => suggestEdit(query));
   ipcMain.handle(PARROT_IPC.suggestEditCover, (_event, coverId: unknown) => suggestEditCover(coverId));
+  ipcMain.handle(PARROT_IPC.getGenreCatalog, () => genreCatalog());
   ipcMain.handle(PARROT_IPC.playbackUrl, async (_event, fileId: string) => (await ensurePlayback()).urlFor(playbackFileFor(String(fileId))));
   // The loudness pass reads the song's own file, beside the player: no copy is picked for it (PAR-PLAY-04).
   ipcMain.handle(PARROT_IPC.measureUrl, async (_event, fileId: string) => (await ensurePlayback()).readUrlFor(String(fileId)));
