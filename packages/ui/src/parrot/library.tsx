@@ -4,7 +4,7 @@
  * back button, the album and artist page header and the song list. Texts come in already translated, so each app keeps
  * its own string table.
  */
-import { useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Loader2, Play, Settings } from "lucide-react";
 import {
   formatDuration,
@@ -29,7 +29,6 @@ import { cn } from "../utils";
 import { ParrotCardOverlay, type ParrotCardControls } from "./card-actions";
 import { ParrotCover, ParrotEqualizer, ParrotNameLink } from "./components";
 import { ParrotMenu, type ParrotMenuHandle, type ParrotMenuItem } from "./menu";
-import { useWindowedRows } from "./windowed-rows";
 
 /** The tile grid: about 10.5rem per tile, so a 1440px window shows 7 albums a row, as in the design. */
 export function ParrotTileGrid({ kind = "album", children, testId }: { kind?: "album" | "artist"; children: ReactNode; testId?: string }) {
@@ -538,6 +537,34 @@ function ParrotSongColumnsChooser({ control, nameOf }: { control: ParrotSongColu
   );
 }
 
+/** Rows a song list draws at first, and adds each time its end comes near (#3350 C4). */
+const SONG_LIST_PAGE = 200;
+
+/**
+ * How many of `total` rows to draw: a first page, then the next each time the list's end comes within a screen of
+ * its scrolling box, as Badger's library does, so a 10,000-song library does not draw 10,000 rows. Where nothing
+ * can watch the end (no IntersectionObserver: unit tests), every row is drawn.
+ */
+function useGrowingRowCount(total: number) {
+  const [count, setCount] = useState(SONG_LIST_PAGE);
+  const [end, setEnd] = useState<HTMLElement | null>(null);
+  const canWatch = typeof IntersectionObserver !== "undefined";
+  useEffect(() => {
+    if (!end || !canWatch) return;
+    let root: HTMLElement | null = end.parentElement;
+    while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setCount((shown) => shown + SONG_LIST_PAGE);
+      },
+      { root, rootMargin: "100% 0px" }
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [end, canWatch]);
+  return { shown: canWatch ? Math.min(count, total) : total, endRef: setEnd };
+}
+
 /**
  * What inside a song row keeps its own click (PAR-PLAY-10): the play button, the name links, the row's buttons and
  * menus. Anything else in the row plays the song.
@@ -577,11 +604,8 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
   const builtinNames: Record<string, string> = { title: labels.song, artist: labels.artist, album: labels.album, year: chosen?.labels.year ?? "", duration: labels.time, bpm: chosen?.labels.bpm ?? "" };
   // A column's name: the list's own words for the built-in ones, the user's name for his fields (PAR-FIELD-01).
   const nameOf = (field: ParrotSongFieldId) => parrotSongFieldName(field, defs, () => "") || builtinNames[field] || "";
-  // Sorting and filtering happen before: `rows` or `tracks` is the whole list, and windowing only picks which of its
-  // rows to draw. Only the drawn slice becomes row objects: a scroll draws again, and 100,000 of them each time would cost.
-  const rowCount = rows ? rows.length : tracks.length;
-  const { start, end, before, after, ref: listRef } = useWindowedRows(rowCount);
-  const drawnRows = rows ? rows.slice(start, end) : tracks.slice(start, end).map((track, drawn): ParrotAlbumRow<T> => ({ kind: "owned", track, index: start + drawn }));
+  const allRows = rows ?? tracks.map((track, index): ParrotAlbumRow<T> => ({ kind: "owned", track, index }));
+  const { shown, endRef } = useGrowingRowCount(allRows.length);
   // Each row's "…" list, so a right-click on the row opens that row's list where the pointer is.
   const menus = useRef(new Map<number, ParrotMenuHandle>());
   /** A column's name in the header: a sort button with its arrow in the Songs list (PAR-LIB-08), plain text elsewhere. */
@@ -626,22 +650,8 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
           {visible.map((column) => heading(column, columnCellClass(column, defs)))}
           {endColumn && <span className="hidden @lg:flex @lg:justify-end">{chosen && <ParrotSongColumnsChooser control={chosen} nameOf={nameOf} />}</span>}
         </div>
-        {/* No scroll anchoring inside: the spacers change height as rows are measured, and Chrome would move the page by
-            each change, which moves the slice again, without end (React #185, the list vanished on a fast scroll). */}
-        <ol
-          ref={listRef}
-          className="col-span-full grid grid-cols-subgrid"
-          style={{ overflowAnchor: "none" }}
-          role="grid"
-          aria-label={labels.song}
-          aria-rowcount={rowCount}
-          data-testid={testId}
-          data-rows-drawn={`${start}-${end}`}
-        >
-          {/* The rows above the drawn ones, not in the page (PAR-PERF-01). */}
-          {before > 0 && <li key="before" className="col-span-full" style={{ height: before }} aria-hidden data-testid={`${testId}-before`} />}
-          {drawnRows.map((row, drawn) => {
-            const at = start + drawn;
+        <ol className="col-span-full grid grid-cols-subgrid" role="grid" aria-label={labels.song} data-testid={testId}>
+          {allRows.slice(0, shown).map((row) => {
             if (row.kind === "missing") {
               const { listed } = row;
               // Like Badger's missing episodes: greyed, no play button, no actions; never in the play queue.
@@ -651,8 +661,6 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                   className="col-span-full grid cursor-default grid-cols-subgrid items-center rounded-md px-2 py-1.5 opacity-40 grayscale"
                   role="row"
                   aria-disabled
-                  aria-rowindex={at + 1}
-                  data-row-index={at}
                   data-testid="library-missing-track"
                 >
                   <span role="gridcell" className="flex h-8 w-8 items-center justify-center text-xs tabular-nums text-muted-foreground">{listed.number}</span>
@@ -722,8 +730,6 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                   console.info("[parrot] song row menu by right-click", track.id, fromKeyboard ? "keyboard" : "pointer");
                   handle.openAt(fromKeyboard ? rect.left + 40 : event.clientX, fromKeyboard ? rect.bottom : event.clientY, event.currentTarget);
                 }}
-                aria-rowindex={at + 1}
-                data-row-index={at}
                 data-testid={rowTestId}
                 data-unavailable={away || undefined}
               >
@@ -828,8 +834,8 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
             </RenderBoundary>
             );
           })}
-          {/* The rows below the drawn ones. */}
-          {after > 0 && <li key="after" className="col-span-full" style={{ height: after }} aria-hidden data-testid={`${testId}-after`} />}
+          {/* A new element at each page, so the watch starts again even when the end is still near. */}
+          {shown < allRows.length && <li key={`end:${shown}`} ref={endRef} className="col-span-full h-px" aria-hidden data-testid={`${testId}-more`} />}
         </ol>
       </div>
     </div>
