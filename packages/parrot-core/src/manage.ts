@@ -7,7 +7,7 @@ import type { MusicAlbum } from "@space/shared/api";
 import {
   createParrotOp,
   parseParrotTracklist,
-  PARROT_LIBRARY_SCHEMA_VERSION,
+  PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION,
   type AlbumRow,
   type ArtistRow,
   type ParrotLibraryOp,
@@ -15,6 +15,8 @@ import {
 } from "@space/parrot-library-db-definition";
 import { parrotTrackByTitle } from "./importMatch";
 import { ALBUM_TRACKLIST_SQL } from "./queries";
+import { planParrotSongFieldChanges } from "./songFieldChanges";
+import { parrotSongMoreOps, SONG_FIELD_TABLES_SQL, type ParrotSongMoreEdit } from "./songFields";
 
 /**
  * Runs a read-only statement on the library file and returns its rows: synchronously (bun:sqlite, node:sqlite,
@@ -76,7 +78,7 @@ const chunkKeys = async (query: ParrotLibraryQuery, trackIds: readonly string[])
   if (trackIds.length === 0) return [];
   const version = (await first(query<{ user_version: number }>("PRAGMA user_version")))?.user_version ?? 0;
   const tags =
-    version >= PARROT_LIBRARY_SCHEMA_VERSION
+    version >= PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION
       ? `UNION ALL
            SELECT f.tags_object_key, f.track_id, f.id, 2147483647 FROM track_files f
            WHERE f.tags_object_key IS NOT NULL AND f.track_id IN (${placeholders(trackIds.length)})`
@@ -215,7 +217,8 @@ export type ParrotArtistEdit = {
 };
 
 export type ParrotEditTarget =
-  | { kind: "track"; id: string; edit: ParrotTrackEdit }
+  /** `more`: what the song's "More options" changed, its tempo and the user's own fields (PAR-FIELD-01, PAR-FIELD-02). */
+  | { kind: "track"; id: string; edit: ParrotTrackEdit; more?: ParrotSongMoreEdit }
   | { kind: "album"; id: string; edit: ParrotAlbumEdit }
   | { kind: "artist"; id: string; edit: ParrotArtistEdit };
 
@@ -449,6 +452,7 @@ export const planParrotEdit = async (query: ParrotLibraryQuery, target: ParrotEd
   const candidates = [...(artistId !== track.artistId ? [track.artistId] : []), ...(goneAlbums.length && oldAlbum ? [oldAlbum.albumArtistId] : [])];
   const goneArtists = await orphanedArtists(query, candidates, new Set(), new Set(goneAlbums), { tracks: new Map([[track.id, artistId]]) });
   ops.push(...goneArtists.map((id) => createParrotOp("artist.delete", { id }, meta())));
+  if (target.more) ops.push(...(await planParrotSongFieldChanges(query, target.more, ctx)), ...parrotSongMoreOps(track.id, target.more, ctx));
   return { ops, objectKeys: [...objectKeys, ...(await pictureKeys(query, goneArtists))] };
 };
 
@@ -467,6 +471,24 @@ export const planParrotTrackLoudness = async (
   if (!track || track.measured) return null;
   const { measured: _known, ...row } = track;
   return createParrotOp("track.upsert", { ...row, gainDb: measured.gainDb, peak: measured.peak }, { id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() });
+};
+
+/**
+ * Built-in BPM (PAR-FIELD-02): the op that stores a song's tempo measured on this device, `none` when no beat was
+ * found. Null when the song is gone or its tempo is already known (typed by the user, from the file's tags, or
+ * measured on another device), so a measurement never replaces anything.
+ */
+export const planParrotTrackBpm = async (
+  query: ParrotLibraryQuery,
+  trackId: string,
+  bpm: number | null,
+  ctx: Pick<ParrotManageContext, "now" | "newId">
+): Promise<ParrotLibraryOp | null> => {
+  // Below schema 13 (no field or tempo op yet) no song has a tempo; the op itself takes the library there.
+  const known = (await query<{ name: string }>(SONG_FIELD_TABLES_SQL)).length > 0;
+  const track = await first(query<{ source: string | null }>(known ? "SELECT bpm_source AS source FROM tracks WHERE id = ?" : "SELECT NULL AS source FROM tracks WHERE id = ?", [trackId]));
+  if (!track || track.source !== null) return null;
+  return createParrotOp("track_bpm.set", { trackId, bpm, source: bpm === null ? "none" : "detected" }, { id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() });
 };
 
 /** A song kept as is at import, now matched with confidence to one track (disc, number) of `album` (PAR-UP-05). */

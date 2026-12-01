@@ -83,7 +83,12 @@ vi.mock("../src/state/useQuery", () => ({
   useQuery: () => ({ data: [{ id: "liked", name: "Liked songs", trackCount: 3 }, { id: "pl-1", name: "Hollow Signal mix", trackCount: 12 }], error: null, loading: false }),
 }));
 vi.mock("../src/state/playlistEditor", () => ({ usePlaylistEditor: () => ({ newPlaylist() {}, openSong() {} }) }));
-vi.mock("../src/lib/library", () => ({ listPlaylists: async () => [] }));
+vi.mock("../src/state/playlistTags", () => ({
+  usePlaylistTags: () => ({ tags: [], mode: "all", picked: [], setMode() {}, openFilter() {}, clear() {}, openTag() {} }),
+  TagStamps: "TagStamps",
+}));
+vi.mock("../src/state/usePlay", () => ({ usePlay: () => ({ play: async () => undefined }) }));
+vi.mock("../src/lib/library", () => ({ listPlaylists: async () => [], listSongs: async () => [] }));
 vi.mock("../src/lib/playlists", () => ({ isLikedPlaylist: (id: string) => id === "liked" }));
 
 import { MainScreen } from "../src/screens/MainScreen";
@@ -143,8 +148,9 @@ describe("the phone's tab pages have no page title", () => {
     const texts = hosts(header.root, (node) => String(node.type) === "Text").map((node) => node.props.children);
     log("playlists header", { pressables, texts, headings: headings(header.root).length });
     expect(headings(header.root)).toHaveLength(0);
-    expect(pressables).toEqual(["playlist-new"]);
-    expect(texts).toEqual(["shell.playlists.new"]);
+    // Then the All playlists / By tag switch (PAR-PL-06); no Tags button before the first tag.
+    expect(pressables).toEqual(["playlist-new", "playlists-mode-all", "playlists-mode-by-tag"]);
+    expect(texts).toEqual(["shell.playlists.new", "shell.playlists.all", "shell.playlists.byTag"]);
   });
 
   /** @req UX-PHONE-09[parrot] */

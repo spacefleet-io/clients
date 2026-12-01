@@ -7,10 +7,12 @@
  * @req PAR-META-18[parrot]
  * @req PAR-LIB-03[parrot]
  * @req PAR-NAV-05[parrot]
+ * @req PAR-LIB-08[parrot]
  * @why The phone's album page shows the design's Play, Shuffle, heart and "…" under the title. The "…" lists the
  *   album card's shared actions (parrot-core's `parrotCardActionList`) without Play and Shuffle, in the same order as
  *   the desktop and the web player (Edit among them, PAR-META-16; no separate fetch action any more, the edit dialog
- *   looks the album up itself, PAR-META-18), then Save offline and last Delete (PAR-LIB-03); no keep button is
+ *   looks the album up itself, PAR-META-18), then Sort (PAR-LIB-08: it opens the album's Sort sheet), Save offline and
+ *   last Delete (PAR-LIB-03); no keep button is
  *   left beside the title. Play next
  *   and Add to queue reach the phone player's queue without starting the album over. The screen is called as a function against a mocked React Native; the native queue is tried on a
  *   device.
@@ -31,7 +33,9 @@ const fake = vi.hoisted(() => ({
 
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
-  return { ...actual, default: actual };
+  // The screen is called as a function: its state is its first value, and a change is recorded.
+  const useState = <T,>(first: T) => [first, (next: unknown) => void fake.calls.push(`state:${JSON.stringify(next)}`)] as const;
+  return { ...actual, default: { ...actual, useState }, useState };
 });
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
@@ -45,6 +49,7 @@ vi.mock("react-native", () => ({
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: (...args: unknown[]) => fake.navigated.push(args) }) }));
 vi.mock("lucide-react-native", () => ({
   ArrowDownToLine: "Icon:ArrowDownToLine",
+  ArrowUpDown: "Icon:ArrowUpDown",
   CircleCheck: "Icon:CircleCheck",
   Disc3: "Icon:Disc3",
   Ellipsis: "Icon:Ellipsis",
@@ -103,6 +108,11 @@ vi.mock("../src/screens/kept", () => ({
 vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt" }));
 vi.mock("../src/screens/equalizer", () => ({ PlayingBadge: "PlayingBadge" }));
 vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow", MissingSongRow: "MissingSongRow" }));
+// The Sort sheet and its order are PARROT-MOBILE-PAGE-SONG-SORT-001's; here the album stays in track order.
+vi.mock("../src/screens/SongSortSheet", () => ({
+  SongSortSheet: "SongSortSheet",
+  usePageSongSort: () => ({ order: null, songFields: [], sort: <T,>(items: readonly T[]) => [...items] }),
+}));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: ({ children }: { children: unknown }) => children }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 120 }));
 vi.mock("../src/lib/library", () => ({ listAlbumTracks: async () => [], listAlbumTracklist: async () => null, albumHeader: async () => null }));
@@ -166,7 +176,7 @@ describe("PARROT-MOBILE-ALBUM-ACTIONS-001 album page action row", () => {
     log("done", { case: "heart" });
   });
 
-  it("lists the card's actions without Play and Shuffle, then Keep last, and runs each", () => {
+  it("lists the card's actions without Play and Shuffle, then Sort, Keep and Delete last, and runs each", () => {
     log("start", { case: "menu" });
     fake.calls = [];
     fake.kept = false;
@@ -174,13 +184,14 @@ describe("PARROT-MOBILE-ALBUM-ACTIONS-001 album page action row", () => {
     const sheet = fake.sheet!;
     expect(sheet.testID).toBe("album-menu");
     expect(sheet.title).toBe("Low Orbit");
-    expect(sheet.actions.map((action) => action.id)).toEqual(["play-next", "add-to-queue", "go-to-artist", "add-to-playlist", "edit", "keep", "delete"]);
+    expect(sheet.actions.map((action) => action.id)).toEqual(["play-next", "add-to-queue", "go-to-artist", "add-to-playlist", "edit", "sort", "keep", "delete"]);
     expect(sheet.actions.map((action) => action.label)).toEqual([
       SHELL_FR["card.playNext"],
       SHELL_FR["card.addToQueue"],
       SHELL_FR["card.goToArtist"],
       SHELL_FR["card.addToPlaylist"],
       SHELL_FR["manage.edit"],
+      SHELL_FR["library.sort"],
       "parrot.kept.keep",
       SHELL_FR["manage.delete"],
     ]);
@@ -190,6 +201,7 @@ describe("PARROT-MOBILE-ALBUM-ACTIONS-001 album page action row", () => {
       "queue-end:t1,t2",
       "add-to-playlist:al-lo:t1,t2",
       "edit:album:al-lo:Low Orbit",
+      "state:true",
       "keep:album:al-lo",
       "delete:album:al-lo:Low Orbit",
     ]);

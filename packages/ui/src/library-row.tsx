@@ -343,7 +343,7 @@ export function LibraryModal({
         first control taking focus would scroll the body to it).
       */}
       <DialogContent
-        className="max-w-md outline-none"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col outline-none"
         closeLabel={closeLabel}
         data-testid={testId}
         onOpenAutoFocus={(event) => {
@@ -355,11 +355,13 @@ export function LibraryModal({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         {/*
-          The Filter panel holds up to seven lists (UX-LIB-03): the body is the one thing that scrolls; its lists never
-          do. While more of it sits below, a fade over its bottom and a line over the buttons say so.
+          The Filter panel holds up to seven lists (UX-LIB-03), and every number field of the user's (PAR-LIB-08): the
+          panel is never taller than the window, and its body is the one thing that scrolls while the title and the
+          buttons stay in view; its lists never do. While more of it sits below, a fade over its bottom and a line over
+          the buttons say so.
         */}
-        <div className="relative">
-          <div ref={setBody} className="-mr-2 max-h-[65vh] overflow-y-auto pr-2" data-testid={testId ? `${testId}-body` : undefined}>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div ref={setBody} className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2" data-testid={testId ? `${testId}-body` : undefined}>
             <div className="space-y-5">{children}</div>
           </div>
           {moreBelow ? (
@@ -388,7 +390,8 @@ export function LibraryModalButtons({
   primary,
 }: {
   secondary?: { label: string; onClick: () => void; testId?: string };
-  primary: { label: string; onClick: () => void; testId?: string };
+  /** `disabled`: the panel holds something it cannot keep yet (a range box with a value that is not one). */
+  primary: { label: string; onClick: () => void; testId?: string; disabled?: boolean };
 }) {
   return (
     <>
@@ -397,7 +400,7 @@ export function LibraryModalButtons({
           {secondary.label}
         </Button>
       ) : null}
-      <Button type="button" onClick={primary.onClick} data-testid={primary.testId}>
+      <Button type="button" onClick={primary.onClick} disabled={primary.disabled} data-testid={primary.testId}>
         {primary.label}
       </Button>
     </>

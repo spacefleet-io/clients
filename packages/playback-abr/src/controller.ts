@@ -150,6 +150,8 @@ export type NetworkSample = {
   cache: CacheConfig;
   /** Playback position (seconds). Optional: without it the drain rule is off (see `abrDecide`). */
   position?: number;
+  /** The user paused the player: downshifts are held until playback resumes (see `AbrState.paused`). Absent = playing. */
+  paused?: boolean;
 };
 
 /** One player snapshot with decoder evidence, reduced to what the full controller needs. */
@@ -277,6 +279,8 @@ const networkState = (ctrl: AbrController, variants: Variant[], sample: NetworkS
   cache: sample.cache,
   bufferDrainRate: ctrl.bufferDrainRate,
   positionSeconds: sample.position ?? null,
+  // A pause for cache is the stall the network rules exist for: only the user's own pause holds downshifts.
+  paused: sample.paused === true && !sample.pausedForCache,
 });
 
 /** Network ABR (Auto only): downshift on underrun / low buffer, upshift back up to the Settings ceiling on recovery. */

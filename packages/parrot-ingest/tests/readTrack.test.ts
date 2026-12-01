@@ -252,6 +252,38 @@ describe("readParrotTrackInfo", () => {
     expect(plain.loudness).toBeNull();
   });
 
+  // @req PAR-FIELD-02[parrot]
+  it("reads the file's tempo tag, and none when untagged or out of range", async () => {
+    const tagged = (name: string, bpm: string) => {
+      const file = path.join(root, name);
+      ffmpegFixture(file, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-ac", "1", "-metadata", `${name.endsWith(".mp3") ? "TBPM" : "BPM"}=${bpm}`], log);
+      return file;
+    };
+    const bpms = {
+      mp3: (await readParrotTrackInfo(tagged("tempo.mp3", "124"))).bpm,
+      flac: (await readParrotTrackInfo(tagged("tempo.flac", "98"))).bpm,
+      outOfRange: (await readParrotTrackInfo(tagged("wild.flac", "5000"))).bpm,
+      plain: (await readParrotTrackInfo(makeAudioFixture(path.join(root, "untimed.flac"), { title: "Untimed" }, 1, log))).bpm,
+    };
+    log("tempo tags", bpms);
+    expect(bpms).toEqual({ mp3: 124, flac: 98, outOfRange: null, plain: null });
+  });
+
+  // @req PAR-GENRE-01[parrot]
+  it("reads the file's genre tag as written; the import tidies it, the file is never changed", async () => {
+    const read = async (name: string, genre: string) => {
+      const file = path.join(root, name);
+      ffmpegFixture(file, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-ac", "1", "-metadata", `genre=${genre}`], log);
+      const before = await fs.readFile(file);
+      const info = await readParrotTrackInfo(file);
+      expect(Buffer.compare(before, await fs.readFile(file))).toBe(0);
+      return info.genre;
+    };
+    const genres = { acdc: await read("acdc.flac", "AC/DC tribute"), several: await read("several.flac", "Rock;  Pop"), blank: await read("blank.flac", "   ") };
+    log("genres read", genres);
+    expect(genres).toEqual({ acdc: "AC/DC tribute", several: "Rock; Pop", blank: null });
+  });
+
   // @req PAR-META-15: a file tagged with its artist's id gives the library artist that id at import.
   it("gives the tagged artist id to the imported artist, and none for a credit to several", async () => {
     const LP = "5e1c0a2d-4b7f-4c3a-9d21-7a6b3c9e0f15";

@@ -456,7 +456,7 @@ export const deleteStorageObjects = <ThrowOnError extends boolean = false>(optio
 /**
  * Get anonymous metadata tickets
  *
- * Signs blinded values so the app can build a reserve of anonymous metadata tickets (META-ANON-02). The API checks that the signed-in account is allowed (paid up, ACCT-UNPAID-01) and signs; it never sees a finished ticket, so a ticket cannot be traced back to the account. Only an interactive app session may ask: a personal API token is refused (META-PUB-01). Every account's tickets are signed with the one published key (META-ANON-03). A batch is signed whole or refused whole; the hourly ceiling is per account (META-PUB-02). The body is at most 64 KiB.
+ * Signs blinded values so the app can build a reserve of anonymous metadata tickets (META-ANON-02). The API checks that the signed-in account is allowed (paid up, ACCT-UNPAID-01) and signs; it never sees a finished ticket, so a ticket cannot be traced back to the account. Only an interactive app session may ask: a personal API token is refused (META-PUB-01). Every account's tickets are signed with the one published key (META-ANON-03). A batch is signed whole or refused whole; the daily hard stop (rolling 24 hours, no hourly limit) is per account (META-PUB-02). The body is at most 64 KiB.
  *
  * Personal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.
  */

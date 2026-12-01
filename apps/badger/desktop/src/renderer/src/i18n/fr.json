@@ -2175,7 +2175,7 @@
       "noMatchHint": "Nous n'avons pas pu identifier ce fichier automatiquement. Utilisez la recherche manuelle ci-dessous.",
       "metadataUnavailableHint": "Ce fichier n'a pas été recherché\u202f: l'app n'a pas pu accéder à la recherche de titres. Réessayez plus tard.",
       "metadataNotLookedUpHint": "Ce fichier n'a pas été recherché\u202f: la recherche de titres est indisponible pour le moment. Réessayez plus tard.",
-      "ticketLimitHint": "Ce fichier n'a pas encore été recherché\u202f: ce compte a demandé trop de recherches de titres cette heure-ci. L'app réessaiera dans environ {{minutes}} min.",
+      "ticketLimitHint": "Ce fichier n'a pas encore été recherché\u202f: ce compte a demandé trop de recherches de titres ces dernières 24 heures. L'app réessaiera dans environ {{minutes}} min.",
       "searchFailedHint": "La recherche de titres a échoué. Réessayez ou utilisez la recherche manuelle ci-dessous.",
       "searchTimedOutHint": "La recherche de titres n'a pas répondu à temps. Réessayez plus tard ou utilisez la recherche manuelle ci-dessous.",
       "subtitleDetails": "Détails du sous-titre",
