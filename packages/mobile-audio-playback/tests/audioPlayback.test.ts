@@ -39,6 +39,7 @@ const nativeModule = {
   seekTo: record("seekTo"),
   getState: record("getState"),
   getUpNext: async () => ["b", "c"],
+  getQueue: async () => ({ ids: ["a", "b", "c"], order: [2, 0, 1], index: 0 }),
   stop: record("stop"),
   setShuffle: record("setShuffle"),
   setGains: record("setGains"),
@@ -114,9 +115,20 @@ describe("AudioPlayback bridge (PAR-PLAY-01)", () => {
     expect(sent.map((item) => item.key)).toEqual(["q0", "q1", "q2"]);
     expect(sent[0]?.gainDb).toBe(-3.5);
     expect(sent[1]?.artist).toBe("B");
-    expect(first?.slice(2)).toEqual([2, 41_000]);
+    // No order: a fresh queue, its shuffle order drawn by the player.
+    expect(first?.slice(2)).toEqual([2, 41_000, ""]);
     // A queue started without a position plays the first song from its start.
-    expect(second?.slice(2)).toEqual([0, 0]);
+    expect(second?.slice(2)).toEqual([0, 0, ""]);
+  });
+
+  // @req PAR-HOME-01[parrot] @req PAR-HOME-02[parrot]
+  test("Jump back in: setQueue hands a saved play order to the player, getQueue reads the whole queue back", async () => {
+    const { AudioPlayback } = await load(true);
+    await AudioPlayback.setQueue(items, 1, 12_000, [2, 0, 1]);
+    const snapshot = await AudioPlayback.getQueue();
+    console.info("[PAR-HOME-01] setQueue with order", JSON.stringify(calls), JSON.stringify(snapshot));
+    expect(calls[0]?.slice(2)).toEqual([1, 12_000, "[2,0,1]"]);
+    expect(snapshot).toEqual({ ids: ["a", "b", "c"], order: [2, 0, 1], index: 0 });
   });
 
   test("Play next and Add to queue reach the player with where the songs go", async () => {

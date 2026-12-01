@@ -52,7 +52,8 @@ export const ALBUM_TRACKS_SQL = `SELECT t.id AS id, t.album_id AS albumId, t.dis
 /**
  * Every song of the library with its album's title, by title then artist; the phone's Songs view and the web player's
  * Songs tab. The year and genre are the ones the song shows (its own, else its album's unless the user emptied them,
- * PAR-META-17); `lossless` is its original file's and `hasLyrics` says lyrics are stored, for the filters (PAR-LIB-06).
+ * PAR-META-17); `lossless` is its original file's and `hasLyrics` says lyrics are stored, for the filters (PAR-LIB-06);
+ * `addedAt` orders a playlist that keeps itself up to date (PAR-PL-07).
  */
 export const SONGS_SQL = `SELECT t.id AS id, t.album_id AS albumId, t.disc AS disc, t.number AS number, t.title AS title,
        COALESCE(ar.name, '') AS artistName, COALESCE(t.artist_id, '') AS artistId, t.duration_ms AS durationMs, COALESCE(al.title, '') AS albumTitle, t.gain_db AS gainDb, t.peak AS peak,
@@ -60,7 +61,8 @@ export const SONGS_SQL = `SELECT t.id AS id, t.album_id AS albumId, t.disc AS di
        CASE WHEN t.year_edited THEN t.year ELSE COALESCE(t.year, al.year) END AS year,
        CASE WHEN t.genre_edited THEN t.genre ELSE COALESCE(t.genre, al.genre) END AS genre,
        (SELECT f.lossless FROM track_files f WHERE f.track_id = t.id ORDER BY f.light_copy, f.created_at LIMIT 1) AS lossless,
-       EXISTS (SELECT 1 FROM lyrics l WHERE l.track_id = t.id AND (l.plain IS NOT NULL OR l.synced IS NOT NULL)) AS hasLyrics
+       EXISTS (SELECT 1 FROM lyrics l WHERE l.track_id = t.id AND (l.plain IS NOT NULL OR l.synced IS NOT NULL)) AS hasLyrics,
+       COALESCE((SELECT MIN(f.created_at) FROM track_files f WHERE f.track_id = t.id), al.created_at) AS addedAt
   FROM tracks t LEFT JOIN artists ar ON ar.id = t.artist_id LEFT JOIN albums al ON al.id = t.album_id
  ORDER BY t.title COLLATE NOCASE, ar.name COLLATE NOCASE, al.title COLLATE NOCASE`;
 
@@ -106,6 +108,8 @@ export type SongRow = TrackRow & {
   genre?: string | null;
   lossless?: number | boolean | null;
   hasLyrics?: number | boolean | null;
+  /** When the song came into the library (its first file's import, else its album's), epoch ms (PAR-PL-07). */
+  addedAt?: number | null;
 };
 
 /** A `TRACK_FILES_SQL` row as SQLite returns it: its booleans are 0 or 1. */

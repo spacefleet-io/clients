@@ -123,13 +123,17 @@ export const createMpvAudioStallWatch = (deps: MpvAudioStallWatchDeps): MpvAudio
     });
   };
 
+  // The null output a silent launch asks for (SF_SILENT, `--ao=null`) is no device: it cannot stop taking sound, so a
+  // still clock there is the host starving mpv or this process, never MPV-AUDIO-01 (desktop-e2e run 61701: a silent
+  // e2e on a loaded runner got "Retry with sound" over its credits pill).
   const armed = (): boolean =>
     props.pause === false &&
     props["paused-for-cache"] !== true &&
     props.seeking === false &&
     typeof props["audio-pts"] === "number" &&
     typeof props["current-ao"] === "string" &&
-    props["current-ao"] !== "";
+    props["current-ao"] !== "" &&
+    !(deps.intentionalNullAo && props["current-ao"] === "null");
 
   const enterFallback = (stalledMs: number) => {
     mode = "fallback";

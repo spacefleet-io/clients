@@ -109,7 +109,7 @@ const toListed = (tracks: readonly MusicAlbumTrack[]): ParrotListedTrack[] =>
   tracks.map(({ disc, number, title, durationMs }) => ({ disc, number, title, durationMs }));
 
 /** The album row as an op payload: only the album's own columns, its hand-edit flags left as they are. */
-const albumPayload = (album: HeldAlbum): AlbumRow => ({
+export const parrotAlbumPayload = (album: Omit<AlbumRow, "yearEdited" | "genreEdited">): AlbumRow => ({
   id: album.id,
   title: album.title,
   albumArtistId: album.albumArtistId,
@@ -148,7 +148,7 @@ const planRefresh = async (query: ParrotLibraryQuery, album: HeldAlbum, found: M
     ops.unshift(
       createParrotOp(
         "album.upsert",
-        { ...albumPayload(album), title: found.title, year: found.year ?? album.year, tracklist: newListed.length ? newListed : null },
+        { ...parrotAlbumPayload(album), title: found.title, year: found.year ?? album.year, tracklist: newListed.length ? newListed : null },
         meta()
       )
     );
@@ -285,7 +285,7 @@ export const rebaseParrotCopyRefreshOps = async (query: ParrotLibraryQuery, ops:
     const current = await heldAlbum(query, op.payload.id);
     if (!current || current.handEdited) continue;
     kept.set(current.id, current);
-    rebased.push({ ...op, payload: { ...albumPayload(current), title: op.payload.title, year: op.payload.year, tracklist: op.payload.tracklist ?? null } });
+    rebased.push({ ...op, payload: { ...parrotAlbumPayload(current), title: op.payload.title, year: op.payload.year, tracklist: op.payload.tracklist ?? null } });
   }
   for (const op of ops) {
     if (op.type !== "track.upsert") continue;

@@ -74,6 +74,12 @@ vi.mock("../src/screens/ui", () => ({ ErrorText: "ErrorText" }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky" }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", PAGE_BACK_ROW: 60, usePageTop: () => 120 }));
 vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow" }));
+// The Songs tab's Sort sheet pulls in the bottom sheet's gesture handler, which this react-native mock lacks.
+vi.mock("../src/screens/SongSortSheet", () => ({
+  SongSortSheet: "SongSortSheet",
+  songSortLabel: (_sorted: unknown, ownLabel: string) => ownLabel,
+  usePageSongSort: () => ({ order: null, songFields: [], sort: <T,>(items: readonly T[]) => [...items] }),
+}));
 
 import { ArtistScreen } from "../src/screens/ArtistScreen";
 import { artistPicturesWaiting } from "../src/lib/picturesWaiting";

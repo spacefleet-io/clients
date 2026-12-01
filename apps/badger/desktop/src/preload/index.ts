@@ -16,6 +16,7 @@ import { initTestIpcRecorder } from "./testIpcRecorder";
 import type { UploadsDuringPlayback, UploadsFirstRunAnswer } from "../shared/uploadPlaybackDefault";
 import type { DeviceCapacityValues } from "../shared/deviceCapacity";
 import type { PlaybackSaturationState } from "../shared/playbackSaturation";
+import { METADATA_TICKETS_IPC } from "../shared/metadataTicketsIpc";
 import { SESSION_REPLACE_CHANNEL, SESSION_SNAPSHOT_CHANNEL, sanitizeSessionEntries } from "../shared/sessionKeys";
 import { CLIENT_IDENTITY_CHANNEL } from "@space/desktop-shell/client-identity";
 import { PROVIDER_RETURN_IPC } from "../shared/providerReturn";
@@ -864,7 +865,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.94",
+  version: "0.1.115",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {
@@ -1103,6 +1104,12 @@ contextBridge.exposeInMainWorld("sf", {
   session: {
     snapshot: sessionSnapshot,
     replace: (entries: Record<string, string>) => ipcRenderer.invoke(SESSION_REPLACE_CHANNEL, entries),
+  },
+  // META-ANON-16: the ticket reserve's blob, kept by main in a file (main/metadataTicketsIpc.ts).
+  metadataTickets: {
+    get: (key: string): Promise<string | null> => ipcRenderer.invoke(METADATA_TICKETS_IPC.get, key),
+    set: (key: string, value: string): Promise<void> => ipcRenderer.invoke(METADATA_TICKETS_IPC.set, key, value),
+    remove: (key: string): Promise<void> => ipcRenderer.invoke(METADATA_TICKETS_IPC.remove, key),
   },
   toolAccess: {
     getSnapshot: () => ipcRenderer.invoke("sf-tool-access-snapshot"),
