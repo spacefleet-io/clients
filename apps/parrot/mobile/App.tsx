@@ -29,8 +29,10 @@ import { AlbumScreen } from "./src/screens/AlbumScreen";
 import { ArtistScreen } from "./src/screens/ArtistScreen";
 import { PlayerScreen } from "./src/screens/PlayerScreen";
 import { PlaylistScreen } from "./src/screens/PlaylistScreen";
+import { GenreScreen } from "./src/screens/GenreScreen";
 import { HistoryProvider } from "./src/state/history";
 import { PlaylistEditorProvider } from "./src/state/playlistEditor";
+import { PlaylistTagsProvider } from "./src/state/playlistTags";
 import { ManageProvider } from "./src/state/manage";
 import { PairDeviceScreen } from "./src/screens/PairDeviceScreen";
 import { DeleteAccountScreen } from "./src/screens/DeleteAccountScreen";
@@ -91,6 +93,7 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
     <HistoryProvider owner={owner}>
     <ManageProvider>
     <PlaylistEditorProvider>
+    <PlaylistTagsProvider>
     <View style={{ flex: 1 }}>
       <NavigationContainer
         ref={navigationRef}
@@ -119,6 +122,7 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
           <Stack.Screen name="Album" component={AlbumScreen} />
           <Stack.Screen name="Artist" component={ArtistScreen} />
           <Stack.Screen name="Playlist" component={PlaylistScreen} />
+          <Stack.Screen name="Genre" component={GenreScreen} />
           {/* The player draws its own header (chevron down, "PLAYING FROM ALBUM", the menu), as in the design. */}
           {/* UX-SHEET-01: on Android it rises over the page it came from, which stays drawn behind it, so dragging it
               down shows that page (iOS's modal sheet does the same by itself). */}
@@ -137,6 +141,7 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
       {/* The Library tabs hold their own mini player, above the tab bar. */}
       {route !== "Player" && route !== "Main" ? <NowPlayingBar onOpen={() => navigationRef.isReady() && navigationRef.navigate("Player")} /> : null}
     </View>
+    </PlaylistTagsProvider>
     </PlaylistEditorProvider>
     </ManageProvider>
     </HistoryProvider>

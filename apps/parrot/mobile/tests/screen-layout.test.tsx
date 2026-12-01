@@ -66,7 +66,7 @@ afterEach(async () => {
   tree = null;
 });
 describe("the phone's navigator puts the unpaid notice around every screen (ACCT-UNPAID-05)", () => {
-  for (const name of ["Main", "Album", "Artist", "Playlist", "PairDevice", "OfflineContent", "DeleteAccount"]) {
+  for (const name of ["Main", "Album", "Artist", "Playlist", "Genre", "PairDevice", "OfflineContent", "DeleteAccount"]) {
     it(`${name}: an unpaid account's access reaches the notice around the screen`, async () => {
       const { notice, sky, screensInside } = await render(name);
       expect(notice.access).toEqual(UNPAID);

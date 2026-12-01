@@ -57,12 +57,12 @@
     "drizzle-orm": "^0.45.3",
     "fflate": "^0.8.3",
     "franc": "^6.2.0",
-    "i18next": "^27.1.2",
+    "i18next": "^27.2.10",
     "lucide-react-native": "^1.73.0",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-compiler-runtime": "^1.0.0",
-    "react-i18next": "^18.0.1",
+    "react-i18next": "^18.0.3",
     "react-native": "npm:react-native-tvos@0.88.1-0",
     "react-native-blob-util": "^1.1.1",
     "react-native-camera-kit": "^18",
@@ -105,7 +105,7 @@
     "@space/mpv-protocol": "workspace:*",
     "@types/babel__core": "^7",
     "@types/jest": "^30.0.0",
-    "@types/react": "^19.2.14",
+    "@types/react": "^19.3.3",
     "@types/react-test-renderer": "^19.3.1",
     "babel-jest": "^30.5.2",
     "jest": "^30.5.2",
@@ -113,7 +113,7 @@
     "prettier": "3.10.1",
     "react-test-renderer": "19.3.1",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20"

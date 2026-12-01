@@ -8485,7 +8485,7 @@
           "Account"
         ],
         "summary": "Get anonymous metadata tickets",
-        "description": "Signs blinded values so the app can build a reserve of anonymous metadata tickets (META-ANON-02). The API checks that the signed-in account is allowed (paid up, ACCT-UNPAID-01) and signs; it never sees a finished ticket, so a ticket cannot be traced back to the account. Only an interactive app session may ask: a personal API token is refused (META-PUB-01). Every account's tickets are signed with the one published key (META-ANON-03). A batch is signed whole or refused whole; the hourly ceiling is per account (META-PUB-02). The body is at most 64 KiB.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Signs blinded values so the app can build a reserve of anonymous metadata tickets (META-ANON-02). The API checks that the signed-in account is allowed (paid up, ACCT-UNPAID-01) and signs; it never sees a finished ticket, so a ticket cannot be traced back to the account. Only an interactive app session may ask: a personal API token is refused (META-PUB-01). Every account's tickets are signed with the one published key (META-ANON-03). A batch is signed whole or refused whole; the daily hard stop (rolling 24 hours, no hourly limit) is per account (META-PUB-02). The body is at most 64 KiB.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -8607,7 +8607,7 @@
             }
           },
           "429": {
-            "description": "The account's hourly ticket ceiling is reached; nothing of the batch was signed or charged.",
+            "description": "The account's daily ticket hard stop is reached (more than the ceiling in the last 24 hours); nothing of the batch was signed or charged.",
             "headers": {
               "Retry-After": {
                 "schema": {

@@ -697,6 +697,8 @@ export type MusicRecording = {
     kind?: string | null;
     official?: boolean;
   } | null;
+  /** Up to 3 genres listeners voted for the song, most voted first (PAR-GENRE-01); absent when none. */
+  genres?: string[];
 };
 
 export type MusicAlbumTrack = { disc: number; number: number; title: string; durationMs: number | null; id: string | null };
@@ -711,6 +713,11 @@ export type MusicAlbum = {
   /** Every credited artist in credit order, given only when the album credits several (PAR-UP-06). */
   artists?: MusicArtistRef[];
   tracks: MusicAlbumTrack[];
+  /**
+   * Up to 3 genres listeners voted for the album, else for its artist, most voted first (PAR-GENRE-01);
+   * absent when none.
+   */
+  genres?: string[];
 };
 
 /** A song's lyrics; all null when the metadata service has none. */
@@ -741,6 +748,13 @@ export type MusicAlbumsQuery = { artist: string; album: string; limit?: number; 
  * `changes` one entry per newer copy, oldest first, each with the album ids whose details it changed.
  */
 export type MusicCopyChanges = { version: string | null; changes: Array<{ version: string; albums: string[] }> };
+/**
+ * The catalog's genre list (PAR-GENRE-01): each genre by its (lowercase) name with its other names and the genres it is
+ * a subgenre of. `version` is the copy it comes from, null before the first copy; `genres` is empty on a copy built
+ * before genres were imported.
+ */
+export type MusicGenres = { version: string | null; genres: MusicGenre[] };
+export type MusicGenre = { name: string; otherNames: string[]; parents: string[] };
 export type MusicLyricsQuery = { artist: string; title: string; album?: string; durationMs?: number; id?: string };
 /** A field of the edit dialog that autocompletes (PAR-META-18): a song's title, its artist, its album. */
 export type MusicSuggestField = "title" | "artist" | "album";
