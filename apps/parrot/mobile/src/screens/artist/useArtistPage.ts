@@ -18,7 +18,8 @@ import { usePlay } from "../../state/usePlay";
 import { useNowPlaying } from "../../state/usePlayerState";
 import { usePlaylistEditor, type SheetAction } from "../../state/playlistEditor";
 import { useSession } from "../../state/session";
-import { useKept, useOfflineReach } from "../kept";
+import { useKept, useOfflineReach, type KeptView } from "../kept";
+import { songRowLinks } from "../SongListRow";
 import type { RootStack } from "../routes";
 
 const SHEET_ICONS: Partial<Record<ParrotCardActionId, SheetAction["icon"]>> = {
@@ -54,6 +55,8 @@ export type ArtistPage = {
   now: NowPlaying | null;
   starting: string | null;
   reach: OfflineReach | null;
+  /** What is kept on the phone: each song row's offline mark (PAR-OFFL-03). */
+  kept: KeptView;
   allKept: boolean;
   toggleKeep: () => void;
   openMenu: () => void;
@@ -169,6 +172,7 @@ export const useArtistPage = (artistId: string, openedName: string): ArtistPage 
     now,
     starting,
     reach,
+    kept,
     allKept,
     toggleKeep,
     openMenu,
@@ -177,6 +181,11 @@ export const useArtistPage = (artistId: string, openedName: string): ArtistPage 
     playNextAll: () => songs.length > 0 && player.playNext(songs),
     playFrom: (list, index) => void play(list, index, info),
     openAlbum: (album) => navigation.navigate("Album", { albumId: album.id, title: album.title, artistName: album.artistName, cover: album }),
-    openSong: (song) => editor.openSong({ id: song.id, title: song.title }, undefined, { onAddToQueue: () => queue([song], "end", info) }),
+    openSong: (song) =>
+      editor.openSong({ id: song.id, title: song.title }, undefined, {
+        onPlayNext: () => queue([song], "next", info),
+        onAddToQueue: () => queue([song], "end", info),
+        ...songRowLinks(song, navigation, "artist"),
+      }),
   };
 };

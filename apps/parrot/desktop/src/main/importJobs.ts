@@ -151,15 +151,18 @@ const parrotPayload = (job: IngestJobRecord) => job.payload as { userId?: unknow
  * PAR-UP-13: which import resumes at start. Only this account's Parrot imports with a job not ended count; the newest
  * of them whose resume record is still there resumes (all its jobs, so the ended songs count too); every other one
  * has its unfinished jobs dropped (cancelled): its review is gone, and the jobs panel says to import it again.
+ * An import this run of Parrot started (`startedHere`) is never left over from a quit: the check runs at the first
+ * library load, which can come seconds after the user confirmed an import, and must not cancel that import's jobs.
  */
 export const resumePlan = (
   jobs: readonly IngestJobRecord[],
   userId: string,
-  hasResume: (importId: string) => boolean
+  hasResume: (importId: string) => boolean,
+  startedHere: (importId: string) => boolean
 ): { resume: { importId: string; jobs: IngestJobRecord[] } | null; drop: IngestJobRecord[] } => {
   const groups = new Map<string, IngestJobRecord[]>();
   for (const job of jobs) {
-    if (job.app !== "parrot" || parrotPayload(job).userId !== userId) continue;
+    if (job.app !== "parrot" || parrotPayload(job).userId !== userId || startedHere(job.groupId)) continue;
     const group = groups.get(job.groupId) ?? [];
     group.push(job);
     groups.set(job.groupId, group);

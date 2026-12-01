@@ -1965,7 +1965,7 @@ export const pluralForm = (language: ParrotLanguage, n: number): "one" | "other"
   new Intl.PluralRules(language).select(n) === "one" ? "one" : "other";
 
 /** "1 album", "0 album" in French, "12 Alben": the language's own plural rule picks the form. */
-export const countText = (language: ParrotLanguage, t: Translate, kind: "album" | "song" | "artist", n: number): string =>
+export const countText = (language: ParrotLanguage, t: Translate, kind: "album" | "song" | "artist" | "playlist", n: number): string =>
   t(shellCountKey(language, kind, n), { n });
 
 /**

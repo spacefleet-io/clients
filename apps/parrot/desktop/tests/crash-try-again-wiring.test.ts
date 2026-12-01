@@ -29,7 +29,7 @@ describe("Parrot desktop crash notice: Try again reads the data afresh first", (
     const guards = (source.match(/<RenderBoundary name=\{`(?:library-list|route):.*$/gm) ?? []).map((line) => line.trim());
     console.info(`[crash-try-again-wiring] Library.tsx guards: ${JSON.stringify(guards)}`);
     expect(guards).toEqual([
-      "<RenderBoundary name={`library-list:${view}`} resetKey={view} onRetry={() => load(true)}>",
+      "<RenderBoundary name={`library-list:${list}`} resetKey={list} onRetry={() => load(true)}>",
       "<RenderBoundary name={`route:${route.kind}`} resetKey={route} onRetry={() => load(true)}>",
     ]);
   });
