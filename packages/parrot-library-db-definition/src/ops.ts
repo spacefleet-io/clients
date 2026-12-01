@@ -182,6 +182,34 @@ export const isSplitTrackFile = (file: TrackFileRow) =>
 /** A playlist's own row (PAR-PL-01); its songs travel in `playlist_tracks.set`. */
 export type PlaylistRow = { id: string; name: string; createdAt: number; updatedAt: number };
 
+/** A playlist tag's own row (PAR-PL-06); which playlists carry it travels in `playlist_tags.set`. */
+export type TagRow = { id: string; name: string; pinned: boolean; usedAt: number | null; createdAt: number; updatedAt: number };
+
+/**
+ * What one of the user's song fields holds (PAR-FIELD-01): a number, a choice from his own list, yes/no, a date, or a
+ * free note.
+ */
+export const PARROT_USER_FIELD_KINDS = ["number", "choice", "yesno", "date", "note"] as const;
+export type ParrotUserFieldKind = (typeof PARROT_USER_FIELD_KINDS)[number];
+
+/** One of the user's song fields (PAR-FIELD-01); `choices` is a choice field's list, null for the other kinds. */
+export type SongFieldRow = {
+  id: string;
+  name: string;
+  kind: ParrotUserFieldKind;
+  choices: string[] | null;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/**
+ * Where a song's tempo came from (PAR-FIELD-02): the file's tags, measured on the device, typed or tapped by the user,
+ * or `none` (measured, no beat found, so it is not measured again).
+ */
+export const PARROT_BPM_SOURCES = ["tags", "detected", "user", "none"] as const;
+export type ParrotBpmSource = (typeof PARROT_BPM_SOURCES)[number];
+
 /** One stored piece of a track file; `trackFileId` comes from the enclosing file. */
 export type TrackFileChunkRow = { idx: number; objectKey: string; plainOffset: number; plainSize: number };
 
@@ -203,8 +231,30 @@ export type ParrotLibraryOp =
   | OpBase<"playlist.delete", { id: string }>
   /** Replaces the playlist's whole song list with `trackIds`, in order. */
   | OpBase<"playlist_tracks.set", { playlistId: string; trackIds: string[] }>
+  /** PAR-PL-06: a tag's row; ops that use tags need schema 12 (`parrotLibraryStatementsForOps`). */
+  | OpBase<"tag.upsert", TagRow>
+  /** Deletes the tag and takes it off every playlist. */
+  | OpBase<"tag.delete", { id: string }>
+  /** Replaces the tags a playlist carries with `tagIds`. */
+  | OpBase<"playlist_tags.set", { playlistId: string; tagIds: string[] }>
+  /**
+   * PAR-PL-07: the filters (JSON) of a playlist that keeps itself up to date, in place of a song list; null makes it an
+   * ordinary playlist again (or clears a deleted one's). Needs schema 14 (`parrotLibraryStatementsForOps`).
+   */
+  | OpBase<"playlist_filters.set", { playlistId: string; filters: string | null }>
   | OpBase<"lyrics.set", LyricsRow>
-  | OpBase<"lyrics.delete", { trackId: string }>;
+  | OpBase<"lyrics.delete", { trackId: string }>
+  /** PAR-FIELD-01: one of the user's song fields; ops that use fields or tempo need schema 13 (`parrotLibraryStatementsForOps`). */
+  | OpBase<"song_field.upsert", SongFieldRow>
+  /** Deletes the field with every song's value for it. */
+  | OpBase<"song_field.delete", { id: string }>
+  /** Sets a song's value for a field, as `ParrotSongFieldValue` in @space/parrot-core writes it; null removes it. */
+  | OpBase<"song_field_value.set", { trackId: string; fieldId: string; value: string | null }>
+  /**
+   * PAR-FIELD-02: a song's tempo. The user's value always applies (null empties it and keeps it empty); the file's
+   * tags apply unless the user set one; a measurement (`detected`, or `none` with a null bpm) only replaces another.
+   */
+  | OpBase<"track_bpm.set", { trackId: string; bpm: number | null; source: ParrotBpmSource }>;
 
 export type ParrotLibraryOpType = ParrotLibraryOp["type"];
 
@@ -229,6 +279,16 @@ export const createParrotOp = <Type extends ParrotLibraryOpType>(
   payload: Extract<ParrotLibraryOp, { type: Type }>["payload"],
   meta: { id: string; createdAt: string }
 ) => ({ id: meta.id, type, createdAt: meta.createdAt, payload }) as Extract<ParrotLibraryOp, { type: Type }>;
+
+/**
+ * Takes away the field values of songs no longer in the library. `track.delete` and `album.delete` leave them, as they
+ * also apply to libraries below schema 13 that have no values table; every read joins values to the songs, so a left
+ * value is never shown, and the next change to a field clears them.
+ */
+const PURGE_GONE_SONG_VALUES: ParrotSqlStatement = {
+  sql: "DELETE FROM song_field_values WHERE track_id NOT IN (SELECT id FROM tracks)",
+  params: [],
+};
 
 const bool = (value: boolean) => (value ? 1 : 0);
 
@@ -451,6 +511,41 @@ ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.update
         })),
       ];
     }
+    case "tag.upsert": {
+      const tag = op.payload;
+      return [
+        {
+          sql: `INSERT INTO tags (id, name, pinned, used_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET name = excluded.name, pinned = excluded.pinned, used_at = excluded.used_at,
+  updated_at = excluded.updated_at`,
+          params: [tag.id, tag.name, tag.pinned ? 1 : 0, tag.usedAt, tag.createdAt, tag.updatedAt],
+        },
+      ];
+    }
+    case "tag.delete":
+      return [
+        { sql: "DELETE FROM playlist_tags WHERE tag_id = ?", params: [op.payload.id] },
+        { sql: "DELETE FROM tags WHERE id = ?", params: [op.payload.id] },
+      ];
+    case "playlist_tags.set": {
+      const { playlistId, tagIds } = op.payload;
+      return [
+        { sql: "DELETE FROM playlist_tags WHERE playlist_id = ?", params: [playlistId] },
+        ...[...new Set(tagIds)].map((tagId) => ({ sql: "INSERT INTO playlist_tags (playlist_id, tag_id) VALUES (?, ?)", params: [playlistId, tagId] })),
+      ];
+    }
+    case "playlist_filters.set": {
+      const { playlistId, filters } = op.payload;
+      return [
+        filters === null
+          ? { sql: "DELETE FROM playlist_filters WHERE playlist_id = ?", params: [playlistId] }
+          : {
+              sql: `INSERT INTO playlist_filters (playlist_id, filters) VALUES (?, ?)
+ON CONFLICT(playlist_id) DO UPDATE SET filters = excluded.filters`,
+              params: [playlistId, filters],
+            },
+      ];
+    }
     case "lyrics.set": {
       const l = op.payload;
       return [
@@ -464,6 +559,48 @@ ON CONFLICT(track_id) DO UPDATE SET plain = excluded.plain, synced = excluded.sy
     }
     case "lyrics.delete":
       return [{ sql: "DELETE FROM lyrics WHERE track_id = ?", params: [op.payload.trackId] }];
+    case "song_field.upsert": {
+      const f = op.payload;
+      return [
+        {
+          sql: `INSERT INTO song_fields (id, name, kind, choices, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind, choices = excluded.choices, position = excluded.position,
+  updated_at = excluded.updated_at`,
+          params: [f.id, f.name, f.kind, f.choices ? JSON.stringify(f.choices) : null, f.position, f.createdAt, f.updatedAt],
+        },
+        PURGE_GONE_SONG_VALUES,
+      ];
+    }
+    case "song_field.delete":
+      return [
+        { sql: "DELETE FROM song_field_values WHERE field_id = ?", params: [op.payload.id] },
+        { sql: "DELETE FROM song_fields WHERE id = ?", params: [op.payload.id] },
+        PURGE_GONE_SONG_VALUES,
+      ];
+    case "song_field_value.set": {
+      const { trackId, fieldId, value } = op.payload;
+      return [
+        value === null
+          ? { sql: "DELETE FROM song_field_values WHERE track_id = ? AND field_id = ?", params: [trackId, fieldId] }
+          : {
+              sql: `INSERT INTO song_field_values (track_id, field_id, value) VALUES (?, ?, ?)
+ON CONFLICT(track_id, field_id) DO UPDATE SET value = excluded.value`,
+              params: [trackId, fieldId, value],
+            },
+      ];
+    }
+    case "track_bpm.set": {
+      const { trackId, bpm, source } = op.payload;
+      return [
+        {
+          sql: `UPDATE tracks SET bpm = ?, bpm_source = ? WHERE id = ? AND (CASE ?
+  WHEN 'user' THEN 1
+  WHEN 'tags' THEN COALESCE(bpm_source, '') <> 'user'
+  ELSE COALESCE(bpm_source, 'none') IN ('detected', 'none') END)`,
+          params: [bpm, source, trackId, source],
+        },
+      ];
+    }
     default: {
       // A type past the stream-version gate with no builder is a bug or a corrupt op: fail loud
       // rather than advance the version without applying the change. `op` is `never` here; at

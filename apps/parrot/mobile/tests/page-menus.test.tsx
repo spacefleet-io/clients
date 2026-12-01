@@ -8,6 +8,7 @@
  * @req PAR-LIB-03[parrot]
  * @req PAR-PL-02[parrot]
  * @req UX-SHEET-01[parrot]
+ * @req PAR-PL-07[parrot]
  * @why Chris, 2026-11-21: the Now playing "…" opened a white system alert (Go to album, Go to artist, Add to playlist)
  *   that no tap outside or Back closed, and the artist page had a bare bin one tap from deleting every album of the
  *   artist. Now the player's "…" opens the song sheet every song row opens (the app's own bottom sheet), with Go to
@@ -66,7 +67,7 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ t
 vi.mock("@space/mobile-shell/bottom-sheet", () => ({ MobileBottomSheet: "MobileBottomSheet", MobileSheetScrollView: "ScrollView", useMobileDismissPan: () => () => ({}) }));
 vi.mock("lucide-react-native", () =>
   Object.fromEntries(
-    ["ArrowDownToLine","ArrowLeft","ArrowRight","ArrowUpDown","Cast","ChevronDown","ChevronLeft","CircleCheck","Disc3","Download","Ellipsis","FileAudio","Globe","Heart","HeartOff","House","Info","LibraryBig","ListEnd","ListMusic","ListPlus","ListStart","ListX","LoaderCircle","Lock","LogOut","Mail","Mic","MicVocal","Pause","Pencil","Play","Plus","Repeat","Repeat1","RotateCcw","RotateCw","Search","Settings","ShieldCheck","Shuffle","SkipBack","SkipForward","SlidersHorizontal","Trash2","UserRound","Users","Volume","Volume2","X"].map((name) => [name, `Icon:${name}`])
+    ["ArrowDownToLine","ArrowLeft","ArrowRight","ArrowUpDown","Cast","ChevronDown","ChevronLeft","CircleCheck","Disc3","Download","Ellipsis","FileAudio","Globe","Heart","HeartOff","House","Info","LibraryBig","ListEnd","ListFilter","ListMusic","ListPlus","ListStart","ListX","LoaderCircle","Lock","LogOut","Mail","Mic","MicVocal","Pause","Pencil","Play","Plus","Repeat","Repeat1","RotateCcw","RotateCw","Search","Settings","ShieldCheck","Shuffle","SkipBack","SkipForward","SlidersHorizontal","Trash2","UserRound","Users","Volume","Volume2","X"].map((name) => [name, `Icon:${name}`])
   )
 );
 vi.mock("@react-navigation/native", () => ({
@@ -98,7 +99,10 @@ vi.mock("../src/state/manage", () => ({
 }));
 vi.mock("../src/state/playlistEditor", () => ({
   usePlaylistEditor: () => ({
-    playlists: [{ id: "pl-mix", name: "Linnet Park mix", trackIds: [], trackCount: 0 }],
+    playlists: [
+      { id: "pl-mix", name: "Linnet Park mix", trackIds: [], trackCount: 0 },
+      { id: "pl-smart", name: "Lindy hop", trackIds: [], trackCount: 0, filters: { genre: "Lindy hop" } },
+    ],
     liked: () => false,
     toggleLike: () => undefined,
     toggleKeep: (kind: string, id: string) => void fake.calls.push(`keep:${kind}:${id}`),
@@ -112,9 +116,11 @@ vi.mock("../src/state/playlistEditor", () => ({
     },
   }),
 }));
+vi.mock("../src/state/playlistTags", () => ({ PlaylistTagChips: "PlaylistTagChips" }));
 vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeepButton: "KeepButton", KeptLine: "KeptLine" }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky", PLAYER_TINT: "tint" }));
-vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt", WaveSeek: "WaveSeek" }));
+// The player screen's seek drag state (PAR-PLAY-13) shows the playing position: nothing is dragged here.
+vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt", WaveSeek: "WaveSeek", useWaveSeekScrub: () => ({ shown: (progress: number) => progress }) }));
 vi.mock("../src/screens/PlayerLyrics", () => ({ PlayerLyrics: "PlayerLyrics" }));
 vi.mock("../src/screens/AlbumGrid", () => ({ AlbumGrid: "AlbumGrid" }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", PAGE_BACK_ROW: 60, usePageTop: () => 100 }));
@@ -230,5 +236,18 @@ describe("PARROT-MOBILE-PAGE-MENUS-001 the playlist page", () => {
     const screen = render("liked-songs");
     expect(byTestId(screen, "playlist-more")).toBeUndefined();
     expect(bareBins(screen)).toEqual([]);
+  });
+
+  it("@req PAR-PL-07[parrot] marks a playlist that updates itself and puts Change filters and Sort between Rename and Delete", () => {
+    const plain = render("pl-mix");
+    expect(byTestId(plain, "playlist-smart")).toBeUndefined();
+    const screen = render("pl-smart");
+    expect(byTestId(screen, "playlist-smart")).toBeTruthy();
+    press(screen, "playlist-more");
+    const sheet = fake.sheet!;
+    log("smart-sheet", { actions: sheet.actions.map((a) => a.testID) });
+    expect(sheet.actions.map((action) => action.testID)).toEqual(["playlist-menu-rename", "playlist-menu-change-filters", "playlist-menu-sort", "playlist-menu-delete"]);
+    expect(sheet.actions.map((action) => action.icon)).toEqual(["Icon:Pencil", "Icon:ListFilter", "Icon:ArrowUpDown", "Icon:Trash2"]);
+    expect(sheet.actions.at(-1)).toMatchObject({ destructive: true });
   });
 });

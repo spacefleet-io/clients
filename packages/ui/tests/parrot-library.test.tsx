@@ -84,8 +84,8 @@ describe("[parrot] library pieces", () => {
     // One grid on the list; the heading, the list and each row are subgrids spanning it.
     expect(html).toContain("@container");
     expect(html).toContain("grid-cols-[2.5rem_minmax(0,1fr)_auto] @lg:grid-cols-[2.5rem_minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_4rem_auto]");
-    // A narrow list puts the row's buttons on their own line under the title; a wide one in the last column.
-    expect(html).toContain('class="col-span-2 col-start-2 flex items-center @lg:col-span-1 @lg:col-start-auto" data-testid="song-row-actions"');
+    // A narrow list puts the row's buttons on their own line under the title; a wide one in the last column, at its right edge.
+    expect(html).toContain('class="col-span-2 col-start-2 flex items-center @lg:col-span-1 @lg:col-start-auto @lg:justify-end" data-testid="song-row-actions"');
     expect(html.match(/col-span-full grid[^"]*grid-cols-subgrid/g)).toHaveLength(3);
     expect(html).not.toContain("grid-template-columns");
     // Artist and album headings and cells only from 32rem; under the title below that.

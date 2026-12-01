@@ -60,8 +60,15 @@ export const showsPause = (state: Pick<AudioPlaybackState, "playWhenReady" | "su
 /** Where added songs go: "next" right after the song playing (Play next), "end" after the last one (Add to queue). */
 export type AudioQueueInsert = "next" | "end";
 
+/**
+ * The whole queue the player holds ("Jump back in" saves it, PAR-HOME-02): `ids` the songs in list order, `order` the
+ * play order as list indices (the shuffled order with shuffle on, else the list), `index` the current song's list
+ * index (-1 when the queue is empty).
+ */
+export type AudioQueueSnapshot = { ids: string[]; order: number[]; index: number };
+
 type NativeAudioPlayback = {
-  setQueue: (itemsJson: string, startIndex: number, startPositionMs: number) => Promise<AudioPlaybackState>;
+  setQueue: (itemsJson: string, startIndex: number, startPositionMs: number, orderJson: string) => Promise<AudioPlaybackState>;
   addItems: (itemsJson: string, where: AudioQueueInsert) => Promise<AudioPlaybackState>;
   play: () => Promise<AudioPlaybackState>;
   pause: () => Promise<AudioPlaybackState>;
@@ -70,6 +77,7 @@ type NativeAudioPlayback = {
   seekTo: (positionMs: number) => Promise<AudioPlaybackState>;
   getState: () => Promise<AudioPlaybackState>;
   getUpNext: () => Promise<string[]>;
+  getQueue: () => Promise<AudioQueueSnapshot>;
   stop: () => Promise<AudioPlaybackState>;
   setShuffle: (enabled: boolean) => Promise<AudioPlaybackState>;
   setGains: (gainsJson: string) => Promise<void>;
@@ -88,9 +96,13 @@ const requireNative = (): NativeAudioPlayback => {
 };
 
 export const AudioPlayback = {
-  /** Replaces the queue with `items` and plays `items[startIndex]` from `startPositionMs`. */
-  setQueue: (items: AudioQueueItem[], startIndex = 0, startPositionMs = 0) =>
-    requireNative().setQueue(JSON.stringify(items), startIndex, startPositionMs),
+  /**
+   * Replaces the queue with `items` and plays `items[startIndex]` from `startPositionMs`. `order` (indices into
+   * `items`, each once) turns shuffle on with exactly that play order instead of a drawn one ("Jump back in" restoring
+   * a shuffled queue, PAR-HOME-01).
+   */
+  setQueue: (items: AudioQueueItem[], startIndex = 0, startPositionMs = 0, order?: number[]) =>
+    requireNative().setQueue(JSON.stringify(items), startIndex, startPositionMs, order ? JSON.stringify(order) : ""),
   /**
    * Adds `items` without stopping the song playing, also with shuffle on: "next" plays them right after it, "end"
    * after the last song. An empty queue starts playing them.
@@ -104,6 +116,8 @@ export const AudioPlayback = {
   getState: () => requireNative().getState(),
   /** The ids of the songs that play after the current one, in the player's order (shuffled, wrapping with repeat all). */
   getUpNext: () => requireNative().getUpNext(),
+  /** The whole queue, list order, play order and current song (`AudioQueueSnapshot`), for "Jump back in". */
+  getQueue: () => requireNative().getQueue(),
   /** Clears the queue and lets the service stop (sign out). */
   stop: () => requireNative().stop(),
   setShuffle: (enabled: boolean) => requireNative().setShuffle(enabled),

@@ -33,7 +33,7 @@ const state: ParrotState = {
   appVersion: "0.0.0",
 };
 const idle = { running: false, phase: "idle", done: 0, total: 0, imported: 0, skipped: 0, failed: 0 };
-const emptyLibrary = { snapshotVersion: 1, artists: [], albums: [], tracks: [], playlists: [] };
+const emptyLibrary = { snapshotVersion: 1, artists: [], albums: [], tracks: [], playlists: [], tags: [] };
 const fullLibrary = {
   snapshotVersion: 2,
   artists: [{ id: "art-1", name: "Linkin Park", albumCount: 1, trackCount: 1 }],
@@ -57,6 +57,7 @@ const fullLibrary = {
     },
   ],
   playlists: [],
+  tags: [],
 };
 
 // @req UX-WAIT-04
