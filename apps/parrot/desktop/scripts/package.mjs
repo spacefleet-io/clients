@@ -52,7 +52,7 @@ const linuxFormats = target.id === "linux-x64" ? resolveLinuxFormats(argValue("-
 const artifactPatterns = target.id === "linux-x64" ? linuxArtifactPatterns(linuxFormats) : target.artifactPatterns;
 const testBuild = process.argv.includes(TEST_BUILD_FLAG);
 const pkg = createPackageRun({ appDir, target, testBuild, runEnv: { SF_LINUX_FORMATS: linuxFormats.join(",") } });
-const { tag, distDir, step, run } = pkg;
+const { tag, distDir, step, run, runScript } = pkg;
 if (target.id === "linux-x64") {
   pkg.assertLinuxTools(linuxFormats, ", or pass --linux-formats AppImage");
   console.log(`${tag} Linux formats: ${linuxFormats.join(", ")}`);
@@ -61,7 +61,8 @@ if (target.id === "linux-x64") {
 await step("build", async () => {
   // META-ANON-06 (as Badger): a release pins the production ticket key; the dev-key flag is refused from the caller's
   // environment and blanked for the build. Only --test-build (a `-devkey` package) builds with it, as `build:test`.
-  run("bun", ["run", testBuild ? "build:test" : "build"], { env: packageBuildEnv({ testBuild, env: process.env }) });
+  // runScript: `bun x electron-vite …`, never a node_modules\.bin shim Smart App Control refuses (REL-WIN-03).
+  runScript(testBuild ? "build:test" : "build", [], { env: packageBuildEnv({ testBuild, env: process.env }) });
   run("bun", ["run", "check:main-bundle"]);
 });
 

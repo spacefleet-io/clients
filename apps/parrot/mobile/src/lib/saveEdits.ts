@@ -5,18 +5,29 @@
 // how the phone opens, changes and reads its SQLite copy, so it runs in a test without React Native.
 import {
   isParrotPublishConflict,
+  parrotLibraryStatementsForOps,
   parrotOpStatements,
   parrotPlaylistEditOps,
   publishParrotEditsWith,
   type ParrotPlaylist,
   type ParrotPlaylistEdit,
+  type ParrotTag,
 } from "@space/parrot-core";
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import type { ParrotSqlStatement } from "@space/parrot-library-db-definition/ops";
 import { publishLibrarySnapshotWith, type LibrarySnapshotPublishDeps } from "@space/library-db-definition/snapshotPublish";
 
-/** The open library as a save sees it: the server version it was read at and its playlists. */
-export type PhoneLibraryState = { baseVersion: number; playlists: ParrotPlaylist[] };
+/**
+ * The open library as a save sees it: the server version it was read at, its SQLite schema (`PRAGMA user_version`),
+ * its playlists and their tags (PAR-PL-06).
+ */
+export type PhoneLibraryState = { baseVersion: number; schemaVersion: number; playlists: ParrotPlaylist[]; tags: ParrotTag[] };
+
+/** The ops' statements, after the schema steps they need (tags bring the library to schema 12, PAR-PL-06). */
+const statementsFor = (library: PhoneLibraryState, ops: readonly ParrotLibraryOp[]): ParrotSqlStatement[] => [
+  ...parrotLibraryStatementsForOps(library.schemaVersion, ops).map((sql) => ({ sql, params: [] })),
+  ...parrotOpStatements(ops),
+];
 
 export type PhoneSaveDeps = {
   /** The library open on the phone now. */
@@ -66,15 +77,15 @@ export const createPhoneOpsSaver = (deps: PhoneSaveDeps) => {
     const restore = await deps.keep();
     try {
       // The change shows at once: written into the open copy, then published in the background (PAR-PL-03).
-      await deps.run(parrotOpStatements(ops));
+      await deps.run(statementsFor(opened, ops));
       deps.changed();
       const version = await publishParrotEditsWith(state, build, {
         loadLatest: async () => {
           const latest = await deps.loadLatest();
           return { db: latest, baseVersion: latest.baseVersion };
         },
-        applyOps: async (_library, replayed) => {
-          await deps.run(parrotOpStatements(replayed));
+        applyOps: async (library, replayed) => {
+          await deps.run(statementsFor(library, replayed));
           deps.changed();
         },
         publish: async (_library, baseVersion) => (await publishLibrarySnapshotWith(await deps.readBytes(), baseVersion, deps.snapshot)).version,
@@ -98,8 +109,8 @@ export const createPhoneOpsSaver = (deps: PhoneSaveDeps) => {
   /** Plans `build` on the open library and publishes it, in turn. */
   const save = (label: string, build: PhoneOpsBuild): Promise<number> =>
     serial(async () => publish(label, await build(await deps.current()), build));
-  /** Playlist and heart edits (PAR-PL-02/03/04). */
+  /** Playlist, heart and tag edits (PAR-PL-02/03/04/06). */
   const savePlaylistEdits = (edits: readonly ParrotPlaylistEdit[]): Promise<number> =>
-    save(`${edits.length} playlist edit(s)`, (library) => parrotPlaylistEditOps(library.playlists, edits, { now: deps.now(), newId: deps.newId }));
+    save(`${edits.length} playlist edit(s)`, (library) => parrotPlaylistEditOps({ playlists: library.playlists, tags: library.tags }, edits, { now: deps.now(), newId: deps.newId }));
   return { serial, publish, save, savePlaylistEdits };
 };

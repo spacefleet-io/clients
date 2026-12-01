@@ -3,7 +3,8 @@
 // credit line (PAR-META-15), shimmering while it may still come (PAR-META-20) and giving way to the artist's drawn
 // picture with their initials when there is none; the ARTIST chip, the name and the counts over the fade; a full-width
 // Play, then round Shuffle, Save offline (each album), Play next and More. Two tabs, Albums first: the
-// discography timeline, then every song. Delete is only in the More sheet, last, in red, after asking (PAR-LIB-03).
+// discography timeline, then every song, with a Sort button above them that opens the album and playlist screens'
+// Sort sheet, Album order first (PAR-LIB-10). Delete is only in the More sheet, last, in red, after asking (PAR-LIB-03).
 import React, { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -11,8 +12,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDownToLine, ChevronLeft, CircleCheck, Ellipsis, ListStart, Play, Shuffle } from "lucide-react-native";
 import { MobileIconButton } from "@space/mobile-shell/components";
 import { colors, parrotShellTheme, spacing } from "../theme";
+import type { ParrotSmartPlaylistSort } from "@space/parrot-core";
+import { ArtistSongs } from "./artist/ArtistSongs";
 import { Discography } from "./artist/Discography";
-import { ArtistHero, ArtistInitials, ArtistTopBar, PhotoCredit, SongRows, useTopBarScroll } from "./artist/pieces";
+import { ArtistHero, ArtistInitials, ArtistTopBar, PhotoCredit, useTopBarScroll } from "./artist/pieces";
 import { useArtistPage } from "./artist/useArtistPage";
 import { PAGE_BACK_ROW, PageBackButton } from "./pageBack";
 import type { RootStack } from "./routes";
@@ -41,6 +44,8 @@ export const ArtistScreen = ({ route, navigation }: NativeStackScreenProps<RootS
   const [heroHeight, setHeroHeight] = useState(HERO);
   const bar = useTopBarScroll(heroHeight - BAR_BEFORE_END);
   const [tab, setTab] = useState<Tab>(ARTIST_TABS[0]);
+  // The Songs tab's sort (PAR-LIB-10): kept here so it stays while the tabs switch; null is album order.
+  const [sorted, setSorted] = useState<ParrotSmartPlaylistSort | null>(null);
   const scroll = useRef<ScrollViewInstance | null>(null);
   const discographyTop = useRef(0);
   const back = () => navigation.goBack();
@@ -147,9 +152,7 @@ export const ArtistScreen = ({ route, navigation }: NativeStackScreenProps<RootS
             />
           </View>
         ) : (
-          <View style={styles.songs} testID="artist-songs">
-            <SongRows list={page.songs} page={page} />
-          </View>
+          <ArtistSongs page={page} sorted={sorted} onSort={setSorted} />
         )}
       </ScrollView>
       {bar.shown ? (
@@ -213,5 +216,4 @@ const styles = StyleSheet.create({
   segmentActive: { backgroundColor: "rgba(255,255,255,0.08)" },
   segmentLabel: { color: colors.textMuted, fontSize: 11, letterSpacing: 1.1, fontWeight: "800" },
   segmentLabelActive: { color: colors.text },
-  songs: { paddingHorizontal: 16, marginBottom: 22 },
 });
