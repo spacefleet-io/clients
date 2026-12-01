@@ -1,8 +1,19 @@
 // This phone's listening history for Home (PAR-HOME-01, PAR-HOME-02): what parrot-core's `recordPlay` and
-// `recordPosition` keep, stored in AsyncStorage per profile (`profileHistoryStorageKey`, ACCT-PROF-01), never uploaded.
+// `recordPosition` keep, stored in AsyncStorage per profile (`profileHistoryStorageKey`, ACCT-PROF-01), never uploaded;
+// next to it the profile's last queue (`profileQueueStorageKey`), which Home's "Jump back in" resumes.
 // `historyStep` is the pure part the recorder runs on each player state, so tests read it without the native player.
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { historyStorageKey, parseHistory, profileHistoryStorageKey, recordPlay, recordPosition, type ListeningHistory } from "@space/parrot-core";
+import {
+  historyStorageKey,
+  parseHistory,
+  parseSavedQueue,
+  profileHistoryStorageKey,
+  profileQueueStorageKey,
+  recordPlay,
+  recordPosition,
+  type ListeningHistory,
+  type SavedQueue,
+} from "@space/parrot-core";
 import type { NowPlayingTitles } from "./nowPlaying";
 
 export type HistoryPlayerState = { mediaId: string | null; positionMs: number; playing: boolean };
@@ -48,11 +59,18 @@ export const loadHistory = async (owner: HistoryOwner): Promise<ListeningHistory
 export const saveHistory = (owner: HistoryOwner, history: ListeningHistory): Promise<void> =>
   AsyncStorage.setItem(profileHistoryStorageKey(owner.userId, owner.profileId), JSON.stringify(history)).catch(() => undefined);
 
-/** Erases the histories of the account's profiles that are gone (deleted here or elsewhere, ACCT-PROF-02). */
+/** One profile's last queue on this phone (PAR-HOME-02); null when none was saved or it is unreadable. */
+export const loadSavedQueue = async (owner: HistoryOwner): Promise<SavedQueue | null> =>
+  parseSavedQueue(await AsyncStorage.getItem(profileQueueStorageKey(owner.userId, owner.profileId)).catch(() => null));
+
+export const saveSavedQueue = (owner: HistoryOwner, saved: SavedQueue): Promise<void> =>
+  AsyncStorage.setItem(profileQueueStorageKey(owner.userId, owner.profileId), JSON.stringify(saved)).catch(() => undefined);
+
+/** Erases the histories and last queues of the account's profiles that are gone (deleted here or elsewhere, ACCT-PROF-02). */
 export const dropDeletedProfilesHistory = async (userId: string, profileIds: readonly string[]): Promise<void> => {
-  const prefix = profileHistoryStorageKey(userId, "");
-  const keep = new Set(profileIds.map((id) => profileHistoryStorageKey(userId, id)));
+  const prefixes = [profileHistoryStorageKey(userId, ""), profileQueueStorageKey(userId, "")];
+  const keep = new Set(profileIds.flatMap((id) => [profileHistoryStorageKey(userId, id), profileQueueStorageKey(userId, id)]));
   const keys = await AsyncStorage.getAllKeys();
-  const gone = keys.filter((key) => key.startsWith(prefix) && !keep.has(key));
+  const gone = keys.filter((key) => prefixes.some((prefix) => key.startsWith(prefix)) && !keep.has(key));
   if (gone.length > 0) await AsyncStorage.multiRemove(gone);
 };

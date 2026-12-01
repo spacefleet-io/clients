@@ -7,8 +7,9 @@ import {
   type ParrotLibraryOp,
 } from "@space/parrot-library-db-definition";
 import { parrotLibraryStatementsForOps } from "../src/librarySchema";
-import { parrotAlbumEditValues, parrotArtistEditValues, parrotTrackEditValues, planParrotDelete, planParrotEdit, planParrotTrackLoudness, type ParrotLibraryQuery, type ParrotManageContext } from "../src/manage";
+import { parrotAlbumEditValues, parrotArtistEditValues, parrotTrackEditValues, planParrotDelete, planParrotEdit, planParrotTrackBpm, planParrotTrackLoudness, type ParrotLibraryQuery, type ParrotManageContext } from "../src/manage";
 import { albumPageRows } from "../src/missingTracks";
+import { readParrotSongFieldLibrary } from "../src/songFields";
 
 const T = "[PARROT-CORE-MANAGE]";
 let n = 0;
@@ -342,6 +343,45 @@ describe("planParrotTrackLoudness", () => {
   });
 });
 
+describe("planParrotTrackBpm", () => {
+  const bpmOf = (db: Database, id: string) => db.prepare("SELECT bpm, bpm_source AS source FROM tracks WHERE id = ?").get(id);
+
+  it("@req PAR-FIELD-02 a measured tempo is stored as detected, a song with no beat as none, and neither is measured again", async () => {
+    const db = seed();
+    const q = queryOf(db);
+    // A library no tempo op touched yet is below schema 13: the plan still measures its songs.
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+    const op = await planParrotTrackBpm(q, "nook", 128.4, ctx);
+    console.log(T, "bpm op", op?.payload);
+    expect(op?.payload).toEqual({ trackId: "nook", bpm: 128.4, source: "detected" });
+    apply(db, [op!]);
+    expect(bpmOf(db, "nook")).toEqual({ bpm: 128.4, source: "detected" });
+    // Measured once: another device's or this one's second pass changes nothing.
+    expect(await planParrotTrackBpm(q, "nook", 90, ctx)).toBeNull();
+    expect(await planParrotTrackBpm(q, "gone", 90, ctx)).toBeNull();
+
+    const none = await planParrotTrackBpm(q, "fable", null, ctx);
+    console.log(T, "no beat op", none?.payload);
+    expect(none?.payload).toEqual({ trackId: "fable", bpm: null, source: "none" });
+    apply(db, [none!]);
+    expect(bpmOf(db, "fable")).toEqual({ bpm: null, source: "none" });
+    expect(await planParrotTrackBpm(q, "fable", 100, ctx)).toBeNull();
+  });
+
+  it("@req PAR-FIELD-02 the user's tempo and a tagged one are never replaced by a measurement", async () => {
+    const db = seed();
+    const q = queryOf(db);
+    apply(db, [createParrotOp("track_bpm.set", { trackId: "nook", bpm: 140, source: "user" }, meta), createParrotOp("track_bpm.set", { trackId: "fable", bpm: 97, source: "tags" }, meta)]);
+    expect(await planParrotTrackBpm(q, "nook", 120, ctx)).toBeNull();
+    expect(await planParrotTrackBpm(q, "fable", 120, ctx)).toBeNull();
+    // Even a measurement op that raced past the plan cannot win over them.
+    apply(db, [createParrotOp("track_bpm.set", { trackId: "nook", bpm: 120, source: "detected" }, meta), createParrotOp("track_bpm.set", { trackId: "fable", bpm: 120, source: "detected" }, meta)]);
+    console.log(T, "after racing measurements", bpmOf(db, "nook"), bpmOf(db, "fable"));
+    expect(bpmOf(db, "nook")).toEqual({ bpm: 140, source: "user" });
+    expect(bpmOf(db, "fable")).toEqual({ bpm: 97, source: "tags" });
+  });
+});
+
 describe("planParrotEdit for an artist", () => {
   const artists = (db: Database) =>
     db.prepare("SELECT id, name, sort_name AS sortName, picture_object_key AS large, picture_thumb_object_key AS thumb FROM artists ORDER BY id").all();
@@ -406,5 +446,26 @@ describe("planParrotEdit for an artist", () => {
     apply(db, automatic.ops);
     expect(db.prepare("SELECT picture_object_key AS p, picture_thumb_object_key AS t, picture_tried_at AS tried FROM artists WHERE id = 'ar-linnet park'").get()).toEqual({ p: null, t: null, tried: null });
     expect(await parrotArtistEditValues(q, "ar-linnet park")).toEqual({ name: "Linnet Park", pictureObjectKey: null });
+  });
+});
+
+describe("planParrotEdit with More options", () => {
+  // @req PAR-FIELD-01 @req PAR-FIELD-02: Edit details saves the song's own fields and the tempo the user typed or
+  // tapped with its tags, in one publish; the library is taken to schema 13 only by that change (API-VER-01).
+  it("@req PAR-FIELD-01 @req PAR-FIELD-02 saves a new field, its value and the user's BPM with the song's details", async () => {
+    const db = seed();
+    const q = queryOf(db);
+    const before = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version;
+    const tags = (await parrotTrackEditValues(q, "nook"))!;
+    const energy = { id: "fld-energy", name: "Energy", kind: "number" as const, choices: [], position: 0 };
+    const plan = await planParrotEdit(q, { kind: "track", id: "nook", edit: { ...tags, title: "Nook" }, more: { fields: [energy], values: { "fld-energy": "8" }, bpm: 124 } }, ctx);
+    console.log(T, "more plan", plan.ops.map((o) => o.type));
+    expect(plan.ops.slice(-3).map((o) => o.type)).toEqual(["song_field.upsert", "song_field_value.set", "track_bpm.set"]);
+    apply(db, plan.ops);
+    const library = readParrotSongFieldLibrary((sql) => db.query(sql).all() as never);
+    console.log(T, "after more", before, "->", db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version, [...library.songs]);
+    expect(library.defs.map((def) => def.name)).toEqual(["Energy"]);
+    expect(library.songs.get("nook")).toEqual({ bpm: 124, bpmSource: "user", fields: { "fld-energy": 8 } });
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version).toBe(13);
   });
 });
