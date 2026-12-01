@@ -4,7 +4,7 @@
 // reading in PAR-OFFL-03): the kept files have no `mayDownload` gate.
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
-import { createParrotKeeping, keptTrackIds, type KeptStatus, type ParrotKeeping } from "@space/parrot-core";
+import { createParrotKeeping, keptTrackIds, type KeptStatus, type ParrotGenreIndex, type ParrotKeeping } from "@space/parrot-core";
 import { getParrotFile, parrotKeepLibrary, type ParrotKeptFiles, type ParrotLibraryDb } from "@space/parrot-ingest";
 import type { ParrotKeptSizes } from "../shared/ipc";
 
@@ -22,6 +22,8 @@ export const createDesktopKeeping = async (input: {
   dir: string;
   files: ParrotKeptFiles;
   library: () => ParrotLibraryDb | null;
+  /** The genre list's index once loaded: a kept playlist that keeps itself up to date matches genres by it (PAR-PL-07). */
+  genreIndex?: () => ParrotGenreIndex | null;
   /** Called when the kept list or a download changed (main sends it to the window). */
   onChange: (status: KeptStatus) => void;
   /** Called when the kept list goes from empty to not empty or back (main keeps or drops its library copy). */
@@ -56,7 +58,7 @@ export const createDesktopKeeping = async (input: {
     },
     library: () => {
       const db = input.library();
-      return db ? parrotKeepLibrary(db) : null;
+      return db ? parrotKeepLibrary(db, input.genreIndex?.() ?? null) : null;
     },
     onChange: input.onChange,
     onKeptAny: input.onKeptAny,
@@ -79,7 +81,7 @@ export const createDesktopKeeping = async (input: {
     sizes: () => {
       const status = keeping.status();
       const db = input.library();
-      const library = db ? parrotKeepLibrary(db) : null;
+      const library = db ? parrotKeepLibrary(db, input.genreIndex?.() ?? null) : null;
       const fileOf = new Map(status.songs.map((song) => [song.trackId, song.fileId]));
       const entries = status.entries.map((entry) => ({
         kind: entry.kind,

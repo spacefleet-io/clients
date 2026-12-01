@@ -2,9 +2,10 @@
  * Parrot's music pieces for the browser-engine apps (desktop renderer and web player), drawn from the approved design
  * (PAR-LOOK-01): the album art, the equaliser on what is playing, and the waveform seek bar.
  */
-import { useMemo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "../utils";
 import { parrotCoverArt, parrotWaveBars } from "@space/parrot-core/art";
+import { SEEK_SETTLE_MS, SeekScrub, seekFractionAt } from "@space/parrot-core/seekScrub";
 
 const MOTION_CSS = `
 @keyframes parrot-eq-bounce { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
@@ -162,12 +163,44 @@ export function ParrotCover({ seed, label, playing = false, animated = false, cl
   );
 }
 
+/**
+ * The press-and-drag state of a seek bar (PAR-PLAY-13), for a screen that also shows the time the bar points at: pass
+ * it to `ParrotWaveSeek` as `scrub` and show `scrub.shown(progress)`. `onSeek` is asked once per release.
+ */
+export function useParrotSeekScrub(onSeek?: (fraction: number) => void): SeekScrub {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
+  const [scrub] = useState(
+    () =>
+      new SeekScrub({
+        onSeek: (fraction) => {
+          console.info("[parrot-seek] seek", { fraction, wired: Boolean(onSeekRef.current) });
+          onSeekRef.current?.(fraction);
+        },
+        onChange: redraw,
+        log: (event, detail) => console.info(`[parrot-seek] ${event}`, detail),
+      })
+  );
+  // A release that the player never reaches (paused and the seek failed) lets go of the bar once the wait is over.
+  const settling = scrub.settling;
+  useEffect(() => {
+    if (settling === null) return;
+    const timer = setTimeout(redraw, SEEK_SETTLE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [settling]);
+  return scrub;
+}
+
 type ParrotWaveSeekProps = {
   /** The song id: the same song always draws the same wave. */
   seed: string;
   /** Played share, 0 to 1. */
   progress: number;
+  /** Asked once when a press on the bar is let go (PAR-PLAY-13), and on each arrow key. */
   onSeek?: (fraction: number) => void;
+  /** The drag state, when the screen shows the time the bar points at (`useParrotSeekScrub`); else the bar keeps its own. */
+  scrub?: SeekScrub;
   label: string;
   /** Spoken value, e.g. "1:12 of 3:48". */
   valueText?: string;
@@ -177,22 +210,50 @@ type ParrotWaveSeekProps = {
   testId?: string;
 };
 
-/** The waveform seek bar (PAR-LOOK-01): green up to the playing point; click or arrow keys to seek. */
-export function ParrotWaveSeek({ seed, progress, onSeek, label, valueText, bars = 96, height = 18, className, testId = "parrot-wave-seek" }: ParrotWaveSeekProps) {
+/**
+ * The waveform seek bar (PAR-LOOK-01): green up to the playing point. Press and drag to move through the song: the
+ * green part follows the pointer, even outside the bar, and the song plays from where the press is let go
+ * (PAR-PLAY-13); arrow keys, Home and End seek too.
+ */
+export function ParrotWaveSeek({ seed, progress, onSeek, scrub: given, label, valueText, bars = 96, height = 18, className, testId = "parrot-wave-seek" }: ParrotWaveSeekProps) {
   const heights = useMemo(() => parrotWaveBars(seed, bars), [seed, bars]);
-  const played = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
-  const seekAt = (event: PointerEvent<HTMLDivElement>) => {
-    if (!onSeek) return;
+  const own = useParrotSeekScrub(onSeek);
+  const scrub = given ?? own;
+  // A new song (the bar stays mounted across songs) or the bar going away mid-drag: drop the drag without seeking.
+  useEffect(() => () => scrub.reset("song changed or seek bar gone"), [scrub, seed]);
+  const played = scrub.shown(progress);
+  const fractionAt = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    if (box.width > 0) onSeek(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)));
+    return seekFractionAt(event.clientX - box.left, box.width);
+  };
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!onSeek || event.button > 0) return;
+    const fraction = fractionAt(event);
+    if (fraction === null) return;
+    // Captured, so the moves and the release still reach the bar once the pointer leaves it.
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch (error) {
+      console.info("[parrot-seek] no pointer capture", { pointerId: event.pointerId, error: String(error) });
+    }
+    scrub.press(fraction);
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!scrub.active) return;
+    const fraction = fractionAt(event);
+    if (fraction !== null) scrub.move(fraction);
+  };
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (!scrub.active) return;
+    scrub.release(fractionAt(event));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!onSeek) return;
     const step = event.key === "ArrowRight" || event.key === "ArrowUp" ? 0.05 : event.key === "ArrowLeft" || event.key === "ArrowDown" ? -0.05 : 0;
-    if (event.key === "Home") onSeek(0);
-    else if (event.key === "End") onSeek(1);
-    else if (step) onSeek(Math.max(0, Math.min(1, played + step)));
-    else return;
+    const target = event.key === "Home" ? 0 : event.key === "End" ? 1 : step ? Math.max(0, Math.min(1, played + step)) : null;
+    if (target === null) return;
+    scrub.forget();
+    onSeek(target);
     event.preventDefault();
   };
   return (
@@ -204,11 +265,16 @@ export function ParrotWaveSeek({ seed, progress, onSeek, label, valueText, bars 
       aria-valuemax={100}
       aria-valuenow={Math.round(played * 100)}
       aria-valuetext={valueText}
-      className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-[2px] rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
+      className={cn("flex min-w-0 flex-1 cursor-pointer touch-none select-none items-center gap-[2px] rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
       style={{ height }}
-      onPointerDown={seekAt}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => scrub.cancel("pointercancel")}
+      onLostPointerCapture={() => scrub.cancel("lostpointercapture")}
       onKeyDown={onKeyDown}
       data-testid={testId}
+      data-scrubbing={scrub.active || undefined}
     >
       {heights.map((h, i) => (
         <i
