@@ -2175,7 +2175,7 @@
       "noMatchHint": "Wir konnten diese Datei nicht automatisch erkennen. Nutze unten die manuelle Suche.",
       "metadataUnavailableHint": "Diese Datei wurde nicht nachgeschlagen: Die App konnte die Titelsuche nicht erreichen. Versuch es später nochmal.",
       "metadataNotLookedUpHint": "Diese Datei wurde nicht nachgeschlagen: Die Titelsuche ist gerade nicht verfügbar. Versuch es später nochmal.",
-      "ticketLimitHint": "Diese Datei wurde noch nicht nachgeschlagen: Dieses Konto hat in dieser Stunde zu viele Titelsuchen angefragt. Die App versucht es in etwa {{minutes}} Min. nochmal.",
+      "ticketLimitHint": "Diese Datei wurde noch nicht nachgeschlagen: Dieses Konto hat in den letzten 24 Stunden zu viele Titelsuchen angefragt. Die App versucht es in etwa {{minutes}} Min. nochmal.",
       "searchFailedHint": "Die Titelsuche ist fehlgeschlagen. Versuch es nochmal oder nutze unten die manuelle Suche.",
       "searchTimedOutHint": "Die Titelsuche hat nicht rechtzeitig geantwortet. Versuch es später nochmal oder nutze unten die manuelle Suche.",
       "subtitleDetails": "Untertiteldetails",
