@@ -54,6 +54,7 @@ import {
 } from "./electronPerformance";
 import { scopeLogger } from "./logger";
 import { isAllowedExternalUrl } from "@space/desktop-shell/externalUrl";
+import { createMetadataTicketsStorage, registerMetadataTicketsIpc } from "./metadataTicketsIpc";
 import { registerSessionIpc } from "./sessionIpc";
 import { createBadgerSiblingHost, registerSiblingIpc, siblingAccountOf } from "./siblingSignIn";
 import { SIBLING_SIGN_IN_ARG, armSiblingHiddenQuit, isSiblingSignInLaunch, type SiblingHiddenQuit } from "@space/desktop-shell/sibling-main";
@@ -487,6 +488,8 @@ let siblingHiddenQuit: SiblingHiddenQuit | null = null;
 const siblingHost = createBadgerSiblingHost({ onAnswered: () => siblingHiddenQuit?.answered() });
 app.on("will-quit", () => void siblingHost.close());
 const sessionStore = registerSessionIpc({ onReplace: (entries) => void siblingHost.setAccount(siblingAccountOf(entries)) });
+// META-ANON-16: the renderer's metadata ticket reserve lives in a main-process file, registered before any window.
+registerMetadataTicketsIpc(ipcMain, createMetadataTicketsStorage(app.getPath("userData")));
 let sessionStoreLoaded = false;
 
 // Runtime Jobs v2 IPC bridge — gated by the renderer feature flag

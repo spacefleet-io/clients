@@ -27,7 +27,7 @@ import { useNowPlaying } from "../state/usePlayerState";
 import { usePlaylistEditor, type SheetAction } from "../state/playlistEditor";
 import { ParrotArt } from "./art";
 import { PlayingBadge } from "./equalizer";
-import { MissingSongRow, SongListRow } from "./SongListRow";
+import { MissingSongRow, SongListRow, songKeptMark, songRowLinks } from "./SongListRow";
 import { KeptLine, useKept, useOfflineReach } from "./kept";
 import { albumHeader, listAlbumTracklist, listAlbumTracks } from "../lib/library";
 import { useManage } from "../state/manage";
@@ -205,8 +205,13 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
             unavailable={reach ? !reach.song(item.id) : false}
             accessibilityLabel={t(now?.trackId === item.id && now.playing ? "parrot.album.pause" : "parrot.album.play", { title: item.title })}
             onPress={() => void play(songs, index, { title, cover })}
-            onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, { onAddToQueue: () => queue([item], "end", albumInfo) })}
-            moreLabel={`${t("parrot.player.more")}, ${item.title}`}
+            onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, {
+                onPlayNext: () => queue([item], "next", albumInfo),
+                onAddToQueue: () => queue([item], "end", albumInfo),
+                ...songRowLinks(item, navigation, "album"),
+              })}
+            moreLabel={t("shell.song.more", { title: item.title })}
+            kept={songKeptMark(kept, item.id, t)}
           />
         );
       })}

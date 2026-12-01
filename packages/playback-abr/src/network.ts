@@ -72,10 +72,18 @@ export type AbrState = {
   bufferDrainRate?: number | null;
   /** Playback position (seconds): picks the segment a switch must fetch first. Absent = the drain rule is off. */
   positionSeconds?: number | null;
+  /**
+   * The user paused (not a pause for cache): downshifts are held (`paused`), a low buffer cannot freeze a paused player and
+   * is re-judged on resume. Absent = playing (clients that do not report a pause).
+   */
+  paused?: boolean;
 };
 
-/** Why a downshift is suppressed right now. */
-export type DownshiftHeld = "reload" | "first-frame" | "seek";
+/**
+ * Why a downshift is suppressed right now. `paused`: the user paused, so nothing can freeze and a low buffer is not a
+ * verdict on the link (a track switch while paused empties the demuxer cache; PLAY-ABR-01: only a slow network steps down).
+ */
+export type DownshiftHeld = "reload" | "first-frame" | "seek" | "paused";
 
 export type AbrDecision =
   | { action: "hold"; downshiftHeld?: DownshiftHeld }
@@ -175,7 +183,7 @@ export const abrDecide = (state: AbrState): AbrDecision => {
 
   const bandwidthInsufficient = state.ewmaBps < effectiveBitrateBps(current) * SAFETY_FACTOR;
 
-  const downshiftHeld = downshiftHold(state);
+  const downshiftHeld: DownshiftHeld | null = downshiftHold(state) ?? (state.paused === true ? "paused" : null);
 
   const underrunBreached = state.underrunSinceMs !== null && state.nowMs - state.underrunSinceMs >= UNDERRUN_GRACE_MS;
   const bufferCritical = state.bufferSeconds < BUFFER_CRITICAL_S;

@@ -8,6 +8,8 @@ export type RootStack = {
   Artist: { artistId: string; name: string };
   /** One playlist's songs; `name` titles the page while they load. */
   Playlist: { playlistId: string; name: string };
+  /** A genre's page (PAR-LIB-07): its path of genre ids from its family down, as the breadcrumb shows it. */
+  Genre: { path: string[] };
   Player: undefined;
   /** `code` comes from a pairing link (ACCT-PAIR-06); absent when opened from Settings. */
   PairDevice: { code?: string } | undefined;

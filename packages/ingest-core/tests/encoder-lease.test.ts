@@ -161,7 +161,31 @@ describe(`${SUITE} @bugfix @regression-proof`, () => {
  * manifest path (as ffmpeg's does). Command-line identity is read from /proc,
  * so this runs on Linux only; darwin/win32 use `ps` / CIM (not exercised here).
  * The `setTimeout` in the children only keeps them alive (no test-side wait).
+ *
+ * @bugfix (quick checks run 59626, release 6b172f5d2c, outcome `unsupported`):
+ * `spawn` returns once the child's exec has closed its close-on-exec fds, but
+ * the kernel sets the new argv (what /proc/<pid>/cmdline reads) only later in
+ * the same exec. Read in between, cmdline is empty, the Linux platform layer
+ * answers `null` ("cannot tell") and the reaper rightly refuses to kill. A real
+ * orphan has been running since its runtime died, so every test waits for its
+ * child's exec to finish before writing the lease (`waitForExec`).
  */
+const waitForExec = async (pid: number, needle: string): Promise<void> => {
+  let last = "";
+  await vi.waitFor(() => {
+    try {
+      last = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
+    } catch (err) {
+      last = `<unreadable: ${(err as Error).message}>`;
+    }
+    if (!last.includes(needle)) {
+      console.info(`[${SUITE}:exec] pid=${pid} exec not finished yet, cmdline=${JSON.stringify(last.slice(0, 200))}`);
+    }
+    expect(last).toContain(needle);
+  });
+  console.info(`[${SUITE}:exec] pid=${pid} exec done, cmdline=${JSON.stringify(last.slice(0, 200))}`);
+};
+
 describe.skipIf(process.platform !== "linux")(`${SUITE} real processes`, () => {
   const cleanups: Array<() => void> = [];
   afterEach(() => {
@@ -187,6 +211,7 @@ describe.skipIf(process.platform !== "linux")(`${SUITE} real processes`, () => {
       rmSync(root, { recursive: true, force: true });
     });
     const exited = once(orphan, "exit");
+    await waitForExec(orphan.pid!, mpdPath);
     writeFileSync(
       join(outputDir, ENCODER_LEASE_FILE),
       JSON.stringify({ pid: orphan.pid, ownerPid: deadRuntime.pid, mpdPath, startedAt: new Date().toISOString() })
@@ -223,6 +248,7 @@ describe.skipIf(process.platform !== "linux")(`${SUITE} real processes`, () => {
       rmSync(root, { recursive: true, force: true });
     });
     const exited = once(orphan, "exit");
+    await waitForExec(orphan.pid!, mpdPath);
     writeFileSync(
       join(outputDir, ENCODER_LEASE_FILE),
       JSON.stringify({ pid: orphan.pid, ownerPid: deadRuntime.pid, mpdPath, startedAt: new Date().toISOString() })
@@ -255,6 +281,7 @@ describe.skipIf(process.platform !== "linux")(`${SUITE} real processes`, () => {
     });
     const deadRuntime = spawn(process.execPath, ["-e", "process.exit(0)"]);
     await once(deadRuntime, "exit");
+    await waitForExec(bystander.pid!, "setTimeout");
     writeFileSync(
       join(outputDir, ENCODER_LEASE_FILE),
       JSON.stringify({
