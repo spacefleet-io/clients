@@ -22,6 +22,7 @@ import {
   putLibraryDbBinary,
   putLibraryOp,
   setApiBaseUrl,
+  setStorageTunnelOptions,
   verifyEmail,
 } from "../src/api";
 
@@ -54,6 +55,7 @@ afterEach(() => {
   console.info(`[shared-api:teardown] resetting fetch mock + base url`);
   fetchMock.mockReset();
   setApiBaseUrl("/api");
+  setStorageTunnelOptions({ preferWebSocket: true });
 });
 
 describe("shared api client", () => {
@@ -212,7 +214,11 @@ describe("shared api client", () => {
     }
   });
 
+  // @bugfix: with WebSocket on (the client's default), the frame first opened a real socket to the gateway host and
+  // fell back to HTTP only when it failed. Where nothing answers that host (a CI network), the connect hung past the
+  // 5 s test timeout (quick-checks run 63240). The routes checked here are the HTTP ones, so WebSocket is off.
   it("creates and uses storage tunnel session routes", async () => {
+    setStorageTunnelOptions({ preferWebSocket: false });
     setApiBaseUrl("https://api.spacebadger.io");
     fetchMock.mockResolvedValueOnce(
       new Response(

@@ -284,8 +284,10 @@ describe("Parrot desktop look", () => {
     expect(container.querySelector('nav[aria-label="Artists"]')).toBeNull();
     expect(container.textContent).not.toContain("All artists");
     expect(q("library-track")).toHaveLength(0);
-    // auto-fill tiles of at least 10.5rem: 7 a row at 1440px, as in the design.
-    expect(q("library-albums")[0].className).toContain("grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))]");
+    // Tiles of at least 10.5rem, as CSS auto-fill counts them: 7 a row at 1440px, as in the design (and with no layout).
+    // Only the rows on screen are drawn (PAR-PERF-01), each a grid of that many columns.
+    expect(q("library-albums")[0].getAttribute("data-columns")).toBe("7");
+    expect(q("library-albums")[0].querySelector<HTMLElement>("[data-row-index]")?.style.gridTemplateColumns).toMatch(/^repeat\(7, minmax\(0(px)?, 1fr\)\)$/);
     const tiles = [...q("library-album")];
     expect(tiles.map((tile) => tile.querySelector("p")?.textContent)).toEqual(["First Light", "Second Wind"]);
     expect(tiles[0].querySelector('[data-testid="parrot-cover"]')?.getAttribute("data-cover")).toBe("drawn");
