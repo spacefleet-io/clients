@@ -16,9 +16,12 @@ const log = (label: string, payload: unknown) => console.info(`[PARROT-CORE-LIBR
 
 const SIZE = 100_000;
 /**
- * Below the old code even on a fast machine (title 6.7 s, artist 6.1 s cold at 100k) and far above the new one there
- * (681 ms cold, 79 ms warm). A loaded shared CI runner takes about 4x longer (2.6 s cold, quick-checks run 62449), so a
- * tighter budget fails on load, not on a regression. The window never runs these sorts on desktop: the worker does.
+ * Below the old code even on a fast machine (title 6.7 s, artist 6.1 s at 100k) and far above the new one there
+ * (681-813 ms cold, 62-79 ms warm). The cold title sort (the first sort of a fresh library, which builds the shared
+ * sort keys) swings with the shared CI runner's load: 1587 ms (quick-checks run 63900), 3211 ms (96ebccb272), 4302 ms
+ * (run 63938), and 5245 ms (run 63922, a regression since fixed, on a loaded runner). So the named sorts log the cold
+ * run and hold the budget on a measured warm run: the old code took over 6 s on every sort, so a regression back to it
+ * still fails. The window never runs these sorts on desktop: the worker does.
  */
 const BUDGET_MS = 5_000;
 
@@ -33,9 +36,11 @@ const timed = <T>(run: () => T): { ms: number; value: T } => {
 describe("a 100,000-song library sorts and filters without freezing (PAR-PERF-01)", () => {
   it("sorts the whole library by every named sort within the budget", () => {
     for (const sort of PARROT_LIBRARY_SORTS.songs) {
+      const cold = timed(() => shownParrotSongs(songs, { sort, filters: {} }, context));
       const { ms, value } = timed(() => shownParrotSongs(songs, { sort, filters: {} }, context));
-      log("named sort", { size: SIZE, sort, ms, first: value[0]?.title });
-      expect(value.length).toBe(SIZE);
+      log("named sort", { size: SIZE, sort, coldMs: cold.ms, ms, first: value[0]?.title });
+      expect(cold.value.length).toBe(SIZE);
+      expect(value.every((song, index) => song === cold.value[index])).toBe(true);
       expect(ms).toBeLessThan(BUDGET_MS);
     }
   }, 60_000);

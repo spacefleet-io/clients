@@ -7,13 +7,14 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Shapes, Tags } from "lucide-react-native";
-import { MobileSearchOverlay } from "@space/mobile-shell/components";
+import { MOBILE_SEARCH_AT_ONCE_MAX, MobileSearchOverlay } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { buildParrotGenreLibrary, parrotArtistPictureThumbKey, parrotCoverThumbKey } from "@space/parrot-core";
+import { buildParrotGenreLibrary, parrotArtistPictureThumbKey, parrotCoverThumbKey, parrotGenreLibrarySlices, type ParrotGenreFound } from "@space/parrot-core";
 import { shellCountKey } from "@space/parrot-core/shell-strings";
 import { phoneSearchStrings } from "@space/shared/searchPaletteStrings";
+import { runInSlices, type Slices } from "@space/shared/slices";
 import { listAlbums, listArtists, listSongs, listTags, type WithCoverKeys } from "../lib/library";
-import { buildParrotSearchGroups, type ParrotSearchItem } from "../lib/phoneSearch";
+import { buildParrotSearchGroups, logParrotSearchIndex, parrotSearchGroupsSlices, type ParrotSearchGroups, type ParrotSearchItem } from "../lib/phoneSearch";
 import { useGenreIndex } from "../lib/genres";
 import { usePlaylistEditor } from "../state/playlistEditor";
 import { usePlaylistTags } from "../state/playlistTags";
@@ -25,6 +26,8 @@ import { ParrotArt } from "./art";
 import type { RootStack } from "./routes";
 
 const ART = 40;
+const NO_GROUPS: ParrotSearchGroups = [];
+type Built = { genres: ParrotGenreFound[]; groups: ParrotSearchGroups };
 
 /** `onOpenPlaylists` shows the Playlists tab, where a picked tag opens its playlists. */
 export const PhoneSearch = ({ visible, onClose, onOpenPlaylists }: { visible: boolean; onClose: () => void; onOpenPlaylists: () => void }) => {
@@ -56,13 +59,32 @@ export const PhoneSearch = ({ visible, onClose, onOpenPlaylists }: { visible: bo
     [version, opened, localChanges]
   );
   const genreIndex = useGenreIndex();
-  const genreList = useMemo(
-    () => (read.data ? buildParrotGenreLibrary(read.data.albums, read.data.songs, genreIndex).genres : []),
-    [read.data, genreIndex]
-  );
+  // A long library's genres and indexes are built in slices (PAR-PERF-01): the field answers meanwhile, results come once
+  // they are in. A short one is built at once, as before.
+  const long = !!read.data && read.data.artists.length + read.data.albums.length + read.data.songs.length > MOBILE_SEARCH_AT_ONCE_MAX;
+  const atOnce = useMemo((): Built | null => {
+    if (!read.data || long) return null;
+    const genres = buildParrotGenreLibrary(read.data.albums, read.data.songs, genreIndex).genres;
+    return { genres, groups: buildParrotSearchGroups({ ...read.data, genres }) };
+  }, [read.data, long, genreIndex]);
+  const [sliced, setSliced] = useState<Built | null>(null);
+  useEffect(() => {
+    const data = read.data;
+    if (!data || !long) return undefined;
+    const started = Date.now();
+    function* steps(): Slices<Built> {
+      const genres = (yield* parrotGenreLibrarySlices(data!.albums, data!.songs, genreIndex)).genres;
+      return { genres, groups: yield* parrotSearchGroupsSlices({ ...data!, genres }) };
+    }
+    return runInSlices(steps(), (built, stats) => {
+      logParrotSearchIndex({ ...data, genres: built.genres }, started, stats);
+      setSliced(built);
+    });
+  }, [read.data, long, genreIndex]);
+  const built = long ? sliced : atOnce;
+  const groups = built?.groups ?? NO_GROUPS;
   // The line under a genre is where it sits ("Electronic › Breakbeat"), else its album count (as the desktop palette).
-  const genreNames = useMemo(() => new Map(genreList.map((genre) => [genre.id, genre.name])), [genreList]);
-  const groups = useMemo(() => (read.data ? buildParrotSearchGroups({ ...read.data, genres: genreList }) : []), [read.data, genreList]);
+  const genreNames = useMemo(() => new Map((built?.genres ?? []).map((genre) => [genre.id, genre.name])), [built]);
 
   useEffect(() => {
     if (error) console.warn("phone-search.play.failed", JSON.stringify({ error }));
@@ -74,7 +96,7 @@ export const PhoneSearch = ({ visible, onClose, onOpenPlaylists }: { visible: bo
       onClose={onClose}
       strings={strings}
       groups={groups}
-      loading={read.data === null}
+      loading={read.data === null || (long && sliced === null)}
       describe={(item) =>
         item.kind === "artist"
           ? {

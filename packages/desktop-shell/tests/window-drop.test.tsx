@@ -434,6 +434,147 @@ describe("useWindowFileDrop + WindowDropOverlay", () => {
     row.remove();
   });
 
+  describe("a drop the compositor loses (KDE bug 484018)", () => {
+    /** A drag event where the pointer is, never naming an element it comes from or goes to. */
+    const dragAt = (type: string, dataTransfer: DataTransfer, x: number, y: number) => {
+      const event = dragEvent(type, dataTransfer);
+      Object.defineProperties(event, { clientX: { value: x }, clientY: { value: y }, relatedTarget: { value: null } });
+      return event;
+    };
+    const mouseAt = (x: number, y: number, buttons: number) => new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y, buttons });
+    /** A file manager drag that comes in at the top right and moves to (x, y), 75 ms a step as Chromium sends them. */
+    const dragIn = (dt: DataTransfer, x: number, y: number) => {
+      act(() => {
+        document.body.dispatchEvent(dragAt("dragenter", dt, 1000, 20));
+        for (let step = 1; step <= 10; step++) {
+          vi.advanceTimersByTime(75);
+          document.body.dispatchEvent(dragAt("dragover", dt, 1000 + ((x - 1000) * step) / 10, 20 + ((y - 20) * step) / 10));
+        }
+      });
+    };
+    /** The drag leaves with no element to go to; Chromium gives the leave no position. */
+    const leave = (dt: DataTransfer) =>
+      act(() => {
+        document.body.dispatchEvent(dragAt("dragleave", dt, 0, 0));
+      });
+    const move = (x: number, y: number, buttons = 0) =>
+      act(() => {
+        document.body.dispatchEvent(mouseAt(x, y, buttons));
+      });
+
+    // @req UX-ADD-01[parrot,badger-desktop]
+    it("[@bugfix][@regression-proof] says the drop didn't arrive when the drag ends over the window without a drop", () => {
+      // Chris, Parrot 0.1.115 on KDE Wayland (KWin 6.8.3), 2026-12-02: "I tried to drag and drop a new album and got a
+      // 🚫 cursor". The overlay showed, the files never dropped and the log had no window-drop line. Replayed in a
+      // nested KWin 6.8.3: KWin cancels the drop at the release, so the window gets a dragleave with no element to go
+      // to, then at once a mousemove with the buttons up where the drag was, and no drop.
+      const onDrop = vi.fn();
+      const onDropLost = vi.fn();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      act(() => root.render(<Harness onDrop={onDrop} onDropLost={onDropLost} getPathForFile={(file) => `/drop/${file.name}`} />));
+      const files = transfer({ files: [video("01.mkv"), video("02.mkv")] });
+      const uris = transfer({ uris: "file:///home/me/Musique/Hybrid%20Theory" });
+      for (const dt of [files, uris]) {
+        dragIn(dt, 650, 421);
+        leave(dt);
+        move(650, 421);
+      }
+      const lines = warn.mock.calls.map((call) => String(call[0]));
+      console.log("[window-drop.test] lost drops", JSON.stringify({ lost: onDropLost.mock.calls.length, lines }));
+      expect(onDropLost).toHaveBeenCalledTimes(2);
+      expect(onDrop).not.toHaveBeenCalled();
+      expect(overlay().dataset.state).toBe("hidden");
+      const lost = lines.filter((line) => line.startsWith("[window-drop] drop lost: the drag ended over the window without a drop"));
+      expect(lost).toHaveLength(2);
+      expect(lost[0]).toContain("0 ms after it left, 0 px from its last position (650,421)");
+      expect(lost[0]).toContain('types ["Files"]');
+      expect(lost[1]).toContain('types ["text/uri-list"]');
+      expect(lines.join("\n")).not.toMatch(/Musique|Hybrid|01\.mkv|home/);
+      warn.mockRestore();
+    });
+
+    it("says nothing for a drag that crosses the window and leaves, or comes back after a drop elsewhere", () => {
+      // Nested KWin 6.8.3: the drag left by the right edge, was dropped on the file manager, and the pointer came back
+      // 2.4 s later at the edge, buttons up.
+      const onDropLost = vi.fn();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      act(() => root.render(<Harness onDrop={vi.fn()} onDropLost={onDropLost} />));
+      const dt = transfer({ files: [video("01.mkv")] });
+      dragIn(dt, 1000, 421);
+      leave(dt);
+      act(() => vi.advanceTimersByTime(2_400));
+      move(1020, 491);
+      // Left by an edge and back there at once: the user let go just outside the window.
+      dragIn(dt, 1018, 300);
+      leave(dt);
+      act(() => vi.advanceTimersByTime(40));
+      move(1022, 300);
+      console.log("[window-drop.test] crossed and left", JSON.stringify(warn.mock.calls));
+      expect(onDropLost).not.toHaveBeenCalled();
+      expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("drop lost");
+      warn.mockRestore();
+    });
+
+    it("says nothing for a drag cancelled with Esc over the window, nor for a drop that arrived", () => {
+      // Nested KWin 6.8.3: Esc ends the drag with a dragleave while the button is still held; the pointer's events come
+      // back only when it is let go, here 1.5 s later.
+      const onDrop = vi.fn();
+      const onDropLost = vi.fn();
+      act(() => root.render(<Harness onDrop={onDrop} onDropLost={onDropLost} getPathForFile={(file) => `/drop/${file.name}`} />));
+      const dt = transfer({ files: [video("01.mkv")] });
+      dragIn(dt, 650, 421);
+      leave(dt);
+      act(() => vi.advanceTimersByTime(1_550));
+      move(650, 421);
+      // The same Esc, with the pointer's events back while the button is still held.
+      dragIn(dt, 650, 421);
+      leave(dt);
+      move(652, 423, 1);
+      move(660, 430, 0);
+      // A drop that arrives: the pointer is back where it dropped, with no leave before it.
+      dragIn(dt, 650, 421);
+      act(() => {
+        document.body.dispatchEvent(dragAt("drop", dt, 650, 421));
+      });
+      move(650, 421);
+      console.log("[window-drop.test] esc and a real drop", JSON.stringify({ lost: onDropLost.mock.calls.length, dropped: onDrop.mock.calls }));
+      expect(onDropLost).not.toHaveBeenCalled();
+      expect(onDrop).toHaveBeenCalledWith(["/drop/01.mkv"]);
+    });
+
+    it("says nothing when a drag the window does not take ends over it: images only, from inside the app, or while it stands aside", () => {
+      // Chromium answers the release over a window that refused the drag the same way KWin's lost drop does (a leave
+      // with no element, then the buttons up where it was), and UX-ADD-02 ignores image drags without a word.
+      const onDropLost = vi.fn();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let aside = false;
+      act(() => root.render(<Harness onDrop={vi.fn()} onDropLost={onDropLost} standAside={() => aside} />));
+      const pictures = transfer({ files: [image("cover.jpg"), image("back.png", "image/png")], uris: "file:///home/me/cover.jpg" });
+      dragIn(pictures, 650, 421);
+      leave(pictures);
+      move(650, 421);
+      const row = document.createElement("div");
+      document.body.append(row);
+      act(() => {
+        row.dispatchEvent(new Event("dragstart", { bubbles: true, cancelable: true }));
+      });
+      const own = transfer({ files: [video("01.mkv")], uris: "file:///home/me/01.mkv" });
+      dragIn(own, 650, 421);
+      leave(own);
+      move(650, 421);
+      aside = true;
+      const files = transfer({ files: [video("02.mkv")] });
+      dragIn(files, 650, 421);
+      leave(files);
+      move(650, 421);
+      console.log("[window-drop.test] refused drags", JSON.stringify({ lost: onDropLost.mock.calls.length, warnings: warn.mock.calls }));
+      expect(onDropLost).not.toHaveBeenCalled();
+      expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("drop lost");
+      warn.mockRestore();
+      row.remove();
+    });
+  });
+
   it("says in a warning (forwarded to the main log) why a file drag is not taken, once per reason, and what a drop held", () => {
     const onDrop = vi.fn();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

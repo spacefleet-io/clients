@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseFile, selectCover, type ICommonTagsResult, type ILyricsTag } from "music-metadata";
-import { parseLrc, parseParrotBpm, splitTitleTrackNumber, toLrc } from "@space/parrot-core";
+import { parseLrc, splitTitleTrackNumber, toLrc } from "@space/parrot-core";
 import type { ParrotListedTrack } from "@space/parrot-library-db-definition";
 import type { ParrotCoverCrop } from "@space/parrot-core";
 import type { ParrotCoverImage } from "./covers";
@@ -44,8 +44,6 @@ export type ParrotTrackInfo = {
   lyrics?: { synced: string | null; plain: string | null; user?: boolean } | null;
   /** The file's own ReplayGain tags for even volume (PAR-PLAY-03); null when it has none and the app measures the song. */
   loudness?: { gainDb: number; peak: number | null; albumGainDb: number | null; albumPeak: number | null } | null;
-  /** The tempo in the file's tags (PAR-FIELD-02): kept over the one the app measures; null when the file has none. */
-  bpm?: number | null;
   /** The artist's and the album artist's ids in the metadata (PAR-META-15): from the file's tags, or the confirmed import's match; null when unknown or credited to several. */
   artistMusicId?: string | null;
   albumArtistMusicId?: string | null;
@@ -273,7 +271,6 @@ export const readParrotTrackInfo = async (file: string, root?: string): Promise<
     cover: picture ? { bytes: picture.data, mime: picture.format } : null,
     lyrics: await readOwnLyrics(file, common.lyrics),
     loudness: replayGain(common),
-    bpm: typeof common.bpm === "number" ? (parseParrotBpm(String(common.bpm)) ?? null) : null,
     ...artistTagIds(common),
   };
 };

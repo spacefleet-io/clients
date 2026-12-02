@@ -3,7 +3,7 @@
 // its counts, Play and Shuffle, its direct subgenres the library holds as chips (A–Z), then its albums in a row and
 // its songs. The page holds everything under it: a genre with several parents sits under each. Names stay in English.
 import React, { useEffect, useMemo } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { ChevronRight, Play, Shuffle } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
@@ -25,6 +25,7 @@ import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongLis
 import { useKept, useOfflineReach } from "./kept";
 import { Body, ErrorText } from "./ui";
 import { PageBackButton, usePageTop } from "./pageBack";
+import { fixedRowHeight, useFixedRowLayout } from "./listLayout";
 import { ParrotSky } from "./sky";
 import type { RootStack } from "./routes";
 
@@ -63,6 +64,9 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
   const reach = useOfflineReach();
   const skyScroll = useSkyScroll();
   const top = usePageTop();
+  const { fontScale } = useWindowDimensions();
+  const rowHeight = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });
+  const { list: rows, onHeaderLayout } = useFixedRowLayout({ rowHeight, paddingTop: top });
   const name = page ? (page.name ?? t("shell.genre.other")) : "";
   const crumbs = page
     ? [{ label: t("shell.library.genres"), path: [] as string[] }, ...page.crumbs.map((crumb, i) => ({ label: crumb ?? t("shell.genre.other"), path: page.path.slice(0, i + 1) }))]
@@ -77,9 +81,11 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
         contentContainerStyle={[styles.list, { paddingTop: top }]}
         data={list}
         keyExtractor={(song, i) => `${song.id}:${i}`}
+        {...rows}
         {...skyScroll}
         ListHeaderComponent={
-          page ? (
+          <View onLayout={onHeaderLayout} style={page ? styles.header : undefined}>
+            {page ? (
             <>
               <View style={styles.crumbs} accessibilityRole="toolbar" accessibilityLabel={t("shell.library.genres")} testID="genre-breadcrumb">
                 {crumbs.map((crumb, i) => {
@@ -166,11 +172,13 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
                 </Text>
               ) : null}
             </>
-          ) : undefined
+            ) : null}
+          </View>
         }
         ListEmptyComponent={page ? undefined : read ? <Body muted>{t("shell.genre.empty")}</Body> : <ActivityIndicator color={colors.accent} />}
         renderItem={guardRenderItem("song-row", ({ item, index: at }) => (
           <SongListRow
+            height={rowHeight}
             lead={<ParrotArt seed={item.albumId} coverKey={parrotCoverThumbKey(item)} size={40} radius={6} />}
             title={item.title}
             names={songRowNames(item, navigation)}
@@ -193,7 +201,9 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
 };
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.xs },
+  // No `gap`: rows sit apart by the long list's separator (listLayout.tsx).
+  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  header: { paddingBottom: spacing.xs },
   crumbs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, marginBottom: spacing.md },
   crumbStep: { flexDirection: "row", alignItems: "center", gap: 4 },
   crumb: { color: colors.textMuted, fontSize: 13.5, fontWeight: "600" },
