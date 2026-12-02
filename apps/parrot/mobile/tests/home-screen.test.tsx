@@ -7,6 +7,7 @@
  * @req UX-WAIT-02[parrot]
  * @req PAR-EMPTY-01[parrot]
  * @req UX-WAIT-04[parrot]
+ * @req PAR-PERF-01[parrot]
  * @why The phone opens on Home (PAR-NAV-02) and its Home is the desktop's (PAR-HOME-01): "Jump back in" on the last
  *   listening session on this phone: the song that was playing as the title, its album and artist as links under it,
  *   Resume and the wave, no Shuffle (Chris 2026-11-30); Resume puts the whole saved queue back (its songs, its song
@@ -19,7 +20,10 @@
  *   the shared empty-library screen (PAR-EMPTY-01). Screens are called as functions against a mocked React Native,
  *   with translation keys standing for the texts. Home has no page title: the tab bar names the page (PAR-NAV-04).
  *   Chris, 2026-11-18: the empty library showed before the library had loaded; it waits for the album list of the
- *   open library, and until then Home shows the app's loading screen, "Loading library…" (UX-WAIT-04).
+ *   open library, and until then Home shows the app's loading screen, "Loading library…" (UX-WAIT-04). Home stays
+ *   mounted behind the other tabs and polls the player each second: its rows are worked out again only when the library
+ *   or the history change, never on that poll (PAR-PERF-01: a 100,000-song library sorted its artists and albums every
+ *   second and froze the phone).
  */
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -38,6 +42,8 @@ const state = vi.hoisted(() => ({
   /** The last queue saved on this phone (PAR-HOME-01); null = none. */
   savedQueue: null as unknown,
   navigated: [] as unknown[][],
+  /** How many times Home worked out its rows (`homeView`, `homeRecentlyAdded`). */
+  computed: { view: 0, added: 0 },
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-HOME-001] ${step}`, JSON.stringify(detail));
 
@@ -47,7 +53,25 @@ vi.mock("react", async () => {
   const useEffect = (fn: () => void | (() => void)) => void fn();
   const useState = <T,>(initial: T) => [initial, () => undefined];
   const useCallback = <T,>(fn: T) => fn;
-  return { ...actual, default: { ...actual, useRef, useEffect, useLayoutEffect: useEffect, useState, useCallback }, useRef, useEffect, useLayoutEffect: useEffect, useState, useCallback };
+  // React's memo across renders: each memo (told apart by its code) runs again only when one of its deps changed.
+  const memos = new Map<string, { deps: readonly unknown[]; value: unknown }>();
+  const useMemo = <T,>(fn: () => T, deps: readonly unknown[]): T => {
+    const held = memos.get(fn.toString());
+    if (held && held.deps.length === deps.length && held.deps.every((dep, i) => Object.is(dep, deps[i]))) return held.value as T;
+    const value = fn();
+    memos.set(fn.toString(), { deps, value });
+    return value;
+  };
+  const hooks = { useRef, useEffect, useLayoutEffect: useEffect, useState, useCallback, useMemo };
+  return { ...actual, default: { ...actual, ...hooks }, ...hooks };
+});
+vi.mock("@space/parrot-core", async () => {
+  const actual = await vi.importActual<typeof import("@space/parrot-core")>("@space/parrot-core");
+  return {
+    ...actual,
+    homeView: (...args: Parameters<typeof actual.homeView>) => (state.computed.view++, actual.homeView(...args)),
+    homeRecentlyAdded: (...args: Parameters<typeof actual.homeRecentlyAdded>) => (state.computed.added++, actual.homeRecentlyAdded(...args)),
+  };
 });
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
@@ -438,5 +462,31 @@ describe("the phone's Home", () => {
     expect(unread.type).toBe("MobileLibraryLoading");
     expect(stale.type).toBe("MobileLibraryLoading");
     expect(read.type).toBe("EmptyLibrary");
+  });
+
+  it("@req PAR-PERF-01 the player's poll each second never works Home's rows out again; a new history or library does", () => {
+    state.data = { albums, artists, songs };
+    state.history = { version: 1, albums: [{ albumId: "alb-me", trackId: "t-nook", positionMs: 20_000, playedAt: 20 }], artistPlays: { "art-lp": 1 } } as ListeningHistory;
+    state.savedQueue = null;
+    const base = { mediaId: "t-nook", durationMs: 185_000, suppressed: false, state: "ready", index: 0, count: 2, playing: true, playWhenReady: true };
+    state.player = { ...base, positionMs: 1_000 };
+    HomeScreen({ onSeeAll: () => undefined });
+    state.computed = { view: 0, added: 0 };
+    const progress = [20_000, 40_000, 60_000, 80_000].map((positionMs) => {
+      state.player = { ...base, positionMs };
+      return all(byTestId(HomeScreen({ onSeeAll: () => undefined }), "home-jump"), (el) => el.type === "HomeWave")[0]!.props.progress as number;
+    });
+    log("polls", { computed: state.computed, progress });
+    expect(state.computed).toEqual({ view: 0, added: 0 });
+    expect(progress[3]).toBeGreaterThan(progress[0]!);
+
+    state.history = { ...state.history, artistPlays: { "art-fm": 9 } };
+    const artistsRow = shelf(HomeScreen({ onSeeAll: () => undefined }) as unknown as Element, "home-artists");
+    state.data = { albums: [...albums], artists, songs };
+    HomeScreen({ onSeeAll: () => undefined });
+    log("changed", { computed: state.computed });
+    expect(state.computed).toEqual({ view: 2, added: 1 });
+    expect((all(artistsRow, (el) => el.type === "FlatList")[0]!.props.data as { id: string }[])[0]!.id).toBe("art-fm");
+    state.player = null;
   });
 });
