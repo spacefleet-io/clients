@@ -92,6 +92,15 @@ export const buildParrotPlaylists = (
 };
 
 /**
+ * The playlists to show: Liked songs always first (PAR-PL-02), even before the first heart stores it (#5510); the
+ * stand-in is empty. Edits are built on the stored playlists: the first like, add or tag makes the row.
+ */
+export const withParrotLikedPlaylist = (playlists: ParrotPlaylist[]): ParrotPlaylist[] =>
+  playlists.some((playlist) => isLikedPlaylist(playlist.id))
+    ? playlists
+    : [{ id: PARROT_LIKED_PLAYLIST_ID, name: PARROT_LIKED_PLAYLIST_NAME, createdAt: 0, updatedAt: 0, trackIds: [], trackCount: 0 }, ...playlists];
+
+/**
  * The library's playlists, sorted, read through any SQLite client's `all` (node:sqlite, sql.js, the phone's). A playlist
  * that keeps itself up to date comes with its filters and no songs: `withParrotSmartPlaylistSongs` fills them in.
  */
