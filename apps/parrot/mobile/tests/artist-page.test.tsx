@@ -6,6 +6,7 @@
  * @req UX-A11Y-05[parrot]
  * @req PAR-SYNC-01[parrot]
  * @req PAR-META-31[parrot]
+ * @req PAR-PERF-01[parrot]
  * @why Chris, 2026-11-21 (chat, morning review): of the three artist page drafts he picked A (the photo edge to edge, the
  *   ARTIST chip, the name and counts over the fade, a big Play, round Shuffle / Save offline / Play next / More),
  *   with no Overview tab ("no point next to Albums and Songs"): two tabs, Albums first and open, and the Albums tab is
@@ -57,6 +58,11 @@ vi.mock("react-native", () => ({
   Linking: { openURL: async () => undefined },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
+  // The page is one FlatList (PAR-PERF-01): its header, then every row it is given (the window is the phone's business).
+  FlatList: (props: { data: unknown[]; renderItem: (info: { item: unknown; index: number }) => unknown; ListHeaderComponent?: unknown }) => ({
+    type: "FlatList",
+    props: { ...props, children: [props.ListHeaderComponent, ...props.data.map((item, index) => props.renderItem({ item, index }))] },
+  }),
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {} },
   Text: "Text",
   View: "View",
@@ -136,6 +142,8 @@ vi.mock("../src/screens/SongSortSheet", () => ({
 }));
 
 import { ARTIST_TABS, ArtistScreen } from "../src/screens/ArtistScreen";
+import { fixedRowHeight, LONG_LIST_WINDOW } from "../src/screens/listLayout";
+import { spacing } from "../src/theme";
 import { YEAR_JUMP_FROM } from "../src/screens/artist/Discography";
 
 type Element = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
@@ -202,7 +210,7 @@ describe("PARROT-MOBILE-ARTIST-PAGE-001 the tabs", () => {
     library(3);
     fake.tab = "songs";
     const page = render();
-    const rows = all(byTestId(page, "artist-songs"), (el) => el.type === "SongListRow");
+    const rows = all(page, (el) => el.type === "SongListRow");
     log("songs", { rows: rows.length });
     expect(rows).toHaveLength(6);
     expect(byTestId(page, "artist-discography")).toHaveLength(0);
@@ -365,5 +373,49 @@ describe("PARROT-MOBILE-ARTIST-PAGE-001 the name follows the phone's text size",
     log("rail", { widths });
     // Only the year's own width grows: 14 either side at every size, and the release keeps its room.
     expect(widths).toEqual([56, 56, 64, 84]);
+  });
+});
+
+describe("PARROT-MOBILE-ARTIST-PAGE-001 an artist with thousands of songs (PAR-PERF-01)", () => {
+  it("is one list: the hero, tabs and bar head it, every song is a row of one height, and only the rows near the screen are drawn", () => {
+    library(1500);
+    fake.tab = "songs";
+    const page = render();
+    const list = all(page, (el) => el.type === "FlatList")[0]!;
+    const data = list.props.data as { id: string }[];
+    const place = list.props.getItemLayout as (data: unknown, index: number) => { length: number; offset: number; index: number };
+    const height = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale: fake.fontScale });
+    const rows = all(page, (el) => el.type === "SongListRow");
+    const state = {
+      testID: list.props.testID,
+      songs: data.length,
+      window: [list.props.initialNumToRender, list.props.maxToRenderPerBatch, list.props.windowSize],
+      separator: list.props.ItemSeparatorComponent ?? null,
+      at: [0, 1, 2999].map((i) => place(null, i)),
+      heights: [...new Set(rows.map((row) => row.props.height))],
+      header: { bar: byTestId((list.props.children as unknown[])[0], "artist-songs").length, tabs: all((list.props.children as unknown[])[0], (el) => el.props?.accessibilityRole === "tab").length },
+    };
+    log("artist list", state);
+    expect(state.testID).toBe("artist-page");
+    expect(state.songs).toBe(3000);
+    expect(state.window).toEqual([LONG_LIST_WINDOW.initialNumToRender, LONG_LIST_WINDOW.maxToRenderPerBatch, LONG_LIST_WINDOW.windowSize]);
+    // The artist's song rows touch, as they always have: no separator, rows exactly one height apart.
+    expect(state.separator).toBeNull();
+    expect(state.at).toEqual([
+      { length: height, offset: 0, index: 0 },
+      { length: height, offset: height, index: 1 },
+      { length: height, offset: 2999 * height, index: 2999 },
+    ]);
+    expect(state.heights).toEqual([height]);
+    expect(state.header).toEqual({ bar: 1, tabs: 2 });
+  });
+
+  it("the Albums tab hands the list no rows: the discography is its header", () => {
+    library(1500);
+    const page = render();
+    const list = all(page, (el) => el.type === "FlatList")[0]!;
+    log("albums tab list", { rows: (list.props.data as unknown[]).length, discography: byTestId((list.props.children as unknown[])[0], "artist-discography").length });
+    expect(list.props.data).toEqual([]);
+    expect(byTestId((list.props.children as unknown[])[0], "artist-discography")).toHaveLength(1);
   });
 });

@@ -1036,14 +1036,17 @@ export class BadgerModule {
     };
   }
 
-  /** "Uploads while a video plays" (#25): hands the desktop's setting + mpv-alive lease to the ingest upload gate. */
+  /**
+   * "Uploads while a video plays" (#25): hands the desktop's setting + mpv-alive lease (and the user-active lease,
+   * #5775) to the ingest upload gate.
+   */
   private setUploadPolicy(request: RuntimeCommandRequest): { response: RuntimeCommandResponse } {
     const parsed = parsePayload(badgerPlaybackSetUploadPolicy, request);
     if (!parsed.ok) {
       return { response: error(request.requestId, "invalid_payload", parsed.error) };
     }
-    const { mode, playbackActive, leaseMs } = parsed.data;
-    uploadPlaybackGate.update({ mode, playbackActive, leaseMs });
+    const { mode, playbackActive, leaseMs, userActive } = parsed.data;
+    uploadPlaybackGate.update({ mode, playbackActive, leaseMs, userActive });
     const state = uploadPlaybackGate.getState();
     return {
       response: {
