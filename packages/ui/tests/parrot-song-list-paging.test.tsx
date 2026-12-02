@@ -182,6 +182,7 @@ describe("[parrot] song list windowing on a big library (PAR-PERF-01, #5510)", (
       errors.push(args[0]);
       realError(...args);
     };
+    const started = performance.now();
     try {
       act(() => root.render(list(songs(100_000))));
       let renders = 0;
@@ -199,12 +200,14 @@ describe("[parrot] song list windowing on a big library (PAR-PERF-01, #5510)", (
         expect(spacer("before")).toBeLessThanOrEqual(Math.max(top, 0) + 0.5);
         expect(spacer("before") + drawnHeight).toBeGreaterThanOrEqual(Math.min(top + layout.view, spacer("before") + drawnHeight + spacer("after")) - 0.5);
       }
-      snapshot(`after a fling of ${renders} stops`);
+      snapshot(`after a fling of ${renders} stops in ${Math.round(performance.now() - started)} ms`);
       expect(errors).toEqual([]);
     } finally {
       console.error = realError;
     }
-  });
+    // 60 stops over 100,000 rows render synchronously: a loaded CI runner took over vitest's 5 s default
+    // (quick checks 63120). The test proves correctness, not speed; the speed is measured on a real build.
+  }, 30_000);
 
   it("with no layout to read, the list draws a bounded first slice, never the whole list", () => {
     act(() => root.render(list(songs(450))));
