@@ -31,6 +31,17 @@ export const SONG_BPM_SQL = `SELECT id AS trackId, bpm, bpm_source AS bpmSource 
 /** Every value of a field that still exists, for a song still in the library. */
 export const SONG_FIELD_VALUES_SQL = `SELECT v.track_id AS trackId, v.field_id AS fieldId, v.value AS value FROM song_field_values v
 JOIN tracks t ON t.id = v.track_id JOIN song_fields f ON f.id = v.field_id`;
+/**
+ * The library setting naming the tempo detector its measured tempos come from (PAR-FIELD-02). A library without it
+ * was measured by the first detector (web-audio-beat-detector, which halved fast songs): version 1.
+ */
+export const PARROT_BPM_DETECTOR_KEY = "bpm_detector";
+export const PARROT_BPM_DETECTOR_SQL = `SELECT value FROM settings WHERE key = 'bpm_detector'`;
+/** The detector version the rows of `PARROT_BPM_DETECTOR_SQL` say; 1 when none is kept or it is not a whole number. */
+export const parrotBpmDetectorOf = (rows: readonly { value: string | null }[]): number => {
+  const value = Number(rows[0]?.value);
+  return Number.isInteger(value) && value >= 1 ? value : 1;
+};
 
 export type ParrotSongFieldRow = { id: string; name: string; kind: string; choices: string | null; position: number };
 export type ParrotSongBpmRow = { trackId: string; bpm: number | null; bpmSource: string | null };

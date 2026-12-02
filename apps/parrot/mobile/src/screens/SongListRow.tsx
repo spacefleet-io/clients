@@ -77,6 +77,7 @@ export const SongListRow = ({
   onMore,
   moreLabel,
   kept,
+  height,
 }: {
   /** The track number, or the album art in the library's Songs view. */
   lead: React.ReactNode;
@@ -101,6 +102,8 @@ export const SongListRow = ({
   moreLabel?: string;
   /** The song's offline mark (PAR-OFFL-03), from `songKeptMark`. */
   kept?: SongKeptMark;
+  /** The row's fixed height in a long list that places rows without drawing them (PAR-PERF-01, `listLayout.tsx`). */
+  height?: number;
 }) => (
   <Pressable
     testID={playing ? "song-row-playing" : "song-row"}
@@ -110,7 +113,7 @@ export const SongListRow = ({
     disabled={disabled || unavailable}
     onPress={playing ? () => void togglePlayback() : onPress}
     onLongPress={onMore}
-    style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
+    style={({ pressed }) => [styles.row, height !== undefined && { height }, pressed && { opacity: 0.7 }]}
   >
     <View testID="song-row-content" style={[styles.content, unavailable && UNAVAILABLE_LOOK]}>
       <View style={styles.lead}>{playing ? <ParrotEqualizer animated={playing.animated} /> : typeof lead === "string" || typeof lead === "number" ? <Text style={styles.number}>{lead}</Text> : lead}</View>

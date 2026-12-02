@@ -18,6 +18,8 @@ export type ParrotLibraryPatch = {
   tags: ParrotListPatch<ParrotLibrary["tags"][number]>;
   /** The user's own song fields (PAR-FIELD-01), always whole: a handful, so not worth a list patch. */
   songFields: ParrotLibrary["songFields"];
+  /** The tempo detector the library's measured tempos come from (PAR-FIELD-02). */
+  bpmDetector: ParrotLibrary["bpmDetector"];
 };
 
 const applyList = <T extends Row>(list: readonly T[], patch: ParrotListPatch<T>): T[] => {
@@ -56,6 +58,7 @@ export const diffParrotLibrary = (before: ParrotLibrary, after: ParrotLibrary): 
   playlists: diffList(before.playlists, after.playlists),
   tags: diffList(before.tags, after.tags),
   songFields: after.songFields,
+  bpmDetector: after.bpmDetector,
 });
 
 /** `library` with `patch` applied; the lists nothing changed in stay the same objects. */
@@ -68,6 +71,7 @@ export const applyParrotLibraryPatch = (library: ParrotLibrary, patch: ParrotLib
   tags: applyList(library.tags, patch.tags),
   // Kept as the same array while nothing changed, so the columns built from it are not rebuilt.
   songFields: JSON.stringify(library.songFields) === JSON.stringify(patch.songFields) ? library.songFields : patch.songFields,
+  bpmDetector: patch.bpmDetector,
 });
 
 /** How many rows a patch carries, for the log. */

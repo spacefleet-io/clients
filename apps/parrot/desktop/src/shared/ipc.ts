@@ -330,6 +330,8 @@ export type ParrotLibrary = {
   tags: ParrotTag[];
   /** The user's own song fields, in the order he added them (PAR-FIELD-01). */
   songFields: ParrotSongFieldDef[];
+  /** PAR-FIELD-02: the tempo detector the library's measured tempos come from (1: the first one, before it was kept). */
+  bpmDetector: number;
 };
 
 export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string };
@@ -593,10 +595,15 @@ export type ParrotBridge = {
    */
   saveLoudness(measured: readonly ParrotMeasuredLoudness[]): Promise<ParrotLibraryResult>;
   /**
-   * PAR-FIELD-02: keeps the tempo measured here for songs that had none, in one publish; a song whose tempo was set
-   * meanwhile (typed, from its tags, or measured on another computer) keeps it. The result is the library after it.
+   * PAR-FIELD-02: keeps the tempo measured here, in one publish: for songs that had none, and for songs measured by an
+   * older tempo detector. A tempo typed by the user or read from the file's tags is kept. The result is the library after it.
    */
   saveBpm(measured: readonly ParrotMeasuredBpm[]): Promise<ParrotLibraryResult>;
+  /**
+   * PAR-FIELD-02: records in the library that its measured tempos come from tempo detector `version`, once every song
+   * measured by an older one was measured again and kept, so no device measures them again. Refused while an import runs.
+   */
+  keepBpmDetector(version: number): Promise<ParrotLibraryResult>;
   /** PAR-META-18: asks our music library what fits what is typed in the edit dialog; changes nothing. */
   suggestEdit(query: ParrotEditSuggestQuery): Promise<ParrotEditSuggestResult>;
   /** PAR-META-18: the cover of an album picked in the edit dialog (500 px), null when none or the lookup fails. */
@@ -783,6 +790,7 @@ export const PARROT_IPC = {
   wantLyrics: "parrot:library:want-lyrics",
   saveLoudness: "parrot:library:save-loudness",
   saveBpm: "parrot:library:save-bpm",
+  keepBpmDetector: "parrot:library:keep-bpm-detector",
   suggestEdit: "parrot:library:suggest-edit",
   suggestEditCover: "parrot:library:suggest-edit-cover",
   getGenreCatalog: "parrot:library:genre-catalog",

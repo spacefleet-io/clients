@@ -74,6 +74,10 @@ import {
   resolveTrayIconPath,
   revealWindow,
   shouldQuitWhenAllWindowsClosed,
+  providerReturnDropPath,
+  dropProviderReturn,
+  takeDroppedProviderReturn,
+  watchDroppedProviderReturn,
   trayLabelsFor,
 } from "@space/desktop-shell/main-shell";
 import { getDesktopPlatform } from "@space/desktop-platform";
@@ -127,7 +131,11 @@ import {
   PARROT_COVER_MAX_BYTES,
   planParrotDelete,
   PARROT_BPM_MAX,
+  planParrotBpmDetector,
   planParrotTrackBpm,
+  PARROT_BPM_DETECTOR_SQL,
+  parrotBpmDetectorOf,
+  SONG_FIELD_TABLES_SQL,
   planParrotTrackLoudness,
   readParrotSongFieldLibrary,
   withParrotSongFields,
@@ -411,6 +419,18 @@ const errorReports = createDesktopErrorReports({
 });
 void errorReports.start();
 
+// ACCT-SIGNIN-05: a launch carrying a provider return link drops it in userData before asking for the lock, so a
+// running Parrot whose main thread was too busy to take the single-instance message still gets it
+// (`providerReturnDrop.ts`: Chromium's hand-over gives up on a window that has not answered for 5 s).
+const launchLink = parrotLinks.fromArgv(process.argv);
+const providerReturnDrop = providerReturnDropPath(userDataDir);
+if (launchLink?.kind === "provider-return") {
+  try {
+    dropProviderReturn(providerReturnDrop, launchLink.link);
+  } catch (error) {
+    log(`[provider-sign-in] could not drop the return link: ${errorText(error)}`);
+  }
+}
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) {
   log("[parrot] another Parrot is already running: handing over to it");
@@ -431,7 +451,6 @@ log(`[billing] parrot:// link registration: ${JSON.stringify(parrotLinks.registe
   argv: process.argv,
   resolvePath: (path) => resolve(path),
 }))}`);
-const launchLink = parrotLinks.fromArgv(process.argv);
 /** A return link that arrived before the window existed (Parrot started by the link): completed once signed in. */
 let launchPaymentReturn: string | null = launchLink?.kind === "payment-return" ? launchLink.paymentId : null;
 // ACCT-SIGNIN-05: a Google, Apple or Microsoft sign-in comes back through `parrot://auth/provider`. The outcome waits
@@ -441,7 +460,18 @@ const providerReturns = createProviderReturnMailbox();
 if (launchLink?.kind === "provider-return") {
   log(`[provider-sign-in] started through a return link: ${describeAppLink(launchLink)}`);
   providerReturns.put(launchLink.outcome);
+  // This launch's own drop: the outcome is already in the mailbox. A launch handing over leaves it for the running one.
+  if (primaryInstance) takeDroppedProviderReturn(providerReturnDrop);
 }
+// While a provider sign-in is open in the browser (Windows / Linux; macOS gets the link by `open-url`), a return link
+// the single-instance message lost is picked up from its drop.
+const providerReturnDropWatch = watchDroppedProviderReturn({
+  path: providerReturnDrop,
+  onLink: (dropped) => {
+    const link = parrotLinks.classify(dropped);
+    if (link.kind === "provider-return") receiveProviderReturn(link.outcome, "drop");
+  },
+});
 app.on("open-url", (event, url) => {
   event.preventDefault();
   const link = parrotLinks.classify(url);
@@ -1196,6 +1226,8 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
   // PAR-FIELD-01 / PAR-FIELD-02: each song carries its tempo and the user's own field values.
   const fieldLibrary = db ? readParrotSongFieldLibrary(<T,>(sql: string) => db.prepare(sql).all() as T[]) : null;
   const tracks = db && fieldLibrary ? withParrotSongFields(listParrotTracks(db), fieldLibrary) : [];
+  // PAR-FIELD-02: the detector the measured tempos come from; the renderer measures again what an older one measured.
+  const bpmDetector = db ? parrotBpmDetectorOf(db.prepare(PARROT_BPM_DETECTOR_SQL).all() as { value: string }[]) : 1;
   const { playlists, tags } = db ? listParrotPlaylistLibrary(db) : { playlists: [], tags: [] };
   // Covers and artist photos are both served by the local server, by their storage keys.
   const server = albums.some((album) => album.coverObjectKey) || artists.some((artist) => artist.pictureObjectKey)
@@ -1224,6 +1256,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
       playlists,
       tags,
       songFields: fieldLibrary?.defs ?? [],
+      bpmDetector,
     },
   };
   shownLibrary = result.library;
@@ -2231,9 +2264,24 @@ const isMeasuredBpm = (value: unknown): value is ParrotMeasuredBpm => {
 };
 
 /**
- * PAR-FIELD-02: keeps the tempo the renderer measured on this computer for songs that had none, as one publish through
- * the same save chain as edits. Rebuilt against the published library, so a tempo set meanwhile (typed by the user,
- * read from the file's tags, measured on another computer) wins.
+ * PAR-FIELD-02: each song's tempo before and after a measurement is kept, for the log (`"Title": 100 → 200.4 BPM`).
+ * Read before the ops apply; a library below schema 13 has no tempo yet.
+ */
+const bpmChangeLines = (db: ParrotLibraryDb, ops: readonly ParrotLibraryOp[]): string[] => {
+  const known = db.prepare(SONG_FIELD_TABLES_SQL).all().length > 0;
+  const read = db.prepare(known ? "SELECT title, bpm, bpm_source AS source FROM tracks WHERE id = ?" : "SELECT title, NULL AS bpm, NULL AS source FROM tracks WHERE id = ?");
+  const shown = (bpm: number | null, source: string | null) => (source === null ? "no tempo" : bpm === null ? `no beat (${source})` : `${bpm} BPM (${source})`);
+  return ops.flatMap((op) => {
+    if (op.type !== "track_bpm.set") return [];
+    const before = read.get(op.payload.trackId) as { title: string; bpm: number | null; source: string | null } | undefined;
+    return [`[bpm]   "${before?.title ?? op.payload.trackId}": ${shown(before?.bpm ?? null, before?.source ?? null)} → ${shown(op.payload.bpm, op.payload.source)}`];
+  });
+};
+
+/**
+ * PAR-FIELD-02: keeps the tempo the renderer measured on this computer, as one publish through the same save chain as
+ * edits: for songs that had none, and for songs measured by an older detector (the renderer measures those again).
+ * Rebuilt against the published library, so a tempo typed by the user or read from the file's tags meanwhile wins.
  */
 const saveBpm = (measured: ParrotMeasuredBpm[]): Promise<ParrotLibraryResult> => {
   const run = async (): Promise<ParrotLibraryResult> => {
@@ -2252,13 +2300,17 @@ const saveBpm = (measured: ParrotMeasuredBpm[]): Promise<ParrotLibraryResult> =>
       }
       return ops;
     };
-    const ops = await libraryDbs.hold(opened, () => plan(opened));
+    const { ops, lines } = await libraryDbs.hold(opened, async () => {
+      const planned = await plan(opened);
+      return { ops: planned, lines: bpmChangeLines(opened, planned) };
+    });
     if (ops.length === 0) {
-      log(`[bpm] nothing to keep: the ${measured.length} song(s) are gone or already have a tempo`);
+      log(`[bpm] nothing to keep: the ${measured.length} song(s) are gone, have the user's or the tags' tempo, or measured the same`);
       return libraryResult();
     }
     const found = measured.filter((entry) => entry.bpm !== null).length;
     log(`[bpm] keeping the measured tempo of ${ops.length} song(s) (${found} with a beat, ${measured.length - found} without)`);
+    for (const line of lines) log(line);
     return publishLibraryChange("bpm", `${ops.length} song(s)`, opened, ops, plan, token, key);
   };
   return librarySaves.run(run);
@@ -2266,6 +2318,36 @@ const saveBpm = (measured: ParrotMeasuredBpm[]): Promise<ParrotLibraryResult> =>
 
 // Like loudness, an import holds the measured tempos and keeps them in one publish at its end.
 const bpmGate = createLoudnessGate<ParrotLibraryResult, ParrotMeasuredBpm>({ name: "bpm", save: saveBpm, heldResult: libraryResult, log });
+
+/**
+ * PAR-FIELD-02: records that the library's measured tempos come from tempo detector `version`, once the renderer
+ * measured again and kept every song an older detector measured. Refused while an import runs: the tempos it holds are
+ * not kept yet, and the renderer asks again after it.
+ */
+const keepBpmDetector = (version: unknown): Promise<ParrotLibraryResult> => {
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) return Promise.resolve({ ok: false, error: "invalid detector" });
+  if (bpmGate.paused()) {
+    log(`[bpm] detector v${version} waits: an import is running`);
+    return Promise.resolve({ ok: false, error: "import running" });
+  }
+  const run = async (): Promise<ParrotLibraryResult> => {
+    const token = store.token();
+    const key = store.libraryKey();
+    if (!token || !key) return { ok: false, error: "not signed in" };
+    if (!library) await loadLibrary();
+    if (!library) return { ok: false, error: "library not loaded" };
+    const opened = library.db;
+    const plan = async (db: ParrotLibraryDb) => {
+      const op = await planParrotBpmDetector(libraryQuery(db), version, { now: Date.now(), newId: randomUUID });
+      return op ? [op] : [];
+    };
+    const ops = await libraryDbs.hold(opened, () => plan(opened));
+    if (ops.length === 0) return libraryResult();
+    log(`[bpm] detector v${version}: every measured tempo of the library now comes from it`);
+    return publishLibraryChange("bpm", `detector v${version}`, opened, ops, plan, token, key);
+  };
+  return librarySaves.run(run);
+};
 
 /** How many results the edit dialog asks the lookup for at a time (PAR-META-18). */
 const EDIT_SUGGEST_LIMIT = 12;
@@ -3348,11 +3430,18 @@ const receivePaymentReturn = (paymentId: string, source: "second-instance" | "op
 /**
  * ACCT-SIGNIN-05: the browser came back from a Google, Apple or Microsoft sign-in. The outcome waits in the mailbox;
  * Parrot comes to the front and a window already there is nudged to pull it (a window created now pulls it when its
- * sign-in screen mounts). Before `ready` (Parrot started by the link) the window created at `ready` pulls it.
+ * sign-in screen mounts). Before `ready` (Parrot started by the link) the window created at `ready` pulls it. A code
+ * that came both ways (its drop taken just before the single-instance message) is handed over once.
  */
-const receiveProviderReturn = (outcome: ProviderReturn, source: "second-instance" | "open-url") => {
+let lastProviderReturnCode: string | null = null;
+const receiveProviderReturn = (outcome: ProviderReturn, source: "second-instance" | "open-url" | "drop") => {
+  providerReturnDropWatch.stop();
   const hasWindow = Boolean(mainWindow);
   log(`[provider-sign-in] return link received (${source}): ${JSON.stringify({ outcome: "code" in outcome ? "code" : outcome.error, hasWindow })}`);
+  if ("code" in outcome) {
+    if (outcome.code === lastProviderReturnCode) return log("[provider-sign-in] same code already received: ignored");
+    lastProviderReturnCode = outcome.code;
+  }
   providerReturns.put(outcome);
   if (!store) return;
   showMainWindow();
@@ -3495,6 +3584,7 @@ const registerIpc = () => {
         log(`[provider-sign-in] start refused: the API answered a non-https address (${provider})`);
         return { ok: false, failure: "unknown", retryAfterMinutes: 0 };
       }
+      if (process.platform !== "darwin") providerReturnDropWatch.arm();
       await shell.openExternal(url);
       log(`[provider-sign-in] ${provider} opened in the system browser`);
       return { ok: true };
@@ -3787,6 +3877,7 @@ const registerIpc = () => {
   ipcMain.handle(PARROT_IPC.saveBpm, (_event, measured: unknown) =>
     Array.isArray(measured) && measured.every(isMeasuredBpm) ? bpmGate.save(measured) : Promise.resolve<ParrotLibraryResult>({ ok: false, error: "invalid bpm" })
   );
+  ipcMain.handle(PARROT_IPC.keepBpmDetector, (_event, version: unknown) => keepBpmDetector(version));
   ipcMain.handle(PARROT_IPC.suggestEdit, (_event, query: unknown) => suggestEdit(query));
   ipcMain.handle(PARROT_IPC.suggestEditCover, (_event, coverId: unknown) => suggestEditCover(coverId));
   ipcMain.handle(PARROT_IPC.getGenreCatalog, () => genreCatalog());
@@ -3920,7 +4011,11 @@ app.on("second-instance", (_event, argv) => {
   // Badger started Parrot to answer it while this one runs: this one already answers on the local channel.
   if (isSiblingSignInLaunch(argv)) return log("[sibling] hidden start while Parrot runs: ignored");
   const link = parrotLinks.fromArgv(argv);
-  if (link?.kind === "provider-return") return receiveProviderReturn(link.outcome, "second-instance");
+  if (link?.kind === "provider-return") {
+    // Delivered here: its drop is not handed over a second time.
+    takeDroppedProviderReturn(providerReturnDrop);
+    return receiveProviderReturn(link.outcome, "second-instance");
+  }
   if (link?.kind === "payment-return") return receivePaymentReturn(link.paymentId, "second-instance");
   showMainWindow();
 });
