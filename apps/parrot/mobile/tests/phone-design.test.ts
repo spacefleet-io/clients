@@ -14,10 +14,8 @@ vi.mock("@react-native-async-storage/async-storage", () => ({ default: { getItem
 vi.mock("@space/mobile-shell/i18n", () => ({ addAppTranslations: () => undefined, changeLanguage: async () => undefined, initI18n: async () => undefined, isMobileUiLanguage: () => true }));
 vi.mock("@space/mobile-shell/i18n/deviceLanguage", () => ({ pickStartLanguage: () => "en", readDeviceLocale: () => "en" }));
 
-import { emptyHistory } from "@space/parrot-core";
+import { buildParrotPlaylists, emptyHistory, PARROT_LIKED_PLAYLIST_ID as LIKED_PLAYLIST_ID, withParrotLikedPlaylist } from "@space/parrot-core";
 import { historyStep } from "../src/lib/history";
-import { PARROT_LIKED_PLAYLIST_ID as LIKED_PLAYLIST_ID } from "@space/parrot-core";
-import { phonePlaylists } from "../src/lib/playlists";
 import { shellTree, PARROT_TRANSLATIONS } from "../src/lib/i18n";
 
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-PHONE-DESIGN-001] ${step}`, JSON.stringify(detail));
@@ -51,14 +49,14 @@ describe("Home's listening history on the phone", () => {
 describe("the playlists", () => {
   it("put Liked songs first, then the others by name, and show Liked songs even before any playlist exists", () => {
     const row = (id: string, name: string, createdAt = 1) => ({ id, name, createdAt, updatedAt: createdAt });
-    const ordered = phonePlaylists([row("p2", "road trip"), row(LIKED_PLAYLIST_ID, "Liked songs"), row("p1", "Evening")], [
+    const ordered = withParrotLikedPlaylist(buildParrotPlaylists([row("p2", "road trip"), row(LIKED_PLAYLIST_ID, "Liked songs"), row("p1", "Evening")], [
       { playlistId: LIKED_PLAYLIST_ID, trackId: "t1" },
       { playlistId: "p1", trackId: "t2" },
-    ]);
+    ]));
     log("playlists", ordered);
     expect(ordered.map((playlist) => playlist.id)).toEqual([LIKED_PLAYLIST_ID, "p1", "p2"]);
     expect(ordered[0]).toMatchObject({ trackIds: ["t1"], trackCount: 1 });
-    expect(phonePlaylists([], []).map((playlist) => playlist.id)).toEqual([LIKED_PLAYLIST_ID]);
+    expect(withParrotLikedPlaylist([]).map((playlist) => playlist.id)).toEqual([LIKED_PLAYLIST_ID]);
   });
 });
 

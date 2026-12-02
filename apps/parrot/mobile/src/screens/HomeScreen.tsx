@@ -4,7 +4,7 @@
 // "Recently played", "Recently added" and "Your artists" as rows that scroll sideways. What it picks is `homeJump`,
 // `homeView` and `homeRecentlyAdded` from @space/parrot-core, the same on every surface; the history and the last queue
 // are this phone's own.
-import React from "react";
+import React, { useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -66,6 +66,11 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
   const player = usePlayerState(1000);
   const now = nowPlayingOf(player);
   const skyScroll = useSkyScroll();
+  // Home's rows come from the library and the history only: worked out again when those change, never on the player's
+  // poll each second (a 100,000-song library would sort its artists and albums every second and freeze, PAR-PERF-01).
+  const rows = library.status === "ready" ? data.data : null;
+  const view = useMemo(() => homeView(history, rows?.albums ?? [], rows?.artists ?? [], rows?.songs ?? []), [history, rows]);
+  const added = useMemo(() => homeRecentlyAdded(rows?.albums ?? []), [rows]);
 
   if (library.status === "missing") return <EmptyLibrary />;
   if (library.status === "error") {
@@ -77,12 +82,10 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
   }
   // The empty library only once the albums of the library open now are read (UX-WAIT-04): the render where the library
   // turns ready still holds the answer of the run before (none), so `answered` decides, not `loading`.
-  const { albums, artists, songs } = (library.status === "ready" ? data.data : null) ?? { albums: [], artists: [], songs: [] };
+  const { albums, artists, songs } = rows ?? { albums: [], artists: [], songs: [] };
   const content = libraryContent({ itemCount: albums.length, settled: library.status === "ready" && data.answered });
   if (content === "loading") return <MobileLibraryLoading app="parrot" source={PARROT_MASCOT} label={t("parrot.library.loading")} />;
   if (content === "empty") return <EmptyLibrary />;
-  const view = homeView(history, albums, artists, songs);
-  const added = homeRecentlyAdded(albums);
   type Song = (typeof songs)[number];
   const playAlbum = (albumId: string, entry: HistoryAlbum | null) => {
     const start = homeAlbumStart(songs, albumId, entry, false);
