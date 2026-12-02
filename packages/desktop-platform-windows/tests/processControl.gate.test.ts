@@ -59,6 +59,19 @@ describe("windows process control as the playback gate's backend @bugfix @regres
     expect(calls).toEqual(["open:10", "setmask:1000", "setpriority:0x4000", "setmask:1111", "setpriority:0x20"]);
   });
 
+  it("throttle(n) = the n highest allowed cores; another n re-applies the mask, the same n is a no-op (INGS-LANE-04)", () => {
+    const { api, calls, mask, priority } = makeApi({ initialMask: 0b1111n });
+    const handle = createWindowsProcessControl({ loadApi: () => api }).open(10);
+    handle.throttle(3);
+    handle.throttle(3);
+    handle.throttle(1);
+    expect(mask()).toBe(0b1000n);
+    handle.unthrottle();
+    console.info("[windows-control:gate] n-core calls =", calls);
+    expect(calls).toEqual(["open:10", "setmask:1110", "setpriority:0x4000", "setmask:1000", "setmask:1111", "setpriority:0x20"]);
+    expect(priority()).toBe(0x20);
+  });
+
   it("a process that cannot be opened is an error the gate logs", () => {
     const { api } = makeApi();
     expect(() => createWindowsProcessControl({ loadApi: () => api }).open(666)).toThrow(/cannot open process 666/);

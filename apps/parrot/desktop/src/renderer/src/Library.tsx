@@ -20,6 +20,7 @@ import {
   sortParrotPageItems,
   sortParrotArtistSongs,
   sortParrotPageSongs,
+  withParrotLikedPlaylist,
   type ParrotSmartPlaylistSort,
   type ParrotSongsQuery,
   type ParrotSongMenuContext,
@@ -48,6 +49,7 @@ import {
   ParrotPageTabs,
   ParrotSongList,
   ParrotTileGrid,
+  ParrotWindowedTileGrid,
   type ParrotNameLinks,
 } from "@space/ui/parrot/library";
 import { ParrotNameLink } from "@space/ui/parrot";
@@ -663,14 +665,17 @@ export default function Library({ t, state, onState }: Props) {
   }, [library, openSmartSort]);
   const smartRun = useParrotSongsQueries(parrotSongsView(), "smart-playlists", tracks, smartContext, smartQueries);
   const smartLists = useMemo(() => new Map(smartRun.done?.keys.map((key, at) => [key, smartRun.done!.lists[at]!])), [smartRun.done]);
+  // PAR-PL-02 (#5510): Liked songs is listed first even before the first heart stores it, as on the phone.
   const playlists = useMemo(
     () =>
-      (library?.playlists ?? []).map((playlist) => {
-        const list = playlist.filters && smartLists.get(parrotSongsQueryKey({ kind: "smart", filters: playlist.filters }));
-        if (!list) return playlist;
-        const trackIds = list.map((song) => song.id);
-        return { ...playlist, trackIds, trackCount: trackIds.length };
-      }),
+      withParrotLikedPlaylist(
+        (library?.playlists ?? []).map((playlist) => {
+          const list = playlist.filters && smartLists.get(parrotSongsQueryKey({ kind: "smart", filters: playlist.filters }));
+          if (!list) return playlist;
+          const trackIds = list.map((song) => song.id);
+          return { ...playlist, trackIds, trackCount: trackIds.length };
+        })
+      ),
     [library, smartLists]
   );
   const smartFilterOptions = useParrotSongFilterOptions(tracks, genreIndex, songFields);
@@ -1017,7 +1022,8 @@ export default function Library({ t, state, onState }: Props) {
       />
     );
   };
-  const albumTiles = (list: typeof albums) => <ParrotTileGrid testId="library-albums">{list.map(albumTile)}</ParrotTileGrid>;
+  // PAR-PERF-01: only the rows of tiles on screen mount, so a library of thousands of albums opens without a freeze.
+  const albumTiles = (list: typeof albums) => <ParrotWindowedTileGrid testId="library-albums" items={list} tile={albumTile} />;
   const genreLabels: ParrotGenreLabels = {
     genres: t("library.genres"),
     other: t("genre.other"),
@@ -1095,8 +1101,11 @@ export default function Library({ t, state, onState }: Props) {
           ) : view === "albums" ? (
             albumTiles(shown.shownAlbums)
           ) : view === "artists" ? (
-            <ParrotTileGrid kind="artist" testId="library-artists">
-              {shown.shownArtists.map((artist) => (
+            <ParrotWindowedTileGrid
+              kind="artist"
+              testId="library-artists"
+              items={shown.shownArtists}
+              tile={(artist) => (
                 <ParrotArtistTile
                   key={artist.id}
                   id={artist.id}
@@ -1109,8 +1118,8 @@ export default function Library({ t, state, onState }: Props) {
                   fetching={artistFetching(artist)}
                   testId="library-artist"
                 />
-              ))}
-            </ParrotTileGrid>
+              )}
+            />
           ) : (
             <ParrotSongList
               tracks={shown.shownSongs}
@@ -1510,7 +1519,7 @@ export default function Library({ t, state, onState }: Props) {
     if (route.kind === "playlists") {
       return (
         <section data-testid="playlists-page">
-          {playlists.length === 0 && (
+          {playlists.length <= 1 && (
             <p className="mb-6 text-muted-foreground" data-testid="playlists-empty">
               {t("playlists.empty")}
             </p>

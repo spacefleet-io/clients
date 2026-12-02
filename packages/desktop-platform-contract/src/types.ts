@@ -166,13 +166,18 @@ export type MpvIpcLayer = {
 export type ProcessHandle = {
   suspend: () => void;
   resume: () => void;
-  /** Throttle (see `ProcessControlBackend.throttleKind`). Idempotent. */
-  throttle: () => void;
+  /**
+   * Throttle (see `ProcessControlBackend.throttleKind`). `cores` (default 1, INGS-LANE-02) is how many
+   * logical cores an `affinity` throttle leaves the process: the highest `cores` it may run on (all of
+   * them when it has fewer); INGS-LANE-04 passes `cores − 1` on a host with no hardware encoder.
+   * A `background-band` throttle ignores it. Idempotent for the same `cores`; another value re-applies.
+   */
+  throttle: (cores?: number) => void;
   /** Undo the throttle: the cores / scheduling band the process had when it was opened. */
   unthrottle: () => void;
   /** Re-apply the throttle to threads created since it was applied (Linux). */
   refresh?: () => void;
-  /** Number of logical cores the process may run on right now (conformance of a "one-core" throttle + diagnostics). */
+  /** Number of logical cores the process may run on right now (conformance of an "affinity" throttle + diagnostics). */
   allowedCpuCount?: () => number | null;
   /** Whether the process runs in the OS background band right now, read back from the OS (conformance of a "background-band" throttle); null when unreadable. */
   inBackgroundBand?: () => boolean | null;
@@ -182,12 +187,13 @@ export type ProcessHandle = {
 export type ProcessControlBackend = {
   name: string;
   /**
-   * What `throttle` does (INGS-LANE-02). `one-core`: the process may run on exactly one logical core
-   * (Linux affinity, Windows affinity mask; handles report `allowedCpuCount`). `background-band`: the
-   * process moves to the OS background scheduling band (macOS `PRIO_DARWIN_BG`: lowest priority,
-   * throttled I/O, efficiency cores), as macOS has no affinity API (handles report `inBackgroundBand`).
+   * What `throttle` does (INGS-LANE-02, INGS-LANE-04). `affinity`: the process may run on exactly
+   * `cores` logical cores (Linux affinity, Windows affinity mask; handles report `allowedCpuCount`).
+   * `background-band`: the process moves to the OS background scheduling band (macOS
+   * `PRIO_DARWIN_BG`: lowest priority, throttled I/O, efficiency cores), as macOS has no affinity API
+   * (handles report `inBackgroundBand`).
    */
-  throttleKind: "one-core" | "background-band";
+  throttleKind: "affinity" | "background-band";
   /** > 0: call `refresh` on every throttled child this often (ms). */
   reconcileMs: number;
   open: (pid: number) => ProcessHandle;
@@ -258,7 +264,7 @@ export type ProcessLayer = {
      */
     request: (pid: number) => boolean;
   };
-  /** Suspend / resume / one-core throttle of a running process (the playback gate backend). */
+  /** Suspend / resume / N-core throttle of a running process (the playback gate backend). */
   control: ProcessControlBackend;
   /** Kernel thread ids of `pid` when niceness is per thread (Linux); `[pid]` elsewhere. */
   listThreadIds: (pid: number) => number[];

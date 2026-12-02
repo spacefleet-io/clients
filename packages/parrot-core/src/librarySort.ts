@@ -11,7 +11,11 @@ export const DEFAULT_PARROT_ALBUM_SORT: ParrotAlbumSort = "recent";
 /** What the album orders read off an album. */
 export type ParrotSortableAlbum = { title: string; artistName: string; year: number | null; addedAt: number };
 
-const byText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
+/**
+ * Without case or accents, numbers inside by size. One collator made once: `localeCompare` with options builds one per
+ * call, and on the phone (Hermes) that made Home's album sort of a 100,000-song library freeze (PAR-PERF-01).
+ */
+const byText = new Intl.Collator(undefined, { sensitivity: "base", numeric: true }).compare;
 
 /**
  * A sorted copy of `albums`: "recent" newest added first (title breaks ties, as one import adds a whole folder at
