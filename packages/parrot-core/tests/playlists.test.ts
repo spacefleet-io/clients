@@ -20,6 +20,7 @@ import {
   parrotPlaylistEditOps,
   toggleLikeAllEdits,
   toggleLikeEdit,
+  withParrotLikedPlaylist,
   type ParrotPlaylist,
 } from "../src/playlists";
 
@@ -55,6 +56,20 @@ describe("playlists (shared)", () => {
       ["a", ["t2", "t1", "t2"], 3],
       ["b", [], 0],
     ]);
+  });
+
+  // @req PAR-PL-02
+  // @bugfix #5510: the computer's Playlists page had no Liked songs before the first like.
+  it("shows Liked songs first, empty, before the library has it, and keeps the stored one when it does", () => {
+    const shown = withParrotLikedPlaylist([playlist("a", "Gym", ["t1"])]);
+    console.log("[PARROT-CORE-PLAYLISTS-001] no Liked songs row", shown);
+    expect(shown.map((p) => [p.id, p.trackIds, p.trackCount])).toEqual([
+      [PARROT_LIKED_PLAYLIST_ID, [], 0],
+      ["a", ["t1"], 1],
+    ]);
+    expect(withParrotLikedPlaylist([]).map((p) => p.id)).toEqual([PARROT_LIKED_PLAYLIST_ID]);
+    const stored = [playlist(PARROT_LIKED_PLAYLIST_ID, "Liked songs", ["t3"]), playlist("a", "Gym", [])];
+    expect(withParrotLikedPlaylist(stored)).toBe(stored);
   });
 
   // @req PAR-PL-02

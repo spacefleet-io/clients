@@ -68,6 +68,7 @@ vi.mock("react-native", async () => {
     Text: host("Text"),
     TextInput: host("TextInput"),
     View: host("View"),
+    useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
   };
 });
 vi.mock("react-native-svg", () => ({ default: "Svg", Defs: "Defs", LinearGradient: "LinearGradient", Rect: "Rect", Stop: "Stop" }));

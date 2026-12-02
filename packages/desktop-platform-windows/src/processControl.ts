@@ -5,8 +5,8 @@ import { ACCESS_CONTROL, BELOW_NORMAL_PRIORITY_CLASS, loadWin32Api, type Handle,
  * Windows process control (the playback gate's backend), through `bun:ffi`:
  *  - suspend / resume = `NtSuspendProcess` / `NtResumeProcess` (every thread of
  *    the process; the kernel counts, so this layer keeps the handle idempotent);
- *  - throttle = affinity confined to ONE core (the highest the process may run
- *    on, as the Linux backend picks the last) plus a below-normal priority class;
+ *  - throttle(n) = affinity confined to the n highest cores the process may run
+ *    on (as the Linux backend picks the last ones; default one) plus a below-normal priority class;
  *    unthrottle gives back the affinity mask and priority the process had when it
  *    was opened. Threads created later inherit the process affinity, so there is
  *    nothing to `refresh`. A throttle that does not fully apply is undone, and an
@@ -17,10 +17,17 @@ import { ACCESS_CONTROL, BELOW_NORMAL_PRIORITY_CLASS, loadWin32Api, type Handle,
  * Needs `bun:ffi`: under Node / Electron `open` throws.
  */
 
-/** Index of the highest set bit of `mask`, or null when it is empty. */
-export const highestSetBit = (mask: bigint): number | null => {
-  if (mask <= 0n) return null;
-  return mask.toString(2).length - 1;
+/** `mask` with only its `count` highest set bits kept (all of them when it has fewer). */
+export const highestSetBits = (mask: bigint, count: number): bigint => {
+  let kept = 0n;
+  let left = Math.max(1, count);
+  for (let bit = BigInt(mask.toString(2).length - 1); bit >= 0n && left > 0; bit -= 1n) {
+    if (mask & (1n << bit)) {
+      kept |= 1n << bit;
+      left -= 1;
+    }
+  }
+  return kept;
 };
 
 /** Number of set bits of `mask`. */
@@ -44,7 +51,7 @@ export const createWindowsProcessControl = (overrides: Partial<WindowsProcessCon
   const loadApi = overrides.loadApi ?? loadWin32Api;
   return {
     name: "windows",
-    throttleKind: "one-core",
+    throttleKind: "affinity",
     reconcileMs: 0,
     open: (pid): ProcessHandle => {
       const api = loadApi();
@@ -58,7 +65,8 @@ export const createWindowsProcessControl = (overrides: Partial<WindowsProcessCon
         const original = api.getAffinity(handle);
         const originalPriority = api.getPriorityClass(handle);
         let suspended = false;
-        let throttled = false;
+        /** Cores the process is confined to, null while not throttled. */
+        let throttledCores: number | null = null;
 
         const live = (): Handle => {
           if (closed) throw new Error(`process control handle for ${pid} is closed`);
@@ -80,31 +88,32 @@ export const createWindowsProcessControl = (overrides: Partial<WindowsProcessCon
             if (status < 0) throw new Error(`NtResumeProcess(${pid}) failed: ${hex(status)}`);
             suspended = false;
           },
-          // `throttled` flips only once the whole throttle held: the gate counts a
+          // `throttledCores` is set only once the whole throttle held: the gate counts a
           // throwing throttle as "not throttled" and never unthrottles it, so a
-          // half-applied throttle is undone here.
-          throttle: () => {
+          // half-applied throttle is undone here. Re-throttling to another core count
+          // only moves the mask; a failure there leaves the previous count in force.
+          throttle: (cores = 1) => {
             const h = live();
-            if (throttled) return;
+            if (throttledCores === cores) return;
             if (!original) throw new Error(`cannot read the affinity of process ${pid}`);
-            const core = highestSetBit(original.process);
-            if (core === null) throw new Error(`process ${pid} has an empty affinity mask`);
-            if (!api.setAffinity(h, 1n << BigInt(core))) throw new Error(`SetProcessAffinityMask(${pid}) failed`);
-            if (originalPriority !== 0 && !api.setPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS)) {
+            const mask = highestSetBits(original.process, cores);
+            if (mask === 0n) throw new Error(`process ${pid} has an empty affinity mask`);
+            if (!api.setAffinity(h, mask)) throw new Error(`SetProcessAffinityMask(${pid}) failed`);
+            if (throttledCores === null && originalPriority !== 0 && !api.setPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS)) {
               api.setAffinity(h, original.process);
               throw new Error(`SetPriorityClass(${pid}) failed`);
             }
-            throttled = true;
+            throttledCores = cores;
           },
-          // `throttled` stays true while a restore fails, so the gate's retry runs again.
+          // `throttledCores` stays set while a restore fails, so the gate's retry runs again.
           unthrottle: () => {
             const h = live();
-            if (!throttled || !original) return;
+            if (throttledCores === null || !original) return;
             if (!api.setAffinity(h, original.process)) throw new Error(`SetProcessAffinityMask(${pid}) failed restoring the original cores`);
             if (originalPriority !== 0 && !api.setPriorityClass(h, originalPriority)) {
               throw new Error(`SetPriorityClass(${pid}) failed restoring the original priority`);
             }
-            throttled = false;
+            throttledCores = null;
           },
           allowedCpuCount: () => {
             const masks = api.getAffinity(live());

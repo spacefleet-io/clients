@@ -7,7 +7,8 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "r
 import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Search, X } from "lucide-react-native";
-import { searchFuzzyGroups, type FuzzyIndex } from "@space/shared/fuzzySearch";
+import { searchFuzzyGroups, searchFuzzyGroupsSlices, type FuzzyGroupHits, type FuzzyIndex } from "@space/shared/fuzzySearch";
+import { runInSlices, type SliceStats } from "@space/shared/slices";
 import type { PhoneSearchStrings } from "@space/shared/searchPaletteStrings";
 import { useKeyboardInset } from "../keyboard";
 import { useMobileShellTheme } from "../theme";
@@ -38,6 +39,12 @@ export const MOBILE_SEARCH_PER_GROUP = 5;
 export const MOBILE_SEARCH_GROUP_OPEN = 50;
 
 /**
+ * Up to this many items in all, a search runs at once. A longer library is searched in short slices (PAR-PERF-01), so
+ * the field and a tap answer while it looks through every item; the previous results stay until the new ones are in.
+ */
+export const MOBILE_SEARCH_AT_ONCE_MAX = 2000;
+
+/**
  * Opening the card raises the keyboard with the caret in the field (UX-PHONE-12). On Android the Modal is its own
  * window and `onShow` comes a moment before that window has input focus; a keyboard asked for then is refused
  * ("showSoftInput ... is not served") and React Native skips any later `focus()` because the field already counts as
@@ -50,6 +57,24 @@ export const MOBILE_SEARCH_KEYBOARD_FIRST_RETRY_MS = 100;
 export const MOBILE_SEARCH_KEYBOARD_RETRY_MS = 400;
 export const MOBILE_SEARCH_KEYBOARD_ASKS = 5;
 
+const NOTHING_FOUND = { query: "", found: [] };
+
+/** How many hits a group keeps: its best few, or more once `opened`. */
+const limitFor = (opened: string | null) => (id: string) => (id === opened ? MOBILE_SEARCH_GROUP_OPEN : MOBILE_SEARCH_PER_GROUP);
+
+// `ms` is the wait until the results show; a sliced search also says its whole work and its longest slice (the
+// longest the screen's thread was held).
+const logResults = (query: string, found: readonly FuzzyGroupHits<unknown>[], started: number, stats?: SliceStats) =>
+  console.info(
+    "search-overlay.results",
+    JSON.stringify({
+      length: query.length,
+      ms: Date.now() - started,
+      ...(stats ? { sliced: 1, work: Math.round(stats.workMs), longest: Math.round(stats.longestSliceMs), slices: stats.slices } : {}),
+      groups: found.map(({ id, total }) => ({ id, total })),
+    }),
+  );
+
 export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, describe, onSelect, loading = false }: MobileSearchOverlayProps<T>) => {
   const theme = useMobileShellTheme();
   const insets = useSafeAreaInsets();
@@ -57,6 +82,8 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
+  // A long library's results, with the query they answer; a newer query or group stops the search under way.
+  const [sliced, setSliced] = useState<{ query: string; found: FuzzyGroupHits<T>[] }>(NOTHING_FOUND);
   const input = useRef<TextInputInstance>(null);
   // Typing never waits for the search: React answers the field first and the results follow.
   const deferredQuery = useDeferredValue(query);
@@ -66,6 +93,7 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
     setQuery("");
     setOpened(null);
     setShown(false);
+    setSliced(NOTHING_FOUND);
   }, [visible]);
 
   useEffect(() => {
@@ -90,16 +118,26 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
     return () => clearTimeout(timer);
   }, [shown]);
 
-  const results = useMemo(() => {
-    if (!visible || deferredQuery.trim() === "") return [];
+  const size = useMemo(() => groups.reduce((count, { index }) => count + index.size, 0), [groups]);
+  const sliceSearch = size > MOBILE_SEARCH_AT_ONCE_MAX;
+  const searching = visible && deferredQuery.trim() !== "";
+  const atOnce = useMemo(() => {
+    if (sliceSearch || !searching) return [];
     const started = Date.now();
-    const found = searchFuzzyGroups(groups, deferredQuery, (id) => (id === opened ? MOBILE_SEARCH_GROUP_OPEN : MOBILE_SEARCH_PER_GROUP));
-    console.info(
-      "search-overlay.results",
-      JSON.stringify({ length: deferredQuery.length, ms: Date.now() - started, groups: found.map(({ id, total }) => ({ id, total })) }),
-    );
+    const found = searchFuzzyGroups(groups, deferredQuery, limitFor(opened));
+    logResults(deferredQuery, found, started);
     return found;
-  }, [deferredQuery, groups, opened, visible]);
+  }, [deferredQuery, groups, opened, searching, sliceSearch]);
+  useEffect(() => {
+    if (!sliceSearch || !searching) return undefined;
+    const started = Date.now();
+    return runInSlices(searchFuzzyGroupsSlices(groups, deferredQuery, limitFor(opened)), (found, stats) => {
+      logResults(deferredQuery, found, started, stats);
+      setSliced({ query: deferredQuery, found });
+    });
+  }, [deferredQuery, groups, opened, searching, sliceSearch]);
+  const results = !searching ? [] : sliceSearch ? sliced.found : atOnce;
+  const resultsFor = sliceSearch ? sliced.query : deferredQuery;
 
   const close = () => {
     console.info("search-overlay.close", JSON.stringify({ length: query.length }));
@@ -117,7 +155,7 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
   };
 
   const trimmed = query.trim();
-  const message = trimmed === "" ? strings.hint : loading && groups.length === 0 ? null : results.length === 0 && deferredQuery === query ? strings.empty : null;
+  const message = trimmed === "" ? strings.hint : loading && groups.length === 0 ? null : results.length === 0 && resultsFor === query ? strings.empty : null;
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={close} onShow={() => setShown(true)}>

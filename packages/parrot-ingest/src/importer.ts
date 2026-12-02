@@ -453,8 +453,6 @@ export const buildParrotTrackOps = (input: {
     )
   );
   if (info.lyrics) ops.push(parrotFileLyricsOp(ids.trackId, info.lyrics, now, meta()));
-  // PAR-FIELD-02: a tempo in the file's tags is kept, over a measured one (never over the user's).
-  if (info.bpm) ops.push(createParrotOp("track_bpm.set", { trackId: ids.trackId, bpm: info.bpm, source: "tags" }, meta()));
   return ops;
 };
 

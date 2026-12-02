@@ -5,6 +5,7 @@
 // library written by an older app (one genre per text, ";" already read as a separator) reads the same. The text is
 // tidied again on every read, so old raw tags group like new ones.
 import type { MusicGenre, MusicGenres } from "@space/shared/api";
+import { allAtOnce, SLICE, sortSlices, type Slices } from "@space/shared/slices";
 
 /** An album or song holds at most this many genres; past it, the first ones in the file's order are kept. */
 export const PARROT_GENRE_MAX = 3;
@@ -215,12 +216,13 @@ export const PARROT_GENRE_COLLAGE = 4;
 /**
  * The Genres tab over the library (PAR-LIB-07): each held genre sits under every parent the catalog gives it, up to a
  * family, or under Other when a chain reaches none; a page holds its own music and that of every genre under it.
+ * In slices (PAR-PERF-01), so a phone's search builds it over a long library without holding the screen's thread.
  */
-export const buildParrotGenreLibrary = (
+export function* parrotGenreLibrarySlices(
   albums: readonly ParrotGenreAlbumFacts[],
   songs: readonly ParrotGenreSongFacts[],
   index?: ParrotGenreIndex | null
-): ParrotGenreLibrary => {
+): Slices<ParrotGenreLibrary> {
   const parents = (id: string): readonly string[] => (id.startsWith("?") ? [PARROT_GENRE_OTHER] : (index?.parents.get(id) ?? []));
   /** A genre with no parent that is not a family hangs under Other. */
   const up = (id: string): readonly string[] => {
@@ -244,30 +246,60 @@ export const buildParrotGenreLibrary = (
     return seen;
   };
   const names = new Map<string, string>();
-  const nodes = new Map<string, { albums: Set<string>; songs: Set<string> }>();
+  // A node's songs are a list, not a set: a set of 100,000 grows by copying itself whole, holding a phone's thread
+  // 50 ms and more in one go (PAR-PERF-01). Songs come one by one, so `lastSong` keeps a song reached twice (by two of
+  // its genres) from being listed twice.
+  const nodes = new Map<string, { albums: Set<string>; songs: string[]; lastSong: number }>();
   const node = (id: string) => {
     let one = nodes.get(id);
-    if (!one) nodes.set(id, (one = { albums: new Set(), songs: new Set() }));
+    if (!one) nodes.set(id, (one = { albums: new Set(), songs: [], lastSong: -1 }));
     return one;
   };
-  const genresOf = (text: string | null | undefined) =>
-    tidyParrotGenres(text, index).map((shown) => {
+  // A library repeats a few genre texts over and over, so each distinct text is tidied once (PAR-PERF-01).
+  const textGenres = new Map<string, string[]>();
+  const genresOf = (text: string | null | undefined): string[] => {
+    const key = text ?? "";
+    const found = textGenres.get(key);
+    if (found) return found;
+    const ids = tidyParrotGenres(text, index).map((shown) => {
       const id = parrotGenreId(shown, index);
       if (!names.has(id)) names.set(id, shown);
       return id;
     });
-  for (const album of albums) for (const id of genresOf(album.genre)) for (const at of closure(id)) node(at).albums.add(album.id);
-  for (const song of songs)
+    textGenres.set(key, ids);
+    return ids;
+  };
+  let done = 0;
+  for (const album of albums) {
+    for (const id of genresOf(album.genre)) for (const at of closure(id)) node(at).albums.add(album.id);
+    if (++done % SLICE === 0) yield;
+  }
+  for (let at = 0; at < songs.length; at++) {
+    const song = songs[at]!;
     for (const id of genresOf(song.genre))
-      for (const at of closure(id)) {
-        node(at).songs.add(song.id);
+      for (const genre of closure(id)) {
+        const one = node(genre);
+        if (one.lastSong !== at) {
+          one.lastSong = at;
+          one.songs.push(song.id);
+        }
         // A song's album is on its page too (an album whose songs carry their own genres).
-        node(at).albums.add(song.albumId);
+        one.albums.add(song.albumId);
       }
+    if (++done % SLICE === 0) yield;
+  }
 
-  const albumOrder = new Map(albums.map((album, i) => [album.id, i]));
-  const covered = new Set(albums.filter((album) => album.coverObjectKey).map((album) => album.id));
-  const ordered = (ids: Set<string>) => [...ids].sort((a, b) => (albumOrder.get(a) ?? Infinity) - (albumOrder.get(b) ?? Infinity));
+  // The album order and the covered albums, read in slices too: on a phone 10,000 albums held the thread 70 ms at once.
+  const albumOrder = new Map<string, number>();
+  const covered = new Set<string>();
+  for (let i = 0; i < albums.length; i++) {
+    const album = albums[i]!;
+    albumOrder.set(album.id, i);
+    if (album.coverObjectKey) covered.add(album.id);
+    if (i % SLICE === SLICE - 1) yield;
+  }
+  const byAlbumOrder = (a: string, b: string) => (albumOrder.get(a) ?? Infinity) - (albumOrder.get(b) ?? Infinity);
+  const ordered = (ids: Set<string>) => [...ids].sort(byAlbumOrder);
   const nameOf = (id: string): string | null => (id === PARROT_GENRE_OTHER ? null : (names.get(id) ?? (id.startsWith("?") ? id.slice(1) : parrotGenreLabel(id))));
   const nodeOf = (id: string): ParrotGenreNode | null => {
     const one = nodes.get(id);
@@ -280,10 +312,17 @@ export const buildParrotGenreLibrary = (
   };
   const byName = (a: ParrotGenreNode, b: ParrotGenreNode) => byText(a.name ?? "", b.name ?? "");
 
-  const tiles: ParrotGenreTile[] = [...PARROT_GENRE_FAMILIES, PARROT_GENRE_OTHER].flatMap((id) => {
-    const one = nodeOf(id);
-    return one ? [{ ...one, coverAlbumIds: one.albumIds.filter((album) => covered.has(album)).slice(0, PARROT_GENRE_COLLAGE) }] : [];
-  });
+  const tiles: ParrotGenreTile[] = [];
+  for (const id of [...PARROT_GENRE_FAMILIES, PARROT_GENRE_OTHER]) {
+    const one = nodes.get(id);
+    if (!one) continue;
+    const heldAlbums: string[] = [];
+    for (const album of one.albums) if (heldAlbums.push(album) % SLICE === 0) yield;
+    const albumIds = yield* sortSlices(heldAlbums, byAlbumOrder);
+    const coverAlbumIds: string[] = [];
+    for (const album of albumIds) if (covered.has(album) && coverAlbumIds.push(album) === PARROT_GENRE_COLLAGE) break;
+    tiles.push({ id, name: nameOf(id), albumIds, songIds: one.songs, coverAlbumIds });
+  }
 
   const page = (path: readonly string[]): ParrotGenrePage | null => {
     if (path.length === 0 || (!FAMILY_SET.has(path[0]!) && path[0] !== PARROT_GENRE_OTHER)) return null;
@@ -314,16 +353,25 @@ export const buildParrotGenreLibrary = (
     return paths.sort((a, b) => a.length - b.length || byText(text(a), text(b)))[0] ?? [id];
   };
 
-  const genres: ParrotGenreFound[] = [...nodes.keys()]
-    .filter((id) => id !== PARROT_GENRE_OTHER)
-    .map((id) => {
-      const one = nodes.get(id)!;
-      return { id, name: nameOf(id)!, path: firstPath(id), albumCount: one.albums.size, songCount: one.songs.size };
-    })
-    .sort((a, b) => byText(a.name, b.name));
+  const found: ParrotGenreFound[] = [];
+  for (const [id, one] of nodes) {
+    if (id === PARROT_GENRE_OTHER) continue;
+    found.push({ id, name: nameOf(id)!, path: firstPath(id), albumCount: one.albums.size, songCount: one.songs.length });
+    if (found.length % GENRE_PATHS_SLICE === 0) yield;
+  }
+  const genres = yield* sortSlices(found, (a, b) => byText(a.name, b.name));
 
   return { tiles, page, genres };
-};
+}
+
+/** A genre's first path walks its parents: a few dozen of them make one slice. */
+const GENRE_PATHS_SLICE = 32;
+
+export const buildParrotGenreLibrary = (
+  albums: readonly ParrotGenreAlbumFacts[],
+  songs: readonly ParrotGenreSongFacts[],
+  index?: ParrotGenreIndex | null
+): ParrotGenreLibrary => allAtOnce(parrotGenreLibrarySlices(albums, songs, index));
 
 /** The genre list a device keeps between launches, with when it fetched it. */
 export type ParrotGenreCatalogCache = { fetchedAt: number; catalog: MusicGenres };

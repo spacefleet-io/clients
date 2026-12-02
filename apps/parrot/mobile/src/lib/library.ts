@@ -35,6 +35,7 @@ import {
   PARROT_LIKED_PLAYLIST_ID,
   PLAYLIST_FILTER_TABLES_SQL,
   PLAYLIST_FILTERS_SQL,
+  withParrotLikedPlaylist,
   withParrotSmartPlaylistSongs,
   withParrotSongFields,
   type ParrotLibraryFilters,
@@ -97,7 +98,7 @@ import {
   type ParrotTag,
   type ParrotTagRow,
 } from "@space/parrot-core";
-import { isLikedPlaylist, phonePlaylists, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
+import { isLikedPlaylist, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
 import { phoneGenreIndex } from "./genreIndex";
 import {
   ALBUM_COVERS_SQL,
@@ -379,8 +380,10 @@ const songsToMatch = async (likedSongIds: ReadonlySet<string>) => {
  * up to date holds the songs its filters keep now, worked out on this phone (PAR-PL-07).
  */
 export const listPlaylists = async (): Promise<ParrotPlaylist[]> => {
-  if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return phonePlaylists([], []);
-  const playlists = phonePlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL), await playlistFilterRows());
+  if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return withParrotLikedPlaylist([]);
+  const playlists = withParrotLikedPlaylist(
+    buildParrotPlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL), await playlistFilterRows())
+  );
   if (!playlists.some(isSmartPlaylist)) return playlists;
   const { songs, context } = await songsToMatch(new Set(playlists.find((playlist) => isLikedPlaylist(playlist.id))?.trackIds ?? []));
   return withParrotSmartPlaylistSongs(playlists, songs, context);

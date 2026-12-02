@@ -57,6 +57,7 @@ import { PageBackButton, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
 import { ParrotSky } from "./sky";
 import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
+import { LONG_LIST_WINDOW } from "./listLayout";
 
 const COVER = 220;
 
@@ -150,6 +151,9 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
     <FlatList
       contentContainerStyle={{ padding: spacing.lg, paddingTop: top, gap: spacing.xs }}
       data={rows}
+      // The long lists' drawing limits (PAR-PERF-01). Rows here differ in height (a song by the album's artist takes one
+      // line, a missing song its own look) and albums are short, so the rows keep their own heights.
+      {...LONG_LIST_WINDOW}
       keyExtractor={(row) => (row.kind === "owned" ? row.track.id : `missing:${row.listed.disc}:${row.listed.number}`)}
       ListHeaderComponent={
         <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
