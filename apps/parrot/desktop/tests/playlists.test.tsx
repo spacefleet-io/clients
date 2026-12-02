@@ -159,7 +159,7 @@ describe("Parrot desktop playlists", () => {
     expect(q("playlists-page")).toHaveLength(1);
     expect(q("playlists-heading")).toHaveLength(0);
     console.log(SUITE, "tiles", tileNames());
-    expect(tileNames()).toEqual(["Gym"]);
+    expect(tileNames()).toEqual(["Liked songs", "Gym"]);
 
     await click(q("playlist-new")[0]);
     await submitName("Road trip");
@@ -184,7 +184,7 @@ describe("Parrot desktop playlists", () => {
     expect(saved.at(-1)).toEqual([{ kind: "add", id: "pl-gym", trackIds: ["t2"] }]);
 
     await click(q("playlists-tab")[0]);
-    await click(q("library-playlist")[0]);
+    await click(tile("Gym"));
     console.log(SUITE, "Gym", titles("playlist-tracks"));
     expect(titles("playlist-tracks").map((row) => row.includes("Gale") || row.includes("Lantern"))).toEqual([true, true]);
     expect(titles("playlist-tracks")[1]).toContain("Lantern");
@@ -204,7 +204,7 @@ describe("Parrot desktop playlists", () => {
     await click(q("playlist-confirm")[0]);
     expect(saved.at(-1)).toEqual([{ kind: "delete", id: "pl-gym" }]);
     expect(q("playlists-page")).toHaveLength(1);
-    expect(tileNames()).toEqual([]);
+    expect(tileNames()).toEqual(["Liked songs"]);
   });
 
   // @req PAR-PL-02
@@ -218,7 +218,51 @@ describe("Parrot desktop playlists", () => {
     // The Songs list opens by title (PAR-LIB-06), so its first row is Gale (t3).
     expect(saved.at(-1)![0]).toMatchObject({ kind: "create", name: "Calm", trackIds: ["t3"] });
     await click(q("playlists-tab")[0]);
-    expect(tileNames()).toEqual(["Calm", "Gym"]);
+    expect(tileNames()).toEqual(["Liked songs", "Calm", "Gym"]);
+  });
+
+  // @req PAR-PL-02
+  // @bugfix #5510: Chris 2026-12-02 (chat): "it's not in the playlists page, that's where I looked for it".
+  it("Liked songs is first on the Playlists page before any like, opens empty, and takes a song from the picker", async () => {
+    // The library has no Liked songs row: it is only stored on the first like.
+    expect(server.playlists.some((p) => p.id === PARROT_LIKED_PLAYLIST_ID)).toBe(false);
+    await mount();
+    await click(q("playlists-tab")[0]);
+    console.log(SUITE, "tiles before any like", tileNames());
+    expect(tileNames()).toEqual(["Liked songs", "Gym"]);
+    expect(q("library-playlist")[0]!.dataset.liked).toBe("true");
+    // Liked songs and Gym: no "how to make one" hint.
+    expect(q("playlists-empty")).toHaveLength(0);
+
+    await click(q("library-playlist")[0]);
+    expect(q("playlist-title")[0]!.textContent).toBe("Liked songs");
+    expect(q("playlist-empty")[0]!.textContent).toContain("No songs here yet");
+    expect(q("playlist-rename")).toHaveLength(0);
+    expect(q("playlist-delete")).toHaveLength(0);
+
+    // "Add to playlist" lists Liked songs first and fills it although the library has no row for it yet.
+    await click(q("library-tab")[0]);
+    await click(q("library-album")[0]);
+    await pick(1, "add-to-playlist");
+    const choices = q("add-to-playlist-choice").map((row) => row.dataset.playlistId);
+    console.log(SUITE, "picker", choices);
+    expect(choices).toEqual([PARROT_LIKED_PLAYLIST_ID, "pl-gym"]);
+    await click(q("add-to-playlist-choice")[0]);
+    expect(saved.at(-1)).toEqual([{ kind: "add", id: PARROT_LIKED_PLAYLIST_ID, trackIds: ["t2"] }]);
+    expect(server.playlists.find((p) => p.id === PARROT_LIKED_PLAYLIST_ID)?.trackIds).toEqual(["t2"]);
+    await click(q("playlists-tab")[0]);
+    expect(tileNames()).toEqual(["Liked songs", "Gym"]);
+    await click(q("library-playlist")[0]);
+    expect(titles("playlist-tracks")[0]).toContain("Lantern");
+  });
+
+  // @req PAR-PL-02
+  it("with no playlist but Liked songs the Playlists page shows Liked songs and says how to make one", async () => {
+    server = baseLibrary([]);
+    await mount();
+    await click(q("playlists-tab")[0]);
+    expect(tileNames()).toEqual(["Liked songs"]);
+    expect(q("playlists-empty")[0]!.textContent).toContain("No playlists yet");
   });
 
   // @req PAR-PL-04
@@ -268,7 +312,7 @@ describe("Parrot desktop playlists", () => {
     await mount();
     failSaves = true;
     await click(q("playlists-tab")[0]);
-    await click(q("library-playlist")[0]);
+    await click(tile("Gym"));
     await pick(0, "remove-from-playlist");
     console.log(SUITE, "after failed save", titles("playlist-tracks"));
     expect(titles("playlist-tracks")).toHaveLength(1);
@@ -283,7 +327,7 @@ describe("Parrot desktop playlists", () => {
     await mount();
     await click(q("playlists-tab")[0]);
     console.log(SUITE, "tiles", tileNames(), "mode", q("playlists-mode")[0]?.dataset.mode);
-    expect(tileNames()).toEqual(["Gym", "Quiet", "Road trip"]);
+    expect(tileNames()).toEqual(["Liked songs", "Gym", "Quiet", "Road trip"]);
     // No tags yet: no tags line, no stamps.
     expect(q("tag-chip-line")).toHaveLength(0);
 
@@ -313,13 +357,13 @@ describe("Parrot desktop playlists", () => {
     await click(q("playlists-tab")[0]);
     const stamps = q("library-playlist").map((tile) => [tile.querySelector("p")?.textContent, tile.querySelector('[data-testid="library-playlist-tags"]')?.textContent ?? ""]);
     console.log(SUITE, "stamps", JSON.stringify(stamps));
-    expect(stamps).toEqual([["Gym", "Workout"], ["Quiet", ""], ["Road trip", "Workout"]]);
+    expect(stamps).toEqual([["Liked songs", ""], ["Gym", "Workout"], ["Quiet", ""], ["Road trip", "Workout"]]);
     await click(q("tag-chip").find((chip) => chip.dataset.tagId === tagId));
     console.log(SUITE, "filtered", tileNames());
     expect(tileNames()).toEqual(["Gym", "Road trip"]);
     expect(saved.at(-1)).toEqual([{ kind: "useTag", tagIds: [tagId] }]);
     await click(q("tag-chip").find((chip) => chip.dataset.tagId === tagId));
-    expect(tileNames()).toEqual(["Gym", "Quiet", "Road trip"]);
+    expect(tileNames()).toEqual(["Liked songs", "Gym", "Quiet", "Road trip"]);
 
     // By tag: one tile, its count, ▶ plays Gym then Road trip, each song once.
     await click(q("playlists-mode-by-tag")[0]);
@@ -362,6 +406,6 @@ describe("Parrot desktop playlists", () => {
     expect(saved.at(-1)).toEqual([{ kind: "deleteTag", tagId }]);
     expect(server.tags).toEqual([]);
     expect(q("tag-chip-line")).toHaveLength(0);
-    expect(tileNames()).toEqual(["Gym", "Quiet", "Road trip"]);
+    expect(tileNames()).toEqual(["Liked songs", "Gym", "Quiet", "Road trip"]);
   });
 });

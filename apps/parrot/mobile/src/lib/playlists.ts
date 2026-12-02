@@ -1,15 +1,7 @@
-// The library's playlists on the phone (Playlists tab and chip), read with the shared `@space/parrot-core` playlist
-// helpers from the snapshot's `playlists` and `playlist_tracks` tables when the library has them, else none. Edits
-// (heart, new, add, remove, rename, delete) go through state/playlistEditor and lib/saveEdits, which publish them.
-import {
-  buildParrotPlaylists,
-  isLikedPlaylist,
-  PARROT_LIKED_PLAYLIST_ID,
-  type ParrotPlaylist,
-  type ParrotPlaylistFiltersRow,
-  type ParrotPlaylistRow,
-  type ParrotPlaylistTrackRow,
-} from "@space/parrot-core";
+// The library's playlists on the phone (Playlists tab and chip): the SQL that reads the snapshot's `playlists` and
+// `playlist_tracks` tables; lib/library lists them with the shared `@space/parrot-core` helpers (Liked songs always
+// first). Edits (heart, new, add, remove, rename, delete) go through state/playlistEditor and lib/saveEdits.
+import { isLikedPlaylist } from "@space/parrot-core";
 
 export { isLikedPlaylist };
 
@@ -23,17 +15,3 @@ export const PLAYLIST_SONGS_SQL = `SELECT t.id AS id, t.album_id AS albumId, t.d
   LEFT JOIN artists ar ON ar.id = t.artist_id LEFT JOIN albums al ON al.id = t.album_id
  WHERE pt.playlist_id = ?
  ORDER BY pt.position`;
-
-/**
- * The shared order (Liked songs first, then by name), with "Liked songs" always shown, even before the library has
- * it, so the phone always has the Liked songs row of the design.
- */
-export const phonePlaylists = (
-  rows: readonly ParrotPlaylistRow[],
-  trackRows: readonly ParrotPlaylistTrackRow[],
-  filterRows: readonly ParrotPlaylistFiltersRow[] = []
-): ParrotPlaylist[] => {
-  const playlists = buildParrotPlaylists(rows, trackRows, filterRows);
-  if (playlists.some((playlist) => isLikedPlaylist(playlist.id))) return playlists;
-  return [{ id: PARROT_LIKED_PLAYLIST_ID, name: "", createdAt: 0, updatedAt: 0, trackIds: [], trackCount: 0 }, ...playlists];
-};

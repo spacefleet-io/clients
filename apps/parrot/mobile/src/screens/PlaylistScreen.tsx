@@ -8,7 +8,7 @@
 // its songs out on every read (newest added first, or the sort picked here, not saved), offers no Remove on a song and
 // offers "Change filters" and "Sort" in its "…".
 import React, { useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, View } from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { ArrowUpDown, Ellipsis, ListFilter, Pencil, Trash2 } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
@@ -39,6 +39,7 @@ import { LibraryFilterSheet, libraryFilterOptions } from "./LibraryFilterSheet";
 import { PageBackButton, usePageTop } from "./pageBack";
 import { ParrotSky } from "./sky";
 import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
+import { fixedRowHeight, useFixedRowLayout } from "./listLayout";
 import type { RootStack } from "./routes";
 
 export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<RootStack, "Playlist">) => {
@@ -61,6 +62,10 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
   const skyScroll = useSkyScroll();
   // The title row brings its own top padding.
   const top = usePageTop() - spacing.md;
+  // A playlist can hold the whole library: one height for every row lets the list draw only those near the screen (PAR-PERF-01).
+  const { fontScale } = useWindowDimensions();
+  const rowHeight = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });
+  const { list: rows, onHeaderLayout } = useFixedRowLayout({ rowHeight, paddingTop: top });
   const liked = isLikedPlaylist(playlistId);
   // PAR-LIB-08: a playlist's own songs in the order picked in its Sort sheet; each keeps its place in the playlist, which
   // a song's Remove names. A playlist that keeps filters is sorted as its songs are worked out.
@@ -104,9 +109,10 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
         contentContainerStyle={[styles.list, { paddingTop: top }]}
         data={list}
         keyExtractor={(song, index) => `${song.id}:${index}`}
+        {...rows}
         {...skyScroll}
         ListHeaderComponent={
-          <>
+          <View onLayout={onHeaderLayout} style={styles.header}>
             <PageTitle
               title={liked ? t("shell.playlists.liked") : name}
               actions={
@@ -126,7 +132,7 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
             ) : null}
             <PlaylistTagChips playlist={{ id: playlistId, name: liked ? t("shell.playlists.liked") : name }} />
             {error ? <ErrorText>{error}</ErrorText> : null}
-          </>
+          </View>
         }
         ListEmptyComponent={
           songs.loading ? (
@@ -137,6 +143,7 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
         }
         renderItem={guardRenderItem("song-row", ({ item, index }) => (
           <SongListRow
+            height={rowHeight}
             lead={<ParrotArt seed={item.albumId} coverKey={parrotCoverThumbKey(item)} size={40} radius={6} />}
             title={item.title}
             names={songRowNames(item, navigation)}
@@ -239,4 +246,5 @@ const SmartPlaylistSheets = ({
   );
 };
 
-const styles = StyleSheet.create({ list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.xs } });
+// No `gap`: rows sit apart by the long list's separator (listLayout.tsx).
+const styles = StyleSheet.create({ list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl }, header: { paddingBottom: spacing.xs } });
