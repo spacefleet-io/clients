@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   index: null as unknown,
   navigations: [] as [string, ...unknown[]][],
   plays: [] as { ids: string[]; at: number; options?: unknown }[],
+  fontScale: 1,
 }));
 
 vi.mock("react", async () => {
@@ -42,6 +43,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {} },
   Text: "Text",
   View: "View",
+  useWindowDimensions: () => ({ width: 400, height: 800, scale: 3, fontScale: state.fontScale }),
 }));
 vi.mock("lucide-react-native", () => Object.fromEntries(["ChevronRight", "Play", "Shuffle", "Shapes", "Tags"].map((name) => [name, `Icon:${name}`])));
 const navigation = vi.hoisted(() => {
@@ -80,6 +82,8 @@ vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", us
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky" }));
 
 import { buildParrotGenreIndex, buildParrotGenreLibrary } from "@space/parrot-core";
+import { fixedRowHeight, LONG_LIST_WINDOW } from "../src/screens/listLayout";
+import { spacing } from "../src/theme";
 import { GenreCollage, GenresView } from "../src/screens/genres";
 import { GenreScreen } from "../src/screens/GenreScreen";
 import { buildParrotSearchGroups } from "../src/lib/phoneSearch";
@@ -135,6 +139,7 @@ beforeEach(() => {
   state.index = INDEX;
   state.navigations = [];
   state.plays = [];
+  state.fontScale = 1;
   state.answers = [answer(ALBUMS), answer(SONGS)];
 });
 
@@ -239,6 +244,24 @@ describe("a genre's page", () => {
     log("two parents", { pop, rock });
     expect(pop).toEqual(["Pop rock"]);
     expect(rock).toEqual(["Pop rock"]);
+  });
+
+  it("@req PAR-PERF-01[parrot] a genre's long song list knows every row's height, sized for the text, and draws a window of it", () => {
+    for (const fontScale of [1, 2]) {
+      state.asked = 0;
+      state.fontScale = fontScale;
+      const list = all(open(["electronic"]), (el) => el.props?.testID === "genre-page")[0]!;
+      const row = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });
+      const drawn = (list.props.renderItem as (info: { item: unknown; index: number }) => Element)({ item: (list.props.data as unknown[])[0], index: 0 });
+      const getItemLayout = list.props.getItemLayout as ((data: unknown, index: number) => { length: number; offset: number; index: number }) | undefined;
+      log("genre list", { fontScale, row, height: drawn.props.height, window: [list.props.initialNumToRender, list.props.maxToRenderPerBatch, list.props.windowSize], layout: getItemLayout?.(list.props.data, 3) });
+      expect([list.props.initialNumToRender, list.props.maxToRenderPerBatch, list.props.windowSize]).toEqual([LONG_LIST_WINDOW.initialNumToRender, LONG_LIST_WINDOW.maxToRenderPerBatch, LONG_LIST_WINDOW.windowSize]);
+      expect(list.props.ItemSeparatorComponent).toBeDefined();
+      expect(JSON.stringify(list.props.contentContainerStyle)).not.toContain('"gap"');
+      // The page top is 0 here and the header not yet measured: row 3 sits three rows and gaps down.
+      expect(getItemLayout?.(list.props.data, 3)).toEqual({ length: row + spacing.xs, offset: 3 * (row + spacing.xs), index: 3 });
+      expect(drawn.props.height).toBe(row);
+    }
   });
 
   it("@req PAR-LIB-07[parrot] a path that leads nowhere any more goes back", () => {

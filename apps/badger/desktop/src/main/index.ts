@@ -553,6 +553,11 @@ const uploadPlaybackPolicy = createUploadPlaybackPolicy({
   mode: "full",
   log: (line) => logger.info(line),
 });
+// #5775 INGS-LANE-04: any input reaching an app page (keys, clicks, wheel, mouse moves) marks the user active, so a
+// computer with no hardware encoder freezes its software transcodes while the user works in the app.
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("input-event", () => uploadPlaybackPolicy.noteUserInput());
+});
 const armUploadPlaybackPolicy = () => {
   void deviceSettings
     .getUploadsDuringPlayback()

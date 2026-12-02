@@ -21,6 +21,7 @@ import {
   syntheticYuvInput,
   writeSyntheticYuv,
 } from "@space/media-deps";
+import { getEffectiveCpuCount } from "../src/hostCpu";
 import { createFfmpegTask, encodePlaybackGate, runFfmpeg } from "../src/index";
 
 const linux = process.platform === "linux";
@@ -436,4 +437,59 @@ describe.skipIf(!linux || !ffmpegAvailable)("playback gate with a real ffmpeg (L
     });
     await expect(run).rejects.toThrow(/timed out after 600ms/);
   }, 30_000);
+
+  it("software-only host (#5775): one software transcode at a time, one core left free, frozen while the user is active", async () => {
+    encodePlaybackGate.setHostEncoder({ hardware: false }, { reason: "test" });
+    const pids: Array<number | undefined> = [undefined, undefined];
+    const start = (i: number) =>
+      createFfmpegTask([...clip(360, 25, 120), "-c:v", "libx264", "-preset", "veryfast", "-f", "null", "-"], {
+        playbackGated: true,
+        softwareEncode: true,
+        progress: { enabled: false },
+        onSpawn: (child) => {
+          pids[i] = child.pid;
+        },
+      });
+    const first = start(0);
+    const second = start(1);
+    try {
+      await sleep(1500);
+      const pid = pids[0]!;
+      expect(pid).toBeTypeOf("number");
+      expect(pids[1]).toBeUndefined();
+      expect(encodePlaybackGate.snapshot().waiting).toBe(1);
+      const allowed = cpuCount(allowedList(process.pid));
+      const keep = Math.min(Math.max(1, getEffectiveCpuCount().count - 1), allowed);
+      const lists = [...new Set(taskAllowedLists(pid))];
+      console.info(`[playback-gate-ffmpeg:software] allowed=${allowed} keep=${keep} per thread =`, lists);
+      expect(lists).toHaveLength(1);
+      expect(cpuCount(lists[0]!)).toBe(keep);
+
+      encodePlaybackGate.setActivity({ userActive: true }, { reason: "test" });
+      await sleep(300);
+      expect(readProc(pid)?.state).toBe("T");
+      const frozenAt = readProc(pid)!.ticks;
+      await sleep(1000);
+      const frozenTicks = readProc(pid)!.ticks - frozenAt;
+      console.info(`[playback-gate-ffmpeg:software] ticks while user active = ${frozenTicks}`);
+      expect(frozenTicks).toBe(0);
+
+      encodePlaybackGate.setActivity({ userActive: false }, { reason: "test" });
+      await sleep(300);
+      expect(readProc(pid)?.state).not.toBe("T");
+      expect(pids[1]).toBeUndefined();
+
+      first.cancel();
+      await first.promise.catch(() => {});
+      await sleep(1000);
+      expect(pids[1]).toBeTypeOf("number");
+    } finally {
+      encodePlaybackGate.setActivity({ playbackActive: false, userActive: false }, { reason: "test-reset" });
+      encodePlaybackGate.setHostEncoder({ hardware: true }, { reason: "test-reset" });
+      resetGate();
+      first.cancel();
+      second.cancel();
+      await Promise.all([first.promise.catch(() => {}), second.promise.catch(() => {})]);
+    }
+  }, 60_000);
 });

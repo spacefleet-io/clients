@@ -122,10 +122,16 @@ export class PlaybackRuntimeBridge {
 
   /**
    * #25 "uploads while a video plays": hands the runtime the user's mode and a
-   * playback lease. Returns false (never throws) when the runtime is not
-   * reachable yet, so the caller retries on its next heartbeat.
+   * playback lease, plus the user-active lease (#5775). Returns false (never
+   * throws) when the runtime is not reachable yet, so the caller retries on its
+   * next heartbeat.
    */
-  async sendUploadPolicy(payload: { mode: "full" | "throttle" | "pause"; playbackActive: boolean; leaseMs: number }) {
+  async sendUploadPolicy(payload: {
+    mode: "full" | "throttle" | "pause";
+    playbackActive: boolean;
+    userActive: boolean;
+    leaseMs: number;
+  }) {
     if (!this.client) return false;
     try {
       await this.client.sendCommand(badgerPlaybackSetUploadPolicy, payload);

@@ -64,6 +64,14 @@ vi.mock("react-native", async () => {
     Platform: { OS: "android", Version: 36 },
     Pressable: host("Pressable"),
     ScrollView: host("ScrollView"),
+    // The page is one FlatList (PAR-PERF-01): its header, then every row it is given.
+    FlatList: (props: { data: unknown[]; renderItem: (info: { item: unknown; index: number }) => React.ReactNode; ListHeaderComponent?: React.ReactNode; testID?: string }) =>
+      react.createElement(
+        "FlatList",
+        { testID: props.testID },
+        props.ListHeaderComponent,
+        props.data.map((item, index) => react.createElement(react.Fragment, { key: index }, props.renderItem({ item, index })))
+      ),
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {}, flatten: (style: unknown) => style },
     Text: host("Text"),
     TextInput: host("TextInput"),

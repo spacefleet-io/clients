@@ -7,7 +7,7 @@
 // library (UX-PHONE-12). Playlists live in their own tab. While the phone is offline, what is not kept on it is greyed
 // out and does not play (PAR-OFFL-04).
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
 import { MobileButton, MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import {
@@ -35,7 +35,6 @@ import {
   parrotSongSortMark,
   shownParrotAlbums,
   shownParrotArtists,
-  shownParrotSongs,
   PARROT_LIBRARY_SORTS,
   withParrotSongFields,
   buildParrotGenreLibrary,
@@ -58,6 +57,7 @@ import { useNowPlaying } from "../state/usePlayerState";
 import { usePlaylistEditor } from "../state/playlistEditor";
 import { useListeningHistory } from "../state/history";
 import { listAlbums, listArtists, listPlaylists, listSongFields, listSongs, type AlbumWithCover, type WithCoverKeys } from "../lib/library";
+import { useShownSongs } from "../lib/useShownSongs";
 import { loadLibraryPrefs, readLibraryPrefs, saveLibraryPrefs, withoutGoneFieldPicks } from "../lib/libraryPrefs";
 import { isLikedPlaylist } from "../lib/playlists";
 import { PARROT_MASCOT } from "../brand";
@@ -71,6 +71,7 @@ import { GenresView } from "./genres";
 import { useGenreIndex } from "../lib/genres";
 import { Body, Centered, ErrorText } from "./ui";
 import { extraSongOrders, hasLibraryFilterOptions, LibraryFilterSheet, libraryFilterOptions } from "./LibraryFilterSheet";
+import { fixedRowHeight, useFixedRowLayout } from "./listLayout";
 import type { RootStack } from "./routes";
 
 /** The library's lists: Albums, Artists, Songs, then Genres (PAR-LIB-07). */
@@ -182,7 +183,9 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
   );
   const shownAlbums = useMemo(() => shownParrotAlbums(albums.data ?? [], prefs.albums, context), [albums.data, prefs.albums, context]);
   const shownArtists = useMemo(() => shownParrotArtists(artists.data ?? [], prefs.artists, context), [artists.data, prefs.artists, context]);
-  const shownSongs = useMemo(() => shownParrotSongs(songRows ?? [], prefs.songs, context), [songRows, prefs.songs, context]);
+  // Sort and filter always order the WHOLE library; the list only decides which of the rows it draws, and a long
+  // library is worked out in short slices so taps and scrolls are answered meanwhile (PAR-PERF-01).
+  const shownSongs = useShownSongs(songRows ?? null, prefs.songs, context);
   // What the open list's Filter sheet offers (UX-LIB-01, PAR-LIB-08).
   const filterOptions = useMemo(() => libraryFilterOptions(tab, context, prefs[tab].filters), [tab, context, prefs]);
 
@@ -211,7 +214,7 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
   const setFilters = (filters: ParrotLibraryFilters) => setTab(tab, { filters });
   const countText = (kind: "album" | "song" | "artist", n: number) => t(`shell.${shellCountKey(i18n.language, kind, n)}`, { n });
   const totals = { albums: albums.data?.length ?? 0, artists: artists.data?.length ?? 0, songs: songRows?.length ?? 0 };
-  const shownCount = tab === "albums" ? shownAlbums.length : tab === "artists" ? shownArtists.length : shownSongs.length;
+  const shownCount = tab === "albums" ? shownAlbums.length : tab === "artists" ? shownArtists.length : (shownSongs?.length ?? 0);
   // PAR-LIB-06: the quiet counts; with a filter on, how many of the open tab's are shown.
   const counts: MobileLibraryCount[] =
     filterCount > 0
@@ -305,7 +308,7 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
       ) : view === "artists" ? (
         <ArtistsView artists={shownArtists} loading={artists.loading} />
       ) : (
-        <SongsView songs={shownSongs} loading={songs.loading} error={songs.error} />
+        <SongsView songs={shownSongs ?? []} loading={songs.loading || shownSongs === null} error={songs.error} />
       )}
       <LibraryFilterSheet
         visible={sheet === "filter"}
@@ -357,11 +360,15 @@ const ArtistsView = ({ artists, loading }: { artists: ArtistRow[]; loading: bool
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   const reach = useOfflineReach();
   const skyScroll = useSkyScroll();
+  const { fontScale } = useWindowDimensions();
+  const rowHeight = fixedRowHeight({ picture: 52, padY: spacing.sm, fontSizes: [ARTIST_NAME_SIZE, COUNT_SIZE], fontScale });
+  const { list } = useFixedRowLayout({ rowHeight, paddingTop: spacing.lg });
   return (
     <FlatList
       contentContainerStyle={styles.list}
       data={artists}
       keyExtractor={(artist) => artist.id}
+      {...list}
       {...skyScroll}
       ListEmptyComponent={loading ? <ActivityIndicator color={colors.accent} /> : <Body muted>{t("parrot.library.noArtists")}</Body>}
       renderItem={guardRenderItem("artist-row", ({ item }) => {
@@ -375,7 +382,7 @@ const ArtistsView = ({ artists, loading }: { artists: ArtistRow[]; loading: bool
             accessibilityState={{ disabled: unavailable }}
             disabled={unavailable}
             onPress={() => navigation.navigate("Artist", { artistId: item.id, name: item.name })}
-            style={({ pressed }) => [styles.artist, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [styles.artist, { height: rowHeight }, pressed && { opacity: 0.7 }]}
           >
             <View testID="artist-row-content" style={[styles.artistContent, unavailable && UNAVAILABLE_LOOK]}>
               <SkyCover>
@@ -406,23 +413,27 @@ const SongsView = ({ songs, loading, error: readError }: { songs: Array<WithCove
   const reach = useOfflineReach();
   const kept = useKept();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
+  const { fontScale } = useWindowDimensions();
+  const rowHeight = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });
+  const { list, onHeaderLayout } = useFixedRowLayout({ rowHeight, paddingTop: spacing.lg });
+  const headed = !!(error || readError);
   return (
     <FlatList
       contentContainerStyle={styles.list}
       data={songs}
       keyExtractor={(song) => song.id}
+      {...list}
       {...skyScroll}
       ListHeaderComponent={
-        error || readError ? (
-          <View>
-            {error ? <ErrorText>{error}</ErrorText> : null}
-            {readError ? <ErrorText>{readError}</ErrorText> : null}
-          </View>
-        ) : undefined
+        <View onLayout={onHeaderLayout} style={headed && styles.header}>
+          {error ? <ErrorText>{error}</ErrorText> : null}
+          {readError ? <ErrorText>{readError}</ErrorText> : null}
+        </View>
       }
       ListEmptyComponent={loading ? <ActivityIndicator color={colors.accent} /> : <Body muted>{t("parrot.library.noSongs")}</Body>}
       renderItem={guardRenderItem("song-row", ({ item, index }) => (
         <SongListRow
+          height={rowHeight}
           lead={<ParrotArt seed={item.albumId} coverKey={parrotCoverThumbKey(item)} size={40} radius={6} />}
           title={item.title}
           names={songRowNames(item, navigation)}
@@ -442,11 +453,16 @@ const SongsView = ({ songs, loading, error: readError }: { songs: Array<WithCove
   );
 };
 
+const ARTIST_NAME_SIZE = 16;
+const COUNT_SIZE = 13;
+
 const styles = StyleSheet.create({
   head: { paddingTop: spacing.md, paddingBottom: spacing.sm, paddingHorizontal: spacing.lg },
-  list: { padding: spacing.lg, gap: spacing.xs },
-  count: { color: colors.textMuted, fontSize: 13 },
+  // No `gap`: rows sit apart by the long list's separator (listLayout.tsx).
+  list: { padding: spacing.lg },
+  header: { paddingBottom: spacing.xs },
+  count: { color: colors.textMuted, fontSize: COUNT_SIZE },
   artist: { paddingVertical: spacing.sm, minHeight: 64 },
   artistContent: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
-  name: { color: colors.text, fontSize: 16, fontWeight: "600" },
+  name: { color: colors.text, fontSize: ARTIST_NAME_SIZE, fontWeight: "600" },
 });
