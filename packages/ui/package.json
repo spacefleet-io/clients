@@ -45,6 +45,7 @@
     "./profiles": "./src/profiles.tsx",
     "./title-language": "./src/title-language.tsx",
     "./parrot/search-palette": "./src/parrot/search-palette.tsx",
+    "./parrot/central-search": "./src/parrot/central-search.tsx",
     "./badger/icon.png": "./src/badger/assets/icon.png",
     "./badger/mascot.webp": "./src/badger/assets/mascot.webp",
     "./parrot": "./src/parrot/components.tsx",

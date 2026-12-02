@@ -16,7 +16,7 @@ import {
 import { parrotTrackByTitle } from "./importMatch";
 import { ALBUM_TRACKLIST_SQL } from "./queries";
 import { planParrotSongFieldChanges } from "./songFieldChanges";
-import { parrotSongMoreOps, SONG_FIELD_TABLES_SQL, type ParrotSongMoreEdit } from "./songFields";
+import { PARROT_BPM_DETECTOR_KEY, PARROT_BPM_DETECTOR_SQL, parrotBpmDetectorOf, parrotSongMoreOps, SONG_FIELD_TABLES_SQL, type ParrotSongMoreEdit } from "./songFields";
 
 /**
  * Runs a read-only statement on the library file and returns its rows: synchronously (bun:sqlite, node:sqlite,
@@ -475,8 +475,11 @@ export const planParrotTrackLoudness = async (
 
 /**
  * Built-in BPM (PAR-FIELD-02): the op that stores a song's tempo measured on this device, `none` when no beat was
- * found. Null when the song is gone or its tempo is already known (typed by the user, from the file's tags, or
- * measured on another device), so a measurement never replaces anything.
+ * found. Null when the song is gone, its tempo was typed by the user or read from the file's tags (a measurement never
+ * replaces those), or the measurement says what the library already holds. A tempo measured earlier, here or on
+ * another device, is replaced by a new measurement (the renderer measures a song again only when the tempo detector
+ * improved, `PARROT_BPM_DETECTOR_KEY`), but not by "no beat": a faint beat the new detector does not trust keeps the
+ * tempo it had.
  */
 export const planParrotTrackBpm = async (
   query: ParrotLibraryQuery,
@@ -486,9 +489,30 @@ export const planParrotTrackBpm = async (
 ): Promise<ParrotLibraryOp | null> => {
   // Below schema 13 (no field or tempo op yet) no song has a tempo; the op itself takes the library there.
   const known = (await query<{ name: string }>(SONG_FIELD_TABLES_SQL)).length > 0;
-  const track = await first(query<{ source: string | null }>(known ? "SELECT bpm_source AS source FROM tracks WHERE id = ?" : "SELECT NULL AS source FROM tracks WHERE id = ?", [trackId]));
-  if (!track || track.source !== null) return null;
-  return createParrotOp("track_bpm.set", { trackId, bpm, source: bpm === null ? "none" : "detected" }, { id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() });
+  const track = await first(
+    query<{ bpm: number | null; source: string | null }>(
+      known ? "SELECT bpm, bpm_source AS source FROM tracks WHERE id = ?" : "SELECT NULL AS bpm, NULL AS source FROM tracks WHERE id = ?",
+      [trackId]
+    )
+  );
+  if (!track || track.source === "user" || track.source === "tags") return null;
+  if (bpm === null && track.source === "detected") return null;
+  const source = bpm === null ? "none" : "detected";
+  if (track.source === source && track.bpm === bpm) return null;
+  return createParrotOp("track_bpm.set", { trackId, bpm, source }, { id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() });
+};
+
+/**
+ * PAR-FIELD-02: the op that records that every measured tempo of the library comes from tempo detector `version`, so
+ * no device measures them again. Null when the library already says this version or a newer one.
+ */
+export const planParrotBpmDetector = async (
+  query: ParrotLibraryQuery,
+  version: number,
+  ctx: Pick<ParrotManageContext, "now" | "newId">
+): Promise<ParrotLibraryOp | null> => {
+  if (parrotBpmDetectorOf(await query<{ value: string }>(PARROT_BPM_DETECTOR_SQL)) >= version) return null;
+  return createParrotOp("setting.set", { key: PARROT_BPM_DETECTOR_KEY, value: String(version) }, { id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() });
 };
 
 /** A song kept as is at import, now matched with confidence to one track (disc, number) of `album` (PAR-UP-05). */

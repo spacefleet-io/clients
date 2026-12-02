@@ -13,7 +13,7 @@ export * from "./genres";
 export * from "./manage";
 export * from "./offline";
 export * from "./keeping";
-export * from "./search";
+export * from "./centralSearch";
 export * from "./publish-edits";
 export * from "./lyrics";
 export * from "./fetchLyrics";

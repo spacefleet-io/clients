@@ -5,6 +5,7 @@
  * Liked songs playlist) or what this device remembers (the listening history, PAR-HOME-02); nothing is fetched.
  */
 import { formatClock } from "@space/shared/format";
+import { allAtOnce, mapSlices, runInSlices, SLICE, SLICE_MS, sortSlices, TextShards, type SliceStats, type Slices } from "@space/shared/slices";
 import type { ListeningHistory } from "./history";
 import { parrotGenreHas, parrotGenreId, tidyParrotGenres, type ParrotGenreIndex } from "./genres";
 import type { ParrotShellKey } from "./shellStrings";
@@ -424,19 +425,42 @@ const artistGenres = (context: ParrotLibraryContext): Map<string, string[]> => {
   return genres;
 };
 
-/** The genres a tab's Genre filter offers: every genre its rows carry, once each (first spelling kept), A to Z. */
-export const parrotLibraryGenreOptions = (tab: ParrotLibraryTab, context: Pick<ParrotLibraryContext, "albums" | "songs" | "genreIndex">): string[] => {
-  const tags = tab === "songs" ? context.songs.map((song) => song.genre) : [...context.albums.map((album) => album.genre), ...(tab === "artists" ? context.songs.map((song) => song.genre) : [])];
+/**
+ * The Songs tab's filter choices, worked out once per song list (and genre list) and kept while that list lives: the
+ * Songs tab opening again, the Filter panel and a playlist's filters then reuse them instead of reading 100,000 songs
+ * again (PAR-PERF-01). Each answer is handed out as a copy, so a caller changing it changes no other's.
+ */
+const SONG_GENRE_OPTIONS = new WeakMap<readonly ParrotLibrarySongFacts[], { genreIndex: ParrotGenreIndex | null | undefined; genres: string[] }>();
+const SONG_DECADE_OPTIONS = new WeakMap<readonly ParrotLibrarySongFacts[], number[]>();
+const SONG_FIELD_BOUNDS = new WeakMap<readonly ParrotLibrarySongFacts[], Map<ParrotSongFieldId, { min: number; max: number } | null>>();
+
+const genreOptionsOf = (tags: Iterable<string | null | undefined>, genreIndex: ParrotGenreIndex | null | undefined): string[] => {
   const found = new Map<string, string>();
   // Each genre text once (in the order first met, so the first spelling is still kept): a big library repeats a few.
-  for (const tag of new Set(tags)) for (const genre of parrotGenres(tag, context.genreIndex)) if (!found.has(parrotGenreId(genre, context.genreIndex))) found.set(parrotGenreId(genre, context.genreIndex), genre);
+  for (const tag of new Set(tags)) for (const genre of parrotGenres(tag, genreIndex)) if (!found.has(parrotGenreId(genre, genreIndex))) found.set(parrotGenreId(genre, genreIndex), genre);
   return [...found.values()].sort(byText);
 };
 
+/** The genres a tab's Genre filter offers: every genre its rows carry, once each (first spelling kept), A to Z. */
+export const parrotLibraryGenreOptions = (tab: ParrotLibraryTab, context: Pick<ParrotLibraryContext, "albums" | "songs" | "genreIndex">): string[] => {
+  if (tab !== "songs")
+    return genreOptionsOf([...context.albums.map((album) => album.genre), ...(tab === "artists" ? context.songs.map((song) => song.genre) : [])], context.genreIndex);
+  const kept = SONG_GENRE_OPTIONS.get(context.songs);
+  if (kept && kept.genreIndex === context.genreIndex) return [...kept.genres];
+  const genres = genreOptionsOf(context.songs.map((song) => song.genre), context.genreIndex);
+  SONG_GENRE_OPTIONS.set(context.songs, { genreIndex: context.genreIndex, genres });
+  return [...genres];
+};
+
+const decadeOptionsOf = (years: readonly (number | null | undefined)[]): number[] =>
+  [...new Set(years.map(parrotDecade).filter((decade): decade is number => decade !== null))].sort((a, b) => b - a);
+
 /** The decades a tab's Decade filter offers, newest first. */
 export const parrotLibraryDecadeOptions = (tab: ParrotLibraryTab, context: Pick<ParrotLibraryContext, "albums" | "songs">): number[] => {
-  const years = tab === "songs" ? context.songs.map((song) => song.year) : context.albums.map((album) => album.year);
-  return [...new Set(years.map(parrotDecade).filter((decade): decade is number => decade !== null))].sort((a, b) => b - a);
+  if (tab !== "songs") return decadeOptionsOf(context.albums.map((album) => album.year));
+  let decades = SONG_DECADE_OPTIONS.get(context.songs);
+  if (!decades) SONG_DECADE_OPTIONS.set(context.songs, (decades = decadeOptionsOf(context.songs.map((song) => song.year))));
+  return [...decades];
 };
 
 /** The Albums tab's grid: `filters` applied, then `sort`. */
@@ -600,15 +624,32 @@ const ORDER_LABEL_KEYS = {
 export const parrotSongOrderLabelKey = (order: ParrotSongOrder, defs: readonly ParrotSongFieldDef[] = []): ParrotShellKey =>
   ORDER_LABEL_KEYS[parrotSongFieldKind(order.field, defs)][order.dir];
 
-/** The lowest and highest value the library's songs carry for a field, the range filter's hints; null when none has one. */
+/**
+ * The lowest and highest value the library's songs carry for a field, the range filter's hints; null when none has one.
+ * Kept per song list like the genre and decade choices (PAR-PERF-01).
+ */
 export const parrotSongFieldBounds = (songs: readonly ParrotLibrarySongFacts[], field: ParrotSongFieldId): { min: number; max: number } | null => {
-  let bounds: { min: number; max: number } | null = null;
+  let byField = SONG_FIELD_BOUNDS.get(songs);
+  if (!byField) SONG_FIELD_BOUNDS.set(songs, (byField = new Map()));
+  const kept = byField.get(field);
+  if (kept !== undefined) return kept && { ...kept };
+  let min = 0;
+  let max = 0;
+  let any = false;
   for (const song of songs) {
     const value = parrotSongFieldValue(song, field);
     if (typeof value !== "number") continue;
-    bounds = bounds ? { min: Math.min(bounds.min, value), max: Math.max(bounds.max, value) } : { min: value, max: value };
+    if (any) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    } else {
+      min = max = value;
+      any = true;
+    }
   }
-  return bounds;
+  const bounds = any ? { min, max } : null;
+  byField.set(field, bounds);
+  return bounds && { ...bounds };
 };
 
 /** A range field's value as the range filter writes it: a length as "3:07", a date as "2026-03-12", anything else as the number. */
@@ -666,39 +707,48 @@ const inRange = (song: ParrotLibrarySongFacts, field: ParrotSongFieldId, range: 
  * library sorts without comparing any text again (PAR-PERF-01). "names" ranks every title, artist and album; a user's
  * field ranks its values as text.
  */
-const TEXT_RANKS = new WeakMap<readonly ParrotLibrarySongFacts[], Map<string, Map<string, number>>>();
+const TEXT_RANKS = new WeakMap<readonly ParrotLibrarySongFacts[], Map<string, TextShards<number>>>();
 
-const textRanks = (songs: readonly ParrotLibrarySongFacts[], source: "names" | ParrotUserSongFieldId, fresh: boolean): Map<string, number> => {
+function* textRanks(songs: readonly ParrotLibrarySongFacts[], source: "names" | ParrotUserSongFieldId, fresh: boolean): Slices<TextShards<number>> {
   let bySource = TEXT_RANKS.get(songs);
   if (!bySource) TEXT_RANKS.set(songs, (bySource = new Map()));
   const kept = fresh ? undefined : bySource.get(source);
   if (kept) return kept;
-  const texts = new Set<string>();
-  for (const song of songs) {
+  const seen = new TextShards<true>();
+  const texts: string[] = [];
+  const add = (text: string) => {
+    if (seen.has(text)) return;
+    seen.set(text, true);
+    texts.push(text);
+  };
+  for (let at = 0; at < songs.length; at++) {
+    const song = songs[at]!;
     if (source === "names") {
-      texts.add(song.title);
-      texts.add(song.artistName);
-      texts.add(song.albumTitle);
-      continue;
+      add(song.title);
+      add(song.artistName);
+      add(song.albumTitle);
+    } else {
+      const value = parrotSongFieldValue(song, source);
+      if (value !== null) add(String(value));
     }
-    const value = parrotSongFieldValue(song, source);
-    if (value !== null) texts.add(String(value));
+    if (at % SLICE === SLICE - 1) yield;
   }
-  const sorted = [...texts].sort(byText);
-  const ranks = new Map<string, number>();
+  const sorted = yield* sortSlices(texts, byText);
+  const ranks = new TextShards<number>();
   let rank = 0;
   for (let at = 0; at < sorted.length; at++) {
     if (at > 0 && byText(sorted[at - 1]!, sorted[at]!) !== 0) rank++;
     ranks.set(sorted[at]!, rank);
+    if (at % SLICE === SLICE - 1) yield;
   }
   bySource.set(source, ranks);
   return ranks;
-};
+}
 
 /** The ranks of `texts` (a null: -1, never read); a text the kept ranks lack (a song edited in place) ranks them again. */
-const rankedTexts = (songs: readonly ParrotLibrarySongFacts[], source: "names" | ParrotUserSongFieldId, texts: readonly (string | null)[]): Int32Array => {
+function* rankedTexts(songs: readonly ParrotLibrarySongFacts[], source: "names" | ParrotUserSongFieldId, texts: readonly (string | null)[]): Slices<Int32Array> {
   const out = new Int32Array(texts.length);
-  let ranks = textRanks(songs, source, false);
+  let ranks = yield* textRanks(songs, source, false);
   for (let at = 0; at < texts.length; at++) {
     const text = texts[at]!;
     if (text === null) {
@@ -707,33 +757,55 @@ const rankedTexts = (songs: readonly ParrotLibrarySongFacts[], source: "names" |
     }
     let rank = ranks.get(text);
     if (rank === undefined) {
-      ranks = textRanks(songs, source, true);
+      ranks = yield* textRanks(songs, source, true);
       rank = ranks.get(text) ?? 0;
       // Earlier ranks came from the old ones: redo them from the new.
       for (let back = 0; back < at; back++) if (texts[back] !== null) out[back] = ranks.get(texts[back]!) ?? 0;
     }
     out[at] = rank;
+    if (at % SLICE === SLICE - 1) yield;
   }
   return out;
-};
+}
 
 /** Two kept songs compared by their places in the kept list; 0 for a tie, which the next key breaks. */
 type SongKey = (left: number, right: number) => number;
 
 /** `byNewest` on values read once. */
-const newestKey = (values: readonly (number | null | undefined)[]): SongKey => {
-  const keys = Float64Array.from(values, (value) => value ?? -Infinity);
+function* newestKey<S>(kept: readonly S[], value: (song: S) => number | null | undefined): Slices<SongKey> {
+  const keys = new Float64Array(kept.length);
+  for (let at = 0; at < kept.length; at++) {
+    keys[at] = value(kept[at]!) ?? -Infinity;
+    if (at % SLICE === SLICE - 1) yield;
+  }
   return (left, right) => keys[right]! - keys[left]! || 0;
-};
+}
 
 /** `byOrder` on values read once and text ranked once: the same signs, so the same order. */
-const orderKey = (songs: readonly ParrotLibrarySongFacts[], kept: readonly ParrotLibrarySongFacts[], { field, dir }: ParrotSongOrder): SongKey => {
-  const values = kept.map((song) => parrotSongFieldValue(song, field));
-  const numbers = Float64Array.from(values, (value) => (typeof value === "number" ? value : 0));
-  const isNumber = Uint8Array.from(values, (value) => (typeof value === "number" ? 1 : 0));
-  const ranks = values.some((value) => value !== null && typeof value !== "number")
-    ? rankedTexts(songs, isParrotUserSongField(field) ? field : "names", values.map((value) => (value === null ? null : String(value))))
-    : null;
+function* orderKey(songs: readonly ParrotLibrarySongFacts[], kept: readonly ParrotLibrarySongFacts[], { field, dir }: ParrotSongOrder): Slices<SongKey> {
+  const values = new Array<ReturnType<typeof parrotSongFieldValue>>(kept.length);
+  const numbers = new Float64Array(kept.length);
+  const isNumber = new Uint8Array(kept.length);
+  let hasText = false;
+  for (let at = 0; at < kept.length; at++) {
+    const value = parrotSongFieldValue(kept[at]!, field);
+    values[at] = value;
+    if (typeof value === "number") {
+      numbers[at] = value;
+      isNumber[at] = 1;
+    } else if (value !== null) hasText = true;
+    if (at % SLICE === SLICE - 1) yield;
+  }
+  let ranks: Int32Array | null = null;
+  if (hasText) {
+    const texts = new Array<string | null>(kept.length);
+    for (let at = 0; at < kept.length; at++) {
+      const value = values[at];
+      texts[at] = value === null ? null : String(value);
+      if (at % SLICE === SLICE - 1) yield;
+    }
+    ranks = yield* rankedTexts(songs, isParrotUserSongField(field) ? field : "names", texts);
+  }
   const asc = dir === "asc";
   return (left, right) => {
     const leftMissing = values[left] === null;
@@ -742,26 +814,33 @@ const orderKey = (songs: readonly ParrotLibrarySongFacts[], kept: readonly Parro
     const compared = isNumber[left] && isNumber[right] ? numbers[left]! - numbers[right]! : ranks![left]! - ranks![right]!;
     return asc ? compared : -compared;
   };
-};
+}
 
 /** `kept` in the order of `keys`, each breaking the ties of the one before; a full tie keeps the given order. */
-const sortedBy = <S>(kept: readonly S[], keys: readonly SongKey[]): S[] => {
-  const places = Array.from(kept, (_, at) => at);
-  places.sort((left, right) => {
-    for (const key of keys) {
-      const compared = key(left, right);
-      if (compared) return compared;
+function* sortedBy<S>(kept: readonly S[], keys: readonly SongKey[]): Slices<S[]> {
+  const at = new Array<number>(kept.length);
+  for (let one = 0; one < kept.length; one++) {
+    at[one] = one;
+    if (one % SLICE === SLICE - 1) yield;
+  }
+  const places = yield* sortSlices(
+    at,
+    (left, right) => {
+      for (const key of keys) {
+        const compared = key(left, right);
+        if (compared) return compared;
+      }
+      return 0;
     }
-    return 0;
-  });
-  return places.map((at) => kept[at]!);
-};
+  );
+  return yield* mapSlices(places, (at) => kept[at]!);
+}
 
 /** The ranks of one name of each kept song: its title, artist or album. */
-const nameKey = <S extends ParrotLibrarySongFacts>(songs: readonly S[], kept: readonly S[], name: (song: S) => string): SongKey => {
-  const ranks = rankedTexts(songs, "names", kept.map(name));
+function* nameKey<S extends ParrotLibrarySongFacts>(songs: readonly S[], kept: readonly S[], name: (song: S) => string): Slices<SongKey> {
+  const ranks = yield* rankedTexts(songs, "names", yield* mapSlices(kept, name));
   return (left, right) => ranks[left]! - ranks[right]!;
-};
+}
 
 /** A choice field's picks keep a song carrying any of them, compared without case or accents; each value compared once per filtering. */
 const hasPick = (song: ParrotLibrarySongFacts, field: ParrotUserSongFieldId, picks: readonly string[] | undefined, seen: Map<string, boolean>): boolean => {
@@ -784,7 +863,10 @@ export type ParrotSongMatchContext = Pick<ParrotLibraryContext, "likedSongIds" |
  * The songs `filters` keep, in their given order: the Songs tab's filters (PAR-LIB-06, PAR-LIB-08, PAR-FIELD-01) and
  * a playlist that keeps itself up to date (PAR-PL-07) match songs the same way.
  */
-export const parrotSongsMatching = <S extends ParrotLibrarySongFacts>(songs: readonly S[], filters: ParrotLibraryFilters, context: ParrotSongMatchContext): S[] => {
+export const parrotSongsMatching = <S extends ParrotLibrarySongFacts>(songs: readonly S[], filters: ParrotLibraryFilters, context: ParrotSongMatchContext): S[] =>
+  allAtOnce(matchingSlices(songs, filters, context));
+
+function* matchingSlices<S extends ParrotLibrarySongFacts>(songs: readonly S[], filters: ParrotLibraryFilters, context: ParrotSongMatchContext): Slices<S[]> {
   // A filter on a field the user no longer has (deleted on another device) is not applied.
   const known = (field: string) => !isParrotUserSongField(field) || (context.songFields ?? []).some((def) => `f:${def.id}` === field);
   const ranges = (Object.entries(filters.ranges ?? {}) as Array<[ParrotSongFieldId, ParrotSongRange | undefined]>).filter(([field]) => known(field));
@@ -799,45 +881,65 @@ export const parrotSongsMatching = <S extends ParrotLibrarySongFacts>(songs: rea
     if (keeps === undefined) genres.set(genre, (keeps = hasGenre(genre, filters.genre!, context.genreIndex)));
     return keeps;
   };
-  return songs.filter(
-    (song) =>
-      (!filters.liked || context.likedSongIds.has(song.id)) &&
-      (!filters.genre || keepsGenre(song.genre)) &&
-      (filters.decade === undefined || parrotDecade(song.year) === filters.decade) &&
-      (!filters.lyrics || !!song.hasLyrics) &&
-      (!filters.lossless || !!song.lossless) &&
-      ranges.every(([field, range]) => inRange(song, field, range)) &&
-      picks.every(([field, list, seen]) => hasPick(song, field, list, seen)) &&
-      yes.every((field) => song.fields?.[field.slice(2)] === true)
-  );
-};
+  const keeps = (song: S) =>
+    (!filters.liked || context.likedSongIds.has(song.id)) &&
+    (!filters.genre || keepsGenre(song.genre)) &&
+    (filters.decade === undefined || parrotDecade(song.year) === filters.decade) &&
+    (!filters.lyrics || !!song.hasLyrics) &&
+    (!filters.lossless || !!song.lossless) &&
+    ranges.every(([field, range]) => inRange(song, field, range)) &&
+    picks.every(([field, list, seen]) => hasPick(song, field, list, seen)) &&
+    yes.every((field) => song.fields?.[field.slice(2)] === true);
+  const kept: S[] = [];
+  for (let at = 0; at < songs.length; at++) {
+    if (keeps(songs[at]!)) kept.push(songs[at]!);
+    if (at % SLICE === SLICE - 1) yield;
+  }
+  return kept;
+}
 
 /**
  * The Songs tab's list: `filters` applied (a number field's range keeps its ends), then the column order a click on a
  * column's name picked (PAR-LIB-08), else `sort`. The whole library is filtered and sorted, whatever is on screen.
  */
-export const shownParrotSongs = <S extends ParrotLibrarySongFacts>(songs: readonly S[], prefs: ParrotLibraryTabPrefs<"songs">, context: ParrotSongMatchContext): S[] => {
+export const shownParrotSongs = <S extends ParrotLibrarySongFacts>(songs: readonly S[], prefs: ParrotLibraryTabPrefs<"songs">, context: ParrotSongMatchContext): S[] =>
+  allAtOnce(shownSlices(songs, prefs, context));
+
+function* shownSlices<S extends ParrotLibrarySongFacts>(songs: readonly S[], prefs: ParrotLibraryTabPrefs<"songs">, context: ParrotSongMatchContext): Slices<S[]> {
   const { filters, order } = prefs;
-  const kept = parrotSongsMatching(songs, filters, context);
+  const kept = yield* matchingSlices(songs, filters, context);
   // A column order the Sort panel has a name for runs as that named sort (same ties).
   const sort = order ? namedParrotSongSort(order) : prefs.sort;
   const title = () => nameKey(songs, kept, (song) => song.title);
   const artist = () => nameKey(songs, kept, (song) => song.artistName);
   const album = () => nameKey(songs, kept, (song) => song.albumTitle);
-  if (!sort) return sortedBy(kept, [orderKey(songs, kept, order!), title(), artist()]);
+  if (!sort) return yield* sortedBy(kept, [yield* orderKey(songs, kept, order!), yield* title(), yield* artist()]);
   switch (sort) {
     case "artist":
-      return sortedBy(kept, [artist(), album(), title()]);
+      return yield* sortedBy(kept, [yield* artist(), yield* album(), yield* title()]);
     case "album":
-      return sortedBy(kept, [album(), title()]);
+      return yield* sortedBy(kept, [yield* album(), yield* title()]);
     case "year":
-      return sortedBy(kept, [newestKey(kept.map((song) => song.year)), artist(), title()]);
+      return yield* sortedBy(kept, [yield* newestKey(kept, (song) => song.year), yield* artist(), yield* title()]);
     case "duration":
-      return sortedBy(kept, [newestKey(kept.map((song) => song.durationMs)), title()]);
+      return yield* sortedBy(kept, [yield* newestKey(kept, (song) => song.durationMs), yield* title()]);
     default:
-      return sortedBy(kept, [title(), artist()]);
+      return yield* sortedBy(kept, [yield* title(), yield* artist()]);
   }
-};
+}
+
+/**
+ * `shownParrotSongs` worked out in slices of at most about `sliceMs` on the screen's thread, pausing between them so
+ * a tap or a key is answered at once, then handed to `done`: the very same list, over the WHOLE library, never a part
+ * of it (PAR-PERF-01). Returns a stop: the work is dropped and `done` is never called (a newer sort or filter came).
+ */
+export const shownParrotSongsInSlices = <S extends ParrotLibrarySongFacts>(
+  songs: readonly S[],
+  prefs: ParrotLibraryTabPrefs<"songs">,
+  context: ParrotSongMatchContext,
+  done: (shown: S[], stats: SliceStats) => void,
+  sliceMs: number = SLICE_MS
+): (() => void) => runInSlices(shownSlices(songs, prefs, context), done, sliceMs);
 
 /** How the user sorted a playlist that keeps itself up to date (the Songs list's sorts); none, newest added first. */
 export type ParrotSmartPlaylistSort = Pick<ParrotLibraryTabPrefs<"songs">, "sort" | "order">;
@@ -854,8 +956,12 @@ export const parrotSmartPlaylistSongs = <S extends ParrotLibrarySongFacts>(
   sorted?: ParrotSmartPlaylistSort | null
 ): S[] => {
   if (sorted) return shownParrotSongs(songs, { ...sorted, filters }, context);
-  const kept = parrotSongsMatching(songs, filters, context);
-  return sortedBy(kept, [newestKey(kept.map((song) => song.addedAt)), nameKey(songs, kept, (song) => song.title), nameKey(songs, kept, (song) => song.artistName)]);
+  return allAtOnce(
+    (function* () {
+      const kept = yield* matchingSlices(songs, filters, context);
+      return yield* sortedBy(kept, [yield* newestKey(kept, (song) => song.addedAt), yield* nameKey(songs, kept, (song) => song.title), yield* nameKey(songs, kept, (song) => song.artistName)]);
+    })()
+  );
 };
 
 /** The column showing an arrow on a playlist that keeps itself up to date (PAR-PL-07); none while newest added runs first. */

@@ -8,6 +8,7 @@
  * ignored, and a query typed without spaces ("linkinpark") still finds the spaced name. Library data is decrypted on
  * the device, so this runs in the client, not in the API.
  */
+import { allAtOnce, SLICE, sortSlices, TextShards, type Slices } from "./slices";
 
 /** Lower-cases and strips accents, so "Beyoncé" and "beyonce" compare equal. */
 export const foldSearchText = (value: string): string => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -133,26 +134,66 @@ export type FuzzyHit<T> = {
 /** Weight of a match in a secondary field (a person, an artist) against one in the main name. */
 const SECONDARY_FIELD_WEIGHT = 0.85;
 
-export type FuzzyIndex<T> = {
-  /** Items that match `query`, best first (ties keep the input order), at most `limit`. */
-  search: (query: string, limit?: number) => FuzzyHit<T>[];
+export type FuzzyRanked<T> = {
+  /** The best matches, at most the limit asked for. */
+  hits: FuzzyHit<T>[];
+  /** How many items match in all. */
+  total: number;
 };
 
+export type FuzzyIndex<T> = {
+  /** How many items it searches. */
+  size: number;
+  /** Items that match `query`, best first (ties keep the input order), at most `limit`. */
+  search: (query: string, limit?: number) => FuzzyHit<T>[];
+  /**
+   * `search` in slices, pausing so a key typed meanwhile is answered (PAR-PERF-01), with how many items match in all:
+   * the very same hits, worked out over every item.
+   */
+  rankSlices: (query: string, limit?: number) => Slices<FuzzyRanked<T>>;
+};
+
+type RankedHit<T> = FuzzyHit<T> & { order: number };
+
+/** Best first; ties keep the input order. A total order, so keeping only the best few gives the same first ones. */
+const byRank = <T>(a: RankedHit<T>, b: RankedHit<T>): number => b.score - a.score || a.order - b.order;
+
+const unranked = <T>({ item, score, field }: RankedHit<T>): FuzzyHit<T> => ({ item, score, field });
+
+/** Items prepared between two points where building an index may pause: folding a text is slow on a phone. */
+const PREPARE_SLICE = 16;
+
 /**
- * Folds and splits every searched text once, then answers each query by scoring every distinct word of the library
- * once per query word: a big library repeats the same words (artists on every song, show names on every episode), so
- * each keystroke costs one pass over the items instead of re-folding and re-matching every text. Gives exactly the
- * scores of `fuzzyScore`. `fields` lists the searched texts of an item, its main name first.
+ * Folds and splits every searched text once, then answers each query by scoring every distinct text and word of the
+ * library once: a big library repeats the same words (artists on every song, show names on every episode), so each
+ * keystroke costs one pass over the items instead of re-folding and re-matching every text. Gives exactly the scores
+ * of `fuzzyScore`. `fields` lists the searched texts of an item, its main name first. Built in slices, pausing so the
+ * screen answers meanwhile (PAR-PERF-01); `createFuzzyIndex` builds it at once.
  */
-export const createFuzzyIndex = <T>(items: readonly T[], fields: (item: T) => readonly string[]): FuzzyIndex<T> => {
-  const prepared = items.map((item) => fields(item).map(prepareText));
-  const search = (query: string, limit = Infinity): FuzzyHit<T>[] => {
+export function* fuzzyIndexSlices<T>(items: readonly T[], fields: (item: T) => readonly string[]): Slices<FuzzyIndex<T>> {
+  // Each distinct text is folded once and known by its place in `distinct` (-1: no words to search).
+  const ids = new TextShards<number>();
+  const distinct: PreparedText[] = [];
+  const prepared = new Array<number[]>(items.length);
+  for (let at = 0; at < items.length; at++) {
+    prepared[at] = fields(items[at]!).map((text) => {
+      let id = ids.get(text);
+      if (id === undefined) {
+        const ready = prepareText(text);
+        id = ready ? distinct.push(ready) - 1 : -1;
+        ids.set(text, id);
+      }
+      return id;
+    });
+    if (at % PREPARE_SLICE === PREPARE_SLICE - 1) yield;
+  }
+  function* rankSlices(query: string, limit = Infinity): Slices<FuzzyRanked<T>> {
     const preparedQuery = prepareQuery(query);
-    if (!preparedQuery) return [];
+    if (!preparedQuery) return { hits: [], total: 0 };
     // Libraries repeat their words (and their names: an artist on every song), so each answer is worked out once.
     const direct = directMatcher(preparedQuery);
     const memo = (score: (i: number, text: string) => number) => {
-      const seen = preparedQuery.words.map(() => new Map<string, number>());
+      const seen = preparedQuery.words.map(() => new TextShards<number>());
       return (i: number, text: string): number => {
         let s = seen[i]!.get(text);
         if (s === undefined) seen[i]!.set(text, (s = score(i, text)));
@@ -160,24 +201,61 @@ export const createFuzzyIndex = <T>(items: readonly T[], fields: (item: T) => re
       };
     };
     const match: QueryMatcher = { word: memo(direct.word), joined: memo(direct.joined) };
-    const hits: Array<FuzzyHit<T> & { order: number }> = [];
-    prepared.forEach((texts, order) => {
+    // Each distinct text's score: NaN not worked out yet, -1 no match (a match always scores above 0).
+    const scores = new Float64Array(distinct.length).fill(Number.NaN);
+    const textScore = (id: number): number => {
+      let s = scores[id]!;
+      if (Number.isNaN(s)) scores[id] = s = scorePrepared(preparedQuery, distinct[id]!, match) ?? -1;
+      return s;
+    };
+    // A few asked for: only the best few are kept, in order, instead of sorting every match.
+    const few = limit !== Infinity;
+    const hits: RankedHit<T>[] = [];
+    let total = 0;
+    for (let order = 0; order < prepared.length; order++) {
       let score = -1;
       let field = -1;
-      texts.forEach((text, f) => {
-        if (!text) return;
-        const raw = scorePrepared(preparedQuery, text, match);
-        if (raw === null) return;
+      const texts = prepared[order]!;
+      for (let f = 0; f < texts.length; f++) {
+        const id = texts[f]!;
+        if (id < 0) continue;
+        const raw = textScore(id);
+        if (raw < 0) continue;
         const weighted = f === 0 ? raw : raw * SECONDARY_FIELD_WEIGHT;
         if (weighted > score) [score, field] = [weighted, f];
-      });
-      if (field >= 0) hits.push({ item: items[order]!, order, score, field });
-    });
-    hits.sort((a, b) => b.score - a.score || a.order - b.order);
-    return hits.slice(0, limit).map(({ item, score, field }) => ({ item, score, field }));
+      }
+      if (field >= 0) {
+        total++;
+        const hit: RankedHit<T> = { item: items[order]!, order, score, field };
+        if (!few) hits.push(hit);
+        else {
+          // Later items come after equal scores already kept: the first place whose score is strictly lower.
+          let low = 0;
+          let high = hits.length;
+          while (low < high) {
+            const at = (low + high) >> 1;
+            if (hits[at]!.score >= score) low = at + 1;
+            else high = at;
+          }
+          if (low < limit) {
+            hits.splice(low, 0, hit);
+            if (hits.length > limit) hits.pop();
+          }
+        }
+      }
+      if (order % SLICE === SLICE - 1) yield;
+    }
+    const ranked = few ? hits : yield* sortSlices(hits, byRank);
+    return { hits: ranked.map(unranked), total };
+  }
+  return {
+    size: items.length,
+    search: (query, limit) => allAtOnce(rankSlices(query, limit)).hits,
+    rankSlices,
   };
-  return { search };
-};
+}
+
+export const createFuzzyIndex = <T>(items: readonly T[], fields: (item: T) => readonly string[]): FuzzyIndex<T> => allAtOnce(fuzzyIndexSlices(items, fields));
 
 /**
  * Items that match `query`, best first; `fields` lists the searched texts of an item, its main name first.
@@ -196,15 +274,24 @@ export type FuzzyGroupHits<T> = {
 
 /**
  * Searches several indexes for the same query (the phone search's groups), keeping their order and dropping empty
- * ones. `limit` is how many hits a group keeps: one number for all, or per group id (a group opened in full).
+ * ones. `limit` is how many hits a group keeps: one number for all, or per group id (a group opened in full). In
+ * slices, pausing so a key typed meanwhile is answered (PAR-PERF-01); `searchFuzzyGroups` searches at once.
  */
+export function* searchFuzzyGroupsSlices<T>(
+  groups: readonly { id: string; index: FuzzyIndex<T> }[],
+  query: string,
+  limit: number | ((id: string) => number),
+): Slices<FuzzyGroupHits<T>[]> {
+  const found: FuzzyGroupHits<T>[] = [];
+  for (const { id, index } of groups) {
+    const { hits, total } = yield* index.rankSlices(query, typeof limit === "number" ? limit : limit(id));
+    if (total > 0) found.push({ id, hits, total });
+  }
+  return found;
+}
+
 export const searchFuzzyGroups = <T>(
   groups: readonly { id: string; index: FuzzyIndex<T> }[],
   query: string,
   limit: number | ((id: string) => number),
-): FuzzyGroupHits<T>[] =>
-  groups.flatMap(({ id, index }) => {
-    const all = index.search(query);
-    const keep = typeof limit === "number" ? limit : limit(id);
-    return all.length === 0 ? [] : [{ id, hits: all.slice(0, keep), total: all.length }];
-  });
+): FuzzyGroupHits<T>[] => allAtOnce(searchFuzzyGroupsSlices(groups, query, limit));
