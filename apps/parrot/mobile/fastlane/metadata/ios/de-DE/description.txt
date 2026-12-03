@@ -1,26 +1,45 @@
-Parrot ist der Musik-Player für deine eigene Musik. Lade deine Alben vom Computer hoch und hör sie überall, auf dem Handy und am Computer.
+Parrot ist der Musik-Player für deine eigene Musik. Bau deine persönliche Musikbibliothek einmal auf und streame deine Musik dann aufs Handy und auf den Computer, wo immer du bist. Deine Alben, deine Playlists, keine Werbung.
 
-DEINE GANZE MUSIK, ÜBERALL
-• Lade deine Musik mit der Parrot-App für den Computer hoch (Windows, Mac, Linux): MP3, FLAC, AAC, ALAC, OGG, Opus und WAV.
-• Cover und Songinfos werden automatisch ergänzt.
+SO FUNKTIONIERT'S
+1. Installiere Parrot auf deinem Computer (Windows, Mac oder Linux) und füge deine Musikdateien hinzu.
+2. Parrot ergänzt Cover, Songinfos und Songtexte für dich.
+3. Öffne Parrot auf dem Handy und drück auf Play.
+
+DEINE MUSIKBIBLIOTHEK, ÜBERALL
+• Lade deine Musik hoch: MP3, FLAC, AAC, ALAC, OGG, Opus und WAV.
+• Songs behalten den Klang und das Format, in dem du sie hochgeladen hast.
 • Stöbere in deinen Alben, Künstlern, Songs und Playlists und durchsuche deine ganze Bibliothek.
 • Deine Bibliothek, Playlists und Lieblingssongs sind auf allen Geräten gleich.
 
 HÖR, WIE DU WILLST
+• Lückenlose Wiedergabe: Live-Alben und DJ-Mixe laufen ohne Pause durch.
 • Erstelle Playlists und markiere Lieblingssongs, auf dem Handy oder am Computer.
 • Sing mit: Songtexte laufen Zeile für Zeile mit, wenn verfügbar.
 • Bestimme, was als Nächstes läuft, mit Zufallswiedergabe und Wiederholen.
 • Steuere deine Musik über den Sperrbildschirm und die Benachrichtigungen.
+• Schick deine Musik per AirPlay vom Handy an einen Fernseher oder Lautsprecher.
 
 OFFLINE HÖREN
 • Lade Songs, Alben oder Playlists aufs Handy und hör sie ohne Internet.
 • Songs, die du zu einer heruntergeladenen Playlist hinzufügst, werden mit heruntergeladen.
 
-NUR DEINE MUSIK
-• Keine Werbung.
-• Nur du kannst deine Bibliothek sehen. Nicht einmal wir.
-• Parrot liefert keine Musik: Du hörst die Musik, die du selbst hinzufügst.
+PRIVAT VON GRUND AUF
+• Deine Musik wird auf deinem Computer verschlüsselt, bevor sie hochgeladen wird.
+• Unsere Server speichern deine Bibliothek, können sie aber nicht lesen. Nur du kannst sie sehen. Nicht einmal wir.
+• Dein Verschlüsselungsschlüssel bleibt auf deinen eigenen Geräten und wir haben keine Kopie davon. Speichere deinen Schlüssel also, wenn du dein Konto einrichtest. Er ist das Einzige, was du selbst aufbewahrst: Deine Musik liegt in unserer Cloud.
+• Keine Werbung. Wir verkaufen nie deine Daten.
+• Parrot liefert keine Musik und schlägt auch nie welche vor: Du hörst die Musik, die du selbst hinzufügst.
 
 KOSTENLOS STARTEN
-• Erstelle ein kostenloses SpaceFleet-Konto, mit 20 GB Speicher inklusive.
-• Dasselbe Konto funktioniert auch mit Badger, unserer App für deine Filme und Serien.
+• Starte mit 20 GB Speicher, für immer kostenlos.
+• Du brauchst mehr Platz? Bezahlte Tarife bieten mehr Speicher.
+
+FRAGEN
+• Ist bei Parrot Musik dabei? Nein. Parrot spielt die Musik ab, die du selbst hinzufügst.
+• Kann ich meine Playlists von einem Streamingdienst mitnehmen? Noch nicht. Parrot importiert deine Musikdateien, keine Playlists von Streamingdiensten.
+• Kann meine Familie Parrot nutzen? Bis zu 5 Profile mit einem bezahlten Tarif, jedes mit eigenem Hörverlauf.
+• Muss mein Computer zum Hören an sein? Nein. Sobald ein Song hochgeladen ist, wird er aus deinem SpaceFleet-Speicher abgespielt.
+
+EIN KONTO, ZWEI APPS
+• Dein SpaceFleet-Konto funktioniert auch mit Badger, unserer App für deine Filme und Serien.
+• Ein Tarif und ein Speicherplatz gelten für beide Apps.

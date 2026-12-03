@@ -7,4 +7,5 @@ export * from "./lateSubtitleSidecars";
 export * from "./playbackPhase";
 export * from "./playbackPhaseStore";
 export * from "./preloadMpvClient";
+export * from "./subtitlePick";
 export * from "./useMpvLifecycleStore";

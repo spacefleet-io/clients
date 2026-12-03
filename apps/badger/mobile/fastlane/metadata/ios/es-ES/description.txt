@@ -1,25 +1,45 @@
-Badger lleva tus propias películas y series a tu móvil, a tu tele y a tu ordenador. Añade tus vídeos una vez desde el ordenador y míralos estés donde estés.
+Badger lleva tus propias películas y series a tu móvil, a tu tele y a tu ordenador. Crea tu biblioteca personal de vídeos una vez y mira tus películas donde quieras: en casa, en el tren o sin conexión en un avión.
 
-TODOS TUS VÍDEOS, EN TODAS PARTES
-• Añade películas, series y otros vídeos con la app de Badger para ordenador (Windows, Mac, Linux): MP4, MKV, AVI, MOV y más.
+CÓMO FUNCIONA
+1. Instala Badger en tu ordenador (Windows, Mac o Linux) y añade tus archivos de vídeo.
+2. Badger busca por ti los pósteres, el reparto y los datos de cada episodio.
+3. Abre Badger en tu móvil o en tu tele y dale al play.
+
+TU BIBLIOTECA DE VÍDEOS, EN TODAS PARTES
+• Añade películas, series y otros vídeos: MP4, MKV, AVI, MOV y más.
 • Los pósteres, el reparto y los datos de cada episodio se añaden solos.
 • Míralos en tu iPhone, en Apple TV y en tu ordenador.
+• Envía una película desde tu móvil a un dispositivo Google Cast o a Badger en tu tele.
 • Sigue donde lo dejaste, en cualquier dispositivo.
 
 HECHO PARA VER
-• Descarga películas y episodios en tu móvil y míralos sin conexión.
 • Elige el idioma del audio y los subtítulos, y busca subtítulos para cualquier vídeo.
 • Sáltate la intro y los créditos; el siguiente episodio empieza solo.
 • La calidad de imagen se adapta a tu conexión.
 • Hasta 5 perfiles con los planes de pago, cada uno con su propio Seguir viendo.
 
-SOLO TUS VÍDEOS
-• Solo tú puedes ver tu biblioteca. Ni siquiera nosotros.
+MIRA SIN CONEXIÓN
+• Descarga películas y episodios en tu móvil.
+• Míralos sin internet, en un avión o dondequiera que se pierda la cobertura.
+
+PRIVADO POR DISEÑO
+• Tus vídeos se cifran en tu ordenador antes de subirse.
+• Nuestros servidores guardan tu biblioteca, pero no pueden leerla. Solo tú puedes verla. Ni siquiera nosotros.
+• Tu clave de cifrado se queda en tus propios dispositivos y no guardamos ninguna copia, así que guarda tu clave al crear tu cuenta. Es lo único que guardas tú: tus vídeos están en nuestra nube.
+• Sin anuncios. Nunca vendemos tus datos.
 • Badger no ofrece películas ni series: ves los vídeos que añades tú.
-• Nunca vendemos tus datos.
 
 EMPIEZA GRATIS
-• Crea una cuenta gratuita de SpaceFleet, con 20 GB de almacenamiento incluidos.
-• La misma cuenta funciona con Parrot, nuestra app para tu música.
+• Empieza con 20 GB de almacenamiento, gratis para siempre.
+• ¿Necesitas más espacio? Los planes de pago añaden más almacenamiento.
+
+PREGUNTAS
+• ¿Badger incluye películas? No. Badger reproduce los vídeos que añades tú.
+• ¿Puedo compartir mi cuenta? Hasta 5 perfiles con los planes de pago. Cada perfil reproduce un vídeo a la vez.
+• ¿Tengo que tener el ordenador encendido para ver algo? No. Cuando un vídeo ya está subido, se reproduce desde tu almacenamiento de SpaceFleet.
+
+UNA CUENTA, DOS APPS
+• Tu cuenta de SpaceFleet también funciona con Parrot, nuestra app para tu música.
+• Un solo plan y un solo espacio de almacenamiento para las dos apps.
 
 Subtitles provided by OpenSubtitles.com (https://opensubtitles.com)

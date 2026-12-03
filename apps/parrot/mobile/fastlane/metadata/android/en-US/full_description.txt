@@ -1,27 +1,45 @@
-Parrot is the music player for the music you own. Add your songs and albums from your computer, then stream them to your phone and your computer, wherever you are.
+Parrot is the music player for the music you own. Build your personal music library once, then stream your music to your phone and your computer, wherever you are. Your albums, your playlists, no ads.
+
+HOW IT WORKS
+1. Install Parrot on your computer (Windows, Mac or Linux) and add your music files.
+2. Parrot fills in the album covers, song details and lyrics for you.
+3. Open Parrot on your phone and press play.
 
 YOUR MUSIC LIBRARY, EVERYWHERE
-• Upload your music with the Parrot app for your computer (Windows, Mac, Linux): MP3, FLAC, AAC, ALAC, OGG, Opus and WAV.
-• Album covers and song details are filled in for you.
+• Upload your music: MP3, FLAC, AAC, ALAC, OGG, Opus and WAV.
+• Songs keep the sound and format you uploaded them in.
 • Browse your albums, artists, songs and playlists, and search your whole library.
 • Your library, playlists and liked songs are the same on every device.
 
 LISTEN YOUR WAY
+• Gapless playback: live albums and DJ mixes play without a break.
 • Create playlists and like songs, on your phone or your computer.
 • Sing along with lyrics, synced line by line when available.
 • Queue up what plays next, shuffle and repeat.
 • Control your music from the lock screen and notifications.
+• Send your music from your phone to a TV or speaker with Google Cast.
 
 LISTEN OFFLINE
 • Download songs, albums or playlists to your phone and listen without internet.
 • Songs you add to a downloaded playlist download too.
 
-JUST YOUR MUSIC
-• No ads.
-• Your library and the music you add are encrypted on your device before they reach our servers.
-• To show covers and lyrics, Parrot asks our lookup service with a single-use anonymous ticket instead of your account: we can't tell who asked. The service sees what is looked up and your internet address, which we don't keep.
-• Parrot doesn't supply music: you listen to the music you add yourself.
+PRIVATE BY DESIGN
+• Your music is encrypted on your computer before it is uploaded.
+• Our servers store your library but can't read it. Only you can see it. Not even we can.
+• Your encryption key stays on your own devices and we keep no copy, so save your key when you set up your account. It's the only thing you keep yourself: your music lives in our cloud.
+• No ads. We never sell your data.
+• Parrot doesn't supply music and never suggests any: you listen to the music you add yourself.
 
 FREE TO START
-• Create a free SpaceFleet account, with 20 GB of storage included.
-• The same account works with Badger, our app for your movies and TV shows.
+• Start with 20 GB of storage, free forever.
+• Need more room? Paid plans add more storage.
+
+QUESTIONS
+• Does Parrot come with music? No. Parrot plays the music you add yourself.
+• Can I bring my playlists from a streaming service? Not yet. Parrot imports your music files, not playlists from streaming services.
+• Can my family use it? Up to 5 profiles on paid plans, each with its own listening history.
+• Do I need my computer on to listen? No. Once a song is uploaded, it plays from your SpaceFleet storage.
+
+ONE ACCOUNT, TWO APPS
+• Your SpaceFleet account also works with Badger, our app for your movies and TV shows.
+• One plan and one storage space cover both apps.

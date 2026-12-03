@@ -1,25 +1,45 @@
-Badger streams your own movies and TV shows to your phone, your TV and your computer. Add your videos once from your computer, then watch them anywhere.
+Badger streams your own movies and TV shows to your phone, your TV and your computer. Build your personal video library once, then watch your movies anywhere: at home, on the train, or offline on a plane.
+
+HOW IT WORKS
+1. Install Badger on your computer (Windows, Mac or Linux) and add your video files.
+2. Badger finds the posters, cast and episode details for you.
+3. Open Badger on your phone or your TV and press play.
 
 YOUR VIDEO LIBRARY, EVERYWHERE
-• Add movies, TV shows and other videos with the Badger app for your computer (Windows, Mac, Linux): MP4, MKV, AVI, MOV and more.
+• Add movies, TV shows and other videos: MP4, MKV, AVI, MOV and more.
 • Posters, cast and episode details are added for you.
 • Watch on your iPhone, on Apple TV and on your computer.
+• Send a movie from your phone to a Google Cast device, or to Badger on your TV.
 • Pick up where you left off, on any device.
 
 MADE FOR WATCHING
-• Download movies and episodes to your phone and watch offline.
 • Choose your audio language and subtitles, and find subtitles for any video.
 • Skip intros and credits, and the next episode starts on its own.
 • Picture quality adapts to your connection.
 • Up to 5 profiles on paid plans, each with its own Continue watching.
 
-JUST YOUR VIDEOS
-• Only you can see your library. Not even we can.
+WATCH OFFLINE
+• Download movies and episodes to your phone.
+• Watch them without internet, on a plane or wherever the signal drops.
+
+PRIVATE BY DESIGN
+• Your videos are encrypted on your computer before they are uploaded.
+• Our servers store your library but can't read it. Only you can see it. Not even we can.
+• Your encryption key stays on your own devices and we keep no copy, so save your key when you set up your account. It's the only thing you keep yourself: your videos live in our cloud.
+• No ads. We never sell your data.
 • Badger doesn't supply movies or shows: you watch the videos you add yourself.
-• We never sell your data.
 
 FREE TO START
-• Create a free SpaceFleet account, with 20 GB of storage included.
-• The same account works with Parrot, our app for your music.
+• Start with 20 GB of storage, free forever.
+• Need more room? Paid plans add more storage.
+
+QUESTIONS
+• Does Badger come with movies? No. Badger plays the videos you add yourself.
+• Can I share my account? Up to 5 profiles on paid plans. Each profile plays one video at a time.
+• Do I need my computer on to watch? No. Once a video is uploaded, it plays from your SpaceFleet storage.
+
+ONE ACCOUNT, TWO APPS
+• Your SpaceFleet account also works with Parrot, our app for your music.
+• One plan and one storage space cover both apps.
 
 Subtitles provided by OpenSubtitles.com (https://opensubtitles.com)

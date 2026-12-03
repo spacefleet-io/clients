@@ -41,6 +41,8 @@ vi.mock("../src/theme", () => ({
     accentTextHex: "#000",
   }),
 }));
+vi.mock("lucide-react-native", () => ({ Eye: () => null, EyeOff: () => null }));
+vi.mock("../src/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 import { MobileButtonFace } from "../src/components/mobile-button-face";
 import { MobileInput } from "../src/components/mobile-input";

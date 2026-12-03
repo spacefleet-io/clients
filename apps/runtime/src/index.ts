@@ -1,4 +1,6 @@
-// MUST stay the first import: prepares the data dir before any store reads it (see the module).
+// MUST stay the first import: drops the handles inherited from the spawner before anything can pass them on (see the module).
+import "./closeInheritedHandles";
+// MUST stay the second import: prepares the data dir before any store reads it (see the module).
 import "./prepareDataDir";
 import crypto from "node:crypto";
 import { mkdirSync } from "node:fs";

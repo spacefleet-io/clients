@@ -53,6 +53,8 @@ vi.mock("react-native-reanimated", () => ({
 vi.mock("../src/theme", () => ({
   useMobileShellTheme: () => ({ colors: { accent: "#f4a261", text: "#fff", textDim: "#64768f", controlBorder: "#333" }, accentTextHex: "#000" }),
 }));
+vi.mock("lucide-react-native", () => ({ Eye: () => null, EyeOff: () => null }));
+vi.mock("../src/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 import { MobileAuthButton, MobileAuthInput, MobileAuthLink } from "../src/components/mobile-auth-form";
 import { TV_FOCUS_RING_WIDTH } from "../src/components/tv-focus";

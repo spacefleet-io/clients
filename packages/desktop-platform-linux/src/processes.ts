@@ -148,6 +148,8 @@ export const createLinuxProcesses = (options: LinuxProcessesOptions = {}): Proce
 
   return {
     withoutInheritedHandles,
+    // The prelude of `withoutInheritedHandles` already closed every fd >= 3 before the program ran.
+    closeInheritedHandles: () => 0,
     spawnOptions: ({ detached }) => ({ detached }),
     group: createLinuxProcessGroup(procRoot),
     control: createLinuxProcessControl(),

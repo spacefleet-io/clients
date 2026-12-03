@@ -60,6 +60,8 @@
     "createAccount": "Account aanmaken",
     "emailLabel": "E-mail",
     "passwordLabel": "Wachtwoord",
+    "showPassword": "Wachtwoord tonen",
+    "hidePassword": "Wachtwoord verbergen",
     "twoFactorLabel": "Verificatiecode",
     "twoFactorPlaceholder": "123456",
     "button": "Inloggen",
@@ -1344,7 +1346,8 @@
     "continue": "Doorgaan",
     "lostKeyLink": "Sleutel kwijt? Wis deze $t(keyStepWords.collection) en begin opnieuw",
     "lostKeyNote": "Zonder de sleutel kan niemand deze $t(keyStepWords.collection) openen, ook wij niet.",
-    "wrongKey": "Die sleutel opent je $t(keyStepWords.collection) niet. Controleer de 12 woorden en probeer het opnieuw."
+    "wrongKey": "Die sleutel opent je $t(keyStepWords.collection) niet. Controleer de 12 woorden en probeer het opnieuw.",
+    "incomplete": "Typ de 12 woorden van je sleutel om door te gaan."
   },
   "libraryKeyWords": {
     "copy": "Woorden kopiëren",

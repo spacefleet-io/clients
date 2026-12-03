@@ -1,6 +1,7 @@
 import type { ProcessLayer } from "@space/desktop-platform-contract";
 import { createWindowsChildLifetime } from "./childLifetime";
 import { windowsGracefulStop } from "./gracefulStop";
+import { closeInheritedHandles } from "./inheritedHandles";
 import { createWindowsProcessControl } from "./processControl";
 import { createWindowsProcessGroup } from "./processGroup";
 import { runPowerShell, runPowerShellSync, validPid, type PowerShellResult } from "./powershell";
@@ -46,8 +47,11 @@ export const createWindowsProcesses = (overrides: Partial<WindowsProcessesDeps> 
     },
     ownPidNamespace: () => null,
     gracefulStop: windowsGracefulStop,
-    // Verified on the Windows VM (conformance `process-no-inherited-sockets`): Bun/libuv pass a child only its stdio table, so a handle its parent holds never reaches a spawned child. Nothing to close, so the launcher is the identity.
+    // The identity: CreateProcessW passes the inheritable handles, and a launcher choosing them would move the child to
+    // another pid. Node's libuv before 1.53 (Electron 45) passes every inheritable handle of its process, Chromium's
+    // DevTools sockets included, so the spawned program drops them itself with `closeInheritedHandles` (PLAT-DESK-15).
     withoutInheritedHandles: (command, args) => ({ command, args }),
+    closeInheritedHandles: () => closeInheritedHandles(),
     childLifetime: createWindowsChildLifetime(),
   };
 };

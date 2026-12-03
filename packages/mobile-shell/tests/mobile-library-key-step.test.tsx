@@ -6,7 +6,8 @@
  *   step: header with Back and the language, card, Back and the main button pinned at the bottom). The app hands it
  *   its key check, its "Get the key from another device" panel and its erase call. These tests pin what the step
  *   does with them: the 12 boxes or the 12 words, the other-device card that swaps in the panel and empties the
- *   boxes, Continue off until the key reads whole, the "Lost your key?" link (only where a key is typed and the app
+ *   boxes, Continue that always answers (it continues once the key reads whole, else it says under the boxes what is
+ *   missing), Android's Back closing the other-device panel, the "Lost your key?" link (only where a key is typed and the app
  *   can erase) under which the note always says nobody can open the library without the key, and the erase dialog
  *   that erases through the app and stays open when that fails. The erase is the last resort (Chris 2026-11-12
  *   (chat): "The nuke is only needed when the user has access to no logged in session of any of the apps on any
@@ -14,14 +15,24 @@
  * @req UX-KEY-01[badger-mobile,badger-tv,parrot]
  * @req ACCT-PAIR-01[badger-mobile,badger-tv,parrot]
  * @req UX-TV-17[badger-tv]
+ * @req UX-KEY-03[badger-mobile,badger-tv,parrot]
+ * @req UX-SETUP-11[badger-mobile,parrot]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const platform = vi.hoisted(() => ({ isTV: false }));
+// Android's Back: the newest listener first, the first returning true wins (none true closes the app).
+const back = vi.hoisted(() => ({ listeners: [] as Array<() => boolean | null | undefined> }));
 vi.mock("react-native", () => ({
   Platform: platform,
+  BackHandler: {
+    addEventListener: (event: string, listener: () => boolean | null | undefined) => {
+      if (event === "hardwareBackPress") back.listeners.push(listener);
+      return { remove: () => back.listeners.splice(back.listeners.indexOf(listener), 1) };
+    },
+  },
   Pressable: "Pressable",
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: "Text",
@@ -41,9 +52,17 @@ vi.mock("../src/components/mobile-button-face", () => ({ MobileButtonFace: "Mobi
 vi.mock("../src/components/mobile-phone-sign-in-card", () => ({ MobilePhoneSignInCard: "MobilePhoneSignInCard" }));
 vi.mock("../src/components/mobile-erase-library-dialog", () => ({ MobileEraseLibraryDialog: "MobileEraseLibraryDialog" }));
 // The setup step (its own tests) as a host element keeping its props, with the card and what comes after it inside.
+// The reveal counts its mounts: each one scrolls the phone step to its end.
+const reveals = vi.hoisted(() => ({ mounts: 0 }));
 vi.mock("../src/components/mobile-setup-step", () => ({
   MobileSetupStep: (props: { children?: React.ReactNode; afterCard?: React.ReactNode }) =>
     React.createElement("MobileSetupStep", props, props.children, props.afterCard),
+  MobileSetupRevealOnShow: ({ children }: { children?: React.ReactNode }) => {
+    React.useEffect(() => {
+      reveals.mounts += 1;
+    }, []);
+    return children;
+  },
 }));
 
 import { MobileLibraryKeyStep, type MobileLibraryKeyStepProps } from "../src/components/mobile-library-key-step";
@@ -74,6 +93,8 @@ afterEach(() => {
   platform.isTV = false;
   act(() => tree?.unmount());
   tree = null;
+  back.listeners.length = 0;
+  reveals.mounts = 0;
 });
 
 describe("MobileLibraryKeyStep (MOBILE-SHELL-LIBRARY-KEY-STEP-001)", () => {
@@ -143,25 +164,84 @@ describe("MobileLibraryKeyStep (MOBILE-SHELL-LIBRARY-KEY-STEP-001)", () => {
     expect(byType(mount({ renderOtherDevice: () => null }), "MobilePhoneSignInCard")[0]!.props.compact).toBe(false);
   });
 
-  it("enter mode: the boxes, Continue (the shared label) off until the key reads whole, Enter in the boxes continues", () => {
+  it("enter mode: the boxes, Continue (the shared label) continues once the key reads whole, Enter in the boxes continues", () => {
     const onContinue = vi.fn();
     const onKeyChange = vi.fn();
-    const off = mount({ onKeyChange, onContinue });
-    expect(step(off).props.nextLabel).toBe("libraryKeyStep.continue");
-    expect(step(off).props.nextDisabled).toBe(true);
-    // Enter while the key is not whole does nothing.
-    act(() => byType(off, "LibraryKeyWordsInput")[0]!.props.onSubmitEditing());
-    expect(onContinue).not.toHaveBeenCalled();
-    act(() => byType(off, "LibraryKeyWordsInput")[0]!.props.onChangeText("abc", { status: "incomplete" }));
-    expect(onKeyChange).toHaveBeenCalledWith("abc", { status: "incomplete" });
-    act(() => tree?.unmount());
     const on = mount({ onKeyChange, onContinue, canContinue: true, error: "Wrong key" });
     console.info(SUITE, "enter", JSON.stringify({ nextDisabled: step(on).props.nextDisabled, error: texts(byId(on, "key-error")[0]!) }));
+    expect(step(on).props.nextLabel).toBe("libraryKeyStep.continue");
     expect(step(on).props.nextDisabled).toBe(false);
-    expect(step(on).props.onNext).toBe(onContinue);
-    act(() => byType(on, "LibraryKeyWordsInput")[0]!.props.onSubmitEditing());
+    act(() => step(on).props.onNext());
     expect(onContinue).toHaveBeenCalledTimes(1);
+    act(() => byType(on, "LibraryKeyWordsInput")[0]!.props.onSubmitEditing());
+    expect(onContinue).toHaveBeenCalledTimes(2);
     expect(texts(byId(on, "key-error")[0]!)).toEqual(["Wrong key"]);
+  });
+
+  /**
+   * @bugfix @regression-proof
+   * Testers Community (relayed by Main 2026-12-03): "tapping 'Continue' with empty input fields does not trigger any
+   * action or display an error message". Continue was greyed out until the 12 words read whole, so a tap did nothing.
+   */
+  it("enter mode: Continue with the boxes empty or not whole says what is missing under the boxes, and does not continue", () => {
+    const onContinue = vi.fn();
+    const onKeyChange = vi.fn();
+    const root = mount({ onKeyChange, onContinue });
+    const hint = () => byId(root, "key-error").map(texts);
+    console.info(SUITE, "empty", JSON.stringify({ nextDisabled: step(root).props.nextDisabled, onNext: typeof step(root).props.onNext, hint: hint() }));
+    expect(step(root).props.nextDisabled).toBe(false);
+    expect(typeof step(root).props.onNext).toBe("function");
+    expect(hint()).toEqual([]);
+    act(() => step(root).props.onNext());
+    console.info(SUITE, "empty Continue", JSON.stringify({ hint: hint(), continued: onContinue.mock.calls.length }));
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(hint()).toEqual([["libraryKeyStep.incomplete"]]);
+    expect(reveals.mounts).toBe(1);
+    // A second tap with the sentence already up scrolls it into view again (op9: it sat below the screen).
+    act(() => step(root).props.onNext());
+    expect(reveals.mounts).toBe(2);
+
+    // Typing clears the sentence; the app still hears every change.
+    act(() => byType(root, "LibraryKeyWordsInput")[0]!.props.onChangeText("abc", { status: "incomplete" }));
+    expect(onKeyChange).toHaveBeenCalledWith("abc", { status: "incomplete" });
+    expect(hint()).toEqual([]);
+    // Enter in the boxes answers the same way.
+    act(() => byType(root, "LibraryKeyWordsInput")[0]!.props.onSubmitEditing());
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(hint()).toEqual([["libraryKeyStep.incomplete"]]);
+
+    // A word that is not a key word is named.
+    act(() => byType(root, "LibraryKeyWordsInput")[0]!.props.onChangeText("abandon xyz", { status: "unknownWord", position: 3, typed: "xyz" }));
+    act(() => step(root).props.onNext());
+    console.info(SUITE, "unknown word Continue", JSON.stringify({ hint: hint() }));
+    expect(hint()).toEqual([["libraryKeyWords.wordUnknown"]]);
+
+    // 12 words that do not check out: the boxes already say so, the step adds nothing.
+    act(() => byType(root, "LibraryKeyWordsInput")[0]!.props.onChangeText("twelve words", { status: "checksum" }));
+    act(() => step(root).props.onNext());
+    console.info(SUITE, "checksum Continue", JSON.stringify({ hint: hint() }));
+    expect(hint()).toEqual([]);
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  /**
+   * @bugfix @regression-proof
+   * Android's Back with the other-device panel open closes the panel (back to the boxes), before the step's Back.
+   */
+  it("Android Back with the other-device panel open closes the panel, and the panel's listener goes with it", () => {
+    const root = mount({ renderOtherDevice: () => <View testID="app-panel" /> });
+    expect(back.listeners).toHaveLength(0);
+    act(() => byId(root, "key-from-another-device")[0]!.props.onPress());
+    expect(back.listeners).toHaveLength(1);
+    let handled = false;
+    act(() => {
+      handled = Boolean([...back.listeners].reverse().find((listener) => listener()));
+    });
+    console.info(SUITE, "panel Back", JSON.stringify({ handled, panel: byId(root, "key-other-device-panel").length, listeners: back.listeners.length }));
+    expect(handled).toBe(true);
+    expect(byId(root, "key-other-device-panel")).toHaveLength(0);
+    expect(byType(root, "LibraryKeyWordsInput")).toHaveLength(1);
+    expect(back.listeners).toHaveLength(0);
   });
 
   it("the other-device card swaps in the app's panel, empties the boxes and hides the main button; Type the key instead comes back", () => {

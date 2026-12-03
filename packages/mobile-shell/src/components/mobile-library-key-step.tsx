@@ -10,7 +10,9 @@
  *   UX-TV-33). The main button is the app's "I've written it down", where the TV's remote starts.
  * - `mode="enter"`: the 12 empty boxes (the TV's remote starts on box 1), the error sentence, then an "or" line and the
  *   "Get the key from another device" card when the app has that flow (`renderOtherDevice`, whose panel replaces the
- *   boxes until the user goes back).
+ *   boxes until the user goes back, by its button or, on the phone, Android's Back, UX-SETUP-11). Continue always
+ *   answers (UX-KEY-03): it continues once the 12 words read whole (`canContinue`); before that it stays and says
+ *   under the boxes what is missing (Testers Community 2026-12-03: a greyed Continue that did nothing).
  *
  * Under the card: "Without the key, nobody can open this library, not even us." (not on a TV's shown key, whose card
  * already says to keep the words safe, UX-TV-33). Where a key is typed and the
@@ -20,8 +22,8 @@
  *
  * On TV (960x540dp) the mascot floats over the card's top border, as on every setup step (UX-SETUP-08).
  */
-import React, { useState, type ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useState, type ReactNode } from "react";
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { LibraryKeyInput } from "@space/shared/libraryKeyWords";
 import { useTranslation, type MobileUiLanguage } from "../i18n";
 import { LibraryKeyWordsGrid, LibraryKeyWordsInput } from "../libraryKeyWords";
@@ -31,7 +33,7 @@ import { MobileButtonFace } from "./mobile-button-face";
 import { MobileEraseLibraryDialog } from "./mobile-erase-library-dialog";
 import { MobilePhoneSignInCard } from "./mobile-phone-sign-in-card";
 import { TV_FOCUS_RING_WIDTH } from "./tv-focus";
-import { MobileSetupStep } from "./mobile-setup-step";
+import { MobileSetupRevealOnShow, MobileSetupStep } from "./mobile-setup-step";
 
 const log = scopeLogger("library-key-step");
 
@@ -102,6 +104,11 @@ export const MobileLibraryKeyStep = ({
   const [otherDevice, setOtherDevice] = useState(false);
   const [eraseOpen, setEraseOpen] = useState(false);
   const [lostFocused, setLostFocused] = useState(false);
+  // Enter mode: how the boxes read now, and the sentence Continue says while they do not read whole (UX-KEY-03).
+  const [read, setRead] = useState<LibraryKeyInput>({ status: "empty" });
+  const [hint, setHint] = useState<string | null>(null);
+  // Each unanswered Continue remounts the sentence, so the phone scrolls it into view again (UX-KEY-03).
+  const [answers, setAnswers] = useState(0);
   const tv = Platform.isTV === true;
   const enter = mode === "enter";
   const pairing = enter && otherDevice && Boolean(renderOtherDevice);
@@ -110,8 +117,43 @@ export const MobileLibraryKeyStep = ({
   const openOtherDevice = (open: boolean) => {
     log.info("other_device", { open });
     onKeyChange?.("", { status: "empty" });
+    setRead({ status: "empty" });
+    setHint(null);
     setOtherDevice(open);
   };
+
+  // Phone: Android's Back closes the other-device panel first, back to the boxes (UX-SETUP-11). Added after the step's
+  // own Back listener, so Android calls it first.
+  useEffect(() => {
+    if (!pairing || tv) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      openOtherDevice(false);
+      return true;
+    });
+    return () => subscription.remove();
+    // openOtherDevice only sets state and tells the app the boxes are empty; the listener lives while the panel does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairing, tv]);
+
+  // Continue and Enter in the boxes: on with a whole key; otherwise the boxes say what is missing (UX-KEY-03). 12 words
+  // that do not check out already show the boxes' own sentence, so nothing is added under it.
+  const runContinue = () => {
+    if (busy) return;
+    if (enter && !canContinue) {
+      log.info("continue.incomplete", { status: read.status });
+      setAnswers((count) => count + 1);
+      setHint(
+        read.status === "checksum"
+          ? null
+          : read.status === "unknownWord"
+            ? t("libraryKeyWords.wordUnknown", { position: read.position })
+            : t("libraryKeyStep.incomplete"),
+      );
+      return;
+    }
+    onContinue();
+  };
+  const enterError = error ?? hint;
 
   // TV, shown key: nothing under the card (UX-TV-33).
   const afterCard = tv && !enter ? undefined : (
@@ -150,8 +192,9 @@ export const MobileLibraryKeyStep = ({
         header={header}
         onBack={onBack}
         onLanguage={onLanguage}
-        onNext={pairing ? undefined : onContinue}
-        nextDisabled={!canContinue}
+        onNext={pairing ? undefined : runContinue}
+        // Show mode keeps the app's say; enter mode's Continue always answers (UX-KEY-03).
+        nextDisabled={!enter && !canContinue}
         nextLabel={continueLabel ?? t("libraryKeyStep.continue")}
         nextPreferredFocus={tv && !enter}
         busy={busy}
@@ -167,15 +210,19 @@ export const MobileLibraryKeyStep = ({
             <View style={[styles.block, tv && styles.blockTv]}>
               <LibraryKeyWordsInput
                 autoFocus={tv}
-                onChangeText={(text, read) => onKeyChange?.(text, read)}
-                onSubmitEditing={() => {
-                  if (canContinue && !busy) onContinue();
+                onChangeText={(text, next) => {
+                  setRead(next);
+                  setHint(null);
+                  onKeyChange?.(text, next);
                 }}
+                onSubmitEditing={runContinue}
               />
-              {error ? (
-                <Text testID="key-error" accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>
-                  {error}
-                </Text>
+              {enterError ? (
+                <MobileSetupRevealOnShow key={answers}>
+                  <Text testID="key-error" accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>
+                    {enterError}
+                  </Text>
+                </MobileSetupRevealOnShow>
               ) : null}
               {renderOtherDevice ? (
                 <MobilePhoneSignInCard

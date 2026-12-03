@@ -50,6 +50,8 @@ vi.mock("react-native-reanimated", () => ({
 vi.mock("../src/theme", () => ({
   useMobileShellTheme: () => ({ colors: { accent: "#f4a261", text: "#fff", textDim: "#64768f" } }),
 }));
+vi.mock("lucide-react-native", () => ({ Eye: () => null, EyeOff: () => null }));
+vi.mock("../src/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 import { MobileAuthInput } from "../src/components/mobile-auth-form";
 

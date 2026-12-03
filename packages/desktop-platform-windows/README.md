@@ -21,6 +21,20 @@ parent dies (crash, `taskkill /F`). `wrap` is the identity (nothing can be set u
 before the child exists); `afterSpawn(pid)` assigns the child to the job right
 after the spawn. A failed assignment is logged as a warning, never thrown.
 
+## Inherited handles
+
+Electron 45's Node (libuv 1.52) creates every child with `bInheritHandles`
+and no handle list, and Chromium's sockets are inheritable, so the runtime is
+born holding Electron's DevTools listener and connections. It outlives
+Electron (it is adopted on relaunch), so those would keep the
+`--remote-debugging-port` bound. `withoutInheritedHandles` cannot help (argv
+rewriting does not reach the handle table), so the runtime calls
+`processes.closeInheritedHandles()` first thing at start
+(`src/inheritedHandles.ts`): it lists its own handles
+(`NtQueryInformationProcess(ProcessHandleInformation)`) and closes every
+inheritable one that is not a std handle or in the STARTUPINFO CRT fd table
+(the stdio its parent passed on purpose). PLAT-DESK-15.
+
 ## bun:ffi, and the fallback
 
 `bun:ffi` (`src/win32api.ts`: a typed wrapper over kernel32 / ntdll) is the

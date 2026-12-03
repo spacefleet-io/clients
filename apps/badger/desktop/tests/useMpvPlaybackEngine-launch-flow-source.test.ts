@@ -160,6 +160,20 @@ describe("@bugfix @regression-proof useMpvPlaybackEngine launch-flow source cont
     expect(owns).toBeLessThan(subAdd);
   });
 
+  it("@req PLAY-SUBORDER-01[badger-desktop] the subtitle effect waits for sf.lua's list before any sub-add (66224 c038 reorder)", () => {
+    const effect = engineSource.slice(engineSource.indexOf("const applyExternalSubtitle = async"));
+    const resolve = effect.search(/resolveSubtitlePick\(\{/);
+    const subAdd = effect.search(/buildSubAddCommand\(/);
+    expect(resolve).toBeGreaterThan(-1);
+    expect(resolve).toBeLessThan(subAdd);
+    expect(effect.slice(resolve, subAdd)).toMatch(/luaUrls:\s*\(\)\s*=>\s*luaSubtitleUrlsRef\.current/);
+    const build = engineSource.slice(
+      engineSource.indexOf("const buildExternalMetadataPayload = useCallback"),
+      engineSource.indexOf("const sendExternalMetadata = useCallback"),
+    );
+    expect(build).toMatch(/luaSubtitleUrlsRef\.current = new Set\(launchSubtitles\.map/);
+  });
+
   it("1f6081e8: setSelectedAudio is wrapped in useCallback with an empty deps array (stable identity)", () => {
     // The renderer's exposed `setSelectedAudioId` (renamed setSelectedAudio
     // internally) MUST be a stable reference across renders so the

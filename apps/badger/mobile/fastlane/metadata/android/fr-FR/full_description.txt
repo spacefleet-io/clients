@@ -1,24 +1,43 @@
-Badger diffuse vos propres films et séries sur votre téléphone, votre TV et votre ordinateur. Ajoutez vos vidéos une fois depuis votre ordinateur, puis regardez-les où que vous soyez.
+Badger diffuse vos propres films et séries sur votre téléphone, votre TV et votre ordinateur. Créez votre bibliothèque vidéo personnelle une fois, puis regardez vos films partout : chez vous, dans le train ou hors connexion dans l'avion.
 
-TOUTES VOS VIDÉOS, PARTOUT
-• Ajoutez films, séries et autres vidéos avec l'application Badger pour ordinateur (Windows, Mac, Linux) : MP4, MKV, AVI, MOV et bien d'autres.
+COMMENT ÇA MARCHE
+1. Installez Badger sur votre ordinateur (Windows, Mac ou Linux) et ajoutez vos fichiers vidéo.
+2. Badger trouve pour vous les affiches, le casting et les infos des épisodes.
+3. Ouvrez Badger sur votre téléphone ou votre TV et lancez la lecture.
+
+VOTRE BIBLIOTHÈQUE VIDÉO, PARTOUT
+• Ajoutez films, séries et autres vidéos : MP4, MKV, AVI, MOV et bien d'autres.
 • Les affiches, le casting et les infos des épisodes s'ajoutent tout seuls.
 • Regardez sur votre téléphone Android, sur Android TV ou Google TV, et sur votre ordinateur.
+• Envoyez un film depuis votre téléphone vers un appareil Google Cast, ou vers Badger sur votre TV.
 • Reprenez là où vous vous étiez arrêté, sur n'importe quel appareil.
 
 PENSÉ POUR REGARDER
-• Téléchargez films et épisodes sur votre téléphone pour les regarder hors connexion.
 • Choisissez la langue et les sous-titres, et trouvez des sous-titres pour n'importe quelle vidéo.
-• Passez les génériques : l'épisode suivant démarre tout seul.
+• Passez les génériques de début et de fin : l'épisode suivant démarre tout seul.
 • La qualité d'image s'adapte à votre connexion.
 • Jusqu'à 5 profils avec les offres payantes, chacun avec ses propres reprises de lecture.
 
-RIEN QUE VOS VIDÉOS
-• Votre bibliothèque et les vidéos que vous ajoutez sont chiffrées sur votre appareil avant d'arriver sur nos serveurs.
-• Pour afficher titres et visuels, Badger interroge notre service de recherche avec un ticket anonyme à usage unique au lieu de votre compte : nous ne pouvons pas savoir qui demande. Le service voit ce qui est recherché et votre adresse internet, que nous ne conservons pas.
-• Badger ne fournit ni films ni séries : vous regardez les vidéos que vous ajoutez vous-même.
-• Nous ne vendons jamais vos données.
+REGARDEZ HORS CONNEXION
+• Téléchargez films et épisodes sur votre téléphone.
+• Regardez-les sans internet, dans l'avion ou partout où le réseau ne passe plus.
+
+PRIVÉ DÈS LA CONCEPTION
+• Vos vidéos sont chiffrées sur votre ordinateur avant d'être envoyées.
+• Nos serveurs stockent votre bibliothèque mais ne peuvent pas la lire. Vous seul pouvez la voir. Nous non plus, nous n'y avons pas accès.
+• Votre clé de chiffrement reste sur vos propres appareils et nous n'en gardons aucune copie : sauvegardez donc votre clé lors de la création de votre compte. C'est la seule chose que vous conservez vous-même : vos vidéos sont dans notre cloud.
+• Aucune publicité. Nous ne vendons jamais vos données.
+• Badger ne fournit ni films ni séries : vous regardez les vidéos que vous ajoutez vous-même.
 
 GRATUIT POUR COMMENCER
-• Créez un compte SpaceFleet gratuit, avec 20 Go de stockage inclus.
-• Le même compte fonctionne avec Parrot, notre application pour votre musique.
+• Commencez avec 20 Go de stockage, gratuits pour toujours.
+• Besoin de plus de place ? Les offres payantes ajoutent du stockage.
+
+QUESTIONS
+• Badger est-il fourni avec des films ? Non. Badger lit les vidéos que vous ajoutez vous-même.
+• Puis-je partager mon compte ? Jusqu'à 5 profils avec les offres payantes. Chaque profil lit une vidéo à la fois.
+• Mon ordinateur doit-il rester allumé pour regarder ? Non. Une fois envoyée, une vidéo se lit depuis votre stockage SpaceFleet.
+
+UN COMPTE, DEUX APPLICATIONS
+• Votre compte SpaceFleet fonctionne aussi avec Parrot, notre application pour votre musique.
+• Une seule offre et un seul espace de stockage pour les deux applications.
