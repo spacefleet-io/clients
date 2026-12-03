@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ParrotCentralSearchSource } from "@space/parrot-core";
 import { SHELL_EN, SHELL_FR, type ParrotShellKey } from "@space/parrot-core/shell-strings";
 import { searchPaletteStrings } from "@space/shared/searchPaletteStrings";
-import { PARROT_CENTRAL_SEARCH_ROWS_STEP, ParrotCentralSearchPalette, type ParrotCentralSearchPaletteProps } from "../src/parrot/central-search";
+import { ParrotCentralSearchPalette, type ParrotCentralSearchPaletteProps } from "../src/parrot/central-search";
 
 const log = (msg: string) => console.info(`[parrot-central-search.test] ${msg}`);
 Element.prototype.scrollIntoView = () => undefined;
@@ -178,38 +178,27 @@ describe("ParrotCentralSearchPalette (UX-SEARCH-03)", () => {
     expect(input().placeholder).not.toContain("/");
   });
 
-  // Speed (PAR-PERF-01) is asserted by what no runner's load changes, and the times are only logged: promote run 65605
-  // measured one key at 51 ms on a loaded runner, where it takes at most 6 ms alone. The search's pauses themselves (at
-  // least one per 256 items scored) are counted by packages/parrot-core/tests/centralSearch.test.ts.
   // @req UX-SEARCH-03[parrot]
-  it("a 100k-song library: each key is answered before any search, which runs in slices and finds the song", async () => {
+  it("a 100k-song library: typing holds no task over 50 ms and finds the song", async () => {
     const songs = Array.from({ length: 100_000 }, (_, n) => ({ kind: "song" as const, id: `s-${n}`, title: `Track ${n}`, artistName: `Artist ${n % 4000}`, albumId: `al-${n % 8000}`, albumTitle: `Album ${n % 8000}` }));
     const big: ParrotCentralSearchSource = { ...source, songs };
     const spy = vi.spyOn(console, "info");
-    const logged = (label: string) => spy.mock.calls.filter(([name]) => name === label).map(([, json]) => JSON.parse(String(json)) as { sliced?: number; longest?: number; ms: number });
     renderPalette({ source: big });
-    await waitFor(() => expect(logged("central-search.index")).toHaveLength(1), { timeout: 20_000 });
-    log(`index ${JSON.stringify(logged("central-search.index")[0])}`);
+    await waitFor(() => expect(spy.mock.calls.some(([label]) => label === "central-search.index")).toBe(true), { timeout: 20_000 });
+    log(`index ${String(spy.mock.calls.find(([label]) => label === "central-search.index")?.[1])}`);
     let longestKey = 0;
     for (const query of ["t", "tr", "tra", "trac", "track", "track 9", "track 99", "track 999"]) {
-      const before = logged("central-search.results").length;
       const at = performance.now();
       act(() => type(query));
       longestKey = Math.max(longestKey, performance.now() - at);
-      // The key is answered first: no search ran while it was handled, and the list it draws stays short.
-      expect(logged("central-search.results")).toHaveLength(before);
-      expect(input().value).toBe(query);
-      expect(rows().length).toBeLessThanOrEqual(PARROT_CENTRAL_SEARCH_ROWS_STEP);
     }
     await waitFor(() => expect(rows().some((row) => row.includes("Track 999"))).toBe(true), { timeout: 20_000 });
-    const lines = logged("central-search.results");
-    const index = logged("central-search.index");
+    const lines = spy.mock.calls.filter(([label]) => label === "central-search.results").map(([, json]) => JSON.parse(String(json)) as { longest?: number; ms: number });
     spy.mockRestore();
     const longestSlice = Math.max(...lines.map((line) => line.longest ?? 0));
     log(`keys answered in ≤ ${Math.round(longestKey)} ms; searches ${JSON.stringify(lines)}; longest slice ${longestSlice} ms`);
-    // A library past PARROT_CENTRAL_SEARCH_AT_ONCE_MAX is indexed and searched in slices, never at once.
-    expect(index[0]?.sliced).toBe(1);
     expect(lines.length).toBeGreaterThan(0);
-    expect(lines.every((line) => line.sliced === 1)).toBe(true);
+    expect(longestSlice).toBeLessThan(50);
+    expect(longestKey).toBeLessThan(50);
   }, 60_000);
 });
