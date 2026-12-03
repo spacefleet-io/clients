@@ -7,7 +7,6 @@ import { isParrotCoverCrop, PARROT_COVER_MAX_BYTES, parrotPictureSizeProblem, ty
 import { PARROT_EDIT_IDS } from "./ids";
 import { planParrotEdit, type ParrotEditTarget, type ParrotLibraryQuery } from "./manage";
 import { isParrotSongMoreEdit } from "./songFields";
-import type { ViewingScope } from "./profileScope";
 
 /**
  * The picture the user gave the edit dialog (PAR-META-16): a picked or dropped file, or a picture link dropped from a
@@ -51,8 +50,6 @@ export type ParrotEditSave<Db, Result extends { ok: boolean }> = {
   deleteObjects: (keys: string[]) => Promise<{ deleted?: number }>;
   newId: () => string;
   now?: () => number;
-  /** The profile whose own fields and values a song's edit changes (PAR-FIELD-01, ACCT-SQUAD-02); the main profile when absent. */
-  scope?: ViewingScope;
   fetchPicture?: (url: string) => Promise<Response>;
   log: (message: string) => void;
   fail: (message: string) => void;
@@ -151,7 +148,7 @@ export const saveParrotEdit = async <Db, Result extends { ok: boolean }>(
       return { ok: false, error: errorText(error) };
     }
   }
-  const plan = (db: Db) => planParrotEdit(input.query(db), edited, { now: (input.now ?? Date.now)(), newId: input.newId, ids: PARROT_EDIT_IDS, scope: input.scope });
+  const plan = (db: Db) => planParrotEdit(input.query(db), edited, { now: (input.now ?? Date.now)(), newId: input.newId, ids: PARROT_EDIT_IDS });
   const first = await plan(input.db);
   if (first.error) {
     fail(`[edit] ${target.kind} ${target.id}: refused, nothing changed: ${first.error}`);

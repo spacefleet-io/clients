@@ -98,10 +98,7 @@ import {
   parrotEditTarget,
   parseHistory,
   parseSavedQueue,
-  profileHomeKeys,
   queueStorageKey,
-  readProfileItem,
-  type ProfileHomeKeys,
   rememberPosition,
   rememberQueue,
   restoreQueue,
@@ -142,7 +139,7 @@ import type { ParrotImportScan, ParrotImportStatus, ParrotLibrary, ParrotState }
 import { applyParrotLibraryPatch } from "../../shared/libraryPatch";
 import { SettingsPage, type ParrotSettingsSection } from "./AccountSettings";
 import { ParrotProfileSetupOverlays, profilesLog, useParrotDesktopProfileStore } from "./profiles";
-import { ParrotProfileMenu, useParrotCurrentProfile } from "@space/ui/profiles";
+import { ParrotProfileMenu } from "@space/ui/profiles";
 import { FounderBanner } from "@space/ui/founder";
 import { useParrotFounderStatus } from "./founder";
 import AddMusic from "./AddMusic";
@@ -265,33 +262,13 @@ export default function Library({ t, state, onState }: Props) {
   // PAR-UP-15: imports slow down or pause while a song plays, as this computer's setting says.
   usePlaybackUploadsLease(playing);
   const [startAt, setStartAt] = useState<{ key: number; ms: number } | null>(null);
-  // ACCT-SQUAD-02: each profile has its own history and last queue (PAR-HOME-02) on this computer. Nothing is read or
-  // written until the profile is known, so one profile's Home never shows or takes the other's.
-  const { ready: profileReady, profile: currentProfile } = useParrotCurrentProfile(profileStore);
-  const homeProfileId = currentProfile?.id ?? null;
-  const homeProfileIsMain = currentProfile?.isMain ?? false;
-  const homeKeys = useMemo(
-    () => (profileReady ? profileHomeKeys(userId, homeProfileId === null ? null : { id: homeProfileId, isMain: homeProfileIsMain }) : null),
-    [profileReady, userId, homeProfileId, homeProfileIsMain]
-  );
-  const homeKeysRef = useRef<ProfileHomeKeys | null>(null);
-  const [history, setHistory] = useState<ListeningHistory>(() => parseHistory(null));
+  const [history, setHistory] = useState<ListeningHistory>(() => parseHistory(localStorage.getItem(historyStorageKey(userId))));
   // PAR-HOME-02: the last queue played on this computer, next to the history: Home's "Jump back in" puts it back.
-  const [savedQueue, setSavedQueue] = useState<SavedQueue | null>(null);
-  useEffect(() => {
-    const previous = homeKeysRef.current;
-    homeKeysRef.current = homeKeys;
-    if (!homeKeys) return;
-    const loadedHistory = parseHistory(readProfileItem(localStorage, homeKeys.history, historyStorageKey(userId), homeKeys.isMain));
-    const saved = parseSavedQueue(readProfileItem(localStorage, homeKeys.queue, queueStorageKey(userId), homeKeys.isMain));
-    // Another profile chosen in this window: the song playing and the queue are the previous profile's, so they stop.
-    const switched = previous !== null && previous.queue !== homeKeys.queue && previous.queue !== queueStorageKey(userId);
-    console.info("[parrot-last-queue] loaded", { key: homeKeys.queue, switched, albums: loadedHistory.albums.length, songs: saved?.songs.length ?? 0, position: saved?.position ?? null, positionMs: saved?.positionMs ?? null });
-    setHistory(loadedHistory);
-    setSavedQueue(saved);
-    // Keys keep counting, so the next song the player sees is a new one even if it is the same song.
-    if (switched) setQueue((current) => ({ ...emptyQueue<ParrotLibraryTrack>(), nextKey: current.nextKey }));
-  }, [homeKeys, userId]);
+  const [savedQueue, setSavedQueue] = useState<SavedQueue | null>(() => {
+    const saved = parseSavedQueue(localStorage.getItem(queueStorageKey(userId)));
+    console.info("[parrot-last-queue] loaded", { userId, songs: saved?.songs.length ?? 0, position: saved?.position ?? null, positionMs: saved?.positionMs ?? null });
+    return saved;
+  });
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [pairOpen, setPairOpen] = useState(false);
@@ -492,24 +469,22 @@ export default function Library({ t, state, onState }: Props) {
     (change: (history: ListeningHistory) => ListeningHistory) =>
       setHistory((current) => {
         const next = change(current);
-        const key = homeKeysRef.current?.history;
-        if (next !== current && key) localStorage.setItem(key, JSON.stringify(next));
+        if (next !== current) localStorage.setItem(historyStorageKey(userId), JSON.stringify(next));
         return next;
       }),
-    []
+    [userId]
   );
   const saveQueue = useCallback(
     (change: (saved: SavedQueue | null) => SavedQueue | null) =>
       setSavedQueue((current) => {
         const next = change(current);
-        const key = homeKeysRef.current?.queue;
-        if (next !== current && next && key) {
-          localStorage.setItem(key, JSON.stringify(next));
-          console.info("[parrot-last-queue] saved", { key, songs: next.songs.length, position: next.position, positionMs: next.positionMs, shuffle: next.shuffle, repeat: next.repeat });
+        if (next !== current && next) {
+          localStorage.setItem(queueStorageKey(userId), JSON.stringify(next));
+          console.info("[parrot-last-queue] saved", { songs: next.songs.length, position: next.position, positionMs: next.positionMs, shuffle: next.shuffle, repeat: next.repeat });
         }
         return next;
       }),
-    []
+    [userId]
   );
   // Every change of the queue (a song starts, Add to queue, shuffle, repeat, a jump) is saved as it stands; a stopped,
   // empty queue keeps the session saved before, so Home still offers it.
@@ -1848,7 +1823,6 @@ export default function Library({ t, state, onState }: Props) {
         like={(track) => like(track)}
         t={t}
         userId={userId}
-        profile={currentProfile}
         queue={queue}
         onQueue={setQueue}
         onPlaying={setPlaying}

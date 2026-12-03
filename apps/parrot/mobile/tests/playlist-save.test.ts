@@ -6,18 +6,17 @@
  * @req PAR-PL-03[parrot]
  * @req PAR-PL-04[parrot]
  * @req PAR-PL-06[parrot]
- * @req ACCT-SQUAD-02[parrot]
  * @why A heart or playlist change on the phone shows at once and is only real once the server holds it: the edit
  *   runs on the phone's open copy (the screens are told to read it again before the publish starts), which is sealed
  *   and published as the next snapshot through the shared loop and snapshot steps. When another device published
  *   first the change is rebuilt on the latest library and published once more; any other failure reopens the
  *   server's library (so no screen keeps a change the server lacks), or, when that cannot be opened either (no
  *   connection), puts back the copy from before the change, and reports it. Saves go one at a time, each on the
- *   library the previous one left. A profile's hearts and playlists are stored under its own prefix (ACCT-SQUAD-02).
+ *   library the previous one left.
  * @covers apps/parrot/mobile/src/lib/saveEdits.ts
  */
 import { describe, expect, it } from "vitest";
-import { MAIN_VIEWING_SCOPE, parrotPlaylistEditOps, type ParrotPlaylist, type ParrotPlaylistEdit, type ViewingScope } from "@space/parrot-core";
+import { parrotPlaylistEditOps, type ParrotPlaylist, type ParrotPlaylistEdit } from "@space/parrot-core";
 import { createParrotOp } from "@space/parrot-library-db-definition";
 import { createPhoneOpsSaver, type PhoneLibraryState, type PhoneSaveDeps } from "../src/lib/saveEdits";
 
@@ -28,9 +27,9 @@ const identity = (bytes: Uint8Array) => bytes;
 /** The phone's open copy is a list of statement batches; the server a version and the puts it took. */
 const harness = (failures: unknown[] = [], { reloadFails = false } = {}) => {
   const server = { version: 5, puts: [] as number[], chunks: 0 };
-  const phone = { baseVersion: 5, schemaVersion: 10, scope: MAIN_VIEWING_SCOPE as ViewingScope, playlists: [] as ParrotPlaylist[], batches: [] as string[][], loads: 0, reloads: 0, restores: 0, published: [] as number[] };
+  const phone = { baseVersion: 5, schemaVersion: 10, playlists: [] as ParrotPlaylist[], batches: [] as string[][], loads: 0, reloads: 0, restores: 0, published: [] as number[] };
   const events: string[] = [];
-  const library = (): PhoneLibraryState => ({ baseVersion: phone.baseVersion, schemaVersion: phone.schemaVersion, scope: phone.scope, playlists: phone.playlists, tags: [] });
+  const library = (): PhoneLibraryState => ({ baseVersion: phone.baseVersion, schemaVersion: phone.schemaVersion, playlists: phone.playlists, tags: [] });
   const deps: PhoneSaveDeps = {
     current: async () => library(),
     loadLatest: async () => {
@@ -126,29 +125,6 @@ describe("saving a phone edit", () => {
     expect(phone.batches[0]!.length).toBeGreaterThan(0);
     expect(phone.published).toEqual([6]);
     expect(phone.reloads).toBe(0);
-  });
-
-  // @req ACCT-SQUAD-02[parrot]
-  it("@req ACCT-SQUAD-02 stores a second profile's heart under its own prefix, the main profile's as it always was", async () => {
-    const { phone, deps } = harness();
-    const params: unknown[][] = [];
-    const run = deps.run;
-    deps.run = async (statements) => {
-      params.push(...statements.map((statement) => [...(statement.params ?? [])]));
-      await run(statements);
-    };
-    const saver = createPhoneOpsSaver(deps);
-    await saver.savePlaylistEdits([like]);
-    const mainIds = params.flat().filter((value) => typeof value === "string" && /liked/.test(value));
-    params.length = 0;
-    phone.scope = { profileId: "kid", prefix: "p:kid:" };
-    await saver.savePlaylistEdits([like]);
-    const kidIds = params.flat().filter((value) => typeof value === "string" && /liked/.test(value));
-    log("liked ids", { mainIds, kidIds });
-    expect(mainIds.length).toBeGreaterThan(0);
-    expect(mainIds.every((id) => !String(id).startsWith("p:"))).toBe(true);
-    expect(kidIds.length).toBeGreaterThan(0);
-    expect(kidIds.every((id) => String(id).startsWith("p:kid:"))).toBe(true);
   });
 
   it("rebuilds the edit on the latest library and publishes once more when another device published first", async () => {

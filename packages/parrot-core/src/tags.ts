@@ -6,7 +6,6 @@
 // user deletes it from the A–Z list, where he can also make one with no playlist and rename one (onto another tag's
 // name, the two merge).
 import type { ParrotPlaylist } from "./playlists";
-import { MAIN_VIEWING_SCOPE, scopedParrotRows, type ViewingScope } from "./profileScope";
 
 /** Longest tag name kept; a longer one is cut. */
 export const PARROT_TAG_NAME_MAX = 40;
@@ -26,19 +25,10 @@ export type ParrotTag = { id: string; name: string; pinned: boolean; usedAt: num
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
 
-/**
- * The tags A–Z, each with the playlists carrying it; a row naming a playlist that is gone is left out. Only `scope`'s
- * profile's tags (ACCT-SQUAD-02), ids without its prefix.
- */
-export const buildParrotTags = (
-  allRows: readonly ParrotTagRow[],
-  allPlaylistTagRows: readonly ParrotPlaylistTagRow[],
-  playlistIds?: ReadonlySet<string>,
-  scope: ViewingScope = MAIN_VIEWING_SCOPE
-): ParrotTag[] => {
-  const rows = scopedParrotRows(scope, allRows, "id");
+/** The tags A–Z, each with the playlists carrying it; a row naming a playlist that is gone is left out. */
+export const buildParrotTags = (rows: readonly ParrotTagRow[], playlistTagRows: readonly ParrotPlaylistTagRow[], playlistIds?: ReadonlySet<string>): ParrotTag[] => {
   const carriers = new Map<string, string[]>();
-  for (const row of scopedParrotRows(scope, scopedParrotRows(scope, allPlaylistTagRows, "playlistId"), "tagId")) {
+  for (const row of playlistTagRows) {
     if (playlistIds && !playlistIds.has(row.playlistId)) continue;
     const list = carriers.get(row.tagId);
     if (list) {
@@ -58,15 +48,10 @@ export const buildParrotTags = (
     .sort(byName);
 };
 
-/** The library's tags of `scope`'s profile, A–Z, read through any SQLite client's `all`; none on a library below schema 12. */
-export const readParrotTags = (all: <T>(sql: string) => T[], playlists?: readonly Pick<ParrotPlaylist, "id">[], scope: ViewingScope = MAIN_VIEWING_SCOPE): ParrotTag[] => {
+/** The library's tags, A–Z, read through any SQLite client's `all`; none on a library below schema 12. */
+export const readParrotTags = (all: <T>(sql: string) => T[], playlists?: readonly Pick<ParrotPlaylist, "id">[]): ParrotTag[] => {
   if (all<{ name: string }>(TAG_TABLES_SQL).length === 0) return [];
-  return buildParrotTags(
-    all<ParrotTagRow>(TAGS_SQL),
-    all<ParrotPlaylistTagRow>(PLAYLIST_TAGS_SQL),
-    playlists ? new Set(playlists.map((playlist) => playlist.id)) : undefined,
-    scope
-  );
+  return buildParrotTags(all<ParrotTagRow>(TAGS_SQL), all<ParrotPlaylistTagRow>(PLAYLIST_TAGS_SQL), playlists ? new Set(playlists.map((playlist) => playlist.id)) : undefined);
 };
 
 /** A tag name as stored: spaces trimmed and collapsed, at most PARROT_TAG_NAME_MAX characters; "" when nothing is left. */

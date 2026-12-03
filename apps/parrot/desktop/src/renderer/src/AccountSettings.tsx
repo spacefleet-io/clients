@@ -13,8 +13,8 @@ import { setEvenVolume, useEvenVolume } from "./evenVolume";
 import { errorReports, errorReportsLog } from "./errorReports";
 import { UPLOADS_WHILE_PLAYING_MODES, useUploadsWhilePlaying } from "./uploadsWhilePlaying";
 import type { Translate } from "./i18n";
-import { ParrotProfilesSection, useParrotCurrentProfile } from "@space/ui/profiles";
-import { parrotDesktopLibraryMoves, profilesLog } from "./profiles";
+import { ParrotProfilesSection } from "@space/ui/profiles";
+import { profilesLog } from "./profiles";
 import { useNewsOptIn } from "./newsOptIn";
 import { FounderBadge } from "@space/ui/founder";
 import { useParrotFounderStatus } from "./founder";
@@ -91,16 +91,14 @@ export function SettingsPage({
   describeKept = noLibrary,
 }: SettingsPageProps) {
   const [section, setSection] = useState<ParrotSettingsSection>(initialSection);
-  const [libraryMoves] = useState(() => parrotDesktopLibraryMoves(window.parrot));
   const [query, setQuery] = useState("");
   // REL-LOG-06: undefined = no bridge (browser/tests) → row hidden; null = loading.
   const { value: errorReportsOn, set: setErrorReportsOn } = useErrorReportsSetting(errorReports, errorReportsLog);
   // UX-NOTICE-06: system notification for an import or export that ends while the window is hidden; on by default.
   const hiddenJobNotices = useHiddenJobNoticesSetting(window.parrot?.hiddenJobNotices);
   const hiddenJobsText = notifyTexts[notifyLanguage(language)].system;
-  // PAR-PLAY-03 item 2: off by default; the level picker shows only while it is on. The listening profile's (ACCT-SQUAD-03).
-  const { profile } = useParrotCurrentProfile(profileStore);
-  const evenVolume = useEvenVolume(userId, profile);
+  // PAR-PLAY-03 item 2: off by default; the level picker shows only while it is on.
+  const evenVolume = useEvenVolume(userId);
   // PAR-UP-15: what imports do while a song plays on this computer.
   const uploadsWhilePlaying = useUploadsWhilePlaying();
   // ACCT-NEWS-01: News emails on or off, saved on the account.
@@ -184,7 +182,7 @@ export function SettingsPage({
               ) : null}
               {/* No bridge (a browser preview) → no profiles: the token that asks for them lives in main. */}
               {profileStore ? (
-                <ParrotProfilesSection store={profileStore} moves={libraryMoves} language={language} log={profilesLog} planOpen={planOpen} startWith={profilesStartWith} />
+                <ParrotProfilesSection store={profileStore} language={language} log={profilesLog} planOpen={planOpen} startWith={profilesStartWith} />
               ) : null}
             </>
           ) : section === "general" ? (
@@ -212,7 +210,7 @@ export function SettingsPage({
                   aria-label={t("settings.evenVolume")}
                   data-testid="settings-even-volume-switch"
                   checked={evenVolume.on}
-                  onCheckedChange={(on) => setEvenVolume(userId, profile, { ...evenVolume, on })}
+                  onCheckedChange={(on) => setEvenVolume(userId, { ...evenVolume, on })}
                 />
               </Row>
               {evenVolume.on ? (
@@ -222,7 +220,7 @@ export function SettingsPage({
                     aria-label={t("settings.evenVolumeLevel")}
                     value={evenVolume.level}
                     data-testid="settings-even-volume-level"
-                    onChange={(event) => setEvenVolume(userId, profile, { ...evenVolume, level: event.target.value as ParrotEvenVolumeLevel })}
+                    onChange={(event) => setEvenVolume(userId, { ...evenVolume, level: event.target.value as ParrotEvenVolumeLevel })}
                   >
                     {PARROT_EVEN_VOLUME_LEVELS.map((level) => (
                       <option key={level} value={level}>

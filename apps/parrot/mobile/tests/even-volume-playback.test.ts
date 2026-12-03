@@ -2,9 +2,8 @@
  * @test-id PARROT-MOBILE-EVEN-VOLUME-001
  * @level unit
  * @req PAR-PLAY-03[parrot]
- * @req ACCT-SQUAD-03[parrot]
  * @why PAR-PLAY-03 item 2: songs play as recorded unless the user turns on "Even out volume" in Settings, which is kept
- *   on the phone per profile (ACCT-SQUAD-03). On, the playing queue's gains follow the chosen level at once (Spotify's −11 / −14 / −19
+ *   on the phone per account. On, the playing queue's gains follow the chosen level at once (Spotify's −11 / −14 / −19
  *   LUFS), and Loud turns on the native limiter that holds the lifted peaks at −1 dB. The native player, the media
  *   proxy and the library are replaced; playback.ts and evenVolume.ts are the real code.
  */
@@ -23,7 +22,6 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
     getItem: async (key: string) => state.storage.get(key) ?? null,
     setItem: async (key: string, value: string) => void state.storage.set(key, value),
-    removeItem: async (key: string) => void state.storage.delete(key),
   },
 }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: (line: string, detail: unknown) => log(line, detail) }) }));
@@ -63,12 +61,8 @@ vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null }));
 // The stream limit (ACCT-STREAM-01..04) has its own test (stream-slot.test.ts): every start gets its place here.
 vi.mock("../src/lib/streamSlot", () => ({ acquireStream: async () => "play", releaseStream: async () => undefined }));
 
-import type { ApiProfile } from "@space/shared/profiles";
-import { setActiveProfile } from "../src/lib/activeProfile";
-import { getEvenVolume, loadEvenVolume, setEvenVolume } from "../src/lib/evenVolume";
+import { loadEvenVolume, setEvenVolume } from "../src/lib/evenVolume";
 import { playTracks, stopPlayback } from "../src/lib/playback";
-
-const profile = (id: string, isMain: boolean) => ({ id, isMain }) as ApiProfile;
 
 // Stored gains are ReplayGain values (to −18 LUFS): a −24 LUFS song at +6 with a −10 dBFS peak, a −8 LUFS one at −10.
 const quiet = { id: "quiet", albumId: "a", title: "Quiet", artistName: "Juniper Skies", number: 1, disc: 1, durationMs: 1000, gainDb: 6, peak: 10 ** (-10 / 20) };
@@ -89,7 +83,6 @@ const expectGains = (gains: Record<string, number>, quietDb: number, loudDb: num
 describe("Even out volume on the phone", () => {
   beforeEach(async () => {
     await stopPlayback();
-    setActiveProfile(null);
     state.storage.clear();
     state.queued = [];
     state.gains = [];
@@ -136,27 +129,5 @@ describe("Even out volume on the phone", () => {
     expectGains(state.gains.at(-1)!, 0, 0);
     expect(state.limiting.at(-1)).toBe(false);
     expect(await loadEvenVolume("u-1")).toEqual({ on: true, level: "loud" });
-  });
-
-  it("@req ACCT-SQUAD-03 is each profile's: the main profile takes the account's from before profiles, another starts off", async () => {
-    state.storage.set("parrot.evenVolume.u-1", JSON.stringify({ on: true, level: "quiet" }));
-    setActiveProfile(profile("p-main", true));
-    const main = await loadEvenVolume("u-1");
-    log("profiles.main", { main, stored: [...state.storage.keys()] });
-    expect(main).toEqual({ on: true, level: "quiet" });
-    expect(state.storage.has("parrot.evenVolume.u-1")).toBe(false);
-    expect(JSON.parse(state.storage.get("parrot.evenVolume.u-1.p-main")!)).toEqual({ on: true, level: "quiet" });
-
-    setActiveProfile(profile("p-kid", false));
-    await settle(0);
-    log("profiles.kid", getEvenVolume());
-    expect(getEvenVolume()).toEqual({ on: false, level: "normal" });
-    await setEvenVolume({ on: true, level: "loud" });
-    expect(JSON.parse(state.storage.get("parrot.evenVolume.u-1.p-kid")!)).toEqual({ on: true, level: "loud" });
-
-    setActiveProfile(profile("p-main", true));
-    await settle(0);
-    log("profiles.main-again", getEvenVolume());
-    expect(getEvenVolume()).toEqual({ on: true, level: "quiet" });
   });
 });

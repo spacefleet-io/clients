@@ -92,7 +92,6 @@ vi.mock("../src/lib/library", () => ({
   onLibraryChanged: () => () => undefined,
   openLibrary: async () => ({ snapshotVersion: 1 }),
   openLibraryCopy: async () => null,
-  profileLibraryMoves: {},
   removeLibrary: async () => undefined,
   saveLibraryEdits: async () => 1,
 }));
@@ -102,7 +101,7 @@ vi.mock("../src/lib/libraryOpen", () => ({ libraryOpenOutcome: () => "error" }))
 vi.mock("../src/lib/playback", () => ({ stopPlayback: async () => undefined }));
 vi.mock("../src/lib/evenVolume", () => ({ loadEvenVolume: async () => undefined }));
 vi.mock("../src/lib/profiles", () => ({
-  profileStore: { startSession: async () => undefined, endSession: async () => undefined, refresh: async () => undefined, attachLibrary: () => undefined },
+  profileStore: { startSession: async () => undefined, endSession: async () => undefined, refresh: async () => undefined },
 }));
 // SetupFlow's own screens: only the props it hands the shared walkthrough matter here.
 vi.mock("@space/mobile-shell/setup-flow", () => ({

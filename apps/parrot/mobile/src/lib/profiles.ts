@@ -4,9 +4,7 @@
  * opens in the setup right after the library key, before "Your profile" (UX-SETUP-10), or after the setup once the
  * kept profile is gone. The active profile names the playback sessions (STOR-BW-11) and keys the
  * listening history on this phone (`profileHistoryStorageKey`); a deleted profile's history goes with it. A delete
- * also moves the profile's playlists, hearts, tags and fields in the library (ACCT-PROF-02, ACCT-SQUAD-02):
- * `profileLibraryMoves` in `./library`, which the session attaches once the library opens (this file must not import
- * the library: playback imports it).
+ * goes through the API alone (ACCT-PROF-02): the library holds no per-profile data yet, so it need not be open.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSyncExternalStore } from "react";

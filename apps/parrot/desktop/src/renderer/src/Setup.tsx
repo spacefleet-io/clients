@@ -29,8 +29,7 @@ import { pickLanguage } from "./accountLanguage";
 import { applyErrorReports } from "./errorReports";
 import type { ParrotStringKey, Translate } from "./i18n";
 import { useSignOutWithKeyCheck } from "./SignOutKeyCheck";
-import { useParrotCurrentProfile } from "@space/ui/profiles";
-import { ParrotProfileSetupStep, useParrotDesktopProfileStore } from "./profiles";
+import { ParrotProfileSetupStep, useParrotCurrentProfile, useParrotDesktopProfileStore } from "./profiles";
 import { ParrotUnpaidSetupStep } from "./UnpaidSetupStep";
 
 type Props = { t: Translate; state: ParrotState; onState: (state: ParrotState) => void };

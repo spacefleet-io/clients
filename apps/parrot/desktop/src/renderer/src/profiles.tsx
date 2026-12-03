@@ -3,31 +3,26 @@
  * the shared manager and avatar menu (`@space/ui/profiles`), as in Badger and on Parrot's phone (REL-FAM-02). The
  * session token stays in main: the store's API calls go over IPC (`window.parrot.*Profile*`) and a refusal comes back
  * as its status and code, rethrown here as the `ApiError` the store maps (`profile_limit` at the plan's limit,
- * `last_profile` for the only one). Playback on this computer names the account's main profile (STOR-BW-11); the
- * profile picked in the top bar's menu (UX-TOP-02) is the one whose playlists, Liked songs, tags and fields the library
- * shows (ACCT-SQUAD-02, main reads them under its `p:<pid>:` prefix), and deleting a profile moves or wipes those in
- * the library (ACCT-PROF-02). With no "Who's listening?" on this computer, the main profile is the current one until
- * another is picked.
+ * `last_profile` for the only one). Playback on this computer names the account's main profile (STOR-BW-11), so picking
+ * a profile in the top bar's menu (UX-TOP-02) only changes which one is ticked; with no "Who's listening?" on this
+ * computer, the main profile is the current one until another is picked.
  * The menu, the Settings section and the main-profile rule are Parrot's shared ones in `@space/ui/profiles`, as on the
  * web player (#3350 S32).
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError } from "@space/shared/api";
 import type { ApiProfile } from "@space/shared/profiles";
-import { createProfileStore, localStorageProfileStorage, type ProfileLibraryMoves, type ProfileStore } from "@space/shared/profileStore";
+import { NO_LIBRARY_MOVES, createProfileStore, localStorageProfileStorage, type ProfileStore } from "@space/shared/profileStore";
 import { profilesTranslator } from "@space/shared/profileTexts";
-import { useMainProfileWhenUnchosen, useParrotCurrentProfile } from "@space/ui/profiles";
+import { useMainProfileWhenUnchosen } from "@space/ui/profiles";
 import { MASCOT_GLOW } from "@space/ui/floating-mascot";
 import { ProfileSetupStep, UpdateFeaturesHost, needsProfileSetupStep, saveProfileSetup } from "@space/desktop-shell/profile-setup";
 import mascotUrl from "@space/parrot-core/mascot.webp";
-import type { ParrotBridge, ParrotLanguage, ParrotProfileLibraryMove, ParrotProfilesResult } from "../../shared/ipc";
+import type { ParrotBridge, ParrotLanguage, ParrotProfilesResult } from "../../shared/ipc";
 import type { Translate } from "./i18n";
 
-/** What the profiles need from `window.parrot`: main's calls with the session token, and the library it holds. */
-export type ParrotProfilesBridge = Pick<
-  ParrotBridge,
-  "listProfiles" | "createProfile" | "updateProfile" | "deleteProfile" | "setViewingProfile" | "profileLibraryMove"
->;
+/** What the profiles need from `window.parrot`: main's calls with the session token. */
+export type ParrotProfilesBridge = Pick<ParrotBridge, "listProfiles" | "createProfile" | "updateProfile" | "deleteProfile">;
 
 /** The profile screens' log lines, `parrot.profiles.*`. */
 export const profilesLog = (event: string, data: Record<string, unknown>) => console.info(`parrot.${event}`, JSON.stringify(data));
@@ -37,18 +32,6 @@ const answer = async <T,>(call: Promise<ParrotProfilesResult<T>>): Promise<T> =>
   if (result.ok) return result.value;
   if ("offline" in result) throw new TypeError("offline");
   throw new ApiError(result.status, { error: result.code });
-};
-
-/** ACCT-PROF-02: a profile's own playlists, Liked songs, tags and fields, moved or wiped by main in the library. */
-export const parrotDesktopLibraryMoves = (bridge: Pick<ParrotBridge, "profileLibraryMove">): ProfileLibraryMoves => {
-  const move = (what: ParrotProfileLibraryMove, profileId = "") => answer(bridge.profileLibraryMove(what, profileId));
-  return {
-    ensureReady: async () => void (await move("ready")),
-    wipeProfileViewing: async (profileId) => void (await move("wipe", profileId)),
-    promoteProfileToMain: async (profileId) => void (await move("promote", profileId)),
-    healMainPromotion: async (mainId) => void (await move("heal", mainId)),
-    listViewingProfileIds: () => move("list"),
-  };
 };
 
 /** The store over main's profile calls and the window's localStorage; tests pass their own bridge. */
@@ -62,13 +45,11 @@ export const createParrotDesktopProfileStore = (bridge: ParrotProfilesBridge): P
       update: (_token, id, body) => answer(bridge.updateProfile(id, body)),
       remove: (_token, id) => answer(bridge.deleteProfile(id)),
     },
-    applyScope: (profile) => {
-      profilesLog("profiles.scope", { profileId: profile?.id ?? null, isMain: profile?.isMain ?? null });
-      void bridge.setViewingProfile(profile ? { id: profile.id, isMain: profile.isMain } : null);
-    },
+    applyScope: (profileId) => profilesLog("profiles.scope", { profileId }),
     log: profilesLog,
   });
-  store.attachLibrary(parrotDesktopLibraryMoves(bridge));
+  // A delete moves nothing: playlists and hearts are the account's until they are per profile.
+  store.attachLibrary(NO_LIBRARY_MOVES);
   return store;
 };
 
@@ -86,6 +67,22 @@ export const useParrotDesktopProfileStore = (userId: string, bridge: ParrotProfi
   }, [store, userId]);
   useMainProfileWhenUnchosen(store, profilesLog);
   return store;
+};
+
+/**
+ * The profile this computer is on (the current one, else the main one) once the list is known; `ready` is true without
+ * a store (a browser preview), so nothing waits on it.
+ */
+export const useParrotCurrentProfile = (store: ProfileStore | null): { ready: boolean; profile: ApiProfile | null } => {
+  const subscribe = useCallback((listener: () => void) => (store ? store.subscribe(listener) : () => undefined), [store]);
+  const snapshot = useSyncExternalStore(subscribe, () => store?.getSnapshot() ?? null);
+  if (!snapshot) return { ready: true, profile: null };
+  if (snapshot.status !== "ready") return { ready: false, profile: null };
+  const profile =
+    snapshot.profiles.find((candidate) => candidate.id === snapshot.activeId) ??
+    snapshot.profiles.find((candidate) => candidate.isMain) ??
+    null;
+  return { ready: true, profile };
 };
 
 /** Setup's page around a profile screen: the card centred below the window's top-right controls. */

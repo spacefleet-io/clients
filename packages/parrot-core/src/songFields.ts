@@ -9,7 +9,6 @@ import {
   type ParrotLibraryOp,
   type ParrotUserFieldKind,
 } from "@space/parrot-library-db-definition";
-import { MAIN_VIEWING_SCOPE, scopedParrotRows, type ViewingScope } from "./profileScope";
 
 export { PARROT_BPM_SOURCES, PARROT_USER_FIELD_KINDS, type ParrotBpmSource, type ParrotUserFieldKind };
 
@@ -133,19 +132,12 @@ export const decodeParrotSongFieldValue = (kind: ParrotUserFieldKind, text: stri
   }
 };
 
-/**
- * The fields, tempos and values out of the library's rows; a value that no longer fits its field is left out. The
- * fields and their values are `scope`'s profile's (PAR-FIELD-01), ids without its prefix; the tempos are every
- * profile's (PAR-FIELD-02).
- */
+/** The fields, tempos and values out of the library's rows; a value that no longer fits its field is left out. */
 export const buildParrotSongFieldLibrary = (
-  allFieldRows: readonly ParrotSongFieldRow[],
+  fieldRows: readonly ParrotSongFieldRow[],
   bpmRows: readonly ParrotSongBpmRow[],
-  allValueRows: readonly ParrotSongFieldValueRow[],
-  scope: ViewingScope = MAIN_VIEWING_SCOPE
+  valueRows: readonly ParrotSongFieldValueRow[]
 ): ParrotSongFieldLibrary => {
-  const fieldRows = scopedParrotRows(scope, allFieldRows, "id");
-  const valueRows = scopedParrotRows(scope, allValueRows, "fieldId");
   const defs = fieldRows
     .filter((row) => isKind(row.kind))
     .map((row) => ({ id: row.id, name: row.name, kind: row.kind as ParrotUserFieldKind, choices: row.kind === "choice" ? parseChoices(row.choices) : [], position: row.position }));
@@ -170,17 +162,17 @@ export const buildParrotSongFieldLibrary = (
   return { defs, songs };
 };
 
-/** The library's fields of `scope`'s profile and every song's tempo and values, read through any SQLite client's `all`; none below schema 13. */
-export const readParrotSongFieldLibrary = (all: <T>(sql: string) => T[], scope: ViewingScope = MAIN_VIEWING_SCOPE): ParrotSongFieldLibrary => {
+/** The library's fields and every song's tempo and values, read through any SQLite client's `all`; none below schema 13. */
+export const readParrotSongFieldLibrary = (all: <T>(sql: string) => T[]): ParrotSongFieldLibrary => {
   if (all<{ name: string }>(SONG_FIELD_TABLES_SQL).length === 0) return { defs: [], songs: new Map() };
-  return buildParrotSongFieldLibrary(all<ParrotSongFieldRow>(SONG_FIELDS_SQL), all<ParrotSongBpmRow>(SONG_BPM_SQL), all<ParrotSongFieldValueRow>(SONG_FIELD_VALUES_SQL), scope);
+  return buildParrotSongFieldLibrary(all<ParrotSongFieldRow>(SONG_FIELDS_SQL), all<ParrotSongBpmRow>(SONG_BPM_SQL), all<ParrotSongFieldValueRow>(SONG_FIELD_VALUES_SQL));
 };
 
 /** The same through an async client (the phone's). */
-export const queryParrotSongFieldLibrary = async (all: <T>(sql: string) => Promise<T[]>, scope: ViewingScope = MAIN_VIEWING_SCOPE): Promise<ParrotSongFieldLibrary> => {
+export const queryParrotSongFieldLibrary = async (all: <T>(sql: string) => Promise<T[]>): Promise<ParrotSongFieldLibrary> => {
   if ((await all<{ name: string }>(SONG_FIELD_TABLES_SQL)).length === 0) return { defs: [], songs: new Map() };
   const [fields, bpm, values] = await Promise.all([all<ParrotSongFieldRow>(SONG_FIELDS_SQL), all<ParrotSongBpmRow>(SONG_BPM_SQL), all<ParrotSongFieldValueRow>(SONG_FIELD_VALUES_SQL)]);
-  return buildParrotSongFieldLibrary(fields, bpm, values, scope);
+  return buildParrotSongFieldLibrary(fields, bpm, values);
 };
 
 const NO_EXTRAS: ParrotSongExtras = { bpm: null, bpmSource: null, fields: {} };

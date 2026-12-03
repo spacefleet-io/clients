@@ -15,7 +15,6 @@ import {
 } from "./libraryView";
 import type { ParrotShellKey } from "./shellStrings";
 import type { ParrotSongFieldDef } from "./songFields";
-import { MAIN_VIEWING_SCOPE, scopedParrotRows, scopeParrotOps, type ViewingScope } from "./profileScope";
 import { buildParrotTags, cleanTagName, findTagByName, readParrotTags, type ParrotTag } from "./tags";
 
 /** The fixed playlist behind the heart (PAR-PL-04): made on the first like, always first, never renamed or deleted. */
@@ -64,19 +63,13 @@ export const decodeParrotPlaylistFilters = (stored: string): ParrotLibraryFilter
   }
 };
 
-/**
- * Liked songs first, then the others by name, then oldest first. `scope`: the profile whose playlists these are
- * (ACCT-SQUAD-02), their ids without its `p:<pid>:` prefix; the main profile's by default.
- */
+/** Liked songs first, then the others by name, then oldest first. */
 export const buildParrotPlaylists = (
-  allRows: readonly ParrotPlaylistRow[],
-  allTrackRows: readonly ParrotPlaylistTrackRow[],
-  allFilterRows: readonly ParrotPlaylistFiltersRow[] = [],
-  scope: ViewingScope = MAIN_VIEWING_SCOPE
+  rows: readonly ParrotPlaylistRow[],
+  trackRows: readonly ParrotPlaylistTrackRow[],
+  filterRows: readonly ParrotPlaylistFiltersRow[] = []
 ): ParrotPlaylist[] => {
-  const rows = scopedParrotRows(scope, allRows, "id");
-  const trackRows = scopedParrotRows(scope, allTrackRows, "playlistId");
-  const filters = new Map(scopedParrotRows(scope, allFilterRows, "playlistId").map((row) => [row.playlistId, decodeParrotPlaylistFilters(row.filters)]));
+  const filters = new Map(filterRows.map((row) => [row.playlistId, decodeParrotPlaylistFilters(row.filters)]));
   const songs = new Map<string, string[]>();
   for (const row of trackRows) {
     const list = songs.get(row.playlistId);
@@ -109,15 +102,13 @@ export const withParrotLikedPlaylist = (playlists: ParrotPlaylist[]): ParrotPlay
 
 /**
  * The library's playlists, sorted, read through any SQLite client's `all` (node:sqlite, sql.js, the phone's). A playlist
- * that keeps itself up to date comes with its filters and no songs: `withParrotSmartPlaylistSongs` fills them in. Only
- * `scope`'s profile's playlists (ACCT-SQUAD-02).
+ * that keeps itself up to date comes with its filters and no songs: `withParrotSmartPlaylistSongs` fills them in.
  */
-export const readParrotPlaylists = (all: <T>(sql: string) => T[], scope: ViewingScope = MAIN_VIEWING_SCOPE): ParrotPlaylist[] =>
+export const readParrotPlaylists = (all: <T>(sql: string) => T[]): ParrotPlaylist[] =>
   buildParrotPlaylists(
     all<ParrotPlaylistRow>(PLAYLISTS_SQL),
     all<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL),
-    all<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL).length > 0 ? all<ParrotPlaylistFiltersRow>(PLAYLIST_FILTERS_SQL) : [],
-    scope
+    all<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL).length > 0 ? all<ParrotPlaylistFiltersRow>(PLAYLIST_FILTERS_SQL) : []
   );
 
 /**
@@ -170,10 +161,10 @@ export const parrotSmartPlaylistName = (filters: ParrotLibraryFilters, defs: rea
 /** The playlists and their tags (PAR-PL-06): what the playlist edits are made against. */
 export type ParrotPlaylistLibrary = { playlists: ParrotPlaylist[]; tags: ParrotTag[] };
 
-/** The library's playlists and tags of `scope`'s profile, read through any SQLite client's `all`; no tags below schema 12. */
-export const readParrotPlaylistLibrary = (all: <T>(sql: string) => T[], scope: ViewingScope = MAIN_VIEWING_SCOPE): ParrotPlaylistLibrary => {
-  const playlists = readParrotPlaylists(all, scope);
-  return { playlists, tags: readParrotTags(all, playlists, scope) };
+/** The library's playlists and tags, read through any SQLite client's `all`; no tags below schema 12. */
+export const readParrotPlaylistLibrary = (all: <T>(sql: string) => T[]): ParrotPlaylistLibrary => {
+  const playlists = readParrotPlaylists(all);
+  return { playlists, tags: readParrotTags(all, playlists) };
 };
 
 /** Every SQL statement `ops` run, in order; each client runs them on its own SQLite in one transaction. */
@@ -282,8 +273,7 @@ export const toggleLikeAllEdits = (
   return trackIds.filter((trackId) => liked(trackId) !== next).map((trackId) => ({ kind: "like", trackId, liked: next }));
 };
 
-/** `scope`: the profile editing, whose playlists and tags `library` holds; its ops land under its prefix (ACCT-SQUAD-02). */
-export type ParrotPlaylistEditContext = { now: number; newId: () => string; scope?: ViewingScope };
+export type ParrotPlaylistEditContext = { now: number; newId: () => string };
 
 type Draft = {
   row: ParrotPlaylistRow;
@@ -528,7 +518,7 @@ export const parrotPlaylistEditOps = (
     if (draft.tagsChanged) ops.push(createParrotOp("playlist_tags.set", { playlistId: draft.row.id, tagIds: draft.tagIds.filter((id) => tagDrafts.has(id)) }, meta()));
   }
   for (const tagId of goneTags) if (library.tags.some((tag) => tag.id === tagId)) ops.push(createParrotOp("tag.delete", { id: tagId }, meta()));
-  return scopeParrotOps(context.scope ?? MAIN_VIEWING_SCOPE, ops);
+  return ops;
 };
 
 /** The playlists and tags as they will be after `edits`, for showing a change before the save finishes. */

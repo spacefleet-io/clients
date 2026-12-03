@@ -29,11 +29,8 @@ export const PARROT_EVEN_VOLUME_TARGET_LUFS: Record<ParrotEvenVolumeLevel, numbe
 /** Normal and Quiet lift a song only while its true peak stays this far under full scale, in dB. */
 export const PARROT_EVEN_VOLUME_HEADROOM_DB = 1;
 
-/** Where a device kept one account's setting before profiles; the main profile adopts it once (`readProfileItem`). */
+/** Where the setting is kept on a device, per account. */
 export const parrotEvenVolumeStorageKey = (userId: string) => `parrot.evenVolume.${userId}`;
-
-/** Where a device keeps one profile's setting (ACCT-SQUAD-03): each profile evens out its volume, or not, on its own. */
-export const profileEvenVolumeStorageKey = (userId: string, profileId: string) => `parrot.evenVolume.${userId}.${profileId}`;
 
 /** The stored setting; anything unreadable is the default (off, Normal). */
 export const parseParrotEvenVolume = (raw: string | null | undefined): ParrotEvenVolume => {

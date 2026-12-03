@@ -12,7 +12,7 @@ import {
   type KeptLibraryKeyVerdict,
 } from "@space/mobile-shell/kept-library-key";
 import { keptKeyOwnerStore, libraryKeyStore, sessionStore, setupStore } from "../lib/stores";
-import { autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, profileLibraryMoves, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
+import { autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
 import { followLibrarySnapshots } from "../lib/libraryStream";
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { aboveTicketFloor, lookupClient, startLookup, stopLookup } from "../lib/lookup";
@@ -308,7 +308,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     // The next sign-in asks "Who's listening?" again (UX-PROF-01); a language pick still waiting for the account
     // belonged to this one (UX-I18N-07).
     await profileStore.endSession(ownerId);
-    profileStore.attachLibrary(null);
     await forgetAccountLanguage();
     log.info("signed_out", { reason, keptKey: keepKey });
     setLibrary({ status: "idle", error: null, version: 0 });
@@ -332,7 +331,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       log.warn("kept.clear_failed", { message: error instanceof Error ? error.message : String(error) })
     );
     await Promise.all([removeLibrary(), libraryKeyStore.clear(), keptKeyOwnerStore.forget()]);
-    profileStore.attachLibrary(null);
     setLibrary({ status: "idle", error: null, version: 0 });
     setLibraryKey(null);
   }, []);
@@ -358,8 +356,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       }
       const opened = (snapshotVersion: number) => {
         setLibrary({ status: "ready", error: null, version: snapshotVersion });
-        // An open library finishes a main profile's move left halfway and erases profiles deleted elsewhere (ACCT-PROF-02).
-        profileStore.attachLibrary(profileLibraryMoves);
         void startKeeping(token)
           .then(keptLibraryLoaded)
           .catch((error: unknown) => log.warn("kept.start_failed", { message: error instanceof Error ? error.message : String(error) }));

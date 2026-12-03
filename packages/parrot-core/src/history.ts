@@ -23,37 +23,14 @@ export type ListeningHistory = {
 /** Albums kept in the history: Home shows at most a row of them. */
 export const HISTORY_ALBUM_LIMIT = 24;
 
-/** Where a device kept one account's history before profiles (PAR-HOME-02); the main profile adopts it once. */
+/** Where a device keeps one account's history (PAR-HOME-02): localStorage on the desktop and in the browser, AsyncStorage on the phone. */
 export const historyStorageKey = (userId: string): string => `parrot.history.${userId}`;
 
 /**
- * Where a device keeps one profile's history (ACCT-PROF-01, ACCT-SQUAD-02): each listener of the account has their own
- * Home on the desktop, in the browser and on the phone. The account's key (`historyStorageKey`) is the main profile's
- * until it adopts it once (`readProfileItem`).
+ * Where the phone keeps one profile's history (ACCT-PROF-01): each listener of the account has their own Home. The
+ * account's key (`historyStorageKey`) is the main profile's until it adopts it once.
  */
 export const profileHistoryStorageKey = (userId: string, profileId: string): string => `parrot.history.${userId}.${profileId}`;
-
-/** localStorage's calls a profile's saved items need, so a test passes a Map-backed one. */
-export type SyncItemStorage = {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
-  removeItem: (key: string) => void;
-};
-
-/**
- * One profile's saved item (its history or last queue) from localStorage. The main profile adopts the account's item
- * from before profiles (`accountKey`) once, so an update keeps its Home; the old key goes, so no later main profile
- * (or another profile) takes it again.
- */
-export const readProfileItem = (storage: SyncItemStorage, profileKey: string, accountKey: string, isMain: boolean): string | null => {
-  const own = storage.getItem(profileKey);
-  if (own !== null || !isMain || profileKey === accountKey) return own;
-  const legacy = storage.getItem(accountKey);
-  if (legacy === null) return null;
-  storage.setItem(profileKey, legacy);
-  storage.removeItem(accountKey);
-  return legacy;
-};
 
 /** Where this computer or browser keeps one account's notification tray (PAR-NAV-01), per account like the history. */
 export const notificationsStorageKey = (userId: string): string => `parrot.notifications.${userId}`;

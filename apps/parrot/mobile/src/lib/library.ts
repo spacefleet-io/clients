@@ -97,13 +97,7 @@ import {
   type ParrotPlaylistTagRow,
   type ParrotTag,
   type ParrotTagRow,
-  type ViewingScope,
-  parrotProfileLibraryMoves,
-  parrotScopedId,
-  parrotScopesOfIds,
 } from "@space/parrot-core";
-import { NO_LIBRARY_MOVES, type ProfileLibraryMoves } from "@space/shared/profileStore";
-import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { isLikedPlaylist, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
 import { phoneGenreIndex } from "./genreIndex";
 import {
@@ -144,8 +138,6 @@ const dbPath = () => deviceDb(DB_NAME).path;
 const openLibraryFile = () => SQLite.openDatabase({ name: DB_NAME, location: deviceDb(DB_NAME).location });
 
 let db: SQLite.SQLiteDatabase | null = null;
-/** The last open found the account has no library yet (`LIBRARY_MISSING`): profile moves have nothing to move. */
-let libraryMissing = false;
 /** The server version the open copy is: the snapshot opened, or the one this phone published since. */
 let openedVersion = 0;
 
@@ -195,7 +187,6 @@ let coverKeys: Promise<Map<string, ParrotCoverKeys>> | null = null;
  * `DECRYPT_FAILED` when the key does not open it.
  */
 export const openLibrary = async (token: string, libraryKey: string): Promise<{ snapshotVersion: number }> => {
-  libraryMissing = false;
   const { dbBytes, snapshotVersion } = await openRemoteLibrarySnapshot(libraryKey, {
     getLibraryDb: () => getLibraryDb(token, "parrot"),
     download: async (objectKey) => {
@@ -220,9 +211,6 @@ export const openLibrary = async (token: string, libraryKey: string): Promise<{ 
     inflate: fflateCodec,
     supportedStorageFormatVersion: STORAGE_FORMAT_VERSION,
     log,
-  }).catch((error: unknown) => {
-    libraryMissing = error instanceof Error && error.message === "LIBRARY_MISSING";
-    throw error;
   });
   await closeDb();
   coverKeys = null;
@@ -291,7 +279,6 @@ export const libraryToken = (): string | null => session?.token ?? null;
 /** Sign out: the library file, its offline marker and the kept covers go with the session. */
 export const removeLibrary = async () => {
   session = null;
-  libraryMissing = false;
   coverKeys = null;
   copyKept = false;
   await closeDb();
@@ -374,60 +361,54 @@ export const listArtistAlbums = async (artistId: string): Promise<AlbumWithCover
 /** Every song with its album's cover keys (PAR-META-04). */
 export const listSongs = async (): Promise<Array<WithCoverKeys<SongRow>>> => withCoverKeys(await query<SongRow>(SONGS_SQL), (song) => song.albumId);
 
-/**
- * The active profile's own fields with their values and every song's tempo (PAR-FIELD-01, PAR-FIELD-02, ACCT-SQUAD-02:
- * fields are the profile's, BPM the account's); none below schema 13.
- */
-export const listSongFields = (): Promise<ParrotSongFieldLibrary> => queryParrotSongFieldLibrary(query, activeViewingScope());
+/** The user's own fields and every song's tempo and values (PAR-FIELD-01, PAR-FIELD-02); none below schema 13. */
+export const listSongFields = (): Promise<ParrotSongFieldLibrary> => queryParrotSongFieldLibrary(query);
 
 /** The stored filters of the playlists that keep themselves up to date (PAR-PL-07); none below schema 14. */
 const playlistFilterRows = async (): Promise<ParrotPlaylistFiltersRow[]> =>
   (await query<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL)).length === 0 ? [] : query<ParrotPlaylistFiltersRow>(PLAYLIST_FILTERS_SQL);
 
-/** Every song with `scope`'s fields, and what matching them against its filters reads besides (PAR-PL-07). */
-const songsToMatch = async (likedSongIds: ReadonlySet<string>, scope: ViewingScope) => {
-  const [songs, fields] = await Promise.all([listSongs(), queryParrotSongFieldLibrary(query, scope)]);
+/** Every song with its fields, and what matching them against filters reads besides (PAR-PL-07). */
+const songsToMatch = async (likedSongIds: ReadonlySet<string>) => {
+  const [songs, fields] = await Promise.all([listSongs(), listSongFields()]);
   const context: ParrotSongMatchContext = { likedSongIds, genreIndex: phoneGenreIndex(), songFields: fields.defs };
   return { songs: withParrotSongFields(songs, fields), context };
 };
 
-/** `scope`'s playlists as stored (no stand-in "Liked songs", no worked-out songs), by its own ids. */
-const scopedPlaylists = async (scope: ViewingScope): Promise<ParrotPlaylist[]> => {
-  if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return [];
-  return buildParrotPlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL), await playlistFilterRows(), scope);
-};
-
-/** `scope`'s playlists, "Liked songs" first; one that keeps itself up to date holds the songs its filters keep now. */
-const playlistsOf = async (scope: ViewingScope): Promise<ParrotPlaylist[]> => {
-  const playlists = withParrotLikedPlaylist(await scopedPlaylists(scope));
+/**
+ * The library's playlists, "Liked songs" first (empty when the library predates playlists). A playlist that keeps itself
+ * up to date holds the songs its filters keep now, worked out on this phone (PAR-PL-07).
+ */
+export const listPlaylists = async (): Promise<ParrotPlaylist[]> => {
+  if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return withParrotLikedPlaylist([]);
+  const playlists = withParrotLikedPlaylist(
+    buildParrotPlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL), await playlistFilterRows())
+  );
   if (!playlists.some(isSmartPlaylist)) return playlists;
-  const { songs, context } = await songsToMatch(new Set(playlists.find((playlist) => isLikedPlaylist(playlist.id))?.trackIds ?? []), scope);
+  const { songs, context } = await songsToMatch(new Set(playlists.find((playlist) => isLikedPlaylist(playlist.id))?.trackIds ?? []));
   return withParrotSmartPlaylistSongs(playlists, songs, context);
 };
 
-/**
- * The active profile's playlists (ACCT-SQUAD-02), "Liked songs" first (empty when the library predates playlists). A
- * playlist that keeps itself up to date holds the songs its filters keep now, worked out on this phone (PAR-PL-07).
- */
-export const listPlaylists = (): Promise<ParrotPlaylist[]> => playlistsOf(activeViewingScope());
+/** The playlists as stored (no stand-in "Liked songs", no worked-out songs): what an edit is built on. */
+const storedPlaylists = async (): Promise<ParrotPlaylist[]> => {
+  if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return [];
+  return buildParrotPlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL), await playlistFilterRows());
+};
 
 const openSession = () => {
   if (!session) throw new Error("LIBRARY_NOT_OPEN");
   return session;
 };
 
-const tagsOf = async (scope: ViewingScope): Promise<ParrotTag[]> => {
+/** The library's tags (PAR-PL-06), each with the playlists carrying it; none below schema 12. */
+export const listTags = async (): Promise<ParrotTag[]> => {
   if ((await query<{ name: string }>(TAG_TABLES_SQL)).length === 0) return [];
-  return buildParrotTags(await query<ParrotTagRow>(TAGS_SQL), await query<ParrotPlaylistTagRow>(PLAYLIST_TAGS_SQL), undefined, scope);
+  return buildParrotTags(await query<ParrotTagRow>(TAGS_SQL), await query<ParrotPlaylistTagRow>(PLAYLIST_TAGS_SQL));
 };
-
-/** The active profile's tags (PAR-PL-06, ACCT-SQUAD-02), each with the playlists carrying it; none below schema 12. */
-export const listTags = (): Promise<ParrotTag[]> => tagsOf(activeViewingScope());
 
 const openState = async (): Promise<PhoneLibraryState> => {
   const [version] = await query<{ user_version: number }>("PRAGMA user_version");
-  const scope = activeViewingScope();
-  return { baseVersion: openedVersion, schemaVersion: Number(version?.user_version ?? 0), scope, playlists: await scopedPlaylists(scope), tags: await tagsOf(scope) };
+  return { baseVersion: openedVersion, schemaVersion: Number(version?.user_version ?? 0), playlists: await storedPlaylists(), tags: await listTags() };
 };
 
 const reopen = async () => {
@@ -442,11 +423,6 @@ export const onLibraryChanged = (listener: () => void) => {
   changeListeners.add(listener);
   return () => void changeListeners.delete(listener);
 };
-
-// Another profile became the active one: every screen reads its playlists, fields and tags again (ACCT-SQUAD-02).
-onActiveScopeChanged(() => {
-  for (const listener of changeListeners) listener();
-});
 
 /** The open library's file as it was before the save under way changed it. */
 const backupPath = () => `${dbPath()}.before-save`;
@@ -633,33 +609,6 @@ export const catchUpLibrary = (snapshotVersion: number): Promise<number | null> 
 /** The open library as the shared planners read it (@space/parrot-core). */
 const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unknown[] = []) => query<T>(sql, [...params]);
 
-const openLibraryMoves = parrotProfileLibraryMoves({
-  ready: async () => undefined,
-  query: () => libraryQuery,
-  save: async (what, ops) => void (await saver.serial(() => saver.publish(what, ops, () => ops))),
-  newId: () => crypto.randomUUID(),
-  log: (message) => console.log(message),
-});
-
-const libraryMovesNow = (): ProfileLibraryMoves => {
-  if (db) return openLibraryMoves;
-  if (libraryMissing) return NO_LIBRARY_MOVES;
-  throw new Error("LIBRARY_NOT_OPEN");
-};
-
-/**
- * What deleting a profile or making another one the main does to the profiles' rows in the library (ACCT-PROF-02,
- * ACCT-SQUAD-02), published like any other change. Nothing to move when the account has no library yet; the library
- * must be open otherwise (the store reports the phone as offline).
- */
-export const profileLibraryMoves: ProfileLibraryMoves = {
-  ensureReady: async () => libraryMovesNow().ensureReady(),
-  wipeProfileViewing: async (profileId) => libraryMovesNow().wipeProfileViewing(profileId),
-  promoteProfileToMain: async (profileId) => libraryMovesNow().promoteProfileToMain(profileId),
-  healMainPromotion: async (profileId) => libraryMovesNow().healMainPromotion(profileId),
-  listViewingProfileIds: async () => libraryMovesNow().listViewingProfileIds(),
-};
-
 const planDelete = (target: ParrotManageTarget) => planParrotDelete(libraryQuery, target, { now: Date.now(), newId: () => crypto.randomUUID() });
 
 /** Removes stored objects from the account's Parrot storage (`x-space-app: parrot`). */
@@ -752,7 +701,6 @@ export const editDetails = (target: ParrotEditTarget, cover: ParrotEditCover | n
         target,
         cover,
         db: null,
-        scope: activeViewingScope(),
         query: () => libraryQuery,
         makeCoverCopies: phoneCoverCopies,
         storeCover: async (bytes) =>
@@ -1065,25 +1013,22 @@ export const autoRefreshCopyChanges = async (args: {
   });
 };
 
-/** The filters `scope`'s playlist keeps itself up to date with (PAR-PL-07); null for any other playlist. */
-const playlistFilters = async (scope: ViewingScope, playlistId: string): Promise<ParrotLibraryFilters | null> => {
+/** The filters a playlist keeps itself up to date with (PAR-PL-07); null for any other playlist. */
+const playlistFilters = async (playlistId: string): Promise<ParrotLibraryFilters | null> => {
   if ((await query<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL)).length === 0) return null;
-  const [row] = await query<{ filters: string }>("SELECT filters FROM playlist_filters WHERE playlist_id = ?", [parrotScopedId(scope, playlistId)]);
+  const [row] = await query<{ filters: string }>("SELECT filters FROM playlist_filters WHERE playlist_id = ?", [playlistId]);
   return row ? decodeParrotPlaylistFilters(row.filters) : null;
 };
 
 /**
- * One of the active profile's playlists' songs in its order, with their album's cover keys (ACCT-SQUAD-02). A playlist
- * that keeps itself up to date: the songs its filters keep now, newest added first unless `sorted` (PAR-PL-07).
+ * One playlist's songs in its order, with their album's cover keys. A playlist that keeps itself up to date: the songs
+ * its filters keep now, newest added first unless `sorted` (PAR-PL-07).
  */
 export const listPlaylistSongs = async (playlistId: string, sorted?: ParrotSmartPlaylistSort | null): Promise<Array<WithCoverKeys<SongRow>>> => {
-  const scope = activeViewingScope();
-  const filters = isLikedPlaylist(playlistId) ? null : await playlistFilters(scope, playlistId);
-  if (!filters) return withCoverKeys(await query<SongRow>(PLAYLIST_SONGS_SQL, [parrotScopedId(scope, playlistId)]), (song) => song.albumId);
-  const liked = await query<{ trackId: string }>("SELECT track_id AS trackId FROM playlist_tracks WHERE playlist_id = ?", [
-    parrotScopedId(scope, PARROT_LIKED_PLAYLIST_ID),
-  ]);
-  const { songs, context } = await songsToMatch(new Set(liked.map((row) => row.trackId)), scope);
+  const filters = isLikedPlaylist(playlistId) ? null : await playlistFilters(playlistId);
+  if (!filters) return withCoverKeys(await query<SongRow>(PLAYLIST_SONGS_SQL, [playlistId]), (song) => song.albumId);
+  const liked = await query<{ trackId: string }>("SELECT track_id AS trackId FROM playlist_tracks WHERE playlist_id = ?", [PARROT_LIKED_PLAYLIST_ID]);
+  const { songs, context } = await songsToMatch(new Set(liked.map((row) => row.trackId)));
   return parrotSmartPlaylistSongs(songs, filters, context, sorted);
 };
 
@@ -1101,21 +1046,11 @@ export const trackFiles = async (trackId: string): Promise<TrackFileRow[]> =>
 export const chunkedFile = async (file: TrackFileRow): Promise<ChunkedFile> =>
   toChunkedFile(file, await query<TrackFileChunkRow>(FILE_CHUNKS_SQL, [file.id]));
 
-/**
- * What keeping reads of the open library, once per load (PAR-OFFL-01): songs' albums, playlists and stored files.
- * What is kept is the phone's, not a profile's (ACCT-SQUAD-03): every profile's playlists are there, by stored id.
- */
+/** What keeping reads of the open library, once per load (PAR-OFFL-01): songs' albums, playlists and stored files. */
 export const readKeepLibrary = async (): Promise<KeepLibrary> => {
   const [tracks, playlists, files] = await Promise.all([
     query<{ id: string; albumId: string }>("SELECT id, album_id AS albumId FROM tracks"),
-    (async () => {
-      const storedIds = (await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0 ? [] : await query<{ id: string }>("SELECT id FROM playlists");
-      const scopes = parrotScopesOfIds(storedIds.map((row) => row.id));
-      const perScope = await Promise.all(
-        scopes.map(async (scope) => (await playlistsOf(scope)).map((playlist) => ({ ...playlist, id: parrotScopedId(scope, playlist.id) })))
-      );
-      return perScope.flat();
-    })(),
+    listPlaylists(),
     query<RawTrackFileRow>(ALL_TRACK_FILES_SQL),
   ]);
   return keepLibraryFromRows({ tracks, playlists, files: files.map(toTrackFileRow) });

@@ -123,16 +123,6 @@ import {
   parrotLookupSuggestions,
   parrotMusicSuggestQuery,
   isKeptKind,
-  keptEntriesForParrotScope,
-  MAIN_VIEWING_SCOPE,
-  parrotScopedId,
-  parrotViewingProfileIds,
-  planParrotProfilePromotion,
-  planParrotProfileWipe,
-  viewingScopeFor,
-  type KeptKind,
-  type KeptStatus,
-  type ViewingScope,
   parrotCoverThumbKey,
   parrotPlaylistEditOps,
   parrotAlbumEditValues,
@@ -287,8 +277,6 @@ import {
   type ParrotMeasuredBpm,
   type ParrotPairedSignIn,
   type ParrotPlanOptions,
-  isParrotProfileLibraryMove,
-  type ParrotProfileLibraryMove,
   type ParrotProfilesResult,
   type ParrotProviderCompleteResult,
   type ParrotProviderStartResult,
@@ -740,26 +728,6 @@ const mainProfileId = (): Promise<string | null> => {
     mainProfile = { token, id };
   }
   return mainProfile.id;
-};
-
-/**
- * ACCT-SQUAD-02 (Chris 2026-12-03): the profile the window shows. The library, every description of its media and the
- * account language are the account's; its playlists, Liked songs, tags and fields are the profile's, read and written
- * under its prefix (`@space/parrot-core` profileScope). Playback still names the main profile (STOR-BW-11).
- */
-let viewingScope: ViewingScope = MAIN_VIEWING_SCOPE;
-
-/** Kept items are this computer's (ACCT-SQUAD-03): the window sees the songs and albums and its profile's own playlists. */
-const shownKeptStatus = (status: KeptStatus): KeptStatus => ({ ...status, entries: keptEntriesForParrotScope(viewingScope, status.entries) });
-
-const setViewingProfile = (profile: unknown) => {
-  const { id, isMain } = (typeof profile === "object" && profile !== null ? profile : {}) as Record<string, unknown>;
-  const scope = typeof id === "string" && id.length > 0 && typeof isMain === "boolean" ? viewingScopeFor({ id, isMain }) : MAIN_VIEWING_SCOPE;
-  if (scope.prefix === viewingScope.prefix) return;
-  viewingScope = scope;
-  log(`[profile] the window shows ${scope.prefix ? `profile ${scope.profileId}` : "the main profile"}'s playlists and fields`);
-  mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
-  if (keeping) mainWindow?.webContents.send(PARROT_IPC.keptEvent, shownKeptStatus(keeping.status()));
 };
 
 /** ACCT-STREAM-01..04: the profile's streams, asked for before a song starts; the window draws the question. */
@@ -1252,16 +1220,15 @@ const loadLibrary = async (): Promise<ParrotLibraryResult> => {
 const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
   // Every row is read before the wait below: a reload may close this database meanwhile.
   const db = library?.db ?? null;
-  const scope = viewingScope;
   const snapshotVersion = library?.version ?? null;
   const artists = db ? listParrotArtists(db) : [];
   const albums = db ? listParrotAlbums(db) : [];
   // PAR-FIELD-01 / PAR-FIELD-02: each song carries its tempo and the user's own field values.
-  const fieldLibrary = db ? readParrotSongFieldLibrary(<T,>(sql: string) => db.prepare(sql).all() as T[], scope) : null;
+  const fieldLibrary = db ? readParrotSongFieldLibrary(<T,>(sql: string) => db.prepare(sql).all() as T[]) : null;
   const tracks = db && fieldLibrary ? withParrotSongFields(listParrotTracks(db), fieldLibrary) : [];
   // PAR-FIELD-02: the detector the measured tempos come from; the renderer measures again what an older one measured.
   const bpmDetector = db ? parrotBpmDetectorOf(db.prepare(PARROT_BPM_DETECTOR_SQL).all() as { value: string }[]) : 1;
-  const { playlists, tags } = db ? listParrotPlaylistLibrary(db, scope) : { playlists: [], tags: [] };
+  const { playlists, tags } = db ? listParrotPlaylistLibrary(db) : { playlists: [], tags: [] };
   // Covers and artist photos are both served by the local server, by their storage keys.
   const server = albums.some((album) => album.coverObjectKey) || artists.some((artist) => artist.pictureObjectKey)
     ? await ensurePlayback().catch((error: unknown) => {
@@ -1374,8 +1341,7 @@ const editPlaylists = (edits: unknown): Promise<ParrotLibraryResult> => {
     if (!library) await loadLibrary();
     if (!library) return { ok: false, error: "library not loaded" };
     const opened = library.db;
-    const scope = viewingScope;
-    const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylistLibrary(db, scope), edits, { now: Date.now(), newId: randomUUID, scope });
+    const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylistLibrary(db), edits, { now: Date.now(), newId: randomUUID });
     const result = await publishLibraryChange("playlists", `${edits.length} edit(s)`, opened, build(opened), build, token, key);
     if (result.ok && library) {
       keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
@@ -1544,7 +1510,6 @@ const editDetails = (target: unknown, cover: unknown): Promise<ParrotLibraryResu
       publish: (ops, build) => publishLibraryChange("edit", what, opened, ops, build, token, key),
       deleteObjects: (keys) => deleteStorageObjects(token, keys, PARROT_APP_ID),
       newId: randomUUID,
-      scope: viewingScope,
       log,
       fail,
     }));
@@ -3426,39 +3391,6 @@ const profileBody = (value: unknown): { name?: string; avatarId?: ProfileAvatarI
   };
 };
 
-/**
- * ACCT-PROF-02: what deleting a profile moves in the library (`ProfileLibraryMoves`): its own playlists, Liked songs,
- * tags and fields are wiped, or become the library's own when it was the next oldest after the main one.
- */
-const profileLibraryMove = (move: ParrotProfileLibraryMove, profileId: string): Promise<ParrotProfilesResult<string[]>> =>
-  librarySaves.run(async (): Promise<ParrotProfilesResult<string[]>> => {
-    const token = store.token();
-    const key = store.libraryKey();
-    if (!token || !key) return { ok: false, status: 401, code: "auth_required" };
-    if (move === "heal" && !library) return { ok: true, value: [] };
-    if (move === "ready" || !library) {
-      const loaded = await loadLibrary();
-      if (!loaded.ok || !library) {
-        fail(`[profiles] library ${move} for ${profileId || "-"}: the library could not be read`);
-        return { ok: false, offline: true };
-      }
-    }
-    const opened = library.db;
-    const viewing = await parrotViewingProfileIds(libraryQuery(opened));
-    if (move === "ready" || move === "list") return { ok: true, value: viewing };
-    if (move === "heal" && !viewing.includes(profileId)) return { ok: true, value: viewing };
-    const plan = move === "wipe" ? planParrotProfileWipe : planParrotProfilePromotion;
-    const build = (db: ParrotLibraryDb) => plan(libraryQuery(db), profileId, { now: Date.now(), newId: randomUUID });
-    const ops = await build(opened);
-    log(`[profiles] library ${move} for ${profileId}: ${ops.length} op(s)`);
-    if (ops.length === 0) return { ok: true, value: viewing };
-    const result = await publishLibraryChange("profiles", `${move} ${profileId}`, opened, ops, build, token, key);
-    if (!result.ok) return { ok: false, offline: true };
-    void keeping?.reconcile();
-    mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
-    return { ok: true, value: library ? await parrotViewingProfileIds(libraryQuery(library.db)) : [] };
-  });
-
 const registerProfilesIpc = () => {
   ipcMain.handle(PARROT_IPC.listProfiles, () => profilesCall("list", listProfiles));
   ipcMain.handle(PARROT_IPC.createProfile, (_event, body: unknown) =>
@@ -3473,10 +3405,6 @@ const registerProfilesIpc = () => {
     if (result.ok) mainProfile = null;
     return result;
   });
-  ipcMain.handle(PARROT_IPC.setViewingProfile, (_event, profile: unknown) => setViewingProfile(profile));
-  ipcMain.handle(PARROT_IPC.profileLibraryMove, (_event, move: unknown, id: unknown) =>
-    isParrotProfileLibraryMove(move) ? profileLibraryMove(move, profileText(id)) : { ok: false, status: 400, code: "invalid_move" },
-  );
 };
 
 /**
@@ -3968,21 +3896,14 @@ const registerIpc = () => {
   ipcMain.handle(PARROT_IPC.streamRelease, () => streamSlots.release());
   ipcMain.handle(PARROT_IPC.getStreamState, () => streamSlots.state());
   ipcMain.handle(PARROT_IPC.getAppUpdateRequired, () => getAppUpdateRequired());
-  ipcMain.handle(PARROT_IPC.getKept, () => shownKeptStatus(keeping!.status()));
-  ipcMain.handle(PARROT_IPC.getKeptSizes, () => {
-    const sizes = keeping!.sizes();
-    return { ...sizes, entries: keptEntriesForParrotScope(viewingScope, sizes.entries) };
+  ipcMain.handle(PARROT_IPC.getKept, () => keeping!.status());
+  ipcMain.handle(PARROT_IPC.getKeptSizes, () => keeping!.sizes());
+  ipcMain.handle(PARROT_IPC.keepChoices, (_event, kind: unknown, id: unknown) => (isKeptKind(kind) && typeof id === "string" ? keeping!.choices(kind, id) : []));
+  ipcMain.handle(PARROT_IPC.keep, (_event, kind: unknown, id: unknown, choice: unknown) => {
+    if (!isKeptKind(kind) || typeof id !== "string") return keeping!.status();
+    return keeping!.keep(kind, id, typeof choice === "string" ? choice : null);
   });
-  // A kept playlist is kept under its stored id, the profile's own one under its prefix.
-  const keptId = (kind: KeptKind, id: string) => (kind === "playlist" ? parrotScopedId(viewingScope, id) : id);
-  ipcMain.handle(PARROT_IPC.keepChoices, (_event, kind: unknown, id: unknown) => (isKeptKind(kind) && typeof id === "string" ? keeping!.choices(kind, keptId(kind, id)) : []));
-  ipcMain.handle(PARROT_IPC.keep, async (_event, kind: unknown, id: unknown, choice: unknown) => {
-    if (!isKeptKind(kind) || typeof id !== "string") return shownKeptStatus(keeping!.status());
-    return shownKeptStatus(await keeping!.keep(kind, keptId(kind, id), typeof choice === "string" ? choice : null));
-  });
-  ipcMain.handle(PARROT_IPC.unkeep, async (_event, kind: unknown, id: unknown) =>
-    shownKeptStatus(isKeptKind(kind) && typeof id === "string" ? await keeping!.unkeep(kind, keptId(kind, id)) : keeping!.status()),
-  );
+  ipcMain.handle(PARROT_IPC.unkeep, (_event, kind: unknown, id: unknown) => (isKeptKind(kind) && typeof id === "string" ? keeping!.unkeep(kind, id) : keeping!.status()));
   const sendFeedbackNow = createDesktopFeedbackSender({
     app: "parrot-desktop",
     token: () => store.token(),
@@ -4183,7 +4104,7 @@ void app.whenReady().then(async () => {
     files: keptFiles,
     library: () => library?.db ?? null,
     genreIndex: () => loadedGenreIndex,
-    onChange: (status) => mainWindow?.webContents.send(PARROT_IPC.keptEvent, shownKeptStatus(status)),
+    onChange: (status) => mainWindow?.webContents.send(PARROT_IPC.keptEvent, status),
     onKeptAny: (any) => {
       if (any && library) keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
       if (!any) for (const name of ["library.sealed", "library.json"]) rmSync(join(offlineDir, name), { force: true });

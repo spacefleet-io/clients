@@ -5,7 +5,6 @@ import { createParrotOp, type ParrotLibraryOp } from "@space/parrot-library-db-d
 import { parrotFiltersAfterFieldChanges } from "./libraryView";
 import type { ParrotLibraryQuery } from "./manage";
 import { decodeParrotPlaylistFilters, encodeParrotPlaylistFilters, PLAYLIST_FILTER_TABLES_SQL, PLAYLIST_FILTERS_SQL, type ParrotPlaylistFiltersRow } from "./playlists";
-import { MAIN_VIEWING_SCOPE, parrotScopedId, scopedParrotRows, type ViewingScope } from "./profileScope";
 import {
   encodeParrotSongFieldValue,
   decodeParrotSongFieldValue,
@@ -23,23 +22,20 @@ import {
  * deleted meanwhile is left gone, and a rename onto a name another field took meanwhile keeps the stored name), each
  * song's picks following its options' new names, the deleted fields with their values, then each self-updating
  * playlist without the filters on a deleted field. The song's own values come after these (`parrotSongMoreOps`).
- * Only `ctx.scope`'s profile's fields and playlists (PAR-FIELD-01); the ops name them by its own ids, for
- * `scopeParrotOps` to store under its prefix.
  */
 export const planParrotSongFieldChanges = async (
   query: ParrotLibraryQuery,
   more: ParrotSongMoreEdit,
-  ctx: { now: number; newId: () => string; scope?: ViewingScope }
+  ctx: { now: number; newId: () => string }
 ): Promise<ParrotLibraryOp[]> => {
   const changed = more.changed ?? [];
   const deleted = more.deleted ?? [];
   const choices = more.choices ?? {};
   if (changed.length === 0 && deleted.length === 0 && Object.keys(choices).length === 0) return [];
   if ((await query<{ name: string }>(SONG_FIELD_TABLES_SQL)).length === 0) return [];
-  const scope = ctx.scope ?? MAIN_VIEWING_SCOPE;
   const meta = () => ({ id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() });
   const ops: ParrotLibraryOp[] = [];
-  const stored = scopedParrotRows(scope, await query<ParrotSongFieldRow>(SONG_FIELDS_SQL), "id");
+  const stored = await query<ParrotSongFieldRow>(SONG_FIELDS_SQL);
   const gone = new Set(deleted);
   const live = new Map(stored.filter((row) => !gone.has(row.id)).map((row) => [row.id, row]));
   for (const def of changed) {
@@ -53,7 +49,7 @@ export const planParrotSongFieldChanges = async (
   for (const [fieldId, map] of Object.entries(choices)) {
     const row = live.get(fieldId);
     if (!row || row.kind !== "choice" || Object.keys(map).length === 0) continue;
-    const values = await query<{ trackId: string; value: string }>("SELECT track_id AS trackId, value FROM song_field_values WHERE field_id = ?", [parrotScopedId(scope, fieldId)]);
+    const values = await query<{ trackId: string; value: string }>("SELECT track_id AS trackId, value FROM song_field_values WHERE field_id = ?", [fieldId]);
     for (const { trackId, value } of values) {
       const picks = decodeParrotSongFieldValue("choice", value);
       if (!Array.isArray(picks)) continue;
@@ -63,7 +59,7 @@ export const planParrotSongFieldChanges = async (
   }
   for (const id of deleted) if (stored.some((row) => row.id === id)) ops.push(createParrotOp("song_field.delete", { id }, meta()));
   if ((await query<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL)).length > 0) {
-    for (const row of scopedParrotRows(scope, await query<ParrotPlaylistFiltersRow>(PLAYLIST_FILTERS_SQL), "playlistId")) {
+    for (const row of await query<ParrotPlaylistFiltersRow>(PLAYLIST_FILTERS_SQL)) {
       const filters = decodeParrotPlaylistFilters(row.filters);
       const next = encodeParrotPlaylistFilters(parrotFiltersAfterFieldChanges(filters, { deleted, choices }));
       if (next !== encodeParrotPlaylistFilters(filters)) ops.push(createParrotOp("playlist_filters.set", { playlistId: row.playlistId, filters: next }, meta()));

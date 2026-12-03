@@ -12,7 +12,6 @@ import {
   type ParrotPlaylist,
   type ParrotPlaylistEdit,
   type ParrotTag,
-  type ViewingScope,
 } from "@space/parrot-core";
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import type { ParrotSqlStatement } from "@space/parrot-library-db-definition/ops";
@@ -20,9 +19,9 @@ import { publishLibrarySnapshotWith, type LibrarySnapshotPublishDeps } from "@sp
 
 /**
  * The open library as a save sees it: the server version it was read at, its SQLite schema (`PRAGMA user_version`),
- * and the active profile's playlists and their tags (PAR-PL-06), read in its `scope` (ACCT-SQUAD-02).
+ * its playlists and their tags (PAR-PL-06).
  */
-export type PhoneLibraryState = { baseVersion: number; schemaVersion: number; scope: ViewingScope; playlists: ParrotPlaylist[]; tags: ParrotTag[] };
+export type PhoneLibraryState = { baseVersion: number; schemaVersion: number; playlists: ParrotPlaylist[]; tags: ParrotTag[] };
 
 /** The ops' statements, after the schema steps they need (tags bring the library to schema 12, PAR-PL-06). */
 const statementsFor = (library: PhoneLibraryState, ops: readonly ParrotLibraryOp[]): ParrotSqlStatement[] => [
@@ -110,10 +109,8 @@ export const createPhoneOpsSaver = (deps: PhoneSaveDeps) => {
   /** Plans `build` on the open library and publishes it, in turn. */
   const save = (label: string, build: PhoneOpsBuild): Promise<number> =>
     serial(async () => publish(label, await build(await deps.current()), build));
-  /** Playlist, heart and tag edits (PAR-PL-02/03/04/06), the active profile's (ACCT-SQUAD-02). */
+  /** Playlist, heart and tag edits (PAR-PL-02/03/04/06). */
   const savePlaylistEdits = (edits: readonly ParrotPlaylistEdit[]): Promise<number> =>
-    save(`${edits.length} playlist edit(s)`, (library) =>
-      parrotPlaylistEditOps({ playlists: library.playlists, tags: library.tags }, edits, { now: deps.now(), newId: deps.newId, scope: library.scope })
-    );
+    save(`${edits.length} playlist edit(s)`, (library) => parrotPlaylistEditOps({ playlists: library.playlists, tags: library.tags }, edits, { now: deps.now(), newId: deps.newId }));
   return { serial, publish, save, savePlaylistEdits };
 };
