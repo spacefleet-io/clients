@@ -4,7 +4,6 @@ import { tooManyAttemptsText } from "@space/shared/signInError";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import { MobileButtonFace } from "./mobile-button-face";
-import { MOBILE_PASSWORD_REVEAL_INSET, MobilePasswordRevealOverlay } from "./mobile-password-reveal";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 import { TV_FOCUS_RING_WIDTH } from "./tv-focus";
 
@@ -60,8 +59,6 @@ export const MobileEraseLibraryDialog = ({ visible, onCancel, onConfirm, onOther
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [focusedField, setFocusedField] = useState<Field | null>(null);
-  // The phone's password eye (UX-PHONE-14); the TV's remote walk keeps none (UX-TV-16).
-  const [revealed, setRevealed] = useState(false);
   const tv = Platform.isTV === true;
 
   useEffect(() => {
@@ -73,7 +70,6 @@ export const MobileEraseLibraryDialog = ({ visible, onCancel, onConfirm, onOther
     setBusy(false);
     setError(null);
     setNotice(null);
-    setRevealed(false);
   }, [visible]);
 
   const canSubmit =
@@ -177,26 +173,21 @@ export const MobileEraseLibraryDialog = ({ visible, onCancel, onConfirm, onOther
             {hasPassword ? (
               <View style={[fieldStyle, tv && styles.rowFieldTv]}>
                 <Text style={labelStyle}>{t("eraseLibrary.passwordLabel")}</Text>
-                <View>
-                  <TextInput
-                    testID="erase-library-password"
-                    accessibilityLabel={t("eraseLibrary.passwordLabel")}
-                    value={password}
-                    onChangeText={setPassword}
-                    style={[inputStyle("password"), !tv && { paddingRight: MOBILE_PASSWORD_REVEAL_INSET }]}
-                    {...focusProps("password")}
-                    secureTextEntry={tv || !revealed}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    spellCheck={false}
-                    autoComplete="current-password"
-                    textContentType="password"
-                    editable={!busy}
-                  />
-                  {tv ? null : (
-                    <MobilePasswordRevealOverlay revealed={revealed} onToggle={() => setRevealed((shown) => !shown)} fieldTestID="erase-library-password" />
-                  )}
-                </View>
+                <TextInput
+                  testID="erase-library-password"
+                  accessibilityLabel={t("eraseLibrary.passwordLabel")}
+                  value={password}
+                  onChangeText={setPassword}
+                  style={inputStyle("password")}
+                  {...focusProps("password")}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  spellCheck={false}
+                  autoComplete="current-password"
+                  textContentType="password"
+                  editable={!busy}
+                />
               </View>
             ) : (
               <View style={[fieldStyle, tv && styles.rowFieldTv]}>

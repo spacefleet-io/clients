@@ -2,7 +2,6 @@ import React, { useCallback, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from "react-native-reanimated";
 import { useMobileShellTheme } from "../theme";
-import { MobilePasswordRevealButton } from "./mobile-password-reveal";
 import { TV_FOCUS_RING_WIDTH, TV_FOCUS_SCALE } from "./tv-focus";
 
 type MobileAuthInputProps = {
@@ -42,12 +41,9 @@ export const MobileAuthInput = ({
 }: MobileAuthInputProps) => {
   const theme = useMobileShellTheme();
   const [focused, setFocused] = useState(false);
-  // The phone's password field shows its eye (UX-PHONE-14); the TV's remote-walked form keeps none (UX-TV-16).
-  const [revealed, setRevealed] = useState(false);
   const ownRef = useRef<TextInputInstance>(null);
   const inputRef = callerRef ?? ownRef;
   const tv = Platform.isTV === true;
-  const revealable = secureTextEntry === true && !tv;
 
   // iOS sizes a TextInput to its text line, so the field's padding and icon would not take taps on their own.
   // The wrapper never takes the keyboard focus: the focus lands on the text input itself, so the keyboard types into
@@ -78,7 +74,7 @@ export const MobileAuthInput = ({
         placeholder={placeholder}
         placeholderTextColor={theme.colors.textDim}
         style={[styles.input, { color: theme.colors.text }]}
-        secureTextEntry={secureTextEntry && !revealed}
+        secureTextEntry={secureTextEntry}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize ?? "none"}
         autoCorrect={false}
@@ -91,14 +87,6 @@ export const MobileAuthInput = ({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
       />
-      {revealable ? (
-        <MobilePasswordRevealButton
-          revealed={revealed}
-          onToggle={() => setRevealed((shown) => !shown)}
-          fieldTestID={testID}
-          style={styles.revealButton}
-        />
-      ) : null}
     </Pressable>
   );
 };
@@ -218,8 +206,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     letterSpacing: 1,
   },
-  // The 48 dp eye sits in the field's right padding, its icon in line with the left icon's inset.
-  revealButton: { marginRight: -14 },
   enterButton: {
     marginTop: 4,
     height: 56,

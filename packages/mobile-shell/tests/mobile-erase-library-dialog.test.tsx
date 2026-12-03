@@ -17,14 +17,12 @@ vi.mock("react-native", () => ({
   Platform: platform,
   ScrollView: "ScrollView",
   Modal: "Modal",
-  Pressable: "Pressable",
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: "Text",
   TextInput: "TextInput",
   View: "View",
 }));
 vi.mock("../src/components/mobile-button-face", () => ({ MobileButtonFace: "MobileButtonFace" }));
-vi.mock("lucide-react-native", () => ({ Eye: "Eye", EyeOff: "EyeOff" }));
 vi.mock("../src/components/mobile-render-boundary", () => ({
   MobileRenderBoundary: ({ children }: { children: React.ReactNode }) => children,
 }));

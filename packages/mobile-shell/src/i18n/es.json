@@ -60,8 +60,6 @@
     "createAccount": "Crear cuenta",
     "emailLabel": "Correo electrónico",
     "passwordLabel": "Contraseña",
-    "showPassword": "Mostrar contraseña",
-    "hidePassword": "Ocultar contraseña",
     "twoFactorLabel": "Código de verificación",
     "twoFactorPlaceholder": "123456",
     "button": "Iniciar sesión",
@@ -1349,8 +1347,7 @@
     "continue": "Continuar",
     "lostKeyLink": "¿Has perdido tu clave? Borra esta $t(keyStepWords.collection) y empieza de cero",
     "lostKeyNote": "Sin la clave, nadie puede abrir esta $t(keyStepWords.collection), ni siquiera nosotros.",
-    "wrongKey": "Esta clave no abre tu $t(keyStepWords.collection). Revisa las 12 palabras e inténtalo de nuevo.",
-    "incomplete": "Escribe las 12 palabras de tu clave para continuar."
+    "wrongKey": "Esta clave no abre tu $t(keyStepWords.collection). Revisa las 12 palabras e inténtalo de nuevo."
   },
   "libraryKeyWords": {
     "copy": "Copiar las palabras",

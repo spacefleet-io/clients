@@ -21,7 +21,7 @@ const fakeApi = (options: { job?: number | null; killOnClose?: boolean; openFail
   const log: string[] = [];
   const api: Win32Api = {
     openProcess: (pid, access) => (log.push(`open ${pid} 0x${access.toString(16)}`), options.openFails ? null : 900 + pid),
-    closeHandle: (h) => (log.push(`close ${h}`), true),
+    closeHandle: (h) => void log.push(`close ${h}`),
     ntSuspendProcess: () => 0,
     ntResumeProcess: () => 0,
     getAffinity: () => null,
@@ -31,8 +31,6 @@ const fakeApi = (options: { job?: number | null; killOnClose?: boolean; openFail
     createJobObject: () => (log.push("createJob"), options.job === undefined ? 500 : options.job),
     setKillOnClose: (job) => (log.push(`killOnClose ${job}`), options.killOnClose ?? true),
     assignProcessToJob: (job, process) => (log.push(`assign ${job} ${process}`), true),
-    listOwnHandles: () => null,
-    passedHandles: () => [],
   };
   return { api, log };
 };

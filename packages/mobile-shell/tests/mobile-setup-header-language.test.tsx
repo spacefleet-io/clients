@@ -16,7 +16,6 @@ const platform = vi.hoisted(() => ({ isTV: false }));
 vi.mock("react-native", () => ({
   Platform: platform,
   ActivityIndicator: "ActivityIndicator",
-  BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Image: "Image",
   Modal: "Modal",
   Pressable: "Pressable",
@@ -56,7 +55,6 @@ import {
   MobileChoiceMenu,
   MobileSetupBackFooter,
   MobileSetupHeader,
-  MobileSetupRevealOnShow,
   MobileSetupStep,
   setupMascotOverlap,
   TV_SETUP_CARD_TOP,
@@ -272,32 +270,6 @@ describe("the phone's language menu in a setup step (UX-SETUP-08)", () => {
     // Opening the list lays it out under the field: the step scrolls to its end, so Español is on screen too.
     const holders = root.root.findAll((n) => String(n.type) === "View" && typeof n.props.onLayout === "function");
     await act(async () => holders.forEach((n) => n.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: maxHeight } } })));
-    expect(scrolledToEnd).toEqual([{ animated: true }]);
-  });
-});
-
-// op9 2026-12-03: the key step's sentence under the boxes (an empty Continue) was below the screen; it scrolls in.
-// @req UX-KEY-03[badger-mobile,parrot]
-describe("an answer shown low in a phone setup step (UX-KEY-03)", () => {
-  it("scrolls the step to its end once laid out", async () => {
-    const scrolledToEnd: unknown[] = [];
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(
-        <MobileSetupStep step={2} total={3} title="Enter your key" onNext={() => undefined}>
-          <MobileSetupRevealOnShow>
-            <Text testID="answer">Type the 12 words</Text>
-          </MobileSetupRevealOnShow>
-        </MobileSetupStep>,
-        {
-          createNodeMock: (element) =>
-            String(element.type) === "ScrollView" ? { scrollTo: () => undefined, scrollToEnd: (options: unknown) => scrolledToEnd.push(options) } : null,
-        },
-      );
-    });
-    const holder = byTestID(root, "answer")[0].parent!;
-    await act(async () => holder.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 20 } } }));
-    console.info(LOG, "reveal answer", JSON.stringify({ scrolledToEnd }));
     expect(scrolledToEnd).toEqual([{ animated: true }]);
   });
 });

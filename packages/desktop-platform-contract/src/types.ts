@@ -214,11 +214,9 @@ export type ProcessLayer = {
    * Node closes fds above 2 on spawn, so every child (the runtime, mpv) kept
    * that port bound after Electron let go. Linux starts the program through a
    * shell prelude that closes every fd >= 3 and then `exec`s, so pid, command
-   * line and parent are the program's own. Windows returns the argv unchanged:
-   * no launcher can choose what CreateProcessW passes without moving the child
-   * to another pid, so there the child drops what it inherited itself
-   * (`closeInheritedHandles`). A command that does not resolve is returned
-   * unchanged so the spawn still fails with ENOENT.
+   * line and parent are the program's own; Windows only passes the stdio
+   * handles, so it returns the argv unchanged. A command that does not resolve
+   * is returned unchanged so the spawn still fails with ENOENT.
    *
    * Every fd >= 3 is closed, including ones the spawner passed on purpose, so
    * it must not be used for a spawn with extra `stdio` entries (`'ipc'`, a
@@ -226,17 +224,6 @@ export type ProcessLayer = {
    * children that must outlive their parent and so cannot use `childLifetime`.
    */
   withoutInheritedHandles: (command: string, args: string[], env?: Env) => { command: string; args: string[] };
-  /**
-   * Called by a child, first thing at startup: close every handle it inherited
-   * that its parent did not pass on purpose (std handles and the stdio table
-   * stay); returns how many were closed. Windows: libuv before 1.53 (Node in
-   * Electron 45) spawns with bInheritHandles and no handle list, so a child of
-   * Electron main gets every inheritable handle, Chromium's DevTools sockets
-   * included (PLAT-DESK-15). Linux and macOS return 0: their
-   * `withoutInheritedHandles` prelude already closed every fd >= 3 before the
-   * program ran.
-   */
-  closeInheritedHandles: () => number;
   /** Groups: the whole tree of a detached child, addressed by the leader's pid. */
   group: {
     /** True while any process of the group can still run (zombies do not count). */

@@ -642,15 +642,12 @@ check("process-no-inherited-sockets", "spawned children inherit no parent listen
   // Two phases per launcher, because a launcher may isolate in two ways:
   //  - direct: spawn the launcher's argv with the handle at stdio 3. Only
   //    meaningful when the launcher rewrote argv (it closes the handle itself).
-  //    Windows returns argv unchanged, and the handle would reach the child by
-  //    design.
+  //    An OS where handles are passed explicitly and never implicitly (Windows)
+  //    returns argv unchanged, and the handle would reach the child by design.
   //  - chain: a helper holding the handle at stdio 3 spawns the child the way
   //    production does (launcher argv + spawnOptions, default stdio table).
-  //    The child must not see the helper's handle through its fd table. On
-  //    Windows this proves only the CRT fd table: Node's libuv before 1.53
-  //    (Electron 45) still passes every inheritable handle as a raw handle,
-  //    which no fd probe sees, so the runtime closes those itself at start
-  //    (`closeInheritedHandles`, PLAT-DESK-15).
+  //    The child must not see the helper's handle: this is what proves the
+  //    default spawn passes nothing beyond its stdio table.
   const token = `sf-inherited-${process.pid}-${Date.now()}`;
   const handlePath = join(ctx.tmp, "inherited-handle.txt");
   writeFileSync(handlePath, token, "utf8");
