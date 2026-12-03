@@ -26,3 +26,17 @@ describe("single-instance lock follows userData", () => {
     });
   }
 });
+
+// @req ACCT-SIGNIN-05 a return link reaches a running desktop app whose main thread was busy when it came
+// The second launch drops a provider return link (providerReturnDrop.ts) before it asks for the lock: the lock request
+// sends the single-instance message, and the running Parrot deletes the drop when that message does arrive.
+describe("provider return link dropped before the single-instance lock", () => {
+  it("parrot drops the link before requestSingleInstanceLock", () => {
+    const source = readFileSync(mains.parrot, "utf8");
+    const drop = source.indexOf("dropProviderReturn(providerReturnDrop, launchLink.link)");
+    const lock = source.indexOf("app.requestSingleInstanceLock()");
+    console.info(`[single-instance:parrot] dropProviderReturn at ${drop}, requestSingleInstanceLock() at ${lock}`);
+    expect(drop).toBeGreaterThan(-1);
+    expect(drop).toBeLessThan(lock);
+  });
+});

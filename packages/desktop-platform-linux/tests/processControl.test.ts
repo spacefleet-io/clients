@@ -5,17 +5,20 @@
  * conformance suite covers the real kernel.
  */
 import { describe, expect, it } from "vitest";
-import { createLinuxProcessControl, countCpusOfList, lastCpuOfList } from "../src/processControl";
+import { createLinuxProcessControl, countCpusOfList, lastCpusOfList } from "../src/processControl";
 
 const TAG = "[linux-process-control]";
 
 describe("cpu lists", () => {
-  it("lastCpuOfList is the highest cpu, null when malformed", () => {
-    expect(lastCpuOfList("0-3")).toBe(3);
-    expect(lastCpuOfList("0-1,4,8-11")).toBe(11);
-    expect(lastCpuOfList("2")).toBe(2);
-    expect(lastCpuOfList("a-b")).toBeNull();
-    expect(lastCpuOfList("")).toBeNull();
+  it("lastCpusOfList is the highest n cpus, null when malformed", () => {
+    expect(lastCpusOfList("0-3", 1)).toBe("3");
+    expect(lastCpusOfList("0-1,4,8-11", 1)).toBe("11");
+    expect(lastCpusOfList("0-1,4,8-11", 3)).toBe("9,10,11");
+    expect(lastCpusOfList("0-1,4,8-11", 6)).toBe("1,4,8,9,10,11");
+    expect(lastCpusOfList("0-3", 9)).toBe("0,1,2,3");
+    expect(lastCpusOfList("2", 1)).toBe("2");
+    expect(lastCpusOfList("a-b", 1)).toBeNull();
+    expect(lastCpusOfList("", 1)).toBeNull();
   });
 
   it("countCpusOfList counts members, null when malformed", () => {
@@ -98,6 +101,44 @@ describe("linux process control @bugfix @regression-proof", () => {
     expect(tasksets).toEqual([
       ["-a", "-p", "-c", "3", "10"],
       ["-a", "-p", "-c", "0-3", "10"],
+    ]);
+  });
+
+  it("throttle(n) pins every thread to the LAST n allowed cpus; another n re-pins, the same n is a no-op (INGS-LANE-04)", () => {
+    const { backend, tasksets } = makeLinux({ startTimes: { 10: "500" } });
+    const handle = backend.open(10);
+    handle.throttle(3);
+    handle.throttle(3);
+    handle.throttle(1);
+    handle.unthrottle();
+    console.info(`${TAG} taskset n-core =`, tasksets);
+    expect(tasksets).toEqual([
+      ["-a", "-p", "-c", "1,2,3", "10"],
+      ["-a", "-p", "-c", "3", "10"],
+      ["-a", "-p", "-c", "0-3", "10"],
+    ]);
+  });
+
+  it("refresh keeps the n-core pin it was given", () => {
+    let threads = [10, 1010];
+    const tasksets: string[][] = [];
+    const backend = createLinuxProcessControl({
+      kill: () => {},
+      readText: (path) => (path.endsWith("/status") ? "Cpus_allowed_list:\t0-3\n" : procStat(10, "500")),
+      listChildren: () => [],
+      listThreadIds: () => threads,
+      runTaskset: (args) => {
+        tasksets.push(args);
+        return { status: 0, stderr: "" };
+      },
+    });
+    const handle = backend.open(10);
+    handle.throttle(2);
+    threads = [10, 1010, 1011];
+    handle.refresh?.();
+    expect(tasksets).toEqual([
+      ["-a", "-p", "-c", "2,3", "10"],
+      ["-a", "-p", "-c", "2,3", "10"],
     ]);
   });
 

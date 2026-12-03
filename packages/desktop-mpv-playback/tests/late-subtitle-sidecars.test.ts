@@ -121,7 +121,7 @@ describe("fillLateSidecars", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("sends the growing list as each sidecar lands, in landing order", async () => {
+  it("@req PLAY-TRACK-12[badger-desktop] hands sidecars to mpv in list order, whichever download finishes first", async () => {
     const engFetch = deferred<Array<{ url: string }>>();
     const czeFetch = deferred<Array<{ url: string }>>();
     const cache = (entries: SubtitleSidecar[]) => (entries[0] === eng ? engFetch.promise : czeFetch.promise);
@@ -129,11 +129,41 @@ describe("fillLateSidecars", () => {
     const fill = fillLateSidecars({ ready: [], pending: [eng, cze], cache, stillSelected: () => true, isCurrent: () => true, send, log: makeLog().log });
     czeFetch.resolve([{ url: "/cache/cze.sup" }]);
     await flush();
+    console.log("[test] cze landed first; sends so far", send.mock.calls);
+    expect(send).not.toHaveBeenCalled();
+    expect(fill.owns(cze.url)).toBe(true);
     engFetch.resolve([{ url: "/cache/eng.srt" }]);
     await fill.settled;
+    expect(send.mock.calls.map((c) => c[0].map((s) => s.url))).toEqual([["/cache/eng.srt", "/cache/cze.sup"]]);
+    expect(fill.owns(cze.url)).toBe(false);
+  });
+
+  it("@req PLAY-TRACK-12[badger-desktop] a failed earlier sidecar does not hold back the ones after it", async () => {
+    const engFetch = deferred<Array<{ url: string }>>();
+    const czeFetch = deferred<Array<{ url: string }>>();
+    const cache = (entries: SubtitleSidecar[]) => (entries[0] === eng ? engFetch.promise : czeFetch.promise);
+    const send = vi.fn(async (_sidecars: SubtitleSidecar[]) => undefined);
+    const fill = fillLateSidecars({ ready: [], pending: [eng, cze], cache, stillSelected: () => true, isCurrent: () => true, send, log: makeLog().log });
+    czeFetch.resolve([{ url: "/cache/cze.sup" }]);
+    await flush();
+    engFetch.resolve([{ url: "" }]);
+    await fill.settled;
+    expect(send.mock.calls.map((c) => c[0].map((s) => s.url))).toEqual([["/cache/cze.sup"]]);
+  });
+
+  it("@req PLAY-TRACK-12[badger-desktop] sends the growing list as each sidecar's turn comes", async () => {
+    const engFetch = deferred<Array<{ url: string }>>();
+    const czeFetch = deferred<Array<{ url: string }>>();
+    const cache = (entries: SubtitleSidecar[]) => (entries[0] === eng ? engFetch.promise : czeFetch.promise);
+    const send = vi.fn(async (_sidecars: SubtitleSidecar[]) => undefined);
+    const fill = fillLateSidecars({ ready: [], pending: [eng, cze], cache, stillSelected: () => true, isCurrent: () => true, send, log: makeLog().log });
+    engFetch.resolve([{ url: "/cache/eng.srt" }]);
+    await flush();
+    czeFetch.resolve([{ url: "/cache/cze.sup" }]);
+    await fill.settled;
     expect(send.mock.calls.map((c) => c[0].map((s) => s.url))).toEqual([
-      ["/cache/cze.sup"],
-      ["/cache/cze.sup", "/cache/eng.srt"],
+      ["/cache/eng.srt"],
+      ["/cache/eng.srt", "/cache/cze.sup"],
     ]);
   });
 

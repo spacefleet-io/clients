@@ -426,11 +426,11 @@ check("process-suspend", "suspend freezes a process in place and resume continue
   }
 });
 
-check("process-throttle", "throttle applies the backend's throttleKind (one core / background band) and unthrottle restores it", async (ctx) => {
+check("process-throttle", "throttle applies the backend's throttleKind (N cores / background band) and unthrottle restores it", async (ctx) => {
   const { platform, log } = ctx;
   const kind = platform.processes.control.throttleKind;
-  assert(kind === "one-core" || kind === "background-band", "control.throttleKind is one-core | background-band", kind);
-  if (kind === "one-core" && availableParallelism() < 2) return "needs a host with at least 2 logical cores";
+  assert(kind === "affinity" || kind === "background-band", "control.throttleKind is affinity | background-band", kind);
+  if (kind === "affinity" && availableParallelism() < 2) return "needs a host with at least 2 logical cores";
   const heartbeat = writeScript(ctx, "heartbeat-throttle.mjs", HEARTBEAT);
   const helper = spawnHelper(ctx, heartbeat);
   try {
@@ -439,22 +439,27 @@ check("process-throttle", "throttle applies the backend's throttleKind (one core
     const handle = platform.processes.control.open(pid);
     try {
       // INGS-LANE-02: one core on Linux / Windows; macOS has no affinity API, so its throttle is the background band.
-      const read = kind === "one-core" ? handle.allowedCpuCount : handle.inBackgroundBand;
-      assert(read !== undefined, `handles report ${kind === "one-core" ? "allowedCpuCount" : "inBackgroundBand"} (conformance reads the throttle back)`);
+      const read = kind === "affinity" ? handle.allowedCpuCount : handle.inBackgroundBand;
+      assert(read !== undefined, `handles report ${kind === "affinity" ? "allowedCpuCount" : "inBackgroundBand"} (conformance reads the throttle back)`);
       const before = read();
       handle.throttle();
       const during = read();
       handle.throttle(); // idempotent
       const duringAgain = read();
+      // INGS-LANE-04: a software-only host leaves the encoder every core but one.
+      const keep = typeof before === "number" ? Math.max(1, before - 1) : 1;
+      handle.throttle(keep);
+      const duringKeep = read();
       handle.unthrottle();
       const after = read();
-      log(`process-throttle (${kind}): before=${before} throttled=${during}/${duringAgain} after=${after}`);
-      if (kind === "one-core") {
+      log(`process-throttle (${kind}): before=${before} throttled=${during}/${duringAgain} throttled(${keep})=${duringKeep} after=${after}`);
+      if (kind === "affinity") {
         assert(typeof before === "number" && before >= 2, "the helper starts on at least 2 cores", { before });
         assert(during === 1 && duringAgain === 1, "throttle leaves exactly one core", { during, duringAgain });
+        assert(duringKeep === keep, "throttle(n) leaves exactly n cores", { keep, duringKeep });
       } else {
         assert(before === false, "the helper starts outside the background band", { before });
-        assert(during === true && duringAgain === true, "throttle puts the process in the background band", { during, duringAgain });
+        assert(during === true && duringAgain === true && duringKeep === true, "throttle puts the process in the background band", { during, duringAgain, duringKeep });
       }
       assert(after === before, "unthrottle restores the original state", { before, after });
       const resumed = helper.lines().length;

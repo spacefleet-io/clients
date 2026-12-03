@@ -251,8 +251,9 @@ export type ParrotLibraryOp =
   /** Sets a song's value for a field, as `ParrotSongFieldValue` in @space/parrot-core writes it; null removes it. */
   | OpBase<"song_field_value.set", { trackId: string; fieldId: string; value: string | null }>
   /**
-   * PAR-FIELD-02: a song's tempo. The user's value always applies (null empties it and keeps it empty); the file's
-   * tags apply unless the user set one; a measurement (`detected`, or `none` with a null bpm) only replaces another.
+   * PAR-FIELD-02: a song's tempo. The user's value always applies (null empties it and keeps it empty); any other
+   * source (`detected`, `none` with a null bpm, or `tags` from libraries imported before Chris 2026-12-02) replaces
+   * anything but the user's.
    */
   | OpBase<"track_bpm.set", { trackId: string; bpm: number | null; source: ParrotBpmSource }>;
 
@@ -595,8 +596,7 @@ ON CONFLICT(track_id, field_id) DO UPDATE SET value = excluded.value`,
         {
           sql: `UPDATE tracks SET bpm = ?, bpm_source = ? WHERE id = ? AND (CASE ?
   WHEN 'user' THEN 1
-  WHEN 'tags' THEN COALESCE(bpm_source, '') <> 'user'
-  ELSE COALESCE(bpm_source, 'none') IN ('detected', 'none') END)`,
+  ELSE COALESCE(bpm_source, '') <> 'user' END)`,
           params: [bpm, source, trackId, source],
         },
       ];

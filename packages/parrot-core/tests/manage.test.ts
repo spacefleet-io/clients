@@ -7,9 +7,9 @@ import {
   type ParrotLibraryOp,
 } from "@space/parrot-library-db-definition";
 import { parrotLibraryStatementsForOps } from "../src/librarySchema";
-import { parrotAlbumEditValues, parrotArtistEditValues, parrotTrackEditValues, planParrotDelete, planParrotEdit, planParrotTrackBpm, planParrotTrackLoudness, type ParrotLibraryQuery, type ParrotManageContext } from "../src/manage";
+import { parrotAlbumEditValues, parrotArtistEditValues, parrotTrackEditValues, planParrotBpmDetector, planParrotDelete, planParrotEdit, planParrotTrackBpm, planParrotTrackLoudness, type ParrotLibraryQuery, type ParrotManageContext } from "../src/manage";
 import { albumPageRows } from "../src/missingTracks";
-import { readParrotSongFieldLibrary } from "../src/songFields";
+import { PARROT_BPM_DETECTOR_SQL, parrotBpmDetectorOf, readParrotSongFieldLibrary } from "../src/songFields";
 
 const T = "[PARROT-CORE-MANAGE]";
 let n = 0;
@@ -346,7 +346,7 @@ describe("planParrotTrackLoudness", () => {
 describe("planParrotTrackBpm", () => {
   const bpmOf = (db: Database, id: string) => db.prepare("SELECT bpm, bpm_source AS source FROM tracks WHERE id = ?").get(id);
 
-  it("@req PAR-FIELD-02 a measured tempo is stored as detected, a song with no beat as none, and neither is measured again", async () => {
+  it("@req PAR-FIELD-02 a measured tempo is stored as detected, a song with no beat as none, and a new measurement replaces either, no beat included", async () => {
     const db = seed();
     const q = queryOf(db);
     // A library no tempo op touched yet is below schema 13: the plan still measures its songs.
@@ -356,29 +356,62 @@ describe("planParrotTrackBpm", () => {
     expect(op?.payload).toEqual({ trackId: "nook", bpm: 128.4, source: "detected" });
     apply(db, [op!]);
     expect(bpmOf(db, "nook")).toEqual({ bpm: 128.4, source: "detected" });
-    // Measured once: another device's or this one's second pass changes nothing.
-    expect(await planParrotTrackBpm(q, "nook", 90, ctx)).toBeNull();
+    // The same measurement changes nothing; a gone song neither.
+    expect(await planParrotTrackBpm(q, "nook", 128.4, ctx)).toBeNull();
     expect(await planParrotTrackBpm(q, "gone", 90, ctx)).toBeNull();
+    // A better detector's measurement (the old one halved fast swing: 100 for ~200) replaces the measured tempo.
+    const doubled = await planParrotTrackBpm(q, "nook", 256.8, ctx);
+    console.log(T, "re-measured op", doubled?.payload);
+    apply(db, [doubled!]);
+    expect(bpmOf(db, "nook")).toEqual({ bpm: 256.8, source: "detected" });
+    // A re-measurement that finds no beat resets the measured tempo to none (Chris 2026-12-02: "recalculated and reset").
+    const reset = await planParrotTrackBpm(q, "nook", null, ctx);
+    console.log(T, "no beat on re-measure", reset?.payload);
+    expect(reset?.payload).toEqual({ trackId: "nook", bpm: null, source: "none" });
+    apply(db, [reset!]);
+    expect(bpmOf(db, "nook")).toEqual({ bpm: null, source: "none" });
 
     const none = await planParrotTrackBpm(q, "fable", null, ctx);
     console.log(T, "no beat op", none?.payload);
     expect(none?.payload).toEqual({ trackId: "fable", bpm: null, source: "none" });
     apply(db, [none!]);
     expect(bpmOf(db, "fable")).toEqual({ bpm: null, source: "none" });
-    expect(await planParrotTrackBpm(q, "fable", 100, ctx)).toBeNull();
+    expect(await planParrotTrackBpm(q, "fable", null, ctx)).toBeNull();
+    const found = await planParrotTrackBpm(q, "fable", 100, ctx);
+    console.log(T, "beat found on re-measure", found?.payload);
+    apply(db, [found!]);
+    expect(bpmOf(db, "fable")).toEqual({ bpm: 100, source: "detected" });
   });
 
-  it("@req PAR-FIELD-02 the user's tempo and a tagged one are never replaced by a measurement", async () => {
+  it("@req PAR-FIELD-02 the library records the tempo detector once, and an older version never lowers it", async () => {
+    const db = seed();
+    const q = queryOf(db);
+    const stored = () => db.prepare("SELECT value FROM settings WHERE key = 'bpm_detector'").get();
+    expect(parrotBpmDetectorOf(await q<{ value: string }>(PARROT_BPM_DETECTOR_SQL))).toBe(1);
+    const op = await planParrotBpmDetector(q, 2, ctx);
+    console.log(T, "detector op", op?.type, op?.payload);
+    expect(op?.payload).toEqual({ key: "bpm_detector", value: "2" });
+    apply(db, [op!]);
+    expect(stored()).toEqual({ value: "2" });
+    expect(parrotBpmDetectorOf(await q<{ value: string }>(PARROT_BPM_DETECTOR_SQL))).toBe(2);
+    expect(await planParrotBpmDetector(q, 2, ctx)).toBeNull();
+    expect(await planParrotBpmDetector(q, 1, ctx)).toBeNull();
+    expect(parrotBpmDetectorOf([{ value: "garbage" }])).toBe(1);
+  });
+
+  it("@req PAR-FIELD-02 the user's tempo is never replaced by a measurement; a tagged one is (Chris 2026-12-02)", async () => {
     const db = seed();
     const q = queryOf(db);
     apply(db, [createParrotOp("track_bpm.set", { trackId: "nook", bpm: 140, source: "user" }, meta), createParrotOp("track_bpm.set", { trackId: "fable", bpm: 97, source: "tags" }, meta)]);
     expect(await planParrotTrackBpm(q, "nook", 120, ctx)).toBeNull();
-    expect(await planParrotTrackBpm(q, "fable", 120, ctx)).toBeNull();
-    // Even a measurement op that raced past the plan cannot win over them.
-    apply(db, [createParrotOp("track_bpm.set", { trackId: "nook", bpm: 120, source: "detected" }, meta), createParrotOp("track_bpm.set", { trackId: "fable", bpm: 120, source: "detected" }, meta)]);
+    const tagged = await planParrotTrackBpm(q, "fable", 194.5, ctx);
+    expect(tagged?.payload).toEqual({ trackId: "fable", bpm: 194.5, source: "detected" });
+    apply(db, [tagged!]);
+    expect(bpmOf(db, "fable")).toEqual({ bpm: 194.5, source: "detected" });
+    // Even a measurement op that raced past the plan cannot win over the user's.
+    apply(db, [createParrotOp("track_bpm.set", { trackId: "nook", bpm: 120, source: "detected" }, meta), createParrotOp("track_bpm.set", { trackId: "nook", bpm: null, source: "none" }, meta)]);
     console.log(T, "after racing measurements", bpmOf(db, "nook"), bpmOf(db, "fable"));
     expect(bpmOf(db, "nook")).toEqual({ bpm: 140, source: "user" });
-    expect(bpmOf(db, "fable")).toEqual({ bpm: 97, source: "tags" });
   });
 });
 
