@@ -3,6 +3,7 @@
  * @level unit
  * @req PAR-LIB-08[parrot]
  * @req PAR-LIB-10[parrot]
+ * @req PAR-PERF-01[parrot]
  * @why Chris (2026-12-01, chat): album, artist and playlist song lists work like the Songs tab, and the phone screens get
  *   the extra sorts. The phone's album page and its playlist pages (Liked songs included) had no Sort at all; now their
  *   "…" opens a Sort sheet with the page's own order first ("Track order", "Playlist order"), the default and the way
@@ -10,6 +11,8 @@
  *   fields both ways). Play, Shuffle, the heart and a tapped song follow the order shown; the album's missing songs show
  *   only in track order; a song's Remove still names its place in the playlist. The library's songs (BPM, year, fields)
  *   are read only once the sheet opens. The real screens and the shared sheets are mounted against a mocked React Native.
+ *   PAR-PERF-01 (Chris 2026-12-01): a playlist can hold the whole library, so its list draws only the rows near the screen,
+ *   every row one height; the sort still runs over every song. An album keeps its rows' own heights and gets the window.
  * @covers apps/parrot/mobile/src/screens/SongSortSheet.tsx
  * @covers apps/parrot/mobile/src/screens/AlbumScreen.tsx
  * @covers apps/parrot/mobile/src/screens/PlaylistScreen.tsx
@@ -76,10 +79,19 @@ vi.mock("react-native", async () => {
     Alert: { alert: () => undefined },
     Keyboard: { addListener: () => ({ remove: () => undefined }) },
     Platform: { OS: "android", Version: 36 },
-    FlatList: (props: { data: unknown[]; renderItem: (info: { item: unknown; index: number }) => React.ReactNode; ListHeaderComponent?: React.ReactNode }) =>
+    FlatList: (props: {
+      data: unknown[];
+      renderItem: (info: { item: unknown; index: number }) => React.ReactNode;
+      ListHeaderComponent?: React.ReactNode;
+      initialNumToRender?: number;
+      maxToRenderPerBatch?: number;
+      windowSize?: number;
+      getItemLayout?: unknown;
+    }) =>
       react.createElement(
         "FlatList",
-        { testID: "page-songs" },
+        // The window and the rows' places, as the screen hands them over (PAR-PERF-01).
+        { testID: "page-songs", initialNumToRender: props.initialNumToRender, maxToRenderPerBatch: props.maxToRenderPerBatch, windowSize: props.windowSize, getItemLayout: props.getItemLayout },
         props.ListHeaderComponent,
         props.data.map((item, index) => react.createElement(react.Fragment, { key: index }, props.renderItem({ item, index })))
       ),
@@ -90,6 +102,7 @@ vi.mock("react-native", async () => {
     Text: host("Text"),
     TextInput: host("TextInput"),
     View: host("View"),
+    useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
   };
 });
 vi.mock("react-native-svg", () => ({ default: "Svg", Defs: "Defs", LinearGradient: "LinearGradient", Rect: "Rect", Stop: "Stop" }));
@@ -232,6 +245,7 @@ vi.mock("../src/screens/SongListRow", async () => {
 
 import { AlbumScreen } from "../src/screens/AlbumScreen";
 import { PlaylistScreen } from "../src/screens/PlaylistScreen";
+import { fixedRowHeight, LONG_LIST_WINDOW } from "../src/screens/listLayout";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -407,5 +421,40 @@ describe("PARROT-MOBILE-PAGE-SONG-SORT-001 a playlist's songs sort like the Song
     press("playlist-sort-own");
     expect(rows()).toEqual(["Harbour", "Gale", "Atlas", "Bloom"]);
     log("done", { case: "liked" });
+  });
+});
+
+describe("PARROT-MOBILE-PAGE-SONG-SORT-001 long pages draw only the rows near the screen (PAR-PERF-01)", () => {
+  it("a playlist hands its list the window and one height for every row, placed under the header; the sort still covers every song", () => {
+    log("start", { case: "playlist-window" });
+    mountPlaylist("pl-mix", "Mix");
+    const list = one("page-songs");
+    const place = list.props.getItemLayout as (data: unknown, index: number) => { length: number; offset: number; index: number };
+    // The test theme: spacing md 8, xs 2; usePageTop() 100 less md for the title row's own padding.
+    const height = fixedRowHeight({ picture: 40, padY: 8, fontSizes: [16, 13], fontScale: 1 });
+    const state = { window: [list.props.initialNumToRender, list.props.maxToRenderPerBatch, list.props.windowSize], heights: byTestId("song-row").map((row) => row.props.height), height, at: [0, 1, 1000].map((i) => place(null, i)) };
+    log("playlist list", state);
+    expect([list.props.initialNumToRender, list.props.maxToRenderPerBatch, list.props.windowSize]).toEqual([LONG_LIST_WINDOW.initialNumToRender, LONG_LIST_WINDOW.maxToRenderPerBatch, LONG_LIST_WINDOW.windowSize]);
+    expect(state.heights).toEqual([height, height, height, height]);
+    expect(state.at).toEqual([
+      { length: height + 2, offset: 92, index: 0 },
+      { length: height + 2, offset: 92 + height + 2, index: 1 },
+      { length: height + 2, offset: 92 + 1000 * (height + 2), index: 1000 },
+    ]);
+    openSort("playlist-more", "playlist-menu-sort");
+    press("playlist-sort-bpm-desc");
+    log("sorted", { rows: rows() });
+    expect(rows()).toEqual(["Atlas", "Harbour", "Gale", "Bloom"]);
+    expect(byTestId("song-row").map((row) => row.props.height)).toEqual([height, height, height, height]);
+  });
+
+  it("an album hands its list the window but keeps its rows' own heights: no fixed places", () => {
+    log("start", { case: "album-window" });
+    mountAlbum();
+    const list = one("page-songs");
+    const state = { window: [list.props.initialNumToRender, list.props.maxToRenderPerBatch, list.props.windowSize], getItemLayout: typeof list.props.getItemLayout, rows: rows() };
+    log("album list", state);
+    expect(state.window).toEqual([LONG_LIST_WINDOW.initialNumToRender, LONG_LIST_WINDOW.maxToRenderPerBatch, LONG_LIST_WINDOW.windowSize]);
+    expect(state.getItemLayout).toBe("undefined");
   });
 });

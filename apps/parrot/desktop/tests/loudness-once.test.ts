@@ -15,6 +15,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
+import { TEMPO_DETECTOR_VERSION } from "@space/tempo";
 import { startLoudnessPass } from "../src/renderer/src/loudness";
 
 const ID = "[PARROT-DESKTOP-LOUDNESS-ONCE-001]";
@@ -65,13 +66,13 @@ describe("@req PAR-PLAY-03 the loudness pass measures a song once, however often
     const track = { id: "t-once", fileId: "f-once", gainDb: null, durationMs: 3000 } as unknown as ParrotLibraryTrack;
 
     log("phase: the import's first library snapshot starts the pass");
-    const stopFirst = startLoudnessPass([track], (library) => onSaved(library));
+    const stopFirst = startLoudnessPass([track], TEMPO_DETECTOR_VERSION, (library) => onSaved(library));
     await decoding;
     log("phase: the song is being decoded; two more snapshots reload the library (the effect stops and restarts the pass)");
     stopFirst();
-    const stopSecond = startLoudnessPass([{ ...track }], (library) => onSaved(library));
+    const stopSecond = startLoudnessPass([{ ...track }], TEMPO_DETECTOR_VERSION, (library) => onSaved(library));
     stopSecond();
-    startLoudnessPass([{ ...track }], (library) => onSaved(library));
+    startLoudnessPass([{ ...track }], TEMPO_DETECTOR_VERSION, (library) => onSaved(library));
     log("phase: the decode ends", { measureAsked, decodes });
     openGate();
 

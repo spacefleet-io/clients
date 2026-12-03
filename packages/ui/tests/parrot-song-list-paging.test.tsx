@@ -162,6 +162,8 @@ describe("[parrot] song list windowing on a big library (PAR-PERF-01, #5510)", (
     // React gave up (#185, the list vanished). The pretend layout does the same anchoring, unless the list opts out.
     const heightOf = (i: number) => 30 + ((i * 37) % 29);
     fakeLayout();
+    // A short window (5 rows of 44 px or so, plus 10 of overscan each side), so each stop draws fewer rows.
+    layout.view = 200;
     let lastBefore: number | undefined;
     Element.prototype.getBoundingClientRect = function (this: Element) {
       const testId = this.getAttribute("data-testid");
@@ -182,10 +184,15 @@ describe("[parrot] song list windowing on a big library (PAR-PERF-01, #5510)", (
       errors.push(args[0]);
       realError(...args);
     };
+    const started = performance.now();
     try {
       act(() => root.render(list(songs(100_000))));
+      // 12 stops a long jump apart (90,000 px, about 2,000 rows): each stop draws only rows never measured, so the
+      // spacer above changes at every stop, which is what set off the loop (with the list's anchoring left on, this
+      // test still fails with React's "Maximum update depth exceeded"). More stops only add jsdom render time: 60 stops
+      // of a 600 px window took 4–7 s against vitest's 5 s on a busy runner.
       let renders = 0;
-      for (let y = 0; y < 1_500 * 60; y += 1_500) {
+      for (let y = 0; y < 7_500 * 12; y += 7_500) {
         scrollTo(y);
         renders++;
         const at = indexes();
@@ -199,12 +206,14 @@ describe("[parrot] song list windowing on a big library (PAR-PERF-01, #5510)", (
         expect(spacer("before")).toBeLessThanOrEqual(Math.max(top, 0) + 0.5);
         expect(spacer("before") + drawnHeight).toBeGreaterThanOrEqual(Math.min(top + layout.view, spacer("before") + drawnHeight + spacer("after")) - 0.5);
       }
-      snapshot(`after a fling of ${renders} stops`);
+      snapshot(`after a fling of ${renders} stops in ${Math.round(performance.now() - started)} ms`);
       expect(errors).toEqual([]);
     } finally {
       console.error = realError;
     }
-  });
+    // 60 stops over 100,000 rows render synchronously: a loaded CI runner took over vitest's 5 s default
+    // (quick checks 63120). The test proves correctness, not speed; the speed is measured on a real build.
+  }, 30_000);
 
   it("with no layout to read, the list draws a bounded first slice, never the whole list", () => {
     act(() => root.render(list(songs(450))));

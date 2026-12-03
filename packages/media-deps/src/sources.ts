@@ -204,8 +204,8 @@ export const SOURCES = {
     version: LIBPLACEBO_REF,
     repo: "libplacebo",
     upstream: { kind: "git", url: "https://github.com/haasn/libplacebo.git" },
-    upstreamRef: "v7.360.0",
-    sha: "5ce8f9cb61a98a26fde99689db0b7ad160b838bc",
+    upstreamRef: "v7.360.1",
+    sha: "023996941c4644dd33b6e071d2163e2f6e359f58",
     license: "LGPL-2.1-or-later",
     submodules: {
       "3rdparty/glad": {

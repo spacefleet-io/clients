@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { getDesktopPlatform } from "@space/desktop-platform";
-import { type ChildGate, encodePlaybackGate, NOT_GATED_CHILD } from "./playbackGate";
+import { type Admission, type ChildGate, encodePlaybackGate, NOT_GATED_CHILD } from "./playbackGate";
 import { backgroundEncodePriority } from "./resourcePolicy";
 
 type SpawnOptions = {
@@ -31,9 +31,16 @@ type CommandOptions = SpawnOptions & {
    * A transcode that competes with video playback: while a video plays it
    * obeys the per-computer playback policy (`encodePlaybackGate`): one core
    * under `throttle`; waits to start and is frozen in place under `pause`.
-   * Probes, previews and ffprobe leave it off.
+   * Probes and ffprobe leave it off.
    */
   playbackGated?: boolean;
+  /**
+   * With `playbackGated`: this ffmpeg encodes / decodes in software (CPU video
+   * encode, AAC pass, preview decode; not a copy remux). On a host with no
+   * hardware encoder it takes the single software slot, freezes while the
+   * user plays or interacts and leaves one core free (INGS-LANE-04).
+   */
+  softwareEncode?: boolean;
   /** Called once the child exists, with its pid (e.g. to record an encoder lease). */
   onSpawn?: (child: { pid: number | undefined }) => void;
 };
@@ -430,8 +437,8 @@ const spawnCommand = async (
     onStart?: (controller: { kill: () => void; pid: number | undefined; gate: ChildGate }) => void;
     /** Override the default niceness (`resolveFfmpegNiceness()`); `0` = normal priority. */
     niceness?: number;
-    /** Register with `encodePlaybackGate` (see `CommandOptions.playbackGated`). */
-    playbackGated?: boolean;
+    /** Granted by `encodePlaybackGate.admit` (see `CommandOptions.playbackGated`): the child registers through it. */
+    playbackAdmission?: Admission;
   }
 ) => {
   const stdoutChunks: string[] = [];
@@ -476,10 +483,10 @@ const spawnCommand = async (
       ...(options?.stdin ? { stdin: "pipe" as const } : {}),
     });
     const untrackPriority = backgroundEncodePriority.track(proc.pid, options?.niceness);
-    // Registered before onStart so a freeze/one-core policy already in force
+    // Registered before onStart so a freeze / core limit already in force
     // applies to the child before the caller can see it. A frozen process
     // ignores SIGTERM until it is continued: every kill thaws first.
-    const gate = options?.playbackGated ? encodePlaybackGate.attach(proc.pid) : NOT_GATED_CHILD;
+    const gate = options?.playbackAdmission ? options.playbackAdmission.attach(proc.pid) : NOT_GATED_CHILD;
     const untrack = () => {
       untrackPriority();
       gate.release();
@@ -564,7 +571,7 @@ const spawnCommand = async (
       : ["ignore", "pipe", "pipe"],
   });
   const untrackPriority = backgroundEncodePriority.track(proc.pid ?? undefined, options?.niceness);
-  const gate = options?.playbackGated ? encodePlaybackGate.attach(proc.pid ?? undefined) : NOT_GATED_CHILD;
+  const gate = options?.playbackAdmission ? options.playbackAdmission.attach(proc.pid ?? undefined) : NOT_GATED_CHILD;
   const untrack = () => {
     untrackPriority();
     gate.release();
@@ -641,7 +648,8 @@ export const createFfmpegTask = (
   let cancelFn: (() => void) | null = null;
 
   // Playback-gate bookkeeping. `suspended` = frozen child OR still waiting to
-  // start under `pause`; wall-clock timers around the task listen to it.
+  // start (pause, or the software slot / a busy user, INGS-LANE-04); wall-clock
+  // timers around the task listen to it.
   let waitingToStart = false;
   let childFrozen = false;
   let waitAbort: AbortController | null = null;
@@ -665,18 +673,25 @@ export const createFfmpegTask = (
 
   const promise = (async () => {
     status = "running";
-    if (options?.playbackGated && encodePlaybackGate.getPolicy() === "pause") {
-      // No new transcode starts while a video plays under `pause`.
+    let admission: Admission | null = null;
+    if (options?.playbackGated) {
+      const kind = { software: options.softwareEncode === true };
+      const waits = !encodePlaybackGate.canStartNow(kind);
       waitAbort = new AbortController();
-      waitingToStart = true;
-      emitSuspended();
-      const runnable = await encodePlaybackGate.whenRunnable(waitAbort.signal);
-      waitingToStart = false;
+      if (waits) {
+        waitingToStart = true;
+        emitSuspended();
+      }
+      admission = await encodePlaybackGate.admit(waitAbort.signal, kind);
       waitAbort = null;
-      emitSuspended();
-      if (!runnable || cancelled) {
+      if (waits) {
+        waitingToStart = false;
+        emitSuspended();
+      }
+      if (!admission || cancelled) {
+        admission?.cancel();
         status = "cancelled";
-        error = new Error("ffmpeg cancelled before it started (waiting for playback to end)");
+        error = new Error("ffmpeg cancelled before it started (waiting for playback to end or a software encode slot)");
         throw error;
       }
     }
@@ -685,7 +700,7 @@ export const createFfmpegTask = (
       env: options?.env,
       stdin: options?.stdin ?? null,
       niceness: options?.niceness,
-      playbackGated: options?.playbackGated,
+      playbackAdmission: admission ?? undefined,
       captureStdout: !progressEnabled || progressOutput !== "stdout",
       captureStderr: !progressEnabled || progressOutput !== "stderr",
       onStdout: (line) => handleLine(line, "stdout"),
@@ -703,7 +718,7 @@ export const createFfmpegTask = (
         // any kill handle exists: kill the child as soon as it has one.
         if (cancelled) controller.kill();
       },
-    });
+    }).finally(() => admission?.cancel()); // a spawn that never attached gives its slot back (no-op once attached)
 
     result = res;
     if (res.stdinSourceError !== undefined) {
@@ -891,6 +906,8 @@ export const runFfprobe = async <T extends FfprobeData = FfprobeData>(
 export {
   createEncodePlaybackGate,
   encodePlaybackGate,
+  SOFTWARE_ENCODE_SLOTS,
+  type Admission,
   type ChildGate,
   type EncodePlaybackGate,
   type EncodePlaybackPolicy,

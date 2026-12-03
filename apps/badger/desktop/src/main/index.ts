@@ -91,6 +91,10 @@ import {
   resolveTrayIconPath,
   revealWindow,
   shouldQuitWhenAllWindowsClosed,
+  providerReturnDropPath,
+  dropProviderReturn,
+  takeDroppedProviderReturn,
+  watchDroppedProviderReturn,
   trayLabelsFor,
 } from "@space/desktop-shell/main-shell";
 import { createDesktopUpdater, ignoredVersionFileStore } from "@space/desktop-shell/updater-main";
@@ -145,6 +149,18 @@ const siblingHiddenStart = isSiblingSignInLaunch(process.argv);
 // instances receive a "second-instance" event and exit. Tests can dispatch
 // directly to handleSecondInstance without going through Electron's IPC.
 logger.info({ userData: app.getPath("userData") }, "single-instance lock keyed on userData");
+// ACCT-SIGNIN-05: a launch carrying a provider return link drops it in userData before asking for the lock, so a
+// running Badger whose main thread was too busy to take the single-instance message still gets it
+// (`providerReturnDrop.ts`: Chromium's hand-over gives up on a window that has not answered for 5 s).
+const launchLink = badgerLinks.fromArgv(process.argv);
+const providerReturnDrop = providerReturnDropPath(appIdentity.userDataDir);
+if (launchLink?.kind === "provider-return") {
+  try {
+    dropProviderReturn(providerReturnDrop, launchLink.link);
+  } catch (error) {
+    logger.warn({ error: String(error) }, "[provider-sign-in] could not drop the return link");
+  }
+}
 const gotSingleInstanceLock = process.env.SF_E2E === "1" || app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   logger.info({ userData: app.getPath("userData") }, "another Badger holds this userData: handing over to it");
@@ -185,18 +201,34 @@ let lastBadgerLinkAt: number | null = null;
 // ACCT-SIGNIN-05: the provider sign-in outcome waits here for the sign-in screen to pull it (a launch through the
 // link on Windows / Linux carries it in argv).
 const providerReturns = createProviderReturnMailbox();
-const launchLink = badgerLinks.fromArgv(process.argv);
 if (launchLink?.kind === "provider-return") {
   console.info("[provider-sign-in] started through a return link", { link: describeAppLink(launchLink) });
   providerReturns.put(launchLink.outcome);
+  // This launch's own drop: the outcome is already in the mailbox. A launch handing over leaves it for the running one.
+  if (gotSingleInstanceLock) takeDroppedProviderReturn(providerReturnDrop);
 }
-const onBadgerLink = (raw: string, source: "argv" | "second-instance" | "open-url") => {
+// While a provider sign-in may be open in the browser (Windows / Linux; macOS gets the link by `open-url`), a return
+// link the single-instance message lost is picked up from its drop.
+const providerReturnDropWatch = watchDroppedProviderReturn({
+  path: providerReturnDrop,
+  onLink: (dropped) => onBadgerLink(dropped, "drop"),
+});
+/** A code that came both ways (its drop taken just before the single-instance message) is handed over once. */
+let lastProviderReturnCode: string | null = null;
+const onBadgerLink = (raw: string, source: "argv" | "second-instance" | "open-url" | "drop") => {
   const hasWindow = Boolean(mainWindow && !mainWindow.isDestroyed());
   const link = badgerLinks.classify(raw);
   // ACCT-SIGNIN-05: back from a Google, Apple or Microsoft sign-in. The app comes forward and the sign-in screen
   // trades the code (pulled through PROVIDER_RETURN_IPC.pending, so a window still loading gets it on mount).
   if (link.kind === "provider-return") {
+    providerReturnDropWatch.stop();
+    // Delivered by the single-instance message: its drop is not handed over a second time.
+    if (source === "second-instance") takeDroppedProviderReturn(providerReturnDrop);
     console.info("[provider-sign-in] return link received: app brought forward", { source, link: describeAppLink(link), hasWindow });
+    if ("code" in link.outcome) {
+      if (link.outcome.code === lastProviderReturnCode) return console.info("[provider-sign-in] same code already received: ignored");
+      lastProviderReturnCode = link.outcome.code;
+    }
     providerReturns.put(link.outcome);
     showMainWindow();
     if (hasWindow) mainWindow?.webContents.send(PROVIDER_RETURN_IPC.returned);
@@ -553,6 +585,11 @@ const uploadPlaybackPolicy = createUploadPlaybackPolicy({
   mode: "full",
   log: (line) => logger.info(line),
 });
+// #5775 INGS-LANE-04: any input reaching an app page (keys, clicks, wheel, mouse moves) marks the user active, so a
+// computer with no hardware encoder freezes its software transcodes while the user works in the app.
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("input-event", () => uploadPlaybackPolicy.noteUserInput());
+});
 const armUploadPlaybackPolicy = () => {
   void deviceSettings
     .getUploadsDuringPlayback()
@@ -736,8 +773,11 @@ const createWindow = (options: { show?: boolean } = {}) => {
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     // A dev stack's API (loopback http) may also send the sign-in stand-in's loopback page (REL-ENV-39).
-    if (isAllowedExternalUrl(url, getApiBaseUrl())) void shell.openExternal(url);
-    else logger.warn({ url }, "window.open refused: only https and mailto open outside the app");
+    if (isAllowedExternalUrl(url, getApiBaseUrl())) {
+      // A provider sign-in opens here (ACCT-SIGNIN-05): look for a dropped return link for the mailbox TTL.
+      if (process.platform !== "darwin") providerReturnDropWatch.arm();
+      void shell.openExternal(url);
+    } else logger.warn({ url }, "window.open refused: only https and mailto open outside the app");
     return { action: "deny" };
   });
   mainWindow = win;

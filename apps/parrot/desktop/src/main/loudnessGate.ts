@@ -23,6 +23,8 @@ export const createLoudnessGate = <R, E extends { trackId: string }>({
     pause: () => {
       paused = true;
     },
+    /** Whether an import is running: values are being held, not kept. */
+    paused: () => paused,
     save: (measured: E[]): Promise<R> => {
       if (!paused) return save(measured);
       for (const entry of measured) held.set(entry.trackId, entry);

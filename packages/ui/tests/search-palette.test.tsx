@@ -93,4 +93,27 @@ describe("SearchPalette (UX-SEARCH-01)", () => {
     log(`opened ${onOpen.mock.calls.length} times`);
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
+
+  // @req UX-SEARCH-03[parrot]
+  it("opens on Ctrl+F and Cmd+F only when asked (Parrot), and Ctrl+F stays the browser's elsewhere", () => {
+    const onOpen = vi.fn();
+    const parrot = renderHook(() => useSearchPaletteShortcut(onOpen, true, { find: true }));
+    fireEvent.keyDown(window, { key: "f" });
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true, shiftKey: true });
+    const ctrlF = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true });
+    window.dispatchEvent(ctrlF);
+    fireEvent.keyDown(window, { key: "F", metaKey: true });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    log(`find: opened ${onOpen.mock.calls.length} times, Ctrl+F default prevented ${ctrlF.defaultPrevented}`);
+    expect(onOpen).toHaveBeenCalledTimes(3);
+    expect(ctrlF.defaultPrevented).toBe(true);
+    parrot.unmount();
+    const plain = vi.fn();
+    renderHook(() => useSearchPaletteShortcut(plain));
+    const browserFind = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true });
+    window.dispatchEvent(browserFind);
+    log(`default: opened ${plain.mock.calls.length} times, Ctrl+F default prevented ${browserFind.defaultPrevented}`);
+    expect(plain).not.toHaveBeenCalled();
+    expect(browserFind.defaultPrevented).toBe(false);
+  });
 });

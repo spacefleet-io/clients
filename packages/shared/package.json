@@ -52,6 +52,7 @@
     "./libraryView": "./src/libraryView.ts",
     "./libraryFacets": "./src/libraryFacets.ts",
     "./fuzzySearch": "./src/fuzzySearch.ts",
+    "./slices": "./src/slices.ts",
     "./searchPaletteStrings": "./src/searchPaletteStrings.ts",
     "./libraryMetaState": "./src/libraryMetaState.ts",
     "./media-languages": "./src/media-languages.ts",

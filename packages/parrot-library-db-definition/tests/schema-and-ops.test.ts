@@ -540,9 +540,9 @@ describe("song fields and BPM (schema 13)", () => {
     expect(count(db, "song_field_values")).toBe(0);
   });
 
-  // @req PAR-FIELD-02: a tag's BPM is kept over a measure, the user's value replaces both and is never overwritten by
-  // either; a measure that found no beat is only kept until a measure finds one.
-  it("@req PAR-FIELD-02 keeps the tempo by precedence: the user's, then the tags', then a measure", () => {
+  // @req PAR-FIELD-02: only the user's value is never overwritten; a measure replaces a tag's BPM (Chris 2026-12-02) and
+  // another measure, "no beat" included.
+  it("@req PAR-FIELD-02 keeps the user's tempo; a measure replaces every other", () => {
     const db = openLibrary(PARROT_LIBRARY_FIELDS_SCHEMA_VERSION);
     seedNook(db);
     const steps: unknown[] = [];
@@ -568,7 +568,7 @@ describe("song fields and BPM (schema 13)", () => {
       { bpm: null, source: "none" },
       { bpm: 62, source: "detected" },
       { bpm: 120, source: "tags" },
-      { bpm: 120, source: "tags" },
+      { bpm: 64, source: "detected" },
       { bpm: 124, source: "user" },
       { bpm: 124, source: "user" },
       { bpm: null, source: "user" },

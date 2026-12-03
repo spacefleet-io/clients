@@ -78,7 +78,10 @@ export const tracks = sqliteTable(
     unidentified: integer("unidentified", { mode: "boolean" }),
     /** PAR-FIELD-02: the song's tempo (beats per minute); null until measured, or when no beat was found. */
     bpm: real("bpm"),
-    /** Where `bpm` came from: `tags` (the file's), `detected` (measured on the device), `user`, or `none` (measured, no beat). */
+    /**
+     * Where `bpm` came from: `detected` (measured on a device), `user`, `none` (measured, no beat), or `tags` (the
+     * file's, written by imports before 2026-12-02 and measured again since). Only `user` is never replaced.
+     */
     bpmSource: text("bpm_source"),
   },
   (table) => [
