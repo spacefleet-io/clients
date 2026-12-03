@@ -207,6 +207,8 @@ const bridge: ParrotBridge = {
   createProfile: (body) => ipcRenderer.invoke(PARROT_IPC.createProfile, body),
   updateProfile: (id, body) => ipcRenderer.invoke(PARROT_IPC.updateProfile, id, body),
   deleteProfile: (id) => ipcRenderer.invoke(PARROT_IPC.deleteProfile, id),
+  setViewingProfile: (profile) => ipcRenderer.invoke(PARROT_IPC.setViewingProfile, profile),
+  profileLibraryMove: (move, profileId) => ipcRenderer.invoke(PARROT_IPC.profileLibraryMove, move, profileId),
   onPaymentReturn: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, paymentId: string) => listener(paymentId);
     ipcRenderer.on(PARROT_IPC.paymentReturnEvent, handler);

@@ -21,7 +21,7 @@ import type { ApiProfile } from "@space/shared/profiles";
 import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { ProfileStore } from "@space/shared/profileStore";
 import { ParrotProfilesSection } from "@space/ui/profiles";
-import { createParrotDesktopProfileStore, type ParrotProfilesBridge } from "../src/renderer/src/profiles";
+import { createParrotDesktopProfileStore, parrotDesktopLibraryMoves, type ParrotProfilesBridge } from "../src/renderer/src/profiles";
 import type { ParrotProfilesResult } from "../src/shared/ipc";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,6 +71,9 @@ const fakeMain = (plan: string) => {
         profiles = profiles.filter((p) => p.id !== id).map((p, index) => ({ ...p, isMain: index === 0 }));
         return ok({ profiles, maxProfiles });
       },
+      setViewingProfile: async () => undefined,
+      // No library in these tests: nothing holds rows of its own, so a delete has nothing to move.
+      profileLibraryMove: () => ok<string[]>([]),
     },
   };
 };
@@ -89,7 +92,7 @@ const mount = async (bridge: ParrotProfilesBridge, planOpen = false) => {
   }
   container ??= document.body.appendChild(document.createElement("div"));
   root ??= createRoot(container);
-  await act(async () => root!.render(<ParrotProfilesSection store={store} language="en" log={() => {}} planOpen={planOpen} />));
+  await act(async () => root!.render(<ParrotProfilesSection store={store} moves={parrotDesktopLibraryMoves(bridge)} language="en" log={() => {}} planOpen={planOpen} />));
 };
 
 const q = <T extends Element>(selector: string) => container!.querySelector<T>(selector);

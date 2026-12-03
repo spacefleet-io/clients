@@ -1,8 +1,8 @@
 // The last listening session on this device (PAR-HOME-01, PAR-HOME-02): the whole play queue as it stood (its songs
 // in play order, the order they were queued in, the song playing and how far in, shuffle and repeat), kept next to the
-// listening history per account (per profile on the phone) and never uploaded. Home's "Jump back in" shows its song and
+// listening history per profile (ACCT-SQUAD-02) and never uploaded. Home's "Jump back in" shows its song and
 // Resume puts the same queue back. Pure, so every surface and its tests read it the same way.
-import { homeAlbumStart, type HistoryAlbum, type HomeJumpButton, type HomeNowPlaying } from "./history";
+import { historyStorageKey, homeAlbumStart, profileHistoryStorageKey, type HistoryAlbum, type HomeJumpButton, type HomeNowPlaying } from "./history";
 import { currentEntry, emptyQueue, type PlayQueue, type QueueEntry, type RepeatMode } from "./queue";
 
 export type SavedQueue = {
@@ -19,11 +19,23 @@ export type SavedQueue = {
   savedAt: number;
 };
 
-/** Where this computer or browser keeps one account's last queue, next to its history (`historyStorageKey`). */
+/** Where a computer or browser kept one account's last queue before profiles, next to its history (`historyStorageKey`). */
 export const queueStorageKey = (userId: string): string => `parrot.queue.${userId}`;
 
-/** Where the phone keeps one profile's last queue (ACCT-PROF-01), next to its history (`profileHistoryStorageKey`). */
+/** Where a device keeps one profile's last queue (ACCT-PROF-01), next to its history (`profileHistoryStorageKey`). */
 export const profileQueueStorageKey = (userId: string, profileId: string): string => `parrot.queue.${userId}.${profileId}`;
+
+/** Where one profile's Home (its history and last queue) lives in localStorage, and whether it may adopt the account's. */
+export type ProfileHomeKeys = { history: string; queue: string; isMain: boolean };
+
+/**
+ * ACCT-SQUAD-02: each profile's own history and last queue on the desktop and in the browser. With no profile known
+ * (a first start offline, a preview without profiles) the account's keys, which the main profile adopts later.
+ */
+export const profileHomeKeys = (userId: string, profile: { id: string; isMain: boolean } | null): ProfileHomeKeys =>
+  profile
+    ? { history: profileHistoryStorageKey(userId, profile.id), queue: profileQueueStorageKey(userId, profile.id), isMain: profile.isMain }
+    : { history: historyStorageKey(userId), queue: queueStorageKey(userId), isMain: false };
 
 const REPEAT_MODES: readonly RepeatMode[] = ["off", "all", "one"];
 

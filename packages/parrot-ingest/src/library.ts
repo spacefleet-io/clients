@@ -15,6 +15,7 @@ import {
   parrotOpStatements,
   readParrotLyrics,
   readParrotPlaylistLibrary,
+  MAIN_VIEWING_SCOPE,
   readParrotPlaylists,
   readParrotSongFieldLibrary,
   withParrotSmartPlaylistSongs,
@@ -23,6 +24,7 @@ import {
   type ParrotLyrics,
   type ParrotPlaylist,
   type ParrotPlaylistLibrary,
+  type ViewingScope,
 } from "@space/parrot-core";
 import { asRollbackJournalImage } from "@space/library-db-definition/sqliteImage";
 
@@ -219,22 +221,22 @@ export const listParrotTracks = (db: ParrotLibraryDb): ParrotLibraryTrack[] =>
   ).map((track) => ({ ...track, unidentified: track.unidentified === 1, lossless: track.lossless === 1, hasLyrics: track.hasLyrics === 1 }));
 
 /**
- * The playlists with their songs in order, Liked songs first (PAR-PL-01, PAR-PL-04). One that keeps itself up to date
- * (PAR-PL-07) holds the songs its filters keep now, newest added first, its genre matched by `genreIndex` as the window
- * matches it.
+ * The playlists of `scope`'s profile with their songs in order, Liked songs first (PAR-PL-01, PAR-PL-04,
+ * ACCT-SQUAD-02). One that keeps itself up to date (PAR-PL-07) holds the songs its filters keep now, newest added
+ * first, its genre matched by `genreIndex` as the window matches it.
  */
-export const listParrotPlaylists = (db: ParrotLibraryDb, genreIndex: ParrotGenreIndex | null = null): ParrotPlaylist[] => {
+export const listParrotPlaylists = (db: ParrotLibraryDb, genreIndex: ParrotGenreIndex | null = null, scope: ViewingScope = MAIN_VIEWING_SCOPE): ParrotPlaylist[] => {
   const all = <T>(sql: string) => db.prepare(sql).all() as T[];
-  const playlists = readParrotPlaylists(all);
+  const playlists = readParrotPlaylists(all, scope);
   if (!playlists.some(isSmartPlaylist)) return playlists;
-  const fields = readParrotSongFieldLibrary(all);
+  const fields = readParrotSongFieldLibrary(all, scope);
   const likedSongIds = new Set(playlists.find((playlist) => isLikedPlaylist(playlist.id))?.trackIds ?? []);
   return withParrotSmartPlaylistSongs(playlists, withParrotSongFields(listParrotTracks(db), fields), { likedSongIds, genreIndex, songFields: fields.defs });
 };
 
-/** The playlists and their tags (PAR-PL-06), what playlist edits are made against; no tags below schema 12. */
-export const listParrotPlaylistLibrary = (db: ParrotLibraryDb): ParrotPlaylistLibrary =>
-  readParrotPlaylistLibrary(<T>(sql: string) => db.prepare(sql).all() as T[]);
+/** The playlists and their tags (PAR-PL-06) of `scope`'s profile, what its playlist edits are made against; no tags below schema 12. */
+export const listParrotPlaylistLibrary = (db: ParrotLibraryDb, scope: ViewingScope = MAIN_VIEWING_SCOPE): ParrotPlaylistLibrary =>
+  readParrotPlaylistLibrary(<T>(sql: string) => db.prepare(sql).all() as T[], scope);
 
 /** One song's lyrics, or null when it has none (PAR-LYR-01). */
 export const getParrotLyrics = (db: ParrotLibraryDb, trackId: string): ParrotLyrics | null =>

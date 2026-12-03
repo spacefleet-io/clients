@@ -3,13 +3,16 @@
  * @test-id PARROT-DESKTOP-EVEN-VOLUME-SETTINGS-001
  * @level integration (real SettingsPage and setting store over jsdom's localStorage)
  * @req PAR-PLAY-03
+ * @req ACCT-SQUAD-03[parrot]
  * @why Listening test, Chris 2026-11-11: songs must play as recorded. Evening the volume is now a Settings switch,
- *   off by default, with Spotify's three levels under it; the choice is kept per account on this computer.
+ *   off by default, with Spotify's three levels under it; the choice is kept per profile on this computer
+ *   (ACCT-SQUAD-03), the main profile taking the account's choice from before profiles.
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { parrotEvenVolumeStorageKey } from "@space/parrot-core";
+import { parrotEvenVolumeStorageKey, profileEvenVolumeStorageKey, type ParrotEvenVolume } from "@space/parrot-core";
+import { setEvenVolume, useEvenVolume, type EvenVolumeOwner } from "../src/renderer/src/evenVolume";
 import { SettingsPage } from "../src/renderer/src/AccountSettings";
 import { PARROT_STRINGS } from "../src/renderer/src/i18n";
 
@@ -87,5 +90,32 @@ describe("@req PAR-PLAY-03 Parrot desktop Settings → General: Even out volume"
     container?.remove();
     await mount("u-2");
     expect(toggle().getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("@req ACCT-SQUAD-03 Parrot desktop: Even out volume is the listening profile's", () => {
+  it("@req ACCT-SQUAD-03 keeps each profile's choice apart, the main profile taking the account's from before profiles once", async () => {
+    localStorage.setItem(parrotEvenVolumeStorageKey("u-1"), JSON.stringify({ on: true, level: "quiet" }));
+    const main = { id: "p-main", isMain: true };
+    const kid = { id: "p-kid", isMain: false };
+    const seen: Record<string, ParrotEvenVolume> = {};
+    const Probe = ({ profile }: { profile: EvenVolumeOwner }) => {
+      seen[profile?.id ?? "none"] = useEvenVolume("u-1", profile);
+      return null;
+    };
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<><Probe profile={kid} /><Probe profile={main} /></>));
+    console.info(`${SUITE} first read`, JSON.stringify(seen), localStorage.getItem(parrotEvenVolumeStorageKey("u-1")));
+    expect(seen["p-kid"]).toEqual({ on: false, level: "normal" });
+    expect(seen["p-main"]).toEqual({ on: true, level: "quiet" });
+    expect(localStorage.getItem(parrotEvenVolumeStorageKey("u-1"))).toBeNull();
+    expect(JSON.parse(localStorage.getItem(profileEvenVolumeStorageKey("u-1", "p-main"))!)).toEqual({ on: true, level: "quiet" });
+
+    await act(async () => setEvenVolume("u-1", kid, { on: true, level: "loud" }));
+    console.info(`${SUITE} after the kid's change`, JSON.stringify(seen));
+    expect(seen["p-kid"]).toEqual({ on: true, level: "loud" });
+    expect(seen["p-main"]).toEqual({ on: true, level: "quiet" });
   });
 });

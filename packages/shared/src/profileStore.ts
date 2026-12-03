@@ -151,8 +151,7 @@ export type ProfileLibraryMoves = {
 
 /**
  * What a delete moves where no library holds data per profile: nothing, the API's delete is the whole of it. The
- * website, Parrot (playlists and hearts are the account's until they are per profile) and Badger's web player with no
- * library yet use it (ACCT-PROF-02).
+ * website, and Badger's and Parrot's apps while the account has no library yet, use it (ACCT-PROF-02).
  */
 export const NO_LIBRARY_MOVES: ProfileLibraryMoves = Object.freeze({
   ensureReady: async () => undefined,

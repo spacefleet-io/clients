@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { decryptBytesToBytes, encryptBytesToBytes } from "@space/library-db-runtime/crypto";
 import { downloadStorageObjectViaTunnel } from "@space/library-db-runtime/api";
-import { TRACK_FILES_SQL, toTrackFileRow, type KeepLibrary, type ParrotGenreIndex, type RawTrackFileRow } from "@space/parrot-core";
+import { parrotScopedId, parrotScopesOfIds, TRACK_FILES_SQL, toTrackFileRow, type KeepLibrary, type ParrotGenreIndex, type RawTrackFileRow } from "@space/parrot-core";
 import { listParrotPlaylists, type ParrotLibraryDb, type ParrotLibraryFile } from "./library";
 
 /**
@@ -133,10 +133,14 @@ export const openParrotLibraryCopy = async (dir: string, keyBase64: string): Pro
 
 /**
  * The library as the keeping rules read it (`planKept` in `@space/parrot-core`). A kept playlist that keeps itself up
- * to date (PAR-PL-07) keeps the songs its filters keep now, its genre matched by `genreIndex`.
+ * to date (PAR-PL-07) keeps the songs its filters keep now, its genre matched by `genreIndex`. What is kept is the
+ * computer's (ACCT-SQUAD-03), so every profile's playlists are here, each under its stored id (ACCT-SQUAD-02).
  */
 export const parrotKeepLibrary = (db: ParrotLibraryDb, genreIndex: ParrotGenreIndex | null = null): KeepLibrary => {
-  const playlists = new Map(listParrotPlaylists(db, genreIndex).map((playlist) => [playlist.id, playlist.trackIds]));
+  const playlists = new Map<string, string[]>();
+  for (const scope of parrotScopesOfIds((db.prepare("SELECT id FROM playlists").all() as Array<{ id: string }>).map((row) => row.id))) {
+    for (const playlist of listParrotPlaylists(db, genreIndex, scope)) playlists.set(parrotScopedId(scope, playlist.id), playlist.trackIds);
+  }
   const albumTracks = db.prepare("SELECT id FROM tracks WHERE album_id = ?");
   const trackFiles = db.prepare(TRACK_FILES_SQL);
   return {

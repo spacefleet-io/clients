@@ -1,13 +1,15 @@
 import { vi, type Mock } from "vitest";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
 import { nextProfileAvatarId, type ProfileAvatarId } from "@space/shared/profileAvatars";
-import type { ParrotProfileAnswer, ParrotProfilesResult } from "../src/shared/ipc";
+import type { ParrotProfileAnswer, ParrotProfileLibraryMove, ParrotProfilesResult } from "../src/shared/ipc";
 
 export type ProfilesBridgeStub = {
   listProfiles: Mock<() => Promise<ParrotProfilesResult<ProfilesResponse>>>;
   createProfile: Mock<(body: { name: string; avatarId?: ProfileAvatarId }) => Promise<ParrotProfilesResult<ParrotProfileAnswer>>>;
   updateProfile: Mock<(id: string, body: { name?: string; avatarId?: ProfileAvatarId }) => Promise<ParrotProfilesResult<ParrotProfileAnswer>>>;
   deleteProfile: Mock<(id: string) => Promise<ParrotProfilesResult<ProfilesResponse>>>;
+  setViewingProfile: Mock<(profile: { id: string; isMain: boolean } | null) => Promise<void>>;
+  profileLibraryMove: Mock<(move: ParrotProfileLibraryMove, profileId: string) => Promise<ParrotProfilesResult<string[]>>>;
 };
 
 export const stubProfile = (id: string, name: string, avatarId: ProfileAvatarId, isMain = false): ApiProfile => ({
@@ -44,5 +46,8 @@ export const profilesBridgeStub = (
       profiles = profiles.filter((p) => p.id !== id);
       return { ok: true as const, value: { profiles: [...profiles], maxProfiles } };
     }),
+    setViewingProfile: vi.fn(async () => undefined),
+    // No library behind the stub: no profile holds rows of its own, so nothing moves.
+    profileLibraryMove: vi.fn(async () => ({ ok: true as const, value: [] })),
   };
 };

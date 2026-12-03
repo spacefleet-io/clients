@@ -408,6 +408,10 @@ export type ParrotCheckoutInput = ParrotPlanOptions & { plan: PaidPlanId; lang: 
  */
 export type ParrotProfilesResult<T> = { ok: true; value: T } | { ok: false; status: number; code: string } | { ok: false; offline: true };
 export type ParrotProfileAnswer = ProfilesResponse & { profile: ApiProfile };
+/** What main does in the library for a profile (`ProfileLibraryMoves`); `list` answers the profiles holding their own rows. */
+export type ParrotProfileLibraryMove = "ready" | "wipe" | "promote" | "heal" | "list";
+export const isParrotProfileLibraryMove = (value: unknown): value is ParrotProfileLibraryMove =>
+  value === "ready" || value === "wipe" || value === "promote" || value === "heal" || value === "list";
 
 /** The API the preload script exposes as `window.parrot`. */
 export type ParrotBridge = {
@@ -695,6 +699,13 @@ export type ParrotBridge = {
   /** New name and/or avatar (ACCT-PROF-05). */
   updateProfile(id: string, body: { name?: string; avatarId?: ProfileAvatarId; features?: ProfileFeatures }): Promise<ParrotProfilesResult<ParrotProfileAnswer>>;
   deleteProfile(id: string): Promise<ParrotProfilesResult<ProfilesResponse>>;
+  /**
+   * The profile whose playlists, Liked songs, tags and fields the library screens show (ACCT-SQUAD-02); null or the
+   * main profile reads the library's own rows.
+   */
+  setViewingProfile(profile: { id: string; isMain: boolean } | null): Promise<void>;
+  /** ACCT-PROF-02: a deleted profile's own library rows, moved or wiped by main (`ProfileLibraryMoves`). */
+  profileLibraryMove(move: ParrotProfileLibraryMove, profileId: string): Promise<ParrotProfilesResult<string[]>>;
 };
 
 /**
@@ -834,6 +845,8 @@ export const PARROT_IPC = {
   createProfile: "parrot:profiles:create",
   updateProfile: "parrot:profiles:update",
   deleteProfile: "parrot:profiles:delete",
+  setViewingProfile: "parrot:profiles:viewing",
+  profileLibraryMove: "parrot:profiles:library-move",
   getAppUpdateRequired: "parrot:app-update-required:get",
   appUpdateRequiredEvent: "parrot:app-update-required:event",
 } as const;

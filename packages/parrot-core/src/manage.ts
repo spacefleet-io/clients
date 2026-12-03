@@ -15,6 +15,7 @@ import {
 } from "@space/parrot-library-db-definition";
 import { parrotTrackByTitle } from "./importMatch";
 import { ALBUM_TRACKLIST_SQL } from "./queries";
+import { MAIN_VIEWING_SCOPE, scopeParrotOps, type ViewingScope } from "./profileScope";
 import { planParrotSongFieldChanges } from "./songFieldChanges";
 import { PARROT_BPM_DETECTOR_KEY, PARROT_BPM_DETECTOR_SQL, parrotBpmDetectorOf, parrotSongMoreOps, SONG_FIELD_TABLES_SQL, type ParrotSongMoreEdit } from "./songFields";
 
@@ -29,6 +30,8 @@ export type ParrotManageContext = {
   newId: () => string;
   /** The importer's ID scheme, so an artist or album typed by the user lands on the row an import would use. */
   ids: { artistId: (name: string) => string; albumId: (albumArtistId: string, title: string) => string };
+  /** The profile editing: a song's values of its own fields land under its prefix, the rest is the account's (ACCT-SQUAD-02). */
+  scope?: ViewingScope;
 };
 
 export type ParrotManageKind = "track" | "album" | "artist";
@@ -452,7 +455,10 @@ export const planParrotEdit = async (query: ParrotLibraryQuery, target: ParrotEd
   const candidates = [...(artistId !== track.artistId ? [track.artistId] : []), ...(goneAlbums.length && oldAlbum ? [oldAlbum.albumArtistId] : [])];
   const goneArtists = await orphanedArtists(query, candidates, new Set(), new Set(goneAlbums), { tracks: new Map([[track.id, artistId]]) });
   ops.push(...goneArtists.map((id) => createParrotOp("artist.delete", { id }, meta())));
-  if (target.more) ops.push(...(await planParrotSongFieldChanges(query, target.more, ctx)), ...parrotSongMoreOps(track.id, target.more, ctx));
+  if (target.more) {
+    const own = [...(await planParrotSongFieldChanges(query, target.more, ctx)), ...parrotSongMoreOps(track.id, target.more, ctx)];
+    ops.push(...scopeParrotOps(ctx.scope ?? MAIN_VIEWING_SCOPE, own));
+  }
   return { ops, objectKeys: [...objectKeys, ...(await pictureKeys(query, goneArtists))] };
 };
 

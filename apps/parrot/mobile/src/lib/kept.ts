@@ -7,7 +7,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   createParrotKeeping,
+  keptEntriesForParrotScope,
   keptTrackIds,
+  ownedByParrotScope,
+  parrotScopedId,
+  parrotUnscopedId,
   type KeepCopyChoice,
   type KeepLibrary,
   type KeptKind,
@@ -34,6 +38,7 @@ import {
 import { translate } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { fileForDownload, readKeepLibrary, setLibraryCopyKept } from "./library";
+import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { parrotOfflineTrackIds, type OfflineManageRow } from "@space/shared/offlineManage";
 
 const logger = scopeLogger("kept");
@@ -52,15 +57,25 @@ let library: KeepLibrary | null = null;
 let token: string | null = null;
 let unsubscribeNative: (() => void) | null = null;
 let native: DownloadsState = EMPTY_DOWNLOADS_STATE;
+/** The kept list as the keeping loop holds it: the phone's, every profile's playlists under their stored ids (ACCT-SQUAD-03). */
+let kept: KeptStatus = EMPTY_KEPT_STATUS;
+/** The kept list as the active profile sees it: songs, albums and only its own playlists, by its ids (ACCT-SQUAD-02). */
 let current: KeptStatus = EMPTY_KEPT_STATUS;
 const listeners = new Set<() => void>();
 
 const songItems = (): DownloadItem[] => native.items.filter((item) => item.kind === "song");
 
 const publish = (status: KeptStatus) => {
-  current = status;
+  kept = status;
+  current = status === EMPTY_KEPT_STATUS ? status : { ...status, entries: keptEntriesForParrotScope(activeViewingScope(), status.entries) };
   for (const listener of listeners) listener();
 };
+
+// Another profile became the active one: its own kept playlists show instead.
+onActiveScopeChanged(() => publish(kept));
+
+/** A kept playlist is kept under its stored id, the active profile's own one under its prefix. */
+const keptId = (kind: KeptKind, id: string) => (kind === "playlist" ? parrotScopedId(activeViewingScope(), id) : id);
 
 /** Hands one song file to the native download queue, titled with the song for its notification. */
 const enqueueSong = async (file: TrackFileRow) => {
@@ -161,14 +176,20 @@ export const keptLibraryLoaded = async (): Promise<void> => {
   publish(created.status());
 };
 
-export const keepItem = async (kind: KeptKind, id: string, choice: string | null) => publish(await (await ready()).keep(kind, id, choice));
+export const keepItem = async (kind: KeptKind, id: string, choice: string | null) => publish(await (await ready()).keep(kind, keptId(kind, id), choice));
 
-export const unkeepItem = async (kind: KeptKind, id: string) => publish(await (await ready()).unkeep(kind, id));
+export const unkeepItem = async (kind: KeptKind, id: string) => publish(await (await ready()).unkeep(kind, keptId(kind, id)));
 
-/** Settings › Manage offline content › Remove all (OFFL-MANAGE-01): every kept item is unkept, so its songs leave the phone. */
+/**
+ * Settings › Manage offline content › Remove all (OFFL-MANAGE-01): every kept item the active profile sees is unkept, so
+ * its songs leave the phone; other profiles' kept playlists stay.
+ */
 export const unkeepAll = async (): Promise<void> => {
   const created = await ready();
-  for (const entry of created.status().entries) publish(await created.unkeep(entry.kind, entry.id));
+  const scope = activeViewingScope();
+  for (const entry of created.status().entries) {
+    if (entry.kind !== "playlist" || ownedByParrotScope(scope, entry.id)) publish(await created.unkeep(entry.kind, entry.id));
+  }
 };
 
 /** One kept album, playlist or song with the songs it holds on the phone and the file kept for each. */
@@ -180,16 +201,23 @@ export type KeptItemSongs = { kind: KeptKind; id: string; songs: Array<{ trackId
  */
 export const keptSongs = (): KeptItemSongs[] => {
   const fileOf = new Map(current.songs.map((song) => [song.trackId, song.fileId]));
-  return current.entries.map((entry) => ({
-    kind: entry.kind,
-    id: entry.id,
-    songs: library
-      ? [...new Set(keptTrackIds(library, entry))].flatMap((trackId) => {
-          const fileId = fileOf.get(trackId);
-          return fileId ? [{ trackId, fileId }] : [];
-        })
-      : [],
-  }));
+  const scope = activeViewingScope();
+  return kept.entries.flatMap((entry) =>
+    entry.kind === "playlist" && !ownedByParrotScope(scope, entry.id)
+      ? []
+      : [
+          {
+            kind: entry.kind,
+            id: entry.kind === "playlist" ? parrotUnscopedId(scope, entry.id) : entry.id,
+            songs: library
+              ? [...new Set(keptTrackIds(library, entry))].flatMap((trackId) => {
+                  const fileId = fileOf.get(trackId);
+                  return fileId ? [{ trackId, fileId }] : [];
+                })
+              : [],
+          },
+        ]
+  );
 };
 
 /**
@@ -200,10 +228,10 @@ export const keptSongs = (): KeptItemSongs[] => {
  */
 export const removeKeptRow = async (row: OfflineManageRow) => {
   const trackIds = parrotOfflineTrackIds(row);
-  const from = row.playlistId ? { playlist: row.playlistId } : ("library" as const);
+  const from = row.playlistId ? { playlist: keptId("playlist", row.playlistId) } : ("library" as const);
   const whole: Array<{ kind: "album" | "playlist"; id: string }> =
     row.kind === "playlist" || row.kind === "album"
-      ? [{ kind: row.kind, id: row.id }]
+      ? [{ kind: row.kind, id: keptId(row.kind, row.id) }]
       : row.kind === "artist"
         ? row.children.filter((child) => child.kind === "album").map((album) => ({ kind: "album" as const, id: album.id }))
         : [];
@@ -212,7 +240,7 @@ export const removeKeptRow = async (row: OfflineManageRow) => {
 };
 
 /** The copies to ask about (PAR-OFFL-02); two or more is a real choice. */
-export const keepChoices = async (kind: KeptKind, id: string): Promise<KeepCopyChoice[]> => (await ready()).choices(kind, id);
+export const keepChoices = async (kind: KeptKind, id: string): Promise<KeepCopyChoice[]> => (await ready()).choices(kind, keptId(kind, id));
 
 /** The complete kept file of a song, when it is kept here; null otherwise (or before keeping started). */
 export const keptFileIdFor = (trackId: string): string | null => instance?.keptFileId(trackId) ?? null;

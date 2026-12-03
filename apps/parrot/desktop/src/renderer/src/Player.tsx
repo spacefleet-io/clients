@@ -21,7 +21,7 @@ import { ParrotPlayerBar } from "@space/ui/parrot/screens";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import type { ParrotDesktopAlbum } from "../../shared/ipc";
 import { coverArtwork } from "./coverArtwork";
-import { useEvenVolume } from "./evenVolume";
+import { useEvenVolume, type EvenVolumeOwner } from "./evenVolume";
 import limiterWorkletUrl from "./limiterWorklet?worker&url";
 import { measureDecodedLoudness, useMeasuredLoudness, withMeasuredLoudness } from "./loudness";
 import type { Translate } from "./i18n";
@@ -57,8 +57,9 @@ const createLimiter = async (ctx: GaplessContext): Promise<GaplessLimiter> => {
 
 type PlayerProps = {
   t: Translate;
-  /** The signed-in account: "Even out volume" is kept per account. */
+  /** The signed-in account and its listening profile: "Even out volume" is kept per profile (ACCT-SQUAD-03). */
   userId: string;
+  profile: EvenVolumeOwner;
   queue: PlayQueue<ParrotLibraryTrack>;
   onQueue: (queue: PlayQueue<ParrotLibraryTrack>) => void;
   onPlaying: (playing: boolean) => void;
@@ -88,7 +89,7 @@ type PlayerProps = {
  * The in-app player (PAR-PLAY-01) behind the bottom bar of the approved design (PAR-LOOK-01): it plays the queue's
  * current song through the local playback server and drives the shared `ParrotPlayerBar`, shuffle and repeat included.
  */
-export default function Player({ t, userId, queue, onQueue, onPlaying, startAt, onPosition, coverFor, coverFetching, onOpen, onOpenArtist, onOpenAlbum, openTab, like, onClock, seekRef, toggleRef }: PlayerProps) {
+export default function Player({ t, userId, profile, queue, onQueue, onPlaying, startAt, onPosition, coverFor, coverFetching, onOpen, onOpenArtist, onOpenAlbum, openTab, like, onClock, seekRef, toggleRef }: PlayerProps) {
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -199,7 +200,7 @@ export default function Player({ t, userId, queue, onQueue, onPlaying, startAt, 
   // picked: a whole album in order plays at its album value, keeping its own loud and quiet songs; shuffle or a mixed
   // queue plays every song at its track value. Loud lifts past the peaks, so the limiter runs.
   useMeasuredLoudness();
-  const evenVolume = useEvenVolume(userId);
+  const evenVolume = useEvenVolume(userId, profile);
   const loudnessMode = parrotLoudnessMode(queue);
   const albumLoudness = parrotAlbumLoudness(queue.entries.map((queued) => withMeasuredLoudness(queued.track)));
   const gainFor = (song: ParrotLibraryTrack) => parrotPlaybackGainDb(withMeasuredLoudness(song), loudnessMode, albumLoudness, evenVolume);

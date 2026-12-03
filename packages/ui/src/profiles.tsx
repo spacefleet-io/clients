@@ -12,10 +12,10 @@ import { PROFILE_AVATAR_IDS, nextProfileAvatarId, profileAvatarIdOf, type Profil
 import { MAX_PROFILES_FREE, MAX_PROFILES_PAID, PROFILE_ERRORS, canCreateProfile, canDeleteProfile, normalizeProfileName, type ApiProfile } from "@space/shared/profiles";
 import { isClientUiLanguage } from "@space/shared/i18n";
 import {
-  NO_LIBRARY_MOVES,
   ProfileActionError,
   profileErrorKey,
   type ProfileErrorCode,
+  type ProfileLibraryMoves,
   type ProfileStore,
   type ProfilesSnapshot,
 } from "@space/shared/profileStore";
@@ -38,6 +38,24 @@ export type ProfilesScreenDeps = {
 
 export const useProfilesSnapshot = (store: ProfileStore): ProfilesSnapshot =>
   useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+
+/**
+ * Parrot's profile on this computer or browser (the current one, else the main one: nobody is asked "Who's
+ * listening?" there) once the list is known; `ready` is true without a store (a desktop browser preview), so nothing
+ * waits on it. Its playlists, Liked songs, fields, history and queue are the ones shown (ACCT-SQUAD-02).
+ */
+export const useParrotCurrentProfile = (store: ProfileStore | null): { ready: boolean; profile: ApiProfile | null } => {
+  const subscribe = useCallback((listener: () => void) => (store ? store.subscribe(listener) : () => undefined), [store]);
+  const getSnapshot = () => store?.getSnapshot() ?? null;
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  if (!snapshot) return { ready: true, profile: null };
+  if (snapshot.status !== "ready") return { ready: false, profile: null };
+  const profile =
+    snapshot.profiles.find((candidate) => candidate.id === snapshot.activeId) ??
+    snapshot.profiles.find((candidate) => candidate.isMain) ??
+    null;
+  return { ready: true, profile };
+};
 
 export type ProfileAvatarSize = "sm" | "md" | "lg" | "xl";
 
@@ -757,19 +775,22 @@ export function ParrotProfileMenu({ language, ...props }: Omit<ProfileMenuProps,
 
 /**
  * Parrot's Settings ▸ Account ▸ Profiles on desktop and the web player: the account's profiles with their avatars,
- * added, edited (ACCT-PROF-05) and deleted with the API's limits; a delete moves nothing (`NO_LIBRARY_MOVES`).
+ * added, edited (ACCT-PROF-05) and deleted with the API's limits; a delete moves or wipes the profile's own playlists,
+ * Liked songs, tags and fields in the library (`moves`, ACCT-PROF-02).
  * `startWith: "add"` opens straight on a new profile (the menu's "Add profile"). The list is read again when the page
  * opens, so a profile changed on another device or the website shows here, and again when the plan dialog over the
  * page (`planOpen`, desktop) closes, so its limit follows a plan change.
  */
 export function ParrotProfilesSection({
   store,
+  moves,
   language,
   log,
   planOpen = false,
   startWith,
 }: {
   store: ProfileStore;
+  moves: ProfileLibraryMoves;
   language: string;
   log: ProfilesLog;
   planOpen?: boolean;
@@ -790,7 +811,7 @@ export function ParrotProfilesSection({
   return (
     <section data-testid="settings-profiles" className="mt-6 space-y-2">
       <h3 className="text-sm font-semibold">{t("profiles.settingsGroup")}</h3>
-      <ProfilesManager store={store} deleteProfile={(profileId) => store.deleteProfile(profileId, NO_LIBRARY_MOVES)} log={log} t={t} startWith={startWith} />
+      <ProfilesManager store={store} deleteProfile={(profileId) => store.deleteProfile(profileId, moves)} log={log} t={t} startWith={startWith} />
     </section>
   );
 }
