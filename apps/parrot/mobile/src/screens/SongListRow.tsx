@@ -5,7 +5,7 @@
 // (a spinner while it downloads) before the "…", a mark and not a button (PAR-OFFL-03).
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { CircleCheck, Ellipsis } from "lucide-react-native";
+import { CircleCheck } from "lucide-react-native";
 import { formatDuration } from "@space/parrot-core";
 import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
 import { colors, spacing } from "../theme";
@@ -77,6 +77,7 @@ export const SongListRow = ({
   onMore,
   moreLabel,
   kept,
+  height,
 }: {
   /** The track number, or the album art in the library's Songs view. */
   lead: React.ReactNode;
@@ -101,6 +102,8 @@ export const SongListRow = ({
   moreLabel?: string;
   /** The song's offline mark (PAR-OFFL-03), from `songKeptMark`. */
   kept?: SongKeptMark;
+  /** The row's fixed height in a long list that places rows without drawing them (PAR-PERF-01, `listLayout.tsx`). */
+  height?: number;
 }) => (
   <Pressable
     testID={playing ? "song-row-playing" : "song-row"}
@@ -110,7 +113,7 @@ export const SongListRow = ({
     disabled={disabled || unavailable}
     onPress={playing ? () => void togglePlayback() : onPress}
     onLongPress={onMore}
-    style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
+    style={({ pressed }) => [styles.row, height !== undefined && { height }, pressed && { opacity: 0.7 }]}
   >
     <View testID="song-row-content" style={[styles.content, unavailable && UNAVAILABLE_LOOK]}>
       <View style={styles.lead}>{playing ? <ParrotEqualizer animated={playing.animated} /> : typeof lead === "string" || typeof lead === "number" ? <Text style={styles.number}>{lead}</Text> : lead}</View>
@@ -140,7 +143,13 @@ export const SongListRow = ({
     {kept ? <KeptMark mark={kept} /> : null}
     {onMore ? (
       <Pressable testID="song-more" accessibilityRole="button" accessibilityLabel={moreLabel} hitSlop={8} onPress={onMore} style={({ pressed }) => [styles.more, pressed && { opacity: 0.6 }]}>
-        <Ellipsis size={20} color={colors.textMuted} />
+        {/* Three plain dots, the size of the icon set's ellipsis at 20 points. Not the icon itself: an icon is an SVG
+            painted into a picture of its own for every row a fling brings in, which stalls the frame (PAR-PERF-01). */}
+        <View testID="song-more-dots" style={styles.dots}>
+          <View style={styles.dot} />
+          <View style={styles.dot} />
+          <View style={styles.dot} />
+        </View>
       </Pressable>
     ) : null}
   </Pressable>
@@ -173,6 +182,8 @@ const styles = StyleSheet.create({
   more: { width: 32, height: 32, alignItems: "center", justifyContent: "center", marginRight: -spacing.xs },
   missing: { opacity: 0.4 },
   mark: { width: 20, alignItems: "center", justifyContent: "center" },
+  dots: { flexDirection: "row", gap: 2.5 },
+  dot: { width: 3.5, height: 3.5, borderRadius: 1.75, backgroundColor: colors.textMuted },
   lead: { minWidth: 28, alignItems: "flex-end", justifyContent: "center" },
   number: { color: colors.textMuted, textAlign: "right", fontVariant: ["tabular-nums"] },
   title: { color: colors.text, fontSize: 16 },

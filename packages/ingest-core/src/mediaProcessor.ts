@@ -16,6 +16,8 @@ import {
   resolveFfmpegNiceness,
   resolveFfmpegThreads,
 } from "@space/ffmpeg/resourcePolicy";
+// Subpath for the same reason: the gate singleton must be the real one.
+import { encodePlaybackGate } from "@space/ffmpeg/playbackGate";
 
 import { estimateBitrateKbps, guessQualityLabel } from "./labQueueShared";
 import { ResumableJobStateStore, type JobState, type OutputState, type SegmentEntry, type SubtitleState } from "@space/content-core";
@@ -348,6 +350,9 @@ const previewFfmpegRunner =
       {
         ffmpegPath: resolveFfmpegPath(),
         playbackGated: true,
+        // Preview / skip-signature frames are decoded in software: on a host
+        // with no hardware encoder they share the single software slot (INGS-LANE-04).
+        softwareEncode: true,
         progress: { enabled: false },
         log: { onLine: (line) => args.onLog?.(`[preview-sheets] ffmpeg: ${line}`) },
       },
@@ -420,6 +425,8 @@ const runFfmpegWithSignal = async (
         onSpawn?: (child: { pid: number | undefined }) => void;
         /** Obey the playback policy (one core / frozen while a video plays). */
         playbackGated?: boolean;
+        /** A software encode/decode (see `CommandOptions.softwareEncode` in @space/ffmpeg). */
+        softwareEncode?: boolean;
       }
     | undefined,
   signal?: AbortSignal
@@ -1005,6 +1012,7 @@ const encodeDashVideo = async (
             },
           }
         : undefined,
+      softwareEncode: encoder === "cpu",
     },
     signal
   );
@@ -1166,6 +1174,8 @@ const encodeDashAudioTracks = async (
       ["-y", "-i", inputPath, ...batch.flatMap((item) => buildDashAudioOutputArgs(item.track.streamIndex, item.codecArgs, segmentSeconds, item.mpdUrl))],
       batch.map((item) => ({ outputDir: item.track.outputDir, mpdPath: item.mpdUrl })),
       {
+        // An AAC re-encode is CPU work; a pure copy remux is not.
+        softwareEncode: batch.some((item) => item.codecArgs.includes("aac")),
         ffmpegPath: resolveFfmpegPath(),
         progress: progress
           ? {
@@ -1388,6 +1398,16 @@ const selectEncoderCandidate = async (
 };
 
 /**
+ * Tell the playback gate whether this host has a usable hardware encoder: on a
+ * software-only host, software transcodes run one at a time, on all cores but
+ * one, and freeze while the user plays or interacts (INGS-LANE-04).
+ */
+const reportHostEncoder = <T extends Exclude<VideoEncoder, "copy">>(encoder: T): T => {
+  encodePlaybackGate.setHostEncoder({ hardware: encoder !== "cpu" }, { encoder });
+  return encoder;
+};
+
+/**
  * Choose the video encoder for this machine. A hardware candidate is only
  * returned if a cheap test encode on it actually succeeds (probed once per
  * process, cached); otherwise we log the reason and select software
@@ -1399,14 +1419,14 @@ export const detectEncoder = async (): Promise<Exclude<VideoEncoder, "copy">> =>
   const candidate = await selectEncoderCandidate(await listAdvertisedHardwareEncoders());
   if (!isHardwareEncoder(candidate)) {
     console.info(`[encoder-probe] no hardware encoder advertised → ${candidate}`);
-    return candidate;
+    return reportHostEncoder(candidate);
   }
   const probe = await probeHardwareEncoder(candidate);
-  if (probe.ok) return candidate;
+  if (probe.ok) return reportHostEncoder(candidate);
   console.warn(
     `[encoder-probe] ${candidate} advertised but unusable → falling back to cpu. reason: ${probe.reason}`
   );
-  return "cpu";
+  return reportHostEncoder("cpu");
 };
 
 /**
@@ -1427,12 +1447,12 @@ export const detectWorkingHardwareEncoder = async (): Promise<HardwareVideoEncod
     const probe = await probeHardwareEncoder(encoder);
     if (probe.ok) {
       console.info(`[encoder-probe] hardware detection → ${encoder}`);
-      return encoder;
+      return reportHostEncoder(encoder);
     }
     console.warn(`[encoder-probe] hardware detection: ${encoder} advertised but unusable. reason: ${probe.reason}`);
   }
   console.info("[encoder-probe] hardware detection → cpu (no usable hardware encoder)");
-  return "cpu";
+  return reportHostEncoder("cpu");
 };
 
 const parseLanguage = (stream: FfprobeStream, fallback: string) => {

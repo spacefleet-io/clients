@@ -9,7 +9,9 @@ import { useSyncExternalStore } from "react";
 import { measureParrotLoudness, type ParrotLoudness } from "@space/parrot-core";
 import { GAPLESS_MAX_DECODED_MS } from "@space/parrot-core/gapless";
 import type { ParrotDesktopTrack, ParrotLibrary, ParrotMeasuredLoudness } from "../../shared/ipc";
-import { keepBpmWith, keepMeasuredBpm, measureDecodedBpm, needsBpm, skipBpm } from "./bpm";
+import { TEMPO_DETECTOR_VERSION } from "@space/tempo";
+import { finishBpmDetector, keepBpmWith, keepMeasuredBpm, measureDecodedBpm, needsBpm, skipBpm, startBpmPass } from "./bpm";
+import { readTempoSection } from "./tempoSection";
 
 /** Measured values wait this long so a batch of songs is kept in one publish. */
 const SAVE_AFTER_MS = 30_000;
@@ -97,13 +99,25 @@ const needsLoudness = (track: ParrotDesktopTrack) =>
  * song is read and decoded once (PAR-PLAY-03: measured once), not once per reload (Parrot 0.1.89's macOS smoke, run
  * 59738: 4 reads and decodes of its one song under Rosetta 2, its value known 37 s after the first pass started).
  */
-const reading = new Map<string, Promise<AudioBuffer>>();
+const reading = new Map<string, Promise<Decoded>>();
 
-const readDecoded = (fileId: string, context: OfflineAudioContext): Promise<AudioBuffer> => {
+/**
+ * The song decoded whole, or, when it is longer than the decoder takes whole (only its tempo is measured then), the
+ * section of its middle the tempo is measured from (PAR-FIELD-02).
+ */
+const readDecoded = (track: ParrotDesktopTrack, context: OfflineAudioContext): Promise<Decoded> => {
+  const fileId = track.fileId!;
   const running = reading.get(fileId);
   if (running) return running;
-  const read = (async (): Promise<AudioBuffer> => {
+  const read = (async (): Promise<Decoded> => {
     const url = await window.parrot.measureUrl(fileId);
+    if ((track.durationMs ?? 0) > GAPLESS_MAX_DECODED_MS) {
+      const section = await readTempoSection(url, track.durationMs!);
+      console.info(
+        `[bpm] song ${track.id}: ${Math.round(section.getChannelData(0).length / section.sampleRate / 60)} min of its middle (from ${Math.round(section.fromMs / 60_000)} min of ${Math.round(track.durationMs! / 60_000)}) decoded for its tempo`
+      );
+      return section;
+    }
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return context.decodeAudioData(await response.arrayBuffer());
@@ -112,35 +126,42 @@ const readDecoded = (fileId: string, context: OfflineAudioContext): Promise<Audi
   return read;
 };
 
-/** PAR-FIELD-02: the pass also measures each song's tempo from the same decode, so a song is read and decoded once. */
-const needsMeasuring = (track: ParrotDesktopTrack) => needsLoudness(track) || needsBpm(track);
+/**
+ * PAR-FIELD-02: the pass also measures each song's tempo from the same decode, so a song is read and decoded once;
+ * `detector` is the library's `bpmDetector` (songs measured by an older one are measured again).
+ */
+const needsMeasuring = (track: ParrotDesktopTrack, detector: number) => needsLoudness(track) || needsBpm(track, detector);
 
 /**
  * Measures, one at a time in the background, every song of the library that has no loudness or no tempo yet. Returns a
  * stop function; a later call with the refreshed library carries on where this one stopped, reusing a song the stopped
  * pass was still reading.
  */
-export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], saved: (library: ParrotLibrary) => void): (() => void) => {
+export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], detector: number, saved: (library: ParrotLibrary) => void): (() => void) => {
   onSaved = saved;
   keepBpmWith(saved);
-  const todo = tracks.filter(needsMeasuring);
+  startBpmPass(tracks, detector);
+  const todo = tracks.filter((track) => needsMeasuring(track, detector));
   let stopped = false;
-  if (todo.length === 0) return () => undefined;
+  if (todo.length === 0) {
+    void finishBpmDetector(tracks, detector);
+    return () => undefined;
+  }
   const alreadyReading = todo.filter((track) => reading.has(track.fileId!)).length;
-  const tempos = todo.filter(needsBpm).length;
+  const tempos = todo.filter((track) => needsBpm(track, detector)).length;
   console.info(
-    `[loudness] measuring ${todo.length} song(s) in the background${tempos > 0 ? ` (${tempos} for their tempo)` : ""}${alreadyReading > 0 ? `, ${alreadyReading} of them already being read by an earlier pass` : ""}`
+    `[loudness] measuring ${todo.length} song(s) in the background${tempos > 0 ? ` (${tempos} for their tempo${detector < TEMPO_DETECTOR_VERSION ? `, measured again by detector v${TEMPO_DETECTOR_VERSION}` : ""})` : ""}${alreadyReading > 0 ? `, ${alreadyReading} of them already being read by an earlier pass` : ""}`
   );
   void (async () => {
     // One decoder for the pass; decoded audio keeps its channels, resampled to this rate.
     const context = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: 48000 });
     for (const track of todo) {
       if (stopped) return;
-      if (!needsMeasuring(track)) continue;
+      if (!needsMeasuring(track, detector)) continue;
       try {
-        const decoded = await readDecoded(track.fileId!, context);
+        const decoded = await readDecoded(track, context);
         if (!stopped && needsLoudness(track)) measureDecodedLoudness(track.id, decoded);
-        if (!stopped && needsBpm(track)) await measureDecodedBpm(track.id, decoded);
+        if (!stopped && needsBpm(track, detector)) await measureDecodedBpm(track.id, decoded);
       } catch (error) {
         failed.add(track.id);
         skipBpm(track.id);
@@ -149,7 +170,9 @@ export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], saved: 
       // Leave the renderer room between songs.
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    if (!stopped) await Promise.all([save(), keepMeasuredBpm()]);
+    if (stopped) return;
+    await Promise.all([save(), keepMeasuredBpm()]);
+    await finishBpmDetector(tracks, detector);
   })();
   return () => {
     stopped = true;

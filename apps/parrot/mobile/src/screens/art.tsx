@@ -1,10 +1,9 @@
 // Parrot's drawn album art and waveform seek bar on the phone (PAR-LOOK-01): the same pictures as the desktop app and
-// the web player, from the same data (`@space/parrot-core/art`), drawn with react-native-svg and plain views. The drawn
+// the web player, from the same data (`@space/parrot-core/art`), drawn with plain views. The drawn
 // picture means "no cover": while a cover is on its way (downloading, its picture loading, or the automatic cover pass
 // still to ask for it) a plain shimmer shows instead, so loading never looks like none (PAR-META-20).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Image, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
-import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { parrotCoverArt, parrotWaveBars } from "@space/parrot-core/art";
 import { SEEK_SETTLE_MS, SeekScrub, seekFractionAt } from "@space/parrot-core/seekScrub";
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
@@ -94,33 +93,86 @@ export const FadeInCover = ({ uri, fade, onError, onShown }: { uri: string; fade
   );
 };
 
-const Motif = ({ motif, light }: { motif: string; light: string }) => {
+// The picture is laid out on a 100-unit square, as the desktop's SVG; `k` turns units into points.
+type MotifProps = { light: string; k: number };
+
+/** A filled or ringed circle centred on (`cx`, `cy`) of radius `r` units; a ring's `stroke` is centred on that radius, as in SVG. */
+const Disc = ({ cx, cy, r, k, color, opacity, stroke }: { cx: number; cy: number; r: number; k: number; color: string; opacity: number; stroke?: number }) => {
+  const outer = stroke ? r + stroke / 2 : r;
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: (cx - outer) * k,
+        top: (cy - outer) * k,
+        width: 2 * outer * k,
+        height: 2 * outer * k,
+        borderRadius: outer * k,
+        opacity,
+        ...(stroke ? { borderWidth: stroke * k, borderColor: color } : { backgroundColor: color }),
+      }}
+    />
+  );
+};
+
+// The stripes are 7 by 160 units, from y -20, turned 45° about their top-left x at y 50; a view turns about its own
+// centre, so each sits where that turn puts its centre: 3.5 by 10 units from the pivot, turned.
+const STRIPE_SHIFT_X = (3.5 - 10) * Math.SQRT1_2;
+const STRIPE_SHIFT_Y = (3.5 + 10) * Math.SQRT1_2;
+
+const Motif = ({ motif, light, k }: MotifProps & { motif: string }) => {
   switch (motif) {
     case "sun":
-      return <Circle cx={71} cy={33} r={19} fill={light} opacity={0.85} />;
+      return <Disc cx={71} cy={33} r={19} k={k} color={light} opacity={0.85} />;
     case "stripes":
       return (
         <>
           {[-60, -44, -28, -12, 4, 20, 36, 52, 68, 84].map((x) => (
-            <Rect key={x} x={x} y={-20} width={7} height={160} fill="#ffffff" opacity={0.09} transform={`rotate(45 ${x} 50)`} />
+            <View
+              key={x}
+              style={{
+                position: "absolute",
+                left: (x + STRIPE_SHIFT_X - 3.5) * k,
+                top: (50 + STRIPE_SHIFT_Y - 80) * k,
+                width: 7 * k,
+                height: 160 * k,
+                backgroundColor: "#ffffff",
+                opacity: 0.09,
+                transform: [{ rotate: "45deg" }],
+              }}
+            />
           ))}
         </>
       );
     case "rings":
       return (
         <>
-          <Circle cx={23} cy={83} r={35} stroke={light} strokeWidth={2} fill="none" opacity={0.35} />
-          <Circle cx={23} cy={83} r={23} stroke={light} strokeWidth={2} fill="none" opacity={0.35} />
+          <Disc cx={23} cy={83} r={35} stroke={2} k={k} color={light} opacity={0.35} />
+          <Disc cx={23} cy={83} r={23} stroke={2} k={k} color={light} opacity={0.35} />
         </>
       );
     default:
       return (
         <>
-          <Circle cx={50} cy={56} r={16} fill={light} opacity={0.8} />
-          <Rect x={0} y={60} width={100} height={40} fill="#000000" opacity={0.38} />
+          <Disc cx={50} cy={56} r={16} k={k} color={light} opacity={0.8} />
+          <View style={{ position: "absolute", left: 0, top: 60 * k, width: 100 * k, height: 40 * k, backgroundColor: "#000000", opacity: 0.38 }} />
         </>
       );
   }
+};
+
+/**
+ * The album's drawn picture (PAR-LOOK-01): its gradient and motif as plain views, which the phone's GPU draws as they
+ * are. A drawing made with react-native-svg is first painted into a picture of its own on the screen's thread, and a
+ * list flung through 100,000 songs paints dozens of them in one frame (PAR-PERF-01).
+ */
+export const DrawnCover = ({ seed, size, plain }: { seed: string; size: number; plain: boolean }) => {
+  const art = useMemo(() => parrotCoverArt(seed), [seed]);
+  return (
+    <View testID="parrot-art-drawing" style={[StyleSheet.absoluteFill, { experimental_backgroundImage: `linear-gradient(to bottom right, ${art.from}, ${art.to})` }]}>
+      {plain ? null : <Motif motif={art.motif} light={art.light} k={size / 100} />}
+    </View>
+  );
 };
 
 /**
@@ -129,8 +181,6 @@ const Motif = ({ motif, light }: { motif: string; light: string }) => {
  * yet, or (no cover yet) the automatic cover pass (album `seed`) or photo pass (artist `seed`) still to ask.
  */
 export const ParrotArt = ({ seed, size, radius = 12, label, playing = false, style, coverKey, previewKey, plain = false }: ArtProps) => {
-  const art = useMemo(() => parrotCoverArt(seed), [seed]);
-  const gradientId = `parrot-art-${seed}`;
   const cover = useCoverUri(coverKey);
   const preview = phoneCoverSource()?.kept(previewKey && previewKey !== coverKey ? previewKey : null) ?? null;
   // The URI that failed to load again after one fresh fetch (`cover.retry`): it leaves the drawn picture.
@@ -161,16 +211,7 @@ export const ParrotArt = ({ seed, size, radius = 12, label, playing = false, sty
         <MobileSkeletonPulse testID="parrot-art-shimmer" style={StyleSheet.absoluteFill} />
       ) : (
         <>
-          <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <Defs>
-              <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-                <Stop offset="0" stopColor={art.from} />
-                <Stop offset="1" stopColor={art.to} />
-              </LinearGradient>
-            </Defs>
-            <Rect x={0} y={0} width={100} height={100} fill={`url(#${gradientId})`} />
-            {plain ? null : <Motif motif={art.motif} light={art.light} />}
-          </Svg>
+          <DrawnCover seed={seed} size={size} plain={plain} />
           {label ? (
             <Text style={[styles.label, { fontSize: Math.max(9, Math.round(size / 14)) }]} numberOfLines={1}>
               {label}

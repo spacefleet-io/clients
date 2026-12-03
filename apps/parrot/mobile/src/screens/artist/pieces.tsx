@@ -118,26 +118,31 @@ export const SectionTitle = ({ children, right }: { children: string; right?: st
   </View>
 );
 
-/** Songs as rows; `withCover` leads each with its album's cover, otherwise with its number in `list`. */
+/** One of the artist's songs; `withCover` leads it with its album's cover, otherwise with its number in `list`. */
+export const ArtistSongRow = ({ song, index, list, page, withCover = true, height }: { song: ArtistSong; index: number; list: ArtistSong[]; page: ArtistPage; withCover?: boolean; height?: number }) => (
+  <SongListRow
+    lead={withCover ? <ParrotArt seed={song.albumId} coverKey={parrotCoverThumbKey(song)} size={40} radius={6} /> : index + 1}
+    title={song.title}
+    subtitle={[song.albumTitle, song.year].filter(Boolean).join(" · ")}
+    durationMs={song.durationMs}
+    playing={page.now?.trackId === song.id ? { animated: page.now.playing } : null}
+    starting={page.starting === song.id}
+    disabled={page.starting !== null}
+    unavailable={page.reach ? !page.reach.song(song.id) : false}
+    accessibilityLabel={page.t(page.now?.trackId === song.id && page.now.playing ? "parrot.album.pause" : "parrot.album.play", { title: song.title })}
+    onPress={() => page.playFrom(list, index)}
+    onMore={() => page.openSong(song)}
+    moreLabel={page.t("shell.song.more", { title: song.title })}
+    kept={songKeptMark(page.kept, song.id, page.t)}
+    height={height}
+  />
+);
+
+/** A few songs as rows (the discography's songs under a handful of albums); the Songs tab's long list is the page's own. */
 export const SongRows = ({ list, page, withCover = true }: { list: ArtistSong[]; page: ArtistPage; withCover?: boolean }) => (
   <View>
     {list.map((song, index) => (
-      <SongListRow
-        key={song.id}
-        lead={withCover ? <ParrotArt seed={song.albumId} coverKey={parrotCoverThumbKey(song)} size={40} radius={6} /> : index + 1}
-        title={song.title}
-        subtitle={[song.albumTitle, song.year].filter(Boolean).join(" · ")}
-        durationMs={song.durationMs}
-        playing={page.now?.trackId === song.id ? { animated: page.now.playing } : null}
-        starting={page.starting === song.id}
-        disabled={page.starting !== null}
-        unavailable={page.reach ? !page.reach.song(song.id) : false}
-        accessibilityLabel={page.t(page.now?.trackId === song.id && page.now.playing ? "parrot.album.pause" : "parrot.album.play", { title: song.title })}
-        onPress={() => page.playFrom(list, index)}
-        onMore={() => page.openSong(song)}
-        moreLabel={page.t("shell.song.more", { title: song.title })}
-        kept={songKeptMark(page.kept, song.id, page.t)}
-      />
+      <ArtistSongRow key={song.id} song={song} index={index} list={list} page={page} withCover={withCover} />
     ))}
   </View>
 );

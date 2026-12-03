@@ -5,6 +5,7 @@ export { MobileFounderBadge, MobileFounderNotice, MobileFounderNoticeHost } from
 export { MobileRenderBoundary, type MobileRenderBoundaryProps } from "./components/mobile-render-boundary";
 export { MobileTabBar, type MobileTabBarAction, type MobileTabBarLook, type MobileTabDefinition } from "./components/mobile-tab-bar";
 export {
+  MOBILE_SEARCH_AT_ONCE_MAX,
   MobileSearchOverlay,
   type MobileSearchGroup,
   type MobileSearchOverlayProps,

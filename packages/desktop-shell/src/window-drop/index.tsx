@@ -119,6 +119,11 @@ export type WindowFileDropOptions = {
   isImportableFile: (path: string) => boolean;
   /** Files the app cannot import were dropped (a PDF), with or without importable ones: the app says so in a toast. */
   onRefused?: (names: string[]) => void;
+  /**
+   * A drag the window took ended over it without a drop (UX-ADD-01): the compositor cancelled it, as KWin does on
+   * Wayland for Chromium apps (KDE bug 484018). The app tells the user the drop didn't arrive; the hook has logged why.
+   */
+  onDropLost?: () => void;
   getPathForFile?: GetPathForFile;
   /**
    * When it returns true the window drop also stands aside (see {@link windowDropStandsAside}), e.g. while the drop's
@@ -174,11 +179,24 @@ const windowDropStandsAside = (standAside?: () => boolean): string | null => {
   return standAside?.() ? "stands aside: the app asked it to stand aside" : null;
 };
 
+/**
+ * A lost drop, as Chromium on KWin Wayland shows it (nested KWin 6.8.3, 2026-12-02): the drag leaves with no element
+ * to go to the instant the button comes up, and the pointer is back in the window at once, buttons up, where the drag
+ * was last. A drag that crosses the window and leaves comes back later at an edge; one cancelled with Esc gets its
+ * pointer back only when the button comes up, well after the leave.
+ */
+const DROP_LOST_WITHIN_MS = 150;
+/** How far the pointer may be from the drag's last position over the window. */
+const DROP_LOST_NEAR_PX = 40;
+/** A drag last seen this close to the window's edge may just have left it. */
+const DROP_LOST_EDGE_PX = 16;
+
 /** Listens for file drags on the whole document, in the capture phase so no page element swallows them. */
 export function useWindowFileDrop({
   onDrop,
   isImportableFile,
   onRefused,
+  onDropLost,
   getPathForFile,
   standAside,
   processingTimeoutMs = 10_000,
@@ -186,8 +204,8 @@ export function useWindowFileDrop({
   const [dragging, setDragging] = useState(false);
   const [processing, setProcessing] = useState(false);
   const dragCounter = useRef(0);
-  const latest = useRef({ onDrop, isImportableFile, onRefused, getPathForFile, standAside, processingTimeoutMs });
-  latest.current = { onDrop, isImportableFile, onRefused, getPathForFile, standAside, processingTimeoutMs };
+  const latest = useRef({ onDrop, isImportableFile, onRefused, onDropLost, getPathForFile, standAside, processingTimeoutMs });
+  latest.current = { onDrop, isImportableFile, onRefused, onDropLost, getPathForFile, standAside, processingTimeoutMs };
 
   const startProcessing = useCallback(() => {
     setDragging(false);
@@ -256,10 +274,38 @@ export function useWindowFileDrop({
       internalDrag = false;
       dragOver();
     };
+
+    // UX-ADD-01: a drop the compositor loses (KDE bug 484018) never reaches the window, which only sees the drag leave.
+    // `over` is the drag the window takes, while it is over it; `left` is that drag just after it left with no element
+    // to go to. The next mouse event says whether it was dropped here (lost) or went elsewhere.
+    type Over = { since: number; x: number; y: number; types: string[] };
+    let over: Over | null = null;
+    let left: (Over & { at: number }) | null = null;
+    const noteOver = (e: DragEvent) => {
+      over = { since: over?.since ?? Date.now(), x: e.clientX, y: e.clientY, types: Array.from(e.dataTransfer?.types ?? []) };
+    };
+    const checkLost = (e: MouseEvent) => {
+      const was = left;
+      left = null;
+      if (!was) return;
+      const after = Date.now() - was.at;
+      const moved = Math.round(Math.hypot(e.clientX - was.x, e.clientY - was.y));
+      const edge = Math.round(Math.min(was.x, was.y, window.innerWidth - was.x, window.innerHeight - was.y));
+      const facts = `${after} ms after it left, ${moved} px from its last position (${Math.round(was.x)},${Math.round(was.y)}), that ${edge} px from the edge, buttons ${e.buttons}, over the window ${was.at - was.since} ms; types ${JSON.stringify(was.types)}`;
+      if (e.buttons === 0 && after <= DROP_LOST_WITHIN_MS && moved <= DROP_LOST_NEAR_PX && edge >= DROP_LOST_EDGE_PX) {
+        // A warning: the desktop apps forward only renderer warnings and errors to the main log (UX-ADD-01).
+        console.warn(`[window-drop] drop lost: the drag ended over the window without a drop (the compositor cancelled it); ${facts}`);
+        latest.current.onDropLost?.();
+        return;
+      }
+      console.info(`[window-drop] drag left the window: ${facts}`);
+    };
+
     // No mouse event fires while a drag is under way, so a move means the last drag is over even if its dragend never
     // came (dropped outside the window, cancelled by the compositor): a later drag from the file manager is taken
     // again instead of being refused as the window's own (UX-ADD-01).
-    const handleMouseMove = () => {
+    const handleMouseMove = (e: MouseEvent) => {
+      checkLost(e);
       internalDrag = false;
       dragOver();
     };
@@ -294,6 +340,7 @@ export function useWindowFileDrop({
     };
 
     const handleDragEnter = (e: DragEvent) => {
+      left = null;
       if (asideFor(e)) return;
       if (!takes(e)) return refuse(e);
       e.preventDefault();
@@ -313,18 +360,31 @@ export function useWindowFileDrop({
           setDragging(false);
         }
       }
-      if (!e.relatedTarget) dragOver();
+      if (!e.relatedTarget) {
+        // Out of the window: a leave from one element to another inside it names the element it goes to.
+        left = over ? { ...over, at: Date.now() } : null;
+        over = null;
+        dragOver();
+      }
     };
 
     const handleDragOver = (e: DragEvent) => {
       if (asideFor(e)) return;
-      if (!takes(e)) return refuse(e);
+      if (!takes(e)) {
+        refuse(e);
+        // A drag listing "Files" was already judged (images only, UX-ADD-02): losing it loses nothing worth a word.
+        if (mayHoldFiles(e) && !Array.from(e.dataTransfer?.types ?? []).includes("Files")) noteOver(e);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      noteOver(e);
     };
 
     const handleDrop = (e: DragEvent) => {
+      over = null;
+      left = null;
       if (asideFor(e)) {
         dragOver();
         return;

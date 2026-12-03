@@ -253,20 +253,12 @@ describe("readParrotTrackInfo", () => {
   });
 
   // @req PAR-FIELD-02[parrot]
-  it("reads the file's tempo tag, and none when untagged or out of range", async () => {
-    const tagged = (name: string, bpm: string) => {
-      const file = path.join(root, name);
-      ffmpegFixture(file, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-ac", "1", "-metadata", `${name.endsWith(".mp3") ? "TBPM" : "BPM"}=${bpm}`], log);
-      return file;
-    };
-    const bpms = {
-      mp3: (await readParrotTrackInfo(tagged("tempo.mp3", "124"))).bpm,
-      flac: (await readParrotTrackInfo(tagged("tempo.flac", "98"))).bpm,
-      outOfRange: (await readParrotTrackInfo(tagged("wild.flac", "5000"))).bpm,
-      plain: (await readParrotTrackInfo(makeAudioFixture(path.join(root, "untimed.flac"), { title: "Untimed" }, 1, log))).bpm,
-    };
-    log("tempo tags", bpms);
-    expect(bpms).toEqual({ mp3: 124, flac: 98, outOfRange: null, plain: null });
+  it("never takes the file's tempo tag: the app measures every song (Chris 2026-12-02)", async () => {
+    const file = path.join(root, "tempo.mp3");
+    ffmpegFixture(file, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-ac", "1", "-metadata", "TBPM=124"], log);
+    const info = await readParrotTrackInfo(file);
+    log("tempo tag read", "bpm" in info);
+    expect("bpm" in info).toBe(false);
   });
 
   // @req PAR-GENRE-01[parrot]

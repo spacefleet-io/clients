@@ -28,13 +28,19 @@ vi.mock("react", async () => {
   const useState = <T,>(initial: T) => [initial, () => undefined];
   const useEffect = () => undefined;
   const useMemo = <T,>(fn: () => T) => fn();
-  const hooks = { useRef, useState, useEffect, useMemo };
+  const useCallback = <T,>(fn: T) => fn;
+  const hooks = { useRef, useState, useEffect, useMemo, useCallback };
   return { ...actual, ...hooks, default: { ...actual, ...hooks } };
 });
 vi.mock("react-native", () => ({
   Linking: { openURL: async () => undefined },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
+  // The page is one FlatList (PAR-PERF-01): its header, then every row it is given (the window is the phone's business).
+  FlatList: (props: { data: unknown[]; renderItem: (info: { item: unknown; index: number }) => unknown; ListHeaderComponent?: unknown }) => ({
+    type: "FlatList",
+    props: { ...props, children: [props.ListHeaderComponent, ...props.data.map((item, index) => props.renderItem({ item, index }))] },
+  }),
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {} },
   Text: "Text",
   View: "View",
