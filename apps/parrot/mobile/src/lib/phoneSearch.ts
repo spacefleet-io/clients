@@ -2,7 +2,7 @@
 // Artists, Albums, Songs, Genres (PAR-LIB-07) and, once a playlist carries one, Tags (PAR-PL-06, UX-SEARCH-03). As the desktop palette
 // (UX-SEARCH-02): an album also matches by its artist, a song by its artist and its album.
 import { fuzzyIndexSlices, type FuzzyIndex } from "@space/shared/fuzzySearch";
-import { allAtOnce, type SliceStats, type Slices } from "@space/shared/slices";
+import { allAtOnce, mapSlices, type SliceStats, type Slices } from "@space/shared/slices";
 import type { ArtistRow, ParrotGenreFound, ParrotTag, SongRow } from "@space/parrot-core";
 import type { AlbumWithCover, WithCoverKeys } from "./library";
 
@@ -15,12 +15,16 @@ export type ParrotSearchItem =
 
 export type ParrotSearchGroupId = "artists" | "albums" | "songs" | "genres" | "tags";
 
-// The rows are searched as they are; a hit is wrapped with its kind only once found, so a long library keeps no object
-// per row for the search (PAR-PERF-01).
-const artistFields = (artist: ArtistRow) => [artist.name];
-const albumFields = (album: AlbumWithCover) => [album.title, album.artistName];
-const songFields = (song: WithCoverKeys<SongRow>) => [song.title, song.artistName, song.albumTitle];
-const nameFields = (named: { name: string }) => [named.name];
+const fields = (item: ParrotSearchItem): string[] =>
+  item.kind === "artist"
+    ? [item.artist.name]
+    : item.kind === "album"
+      ? [item.album.title, item.album.artistName]
+      : item.kind === "song"
+        ? [item.song.title, item.song.artistName, item.song.albumTitle]
+        : item.kind === "genre"
+          ? [item.genre.name]
+          : [item.tag.name];
 
 export type ParrotSearchLibrary = {
   artists: readonly ArtistRow[];
@@ -40,13 +44,14 @@ export type ParrotSearchGroups = { id: ParrotSearchGroupId; index: FuzzyIndex<Pa
 export function* parrotSearchGroupsSlices(library: ParrotSearchLibrary): Slices<ParrotSearchGroups> {
   const tags = library.tags ?? [];
   const genres = library.genres ?? [];
+  const items = <R>(rows: readonly R[], item: (row: R) => ParrotSearchItem) => mapSlices(rows, item);
   const groups: ParrotSearchGroups = [
-    { id: "artists", index: yield* fuzzyIndexSlices(library.artists, artistFields, (artist): ParrotSearchItem => ({ kind: "artist", artist })) },
-    { id: "albums", index: yield* fuzzyIndexSlices(library.albums, albumFields, (album): ParrotSearchItem => ({ kind: "album", album })) },
-    { id: "songs", index: yield* fuzzyIndexSlices(library.songs, songFields, (song): ParrotSearchItem => ({ kind: "song", song })) },
+    { id: "artists", index: yield* fuzzyIndexSlices(yield* items(library.artists, (artist) => ({ kind: "artist", artist })), fields) },
+    { id: "albums", index: yield* fuzzyIndexSlices(yield* items(library.albums, (album) => ({ kind: "album", album })), fields) },
+    { id: "songs", index: yield* fuzzyIndexSlices(yield* items(library.songs, (song) => ({ kind: "song", song })), fields) },
   ];
-  if (genres.length > 0) groups.push({ id: "genres", index: yield* fuzzyIndexSlices(genres, nameFields, (genre): ParrotSearchItem => ({ kind: "genre", genre })) });
-  if (tags.length > 0) groups.push({ id: "tags", index: yield* fuzzyIndexSlices(tags, nameFields, (tag): ParrotSearchItem => ({ kind: "tag", tag })) });
+  if (genres.length > 0) groups.push({ id: "genres", index: yield* fuzzyIndexSlices(yield* items(genres, (genre) => ({ kind: "genre", genre })), fields) });
+  if (tags.length > 0) groups.push({ id: "tags", index: yield* fuzzyIndexSlices(yield* items(tags, (tag) => ({ kind: "tag", tag })), fields) });
   return groups;
 }
 
@@ -61,7 +66,7 @@ export const logParrotSearchIndex = (library: ParrotSearchLibrary, started: numb
       genres: library.genres?.length ?? 0,
       tags: library.tags?.length ?? 0,
       ms: Date.now() - started,
-      ...(stats ? { sliced: 1, work: Math.round(stats.workMs), longest: Math.round(stats.longestSliceMs), slices: stats.slices, gc: stats.gc } : {}),
+      ...(stats ? { sliced: 1, work: Math.round(stats.workMs), longest: Math.round(stats.longestSliceMs), slices: stats.slices } : {}),
     }),
   );
 

@@ -5,7 +5,7 @@
 // (a spinner while it downloads) before the "…", a mark and not a button (PAR-OFFL-03).
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { CircleCheck } from "lucide-react-native";
+import { CircleCheck, Ellipsis } from "lucide-react-native";
 import { formatDuration } from "@space/parrot-core";
 import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
 import { colors, spacing } from "../theme";
@@ -143,13 +143,7 @@ export const SongListRow = ({
     {kept ? <KeptMark mark={kept} /> : null}
     {onMore ? (
       <Pressable testID="song-more" accessibilityRole="button" accessibilityLabel={moreLabel} hitSlop={8} onPress={onMore} style={({ pressed }) => [styles.more, pressed && { opacity: 0.6 }]}>
-        {/* Three plain dots, the size of the icon set's ellipsis at 20 points. Not the icon itself: an icon is an SVG
-            painted into a picture of its own for every row a fling brings in, which stalls the frame (PAR-PERF-01). */}
-        <View testID="song-more-dots" style={styles.dots}>
-          <View style={styles.dot} />
-          <View style={styles.dot} />
-          <View style={styles.dot} />
-        </View>
+        <Ellipsis size={20} color={colors.textMuted} />
       </Pressable>
     ) : null}
   </Pressable>
@@ -182,8 +176,6 @@ const styles = StyleSheet.create({
   more: { width: 32, height: 32, alignItems: "center", justifyContent: "center", marginRight: -spacing.xs },
   missing: { opacity: 0.4 },
   mark: { width: 20, alignItems: "center", justifyContent: "center" },
-  dots: { flexDirection: "row", gap: 2.5 },
-  dot: { width: 3.5, height: 3.5, borderRadius: 1.75, backgroundColor: colors.textMuted },
   lead: { minWidth: 28, alignItems: "flex-end", justifyContent: "center" },
   number: { color: colors.textMuted, textAlign: "right", fontVariant: ["tabular-nums"] },
   title: { color: colors.text, fontSize: 16 },

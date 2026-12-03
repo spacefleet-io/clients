@@ -70,7 +70,7 @@ const logResults = (query: string, found: readonly FuzzyGroupHits<unknown>[], st
     JSON.stringify({
       length: query.length,
       ms: Date.now() - started,
-      ...(stats ? { sliced: 1, work: Math.round(stats.workMs), longest: Math.round(stats.longestSliceMs), slices: stats.slices, gc: stats.gc } : {}),
+      ...(stats ? { sliced: 1, work: Math.round(stats.workMs), longest: Math.round(stats.longestSliceMs), slices: stats.slices } : {}),
       groups: found.map(({ id, total }) => ({ id, total })),
     }),
   );

@@ -29,12 +29,8 @@ REPO="$(cd "$PKG/../.." && pwd)"
 : "${FFMPEG_FLAGS:?}" "${LIBPLACEBO_MESON_OPTIONS:?}" "${MPV_MESON_OPTIONS:?}"
 
 # ---- toolchain: the pinned Xcode / SDK (part of the recipe hash) --------------------------------------------
-# The pinned Xcode sits at /Applications/Xcode-<pin>.app once the default /Applications/Xcode.app has moved on
-# (REL-DEPS-17): prefer it, so a host Xcode upgrade never blocks a rebuild at the published pin.
-if [ -z "${DEVELOPER_DIR:-}" ]; then
-  for app in "/Applications/Xcode-$XCODE_VERSION.app" /Applications/Xcode.app; do
-    if [ -d "$app/Contents/Developer" ]; then export DEVELOPER_DIR="$app/Contents/Developer"; break; fi
-  done
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 xcode="$(xcodebuild -version | sed -n 's/^Xcode //p')"
 sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
