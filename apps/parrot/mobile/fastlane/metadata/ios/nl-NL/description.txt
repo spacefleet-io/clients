@@ -1,45 +1,26 @@
-Parrot is de muziekspeler voor je eigen muziek. Bouw één keer je eigen muziekbibliotheek op en stream je muziek naar je telefoon en je computer, waar je ook bent. Jouw albums, jouw afspeellijsten, geen reclame.
+Parrot is de muziekspeler voor je eigen muziek. Zet je albums vanaf je computer in Parrot en luister ze overal, op je telefoon en op je computer.
 
-ZO WERKT HET
-1. Installeer Parrot op je computer (Windows, Mac of Linux) en voeg je muziekbestanden toe.
-2. Parrot vult de albumhoezen, de gegevens van je nummers en de songteksten voor je in.
-3. Open Parrot op je telefoon en druk op afspelen.
-
-JE MUZIEKBIBLIOTHEEK, OVERAL
-• Upload je muziek: MP3, FLAC, AAC, ALAC, OGG, Opus en WAV.
-• Nummers behouden het geluid en het formaat waarin je ze hebt geüpload.
+AL JE MUZIEK, OVERAL
+• Upload je muziek met de Parrot-app voor je computer (Windows, Mac, Linux): MP3, FLAC, AAC, ALAC, OGG, Opus en WAV.
+• Albumhoezen en de gegevens van je nummers worden voor je ingevuld.
 • Blader door je albums, artiesten, nummers en afspeellijsten, en zoek in je hele bibliotheek.
 • Je bibliotheek, afspeellijsten en favoriete nummers zijn op al je apparaten hetzelfde.
 
 LUISTER ZOALS JIJ WILT
-• Naadloos afspelen: livealbums en dj-mixen spelen zonder onderbreking.
 • Maak afspeellijsten en bewaar je favoriete nummers, op je telefoon of je computer.
 • Zing mee met songteksten, regel voor regel als ze beschikbaar zijn.
 • Zet nummers in de wachtrij, shuffle en herhaal.
 • Bedien je muziek vanaf het vergrendelscherm en de meldingen.
-• Stuur je muziek vanaf je telefoon naar een tv of speaker met AirPlay.
 
 OFFLINE LUISTEREN
 • Download nummers, albums of afspeellijsten op je telefoon en luister zonder internet.
 • Nummers die je aan een gedownloade afspeellijst toevoegt, worden ook gedownload.
 
-GEBOUWD VOOR PRIVACY
-• Je muziek wordt op je computer versleuteld voordat hij wordt geüpload.
-• Onze servers bewaren je bibliotheek, maar kunnen hem niet lezen. Alleen jij kunt hem zien. Wij ook niet.
-• Je versleutelingssleutel blijft op je eigen apparaten en wij bewaren geen kopie. Bewaar je sleutel dus goed wanneer je je account aanmaakt. Het is het enige wat je zelf bewaart: je muziek staat in onze cloud.
-• Geen reclame. We verkopen nooit je gegevens.
-• Parrot levert geen muziek en stelt ook nooit muziek voor: je luistert naar de muziek die je zelf toevoegt.
+ALLEEN JOUW MUZIEK
+• Geen reclame.
+• Alleen jij kunt je bibliotheek zien. Wij ook niet.
+• Parrot levert geen muziek: je luistert naar de muziek die je zelf toevoegt.
 
 GRATIS BEGINNEN
-• Begin met 20 GB opslag, voor altijd gratis.
-• Meer ruimte nodig? Betaalde abonnementen geven je meer opslag.
-
-VRAGEN
-• Zit er muziek bij Parrot? Nee. Parrot speelt de muziek af die je zelf toevoegt.
-• Kan ik mijn afspeellijsten van een streamingdienst meenemen? Nog niet. Parrot importeert je muziekbestanden, geen afspeellijsten van streamingdiensten.
-• Kan mijn gezin het gebruiken? Tot 5 profielen met een betaald abonnement, elk met een eigen luistergeschiedenis.
-• Moet mijn computer aanstaan om te luisteren? Nee. Zodra een nummer is geüpload, speelt het af vanuit je SpaceFleet-opslag.
-
-ÉÉN ACCOUNT, TWEE APPS
-• Je SpaceFleet-account werkt ook met Badger, onze app voor je films en series.
-• Eén abonnement en één opslagruimte voor beide apps.
+• Maak een gratis SpaceFleet-account, met 20 GB opslag inbegrepen.
+• Hetzelfde account werkt ook met Badger, onze app voor je films en series.

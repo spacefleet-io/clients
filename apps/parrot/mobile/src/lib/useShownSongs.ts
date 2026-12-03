@@ -18,7 +18,7 @@ import type { SliceStats } from "@space/shared/slices";
 const logShown = (n: number, of: number, prefs: ParrotLibraryTabPrefs<"songs">, started: number, stats?: SliceStats) =>
   console.log(
     `[parrot-library] songs shown n=${n} of=${of} sort=${JSON.stringify(prefs.order ?? prefs.sort)} ms=${Math.round(performance.now() - started)}` +
-      (stats ? ` sliced=1 work=${Math.round(stats.workMs)} longest=${Math.round(stats.longestSliceMs)} slices=${stats.slices}${stats.gc ? ` gc=${JSON.stringify(stats.gc)}` : ""}` : ""),
+      (stats ? ` sliced=1 work=${Math.round(stats.workMs)} longest=${Math.round(stats.longestSliceMs)} slices=${stats.slices}` : ""),
   );
 
 /** The Songs list for `songs` (null while the library is read); null until a long library's first list is ready. */

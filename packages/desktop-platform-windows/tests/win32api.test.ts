@@ -57,11 +57,9 @@ describe("job object struct", () => {
 describe("ffi symbol tables", () => {
   it("declare the kernel32 / ntdll signatures used by the wrapper", () => {
     expect(Object.keys(KERNEL32_SYMBOLS).sort()).toEqual(
-      ["AssignProcessToJobObject", "CloseHandle", "CreateJobObjectW", "GetPriorityClass", "GetProcessAffinityMask", "GetStartupInfoW", "GetStdHandle", "OpenProcess", "SetInformationJobObject", "SetPriorityClass", "SetProcessAffinityMask"]
+      ["AssignProcessToJobObject", "CloseHandle", "CreateJobObjectW", "GetPriorityClass", "GetProcessAffinityMask", "OpenProcess", "SetInformationJobObject", "SetPriorityClass", "SetProcessAffinityMask"]
     );
-    expect(Object.keys(NTDLL_SYMBOLS).sort()).toEqual(["NtQueryInformationProcess", "NtResumeProcess", "NtSuspendProcess"]);
-    // The process is the current-process pseudo handle (-1): an i64, as a negative number is no `ptr`.
-    expect(NTDLL_SYMBOLS.NtQueryInformationProcess).toEqual({ args: ["i64", "i32", "ptr", "u32", "ptr"], returns: "i32" });
+    expect(Object.keys(NTDLL_SYMBOLS).sort()).toEqual(["NtResumeProcess", "NtSuspendProcess"]);
     expect(KERNEL32_SYMBOLS.OpenProcess).toEqual({ args: ["u32", "i32", "u32"], returns: "ptr" });
     expect(KERNEL32_SYMBOLS.SetInformationJobObject.args).toEqual(["ptr", "i32", "ptr", "u32"]);
   });

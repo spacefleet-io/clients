@@ -26,26 +26,8 @@ export const allAtOnce = <T>(steps: Slices<T>): T => {
 /** How long one slice may hold the screen's thread before it pauses: within a 60 Hz frame and a half. */
 export const SLICE_MS = 12;
 
-/**
- * How sliced work went: its whole work, its longest slice (the longest the thread was held) and how many slices it took.
- * On Hermes (the phone apps) also the engine's garbage collections meanwhile: how many, their time, the bytes the work
- * allocated, the heap once done and how many collections ran within the longest slice, so a long slice is known to be
- * a collection or the work itself (PAR-PERF-01).
- */
-export type SliceStats = {
-  workMs: number;
-  longestSliceMs: number;
-  slices: number;
-  gc?: { count: number; ms: number; allocatedMb: number; heapMb: number; inLongestSlice: number };
-};
-
-type EngineStats = { js_numGCs?: number; js_gcTime?: number; js_totalAllocatedBytes?: number; js_heapSize?: number };
-
-/** Hermes' own global; absent in browsers, Node and Bun. */
-declare const HermesInternal: { getInstrumentedStats?: () => EngineStats } | undefined;
-
-/** The engine's own counters, on Hermes only (`null` elsewhere). */
-const engineStats = (): EngineStats | null => (typeof HermesInternal === "undefined" ? null : (HermesInternal?.getInstrumentedStats?.() ?? null));
+/** How sliced work went: its whole work, its longest slice (the longest the thread was held) and how many slices it took. */
+export type SliceStats = { workMs: number; longestSliceMs: number; slices: number };
 
 /**
  * Runs `steps` in slices of at most about `sliceMs`, pausing between them, then hands the result to `done`. Returns a
@@ -53,27 +35,15 @@ const engineStats = (): EngineStats | null => (typeof HermesInternal === "undefi
  */
 export const runInSlices = <T>(steps: Slices<T>, done: (value: T, stats: SliceStats) => void, sliceMs: number = SLICE_MS): (() => void) => {
   const stats: SliceStats = { workMs: 0, longestSliceMs: 0, slices: 0 };
-  const first = engineStats();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const slice = () => {
     const started = performance.now();
     const until = started + sliceMs;
-    const before = first ? engineStats() : null;
     const count = () => {
       const took = performance.now() - started;
       stats.workMs += took;
-      stats.slices += 1;
-      const now = first && before ? engineStats() : null;
-      if (first && before && now) {
-        const gc = stats.gc ?? { count: 0, ms: 0, allocatedMb: 0, heapMb: 0, inLongestSlice: 0 };
-        gc.count = (now.js_numGCs ?? 0) - (first.js_numGCs ?? 0);
-        gc.ms = Math.round(((now.js_gcTime ?? 0) - (first.js_gcTime ?? 0)) * 1000);
-        gc.allocatedMb = Math.round(((now.js_totalAllocatedBytes ?? 0) - (first.js_totalAllocatedBytes ?? 0)) / 1e5) / 10;
-        gc.heapMb = Math.round((now.js_heapSize ?? 0) / 1e5) / 10;
-        if (took > stats.longestSliceMs) gc.inLongestSlice = (now.js_numGCs ?? 0) - (before.js_numGCs ?? 0);
-        stats.gc = gc;
-      }
       stats.longestSliceMs = Math.max(stats.longestSliceMs, took);
+      stats.slices += 1;
     };
     for (;;) {
       const next = steps.next();

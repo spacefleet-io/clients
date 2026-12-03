@@ -75,7 +75,6 @@ import {
   shouldTeardownExternalPlayback,
   shouldTreatRecoveredExternalStateAsReady,
   fillLateSidecars,
-  resolveSubtitlePick,
   splitLaunchSidecars,
   useMpvLifecycleStore,
   usePlaybackPhaseSelector,
@@ -93,6 +92,7 @@ import {
   buildSetPropertyCommand,
   buildSubAddCommand,
   buildSubRemoveCommand,
+  findExternalSubtitle,
   getProperty,
   LUA_CHANNELS,
   type LifecycleState,
@@ -147,7 +147,6 @@ import {
 import { findHlsVariantVid, hlsVariantBandwidthBps, resolvePickedVideoFormatId } from "@/lib/hlsVariantPick";
 import {
   decideInitEntry,
-  decideLoadBranch,
   decideIntentConsume,
   PendingFormatSwitch,
   type FormatSwitchSettleReason,
@@ -788,9 +787,6 @@ export const useMpvPlaybackEngine = ({
   // pending list, and a later launch send would overwrite a list the fill already re-sent.
   const lateSidecarsRef = useRef<LateSubtitleSidecars | null>(null);
   const launchMetadataSentRef = useRef<{ payload: ExternalPlaybackMetadataPayload; resolve: () => void } | null>(null);
-  // The sidecar paths of the latest list handed to sf.lua: it adds them in this order, so the subtitle apply waits
-  // for them instead of `sub-add`ing the pick ahead of them (PLAY-SUBORDER-01).
-  const luaSubtitleUrlsRef = useRef<ReadonlySet<string>>(new Set());
   // "off" is both the unset seed (the resolver then falls through to the default
   // track) and the user's choice; this tells them apart so a picked Off holds
   // (@bugfix #25 Orchard: one default French subtitle, Off was flipped back on).
@@ -1170,7 +1166,6 @@ export const useMpvPlaybackEngine = ({
       input: subtitlePayload.length,
       cacheAvailable: Boolean(cache),
     }, "build payload: cached");
-    luaSubtitleUrlsRef.current = new Set(launchSubtitles.map((s) => s.url));
     playbackDebugLog.debug({
       audioOptions: audioOptions.length,
       audioLabels: audioOptions.map((o) => o.label),
@@ -1215,7 +1210,6 @@ export const useMpvPlaybackEngine = ({
             return;
           }
           const result = await sendExternalCommand(buildScriptMessageCommand(LUA_CHANNELS.SUBTITLES_JSON, list));
-          luaSubtitleUrlsRef.current = new Set(list.map((s) => s.url));
           subPipelineLog.info({ count: list.length, result }, "late sidecars: list re-sent to sf.lua");
         },
         log: subPipelineLog,
@@ -1712,9 +1706,6 @@ export const useMpvPlaybackEngine = ({
       const armedStart = isExternalActive(lifecycleRef.current)
         ? pendingStart.armForReload(options.startTime)
         : pendingStart.arm(options.startTime);
-      // PLAY-ABR-06: a reload of the playing player (a quality switch) may only replace the file in that mpv. Read
-      // before any await: the phase leaves `reloading` once the load settles or fails.
-      const reloadOfPlayingPlayer = phaseRef.current.kind === "reloading";
       mpvLog.info({
         phaseKind: phaseRef.current.kind,
         lifecycleKind: lifecycleRef.current.kind,
@@ -1813,20 +1804,12 @@ export const useMpvPlaybackEngine = ({
             processActive = false;
           }
         }
-        const branch = decideLoadBranch({ reloadOfPlayingPlayer, mpvAlive: processActive });
         mpvLog.info({
           lifecycleKindAtBranch,
           processActive,
-          path: branch,
+          path: processActive ? "loadfile" : "launch",
           aliveProbeMs: Date.now() - aliveProbeStartedAt,
         }, "loadStream: branch chosen");
-        if (branch === "abandon") {
-          // PLAY-ABR-06 (windows-ultimate run 66509 c025): an ABR decode-fallback decided on a sample read just before
-          // the user quit mpv; its reload found no mpv and launched a new one, which reopened the closed player and
-          // hid the app window. The player is closed: end the switch quietly, mpv's exit closes the playback.
-          mpvLog.info({ lifecycleKindAtBranch }, "loadStream: the player this reload was switching has closed — not relaunching mpv");
-          throw new Error(PLAYBACK_LOAD_STOPPED);
-        }
         if (!processActive) {
           // No live mpv: no old file whose samples need ignoring.
           pendingStart.loadLanded();
@@ -3433,33 +3416,27 @@ export const useMpvPlaybackEngine = ({
         url = cached[0].url;
       }
       if (cancelled) return;
-      // sf.lua sub-add's every subtitle of its list (apply_subtitles_json at launch, the cached list on a reload's
-      // file-loaded). Calling sub-add for the same URL a second time from here puts mpv in a state where track-list
-      // shows the sub as selected but the render pipeline doesn't pick it up until the user toggles tracks; and a
-      // sub-add ahead of sf.lua's list (the track-list read landed mid-reload) makes the pick sid 1 and reorders
-      // the menu (PLAY-SUBORDER-01). So: set_property sid against the existing track, wait for sf.lua's list when
-      // the pick is in it, and sub-add only a genuinely new entry (a sub that wasn't in sf.lua's list).
+      // sf.lua already sub-add's every subtitle in the payload during launch
+      // (see apply_subtitles_json). Calling sub-add for the same URL a second
+      // time from here puts mpv in a state where track-list shows the sub as
+      // selected but the render pipeline doesn't pick it up until the user
+      // toggles tracks. So: prefer set_property sid against an existing track
+      // when there's one, only fall back to sub-add for genuinely new entries
+      // (e.g. user picked a sub that wasn't in the original payload).
+      const trackListResult = await getProperty(sendExternalRequest, "track-list");
+      const trackList: ReadonlyArray<MpvTrack> = Array.isArray(trackListResult) ? trackListResult : [];
       // Compute the expected title using the SAME formatter that
       // buildExternalMetadataPayload uses when sending the payload to sf.lua
       // (line 419) — otherwise the title comparison would compare e.g.
       // mpv's "French" against this side's "fr" and miss every time.
       const expectedTitle = formatPlayerTrackLabel(selected.language, selected.label, "Subtitle");
       const expectedLang = selected.language || "und";
-      const plan = await resolveSubtitlePick({
-        readTracks: async () => {
-          const trackListResult = await getProperty(sendExternalRequest, "track-list");
-          return Array.isArray(trackListResult) ? trackListResult : [];
-        },
-        query: { url, expectedLang, expectedTitle },
-        luaUrls: () => luaSubtitleUrlsRef.current,
-        cancelled: () => cancelled,
-      });
-      if (plan === null) return;
+      const existing = findExternalSubtitle(trackList, { url, expectedLang, expectedTitle });
       // CRITICAL: when the track already exists in mpv (sf.lua sub-add'd it
       // during launch), apply `set_property sid` EAGERLY — outside both the
       // `pauseForChange` wrapper and the `cancelled` guard. See history in
       // commits 22cb114b / a252a61a / c829e245.
-      if (plan.kind === "select") {
+      if (existing && typeof existing.id === "number") {
         // Bail when sid is already correct. sf.lua now sub-add's the default
         // sub with mpv's "select" flag (sub.selected in the payload), which
         // means sid is set BEFORE the first frame is decoded. If the
@@ -3468,7 +3445,7 @@ export const useMpvPlaybackEngine = ({
         // the user reported. Read sid first; only set if it differs.
         const currentSidRaw = await getProperty(sendExternalRequest, "sid");
         const currentSid = typeof currentSidRaw === "number" ? currentSidRaw : null;
-        if (currentSid === plan.sid) {
+        if (currentSid === existing.id) {
           if (import.meta.env.DEV) {
             mpvSubtitleLog.debug({
               selectedSubtitleId,
@@ -3479,7 +3456,7 @@ export const useMpvPlaybackEngine = ({
           }
           return;
         }
-        const sidApplied = await sendExternalCommand(buildSetPropertyCommand("sid", plan.sid));
+        const sidApplied = await sendExternalCommand(buildSetPropertyCommand("sid", existing.id));
         if (import.meta.env.DEV) {
           const sidResult = await getProperty(sendExternalRequest, "sid");
           mpvSubtitleLog.debug({
@@ -3497,7 +3474,7 @@ export const useMpvPlaybackEngine = ({
         }
         return;
       }
-      // Genuinely new entry (user picked a sub not in sf.lua's list).
+      // Genuinely new entry (user picked a sub not in the launch payload).
       // sub-add is heavier and decode-blocking. Use mpv's "select" flag so
       // mpv loads + selects in one operation. We deliberately do NOT wrap in
       // pauseForChange — the same race-cancellation problem that affects the

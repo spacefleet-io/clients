@@ -5,9 +5,9 @@
  * under the card is the screen's Back (Chris 2026-11-18). Transparent: the app's sky shows through (UX-SKY-02). Takes
  * the app's colours from the shell theme (Badger amber, Parrot green).
  */
-import React, { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import React, { useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp } from "lucide-react-native";
-import { ActivityIndicator, BackHandler, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import { KeyboardAvoidingForm } from "../keyboard";
 import { getCurrentLanguage, isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
 import { useMobileShellTheme } from "../theme";
@@ -44,16 +44,9 @@ export const MobileSetupTvHeaderPart = ({ part, scale = 1, children }: { part: "
 
 /**
  * Phone: scrolls a setup step to its end, so a choice menu that opened at the card's bottom (the language step's) is in
- * view whole on a short phone (360x640dp), its rows never cut off below the screen (UX-SETUP-08), and an answer that
- * appears low in the card (the key step's sentence under the boxes, UX-KEY-03) is never left below the screen.
+ * view whole on a short phone (360x640dp), its rows never cut off below the screen (UX-SETUP-08).
  */
 const SetupRevealEnd = React.createContext<(() => void) | null>(null);
-
-/** Scrolls the phone setup step to its end each time it mounts (give it a new `key` to reveal again); a no-op on TV. */
-export const MobileSetupRevealOnShow = ({ children }: { children: ReactNode }) => {
-  const revealEnd = useContext(SetupRevealEnd);
-  return <View onLayout={() => revealEnd?.()}>{children}</View>;
-};
 
 /**
  * The setup's count, bar and language button. It has no "‹ Back": every phone setup screen's Back is the pill at its
@@ -256,34 +249,12 @@ const SetupPill = ({
 };
 
 /**
- * Android's Back on a phone setup screen does what its Back pill does (UX-SETUP-11): the setup draws one screen at a
- * time from state, with no navigator history, so without this Android closed the app (Testers Community 2026-12-03).
- * A screen without Back leaves Android's Back alone. The listener is added once per screen (callers pass a new arrow
- * each render) and calls the latest Back, so a panel opened later over the step (the key step's other-device panel,
- * the password reset) still hears Back first.
- */
-const useSetupHardwareBack = (onBack: (() => void) | undefined) => {
-  const latest = useRef(onBack);
-  latest.current = onBack;
-  const hasBack = Boolean(onBack);
-  useEffect(() => {
-    if (!hasBack) return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      latest.current?.();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [hasBack]);
-};
-
-/**
  * The phone sign-in's Back while the setup is open (UX-SETUP-08): the setup steps' Back pill, alone and full width at
  * the bottom of the screen, where every other setup screen has its Back; the sign-in's own Sign in button is its Next.
  */
 export const MobileSetupBackFooter = ({ onBack }: { onBack: () => void }) => {
   const theme = useMobileShellTheme();
   const { t } = useTranslation();
-  useSetupHardwareBack(onBack);
   return (
     <View testID="setup-footer" style={[styles.footer, { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.lg }]}>
       <SetupPill
@@ -336,7 +307,6 @@ export const MobileSetupStep = (props: MobileSetupStepProps) => (Platform.isTV =
 const MobileSetupStepPhone = ({ step, total, title, body, children, secondary, onBack, noBack, onNext, nextDisabled, busy, last, onLanguage, header, nextLabel, afterCard, mascot = true, nextPreferredFocus }: MobileSetupStepProps) => {
   const theme = useMobileShellTheme();
   const { t } = useTranslation();
-  useSetupHardwareBack(onBack);
   const nextOff = !onNext || nextDisabled || busy;
   const scroll = useRef<ScrollViewInstance | null>(null);
   const revealEnd = useCallback(() => scroll.current?.scrollToEnd({ animated: true }), []);

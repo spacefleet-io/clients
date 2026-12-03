@@ -152,42 +152,6 @@ elseif scenario == "prompts-default" or scenario == "prompts-fr" then
   M.props["vo-configured"] = true -- the warning reaches the OSD only with a video output
   open_menu("select-vid") -- no video track: the empty-state line instead of a menu
   result.osd = M.osd_messages
-elseif scenario == "audio-during-reload" or scenario == "sub-during-reload" or scenario == "reload-ends-idle" then
-  -- PLAY-TRACK-13 (#5930, c002 run 65897): the button is clicked just after a quality
-  -- reload (`loadfile … replace`) started, while track-list is empty.
-  local audio = {
-    { id = 1, type = "audio", selected = false, lang = "en", title = "English - Stereo" },
-    { id = 2, type = "audio", selected = false, lang = "fr", title = "French - 5.1" },
-    { id = 3, type = "audio", selected = true, lang = "es", title = "Spanish - Stereo" },
-  }
-  boot(audio, false)
-  M.props.aid = 3
-  M.props["vo-configured"] = true
-  M.fire_event("end-file")
-  M.fire_event("start-file")
-  M.set_prop("track-list", {})
-  M.props.aid = false
-  local binding = scenario == "sub-during-reload" and "select-sid" or "select-aid"
-  result.menuDuringLoad = describe_menu(open_menu(binding))
-  if scenario == "reload-ends-idle" then
-    M.set_prop("idle-active", true)
-  else
-    M.set_prop("track-list", audio)
-    M.props.aid = 3
-    M.fire_event("file-loaded")
-    -- The app adds the subtitle sidecars on file-loaded, before the file plays.
-    mp.commandv("sub-add", "/tmp/fr.srt", "auto", "French", "fr")
-    result.menuAtFileLoaded = #M.menus
-    M.fire_event("playback-restart")
-  end
-  result.menu = describe_menu(M.menus[#M.menus])
-  result.menus = #M.menus
-  result.osd = M.osd_messages
-  -- Once the file plays, the menu opens at the click again; a later seek's
-  -- playback-restart opens nothing more.
-  M.fire_event("playback-restart")
-  result.menusAfterSeek = #M.menus
-  result.immediate = open_menu(binding) ~= nil
 else
   error("unknown scenario " .. scenario)
 end

@@ -1,43 +1,24 @@
-Badger streamt deine eigenen Filme und Serien aufs Handy, auf den Fernseher und auf den Computer. Bau deine persönliche Videobibliothek einmal auf und schau deine Filme dann überall: zu Hause, im Zug oder offline im Flugzeug.
+Badger streamt deine eigenen Filme und Serien aufs Handy, auf den Fernseher und auf den Computer. Lade deine Videos einmal vom Computer hoch und schau sie überall.
 
-SO FUNKTIONIERT'S
-1. Installiere Badger auf deinem Computer (Windows, Mac oder Linux) und füge deine Videodateien hinzu.
-2. Badger sucht Poster, Besetzung und Infos zu den Folgen für dich heraus.
-3. Öffne Badger auf dem Handy oder Fernseher und drück auf Play.
-
-DEINE VIDEOBIBLIOTHEK, ÜBERALL
-• Füge Filme, Serien und andere Videos hinzu: MP4, MKV, AVI, MOV und mehr.
+DEINE VIDEOS, ÜBERALL
+• Lade Filme, Serien und andere Videos mit der Badger-App für den Computer hoch (Windows, Mac, Linux): MP4, MKV, AVI, MOV und mehr.
 • Poster, Besetzung und Infos zu den Folgen werden automatisch ergänzt.
 • Schau auf deinem Android-Handy, auf Android TV oder Google TV und am Computer.
-• Schick einen Film vom Handy an ein Google-Cast-Gerät oder an Badger auf deinem Fernseher.
 • Mach da weiter, wo du aufgehört hast, auf jedem Gerät.
 
 GEMACHT ZUM SCHAUEN
+• Lade Filme und Folgen aufs Handy und schau sie offline.
 • Wähle Tonspur und Untertitel und finde Untertitel für jedes Video.
 • Überspring Intro und Abspann, die nächste Folge startet von selbst.
 • Die Bildqualität passt sich deiner Verbindung an.
 • Bis zu 5 Profile mit einem bezahlten Tarif, jedes mit eigenem Weiterschauen.
 
-OFFLINE SCHAUEN
-• Lade Filme und Folgen aufs Handy.
-• Schau sie ohne Internet, im Flugzeug oder überall, wo das Netz wegbricht.
-
-PRIVAT VON GRUND AUF
-• Deine Videos werden auf deinem Computer verschlüsselt, bevor sie hochgeladen werden.
-• Unsere Server speichern deine Bibliothek, können sie aber nicht lesen. Nur du kannst sie sehen. Nicht einmal wir.
-• Dein Verschlüsselungsschlüssel bleibt auf deinen eigenen Geräten und wir haben keine Kopie davon. Speichere deinen Schlüssel also, wenn du dein Konto einrichtest. Er ist das Einzige, was du selbst aufbewahrst: Deine Videos liegen in unserer Cloud.
-• Keine Werbung. Wir verkaufen nie deine Daten.
+NUR DEINE VIDEOS
+• Deine Bibliothek und die Videos, die du hinzufügst, werden auf deinem Gerät verschlüsselt, bevor sie unsere Server erreichen.
+• Für Titel und Bilder fragt Badger unseren Suchdienst mit einem anonymen Einmal-Ticket statt mit deinem Konto: Wir können nicht erkennen, wer fragt. Der Dienst sieht, wonach gesucht wird, und deine Internetadresse, die wir nicht speichern.
 • Badger liefert keine Filme oder Serien: Du schaust die Videos, die du selbst hinzufügst.
+• Wir verkaufen nie deine Daten.
 
 KOSTENLOS STARTEN
-• Starte mit 20 GB Speicher, für immer kostenlos.
-• Du brauchst mehr Platz? Bezahlte Tarife bieten mehr Speicher.
-
-FRAGEN
-• Sind bei Badger Filme dabei? Nein. Badger spielt die Videos ab, die du selbst hinzufügst.
-• Kann ich mein Konto teilen? Bis zu 5 Profile mit einem bezahlten Tarif. Pro Profil läuft jeweils ein Video.
-• Muss mein Computer zum Schauen an sein? Nein. Sobald ein Video hochgeladen ist, wird es aus deinem SpaceFleet-Speicher abgespielt.
-
-EIN KONTO, ZWEI APPS
-• Dein SpaceFleet-Konto funktioniert auch mit Parrot, unserer App für deine Musik.
-• Ein Tarif und ein Speicherplatz gelten für beide Apps.
+• Erstelle ein kostenloses SpaceFleet-Konto, mit 20 GB Speicher inklusive.
+• Dasselbe Konto funktioniert auch mit Parrot, unserer App für deine Musik.

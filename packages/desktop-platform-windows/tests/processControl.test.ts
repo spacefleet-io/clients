@@ -23,7 +23,7 @@ const fakeApi = (initialMask = 0b1111n, options: { openFails?: boolean; suspendS
   let priority = 0x20;
   const api: Win32Api = {
     openProcess: (pid, access) => (log.push(`open ${pid} 0x${access.toString(16)}`), options.openFails ? null : 100),
-    closeHandle: (h) => (log.push(`close ${h}`), true),
+    closeHandle: (h) => void log.push(`close ${h}`),
     ntSuspendProcess: () => (log.push("suspend"), options.suspendStatus ?? 0),
     ntResumeProcess: () => (log.push("resume"), 0),
     getAffinity: () => ({ process: mask, system: 0b1111n }),
@@ -33,8 +33,6 @@ const fakeApi = (initialMask = 0b1111n, options: { openFails?: boolean; suspendS
     createJobObject: () => null,
     setKillOnClose: () => false,
     assignProcessToJob: () => false,
-    listOwnHandles: () => null,
-    passedHandles: () => [],
   };
   return { api, log };
 };

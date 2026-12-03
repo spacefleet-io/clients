@@ -19,7 +19,7 @@ describe("windows process control as the playback gate's backend @bugfix @regres
         calls.push(`open:${pid}`);
         return pid === 666 ? null : pid;
       },
-      closeHandle: (handle) => (calls.push(`close:${handle}`), true),
+      closeHandle: (handle) => void calls.push(`close:${handle}`),
       ntSuspendProcess: (handle) => (calls.push(`NtSuspendProcess:${handle}`), 0),
       ntResumeProcess: (handle) => (calls.push(`NtResumeProcess:${handle}`), 0),
       getAffinity: () => ({ process: mask, system: 0b1111n }),
@@ -37,8 +37,6 @@ describe("windows process control as the playback gate's backend @bugfix @regres
       createJobObject: () => null,
       setKillOnClose: () => false,
       assignProcessToJob: () => false,
-      listOwnHandles: () => null,
-      passedHandles: () => [],
     };
     return { api, calls, mask: () => mask, priority: () => priority };
   };

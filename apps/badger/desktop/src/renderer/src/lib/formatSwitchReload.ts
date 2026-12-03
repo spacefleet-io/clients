@@ -157,15 +157,3 @@ export const shouldRetryDeferredSwitch = (input: {
   loadInFlight: boolean;
   pending: FormatSwitchRequest | null;
 }): boolean => !input.loadInFlight && input.pending?.waitingForLoad === true;
-
-/**
- * PLAY-ABR-06: which path a load takes once mpv's liveness is known. A reload of the playing player (a quality
- * switch) whose mpv is gone abandons: the player was closed (quit or crash) and must not reopen. A fresh play over
- * a stale lifecycle (mpv's exit IPC can land after the user clicks play) still launches.
- */
-export type LoadBranch = "loadfile" | "launch" | "abandon";
-
-export const decideLoadBranch = (input: { reloadOfPlayingPlayer: boolean; mpvAlive: boolean }): LoadBranch => {
-  if (input.mpvAlive) return "loadfile";
-  return input.reloadOfPlayingPlayer ? "abandon" : "launch";
-};

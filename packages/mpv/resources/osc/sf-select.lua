@@ -387,7 +387,7 @@ end
 -- subtitle, nothing to click to turn it off). The Off row is the current row, and
 -- the cursor's start row, whenever no subtitle is selected. Every other menu
 -- (aid, secondary-sid) keeps its toggle: submitting the selected track turns it off.
-local function open_track_menu(property, type, prompt, warning)
+local function select_track(property, type, prompt, warning)
     local with_off = property == "sid"
     local with_fetch = with_off and get_more_subtitles_label ~= ""
     local tracks = {}
@@ -504,45 +504,6 @@ local function open_track_menu(property, type, prompt, warning)
             end
         end,
     })
-end
-
--- PLAY-TRACK-13: a `loadfile … replace` (a quality or ABR reload) empties
--- track-list from start-file until the new file is loaded, so a menu built then
--- would say "No available audio tracks." on a file with three (#5930, c002 run
--- 65897: click 17 ms before an ABR reload). A menu asked for during a load opens
--- once the file plays (playback-restart, after the app's file-loaded sub-adds),
--- from the file's own track-list; the last one asked for wins. A load that ends
--- with nothing playing (idle) opens it on what is there.
-local file_loading = false
-local deferred_menu = nil
-
-local function open_deferred_menu()
-    file_loading = false
-    local menu = deferred_menu
-    deferred_menu = nil
-    if menu then
-        mp.msg.info("opening the " .. menu.property .. " menu asked for during the load")
-        open_track_menu(menu.property, menu.type, menu.prompt, menu.warning)
-    end
-end
-
-mp.register_event("start-file", function ()
-    file_loading = true
-end)
-mp.register_event("playback-restart", open_deferred_menu)
-mp.observe_property("idle-active", "bool", function (_, idle)
-    if idle then
-        open_deferred_menu()
-    end
-end)
-
-local function select_track(property, type, prompt, warning)
-    if file_loading then
-        mp.msg.info("the " .. property .. " menu was asked for during a file load: it opens once the file plays")
-        deferred_menu = { property = property, type = type, prompt = prompt, warning = warning }
-        return
-    end
-    open_track_menu(property, type, prompt, warning)
 end
 
 mp.add_key_binding(nil, "select-sid", function ()

@@ -39,11 +39,6 @@ if (!lua) {
 type Menu = { items: string[]; default_item: number; prompt: string };
 type Result = {
   scenario: string;
-  menuDuringLoad?: Menu;
-  menuAtFileLoaded?: number;
-  menus?: number;
-  menusAfterSeek?: number;
-  immediate?: boolean;
   menu?: Menu;
   sid?: number | string;
   aid?: number | string;
@@ -140,33 +135,5 @@ describe.skipIf(!lua)("sf-select.lua subtitle menu has an Off row (#25 Orchard: 
     expect(r.menu?.items).toEqual(["● English"]);
     expect(r.aid).toBe("no");
     expect(r.picks).toEqual([["aid", "no"]]);
-  });
-});
-
-// @bugfix osc-track-menu-empty-during-reload @regression-proof
-describe.skipIf(!lua)("sf-select.lua track menu asked for during a quality reload (#5930, macos-ultimate c002 run 65897)", () => {
-  it("the audio menu opens once the reloaded file plays, with its three tracks, never 'No available audio tracks.' @req PLAY-TRACK-13[badger-desktop]", () => {
-    const r = runScenario("audio-during-reload");
-    expect(r.menuDuringLoad, "nothing opens while track-list is empty").toBeUndefined();
-    expect(JSON.stringify(r.osd), "no empty-state line on a file with tracks").not.toContain("No available");
-    expect(r.menuAtFileLoaded, "not before the file plays").toBe(0);
-    expect(r.menus).toBe(1);
-    expect(r.menu?.prompt).toBe("Select an audio track:");
-    expect(r.menu?.items).toEqual(["○ English - Stereo", "○ French - 5.1", "● Spanish - Stereo"]);
-    expect(r.menu?.default_item).toBe(3);
-    expect(r.menusAfterSeek, "a seek's playback-restart opens nothing more").toBe(1);
-    expect(r.immediate, "after the load the menu opens at the click").toBe(true);
-  });
-
-  it("the subtitle menu opens once the file plays, with the sidecar added on file-loaded @req PLAY-TRACK-13[badger-desktop]", () => {
-    const r = runScenario("sub-during-reload");
-    expect(r.menuDuringLoad, "not an Off-only menu during the load").toBeUndefined();
-    expect(r.menu?.items).toEqual(["● Off", "○ French"]);
-  });
-
-  it("a load that ends with nothing playing opens the menu on what is there @req PLAY-TRACK-13[badger-desktop]", () => {
-    const r = runScenario("reload-ends-idle");
-    expect(r.menus).toBe(0);
-    expect(JSON.stringify(r.osd)).toContain("No available audio tracks.");
   });
 });

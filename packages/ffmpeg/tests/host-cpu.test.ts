@@ -16,7 +16,6 @@
 import { describe, expect, it } from "vitest";
 import type { CpuLimits } from "@space/desktop-platform";
 import { computeEffectiveCpuCount, getEffectiveCpuCount, type HostCpuReaders } from "../src/hostCpu";
-import { createEncodePlaybackGate } from "../src/playbackGate";
 import { resolveFfmpegThreads } from "../src/resourcePolicy";
 
 const SUITE = "host-cpu";
@@ -59,46 +58,6 @@ describe("computeEffectiveCpuCount", () => {
     // The derived count, not os.cpus().length, sizes the ffmpeg thread cap.
     console.info(`[${SUITE}:lowend-scope] ffmpeg threads ${resolveFfmpegThreads(got.count, {})}`);
     expect(resolveFfmpegThreads(got.count, {})).toBe(1);
-  });
-
-  // REL-ENV-98: a bg lane (8 threads, all allowed) caps its jobs at `300000 100000`. Run 65030 saw no quota
-  // (the lane's own cgroup sat above the job's cgroup namespace) and its software-encode gate gave ffmpeg 7 cores.
-  it("sizes the software-encode gate and ffmpeg -threads from a 3-CPU cpu.max on an 8-thread host, not from nproc", async () => {
-    const got = run(
-      "bg-lane-3cpu",
-      readers({
-        availableParallelism: 8,
-        osCpuCount: 8,
-        limits: {
-          affinityList: "0-7",
-          affinityCount: 8,
-          quota: { cpus: 3, source: "/sys/fs/cgroup/cpu.max", raw: "300000 100000" },
-          checked: [{ file: "/sys/fs/cgroup/cpu.max", content: "300000 100000" }],
-        },
-      }),
-    );
-    expect(got.count).toBe(3);
-    expect(got.source).toBe("cgroup-cpu.max");
-    expect(resolveFfmpegThreads(got.count, {})).toBe(1);
-    const throttled: number[] = [];
-    const logs: { message: string; data: unknown }[] = [];
-    const gate = createEncodePlaybackGate({
-      backend: {
-        name: "fake",
-        throttleKind: "affinity",
-        reconcileMs: 0,
-        open: () => ({ suspend: () => {}, resume: () => {}, throttle: (cores = 1) => void throttled.push(cores), unthrottle: () => {}, close: () => {} }),
-      },
-      cpuCount: () => got.count,
-      info: (message, data) => logs.push({ message, data }),
-      warn: () => {},
-    });
-    gate.setHostEncoder({ hardware: false });
-    const admission = await gate.admit(undefined, { software: true });
-    admission!.attach(4242).release();
-    // the gate leaves one of the 3 CPUs free (INGS-LANE-04)
-    expect(throttled).toEqual([2]);
-    expect(logs.find((l) => l.message.includes("software encode started"))?.data).toMatchObject({ cores: 2 });
   });
 
   it("floors a fractional quota and never goes below 1", () => {

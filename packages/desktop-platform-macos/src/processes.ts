@@ -86,8 +86,6 @@ export const createMacosProcesses = (options: MacosProcessesOptions): ProcessLay
 
   return {
     withoutInheritedHandles,
-    // The prelude of `withoutInheritedHandles` already closed every fd >= 3 before the program ran.
-    closeInheritedHandles: () => 0,
     spawnOptions: ({ detached }) => ({ detached }),
     group: createMacosProcessGroup(runPs),
     control: createDarwinProcessControl({ runPs }),
