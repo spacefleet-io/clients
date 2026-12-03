@@ -18,7 +18,7 @@ const createRig = () => {
   const calls: string[] = [];
   const backend: ProcessControlBackend = {
     name: "fake",
-    throttleKind: "affinity",
+    throttleKind: "one-core",
     reconcileMs: 0,
     open: (pid) => ({
       suspend: () => calls.push(`suspend:${pid}`),
@@ -90,7 +90,7 @@ describe("@bugfix @regression-proof the playback lease drives transcode ffmpegs 
   it("a transcode waiting to start under pause is released when the lease ends", async () => {
     const { encode, lease } = createRig();
     lease.update({ mode: "pause", playbackActive: true });
-    const runnable = encode.admit();
+    const runnable = encode.whenRunnable();
     let started = false;
     void runnable.then(() => {
       started = true;
@@ -99,14 +99,14 @@ describe("@bugfix @regression-proof the playback lease drives transcode ffmpegs 
     expect(started).toBe(false);
 
     lease.update({ mode: "pause", playbackActive: false });
-    expect(await runnable).not.toBeNull();
+    expect(await runnable).toBe(true);
   });
 
   it("applies a lease that is already active when the binding is made, and stops after unbind", () => {
     const calls: string[] = [];
     const backend: ProcessControlBackend = {
       name: "fake",
-      throttleKind: "affinity",
+      throttleKind: "one-core",
       reconcileMs: 0,
       open: (pid) => ({
         suspend: () => calls.push(`suspend:${pid}`),
@@ -125,40 +125,5 @@ describe("@bugfix @regression-proof the playback lease drives transcode ffmpegs 
     unbind();
     lease.update({ mode: "pause", playbackActive: true });
     expect(encode.getPolicy()).toBe("throttle");
-  });
-
-  it("@req INGS-LANE-04 on a software-only host the user-active lease freezes a software transcode and its end thaws it (#5775)", async () => {
-    const calls: string[] = [];
-    const backend: ProcessControlBackend = {
-      name: "fake",
-      throttleKind: "affinity",
-      reconcileMs: 0,
-      open: (pid) => ({
-        suspend: () => calls.push(`suspend:${pid}`),
-        resume: () => calls.push(`resume:${pid}`),
-        throttle: (cores) => calls.push(`throttle:${pid}:${cores}`),
-        unthrottle: () => calls.push(`unthrottle:${pid}`),
-        close: () => {},
-      }),
-    };
-    const encode = createEncodePlaybackGate({ backend, info: () => {}, warn: () => {}, cpuCount: () => 4 });
-    const lease = createUploadPlaybackGate();
-    bindEncodeGateToPlaybackLease(lease, encode);
-    encode.setHostEncoder({ hardware: false });
-    const admission = await encode.admit(undefined, { software: true });
-    admission!.attach(55);
-    expect(calls).toEqual(["throttle:55:3"]);
-
-    lease.update({ mode: "full", playbackActive: false, userActive: true });
-    expect(encode.snapshot().userActive).toBe(true);
-    expect(calls).toEqual(["throttle:55:3", "suspend:55"]);
-
-    vi.advanceTimersByTime(PLAYBACK_LEASE_MS_DEFAULT + 10);
-    console.info(`[${SUITE}:user-active] ${calls.join(" ")}`);
-    expect(calls).toEqual(["throttle:55:3", "suspend:55", "resume:55"]);
-
-    // A video playing in `full` mode freezes it too on this host.
-    lease.update({ mode: "full", playbackActive: true });
-    expect(calls).toEqual(["throttle:55:3", "suspend:55", "resume:55", "suspend:55"]);
   });
 });

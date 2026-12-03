@@ -51,7 +51,6 @@ const v1 = {
   albums: [album("alb-meltway", "Meltway", 2003, 1)],
   tracks: [track("t-nook", "Nook", "alb-meltway", "Meltway", 13)],
   playlists: [],
-  tags: [],
 } as unknown as ParrotLibrary;
 // The next publish: a second album before Meltway (by year), and Meltway's count changed.
 const v2 = {
@@ -81,18 +80,6 @@ describe("#2509 a publish's changes reach the window without reading the library
     // Rows removed, and rows swapped around others that stayed, still give the new list.
     const swapped = { ...v2, snapshotVersion: 3, albums: [v2.albums[1], v2.albums[0]], tracks: [v2.tracks[1]] } as ParrotLibrary;
     expect(applyParrotLibraryPatch(v2, diffParrotLibrary(v2, swapped))).toEqual(swapped);
-  });
-
-  // @req PAR-PL-06[parrot]
-  it("carries a tag made, put on another playlist or gone, and applying it gives the new tags", () => {
-    const tag = (id: string, name: string, playlistIds: string[]) => ({ id, name, pinned: false, usedAt: 5, createdAt: 1, updatedAt: 1, playlistIds });
-    const before = { ...v1, tags: [tag("tag-a", "Lindy", ["pl-1"]), tag("tag-b", "Gym", ["pl-2"])] } as ParrotLibrary;
-    const after = { ...v1, snapshotVersion: 2, tags: [tag("tag-a", "Lindy", ["pl-1", "pl-2"]), tag("tag-c", "Road", ["pl-3"])] } as ParrotLibrary;
-    const patch = diffParrotLibrary(before, after);
-    console.info(SUITE, "tag patch", JSON.stringify(patch.tags));
-    expect(patch.tags.rows.map(({ row }) => row.id)).toEqual(["tag-a", "tag-c"]);
-    expect(patch.tags.removed).toEqual(["tag-b"]);
-    expect(applyParrotLibraryPatch(before, patch).tags).toEqual(after.tags);
   });
 
   let container: HTMLDivElement;

@@ -14,13 +14,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyHistory, historyStorageKey, profileHistoryStorageKey, profileQueueStorageKey, recordPlay, rememberPlayerQueue } from "@space/parrot-core";
+import { emptyHistory, historyStorageKey, profileHistoryStorageKey, recordPlay } from "@space/parrot-core";
 import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
-import { loadHistory, loadSavedQueue, saveHistory, saveSavedQueue } from "../src/lib/history";
+import { loadHistory, saveHistory } from "../src/lib/history";
 import { activeProfileId } from "../src/lib/activeProfile";
-import { NO_LIBRARY_MOVES } from "@space/shared/profileStore";
-import { createParrotProfileStore } from "../src/lib/profiles";
+import { createParrotProfileStore, parrotProfileMoves } from "../src/lib/profiles";
 
 // vi.mock is hoisted above the imports; the map it reads must be too.
 const { saved } = vi.hoisted(() => ({ saved: new Map<string, string>() }));
@@ -129,37 +128,10 @@ describe("listening history per profile", () => {
     await saveHistory({ userId: USER, profileId: "p2", isMain: false }, played("sam-album"));
     await saveHistory({ userId: USER, profileId: "main", isMain: true }, played("chris-album"));
 
-    await store.deleteProfile("p2", NO_LIBRARY_MOVES);
+    await store.deleteProfile("p2", parrotProfileMoves);
     expect(store.getSnapshot().profiles.map((p) => p.id)).toEqual(["main"]);
     expect(saved.has(profileHistoryStorageKey(USER, "p2"))).toBe(false);
     expect(saved.has(profileHistoryStorageKey(USER, "main"))).toBe(true);
-  });
-
-  // @req PAR-HOME-02[parrot]
-  it("keeps each profile's last queue apart, and a deleted profile's last queue goes with its history", async () => {
-    console.log("[test:profiles-phone] phase: per-profile last queue");
-    const main = { userId: USER, profileId: "main", isMain: true };
-    const other = { userId: USER, profileId: "p2", isMain: false };
-    const queueOf = (currentId: string, upNext: string[]) =>
-      rememberPlayerQueue(null, { ids: [currentId, ...upNext], order: [currentId, ...upNext].map((_, index) => index), index: 0, shuffle: true, repeat: "all", positionMs: 42_000 }, 1)!;
-
-    expect(await loadSavedQueue(main)).toBeNull();
-    await saveSavedQueue(main, queueOf("t2", ["t3"]));
-    await saveSavedQueue(other, queueOf("s1", []));
-    expect(await loadSavedQueue(main)).toMatchObject({ songs: ["t2", "t3"], position: 0, shuffle: true, repeat: "all", positionMs: 42_000 });
-    expect((await loadSavedQueue(other))?.songs).toEqual(["s1"]);
-
-    saved.set(profileQueueStorageKey(USER, "main"), "{not json");
-    expect(await loadSavedQueue(main)).toBeNull();
-    await saveSavedQueue(main, queueOf("t2", ["t3"]));
-
-    console.log("[test:profiles-phone] phase: delete p2, its queue goes");
-    const store = createParrotProfileStore({ storage, api: fakeApi([profile("main", true, "Chris"), profile("p2", false, "Sam")]) });
-    await store.startSession({ userId: USER, token: "t", askEveryStart: false });
-    await store.selectProfile("main");
-    await store.deleteProfile("p2", NO_LIBRARY_MOVES);
-    expect(saved.has(profileQueueStorageKey(USER, "p2"))).toBe(false);
-    expect(saved.has(profileQueueStorageKey(USER, "main"))).toBe(true);
   });
 });
 

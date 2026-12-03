@@ -141,7 +141,6 @@ describe("setShuffle", () => {
     expect(now(off)).toBe("b");
   });
 
-  // @req PAR-PLAY-15
   it("starting a queue with shuffle on plays the chosen song first, then the rest mixed", () => {
     const queue = startQueue(["a", "b", "c", "d"], 2, { ...emptyQueue<string>(), shuffle: true }, reverse);
     expect(now(queue)).toBe("c");

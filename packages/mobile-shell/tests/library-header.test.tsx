@@ -7,7 +7,6 @@
  *   Rendered with react-test-renderer: react-native is replaced by host-element stand-ins.
  *
  * @req UX-LIB-04
- * @req PAR-LIB-09
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -30,7 +29,7 @@ vi.mock("../src/theme", () => ({
   }),
 }));
 
-import { MOBILE_SEGMENT_MIN_FONT_SIZE, MobileLibraryHeader, MobileLibrarySegmented, mobileSegmentLabelScale } from "../src/components/mobile-library-row";
+import { MobileLibraryHeader, MobileLibrarySegmented } from "../src/components/mobile-library-row";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -47,7 +46,7 @@ const text = (node: ReactTestInstance | string): string => (typeof node === "str
 const byId = (id: string) => tree!.root.findAll((n) => typeof n.type === "string" && n.props.testID === id);
 
 const calls = { filter: 0, sort: 0, clear: 0 };
-const mount = (filterCount: number, tools?: boolean) => {
+const mount = (filterCount: number) => {
   calls.filter = calls.sort = calls.clear = 0;
   act(() => {
     tree = create(
@@ -65,7 +64,6 @@ const mount = (filterCount: number, tools?: boolean) => {
         }
         counts={filterCount > 0 ? [{ n: 3, text: "3 of 14 albums" }] : [{ n: 14, text: "14 albums" }, { n: 153, text: "153 songs" }]}
         filterCount={filterCount}
-        tools={tools}
         onOpenFilter={() => void calls.filter++}
         onOpenSort={() => void calls.sort++}
         onClear={() => void calls.clear++}
@@ -120,18 +118,6 @@ describe("the phone library header is layout A (UX-LIB-04)", () => {
     expect(calls).toEqual({ filter: 1, sort: 1, clear: 1 });
   });
 
-  it("@req PAR-LIB-07[parrot] a view with nothing to filter or sort (Parrot's Genres) has the switch and counts alone", () => {
-    mount(2, false);
-    const rowParts = (byId("library-header")[0]!.children[0] as ReactTestInstance).children.length;
-    console.info(SUITE, "no tools", JSON.stringify({ rowParts, counts: text(byId("library-counts")[0]!) }));
-    expect(byId("library-tabs")).toHaveLength(1);
-    expect(byId("library-filter-button")).toHaveLength(0);
-    expect(byId("library-sort-button")).toHaveLength(0);
-    expect(byId("library-filter-clear")).toHaveLength(0);
-    expect(rowParts).toBe(1);
-    expect(text(byId("library-counts")[0]!)).toBe("3 of 14 albums");
-  });
-
   // Contract changed on purpose (fix/staging-red-tests): the badge was capped at 1.5x, which UX-A11Y-05 forbids; UX-LIB-04
   // now has the badge grow with the phone's text size, uncapped.
   it("@req UX-LIB-04 at a large font size the buttons keep their size, the badge grows with the text uncapped and each tab sizes to its label", () => {
@@ -151,83 +137,5 @@ describe("the phone library header is layout A (UX-LIB-04)", () => {
     expect(flat(badge.props.style).height).toBeUndefined();
     expect(flat(tab.props.style)).toMatchObject({ flexGrow: 1, flexShrink: 1, flexBasis: "auto" });
     expect(tab.findByType("Text" as never).props.numberOfLines).toBe(1);
-  });
-
-  it("@req PAR-LIB-09[parrot] four tabs stay on one line, each its label's width plus an equal share, a long label shrinking before it is cut", () => {
-    // German labels: "Interpreten" is the long one PAR-LIB-09's example names.
-    const tabs = [
-      { id: "albums", label: "Alben" },
-      { id: "artists", label: "Interpreten" },
-      { id: "songs", label: "Titel" },
-      { id: "genres", label: "Genres" },
-    ] as const;
-    act(() => {
-      tree = create(
-        <MobileLibrarySegmented
-          options={tabs.map((tab) => ({ ...tab, testID: `library-tab-${tab.id}` }))}
-          value="genres"
-          onChange={() => undefined}
-        />,
-      );
-    });
-    const row = byId("library-tabs")[0]!;
-    const segments = tabs.map((tab) => byId(`library-tab-${tab.id}`)[0]!);
-    const report = segments.map((segment) => {
-      const label = segment.findByType("Text" as never);
-      return {
-        id: segment.props.testID,
-        style: flat(segment.props.style),
-        label: text(label),
-        numberOfLines: label.props.numberOfLines,
-        labelStyle: flat(label.props.style),
-      };
-    });
-    console.info(SUITE, "four tabs", JSON.stringify({ row: flat(row.props.style), report }));
-    // One row, no scroll view, no wrapping: every tab is a direct child of the one switch, besides its unseen measure.
-    expect(row.findAll((n) => typeof n.type === "string" && /scroll/i.test(String(n.type)))).toHaveLength(0);
-    expect(flat(row.props.style).flexWrap ?? "nowrap").toBe("nowrap");
-    expect(row.findAll((n) => typeof n.type === "string" && n.props.accessibilityRole === "tab")).toHaveLength(4);
-    for (const tab of report) {
-      // Width = the label's own width (basis auto) plus an equal share of the spare room (grow 1), able to give room back.
-      expect(tab.style).toMatchObject({ flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 0 });
-      // One line, at the normal size until measured; never the text-size overrides UX-A11Y-05 rules out.
-      expect(tab.numberOfLines).toBe(1);
-      expect(tab.labelStyle).toMatchObject({ flexShrink: 1, fontSize: 13 });
-    }
-    expect(report.map((tab) => tab.label)).toEqual(["Alben", "Interpreten", "Titel", "Genres"]);
-    const overrides = tree!.root.findAll((n) =>
-      ["allowFontScaling", "maxFontSizeMultiplier", "adjustsFontSizeToFit", "minimumFontScale"].some((prop) => prop in n.props),
-    );
-    expect(overrides).toHaveLength(0);
-
-    // Measured: the row is 330 wide and the tabs, drawn at the normal size, need 8 + 3 * 3 + 342 = 359 of it, so the
-    // labels (4 * 12 of padding and 294 of text) shrink to fit: 330 - 8 - 9 - 48 = 265 of 294, 0.9 of 13 pt (11.7).
-    const measure = byId("library-tabs-measure")[0]!;
-    expect(measure.props.importantForAccessibility).toBe("no-hide-descendants");
-    expect(measure.props.pointerEvents).toBe("none");
-    const labelWidths = { Alben: 60, Interpreten: 102, Titel: 50, Genres: 82 };
-    act(() => {
-      row.props.onLayout({ nativeEvent: { layout: { width: 330 } } });
-      for (const segment of measure.children as ReactTestInstance[]) {
-        const label = segment.findByType("Text" as never);
-        const width = labelWidths[text(label) as keyof typeof labelWidths];
-        segment.props.onLayout({ nativeEvent: { layout: { width: width + 12 } } });
-        label.props.onLayout({ nativeEvent: { layout: { width } } });
-      }
-    });
-    const sizes = tabs.map((tab) => flat(byId(`library-tab-${tab.id}`)[0]!.findByType("Text" as never).props.style).fontSize);
-    console.info(SUITE, "measured label sizes", JSON.stringify(sizes));
-    expect(sizes).toEqual(tabs.map(() => 13 * 0.9));
-    expect(byId("library-tabs").length).toBe(1);
-  });
-
-  it("@req PAR-LIB-09[parrot] labels keep their size when they fit and stop shrinking at 11 pt", () => {
-    // Fits: 8 + 9 + 4 * 52 = 225 of 300.
-    expect(mobileSegmentLabelScale(300, [52, 52, 52, 52], [40, 40, 40, 40])).toBe(1);
-    // Far too long (a huge text size): 11 pt, the floor of UX-A11Y-05, then the "…".
-    expect(mobileSegmentLabelScale(300, [212, 212, 212, 212], [200, 200, 200, 200])).toBe(MOBILE_SEGMENT_MIN_FONT_SIZE / 13);
-    expect(MOBILE_SEGMENT_MIN_FONT_SIZE).toBe(11);
-    // Not measured yet: the normal size.
-    expect(mobileSegmentLabelScale(0, [52], [40])).toBe(1);
   });
 });

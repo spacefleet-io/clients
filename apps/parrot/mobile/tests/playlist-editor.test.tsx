@@ -15,7 +15,6 @@
  * @req UX-SHEET-01[parrot]
  * @req PAR-NAV-05[parrot]
  * @req PAR-OFFL-01[parrot]
- * @req PAR-PL-07[parrot]
  * @covers apps/parrot/mobile/src/state/playlistEditor.tsx
  */
 import React from "react";
@@ -41,8 +40,6 @@ const fake = vi.hoisted(() => ({
   language: "en" as "en" | "fr",
   keepChoices: [] as KeepCopyChoice[],
   keeps: [] as string[],
-  /** The sheet slide out a row started: `onClose`, then what the row runs once the sheet is gone. */
-  sliding: null as (() => void) | null,
 }));
 
 vi.mock("react-native", async () => {
@@ -65,7 +62,7 @@ vi.mock("react-native", async () => {
 });
 vi.mock("lucide-react-native", () =>
   Object.fromEntries(
-    ["ArrowDownToLine", "CircleCheck", "Disc3", "FileAudio", "Heart", "HeartOff", "ListEnd", "ListMusic", "ListPlus", "ListStart", "ListX", "MicVocal", "Pencil", "Plus", "Sparkles", "Trash2", "X"].map((name) => [name, () => null])
+    ["ArrowDownToLine", "CircleCheck", "Disc3", "FileAudio", "Heart", "HeartOff", "ListEnd", "ListMusic", "ListPlus", "ListX", "MicVocal", "Pencil", "Plus", "Sparkles", "Trash2", "X"].map((name) => [name, () => null])
   )
 );
 vi.mock("react-native-quick-crypto", () => ({ default: { randomUUID: () => `uuid-${(fake.uuid += 1)}` } }));
@@ -82,21 +79,11 @@ vi.mock("@space/mobile-shell/i18n", () => ({
 vi.mock("@space/mobile-shell/components", () => ({ MobileNoticeBanner: ({ message, tone }: { message: string; tone: string }) => `${tone}:${message}` }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ MobileRenderBoundary: ({ children }: { children: React.ReactNode }) => children }));
 // The shared sheet: drawn only while shown; its tap outside, Back and drag all end in `onClose` (MOBILE-SHELL-BOTTOM-SHEET-001).
-// `useMobileSheetClose` starts the slide out; `slideOut()` ends it: `onClose`, then what the row runs after.
 vi.mock("@space/mobile-shell/bottom-sheet", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
-  const Close = react.createContext<(after?: () => void) => void>(() => undefined);
   return {
-    MobileBottomSheet: (props: { visible: boolean; onClose: () => void; children?: React.ReactNode }) =>
-      props.visible
-        ? react.createElement(
-            Close.Provider,
-            { value: (after?: () => void) => void (fake.sliding = () => (props.onClose(), after?.())) },
-            react.createElement("MobileBottomSheet", props, props.children)
-          )
-        : null,
+    MobileBottomSheet: (props: { visible: boolean; children?: React.ReactNode }) => (props.visible ? react.createElement("MobileBottomSheet", props, props.children) : null),
     MobileSheetScrollView: (props: { children?: React.ReactNode }) => react.createElement("ScrollView", props, props.children),
-    useMobileSheetClose: () => react.useContext(Close),
   };
 });
 vi.mock("../src/theme", () => ({ colors: { textMuted: "#888", accent: "#0f0", danger: "danger" }, spacing: { xs: 2, sm: 4, md: 8, lg: 16 } }));
@@ -124,7 +111,7 @@ vi.mock("../src/state/session", async () => {
   // publish puts the library back as it was and tells the screens again.
   const saveEdits = async (edits: ParrotPlaylistEdit[]) => {
     const before = fake.playlists;
-    fake.playlists = applyPlaylistEditsLocally({ playlists: fake.playlists, tags: [] }, edits, 1_000).playlists;
+    fake.playlists = applyPlaylistEditsLocally(fake.playlists, edits, 1_000);
     changed();
     try {
       const publish = Promise.withResolvers<void>();
@@ -189,13 +176,6 @@ const run = async (call: () => void) => {
   await act(async () => call());
   await flush();
 };
-/** Ends the slide out a sheet row started. */
-const slideOut = async () => {
-  const sliding = fake.sliding;
-  if (!sliding) throw new Error("no sheet sliding out");
-  fake.sliding = null;
-  await run(sliding);
-};
 /** Settles the oldest publish still waiting. */
 const settle = async (error?: Error) => {
   const publish = fake.publishes.shift();
@@ -207,7 +187,7 @@ const settle = async (error?: Error) => {
 const named = (name: string) => fake.playlists.find((playlist) => playlist.name === name);
 
 beforeEach(async () => {
-  Object.assign(fake, { playlists: [], localChanges: 0, publishes: [], alerts: [], uuid: 0, language: "en", keepChoices: [], keeps: [], sliding: null });
+  Object.assign(fake, { playlists: [], localChanges: 0, publishes: [], alerts: [], uuid: 0, language: "en", keepChoices: [], keeps: [] });
   fake.listeners.clear();
   editor = null;
   await act(async () => {
@@ -231,10 +211,6 @@ describe("the phone's playlist editing", () => {
     expect(byTestId("playlist-picker")).toHaveLength(1);
     expect(labels("picker-liked")).toEqual(["Liked songs"]);
     await press(one("picker-new"));
-    // The name dialog waits for the picker to be gone: on iOS a Modal asked for while another leaves never shows (#3350 S47).
-    expect(byTestId("playlist-name-dialog")).toHaveLength(0);
-    await slideOut();
-    expect(byTestId("playlist-picker")).toHaveLength(0);
     expect(one("playlist-name-submit").props.disabled).toBe(true);
     await typeName("   ");
     expect(one("playlist-name-submit").props.disabled).toBe(true);
@@ -250,7 +226,7 @@ describe("the phone's playlist editing", () => {
   });
 
   it("fills a playlist from the picker, empties it song by song, renames it and deletes it after asking", async () => {
-    fake.playlists = applyPlaylistEditsLocally({ playlists: [], tags: [] }, [{ kind: "create", id: "pl-mix", name: "Linnet Park mix", trackIds: [NOOK.id] }], 1).playlists;
+    fake.playlists = applyPlaylistEditsLocally([], [{ kind: "create", id: "pl-mix", name: "Linnet Park mix", trackIds: [NOOK.id] }], 1);
     await run(() => {
       fake.localChanges += 1;
       for (const listener of fake.listeners) listener();
@@ -371,8 +347,8 @@ describe("the phone's playlist editing", () => {
     const header = ["song-sheet-title", "song-sheet-artist"].map((id) => one(id).findAll(() => true).flatMap((node) => node.children).filter((c) => typeof c === "string"));
     log("player-sheet", { header, rows: rows() });
     expect(header).toEqual([[NOOK.title], ["Nova"]]);
-    // The shared song menu's order (PAR-PLAY-14) under the heart: Add to playlist, then the way to the album and the artist.
-    expect(rows()).toEqual(["song-like", "song-add-to", "song-go-to-album", "song-go-to-artist", "song-keep", "song-edit", "song-delete"]);
+    // The song row's order, with the way to the album and the artist where the card puts them (before Add to playlist).
+    expect(rows()).toEqual(["song-like", "song-go-to-album", "song-go-to-artist", "song-add-to", "song-keep", "song-edit", "song-delete"]);
     expect(fake.alerts).toEqual([]);
 
     // Back, a tap outside and a drag down all close the shared sheet through its onClose.
@@ -446,44 +422,6 @@ describe("the phone's playlist editing", () => {
     expect(byTestId("song-add-to-queue")).toHaveLength(0);
   });
 
-  it("@req PAR-PLAY-14[parrot] a song row's sheet lists the shared song menu in its order; Play next queues next; a playlist's row says Remove, not Delete", async () => {
-    const queued: string[] = [];
-    const went: string[] = [];
-    const links = {
-      onPlayNext: async () => (queued.push("next"), 1),
-      onAddToQueue: async () => (queued.push("end"), 1),
-      onGoToAlbum: () => void went.push("album"),
-      onGoToArtist: () => void went.push("artist"),
-    };
-    const rows = () =>
-      tree.root
-        .findAll((node) => String(node.type) === "MobileBottomSheet" && node.props.visible)[0]!
-        .findAll((node) => typeof node.type === "string" && typeof node.props.testID === "string" && node.props.accessibilityRole === "button")
-        .map((node) => node.props.testID as string);
-
-    await run(() => ed().openSong(NOOK, undefined, links));
-    log("song-sheet", { rows: rows() });
-    expect(rows()).toEqual(["song-like", "song-play-next", "song-add-to-queue", "song-add-to", "song-go-to-album", "song-go-to-artist", "song-keep", "song-edit", "song-delete"]);
-    expect(labels("song-play-next")).toEqual([SHELL_EN["card.playNext"]]);
-    expect(labels("song-delete")).toEqual([SHELL_EN["song.deleteFromLibrary"]]);
-    await press(one("song-play-next"));
-    expect(byTestId("song-sheet")).toHaveLength(0);
-    expect(queued).toEqual(["next"]);
-    expect(notice()).toEqual([]);
-
-    // A playlist's row: Remove from this playlist where Delete from library was.
-    await run(() => ed().openSong(NOOK, { playlistId: "pl-mix", position: 0 }, links));
-    log("playlist-song-sheet", { rows: rows() });
-    expect(rows()).toEqual(["song-like", "song-play-next", "song-add-to-queue", "song-add-to", "song-go-to-album", "song-go-to-artist", "song-keep", "song-edit", "song-remove"]);
-    expect(labels("song-remove")).toEqual([SHELL_EN["playlists.remove"]]);
-
-    // In French every row reads the shared strings.
-    fake.language = "fr";
-    await run(() => ed().openSong(NOOK, undefined, links));
-    expect(labels("song-play-next")).toEqual([SHELL_FR["card.playNext"]]);
-    expect(labels("song-delete")).toEqual([SHELL_FR["song.deleteFromLibrary"]]);
-  });
-
   it("draws a page's actions sheet with its destructive row last, and closes it on Back", async () => {
     let deleted = 0;
     const actions = [{ id: "delete", label: "Delete", icon: () => null, destructive: true, onSelect: () => void (deleted += 1), testID: "artist-menu-delete" }];
@@ -496,47 +434,7 @@ describe("the phone's playlist editing", () => {
     expect(byTestId("artist-menu")).toHaveLength(0);
     await run(() => ed().openActions("Nova", actions, "artist-menu"));
     await press(one("artist-menu-delete"));
-    // The pick runs once the sheet is out of sight: its Alert or dialog would not show over a leaving Modal on iOS.
-    expect(deleted).toBe(0);
-    await slideOut();
     expect(deleted).toBe(1);
     expect(byTestId("artist-menu")).toHaveLength(0);
-  });
-
-  it("@req PAR-PL-07[parrot] saves the Songs filters as a playlist named after them, never offers it in Add to playlist, and changes its filters", async () => {
-    const filters = { genre: "Lindy hop", ranges: { bpm: { min: 120, max: 140 } } };
-    const created: Array<[string, string]> = [];
-    await run(() => ed().saveSmart(filters, "Lindy hop · BPM 120–140", (id, name) => void created.push([id, name])));
-    log("smart-dialog", { input: one("playlist-name-input").props.value });
-    expect(one("playlist-name-input").props.value).toBe("Lindy hop · BPM 120–140");
-    const texts = one("playlist-name-dialog").findAll((node) => String(node.type) === "Text").flatMap((node) => node.children);
-    expect(texts).toContain(SHELL_EN["playlists.smartTitle"]);
-    expect(texts).toContain(SHELL_EN["playlists.smartBody"]);
-    await typeName("Lindy 120–140");
-    await press(one("playlist-name-submit"));
-    expect(fake.publishes).toHaveLength(1);
-    expect(fake.publishes[0]!.edits).toEqual([{ kind: "create", id: "pl-uuid-1", name: "Lindy 120–140", filters }]);
-    // Shown at once: it keeps the filters and holds no songs of its own.
-    expect(named("Lindy 120–140")).toMatchObject({ trackIds: [], filters });
-    await settle();
-    expect(created).toEqual([["pl-uuid-1", "Lindy 120–140"]]);
-
-    // The picker offers "Liked songs" and the hand-made playlists only.
-    fake.playlists = applyPlaylistEditsLocally({ playlists: fake.playlists, tags: [] }, [{ kind: "create", id: "pl-mix", name: "Linnet Park mix", trackIds: [] }], 2).playlists;
-    await run(() => {
-      fake.localChanges += 1;
-      for (const listener of fake.listeners) listener();
-    });
-    await run(() => ed().addToPlaylist(NOOK));
-    log("picker", { playlists: labels("picker-playlist"), all: ed().playlists.map((p) => p.name) });
-    expect(labels("picker-playlist")).toEqual(["Linnet Park mix"]);
-    expect(ed().playlists.map((p) => p.name)).toContain("Lindy 120–140");
-    await act(async () => one("playlist-picker").props.onClose());
-
-    // Changing its filters is one save; adding a song by hand to it changes nothing.
-    const changed = { genre: "Balboa" };
-    await run(() => void ed().save([{ kind: "setFilters", id: "pl-uuid-1", filters: changed }, { kind: "add", id: "pl-uuid-1", trackIds: [NOOK.id] }]));
-    await settle();
-    expect(named("Lindy 120–140")).toMatchObject({ trackIds: [], filters: changed });
   });
 });

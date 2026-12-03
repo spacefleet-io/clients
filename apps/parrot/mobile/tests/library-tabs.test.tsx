@@ -89,7 +89,7 @@ vi.mock("lucide-react-native", () =>
 );
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => undefined }), useIsFocused: () => true }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-vi.mock("@space/mobile-shell/components", () => ({ MobileTabPager: "MobileTabPager", MobileRailScroll: "ScrollView", SkyCover: "SkyCover", useSkyScroll: () => ({}), MobileFounderNoticeHost: "MobileFounderNoticeHost", MobileLibraryLoading: "MobileLibraryLoading", MobileButton: "MobileButton", MobileIconButton: "MobileIconButton", MOBILE_ICON_BUTTON_SIZE: 48 }));
+vi.mock("@space/mobile-shell/components", () => ({ MobileTabPager: "MobileTabPager", MobileRailScroll: "ScrollView", SkyCover: "SkyCover", useSkyScroll: () => ({}), MobileFounderNoticeHost: "MobileFounderNoticeHost", MobileLibraryLoading: "MobileLibraryLoading" }));
 vi.mock("../src/screens/EmptyLibrary", () => ({ EmptyLibrary: "EmptyLibrary" }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky", PLAYER_TINT: "tint" }));
 vi.mock("../src/screens/HomeScreen", () => ({ HomeScreen: "HomeScreen" }));
@@ -109,19 +109,7 @@ vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status:
 vi.mock("../src/brand", () => ({ PARROT_MASCOT: 9 }));
 vi.mock("../src/state/useQuery", () => ({ useQuery: () => state.query }));
 vi.mock("../src/state/usePlay", () => ({ usePlay: () => ({ play: async () => undefined, starting: null, error: null }) }));
-// The catalog's genre list (PAR-GENRE-01) not in yet: the Genres tab files every genre under Other.
-vi.mock("../src/lib/genres", () => ({ useGenreIndex: () => null }));
 vi.mock("../src/lib/library", () => ({ listAlbums: async () => [], listArtists: async () => [], listSongs: async () => [] }));
-// The picks already read (PAR-LIB-06), from the defaults above: the screens are called once, with no effect to wait on.
-vi.mock("../src/lib/libraryPrefs", async () => {
-  const core = await import("@space/parrot-core");
-  return {
-    readLibraryPrefs: () => core.defaultParrotLibraryPrefs(),
-    loadLibraryPrefs: async () => core.defaultParrotLibraryPrefs(),
-    saveLibraryPrefs: async () => undefined,
-    withoutGoneFieldPicks: () => null,
-  };
-});
 // The player's shuffle button goes through the queue builder, which drives the native media proxy.
 vi.mock("../src/lib/playback", () => ({ setPlaybackShuffle: async () => undefined }));
 vi.mock("../src/state/playlistEditor", () => ({
@@ -214,7 +202,7 @@ describe("the Library tab", () => {
     expect(empty.type).toBe("EmptyLibrary");
   });
 
-  it("@req UX-LIB-04[parrot] has no page title and no search of its own: one row with the Albums / Artists / Songs / Genres switch, Filter and Sort, Albums first", () => {
+  it("@req UX-LIB-04[parrot] has no page title and no search of its own: one row with the Albums / Artists / Songs switch, Filter and Sort, Albums first", () => {
     const library = LibraryScreen({ active: true, viewRequest: null }) as unknown as Element;
     const [head, ...rest] = [library.props.children].flat().filter(Boolean) as Element[];
     const headParts = [head!.props.children].flat().filter(Boolean) as Element[];
@@ -233,7 +221,6 @@ describe("the Library tab", () => {
       { id: "albums", label: "parrot.library.view.albums", testID: "library-tab-albums" },
       { id: "artists", label: "parrot.library.view.artists", testID: "library-tab-artists" },
       { id: "songs", label: "parrot.library.view.songs", testID: "library-tab-songs" },
-      { id: "genres", label: "shell.library.genres", testID: "library-tab-genres" },
     ]);
     expect(header.filterCount).toBe(0);
     expect(header.labels).toMatchObject({ filter: "shell.library.filter", sort: "shell.library.sort", clear: "shell.library.clearFilters" });
@@ -250,18 +237,6 @@ describe("the Library tab", () => {
     expect(header.filterCount).toBe(2);
     expect(header.counts).toHaveLength(1);
     expect(header.counts[0]!.text).toContain("shell.library.shownOf");
-  });
-
-  it("@req PAR-LIB-07[parrot] the Genres segment shows the genre tiles, with no Filter or Sort to offer", () => {
-    const library = LibraryScreen({ active: true, viewRequest: { view: "genres" } }) as unknown as Element;
-    const header = all(library, (el) => el.type === MobileLibraryHeader)[0]!.props as Parameters<typeof MobileLibraryHeader>[0];
-    const genres = all(library, (el) => typeof el.type === "function" && (el.type as { name?: string }).name === "GenresView");
-    log("genres segment", { value: (header.switcher as unknown as Element).props.value, tools: header.tools, filterCount: header.filterCount, views: genres.length });
-    expect((header.switcher as unknown as Element).props.value).toBe("genres");
-    expect(header.tools).toBe(false);
-    expect(header.filterCount).toBe(0);
-    expect(genres).toHaveLength(1);
-    expect(genres[0]!.props.genres).toMatchObject({ tiles: [] });
   });
 
   // @req PAR-HOME-01[parrot]

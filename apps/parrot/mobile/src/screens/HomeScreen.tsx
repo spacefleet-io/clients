@@ -1,40 +1,36 @@
 // Home (PAR-HOME-01, PAR-HOME-02): the desktop's Home on the phone, with no page title: the tab bar names the page
-// (PAR-NAV-04). "Jump back in" with the last listening session here: the song that was playing, its album and artist
-// as links, its album's cover, the wave with the part heard and Resume, which puts the whole last queue back. Then
-// "Recently played", "Recently added" and "Your artists" as rows that scroll sideways. What it picks is `homeJump`,
-// `homeView` and `homeRecentlyAdded` from @space/parrot-core, the same on every surface; the history and the last queue
-// are this phone's own.
-import React, { useMemo } from "react";
+// (PAR-NAV-04). "Jump back in" with the album played last here
+// (Resume where it stopped, or Shuffle), then "Recently played", "Recently added" and "Your artists" as rows that
+// scroll sideways. What it picks is `homeView` and `homeRecentlyAdded` from @space/parrot-core, the same on every
+// surface; the history is this phone's own.
+import React from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Pause, Play } from "lucide-react-native";
+import { Pause, Play, Shuffle } from "lucide-react-native";
 import { AudioPlayback, showsPause } from "@space/mobile-audio-playback";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { MobileHomeRail, MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
+import { MobileLibraryLoading, MobileRail, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { libraryContent } from "@space/shared/libraryContent";
+import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import {
   formatDuration,
   homeAlbumDetail,
   homeAlbumStart,
-  homeJump,
+  homeJumpButton,
   homeRecentlyAdded,
   homeView,
   parrotArtistPictureThumbKey,
   parrotCoverThumbKey,
-  type HistoryAlbum,
   type ParrotAlbumSort,
-  type RestoredQueue,
 } from "@space/parrot-core";
-import { scopeLogger } from "@space/mobile-shell/logger";
 import { useSession } from "../state/session";
 import { useQuery } from "../state/useQuery";
 import { usePlay } from "../state/usePlay";
 import { usePlayerState } from "../state/usePlayerState";
 import { nowPlayingOf } from "../lib/nowPlaying";
-import { useListeningHistory, useSavedQueue } from "../state/history";
+import { useListeningHistory } from "../state/history";
 import { listAlbums, listArtists, listSongs } from "../lib/library";
-import { resumeSavedQueue } from "../lib/resumeQueue";
 import { PARROT_MASCOT } from "../brand";
 import { colors, spacing } from "../theme";
 import { HomeWave, ParrotArt } from "./art";
@@ -44,8 +40,6 @@ import { ErrorText } from "./ui";
 import type { RootStack } from "./routes";
 
 const TILE = 140;
-const idOf = (x: { id: string }) => x.id;
-const log = scopeLogger("home");
 
 /** Which library list a row's "See all" opens. */
 export type HomeSeeAll = "albums" | "artists";
@@ -60,17 +54,11 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
     return { albums, artists, songs };
   }, [version]);
   const history = useListeningHistory();
-  const savedQueue = useSavedQueue();
   const { play, starting, error } = usePlay();
   // Polled each second: Home's card names where the song stands while it plays or sits paused (PAR-HOME-01).
   const player = usePlayerState(1000);
   const now = nowPlayingOf(player);
   const skyScroll = useSkyScroll();
-  // Home's rows come from the library and the history only: worked out again when those change, never on the player's
-  // poll each second (a 100,000-song library would sort its artists and albums every second and freeze, PAR-PERF-01).
-  const rows = library.status === "ready" ? data.data : null;
-  const view = useMemo(() => homeView(history, rows?.albums ?? [], rows?.artists ?? [], rows?.songs ?? []), [history, rows]);
-  const added = useMemo(() => homeRecentlyAdded(rows?.albums ?? []), [rows]);
 
   if (library.status === "missing") return <EmptyLibrary />;
   if (library.status === "error") {
@@ -82,82 +70,50 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
   }
   // The empty library only once the albums of the library open now are read (UX-WAIT-04): the render where the library
   // turns ready still holds the answer of the run before (none), so `answered` decides, not `loading`.
-  const { albums, artists, songs } = rows ?? { albums: [], artists: [], songs: [] };
+  const { albums, artists, songs } = (library.status === "ready" ? data.data : null) ?? { albums: [], artists: [], songs: [] };
   const content = libraryContent({ itemCount: albums.length, settled: library.status === "ready" && data.answered });
   if (content === "loading") return <MobileLibraryLoading app="parrot" source={PARROT_MASCOT} label={t("parrot.library.loading")} />;
   if (content === "empty") return <EmptyLibrary />;
-  type Song = (typeof songs)[number];
-  const playAlbum = (albumId: string, entry: HistoryAlbum | null) => {
-    const start = homeAlbumStart(songs, albumId, entry, false);
+  const view = homeView(history, albums, artists, songs);
+  const added = homeRecentlyAdded(albums);
+  const playAlbum = (albumId: string, shuffle: boolean) => {
+    const entry = view.jump?.album.id === albumId ? view.jump.entry : null;
+    const start = homeAlbumStart(songs, albumId, entry, shuffle);
     if (start.tracks.length === 0) return;
-    console.info("[parrot-home] play album", { albumId, index: start.index, first: start.tracks[start.index]?.title, startMs: start.startMs });
+    console.info("[parrot-home] play album", { albumId, index: start.index, first: start.tracks[start.index]?.title, startMs: start.startMs, shuffle });
     const album = albums.find((row) => row.id === albumId);
-    void play(start.tracks, start.index, album ? { title: album.title, cover: album } : undefined, { shuffle: false, startPositionMs: start.startMs });
+    void play(start.tracks, start.index, album ? { title: album.title, cover: album } : undefined, { shuffle, startPositionMs: start.startMs });
   };
-  // Resume puts the last queue back (PAR-HOME-01): its songs, its order, the songs before for Previous, its song where
-  // it stopped, shuffle and repeat.
-  const resumeQueue = (restored: RestoredQueue<Song>) => {
-    void resumeSavedQueue(play, restored);
-  };
-  // The last session: the song playing or paused now, else the last queue saved here, else the history's last album.
-  const jump = homeJump(view, savedQueue, songs, now && player ? { ...now, positionMs: player.positionMs, playing: showsPause(player) } : null);
-  const session = jump?.kind === "session" ? jump : null;
-  const button = session?.button ?? null;
-  const cardAlbum = jump?.kind === "start" ? jump.album : session ? (albums.find((album) => album.id === session.track.albumId) ?? null) : null;
-  const waveTrack = session?.track;
-  const openAlbum = (album: (typeof albums)[number]) =>
-    navigation.navigate("Album", {
-      albumId: album.id,
-      title: album.title,
-      artistName: album.artistName,
-      cover: { coverObjectKey: album.coverObjectKey ?? null, coverThumbObjectKey: album.coverThumbObjectKey ?? null },
-    });
-  const onPrimary = () => {
-    log.info("jump_press", { kind: jump?.kind ?? null, button: button?.kind ?? null, live: button?.live ?? false, restored: Boolean(session?.restored) });
-    if (button?.live) return void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play());
-    if (session?.restored) return resumeQueue(session.restored);
-    if (session) return playAlbum(session.track.albumId, session.entry);
-    if (jump?.kind === "start") playAlbum(jump.album.id, null);
-  };
-  // The album tile of "Recently played" / "Albums" and "Recently added".
-  const renderAlbum = (item: (typeof albums)[number]) => (
-    <SkyCover>
-      <AlbumTile
-        album={item}
-        size={TILE}
-        playing={now?.albumId === item.id ? { animated: now.playing } : null}
-        onPress={() => openAlbum(item)}
-      />
-    </SkyCover>
-  );
-  const renderArtist = (item: (typeof view.artists)[number]) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={item.name}
-      onPress={() => navigation.navigate("Artist", { artistId: item.id, name: item.name })}
-      style={({ pressed }) => [styles.artist, pressed && { opacity: 0.7 }]}
-    >
-      <SkyCover>
-        <ParrotArt seed={item.id} size={96} radius={48} coverKey={parrotArtistPictureThumbKey(item)} />
-      </SkyCover>
-      <Text style={styles.artistName} numberOfLines={1}>
-        {item.name}
-      </Text>
-    </Pressable>
-  );
-  // Every Home row is the shell's titled rail (UX-PHONE-01): its swipe scrolls the row, not the tab pager (UX-PHONE-09).
-  const albumRail = (title: string, rowAlbums: typeof albums, testID: string, onPress: () => void) => (
-    <MobileHomeRail
-      {...shelf}
-      title={title}
-      items={rowAlbums}
-      keyOf={idOf}
-      renderItem={renderAlbum}
-      itemWidth={TILE}
-      itemHeight={TILE}
-      boundaryName="album-tile"
-      seeAll={{ label: t("shell.home.seeAll"), onPress }}
-      testID={testID}
+  const jump = view.jump;
+  const entry = jump?.entry ?? null;
+  // While the card's album is queued the button follows the player: Pause while it plays, Resume where it stands.
+  const button = jump ? homeJumpButton(jump.album.id, entry, now && player ? { ...now, positionMs: player.positionMs, playing: showsPause(player) } : null) : null;
+  const waveTrack = button?.trackId ? songs.find((song) => song.id === button.trackId) : undefined;
+  // One sideways row of album tiles, shared by "Recently added" and "Recently played". A `MobileRail`, so a swipe
+  // on it scrolls the row and not the tab pager (UX-PHONE-09).
+  const albumRow = (rowAlbums: typeof albums) => (
+    <MobileRail
+      contentContainerStyle={styles.row}
+      data={rowAlbums}
+      keyExtractor={(album) => album.id}
+      {...skyScroll}
+      renderItem={guardRenderItem("album-tile", ({ item }) => (
+        <SkyCover>
+          <AlbumTile
+            album={item}
+            size={TILE}
+            playing={now?.albumId === item.id ? { animated: now.playing } : null}
+            onPress={() =>
+              navigation.navigate("Album", {
+                albumId: item.id,
+                title: item.title,
+                artistName: item.artistName,
+                cover: { coverObjectKey: item.coverObjectKey ?? null, coverThumbObjectKey: item.coverThumbObjectKey ?? null },
+              })
+            }
+          />
+        </SkyCover>
+      ), { width: TILE, height: TILE, margin: 0 })}
     />
   );
 
@@ -166,54 +122,21 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
       {error ? <ErrorText>{error}</ErrorText> : null}
       {jump ? (
         <SkyCover style={styles.jump} testID="home-jump">
-          <ParrotArt
-            seed={cardAlbum?.id ?? session?.track.albumId ?? ""}
-            size={96}
-            radius={12}
-            coverKey={
-              cardAlbum
-                ? parrotCoverThumbKey(cardAlbum)
-                : session
-                  ? parrotCoverThumbKey({ coverObjectKey: session.track.coverObjectKey ?? null, coverThumbObjectKey: session.track.coverThumbObjectKey ?? null })
-                  : null
-            }
-            playing={now !== null && now.trackId === session?.track.id}
-          />
+          <ParrotArt seed={jump.album.id} size={96} radius={12} coverKey={parrotCoverThumbKey(jump.album)} playing={now?.albumId === jump.album.id} />
           <View style={styles.jumpText}>
-            <Text style={styles.kicker}>{(session ? t("shell.home.jumpBackIn") : t("shell.home.startListening")).toUpperCase()}</Text>
-            <Text style={styles.jumpTitle} numberOfLines={2} testID="home-jump-title">
-              {session ? session.track.title : jump.kind === "start" ? jump.album.title : ""}
+            <Text style={styles.kicker}>{(entry ? t("shell.home.jumpBackIn") : t("shell.home.startListening")).toUpperCase()}</Text>
+            <Text style={styles.jumpTitle} numberOfLines={2}>
+              {jump.album.title}
             </Text>
-            {session ? (
-              <Text style={styles.meta} numberOfLines={1} testID="home-jump-detail">
-                <Text testID="home-jump-album" accessibilityRole="link" style={styles.link} onPress={cardAlbum ? () => openAlbum(cardAlbum) : undefined}>
-                  {cardAlbum?.title ?? session.track.albumTitle}
-                </Text>
-                {" · "}
-                <Text
-                  testID="home-jump-artist"
-                  accessibilityRole={session.track.artistId ? "link" : undefined}
-                  style={session.track.artistId ? styles.link : undefined}
-                  onPress={
-                    session.track.artistId
-                      ? () => navigation.navigate("Artist", { artistId: session.track.artistId!, name: session.track.artistName })
-                      : undefined
-                  }
-                >
-                  {session.track.artistName || t("shell.library.unknownArtist")}
-                </Text>
-              </Text>
-            ) : jump.kind === "start" ? (
-              <Text style={styles.meta} numberOfLines={1} testID="home-jump-detail">
-                {homeAlbumDetail(jump.album, t("shell.library.unknownArtist"), t("parrot.library.songs", { count: jump.album.trackCount }))}
-              </Text>
-            ) : null}
+            <Text style={styles.meta} numberOfLines={1} testID="home-jump-detail">
+              {homeAlbumDetail(jump.album, t("shell.library.unknownArtist"), t("parrot.library.songs", { count: jump.album.trackCount }))}
+            </Text>
             <View style={styles.jumpActions}>
               <Pressable
                 testID="home-resume"
                 accessibilityRole="button"
                 disabled={starting !== null}
-                onPress={onPrimary}
+                onPress={() => (button?.live ? void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play()) : playAlbum(jump.album.id, false))}
                 style={({ pressed }) => [styles.primary, pressed && { opacity: 0.7 }]}
               >
                 {button?.kind === "pause" ? (
@@ -229,33 +152,76 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
                       : t("player.controls.play")}
                 </Text>
               </Pressable>
+              <Pressable
+                testID="home-shuffle"
+                accessibilityRole="button"
+                disabled={starting !== null}
+                onPress={() => playAlbum(jump.album.id, true)}
+                style={({ pressed }) => [styles.secondary, pressed && { opacity: 0.7 }]}
+              >
+                <Shuffle size={16} color={colors.text} />
+                <Text style={styles.secondaryText}>{t("shell.home.shuffle")}</Text>
+              </Pressable>
             </View>
             <HomeWave
-              seed={waveTrack?.id ?? cardAlbum?.id ?? ""}
+              seed={waveTrack?.id ?? jump.album.id}
               progress={waveTrack?.durationMs && button ? Math.min(1, button.positionMs / waveTrack.durationMs) : 0}
             />
           </View>
         </SkyCover>
       ) : null}
 
-      {albumRail(view.played ? t("shell.home.recentlyPlayed") : t("parrot.library.view.albums"), view.albums, "home-albums", () => onSeeAll("albums"))}
+      <Shelf title={view.played ? t("shell.home.recentlyPlayed") : t("parrot.library.view.albums")} onSeeAll={() => onSeeAll("albums")} testID="home-albums">
+        {albumRow(view.albums)}
+      </Shelf>
 
-      {added.length > 0 ? albumRail(t("shell.home.recentlyAdded"), added, "home-added", () => onSeeAll("albums", "recent")) : null}
+      {added.length > 0 ? (
+        <Shelf title={t("shell.home.recentlyAdded")} onSeeAll={() => onSeeAll("albums", "recent")} testID="home-added">
+          {albumRow(added)}
+        </Shelf>
+      ) : null}
 
       {view.artists.length > 0 ? (
-        <MobileHomeRail
-          {...shelf}
-          title={t("shell.home.yourArtists")}
-          items={view.artists}
-          keyOf={idOf}
-          renderItem={renderArtist}
-          itemWidth={96}
-          boundaryName="artist-tile"
-          seeAll={{ label: t("shell.home.seeAll"), onPress: () => onSeeAll("artists") }}
-          testID="home-artists"
-        />
+        <Shelf title={t("shell.home.yourArtists")} onSeeAll={() => onSeeAll("artists")} testID="home-artists">
+          <MobileRail
+            contentContainerStyle={styles.row}
+            data={view.artists}
+            keyExtractor={(artist) => artist.id}
+            {...skyScroll}
+            renderItem={guardRenderItem("artist-tile", ({ item }) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={item.name}
+                onPress={() => navigation.navigate("Artist", { artistId: item.id, name: item.name })}
+                style={({ pressed }) => [styles.artist, pressed && { opacity: 0.7 }]}
+              >
+                <SkyCover>
+                  <ParrotArt seed={item.id} size={96} radius={48} coverKey={parrotArtistPictureThumbKey(item)} />
+                </SkyCover>
+                <Text style={styles.artistName} numberOfLines={1}>
+                  {item.name}
+                </Text>
+              </Pressable>
+            ), { width: 96, margin: 0 })}
+          />
+        </Shelf>
       ) : null}
     </ScrollView>
+  );
+};
+
+const Shelf = ({ title, onSeeAll, testID, children }: { title: string; onSeeAll: () => void; testID: string; children: React.ReactNode }) => {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.shelf} testID={testID}>
+      <View style={styles.shelfHead}>
+        <Text style={styles.shelfTitle}>{title}</Text>
+        <Pressable accessibilityRole="button" hitSlop={8} onPress={onSeeAll} testID={`${testID}-see-all`}>
+          <Text style={styles.seeAll}>{t("shell.home.seeAll")}</Text>
+        </Pressable>
+      </View>
+      {children}
+    </View>
   );
 };
 
@@ -297,20 +263,22 @@ const styles = StyleSheet.create({
     minHeight: 36,
   },
   primaryText: { color: colors.accentText, fontWeight: "700", fontSize: 13 },
-  link: { color: colors.text, fontWeight: "600" },
-  shelf: { marginTop: spacing.xl, gap: spacing.md },
+  secondary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: spacing.md,
+    minHeight: 36,
+  },
+  secondaryText: { color: colors.text, fontWeight: "600", fontSize: 13 },
+  shelf: { marginTop: spacing.xl },
+  shelfHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingHorizontal: spacing.lg, marginBottom: spacing.md },
   shelfTitle: { color: colors.text, fontSize: 20, fontWeight: "800" },
   seeAll: { color: colors.accent, fontSize: 13, fontWeight: "600" },
+  row: { paddingHorizontal: spacing.lg, gap: spacing.lg },
   artist: { width: 96, alignItems: "center", gap: spacing.sm },
   artistName: { color: colors.text, fontSize: 13, fontWeight: "600", textAlign: "center" },
 });
-
-/** Parrot's look of a Home row: inset to the page edge, roomier gaps, its larger heading and accent "See all". */
-const shelf = {
-  style: styles.shelf,
-  inset: spacing.lg,
-  gap: spacing.lg,
-  followSky: true,
-  titleStyle: styles.shelfTitle,
-  seeAllStyle: styles.seeAll,
-} as const;

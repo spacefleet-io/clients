@@ -67,11 +67,6 @@ describe("Parrot desktop: Add to queue on a song, and a song in Up next at most 
     await flush();
   };
   const row = (title: string) => q("library-track").find((el) => el.textContent?.includes(title));
-  /** A song row's "Add to queue", in its "…" menu (PAR-PLAY-14). */
-  const addToQueue = async (title: string, what: string) => {
-    await press(row(title)?.querySelector<HTMLElement>('[data-testid="song-menu"]') ?? undefined, `${what} (menu)`);
-    await press(q("song-menu-add-to-queue")[0], what);
-  };
   // From home its tile; once a Meltway song plays, the player bar's album name (PAR-NAV-05).
   const openMeltway = async () => {
     const tile = q("home-album").find((el) => el.textContent?.includes("Meltway"));
@@ -139,18 +134,11 @@ describe("Parrot desktop: Add to queue on a song, and a song in Up next at most 
   });
 
   // @req PAR-CARD-02
-  // @req PAR-PLAY-14
-  it("each song row on the album page has Add to queue in its menu, labelled like the album's", async () => {
-    const triggers = q("song-menu");
-    expect(triggers).toHaveLength(3);
-    const labels: (string | null)[] = [];
-    for (const trigger of triggers) {
-      await press(trigger, "song menu");
-      labels.push(q("song-menu-add-to-queue")[0]?.textContent ?? null);
-      await press(trigger, "song menu close");
-    }
-    console.info(SUITE, "menu entries", labels);
-    expect(labels).toEqual(["Add to queue", "Add to queue", "Add to queue"]);
+  it("each song row on the album page has Add to queue, labelled like the album's", async () => {
+    const buttons = q("song-add-to-queue");
+    console.info(SUITE, "row buttons", buttons.length, buttons.map((b) => b.getAttribute("aria-label")));
+    expect(buttons).toHaveLength(3);
+    expect(buttons.every((b) => b.getAttribute("aria-label") === "Add to queue")).toBe(true);
   });
 
   // @req PAR-CARD-02
@@ -158,18 +146,18 @@ describe("Parrot desktop: Add to queue on a song, and a song in Up next at most 
     // Playing Nook (the last song) leaves Up next empty.
     await press(row("Nook")?.querySelector<HTMLElement>("button") ?? undefined, "Nook row play");
     expect(q("player-title")[0]?.textContent).toContain("Nook");
-    await addToQueue("Somewhere I Wander", "Somewhere add to queue");
+    await press(row("Somewhere I Wander")?.querySelector<HTMLElement>('[data-testid="song-add-to-queue"]') ?? undefined, "Somewhere add to queue");
     expect(notices).toEqual([]);
     expect(await queueTab()).toEqual(["Nook", "Somewhere I Wander"]);
 
     await openMeltway();
-    await addToQueue("Somewhere I Wander", "Somewhere add to queue again");
+    await press(row("Somewhere I Wander")?.querySelector<HTMLElement>('[data-testid="song-add-to-queue"]') ?? undefined, "Somewhere add to queue again");
     expect(notices).toEqual(["Already in Up next"]);
     expect(await queueTab()).toEqual(["Nook", "Somewhere I Wander"]);
 
     // The playing song counts too: adding Nook adds nothing.
     await openMeltway();
-    await addToQueue("Nook", "Nook add to queue");
+    await press(row("Nook")?.querySelector<HTMLElement>('[data-testid="song-add-to-queue"]') ?? undefined, "Nook add to queue");
     expect(notices).toEqual(["Already in Up next", "Already in Up next"]);
     expect(await queueTab()).toEqual(["Nook", "Somewhere I Wander"]);
   });
@@ -177,7 +165,7 @@ describe("Parrot desktop: Add to queue on a song, and a song in Up next at most 
   // @req PAR-CARD-02
   it("adding the album while 'Without You' plays leaves out the songs already playing or up next", async () => {
     await press(row("Nook")?.querySelector<HTMLElement>("button") ?? undefined, "Nook row play");
-    await addToQueue("Without You", "Without You add to queue");
+    await press(row("Without You")?.querySelector<HTMLElement>('[data-testid="song-add-to-queue"]') ?? undefined, "Without You add to queue");
     // Jump to Without You: Nook was played, Without You plays.
     await press(q("player-queue")[0], "player queue");
     await press(q("now-playing-tab-queue")[0], "queue tab");

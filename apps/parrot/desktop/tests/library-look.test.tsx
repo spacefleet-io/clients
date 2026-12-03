@@ -284,10 +284,8 @@ describe("Parrot desktop look", () => {
     expect(container.querySelector('nav[aria-label="Artists"]')).toBeNull();
     expect(container.textContent).not.toContain("All artists");
     expect(q("library-track")).toHaveLength(0);
-    // Tiles of at least 10.5rem, as CSS auto-fill counts them: 7 a row at 1440px, as in the design (and with no layout).
-    // Only the rows on screen are drawn (PAR-PERF-01), each a grid of that many columns.
-    expect(q("library-albums")[0].getAttribute("data-columns")).toBe("7");
-    expect(q("library-albums")[0].querySelector<HTMLElement>("[data-row-index]")?.style.gridTemplateColumns).toMatch(/^repeat\(7, minmax\(0(px)?, 1fr\)\)$/);
+    // auto-fill tiles of at least 10.5rem: 7 a row at 1440px, as in the design.
+    expect(q("library-albums")[0].className).toContain("grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))]");
     const tiles = [...q("library-album")];
     expect(tiles.map((tile) => tile.querySelector("p")?.textContent)).toEqual(["First Light", "Second Wind"]);
     expect(tiles[0].querySelector('[data-testid="parrot-cover"]')?.getAttribute("data-cover")).toBe("drawn");
@@ -377,38 +375,6 @@ describe("Parrot desktop look", () => {
     await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(q("album-title")[0]?.textContent).toBe("Second Wind");
     expect(document.querySelector('[data-testid="search-palette"]')).toBeNull();
-  });
-
-  // Chris (UX-SEARCH-03, #5510): the palette is the one search; Ctrl/Cmd+F opens it as Ctrl/Cmd+K does, and no page
-  // of the user's own library carries a search box.
-  // @req UX-SEARCH-03[parrot]
-  it("Ctrl+F opens the one search; no library page has a search box, and the page's kind is listed first", async () => {
-    Element.prototype.scrollIntoView = () => undefined;
-    const boxes = () => [...container.querySelectorAll('input[type="search"], input:not([type]), input[type="text"], [role="searchbox"]')].map((box) => box.outerHTML.slice(0, 120));
-    for (const chip of ["library-chip-albums", "library-chip-artists", "library-chip-songs", "library-chip-genres"]) {
-      await press(chip);
-      console.info(SUITE, "boxes on", chip, boxes());
-      expect(boxes()).toEqual([]);
-    }
-    await press("playlists-tab");
-    console.info(SUITE, "boxes on playlists", boxes());
-    expect(boxes()).toEqual([]);
-    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true })));
-    const input = document.querySelector('[data-testid="search-palette-input"]') as HTMLInputElement;
-    console.info(SUITE, "Ctrl+F palette open", Boolean(input), "tip", document.querySelector('[data-testid="search-palette-tip"]')?.textContent);
-    expect(input).not.toBeNull();
-    // "l" starts the Liked songs playlist, the album First Light and the song Lantern; on the Playlists page,
-    // playlists come first and the other kinds keep their usual order.
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "l");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await flush();
-    const results = [...document.querySelectorAll('[data-testid="search-palette-result"]')].map((row) => `${row.getAttribute("data-kind")}:${row.textContent}`);
-    console.info(SUITE, "results on playlists", results);
-    const groups = [...document.querySelectorAll('[data-testid="search-palette-group"]')].map((group) => group.textContent);
-    console.info(SUITE, "groups on playlists", groups);
-    expect(groups).toEqual(["Playlists", "Albums", "Songs"]);
   });
 
   // @req PAR-LOOK-04

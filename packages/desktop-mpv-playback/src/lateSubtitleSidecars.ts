@@ -67,12 +67,9 @@ export type LateSubtitleSidecars = {
 };
 
 /**
- * Fetches each pending sidecar onto disk and re-sends the whole list (ready + landed so far) to mpv; sf.lua adds only
- * entries it does not have yet. mpv numbers tracks in the order they are added and the subtitle menu lists them in
- * that order, so a landed sidecar is handed over only once every pending sidecar before it has landed or failed: the
- * menu keeps the file's track order whichever download finishes first (PLAY-TRACK-12). A landed sidecar is selected
- * exactly when `stillSelected` says it is the user's current choice, so a pick made during the download is honoured
- * and never overridden.
+ * Fetches each pending sidecar onto disk and, as each lands, re-sends the whole list (ready + landed so far) to mpv;
+ * sf.lua adds only entries it does not have yet. A landed sidecar is selected exactly when `stillSelected` says it is
+ * the user's current choice, so a pick made during the download is honoured and never overridden.
  */
 export const fillLateSidecars = (params: {
   ready: SubtitleSidecar[];
@@ -85,51 +82,37 @@ export const fillLateSidecars = (params: {
 }): LateSubtitleSidecars => {
   const { ready, pending, cache, stillSelected, isCurrent, send, log } = params;
   const owned = new Set(pending.map((entry) => sidecarKey(entry.url)));
-  // Per pending index: the cached path once fetched, "" once it failed or was dropped, undefined while in flight.
-  const paths: Array<string | undefined> = pending.map(() => undefined);
   const landed: SubtitleSidecar[] = [];
-  let handedOver = 0;
   let cancelled = false;
   const startedAt = Date.now();
-  // Hands over, in pending order, every sidecar whose predecessors have all landed or failed.
-  const handOver = async () => {
-    const batch: SubtitleSidecar[] = [];
-    while (handedOver < pending.length && paths[handedOver] !== undefined) {
-      const entry = pending[handedOver]!;
-      const path = paths[handedOver]!;
-      handedOver += 1;
-      if (!path) continue;
-      const elapsedMs = Date.now() - startedAt;
-      if (cancelled || !isCurrent()) {
-        owned.delete(sidecarKey(entry.url));
-        log.info({ url: entry.url, elapsedMs, cancelled }, "sidecar.late_dropped (playback moved on)");
-        continue;
-      }
-      const selected = stillSelected(entry);
-      landed.push({ ...entry, url: path, selected });
-      batch.push(entry);
-      log.info({ url: entry.url, path, lang: entry.lang ?? null, selected, elapsedMs }, "sidecar.late_added");
-    }
-    if (batch.length === 0) return;
-    try {
-      await send([...ready, ...landed]);
-    } finally {
-      for (const entry of batch) owned.delete(sidecarKey(entry.url));
-    }
-  };
-  const fillOne = async (entry: SubtitleSidecar, index: number) => {
+  const fillOne = async (entry: SubtitleSidecar) => {
     let path = "";
     try {
       path = (await cache([entry], { cachedOnly: false }))[0]?.url ?? "";
-      if (!path) {
-        log.warn({ url: entry.url, lang: entry.lang ?? null, selected: entry.selected ?? false, elapsedMs: Date.now() - startedAt }, "sidecar.late_failed");
-      }
     } catch (error) {
+      owned.delete(sidecarKey(entry.url));
       log.warn({ url: entry.url, error: error instanceof Error ? error.message : String(error) }, "sidecar.late_failed");
+      return;
     }
-    if (!path) owned.delete(sidecarKey(entry.url));
-    paths[index] = path;
-    await handOver();
+    const elapsedMs = Date.now() - startedAt;
+    if (!path) {
+      owned.delete(sidecarKey(entry.url));
+      log.warn({ url: entry.url, lang: entry.lang ?? null, selected: entry.selected ?? false, elapsedMs }, "sidecar.late_failed");
+      return;
+    }
+    if (cancelled || !isCurrent()) {
+      owned.delete(sidecarKey(entry.url));
+      log.info({ url: entry.url, elapsedMs, cancelled }, "sidecar.late_dropped (playback moved on)");
+      return;
+    }
+    const selected = stillSelected(entry);
+    landed.push({ ...entry, url: path, selected });
+    log.info({ url: entry.url, path, lang: entry.lang ?? null, selected, elapsedMs }, "sidecar.late_added");
+    try {
+      await send([...ready, ...landed]);
+    } finally {
+      owned.delete(sidecarKey(entry.url));
+    }
   };
   log.info({ ready: ready.length, pending: pending.length }, "sidecar.launch_split");
   const settled = Promise.all(pending.map(fillOne)).then(() => undefined);

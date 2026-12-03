@@ -4,11 +4,11 @@
  * @why Playlists are saved from the desktop into the encrypted library (PAR-PL-03). When another device published
  *      first, the save fetches the newer library, rebuilds the same edits on it and publishes once more, so both
  *      devices' changes survive; a second failure reports the error and leaves a working library behind.
- * @covers packages/parrot-ingest/src/publish.ts, packages/parrot-ingest/src/library.ts: listParrotPlaylists, listParrotPlaylistLibrary
+ * @covers packages/parrot-ingest/src/publish.ts, packages/parrot-ingest/src/library.ts: listParrotPlaylists
  */
 import { describe, expect, it } from "bun:test";
 import { parrotPlaylistEditOps, PARROT_LIKED_PLAYLIST_ID, type ParrotPlaylistEdit } from "@space/parrot-core";
-import { applyParrotOps, listParrotPlaylistLibrary, listParrotPlaylists, openParrotLibrary, serializeParrotLibrary, type ParrotLibraryDb } from "../src/library";
+import { applyParrotOps, listParrotPlaylists, openParrotLibrary, serializeParrotLibrary, type ParrotLibraryDb } from "../src/library";
 import { fetchParrotLibraryState, publishParrotEdits, type ParrotSnapshotTransport } from "../src/publish";
 
 const TOKEN = "token-abc";
@@ -39,7 +39,7 @@ const createServer = () => {
 
 /** What the desktop's editPlaylists does: build, apply, publish, rebuild on conflict. */
 const save = async (state: { db: ParrotLibraryDb; baseVersion: number }, edits: ParrotPlaylistEdit[], transport: ParrotSnapshotTransport, log: string[]) => {
-  const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylistLibrary(db), edits, context());
+  const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylists(db), edits, context());
   applyParrotOps(state.db, build(state.db));
   return publishParrotEdits(state, build, { transport, token: TOKEN, libraryKeyBase64: KEY, log: (m) => log.push(m) });
 };
@@ -97,39 +97,8 @@ describe("publishParrotEdits", () => {
   it("a library from before playlists opens with an empty playlist list and keeps it after a round trip", () => {
     const db = openParrotLibrary(null);
     expect(listParrotPlaylists(db)).toEqual([]);
-    applyParrotOps(db, parrotPlaylistEditOps({ playlists: [], tags: [] }, [{ kind: "create", id: "a", name: "A", trackIds: ["x", "y"] }], context()));
+    applyParrotOps(db, parrotPlaylistEditOps([], [{ kind: "create", id: "a", name: "A", trackIds: ["x", "y"] }], context()));
     const again = openParrotLibrary(serializeParrotLibrary(db));
     expect(view(again)).toEqual(["A: x,y"]);
-  });
-
-  // @req PAR-PL-06
-  it("saves tags like playlist changes: a tagged save takes the library to schema 12, both devices' tags survive", async () => {
-    const { server, transport } = createServer();
-    const options = { transport, token: TOKEN, libraryKeyBase64: KEY };
-    const log: string[] = [];
-    const seed = await fetchParrotLibraryState(options);
-    await save(seed, [{ kind: "create", id: "gym", name: "Gym" }, { kind: "create", id: "run", name: "Run" }], transport, log);
-    const version = (db: ParrotLibraryDb) => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-    expect(version(openParrotLibrary(server.dbBytes))).toBe(10);
-
-    const desk = await fetchParrotLibraryState(options);
-    const laptop = await fetchParrotLibraryState(options);
-    await save(laptop, [{ kind: "tag", id: "gym", tagId: "tag-l", name: "Workout" }], transport, log);
-    // The desk names the same tag "workout": the replay on the laptop's library reuses the laptop's tag.
-    await save(desk, [{ kind: "tag", id: "run", tagId: "tag-d", name: "workout" }, { kind: "tag", id: "run", tagId: "tag-x", name: "Outside" }], transport, log);
-    const published = openParrotLibrary(server.dbBytes);
-    const tags = listParrotPlaylistLibrary(published).tags.map((t) => [t.id, t.name, t.playlistIds]);
-    console.log("[PARROT-INGEST-PUBLISH-001] published tags", tags, "schema", version(published));
-    expect(version(published)).toBe(12);
-    expect(tags).toEqual([
-      ["tag-x", "Outside", ["run"]],
-      ["tag-l", "Workout", ["gym", "run"]],
-    ]);
-
-    // Taking Outside off its only playlist keeps it, at 0 playlists (PAR-PL-06); deleting it removes it.
-    await save(desk, [{ kind: "untag", id: "run", tagId: "tag-x" }], transport, log);
-    expect(listParrotPlaylistLibrary(openParrotLibrary(server.dbBytes)).tags.map((t) => [t.name, t.playlistIds.length])).toEqual([["Outside", 0], ["Workout", 2]]);
-    await save(desk, [{ kind: "deleteTag", tagId: "tag-x" }], transport, log);
-    expect(listParrotPlaylistLibrary(openParrotLibrary(server.dbBytes)).tags.map((t) => t.name)).toEqual(["Workout"]);
   });
 });

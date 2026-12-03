@@ -8,21 +8,17 @@
  * `POST /metadata/tickets` (the issuance request made by the reserve).
  *
  * The session logic (generation guard, reserve, client) is `createSessionMetadata` in `@space/metadata-client`, shared
- * with the web player; `getDesktopMetadata()` is the one instance the app uses, wired to main's ticket file
- * (META-ANON-16), fetch and the API base URL.
+ * with the web player; `getDesktopMetadata()` is the one instance the app uses, wired to localStorage, fetch and the
+ * API base URL.
  */
 import {
   createMetadataImageResolver,
   createSessionMetadata,
-  createSkipContributionQueue,
-  installSkipContributionQueue,
   refillLogLine,
   metadataTicketsForBuild,
   resolveMetadataUrl,
   RESERVE_STORAGE_KEY,
-  SKIP_CONTRIBUTION_STORAGE_KEY,
   syncStorageAdapter,
-  uninstallSkipContributionQueue,
   type ImageKind,
   type ImageOutcome,
   type MetadataClient,
@@ -38,7 +34,6 @@ import { SPACE_APP_HEADER } from "@space/shared/appScope";
 import { AUTH_TOKEN_KEY } from "../../../shared/sessionKeys";
 import { closeArtworkSession, getRendererArtworkStore, openArtworkSession } from "./artworkCache";
 import { createLookupPacer } from "./lookupPacer";
-import { createDesktopTicketStorage, preloadTicketStore } from "./metadataTicketStorage";
 import { rendererLogger } from "../logger";
 
 const ticketsLog = rendererLogger.child({ scope: "metadata-tickets" });
@@ -86,9 +81,7 @@ export const getDesktopMetadata = (): SessionMetadata => {
   const pinnedKeys = desktopTicketKeys(currentDesktopBuildEnv());
   const tickets = desktopTickets();
   instance = createSessionMetadata({
-    // META-ANON-16: main keeps the reserve in a file written before each take resolves; localStorage's late commits
-    // gave spent tickets back after a kill. A reserve an older build left in localStorage moves over once.
-    storage: createDesktopTicketStorage(preloadTicketStore(), () => window.localStorage),
+    storage: syncStorageAdapter(() => window.localStorage),
     // Every lookup of the app shares one pace (META-PUB-02's per-connection limit): see lookupPacer.ts.
     fetch: createLookupPacer((url, init) => globalThis.fetch(url, init)),
     // The session is read at every refill, so a token that changed or went away is seen at once. These headers
@@ -130,7 +123,6 @@ export const metadataClient: MetadataClient = {
   musicCover: (album, size) => getDesktopMetadata().client.musicCover(album, size),
   musicArtistImage: (artist) => getDesktopMetadata().client.musicArtistImage(artist),
   musicCopyChanges: (since) => getDesktopMetadata().client.musicCopyChanges(since),
-  musicGenres: () => getDesktopMetadata().client.musicGenres(),
   musicSuggest: (query) => getDesktopMetadata().client.musicSuggest(query),
 };
 
@@ -162,10 +154,6 @@ export const startMetadataTickets = (): void => {
   ticketsLog.info("[metadata-tickets] refill schedule starting");
   openArtworkSession();
   void getDesktopMetadata().start();
-  // META-SKIP-06: the intro and credits reports wait in localStorage and go out hours later, one ticket each.
-  installSkipContributionQueue(
-    createSkipContributionQueue({ client: metadataClient, storage: syncStorageAdapter(() => window.localStorage) })
-  );
 };
 
 export interface KeyStepWatch {
@@ -208,17 +196,8 @@ export const startMetadataTicketsAfterKeyStep = (watch: KeyStepWatch, start: () 
 export const onMetadataTicketsAvailable = (listener: () => void): (() => void) =>
   getDesktopMetadata().reserve.onTickets(() => listener());
 
-/**
- * Call on sign-out: stops the schedule, clears the stored reserve, the intro and credits reports not sent yet, and the
- * artwork cache (memory and disk).
- */
+/** Call on sign-out: stops the schedule, clears the stored reserve and the artwork cache (memory and disk). */
 export const stopMetadataTickets = async (): Promise<void> => {
   closeArtworkSession();
-  await Promise.all([
-    imageResolver?.clear(),
-    getRendererArtworkStore().clear(),
-    getDesktopMetadata().stop(),
-    // The queue clears its own storage; the key is removed too for a queue never installed in this run.
-    uninstallSkipContributionQueue({ clear: true }).then(() => window.localStorage.removeItem(SKIP_CONTRIBUTION_STORAGE_KEY)),
-  ]);
+  await Promise.all([imageResolver?.clear(), getRendererArtworkStore().clear(), getDesktopMetadata().stop()]);
 };

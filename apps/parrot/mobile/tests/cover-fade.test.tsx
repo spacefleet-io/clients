@@ -61,14 +61,12 @@ vi.mock("react-native", () => {
     View: "View",
   };
 });
-// The shared pulse stands in as a tag: its real module pulls the shell theme past this test's tiny React Native mock.
-vi.mock("@space/mobile-shell/components", () => ({ MobileSkeletonPulse: "MobileSkeletonPulse" }));
+vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Defs: "Defs", LinearGradient: "LinearGradient", Rect: "Rect", Stop: "Stop" }));
 
-import { COVER_FADE_MS, DrawnCover, FadeInCover, ParrotArt } from "../src/screens/art";
+import { COVER_FADE_MS, FadeInCover, ParrotArt } from "../src/screens/art";
+import { Shimmer } from "../src/screens/shimmer";
 import { albumCoversWaiting } from "../src/lib/picturesWaiting";
 import { setPhoneCoverSource } from "../src/lib/covers";
-
-const SHIMMER = "MobileSkeletonPulse";
 
 type Element = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
 const all = (node: unknown, match: (el: Element) => boolean, out: Element[] = []): Element[] => {
@@ -81,8 +79,8 @@ const all = (node: unknown, match: (el: Element) => boolean, out: Element[] = []
   return out;
 };
 const layers = (tree: unknown) =>
-  all(tree, (el) => ["Text", "Image"].includes(el.type as string) || el.type === DrawnCover || el.type === FadeInCover || el.type === SHIMMER).map((el) =>
-    el.type === DrawnCover ? "drawing" : el.type === FadeInCover ? "cover" : el.type === SHIMMER ? "shimmer" : (el.type as string)
+  all(tree, (el) => ["Svg", "Text", "Image"].includes(el.type as string) || el.type === FadeInCover || el.type === Shimmer).map((el) =>
+    el.type === FadeInCover ? "cover" : el.type === Shimmer ? "shimmer" : (el.type as string)
   );
 
 /** A cover cache whose downloads the test answers by hand. */
@@ -151,7 +149,7 @@ describe("a tile's cover", () => {
     (cover.props.onShown as () => void)();
     const loaded = render(props);
     log("after the picture loaded", layers(loaded));
-    expect(layers(loaded)).toEqual(["drawing", "Text", "cover"]);
+    expect(layers(loaded)).toEqual(["Svg", "Text", "cover"]);
   });
 
   it("starts transparent and fades in on the native driver when its picture has loaded", () => {
@@ -199,7 +197,7 @@ describe("a tile's cover", () => {
     await vi.waitFor(() => expect(hooks.state[0]).toEqual({ key: "assets/broken", uri: null }));
     const failed = render(props);
     log("download failed", layers(failed));
-    expect(layers(failed)).toEqual(["drawing", "Text"]);
+    expect(layers(failed)).toEqual(["Svg", "Text"]);
 
     // @bugfix @regression-proof: a picture that downloads but will not load (a broken kept file) is fetched once more
     // under a fresh address, shimmering meanwhile (PAR-META-20); only a second failure leaves the drawing for good.
@@ -221,7 +219,7 @@ describe("a tile's cover", () => {
     (cover.props.onError as () => void)();
     const after = render(props);
     log("failed again", layers(after));
-    expect(layers(after)).toEqual(["drawing", "Text"]);
+    expect(layers(after)).toEqual(["Svg", "Text"]);
     expect(cache.refetched).toEqual(["assets/broken"]);
   });
 
@@ -230,7 +228,7 @@ describe("a tile's cover", () => {
     setPhoneCoverSource(cache.source);
     const tree = render({ seed: "al-none", size: 120, label: "No Picture", coverKey: null });
     runEffects();
-    expect(layers(tree)).toEqual(["drawing", "Text"]);
+    expect(layers(tree)).toEqual(["Svg", "Text"]);
     expect(cache.asked).toEqual([]);
   });
 
@@ -248,10 +246,10 @@ describe("a tile's cover", () => {
     albumCoversWaiting.set([]);
     const settled = render(props);
     log("pass settled, no cover", layers(settled));
-    expect(layers(settled)).toEqual(["drawing", "Text"]);
+    expect(layers(settled)).toEqual(["Svg", "Text"]);
     // Another album the pass is not asking keeps its drawing.
     albumCoversWaiting.set(["al-other"]);
-    expect(layers(render(props))).toEqual(["drawing", "Text"]);
+    expect(layers(render(props))).toEqual(["Svg", "Text"]);
     albumCoversWaiting.clear();
   });
 

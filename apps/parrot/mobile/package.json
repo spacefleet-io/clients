@@ -30,7 +30,6 @@
     "@space/mobile-media-volume": "workspace:*",
     "@space/mobile-self-update": "workspace:*",
     "@space/mobile-shell": "workspace:*",
-    "@space/notify-core": "workspace:*",
     "@space/pairing-crypto": "workspace:*",
     "@space/parrot-core": "workspace:*",
     "@space/parrot-library-db-definition": "workspace:*",
@@ -43,11 +42,11 @@
     "buffer": "^6.0.3",
     "drizzle-orm": "^0.45.3",
     "fflate": "^0.8.3",
-    "i18next": "^27.2.10",
+    "i18next": "^27.1.2",
     "lucide-react-native": "^1.73.0",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
-    "react-i18next": "^18.0.3",
+    "react-i18next": "^18.0.1",
     "react-native": "npm:react-native-tvos@0.88.1-0",
     "react-native-camera-kit": "^18",
     "react-native-fs": "^2.20.0",
@@ -79,11 +78,11 @@
     "@react-native/codegen": "0.88.1",
     "@react-native/metro-config": "0.88.1",
     "@react-native/typescript-config": "0.88.1",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.2.14",
     "@types/react-test-renderer": "^19.3.1",
     "react-test-renderer": "19.3.1",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.0"
   },
   "engines": {
     "node": ">=20"

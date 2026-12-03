@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { decryptBytesToBytes, encryptBytesToBytes } from "@space/library-db-runtime/crypto";
 import { downloadStorageObjectViaTunnel } from "@space/library-db-runtime/api";
-import { TRACK_FILES_SQL, toTrackFileRow, type KeepLibrary, type ParrotGenreIndex, type RawTrackFileRow } from "@space/parrot-core";
+import { TRACK_FILES_SQL, toTrackFileRow, type KeepLibrary, type RawTrackFileRow } from "@space/parrot-core";
 import { listParrotPlaylists, type ParrotLibraryDb, type ParrotLibraryFile } from "./library";
 
 /**
@@ -131,12 +131,9 @@ export const openParrotLibraryCopy = async (dir: string, keyBase64: string): Pro
   }
 };
 
-/**
- * The library as the keeping rules read it (`planKept` in `@space/parrot-core`). A kept playlist that keeps itself up
- * to date (PAR-PL-07) keeps the songs its filters keep now, its genre matched by `genreIndex`.
- */
-export const parrotKeepLibrary = (db: ParrotLibraryDb, genreIndex: ParrotGenreIndex | null = null): KeepLibrary => {
-  const playlists = new Map(listParrotPlaylists(db, genreIndex).map((playlist) => [playlist.id, playlist.trackIds]));
+/** The library as the keeping rules read it (`planKept` in `@space/parrot-core`). */
+export const parrotKeepLibrary = (db: ParrotLibraryDb): KeepLibrary => {
+  const playlists = new Map(listParrotPlaylists(db).map((playlist) => [playlist.id, playlist.trackIds]));
   const albumTracks = db.prepare("SELECT id FROM tracks WHERE album_id = ?");
   const trackFiles = db.prepare(TRACK_FILES_SQL);
   return {

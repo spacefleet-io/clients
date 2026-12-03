@@ -84,20 +84,14 @@ final class AudioPlayer: NSObject {
   // MARK: - Commands (the JS API)
 
   /// Replaces the queue with `entries` and plays `entries[start]` from `positionMs` (Media3 setMediaItems + prepare +
-  /// play). `order` (list indices, each once) turns shuffle on with exactly that play order ("Jump back in",
-  /// PAR-HOME-01); it is used only when every item was read, else the order is drawn as for a fresh queue.
-  func setQueue(_ items: [[String: Any]], start: Int, positionMs: Double, order: [Int]? = nil) {
+  /// play).
+  func setQueue(_ items: [[String: Any]], start: Int, positionMs: Double) {
     setUpOnce()
     let entries = items.compactMap(entry(from:))
-    let fits = order != nil && entries.count == items.count
-    let taken = queue.set(entries, start: start, order: fits ? order : nil, using: &random)
-    if order != nil && !taken {
-      AudioLog.warn("audio.queue.set order_rejected n=\(entries.count) items=\(items.count) order=\(order ?? [])")
-    }
+    queue.set(entries, start: start, using: &random)
     AudioLog.info(
       "audio.queue.set n=\(entries.count) start=\(queue.current) position_ms=\(Int(positionMs)) "
-        + "shuffle=\(queue.shuffle) repeat=\(queue.repeatMode.rawValue) dropped=\(items.count - entries.count) "
-        + "order=\(taken ? queue.order.order.description : "-")")
+        + "shuffle=\(queue.shuffle) repeat=\(queue.repeatMode.rawValue) dropped=\(items.count - entries.count)")
     playWhenReady = true
     if queue.isEmpty {
       tearDownItems()
@@ -219,14 +213,6 @@ final class AudioPlayer: NSObject {
 
   /// The media ids that play after the current song, in play order (shuffle, repeat all wrapping once).
   func upNext() -> [String] { queue.upNext.map { queue.items[$0].id } }
-
-  /// The whole queue for "Jump back in" (PAR-HOME-02): `ids` in list order, `order` the play order as list indices,
-  /// `index` the current song's list index (-1 when empty). Android's `getQueue`.
-  func queueSnapshot() -> [String: Any] {
-    let ids = queue.items.map(\.id)
-    AudioLog.debug("audio.queue.get n=\(ids.count) index=\(queue.current) shuffle=\(queue.shuffle)")
-    return ["ids": ids, "order": queue.playOrder, "index": queue.current]
-  }
 
   // MARK: - State
 

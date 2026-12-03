@@ -11,7 +11,7 @@ import { descendantsOf, listProcesses, runPsSync, type RunPs } from "./ps";
  * macOS has no CPU-affinity API, so "throttle" is the background band, as Chris decided for macOS:
  * `taskpolicy -b -p <pid>` (setpriority PRIO_DARWIN_BG: lowest scheduler band, throttled disk I/O,
  * efficiency cores on Apple silicon) for the process and its descendants; `-B` takes them out
- * again. That is a priority band, not a hard core cap; the core count `throttle(cores)` takes is ignored (`throttleKind: "background-band"`).
+ * again. That is a priority band, not a hard one-core cap (`throttleKind: "background-band"`).
  * The band is read back from the process's scheduling priority: the kernel drops a background
  * process's base priority to MAXPRI_THROTTLE (4), which `ps -o pri` shows.
  */

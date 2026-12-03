@@ -24,7 +24,6 @@ import {
   shownParrotSongs,
   type ParrotLibraryContext,
 } from "../src";
-import { buildParrotGenreIndex } from "../src/genres";
 
 const log = (label: string, payload: unknown) => console.info(`[PARROT-CORE-LIBRARY-VIEW] ${label}`, JSON.stringify(payload));
 
@@ -72,34 +71,11 @@ describe("library row sorts and filters (PAR-LIB-06)", () => {
     expect(defaultParrotLibraryPrefs()).toEqual({ albums: { sort: "recent", filters: {} }, artists: { sort: "name", filters: {} }, songs: { sort: "title", filters: {} } });
   });
 
-  it("splits genre tags on ';' without the genre list and buckets years into decades", () => {
+  it("splits genre tags on ';' only and buckets years into decades", () => {
     expect(parrotGenres(" Rock ;  Pop;")).toEqual(["Rock", "Pop"]);
     expect(parrotGenres("R&B/Soul")).toEqual(["R&B/Soul"]);
     expect(parrotGenres(null)).toEqual([]);
     expect([parrotDecade(1998), parrotDecade(2003), parrotDecade(null), parrotDecade(0)]).toEqual([1990, 2000, null, null]);
-  });
-
-  // @req PAR-GENRE-01
-  it("with the catalog's genre list, the filters group spellings and split '/' between known genres", () => {
-    const genreIndex = buildParrotGenreIndex({
-      version: "test",
-      genres: [
-        { name: "rock", otherNames: [], parents: [] },
-        { name: "pop", otherNames: [], parents: [] },
-        { name: "drum and bass", otherNames: ["drum & bass"], parents: [] },
-      ],
-    });
-    const messy = [
-      { ...albums[0]!, id: "m-1", genre: "Rock/Pop" },
-      { ...albums[1]!, id: "m-2", genre: "Drum & Bass" },
-      { ...albums[2]!, id: "m-3", genre: "drum n bass; Other" },
-    ];
-    const withList: ParrotLibraryContext = { ...context, albums: messy, songs: [], genreIndex };
-    const options = parrotLibraryGenreOptions("albums", withList);
-    log("messy genre options", options);
-    expect(options).toEqual(["Drum and bass", "Pop", "Rock"]);
-    expect(ids(shownParrotAlbums(messy, { sort: "title", filters: { genre: "Drum and bass" } }, withList))).toEqual(["m-2", "m-3"]);
-    expect(ids(shownParrotAlbums(messy, { sort: "title", filters: { genre: "Pop" } }, withList))).toEqual(["m-1"]);
   });
 
   it("albums: each sort's order, and Recently played puts this device's plays first", () => {

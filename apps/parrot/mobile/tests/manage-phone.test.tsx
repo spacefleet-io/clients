@@ -6,9 +6,6 @@
  * @req PAR-LYR-05[parrot]
  * @req PAR-META-20[parrot]
  * @req PAR-LIB-03[parrot]
- * @req PAR-META-31[parrot]
- * @req PAR-FIELD-01[parrot]
- * @req PAR-FIELD-02[parrot]
  * @why The phone's Edit and Delete do what the desktop's do. Edit opens the form filled with the library's details and
  *   saves the typed ones as one library change. Chris 2026-11-16: the form looks things up on its own, like Badger's
  *   intro lookup, and there is no separate "fetch" action any more. Chris 2026-11-20 (PAR-META-18): "Look it up again"
@@ -31,7 +28,6 @@ import React from "react";
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SHELL_EN } from "@space/parrot-core/shell-strings";
-import { encodeParrotSongFieldValue, PARROT_COVER_MAX_BYTES, parrotDayOf, type ParrotSongFieldLibrary } from "@space/parrot-core";
 
 const log = (phase: string, detail: unknown = {}) => console.info(`[PARROT-MOBILE-MANAGE-001] phase=${phase}`, JSON.stringify(detail));
 
@@ -62,16 +58,7 @@ const fake = vi.hoisted(() => ({
   lyricsAsked: [] as string[],
   /** While set, lyrics lookups wait for it. */
   lyricsGate: null as Promise<void> | null,
-  /** The artist form's values (PAR-META-31); null: the artist is gone. */
-  artistValues: null as unknown,
-  /** What the gallery hands back on the next pick, and every option set it was opened with. */
-  picked: { assets: [] } as unknown,
-  pickerOptions: [] as unknown[],
   albumTracks: [] as string[],
-  /** The user's own fields and each song's tempo and values (PAR-FIELD-01, PAR-FIELD-02). */
-  songFields: { defs: [], songs: new Map() } as ParrotSongFieldLibrary,
-  /** Every target the form saved, as sent. */
-  saved: [] as unknown[],
 }));
 
 vi.mock("react-native", async () => {
@@ -93,13 +80,8 @@ vi.mock("react-native", async () => {
     View: host("View"),
   };
 });
-vi.mock("lucide-react-native", () => ({ ChevronDown: () => null, ImagePlus: () => null, Plus: () => null, RotateCcw: () => null, RotateCw: () => null }));
-vi.mock("react-native-image-picker", () => ({
-  launchImageLibrary: async (options: unknown) => {
-    fake.pickerOptions.push(options);
-    return fake.picked;
-  },
-}));
+vi.mock("lucide-react-native", () => ({ ImagePlus: () => null, RotateCcw: () => null, RotateCw: () => null }));
+vi.mock("react-native-image-picker", () => ({ launchImageLibrary: async () => ({ assets: [] }) }));
 vi.mock("@space/mobile-shell/i18n", () => ({
   useTranslation: () => ({
     i18n: { language: "en" },
@@ -109,15 +91,13 @@ vi.mock("@space/mobile-shell/i18n", () => ({
     },
   }),
 }));
-vi.mock("@space/mobile-shell/components", async () => {
-  const react = await vi.importActual<typeof import("react")>("react");
-  return {
-    MobileNoticeBanner: ({ message, tone }: { message: string; tone: string }) => `${tone}:${message}`,
-    MobileSkeletonPulse: (props: Record<string, unknown>) => react.createElement("Shimmer", props),
-  };
-});
+vi.mock("@space/mobile-shell/components", () => ({ MobileNoticeBanner: ({ message, tone }: { message: string; tone: string }) => `${tone}:${message}` }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ MobileRenderBoundary: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: () => null }));
+vi.mock("../src/screens/shimmer", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
+  return { Shimmer: (props: Record<string, unknown>) => react.createElement("Shimmer", props) };
+});
 vi.mock("../src/theme", () => ({ colors: { textMuted: "#888", accent: "#0f0" }, spacing: { xs: 2, sm: 4, md: 8, lg: 16 } }));
 vi.mock("../src/lib/lookup", () => ({
   lookupClient: async () => ({
@@ -136,13 +116,8 @@ vi.mock("../src/lib/library", async () => {
     fake.calls.push(`values:${target.kind}:${target.id}`);
     return fake.editValues;
   },
-  getArtistEditValues: async (artistId: string) => {
-    fake.calls.push(`artist-values:${artistId}`);
-    return fake.artistValues;
-  },
   editDetails: async (target: unknown, cover: unknown) => {
     fake.calls.push(`save:${JSON.stringify(target)}:cover=${cover ? "yes" : "no"}`);
-    fake.saved.push(target);
     if (fake.saveError) throw fake.saveError;
     return 9;
   },
@@ -174,7 +149,6 @@ vi.mock("../src/lib/library", async () => {
   },
   lyricsPending: createParrotLyricsPending(),
   listAlbumTracks: async () => fake.albumTracks.map((id) => ({ id })),
-  listSongFields: async () => fake.songFields,
   };
 });
 vi.mock("../src/state/session", () => ({
@@ -308,11 +282,6 @@ beforeEach(async () => {
     lyricsAsked: [],
     lyricsGate: null,
     albumTracks: [],
-    songFields: { defs: [], songs: new Map() },
-    saved: [],
-    artistValues: { name: "Adele", pictureObjectKey: "pictures/adele-thumb" },
-    picked: { assets: [] },
-    pickerOptions: [],
   });
   await act(async () => {
     tree = create(
@@ -663,322 +632,5 @@ describe("PARROT-MOBILE-MANAGE-001 edit, look up, lyrics and delete on the phone
       Object.defineProperty(Intl, "PluralRules", { value: real, configurable: true, writable: true });
     }
     log("done", { case: "delete-hermes-intl" });
-  });
-});
-
-describe("PARROT-MOBILE-MANAGE-001 artist details on the phone (PAR-META-31)", () => {
-  // Chris 2026-11-27: "I have no way of editing an artist on parrot"; the photo is cut and re-encoded at the standard
-  // artist size, never uploaded as picked.
-  it("PAR-META-31: Edit details opens the artist form with its name and round photo, and saves a rename", async () => {
-    log("start", { case: "artist-rename" });
-    await act(async () => manage!.editArtist("ar-adele"));
-    await flush();
-    one("manage-artist-dialog");
-    expect(texts()).toContain(SHELL_EN["manage.editTitle.artist"]);
-    expect(one("manage-artist-name").props.value).toBe("Adele");
-    expect(byTestId("manage-artist-changed-photo")).toHaveLength(0);
-    await act(async () => one("manage-artist-name").props.onChangeText("ADELE"));
-    expect(texts()).toContain(SHELL_EN["manage.changed"]);
-    await press("manage-artist-submit");
-    log("saved", { calls: fake.calls });
-    expect(fake.calls).toEqual(["artist-values:ar-adele", "change:edit", `save:${JSON.stringify({ kind: "artist", id: "ar-adele", edit: { name: "ADELE" } })}:cover=no`]);
-    expect(byTestId("manage-artist-dialog")).toHaveLength(0);
-    log("done", { case: "artist-rename" });
-  });
-
-  it("PAR-META-31: a photo from the gallery is asked at 2400 px at most, previewed and saved as the cover beside the edit", async () => {
-    log("start", { case: "artist-photo" });
-    fake.picked = { assets: [{ base64: Buffer.from([1, 2, 3, 4]).toString("base64"), type: "image/png" }] };
-    await act(async () => manage!.editArtist("ar-adele"));
-    await flush();
-    await press("manage-artist-pick");
-    log("picked", { options: fake.pickerOptions });
-    expect(fake.pickerOptions).toEqual([expect.objectContaining({ mediaType: "photo", maxWidth: 2400, maxHeight: 2400 })]);
-    one("manage-artist-preview");
-    one("manage-artist-changed-photo");
-    await press("manage-artist-submit");
-    log("saved", { calls: fake.calls });
-    expect(fake.calls.at(-1)).toBe(`save:${JSON.stringify({ kind: "artist", id: "ar-adele", edit: { name: "Adele" } })}:cover=yes`);
-    log("done", { case: "artist-photo" });
-  });
-
-  it("PAR-META-31: a picture over the byte cap is refused with a plain sentence and nothing is saved with it", async () => {
-    log("start", { case: "artist-too-large" });
-    fake.picked = { assets: [{ base64: Buffer.alloc(PARROT_COVER_MAX_BYTES + 1).toString("base64"), type: "image/jpeg" }] };
-    await act(async () => manage!.editArtist("ar-adele"));
-    await flush();
-    await press("manage-artist-pick");
-    const message = one("manage-artist-too-large").props.children as string;
-    log("refused", { message });
-    expect(message).toBe(SHELL_EN["manage.coverTooLarge"].replace("{max}", String(PARROT_COVER_MAX_BYTES / 2 ** 20)));
-    expect(byTestId("manage-artist-preview")).toHaveLength(0);
-    log("done", { case: "artist-too-large" });
-  });
-
-  it("PAR-META-31: Use automatic photo hands the artist back to the fetch; a blocked rename keeps the form open and says why", async () => {
-    log("start", { case: "artist-automatic" });
-    await act(async () => manage!.editArtist("ar-adele"));
-    await flush();
-    await press("manage-artist-automatic");
-    expect(byTestId("manage-artist-automatic")).toHaveLength(0);
-    one("manage-artist-changed-photo");
-    fake.saveError = new Error("An artist named Adele 2 is already in your library");
-    await press("manage-artist-submit");
-    log("refused", { calls: fake.calls });
-    expect(fake.calls.at(-1)).toBe(`save:${JSON.stringify({ kind: "artist", id: "ar-adele", edit: { name: "Adele", picture: "automatic" } })}:cover=no`);
-    one("manage-artist-dialog");
-    expect(one("manage-artist-error").props.children).toBe("Could not save: An artist named Adele 2 is already in your library");
-    log("done", { case: "artist-automatic" });
-  });
-});
-
-// Chris's own fields (PAR-FIELD-01): Energy is added on the phone; Dance style, Played live and Learnt on already exist.
-const STYLE = { id: "f-style", name: "Dance style", kind: "choice" as const, choices: ["Lindy", "Balboa", "Blues"], position: 0 };
-const LIVE = { id: "f-live", name: "Played live", kind: "yesno" as const, choices: [], position: 1 };
-const LEARNT = { id: "f-learnt", name: "Learnt on", kind: "date" as const, choices: [], position: 2 };
-
-/** Opens Numb's Edit details and unfolds "More options". */
-const openMore = async () => {
-  fake.editValues = numbAsTagged;
-  await act(async () => manage!.edit(NUMB));
-  await flush();
-  one("manage-edit-dialog");
-  expect(byTestId("manage-more-body")).toHaveLength(0); // folded until asked
-  await press("manage-more-toggle");
-  one("manage-more-body");
-};
-const typeIn = async (id: string, value: string) => act(async () => one(id).props.onChangeText(value));
-const saveDisabled = () => one("manage-edit-submit").props.disabled as boolean;
-const lastSaved = () => fake.saved.at(-1) as { kind: string; id: string; more?: Record<string, unknown> };
-
-describe("PARROT-MOBILE-MANAGE-001 a song's More options on the phone (PAR-FIELD-01, PAR-FIELD-02)", () => {
-  it("PAR-FIELD-01: adds Energy from the plain examples, sets 8 and picks a dance style, saved with the details", async () => {
-    fake.songFields = { defs: [STYLE], songs: new Map([["tr-numb-live", { bpm: 128, bpmSource: "detected", fields: { "f-style": ["Lindy"] } }]]) };
-    await openMore();
-    expect(texts()).toEqual(expect.arrayContaining([SHELL_EN["manage.moreOptions"], SHELL_EN["manage.yourFields"], "Dance style"]));
-    await press("manage-own-add-open");
-    one("manage-own-kinds");
-    // The kinds are said with examples, never data-type words; a free note is the smaller link.
-    for (const key of ["manage.fieldNumber", "manage.fieldChoice", "manage.fieldYesNo", "manage.fieldDate", "manage.fieldNote"] as const) expect(texts()).toContain(SHELL_EN[key]);
-    expect(one("manage-own-kind-note").props.accessibilityRole).toBe("link");
-    await press("manage-own-kind-number");
-    one("manage-own-new");
-    expect(byTestId("manage-own-choices")).toHaveLength(0);
-    // A name another field has (ignoring case) is refused and says so.
-    await typeIn("manage-own-name", "dance STYLE");
-    expect(one("manage-own-taken").props.children).toBe("You already have a field called Dance style");
-    expect(one("manage-own-save").props.disabled).toBe(true);
-    await typeIn("manage-own-name", "Energy");
-    expect(byTestId("manage-own-taken")).toHaveLength(0);
-    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValueOnce("f-energy-0000-0000-0000-000000000000");
-    await press("manage-own-save");
-    log("field-added", { texts: texts() });
-    const energyId = "f-energy-0000-0000-0000-000000000000";
-    expect(texts()).toContain("Energy");
-    expect(byTestId("manage-own-new")).toHaveLength(0);
-    // A half-typed or wrong number waits; 8 is a value.
-    await typeIn(`manage-own-${energyId}`, "lots");
-    expect(saveDisabled()).toBe(true);
-    await typeIn(`manage-own-${energyId}`, "8");
-    expect(saveDisabled()).toBe(false);
-    // The song is Lindy; Balboa joins it, as a choice can hold several picks.
-    expect(one("manage-own-f-style-pick-Lindy").props.accessibilityState).toEqual({ selected: true });
-    await press("manage-own-f-style-pick-Balboa");
-    expect(one("manage-own-f-style-pick-Balboa").props.accessibilityState).toEqual({ selected: true });
-    await press("manage-edit-submit");
-    log("saved", { saved: lastSaved() });
-    expect(lastSaved()).toEqual({
-      ...numbAsTagged,
-      id: "tr-numb-live",
-      more: {
-        fields: [{ id: energyId, name: "Energy", kind: "number", choices: [], position: 1 }],
-        values: { [energyId]: "8", "f-style": encodeParrotSongFieldValue("choice", ["Lindy", "Balboa"]) },
-      },
-    });
-    expect(byTestId("manage-edit-dialog")).toHaveLength(0);
-  });
-
-  it("PAR-FIELD-01: a choice field needs its list; yes/no, a date and a free note are set and saved", async () => {
-    fake.songFields = { defs: [LIVE, LEARNT], songs: new Map() };
-    await openMore();
-    // A new choice field cannot be added before its list.
-    await press("manage-own-add-open");
-    await press("manage-own-kind-choice");
-    await typeIn("manage-own-name", "Mood");
-    expect(one("manage-own-save").props.disabled).toBe(true);
-    await typeIn("manage-own-choices", "Happy, Sad, happy");
-    expect(one("manage-own-save").props.disabled).toBe(false);
-    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValueOnce("f-mood-0000-0000-0000-000000000000");
-    await press("manage-own-save");
-    await press("manage-own-f-mood-0000-0000-0000-000000000000-pick-Sad");
-    // The free note, from the smaller link.
-    await press("manage-own-add-open");
-    await press("manage-own-kind-note");
-    await typeIn("manage-own-name", "Teaching note");
-    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValueOnce("f-note-0000-0000-0000-000000000000");
-    await press("manage-own-save");
-    await typeIn("manage-own-f-note-0000-0000-0000-000000000000", "  Slow intro, count 8  ");
-    // Yes/no offers Not set too.
-    expect(one("manage-own-f-live-unset").props.accessibilityState).toEqual({ selected: true });
-    await press("manage-own-f-live-yes");
-    expect(one("manage-own-f-live-yes").props.accessibilityState).toEqual({ selected: true });
-    // A date is typed as YYYY-MM-DD; anything else waits.
-    expect(one("manage-own-f-learnt").props.placeholder).toBe("YYYY-MM-DD");
-    await typeIn("manage-own-f-learnt", "next week");
-    expect(saveDisabled()).toBe(true);
-    await typeIn("manage-own-f-learnt", "2026-11-30");
-    expect(saveDisabled()).toBe(false);
-    await press("manage-edit-submit");
-    const saved = lastSaved();
-    log("saved", { saved });
-    const more = saved.more as { fields: { id: string; name: string; kind: string; choices: string[] }[]; values: Record<string, string | null> };
-    expect(more.fields.map(({ id, name, kind, choices }) => ({ id, name, kind, choices }))).toEqual([
-      { id: "f-mood-0000-0000-0000-000000000000", name: "Mood", kind: "choice", choices: ["Happy", "Sad"] },
-      { id: "f-note-0000-0000-0000-000000000000", name: "Teaching note", kind: "note", choices: [] },
-    ]);
-    expect(more.values).toEqual({
-      "f-live": encodeParrotSongFieldValue("yesno", true),
-      "f-learnt": encodeParrotSongFieldValue("date", parrotDayOf("2026-11-30")),
-      "f-mood-0000-0000-0000-000000000000": encodeParrotSongFieldValue("choice", ["Sad"]),
-      "f-note-0000-0000-0000-000000000000": "Slow intro, count 8",
-    });
-  });
-
-  it("PAR-FIELD-01: a field is renamed (a name in use, ignoring case and accents, says so), keeping its value", async () => {
-    const ELAN = { id: "f-elan", name: "Élan", kind: "number" as const, choices: [], position: 3 };
-    fake.songFields = { defs: [STYLE, ELAN], songs: new Map([["tr-numb-live", { bpm: null, bpmSource: null, fields: { "f-elan": 7 } }]]) };
-    await openMore();
-    one("manage-own-every-note");
-    // BPM is the app's own: no Rename or Delete for it.
-    expect(byTestId("manage-own-rename-manage-bpm")).toHaveLength(0);
-    await press("manage-own-rename-f-style");
-    expect(one("manage-own-rename-input-f-style").props.value).toBe("Dance style");
-    await typeIn("manage-own-rename-input-f-style", "ELAN");
-    await press("manage-own-rename-input-f-style-save");
-    log("rename-taken", { texts: texts() });
-    expect(one("manage-own-rename-input-f-style-taken").props.children).toBe("You already have a field called Élan");
-    // Cancel leaves the name.
-    await press("manage-own-rename-input-f-style-cancel");
-    expect(one("manage-own-field-name-f-style").props.children).toBe("Dance style");
-    await press("manage-own-rename-f-elan");
-    await typeIn("manage-own-rename-input-f-elan", "Intensity");
-    await press("manage-own-rename-input-f-elan-save");
-    expect(byTestId("manage-own-rename-input-f-elan")).toHaveLength(0);
-    expect(one("manage-own-field-name-f-elan").props.children).toBe("Intensity");
-    expect(one("manage-own-f-elan").props.value).toBe("7");
-    await press("manage-edit-submit");
-    log("rename-saved", { saved: lastSaved() });
-    expect(lastSaved().more).toEqual({ changed: [{ ...ELAN, name: "Intensity" }] });
-  });
-
-  it("PAR-FIELD-01: a choice field gets a new option, has one renamed and one removed (never the last); the pick follows", async () => {
-    const SOLO = { id: "f-solo", name: "Solo", kind: "choice" as const, choices: ["Yes"], position: 4 };
-    fake.songFields = { defs: [STYLE, SOLO], songs: new Map([["tr-numb-live", { bpm: null, bpmSource: null, fields: { "f-style": ["Balboa"] } }]]) };
-    await openMore();
-    // Only a choice field has options.
-    expect(byTestId("manage-own-options-f-live")).toHaveLength(0);
-    await press("manage-own-options-f-solo");
-    expect(one("manage-own-option-remove-f-solo-Yes").props.disabled).toBe(true);
-    await press("manage-own-options-f-style");
-    await typeIn("manage-own-option-new-f-style", "blues");
-    await press("manage-own-option-add-f-style");
-    expect(one("manage-own-option-new-f-style-taken").props.children).toBe("Blues is already an option");
-    await typeIn("manage-own-option-new-f-style", "Charleston");
-    await press("manage-own-option-add-f-style");
-    await press("manage-own-option-rename-f-style-Balboa");
-    await typeIn("manage-own-option-name-f-style", "Bal");
-    await press("manage-own-option-name-f-style-save");
-    await press("manage-own-option-remove-f-style-Blues");
-    const options = byTestId("manage-own-options-list-f-style")[0]
-      .findAll((node) => typeof node.type === "string" && String(node.props.testID ?? "").startsWith("manage-own-option-f-style-"))
-      .map((node) => String(node.props.testID).slice("manage-own-option-f-style-".length));
-    log("options", { options });
-    expect(options).toEqual(["Lindy", "Bal", "Charleston"]);
-    expect(one("manage-own-f-style-pick-Bal").props.accessibilityState).toEqual({ selected: true });
-    await press("manage-own-f-style-pick-Charleston");
-    await press("manage-edit-submit");
-    log("options-saved", { saved: lastSaved() });
-    expect(lastSaved().more).toEqual({
-      changed: [{ ...STYLE, choices: ["Lindy", "Bal", "Charleston"] }],
-      choices: { "f-style": { Balboa: "Bal", Blues: null } },
-      values: { "f-style": encodeParrotSongFieldValue("choice", ["Bal", "Charleston"]) },
-    });
-  });
-
-  it("PAR-FIELD-01: Delete field asks first, naming how many songs hold a value; No keeps it, Delete drops it on Save", async () => {
-    fake.songFields = {
-      defs: [STYLE, LIVE],
-      songs: new Map([
-        ["tr-numb-live", { bpm: null, bpmSource: null, fields: { "f-style": ["Lindy"], "f-live": true } }],
-        ["tr-kiara", { bpm: null, bpmSource: null, fields: { "f-style": ["Blues"] } }],
-      ]),
-    } as ParrotSongFieldLibrary;
-    await openMore();
-    await press("manage-own-delete-f-style");
-    expect(fake.alerts).toHaveLength(1);
-    log("delete-ask", fake.alerts[0]);
-    expect(fake.alerts[0].title).toBe("Delete the field Dance style?");
-    expect(fake.alerts[0].body).toBe(SHELL_EN["manage.fieldDeleteBody.other"].replace("{count}", "2"));
-    await act(async () => fake.alerts[0].buttons[0].onPress?.());
-    await flush();
-    one("manage-own-field-f-style");
-    await press("manage-own-delete-f-live");
-    expect(fake.alerts[1].body).toBe(SHELL_EN["manage.fieldDeleteBody.one"].replace("{count}", "1"));
-    await act(async () => fake.alerts[1].buttons[1].onPress?.());
-    await flush();
-    expect(byTestId("manage-own-field-f-live")).toHaveLength(0);
-    // A field added in this form goes at once, with no question.
-    await press("manage-own-add-open");
-    await press("manage-own-kind-number");
-    await typeIn("manage-own-name", "Energy");
-    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValueOnce("f-energy-0000-0000-0000-000000000000");
-    await press("manage-own-save");
-    await press("manage-own-delete-f-energy-0000-0000-0000-000000000000");
-    expect(fake.alerts).toHaveLength(2);
-    expect(byTestId("manage-own-field-f-energy-0000-0000-0000-000000000000")).toHaveLength(0);
-    await press("manage-edit-submit");
-    log("delete-saved", { saved: lastSaved() });
-    expect(lastSaved().more).toEqual({ deleted: ["f-live"] });
-  });
-
-  it("PAR-FIELD-02: Tap tempo replaces the measured BPM with the user's; a wrong BPM waits", async () => {
-    fake.songFields = { defs: [], songs: new Map([["tr-numb-live", { bpm: 128, bpmSource: "detected", fields: {} }]]) };
-    await openMore();
-    expect(one("manage-bpm").props.value).toBe("128");
-    expect(one("manage-bpm-source").props.children).toBe(SHELL_EN["manage.bpmDetected"]);
-    await typeIn("manage-bpm", "fast");
-    expect(one("manage-bpm-source").props.children).toBe(SHELL_EN["manage.bpmInvalid"]);
-    expect(saveDisabled()).toBe(true);
-    await typeIn("manage-bpm", "128");
-    // Taps half a second apart: 120 BPM, from the third tap.
-    const now = vi.spyOn(Date, "now");
-    for (const at of [10_000, 10_500]) {
-      now.mockReturnValueOnce(at);
-      await press("manage-tap-tempo");
-    }
-    expect(one("manage-bpm").props.value).toBe("128");
-    now.mockReturnValueOnce(11_000);
-    await press("manage-tap-tempo");
-    now.mockRestore();
-    log("tapped", { bpm: one("manage-bpm").props.value });
-    expect(one("manage-bpm").props.value).toBe("120");
-    expect(one("manage-bpm-source").props.children).toBe(SHELL_EN["manage.bpmYours"]);
-    await press("manage-edit-submit");
-    expect(lastSaved().more).toEqual({ bpm: 120 });
-  });
-
-  it("PAR-FIELD-02: a song not measured yet shows — and says so; an untouched More options adds nothing to the save", async () => {
-    await openMore();
-    expect(one("manage-bpm").props.value).toBe("");
-    expect(one("manage-bpm").props.placeholder).toBe("—");
-    expect(one("manage-bpm-source").props.children).toBe(SHELL_EN["manage.bpmNotMeasured"]);
-    await press("manage-edit-submit");
-    expect(lastSaved()).toEqual({ ...numbAsTagged, id: "tr-numb-live" });
-    // An album has no More options.
-    fake.editValues = meltwayAsTagged;
-    await act(async () => manage!.edit(MELTWAY));
-    await flush();
-    one("manage-edit-dialog");
-    expect(byTestId("manage-more")).toHaveLength(0);
   });
 });

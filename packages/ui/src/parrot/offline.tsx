@@ -59,20 +59,6 @@ export function ParrotKeepButton({
 }
 
 /**
- * A song row's offline mark (PAR-PLAY-14): a small green tick once the song is on this device, a turning circle while it
- * downloads, nothing otherwise. Only a state, never a button: keeping is the row's "…" menu.
- */
-export function ParrotKeptMark({ state, labels, testId = "song-kept-mark" }: { state: ParrotKeepState; labels: { kept: string; keeping: string }; testId?: string }) {
-  if (state === "off") return null;
-  const label = state === "kept" ? labels.kept : labels.keeping;
-  return (
-    <span role="img" aria-label={label} title={label} className="flex size-8 shrink-0 items-center justify-center text-primary" data-testid={testId} data-keep-state={state}>
-      {state === "kept" ? <CircleCheck className="size-3.5" aria-hidden /> : <LoaderCircle className="size-3.5 animate-spin" aria-hidden />}
-    </span>
-  );
-}
-
-/**
  * The line under a kept album's or playlist's title: "Kept on this computer · 340 MB", or how far its download is. A
  * span shown as its own line, so it can sit inside the page header's detail paragraph.
  */

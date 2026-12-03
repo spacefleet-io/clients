@@ -22,7 +22,7 @@ const createFakeBackend = (reconcileMs = 0) => {
   const failures = { suspend: false, throttle: false, open: false };
   const backend: ProcessControlBackend = {
     name: "fake",
-    throttleKind: "affinity",
+    throttleKind: "one-core",
     reconcileMs,
     open: (pid) => {
       if (failures.open) throw new Error("open denied");
@@ -164,19 +164,19 @@ describe("encode playback gate policy transitions @bugfix @regression-proof", ()
 });
 
 describe("encode playback gate: no new transcode starts while paused @bugfix @regression-proof", () => {
-  it("admit is immediate outside pause", async () => {
+  it("whenRunnable is immediate outside pause", async () => {
     const { gate } = makeGate();
-    await expect(gate.admit()).resolves.not.toBeNull();
+    await expect(gate.whenRunnable()).resolves.toBe(true);
     gate.setPolicy("throttle");
-    await expect(gate.admit()).resolves.not.toBeNull();
+    await expect(gate.whenRunnable()).resolves.toBe(true);
   });
 
-  it("admit waits through pause and resolves the moment the policy leaves pause", async () => {
+  it("whenRunnable waits through pause and resolves the moment the policy leaves pause", async () => {
     const { gate } = makeGate();
     gate.setPolicy("pause");
     let released = false;
-    const waiting = gate.admit().then((admission) => {
-      released = admission !== null;
+    const waiting = gate.whenRunnable().then((ok) => {
+      released = ok;
     });
     await Promise.resolve();
     expect(released).toBe(false);
@@ -187,20 +187,20 @@ describe("encode playback gate: no new transcode starts while paused @bugfix @re
     expect(gate.snapshot().waiting).toBe(0);
   });
 
-  it("an abort ends the wait with null (the caller was cancelled), nothing leaks", async () => {
+  it("an abort ends the wait with false (the caller was cancelled), nothing leaks", async () => {
     const { gate } = makeGate();
     gate.setPolicy("pause");
     const controller = new AbortController();
-    const waiting = gate.admit(controller.signal);
+    const waiting = gate.whenRunnable(controller.signal);
     controller.abort();
-    await expect(waiting).resolves.toBeNull();
+    await expect(waiting).resolves.toBe(false);
     expect(gate.snapshot().waiting).toBe(0);
   });
 
   it("an already-aborted signal does not wait", async () => {
     const { gate } = makeGate();
     gate.setPolicy("pause");
-    await expect(gate.admit(AbortSignal.abort())).resolves.toBeNull();
+    await expect(gate.whenRunnable(AbortSignal.abort())).resolves.toBe(false);
   });
 });
 
@@ -222,14 +222,14 @@ describe("encode playback gate: cancel and shutdown while suspended @bugfix @reg
     gate.attach(1);
     gate.attach(2);
     gate.setPolicy("pause");
-    const waiting = gate.admit();
+    const waiting = gate.whenRunnable();
     gate.shutdown();
-    await expect(waiting).resolves.not.toBeNull();
+    await expect(waiting).resolves.toBe(true);
     expect(calls.filter((c) => c.startsWith("resume:")).sort()).toEqual(["resume:1", "resume:2"]);
     gate.setPolicy("pause");
     gate.attach(3);
     expect(calls.filter((c) => c === "suspend:3")).toEqual([]);
-    await expect(gate.admit()).resolves.not.toBeNull();
+    await expect(gate.whenRunnable()).resolves.toBe(true);
   });
 
   it("a shutdown that finds a throttled child restores its cores as well", () => {

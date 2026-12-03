@@ -197,7 +197,6 @@ describe("Parrot desktop empty library (PAR-EMPTY-01)", () => {
         albums: [{ id: "alb-meltway", title: "Meltway", artistId: "art-1", artistName: "Linnet Park", year: 2003, trackCount: 1, coverUrl: null, coverThumbUrl: null }],
         tracks: [firstSong],
         playlists: [],
-        tags: [],
       },
     });
     expect(libraryChanged).toBeTruthy();

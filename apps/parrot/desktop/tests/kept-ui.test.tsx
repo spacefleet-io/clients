@@ -57,7 +57,6 @@ const library: ParrotLibrary = {
   ],
   tracks: [track("t1", "Harbour", "alb-1", "First Light", 1), track("t2", "Lantern", "alb-1", "First Light", 2), track("t3", "Gale", "alb-2", "Second Wind", 1)],
   playlists: [],
-  tags: [],
 };
 const CHOICES: KeepCopyChoice[] = [
   { key: "FLAC:lossless", label: "FLAC", lossless: true, bitrateKbps: null, songs: 2, bytes: 60_000_000 },
@@ -215,25 +214,15 @@ describe("Parrot desktop: save offline", () => {
     const songs = q("library-track").map((row) => row.textContent ?? "");
     console.log(SUITE, "songs", songs);
     expect(songs).toHaveLength(3);
+    const songToggles = q("song-keep");
+    console.log(SUITE, "song toggles", songToggles.map((b) => `${b.dataset.keepState}/${b.dataset.keepHeld}/${b.getAttribute("aria-label")}`));
     // Songs list by title (PAR-LIB-06 default): Gale (Second Wind, not kept), then Harbour and Lantern (First Light, kept).
-    // Each row shows a tick (a mark, not a button) when kept, and its "…" says how (PAR-PLAY-14).
-    const marks = q("library-track").map((row) => row.querySelector<HTMLElement>('[data-testid="song-kept-mark"]')?.dataset.keepState ?? null);
-    console.log(SUITE, "song marks", marks);
-    expect(marks).toEqual([null, "kept", "kept"]);
-    expect(q("song-kept-mark").every((mark) => mark.tagName !== "BUTTON" && mark.getAttribute("role") === "img")).toBe(true);
-    const keepEntries: [string | null | undefined, boolean][] = [];
-    for (const trigger of q("song-menu")) {
-      await click(trigger);
-      const entry = q("song-menu-keep")[0] as HTMLButtonElement | undefined;
-      keepEntries.push([entry?.textContent, Boolean(entry?.disabled)]);
-      await click(trigger);
-    }
-    console.log(SUITE, "song keep entries", keepEntries);
-    expect(keepEntries).toEqual([
-      ["Save offline", false],
-      ["Kept with its album or playlist", true],
-      ["Kept with its album or playlist", true],
+    expect(songToggles.map((b) => [b.dataset.keepState, b.dataset.keepHeld, (b as HTMLButtonElement).disabled])).toEqual([
+      ["off", undefined, false],
+      ["kept", "true", true],
+      ["kept", "true", true],
     ]);
+    expect(songToggles[1]!.getAttribute("aria-label")).toBe("Kept with its album or playlist");
   });
 
   // @req PAR-OFFL-04[parrot]

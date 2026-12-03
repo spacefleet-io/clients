@@ -9,7 +9,6 @@ import type {
   MusicAlbum,
   MusicAlbumsQuery,
   MusicCopyChanges,
-  MusicGenres,
   MusicArtistImage,
   MusicCoverSize,
   MusicImage,
@@ -35,7 +34,7 @@ import type { FetchLike, FetchResponse } from "./types";
  * The reserve holds no ticket and no refill is running that could bring one (or the one running ended without
  * tickets). The client never starts a refill (META-ANON-02): callers show "unavailable" and look up again when the
  * reserve reports new tickets (`TicketReserve.onTickets`). `shortage` says why the last refill failed when the reserve
- * knows (META-ANON-15): `rate_limited` with `retryAfterSeconds` is the account's daily ticket hard stop (META-PUB-02).
+ * knows (META-ANON-15): `rate_limited` with `retryAfterSeconds` is the account's hourly ticket ceiling (META-PUB-02).
  */
 export class NoTicketError extends Error {
   readonly shortage: TicketShortage | null;
@@ -138,13 +137,11 @@ export type LookupBody = Record<string, unknown> & {
     | "musicAlbums"
     | "musicSuggest"
     | "musicCopyChanges"
-    | "musicGenres"
     | "musicLyrics"
     | "musicCover"
     | "musicArtistImage"
     | "subtitles"
-    | "subtitleFile"
-    | "skipContribution";
+    | "subtitleFile";
 };
 
 /** One movie, or one episode of a show. `durationSeconds` (the file's length) only closes an end-of-file credits time. */
@@ -217,8 +214,6 @@ export interface MetadataClient {
   musicAlbums(query: MusicAlbumsQuery): Promise<{ results: MusicAlbum[] }>;
   /** PAR-COPY-01: the albums each music copy newer than `since` changed (null: only the current copy's version), one list for every app. */
   musicCopyChanges(since?: string | null): Promise<MusicCopyChanges>;
-  /** PAR-GENRE-01: the catalog's genres with their other names and the genres they are subgenres of, the same for every app. */
-  musicGenres(): Promise<MusicGenres>;
   /** PAR-META-18: the edit dialog's autocomplete, best fit first; build the query with parrot-core `parrotMusicSuggestQuery`. */
   musicSuggest(query: MusicSuggestQuery): Promise<{ results: MusicSuggestion[] }>;
   /** Lyrics past the user's own file (PAR-LYR-01). */
@@ -290,7 +285,6 @@ export function createMetadataClient(config: MetadataClientConfig): MetadataClie
     musicAlbums: (query) => lookup({ op: "musicAlbums", ...query, contract: 2 }),
     musicLyrics: (query) => lookup({ op: "musicLyrics", ...query, contract: 2 }),
     musicCopyChanges: (since) => lookup({ op: "musicCopyChanges", ...(since ? { since } : {}), contract: 2 }),
-    musicGenres: () => lookup({ op: "musicGenres", contract: 2 }),
     musicSuggest: (query) => lookup({ op: "musicSuggest", ...query, contract: 2 }),
     musicCover: (album, size = 500) => lookup({ op: "musicCover", id: album, size, contract: 2 }),
     musicArtistImage: (artist) => lookup({ op: "musicArtistImage", id: artist, contract: 2 }),

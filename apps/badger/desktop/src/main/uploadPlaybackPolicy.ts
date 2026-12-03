@@ -11,19 +11,12 @@
  * so if this app or mpv dies without saying goodbye the runtime goes back to full
  * speed by itself — uploads can never stay paused by accident. A runtime that was
  * restarted has no lease at all; the next heartbeat re-arms it.
- *
- * The same message carries `userActive` (#5775, INGS-LANE-04): input reached
- * one of this app's windows within the last {@link USER_ACTIVE_WINDOW_MS}. It is
- * a lease too. Uploads ignore it; on a computer with no hardware video encoder
- * the runtime freezes software transcodes while it holds, so typing, clicking
- * and scrolling never compete with ffmpeg for the two cores.
  */
 import type { UploadsDuringPlayback } from "../shared/uploadPlaybackDefault";
 
 export type UploadPolicyMessage = {
   mode: UploadsDuringPlayback;
   playbackActive: boolean;
-  userActive: boolean;
   leaseMs: number;
 };
 
@@ -33,8 +26,6 @@ export const UPLOAD_POLICY_TICK_MS = 1_000;
 export const UPLOAD_POLICY_HEARTBEAT_MS = 5_000;
 /** How long the runtime keeps honouring "a video is playing" without a renewal. */
 export const UPLOAD_POLICY_LEASE_MS = 15_000;
-/** Input this recent counts as "the user is using the app" (#5775). */
-export const USER_ACTIVE_WINDOW_MS = 5_000;
 
 export type UploadPlaybackPolicyOptions = {
   isMpvAlive: () => boolean;
@@ -50,8 +41,6 @@ export type UploadPlaybackPolicy = {
   stop: () => Promise<void>;
   /** Settings change: sent immediately while a video plays; the next video picks it up otherwise. */
   setMode: (mode: UploadsDuringPlayback) => void;
-  /** Called on every input event that reaches an app window; cheap, and sends at once when the user was idle. */
-  noteUserInput: () => void;
 };
 
 export const createUploadPlaybackPolicy = (opts: UploadPlaybackPolicyOptions): UploadPlaybackPolicy => {
@@ -60,25 +49,21 @@ export const createUploadPlaybackPolicy = (opts: UploadPlaybackPolicyOptions): U
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
   /** What the runtime was last told successfully. */
-  let confirmed: { mode: UploadsDuringPlayback; active: boolean; user: boolean; at: number } | null = null;
+  let confirmed: { mode: UploadsDuringPlayback; active: boolean; at: number } | null = null;
   let failing = false;
-  let lastInputAt = Number.NEGATIVE_INFINITY;
-  const isUserActive = () => Date.now() - lastInputAt < USER_ACTIVE_WINDOW_MS;
-  const describe = (m: UploadPolicyMessage) => `mode=${m.mode} active=${m.playbackActive} user=${m.userActive}`;
 
   const deliver = async (message: UploadPolicyMessage): Promise<void> => {
     inFlight = true;
     try {
       const ok = await opts.send(message).catch(() => false);
       if (ok) {
-        if (failing) log(`[upload-playback] send recovered ${describe(message)}`);
-        if ((confirmed?.user ?? false) !== message.userActive) log(`[upload-playback] user active ${message.userActive}`);
+        if (failing) log(`[upload-playback] send recovered mode=${message.mode} active=${message.playbackActive}`);
         failing = false;
-        confirmed = { mode: message.mode, active: message.playbackActive, user: message.userActive, at: Date.now() };
+        confirmed = { mode: message.mode, active: message.playbackActive, at: Date.now() };
         return;
       }
       // Log the first failure of a streak only: the runtime may simply not be up yet.
-      if (!failing) log(`[upload-playback] send failed ${describe(message)} — retrying every ${UPLOAD_POLICY_TICK_MS}ms`);
+      if (!failing) log(`[upload-playback] send failed mode=${message.mode} active=${message.playbackActive} — retrying every ${UPLOAD_POLICY_TICK_MS}ms`);
       failing = true;
     } finally {
       inFlight = false;
@@ -88,20 +73,14 @@ export const createUploadPlaybackPolicy = (opts: UploadPlaybackPolicyOptions): U
   const tick = async (): Promise<void> => {
     if (inFlight) return;
     const alive = opts.isMpvAlive();
-    const user = isUserActive();
     const wasActive = confirmed?.active ?? false;
-    const wasUser = confirmed?.user ?? false;
-    if (!alive && !user) {
-      // Nothing to release unless the runtime still believes a video plays or the user is active.
-      if (wasActive || wasUser) await deliver({ mode, playbackActive: false, userActive: false, leaseMs: UPLOAD_POLICY_LEASE_MS });
+    if (!alive) {
+      // Nothing to release unless the runtime still believes a video plays.
+      if (wasActive) await deliver({ mode, playbackActive: false, leaseMs: UPLOAD_POLICY_LEASE_MS });
       return;
     }
-    const due =
-      alive !== wasActive ||
-      user !== wasUser ||
-      confirmed?.mode !== mode ||
-      Date.now() - (confirmed?.at ?? 0) >= UPLOAD_POLICY_HEARTBEAT_MS;
-    if (due) await deliver({ mode, playbackActive: alive, userActive: user, leaseMs: UPLOAD_POLICY_LEASE_MS });
+    const due = !wasActive || confirmed?.mode !== mode || Date.now() - (confirmed?.at ?? 0) >= UPLOAD_POLICY_HEARTBEAT_MS;
+    if (due) await deliver({ mode, playbackActive: true, leaseMs: UPLOAD_POLICY_LEASE_MS });
   };
 
   const start = () => {
@@ -114,7 +93,7 @@ export const createUploadPlaybackPolicy = (opts: UploadPlaybackPolicyOptions): U
   const stop = async () => {
     clearInterval(timer ?? undefined);
     timer = null;
-    if (confirmed?.active || confirmed?.user) await deliver({ mode, playbackActive: false, userActive: false, leaseMs: 0 });
+    if (confirmed?.active) await deliver({ mode, playbackActive: false, leaseMs: 0 });
   };
 
   const setMode = (next: UploadsDuringPlayback) => {
@@ -125,12 +104,5 @@ export const createUploadPlaybackPolicy = (opts: UploadPlaybackPolicyOptions): U
     if (timer) void tick();
   };
 
-  const noteUserInput = () => {
-    const wasActive = isUserActive();
-    lastInputAt = Date.now();
-    // Idle → active must reach the runtime before the next tick; while active the heartbeat renews it.
-    if (!wasActive && timer) void tick();
-  };
-
-  return { start, stop, setMode, noteUserInput };
+  return { start, stop, setMode };
 };

@@ -23,11 +23,6 @@
  * (`@space/ffmpeg/playbackGate`) to this gate's effective policy, so there is
  * one lease and one source of truth.
  *
- * `userActive` (#5775) is a second, separate lease with the same length: the
- * user is typing, clicking or scrolling in the app. Uploads ignore it; the
- * runtime hands it to `encodePlaybackGate`, which freezes software transcodes
- * on a host with no hardware encoder while it holds (INGS-LANE-04).
- *
  * The pool owns the effect (AdaptivePool `gate` option); this module owns the
  * decision. Nothing here touches chunk data, so an upload can be neither lost
  * nor corrupted by a mode change: a chunk either has not started (it waits in
@@ -59,15 +54,11 @@ export type UploadPlaybackGateUpdate = {
   /** mpv is playing on this computer right now. Renewed by the desktop while it stays true. */
   playbackActive: boolean;
   leaseMs?: number;
-  /** The user interacted with the app recently. Renewed by the desktop while it stays true; uploads ignore it. */
-  userActive?: boolean;
 };
 
 export type UploadPlaybackGateState = {
   mode: UploadsDuringPlayback;
   playbackActive: boolean;
-  /** The `userActive` lease is alive (see {@link UploadPlaybackGateUpdate.userActive}). */
-  userActive: boolean;
   /** What the pool applies now: `full` unless playback is active (and the lease is alive). */
   effective: UploadsDuringPlayback;
   leaseMs: number;
@@ -83,8 +74,8 @@ export type UploadPlaybackGate = {
   /** Delay a slot waits after a finished chunk before taking the next one. */
   pacingMs: () => number;
   /**
-   * Called whenever the effective policy, `playbackActive` or `userActive` changes (a lease running out included),
-   * so a listener also hears a video starting and ending in `full` mode (the preview catch-up, MPV-PREV-03, starts a
+   * Called whenever the effective policy or `playbackActive` changes (a lease running out included), so a
+   * listener also hears a video starting and ending in `full` mode (the preview catch-up, MPV-PREV-03, starts a
    * pass when the player closes). Returns an unsubscribe.
    */
   subscribe: (listener: () => void) => () => void;
@@ -93,46 +84,37 @@ export type UploadPlaybackGate = {
 export const createUploadPlaybackGate = (): UploadPlaybackGate => {
   let mode: UploadsDuringPlayback = "full";
   let expiresAt: number | null = null;
-  let userExpiresAt: number | null = null;
   let leaseMs = PLAYBACK_LEASE_MS_DEFAULT;
   let timer: NodeJS.Timeout | null = null;
   let lastEffective: UploadsDuringPlayback = "full";
   let lastActive = false;
-  let lastUserActive = false;
   const listeners = new Set<() => void>();
 
   const isActive = () => expiresAt !== null && Date.now() < expiresAt;
-  const isUserActive = () => userExpiresAt !== null && Date.now() < userExpiresAt;
   const effective = (): UploadsDuringPlayback => (isActive() ? mode : "full");
 
   const settle = (reason: string) => {
     const next = effective();
     const active = isActive();
-    const userActive = isUserActive();
-    if (next === lastEffective && active === lastActive && userActive === lastUserActive) return;
+    if (next === lastEffective && active === lastActive) return;
     if (next !== lastEffective) logger.info({ from: lastEffective, to: next, mode, reason }, "[upload-playback] effective upload policy changed");
     if (active !== lastActive) logger.info({ playbackActive: active, mode, reason }, "[upload-playback] playback active changed");
-    if (userActive !== lastUserActive) logger.info({ userActive, mode, reason }, "[upload-playback] user active changed");
     lastEffective = next;
     lastActive = active;
-    lastUserActive = userActive;
     for (const listener of [...listeners]) listener();
   };
 
-  /** One timer, at the earlier of the two lease ends; it re-arms for the later one. */
   const armExpiry = () => {
     clearTimeout(timer ?? undefined);
     timer = null;
-    const ends = [expiresAt, userExpiresAt].filter((end): end is number => end !== null);
-    if (ends.length === 0) return;
+    if (expiresAt === null) return;
     timer = setTimeout(() => {
       timer = null;
-      const now = Date.now();
-      if (expiresAt !== null && now >= expiresAt) expiresAt = null;
-      if (userExpiresAt !== null && now >= userExpiresAt) userExpiresAt = null;
-      armExpiry();
-      settle("lease-expired");
-    }, Math.max(0, Math.min(...ends) - Date.now()) + 1);
+      if (expiresAt !== null && Date.now() >= expiresAt) {
+        expiresAt = null;
+        settle("lease-expired");
+      }
+    }, Math.max(0, expiresAt - Date.now()) + 1);
     // A pending expiry must never keep the runtime alive.
     timer.unref();
   };
@@ -143,14 +125,12 @@ export const createUploadPlaybackGate = (): UploadPlaybackGate => {
       const requested = next.leaseMs ?? PLAYBACK_LEASE_MS_DEFAULT;
       leaseMs = Math.min(PLAYBACK_LEASE_MS_MAX, requested);
       expiresAt = next.playbackActive && leaseMs > 0 ? Date.now() + leaseMs : null;
-      userExpiresAt = next.userActive === true && leaseMs > 0 ? Date.now() + leaseMs : null;
       armExpiry();
-      settle(next.playbackActive ? "playback-active" : next.userActive ? "user-active" : "playback-inactive");
+      settle(next.playbackActive ? "playback-active" : "playback-inactive");
     },
     getState: () => ({
       mode,
       playbackActive: isActive(),
-      userActive: isUserActive(),
       effective: effective(),
       leaseMs,
       expiresAt: isActive() ? expiresAt : null,

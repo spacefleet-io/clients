@@ -60,36 +60,7 @@ export const MobileLibraryCounts = ({ counts }: { counts: readonly MobileLibrary
 
 export type MobileLibrarySegmentOption<T extends string> = { id: T; label: string; icon?: ReactNode; testID?: string };
 
-const SEGMENT_FONT_SIZE = 13;
-/** The switch's border and padding on both sides, and the gap between tabs (`styles.segmented`). */
-const SEGMENTED_CHROME = 2 * 1 + 2 * 3;
-const SEGMENT_GAP = 3;
-/**
- * Smallest size a segment's label shrinks to before it is cut with "…" (PAR-LIB-09): UX-A11Y-05's 11 pt floor. It is a
- * style size, so the phone's text-size setting still scales it.
- */
-export const MOBILE_SEGMENT_MIN_FONT_SIZE = 11;
-
-/**
- * The share of the normal size the switch's labels are drawn at (PAR-LIB-09): 1 when every tab fits the row at its
- * label's width, else what makes the labels fit, never below MOBILE_SEGMENT_MIN_FONT_SIZE. Widths are those drawn at the
- * normal size (with the phone's text size applied): the row's, each tab's and each label's. When the tabs overflow, the
- * row's flex shrinks each one in proportion to its width, so every label shrinks by the same share.
- */
-export const mobileSegmentLabelScale = (rowWidth: number, segmentWidths: readonly number[], labelWidths: readonly number[]): number => {
-  const labels = labelWidths.reduce((a, b) => a + b, 0);
-  if (!(rowWidth > 0) || labels <= 0 || segmentWidths.length !== labelWidths.length) return 1;
-  const fixed = SEGMENTED_CHROME + SEGMENT_GAP * (segmentWidths.length - 1) + segmentWidths.reduce((a, b) => a + b, 0) - labels;
-  const fit = Math.floor(((rowWidth - fixed) / labels) * 100) / 100;
-  return Math.min(1, Math.max(MOBILE_SEGMENT_MIN_FONT_SIZE / SEGMENT_FONT_SIZE, fit));
-};
-
-/**
- * The tab switch: Movies / TV shows, Albums / Artists / Songs / Genres; the picked tab filled in the accent. All tabs stay
- * on one line: each is as wide as its label plus an equal share of the spare room, and when the labels do not fit they
- * are drawn smaller, down to MOBILE_SEGMENT_MIN_FONT_SIZE, before any is cut (PAR-LIB-09). The sizes are measured on a
- * hidden copy of the tabs at the normal size: React Native's shrink-to-fit is ruled out by UX-A11Y-05.
- */
+/** The tab switch: Movies / TV shows, Albums / Artists / Songs; the picked tab filled in the accent. */
 export function MobileLibrarySegmented<T extends string>({
   options,
   value,
@@ -102,26 +73,10 @@ export function MobileLibrarySegmented<T extends string>({
   testID?: string;
 }) {
   const theme = useMobileShellTheme();
-  const [rowWidth, setRowWidth] = useState(0);
-  const [segmentWidths, setSegmentWidths] = useState<Record<string, number>>({});
-  const [labelWidths, setLabelWidths] = useState<Record<string, number>>({});
-  const measured = options.every((o) => segmentWidths[o.id] !== undefined && labelWidths[o.id] !== undefined);
-  const scale = measured
-    ? mobileSegmentLabelScale(
-        rowWidth,
-        options.map((o) => segmentWidths[o.id]!),
-        options.map((o) => labelWidths[o.id]!),
-      )
-    : 1;
-  const widthSetter = (set: typeof setSegmentWidths, id: string) => (e: LayoutChangeEvent) => {
-    const width = e.nativeEvent.layout.width;
-    set((was) => (was[id] === width ? was : { ...was, [id]: width }));
-  };
   return (
     <View
       style={[styles.segmented, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
       accessibilityRole="tablist"
-      onLayout={(e: LayoutChangeEvent) => setRowWidth(e.nativeEvent.layout.width)}
       testID={testID}
     >
       {options.map((option) => {
@@ -138,36 +93,12 @@ export function MobileLibrarySegmented<T extends string>({
             testID={option.testID}
           >
             {option.icon}
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.segmentLabel,
-                { color: on ? theme.accentTextHex : theme.colors.textMuted },
-                scale < 1 && { fontSize: SEGMENT_FONT_SIZE * scale },
-              ]}
-            >
+            <Text numberOfLines={1} style={[styles.segmentLabel, { color: on ? theme.accentTextHex : theme.colors.textMuted }]}>
               {option.label}
             </Text>
           </Pressable>
         );
       })}
-      {/* The tabs at the normal size, unconstrained and unseen: their widths size the labels above. */}
-      <View
-        style={styles.segmentMeasure}
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        testID={`${testID}-measure`}
-      >
-        {options.map((option) => (
-          <View key={option.id} style={styles.segmentMeasured} onLayout={widthSetter(setSegmentWidths, option.id)}>
-            {option.icon}
-            <Text style={styles.segmentLabel} onLayout={widthSetter(setLabelWidths, option.id)}>
-              {option.label}
-            </Text>
-          </View>
-        ))}
-      </View>
     </View>
   );
 }
@@ -220,11 +151,11 @@ export const MobileLibraryRowButton = ({
   );
 };
 
-/** A quiet link in the counts line: "Clear filters", or an app's own action on the filtered list. */
-export const MobileLibraryClearLink = ({ label, onPress, testID = "library-filter-clear" }: { label: string; onPress: () => void; testID?: string }) => {
+/** The quiet link that drops every filter. */
+export const MobileLibraryClearLink = ({ label, onPress }: { label: string; onPress: () => void }) => {
   const theme = useMobileShellTheme();
   return (
-    <Pressable accessibilityRole="button" hitSlop={10} onPress={onPress} testID={testID} style={({ pressed }) => pressed && styles.pressed}>
+    <Pressable accessibilityRole="button" hitSlop={10} onPress={onPress} testID="library-filter-clear" style={({ pressed }) => pressed && styles.pressed}>
       <Text style={[styles.clear, { color: theme.colors.textMuted }]}>{label}</Text>
     </Pressable>
   );
@@ -238,32 +169,24 @@ export type MobileLibraryHeaderLabels = {
   filterActive: (count: number) => string;
 };
 
-/**
- * The header over the library list: one row with the app's switch, Filter (count badge) and Sort; the counts under it.
- * `tools: false` leaves Filter and Sort out, for a view with nothing to filter or sort (Parrot's Genres, PAR-LIB-07).
- * With filters on, `filteredAction` is a link before "Clear filters" (Parrot's "Save as playlist", PAR-PL-07).
- */
+/** The header over the library list: one row with the app's switch, Filter (count badge) and Sort; the counts under it. */
 export const MobileLibraryHeader = ({
   switcher,
   counts,
   filterCount,
   filterDisabled = false,
-  tools = true,
   onOpenFilter,
   onOpenSort,
   onClear,
-  filteredAction,
   labels,
 }: {
   switcher: ReactNode;
   counts: readonly MobileLibraryCount[];
   filterCount: number;
   filterDisabled?: boolean;
-  tools?: boolean;
   onOpenFilter: () => void;
   onOpenSort: () => void;
   onClear: () => void;
-  filteredAction?: { label: string; onPress: () => void; testID: string };
   labels: MobileLibraryHeaderLabels;
 }) => {
   const active = filterCount > 0;
@@ -271,27 +194,22 @@ export const MobileLibraryHeader = ({
     <View style={styles.header} testID="library-header">
       <View style={styles.line}>
         <View style={styles.grow}>{switcher}</View>
-        {tools ? (
-          <>
-            <MobileLibraryRowButton
-              icon={ListFilter}
-              accessibilityLabel={active ? labels.filterActive(filterCount) : labels.filter}
-              count={filterCount}
-              active={active}
-              disabled={filterDisabled}
-              onPress={onOpenFilter}
-              testID="library-filter-button"
-            />
-            <MobileLibraryRowButton icon={ArrowDownUp} accessibilityLabel={labels.sort} onPress={onOpenSort} testID="library-sort-button" />
-          </>
-        ) : null}
+        <MobileLibraryRowButton
+          icon={ListFilter}
+          accessibilityLabel={active ? labels.filterActive(filterCount) : labels.filter}
+          count={filterCount}
+          active={active}
+          disabled={filterDisabled}
+          onPress={onOpenFilter}
+          testID="library-filter-button"
+        />
+        <MobileLibraryRowButton icon={ArrowDownUp} accessibilityLabel={labels.sort} onPress={onOpenSort} testID="library-sort-button" />
       </View>
       <View style={styles.countsLine}>
         <View style={styles.grow}>
           <MobileLibraryCounts counts={counts} />
         </View>
-        {active && tools && filteredAction ? <MobileLibraryClearLink label={filteredAction.label} onPress={filteredAction.onPress} testID={filteredAction.testID} /> : null}
-        {active && tools ? <MobileLibraryClearLink label={labels.clear} onPress={onClear} /> : null}
+        {active ? <MobileLibraryClearLink label={labels.clear} onPress={onClear} /> : null}
       </View>
     </View>
   );
@@ -370,7 +288,7 @@ export const MobileLibrarySheetSection = ({ label, children, testID }: { label: 
   );
 };
 
-type SheetButton = { label: string; onPress: () => void; testID?: string; disabled?: boolean };
+type SheetButton = { label: string; onPress: () => void; testID?: string };
 
 /** The sheet's quiet secondary button (Reset) and its filled primary one (Apply, Done). */
 export const MobileLibrarySheetButtons = ({ secondary, primary }: { secondary?: SheetButton; primary: SheetButton }) => {
@@ -384,11 +302,9 @@ export const MobileLibrarySheetButtons = ({ secondary, primary }: { secondary?: 
       ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityState={primary.disabled ? { disabled: true } : undefined}
-        disabled={primary.disabled}
         onPress={primary.onPress}
         testID={primary.testID}
-        style={({ pressed }) => [styles.sheetButton, styles.sheetPrimary, { backgroundColor: theme.colors.accent }, primary.disabled && styles.disabled, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.sheetButton, styles.sheetPrimary, { backgroundColor: theme.colors.accent }, pressed && styles.pressed]}
       >
         <Text style={[styles.sheetButtonLabel, { color: theme.accentTextHex }]}>{primary.label}</Text>
       </Pressable>
@@ -517,11 +433,8 @@ const styles = StyleSheet.create({
   segmented: { flexDirection: "row", padding: 3, gap: 3, borderRadius: 12, borderWidth: 1 },
   // Each tab starts from its label's width and takes an equal share of what is left (flexBasis auto, not flex: 1's equal
   // thirds): at a large font size a long label ("Albums" at 1.3) gets the room the shorter ones do not need.
-  segment: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", minWidth: 0, height: 34, borderRadius: 9, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 6 },
-  segmentLabel: { flexShrink: 1, fontSize: SEGMENT_FONT_SIZE, fontWeight: "700" },
-  // Off the row's flow, wide enough that no tab is squeezed, and drawn at no height: only its widths are read.
-  segmentMeasure: { position: "absolute", top: 0, left: 0, width: 10_000, height: 0, overflow: "hidden", flexDirection: "row", alignItems: "flex-start" },
-  segmentMeasured: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 6 },
+  segment: { flexGrow: 1, flexShrink: 1, flexBasis: "auto", height: 34, borderRadius: 9, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 6 },
+  segmentLabel: { fontSize: 13, fontWeight: "700" },
   iconButton: { width: 42, height: 42, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   // The badge's number follows the phone's text size uncapped (UX-A11Y-05): no fixed height, and a pill radius so it
   // stays round as it grows.

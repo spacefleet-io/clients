@@ -1,21 +1,17 @@
-// TV Home (PAR-TV-03, draft `1a-home-topbar`): under the top bar, the "Jump back in" card with the last listening
-// session on this TV, as on the phone and desktop (PAR-HOME-01): the song that was playing as the title, its album and
-// artist under it as links the remote can focus (they open the album and the artist pages), its album's cover, Resume
-// at the time the song was left at (or Play, or Pause while it plays), which puts the whole last queue back, and the
-// song's wave with the played part in green. No Shuffle: the card resumes the session, it does not start a new one.
-// Nothing played on this TV yet: "Start listening" with the library's first album. Then the "Recently played" row of
-// album cards, the "Recently added" row (the library's newest albums, right under "Recently played") and the "Your
-// artists" row of round photos, each with "See all". What it picks is `homeJump`, `homeView` and `homeRecentlyAdded`
-// from @space/parrot-core, the same on every surface; "Recently added"'s "See all" opens the albums newest added first.
+// TV Home (PAR-TV-03, draft `1a-home-topbar`): under the top bar, the "Jump back in" card with the album last played on
+// this TV (its cover, title, "artist · year · songs", Resume at the time the song was left at or Play, Shuffle, and the
+// song's wave with the played part in green), then the "Recently played" row of album cards, the "Recently added" row
+// (PAR-HOME-01: the library's newest albums, right under "Recently played", as on the phone and desktop) and the "Your
+// artists" row of round photos, each with "See all". What it picks is `homeView` and `homeRecentlyAdded` from
+// @space/parrot-core, as on the phone and desktop; "Recently added"'s "See all" opens the albums newest added first.
 import React from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { Pause, Play } from "lucide-react-native";
+import { Pause, Play, Shuffle } from "lucide-react-native";
 import { AudioPlayback, showsPause } from "@space/mobile-audio-playback";
 import { MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { TvPillButton } from "@space/mobile-shell/tv/TvPillButton";
-import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
 import { TvBody, TvEyebrow, TvTitle } from "@space/mobile-shell/tv/TvText";
 import { TV_COLOR, TV_SPACE, TV_TYPE } from "@space/mobile-shell/tv/tokens";
 import { tvHomeCardWidth } from "@space/mobile-shell/tv/layout";
@@ -25,24 +21,21 @@ import {
   formatDuration,
   homeAlbumDetail,
   homeAlbumStart,
-  homeJump,
+  homeJumpButton,
   homeRecentlyAdded,
   homeView,
   parrotCoverThumbKey,
-  type HistoryAlbum,
   type ParrotAlbumSort,
 } from "@space/parrot-core";
 import { PARROT_MASCOT } from "../brand";
 import { listAlbums, listArtists, listSongs } from "../lib/library";
 import { nowPlayingOf } from "../lib/nowPlaying";
-import { resumeSavedQueue } from "../lib/resumeQueue";
 import { ParrotArt } from "../screens/art";
-import { useListeningHistory, useSavedQueue } from "../state/history";
+import { useListeningHistory } from "../state/history";
 import { useSession } from "../state/session";
 import { usePlayerState } from "../state/usePlayerState";
 import { useQuery } from "../state/useQuery";
-import { TvCardRow } from "@space/mobile-shell/tv/TvCardRow";
-import { TvAlbumCard, TvArtistCard, TvWave, tvCardHeight } from "./TvMusicParts";
+import { TvAlbumCard, TvArtistCard, TvCardRow, TvWave } from "./TvMusicParts";
 import { useTvPages, useTvPlay } from "./tvPages";
 
 const log = scopeLogger("parrot.tv.home");
@@ -73,7 +66,6 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
     return { albums, artists, songs };
   }, [version]);
   const history = useListeningHistory();
-  const savedQueue = useSavedQueue();
   const { push } = useTvPages();
   const { play, starting } = useTvPlay();
   const player = usePlayerState(1000);
@@ -91,85 +83,33 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
 
   const view = homeView(history, albums, artists, songs);
   const added = homeRecentlyAdded(albums);
-  // The last session: the song playing or paused now, else the last queue saved here, else the history's last album.
-  const jump = homeJump(view, savedQueue, songs, now && player ? { ...now, positionMs: player.positionMs, playing: showsPause(player) } : null);
-  const session = jump?.kind === "session" ? jump : null;
-  const button = session?.button ?? null;
-  const cardAlbum = jump?.kind === "start" ? jump.album : session ? (albums.find((album) => album.id === session.track.albumId) ?? null) : null;
-  const waveTrack = session?.track;
-  const playAlbum = (albumId: string, entry: HistoryAlbum | null) => {
-    const start = homeAlbumStart(songs, albumId, entry, false);
+  const jump = view.jump;
+  const entry = jump?.entry ?? null;
+  const button = jump ? homeJumpButton(jump.album.id, entry, now && player ? { ...now, positionMs: player.positionMs, playing: showsPause(player) } : null) : null;
+  const waveTrack = button?.trackId ? songs.find((song) => song.id === button.trackId) : undefined;
+  const playAlbum = (albumId: string, shuffle: boolean) => {
+    const start = homeAlbumStart(songs, albumId, jump?.album.id === albumId ? entry : null, shuffle);
     if (start.tracks.length === 0) return;
-    log.info("play_album", { albumId, index: start.index, startMs: start.startMs });
+    log.info("play_album", { albumId, index: start.index, startMs: start.startMs, shuffle });
     const album = albums.find((row) => row.id === albumId);
-    void play(start.tracks, start.index, album ? { title: album.title, cover: album } : undefined, { shuffle: false, startPositionMs: start.startMs });
-  };
-  const onPrimary = () => {
-    log.info("jump_press", { kind: jump?.kind ?? null, button: button?.kind ?? null, live: button?.live ?? false, restored: Boolean(session?.restored) });
-    if (button?.live) return void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play());
-    // Resume puts the last queue back (PAR-HOME-01): its songs, its order, the songs before for Previous, its song
-    // where it stopped, shuffle and repeat.
-    if (session?.restored) return void resumeSavedQueue(play, session.restored);
-    if (session) return playAlbum(session.track.albumId, session.entry);
-    if (jump?.kind === "start") playAlbum(jump.album.id, null);
+    void play(start.tracks, start.index, album ? { title: album.title, cover: album } : undefined, { shuffle, startPositionMs: start.startMs });
   };
   const openAlbum = (albumId: string) => push({ kind: "album", albumId });
-  const artistId = session?.track.artistId ?? null;
   const cardWidth = tvHomeCardWidth(scale);
 
   return (
     <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} {...skyScroll}>
       {jump ? (
         <SkyCover style={styles.hero} testID="tv-home-jump">
-          <ParrotArt
-            seed={cardAlbum?.id ?? session?.track.albumId ?? ""}
-            size={HERO_COVER * scale}
-            radius={8 * scale}
-            coverKey={
-              cardAlbum
-                ? parrotCoverThumbKey(cardAlbum)
-                : session
-                  ? parrotCoverThumbKey({ coverObjectKey: session.track.coverObjectKey ?? null, coverThumbObjectKey: session.track.coverThumbObjectKey ?? null })
-                  : null
-            }
-            playing={now !== null && now.trackId === session?.track.id}
-          />
+          <ParrotArt seed={jump.album.id} size={HERO_COVER * scale} radius={8 * scale} coverKey={parrotCoverThumbKey(jump.album)} playing={now?.albumId === jump.album.id} />
           <View style={styles.heroText}>
-            <TvEyebrow>{session ? t("shell.home.jumpBackIn") : t("shell.home.startListening")}</TvEyebrow>
-            <TvTitle size="hero" numberOfLines={1} style={styles.heroTitle} testID="tv-home-jump-title">
-              {session ? session.track.title : jump.kind === "start" ? jump.album.title : ""}
+            <TvEyebrow>{entry ? t("shell.home.jumpBackIn") : t("shell.home.startListening")}</TvEyebrow>
+            <TvTitle size="hero" numberOfLines={1} style={styles.heroTitle}>
+              {jump.album.title}
             </TvTitle>
-            {session ? (
-              <View style={styles.heroLinks} testID="tv-home-jump-detail">
-                <TvFocusable
-                  testID="tv-home-jump-album"
-                  accessibilityRole="link"
-                  disabled={!cardAlbum}
-                  onPress={() => cardAlbum && openAlbum(cardAlbum.id)}
-                  style={styles.heroLink}
-                >
-                  <TvBody muted numberOfLines={1}>
-                    {cardAlbum?.title ?? session.track.albumTitle}
-                  </TvBody>
-                </TvFocusable>
-                <TvBody muted>·</TvBody>
-                <TvFocusable
-                  testID="tv-home-jump-artist"
-                  accessibilityRole={artistId ? "link" : undefined}
-                  disabled={!artistId}
-                  onPress={() => artistId && push({ kind: "artist", artistId, name: session.track.artistName })}
-                  style={styles.heroLink}
-                >
-                  <TvBody muted numberOfLines={1}>
-                    {session.track.artistName || t("shell.library.unknownArtist")}
-                  </TvBody>
-                </TvFocusable>
-              </View>
-            ) : jump.kind === "start" ? (
-              <TvBody muted numberOfLines={1} testID="tv-home-jump-detail">
-                {homeAlbumDetail(jump.album, t("shell.library.unknownArtist"), t("parrot.library.songs", { count: jump.album.trackCount }))}
-              </TvBody>
-            ) : null}
+            <TvBody muted numberOfLines={1} testID="tv-home-jump-detail">
+              {homeAlbumDetail(jump.album, t("shell.library.unknownArtist"), t("parrot.library.songs", { count: jump.album.trackCount }))}
+            </TvBody>
             <View style={styles.heroActions}>
               <TvPillButton
                 testID="tv-home-resume"
@@ -185,13 +125,14 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
                       ? t("shell.home.resume", { time: formatDuration(button.positionMs) })
                       : t("player.controls.play")
                 }
-                onPress={onPrimary}
+                onPress={() => (button?.live ? void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play()) : playAlbum(jump.album.id, false))}
               />
+              <TvPillButton testID="tv-home-shuffle" icon={Shuffle} label={t("shell.home.shuffle")} disabled={starting !== null} onPress={() => playAlbum(jump.album.id, true)} />
             </View>
           </View>
           <TvWave
             style={styles.heroWave}
-            seed={waveTrack?.id ?? cardAlbum?.id ?? ""}
+            seed={waveTrack?.id ?? jump.album.id}
             progress={waveTrack?.durationMs && button ? Math.min(1, button.positionMs / waveTrack.durationMs) : 0}
             height={28}
             bars={72}
@@ -205,9 +146,8 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
         items={view.albums}
         keyOf={(album) => album.id}
         cardWidth={cardWidth}
-        cardHeight={tvCardHeight(cardWidth, scale)}
         gap={TV_SPACE.posterGap}
-        seeAll={{ label: t("shell.home.seeAll"), onPress: () => onSeeAll() }}
+        onSeeAll={() => onSeeAll()}
         renderCard={(album, _index, onFocus) => (
           <TvAlbumCard album={album} width={cardWidth} playing={now?.albumId === album.id ? { animated: now.playing } : null} onOpen={openAlbum} onFocus={onFocus} />
         )}
@@ -220,9 +160,8 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
           items={added}
           keyOf={(album) => album.id}
           cardWidth={cardWidth}
-          cardHeight={tvCardHeight(cardWidth, scale)}
           gap={TV_SPACE.posterGap}
-          seeAll={{ label: t("shell.home.seeAll"), onPress: () => onSeeAll("recent") }}
+          onSeeAll={() => onSeeAll("recent")}
           renderCard={(album, _index, onFocus) => (
             <TvAlbumCard album={album} width={cardWidth} playing={now?.albumId === album.id ? { animated: now.playing } : null} onOpen={openAlbum} onFocus={onFocus} />
           )}
@@ -236,9 +175,8 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
           items={view.artists}
           keyOf={(artist) => artist.id}
           cardWidth={ARTIST_WIDTH * scale}
-          cardHeight={tvCardHeight(ARTIST_WIDTH * scale, scale)}
           gap={ARTIST_GAP}
-          seeAll={{ label: t("shell.home.seeAll"), onPress: () => onSeeAll() }}
+          onSeeAll={() => onSeeAll()}
           renderCard={(artist, _index, onFocus) => (
             <TvArtistCard artist={artist} width={ARTIST_WIDTH * scale} onOpen={(row) => push({ kind: "artist", artistId: row.id, name: row.name })} onFocus={onFocus} />
           )}
@@ -267,9 +205,6 @@ const baseStyles = StyleSheet.create({
     borderColor: TV_COLOR.borderSoft,
   },
   heroText: { flex: 1, gap: 3 },
-  // The album and the artist under the song: each its own remote focus target (PAR-TV-03), like the phone's links.
-  heroLinks: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
-  heroLink: { flexShrink: 1, borderRadius: 6, paddingHorizontal: 4, paddingVertical: 2 },
   heroTitle: { ...TV_TYPE.hero },
   heroActions: { flexDirection: "row", gap: 11, marginTop: 12 },
   heroWave: { width: 230 },

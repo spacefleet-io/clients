@@ -22,14 +22,10 @@
     "./build-config": "./src/buildConfig.ts",
     "./desktop": "./src/desktop.ts",
     "./desktop-main": "./src/desktopMain.ts",
-    "./desktop-main-reports": "./src/desktopMainReports.ts",
     "./desktop-renderer": "./src/desktopRenderer.ts",
     "./react": "./src/react.ts",
     "./desktop-feedback": "./src/desktopFeedback.ts",
     "./metro": "./metro.cjs"
-  },
-  "dependencies": {
-    "@space/shared": "workspace:*"
   },
   "peerDependencies": {
     "@sentry/react-native": "^8.36.0",
@@ -44,10 +40,10 @@
     }
   },
   "devDependencies": {
-    "@sentry/node": "^11.20.0",
+    "@sentry/node": "^11.12.0",
     "@sentry/react-native": "^8.36.0",
-    "@sentry/electron": "^8.5.0",
-    "vitest": "^5.1.2",
+    "@sentry/electron": "^8.4.0",
+    "vitest": "^5.1.0",
     "react": "^19.3.1"
   }
 }

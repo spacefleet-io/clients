@@ -13,7 +13,7 @@
 import { listProfiles } from "@space/shared/api";
 import { mainProfileId } from "@space/shared/profiles";
 import { MediaProxy, resolveGatewayCandidates } from "@space/mobile-media-proxy";
-import { AudioPlayback, type AudioPlaybackState, type AudioQueueInsert, type AudioQueueItem } from "@space/mobile-audio-playback";
+import { AudioPlayback, type AudioQueueInsert, type AudioQueueItem } from "@space/mobile-audio-playback";
 import {
   createParrotCopyPicker,
   parrotEvenVolumeLimits,
@@ -70,7 +70,6 @@ const watchCopies = () => {
   let playingKey: string | null = null;
   let neighbours = "";
   const states = AudioPlayback.onState((state) => {
-    recoverFailedSong(state);
     if (!state.key) return;
     const started = state.key !== playingKey;
     if (started) {
@@ -158,69 +157,6 @@ let queueMixed = false;
 let queueShuffled = false;
 const queueGains = (shuffle: boolean) => parrotQueueGainsDb(queuedTracks, shuffle || queueMixed, getEvenVolume());
 
-// A song the player stops on with an error (ERROR_CODE_IO_BAD_HTTP_STATUS: the proxy's read of a chunk failed) is
-// queued again once, from where it stopped, through a freshly checked proxy (PAR-PLAY-12). The raw code is logged,
-// never shown (UX-COPY-02); a second failure of the same song shows the plain message. A retry that never reached the
-// player (the phone was offline, so the song had no playable file) is given back: the next error the player reports
-// for that song (Play tapped once the network is back) gets it, and the player is never handed a queue in a loop.
-let lastPlay: { token: string; libraryKey: string; albumTitle?: string } | null = null;
-/** Songs (track ids) given their one retry since the queue was last started. */
-const retriedTracks = new Set<string>();
-/** The error already handled (`key:error`): the player repeats its state while it sits on an error. */
-let handledError: string | null = null;
-/** The error (`key:error`) whose one retry is being prepared now. */
-let recovering: string | null = null;
-
-/**
- * Whether the error the player sits on is having its one retry prepared: the screens hold the plain message back
- * until that retry fails, is dropped, or the song fails again (PAR-PLAY-12).
- */
-export const isRecovering = (state: Pick<AudioPlaybackState, "key" | "error"> | null): boolean =>
-  !!state?.error && !!state.key && recovering === `${state.key}:${state.error}`;
-
-const recoverFailedSong = (state: AudioPlaybackState) => {
-  if (!state.error || !state.key) {
-    if (!state.error) handledError = null;
-    return;
-  }
-  const seen = `${state.key}:${state.error}`;
-  if (seen === handledError) return;
-  handledError = seen;
-  const trackId = state.mediaId ?? state.key.split("~")[0];
-  const index = queuedTracks.findIndex((track) => track.id === trackId);
-  const play = lastPlay;
-  const skipped = !play ? "no_queue" : index < 0 ? "not_queued" : retriedTracks.has(trackId) ? "already_retried" : null;
-  console.log(
-    "parrot.playback.error",
-    JSON.stringify({ error: state.error, key: state.key, trackId, positionMs: state.positionMs, retry: skipped ? `skipped:${skipped}` : "once" }),
-  );
-  if (!play || skipped) return;
-  retriedTracks.add(trackId);
-  const positionMs = Math.max(0, state.positionMs ?? 0);
-  const tracks = queuedTracks;
-  const previousKeys = [...openCopies.keys()];
-  recovering = seen;
-  void (async () => {
-    try {
-      const { items, start } = await queueItems({ ...play, tracks, startIndex: index, playsNow: true, gains: queueGains(queueShuffled) });
-      // The queue was replaced (a new play, sign out) while the proxy was checked: that one stands.
-      if (lastPlay !== play || queuedTracks !== tracks) {
-        for (const item of items) if (item.key) openCopies.delete(item.key);
-        return console.log("parrot.playback.recover_dropped", JSON.stringify({ trackId, reason: "queue_replaced" }));
-      }
-      for (const key of previousKeys) openCopies.delete(key);
-      await AudioPlayback.setQueue(items, start, positionMs);
-      await AudioPlayback.setShuffle(queueShuffled).catch(() => undefined);
-      console.log("parrot.playback.recovered", JSON.stringify({ trackId, error: state.error, positionMs, items: items.length }));
-    } catch (error) {
-      retriedTracks.delete(trackId);
-      console.log("parrot.playback.recover_failed", JSON.stringify({ trackId, message: error instanceof Error ? error.message : String(error), retry: "given_back" }));
-    } finally {
-      if (recovering === seen) recovering = null;
-    }
-  })();
-};
-
 /** Applies the setting to the playing queue at once: its gains, and the limiter that Loud needs. */
 const applyEvenVolume = async () => {
   await AudioPlayback.setLimiting(parrotEvenVolumeLimits(getEvenVolume())).catch(() => undefined);
@@ -230,11 +166,10 @@ subscribeEvenVolume(() => void applyEvenVolume());
 
 /**
  * The player items of `tracks` (tracks without a stored file, or not kept while offline, are left out) and where
- * `tracks[startIndex]` landed among them (`itemAt`: each track's item index, -1 for one left out). The started song's
- * large cover is fetched (alongside the proxy start) so the lock-screen card shows it; the other songs carry theirs when
- * it is already kept on the phone. `playsNow`: the song at `startIndex` starts now, so its copy is picked for good.
- * `streamed`: a queued song comes from the account rather than the phone, so it takes one of the profile's streams
- * (ACCT-STREAM-01/03).
+ * `tracks[startIndex]` landed among them. The started song's large cover is fetched (alongside the proxy start) so the
+ * lock-screen card shows it; the other songs carry theirs when it is already kept on the phone. `playsNow`: the song at
+ * `startIndex` starts now, so its copy is picked for good. `streamed`: a queued song comes from the account rather
+ * than the phone, so it takes one of the profile's streams (ACCT-STREAM-01/03).
  */
 const queueItems = async (input: {
   token: string;
@@ -250,7 +185,6 @@ const queueItems = async (input: {
   const startArtwork = coverUri(startCover);
   const mode = await ensureProxy(input.token, input.libraryKey);
   const items: AudioQueueItem[] = [];
-  const itemAt: number[] = input.tracks.map(() => -1);
   let start = 0;
   let streamed = false;
   for (const [index, track] of input.tracks.entries()) {
@@ -267,7 +201,6 @@ const queueItems = async (input: {
           : copyPicker.peek(files, track.durationMs));
     if (!file) continue;
     if (index === input.startIndex) start = items.length;
-    itemAt[index] = items.length;
     if (mode === "online" && !keptFileId) streamed = true;
     // Each queue entry has its own key, so its copy can be settled before it plays without touching the others.
     const key = `${track.id}~${++queueKeyCounter}`;
@@ -291,7 +224,7 @@ const queueItems = async (input: {
     });
   }
   if (items.length === 0) throw new Error("NO_PLAYABLE_FILE");
-  return { items, start, streamed, itemAt };
+  return { items, start, streamed };
 };
 
 /**
@@ -309,16 +242,6 @@ const ensureStream = async (token: string, streamed: boolean, items: AudioQueueI
   throw new Error("STREAM_CANCELLED");
 };
 
-/**
- * A play order over `tracks` (indices into them) moved onto the player items: the songs left out drop out of it.
- * Undefined when there is none or it no longer holds every item once.
- */
-export const itemOrder = (order: readonly number[] | undefined, itemAt: readonly number[], itemCount: number): number[] | undefined => {
-  if (!order) return undefined;
-  const moved = order.map((index) => itemAt[index] ?? -1).filter((index) => index >= 0);
-  return moved.length === itemCount && new Set(moved).size === itemCount ? moved : undefined;
-};
-
 /** Plays `tracks[startIndex]`, then the rest of the list. */
 export const playTracks = async (input: {
   token: string;
@@ -331,32 +254,20 @@ export const playTracks = async (input: {
   startPositionMs?: number;
   /** Plays the list in a random order (Home's "Shuffle"); otherwise in order, shuffle off. */
   shuffle?: boolean;
-  /**
-   * With `shuffle`, the play order to keep (indices into `tracks`), so nothing is drawn: Home's "Resume" of a shuffled
-   * session (PAR-HOME-01). Without it the player draws one.
-   */
-  order?: number[];
 }) => {
   const shuffled = Boolean(input.shuffle);
   const previousKeys = [...openCopies.keys()];
   const gains = parrotQueueGainsDb(input.tracks, shuffled, getEvenVolume());
-  const { items, start, streamed, itemAt } = await queueItems({ ...input, playsNow: true, gains });
+  const { items, start, streamed } = await queueItems({ ...input, playsNow: true, gains });
   await ensureStream(input.token, streamed, items);
   queuedTracks = input.tracks;
   queueMixed = false;
   queueShuffled = shuffled;
-  lastPlay = { token: input.token, libraryKey: input.libraryKey, albumTitle: input.albumTitle };
-  retriedTracks.clear();
-  handledError = null;
   await AudioPlayback.setLimiting(parrotEvenVolumeLimits(getEvenVolume())).catch(() => undefined);
   // The new list replaces the queue: the songs of the old one never play.
   for (const key of previousKeys) openCopies.delete(key);
-  const order = shuffled ? itemOrder(input.order, itemAt, items.length) : undefined;
-  if (input.order) {
-    console.log("parrot.playback.saved_order", JSON.stringify({ asked: input.order.length, items: items.length, start, kept: Boolean(order), shuffle: shuffled }));
-  }
-  const state = await AudioPlayback.setQueue(items, start, input.startPositionMs ?? 0, order);
-  return AudioPlayback.setShuffle(shuffled).catch(() => state);
+  const state = await AudioPlayback.setQueue(items, start, input.startPositionMs ?? 0);
+  return AudioPlayback.setShuffle(Boolean(input.shuffle)).catch(() => state);
 };
 
 /**
@@ -369,15 +280,13 @@ export const queueTracks = async (input: { token: string; libraryKey: string; al
   const fresh = notYetQueued([now.mediaId, ...upNext], input.tracks, (track) => track.id);
   console.log("parrot.queue.add", JSON.stringify({ where: input.where, asked: input.tracks.length, added: fresh.length, playing: now.mediaId, upNext: upNext.length }));
   if (fresh.length === 0) return 0;
-  // A queue with songs added is no longer one album in order: every song plays at its track value. Each added song
-  // keeps its album's title, so a retry (PAR-PLAY-12) names it as this call did.
-  const tracks = [...queuedTracks, ...fresh.map((track) => ({ ...track, albumTitle: track.albumTitle ?? input.albumTitle }))];
+  // A queue with songs added is no longer one album in order: every song plays at its track value.
+  const tracks = [...queuedTracks, ...fresh];
   const gains = parrotQueueGainsDb(tracks, true, getEvenVolume());
   const { items, streamed } = await queueItems({ ...input, tracks: fresh, startIndex: 0, playsNow: false, gains });
   await ensureStream(input.token, streamed, items);
   queuedTracks = tracks;
   queueMixed = true;
-  lastPlay ??= { token: input.token, libraryKey: input.libraryKey };
   await AudioPlayback.addItems(items, input.where);
   await AudioPlayback.setGains(gains).catch(() => undefined);
   return fresh.length;
@@ -403,7 +312,4 @@ export const stopPlayback = async () => {
   profileIdCache = null;
   queuedTracks = [];
   queueShuffled = false;
-  lastPlay = null;
-  retriedTracks.clear();
-  handledError = null;
 };

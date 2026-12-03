@@ -22,7 +22,7 @@
  * cancel cascade's artifact-cleanup is a separate concern (plan §4).
  */
 
-import type { StepHandler } from "@space/runtime-jobs-engine/engineV2";
+import type { StepHandler } from "../../../core/jobs/engineV2";
 import { getBadgerStepDeps, type UploadResult } from "./deps";
 import { armUploadFaultForJob, checkProgressFault } from "../../badger";
 import { discardFormatOutputsIfCancelled } from "./discardOnCancel";
@@ -61,7 +61,7 @@ export const uploadStepHandler: StepHandler = async (ctx) => {
   // Fault-injection (test-only). Arms the upload-fault wrapper before any
   // chunks are pushed; the wrapper sits in front of mediaProcessor's
   // `uploadStorageObject` via `configureMediaIngestRuntime`. Honors
-  // SF_FAULT_HANG_UPLOAD_MS (one per-job hang that holds every piece) and SF_FAULT_FAIL_UPLOAD_AT_CHUNK
+  // SF_FAULT_HANG_UPLOAD_MS (first-chunk hang) and SF_FAULT_FAIL_UPLOAD_AT_CHUNK
   // (synthetic gateway-unreachable). No-op when env unset.
   armUploadFaultForJob();
   const faultState = { ffmpegAborted: false, processExitFired: false };

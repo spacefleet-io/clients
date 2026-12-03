@@ -5,7 +5,6 @@
  * @req PAR-PL-02[parrot]
  * @req PAR-PL-03[parrot]
  * @req PAR-PL-04[parrot]
- * @req PAR-PL-06[parrot]
  * @why A heart or playlist change on the phone shows at once and is only real once the server holds it: the edit
  *   runs on the phone's open copy (the screens are told to read it again before the publish starts), which is sealed
  *   and published as the next snapshot through the shared loop and snapshot steps. When another device published
@@ -16,7 +15,7 @@
  * @covers apps/parrot/mobile/src/lib/saveEdits.ts
  */
 import { describe, expect, it } from "vitest";
-import { parrotPlaylistEditOps, type ParrotPlaylist, type ParrotPlaylistEdit } from "@space/parrot-core";
+import { parrotPlaylistEditOps, type ParrotPlaylistEdit } from "@space/parrot-core";
 import { createParrotOp } from "@space/parrot-library-db-definition";
 import { createPhoneOpsSaver, type PhoneLibraryState, type PhoneSaveDeps } from "../src/lib/saveEdits";
 
@@ -27,9 +26,9 @@ const identity = (bytes: Uint8Array) => bytes;
 /** The phone's open copy is a list of statement batches; the server a version and the puts it took. */
 const harness = (failures: unknown[] = [], { reloadFails = false } = {}) => {
   const server = { version: 5, puts: [] as number[], chunks: 0 };
-  const phone = { baseVersion: 5, schemaVersion: 10, playlists: [] as ParrotPlaylist[], batches: [] as string[][], loads: 0, reloads: 0, restores: 0, published: [] as number[] };
+  const phone = { baseVersion: 5, batches: [] as string[][], loads: 0, reloads: 0, restores: 0, published: [] as number[] };
   const events: string[] = [];
-  const library = (): PhoneLibraryState => ({ baseVersion: phone.baseVersion, schemaVersion: phone.schemaVersion, playlists: phone.playlists, tags: [] });
+  const library = (): PhoneLibraryState => ({ baseVersion: phone.baseVersion, playlists: [] });
   const deps: PhoneSaveDeps = {
     current: async () => library(),
     loadLatest: async () => {
@@ -91,29 +90,6 @@ const like: ParrotPlaylistEdit = { kind: "like", trackId: "t1", liked: true };
 const create: ParrotPlaylistEdit = { kind: "create", id: "pl-road", name: "Road trip", trackIds: ["t1", "t2"] };
 
 describe("saving a phone edit", () => {
-  // @req PAR-PL-06[parrot]
-  it("brings a schema 10 library to schema 12 before the first tag is written, and only then", async () => {
-    const { server, phone, deps } = harness();
-    const saver = createPhoneOpsSaver(deps);
-    await saver.savePlaylistEdits([create]);
-    log("plain edit", { batch: phone.batches[0] });
-    expect(phone.batches[0]!.some((sql) => /CREATE TABLE IF NOT EXISTS tags|user_version/i.test(sql))).toBe(false);
-    phone.playlists = [{ id: "pl-road", name: "Road trip", trackIds: ["t1", "t2"], trackCount: 2, createdAt: 1, updatedAt: 1 }];
-    await saver.savePlaylistEdits([{ kind: "tag", id: "pl-road", tagId: "tag-gym", name: "  Gym  " }]);
-    const batch = phone.batches[1]!;
-    log("tag edit", { batch });
-    const tables = batch.findIndex((sql) => /CREATE TABLE[^(]*\btags\b/i.test(sql));
-    const links = batch.findIndex((sql) => /CREATE TABLE[^(]*\bplaylist_tags\b/i.test(sql));
-    const version = batch.findIndex((sql) => /PRAGMA user_version\s*=\s*12/i.test(sql));
-    const insert = batch.findIndex((sql) => /INSERT[^;]*\btags\b/i.test(sql));
-    expect(tables).toBeGreaterThanOrEqual(0);
-    expect(links).toBeGreaterThanOrEqual(0);
-    expect(version).toBeGreaterThanOrEqual(0);
-    expect(insert).toBeGreaterThan(Math.max(tables, links));
-    expect(server.puts).toEqual([5, 6]);
-    expect(phone.published).toEqual([6, 7]);
-  });
-
   it("runs the edit on the open library and publishes it as the next snapshot", async () => {
     const { server, phone, deps } = harness();
     const version = await createPhoneOpsSaver(deps).savePlaylistEdits([like, create]);
@@ -205,7 +181,7 @@ describe("saving fetched lyrics from the phone", () => {
     const saver = createPhoneOpsSaver(deps);
     const save = saver.save;
     const savePlaylists = (edits: readonly ParrotPlaylistEdit[]) =>
-      save(`${edits.length} playlist edit(s)`, (library) => parrotPlaylistEditOps({ playlists: library.playlists, tags: library.tags }, edits, { now: deps.now(), newId: deps.newId }));
+      save(`${edits.length} playlist edit(s)`, (library) => parrotPlaylistEditOps(library.playlists, edits, { now: deps.now(), newId: deps.newId }));
     let builds = 0;
     const lyrics = createParrotOp(
       "lyrics.set",

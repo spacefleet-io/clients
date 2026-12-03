@@ -8,10 +8,8 @@
 import { useSyncExternalStore } from "react";
 import { measureParrotLoudness, type ParrotLoudness } from "@space/parrot-core";
 import { GAPLESS_MAX_DECODED_MS } from "@space/parrot-core/gapless";
-import type { ParrotDesktopTrack, ParrotLibrary, ParrotMeasuredLoudness } from "../../shared/ipc";
-import { TEMPO_DETECTOR_VERSION } from "@space/tempo";
-import { finishBpmDetector, keepBpmWith, keepMeasuredBpm, measureDecodedBpm, needsBpm, skipBpm, startBpmPass } from "./bpm";
-import { readTempoSection } from "./tempoSection";
+import type { ParrotLibraryTrack } from "@space/parrot-ingest";
+import type { ParrotLibrary, ParrotMeasuredLoudness } from "../../shared/ipc";
 
 /** Measured values wait this long so a batch of songs is kept in one publish. */
 const SAVE_AFTER_MS = 30_000;
@@ -90,89 +88,39 @@ export const useMeasuredLoudness = () =>
     () => version
   );
 
-const needsLoudness = (track: ParrotDesktopTrack) =>
+const needsMeasuring = (track: ParrotLibraryTrack) =>
   !!track.fileId && track.gainDb === null && !measured.has(track.id) && !failed.has(track.id) && (track.durationMs ?? 0) <= GAPLESS_MAX_DECODED_MS;
 
 /**
- * The songs being read and decoded, by file. The library reloads several times while an import publishes, and each
- * reload starts a new pass; a pass that meets a song another pass is already reading waits for that reading, so the
- * song is read and decoded once (PAR-PLAY-03: measured once), not once per reload (Parrot 0.1.89's macOS smoke, run
- * 59738: 4 reads and decodes of its one song under Rosetta 2, its value known 37 s after the first pass started).
+ * Measures, one at a time in the background, every song of the library that has no loudness yet. Returns a stop
+ * function; a later call with the refreshed library carries on where this one stopped.
  */
-const reading = new Map<string, Promise<Decoded>>();
-
-/**
- * The song decoded whole, or, when it is longer than the decoder takes whole (only its tempo is measured then), the
- * section of its middle the tempo is measured from (PAR-FIELD-02).
- */
-const readDecoded = (track: ParrotDesktopTrack, context: OfflineAudioContext): Promise<Decoded> => {
-  const fileId = track.fileId!;
-  const running = reading.get(fileId);
-  if (running) return running;
-  const read = (async (): Promise<Decoded> => {
-    const url = await window.parrot.measureUrl(fileId);
-    if ((track.durationMs ?? 0) > GAPLESS_MAX_DECODED_MS) {
-      const section = await readTempoSection(url, track.durationMs!);
-      console.info(
-        `[bpm] song ${track.id}: ${Math.round(section.getChannelData(0).length / section.sampleRate / 60)} min of its middle (from ${Math.round(section.fromMs / 60_000)} min of ${Math.round(track.durationMs! / 60_000)}) decoded for its tempo`
-      );
-      return section;
-    }
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return context.decodeAudioData(await response.arrayBuffer());
-  })().finally(() => reading.delete(fileId));
-  reading.set(fileId, read);
-  return read;
-};
-
-/**
- * PAR-FIELD-02: the pass also measures each song's tempo from the same decode, so a song is read and decoded once;
- * `detector` is the library's `bpmDetector` (songs measured by an older one are measured again).
- */
-const needsMeasuring = (track: ParrotDesktopTrack, detector: number) => needsLoudness(track) || needsBpm(track, detector);
-
-/**
- * Measures, one at a time in the background, every song of the library that has no loudness or no tempo yet. Returns a
- * stop function; a later call with the refreshed library carries on where this one stopped, reusing a song the stopped
- * pass was still reading.
- */
-export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], detector: number, saved: (library: ParrotLibrary) => void): (() => void) => {
+export const startLoudnessPass = (tracks: readonly ParrotLibraryTrack[], saved: (library: ParrotLibrary) => void): (() => void) => {
   onSaved = saved;
-  keepBpmWith(saved);
-  startBpmPass(tracks, detector);
-  const todo = tracks.filter((track) => needsMeasuring(track, detector));
+  const todo = tracks.filter(needsMeasuring);
   let stopped = false;
-  if (todo.length === 0) {
-    void finishBpmDetector(tracks, detector);
-    return () => undefined;
-  }
-  const alreadyReading = todo.filter((track) => reading.has(track.fileId!)).length;
-  const tempos = todo.filter((track) => needsBpm(track, detector)).length;
-  console.info(
-    `[loudness] measuring ${todo.length} song(s) in the background${tempos > 0 ? ` (${tempos} for their tempo${detector < TEMPO_DETECTOR_VERSION ? `, measured again by detector v${TEMPO_DETECTOR_VERSION}` : ""})` : ""}${alreadyReading > 0 ? `, ${alreadyReading} of them already being read by an earlier pass` : ""}`
-  );
+  if (todo.length === 0) return () => undefined;
+  console.info(`[loudness] measuring ${todo.length} song(s) in the background`);
   void (async () => {
     // One decoder for the pass; decoded audio keeps its channels, resampled to this rate.
     const context = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: 48000 });
     for (const track of todo) {
       if (stopped) return;
-      if (!needsMeasuring(track, detector)) continue;
+      if (!needsMeasuring(track)) continue;
       try {
-        const decoded = await readDecoded(track, context);
-        if (!stopped && needsLoudness(track)) measureDecodedLoudness(track.id, decoded);
-        if (!stopped && needsBpm(track, detector)) await measureDecodedBpm(track.id, decoded);
+        const url = await window.parrot.measureUrl(track.fileId!);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const decoded = await context.decodeAudioData(await response.arrayBuffer());
+        if (!stopped) measureDecodedLoudness(track.id, decoded);
       } catch (error) {
         failed.add(track.id);
-        skipBpm(track.id);
         console.warn(`[loudness] song ${track.id} could not be measured: ${error instanceof Error ? error.message : String(error)}`);
       }
       // Leave the renderer room between songs.
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    if (stopped) return;
-    await Promise.all([save(), keepMeasuredBpm()]);
-    await finishBpmDetector(tracks, detector);
+    if (!stopped) await save();
   })();
   return () => {
     stopped = true;

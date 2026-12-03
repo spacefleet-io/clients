@@ -55,18 +55,15 @@ final class AudioPlaybackModule: RCTEventEmitter {
     return items
   }
 
-  /// `itemsJson`: `[{id, url, mimeType?, title, artist?, album?, artworkUri?, gainDb?, key?}]`. `orderJson`: "" for a
-  /// fresh queue, else a play order as list indices, which turns shuffle on with exactly that order (PAR-HOME-01).
-  @objc(setQueue:startIndex:startPositionMs:orderJson:resolve:reject:)
+  /// `itemsJson`: `[{id, url, mimeType?, title, artist?, album?, artworkUri?, gainDb?, key?}]`.
+  @objc(setQueue:startIndex:startPositionMs:resolve:reject:)
   func setQueue(
-    _ itemsJson: String, startIndex: Double, startPositionMs: Double, orderJson: String,
-    resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock
+    _ itemsJson: String, startIndex: Double, startPositionMs: Double, resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
   ) {
     do {
       let items = try Self.parseItems(itemsJson)
-      let order = orderJson.isEmpty ? nil : (try JSONSerialization.jsonObject(with: Data(orderJson.utf8)) as? [Int])
-      if !orderJson.isEmpty && order == nil { AudioLog.warn("audio.queue.set order_unreadable json=\(orderJson)") }
-      stateAfter(resolve) { $0.setQueue(items, start: Int(startIndex), positionMs: startPositionMs, order: order) }
+      stateAfter(resolve) { $0.setQueue(items, start: Int(startIndex), positionMs: startPositionMs) }
     } catch {
       AudioLog.error("audio.call_failed method=setQueue \(AudioPlayer.describe(error))")
       reject("audio_playback_failed", error.localizedDescription, error)
@@ -121,12 +118,6 @@ final class AudioPlaybackModule: RCTEventEmitter {
   @objc(getUpNext:reject:)
   func getUpNext(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
     onMain(resolve) { $0.upNext() }
-  }
-
-  /// The whole queue for "Jump back in" (PAR-HOME-02): `{ids, order, index}`, as Android's `getQueue`.
-  @objc(getQueue:reject:)
-  func getQueue(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    onMain(resolve) { $0.queueSnapshot() }
   }
 
   /// Clears the queue and gives the sound back (sign out).

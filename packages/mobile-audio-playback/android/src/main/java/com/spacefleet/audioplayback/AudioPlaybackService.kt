@@ -41,8 +41,6 @@ class AudioPlaybackService : MediaSessionService() {
             .build()
             // Songs added with "Play next" or "Add to queue" keep their place with shuffle on (PAR-CARD-01).
             .apply { setShuffleOrder(UpNextShuffleOrder(IntArray(0))) }
-        // Turning shuffle on while a queue plays draws a new order with the playing song first (PAR-PLAY-15).
-        player.addListener(ShuffleRedraw(player))
         val builder = MediaSession.Builder(this, player)
         packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
             builder.setSessionActivity(

@@ -1,10 +1,10 @@
 // The full player in the approved Parrot design (PAR-LOOK-01, PAR-PLAY-05): over the sky with a teal wash, a header
 // ("PLAYING FROM ALBUM" over the album, a "…" opening the song sheet every song row opens, with Go to album and Go to
 // artist in it), the album art, what plays with a
-// heart when the song is liked, its position on the waveform (press and drag to seek, PAR-PLAY-13) with the time played and the time left,
+// heart when the song is liked, its position on the waveform (tap to seek) with the time played and the time left,
 // shuffle / previous / play-pause / next / repeat, a slider tied to the phone's media volume (the one its buttons move),
 // then the output switcher, the lyrics and the queue. The notification and lock screen carry the same transport.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useNavigation } from "@react-navigation/native";
@@ -28,10 +28,10 @@ import {
   Volume2,
 } from "lucide-react-native";
 import { AudioPlayback, showsPause, type AudioPlaybackState } from "@space/mobile-audio-playback";
-import { isRecovering, setPlaybackShuffle } from "../lib/playback";
+import { setPlaybackShuffle } from "../lib/playback";
 import { useMediaVolume, VolumeSlider } from "@space/mobile-media-volume";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { MOBILE_ICON_BUTTON_SIZE, MobileIconButton, SkyCover } from "@space/mobile-shell/components";
+import { SkyCover } from "@space/mobile-shell/components";
 import { MobileBottomSheet, MobileSheetScrollView, useMobileDismissPan } from "@space/mobile-shell/bottom-sheet";
 import { SHEET_CLOSE_MS } from "@space/mobile-shell/bottom-sheet-motion";
 import { formatDuration, nextRepeatMode, parrotCoverThumbKey } from "@space/parrot-core";
@@ -40,8 +40,8 @@ import { usePlaylistEditor } from "../state/playlistEditor";
 import { usePlayerState } from "../state/usePlayerState";
 import { useUpNext } from "../state/useUpNext";
 import { colors, spacing } from "../theme";
-import { ParrotArt, WaveSeek, useWaveSeekScrub } from "./art";
-import { Body, Centered, ErrorText } from "./ui";
+import { ParrotArt, WaveSeek } from "./art";
+import { Body, Centered, ErrorText, IconButton } from "./ui";
 import { PLAYER_TINT, ParrotSky } from "./sky";
 import { PlayerLyrics } from "./PlayerLyrics";
 import type { RootStack } from "./routes";
@@ -103,13 +103,6 @@ export const PlayerScreen = () => {
   const dragDismiss = Platform.OS === "android";
   const headerPan = useMemo(() => makeDismissPan(dragDismiss), [makeDismissPan, dragDismiss]);
   const coverPan = useMemo(() => makeDismissPan(dragDismiss), [makeDismissPan, dragDismiss]);
-  // PAR-PLAY-13: while the wave is held, it and the time under it follow the finger; one seek when it lets go.
-  const durationRef = useRef(0);
-  const seekToFraction = useCallback((fraction: number) => {
-    const duration = durationRef.current;
-    if (duration > 0) void AudioPlayback.seekTo(fraction * duration);
-  }, []);
-  const scrub = useWaveSeekScrub(seekToFraction);
 
   if (!state || !state.mediaId) {
     return (
@@ -122,9 +115,7 @@ export const PlayerScreen = () => {
   }
   const meta = nowPlayingTitles.get(state.mediaId);
   const duration = state.durationMs > 0 ? state.durationMs : 0;
-  durationRef.current = duration;
   const progress = duration > 0 ? Math.min(1, state.positionMs / duration) : 0;
-  const shownMs = duration > 0 ? scrub.shown(progress) * duration : state.positionMs;
   const artSize = Math.min(width - spacing.xl * 2, height * 0.38);
   const repeatLabel = state.repeat === "one" ? t("shell.player.repeatOne") : state.repeat === "all" ? t("shell.player.repeatAll") : t("shell.player.repeatOff");
 
@@ -149,9 +140,7 @@ export const PlayerScreen = () => {
       <View style={[styles.screen, { paddingTop: insets.top + spacing.sm }]}>
         <GestureDetector gesture={headerPan}>
         <View style={styles.header}>
-          <MobileIconButton testID="player-close" label={t("parrot.player.close")} onPress={() => navigation.goBack()}>
-            <ChevronDown size={28} color={colors.text} />
-          </MobileIconButton>
+          <IconButton testID="player-close" icon={ChevronDown} size={28} label={t("parrot.player.close")} onPress={() => navigation.goBack()} />
           <View style={styles.headerText} accessibilityRole="header" accessible accessibilityLabel={`${t("parrot.player.playingFromAlbum")}, ${meta?.album ?? ""}`}>
             <Text style={styles.headerKicker} numberOfLines={1}>
               {t("parrot.player.playingFromAlbum").toUpperCase()}
@@ -160,9 +149,7 @@ export const PlayerScreen = () => {
               {meta?.album || t("parrot.nav.nowPlaying")}
             </Text>
           </View>
-          <MobileIconButton testID="player-menu" label={t("parrot.player.more")} onPress={openMenu}>
-            <Ellipsis size={22} color={colors.text} />
-          </MobileIconButton>
+          <IconButton testID="player-menu" icon={Ellipsis} label={t("parrot.player.more")} onPress={openMenu} />
         </View>
         </GestureDetector>
 
@@ -205,21 +192,21 @@ export const PlayerScreen = () => {
           <WaveSeek
             seed={state.mediaId}
             progress={progress}
-            scrub={scrub}
             accessibilityLabel={t("parrot.player.position")}
-            accessibilityValue={{ min: 0, max: Math.round(duration / 1000), now: Math.round(shownMs / 1000) }}
+            accessibilityValue={{ min: 0, max: Math.round(duration / 1000), now: Math.round(state.positionMs / 1000) }}
             onStep={(direction) => void AudioPlayback.seekTo(state.positionMs + direction * 15_000)}
-            onSeek={seekToFraction}
+            onSeek={(fraction) => {
+              if (duration > 0) void AudioPlayback.seekTo(fraction * duration);
+            }}
           />
           <View style={styles.times}>
-            <Text style={styles.time} testID="player-position">{formatDuration(shownMs)}</Text>
+            <Text style={styles.time}>{formatDuration(state.positionMs)}</Text>
             <Text style={styles.time} testID="player-remaining">
-              {remainingLabel(shownMs, duration)}
+              {remainingLabel(state.positionMs, duration)}
             </Text>
           </View>
         </View>
-        {/* The raw player code (ERROR_CODE_IO_BAD_HTTP_STATUS…) goes to the log only, never the screen (PAR-PLAY-12, UX-COPY-02). */}
-        {state.error && !isRecovering(state) ? <ErrorText>{t("parrot.player.error")}</ErrorText> : null}
+        {state.error ? <ErrorText>{t("parrot.player.error", { error: state.error })}</ErrorText> : null}
 
         <View style={styles.controls}>
           <Control label={t("shell.player.shuffle")} active={state.shuffle} onPress={() => void setPlaybackShuffle(!state.shuffle)}>
@@ -256,9 +243,7 @@ export const PlayerScreen = () => {
 
         <View style={styles.bottom}>
           {canCast ? (
-            <MobileIconButton testID="player-cast" label={t("parrot.player.output")} onPress={() => void AudioPlayback.showOutputSwitcher()}>
-              <Cast size={22} color={colors.textMuted} />
-            </MobileIconButton>
+            <IconButton testID="player-cast" icon={Cast} color={colors.textMuted} label={t("parrot.player.output")} onPress={() => void AudioPlayback.showOutputSwitcher()} />
           ) : (
             <View style={styles.bottomSpacer} />
           )}
@@ -266,9 +251,7 @@ export const PlayerScreen = () => {
             <Mic size={18} color={colors.textMuted} />
             <Text style={styles.lyricsText}>{t("shell.player.lyrics")}</Text>
           </Pressable>
-          <MobileIconButton testID="player-queue" label={t("shell.player.queue")} onPress={() => setSheet("queue")}>
-            <ListMusic size={22} color={colors.textMuted} />
-          </MobileIconButton>
+          <IconButton testID="player-queue" icon={ListMusic} color={colors.textMuted} label={t("shell.player.queue")} onPress={() => setSheet("queue")} />
         </View>
       </View>
       <PlayerSheet
@@ -316,12 +299,7 @@ const PlayerSheet = ({
     >
       {kind === "lyrics" ? (
         state.mediaId ? (
-          <PlayerLyrics
-            trackId={state.mediaId}
-            title={nowPlayingTitles.get(state.mediaId)?.title ?? t("parrot.player.unknownSong")}
-            positionMs={state.positionMs}
-            playing={showsPause(state)}
-          />
+          <PlayerLyrics trackId={state.mediaId} positionMs={state.positionMs} />
         ) : (
           <Text style={styles.sheetTitle}>{t("shell.nowPlaying.noLyricsTitle")}</Text>
         )
@@ -376,7 +354,7 @@ const styles = StyleSheet.create({
   control: { width: 52, height: 52, alignItems: "center", justifyContent: "center" },
   bigControl: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
   bottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginHorizontal: -spacing.md },
-  bottomSpacer: { width: MOBILE_ICON_BUTTON_SIZE },
+  bottomSpacer: { width: 44 },
   lyrics: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: spacing.md },
   lyricsText: { color: colors.textMuted, fontSize: 14, fontWeight: "600" },
   sheet: { backgroundColor: colors.surfaceRaised, paddingHorizontal: spacing.xl, paddingBottom: spacing.xl, gap: spacing.md },

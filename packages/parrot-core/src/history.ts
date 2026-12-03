@@ -96,27 +96,9 @@ export const recentAlbums = <A extends { id: string }>(history: ListeningHistory
   });
 };
 
-/** The default locale order, from one collator made once: `localeCompare` builds one per call on the phone (PAR-PERF-01). */
-const byName = new Intl.Collator().compare;
-
-/**
- * The library's artists, the ones played most on this device first, then by name. With a `limit`, only that many
- * first ones: one pass that keeps the best so far, about one compare per artist instead of a whole sort (PAR-PERF-01).
- */
-export const artistsByPlays = <A extends { id: string; name: string }>(history: ListeningHistory, artists: readonly A[], limit = Infinity): A[] => {
-  const order = (a: A, b: A) => (history.artistPlays[b.id] ?? 0) - (history.artistPlays[a.id] ?? 0) || byName(a.name, b.name);
-  if (limit >= artists.length) return [...artists].sort(order);
-  const top: A[] = [];
-  if (limit <= 0) return top;
-  for (const artist of artists) {
-    if (top.length === limit && order(artist, top[limit - 1]!) >= 0) continue;
-    let at = top.length;
-    while (at > 0 && order(artist, top[at - 1]!) < 0) at -= 1;
-    top.splice(at, 0, artist);
-    if (top.length > limit) top.pop();
-  }
-  return top;
-};
+/** The library's artists, the ones played most on this device first, then by name. */
+export const artistsByPlays = <A extends { id: string; name: string }>(history: ListeningHistory, artists: readonly A[]): A[] =>
+  [...artists].sort((a, b) => (history.artistPlays[b.id] ?? 0) - (history.artistPlays[a.id] ?? 0) || a.name.localeCompare(b.name));
 
 /** How many albums and artists a Home row shows before "See all". */
 export const HOME_ROW_LIMIT = 12;
@@ -151,7 +133,7 @@ export const homeView = <A extends { id: string }, R extends { id: string; name:
     jumpTrack: entry ? tracks.find((track) => track.id === entry.trackId) : undefined,
     played: recent.length > 0,
     albums: (recent.length > 0 ? recent.map((row) => row.album) : albums).slice(0, limit),
-    artists: artistsByPlays(history, artists, limit),
+    artists: artistsByPlays(history, artists).slice(0, limit),
   };
 };
 

@@ -2,31 +2,14 @@
 // is marked (green title, equaliser for its number) and the cover is ringed while the album plays (PAR-LOOK-01). Under
 // the title sit the design's Play, Shuffle, heart and "…" (PAR-LOOK-05): the "…" holds the album card's actions
 // (the shared `parrotCardActionList` of @space/parrot-core, PAR-CARD-01) without Play and Shuffle, Edit metadata among
-// them (PAR-META-16/17), then Sort (PAR-LIB-08), Save offline (PAR-OFFL-01) and last Delete (PAR-LIB-03). The album's
-// songs the user does not have sit greyed between them, never played (PAR-LIB-05). The Sort sheet offers the album's
-// track order first, then the Songs tab's sorts; the pick is not remembered, the missing songs show only in track order,
-// and Play, Shuffle, the queue actions and a tap follow the order shown (PAR-LIB-08).
-import React, { useState } from "react";
+// them (PAR-META-16/17), then Save offline (PAR-OFFL-01) and last Delete (PAR-LIB-03). The album's songs the
+// user does not have sit greyed between them, never played (PAR-LIB-05).
+import React from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import {
-  ArrowDownToLine,
-  ArrowUpDown,
-  CircleCheck,
-  Disc3,
-  Ellipsis,
-  Heart,
-  ListEnd,
-  ListPlus,
-  ListStart,
-  MicVocal,
-  Pencil,
-  Play,
-  Shuffle,
-  Trash2,
-} from "lucide-react-native";
+import { ArrowDownToLine, CircleCheck, Disc3, Ellipsis, Heart, ListEnd, ListPlus, ListStart, MicVocal, Pencil, Play, Shuffle, Trash2 } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import {
@@ -36,7 +19,6 @@ import {
   parrotCoverThumbKey,
   type ParrotCardActionId,
   type ParrotCardPlayer,
-  type ParrotSmartPlaylistSort,
   type TrackRow,
 } from "@space/parrot-core";
 import { useQuery } from "../state/useQuery";
@@ -45,19 +27,16 @@ import { useNowPlaying } from "../state/usePlayerState";
 import { usePlaylistEditor, type SheetAction } from "../state/playlistEditor";
 import { ParrotArt } from "./art";
 import { PlayingBadge } from "./equalizer";
-import { MissingSongRow, SongListRow, songKeptMark, songRowLinks } from "./SongListRow";
+import { MissingSongRow, SongListRow } from "./SongListRow";
 import { KeptLine, useKept, useOfflineReach } from "./kept";
 import { albumHeader, listAlbumTracklist, listAlbumTracks } from "../lib/library";
 import { useManage } from "../state/manage";
 import { useSession } from "../state/session";
 import { colors, spacing } from "../theme";
-import { MobileIconButton } from "@space/mobile-shell/components";
-import { Body, ErrorText, Title } from "./ui";
+import { Body, ErrorText, IconButton, Title } from "./ui";
 import { PageBackButton, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
 import { ParrotSky } from "./sky";
-import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
-import { LONG_LIST_WINDOW } from "./listLayout";
 
 const COVER = 220;
 
@@ -94,13 +73,9 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
   const editor = usePlaylistEditor();
   const kept = useKept();
   const reach = useOfflineReach();
-  // PAR-LIB-08: the songs in the order picked in the Sort sheet (track order until then). Play, shuffle, the heart and
-  // the queue use `songs` only; the missing rows are for reading and show only in track order.
-  const [sorted, setSorted] = useState<ParrotSmartPlaylistSort | null>(null);
-  const [sorting, setSorting] = useState(false);
-  const pageSort = usePageSongSort(sorted, sorting || sorted !== null);
-  const songs = pageSort.sort(tracks.data ?? [], (track) => track.id, (track) => ({ ...track, albumTitle: title }));
-  const rows = pageSort.order ? songs.map((track, index) => ({ kind: "owned" as const, track, index })) : albumPageRows(songs, tracklist.data);
+  const songs = tracks.data ?? [];
+  // Play, shuffle, the heart and the queue use `songs` only; the missing rows are for reading.
+  const rows = albumPageRows(songs, tracklist.data);
   const songIds = songs.map((track) => track.id);
   const allLiked = editor.allLiked(songIds);
   const albumInfo = { title, cover };
@@ -125,7 +100,6 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
       title,
       [
         ...shared.map((action) => ({ id: action.id, label: action.label, icon: ACTION_ICONS[action.id], onSelect: action.onSelect, testID: `album-menu-${action.id}` })),
-        { id: "sort", label: t("shell.library.sort"), icon: ArrowUpDown, onSelect: () => setSorting(true), testID: "album-menu-sort" },
         {
           id: "keep",
           label: keptNow ? t("parrot.kept.remove") : t("parrot.kept.keep"),
@@ -151,9 +125,6 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
     <FlatList
       contentContainerStyle={{ padding: spacing.lg, paddingTop: top, gap: spacing.xs }}
       data={rows}
-      // The long lists' drawing limits (PAR-PERF-01). Rows here differ in height (a song by the album's artist takes one
-      // line, a missing song its own look) and albums are short, so the rows keep their own heights.
-      {...LONG_LIST_WINDOW}
       keyExtractor={(row) => (row.kind === "owned" ? row.track.id : `missing:${row.listed.disc}:${row.listed.number}`)}
       ListHeaderComponent={
         <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
@@ -187,19 +158,15 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
             >
               <Play size={26} color={colors.accentText} fill={colors.accentText} />
             </Pressable>
-            <MobileIconButton testID="album-shuffle" label={t("shell.card.shuffle")} onPress={() => songs.length > 0 && player.shuffle(songs)}>
-              <Shuffle size={22} color={colors.text} />
-            </MobileIconButton>
-            <MobileIconButton
+            <IconButton testID="album-shuffle" icon={Shuffle} label={t("shell.card.shuffle")} onPress={() => songs.length > 0 && player.shuffle(songs)} />
+            <IconButton
               testID="album-like"
+              icon={AlbumHeart(allLiked)}
+              color={allLiked ? colors.accent : colors.text}
               label={allLiked ? t("shell.playlists.unlike") : t("shell.playlists.like")}
               onPress={() => songs.length > 0 && editor.toggleLikeAll(songIds)}
-            >
-              <AlbumHeart on={allLiked} />
-            </MobileIconButton>
-            <MobileIconButton testID="album-more" label={t("shell.card.more")} onPress={openMenu}>
-              <Ellipsis size={22} color={colors.text} />
-            </MobileIconButton>
+            />
+            <IconButton testID="album-more" icon={Ellipsis} label={t("shell.card.more")} onPress={openMenu} />
           </View>
           {error ? <ErrorText>{error}</ErrorText> : null}
           {tracks.error ? <ErrorText>{tracks.error}</ErrorText> : null}
@@ -231,36 +198,22 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
             starting={starting === item.id}
             disabled={starting !== null}
             unavailable={reach ? !reach.song(item.id) : false}
-            accessibilityLabel={t(now?.trackId === item.id && now.playing ? "parrot.album.pause" : "parrot.album.play", { title: item.title })}
+            accessibilityLabel={t("parrot.album.play", { title: item.title })}
             onPress={() => void play(songs, index, { title, cover })}
-            onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, {
-                onPlayNext: () => queue([item], "next", albumInfo),
-                onAddToQueue: () => queue([item], "end", albumInfo),
-                ...songRowLinks(item, navigation, "album"),
-              })}
-            moreLabel={t("shell.song.more", { title: item.title })}
-            kept={songKeptMark(kept, item.id, t)}
+            onMore={() => editor.openSong({ id: item.id, title: item.title }, undefined, { onAddToQueue: () => queue([item], "end", albumInfo) })}
+            moreLabel={`${t("parrot.player.more")}, ${item.title}`}
           />
         );
       })}
     />
     <PageBackButton onPress={() => navigation.goBack()} />
-    <SongSortSheet
-      visible={sorting}
-      onClose={() => setSorting(false)}
-      testID="album-sort"
-      own={{ id: "own", label: t("shell.library.sortTrackOrder") }}
-      sorted={sorted}
-      onSort={setSorted}
-      songFields={pageSort.songFields}
-    />
     </ParrotSky>
   );
 };
 
 /** The album's heart: filled green when every song is liked (PAR-PL-04). */
-const AlbumHeart = ({ on }: { on: boolean }) =>
-  on ? <Heart size={22} color={colors.accent} fill={colors.accent} /> : <Heart size={22} color={colors.text} />;
+const FilledHeart = ({ size, color }: { size?: number; color?: string }) => <Heart size={size} color={color} fill={color} />;
+const AlbumHeart = (on: boolean): SheetAction["icon"] => (on ? FilledHeart : Heart);
 
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.sm },

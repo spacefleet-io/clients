@@ -16,7 +16,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createParrotChunkReads, type ParrotChunkRef } from "@space/parrot-core";
 import type { ParrotLibraryFile, ParrotLibraryTrack } from "@space/parrot-ingest";
 import { startParrotPlaybackServer, type ParrotPlaybackServer } from "../src/main/playbackServer";
-import { TEMPO_DETECTOR_VERSION } from "@space/tempo";
 import { startLoudnessPass } from "../src/renderer/src/loudness";
 
 const ID = "[PARROT-DESKTOP-LOUDNESS-READS-001]";
@@ -131,7 +130,7 @@ describe("the loudness pass reads songs beside the player, not through it", () =
       };
     };
     const track = { id: "t1", fileId: file.id, gainDb: null, durationMs: 3000 } as unknown as ParrotLibraryTrack;
-    startLoudnessPass([track], TEMPO_DETECTOR_VERSION, (library) => onSaved(library));
+    startLoudnessPass([track], (library) => onSaved(library));
     const library = await saved;
     log("pass", { playbackAsked, measureAsked, played, read, decodedBytes, library });
     expect(measureAsked).toEqual([file.id]);

@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { countSetBits, createWindowsProcessControl, highestSetBits, NO_FFI_MESSAGE } from "../src/processControl";
+import { countSetBits, createWindowsProcessControl, highestSetBit, NO_FFI_MESSAGE } from "../src/processControl";
 import type { Win32Api } from "../src/win32api";
 
 describe("affinity mask helpers", () => {
-  it("highestSetBits / countSetBits", () => {
-    expect(highestSetBits(0n, 1)).toBe(0n);
-    expect(highestSetBits(1n, 1)).toBe(1n);
-    expect(highestSetBits(0b1111n, 1)).toBe(0b1000n);
-    expect(highestSetBits(0b1111n, 3)).toBe(0b1110n);
-    expect(highestSetBits(0b10110n, 2)).toBe(0b10100n);
-    expect(highestSetBits(0b0110n, 9)).toBe(0b0110n);
-    expect(highestSetBits(1n << 63n, 1)).toBe(1n << 63n);
+  it("highestSetBit / countSetBits", () => {
+    expect(highestSetBit(0n)).toBeNull();
+    expect(highestSetBit(1n)).toBe(0);
+    expect(highestSetBit(0b1111n)).toBe(3);
+    expect(highestSetBit(1n << 63n)).toBe(63);
     expect(countSetBits(0n)).toBe(0);
     expect(countSetBits(0b1011n)).toBe(3);
     expect(countSetBits((1n << 64n) - 1n)).toBe(64);

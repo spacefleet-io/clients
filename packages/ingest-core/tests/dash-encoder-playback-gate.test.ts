@@ -6,8 +6,6 @@
  * `@space/ffmpeg`; a spawn only takes part when the caller opts in with
  * `playbackGated: true`. These tests pin that every DASH transcode (CPU and
  * hardware encoder, streaming and file input) opts in, and that probes do not.
- * #5775: the CPU transcode is flagged `softwareEncode` and the encoder probe
- * tells the gate whether the host is software-only (INGS-LANE-04).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { promises as fs, mkdtempSync, rmSync } from "node:fs";
@@ -61,22 +59,16 @@ describe("@bugfix @regression-proof DASH transcodes opt in to the playback gate 
         ? { stdout: encodersStdout, stderr: "", code: 0 }
         : { stdout: "", stderr: "", code: 0 }
     );
-    const spawns: Array<{ codec: string | undefined; playbackGated: unknown; softwareEncode: unknown }> = [];
-    createFfmpegTaskMock.mockImplementation(
-      (args: string[], options?: { playbackGated?: boolean; softwareEncode?: boolean }) => {
-        const mpdPath = args.find((value) => value.endsWith(".mpd")) ?? args[args.length - 1];
-        const codecIdx = args.indexOf("-c:v");
-        spawns.push({
-          codec: codecIdx >= 0 ? args[codecIdx + 1] : undefined,
-          playbackGated: options?.playbackGated,
-          softwareEncode: options?.softwareEncode,
-        });
-        return {
-          promise: writeDashOutput(mpdPath).then(() => ({ stdout: "", stderr: "", code: 0 })),
-          cancel: vi.fn(),
-        };
-      }
-    );
+    const spawns: Array<{ codec: string | undefined; playbackGated: unknown }> = [];
+    createFfmpegTaskMock.mockImplementation((args: string[], options?: { playbackGated?: boolean }) => {
+      const mpdPath = args.find((value) => value.endsWith(".mpd")) ?? args[args.length - 1];
+      const codecIdx = args.indexOf("-c:v");
+      spawns.push({ codec: codecIdx >= 0 ? args[codecIdx + 1] : undefined, playbackGated: options?.playbackGated });
+      return {
+        promise: writeDashOutput(mpdPath).then(() => ({ stdout: "", stderr: "", code: 0 })),
+        cancel: vi.fn(),
+      };
+    });
     const { configureMediaIngestRuntime, produceMediaOutputs } = await import("../src/mediaProcessor");
     configureMediaIngestRuntime({
       resolveJobDir: (userId, jobId) => join(root, "jobs", userId, jobId),
@@ -99,10 +91,7 @@ describe("@bugfix @regression-proof DASH transcodes opt in to the playback gate 
       includeChapters: false,
     });
     console.info(`[${SUITE}:${gpuVendor}] spawns=${JSON.stringify(spawns)}`);
-    // Dynamic like `mediaProcessor` above: vi.resetModules() gives each test a fresh registry, and the gate
-    // singleton must be the instance that fresh mediaProcessor reported to.
-    const { encodePlaybackGate } = await import("@space/ffmpeg/playbackGate");
-    return { spawns, hostSoftwareOnly: encodePlaybackGate.snapshot().hostSoftwareOnly };
+    return spawns;
   };
 
   beforeEach(() => {
@@ -118,15 +107,13 @@ describe("@bugfix @regression-proof DASH transcodes opt in to the playback gate 
     vi.resetModules();
   });
 
-  it("the CPU (libx264) transcode is playback-gated, flagged software, and the host is reported software-only", async () => {
-    const { spawns, hostSoftwareOnly } = await runTranscode("libx264", "none");
-    expect(spawns).toEqual([{ codec: "libx264", playbackGated: true, softwareEncode: true }]);
-    expect(hostSoftwareOnly).toBe(true);
+  it("the CPU (libx264) transcode is playback-gated", async () => {
+    const spawns = await runTranscode("libx264", "none");
+    expect(spawns).toEqual([{ codec: "libx264", playbackGated: true }]);
   });
 
-  it("a hardware (VAAPI) transcode is playback-gated too, not software, on a hardware host", async () => {
-    const { spawns, hostSoftwareOnly } = await runTranscode("h264_vaapi", "amd");
-    expect(spawns).toEqual([{ codec: "h264_vaapi", playbackGated: true, softwareEncode: false }]);
-    expect(hostSoftwareOnly).toBe(false);
+  it("a hardware (VAAPI) transcode is playback-gated too", async () => {
+    const spawns = await runTranscode("h264_vaapi", "amd");
+    expect(spawns).toEqual([{ codec: "h264_vaapi", playbackGated: true }]);
   });
 });

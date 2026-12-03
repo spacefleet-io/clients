@@ -240,21 +240,16 @@ export function SearchPalette({ open, onOpenChange, items, labels, onSelect, ren
   );
 }
 
-/**
- * Opens the palette on Ctrl+K (Cmd+K on macOS) anywhere in the window; with `find`, Ctrl+F / Cmd+F too, taken from
- * the browser's own find-in-page (UX-SEARCH-03, Parrot).
- */
-export function useSearchPaletteShortcut(onOpen: () => void, enabled = true, options: { find?: boolean } = {}) {
-  const find = options.find ?? false;
+/** Opens the palette on Ctrl+K (Cmd+K on macOS) anywhere in the window. */
+export function useSearchPaletteShortcut(onOpen: () => void, enabled = true) {
   React.useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
-      if (!(key === "k" || (find && key === "f")) || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+      if (event.key.toLowerCase() !== "k" || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       onOpen();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onOpen, enabled, find]);
+  }, [onOpen, enabled]);
 }

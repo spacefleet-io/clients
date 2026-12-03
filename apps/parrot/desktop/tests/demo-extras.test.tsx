@@ -75,7 +75,6 @@ const library: ParrotLibrary = {
     track("t-s", "Alone", "alb-s", "Solo", "art-2", "Lone Star"),
   ],
   playlists: [{ id: "liked-songs", name: "", createdAt: 1, updatedAt: 1, trackIds: [], trackCount: 0 }],
-  tags: [],
 };
 
 describe("Parrot desktop: the demo's sort button, album menu and Also by row", () => {

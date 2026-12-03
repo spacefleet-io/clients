@@ -18,6 +18,6 @@
   },
   "devDependencies": {
     "@space/media-deps": "workspace:*",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.0"
   }
 }

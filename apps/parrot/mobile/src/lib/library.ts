@@ -20,7 +20,7 @@ import { publishLibrarySnapshotWith, type LibrarySnapshotPublishDeps } from "@sp
 import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
 import { createPhoneOpsSaver, type PhoneLibraryState } from "./saveEdits";
 import { phoneCoverCopies } from "./coverCopies";
-import { appSqliteDb } from "@space/mobile-shell/app-data";
+import { sqliteDb } from "./dbPath";
 import * as sdk from "@space/sdk";
 import { API_BASE_URL } from "../config";
 import { SPACE_APP_HEADER } from "@space/shared/appScope";
@@ -29,23 +29,7 @@ import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicCoverSize, Mu
 import type { MetadataClient } from "@space/metadata-client";
 import {
   buildParrotPlaylists,
-  decodeParrotPlaylistFilters,
-  isSmartPlaylist,
-  parrotSmartPlaylistSongs,
-  PARROT_LIKED_PLAYLIST_ID,
-  PLAYLIST_FILTER_TABLES_SQL,
-  PLAYLIST_FILTERS_SQL,
-  withParrotLikedPlaylist,
-  withParrotSmartPlaylistSongs,
-  withParrotSongFields,
-  type ParrotLibraryFilters,
-  type ParrotPlaylistFiltersRow,
-  type ParrotSmartPlaylistSort,
-  type ParrotSongMatchContext,
-  queryParrotSongFieldLibrary,
-  type ParrotSongFieldLibrary,
   parrotAlbumEditValues,
-  parrotArtistEditValues,
   parrotTrackEditValues,
   planParrotDelete,
   saveParrotEdit,
@@ -77,11 +61,6 @@ import {
   PLAYLIST_TRACKS_SQL,
   PLAYLISTS_SQL,
   toParrotLyrics,
-  parrotLyricsOpsToKeep,
-  PARROT_LYRICS_KEEP_SQL,
-  planParrotOwnLyrics,
-  planParrotRemoveOwnLyrics,
-  type ParrotOwnLyrics,
   TRACK_LYRICS_SQL,
   type ParrotCanSpend,
   type ParrotLyrics,
@@ -90,16 +69,8 @@ import {
   type ParrotPlaylistEdit,
   type ParrotPlaylistRow,
   type ParrotPlaylistTrackRow,
-  buildParrotTags,
-  PLAYLIST_TAGS_SQL,
-  TAG_TABLES_SQL,
-  TAGS_SQL,
-  type ParrotPlaylistTagRow,
-  type ParrotTag,
-  type ParrotTagRow,
 } from "@space/parrot-core";
-import { isLikedPlaylist, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
-import { phoneGenreIndex } from "./genreIndex";
+import { phonePlaylists, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
 import {
   ALBUM_COVERS_SQL,
   ALBUM_TRACKS_SQL,
@@ -133,7 +104,7 @@ SQLite.enablePromise(true);
 const DB_NAME = "parrot.library.sqlite";
 /** Where the SQLite plugin keeps a database on this device (Android `databases/`, iPhone `Library/LocalDatabase`, Apple TV Caches). */
 const deviceDb = (name: string) =>
-  appSqliteDb(Platform.OS, Platform.isTV, { document: RNFS.DocumentDirectoryPath, library: RNFS.LibraryDirectoryPath, caches: RNFS.CachesDirectoryPath }, name, "localDatabase");
+  sqliteDb(Platform.OS, Platform.isTV, { document: RNFS.DocumentDirectoryPath, library: RNFS.LibraryDirectoryPath, caches: RNFS.CachesDirectoryPath }, name);
 const dbPath = () => deviceDb(DB_NAME).path;
 const openLibraryFile = () => SQLite.openDatabase({ name: DB_NAME, location: deviceDb(DB_NAME).location });
 
@@ -350,49 +321,22 @@ export const readArtistPicture = async (
   return { pictureObjectKey: row.pictureObjectKey, pictureThumbObjectKey: row.pictureThumbObjectKey, credit: parrotArtistPictureCredit(row) };
 };
 
-/** The artist's name as the open library has it now; `null` when it is not there (deleted, or not open yet). An open
- * artist page shows a rename saved on another device (PAR-SYNC-01) instead of the name it was opened with. */
-export const readArtistName = async (artistId: string): Promise<string | null> =>
-  (await query<{ name: string }>(`SELECT name FROM artists WHERE id = ?`, [artistId]))[0]?.name ?? null;
-
 export const listArtistAlbums = async (artistId: string): Promise<AlbumWithCover[]> =>
   withCoverKeys(await query<AlbumRow>(ARTIST_ALBUMS_SQL, [artistId]), (album) => album.id);
 
 /** Every song with its album's cover keys (PAR-META-04). */
 export const listSongs = async (): Promise<Array<WithCoverKeys<SongRow>>> => withCoverKeys(await query<SongRow>(SONGS_SQL), (song) => song.albumId);
 
-/** The user's own fields and every song's tempo and values (PAR-FIELD-01, PAR-FIELD-02); none below schema 13. */
-export const listSongFields = (): Promise<ParrotSongFieldLibrary> => queryParrotSongFieldLibrary(query);
-
-/** The stored filters of the playlists that keep themselves up to date (PAR-PL-07); none below schema 14. */
-const playlistFilterRows = async (): Promise<ParrotPlaylistFiltersRow[]> =>
-  (await query<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL)).length === 0 ? [] : query<ParrotPlaylistFiltersRow>(PLAYLIST_FILTERS_SQL);
-
-/** Every song with its fields, and what matching them against filters reads besides (PAR-PL-07). */
-const songsToMatch = async (likedSongIds: ReadonlySet<string>) => {
-  const [songs, fields] = await Promise.all([listSongs(), listSongFields()]);
-  const context: ParrotSongMatchContext = { likedSongIds, genreIndex: phoneGenreIndex(), songFields: fields.defs };
-  return { songs: withParrotSongFields(songs, fields), context };
-};
-
-/**
- * The library's playlists, "Liked songs" first (empty when the library predates playlists). A playlist that keeps itself
- * up to date holds the songs its filters keep now, worked out on this phone (PAR-PL-07).
- */
+/** The library's playlists, "Liked songs" first (empty when the library predates playlists). */
 export const listPlaylists = async (): Promise<ParrotPlaylist[]> => {
-  if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return withParrotLikedPlaylist([]);
-  const playlists = withParrotLikedPlaylist(
-    buildParrotPlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL), await playlistFilterRows())
-  );
-  if (!playlists.some(isSmartPlaylist)) return playlists;
-  const { songs, context } = await songsToMatch(new Set(playlists.find((playlist) => isLikedPlaylist(playlist.id))?.trackIds ?? []));
-  return withParrotSmartPlaylistSongs(playlists, songs, context);
+  if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return phonePlaylists([], []);
+  return phonePlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL));
 };
 
-/** The playlists as stored (no stand-in "Liked songs", no worked-out songs): what an edit is built on. */
+/** The playlists as stored (no stand-in "Liked songs"): what an edit is built on. */
 const storedPlaylists = async (): Promise<ParrotPlaylist[]> => {
   if ((await query<{ name: string }>(PLAYLIST_TABLE_SQL)).length === 0) return [];
-  return buildParrotPlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL), await playlistFilterRows());
+  return buildParrotPlaylists(await query<ParrotPlaylistRow>(PLAYLISTS_SQL), await query<ParrotPlaylistTrackRow>(PLAYLIST_TRACKS_SQL));
 };
 
 const openSession = () => {
@@ -400,16 +344,7 @@ const openSession = () => {
   return session;
 };
 
-/** The library's tags (PAR-PL-06), each with the playlists carrying it; none below schema 12. */
-export const listTags = async (): Promise<ParrotTag[]> => {
-  if ((await query<{ name: string }>(TAG_TABLES_SQL)).length === 0) return [];
-  return buildParrotTags(await query<ParrotTagRow>(TAGS_SQL), await query<ParrotPlaylistTagRow>(PLAYLIST_TAGS_SQL));
-};
-
-const openState = async (): Promise<PhoneLibraryState> => {
-  const [version] = await query<{ user_version: number }>("PRAGMA user_version");
-  return { baseVersion: openedVersion, schemaVersion: Number(version?.user_version ?? 0), playlists: await storedPlaylists(), tags: await listTags() };
-};
+const openState = async (): Promise<PhoneLibraryState> => ({ baseVersion: openedVersion, playlists: await storedPlaylists() });
 
 const reopen = async () => {
   const { token, libraryKey } = openSession();
@@ -591,21 +526,6 @@ const saver = createPhoneOpsSaver({
  */
 export const saveLibraryEdits = saver.savePlaylistEdits;
 
-/**
- * Opens the server's library again when it holds a newer snapshot than the one open here: a change saved on another
- * device (PAR-SYNC-01). Runs in the save queue, so it never reopens under a save, and a save of this phone's own that the
- * stream reports is already open by then. Resolves to the version now open, or `null` when nothing changed.
- */
-export const catchUpLibrary = (snapshotVersion: number): Promise<number | null> =>
-  saver.serial(async () => {
-    if (!db || !session || snapshotVersion <= openedVersion) return null;
-    const from = openedVersion;
-    await reopen();
-    log("parrot.library.caught_up", { from, to: openedVersion });
-    for (const listener of changeListeners) listener();
-    return openedVersion;
-  });
-
 /** The open library as the shared planners read it (@space/parrot-core). */
 const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unknown[] = []) => query<T>(sql, [...params]);
 
@@ -684,9 +604,6 @@ export const getEditValues = async (target: ParrotManageTarget): Promise<ParrotE
   return { kind: "album", edit };
 };
 
-/** The artist form's values (PAR-META-31): the artist's name and the key of its photo's small copy; null when it is gone. */
-export const getArtistEditValues = (artistId: string) => parrotArtistEditValues(libraryQuery, artistId);
-
 /**
  * PAR-META-16/17: saves edited details of a song or an album, and an album's new cover (sealed with the library key
  * in both sizes), through the shared `saveParrotEdit`. Resolves to the library version after it; rejects when nothing
@@ -748,25 +665,10 @@ export const fetchTrackLyrics = async (
   // "No lyrics" is kept too, so every device shows it as final (PAR-LYR-04); a later fetch asks again.
   if (found.kind === "found" || found.kind === "none") {
     const op = found.op;
-    await saver.save(`lyrics for song ${trackId}`, async () => parrotLyricsOpsToKeep([op], await query<{ id: string; source: string | null }>(PARROT_LYRICS_KEEP_SQL)));
+    await saver.save(`lyrics for song ${trackId}`, () => [op]);
   }
   const lyrics = await readTrackLyrics(trackId);
   return { outcome: lyrics?.synced || lyrics?.plain ? "found" : "none", lyrics };
-};
-
-/**
- * PAR-LYR-08/11: keeps (`lyrics` given) or removes (null) the user's own lyrics of a song like any edit, and resolves
- * to what the sheet shows now. Lyrics with no words reject.
- */
-export const saveOwnLyrics = async (trackId: string, lyrics: ParrotOwnLyrics | null): Promise<ParrotLyrics | null> => {
-  const context = { now: Date.now(), newId: () => crypto.randomUUID() };
-  const op = lyrics ? planParrotOwnLyrics(trackId, lyrics, context) : planParrotRemoveOwnLyrics(trackId, context);
-  if (!op) throw new Error("The lyrics have no words.");
-  await saver.save(`${lyrics ? "own lyrics of" : "own lyrics removed from"} song ${trackId}`, async () =>
-    parrotLyricsOpsToKeep([op], await query<{ id: string; source: string | null }>(PARROT_LYRICS_KEEP_SQL))
-  );
-  log(lyrics ? "lyrics.own_set" : "lyrics.own_remove", { trackId });
-  return readTrackLyrics(trackId);
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -798,7 +700,10 @@ export const autoFetchLyrics = (args: {
     lookup: args.lookup,
     publish: async (ops) => {
       if (args.signal.aborted || !db) return false;
-      const existing = async () => parrotLyricsOpsToKeep(ops, await query<{ id: string; source: string | null }>(PARROT_LYRICS_KEEP_SQL));
+      const existing = async () => {
+        const songs = new Set((await query<{ id: string }>("SELECT id FROM tracks")).map((row) => row.id));
+        return ops.filter((op) => op.type === "lyrics.set" && songs.has(op.payload.trackId));
+      };
       if ((await existing()).length === 0) return true;
       try {
         const version = await saver.save(`lyrics for ${ops.length} song(s), looked up on their own`, existing);
@@ -1013,24 +918,9 @@ export const autoRefreshCopyChanges = async (args: {
   });
 };
 
-/** The filters a playlist keeps itself up to date with (PAR-PL-07); null for any other playlist. */
-const playlistFilters = async (playlistId: string): Promise<ParrotLibraryFilters | null> => {
-  if ((await query<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL)).length === 0) return null;
-  const [row] = await query<{ filters: string }>("SELECT filters FROM playlist_filters WHERE playlist_id = ?", [playlistId]);
-  return row ? decodeParrotPlaylistFilters(row.filters) : null;
-};
-
-/**
- * One playlist's songs in its order, with their album's cover keys. A playlist that keeps itself up to date: the songs
- * its filters keep now, newest added first unless `sorted` (PAR-PL-07).
- */
-export const listPlaylistSongs = async (playlistId: string, sorted?: ParrotSmartPlaylistSort | null): Promise<Array<WithCoverKeys<SongRow>>> => {
-  const filters = isLikedPlaylist(playlistId) ? null : await playlistFilters(playlistId);
-  if (!filters) return withCoverKeys(await query<SongRow>(PLAYLIST_SONGS_SQL, [playlistId]), (song) => song.albumId);
-  const liked = await query<{ trackId: string }>("SELECT track_id AS trackId FROM playlist_tracks WHERE playlist_id = ?", [PARROT_LIKED_PLAYLIST_ID]);
-  const { songs, context } = await songsToMatch(new Set(liked.map((row) => row.trackId)));
-  return parrotSmartPlaylistSongs(songs, filters, context, sorted);
-};
+/** One playlist's songs in its order, with their album's cover keys. */
+export const listPlaylistSongs = async (playlistId: string): Promise<Array<WithCoverKeys<SongRow>>> =>
+  withCoverKeys(await query<SongRow>(PLAYLIST_SONGS_SQL, [playlistId]), (song) => song.albumId);
 
 /** The kept file of the cover stored under `objectKey`, downloaded and opened first when needed; null when none. */
 export const coverUri = (objectKey: string | null | undefined) => covers.uriFor(objectKey);

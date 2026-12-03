@@ -8,14 +8,13 @@
     "test": "bunx vitest run"
   },
   "exports": {
-    ".": "./src/index.ts",
-    "./logRotation": "./src/logRotation.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@space/ffmpeg": "workspace:*",
     "@space/desktop-platform": "workspace:*"
   },
   "devDependencies": {
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.0"
   }
 }

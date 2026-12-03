@@ -4,9 +4,8 @@ import { API_BASE_URL } from "./src/config";
 import React, { useEffect, useRef, useState } from "react";
 import { phoneSetupSignedOut, resolvePhoneSetupStep, type PhoneSetupProgress } from "@space/mobile-shell/setup";
 import { MobileMascotLoader } from "@space/mobile-shell/mascot-loader";
-import { Platform, StatusBar, View } from "react-native";
-import { createPendingPairLink } from "@space/mobile-shell/pairing-approve";
-import { useHeldPairLink, usePairLinkIntake } from "@space/mobile-shell/pairing-approve/usePairLinks";
+import { Linking, Platform, StatusBar, View } from "react-native";
+import { handOffProviderReturn } from "@space/mobile-shell/provider-sign-in";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { keyValueHelloStore, noteHelloScreen, startDailyHello } from "@space/shared/dailyHello";
@@ -18,8 +17,7 @@ import type { ApiProfile } from "@space/shared/profiles";
 import { activeProfileNeedsSetup, useUpdateFeatures } from "@space/mobile-shell/profile-setup";
 import { ProfileSetupStep } from "@space/mobile-shell/profile-setup-step";
 import { WhatsNewModal } from "@space/mobile-shell/whats-new";
-import { NO_LIBRARY_MOVES } from "@space/shared/profileStore";
-import { profileStore, useProfiles } from "./src/lib/profiles";
+import { parrotProfileMoves, profileStore, useProfiles } from "./src/lib/profiles";
 import { stopPlayback } from "./src/lib/playback";
 import { SessionProvider, useSession } from "./src/state/session";
 import { LoginScreen } from "./src/screens/LoginScreen";
@@ -29,10 +27,8 @@ import { AlbumScreen } from "./src/screens/AlbumScreen";
 import { ArtistScreen } from "./src/screens/ArtistScreen";
 import { PlayerScreen } from "./src/screens/PlayerScreen";
 import { PlaylistScreen } from "./src/screens/PlaylistScreen";
-import { GenreScreen } from "./src/screens/GenreScreen";
 import { HistoryProvider } from "./src/state/history";
 import { PlaylistEditorProvider } from "./src/state/playlistEditor";
-import { PlaylistTagsProvider } from "./src/state/playlistTags";
 import { ManageProvider } from "./src/state/manage";
 import { PairDeviceScreen } from "./src/screens/PairDeviceScreen";
 import { DeleteAccountScreen } from "./src/screens/DeleteAccountScreen";
@@ -47,18 +43,16 @@ import { AccountLanguagePromptHost } from "@space/mobile-shell/account-language-
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { MobileUpdateRequiredScreen, useAppUpdateRequired } from "@space/mobile-shell/update-required";
 import { SelfUpdateConsent, SelfUpdateDialog, startSelfUpdate } from "@space/mobile-self-update";
-import { MobileSkyLayer, mobileNavigationTheme } from "@space/mobile-shell/components";
-import { ScreenLayout } from "./src/navigation/ScreenLayout";
+import { MobileSkyLayer, MobileSkyScreenLayout, mobileNavigationTheme } from "@space/mobile-shell/components";
 import { colors, parrotShellTheme } from "./src/theme";
 import { PARROT_MASCOT } from "./src/brand";
 import { startI18n } from "./src/lib/i18n";
 import { PARROT_LINK_SCHEME } from "./src/lib/linkScheme";
 import { TvGates } from "./src/tv/TvGates";
+import { holdPairLink, onPairLink, takePairLink } from "./src/lib/pendingPairLink";
 
 // Started once at launch, before any screen reads a translated text (Settings may mount first, with a saved session).
 const i18nStarted = startI18n();
-// ACCT-PAIR-06: a pairing link held until the library's navigator is up (a cold start through the link, or signed out).
-const pairLinks = createPendingPairLink();
 
 const Stack = createNativeStackNavigator<RootStack>();
 const navigationRef = createNavigationContainerRef<RootStack>();
@@ -72,7 +66,7 @@ const profilesLog = (event: string, data: Record<string, unknown>) => console.in
 const ProfilesRoute = ({ navigation, route }: NativeStackScreenProps<RootStack, "Profiles">) => (
   <MobileProfilesScreen
     store={profileStore}
-    moves={NO_LIBRARY_MOVES}
+    moves={parrotProfileMoves}
     startMode={route.params.mode}
     audience="listening"
     onClose={() => navigation.goBack()}
@@ -87,18 +81,21 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
   // Offline with no saved list: the account's own history, as before profiles.
   const owner = { userId, profileId: profile?.id ?? "main", isMain: profile?.isMain ?? true };
   // ACCT-PAIR-06: a pairing link held before this navigator existed, or one arriving now, opens the approve screen.
-  const [navReady, setNavReady] = useState(false);
-  useHeldPairLink(pairLinks, navReady, (code) => navigationRef.navigate("PairDevice", { code }));
+  const openHeldPairLink = () => {
+    if (!navigationRef.isReady()) return;
+    const code = takePairLink();
+    if (code) navigationRef.navigate("PairDevice", { code });
+  };
+  useEffect(() => onPairLink(openHeldPairLink), []);
   return (
     <HistoryProvider owner={owner}>
     <ManageProvider>
     <PlaylistEditorProvider>
-    <PlaylistTagsProvider>
     <View style={{ flex: 1 }}>
       <NavigationContainer
         ref={navigationRef}
         theme={theme}
-        onReady={() => setNavReady(true)}
+        onReady={openHeldPairLink}
         onStateChange={() => {
           setRoute((navigationRef.getCurrentRoute()?.name as keyof RootStack) ?? "Main");
           // OPS-BIZ-20: each screen the navigator opens adds one to the daily hello's screen tally.
@@ -106,11 +103,15 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
         }}
       >
         <Stack.Navigator
-          // UX-SKY-04, ACCT-UNPAID-05, UX-CRASH-01: the sky, the unpaid notice and Retry around every screen.
+          // UX-CRASH-01: a screen that throws shows Retry in its place; the rest of the app keeps running.
+          // UX-SKY-04: every screen stands on the sky (a screen with its own `ParrotSky` takes it over).
+          // The player paints its own sky and slides as a whole when dragged down (UX-SHEET-01), so none under it.
           screenLayout={({ children, route, navigation }) => (
-            <ScreenLayout route={route} navigation={navigation}>
-              {children}
-            </ScreenLayout>
+            <MobileSkyScreenLayout navigation={navigation} sky={route.name !== "Player"}>
+              <MobileRenderBoundary name={`screen:${route.name}`} resetKey={route.key}>
+                {children}
+              </MobileRenderBoundary>
+            </MobileSkyScreenLayout>
           )}
           // No screen shows the navigator's header: each one draws its own top over the sky. A pushed page floats a
           // round back button (`PageBackButton`); a native header would paint a bar over the sky and, on iOS, wrap the
@@ -122,7 +123,6 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
           <Stack.Screen name="Album" component={AlbumScreen} />
           <Stack.Screen name="Artist" component={ArtistScreen} />
           <Stack.Screen name="Playlist" component={PlaylistScreen} />
-          <Stack.Screen name="Genre" component={GenreScreen} />
           {/* The player draws its own header (chevron down, "PLAYING FROM ALBUM", the menu), as in the design. */}
           {/* UX-SHEET-01: on Android it rises over the page it came from, which stays drawn behind it, so dragging it
               down shows that page (iOS's modal sheet does the same by itself). */}
@@ -141,7 +141,6 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
       {/* The Library tabs hold their own mini player, above the tab bar. */}
       {route !== "Player" && route !== "Main" ? <NowPlayingBar onOpen={() => navigationRef.isReady() && navigationRef.navigate("Player")} /> : null}
     </View>
-    </PlaylistTagsProvider>
     </PlaylistEditorProvider>
     </ManageProvider>
     </HistoryProvider>
@@ -174,7 +173,17 @@ const Gates = () => {
   // Google, Apple and Microsoft sign-in (ACCT-SIGNIN-05): the browser comes back through `parrot://auth/provider`, as
   // the link that started the app or one that arrives while it runs; the sign-in screen takes it, held until it mounts.
   // A pairing link (ACCT-PAIR-06) is held until the library is up, then opens the approve screen.
-  usePairLinkIntake(PARROT_LINK_SCHEME, pairLinks);
+  useEffect(() => {
+    const handle = (url: string | null | undefined) => {
+      if (handOffProviderReturn(PARROT_LINK_SCHEME, url)) return;
+      holdPairLink(url);
+    };
+    void Linking.getInitialURL()
+      .then(handle)
+      .catch(() => undefined);
+    const subscription = Linking.addEventListener("url", ({ url }) => handle(url));
+    return () => subscription.remove();
+  }, []);
   useEffect(() => {
     if (booting) return;
     void setupStore.read().then((saved) => {
@@ -248,7 +257,7 @@ const ProfileGate = () => {
     return (
       <MobileProfilesScreen
         store={profileStore}
-        moves={NO_LIBRARY_MOVES}
+        moves={parrotProfileMoves}
         startMode="pick"
         audience="listening"
         onClose={null}

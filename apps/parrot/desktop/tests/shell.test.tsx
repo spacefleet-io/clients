@@ -3,8 +3,7 @@
  * @test-id PARROT-DESKTOP-SHELL-001
  * @level integration (real Library shell, Home, player bar and now-playing page, real translator; `window.parrot` mocked)
  * @why Chris, 2026-11-09: "you should build everything in the app like the demo you had showed me". The app opens on
- *   Home with "Jump back in" (the last listening session: its song, album and artist; Resume restores the whole queue
- *   from where the song stopped; Chris 2026-11-30: no Shuffle on the card), "Recently played", "Recently added" and
+ *   Home with "Jump back in" (Resume from where the song stopped, Shuffle), "Recently played", "Recently added" and
  *   "Your artists" (Chris 2026-11-20: "Recently added" under "Recently played", as on Badger's Home); the
  *   player bar has shuffle, repeat, lyrics and queue; the now-playing page has Lyrics / Up next / About, and Lyrics says
  *   plainly that there are none yet; Account and Settings hold what left the top bar.
@@ -92,7 +91,6 @@ describe("Parrot desktop shell", () => {
         ...streamBridgeStub(),
         ...exportBridgeStub(),
         getLibrary: vi.fn(async () => ({ ok: true, library })),
-        sendFeedback: vi.fn(async () => ({ ok: true })),
         getImportStatus: vi.fn(async () => ({ running: false, phase: "idle", done: 0, total: 0, imported: 0, skipped: 0, failed: 0 })),
         getImportScan: vi.fn(async () => null),
         sourceCredits: vi.fn(async (product: "badger" | "parrot", language: string) => ({
@@ -185,12 +183,6 @@ describe("Parrot desktop shell", () => {
     await mount();
     expect(q("home-jump-back-in")[0]?.textContent).toContain("Jump back in");
     expect(q("home-resume")[0]?.textContent).toBe("Resume 1:18");
-    // The card is the session: the song that was playing, then its album and artist as links; no Shuffle.
-    console.info(SUITE, "history card", q("home-jump-title")[0]?.textContent, q("home-jump-detail")[0]?.textContent);
-    expect(q("home-jump-title")[0]?.textContent).toBe("Lantern");
-    expect(q("home-jump-album")[0]?.textContent).toBe("First Light");
-    expect(q("home-jump-artist")[0]?.textContent).toBe("Test Band");
-    expect(q("home-shuffle")).toHaveLength(0);
     expect(q("home-recent")[0]?.textContent).toContain("Recently played");
     expect(q("home-artist").map((el) => el.textContent)).toEqual(["Test Band", "Other Act"]);
     await click("home-resume");
@@ -201,96 +193,6 @@ describe("Parrot desktop shell", () => {
     expect(audio.currentTime).toBe(78);
     // The play is written back to this computer's history, nowhere else.
     expect(JSON.parse(localStorage.getItem("parrot.history.u1")!).albums[0].trackId).toBe("t2");
-  });
-
-  // @req PAR-HOME-01
-  // @req PAR-HOME-02
-  it("Jump back in restores the last queue saved on this computer: song, place, order, Up next and repeat", async () => {
-    localStorage.setItem(
-      "parrot.queue.u1",
-      JSON.stringify({ version: 1, songs: ["t1", "t3", "t2"], queued: [0, 1, 2], position: 1, shuffle: false, repeat: "all", positionMs: 42_000, savedAt: 1 })
-    );
-    await mount();
-    console.info(SUITE, "saved-queue card", q("home-jump-title")[0]?.textContent, q("home-jump-detail")[0]?.textContent, q("home-resume")[0]?.textContent);
-    expect(q("home-jump-back-in")[0]?.textContent).toContain("Jump back in");
-    expect(q("home-jump-title")[0]?.textContent).toBe("Gale");
-    expect(q("home-jump-album")[0]?.textContent).toBe("Second Wind");
-    expect(q("home-jump-artist")[0]?.textContent).toBe("Other Act");
-    expect(q("home-shuffle")).toHaveLength(0);
-    expect(q("home-resume")[0]?.textContent).toBe("Resume 0:42");
-    await click("home-resume");
-    const audio = q("player-audio")[0] as HTMLAudioElement;
-    await act(async () => audio.dispatchEvent(new Event("loadedmetadata")));
-    await flush();
-    console.info(SUITE, "restored", q("player-title")[0]?.textContent, "at", audio.currentTime, "repeat", q("player-repeat")[0]?.getAttribute("data-repeat"));
-    expect(q("player-title")[0]?.textContent).toContain("Gale");
-    expect(audio.currentTime).toBe(42);
-    expect(q("player-repeat")[0]?.getAttribute("data-repeat")).toBe("all");
-    expect(q("home-resume")[0]?.textContent).toBe("Pause");
-    await click("player-lyrics");
-    await click("now-playing-tab-queue");
-    const upNext = q("now-playing-queue-row").map((el) => el.getAttribute("aria-label"));
-    console.info(SUITE, "up next", upNext);
-    expect(upNext.some((row) => row?.includes("Lantern"))).toBe(true);
-    expect(upNext.some((row) => row?.includes("Harbour"))).toBe(false);
-  });
-
-  // @req PAR-HOME-01
-  it("the card's album and artist links open their pages", async () => {
-    localStorage.setItem(
-      "parrot.queue.u1",
-      JSON.stringify({ version: 1, songs: ["t1", "t3", "t2"], queued: [0, 1, 2], position: 1, shuffle: false, repeat: "off", positionMs: 42_000, savedAt: 1 })
-    );
-    await mount();
-    await click("home-jump-album");
-    console.info(SUITE, "album link opened", q("album-title")[0]?.textContent);
-    expect(q("album-title")[0]?.textContent).toBe("Second Wind");
-    await click("home-tab");
-    await click("home-jump-artist");
-    console.info(SUITE, "artist link opened", q("artist-title")[0]?.textContent);
-    expect(q("library-artist-page")).toHaveLength(1);
-    expect(q("artist-title")[0]?.textContent).toBe("Other Act");
-  });
-
-  // @req PAR-HOME-01
-  it("songs gone from the library are dropped from the saved queue; with none left the card is Start listening", async () => {
-    localStorage.setItem(
-      "parrot.queue.u1",
-      JSON.stringify({ version: 1, songs: ["gone-1", "t3", "gone-2"], queued: [0, 1, 2], position: 2, shuffle: false, repeat: "off", positionMs: 42_000, savedAt: 1 })
-    );
-    await mount();
-    console.info(SUITE, "dropped card", q("home-jump-title")[0]?.textContent, q("home-resume")[0]?.textContent);
-    // The playing song is gone: the kept one before it is offered, from the top.
-    expect(q("home-jump-title")[0]?.textContent).toBe("Gale");
-    act(() => root.unmount());
-    container.remove();
-    localStorage.setItem(
-      "parrot.queue.u1",
-      JSON.stringify({ version: 1, songs: ["gone-1", "gone-2"], queued: [0, 1], position: 0, shuffle: false, repeat: "off", positionMs: 42_000, savedAt: 1 })
-    );
-    await mount();
-    console.info(SUITE, "all gone card", q("home-jump-back-in")[0]?.textContent);
-    expect(q("home-jump-back-in")[0]?.textContent).toContain("Start listening");
-    expect(q("home-jump-title")[0]?.textContent).toBe("First Light");
-  });
-
-  // @req PAR-HOME-02
-  it("playing saves the queue for this computer and user, and the next start offers it", async () => {
-    await mount();
-    await click("home-resume");
-    const audio = q("player-audio")[0] as HTMLAudioElement;
-    await act(async () => audio.dispatchEvent(new Event("loadedmetadata")));
-    await flush();
-    const saved = JSON.parse(localStorage.getItem("parrot.queue.u1") ?? "null");
-    console.info(SUITE, "saved after play", saved);
-    expect(saved?.songs).toEqual(["t1", "t2"]);
-    expect(saved?.position).toBe(0);
-    act(() => root.unmount());
-    container.remove();
-    await mount();
-    console.info(SUITE, "after restart", q("home-jump-title")[0]?.textContent);
-    expect(q("home-jump-back-in")[0]?.textContent).toContain("Jump back in");
-    expect(q("home-jump-title")[0]?.textContent).toBe("Harbour");
   });
 
   // @req PAR-HOME-01
@@ -357,55 +259,6 @@ describe("Parrot desktop shell", () => {
     expect(q("now-playing-about")[0]?.textContent).toContain("3:00");
   });
 
-  // @req PAR-NAV-07
-  // @bugfix Chris 2026-11-26: the now-playing page ("Up next") had no Back, unlike every other page.
-  it("the now-playing page has Back, which returns to the page it was opened from", async () => {
-    await mount();
-    const where = () => ({
-      nowPlaying: q("now-playing").length,
-      album: q("album-title")[0]?.textContent ?? null,
-      home: q("home").length,
-      back: q("library-back").map((el) => el.textContent),
-    });
-    // Home → First Light's page → play Lantern → Up next.
-    await act(async () => q("home-album").find((el) => el.textContent?.includes("First Light"))!.click());
-    await flush();
-    console.info(SUITE, "album page", where());
-    expect(where().album).toBe("First Light");
-    const row = q("library-track").find((el) => el.textContent?.includes("Lantern"));
-    await act(async () => row!.querySelector<HTMLElement>("button")!.click());
-    await flush();
-    await click("player-queue");
-    console.info(SUITE, "up next", where());
-    expect(where().nowPlaying).toBe(1);
-    expect(q("now-playing-queue")).toHaveLength(1);
-    // The Back of every other page, at the top of the page, above the cover and the tabs.
-    const back = q("library-back")[0];
-    expect(back?.textContent).toBe("Back");
-    expect(back?.compareDocumentPosition(q("now-playing-cover")[0]!) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    await click("library-back");
-    console.info(SUITE, "after back", where());
-    expect(where().nowPlaying).toBe(0);
-    expect(where().album).toBe("First Light");
-
-    // Now playing → its album (the cover) → Back comes back to Now playing, and Back again to where that was opened from.
-    await click("player-queue");
-    await click("now-playing-cover");
-    console.info(SUITE, "cover opened", where());
-    expect(where().album).toBe("First Light");
-    expect(where().nowPlaying).toBe(0);
-    await click("library-back");
-    console.info(SUITE, "back to now playing", where());
-    expect(where().nowPlaying).toBe(1);
-    await click("library-back");
-    console.info(SUITE, "back again", where());
-    expect(where().nowPlaying).toBe(0);
-    expect(where().album).toBe("First Light");
-    await click("library-back");
-    console.info(SUITE, "back home", where());
-    expect(where().home).toBe(1);
-  });
-
   // @req PAR-NAV-01
   // @req UX-SET-01
   it("Settings has Badger's category rail: General (language, Refresh), Manage offline content, Help & feedback, About & updates (version, open source, credits), and Account (Plan, Pair a device)", async () => {
@@ -420,21 +273,6 @@ describe("Parrot desktop shell", () => {
     expect(window.parrot.getLibrary).toHaveBeenLastCalledWith(true);
     await click("settings-nav-support");
     expect(q("library-feedback")).toHaveLength(1);
-    // @req UX-SUP-05[parrot] @req REL-FAM-05[ci] the button opens the shared desktop form (@space/desktop-shell),
-    // which sends through this window's bridge to main.
-    await click("library-feedback");
-    expect(q("feedback-dialog")).toHaveLength(1);
-    const message = q("feedback-message")[0] as HTMLTextAreaElement;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "shell feedback");
-      message.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click("feedback-send");
-    console.info(SUITE, "feedback form", q("feedback-dialog")[0]?.textContent);
-    expect(window.parrot.sendFeedback).toHaveBeenCalledWith({ message: "shell feedback", attachLog: false });
-    expect(q("feedback-dialog")[0]?.textContent).toContain("Thanks, we got it.");
-    await act(async () => [...q("feedback-dialog")[0]!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click());
-    expect(q("feedback-dialog")).toHaveLength(0);
     expect(q("settings-open-source")).toHaveLength(0);
     await click("settings-nav-about");
     // @req REL-UPD-05[parrot] the section opens on the installed version; the updater itself is tested in updates.test.tsx.
@@ -465,7 +303,7 @@ describe("Parrot desktop shell", () => {
     await mount();
     const listener = vi.mocked(window.parrot.onImportStatus).mock.calls[0]![0];
     await act(async () => listener({ running: false, phase: "failed", done: 0, total: 0, imported: 0, skipped: 0, failed: 0, error: "disk full" }));
-    expect(q("nav-notifications-count")[0]?.textContent).toBe("1");
+    expect(q("nav-notifications-unread")).toHaveLength(1);
     await click("nav-notifications");
     console.info(SUITE, "tray", document.body.textContent?.includes("Import failed"));
     expect(document.body.textContent).toContain("Import failed");

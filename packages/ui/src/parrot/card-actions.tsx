@@ -4,7 +4,7 @@
  * the other ways to play the item. Texts come in already translated; what each action does stays with the app.
  */
 import { useState, type ReactNode } from "react";
-import { CircleCheck, Disc3, Download, ListEnd, ListPlus, ListStart, ListX, MicVocal, Pencil, Play, Shuffle, Trash2 } from "lucide-react";
+import { Disc3, ListEnd, ListPlus, ListStart, MicVocal, Pencil, Play, Shuffle } from "lucide-react";
 import {
   parrotAlbumPageActions,
   parrotCardActionList,
@@ -13,8 +13,6 @@ import {
   type ParrotCardLinks,
   type ParrotCardPlayer,
   type ParrotCardStringKey,
-  type ParrotSongAction,
-  type ParrotSongActionId,
 } from "@space/parrot-core";
 import { PosterPlayOverlay } from "../poster-play-overlay";
 import { cn } from "../utils";
@@ -89,28 +87,6 @@ export function ParrotAlbumMenu({ controls }: { controls: ParrotCardControls }) 
 }
 
 export type { ParrotCardPlayer, ParrotCardStringKey };
-
-const SONG_ICONS: Record<Exclude<ParrotSongActionId, "keep">, ReactNode> = {
-  "play-next": ICONS["play-next"],
-  "add-to-queue": ICONS["add-to-queue"],
-  "add-to-playlist": ICONS["add-to-playlist"],
-  "go-to-album": ICONS["go-to-album"],
-  "go-to-artist": ICONS["go-to-artist"],
-  edit: ICONS.edit,
-  delete: <Trash2 className="h-4 w-4" />,
-  "remove-from-playlist": <ListX className="h-4 w-4" />,
-};
-
-/**
- * A song row's "…" list (`parrotSongActionList` in @space/parrot-core, PAR-PLAY-14) as menu items with the same icons as
- * the cards. `kept`: the keep entry shows a tick once the song is kept, a download arrow before.
- */
-export function parrotSongMenuItems(actions: ParrotSongAction[], kept = false): ParrotMenuItem[] {
-  return actions.map((action) => ({
-    ...action,
-    icon: action.id === "keep" ? kept ? <CircleCheck className="h-4 w-4" /> : <Download className="h-4 w-4" /> : SONG_ICONS[action.id],
-  }));
-}
 
 /**
  * A card's controls for an album, an artist or a playlist, the same on every Parrot surface: `songs` gives the item's

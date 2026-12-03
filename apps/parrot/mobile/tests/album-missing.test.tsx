@@ -20,9 +20,7 @@ const fake = vi.hoisted(() => ({
 
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
-  // The screen is called as a function: its state is its first value.
-  const useState = <T,>(first: T) => [first, () => undefined] as const;
-  return { ...actual, default: { ...actual, useState }, useState };
+  return { ...actual, default: actual };
 });
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
@@ -93,22 +91,12 @@ vi.mock("../src/state/playlistEditor", () => ({
 vi.mock("../src/screens/kept", () => ({ KeptLine: "KeptLine", useKept: () => ({ entry: () => null, state: () => "off" }), useOfflineReach: () => null }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt" }));
 vi.mock("../src/screens/equalizer", () => ({ PlayingBadge: "PlayingBadge" }));
-vi.mock("../src/screens/SongListRow", () => ({
-  SongListRow: "SongListRow",
-  MissingSongRow: "MissingSongRow",
-  songKeptMark: () => ({ state: "off", label: "" }),
-  songRowLinks: () => ({}),
-}));
+vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow", MissingSongRow: "MissingSongRow" }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: ({ children }: { children: unknown }) => children }));
-// In track order (no sort picked) the missing songs show; the sorted album is PARROT-MOBILE-PAGE-SONG-SORT-001's.
-vi.mock("../src/screens/SongSortSheet", () => ({
-  SongSortSheet: "SongSortSheet",
-  usePageSongSort: () => ({ order: null, songFields: [], sort: <T,>(items: readonly T[]) => [...items] }),
-}));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 120 }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", error: null, version: 3 } }) }));
 vi.mock("../src/state/manage", () => ({ useManage: () => ({ edit: () => undefined, remove: () => undefined }) }));
-vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: "MobileIconButton" }));
+vi.mock("@space/mobile-shell/components", () => ({}));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ guardRenderItem: (_name: string, render: unknown) => render }));
 
 import { AlbumScreen } from "../src/screens/AlbumScreen";

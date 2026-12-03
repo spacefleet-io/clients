@@ -4,8 +4,8 @@ import type { ProcessControlBackend } from "@space/desktop-platform-contract";
 
 /**
  * Linux process control: suspend / resume = SIGSTOP / SIGCONT of the process
- * and its descendants; throttle(n) = `taskset -a -p -c <the last n cpus>` on
- * every thread of the process and its descendants (the playback gate's backend).
+ * and its descendants; throttle = `taskset -a -p -c <one cpu>` on every thread
+ * of the process and its descendants (the playback gate's backend).
  */
 export type LinuxProcessControlDeps = {
   kill: (pid: number, signal: "SIGSTOP" | "SIGCONT") => void;
@@ -68,21 +68,16 @@ const readAllowedList = (text: string | null): string | null => {
   return match ? match[1]! : null;
 };
 
-/** The highest `count` cpus of a kernel cpu list, comma-separated ascending (all of them when it has fewer), or null when malformed. */
-export const lastCpusOfList = (list: string, count: number): string | null => {
-  const cpus = new Set<number>();
+/** Highest cpu in a kernel cpu list, or null when malformed. */
+export const lastCpuOfList = (list: string): number | null => {
+  let last: number | null = null;
   for (const part of list.split(",")) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
     if (!m) return null;
-    const lo = Number(m[1]);
     const hi = Number(m[2] ?? m[1]);
-    for (let cpu = lo; cpu <= hi; cpu += 1) cpus.add(cpu);
+    if (last === null || hi > last) last = hi;
   }
-  if (cpus.size === 0) return null;
-  return [...cpus]
-    .sort((a, b) => a - b)
-    .slice(-Math.max(1, count))
-    .join(",");
+  return last;
 };
 
 /** Number of cpus in a kernel cpu list, or null when malformed. */
@@ -124,14 +119,13 @@ export const createLinuxProcessControl = (overrides: Partial<LinuxProcessControl
 
   return {
     name: "linux",
-    throttleKind: "affinity",
+    throttleKind: "one-core",
     reconcileMs: 1000,
     open: (pid) => {
       const startTime = readStartTime(deps.readText, pid);
       if (startTime === null) throw new Error(`process ${pid} is not readable under /proc`);
       const originalList = readAllowedList(deps.readText(`/proc/${pid}/status`));
       let throttledThreads: string | null = null;
-      let pinnedCores: number | null = null;
 
       /** pid + descendants, or [] when the pid is no longer the process we opened (exited, number reused). */
       const targets = (): number[] => {
@@ -156,27 +150,22 @@ export const createLinuxProcessControl = (overrides: Partial<LinuxProcessControl
       };
       const threadKey = (targetPids: number[]) =>
         targetPids.flatMap((target) => deps.listThreadIds(target)).join(",");
-      const pin = (cores: number) => {
+      const pin = () => {
         const allowed = originalList ?? readAllowedList(deps.readText("/proc/self/status"));
-        const list = allowed === null ? null : lastCpusOfList(allowed, cores);
-        if (list === null) throw new Error(`cannot read the allowed cpu list of process ${pid}`);
+        const core = allowed === null ? null : lastCpuOfList(allowed);
+        if (core === null) throw new Error(`cannot read the allowed cpu list of process ${pid}`);
         const all = targets();
         if (all.length === 0) return;
-        taskset(list, all);
+        taskset(String(core), all);
         throttledThreads = threadKey(all);
-        pinnedCores = cores;
       };
 
       return {
         suspend: () => signal("SIGSTOP"),
         resume: () => signal("SIGCONT"),
-        throttle: (cores = 1) => {
-          if (throttledThreads !== null && pinnedCores === cores) return;
-          pin(cores);
-        },
+        throttle: pin,
         unthrottle: () => {
           throttledThreads = null;
-          pinnedCores = null;
           const all = targets();
           if (all.length === 0) return;
           if (originalList === null) throw new Error(`no original cpu list recorded for process ${pid}`);
@@ -186,7 +175,7 @@ export const createLinuxProcessControl = (overrides: Partial<LinuxProcessControl
           if (throttledThreads === null) return;
           const all = targets();
           if (all.length === 0 || threadKey(all) === throttledThreads) return;
-          pin(pinnedCores ?? 1);
+          pin();
         },
         allowedCpuCount: () => {
           const list = readAllowedList(deps.readText(`/proc/${pid}/status`));

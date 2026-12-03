@@ -186,8 +186,7 @@ describe("the phone search's index and groups (UX-PHONE-12)", () => {
       log(`${language}: ${badger.button} | ${badger.placeholder} | ${parrot.placeholder} | ${JSON.stringify([badger.groups, parrot.groups])}`);
       expect(badger.button).toBe(searchPaletteStrings("badger", language).title);
       expect(Object.keys(badger.groups)).toEqual(["shows", "movies", "episodes"]);
-      // Genres (PAR-LIB-07): shown once a song carries one. Tags (PAR-PL-06): shown only once a playlist carries one.
-      expect(Object.keys(parrot.groups)).toEqual(["artists", "albums", "songs", "genres", "tags"]);
+      expect(Object.keys(parrot.groups)).toEqual(["artists", "albums", "songs"]);
       for (const strings of [badger, parrot]) {
         for (const value of [strings.button, strings.placeholder, strings.hint, strings.empty, strings.close, strings.clear, ...Object.values(strings.groups)]) {
           expect(value.trim().length).toBeGreaterThan(0);

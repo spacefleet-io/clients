@@ -329,8 +329,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
 
   // @req ACCT-PAY-07
   it("payments open with a deadline: says the plan is free until the deadline, never paid until", async () => {
-    // A deadline still ahead: once it passes, the account reads as unpaid instead (a fixed date here broke on 2026-11-26).
-    const DEADLINE = new Date(Date.now() + 14 * 86_400_000).toISOString();
+    const DEADLINE = "2026-11-26T10:00:00.000Z";
     api.getBillingStatus.mockResolvedValue({
       ...STATUS_FREE,
       renewNow: { reason: "payments_open", cardExpired: false },
@@ -351,7 +350,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
 
   // @req ACCT-PAY-07
   it("payments open with a deadline: the current plan offers Pay now, which starts a checkout of that plan and period", async () => {
-    const DEADLINE = new Date(Date.now() + 14 * 86_400_000).toISOString();
+    const DEADLINE = "2026-11-26T10:00:00.000Z";
     api.getBillingStatus.mockResolvedValue({
       ...STATUS_FREE,
       renewNow: { reason: "payments_open", cardExpired: false },

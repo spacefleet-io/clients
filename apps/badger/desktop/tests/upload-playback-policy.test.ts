@@ -11,7 +11,6 @@ import {
   UPLOAD_POLICY_HEARTBEAT_MS,
   UPLOAD_POLICY_LEASE_MS,
   UPLOAD_POLICY_TICK_MS,
-  USER_ACTIVE_WINDOW_MS,
   createUploadPlaybackPolicy,
   type UploadPolicyMessage,
 } from "../src/main/uploadPlaybackPolicy";
@@ -75,7 +74,7 @@ describe("mpv lifetime drives playbackActive", () => {
     h.mpv.alive = true;
     await vi.advanceTimersByTimeAsync(UPLOAD_POLICY_TICK_MS);
     if (h.sent.length !== 1) dump("start", h);
-    expect(h.sent).toEqual([{ mode: "pause", playbackActive: true, userActive: false, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
+    expect(h.sent).toEqual([{ mode: "pause", playbackActive: true, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
     h.policy.stop();
   });
 
@@ -131,7 +130,7 @@ describe("Settings change takes effect live", () => {
     await vi.advanceTimersByTimeAsync(0);
     console.info(`${P}:live sent=${JSON.stringify(h.sent)}`);
     if (h.sent.length !== 1) dump("live", h);
-    expect(h.sent).toEqual([{ mode: "full", playbackActive: true, userActive: false, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
+    expect(h.sent).toEqual([{ mode: "full", playbackActive: true, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
     h.policy.stop();
   });
 
@@ -143,7 +142,7 @@ describe("Settings change takes effect live", () => {
     expect(h.sent).toEqual([]);
     h.mpv.alive = true;
     await vi.advanceTimersByTimeAsync(UPLOAD_POLICY_TICK_MS);
-    expect(h.sent).toEqual([{ mode: "full", playbackActive: true, userActive: false, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
+    expect(h.sent).toEqual([{ mode: "full", playbackActive: true, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
     h.policy.stop();
   });
 
@@ -241,61 +240,5 @@ describe("runtime restarts and failures", () => {
     expect(second.sent).toEqual([]);
     first.policy.stop();
     second.policy.stop();
-  });
-});
-
-describe("@req INGS-LANE-04 user activity rides the same lease (#5775)", () => {
-  it("the first input after idle is sent at once, renewed while input continues, and cleared after the quiet window", async () => {
-    const h = harness("full");
-    h.policy.start();
-    await vi.advanceTimersByTimeAsync(UPLOAD_POLICY_TICK_MS * 3);
-    expect(h.sent).toEqual([]);
-
-    h.policy.noteUserInput();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(h.sent).toEqual([{ mode: "full", playbackActive: false, userActive: true, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
-
-    // Steady input (a click every second for 20 s) renews the lease on the heartbeat, never lets it lapse.
-    for (let i = 0; i < 20; i++) {
-      h.policy.noteUserInput();
-      await vi.advanceTimersByTimeAsync(UPLOAD_POLICY_TICK_MS);
-    }
-    const gaps = h.sent.slice(1).map((m) => m.userActive);
-    console.info(`${P}:user-renew count=${h.sent.length}`);
-    if (!gaps.every(Boolean) || h.sent.length < 4) dump("user-renew", h);
-    expect(gaps.every(Boolean)).toBe(true);
-    expect(h.sent.length).toBeGreaterThanOrEqual(4);
-
-    // Hands off: one "not active" once the window passes, then silence.
-    await vi.advanceTimersByTimeAsync(USER_ACTIVE_WINDOW_MS + UPLOAD_POLICY_TICK_MS);
-    const after = h.sent.length;
-    expect(h.sent.at(-1)).toEqual({ mode: "full", playbackActive: false, userActive: false, leaseMs: UPLOAD_POLICY_LEASE_MS });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(h.sent.length).toBe(after);
-    expect(h.logs.filter((l) => l.includes("user active")).length).toBe(2);
-    h.policy.stop();
-  });
-
-  it("input while a video plays keeps playbackActive true and flags the user", async () => {
-    const h = harness("throttle");
-    h.policy.start();
-    h.mpv.alive = true;
-    await vi.advanceTimersByTimeAsync(UPLOAD_POLICY_TICK_MS);
-    h.policy.noteUserInput();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(h.sent.at(-1)).toEqual({ mode: "throttle", playbackActive: true, userActive: true, leaseMs: UPLOAD_POLICY_LEASE_MS });
-    await h.policy.stop();
-    expect(h.sent.at(-1)).toEqual({ mode: "throttle", playbackActive: false, userActive: false, leaseMs: 0 });
-  });
-
-  it("input before start() is not sent until the policy is armed", async () => {
-    const h = harness("full");
-    h.policy.noteUserInput();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(h.sent).toEqual([]);
-    h.policy.start();
-    await vi.advanceTimersByTimeAsync(UPLOAD_POLICY_TICK_MS);
-    expect(h.sent).toEqual([{ mode: "full", playbackActive: false, userActive: true, leaseMs: UPLOAD_POLICY_LEASE_MS }]);
-    h.policy.stop();
   });
 });

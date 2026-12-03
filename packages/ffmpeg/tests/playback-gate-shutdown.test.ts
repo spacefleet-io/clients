@@ -29,26 +29,6 @@ const stateOf = (pid: number): string => {
   return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
 };
 
-/**
- * A stop signal takes effect when the process next leaves the kernel: one in uninterruptible sleep ("D", a page-in or
- * read under IO pressure) still reads "D" until that sleep ends, then "T". So the test waits for the state it expects
- * instead of sampling it once after a fixed pause (quick-checks run 63787: "D" 300 ms after the pause, on a host whose
- * IO was saturated). Logs every state it saw, in order, with the time it first showed.
- */
-const waitForState = async (pid: number, want: string, limitMs: number): Promise<string> => {
-  const startedAt = Date.now();
-  const seen: string[] = [];
-  let state = stateOf(pid);
-  for (;;) {
-    if (seen.at(-1)?.split("@")[0] !== state) seen.push(`${state}@${Date.now() - startedAt}ms`);
-    if (state === want || Date.now() - startedAt >= limitMs) break;
-    await sleep(20);
-    state = stateOf(pid);
-  }
-  console.info(`[playback-gate-shutdown] waiting for ${want}: ${seen.join(" -> ")} (${Date.now() - startedAt} ms)`);
-  return state;
-};
-
 let clipDir = "";
 beforeAll(() => {
   clipDir = mkdtempSync(join(tmpdir(), "sf-gate-shutdown-"));
@@ -71,7 +51,8 @@ describe.skipIf(process.platform !== "linux" || !ffmpegAvailable)("shutdown whil
     );
     await sleep(800);
     encodePlaybackGate.setPolicy("pause", { reason: "test" });
-    expect(await waitForState(pid!, "T", 10_000)).toBe("T");
+    await sleep(300);
+    expect(stateOf(pid!)).toBe("T");
 
     encodePlaybackGate.shutdown();
     await sleep(300);

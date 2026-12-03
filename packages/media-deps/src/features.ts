@@ -21,8 +21,7 @@ export const FEATURE_LIST_VERSION = 1;
 
 export const FFMPEG_VERSION = "8.1.3";
 export const MPV_VERSION = "0.41.0";
-// v7.360.1 at least: v7.360.0 tears and reorders frames on macOS (MoltenVK timeline semaphores, REL-DEPS-16).
-export const LIBPLACEBO_REF = "v7.360.1";
+export const LIBPLACEBO_REF = "v7.360.0";
 
 export type FfmpegComponentKind =
   | "protocol"

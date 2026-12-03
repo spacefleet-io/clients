@@ -10,7 +10,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   createParrotOp,
-  PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION,
+  PARROT_LIBRARY_SCHEMA_VERSION,
   PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION,
   type ParrotLibraryOp,
 } from "@space/parrot-library-db-definition";
@@ -138,8 +138,6 @@ describe("parrot library db", () => {
       genre: null,
       lossless: false,
       hasLyrics: false,
-      // PAR-PL-07: the import time of its file, for a playlist that keeps itself up to date.
-      addedAt: 1_700_000_000_000,
     });
 
     const file = getParrotFile(db, paperboat.ids.fileId);
@@ -252,7 +250,7 @@ describe("parrot library db", () => {
     const afterSplit = version();
     log("schema across imports", { afterWhole, afterSplit });
     expect(afterWhole).toBe(PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION);
-    expect(afterSplit).toBe(PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION);
+    expect(afterSplit).toBe(PARROT_LIBRARY_SCHEMA_VERSION);
     expect(getParrotFile(db, ids.fileId)).toMatchObject(split);
     expect(getParrotFile(db, nook.ids.fileId)).toMatchObject({ headerBytes: null, tagsObjectKey: null });
     db.close();
@@ -280,32 +278,6 @@ describe("parrot library db", () => {
     // The db is still usable after the rollback.
     applyParrotOps(db, good);
     expect(listParrotTracks(db)).toHaveLength(1);
-    db.close();
-  });
-
-  // @req PAR-FIELD-02[parrot]
-  it("imports a song with no tempo, lets a measurement replace an older import's tag tempo, never the user's", () => {
-    const db = openParrotLibrary(null);
-    const { ids, ops } = addSong(db, song({ title: "Tagged", number: 1 }));
-    const { ids: plainIds } = addSong(db, song({ title: "Plain", number: 2 }));
-    expect(ops.some((op) => op.type === "track_bpm.set")).toBe(false);
-    const bpmOf = (trackId: string) => db.prepare("SELECT bpm, bpm_source AS source FROM tracks WHERE id = ?").get(trackId);
-    const meta = (id: string) => ({ id, createdAt: new Date(1_700_000_000_000).toISOString() });
-    // A library imported before 2026-12-02 holds the file's tag tempo.
-    applyParrotOps(db, [createParrotOp("track_bpm.set", { trackId: ids.trackId, bpm: 128, source: "tags" }, meta("bpm-0"))]);
-    log("tagged song", bpmOf(ids.trackId));
-    expect(bpmOf(plainIds.trackId)).toEqual({ bpm: null, source: null });
-    applyParrotOps(db, [
-      createParrotOp("track_bpm.set", { trackId: ids.trackId, bpm: 131.2, source: "detected" }, meta("bpm-1")),
-      createParrotOp("track_bpm.set", { trackId: plainIds.trackId, bpm: 97.5, source: "detected" }, meta("bpm-2")),
-    ]);
-    expect(bpmOf(ids.trackId)).toEqual({ bpm: 131.2, source: "detected" });
-    expect(bpmOf(plainIds.trackId)).toEqual({ bpm: 97.5, source: "detected" });
-    applyParrotOps(db, [createParrotOp("track_bpm.set", { trackId: ids.trackId, bpm: 90, source: "user" }, meta("bpm-3"))]);
-    // A later import of the same file and a later measurement never replace the user's tempo.
-    addSong(db, song({ title: "Tagged", number: 1 }));
-    applyParrotOps(db, [createParrotOp("track_bpm.set", { trackId: ids.trackId, bpm: 140, source: "detected" }, meta("bpm-4"))]);
-    expect(bpmOf(ids.trackId)).toEqual({ bpm: 90, source: "user" });
     db.close();
   });
 });

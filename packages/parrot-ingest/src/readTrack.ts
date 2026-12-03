@@ -19,16 +19,8 @@ export type ParrotTrackInfo = {
   disc: number;
   number: number;
   year: number | null;
-  /**
-   * The file's genre tags as written, several joined with "; " (PAR-GENRE-01); the import tidies them. Never written
-   * back to the file.
-   */
+  /** The file's first genre tag, when it has one. */
   genre?: string | null;
-  /**
-   * The matched album's genres listeners voted for, most voted first, from the confirmed import (PAR-GENRE-01):
-   * they fill an album whose files carry no genre. Never read from the file.
-   */
-  albumGenreVotes?: string[] | null;
   durationMs: number | null;
   bitrateKbps: number | null;
   sampleRate: number | null;
@@ -37,11 +29,8 @@ export type ParrotTrackInfo = {
   cover?: ParrotCoverImage | null;
   /** PAR-META-22: the square of `cover` the user framed in the import review; absent, the centre square. */
   coverCrop?: ParrotCoverCrop | null;
-  /**
-   * The song's own lyrics (PAR-LYR-01): synced as LRC text, plain as text; null when the file and its `.lrc` hold none.
-   * `user`: the lyrics file the user placed on the song in the review (PAR-LYR-09), stored as their own lyrics.
-   */
-  lyrics?: { synced: string | null; plain: string | null; user?: boolean } | null;
+  /** The song's own lyrics (PAR-LYR-01): synced as LRC text, plain as text; null when the file and its `.lrc` hold none. */
+  lyrics?: { synced: string | null; plain: string | null } | null;
   /** The file's own ReplayGain tags for even volume (PAR-PLAY-03); null when it has none and the app measures the song. */
   loudness?: { gainDb: number; peak: number | null; albumGainDb: number | null; albumPeak: number | null } | null;
   /** The artist's and the album artist's ids in the metadata (PAR-META-15): from the file's tags, or the confirmed import's match; null when unknown or credited to several. */
@@ -51,8 +40,6 @@ export type ParrotTrackInfo = {
   tracklist?: ParrotListedTrack[] | null;
   /** The matched album's id in the metadata from the confirmed import (PAR-COPY-01); never read from the file. */
   albumMusicId?: string | null;
-  /** The matched song's id in our music copy from the confirmed import (PAR-LYR-01); never read from the file. */
-  trackMusicId?: string | null;
   /** The user kept the song as is at import, matched to nothing (PAR-UP-05). */
   unidentified?: boolean;
 };
@@ -263,7 +250,7 @@ export const readParrotTrackInfo = async (file: string, root?: string): Promise<
     disc: common.disk?.no && common.disk.no > 0 ? common.disk.no : 1,
     number: titled.number ?? fromName.number ?? 0,
     year: common.year && common.year > 0 ? common.year : (fromFolder?.year ?? null),
-    genre: clean((common.genre ?? []).map((genre) => clean(genre)).filter(Boolean).join("; ")),
+    genre: clean(common.genre?.[0]),
     durationMs: typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds * 1000) : null,
     bitrateKbps: typeof stream.bitrate === "number" && Number.isFinite(stream.bitrate) ? Math.round(stream.bitrate / 1000) : null,
     sampleRate: typeof stream.sampleRate === "number" ? stream.sampleRate : null,

@@ -22,7 +22,7 @@ export interface SearchFailureText {
  * service mean title search is unavailable right now (META-ANON-02), which is not "No match found": the file was
  * never looked up. Seen when the app holds no tickets, e.g. a release build pointed at a stack that signs with
  * another key (META-ANON-07, the reserve logs `key_mismatch`). A search that never answered says so (INGS-IDENT-02).
- * INGS-IDENT-03: an empty reserve whose last refill the account's daily ticket hard stop refused (META-PUB-02) says so,
+ * INGS-IDENT-03: an empty reserve whose last refill the account's hourly ticket ceiling refused (META-PUB-02) says so,
  * with the minutes until the reserve asks again (META-ANON-15); "could not reach title search" is kept for a refill
  * that never got an answer; any other refusal says only that the file was not looked up yet.
  */

@@ -373,38 +373,6 @@ describe("upload playback gate + AdaptivePool", () => {
     expect(gate.getState().playbackActive).toBe(false);
   });
 
-  it("@req INGS-LANE-04 userActive is its own lease: subscribers hear it, it expires by itself, uploads ignore it", async () => {
-    const gate = createUploadPlaybackGate();
-    const heard: Array<{ playbackActive: boolean; userActive: boolean }> = [];
-    gate.subscribe(() => {
-      const { playbackActive, userActive } = gate.getState();
-      heard.push({ playbackActive, userActive });
-    });
-    gate.update({ mode: "pause", playbackActive: false, userActive: true, leaseMs: 15_000 });
-    expect(gate.getState().userActive).toBe(true);
-    // The user being active never limits uploads (only playback does).
-    expect(gate.maxConcurrency()).toBe(Number.POSITIVE_INFINITY);
-    expect(gate.getState().effective).toBe("full");
-    gate.update({ mode: "pause", playbackActive: false, userActive: true, leaseMs: 15_000 }); // heartbeat: no change
-    await vi.advanceTimersByTimeAsync(15_001);
-    console.info(`${P} user-active heard=${JSON.stringify(heard)} state=${JSON.stringify(gate.getState())}`);
-    expect(gate.getState().userActive).toBe(false);
-    expect(heard).toEqual([
-      { playbackActive: false, userActive: true },
-      { playbackActive: false, userActive: false },
-    ]);
-  });
-
-  it("@req INGS-LANE-04 a playback lease and a user lease end independently", async () => {
-    const gate = createUploadPlaybackGate();
-    gate.update({ mode: "throttle", playbackActive: true, userActive: true, leaseMs: 10_000 });
-    await vi.advanceTimersByTimeAsync(5_000);
-    gate.update({ mode: "throttle", playbackActive: true, userActive: false, leaseMs: 10_000 });
-    expect(gate.getState()).toMatchObject({ playbackActive: true, userActive: false, effective: "throttle" });
-    await vi.advanceTimersByTimeAsync(10_001);
-    expect(gate.getState()).toMatchObject({ playbackActive: false, userActive: false, effective: "full" });
-  });
-
   it("the real ingest uploader (global pool + singleton gate) starts no object while paused and uploads it after", async () => {
     const encryptObject = vi.fn((b: Buffer) => b);
     const uploadObject = vi.fn(async (_t: string, key: string) => key);

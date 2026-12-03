@@ -1,69 +1,32 @@
-import type { HiddenJobNoticesBridge } from "@space/desktop-shell/hidden-job-notices-preload";
 import type { ErrorReportsBridge } from "@space/error-report/desktop";
 import type { UpdaterBridge } from "@space/desktop-shell/updater";
 import type { LibraryKeyEraseOutcome } from "@space/desktop-shell/library-key-erase";
-import type { AccountKeyResult } from "@space/desktop-shell/account-key-check";
 import type { DesktopPasswordResetActions } from "@space/desktop-shell/password-reset";
 import type { DesktopFeedbackInput } from "@space/error-report/desktop-feedback";
 import type { SignInFailure } from "@space/shared/signInError";
-import type { KeyStepMetaErrorClass } from "@space/shared/keyStepMetaRead";
 import type { StorageUnitBase } from "@space/shared/format";
 import type { ProviderReturnBridge, ProviderSignInErrorCode } from "@space/shared/providerSignIn";
-import type { AccountNoticesList, SignInProvider } from "@space/shared/api";
-import type { AccountAccess } from "@space/shared/accountAccess";
+import type { SignInProvider } from "@space/shared/api";
 import type { ResendVerificationFailure, SignUpFailure, VerifyEmailFailure } from "@space/shared/signUp";
 import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { CreditsProduct, SourceCredits } from "@space/metadata-client/credits";
 import type { ProfileFeatures } from "@space/shared/appFeatures";
 import type { ParrotImportEdit, ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
-import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotSongExtras, ParrotSongFieldDef, ParrotTag } from "@space/parrot-core";
+import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotPlaylist, ParrotPlaylistEdit } from "@space/parrot-core";
 import type { ParrotPhotoCredit } from "@space/parrot-library-db-definition";
 import type { ParrotCoverCrop, ParrotImportPlacedFile, ParrotImportUnidentifiedFile } from "@space/parrot-core";
 import type { ParrotLibraryPatch } from "./libraryPatch";
-import type { KeyChangeFailure } from "@space/shared/keyChangeFailure";
-import type { KeyChangeOutcome, KeyChangeState, UnreadableFile } from "@space/media-reseal";
-import type { KeyRotationReadiness } from "@space/shared/keyChange";
 
 import type { ParrotEditCover, ParrotEditSuggestion, ParrotEditSuggestQuery, ParrotEditValues } from "@space/parrot-core";
 
 export type { ParrotEditCover, ParrotEditValues } from "@space/parrot-core";
-export type { KeyChangeState, UnreadableFile } from "@space/media-reseal";
-
-/** The key change dialog opened: a new key's words to write down, and whether the account has a password (ACCT-AUTH-04). */
-export type ParrotKeyChangeOpen = { ok: true; words: string[]; hasPassword: boolean } | { ok: false };
-
-/** How a key change step ended: switched (signed out), copying paused, waiting on another device, or refused. */
-export type ParrotKeyChangeResult = { status: KeyChangeOutcome } | KeyChangeFailure;
-
-/** The media library key change (ACCT-KEYCHG-01, STOR-RESEAL-01), run in main on the controller Badger runs too. */
-export type ParrotKeyChangeBridge = {
-  /** ACCT-KEYCHG-04: `GET /library/recovery/rotate`; null while unknown (the entry stays hidden). */
-  readiness(): Promise<KeyRotationReadiness | null>;
-  open(): Promise<ParrotKeyChangeOpen>;
-  /** Start (password and code, ACCT-KEYCHG-03) from the form; Finish once the run is open (no reauth). */
-  submit(password: string, twoFactorCode?: string): Promise<ParrotKeyChangeResult>;
-  switchNow(): Promise<ParrotKeyChangeResult>;
-  poll(): Promise<ParrotKeyChangeResult>;
-  stop(): Promise<ParrotKeyChangeResult>;
-  /** Leaving Settings: the copying pauses between files. */
-  pause(): Promise<void>;
-  unreadableFiles(): Promise<UnreadableFile[]>;
-  /** True once deleted. */
-  deleteUnreadableFiles(files: UnreadableFile[]): Promise<boolean>;
-  onState(listener: (state: KeyChangeState) => void): () => void;
-};
 export type { ParrotImportEdit, ParrotImportScan, ParrotScanEntry } from "@space/parrot-ingest";
-/** The songs the user ticked in the confirm dialog, with the names they confirmed (PAR-UP-05); their lyrics come with {@link ParrotImportLyricsChoice}. */
-export type ParrotImportSelection = Array<Omit<ParrotImportEdit, "lyrics"> & { file: string }>;
-/**
- * PAR-LYR-09: a lyrics file of the waiting scan the user left placed on a song in the review: one of the import's (its
- * audio file) or of the library (its id). A same-name `.lrc` not among them was removed from its song.
- */
-export type ParrotImportLyricsChoice = { lyricsFile: string; song: { file: string } | { trackId: string } };
+/** The songs the user ticked in the confirm dialog, with the names they confirmed (PAR-UP-05). */
+export type ParrotImportSelection = Array<ParrotImportEdit & { file: string }>;
 /** Settings › Manage offline content (OFFL-MANAGE-01): each kept item's song files, and the bytes each kept file takes here. */
 export type ParrotKeptSizes = { entries: Array<{ kind: KeptKind; id: string; fileIds: string[] }>; bytes: Record<string, number> };
 import type { BillingStatus, PaidPlanId, PaymentOutcome, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
-import type { MusicAlbum, MusicAlbumTrack, MusicGenres, ScheduledPlanChange } from "@space/shared/api";
+import type { MusicAlbum, MusicAlbumTrack, ScheduledPlanChange } from "@space/shared/api";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
 import type { BillingPeriod } from "@space/shared/storagePlans";
 import type { ApprovePairingProof, ApprovePairingResult, PairingRequestView } from "@space/pairing-crypto";
@@ -156,6 +119,8 @@ export type ParrotProviderSignInBridge = ProviderReturnBridge & {
 /** What an approved phone sign-in tells the window: main keeps the token and the key, the window only learns the check. */
 export type ParrotPairedSignIn = { check: PairedKeyCheck };
 
+export type ParrotKeyResult = { ok: true } | { ok: false; error: "format" | "wrongKey" | "network"; message?: string };
+
 export type ParrotImportStatus = {
   running: boolean;
   /**
@@ -179,11 +144,6 @@ export type ParrotImportStatus = {
   importingAlbums?: string[];
   /** PAR-UP-07: the artists whose photo this import is still fetching; they show a loading picture, not a drawn one. */
   fetchingArtists?: string[];
-  /**
-   * UX-ADD-01: on scanImport's answer only, the sources waiting behind the import under way (running, or its scan in
-   * the review); they are scanned once it ends or its review is answered.
-   */
-  queuedSources?: number;
 };
 
 /**
@@ -201,49 +161,7 @@ export type ParrotImportJob = {
   failures: Array<{ file: string; error: string }>;
   /** The albums the import added songs to, for that album's Jobs tab (UX-JOBS-02); absent on imports saved before. */
   albumIds?: string[];
-  /**
-   * UX-JOBS-03: on an import that stopped or left files out, true when none of what "Import again" would read is
-   * still where it was; main checks each time it sends the list.
-   */
-  sourcesMissing?: boolean;
-  /**
-   * UX-JOBS-02 / PAR-UP-13: the running import's songs, one bucket each with its song's job and its light-copy job,
-   * read from the job engine; absent once the import ended (its card then counts what it added).
-   */
-  songs?: ParrotImportSong[];
 };
-
-/** UX-JOBS-02: one job row of a song in the Jobs panel: the song's own job (upload), or its light copy (PAR-UP-13). */
-export type ParrotImportRow = {
-  jobId: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
-  /** The step it is at (`probe`, `identify`, `extract`, `transcode`, `upload`, `commit`), or `queued`. */
-  stage: string;
-  progressPct: number;
-  /** 1-based place among the jobs of its kind still waiting to start; null once it runs or ended. */
-  placeInLine: number | null;
-  error: string | null;
-};
-
-/** UX-JOBS-02: a song of the running import, its bucket in the Jobs panel. */
-export type ParrotImportSong = { file: string; source: ParrotImportRow; light: ParrotImportRow | null };
-
-/**
- * PAR-UP-15: what imports do while a song plays on this computer (full speed, slowed down, or paused until it stops).
- * `picked` is false while the user never chose: `mode` is then this computer's hardware recommendation.
- */
-export type ParrotUploadsWhilePlaying = { mode: "full" | "throttle" | "pause"; recommended: "full" | "throttle" | "pause"; picked: boolean };
-
-/**
- * UX-JOBS-03: the answer to "Import again" or "Find the folder". Started, the job is replaced by the new import,
- * which stops at the review like any import. Not started: another import is running, the files are gone (the card
- * turns to "Find the folder"), or the job is no longer in the list.
- */
-export type ParrotImportRetry = { started: true } | { started: false; reason: "busy" | "missing" | "gone" };
-
-/** UX-JOBS-03: an ended import the card offers to try again: it stopped, or some of its files were not added. */
-export const importJobRetryable = (job: ParrotImportJob): boolean =>
-  !job.status.running && (job.status.phase === "failed" || (job.status.phase === "done" && job.failures.length > 0));
 
 /**
  * Slow work Parrot runs on its own after an import or a sign-in (UX-JOBS-02): a quiet line in the Jobs panel says
@@ -316,33 +234,20 @@ export type ParrotDesktopArtist = Omit<
   pictureCredit: ParrotPhotoCredit | null;
 };
 
-/** A song with its tempo and the user's own field values (PAR-FIELD-01, PAR-FIELD-02). */
-export type ParrotDesktopTrack = ParrotLibraryTrack & ParrotSongExtras;
-
 export type ParrotLibrary = {
   snapshotVersion: number | null;
   artists: ParrotDesktopArtist[];
   albums: ParrotDesktopAlbum[];
-  tracks: ParrotDesktopTrack[];
+  tracks: ParrotLibraryTrack[];
   /** Liked songs first, then the user's playlists by name (PAR-PL-01). */
   playlists: ParrotPlaylist[];
-  /** The user's playlist tags A–Z, each with the playlists carrying it (PAR-PL-06). */
-  tags: ParrotTag[];
-  /** The user's own song fields, in the order he added them (PAR-FIELD-01). */
-  songFields: ParrotSongFieldDef[];
-  /** PAR-FIELD-02: the tempo detector the library's measured tempos come from (1: the first one, before it was kept). */
-  bpmDetector: number;
 };
 
 export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string };
 /** A song's loudness measured from its decoded audio (PAR-PLAY-03 item 2): ReplayGain 2.0 gain in dB and sample peak. */
 export type ParrotMeasuredLoudness = { trackId: string; gainDb: number; peak: number };
-/** PAR-FIELD-02: a song's tempo measured from its decoded audio, null when no beat was found. */
-export type ParrotMeasuredBpm = { trackId: string; bpm: number | null };
 /** PAR-LYR-05: `found` with the song's lyrics now kept in the library, or `none` when our lyrics library had none. */
 export type ParrotFetchLyricsResult = { ok: true; outcome: "found" | "none"; lyrics: ParrotLyrics | null } | { ok: false; error: string };
-/** PAR-LYR-08/11: the user's own lyrics kept or removed, with what the Lyrics tab shows now. */
-export type ParrotOwnLyricsResult = { ok: true; lyrics: ParrotLyrics | null } | { ok: false; error: string };
 
 /** What deleting a song, an album or an artist would remove, for the confirm dialog (PAR-LIB-03). */
 export type ParrotDeletePreview = { ok: true; trackCount: number; albumCount: number } | { ok: false; error: string };
@@ -461,7 +366,7 @@ export type ParrotBridge = {
    * The key as base64 (typed words' `keyBase64`, or a new key once written down). Checked against the account; on an
    * account with no key yet it becomes the account's (its probe written) and is kept.
    */
-  setLibraryKey(keyBase64: string): Promise<AccountKeyResult>;
+  setLibraryKey(keyBase64: string): Promise<ParrotKeyResult>;
   /**
    * The key step's first question: an account with no library and no key probe gets a new key's 12 words to show
    * (nothing kept until `setLibraryKey`); an account that has a key answers "hasLibrary" and the step asks for it.
@@ -472,8 +377,6 @@ export type ParrotBridge = {
    * computer's key and cache; setup goes back to the key step.
    */
   eraseLibrary(password: string, twoFactorCode?: string): Promise<LibraryKeyEraseOutcome>;
-  /** ACCT-KEYCHG-01: Settings › Account's media library key change, run in main (Badger's library re-encrypted alongside). */
-  keyChange: ParrotKeyChangeBridge;
   pickFolders(): Promise<string[]>;
   /** UX-ADD-01: song files picked from the "+" dialog; scanImport takes them like folders. */
   pickFiles(): Promise<string[]>;
@@ -507,11 +410,8 @@ export type ParrotBridge = {
   importArtistPhoto(artistId: string): Promise<ParrotImportArtistPhoto>;
   /** A searched album's 500 px cover as a data: URL (PAR-UP-05), asked once per waiting scan; none or a failure answers null. */
   importCover(albumId: string): Promise<string | null>;
-  /**
-   * Uploads only the ticked songs of the waiting scan, with the user's edits, and keeps the lyrics files where the
-   * review placed them (PAR-LYR-09); files not in that scan are ignored.
-   */
-  confirmImport(selection: ParrotImportSelection, lyrics: ParrotImportLyricsChoice[]): Promise<ParrotImportStatus>;
+  /** Uploads only the ticked songs of the waiting scan, with the user's edits; files not in that scan are ignored. */
+  confirmImport(selection: ParrotImportSelection): Promise<ParrotImportStatus>;
   /** Drops the waiting scan (nothing is uploaded), or stops the running import: the songs already published stay. */
   cancelImport(): Promise<ParrotImportStatus>;
   getImportStatus(): Promise<ParrotImportStatus>;
@@ -521,19 +421,6 @@ export type ParrotBridge = {
   onImportJobs(listener: (jobs: ParrotImportJob[]) => void): () => void;
   /** Removes a finished or failed import from the list; a running one stays. */
   dismissImportJob(id: string): Promise<ParrotImportJob[]>;
-  /** UX-JOBS-03 "Import again": scans the job's folders again, or only its files not added; the job gives way to the new import. */
-  retryImportJob(id: string): Promise<ParrotImportRetry>;
-  /** UX-JOBS-03 "Find the folder": main asks for the folder, then imports it in place of the job; nothing picked answers cancelled. */
-  findImportJobFolder(id: string): Promise<ParrotImportRetry | { cancelled: true }>;
-  /** UX-JOBS-02: tries a song's failed job (or its light copy) again while its import runs; false when it cannot. */
-  retryImportSong(jobId: string): Promise<boolean>;
-  /** UX-JOBS-02: stops one song's job (or its light copy) of the running import; false when it already ended. */
-  cancelImportSong(jobId: string): Promise<boolean>;
-  /** PAR-UP-15: this computer's "Uploads while playing" setting. */
-  getUploadsWhilePlaying(): Promise<ParrotUploadsWhilePlaying>;
-  setUploadsWhilePlaying(mode: ParrotUploadsWhilePlaying["mode"]): Promise<ParrotUploadsWhilePlaying>;
-  /** PAR-UP-15: a song is playing (renewed every few seconds while it plays) or stopped. */
-  playbackActive(active: boolean): void;
   /** OFFL-FILE-01 / ACCT-EXPORT-01: how many songs "Download everything" would save, and their size. */
   previewExport(): Promise<ParrotExportPreview>;
   /** Asks for a folder, then saves the whole library there as plain audio files, in the background (Jobs panel). */
@@ -574,16 +461,10 @@ export type ParrotBridge = {
   deleteFromLibrary(target: ParrotManageTarget): Promise<ParrotLibraryResult>;
   /** A song's or an album's current details, for the edit dialog. */
   getEditValues(target: ParrotManageTarget): Promise<ParrotEditValues>;
-  /** PAR-META-31: an artist's name and the photo it shows now (custom or automatic), for the artist edit dialog. */
-  getArtistEditValues(artistId: string): Promise<{ name: string; pictureUrl: string | null } | null>;
-  /** PAR-META-16 / PAR-META-31: saves edited details (and an album's new cover or an artist's new photo), publishes; result is library after it. */
+  /** PAR-META-16: saves edited details (and an album's new cover), publishes; result is library after it. */
   editDetails(target: ParrotEditTarget, cover: ParrotEditCover | null): Promise<ParrotLibraryResult>;
   /** PAR-LYR-05: asks our lyrics library for a song whose file has none and keeps what it finds in the library. */
   fetchLyrics(trackId: string): Promise<ParrotFetchLyricsResult>;
-  /** PAR-LYR-08: keeps the user's own lyrics of a song; they win over any found ones. */
-  setOwnLyrics(trackId: string, lyrics: ParrotOwnLyrics): Promise<ParrotOwnLyricsResult>;
-  /** PAR-LYR-11: removes the user's own lyrics; the song falls back to the usual sources. */
-  removeOwnLyrics(trackId: string): Promise<ParrotOwnLyricsResult>;
   /**
    * PAR-COPY-01: a playing song never looked up goes first in the automatic lyrics pass (the window itself never looks
    * it up); it is "Looking for lyrics…" until the pass kept its answer.
@@ -594,22 +475,10 @@ export type ParrotBridge = {
    * value by now keeps it. The result is the library after it.
    */
   saveLoudness(measured: readonly ParrotMeasuredLoudness[]): Promise<ParrotLibraryResult>;
-  /**
-   * PAR-FIELD-02: keeps the tempo measured here, in one publish: for songs that had none or one from the file's tags, and
-   * for songs measured by an older tempo detector. Only a tempo typed by the user is kept. The result is the library after it.
-   */
-  saveBpm(measured: readonly ParrotMeasuredBpm[]): Promise<ParrotLibraryResult>;
-  /**
-   * PAR-FIELD-02: records in the library that its measured tempos come from tempo detector `version`, once every song
-   * measured by an older one was measured again and kept, so no device measures them again. Refused while an import runs.
-   */
-  keepBpmDetector(version: number): Promise<ParrotLibraryResult>;
   /** PAR-META-18: asks our music library what fits what is typed in the edit dialog; changes nothing. */
   suggestEdit(query: ParrotEditSuggestQuery): Promise<ParrotEditSuggestResult>;
   /** PAR-META-18: the cover of an album picked in the edit dialog (500 px), null when none or the lookup fails. */
   suggestEditCover(coverId: string): Promise<ParrotEditCover | null>;
-  /** PAR-GENRE-01: the catalog's genre list, kept a week on this computer; null before the first lookup answers. */
-  getGenreCatalog(): Promise<MusicGenres | null>;
   /** A local address the in-app player streams the file from (PAR-PLAY-01). */
   playbackUrl(fileId: string): Promise<string>;
   /**
@@ -650,13 +519,6 @@ export type ParrotBridge = {
   /** Settings' data credits (META-SRC-09): main asks the lookups' metadata service (`GET /credits`); rejects offline. */
   sourceCredits(product: CreditsProduct, language: string): Promise<SourceCredits>;
   getSubscription(): Promise<ParrotBillingResult<ParrotSubscription>>;
-  /**
-   * ACCT-UNPAID-05/06: the account's access from a fresh `/auth/me` (null when the API gave none), for the unpaid sign
-   * in the top bar and the setup step that creates the library.
-   */
-  getAccountAccess(): Promise<ParrotBillingResult<AccountAccess | null>>;
-  /** UX-NOTICE-05: the account's news (`GET /account/notices`), for the bell's history. */
-  listAccountNotices(): Promise<ParrotBillingResult<AccountNoticesList>>;
   /** `GET /billing/status`: the provider, `checkoutAllowed` and why not. */
   getBillingStatus(): Promise<ParrotBillingResult<BillingStatus>>;
   /** The server applies, books (`effectiveAt`), drops a booking, or refuses the plan (ACCT-PLAN-07/08/12). */
@@ -687,8 +549,6 @@ export type ParrotBridge = {
   /** "Remove from this computer": the songs no other kept item holds are deleted. */
   unkeep(kind: KeptKind, id: string): Promise<KeptStatus>;
   onKept(listener: (status: KeptStatus) => void): () => void;
-  /** UX-NOTICE-06: the hidden-window job notification's setting, and the Jobs request its click left. */
-  hiddenJobNotices?: HiddenJobNoticesBridge;
   /** The account's profiles (`GET/POST /profiles`, `PATCH/DELETE /profiles/{id}`), asked by main with the token. */
   listProfiles(): Promise<ParrotProfilesResult<ProfilesResponse>>;
   createProfile(body: { name: string; avatarId?: ProfileAvatarId; features?: ProfileFeatures }): Promise<ParrotProfilesResult<ParrotProfileAnswer>>;
@@ -697,15 +557,10 @@ export type ParrotBridge = {
   deleteProfile(id: string): Promise<ParrotProfilesResult<ProfilesResponse>>;
 };
 
-/**
- * UX-KEY-01: a new key comes with its 12 words, which the user saves; `keyBase64` is what every key path uses.
- * UX-KEY-02: "network" means main could not tell whether the account has a key (its meta or library could not be
- * read, or not in time): the step shows Retry, and `errorClass` picks why.
- */
+/** UX-KEY-01: a new key comes with its 12 words, which the user saves; `keyBase64` is what every key path uses. */
 export type ParrotCreateKeyResult =
   | { ok: true; keyBase64: string; words: string[] }
-  | { ok: false; error: "hasLibrary" }
-  | { ok: false; error: "network"; message?: string; errorClass: KeyStepMetaErrorClass };
+  | { ok: false; error: "hasLibrary" | "network"; message?: string };
 
 export const PARROT_IPC = {
   getState: "parrot:state:get",
@@ -726,16 +581,6 @@ export const PARROT_IPC = {
   setLibraryKey: "parrot:key:set",
   createLibraryKey: "parrot:key:create",
   eraseLibrary: "parrot:key:erase",
-  keyChangeReadiness: "parrot:key-change:readiness",
-  keyChangeOpen: "parrot:key-change:open",
-  keyChangeSubmit: "parrot:key-change:submit",
-  keyChangeSwitchNow: "parrot:key-change:switch-now",
-  keyChangePoll: "parrot:key-change:poll",
-  keyChangeStop: "parrot:key-change:stop",
-  keyChangePause: "parrot:key-change:pause",
-  keyChangeUnreadableFiles: "parrot:key-change:unreadable-files",
-  keyChangeDeleteUnreadableFiles: "parrot:key-change:unreadable-delete",
-  keyChangeStateEvent: "parrot:key-change:state-event",
   pickFolders: "parrot:folders:pick",
   pickFiles: "parrot:files:pick",
   scanImport: "parrot:import:scan",
@@ -756,13 +601,6 @@ export const PARROT_IPC = {
   getImportJobs: "parrot:import:jobs",
   importJobsEvent: "parrot:import:jobs-event",
   dismissImportJob: "parrot:import:jobs-dismiss",
-  retryImportJob: "parrot:import:jobs-retry",
-  retryImportSong: "parrot:import:song-retry",
-  cancelImportSong: "parrot:import:song-cancel",
-  getUploadsWhilePlaying: "parrot:uploads-while-playing:get",
-  setUploadsWhilePlaying: "parrot:uploads-while-playing:set",
-  playbackActive: "parrot:playback-active",
-  findImportJobFolder: "parrot:import:jobs-find-folder",
   previewExport: "parrot:export:preview",
   exportMusic: "parrot:export:start",
   getExportJobs: "parrot:export:jobs",
@@ -782,18 +620,12 @@ export const PARROT_IPC = {
   previewDelete: "parrot:library:delete-preview",
   deleteFromLibrary: "parrot:library:delete",
   getEditValues: "parrot:library:edit-values",
-  getArtistEditValues: "parrot:library:artist-edit-values",
   editDetails: "parrot:library:edit",
   fetchLyrics: "parrot:library:fetch-lyrics",
-  setOwnLyrics: "parrot:library:set-own-lyrics",
-  removeOwnLyrics: "parrot:library:remove-own-lyrics",
   wantLyrics: "parrot:library:want-lyrics",
   saveLoudness: "parrot:library:save-loudness",
-  saveBpm: "parrot:library:save-bpm",
-  keepBpmDetector: "parrot:library:keep-bpm-detector",
   suggestEdit: "parrot:library:suggest-edit",
   suggestEditCover: "parrot:library:suggest-edit-cover",
-  getGenreCatalog: "parrot:library:genre-catalog",
   playbackUrl: "parrot:player:url",
   measureUrl: "parrot:player:measure-url",
   streamAcquire: "parrot:stream:acquire",
@@ -811,8 +643,6 @@ export const PARROT_IPC = {
   pairingPoll: "parrot:sign-in-pairing:poll",
   pairingCancel: "parrot:sign-in-pairing:cancel",
   getSubscription: "parrot:billing:subscription",
-  getAccountAccess: "parrot:account:access",
-  listAccountNotices: "parrot:account:notices",
   getBillingStatus: "parrot:billing:status",
   sourceCredits: "parrot:credits:get",
   updateSubscription: "parrot:billing:update",

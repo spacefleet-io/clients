@@ -14,7 +14,7 @@ import { parrotPlaylistEditOps, type ParrotPlaylistEdit } from "@space/parrot-co
 import { PARROT_OP_STREAM_VERSION } from "@space/parrot-library-db-definition/ops";
 import { OP_STREAM_VERSION as BADGER_OP_STREAM_VERSION } from "@space/library-db-definition/ops";
 import * as realApi from "@space/library-db-runtime/api";
-import { applyParrotOps, listParrotPlaylistLibrary, openParrotLibrary, serializeParrotLibrary } from "../src/library";
+import { applyParrotOps, listParrotPlaylists, openParrotLibrary, serializeParrotLibrary } from "../src/library";
 import { publishParrotEdits, type ParrotSnapshotTransport } from "../src/publish";
 import { testLog } from "./helpers";
 
@@ -89,7 +89,7 @@ describe("Parrot desktop publish declares Parrot's own change-type version", () 
     const messages: string[] = [];
     const state = { db: openParrotLibrary(server.dbBytes), baseVersion: server.version };
     const edits: ParrotPlaylistEdit[] = [{ kind: "create", id: "road", name: "Road trip", trackIds: ["t1"] }];
-    const build = (db: typeof state.db) => parrotPlaylistEditOps(listParrotPlaylistLibrary(db), edits, context());
+    const build = (db: typeof state.db) => parrotPlaylistEditOps(listParrotPlaylists(db), edits, context());
     applyParrotOps(state.db, build(state.db));
 
     const outcome = await publishParrotEdits(state, build, { transport, token: TOKEN, libraryKeyBase64: KEY, log: (m) => messages.push(m) }).then(

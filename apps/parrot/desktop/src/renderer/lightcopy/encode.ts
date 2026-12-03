@@ -13,7 +13,6 @@ import {
   OPUS_DEFAULT_PRE_SKIP,
   OPUS_GRANULE_RATE,
   openParrotAudioStream,
-  pcmToPlanar,
   opusHead,
   opusTags,
   PARROT_LIGHT_COPY,
@@ -234,6 +233,30 @@ const toStereo = (channels: Float32Array[]): Float32Array[] => {
     for (const channel of own) for (let i = 0; i < frames; i += 1) out[i]! += channel[i]! / own.length;
     return out;
   });
+};
+
+/** Plain WAV samples to planar floats. */
+const pcmToPlanar = (bytes: Uint8Array, frames: number, channels: number, bits: number, float: boolean): Float32Array[] => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = bits / 8;
+  const out = Array.from({ length: channels }, () => new Float32Array(frames));
+  for (let frame = 0; frame < frames; frame += 1) {
+    for (let channel = 0; channel < channels; channel += 1) {
+      const at = (frame * channels + channel) * width;
+      out[channel]![frame] = float
+        ? bits === 64
+          ? view.getFloat64(at, true)
+          : view.getFloat32(at, true)
+        : bits === 8
+          ? (view.getUint8(at) - 128) / 128
+          : bits === 16
+            ? view.getInt16(at, true) / 32_768
+            : bits === 24
+              ? ((view.getUint8(at) | (view.getUint8(at + 1) << 8) | (view.getInt8(at + 2) << 16)) / 8_388_608)
+              : view.getInt32(at, true) / 2_147_483_648;
+    }
+  }
+  return out;
 };
 
 /**

@@ -101,11 +101,6 @@ export const badgerPlaybackResetSignedUrlMetrics = defineCommand({
  * mpv is alive. `playbackActive: true` is a LEASE (`leaseMs`, default 15 s, max
  * 60 s): when the renewals stop (mpv or the app crashed) the runtime goes back
  * to full speed on its own, so a pause can never get stuck. Idempotent.
- *
- * `userActive` (#5775): the user typed, clicked or scrolled in the app within
- * the last few seconds; a separate lease of the same length. Uploads ignore it;
- * on a host with no hardware encoder, software transcodes freeze while it holds
- * (INGS-LANE-04).
  */
 export const badgerPlaybackSetUploadPolicy = defineCommand({
   name: "badger.playback.set_upload_policy" as const,
@@ -114,7 +109,6 @@ export const badgerPlaybackSetUploadPolicy = defineCommand({
     mode: z.enum(["full", "throttle", "pause"]),
     playbackActive: z.boolean(),
     leaseMs: z.number().int().min(0).max(60_000).optional(),
-    userActive: z.boolean().optional(),
   }),
   resultSchema: z.object({
     mode: z.enum(["full", "throttle", "pause"]),

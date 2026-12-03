@@ -138,19 +138,6 @@ describe("mpv audio stall watch (MPV-AUDIO-01)", () => {
     expect(h.notices).toHaveLength(1);
   });
 
-  it("@bugfix @regression-proof a still clock on the null output a silent launch asked for (--ao=null) is no stall", () => {
-    // desktop-e2e run 61701 (badger-desktop 0.1.107, skip-markers "autoSkip credits OFF + next episode queued"): a silent
-    // e2e on a starved runner saw the clock hold still 3 s, dropped aid and showed "Retry with sound" over the credits pill.
-    const h = harness({ intentionalNullAo: true });
-    h.noOutput();
-    h.advance(10_000);
-    h.dump("silent launch, clock still 10 s");
-    expect(h.aidSets).toEqual([]);
-    expect(h.notices).toEqual([]);
-    expect(h.logs.filter((line) => line.level === "warn")).toEqual([]);
-    expect(h.watch.snapshot().mode).toBe("watching");
-  });
-
   it("a healthy audio clock never triggers", () => {
     const h = harness();
     h.playing();

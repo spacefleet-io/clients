@@ -59,11 +59,11 @@ describe("searchFailureText @req INGS-IDENT-03", () => {
     }
     expect(texts.en).toEqual({
       error: "Title search limit reached for now",
-      hint: "This file was not looked up yet: this account asked for too many title searches in the last 24 hours. The app tries again in about 25 min.",
+      hint: "This file was not looked up yet: this account asked for too many title searches this hour. The app tries again in about 25 min.",
     });
     expect(texts.fr).toEqual({
       error: "Limite de recherche de titres atteinte pour le moment",
-      hint: "Ce fichier n'a pas encore été recherché\u202f: ce compte a demandé trop de recherches de titres ces dernières 24 heures. L'app réessaiera dans environ 25 min.",
+      hint: "Ce fichier n'a pas encore été recherché\u202f: ce compte a demandé trop de recherches de titres cette heure-ci. L'app réessaiera dans environ 25 min.",
     });
     expect(texts.en.hint).not.toContain("could not reach");
     expect(frenchTypographyProblems(texts.fr)).toEqual([]);

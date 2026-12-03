@@ -19,8 +19,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import type * as SharedApi from "@space/shared/api";
 import type { LibraryOp } from "@space/shared/libraryOps";
-import { decodeCompressedFrame } from "@space/library-db-definition/payloadCompression";
-import { fflateCodec } from "@space/mobile-shell/libraryOps";
 import { LibraryDb } from "../src/lib/libraryDb";
 import type { DownloadItem } from "@space/mobile-media-proxy/downloads";
 import {
@@ -325,17 +323,10 @@ describe("a media deleted on this device removes everything of the media, like a
     const after = Object.fromEntries(
       sqliteRows(CORE, "SELECT key, value FROM app_settings WHERE key LIKE 'p:%' ORDER BY key;").map((row) => [row.key, row.value])
     );
-    // What the other devices get: the ops this device uploaded or still queues. queueOp's 250 ms flush timer
-    // uploads the queue (pending_ops.json, then fx.postedOps) whenever the steps above take longer than that,
-    // as on a loaded CI host; reading only the queue failed there with `[]`.
-    const posted = fx.postedOps.map(
-      (bytes) => JSON.parse(new TextDecoder().decode(decodeCompressedFrame(bytes, fflateCodec))) as LibraryOp
-    );
+    // The pending-ops file is this device's own queue, written by LibraryDb.queueOp.
     const pendingOps: LibraryOp[] = JSON.parse(fx.files.get("/docs/library/pending_ops.json") ?? "[]");
-    // By op id: a flush caught between its upload and its pending_ops.json rewrite holds the op in both.
-    const sent = new Map([...posted, ...pendingOps].map((op) => [op.id, op]));
-    const queued = [...sent.values()].flatMap((op) => (op.type === "setting.set" ? [op.payload.key] : [])).sort();
-    log("local delete: profile keys after", { after, queued, posted: posted.length, pending: pendingOps.length });
+    const queued = pendingOps.flatMap((op) => (op.type === "setting.set" ? [op.payload.key] : [])).sort();
+    log("local delete: profile keys after", { after, queued });
     expect(after["p:kids:media_progress_v1:media-1"]).toBe("");
     expect(after["p:kids:track_prefs_v1:media-1"]).toBe("");
     expect(after["p:kids:episode_resume_v1:ep-1"]).toBe("");
