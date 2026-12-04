@@ -10,6 +10,7 @@ import {
   DialogTitle,
   Input,
   Label,
+  PasswordInput,
 } from "@space/ui";
 import { LibraryKeyWordsGrid } from "@space/ui/library-key-words";
 import { formatStorageBytes } from "@space/shared/format";
@@ -146,9 +147,8 @@ export function KeyChangeDialog({
               hasPassword ? (
                 <div className="grid gap-2">
                   <Label htmlFor="keyChangePassword">{t("passwordLabel")}</Label>
-                  <Input
+                  <PasswordInput
                     id="keyChangePassword"
-                    type="password"
                     value={password}
                     onChange={(event) => onPasswordChange(event.target.value)}
                     autoComplete="current-password"

@@ -60,6 +60,8 @@ describe("appSettings defaults", () => {
       },
       // ACCT-PROF-03: titles, posters and backdrops show in the app's language until the profile picks otherwise.
       titleLanguage: "app",
+      // PLAY-RESUME-03: a show's Play continues where the profile left off until the profile picks show order.
+      showPlayRule: "continue",
     });
     const loaded = await mod.loadAppSettings();
     expect(loaded).toEqual(mod.DEFAULT_APP_SETTINGS);

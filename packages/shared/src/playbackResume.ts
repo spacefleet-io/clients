@@ -98,7 +98,10 @@ export const episodeSwitchStartAt = (appState: string | null | undefined): "resu
 
 // ── Episode resume storage (identical on desktop, phone, TV and web) ──────────────────────────
 // app_settings key   `[p:<profileId>:]episode_resume_v1:<episodeId>`
-// app_settings value JSON `{ progressPct, updatedAt, positionSeconds?, durationSeconds? }`
+// app_settings value JSON `{ progressPct, updatedAt, positionSeconds?, durationSeconds?, seq?, writer? }`
+// `seq` orders a show's saves without trusting any device clock (PLAY-RESUME-03): each save takes one more than the
+// highest `seq` among the show's episode saves the writing device has synced (a Lamport counter), so a save made after
+// seeing another device's save always comes later. `writer` is the writing app's own random id, the last tie-break.
 // Movies have no per-item setting: the main profile's lives in `media_items.progress_pct`.
 
 export const episodeResumeKey = (episodeId: string) => `${EPISODE_RESUME_KEY_PREFIX}${episodeId}`;
@@ -108,19 +111,41 @@ export type EpisodeResume = {
   positionSeconds: number | null;
   durationSeconds: number | null;
   updatedAt: string | null;
+  /** The save's place in the show's save order (PLAY-RESUME-03); null on a save written before the counter. */
+  seq?: number | null;
+  /** The writing app's id, the last tie-break between two saves with the same `seq` and `updatedAt`. */
+  writer?: string | null;
 };
+
+/**
+ * The `seq` a new save of one of the show's episodes takes: one more than the highest among the show's episode saves
+ * (`EpisodeResume` or the stored JSON), 1 when none has one (PLAY-RESUME-03).
+ */
+export const nextEpisodeSaveSeq = <Save extends Pick<EpisodeResume, "seq">>(saves: Iterable<Save | string | null | undefined>): number => {
+  let max = 0;
+  for (const save of saves) {
+    const seq = typeof save === "string" ? parseEpisodeResumeValue(save)?.seq : save?.seq;
+    if (typeof seq === "number" && seq > max) max = seq;
+  }
+  return max + 1;
+};
+
+/** This app run's `writer` id (PLAY-RESUME-03): random, so two apps never share one. */
+export const EPISODE_SAVE_WRITER = Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
 
 export const progressPctFromPosition = (positionSeconds: number, durationSeconds: number): number => {
   if (!Number.isFinite(positionSeconds) || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return 0;
   return normalizeProgressPct((positionSeconds / durationSeconds) * 100);
 };
 
-/** The JSON desktop writes into `episode_resume_v1:<id>` (additive timing fields only when valid). */
+/** The JSON every Badger app writes into `episode_resume_v1:<id>` (additive timing fields only when valid). */
 export const buildEpisodeResumeValue = (input: {
   progressPct: number;
   updatedAt: string;
   positionSeconds?: number | null;
   durationSeconds?: number | null;
+  seq?: number | null;
+  writer?: string | null;
 }): string => {
   const payload: Record<string, unknown> = {
     progressPct: normalizeProgressPct(input.progressPct),
@@ -130,6 +155,8 @@ export const buildEpisodeResumeValue = (input: {
   if (position !== null && position >= 0) payload.positionSeconds = position;
   const duration = finiteOrNull(input.durationSeconds);
   if (duration !== null && duration > 0) payload.durationSeconds = duration;
+  if (typeof input.seq === "number" && Number.isSafeInteger(input.seq) && input.seq > 0) payload.seq = input.seq;
+  if (input.writer) payload.writer = input.writer;
   return JSON.stringify(payload);
 };
 
@@ -141,11 +168,14 @@ export const parseEpisodeResumeValue = (raw: string | null | undefined): Episode
     if (!Number.isFinite(pct)) return null;
     const position = finiteOrNull(parsed.positionSeconds);
     const duration = finiteOrNull(parsed.durationSeconds);
+    const seq = finiteOrNull(parsed.seq);
     return {
       progressPct: Math.max(0, Math.min(100, pct)),
       positionSeconds: position !== null && position >= 0 ? position : null,
       durationSeconds: duration !== null && duration > 0 ? duration : null,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
+      seq: seq !== null && Number.isSafeInteger(seq) && seq > 0 ? seq : null,
+      writer: typeof parsed.writer === "string" && parsed.writer !== "" ? parsed.writer : null,
     };
   } catch {
     return null;

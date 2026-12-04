@@ -21,6 +21,7 @@
     "./retryAfter": "./src/retryAfter.ts",
     "./retry": "./src/retry.ts",
     "./signInError": "./src/signInError.ts",
+    "./passwordReveal": "./src/passwordReveal.ts",
     "./keyChange": "./src/keyChange.ts",
     "./keyChangeText": "./src/keyChangeText.ts",
     "./keyChangeFailure": "./src/keyChangeFailure.ts",

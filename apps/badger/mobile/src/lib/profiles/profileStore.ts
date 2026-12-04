@@ -14,7 +14,6 @@ import {
 import { createProfileStore, type ProfilesSnapshot } from "@space/shared/profileStore";
 import { bindProfileSetup } from "@space/mobile-shell/profile-setup";
 import { viewingScopeFor } from "@space/shared/profileViewing";
-import { reconcileResumeHints } from "../resume";
 import { setViewingScope } from "./activeViewingScope";
 
 export * from "@space/shared/profileStore";
@@ -28,7 +27,6 @@ export const profileStore = createProfileStore({
     remove: apiDeleteProfile,
   },
   applyScope: (profile) => setViewingScope(viewingScopeFor(profile)),
-  reconcileResumeHints,
   log: (event, data) => console.info(event, JSON.stringify(data)),
 });
 

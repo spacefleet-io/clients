@@ -20,6 +20,7 @@ const ICONS = [
   "Languages",
   "Library",
   "Link",
+  "ListVideo",
   "Lock",
   "LogOut",
   "Mail",

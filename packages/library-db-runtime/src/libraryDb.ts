@@ -73,6 +73,7 @@ import {
   type ViewingScope,
 } from "@space/shared/profileViewing";
 import { isProfileSettingsKey, mergeProfileSettingsOps, resetProfileSettingsValue } from "@space/shared/profileSettings";
+import { EPISODE_SAVE_WRITER, nextEpisodeSaveSeq } from "@space/shared/playbackResume";
 import { defaultEditionId, editionResumeValue } from "@space/shared/mediaEditions";
 import { isLocalizedTextKey } from "@space/shared/localizedTexts";
 import { LIBRARY_SYNC_STUCK_AFTER_409S, libraryRefusalFields } from "@space/shared/apiFailure";
@@ -969,8 +970,8 @@ type TvProgressState = {
   episodes: EpisodeAirInfo[];
   /** Season of each episode's resume key: specials never count. */
   seasonByKey: Map<string, number>;
-  /** Parsable episode_resume_v1 values of the show's episodes by setting key, in table order. */
-  resume: Map<string, { progressPct: number; updatedAt: string | null }>;
+  /** Parsable episode_resume_v1 values of the show's episodes by setting key, in table order; `seq` feeds the next save's seq (PLAY-RESUME-03). */
+  resume: Map<string, { progressPct: number; updatedAt: string | null; seq: number | null }>;
 };
 
 /** One playlist of a non-main profile as `listProfilePlaylists` returns it: its id plus its items. */
@@ -5527,12 +5528,13 @@ export class LibraryDb {
   private parseEpisodeResumeSetting(raw: string | null | undefined) {
     if (!raw) return null;
     try {
-      const parsed = JSON.parse(raw) as { progressPct?: number; updatedAt?: string };
+      const parsed = JSON.parse(raw) as { progressPct?: number; updatedAt?: string; seq?: unknown };
       const value = Number(parsed.progressPct);
       if (!Number.isFinite(value)) return null;
       return {
         progressPct: Math.max(0, Math.min(100, value)),
         updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
+        seq: typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? parsed.seq : null,
       };
     } catch {
       return null;
@@ -5651,8 +5653,8 @@ export class LibraryDb {
     return { configuredTotalEpisodes: Number(mediaRow?.totalEpisodes), episodes, seasonByKey, resume };
   }
 
-  /** A show's watched % in the active profile, from that profile's episode resume points. */
-  private getTvProgressAggregate(mediaId: string) {
+  /** A show's cached aggregate inputs in the active profile (null = no episodes), loaded on first use. */
+  private tvProgressStateOf(mediaId: string): TvProgressState | null {
     this.syncTvProgressStates();
     // Cached per profile: the main profile's entry keeps the bare media id.
     const scopePrefix = this.viewingScope.prefix;
@@ -5662,6 +5664,12 @@ export class LibraryDb {
       state = this.loadTvProgressState(mediaId, scopePrefix);
       this.tvProgressStates.set(cacheKey, state);
     }
+    return state;
+  }
+
+  /** A show's watched % in the active profile, from that profile's episode resume points. */
+  private getTvProgressAggregate(mediaId: string) {
+    const state = this.tvProgressStateOf(mediaId);
     if (state === null) return null;
     // LIB-PROG-01: out of every aired regular episode, never the episodes that happen to be in the vault.
     const total = showEpisodeTotal({ episodes: state.episodes, totalEpisodes: state.configuredTotalEpisodes, today: airDateToday() });
@@ -5721,9 +5729,19 @@ export class LibraryDb {
         timing.durationSeconds > 0
           ? timing.durationSeconds
           : null;
+      // PLAY-RESUME-03: the save's place in the show's save order (one more than any synced save of the show's
+      // episodes in this profile) and this app's writer id, so a show's Play finds the latest save without clocks.
+      // Read from the cached show state, so a burst of playback saves reads no table (issue #25).
+      const showState = this.tvProgressStateOf(mediaId);
+      const ownSave = showState?.seasonByKey.has(key)
+        ? null
+        : this.core.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key)).limit(1).all()[0]?.value;
+      const siblingValues = [...(showState?.resume.values() ?? []), ownSave ? String(ownSave) : null];
       const payload: Record<string, unknown> = { progressPct: pct, updatedAt: timestamp };
       if (positionSeconds !== null) payload.positionSeconds = positionSeconds;
       if (durationSeconds !== null) payload.durationSeconds = durationSeconds;
+      payload.seq = nextEpisodeSaveSeq(siblingValues);
+      payload.writer = EPISODE_SAVE_WRITER;
       const value = JSON.stringify(payload);
       this.syncTvProgressStates();
       this.core

@@ -5,6 +5,11 @@
  * followed and the subtitle effect read mpv's track-list mid-reload (empty), so it `sub-add`ed French itself before
  * sf.lua re-added its cached list. mpv numbered French 1 and the menu became French, English, French forced. The pick
  * now waits for sf.lua's list and selects French by its sid.
+ *
+ * windows-ultimate 67566 c038: the user picked French (forced), the last of the list; an ABR reload followed and the
+ * effect read a track-list where sf.lua's English and French had landed but its forced add was still loading. It
+ * took that partial list for "sf.lua is done" and `sub-add`ed French (forced) too: the menu showed it twice. A pick
+ * is now only the renderer's once a sidecar sf.lua lists after it is in mpv.
  */
 import type { MpvTrack } from "@space/mpv-protocol";
 import { describe, expect, it } from "vitest";
@@ -53,8 +58,8 @@ describe("@req PLAY-SUBORDER-01[badger-desktop] subtitle pick against sf.lua's l
     expect(planSubtitlePick([VIDEO], FRENCH, new Set([ENG]))).toEqual({ kind: "add" });
   });
 
-  it("sf.lua's list is in mpv but the pick is missing (its load failed there): the renderer adds it", () => {
-    expect(planSubtitlePick([VIDEO, sub(1, ENG, "en", "English - SRT")], FRENCH, LUA_LIST)).toEqual({ kind: "add" });
+  it("a pick whose load failed after sf.lua got past it is added by the renderer", () => {
+    expect(planSubtitlePick([VIDEO, sub(1, ENG, "en", "English - SRT"), sub(2, FRF, "fr", "French (forced) SRT")], FRENCH, LUA_LIST)).toEqual({ kind: "add" });
   });
 
   it("gives the pick to the renderer when sf.lua's list never lands within the budget", async () => {
@@ -84,3 +89,25 @@ describe("@req PLAY-SUBORDER-01[badger-desktop] subtitle pick against sf.lua's l
     expect(plan).toBeNull();
   });
 });
+
+describe("@req PLAY-SUBORDER-02[badger-desktop] subtitle pick while sf.lua's list is partly loaded", () => {
+  it("67566 c038: sf.lua's list is partly in mpv (the pick still loading): waits, then selects, never adds it twice", async () => {
+    const FORCED = { url: FRF, expectedLang: "fr", expectedTitle: "French (forced) SRT" };
+    const partial = [VIDEO, sub(1, ENG, "en", "English - SRT"), sub(2, FRA, "fr", "French - SRT")];
+    expect(planSubtitlePick(partial, FORCED, LUA_LIST)).toEqual({ kind: "await-lua" });
+    const reads: MpvTrack[][] = [[VIDEO, sub(1, ENG, "en", "English - SRT")], partial, SF_LUA_LIST];
+    let sleeps = 0;
+    const plan = await resolveSubtitlePick({
+      readTracks: async () => reads.shift() ?? SF_LUA_LIST,
+      query: FORCED,
+      luaUrls: () => LUA_LIST,
+      cancelled: () => false,
+      sleep: async () => {
+        sleeps += 1;
+      },
+    });
+    expect(plan).toEqual({ kind: "select", sid: 3 });
+    expect(sleeps).toBe(2);
+  });
+});
+
