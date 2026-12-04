@@ -3,7 +3,7 @@ import { qualityRank } from "@/lib/labJobs";
 import { playableEpisodeKeysNow } from "@space/shared/offlineReach";
 import { getPlayableEpisodeKeySet } from "@space/shared/playableEpisodes";
 import { isEpisodeCompleted } from "@space/shared/playbackResume";
-import { pickShowPlayEpisode, type ShowPlayRule } from "@space/shared/showPlayEpisode";
+import { pickShowPlayEpisode, SHOW_PLAY_RULE } from "@space/shared/showPlayEpisode";
 import { rendererLogger } from "@/logger";
 
 const log = rendererLogger.child({ scope: "media-details-processing" });
@@ -17,10 +17,6 @@ export type EpisodeResumeEntry = {
   // parse cleanly and degrade to the legacy pct-only rule.
   positionSeconds?: number;
   durationSeconds?: number;
-  /** The save's place in the show's save order (PLAY-RESUME-03); absent on a save written before the counter. */
-  seq?: number;
-  /** The writing app run's id, the last tie-break of the save order. */
-  writer?: string;
 };
 
 // Phase 2: per-episode credits-start (absolute seconds) + episode duration.
@@ -103,8 +99,6 @@ export const buildEpisodeResumeMap = (
         // back to pct * duration.
         positionSeconds?: number;
         durationSeconds?: number;
-        seq?: number;
-        writer?: string;
       };
       // A play to the true end saves 100 % (mpv keep-open lands time-pos at or past
       // the duration). Keep it: the row then reads Watched and the picker skips it.
@@ -123,9 +117,6 @@ export const buildEpisodeResumeMap = (
       if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
         entry.durationSeconds = durationSeconds;
       }
-      const seq = Number(parsed.seq);
-      if (Number.isSafeInteger(seq) && seq > 0) entry.seq = seq;
-      if (typeof parsed.writer === "string" && parsed.writer) entry.writer = parsed.writer;
       entries.set(episode.id, entry);
     } catch {
       // Ignore malformed resume payloads.
@@ -205,8 +196,6 @@ export const resolveDefaultPlayableEpisodeId = (
   details: MediaDetails | null,
   filePresence: MediaFilePresence,
   episodeResumeById: Map<string, EpisodeResumeEntry>,
-  /** The profile's "Play button" setting (`profileShowPlayRule`). */
-  rule: ShowPlayRule,
   // Phase 2: optional per-episode credits-start lookup. When supplied,
   // an episode is considered "completed" if the watched absolute time is
   // past the credits-start (service-derived). When absent (legacy
@@ -215,15 +204,16 @@ export const resolveDefaultPlayableEpisodeId = (
   episodeCreditsById?: Map<string, EpisodeCreditsEntry>
 ) => {
   if (!details || details.type !== "tv") return null;
-  const episodes = [...details.episodes].sort(
-    (a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber
-  );
+  const playable = details.episodes
+    .filter((episode) => filePresence.episodeHasFile.has(`${episode.seasonNumber}-${episode.episodeNumber}`))
+    .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
+  if (playable.length === 0) return null;
   // LIB-DETAIL-01: the one shared pick every Badger app uses, fed by the synced resume points
   // (`episode_resume_v1`), so Play starts the same episode on this computer, the phone, the TV and the web.
-  // Completion is credits-aware when markers are known, else the 95 % rule. Every episode is offered (one watched on
-  // another device still moves Play on), but only one with a file here is picked: Play must start something here.
-  const target = pickShowPlayEpisode(episodes, {
-    hasFile: (episode) => filePresence.episodeHasFile.has(`${episode.seasonNumber}-${episode.episodeNumber}`),
+  // Completion is credits-aware when markers are known, else the 95 % rule. Only episodes with a file here
+  // are offered: Play must start something on this computer.
+  const target = pickShowPlayEpisode(playable, {
+    hasFile: () => true,
     saveOf: (episode) => {
       const resume = episodeResumeById.get(episode.id);
       if (!resume) return null;
@@ -233,21 +223,12 @@ export const resolveDefaultPlayableEpisodeId = (
         positionSeconds: resume.positionSeconds ?? null,
         durationSeconds: resume.durationSeconds ?? credits?.durationSeconds ?? null,
         creditsStartSeconds: credits?.creditsStartSeconds ?? null,
-        seq: resume.seq ?? null,
         savedAtMs: resume.updatedAtMs,
-        writer: resume.writer ?? null,
       };
     },
-    rule,
   });
   log.debug(
-    {
-      mediaId: details.id,
-      rule,
-      playable: filePresence.episodeHasFile.size,
-      saves: episodeResumeById.size,
-      episodeId: target?.id ?? null,
-    },
+    { mediaId: details.id, rule: SHOW_PLAY_RULE, playable: playable.length, saves: episodeResumeById.size, episodeId: target?.id ?? null },
     "show.play_target"
   );
   return target?.id ?? null;

@@ -309,28 +309,6 @@ describe("the profile's Subtitle language on the TV (ACCT-SQUAD-03, UX-LIST-01)"
   });
 });
 
-describe("the profile's show Play button choice on the TV (PLAY-RESUME-03)", () => {
-  // @req PLAY-RESUME-03[badger-tv]
-  it("sits under Playback → More options showing Continue where I left off; its dialog starts there; picking In show order saves it", async () => {
-    await render("playback");
-    const row = one("tv-settings-show-play-rule");
-    phase("showPlayRule.rendered", { label: row.props.accessibilityLabel });
-    expect(row.props.accessibilityLabel).toContain("Play button on a show");
-    expect(row.props.accessibilityLabel).toContain("Continue where I left off");
-
-    await press("tv-settings-show-play-rule");
-    expect(one("tv-show-play-rule-continue").props.hasTVPreferredFocus).toBe(true);
-    expect(one("tv-show-play-rule-continue").props.accessibilityState).toEqual({ selected: true });
-    await press("tv-show-play-rule-show-order");
-    phase("showPlayRule.picked", { patches: ctl.patches });
-    expect(ctl.patches).toEqual([{ showPlayRule: "show-order" }]);
-    expect(has("tv-show-play-rule-dialog")).toBe(false);
-    const after = one("tv-settings-show-play-rule");
-    expect(after.props.hasTVPreferredFocus).toBe(true);
-    expect(after.props.accessibilityLabel).toContain("In show order");
-  });
-});
-
 describe("the signed-in devices on the TV (ACCT-DEV-01)", () => {
   it("lists every device with its name, type and last seen, marks this TV, and refreshes on demand", async () => {
     await render("account");

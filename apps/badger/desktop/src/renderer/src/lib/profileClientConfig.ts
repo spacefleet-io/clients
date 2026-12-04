@@ -9,8 +9,7 @@
  *   [p:<pid>:]profile_settings_v1    one profile's settings (`@space/shared/profileSettings`, same key on phone and TV);
  *                                    the main profile keeps the unprefixed key, like its track choices
  * A profile with no stored value for a field starts from the account-wide value, so nobody loses a setting (except
- * `titleLanguage`, ACCT-PROF-03, which the profile answers itself, and `showPlayRule`, LIB-DETAIL-01, whose unset
- * value is the default). The seed is
+ * `titleLanguage`, ACCT-PROF-03, which the profile answers itself). The seed is
  * stamped `profileSettingsSeedAt` (the epoch, or the value's `resetAt` after a main-profile promotion so the reset does
  * not drop it), row and op included, so the profile's real record wins when it arrives later, however old. A save
  * stamps only the fields the user changed: the library merges field by field.
@@ -32,7 +31,6 @@ import {
   type ProfileSettingsPatch,
 } from "@space/shared/profileSettings";
 import { viewingScopeFor } from "@space/shared/profileViewing";
-import { isShowPlayRule } from "@space/shared/showPlayEpisode";
 import { isTitleLanguage } from "@space/shared/titleLanguage";
 import { coerceClientConfig, isQualityPreset, type ClientConfig } from "./config";
 import { DEVICE_CAPACITY_FIELDS, type DeviceCapacityValues } from "../../../shared/deviceCapacity";
@@ -50,7 +48,6 @@ export const PROFILE_CLIENT_CONFIG_FIELDS = [
   "defaultAudioLanguage",
   "defaultSubtitleLanguage",
   "titleLanguage",
-  "showPlayRule",
 ] as const;
 
 type ProfileClientConfig = Pick<ClientConfig, (typeof PROFILE_CLIENT_CONFIG_FIELDS)[number]>;
@@ -91,7 +88,6 @@ const profileFieldsOf = (config: ClientConfig): ProfileClientConfig => ({
   defaultAudioLanguage: config.defaultAudioLanguage,
   defaultSubtitleLanguage: config.defaultSubtitleLanguage,
   titleLanguage: config.titleLanguage,
-  showPlayRule: config.showPlayRule,
 });
 
 /** The desktop fields in the shared shape (the phone names some of them differently). */
@@ -106,8 +102,6 @@ const toProfileSettings = (fields: ProfileClientConfig): ProfileSettingsPatch =>
   subtitleLanguage: fields.defaultSubtitleLanguage,
   // Unset (null) is never written: "never answered" stays distinct from "app" (`needsTitleLanguageQuestion`).
   ...(fields.titleLanguage ? { titleLanguage: fields.titleLanguage } : {}),
-  // Unset (null) is never written: it reads as the default and follows a later change of the default.
-  ...(fields.showPlayRule ? { showPlayRule: fields.showPlayRule } : {}),
 });
 
 /** `config` with every field the profile has stored; a field it has not stored keeps `config`'s value. */
@@ -129,8 +123,6 @@ const applyProfileSettings = (config: ClientConfig, settings: ProfileSettings): 
     : {}),
   // ACCT-PROF-03: never the account's or this computer's value; a profile that never answered reads as "app".
   titleLanguage: isTitleLanguage(settings.titleLanguage) ? settings.titleLanguage : null,
-  // LIB-DETAIL-01: the profile's own choice; never the account's or this computer's.
-  showPlayRule: isShowPlayRule(settings.showPlayRule) ? settings.showPlayRule : null,
 });
 
 const profileSettingsKey = (profile: ActiveProfile) => scopedProfileSettingsKey(viewingScopeFor(profile));
@@ -200,13 +192,8 @@ const composeProfile = async (
 ): Promise<ClientConfig> => {
   if (!profile) return { ...account, ...profileFieldsOf(local) };
   const stored = await readProfileSettings(db, profile);
-  // `titleLanguage` (ACCT-PROF-03) and `showPlayRule` (LIB-DETAIL-01) are never seeded: another profile's choice
-  // must not become this one's.
-  const {
-    titleLanguage: _unseededTitle,
-    showPlayRule: _unseededRule,
-    ...accountValues
-  } = toProfileSettings(profileFieldsOf(account));
+  // `titleLanguage` is never seeded (ACCT-PROF-03): another profile's choice must not become this one's.
+  const { titleLanguage: _unseeded, ...accountValues } = toProfileSettings(profileFieldsOf(account));
   const missing = Object.entries(accountValues).filter(([key]) => stored?.[key] === undefined);
   if (stored && missing.length === 0) return applyProfileSettings(account, stored);
   const seeded = mergeProfileSettings(stored, Object.fromEntries(missing), profileSettingsSeedAt(stored));

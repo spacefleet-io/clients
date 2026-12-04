@@ -630,8 +630,6 @@ export type ParrotBridge = {
    * at "Already playing on {device}. Play here instead?". A song kept on this computer never asks.
    */
   streamAcquire(trackId: string): Promise<"play" | "cancel">;
-  /** PAR-PLAY-12: true when the API answers (its `/health`), i.e. the network carries traffic, not just a link. */
-  networkUsable(): Promise<boolean>;
   /** OPS-BIZ-20: the window opened a screen; adds one to the daily hello's screen tally. */
   noteScreen(): Promise<void>;
   streamAnswer(answer: StreamSlotAnswer): Promise<void>;
@@ -815,7 +813,6 @@ export const PARROT_IPC = {
   playbackUrl: "parrot:player:url",
   measureUrl: "parrot:player:measure-url",
   streamAcquire: "parrot:stream:acquire",
-  networkUsable: "parrot:network:usable",
   noteScreen: "parrot:usage:note-screen",
   streamAnswer: "parrot:stream:answer",
   streamDismiss: "parrot:stream:dismiss",
