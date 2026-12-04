@@ -97,6 +97,8 @@ import {
   parrotEditFields,
   parrotEditTarget,
   parseHistory,
+  createLastSessionPublisher,
+  newerSavedQueue,
   parseSavedQueue,
   profileHomeKeys,
   queueStorageKey,
@@ -516,6 +518,49 @@ export default function Library({ t, state, onState }: Props) {
   useEffect(() => {
     saveQueue((current) => rememberQueue(current, queue, songId, Date.now()));
   }, [queue, saveQueue]);
+  // PAR-HOME-02: the session is the account's, not this computer's. The library carries the last one any device saved;
+  // when it was saved after this window's own, "Jump back in" resumes it (latest save wins).
+  const syncedSession = library?.lastSession ?? null;
+  const syncedRef = useRef(syncedSession);
+  syncedRef.current = syncedSession;
+  useEffect(() => {
+    if (!homeKeys || !syncedSession) return;
+    saveQueue((current) => {
+      const next = newerSavedQueue(current, syncedSession);
+      if (next !== current) console.info("[parrot-last-queue] another device's session is newer", { songs: next?.songs.length ?? 0, position: next?.position ?? null, positionMs: next?.positionMs ?? null, savedAt: next?.savedAt ?? null, localSavedAt: current?.savedAt ?? null });
+      return next;
+    });
+  }, [homeKeys, syncedSession, saveQueue]);
+  // The window's session goes to the library when the music pauses (after 3 s still paused), the window is hidden or
+  // closes: not at every song, since each save publishes the whole library. A session no newer than the synced one stays.
+  const savedQueueRef = useRef(savedQueue);
+  savedQueueRef.current = savedQueue;
+  const [publisher] = useState(() =>
+    createLastSessionPublisher({
+      current: () => savedQueueRef.current,
+      synced: () => syncedRef.current,
+      publish: async (saved, why) => {
+        const result = await window.parrot.saveLastSession(saved);
+        if (!result.ok) throw new Error(`${why}: ${result.error}`);
+        setLibrary(result.library);
+      },
+      log: (message, details) => console.info(`[parrot-last-queue] ${message}`, details ?? {}),
+    })
+  );
+  useEffect(() => publisher.playing(playing), [playing, publisher]);
+  useEffect(() => {
+    const hidden = () => {
+      if (document.visibilityState === "hidden") publisher.flush("hidden");
+    };
+    const closing = () => publisher.flush("closing");
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("beforeunload", closing);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("beforeunload", closing);
+      publisher.stop();
+    };
+  }, [publisher]);
 
   const keptSongs = useMemo(() => new Map((kept?.songs ?? []).map((song) => [song.trackId, song.onDevice])), [kept]);
   const keptEntries = useMemo(() => new Map((kept?.entries ?? []).map((entry) => [`${entry.kind}:${entry.id}`, entry])), [kept]);

@@ -59,9 +59,13 @@ vi.mock("../src/store/library", () => ({
       episodes: [episode("e1", 1), episode("e2", 2)],
       files: [file("f1", 1), file("f2", 2)],
     }),
+    // The synced resume points, saved on the computer: this phone never played the show.
+    getEpisodeResumeMap: async () => ({
+      e1: { progressPct: 99, positionSeconds: 2950, durationSeconds: 3000, updatedAt: "2026-12-03T21:00:00Z" },
+      e2: { progressPct: 40, positionSeconds: 1200, durationSeconds: 3000, updatedAt: "2026-12-04T09:30:00Z" },
+    }),
   }),
 }));
-vi.mock("../src/lib/resume", () => ({ getLastPlayedEpisodeId: async () => "e2" }));
 vi.mock("../src/components/PosterRail", () => ({ PosterRail: "PosterRail" }));
 vi.mock("../src/components/ContinueHero", () => ({ ContinueHero: "ContinueHero" }));
 vi.mock("../src/lib/useHomeRails", () => ({ useHomeRails: () => [] }));
@@ -80,7 +84,13 @@ import { HomeScreen } from "../src/screens/HomeScreen";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 describe("Home's Continue-watching Resume", () => {
-  it("@req UX-PHONE-01 on a show plays the last-played episode at its saved position", async () => {
+  /**
+   * @bugfix @regression-proof @req UX-PHONE-01 @req PLAY-RESUME-03
+   * Chris, 2026-12-04: "Resume isn't device specific". The phone resumed the episode last played on the phone (a
+   * device-local hint), so an episode watched on the computer never showed here. The target now comes from the
+   * synced resume points.
+   */
+  it("on a show plays the episode left part-watched on another device, at its saved position", async () => {
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(React.createElement(HomeScreen));

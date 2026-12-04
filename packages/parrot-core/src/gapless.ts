@@ -113,6 +113,8 @@ type Slot = {
   bufferFade: GaplessGainNode | null;
   mode: "idle" | "buffer" | "element";
   ended: boolean;
+  /** The song could not be played (its file did not load, e.g. the network was gone): `retry` loads it again. */
+  failed: boolean;
   disposed: boolean;
 };
 
@@ -201,6 +203,7 @@ export class GaplessEngine {
       bufferFade: null,
       mode: "idle",
       ended: false,
+      failed: false,
       disposed: false,
     };
   }
@@ -303,6 +306,24 @@ export class GaplessEngine {
     });
   }
 
+  /**
+   * The network came back (PAR-PLAY-12): a current song that could not be played loads again where it stopped, if the
+   * engine is meant to play (a song the user paused stays paused). True when it reloads.
+   */
+  retry(): boolean {
+    const slot = this.current;
+    if (!slot || !slot.failed || this.paused) return false;
+    const startMs = this.position() * 1000;
+    this.log(`${slot.track.key}: network back, loads again at ${Math.round(startMs)} ms`);
+    this.load(slot.track, startMs);
+    return true;
+  }
+
+  private fail(slot: Slot, error: unknown) {
+    slot.failed = true;
+    this.options.events.onError(error);
+  }
+
   private startBuffer(slot: Slot, offset: number) {
     const { ctx } = this.context();
     const buffer = slot.buffer;
@@ -348,7 +369,7 @@ export class GaplessEngine {
     });
     element.addEventListener("error", () => {
       const slot = this.elementSlot;
-      if (slot && slot === this.current && slot.mode === "element") this.options.events.onError(new Error("the song could not be played"));
+      if (slot && slot === this.current && slot.mode === "element") this.fail(slot, new Error("the song could not be played"));
     });
     this.element = element;
     this.elementNode = node;
@@ -377,7 +398,7 @@ export class GaplessEngine {
     node.connect(fade);
     element.src = slot.track.url;
     this.log(`${slot.track.key}: starts from the element while it decodes`);
-    if (!this.paused) element.play().catch((error: unknown) => this.options.events.onError(error));
+    if (!this.paused) element.play().catch((error: unknown) => this.fail(slot, error));
   }
 
   /** The samples are ready while the element plays: carry on from them, at the same place, with a short crossfade. */
@@ -558,7 +579,7 @@ export class GaplessEngine {
       this.scheduleNext();
     }
     if (current.mode === "element" && current.element?.paused) {
-      current.element.play().catch((error: unknown) => this.options.events.onError(error));
+      current.element.play().catch((error: unknown) => this.fail(current, error));
     }
     if (current.ended) {
       // Play after the end starts the song again, like the element did.

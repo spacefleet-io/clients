@@ -10,7 +10,6 @@ import { warmPlayStart } from "./playback/playStartWarm";
 import type { EpisodeResume } from "@space/shared/playbackResume";
 import { fetchOverview } from "./metadata/runtime";
 import { useLocalizedShowDetails } from "./useLocalizedShowDetails";
-import { getLastPlayedEpisodeId } from "./resume";
 import { useAuth } from "../store/auth";
 import { useLibraryActions, useLibraryStatus } from "../store/library";
 
@@ -29,9 +28,8 @@ export type MediaDetailsState = {
   /** The read threw or found nothing: the page shows "could not load" with Retry, never a blank sheet. */
   failed: boolean;
   retry: () => void;
-  /** Play's target on a show: the last-played episode, refreshed when the player hands the page back. */
-  resumeEpisodeId: string | null;
-  /** Per-episode progress (desktop `episode_resume_v1`), refreshed the same way. */
+  /** Per-episode progress (synced `episode_resume_v1`, from any device), refreshed when the player hands the page back.
+   * Play's target on a show comes from it (`playEpisode`). */
   episodeResume: Record<string, EpisodeResume>;
   activeSeason: number;
   setActiveSeason: Dispatch<SetStateAction<number>>;
@@ -39,7 +37,7 @@ export type MediaDetailsState = {
 
 /**
  * The details page's data for the phone sheet and the TV page: the title, Play's target and the progress per episode.
- * Read once on open (the last-played episode and the progress start with the details read, #934), and again each time
+ * Read once on open (the progress starts with the details read, #934), and again each time
  * the page regains focus after the library changed (#957): coming back from the player, Play must offer the episode
  * just watched and the progress must be the new one (TV-DETAILS-RESUME-001). A failed read is `failed`, with `retry`.
  */
@@ -55,7 +53,6 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [resumeEpisodeId, setResumeEpisodeId] = useState<string | null>(null);
   const [episodeResume, setEpisodeResume] = useState<Record<string, EpisodeResume>>({});
   const [activeSeason, setActiveSeason] = useState(1);
 
@@ -79,18 +76,17 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
       try {
         if (!datasetStatus.metadata) await awaitDatasetReady("metadata");
         readRevision.current = libraryRevision();
-        const [data, savedEpisodeId, resumeMap] = await Promise.all([
+        const [data, resumeMap] = await Promise.all([
           getMediaDetails(mediaId, { chunks: false }),
-          getLastPlayedEpisodeId(mediaId),
           getEpisodeResumeMap(mediaId).catch(() => null),
         ]);
         if (!mounted) return;
         setDetails(data);
         setFailed(data === null);
         if (data?.type === "tv") {
-          const resumeEpisode = data.episodes.find((episode) => episode.id === savedEpisodeId) ?? null;
           if (resumeMap) setEpisodeResume(resumeMap);
-          setResumeEpisodeId(resumeEpisode?.id ?? null);
+          const resumeEpisode = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data));
+          log.info("play_target", { surface, mediaId, episodeId: resumeEpisode?.id ?? null, saved: Object.keys(resumeMap ?? {}).length });
           const withFiles = uploadedSeasonNumbers(uploadedEpisodeKeys(data));
           const season = defaultSeason(
             data.seasons.map((item) => item.seasonNumber),
@@ -101,7 +97,7 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
           setActiveSeason(season);
         }
         if (data) {
-          const playTarget = playEpisode(data, savedEpisodeId, uploadedEpisodeKeys(data));
+          const playTarget = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data));
           warmPlayStart({ token, mediaId, details: data, episodeId: playTarget?.id ?? null, readTrackPrefs: getTrackPrefs });
         }
         log.info("loaded", {
@@ -137,12 +133,11 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
     const unsubscribe = navigation.addListener("focus", () => {
       if (unchangedSinceRead()) return;
       if (isShow) {
-        void Promise.all([getEpisodeResumeMap(mediaId), getLastPlayedEpisodeId(mediaId)])
-          .then(([map, lastPlayedEpisodeId]) => {
+        void getEpisodeResumeMap(mediaId)
+          .then((map) => {
             if (cancelled) return;
-            log.info("refreshed", { surface, mediaId, type: "tv", lastPlayedEpisodeId, episodes: Object.keys(map).length });
+            log.info("refreshed", { surface, mediaId, type: "tv", episodes: Object.keys(map).length });
             setEpisodeResume(map);
-            setResumeEpisodeId(lastPlayedEpisodeId);
           })
           .catch((error) => log.warn("refresh.failed", { surface, mediaId, error: String(error) }));
         return;
@@ -167,5 +162,5 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
     setAttempt((n) => n + 1);
   }, [mediaId, surface]);
 
-  return { details: shownDetails, overview, loading, failed, retry, resumeEpisodeId, episodeResume, activeSeason, setActiveSeason };
+  return { details: shownDetails, overview, loading, failed, retry, episodeResume, activeSeason, setActiveSeason };
 };

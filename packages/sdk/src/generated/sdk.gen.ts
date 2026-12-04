@@ -965,7 +965,7 @@ export const getAccountOverQuotaTitles = <ThrowOnError extends boolean = false>(
  *
  * UX-NOTICE-05: the account's news every device shows in its notice history, newest first, at most 50: a device signed in (never the one asking), a payment received or refused, the storage over its limit. Nothing about the library. Use case: each app polls it and merges the items into its history by key, keeping what was read or removed there.
  *
- * Personal token: accepted with the `account:read` scope (login sessions always work). Each token has its own request limit: 429 `token_rate_limited`.
+ * Personal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.
  */
 export const listAccountNotices = <ThrowOnError extends boolean = false>(options?: Options<ListAccountNoticesData, ThrowOnError>): RequestResult<ListAccountNoticesResponses, ListAccountNoticesErrors, ThrowOnError> => (options?.client ?? client).get<ListAccountNoticesResponses, ListAccountNoticesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

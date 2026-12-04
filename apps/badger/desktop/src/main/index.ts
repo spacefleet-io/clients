@@ -38,7 +38,6 @@ import { FfmpegRuntimeBridge } from "./ffmpegRuntimeBridge";
 import { registerToolAccessIpc } from "./toolAccessIpc";
 import { registerPairingIpc } from "./pairingIpc";
 import { recordRendererConsole, registerFeedbackIpc } from "./feedbackIpc";
-import { sendFeedback } from "./api";
 import {
   getApiBaseUrl,
   getCustomApiBaseUrl,
@@ -341,7 +340,6 @@ const feedbackIpc = registerFeedbackIpc(ipcMain, {
   errorLog,
   appVersion: app.getVersion(),
   platform: `${getDesktopPlatform().id} ${release()}`,
-  send: sendFeedback,
   log: (line) => feedbackLogger.info(line),
 });
 ipcMain.on(CLIENT_IDENTITY_CHANNEL, (event) => {
