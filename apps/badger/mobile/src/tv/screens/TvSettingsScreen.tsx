@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Languages,
   Link,
-  ListVideo,
   LogOut,
   Mail,
   MonitorSmartphone,
@@ -33,7 +32,6 @@ import type { Session } from "@space/shared/api";
 import { formatMediaLanguageOptionLabel } from "@space/shared/media-languages";
 import { AUDIO_LANGUAGE_CHOICES } from "@space/shared/profileSettings";
 import { TITLE_LANGUAGES } from "@space/shared/titleLanguage";
-import { SHOW_PLAY_RULES } from "@space/shared/showPlayEpisode";
 import { sessionDetail, sessionDisplayName, useAccountDevices } from "../../lib/accountDevices";
 import { asksKeySavedBeforeSigningOut } from "../../lib/onboarding";
 import {
@@ -83,7 +81,6 @@ type SettingsDialog =
   | { kind: "audioLanguage" }
   | { kind: "subtitleLanguage" }
   | { kind: "titleLanguage" }
-  | { kind: "showPlayRule" }
   | { kind: "devices" }
   | { kind: "notifications" }
   | { kind: "signOutDevice"; session: Session }
@@ -118,15 +115,7 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
   const [dialog, setDialog] = useState<SettingsDialog>(null);
   // The row a closed dialog hands the focus back to.
   const [returnFocus, setReturnFocus] = useState<
-    | "quality"
-    | "audioLanguage"
-    | "subtitleLanguage"
-    | "titleLanguage"
-    | "showPlayRule"
-    | "devices"
-    | "notifications"
-    | "signOut"
-    | null
+    "quality" | "audioLanguage" | "subtitleLanguage" | "titleLanguage" | "devices" | "notifications" | "signOut" | null
   >(null);
   // UX-TV-42: the open group (the one last opened in this app session) and, until the remote moves, the focus on its
   // first row (the mockup's starting focus).
@@ -174,7 +163,6 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
         dialog?.kind === "audioLanguage" ||
         dialog?.kind === "subtitleLanguage" ||
         dialog?.kind === "titleLanguage" ||
-        dialog?.kind === "showPlayRule" ||
         dialog?.kind === "notifications"
         ? dialog.kind
         : dialog?.kind === "signOutKey"
@@ -285,24 +273,6 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
         },
       })),
     [settings.titleLanguage, t, update],
-  );
-
-  // PLAY-RESUME-03: what a show's Play button starts for this profile (two choices, in a window like the others).
-  const showPlayRuleItems = useMemo<TvListDialogItem[]>(
-    () =>
-      SHOW_PLAY_RULES.map((value) => ({
-        key: value,
-        label: t(`showPlayRule.${value}`),
-        selected: value === settings.showPlayRule,
-        testID: `tv-show-play-rule-${value}`,
-        onPress: () => {
-          log("showPlayRule", { choice: value });
-          update({ showPlayRule: value });
-          setDialog(null);
-          setReturnFocus("showPlayRule");
-        },
-      })),
-    [settings.showPlayRule, t, update],
   );
 
   const { sessions, load: reloadDevices, signOut: signOutDevice } = devices;
@@ -532,21 +502,6 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
                 onPress={() => openDialog({ kind: "subtitleLanguage" })}
               />
             </TvRowList>
-            {/* PLAY-RESUME-03: the profile's less-used playback choices, under their own "More options" heading. */}
-            <TvEyebrow tone="muted" style={styles.heading} accessibilityRole="header">
-              {t("showPlayRule.moreOptions")}
-            </TvEyebrow>
-            <TvRowList>
-              <TvRow
-                testID="tv-settings-show-play-rule"
-                icon={ListVideo}
-                title={t("showPlayRule.title")}
-                description={t("showPlayRule.description")}
-                end={{ kind: "value", value: t(`showPlayRule.${settings.showPlayRule}`) }}
-                hasTVPreferredFocus={returnFocus === "showPlayRule"}
-                onPress={() => openDialog({ kind: "showPlayRule" })}
-              />
-            </TvRowList>
           </>
         );
       case "privacy":
@@ -711,15 +666,6 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
           title={t("titleLanguage.question")}
           message={t("titleLanguage.intro")}
           items={titleLanguageItems}
-          onClose={closeDialog}
-        />
-      ) : null}
-      {dialog?.kind === "showPlayRule" ? (
-        <TvListDialog
-          testID="tv-show-play-rule-dialog"
-          title={t("showPlayRule.title")}
-          message={t("showPlayRule.description")}
-          items={showPlayRuleItems}
           onClose={closeDialog}
         />
       ) : null}
