@@ -1,7 +1,6 @@
 import type { MediaDetails, MediaRow } from "@space/shared/libraryTypes";
 import { profileKeyPrefix, type ApiProfile, type ProfilesResponse } from "@space/shared/profiles";
 import { airDateToday, showEpisodeTotal, showWatchedPct } from "@space/shared/showProgress";
-import { EPISODE_SAVE_WRITER, nextEpisodeSaveSeq } from "@space/shared/playbackResume";
 import { mergeTrackPrefs, parseTrackPrefs, serializeTrackPrefs, TRACK_PREFS_KEY_PREFIX, type TrackPrefs, type TrackPrefsPatch } from "@space/shared/trackPrefs";
 import { clientIdentityHeaders } from "@space/shared/appVersion";
 
@@ -158,9 +157,6 @@ export const writeProgress = async (store: ViewingStore, prefix: string, input: 
     const value: Record<string, unknown> = { progressPct: pct, updatedAt: now };
     if (typeof timing.positionSeconds === "number" && Number.isFinite(timing.positionSeconds) && timing.positionSeconds >= 0) value.positionSeconds = timing.positionSeconds;
     if (typeof timing.durationSeconds === "number" && Number.isFinite(timing.durationSeconds) && timing.durationSeconds > 0) value.durationSeconds = timing.durationSeconds;
-    // PLAY-RESUME-03: the save order other apps' show Play button reads.
-    value.seq = nextEpisodeSaveSeq((details?.episodes ?? []).map((episode) => readEpisodeResumeSetting(store, prefix, episode.id)?.value));
-    value.writer = EPISODE_SAVE_WRITER;
     await store.setSetting(`${prefix}${EPISODE_RESUME_KEY_PREFIX}${input.episodeId}`, JSON.stringify(value));
     if (details?.type === "tv") mediaProgress = profileShowAggregate(store, prefix, details, now);
   }

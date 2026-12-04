@@ -1,7 +1,6 @@
 import type { MediaDetails, MediaRow } from "@space/shared/libraryTypes";
 import type { EpisodeResume } from "@space/shared/playbackResume";
 import { playEpisode, uploadedEpisodeKeys } from "../../lib/playback/episodeSelection";
-import { getAppSettings } from "../../lib/appSettings";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 
 type PlayerParams = RootStackParamList["Player"];
@@ -25,7 +24,7 @@ export const continuePlayerParams = async (
       return {};
     }),
   ]);
-  const target = playEpisode(details, resume, uploadedEpisodeKeys(details), getAppSettings().showPlayRule);
+  const target = playEpisode(details, resume, uploadedEpisodeKeys(details));
   console.info("continue.target", JSON.stringify({ mediaId: item.id, startAt, episodeId: target?.id ?? null, saved: Object.keys(resume).length }));
   return { ...base, episodeId: target?.id ?? null };
 };

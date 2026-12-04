@@ -2,7 +2,7 @@
  * @test-id TV-DETAILS-RESUME-001
  * @level component
  * @why A show's Play button on the TV details offers the show's episode to resume ("Resume S1E02"), picked from the
- *   synced resume points (PLAY-RESUME-03: under the profile's Play button rule). Back from the player, the details
+ *   synced resume points (LIB-DETAIL-01: the earliest episode not yet watched). Back from the player, the details
  *   screen is the same instance (it only regains focus), and it read the points on mount only: after finishing E1 and
  *   watching E2 past both resume thresholds, Play still offered the episode played before it (seen on the Apple TV
  *   simulator 2026-10-23: "Resume S1E01" after E2 stopped at 304 s). Rendered with react-test-renderer: react-native is

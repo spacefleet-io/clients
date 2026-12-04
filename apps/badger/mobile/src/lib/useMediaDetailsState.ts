@@ -6,7 +6,6 @@ import { defaultSeason } from "./defaultSeason";
 import { libraryRevision } from "./libraryRevision";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { playEpisode, uploadedEpisodeKeys, uploadedSeasonNumbers } from "./playback/episodeSelection";
-import { getAppSettings } from "./appSettings";
 import { warmPlayStart } from "./playback/playStartWarm";
 import type { EpisodeResume } from "@space/shared/playbackResume";
 import { fetchOverview } from "./metadata/runtime";
@@ -86,7 +85,7 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
         setFailed(data === null);
         if (data?.type === "tv") {
           if (resumeMap) setEpisodeResume(resumeMap);
-          const resumeEpisode = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data), getAppSettings().showPlayRule);
+          const resumeEpisode = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data));
           log.info("play_target", { surface, mediaId, episodeId: resumeEpisode?.id ?? null, saved: Object.keys(resumeMap ?? {}).length });
           const withFiles = uploadedSeasonNumbers(uploadedEpisodeKeys(data));
           const season = defaultSeason(
@@ -98,7 +97,7 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
           setActiveSeason(season);
         }
         if (data) {
-          const playTarget = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data), getAppSettings().showPlayRule);
+          const playTarget = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data));
           warmPlayStart({ token, mediaId, details: data, episodeId: playTarget?.id ?? null, readTrackPrefs: getTrackPrefs });
         }
         log.info("loaded", {

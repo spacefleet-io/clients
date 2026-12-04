@@ -5,10 +5,8 @@
  * file-loaded; mpv numbers sub tracks in the order they are added. If the renderer `sub-add`s the pick while that
  * list is not in mpv yet (the track-list read landed mid-reload), the pick becomes sid 1 and sf.lua's list follows
  * it: the subtitle menu reorders and every sid shifts (windows-ultimate 66224 c038, ABR reload after picking French).
- * sf.lua's `sub-add`s are one by one and each loads asynchronously, so a list that is partly in mpv is still
- * loading: adding the pick then duplicates it once sf.lua's own add lands (67566 c038, French (forced) twice).
- * So a pick sf.lua is about to add is waited for, then selected by its sid; only a sidecar sf.lua does not own, or
- * one whose load failed there, is `sub-add`ed by the renderer.
+ * So a pick sf.lua is about to add is waited for, then selected by its sid; only a sidecar sf.lua does not own is
+ * `sub-add`ed by the renderer.
  */
 
 import { findExternalSubtitle, type ExternalSubtitleQuery, type MpvTrack } from "@space/mpv-protocol";
@@ -21,7 +19,7 @@ export type SubtitlePickPlan =
   /** Not in mpv and not sf.lua's to add: the renderer `sub-add`s it. */
   | { kind: "add" };
 
-/** `luaUrls`: the sidecar paths of the latest list handed to sf.lua, in its order (sf.lua's add order). */
+/** `luaUrls`: the sidecar paths of the latest list handed to sf.lua. */
 export const planSubtitlePick = (
   tracks: ReadonlyArray<MpvTrack>,
   query: ExternalSubtitleQuery & { url: string },
@@ -29,20 +27,12 @@ export const planSubtitlePick = (
 ): SubtitlePickPlan => {
   const existing = findExternalSubtitle(tracks, query);
   if (existing && typeof existing.id === "number") return { kind: "select", sid: existing.id };
-  if (!luaUrls.has(query.url)) return { kind: "add" };
-  // sf.lua adds its list in order: a sidecar it lists after the pick being in mpv means sf.lua got past the pick and
-  // its load failed there (sf.lua does not retry a sidecar it already tried), so the renderer adds it. Otherwise the
-  // pick is still on its way, however many earlier sidecars already landed.
-  const inMpv = new Set(
-    tracks.flatMap((track) =>
-      track?.type === "sub" && track.external === true && typeof track["external-filename"] === "string"
-        ? [track["external-filename"]]
-        : [],
-    ),
-  );
-  const order = [...luaUrls];
-  const after = order.slice(order.indexOf(query.url) + 1);
-  return after.some((url) => inMpv.has(url)) ? { kind: "add" } : { kind: "await-lua" };
+  // sf.lua adds its whole list at once; with one of its sidecars in mpv a missing pick failed to load there and the
+  // renderer adds it (sf.lua does not retry a sidecar it already tried).
+  if (luaUrls.has(query.url) && !tracks.some((track) => track?.type === "sub" && track.external === true)) {
+    return { kind: "await-lua" };
+  }
+  return { kind: "add" };
 };
 
 /**
