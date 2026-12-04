@@ -4958,24 +4958,16 @@ export type ListAccountNoticesData = {
 
 export type ListAccountNoticesErrors = {
     /**
-     * Missing, unknown or revoked token.
+     * Missing or unknown token.
      */
     401: {
         error: 'unauthorized';
     };
     /**
-     * The account is blocked or scheduled for deletion, or the personal token lacks the scope of the route (`requiredScope`).
+     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
      */
     403: {
-        error: 'account_blocked' | 'account_deleted' | 'insufficient_scope';
-        requiredScope?: string;
-    };
-    /**
-     * This personal token made too many requests this minute; wait `retryAfterSeconds` (also sent as the `Retry-After` header).
-     */
-    429: {
-        error: 'token_rate_limited';
-        retryAfterSeconds: number;
+        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
     };
     /**
      * The news could not be read.

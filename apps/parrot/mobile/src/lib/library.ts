@@ -48,6 +48,9 @@ import {
   parrotArtistEditValues,
   parrotTrackEditValues,
   planParrotDelete,
+  planParrotLastSession,
+  readParrotLastSession,
+  type SavedQueue,
   saveParrotEdit,
   type ParrotEditCover,
   type ParrotEditTarget,
@@ -632,6 +635,29 @@ export const catchUpLibrary = (snapshotVersion: number): Promise<number | null> 
 
 /** The open library as the shared planners read it (@space/parrot-core). */
 const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unknown[] = []) => query<T>(sql, [...params]);
+
+/**
+ * PAR-HOME-02: the profile's last session any device saved, as the open library holds it; null with no library open
+ * or none saved yet. `scope` is the profile's (ACCT-SQUAD-02).
+ */
+export const readLastSession = async (scope: ViewingScope): Promise<SavedQueue | null> => (db ? readParrotLastSession(libraryQuery, scope) : null);
+
+/**
+ * Publishes this phone's session as the profile's last one, in the save queue; nothing when no library is open or it
+ * already holds this session or a later one (another device's newer pause wins). Resolves to the version, or null.
+ */
+export const saveLastSession = (scope: ViewingScope, saved: SavedQueue): Promise<number | null> =>
+  saver.serial(async () => {
+    if (!db) return null;
+    const plan = () => planParrotLastSession(libraryQuery, scope, saved, { now: Date.now(), newId: () => crypto.randomUUID() });
+    const op = await plan();
+    if (!op) return null;
+    log("parrot.library.last_session.save", { songs: saved.songs.length, position: saved.position, positionMs: Math.round(saved.positionMs), savedAt: saved.savedAt });
+    return saver.publish("last session", [op], async () => {
+      const again = await plan();
+      return again ? [again] : [];
+    });
+  });
 
 const openLibraryMoves = parrotProfileLibraryMoves({
   ready: async () => undefined,

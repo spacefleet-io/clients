@@ -8,7 +8,6 @@ import { useLibraryActions, useLibraryStatus } from "../store/library";
 import { MediaArtwork } from "./MediaArtwork";
 import { continueHeroProgress, type ContinueHeroProgress } from "../lib/phoneHome";
 import { playEpisode, uploadedEpisodeKeys } from "../lib/playback/episodeSelection";
-import { getLastPlayedEpisodeId } from "../lib/resume";
 import { theme } from "../theme/theme";
 
 const POSTER_WIDTH = 92;
@@ -38,8 +37,8 @@ export const ContinueHero = memo(({ item, onOpen, onResume }: ContinueHeroProps)
       await awaitDatasetReady("metadata");
       const details = await getMediaDetails(item.id, { chunks: false });
       if (item.type !== "tv") return continueHeroProgress(item, details, null, null);
-      const [savedEpisodeId, resumeMap] = await Promise.all([getLastPlayedEpisodeId(item.id), getEpisodeResumeMap(item.id).catch(() => null)]);
-      const episode = playEpisode(details, savedEpisodeId, uploadedEpisodeKeys(details));
+      const resumeMap = await getEpisodeResumeMap(item.id).catch(() => null);
+      const episode = playEpisode(details, resumeMap ?? {}, uploadedEpisodeKeys(details));
       return continueHeroProgress(item, details, episode, episode ? (resumeMap?.[episode.id] ?? null) : null);
     })()
       .then((progress) => {

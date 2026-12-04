@@ -17,6 +17,7 @@ import {
   DialogTitle,
   Input,
   Label,
+  PasswordInput,
 } from "@space/ui";
 import { SPACE_APP_NAMES } from "@space/shared/appScope";
 import type { ClientUiLanguage } from "@space/shared/i18n";
@@ -200,10 +201,9 @@ export function PairDeviceDialog<R extends PairingRequestView>({
         {hasPassword ? (
           <div className="grid gap-2">
             <Label htmlFor="pairApprovePassword">{t("confirm.passwordLabel")}</Label>
-            <Input
+            <PasswordInput
               id="pairApprovePassword"
               data-testid="pair-approve-password"
-              type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               autoComplete="current-password"

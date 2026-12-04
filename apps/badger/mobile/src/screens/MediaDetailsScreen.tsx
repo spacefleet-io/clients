@@ -86,7 +86,7 @@ export const MediaDetailsScreen = () => {
 
   const { playlists, contains: playlistContains, toggle: togglePlaylistItem } = usePlaylistMembership(mediaId);
 
-  const { details, overview, loading, failed, retry, resumeEpisodeId, episodeResume, activeSeason, setActiveSeason } = useMediaDetailsState(
+  const { details, overview, loading, failed, retry, episodeResume, activeSeason, setActiveSeason } = useMediaDetailsState(
     mediaId,
     navigation,
     "phone",
@@ -214,8 +214,8 @@ export const MediaDetailsScreen = () => {
 
   // Episode the Play button starts (and names): last played, else the first one with files.
   const tvPlayEpisode = useMemo(
-    () => playEpisode(details, resumeEpisodeId, playableEpisodeKeys),
-    [details, resumeEpisodeId, playableEpisodeKeys],
+    () => playEpisode(details, episodeResume, playableEpisodeKeys),
+    [details, episodeResume, playableEpisodeKeys],
   );
 
   const playHere = (episodeId?: string | null) => {

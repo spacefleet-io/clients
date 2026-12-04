@@ -184,6 +184,17 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
       }),
     [engine]
   );
+  // PAR-PLAY-12: a song that could not load because the network was gone loads again when it comes back, where it
+  // stopped, so the album goes on by itself; a song the user paused stays paused. The queue is never touched.
+  useEffect(() => {
+    const back = () => {
+      const retried = engine.retry();
+      console.info(`[player] network back ${JSON.stringify({ key: engine.currentKey, retried })}`);
+      if (retried) setError(false);
+    };
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [engine]);
   useEffect(
     () => () => {
       engine.stop();

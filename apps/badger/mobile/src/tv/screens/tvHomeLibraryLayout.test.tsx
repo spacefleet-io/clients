@@ -87,6 +87,7 @@ vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: (
 /** One actions object for the whole run, as the real store gives: a new one per render would refetch forever. */
 const libraryActions = vi.hoisted(() => ({
   getMediaDetails: async () => null,
+  getEpisodeResumeMap: async () => ({}),
   listPlaylistItems: async (id: string) => ctl.playlistItems[id] ?? [],
   readSetting: async (key: string) => (key === "dashboard_layout_v1" ? ctl.homeLayout : null),
 }));
@@ -95,7 +96,6 @@ vi.mock("../../store/library", () => ({
   useLibraryStatus: () => ({ settled: ctl.settled, error: ctl.error, loadStatus: ctl.loadStatus, reload: ctl.reload }),
   useLibraryActions: () => libraryActions,
 }));
-vi.mock("../../lib/resume", () => ({ getLastPlayedEpisodeId: async () => null }));
 vi.mock("../../lib/appSettings", () => ({ useAppSettings: () => [ctl.settings, (patch: unknown) => ctl.updateSettings(patch)] }));
 vi.mock("../../lib/libraryScreenState", () => ({
   selectLibraryItems: ({ media, tab }: { media: readonly MediaRow[]; tab: string }) => media.filter((item) => item.type === tab),
