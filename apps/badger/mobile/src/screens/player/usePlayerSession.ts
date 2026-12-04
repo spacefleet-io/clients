@@ -9,6 +9,7 @@ import { translate } from "@space/mobile-shell/i18n";
 import { useAuth } from "../../store/auth";
 import { useLibraryActions, useLibraryStatus } from "../../store/library";
 import { useLoadingModal } from "../../components/LoadingModalProvider";
+import { setLastPlayedEpisodeId } from "../../lib/resume";
 import { gatewayCandidatesForPlay, libraryKeyForPlay, takeWarmTrackPrefs } from "../../lib/playback/playStartWarm";
 import { fetchSiloTraffic } from "../../lib/playback/siloTraffic";
 import { chaptersForFile } from "../../lib/playback/fileChapters";
@@ -181,6 +182,9 @@ export const usePlayerSession = (mediaId: string, episodeId: string | null): Pla
               (item) => item.season === episode.seasonNumber && item.episode === episode.episodeNumber,
             ) ?? null
           : details.files[0] ?? null;
+      if (details.type === "tv") {
+        void setLastPlayedEpisodeId(mediaId, episode?.id ?? null);
+      }
       if (!file) return fail("noPlayableFile");
 
       // Per-media silo placement (#145): the played media's keys name the silo that serves them; legacy keys fall

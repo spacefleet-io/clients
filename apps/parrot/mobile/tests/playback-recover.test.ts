@@ -10,12 +10,6 @@
  *   failure of that song is left to the plain message, so a song that cannot play never loops. Starting a queue gives
  *   every song its retry back. The native player, the media proxy and the library are replaced; playTracks and the
  *   state listener are the real code.
- * @why Chris 2026-12-04 (Parrot phone, an album, the network lost mid-song): "when I came back out and had internet
- *   connexion again the device still played the one song and didn't continue (it stopped at the end of the song)",
- *   and the queue looked emptied. The retry ran while the account could not be reached: it restarted the media proxy
- *   for kept songs only (every queued address went dead) and handed the player a queue cut down to the kept songs, or
- *   none. While the account cannot be reached the player is left as it is, on the failed song with its queue, and the
- *   retry is kept for when the network is back (the native player loads the song again by itself then).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,29 +21,22 @@ const state = vi.hoisted(() => ({
   playerState: null as null | ((state: State) => void),
   /** When set, setQueue waits on it: the retry is still being prepared. */
   hold: null as null | Promise<void>,
-  /** When set, the phone is offline: the account (the storage gateway) cannot be reached and the library has no file. */
+  /** When set, the library has no file for any song: the phone is offline. */
   offline: false,
-  /** Every MediaProxy.start, with its client kind. */
-  starts: [] as string[],
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-PLAYBACK-RECOVER-001] ${step}`, JSON.stringify(detail));
 
 vi.mock("@space/shared/api", () => ({ listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
 vi.mock("@space/mobile-media-proxy", () => ({
   MediaProxy: {
-    start: async (input: { config: { clientKind: string } }) => {
-      state.starts.push(input.config.clientKind);
-    },
+    start: async () => undefined,
     stop: async () => true,
     registerChunkedFile: async (file: { id: string }) => `http://127.0.0.1:9999/playback/chunked/${encodeURIComponent(file.id)}`,
     swapChunkedFile: async () => true,
     setNeighbours: async () => true,
     onDownload: () => () => undefined,
   },
-  resolveGatewayCandidates: async () => {
-    if (state.offline) throw new Error("Network request failed");
-    return ["http://gateway.test"];
-  },
+  resolveGatewayCandidates: async () => ["http://gateway.test"],
 }));
 vi.mock("@space/mobile-audio-playback", () => ({
   AudioPlayback: {
@@ -133,7 +120,6 @@ describe("a song the player stops on with an error (PAR-PLAY-12)", () => {
     await stopPlayback();
     state.setQueues = [];
     state.offline = false;
-    state.starts = [];
   });
 
   it("is queued again once from where it stopped, with the same queue around it", async () => {
@@ -210,50 +196,26 @@ describe("a song the player stops on with an error (PAR-PLAY-12)", () => {
     expect(state.setQueues).toHaveLength(2);
   });
 
-  it("@bugfix @regression-proof waits at the failed song while offline: the proxy and the queue are left as they are", async () => {
-    // Chris 2026-12-04: the network went mid-album, the song ended, the next one could not load, and the queue looked
-    // emptied: the retry restarted the proxy for kept songs only and queued what was kept (nothing).
+  it("@bugfix @regression-proof gets its retry back when the retry could not be prepared (offline), so the next error retries", async () => {
+    // Chris 2026-11-27 / op9 check: the song failed while offline, its one retry found no playable file, and once the
+    // network was back tapping Play only gave ERROR_CODE_IO_NETWORK_CONNECTION_FAILED with no retry left.
     await playTracks({ token: "tok", libraryKey: "lk", albumTitle: "Hollow Machine", tracks: album, startIndex: 1 });
-    const startsBefore = [...state.starts];
+    const key = playing("tr-armored").key;
     state.offline = true;
-    await fails("tr-shutdown", 0);
-    log("offline_wait", { starts: state.starts, queues: state.setQueues.length });
-    expect(state.starts).toEqual(startsBefore);
-    expect(state.starts).not.toContain("offline");
+    await fails("tr-armored", 12_000);
+    log("offline_retry", { queues: state.setQueues.length });
     expect(state.setQueues).toHaveLength(1);
-    // Not "retrying": the plain message shows while the phone is offline.
-    expect(isRecovering({ key: playing("tr-shutdown").key, error: "ERROR_CODE_IO_BAD_HTTP_STATUS" })).toBe(false);
-  });
-
-  it("@bugfix @regression-proof leaves the queue alone when Play is pressed offline, and keeps the retry for when the network is back", async () => {
-    // Chris 2026-12-04: "I pressed play while offline, when I came back out ... it didn't continue".
-    await playTracks({ token: "tok", libraryKey: "lk", albumTitle: "Hollow Machine", tracks: album, startIndex: 1 });
-    const key = playing("tr-shutdown").key;
-    state.offline = true;
-    await fails("tr-shutdown", 0);
-    // Play pressed offline: the native player loads the song again (the error clears) and fails the same way.
-    state.playerState!({ key, mediaId: "tr-shutdown", error: null, positionMs: 0 });
-    const again = { key, mediaId: "tr-shutdown", error: "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", positionMs: 0 };
-    log("player.error", again);
-    state.playerState!(again);
-    await settle();
-    log("play_offline", { starts: state.starts, queues: state.setQueues.length });
-    expect(state.starts).not.toContain("offline");
-    expect(state.setQueues).toHaveLength(1);
-    // The network is back. The native player loads the song again by itself; should that still fail, the one retry
-    // is there and queues the whole album again from the failed song.
     state.offline = false;
-    state.playerState!({ key, mediaId: "tr-shutdown", error: null, positionMs: 0 });
-    const back = { key, mediaId: "tr-shutdown", error: "ERROR_CODE_IO_BAD_HTTP_STATUS", positionMs: 0 };
+    const back = { key, mediaId: "tr-armored", error: "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", positionMs: 12_000 };
     log("player.error", back);
     state.playerState!(back);
     await settle();
     log("network_back_retry", { queues: state.setQueues.length });
     expect(state.setQueues).toHaveLength(2);
-    expect(lastQueue().items.map((item) => item.id)).toEqual(["tr-boot", "tr-armored", "tr-shutdown"]);
-    expect(lastQueue().items[lastQueue().start].id).toBe("tr-shutdown");
+    expect(lastQueue().items[lastQueue().start].id).toBe("tr-armored");
+    expect(lastQueue().positionMs).toBe(12_000);
     // That retry reached the player: a further failure is left to the plain message.
-    await fails("tr-shutdown", 0);
+    await fails("tr-armored", 12_000);
     expect(state.setQueues).toHaveLength(2);
   });
 });

@@ -2,8 +2,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- The player service loads a song again when the network comes back (PAR-PLAY-12). -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application>
         <!-- Exported with the Media3 action so the system media controls, lock screen and Bluetooth/headset

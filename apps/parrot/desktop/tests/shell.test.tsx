@@ -92,7 +92,6 @@ describe("Parrot desktop shell", () => {
         ...streamBridgeStub(),
         ...exportBridgeStub(),
         getLibrary: vi.fn(async () => ({ ok: true, library })),
-        saveLastSession: vi.fn(async () => ({ ok: true, library })),
         sendFeedback: vi.fn(async () => ({ ok: true })),
         getImportStatus: vi.fn(async () => ({ running: false, phase: "idle", done: 0, total: 0, imported: 0, skipped: 0, failed: 0 })),
         getImportScan: vi.fn(async () => null),
@@ -234,79 +233,6 @@ describe("Parrot desktop shell", () => {
     console.info(SUITE, "up next", upNext);
     expect(upNext.some((row) => row?.includes("Lantern"))).toBe(true);
     expect(upNext.some((row) => row?.includes("Harbour"))).toBe(false);
-  });
-
-  // @bugfix @regression-proof
-  // @req PAR-HOME-02
-  // Chris 2026-12-04: "If i was listening to some songs on my computer then pause and open my phone I want the resume
-  // button to pickup what was on my computer. Resume isn't device specific."
-  it("Jump back in resumes the session another device saved later than this computer's", async () => {
-    localStorage.setItem(
-      "parrot.queue.u1",
-      JSON.stringify({ version: 1, songs: ["t1", "t2"], queued: [0, 1], position: 0, shuffle: false, repeat: "off", positionMs: 5_000, savedAt: 1_000 })
-    );
-    const phone = { version: 1, songs: ["t2", "t3"], queued: [0, 1], position: 1, shuffle: true, repeat: "one", positionMs: 78_000, savedAt: 9_000 };
-    window.parrot.getLibrary = vi.fn(async () => ({ ok: true, library: { ...library, lastSession: phone } })) as never;
-    await mount();
-    console.info(SUITE, "synced card", q("home-jump-title")[0]?.textContent, q("home-resume")[0]?.textContent);
-    expect(q("home-jump-title")[0]?.textContent).toBe("Gale");
-    expect(q("home-resume")[0]?.textContent).toBe("Resume 1:18");
-    await click("home-resume");
-    const audio = q("player-audio")[0] as HTMLAudioElement;
-    await act(async () => audio.dispatchEvent(new Event("loadedmetadata")));
-    await flush();
-    expect(q("player-title")[0]?.textContent).toContain("Gale");
-    expect(audio.currentTime).toBe(78);
-    expect(q("player-repeat")[0]?.getAttribute("data-repeat")).toBe("one");
-    // This computer's own older session is not published over the phone's.
-    expect(window.parrot.saveLastSession).not.toHaveBeenCalled();
-  });
-
-  // @bugfix @regression-proof
-  // @req PAR-HOME-02
-  it("a pause publishes this computer's session to the library, so the next device resumes it", async () => {
-    localStorage.setItem(
-      "parrot.queue.u1",
-      JSON.stringify({ version: 1, songs: ["t1", "t3", "t2"], queued: [0, 1, 2], position: 1, shuffle: false, repeat: "all", positionMs: 42_000, savedAt: 1 })
-    );
-    await mount();
-    await click("home-resume");
-    const audio = q("player-audio")[0] as HTMLAudioElement;
-    await act(async () => audio.dispatchEvent(new Event("loadedmetadata")));
-    await flush();
-    expect(q("home-resume")[0]?.textContent).toBe("Pause");
-    await click("home-resume");
-    await act(async () => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 3_100);
-      await promise;
-    });
-    const save = vi.mocked(window.parrot.saveLastSession);
-    console.info(SUITE, "published", save.mock.calls.map(([saved]) => saved));
-    expect(save).toHaveBeenCalled();
-    const published = save.mock.calls.at(-1)![0];
-    expect(published.songs).toEqual(["t1", "t3", "t2"]);
-    expect(published.position).toBe(1);
-    expect(published.repeat).toBe("all");
-    expect(published.positionMs).toBe(42_000);
-  }, 10_000);
-
-  // @req PAR-HOME-02
-  it("hiding the window publishes the session", async () => {
-    localStorage.setItem(
-      "parrot.queue.u1",
-      JSON.stringify({ version: 1, songs: ["t1"], queued: [0], position: 0, shuffle: false, repeat: "off", positionMs: 12_000, savedAt: 5 })
-    );
-    await mount();
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    try {
-      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    } finally {
-      delete (document as { visibilityState?: string }).visibilityState;
-    }
-    const save = vi.mocked(window.parrot.saveLastSession);
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0]![0]).toMatchObject({ songs: ["t1"], positionMs: 12_000, savedAt: 5 });
   });
 
   // @req PAR-HOME-01

@@ -29,20 +29,6 @@ class StandInWorker {
   }
 }
 
-/** META-ANON-16: the reserve lives in main's file, reached through the preload's `window.sf.metadataTickets`. */
-const standInMainTicketStore = () => {
-  const blobs = new Map<string, string>();
-  return {
-    get: async (key: string) => blobs.get(key) ?? null,
-    set: async (key: string, value: string) => {
-      blobs.set(key, value);
-    },
-    remove: async (key: string) => {
-      blobs.delete(key);
-    },
-  };
-};
-
 describe("desktop ticket blinding in a worker (META-ANON-12)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -52,7 +38,6 @@ describe("desktop ticket blinding in a worker (META-ANON-12)", () => {
   // @req META-ANON-12[badger-desktop]
   it("the reserve's refill posts its blinding to the sf-ticket-crypto worker, not the renderer's thread", async () => {
     vi.stubGlobal("Worker", StandInWorker);
-    vi.stubGlobal("sf", { metadataTickets: standInMainTicketStore() });
     localStorage.setItem("sf_client_token", "session-token");
     // The API refuses the batch: blinding happened (in the worker) and nothing is kept.
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 401 }));

@@ -82,6 +82,7 @@ vi.mock("../../store/library", () => ({ useLibraryActions: () => libraryValue, u
 vi.mock("../../components/LoadingModalProvider", () => ({
   useLoadingModal: () => ({ showLoading: () => "modal", hideLoading: () => undefined }),
 }));
+vi.mock("../../lib/resume", () => ({ setLastPlayedEpisodeId: async () => undefined, reconcileResumeHints: async () => undefined }));
 vi.mock("../../lib/onboarding", () => ({ getStoredLibraryKey: async () => "key" }));
 vi.mock("../../lib/playbackGateway", () => ({ resolveGatewayCandidates: async () => ["https://gw"] }));
 vi.mock("../../lib/downloads/offlinePlayback", () => ({

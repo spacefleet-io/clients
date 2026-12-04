@@ -91,6 +91,7 @@ const loadingModal = { showLoading: () => "modal", hideLoading: () => undefined 
 vi.mock("../src/components/LoadingModalProvider", () => ({
   useLoadingModal: () => loadingModal,
 }));
+vi.mock("../src/lib/resume", () => ({ setLastPlayedEpisodeId: async () => undefined }));
 vi.mock("../src/lib/onboarding", () => ({ getStoredLibraryKey: async () => "key" }));
 // The account's stream limit (ACCT-STREAM) is proven in stream-slot-phone.test.ts; here a place is always free.
 vi.mock("../src/lib/playback/streamSlot", () => ({ acquireStream: async () => "play", onStreamTakenOver: () => () => undefined, streamSlots: { release: async () => undefined } }));

@@ -153,7 +153,7 @@ describe("Continue watching card player route (UX-TV-05)", () => {
 
   it("@req UX-TV-05 a film opens itself at the asked start, with no episode and no lookups", async () => {
     const getDetails = vi.fn(noDetails);
-    const params = await continuePlayerParams(row("m1", "Alien"), "startOver", getDetails, async () => ({}));
+    const params = await continuePlayerParams(row("m1", "Alien"), "startOver", getDetails, async () => null);
     expect(params).toEqual({ mediaId: "m1", backdropPath: "/b-m1.jpg", posterPath: "/p-m1.jpg", startAt: "startOver", episodeId: null });
     expect(getDetails).not.toHaveBeenCalled();
   });
@@ -162,10 +162,10 @@ describe("Continue watching card player route (UX-TV-05)", () => {
     ctl.picked = { id: "ep-3" };
     const show = row("t1", "The Expanse", "tv");
     const details = { id: "t1" } as unknown as MediaDetails;
-    const resumed = await continuePlayerParams(show, "resume", async () => details, async () => ({}));
+    const resumed = await continuePlayerParams(show, "resume", async () => details, async () => "ep-3");
     console.info("[TV-BADGER-PIECES-001] show", JSON.stringify(resumed));
     expect(resumed).toMatchObject({ mediaId: "t1", startAt: "resume", episodeId: "ep-3" });
     ctl.picked = null;
-    expect((await continuePlayerParams(show, "resume", async () => details, async () => ({}))).episodeId).toBeNull();
+    expect((await continuePlayerParams(show, "resume", async () => details, async () => null)).episodeId).toBeNull();
   });
 });

@@ -267,13 +267,12 @@ describe("PAR-PL-05: Parrot main puts every queued write behind the quit guard (
     const rawChains = source.match(/\.then\(run, run\)/g) ?? [];
     console.info(`${TAG} index.ts: ${runs.length} librarySaves.run, ${rawChains.length} raw .then(run, run)`);
     expect(rawChains).toEqual([]);
-    // 18: the edits, the lookups' saves, the retry of unidentified songs, the lyrics, artist-photo and album-cover passes (PAR-META-20),
+    // 16: the edits, the lookups' saves, the retry of unidentified songs, the lyrics, artist-photo and album-cover passes (PAR-META-20),
     // the user's own lyrics (PAR-LYR-08), the lyrics files an import placed on library songs (PAR-LYR-09), the tempos the BPM pass
     // measured and the tempo detector version it records once they are all kept (PAR-FIELD-02), and the genres the background pass
     // fills on albums without one (PAR-GENRE-01), and the moves of a profile's own rows when a profile is deleted or becomes the main one
-    // (ACCT-SQUAD-02), the window's last session and the re-read of a library another device published since (PAR-HOME-02).
-    // The pass that wrote lyrics into the stored file is gone (PAR-LYR-07 retired, PAR-FMT-01).
-    expect(runs.length).toBe(18);
+    // (ACCT-SQUAD-02). The pass that wrote lyrics into the stored file is gone (PAR-LYR-07 retired, PAR-FMT-01).
+    expect(runs.length).toBe(16);
     expect(source).toContain('{ name: "library", chain: librarySaves }');
     expect(source).toContain('app.on("before-quit", (event) => quitGuard.beforeQuit(event));');
     expect(source).toContain('mainWindow.on("query-session-end", (event) => quitGuard.sessionEnding(event, "Windows session end"));');

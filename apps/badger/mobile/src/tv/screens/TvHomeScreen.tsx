@@ -7,6 +7,7 @@ import { useTranslation } from "@space/mobile-shell/i18n";
 import type { MediaRow } from "@space/shared/libraryTypes";
 import { libraryContent } from "@space/shared/libraryContent";
 import { phoneHomeLayout } from "../../lib/phoneHome";
+import { getLastPlayedEpisodeId } from "../../lib/resume";
 import { useHomeRails } from "../../lib/useHomeRails";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { useLibraryActions, useLibraryData, useLibraryStatus } from "../../store/library";
@@ -33,7 +34,7 @@ export const TvHomeScreen = memo(() => {
   const { t } = useTranslation();
   const { media } = useLibraryData();
   const { settled, error, loadStatus, reload } = useLibraryStatus();
-  const { getMediaDetails, getEpisodeResumeMap } = useLibraryActions();
+  const { getMediaDetails } = useLibraryActions();
   const navigation = useNavigation<Nav>();
   const homeRails = useHomeRails(media);
   const skyScroll = useSkyScroll();
@@ -51,14 +52,14 @@ export const TvHomeScreen = memo(() => {
         openMedia(item.id);
         return;
       }
-      void continuePlayerParams(item, action, getMediaDetails, getEpisodeResumeMap)
+      void continuePlayerParams(item, action, getMediaDetails, getLastPlayedEpisodeId)
         .then((params) => navigation.navigate("Player", params))
         .catch((err: unknown) => {
           console.warn("tv.home.hero.failed", JSON.stringify({ mediaId: item.id, error: String(err) }));
           openMedia(item.id);
         });
     },
-    [getEpisodeResumeMap, getMediaDetails, navigation, openMedia],
+    [getMediaDetails, navigation, openMedia],
   );
 
   useEffect(() => {

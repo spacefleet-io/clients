@@ -20,7 +20,6 @@ import { TEMPO_DETECTOR_VERSION } from "@space/tempo";
 import type { ParrotDesktopTrack, ParrotMeasuredBpm } from "../src/shared/ipc";
 import type * as TempoSectionModule from "../src/renderer/src/tempoSection";
 import { createLoudnessGate } from "../src/main/loudnessGate";
-import { rendererConsoleLine } from "../src/main/rendererConsole";
 
 const ID = "[PARROT-DESKTOP-BPM-PASS-001]";
 const log = (message: string, data?: unknown) => console.log(`${ID} ${message}`, data === undefined ? "" : JSON.stringify(data));
@@ -206,9 +205,6 @@ describe("@req PAR-FIELD-02 the background pass measures each song's tempo on th
     expect(app.reports[0]).toBe(
       `[bpm] detector v1 → v${TEMPO_DETECTOR_VERSION}: 7 song(s) to measure again (1 with a tempo from the file's tags, 1 longer than 20 min measured from 10 min of their middle), 0 already measured again; kept as they are: 1 typed by the user; skipped: 1 with no stored file`
     );
-    // @req PAR-FIELD-03 the report, printed at the info level, reaches `parrot-main.log` whole: the user-typed and
-    // skipped counts included (before, only warnings and errors did, and this line never got there).
-    for (const report of app.reports) expect(rendererConsoleLine("info", report)).toBe(`[renderer:info] ${report}`);
     expect(analyzed).toEqual(["f-bugle", "f-blues", "f-papercut", "f-faded", "f-quiet", "f-tagged", "f-mix"]);
     // Only the song longer than the decoder takes whole is read from a section of its middle.
     expect(sections).toEqual([{ fileId: "f-mix", durationMs: 75 * 60_000 }]);

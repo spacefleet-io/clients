@@ -1,6 +1,5 @@
 import type { MediaDetails, MediaEpisode } from "@space/shared/libraryTypes";
-import type { EpisodeResume } from "@space/shared/playbackResume";
-import { pickShowPlayEpisode, type ShowPlayRule } from "@space/shared/showPlayEpisode";
+import { pickShowPlayEpisode } from "@space/shared/showPlayEpisode";
 
 /** Key of an episode in the set returned by `uploadedEpisodeKeys`. */
 export const episodeFileKey = (seasonNumber: number, episodeNumber: number): string => `${seasonNumber}-${episodeNumber}`;
@@ -25,34 +24,15 @@ export const uploadedSeasonNumbers = (keys: ReadonlySet<string>): Set<number> =>
   return seasons;
 };
 
-/**
- * The episode a show's Play button starts (`pickShowPlayEpisode`, PLAY-RESUME-03) under the profile's `rule`, from the
- * synced resume points (`episode_resume_v1`), the same on every device: a save on the computer moves the phone's and
- * the TV's pick too.
- */
+/** The episode a show's Play button starts: the last played one, else the first one with a file (`pickShowPlayEpisode`). */
 export const playEpisode = (
   details: MediaDetails | null,
-  resume: Readonly<Record<string, EpisodeResume>>,
+  resumeEpisodeId: string | null,
   keys: ReadonlySet<string>,
-  rule: ShowPlayRule,
 ): MediaEpisode | null => {
   if (!details || details.type !== "tv") return null;
-  const episodes = [...details.episodes].sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
-  return pickShowPlayEpisode(episodes, {
+  return pickShowPlayEpisode(details.episodes, {
+    resumeEpisodeId,
     hasFile: (episode) => keys.has(episodeFileKey(episode.seasonNumber, episode.episodeNumber)),
-    saveOf: (episode) => {
-      const saved = resume[episode.id];
-      if (!saved) return null;
-      const at = saved.updatedAt ? Date.parse(saved.updatedAt) : Number.NaN;
-      return {
-        progressPct: saved.progressPct,
-        positionSeconds: saved.positionSeconds,
-        durationSeconds: saved.durationSeconds,
-        seq: saved.seq ?? null,
-        savedAtMs: Number.isFinite(at) ? at : null,
-        writer: saved.writer ?? null,
-      };
-    },
-    rule,
   });
 };

@@ -24,25 +24,10 @@ describe(`[${SUITE}]`, () => {
     }
   });
 
-  it("@req REL-LOG-06[parrot] keeps warnings and errors, and no other info or debug line", () => {
+  it("@req REL-LOG-06[parrot] keeps only warnings and errors", () => {
     expect(rendererConsoleLine("warning", "slow frame")).toBe("[renderer:warning] slow frame");
     expect(rendererConsoleLine("info", "hello")).toBeNull();
-    expect(rendererConsoleLine("info", "[bpm] song abc: 120 BPM (confidence 0.50) in 40 ms")).toBeNull();
     expect(rendererConsoleLine("debug", "hello")).toBeNull();
-    expect(rendererConsoleLine("debug", "[bpm] detector v2 → v3: 1 song(s) to measure again")).toBeNull();
-  });
-
-  it("@req PAR-FIELD-03 keeps the re-measure report whole, and only a line of exactly its shape", () => {
-    const report =
-      "[bpm] detector v2 → v3: 4 song(s) to measure again (1 with a tempo from the file's tags, 0 longer than 20 min measured from 10 min of their middle), 2 already measured again, 1 not read this session (tried again next launch); kept as they are: 3 typed by the user; skipped: 5 with no stored file";
-    expect(rendererConsoleLine("info", report)).toBe(`[renderer:info] ${report}`);
-    expect(rendererConsoleLine("info", `${report} /home/chris/Musique/song.flac`)).toBeNull();
-    expect(rendererConsoleLine("info", "[bpm] detector v2 → v3: Titanic song(s) to measure again")).toBeNull();
-  });
-
-  it("@req PAR-FIELD-03 the main process records only warnings and errors in the error log, never the kept info lines", () => {
-    const handler = mainSource.slice(mainSource.indexOf('"console-message"'), mainSource.indexOf('"console-message"') + 400);
-    expect(handler).toContain('if (details.level === "error" || details.level === "warning") errorLog.record(');
   });
 
   it("@req REL-LOG-06[parrot] the main process writes renderer lines only through the scrubbing helper", () => {

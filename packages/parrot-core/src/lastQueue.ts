@@ -1,8 +1,7 @@
 // The last listening session on this device (PAR-HOME-01, PAR-HOME-02): the whole play queue as it stood (its songs
 // in play order, the order they were queued in, the song playing and how far in, shuffle and repeat), kept next to the
-// listening history per profile (ACCT-SQUAD-02). On a pause it is also saved into the encrypted library and the newer
-// of the two is the one resumed (sharedSession.ts), so every device picks up where the last one stopped. Home's "Jump
-// back in" shows its song and Resume puts the same queue back. Pure, so every surface and its tests read it the same way.
+// listening history per profile (ACCT-SQUAD-02) and never uploaded. Home's "Jump back in" shows its song and
+// Resume puts the same queue back. Pure, so every surface and its tests read it the same way.
 import { historyStorageKey, homeAlbumStart, profileHistoryStorageKey, type HistoryAlbum, type HomeJumpButton, type HomeNowPlaying } from "./history";
 import { currentEntry, emptyQueue, type PlayQueue, type QueueEntry, type RepeatMode } from "./queue";
 
@@ -168,8 +167,7 @@ export const playerQueueOf = <T>(restored: RestoredQueue<T>): { tracks: T[]; sta
   return { tracks, start, order: order && isPermutation(order, tracks.length) ? order : undefined };
 };
 
-/** Whether two sessions hold the same songs, order, place, shuffle and repeat (their `savedAt` aside). */
-export const sameSavedQueue = (a: SavedQueue, b: SavedQueue): boolean =>
+const sameSavedQueue = (a: SavedQueue, b: SavedQueue): boolean =>
   a.position === b.position &&
   a.shuffle === b.shuffle &&
   a.repeat === b.repeat &&

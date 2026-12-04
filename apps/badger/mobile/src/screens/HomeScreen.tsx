@@ -7,6 +7,7 @@ import type { MediaRow } from "@space/shared/libraryTypes";
 import { MobileEmptyLibrary, MobileEmptyLibraryAction, MobileLibraryLoading, useSkyScroll } from "@space/mobile-shell/components";
 import { getCurrentLanguage, useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions, useLibraryData, useLibraryStatus } from "../store/library";
+import { getLastPlayedEpisodeId } from "../lib/resume";
 import { continuePlayerParams } from "../tv/lib/continueStart";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { PosterRail } from "../components/PosterRail";
@@ -40,7 +41,7 @@ export const HomeScreen = memo(({ onSeeAll }: HomeScreenProps) => {
   const { media } = useLibraryData();
   const { settled, error, refresh } = useLibraryStatus();
   const navigation = useNavigation<Nav>();
-  const { getMediaDetails, getEpisodeResumeMap } = useLibraryActions();
+  const { getMediaDetails } = useLibraryActions();
   const homeRails = useHomeRails(media);
   const pull = usePullToRefresh(refresh);
   const skyScroll = usePullRefreshScroll(pull, useSkyScroll());
@@ -56,11 +57,11 @@ export const HomeScreen = memo(({ onSeeAll }: HomeScreenProps) => {
   // the saved position, as on the TV (UX-TV-05).
   const resume = useCallback(
     (item: MediaRow) => {
-      void continuePlayerParams(item, "resume", getMediaDetails, getEpisodeResumeMap)
+      void continuePlayerParams(item, "resume", getMediaDetails, getLastPlayedEpisodeId)
         .then((params) => navigation.navigate("Player", params))
         .catch(() => openMedia(item.id));
     },
-    [getEpisodeResumeMap, getMediaDetails, navigation, openMedia],
+    [getMediaDetails, navigation, openMedia],
   );
   const seeAll = useCallback((section: HomeSectionConfig) => onSeeAll?.(seeAllTarget(section)), [onSeeAll]);
 

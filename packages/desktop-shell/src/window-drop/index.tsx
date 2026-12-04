@@ -327,20 +327,15 @@ export function useWindowFileDrop({
       const types = Array.from(e.dataTransfer.types);
       return types.length === 0 || types.includes("text/uri-list");
     };
-    /**
-     * A drag the window does not take: the window still never opens it, and the pointer says nothing drops here. A drag
-     * that started inside the window (a song row moved in Parrot's import review, which lets window drops through) is
-     * left to the element under the pointer, which sets its own drop effect.
-     */
+    /** A drag the window does not take: the window still never opens it, and the pointer says nothing drops here. */
     const refuse = (e: DragEvent) => {
       e.preventDefault();
-      if (internalDrag) return;
       if (mayHoldFiles(e)) {
         warnOnce('no "Files" in the drag, deciding at the drop', e);
         e.dataTransfer!.dropEffect = "copy";
         return;
       }
-      warnOnce("not a file drag", e);
+      if (!internalDrag) warnOnce("not a file drag", e);
       if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
     };
 

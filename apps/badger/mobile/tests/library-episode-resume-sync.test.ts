@@ -17,7 +17,6 @@ import type * as SharedApi from "@space/shared/api";
 import { LibraryDb } from "../src/lib/libraryDb";
 import {
   buildEpisodeResumeValue,
-  EPISODE_SAVE_WRITER,
   episodeResumeKey,
   parseEpisodeResumeValue,
   resolveResumeCandidateSeconds,
@@ -165,39 +164,6 @@ describe("episode resume sync (PLAY-RESUME-03)", () => {
       expect(map["ep-2"]).toMatchObject({ progressPct: 31.25, positionSeconds: 750, durationSeconds: 2400 });
       const entry = map["ep-2"]!;
       expect(resolveResumeCandidateSeconds(entry.progressPct, entry.durationSeconds, null, entry.positionSeconds)).toBe(750);
-    } finally {
-      await db.close();
-    }
-  });
-
-  // @req PLAY-RESUME-03[badger-mobile,badger-tv]
-  it("each save carries a seq one past the show's highest synced save, and this app run's writer id", async () => {
-    const remoteValue = buildEpisodeResumeValue({
-      progressPct: 20,
-      updatedAt: "2030-01-01T00:00:00.000Z", // a device whose clock runs ahead: the seq, not this time, orders saves
-      positionSeconds: 480,
-      durationSeconds: 2400,
-      seq: 7,
-      writer: "other-device-run",
-    });
-    setServer({
-      version: 12,
-      snapshotVersion: 10,
-      ops: [{ opId: "op-12", version: 12, op: settingOp("op-12", episodeResumeKey("ep-2"), remoteValue) }],
-    });
-    seedSplitCache({ version: 10 });
-    const db = await openLocal();
-    try {
-      await db.syncFromRemoteIfNewer(fx.meta ?? undefined);
-      await settle(db);
-      await db.setPlaybackProgress("show-1", "ep-1", 10, { positionSeconds: 240, durationSeconds: 2400 });
-      const first = (await db.getEpisodeResumeMap("show-1"))["ep-1"];
-      await db.setPlaybackProgress("show-1", "ep-1", 11, { positionSeconds: 264, durationSeconds: 2400 });
-      const map = await db.getEpisodeResumeMap("show-1");
-      log("seq after saves", { first: first?.seq, second: map["ep-1"]?.seq, remote: map["ep-2"]?.seq });
-      expect(first).toMatchObject({ seq: 8, writer: EPISODE_SAVE_WRITER });
-      expect(map["ep-1"]).toMatchObject({ seq: 9, writer: EPISODE_SAVE_WRITER });
-      expect(map["ep-2"]).toMatchObject({ seq: 7, writer: "other-device-run" });
     } finally {
       await db.close();
     }

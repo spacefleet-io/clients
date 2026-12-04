@@ -11,8 +11,8 @@ import { useLibraryActions } from "../../store/library";
 import { createAppRelay } from "../../lib/playOnTv/appRelay";
 import { currentRemotePlayer, onRemotePlayerEvent } from "../../lib/playOnTv/playerLink";
 import type { StartCommand } from "../../lib/playOnTv/protocol";
+import { getLastPlayedEpisodeId } from "../../lib/resume";
 import { playEpisode, uploadedEpisodeKeys } from "../../lib/playback/episodeSelection";
-import { getAppSettings } from "../../lib/appSettings";
 import { navigationRef } from "../../navigation/AppNavigator";
 import { createTvReceiver, type StartOutcome } from "./playOnTvReceiver";
 
@@ -23,13 +23,11 @@ const log = (event: string, data: Record<string, unknown> = {}) => console.info(
 
 export const usePlayOnTvReceiver = (enabled: boolean): void => {
   const { token } = useAuth();
-  const { getMediaDetails, getEpisodeResumeMap } = useLibraryActions();
+  const { getMediaDetails } = useLibraryActions();
   const tokenRef = useRef(token);
   tokenRef.current = token;
   const detailsRef = useRef(getMediaDetails);
   detailsRef.current = getMediaDetails;
-  const resumeMapRef = useRef(getEpisodeResumeMap);
-  resumeMapRef.current = getEpisodeResumeMap;
 
   useEffect(() => {
     if (!enabled || !token) return;
@@ -42,8 +40,8 @@ export const usePlayOnTvReceiver = (enabled: boolean): void => {
       let episodeId = command.episodeId;
       if (details.type === "tv") {
         if (episodeId && !details.episodes.some((episode) => episode.id === episodeId)) return "media_not_found";
-        // No episode named: the one the TV's own Play button would start (`pickShowPlayEpisode` on the synced resume points).
-        if (!episodeId) episodeId = playEpisode(details, await resumeMapRef.current(command.mediaId).catch(() => ({})), uploadedEpisodeKeys(details), getAppSettings().showPlayRule)?.id ?? null;
+        // No episode named: the one the TV's own Play button would start (last played, else the first with files).
+        if (!episodeId) episodeId = playEpisode(details, await getLastPlayedEpisodeId(command.mediaId), uploadedEpisodeKeys(details))?.id ?? null;
         if (!episodeId) return "media_not_found";
       } else {
         episodeId = null;

@@ -7,7 +7,6 @@ export * from "./covers";
 export * from "./coverCache";
 export * from "./history";
 export * from "./lastQueue";
-export * from "./sharedSession";
 export * from "./playlists";
 export * from "./tags";
 export * from "./genres";

@@ -84,6 +84,7 @@ vi.mock("../src/store/library", () => ({ useLibraryActions: () => libraryValue, 
 vi.mock("../src/components/LoadingModalProvider", () => ({
   useLoadingModal: () => ({ showLoading: () => "modal", hideLoading: () => undefined }),
 }));
+vi.mock("../src/lib/resume", () => ({ setLastPlayedEpisodeId: async () => undefined, reconcileResumeHints: async () => undefined }));
 vi.mock("../src/lib/onboarding", () => ({
   getStoredLibraryKey: () => {
     ctl.calls.push("key");
