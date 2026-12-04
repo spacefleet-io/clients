@@ -35,7 +35,6 @@ import { keyChangeText } from "@space/shared/keyChangeText";
 import { isClientUiLanguage } from "@space/shared/i18n";
 import { useKeyRotationReadiness } from "@space/shared/useKeyRotationReadiness";
 import { TITLE_LANGUAGES } from "@space/shared/titleLanguage";
-import { SHOW_PLAY_RULES } from "@space/shared/showPlayEpisode";
 import { useSignOut } from "../lib/useSignOut";
 import { PasswordChangeSection } from "../components/AccountSecurity";
 import { DevicesSection } from "../components/DevicesSection";
@@ -402,17 +401,6 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
                 </View>
               </SettingsGroup>
             ) : null}
-            {/* PLAY-RESUME-03: the profile's "Play button on a show", with the app's other advanced choices. */}
-            <SettingsGroup>
-              <ChoiceRow
-                title={t("showPlayRule.title")}
-                description={t("showPlayRule.description")}
-                testID="settings-show-play-rule"
-                options={SHOW_PLAY_RULES.map((value) => ({ value, label: t(`showPlayRule.${value}`) }))}
-                value={settings.showPlayRule}
-                onChange={(showPlayRule) => update({ showPlayRule })}
-              />
-            </SettingsGroup>
             <SettingsGroup>
               <ChoiceRow
                 title={t("settings.advanced.animatedBackground.title")}

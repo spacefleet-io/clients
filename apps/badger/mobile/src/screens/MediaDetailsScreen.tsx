@@ -42,7 +42,6 @@ import { isEpisodeResumable } from "../lib/playback/resume";
 import { youtubeWatchUrl } from "../lib/youtubeWatchUrl";
 import { formatEpisodeCode } from "../lib/playback/nextEpisode";
 import { playEpisode, uploadedEpisodeKeys as uploadedEpisodeKeysOf, uploadedSeasonNumbers as uploadedSeasonNumbersOf } from "../lib/playback/episodeSelection";
-import { useAppSettings } from "../lib/appSettings";
 import { DownloadPill, EpisodeDownloadButton, seasonRowStatus, useShowSeasonDownloads } from "../components/DownloadControls";
 import { usePickerSheet } from "../components/usePickerSheet";
 import { BottomSheet } from "../components/BottomSheet";
@@ -80,7 +79,6 @@ const RIPPLE_DARK = { color: "rgba(18, 20, 33, 0.25)" } as const;
 
 export const MediaDetailsScreen = () => {
   const { t } = useTranslation();
-  const [{ showPlayRule }] = useAppSettings();
   const navigation = useNavigation<Nav>();
   const route = useRoute();
   const insets = useSafeAreaInsets();
@@ -214,10 +212,10 @@ export const MediaDetailsScreen = () => {
       .slice(0, 2);
   }, [details, t]);
 
-  // Episode the Play button starts (and names), under the profile's "Play button" setting (PLAY-RESUME-03).
+  // Episode the Play button starts (and names): last played, else the first one with files.
   const tvPlayEpisode = useMemo(
-    () => playEpisode(details, episodeResume, playableEpisodeKeys, showPlayRule),
-    [details, episodeResume, playableEpisodeKeys, showPlayRule],
+    () => playEpisode(details, episodeResume, playableEpisodeKeys),
+    [details, episodeResume, playableEpisodeKeys],
   );
 
   const playHere = (episodeId?: string | null) => {

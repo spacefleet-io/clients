@@ -2,7 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { CLIENT_UI_LANGUAGES, isClientUiLanguage, type ClientUiLanguage } from "@space/shared";
 import { withSignInErrorTexts } from "@space/shared/signInError";
-import { withShowPlayRuleTexts, withSubtitleLanguageTexts } from "@space/shared/profileSettings";
+import { withSubtitleLanguageTexts } from "@space/shared/profileSettings";
 import { withTitleLanguageTexts } from "@space/shared/titleLanguage";
 import { withProfilesTexts } from "@space/shared/profileTexts";
 import { withAccountDeletionLabels } from "@space/shared/accountDeletionLabels";
@@ -24,7 +24,7 @@ declare module "i18next" {
 // another locale is fetched only when the user switches to it. The five app
 // languages are English, French, Dutch, German and Spanish (UX-I18N-01). The sign-in error
 // sentences (`login.errors`) come from `@space/shared/signInError`, the title language question and setting
-// (`titleLanguage`, ACCT-PROF-03) from `@space/shared/titleLanguage`, the Subtitle language setting (`subtitleLanguage`) and a show's Play button setting (`showPlayRule`, LIB-DETAIL-01) from `@space/shared/profileSettings`, the profile texts from `@space/shared/profileTexts`, the Google, Apple and Microsoft sign-in words (`login.provider`, ACCT-SIGNIN-05) from `@space/shared/providerSignIn`, the labels on the way to account deletion from
+// (`titleLanguage`, ACCT-PROF-03) from `@space/shared/titleLanguage`, the Subtitle language setting (`subtitleLanguage`) from `@space/shared/profileSettings`, the profile texts from `@space/shared/profileTexts`, the Google, Apple and Microsoft sign-in words (`login.provider`, ACCT-SIGNIN-05) from `@space/shared/providerSignIn`, the labels on the way to account deletion from
 // `@space/shared/accountDeletionLabels` (the legal page prints them too, WEB-LEGAL-04), and the notices' bell and default
 // titles (`notify`, UX-NOTICE-13) from `@space/notify-core/texts`, all shared by every app.
 type Translation = Record<string, unknown>;
@@ -34,10 +34,7 @@ const withSharedTexts = (translation: Translation, language: ClientUiLanguage): 
     withAccountDeletionLabels(
       withProfilesTexts(
         withSubtitleLanguageTexts(
-          withShowPlayRuleTexts(
-            withTitleLanguageTexts(withProviderSignInTexts(withSignInErrorTexts(translation, language), language), language),
-            language,
-          ),
+          withTitleLanguageTexts(withProviderSignInTexts(withSignInErrorTexts(translation, language), language), language),
           language,
         ),
         language,
