@@ -10,6 +10,7 @@ import { createParrotOp, type ParrotLibraryOp, type ParrotUserFieldKind } from "
 import type { ProfileLibraryMoves } from "@space/shared/profileStore";
 import { isMainScope, MAIN_VIEWING_SCOPE, profilePrefixOfKey, type ViewingScope } from "@space/shared/profileViewing";
 import type { ParrotLibraryQuery } from "./manage";
+import { lastSessionSettingKey } from "./sharedSession";
 
 export { MAIN_VIEWING_SCOPE, viewingScopeFor, type ViewingScope } from "@space/shared/profileViewing";
 
@@ -129,15 +130,25 @@ const wipeOps = (owned: ParrotOwnedIds, scope: ViewingScope, meta: OpMeta): Parr
   return ops;
 };
 
-/** ACCT-PROF-02: a deleted profile's playlists, Liked songs, tags and fields leave the library with it. */
+/** The stored last session (PAR-HOME-02) of `scope`, raw; empty when it has none or it was cleared. */
+const storedLastSession = async (query: ParrotLibraryQuery, scope: ViewingScope): Promise<string> =>
+  (await query<{ value: string | null }>("SELECT value FROM settings WHERE key = ?", [lastSessionSettingKey(scope)]))[0]?.value ?? "";
+
+/** ACCT-PROF-02: a deleted profile's playlists, Liked songs, tags, fields and last session leave the library with it. */
 export const planParrotProfileWipe = async (query: ParrotLibraryQuery, profileId: string, ctx: ParrotMoveContext): Promise<ParrotLibraryOp[]> => {
   const createdAt = new Date(ctx.now).toISOString();
-  return wipeOps(await readOwnedIds(query), profileScope(profileId), () => ({ id: ctx.newId(), createdAt }));
+  const meta: OpMeta = () => ({ id: ctx.newId(), createdAt });
+  const scope = profileScope(profileId);
+  const ops = wipeOps(await readOwnedIds(query), scope, meta);
+  // There is no setting delete: the cleared session is an empty value, which reads as none.
+  if ((await storedLastSession(query, scope)) !== "") ops.push(createParrotOp("setting.set", { key: lastSessionSettingKey(scope), value: "" }, meta()));
+  return ops;
 };
 
 /**
  * ACCT-PROF-02: the main profile is gone and `profileId` is the oldest left: the old main's playlists, tags and fields
- * go, and the new main's move to the unprefixed ids, so it reads them as the library's own from now on.
+ * go, and the new main's move to the unprefixed ids, so it reads them as the library's own from now on. Its last
+ * session (PAR-HOME-02) takes the main slot the same way; the old main's goes.
  */
 export const planParrotProfilePromotion = async (query: ParrotLibraryQuery, profileId: string, ctx: ParrotMoveContext): Promise<ParrotLibraryOp[]> => {
   const createdAt = new Date(ctx.now).toISOString();
@@ -187,6 +198,10 @@ export const planParrotProfilePromotion = async (query: ParrotLibraryQuery, prof
   for (const value of values) ops.push(createParrotOp("song_field_value.set", { ...value, fieldId: local(value.fieldId) }, meta()));
 
   ops.push(...wipeOps(owned, scope, meta));
+  const session = await storedLastSession(query, scope);
+  if (session !== "" || (await storedLastSession(query, MAIN_VIEWING_SCOPE)) !== "")
+    ops.push(createParrotOp("setting.set", { key: lastSessionSettingKey(MAIN_VIEWING_SCOPE), value: session }, meta()));
+  if (session !== "") ops.push(createParrotOp("setting.set", { key: lastSessionSettingKey(scope), value: "" }, meta()));
   return ops;
 };
 

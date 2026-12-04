@@ -32,6 +32,8 @@ vi.mock("@space/ui", async () => {
       return <button {...rest}>{children}</button>;
     },
     Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+    PasswordInput: ({ bare: _bare, wrapperClassName: _wrapperClassName, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { bare?: boolean; wrapperClassName?: string }) => <input {...props} type="password" />,
+    PasswordRevealProvider: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
     Spinner: () => <span />,
     KeySavedWarningDialog: () => null,
     LanguageMenu: ({ current }: { current: string }) => <div data-testid="language-menu">{current}</div>,

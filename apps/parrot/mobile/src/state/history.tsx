@@ -2,13 +2,28 @@
 // when a profile is picked, and kept up to date from the player's states (a new song records a play, a playing song its
 // position every few seconds and on pause). Next to it the profile's last queue, which Home's "Jump back in" resumes
 // (PAR-HOME-01): saved each time the player's queue changes (song, songs, shuffle, repeat), and its place on the same
-// cadence and on pause. Only this phone writes them; they never leave the phone.
+// cadence and on pause. The history stays on the phone; the last queue is the account's: the library carries the one
+// any device saved last, which Home resumes when it is newer than the phone's own, and the phone's goes to the library
+// when the music pauses for a few seconds or the app goes to the background.
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { AudioPlayback, type AudioPlaybackState } from "@space/mobile-audio-playback";
 import { scopeLogger } from "@space/mobile-shell/logger";
-import { emptyHistory, HISTORY_POSITION_EVERY_MS, rememberPlayerQueue, rememberPosition, type ListeningHistory, type SavedQueue } from "@space/parrot-core";
+import {
+  createLastSessionPublisher,
+  emptyHistory,
+  HISTORY_POSITION_EVERY_MS,
+  newerSavedQueue,
+  rememberPlayerQueue,
+  rememberPosition,
+  type ListeningHistory,
+  type SavedQueue,
+} from "@space/parrot-core";
+import { viewingScopeFor } from "@space/shared/profileViewing";
 import { historyStep, loadHistory, loadSavedQueue, saveHistory, saveSavedQueue, type HistoryOwner } from "../lib/history";
+import { readLastSession, saveLastSession } from "../lib/library";
 import { nowPlayingTitles } from "../lib/nowPlaying";
+import { useSession } from "./session";
 
 const log = scopeLogger("last-queue");
 
@@ -31,7 +46,12 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
   const currentQueue = useRef<SavedQueue | null>(null);
   const lastMediaId = useRef<string | null>(null);
   const lastShape = useRef<string | null>(null);
-
+  /** The profile's last session as the open library holds it (another device's, or this phone's once published). */
+  const synced = useRef<SavedQueue | null>(null);
+  /** Takes the synced session when it was saved after the phone's own; set by the profile's effect below. */
+  const mergeSynced = useRef<(why: string) => void>(() => undefined);
+  const { library } = useSession();
+  const libraryVersion = library.status === "ready" ? library.version : null;
   useEffect(() => {
     let live = true;
     // Another profile's history never shows nor takes a play while this one loads.
@@ -41,7 +61,9 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
     currentQueue.current = null;
     setSavedQueue(null);
     lastShape.current = null;
+    synced.current = null;
     const owner = { userId, profileId, isMain };
+    const scope = viewingScopeFor({ id: profileId, isMain });
     const apply = (next: ListeningHistory) => {
       if (next === current.current) return;
       current.current = next;
@@ -55,6 +77,24 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
       void saveSavedQueue(owner, next);
       if (why !== "position") log.info("queue.saved", { why, songs: next.songs.length, current: next.songs[next.position], positionMs: next.positionMs, shuffle: next.shuffle, repeat: next.repeat });
     };
+    mergeSynced.current = (why) => {
+      if (!live || !loaded) return;
+      const next = newerSavedQueue(currentQueue.current, synced.current);
+      if (next === currentQueue.current || !next) return;
+      log.info("queue.synced_newer", { why, songs: next.songs.length, current: next.songs[next.position], positionMs: next.positionMs, savedAt: next.savedAt, localSavedAt: currentQueue.current?.savedAt ?? null });
+      applyQueue(next, "synced");
+    };
+    // Not at every song: each save publishes the whole library.
+    const publisher = createLastSessionPublisher({
+      current: () => currentQueue.current,
+      synced: () => synced.current,
+      publish: async (saved) => {
+        const version = await saveLastSession(scope, saved);
+        if (version !== null) synced.current = saved;
+      },
+      log: (message, details) => log.info(`session.${message.replace(/[^a-z]+/gi, "_")}`, details ?? {}),
+    });
+    let wasPlaying: boolean | null = null;
     const rememberQueue = (state: AudioPlaybackState) => {
       if (!state.mediaId) return;
       const shape = queueShape(state);
@@ -85,6 +125,10 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
       apply(historyStep(current.current, lastMediaId.current, state, nowPlayingTitles, Date.now()));
       if (state.mediaId) lastMediaId.current = state.mediaId;
       rememberQueue(state);
+      if (state.playing !== wasPlaying) {
+        wasPlaying = state.playing;
+        publisher.playing(state.playing);
+      }
     };
     void Promise.all([loadHistory(owner), loadSavedQueue(owner)]).then(([history, saved]) => {
       if (!live) return;
@@ -94,6 +138,7 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
       currentQueue.current = saved;
       setSavedQueue(saved);
       log.info("queue.loaded", saved ? { songs: saved.songs.length, current: saved.songs[saved.position], positionMs: saved.positionMs } : { saved: false });
+      mergeSynced.current("loaded");
       // What was already playing at sign-in is not a new play: only its position is kept from here on.
       void AudioPlayback.getState().then((state) => {
         lastMediaId.current = state.mediaId;
@@ -103,12 +148,36 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
     const timer = setInterval(() => {
       void AudioPlayback.getState().then((state) => (state.playing ? step(state) : undefined), () => undefined);
     }, HISTORY_POSITION_EVERY_MS);
+    const appState = AppState.addEventListener("change", (status) => {
+      if (status === "background" || status === "inactive") publisher.flush(status);
+    });
     return () => {
       live = false;
       subscription.remove();
       clearInterval(timer);
+      appState.remove();
+      publisher.stop();
+      mergeSynced.current = () => undefined;
     };
   }, [userId, profileId, isMain]);
+
+  // The library opened, or a newer one came from another device (PAR-SYNC-01): its session is read again.
+  useEffect(() => {
+    if (libraryVersion === null) return;
+    let live = true;
+    void readLastSession(viewingScopeFor({ id: profileId, isMain })).then(
+      (session) => {
+        if (!live) return;
+        synced.current = session;
+        log.info("queue.synced_read", session ? { libraryVersion, songs: session.songs.length, current: session.songs[session.position], positionMs: session.positionMs, savedAt: session.savedAt } : { libraryVersion, saved: false });
+        mergeSynced.current("library");
+      },
+      (error: unknown) => log.warn("queue.synced_read_failed", { message: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [libraryVersion, profileId, isMain]);
 
   return (
     <HistoryContext.Provider value={history}>

@@ -43,6 +43,8 @@ vi.mock("@/lib/settings/useLibraryRecoveryFlows", () => ({
 vi.mock("@space/ui", () => ({
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props}>{children}</button>,
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  PasswordInput: ({ bare: _bare, wrapperClassName: _wrapperClassName, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { bare?: boolean; wrapperClassName?: string }) => <input {...props} type="password" />,
+  PasswordRevealProvider: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   Label: ({ children, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) => <label {...props}>{children}</label>,
   cn: (...names: unknown[]) => names.filter(Boolean).join(" "),
 }));

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, Input, LanguageMenu, Spinner } from "@space/ui";
+import { Button, Input, LanguageMenu, PasswordInput, Spinner } from "@space/ui";
 import { BadgerPhoneSignInCard, BadgerSignInDivider } from "@space/ui/badger/sign-in";
 import { MASCOT_GLOW } from "@space/ui/floating-mascot";
 import {
@@ -222,7 +222,7 @@ function EmailSignIn({
     <>
       <form className="space-y-3" onSubmit={submit}>
         <Input type="email" autoComplete="username" placeholder={t("signIn.email")} value={email} onChange={(e) => setEmail(e.target.value)} data-testid="signin-email" required />
-        <Input type="password" autoComplete="current-password" placeholder={t("signIn.password")} value={password} onChange={(e) => setPassword(e.target.value)} data-testid="signin-password" required />
+        <PasswordInput autoComplete="current-password" placeholder={t("signIn.password")} value={password} onChange={(e) => setPassword(e.target.value)} data-testid="signin-password" required />
         {needsCode && <Input inputMode="numeric" placeholder={t("signIn.code")} value={code} onChange={(e) => setCode(e.target.value)} data-testid="signin-code" />}
         {error ? (
           <p className="text-sm text-destructive" role="alert">

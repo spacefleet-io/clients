@@ -2,8 +2,17 @@ package com.spacefleet.audioplayback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -18,6 +27,7 @@ import androidx.media3.session.MediaSessionService
  */
 class AudioPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var networkWatch: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +60,52 @@ class AudioPlaybackService : MediaSessionService() {
             )
         }
         session = builder.build()
+        watchNetwork(player)
+    }
+
+    /**
+     * A song that could not load because the network was gone (an IO error) loads again when the network comes back,
+     * so the queue goes on by itself (PAR-PLAY-12): `prepare()` keeps the queue and the position, and plays only if
+     * the player was meant to play, so a paused player stays paused. The app's JS sleeps in the background, so the
+     * service watches the network itself. A network error in the first seconds after the return (the network was not
+     * settled yet) loads the song once more, a moment later.
+     */
+    private fun watchNetwork(player: ExoPlayer) {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        val returns = NetworkReturn()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val handle = network.networkHandle
+                if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return returns.unvalidated(handle)
+                if (!returns.validated(handle, SystemClock.elapsedRealtime())) return
+                val error = player.playerError
+                val retry = NetworkReturn.retries(error?.errorCode)
+                Log.i(
+                    TAG,
+                    "audio.network.back network=$handle error=${error?.errorCodeName ?: "-"} retry=$retry " +
+                        "play_when_ready=${player.playWhenReady} index=${player.currentMediaItemIndex} " +
+                        "count=${player.mediaItemCount} position_ms=${player.currentPosition}",
+                )
+                if (retry) player.prepare()
+            }
+
+            override fun onLost(network: Network) {
+                Log.i(TAG, "audio.network.lost network=${network.networkHandle}")
+                returns.lost(network.networkHandle)
+            }
+        }
+        val main = Handler(Looper.getMainLooper())
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (!returns.settling(error.errorCode, SystemClock.elapsedRealtime())) return
+                Log.i(TAG, "audio.network.settle_retry error=${error.errorCodeName} index=${player.currentMediaItemIndex} position_ms=${player.currentPosition}")
+                // Unless something else (the app's own retry, a new queue) cleared the error meanwhile.
+                main.postDelayed({ if (player.playerError != null) player.prepare() }, SETTLE_RETRY_DELAY_MS)
+            }
+        })
+        // Called on the main thread, where the player lives.
+        connectivity.registerDefaultNetworkCallback(callback, main)
+        networkWatch = callback
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -61,6 +117,8 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        networkWatch?.let { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) }
+        networkWatch = null
         session?.run {
             player.release()
             release()
@@ -71,5 +129,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     private companion object {
         const val SEEK_STEP_MS = 10_000L
+        const val SETTLE_RETRY_DELAY_MS = 2_000L
+        const val TAG = "AudioPlayback"
     }
 }

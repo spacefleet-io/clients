@@ -85,6 +85,7 @@ import { uploadEncryptedAssetFromFile, uploadEncryptedAssetFromUrl } from "@/lib
 import { getStoredLibraryKey } from "@/lib/onboarding";
 import { getGenreOptions } from "@/lib/genres";
 import { getProgressBand, getProgressLabelPct, getVisibleProgressPct } from "@space/shared/progressBand";
+import { DEFAULT_SHOW_PLAY_RULE } from "@space/shared/showPlayEpisode";
 import { resolveSelectedMediaDetails } from "@/lib/mediaDetailsSelection";
 import {
   buildEpisodeCreditsMap,
@@ -1327,9 +1328,12 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
     [selectedDetails]
   );
 
+  // LIB-DETAIL-01: the profile's "Play button" setting; never chosen = the default.
+  const showPlayRule = clientConfig.showPlayRule ?? DEFAULT_SHOW_PLAY_RULE;
   const defaultPlayableEpisodeId = useMemo(
-    () => resolveDefaultPlayableEpisodeId(selectedDetails, playablePresence, episodeResumeById, episodeCreditsById),
-    [episodeCreditsById, episodeResumeById, playablePresence, selectedDetails]
+    () =>
+      resolveDefaultPlayableEpisodeId(selectedDetails, playablePresence, episodeResumeById, showPlayRule, episodeCreditsById),
+    [episodeCreditsById, episodeResumeById, playablePresence, selectedDetails, showPlayRule]
   );
 
   const defaultPlayableEpisodeLabel = useMemo(

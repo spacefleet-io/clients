@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import Network
 import UIKit
 
 /// One queue entry as JS sent it (`AudioQueueItem` in `src/index.ts`); `uid` tells two entries of the same song apart.
@@ -61,6 +62,9 @@ final class AudioPlayer: NSObject {
   private var lastSignature: [String: AnyHashable]?
   private var setUp = false
   private var artwork: (url: URL, artwork: MPMediaItemArtwork)?
+  /// Watches the network so a song that could not load offline loads again when it comes back (PAR-PLAY-12).
+  private let networkMonitor = NWPathMonitor()
+  private var networkReturn = NetworkReturn()
 
   /// REL-ENV-36: with `SF_SILENT=1` in the environment (the UI tests' launch environment) the player makes no sound
   /// and everything else runs as normal: positions advance, states go out, the lock screen card updates.
@@ -388,6 +392,7 @@ final class AudioPlayer: NSObject {
       case .failure(let error):
         self.errorName = error.name
         self.emit(force: true)
+        self.retryIfSettling()
       case .success(let item):
         self.currentItem = item
         self.observe(item)
@@ -515,6 +520,7 @@ final class AudioPlayer: NSObject {
       errorName = name
       player.pause()
       emit(force: true)
+      retryIfSettling()
     } else if let upcoming, item === upcoming.item {
       player.remove(item)
       forget(item)
@@ -542,6 +548,7 @@ final class AudioPlayer: NSObject {
         queue.move(to: next)
         errorName = failure.error
         emit(force: true)
+        retryIfSettling()
         return
       }
       // The next song was not loaded in time: it starts now, with a gap.
@@ -605,6 +612,36 @@ final class AudioPlayer: NSObject {
       self, selector: #selector(mediaServicesReset(_:)), name: AVAudioSession.mediaServicesWereResetNotification,
       object: session)
     setUpRemoteCommands()
+    watchNetwork()
+  }
+
+  /// A network error in the first seconds after the network came back (not settled yet) loads the song once more, a
+  /// moment later, unless something else (the app's own retry, a new queue) cleared the error meanwhile (PAR-PLAY-12).
+  private func retryIfSettling() {
+    guard let name = errorName, networkReturn.settling(name, at: ProcessInfo.processInfo.systemUptime) else { return }
+    AudioLog.info("audio.network.settle_retry error=\(name) index=\(queue.current)")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+      guard let self, self.errorName != nil, !self.queue.isEmpty else { return }
+      self.jump(to: self.queue.current, positionMs: self.positionMs)
+    }
+  }
+
+  /// A song that could not load because the network was gone (an IO error) loads again when the network comes back, so
+  /// the queue goes on by itself (PAR-PLAY-12), as on Android: `jump` keeps the queue and the position and plays only if
+  /// the player was meant to play, so a paused player stays paused.
+  private func watchNetwork() {
+    networkMonitor.pathUpdateHandler = { [weak self] path in
+      let usable = path.status == .satisfied
+      DispatchQueue.main.async {
+        guard let self, self.networkReturn.update(usable: usable, at: ProcessInfo.processInfo.systemUptime) else { return }
+        let retry = NetworkReturn.retries(self.errorName) && !self.queue.isEmpty
+        AudioLog.info(
+          "audio.network.back error=\(self.errorName ?? "-") retry=\(retry) play_when_ready=\(self.playWhenReady) "
+            + "index=\(self.queue.current) count=\(self.queue.count)")
+        if retry { self.jump(to: self.queue.current, positionMs: self.positionMs) }
+      }
+    }
+    networkMonitor.start(queue: DispatchQueue(label: "com.spacefleet.audioplayback.network"))
   }
 
   private func observePlayer() {

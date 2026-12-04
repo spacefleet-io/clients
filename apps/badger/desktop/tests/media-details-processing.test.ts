@@ -105,7 +105,7 @@ describe("mediaDetailsProcessing", () => {
       true
     );
 
-    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries);
+    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order");
 
     // Diagnostic: surface the resume entries the picker actually saw so a
     // future failure points to the right layer (picker vs. resume-map build).
@@ -146,7 +146,7 @@ describe("mediaDetailsProcessing", () => {
       true
     );
 
-    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries);
+    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order");
 
     // Diagnostic: confirm all 6 entries reached the picker before asserting
     // the pick. If size != 6 the failure is in the resume map, not the picker.
@@ -176,7 +176,7 @@ describe("mediaDetailsProcessing", () => {
       true
     );
 
-    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries);
+    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order");
 
     expect(defaultEpisodeId).toBe("ep-1");
   });
@@ -275,7 +275,7 @@ describe("mediaDetailsProcessing", () => {
     expect(band).toBe("watched");
 
     const filePresence = buildMediaFilePresence(details);
-    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, result.entries);
+    const defaultEpisodeId = resolveDefaultPlayableEpisodeId(details, filePresence, result.entries, "show-order");
     console.info("[PLAY-RESUME-02] default playable episode", defaultEpisodeId);
     // ep-2 has no file in the fixture; ep-3 is the next playable one.
     expect(defaultEpisodeId).toBe("ep-3");
@@ -283,6 +283,59 @@ describe("mediaDetailsProcessing", () => {
     expect(isEpisodeResumeCompleted(entry, undefined)).toBe(true);
     expect(isEpisodeResumeCompleted(undefined, undefined)).toBe(false);
     expect(isEpisodeResumeCompleted({ progressPct: 40, updatedAtMs: 0 }, undefined)).toBe(false);
+  });
+
+  // @req LIB-DETAIL-01 @req PLAY-RESUME-03: "Continue where I left off" (the default) takes the last-played episode
+  // by the synced save order (`seq`), not by any device clock.
+  it("[@feature] continue: Play resumes the last-played episode by save order, and moves on once it is watched", () => {
+    const details = sixEpisodeTvDetails();
+    const filePresence = buildMediaFilePresence(details);
+    const pick = (stored: Record<string, object>, rule: "continue" | "show-order") => {
+      const map = buildEpisodeResumeMap(
+        details,
+        (key) => (stored[key] ? { value: JSON.stringify(stored[key]) } : null),
+        true
+      );
+      return resolveDefaultPlayableEpisodeId(details, filePresence, map.entries, rule);
+    };
+    // Eps 1-5 untouched, ep 6 part-watched.
+    const sixInProgress = {
+      "episode_resume_v1:ep-6": { progressPct: 40, updatedAt: "2026-12-04T09:00:00Z", seq: 1, writer: "a" },
+    };
+    // Ep 2 part-watched, then ep 5 played later on a device whose clock runs an hour behind.
+    const skewed = {
+      "episode_resume_v1:ep-2": { progressPct: 30, updatedAt: "2026-12-04T10:00:00Z", seq: 1, writer: "a" },
+      "episode_resume_v1:ep-5": { progressPct: 100, updatedAt: "2026-12-04T09:00:00Z", seq: 2, writer: "b" },
+    };
+    const results = {
+      continueSix: pick(sixInProgress, "continue"),
+      showOrderSix: pick(sixInProgress, "show-order"),
+      continueSkewed: pick(skewed, "continue"),
+      showOrderSkewed: pick(skewed, "show-order"),
+      continueNothing: pick({}, "continue"),
+    };
+    console.info(`[LIB-DETAIL-01 desktop] ${JSON.stringify(results)}`);
+    expect(results).toEqual({
+      continueSix: "ep-6",
+      showOrderSix: "ep-1",
+      continueSkewed: "ep-6",
+      showOrderSkewed: "ep-1",
+      continueNothing: "ep-1",
+    });
+    // The parse keeps seq and writer, and drops a seq that is not a positive integer.
+    const parsed = buildEpisodeResumeMap(
+      details,
+      (key) =>
+        key === "episode_resume_v1:ep-1"
+          ? { value: JSON.stringify({ progressPct: 30, updatedAt: "x", seq: 7, writer: "w1" }) }
+          : key === "episode_resume_v1:ep-2"
+            ? { value: JSON.stringify({ progressPct: 30, updatedAt: "x", seq: 1.5, writer: "" }) }
+            : null,
+      true
+    );
+    expect(parsed.entries.get("ep-1")).toMatchObject({ seq: 7, writer: "w1" });
+    expect(parsed.entries.get("ep-2")?.seq).toBeUndefined();
+    expect(parsed.entries.get("ep-2")?.writer).toBeUndefined();
   });
 
   it("[@bugfix][@regression-proof] derives playable file presence and per-episode qualities deterministically", () => {
@@ -580,7 +633,7 @@ describe("Phase 2 — resolveDefaultPlayableEpisodeId with credits-aware complet
     console.info(`[picker:credits-aware] resumeMap.size=${resumeMap.entries.size} creditsMap.size=${creditsMap.size}`);
     console.info(`[picker:credits-aware] ep-1 resume=${JSON.stringify(resumeMap.entries.get("ep-1"))}`);
     console.info(`[picker:credits-aware] ep-1 credits=${JSON.stringify(creditsMap.get("ep-1"))}`);
-    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, creditsMap);
+    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order", creditsMap);
     expect(id).toBe("ep-2");
   });
 
@@ -594,7 +647,7 @@ describe("Phase 2 — resolveDefaultPlayableEpisodeId with credits-aware complet
     });
     const resumeMap = buildEpisodeResumeMap(details, getSharedSetting, true);
     const creditsMap = buildEpisodeCreditsMap(details);
-    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, creditsMap);
+    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order", creditsMap);
     console.info(`[picker:in-progress] id=${id}`);
     expect(id).toBe("ep-1");
   });
@@ -611,7 +664,7 @@ describe("Phase 2 — resolveDefaultPlayableEpisodeId with credits-aware complet
     });
     const resumeMap = buildEpisodeResumeMap(details, getSharedSetting, true);
     const creditsMap = buildEpisodeCreditsMap(details);
-    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, creditsMap);
+    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order", creditsMap);
     console.info(`[picker:position-authoritative] id=${id}`);
     expect(id).toBe("ep-1");
   });
@@ -627,7 +680,7 @@ describe("Phase 2 — resolveDefaultPlayableEpisodeId with credits-aware complet
     });
     const resumeMap = buildEpisodeResumeMap(details, getSharedSetting, true);
     // Note: NO 4th arg → legacy 95 % rule.
-    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries);
+    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order");
     console.info(`[picker:legacy-no-credits] id=${id} (expect ep-1 — credits-aware path disabled)`);
     expect(id).toBe("ep-1");
   });
@@ -647,7 +700,7 @@ describe("Phase 2 — resolveDefaultPlayableEpisodeId with credits-aware complet
     const resumeMap = buildEpisodeResumeMap(details, getSharedSetting, true);
     const creditsMap = buildEpisodeCreditsMap(details);
     console.info(`[picker:mixed-coverage] creditsMap.size=${creditsMap.size} (only ep-1 has credits)`);
-    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, creditsMap);
+    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order", creditsMap);
     expect(id).toBe("ep-2");
   });
 
@@ -667,7 +720,7 @@ describe("Phase 2 — resolveDefaultPlayableEpisodeId with credits-aware complet
     console.info(`[picker:legacy-payload] ep-1 credits=${JSON.stringify(creditsMap.get("ep-1"))}`);
     // 88 % * 3600 = 3168 s, past credits at 3120 → completed → picker
     // skips ep-1 and picks ep-2.
-    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, creditsMap);
+    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order", creditsMap);
     expect(id).toBe("ep-2");
   });
 
@@ -684,7 +737,7 @@ describe("Phase 2 — resolveDefaultPlayableEpisodeId with credits-aware complet
     });
     const resumeMap = buildEpisodeResumeMap(details, getSharedSetting, true);
     const creditsMap = buildEpisodeCreditsMap(details);
-    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, creditsMap);
+    const id = resolveDefaultPlayableEpisodeId(details, filePresence, resumeMap.entries, "show-order", creditsMap);
     console.info(`[picker:all-completed] id=${id}`);
     expect(id).toBe("ep-1"); // first playable (restart)
   });
@@ -776,7 +829,7 @@ describe("playableNowPresence", () => {
         offline: [...offline.episodeHasFile],
         offlineSeasons: [...offline.seasonHasFiles.keys()],
         offlineNothing: [...offlineNothing.episodeHasFile],
-        defaultOffline: resolveDefaultPlayableEpisodeId(details, offline, new Map()),
+        defaultOffline: resolveDefaultPlayableEpisodeId(details, offline, new Map(), "show-order"),
       }),
     );
     expect(online).toBe(presence);
@@ -784,8 +837,8 @@ describe("playableNowPresence", () => {
     expect(offline.seasonHasFiles.get(1)).toBe(true);
     expect(offlineNothing.episodeHasFile.size).toBe(0);
     expect(offlineNothing.seasonHasFiles.size).toBe(0);
-    expect(resolveDefaultPlayableEpisodeId(details, presence, new Map())).toBe("ep-1");
-    expect(resolveDefaultPlayableEpisodeId(details, offline, new Map())).toBe("ep-3");
-    expect(resolveDefaultPlayableEpisodeId(details, offlineNothing, new Map())).toBeNull();
+    expect(resolveDefaultPlayableEpisodeId(details, presence, new Map(), "show-order")).toBe("ep-1");
+    expect(resolveDefaultPlayableEpisodeId(details, offline, new Map(), "show-order")).toBe("ep-3");
+    expect(resolveDefaultPlayableEpisodeId(details, offlineNothing, new Map(), "show-order")).toBeNull();
   });
 });

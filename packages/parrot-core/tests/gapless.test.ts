@@ -5,7 +5,10 @@ import { GaplessEngine, type GaplessBuffer, type GaplessContext, type GaplessEle
 const SUITE = "[gapless]";
 type Started = { url: string; at: number; offset: number; stopped: boolean };
 
-const setup = (durations: Record<string, number>, options: { slowDecode?: Set<string>; limiter?: Promise<GaplessLimiter> } = {}) => {
+const setup = (
+  durations: Record<string, number>,
+  options: { slowDecode?: Set<string>; limiter?: Promise<GaplessLimiter>; network?: { offline: boolean } } = {}
+) => {
   const started: Started[] = [];
   const timers: { at: number; callback: () => void }[] = [];
   const pendingDecodes: (() => void)[] = [];
@@ -55,6 +58,9 @@ const setup = (durations: Record<string, number>, options: { slowDecode?: Set<st
     resume: async () => {},
     suspend: async () => {},
   };
+  // With the network gone (`options.network.offline`) the song's bytes cannot be fetched and the element cannot load
+  // it: it reports an error, as Chromium's <audio> does.
+  const listeners: Record<string, (() => void)[]> = {};
   const element: GaplessElement & { played: string[] } = {
     src: "",
     crossOrigin: null,
@@ -64,6 +70,10 @@ const setup = (durations: Record<string, number>, options: { slowDecode?: Set<st
     readyState: 4,
     played: [],
     play: async () => {
+      if (options.network?.offline) {
+        for (const listener of listeners.error ?? []) listener();
+        throw new Error("NotSupportedError: offline");
+      }
       element.paused = false;
       element.played.push(element.src);
     },
@@ -72,14 +82,19 @@ const setup = (durations: Record<string, number>, options: { slowDecode?: Set<st
     },
     removeAttribute: () => {},
     load: () => {},
-    addEventListener: () => {},
+    addEventListener: (type: string, listener: () => void) => {
+      (listeners[type] ??= []).push(listener);
+    },
   };
   const events: string[] = [];
   const engine = new GaplessEngine({
     createContext: () => ctx as unknown as GaplessContext,
     ...(options.limiter ? { createLimiter: () => options.limiter! } : {}),
     createElement: () => element,
-    fetchBytes: async (url) => new TextEncoder().encode(url).buffer as ArrayBuffer,
+    fetchBytes: async (url) => {
+      if (options.network?.offline) throw new Error("Failed to fetch");
+      return new TextEncoder().encode(url).buffer as ArrayBuffer;
+    },
     setTimer: (callback, ms) => timers.push({ at: wall + ms, callback }),
     clearTimer: () => {},
     setRepeating: () => 0,
@@ -220,6 +235,57 @@ describe("GaplessEngine (PAR-PLAY-03 item 1)", () => {
     console.info(SUITE, "reloaded", live);
     expect(live.map((s) => s.url)).toEqual(["b", "c"]);
     expect(live[1]!.at).toBeCloseTo(live[0]!.at - live[0]!.offset + 50, 9);
+  });
+});
+
+// Chris 2026-12-04 (PAR-PLAY-12): with the network gone the next song of the album could not load, and nothing
+// played it once the network came back. `retry()` is what the desktop calls when it does.
+describe("GaplessEngine network return (PAR-PLAY-12)", () => {
+  // @req PAR-PLAY-12
+  // @bugfix @regression-proof
+  it("loads the song that could not play offline again when the network is back, where it stopped", async () => {
+    const network = { offline: true };
+    const t = setup({ a: 100 }, { network });
+    console.info(SUITE, "[retry] phase: the song loads with the network gone");
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
+    await t.flush();
+    await t.flush();
+    console.info(SUITE, "[retry] events offline", t.events);
+    expect(t.events.some((event) => event.startsWith("error"))).toBe(true);
+    expect(t.engine.currentKey).toBe(1);
+    console.info(SUITE, "[retry] phase: the network is back");
+    network.offline = false;
+    expect(t.engine.retry()).toBe(true);
+    await t.flush();
+    await t.flush();
+    console.info(SUITE, "[retry] started after the network came back", t.started);
+    expect(t.started.map((s) => s.url)).toEqual(["a"]);
+    expect(t.engine.currentKey).toBe(1);
+    expect(t.engine.playing).toBe(true);
+    console.info(SUITE, "[retry] phase: a second return does nothing, the song plays");
+    expect(t.engine.retry()).toBe(false);
+  });
+
+  // @req PAR-PLAY-12
+  // @bugfix @regression-proof
+  it("leaves a paused song paused, and a song that played fine alone, when the network comes back", async () => {
+    const network = { offline: true };
+    const t = setup({ a: 100 }, { network });
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
+    await t.flush();
+    await t.flush();
+    console.info(SUITE, "[paused] phase: the user pauses after the error");
+    t.engine.pause();
+    network.offline = false;
+    expect(t.engine.retry()).toBe(false);
+    await t.flush();
+    expect(t.started).toHaveLength(0);
+    console.info(SUITE, "[paused] phase: a song that played fine is not reloaded");
+    const fine = setup({ b: 100 });
+    fine.engine.load({ key: 2, url: "b", durationMs: 100_000, gainDb: 0 });
+    await fine.flush();
+    expect(fine.engine.retry()).toBe(false);
+    expect(fine.started).toHaveLength(1);
   });
 });
 

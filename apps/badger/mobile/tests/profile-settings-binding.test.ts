@@ -244,6 +244,32 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
     expect(appSettings.getAppSettings().titleLanguage, "a choice made on another device shows here").toBe("app");
   });
 
+  it("@req PLAY-RESUME-03[badger-mobile,badger-tv] each profile keeps its own show Play button rule, never seeded: unset reads \"Continue where I left off\"", async () => {
+    const { appSettings, scope, binding } = await loadModules();
+    const library = createLibrary();
+    scope.setViewingScope(PARENTS);
+    binding.attachProfileSettingsLibrary(library);
+    await settle();
+    expect(appSettings.getAppSettings().showPlayRule, "never answered: the default").toBe("continue");
+    expect(library.values.get("p:parents:profile_settings_v1") ?? "", "the first read never seeds the rule").not.toContain("showPlayRule");
+    appSettings.updateAppSettings({ showPlayRule: "show-order" });
+    await settle();
+    log("library after parents pick show order", library.dump());
+    expect(JSON.parse(library.values.get("p:parents:profile_settings_v1") ?? "null").showPlayRule).toBe("show-order");
+
+    scope.setViewingScope(KIDS);
+    await settle();
+    expect(appSettings.getAppSettings().showPlayRule, "the kids never answered: the default").toBe("continue");
+    expect(library.values.get("p:kids:profile_settings_v1") ?? "").not.toContain("showPlayRule");
+
+    scope.setViewingScope(PARENTS);
+    await settle();
+    expect(appSettings.getAppSettings().showPlayRule).toBe("show-order");
+    library.remote(PARENTS, { showPlayRule: "continue" });
+    await settle();
+    expect(appSettings.getAppSettings().showPlayRule, "a choice made on another device shows here").toBe("continue");
+  });
+
   it("@req ACCT-SQUAD-03 each profile keeps its own subtitle language (shared `subtitleLanguage`, never seeded); one set on desktop shows here", async () => {
     const { appSettings, scope, binding } = await loadModules();
     const library = createLibrary();

@@ -174,4 +174,33 @@ describe("Settings sections", () => {
     console.info(`${T} phase=picked-original stored=${JSON.stringify(loadClientConfig().defaultAudioLanguage)}`);
     expect(loadClientConfig().defaultAudioLanguage).toBeNull();
   });
+
+  it("@req LIB-DETAIL-01[badger-desktop] Playback folds 'Play button on a show' under More options: Continue by default, In show order saves", async () => {
+    const T = "[settings-page:show-play-rule]";
+    const { default: PlaybackSection } = await import("../src/renderer/src/components/settings/sections/PlaybackSection");
+    const { loadClientConfig } = await import("../src/renderer/src/lib/config");
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<PlaybackSection />);
+      await Promise.resolve();
+    });
+    const more = container.querySelector<HTMLDetailsElement>('details[data-testid="settings-more-options"]');
+    const radio = (rule: string) => container!.querySelector<HTMLButtonElement>(`[data-testid="show-play-rule-${rule}"]`);
+    console.info(`${T} phase=rendered open=${more?.open} continue=${radio("continue")?.getAttribute("aria-checked")} stored=${loadClientConfig().showPlayRule}`);
+    expect(more, "under a collapsible More options").not.toBeNull();
+    expect(more?.open, "folded until asked").toBe(false);
+    expect(loadClientConfig().showPlayRule, "never seeded: unset means the default").toBeNull();
+    expect(radio("continue")?.getAttribute("aria-checked")).toBe("true");
+    expect(radio("show-order")?.getAttribute("aria-checked")).toBe("false");
+
+    await act(async () => {
+      radio("show-order")!.click();
+      await Promise.resolve();
+    });
+    console.info(`${T} phase=picked-show-order stored=${loadClientConfig().showPlayRule}`);
+    expect(loadClientConfig().showPlayRule).toBe("show-order");
+    expect(radio("show-order")?.getAttribute("aria-checked")).toBe("true");
+  });
 });

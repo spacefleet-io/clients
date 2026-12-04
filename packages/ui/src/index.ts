@@ -11,6 +11,7 @@ export * from "./checkbox";
 export * from "./close-label";
 export * from "./dialog";
 export * from "./input";
+export * from "./password-input";
 export * from "./label";
 export * from "./radio-group";
 export * from "./select";

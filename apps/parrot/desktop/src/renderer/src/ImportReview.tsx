@@ -20,6 +20,7 @@ import {
   Input,
   Spinner,
 } from "@space/ui";
+import { WINDOW_DROP_PASSES } from "@space/desktop-shell/window-drop";
 import { ParrotCover } from "@space/ui/parrot";
 import { ParrotCoverFrameDialog, ParrotFramedCover as FramedCover, type ParrotCoverFrameLabels } from "@space/ui/parrot/cover-frame";
 import { ParrotPhotoCreditLine } from "@space/ui/parrot/library";
@@ -1401,6 +1402,8 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
       }}
       title={t("import.review.heading")}
       data-testid="import-review"
+      // UX-ADD-01: songs dropped on the window while this dialog is open wait behind the import; it takes no file drop.
+      {...WINDOW_DROP_PASSES}
       // PAR-TOUR-01 step 2: the first-open tour shows its card in this dialog.
       data-tour="import-review"
     >

@@ -5,7 +5,7 @@ import { Check, Lock, Mail } from "lucide-react";
 import PublicTopNav from "../components/PublicTopNav";
 import { ApiError, signup } from "../api";
 import { tooManyAttemptsText } from "@space/shared/signInError";
-import { Input } from "@space/ui";
+import { Input, PasswordInput } from "@space/ui";
 import { Label } from "@space/ui";
 import { MASCOT_GLOW } from "@space/ui/floating-mascot";
 import { deviceUiLanguageNow } from "@/lib/accountUiLanguage";
@@ -115,10 +115,9 @@ export default function Signup() {
                 <Label htmlFor="password" className="sr-only">
                   {t("signup.passwordLabel")}
                 </Label>
-                <Lock className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground/70" size={18} />
-                <Input
+                <Lock className="pointer-events-none absolute left-4 z-10 top-1/2 -translate-y-1/2 text-muted-foreground/70" size={18} />
+                <PasswordInput
                   id="password"
-                  type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder={t("signup.passwordLabel")}
@@ -130,10 +129,9 @@ export default function Signup() {
                 <Label htmlFor="confirm" className="sr-only">
                   {t("signup.confirmLabel")}
                 </Label>
-                <Lock className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground/70" size={18} />
-                <Input
+                <Lock className="pointer-events-none absolute left-4 z-10 top-1/2 -translate-y-1/2 text-muted-foreground/70" size={18} />
+                <PasswordInput
                   id="confirm"
-                  type="password"
                   value={confirm}
                   onChange={(event) => setConfirm(event.target.value)}
                   placeholder={t("signup.confirmLabel")}

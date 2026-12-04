@@ -21,6 +21,7 @@ import {
   type LibraryViewPrefs,
 } from "@space/shared/libraryView";
 import { AUDIO_LANGUAGE_CHOICES, type AudioLanguageChoice } from "@space/shared/profileSettings";
+import { DEFAULT_SHOW_PLAY_RULE, isShowPlayRule, type ShowPlayRule } from "@space/shared/showPlayEpisode";
 import { isTitleLanguage, type TitleLanguage } from "@space/shared/titleLanguage";
 import { normalizeLanguageCode } from "@space/shared/trackPrefs";
 import { scopeLogger } from "@space/mobile-shell/logger";
@@ -90,6 +91,12 @@ export type AppSettings = {
    */
   titleLanguage: TitleLanguage;
   /**
+   * What a show's Play button starts (PLAY-RESUME-03): "continue" = the last-played episode (the next one once it is
+   * watched), "show-order" = the earliest unfinished. Follows the profile (`showPlayRule`); a profile that never
+   * chose shows the default, never seeded from this device.
+   */
+  showPlayRule: ShowPlayRule;
+  /**
    * Send error reports to SpaceFleet (REL-LOG-06). Off until the user turns it on; never synced with the account.
    * Nothing initialises the reporting SDK while this is false (see `errorReporting.ts`).
    */
@@ -120,6 +127,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
   defaultSubtitleLanguage: null,
   defaultSubtitleLanguageSetAt: null,
   titleLanguage: "app",
+  showPlayRule: DEFAULT_SHOW_PLAY_RULE,
   errorReports: false,
   errorReportsDecided: false,
 }) as AppSettings;
@@ -172,6 +180,7 @@ const sanitize = (raw: unknown): Partial<AppSettings> => {
     out.defaultSubtitleLanguageSetAt = input.defaultSubtitleLanguageSetAt;
   }
   if (isTitleLanguage(input.titleLanguage)) out.titleLanguage = input.titleLanguage;
+  if (isShowPlayRule(input.showPlayRule)) out.showPlayRule = input.showPlayRule;
   if (input.libraryView !== undefined) out.libraryView = sanitizeLibraryViewPrefs(input.libraryView);
   return out;
 };
@@ -187,6 +196,7 @@ export const PROFILE_APP_SETTING_KEYS = [
   "defaultSubtitleLanguage",
   "defaultSubtitleLanguageSetAt",
   "titleLanguage",
+  "showPlayRule",
 ] as const satisfies ReadonlyArray<keyof AppSettings>;
 
 export type ProfileAppSettings = Pick<AppSettings, (typeof PROFILE_APP_SETTING_KEYS)[number]>;
