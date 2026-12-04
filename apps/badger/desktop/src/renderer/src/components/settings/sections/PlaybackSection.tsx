@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { Select, Switch } from "@space/ui";
 import { formatMediaLanguageOptionLabel } from "@space/shared/media-languages";
 import { AUDIO_LANGUAGE_CHOICES } from "@space/shared/profileSettings";
+import { DEFAULT_SHOW_PLAY_RULE } from "@space/shared/showPlayEpisode";
+import { ShowPlayRuleSetting, type ShowPlayRuleTexts } from "@space/ui/show-play-rule";
 import { QUALITY_ORDER, coerceLanguageChoice, type QualityPreset } from "@/lib/config";
 import { useClientSettings } from "@/lib/settings/useClientSettings";
 import { SettingField, SettingGroup, SettingRow } from "../kit";
@@ -121,6 +123,13 @@ export default function PlaybackSection() {
           }
         />
       </SettingGroup>
+
+      {/* LIB-DETAIL-01: the profile's "Play button on a show", folded under More options. */}
+      <ShowPlayRuleSetting
+        value={config.showPlayRule ?? DEFAULT_SHOW_PLAY_RULE}
+        onChange={(rule) => updateSetting("showPlayRule", rule)}
+        texts={t("showPlayRule", { returnObjects: true }) as ShowPlayRuleTexts}
+      />
     </div>
   );
 }

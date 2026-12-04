@@ -57,7 +57,6 @@ vi.mock("../src/store/library", () => ({
   useLibraryStatus: () => ({ loading: false, settled: ctl.settled, error: null, refresh: async () => undefined }),
   useLibraryActions: () => ({ getMediaDetails: async () => null }),
 }));
-vi.mock("../src/lib/resume", () => ({ getLastPlayedEpisodeId: async () => null }));
 vi.mock("../src/components/PosterRail", () => ({ PosterRail: "PosterRail" }));
 vi.mock("../src/components/ContinueHero", () => ({ ContinueHero: "ContinueHero" }));
 vi.mock("../src/lib/useHomeRails", () => ({ useHomeRails: () => [] }));

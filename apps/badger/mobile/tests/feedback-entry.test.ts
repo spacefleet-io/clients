@@ -16,7 +16,7 @@ import { FeedbackScreen } from "../src/screens/FeedbackScreen";
 import packageJson from "../package.json";
 import type { KeyRotationReadiness } from "@space/shared/keyChange";
 
-const ctl = vi.hoisted(() => ({ navigate: vi.fn(), goBack: vi.fn() }));
+const ctl = vi.hoisted(() => ({ navigate: vi.fn(), goBack: vi.fn(), update: vi.fn() }));
 // ACCT-KEYCHG-04: the server's answer to "would a key rotation be accepted now", driven per case.
 const server = vi.hoisted(() => ({ readiness: null as KeyRotationReadiness | null }));
 vi.mock("@space/shared/useKeyRotationReadiness", () => ({ useKeyRotationReadiness: () => server.readiness }));
@@ -80,8 +80,8 @@ vi.mock("../src/components/SettingsRows", () => {
   return {
     SettingsGroup: passthrough,
     LinkRow: (props: object) => createElement("LinkRow", props),
+    ChoiceRow: (props: object) => createElement("ChoiceRow", props),
     SwitchRow: () => null,
-    ChoiceRow: () => null,
     Divider: () => null,
   };
 });
@@ -101,7 +101,10 @@ vi.mock("../src/lib/appSettings", () => ({
   AUDIO_LANGUAGE_ORIGINAL: "original",
   audioLanguageFromChoice: (choice: string) => choice,
   audioLanguageToChoice: () => "original",
-  useAppSettings: () => [{ defaultQuality: "1080p", errorReports: false, animatedBackground: "auto" }, () => undefined],
+  useAppSettings: () => [
+    { defaultQuality: "1080p", errorReports: false, animatedBackground: "auto", showPlayRule: "continue" },
+    ctl.update,
+  ],
 }));
 vi.mock("../src/lib/skyMode", () => ({ automaticSkyMode: () => "static" }));
 vi.mock("../src/lib/uiLanguage", () => ({ chooseUiLanguage: async () => undefined }));
@@ -211,5 +214,25 @@ describe("@req ACCT-KEYCHG-04[badger-mobile] Badger phone Settings offer a key c
     const row = tree.root.find((n) => String(n.type) === "LinkRow" && n.props.title === "Replace media library key");
     act(() => row.props.onPress());
     expect(ctl.navigate).toHaveBeenCalledWith("ResetKey");
+  });
+});
+
+describe("@req PLAY-RESUME-03[badger-mobile] Badger phone Settings → Advanced holds the show Play button choice", () => {
+  it("lists Continue where I left off (selected by default) and In show order, and a pick saves to the profile", () => {
+    server.readiness = null;
+    const tree = render(createElement(SettingsScreen));
+    expect(tree.root.findAll((n) => n.props.testID === "settings-show-play-rule"), "closed Advanced hides it").toHaveLength(0);
+    const toggle = tree.root.find((n) => n.props.accessibilityLabel === "Advanced" && typeof n.props.onPress === "function");
+    act(() => toggle.props.onPress());
+    const row = tree.root.find((n) => String(n.type) === "ChoiceRow" && n.props.testID === "settings-show-play-rule");
+    console.info(`[show-play-rule-phone] title=${row.props.title} options=${JSON.stringify(row.props.options)} value=${row.props.value}`);
+    expect(row.props.title).toBe("Play button on a show");
+    expect(row.props.options).toEqual([
+      { value: "continue", label: "Continue where I left off" },
+      { value: "show-order", label: "In show order" },
+    ]);
+    expect(row.props.value).toBe("continue");
+    act(() => row.props.onChange("show-order"));
+    expect(ctl.update).toHaveBeenCalledWith({ showPlayRule: "show-order" });
   });
 });

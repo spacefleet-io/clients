@@ -16,6 +16,7 @@ import {
   AUDIO_LANGUAGE_CHOICES,
   missingProfileSettings,
   profileSettingsSeedAt,
+  profileShowPlayRule,
   profileSubtitleLanguage,
   type AudioLanguageChoice,
   type ProfileSettings,
@@ -50,7 +51,9 @@ const toDefaultQuality = (quality: ProfileSettings["quality"]): DefaultQuality |
 
 /** What the stored profile value shows on this device; fields this device cannot show are left out. */
 const fromProfile = (stored: ProfileSettings | null): Partial<ProfileAppSettings> => {
-  if (!stored) return { titleLanguage: "app", defaultSubtitleLanguage: null, defaultSubtitleLanguageSetAt: null };
+  if (!stored) {
+    return { titleLanguage: "app", defaultSubtitleLanguage: null, defaultSubtitleLanguageSetAt: null, showPlayRule: profileShowPlayRule(null) };
+  }
   const out: Partial<ProfileAppSettings> = {};
   if (stored.autoplayNextEpisode !== undefined) out.autoplayNextEpisode = stored.autoplayNextEpisode;
   if (stored.autoSkipIntro !== undefined) out.autoSkipIntro = stored.autoSkipIntro;
@@ -69,6 +72,8 @@ const fromProfile = (stored: ProfileSettings | null): Partial<ProfileAppSettings
   out.defaultSubtitleLanguage = profileSubtitleLanguage(stored);
   // PLAY-TRACK-11: when it was last changed, so a newer change beats a title's remembered subtitle choice.
   out.defaultSubtitleLanguageSetAt = stored.fieldUpdatedAt?.subtitleLanguage ?? null;
+  // PLAY-RESUME-03: a profile that never chose shows the default; never seeded.
+  out.showPlayRule = profileShowPlayRule(stored);
   return out;
 };
 
@@ -84,6 +89,7 @@ const toProfilePatch = (settings: Partial<ProfileAppSettings>): ProfileSettingsP
   if (settings.defaultAudioLanguage !== undefined) out.audioLanguage = settings.defaultAudioLanguage;
   if (settings.defaultSubtitleLanguage !== undefined) out.subtitleLanguage = settings.defaultSubtitleLanguage;
   if (settings.titleLanguage !== undefined) out.titleLanguage = settings.titleLanguage;
+  if (settings.showPlayRule !== undefined) out.showPlayRule = settings.showPlayRule;
   return out;
 };
 

@@ -142,6 +142,9 @@ import {
   planParrotDelete,
   PARROT_BPM_MAX,
   planParrotBpmDetector,
+  planParrotLastSession,
+  readParrotLastSession,
+  parseSavedQueue,
   planParrotTrackBpm,
   PARROT_BPM_DETECTOR_SQL,
   parrotBpmDetectorOf,
@@ -340,6 +343,7 @@ import { registerErrorReportsIpc } from "@space/error-report/desktop-main";
 import { createDesktopErrorReports } from "@space/error-report/desktop-main-reports";
 import { createErrorLog } from "@space/error-report/error-log";
 import { rendererConsoleLine } from "./rendererConsole";
+import { bpmKeepLine } from "./bpmLog";
 import { createLibraryDbs } from "./libraryDbs";
 import { createLoudnessGate } from "./loudnessGate";
 import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "./saveChain";
@@ -1262,6 +1266,8 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
   // PAR-FIELD-02: the detector the measured tempos come from; the renderer measures again what an older one measured.
   const bpmDetector = db ? parrotBpmDetectorOf(db.prepare(PARROT_BPM_DETECTOR_SQL).all() as { value: string }[]) : 1;
   const { playlists, tags } = db ? listParrotPlaylistLibrary(db, scope) : { playlists: [], tags: [] };
+  // PAR-HOME-02: the profile's last session from any device; the query runs now, before the wait below.
+  const lastSessionRead = db ? readParrotLastSession(libraryQuery(db), scope) : Promise.resolve(null);
   // Covers and artist photos are both served by the local server, by their storage keys.
   const server = albums.some((album) => album.coverObjectKey) || artists.some((artist) => artist.pictureObjectKey)
     ? await ensurePlayback().catch((error: unknown) => {
@@ -1270,6 +1276,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
       })
     : null;
   const url = (key: string | null) => (key && server ? server.coverUrlFor(key) : null);
+  const lastSession = await lastSessionRead;
   const result = {
     ok: true as const,
     library: {
@@ -1290,6 +1297,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
       tags,
       songFields: fieldLibrary?.defs ?? [],
       bpmDetector,
+      lastSession,
     },
   };
   shownLibrary = result.library;
@@ -1384,6 +1392,60 @@ const editPlaylists = (edits: unknown): Promise<ParrotLibraryResult> => {
     return result;
   };
   return librarySaves.run(run, Array.isArray(edits) ? edits.length : 1);
+};
+
+/**
+ * PAR-HOME-02: saves the window's last session (a pause, the window hidden, quitting) into the encrypted library, so
+ * the next device's "Jump back in" picks it up. Nothing is published when the library holds a session saved later
+ * (another device paused since) or the same one.
+ */
+const saveLastSession = (raw: unknown): Promise<ParrotLibraryResult> => {
+  const run = async (): Promise<ParrotLibraryResult> => {
+    const saved = parseSavedQueue(typeof raw === "string" ? raw : JSON.stringify(raw ?? null));
+    if (!saved) return { ok: false, error: "invalid session" };
+    const token = store.token();
+    const key = store.libraryKey();
+    if (!token || !key) return { ok: false, error: "not signed in" };
+    if (!library) await loadLibrary();
+    if (!library) return { ok: false, error: "library not loaded" };
+    const opened = library.db;
+    const scope = viewingScope;
+    const build = async (db: ParrotLibraryDb) => {
+      const op = await planParrotLastSession(libraryQuery(db), scope, saved, { now: Date.now(), newId: randomUUID });
+      return op ? [op] : [];
+    };
+    const ops = await build(opened);
+    log(`[last-session] ${ops.length ? "saving" : "not saving"}: song ${saved.position + 1} of ${saved.songs.length} at ${saved.positionMs} ms, saved at ${new Date(saved.savedAt).toISOString()}, profile ${scope.profileId ?? "main"}`);
+    if (ops.length === 0) return libraryResult();
+    const result = await publishLibraryChange("last-session", `song ${saved.position + 1} of ${saved.songs.length}`, opened, ops, build, token, key);
+    if (result.ok && library) keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
+    return result;
+  };
+  return librarySaves.run(run);
+};
+
+/**
+ * PAR-HOME-02: a window brought back reads the library again when another device published since (a session paused on
+ * the phone), so Home's "Jump back in" offers it. One cheap meta read, at most every 30 s; never during an import.
+ */
+let remoteCheckedAt = 0;
+const followRemoteLibrary = async (why: string) => {
+  const token = store.token();
+  if (!token || !library || importStatus.running) return;
+  const now = Date.now();
+  if (now - remoteCheckedAt < 30_000) return;
+  remoteCheckedAt = now;
+  try {
+    const meta = await getLibraryMeta(token, PARROT_APP_ID);
+    const remote = meta.snapshotVersion ?? meta.version ?? 0;
+    const local = library?.version ?? 0;
+    if (remote <= local) return log(`[library] ${why}: the server holds v${remote}, the window shows v${local}`);
+    log(`[library] ${why}: the server holds v${remote}, newer than v${local}; reading it`);
+    const result = await librarySaves.run(loadLibrary);
+    if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
+  } catch (error) {
+    fail(`[library] ${why}: could not check for a newer library: ${errorText(error)}`);
+  }
 };
 
 const isManageTarget = (value: unknown): value is ParrotManageTarget => {
@@ -2343,8 +2405,7 @@ const saveBpm = (measured: ParrotMeasuredBpm[]): Promise<ParrotLibraryResult> =>
       log(`[bpm] nothing to keep: the ${measured.length} song(s) are gone, have the user's tempo, or measured the same`);
       return libraryResult();
     }
-    const found = measured.filter((entry) => entry.bpm !== null).length;
-    log(`[bpm] keeping the measured tempo of ${ops.length} song(s) (${found} with a beat, ${measured.length - found} without)`);
+    log(bpmKeepLine(measured, ops.length));
     for (const line of lines) log(line);
     return publishLibraryChange("bpm", `${ops.length} song(s)`, opened, ops, plan, token, key);
   };
@@ -3929,6 +3990,7 @@ const registerIpc = () => {
   });
   ipcMain.handle(PARROT_IPC.getCoversWaiting, () => albumCoversWaiting);
   ipcMain.handle(PARROT_IPC.editPlaylists, (_event, edits: unknown) => editPlaylists(edits));
+  ipcMain.handle(PARROT_IPC.saveLastSession, (_event, saved: unknown) => saveLastSession(saved));
   ipcMain.handle(PARROT_IPC.previewDelete, (_event, target: unknown) => previewDelete(target));
   ipcMain.handle(PARROT_IPC.deleteFromLibrary, (_event, target: unknown) => deleteFromLibrary(target));
   ipcMain.handle(PARROT_IPC.getEditValues, (_event, target: unknown) => getEditValues(target));
@@ -3961,6 +4023,14 @@ const registerIpc = () => {
     // OPS-BIZ-20: every song the window starts asks here first (a kept one included): one play for the hello's tally.
     if (answer === "play") noteHelloPlay();
     return answer;
+  });
+  // PAR-PLAY-12: the window's `online` only says a link is up; the API answering says traffic really flows.
+  ipcMain.handle(PARROT_IPC.networkUsable, async () => {
+    try {
+      return (await fetch(`${apiBaseUrl}/health`, { signal: AbortSignal.timeout(5_000) })).ok;
+    } catch {
+      return false;
+    }
   });
   ipcMain.handle(PARROT_IPC.noteScreen, () => noteHelloScreen());
   ipcMain.handle(PARROT_IPC.streamAnswer, (_event, answer: unknown) => streamSlots.answer(answer === "playHere" ? "playHere" : "cancel"));
@@ -4070,7 +4140,7 @@ const createWindow = () => {
     const line = rendererConsoleLine(details.level, details.message);
     if (!line) return;
     log(line);
-    errorLog.record(details.level === "error" ? "error" : "warn", "renderer", details.message);
+    if (details.level === "error" || details.level === "warning") errorLog.record(details.level === "error" ? "error" : "warn", "renderer", details.message);
   });
   installApplicationMenu();
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -4201,7 +4271,10 @@ void app.whenReady().then(async () => {
   // (a blur starts the absence).
   powerMonitor.on("resume", () => updater.nudge("resume"));
   app.on("browser-window-blur", () => updater.nudge("blur"));
-  app.on("browser-window-focus", () => updater.nudge("focus"));
+  app.on("browser-window-focus", () => {
+    updater.nudge("focus");
+    void followRemoteLibrary("focus");
+  });
   // REL-CD-29: the first "please update" refusal of any API call reaches the window, which then shows the update screen.
   onAppUpdateRequired((payload) => {
     log(`[parrot] app update required: ${payload.version} is below ${payload.minVersion}`);

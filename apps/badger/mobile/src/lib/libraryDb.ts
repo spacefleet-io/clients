@@ -89,7 +89,9 @@ import { compactLibraryOps } from "@space/library-db/opCompaction";
 import {
   buildEpisodeResumeValue,
   collectEpisodeResume,
+  EPISODE_SAVE_WRITER,
   episodeResumeKey,
+  nextEpisodeSaveSeq,
   type EpisodeResume,
 } from "@space/shared/playbackResume";
 import {
@@ -3205,11 +3207,16 @@ export class LibraryDb {
     const typeRows = await queryAll<{ type: string }>(this.coreDb, "SELECT type FROM media_items WHERE id = ? LIMIT 1;", [mediaId]);
     const isTv = typeRows[0]?.type === "tv";
     if (episodeId) {
+      // PLAY-RESUME-03: the save's Lamport seq is one past the show's highest synced save, so the last-played episode
+      // is found by save order on every device, whatever their clocks say.
+      const showSaves = Object.values(await this.getEpisodeResumeMap(mediaId));
       const value = buildEpisodeResumeValue({
         progressPct: pct,
         updatedAt: timestamp,
         positionSeconds: timing?.positionSeconds,
         durationSeconds: timing?.durationSeconds,
+        seq: nextEpisodeSaveSeq(showSaves),
+        writer: EPISODE_SAVE_WRITER,
       });
       await this.writeScopedSetting(scopedEpisodeResumeKey(scope, episodeId), value, timestamp);
     }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useSyncExternalStore, type ReactNode } from "react";
 import { Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { CloseLabelProvider } from "@space/ui";
+import { CloseLabelProvider, PasswordRevealProvider } from "@space/ui";
 import { getAppUpdateRequired, onAppUpdateRequired } from "@space/shared/appVersion";
 import { AuthProvider, useAuth } from "./auth";
 import { RequireAuthGuard } from "@space/desktop-shell/guards";
@@ -64,6 +64,7 @@ function AppContent() {
   const mustUpdate = updateRequired !== null || serverMandatory;
   return (
     <CloseLabelProvider label={t("common.close")}>
+    <PasswordRevealProvider language={i18n.language}>
       <AppRouter>
         <AppRoutes />
         <DailyHello />
@@ -76,6 +77,7 @@ function AppContent() {
       {/* REL-UPD-08: a new version found by the automatic checks is offered in a modal (Restart now once it has
           downloaded; the package manager's Install now for a .deb/.rpm/.pacman copy), on every screen, signed in or out. */}
       <DesktopUpdatePrompt controls={updater} language={i18n.language} appName="Badger" blocked={mustUpdate} />
+    </PasswordRevealProvider>
     </CloseLabelProvider>
   );
 }

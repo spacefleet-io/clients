@@ -6,7 +6,7 @@
  * One `setting.set` record per profile:
  *   key   `profile_settings_v1` for the main profile, `p:<profileId>:profile_settings_v1` for any other (ACCT-SQUAD-02)
  *   value JSON `{autoplayNextEpisode?, autoSkipIntro?, autoSkipCredits?, quality?, forceQuality?, audioLanguage?,
- *               skipMode?, titleLanguage?, fieldUpdatedAt: {<field>: iso}, resetAt?, updatedAt}`
+ *               skipMode?, titleLanguage?, showPlayRule?, fieldUpdatedAt: {<field>: iso}, resetAt?, updatedAt}`
  * A field absent from the value is one the profile never had: the app seeds it from the device's current value,
  * stamped `PROFILE_SETTINGS_SEED_AT` so any real value from another device beats it.
  * Fields a newer client wrote are kept on rewrite and ignored on read. Desktop, phone and TV share this shape.
@@ -20,6 +20,7 @@
  */
 import type { LibraryOp } from "./libraryOps";
 import type { ViewingScope } from "./profileViewing";
+import { DEFAULT_SHOW_PLAY_RULE, isShowPlayRule, type ShowPlayRule } from "./showPlayEpisode";
 import { isTitleLanguage, type TitleLanguage } from "./titleLanguage";
 import { normalizeLanguageCode } from "./trackPrefs";
 
@@ -79,6 +80,11 @@ export type ProfileSettingsFields = {
    * from the device: unset is the default, asked once on a profile created after the rule (`needsTitleLanguageQuestion`).
    */
   titleLanguage: TitleLanguage;
+  /**
+   * What a show's main Play starts (LIB-DETAIL-01): "Continue where I left off" or "In show order". Never seeded:
+   * unset is the default, `continue` (`profileShowPlayRule`).
+   */
+  showPlayRule: ShowPlayRule;
 };
 
 export type ProfileSettingsField = keyof ProfileSettingsFields;
@@ -108,7 +114,7 @@ export const SEEDED_PROFILE_SETTINGS = [
 export type SeededProfileSetting = (typeof SEEDED_PROFILE_SETTINGS)[number];
 
 const BOOLEAN_FIELDS = ["autoplayNextEpisode", "autoSkipIntro", "autoSkipCredits", "forceQuality"] as const;
-const FIELDS: readonly ProfileSettingsField[] = [...BOOLEAN_FIELDS, "quality", "audioLanguage", "subtitleLanguage", "skipMode", "titleLanguage"];
+const FIELDS: readonly ProfileSettingsField[] = [...BOOLEAN_FIELDS, "quality", "audioLanguage", "subtitleLanguage", "skipMode", "titleLanguage", "showPlayRule"];
 const KNOWN_FIELDS = new Set<string>([...FIELDS, "updatedAt", "fieldUpdatedAt", "resetAt"]);
 /**
  * Fields no app writes any more, dropped on read: `uiLanguage` became the account's (Chris 2026-11-11, UX-I18N-07);
@@ -174,6 +180,61 @@ export const profileSubtitleLanguage = (stored: Pick<ProfileSettings, "subtitleL
   return isAudioLanguageChoice(code) ? code : null;
 };
 
+/** The profile's "Play button on a show" setting (LIB-DETAIL-01): the stored value, else the default `continue`. */
+export const profileShowPlayRule = (stored: Pick<ProfileSettings, "showPlayRule"> | null | undefined): ShowPlayRule =>
+  isShowPlayRule(stored?.showPlayRule) ? stored.showPlayRule : DEFAULT_SHOW_PLAY_RULE;
+
+/**
+ * LIB-DETAIL-01: the "Play button on a show" setting's texts (Settings → More options), the same in every app
+ * (REL-FAM-02). `continue` is the default.
+ */
+export const showPlayRuleTexts: Record<
+  SubtitleLanguageTextLanguage,
+  { moreOptions: string; title: string; description: string; continue: string; "show-order": string }
+> = {
+  en: {
+    moreOptions: "More options",
+    title: "Play button on a show",
+    description: "What a show's Play button starts: the episode you watched last, or the first one you haven't finished.",
+    continue: "Continue where I left off",
+    "show-order": "In show order",
+  },
+  fr: {
+    moreOptions: "Plus d'options",
+    title: "Bouton Lecture d'une série",
+    description: "Ce que lance le bouton Lecture d'une série : le dernier épisode regardé, ou le premier que vous n'avez pas terminé.",
+    continue: "Reprendre là où je me suis arrêté",
+    "show-order": "Dans l'ordre de la série",
+  },
+  nl: {
+    moreOptions: "Meer opties",
+    title: "Afspeelknop van een serie",
+    description: "Wat de afspeelknop van een serie start: de aflevering die je het laatst keek, of de eerste die je nog niet hebt uitgekeken.",
+    continue: "Verdergaan waar ik was gebleven",
+    "show-order": "In volgorde van de serie",
+  },
+  de: {
+    moreOptions: "Weitere Optionen",
+    title: "Wiedergabetaste einer Serie",
+    description: "Was die Wiedergabetaste einer Serie startet: die zuletzt geschaute Folge oder die erste, die du noch nicht beendet hast.",
+    continue: "Dort weitermachen, wo ich aufgehört habe",
+    "show-order": "In der Reihenfolge der Serie",
+  },
+  es: {
+    moreOptions: "Más opciones",
+    title: "Botón Reproducir de una serie",
+    description: "Lo que inicia el botón Reproducir de una serie: el último episodio que viste o el primero que no has terminado.",
+    continue: "Seguir donde lo dejé",
+    "show-order": "En el orden de la serie",
+  },
+};
+
+/** Puts {@link showPlayRuleTexts} into an i18next translation tree as `showPlayRule`, keeping its other keys. */
+export const withShowPlayRuleTexts = <T extends Record<string, unknown>>(translation: T, language: SubtitleLanguageTextLanguage): T => ({
+  ...translation,
+  showPlayRule: showPlayRuleTexts[language],
+});
+
 /** Keeps only the valid known fields of `input` (wrong types are dropped, languages normalised to ISO 639-1). */
 export const sanitizeProfileSettingsPatch = (input: Record<string, unknown>): ProfileSettingsPatch => {
   const out: ProfileSettingsPatch = {};
@@ -191,6 +252,7 @@ export const sanitizeProfileSettingsPatch = (input: Record<string, unknown>): Pr
   }
   if (input.skipMode === "auto" || input.skipMode === "manual") out.skipMode = input.skipMode;
   if (isTitleLanguage(input.titleLanguage)) out.titleLanguage = input.titleLanguage;
+  if (isShowPlayRule(input.showPlayRule)) out.showPlayRule = input.showPlayRule;
   return out;
 };
 

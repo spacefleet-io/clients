@@ -284,6 +284,7 @@ describe("every setting in its group (UX-TV-42)", () => {
         "tv-settings-force-quality",
         "tv-settings-audio-language",
         "tv-settings-subtitle-language",
+        "tv-settings-show-play-rule",
       ],
       privacy: ["tv-settings-error-reports"],
       language: ["tv-settings-app-language-row", "tv-settings-app-language", "tv-settings-title-language"],
