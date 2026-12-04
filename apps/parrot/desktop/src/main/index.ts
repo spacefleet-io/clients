@@ -4024,14 +4024,6 @@ const registerIpc = () => {
     if (answer === "play") noteHelloPlay();
     return answer;
   });
-  // PAR-PLAY-12: the window's `online` only says a link is up; the API answering says traffic really flows.
-  ipcMain.handle(PARROT_IPC.networkUsable, async () => {
-    try {
-      return (await fetch(`${apiBaseUrl}/health`, { signal: AbortSignal.timeout(5_000) })).ok;
-    } catch {
-      return false;
-    }
-  });
   ipcMain.handle(PARROT_IPC.noteScreen, () => noteHelloScreen());
   ipcMain.handle(PARROT_IPC.streamAnswer, (_event, answer: unknown) => streamSlots.answer(answer === "playHere" ? "playHere" : "cancel"));
   ipcMain.handle(PARROT_IPC.streamDismiss, () => streamSlots.dismiss());

@@ -14,7 +14,6 @@ import { genreLabelKey } from "../../lib/genreLabels";
 import { SVG_IMAGE_MASK_BOX } from "../../lib/svgImageMask";
 import { formatEpisodeCode } from "../../lib/playback/nextEpisode";
 import { episodeFileKey, playEpisode, uploadedEpisodeKeys, uploadedSeasonNumbers } from "../../lib/playback/episodeSelection";
-import { useAppSettings } from "../../lib/appSettings";
 import { COMPLETED_PCT_THRESHOLD } from "@space/shared/playbackResume";
 import { isEpisodeResumable } from "../../lib/playback/resume";
 import { useMediaImage } from "../../lib/useMediaImage";
@@ -118,7 +117,6 @@ const TvDetailsBackdrop = ({ uri }: { uri: string }) => {
  */
 export const TvMediaDetailsScreen = () => {
   const { t, i18n } = useTranslation();
-  const [{ showPlayRule }] = useAppSettings();
   const navigation = useNavigation<Nav>();
   const { mediaId } = useRoute().params as { mediaId: string };
   const { deleteMedia } = useLibraryActions();
@@ -174,10 +172,7 @@ export const TvMediaDetailsScreen = () => {
         : [],
     [details, t],
   );
-  const nextEpisode = useMemo(
-    () => playEpisode(details, episodeResume, episodeKeys, showPlayRule),
-    [details, episodeKeys, episodeResume, showPlayRule],
-  );
+  const nextEpisode = useMemo(() => playEpisode(details, episodeResume, episodeKeys), [details, episodeKeys, episodeResume]);
   const movieBlock = useMemo(() => (details?.type === "movie" ? movieMediaBlock(details) : null), [details]);
   const versionChips = useMemo(() => (details ? tvVersionChips(details, movieBlock) : []), [details, movieBlock]);
   const episodeBlocks = useMemo(() => episodeMediaBlocks(details), [details]);
