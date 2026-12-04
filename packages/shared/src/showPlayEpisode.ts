@@ -10,31 +10,22 @@ export type ShowEpisodeSave = {
   durationSeconds?: number | null;
   /** From the episode's skip markers, when known: past it the episode counts as watched. */
   creditsStartSeconds?: number | null;
-  /** The save's place in the show's save order (`seq`, PLAY-RESUME-03); null on a save written before the counter. */
-  seq?: number | null;
-  /** When the save was written (ms since epoch) by the writing device's clock; null or 0 when unknown. */
+  /** When the save was written (ms since epoch), on any device; null or 0 when unknown. */
   savedAtMs: number | null;
-  /** The writing app's id (`writer`), the last tie-break. */
-  writer?: string | null;
 };
 
 /**
- * How a show's main Play picks its episode (LIB-DETAIL-01), the profile's "Play button" setting (ACCT-SQUAD-03):
- * - `continue` ("Continue where I left off", the default): the episode played most recently, by the synced save order
- *   (`compareShowEpisodeSaves`). Unfinished: resume it. Watched: the next episode with a file after it in show order.
- *   Nothing played: the first episode with a file.
- * - `show-order` ("In show order"): the first episode with a file not yet watched, in show order; recency is ignored.
- * Both fall back to the first episode with a file not yet watched, then to the first episode with a file.
+ * How a show's main Play picks its episode (LIB-DETAIL-01). The one place the rule is chosen for every Badger app:
+ * - `earliest-unfinished`: the first episode with a file not yet watched, in show order; recency is ignored.
+ * - `latest-part-watched`: the episode left part-watched most recently (by its synced save), else the first
+ *   episode with a file not yet watched.
+ * Both fall back to the first episode with a file once everything is watched.
  */
-export const SHOW_PLAY_RULES = ["continue", "show-order"] as const;
-export type ShowPlayRule = (typeof SHOW_PLAY_RULES)[number];
-// Chris 2026-12-04 (chat, "A for play behaviour"): Netflix-style by default; "In show order" is the other choice.
-export const DEFAULT_SHOW_PLAY_RULE: ShowPlayRule = "continue";
+export type ShowPlayRule = "earliest-unfinished" | "latest-part-watched";
+// Chris 2026-05-25 (66d80ac5a, Plex On Deck / Jellyfin Next Up); the one line to change if the pick ever changes.
+export const SHOW_PLAY_RULE: ShowPlayRule = "earliest-unfinished";
 
-export const isShowPlayRule = (value: unknown): value is ShowPlayRule =>
-  typeof value === "string" && (SHOW_PLAY_RULES as readonly string[]).includes(value);
-
-/** A save's band (credits-aware): under 2 % is a ghost touch ("not-started"), never played. */
+/** A save's band (credits-aware): under 2 % is a ghost touch ("not-started"), never part-watched. */
 export const showEpisodeBand = (save: ShowEpisodeSave | null | undefined): ProgressBand =>
   save
     ? getProgressBand(save.progressPct, {
@@ -44,23 +35,14 @@ export const showEpisodeBand = (save: ShowEpisodeSave | null | undefined): Progr
       })
     : "not-started";
 
-const finite = (value: number | null | undefined): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-
-/**
- * PLAY-RESUME-03: which of two saves came later, without trusting any device clock first. The higher `seq` (a save
- * made after the device had synced the other one always has the higher one); for two saves with the same `seq`,
- * made offline at the same time on two devices, the later `savedAtMs`, then the larger `writer`. A save without `seq`
- * (written before the counter) loses to any save with one. Positive when `a` is later.
- */
-export const compareShowEpisodeSaves = (a: ShowEpisodeSave, b: ShowEpisodeSave): number =>
-  finite(a.seq) - finite(b.seq) ||
-  finite(a.savedAtMs) - finite(b.savedAtMs) ||
-  ((a.writer ?? "") > (b.writer ?? "") ? 1 : (a.writer ?? "") < (b.writer ?? "") ? -1 : 0);
+const savedAt = (save: ShowEpisodeSave | null | undefined): number => {
+  const at = save?.savedAtMs;
+  return typeof at === "number" && Number.isFinite(at) ? at : 0;
+};
 
 /**
  * Which episode a show's main Play starts (LIB-DETAIL-01), one helper for every Badger app, fed by the synced resume
- * points so it does not depend on the device. Episodes are every episode of the show in season / episode order,
- * with or without a file on this device (an episode watched elsewhere still moves Play on).
+ * points so it does not depend on the device. Episodes are in season / episode order.
  */
 export const pickShowPlayEpisode = <E extends { id: string }>(
   episodes: readonly E[],
@@ -68,28 +50,26 @@ export const pickShowPlayEpisode = <E extends { id: string }>(
     hasFile: (episode: E) => boolean;
     /** The episode's synced resume point; null or undefined when never started. */
     saveOf: (episode: E) => ShowEpisodeSave | null | undefined;
-    /** The profile's setting (`profileShowPlayRule`). */
-    rule: ShowPlayRule;
+    /** Tests only; apps use `SHOW_PLAY_RULE`. */
+    rule?: ShowPlayRule;
   }
 ): E | null => {
+  const rule = options.rule ?? SHOW_PLAY_RULE;
   const withFile = episodes.filter(options.hasFile);
-  if (options.rule === "continue") {
-    let latest = -1;
-    let latestSave: ShowEpisodeSave | null = null;
-    episodes.forEach((episode, index) => {
+  const firstUnwatched = withFile.find((episode) => showEpisodeBand(options.saveOf(episode)) !== "watched");
+  if (rule === "latest-part-watched") {
+    let latest: E | null = null;
+    let latestAt = -Infinity;
+    for (const episode of episodes) {
       const save = options.saveOf(episode);
-      if (!save || showEpisodeBand(save) === "not-started") return;
-      if (!latestSave || compareShowEpisodeSaves(save, latestSave) > 0) {
-        latest = index;
-        latestSave = save;
+      if (showEpisodeBand(save) !== "in-progress") continue;
+      // A tie (or two saves without a time) keeps show order; a save without a time loses to any dated save.
+      if (savedAt(save) > latestAt) {
+        latest = episode;
+        latestAt = savedAt(save);
       }
-    });
-    if (latestSave) {
-      const last = episodes[latest];
-      if (showEpisodeBand(latestSave) === "in-progress" && options.hasFile(last)) return last;
-      const next = episodes.slice(latest + 1).find(options.hasFile);
-      if (showEpisodeBand(latestSave) === "watched" && next) return next;
     }
+    if (latest) return latest;
   }
-  return withFile.find((episode) => showEpisodeBand(options.saveOf(episode)) !== "watched") ?? withFile[0] ?? null;
+  return firstUnwatched ?? withFile[0] ?? null;
 };
