@@ -1,4 +1,5 @@
 import type { MediaDetails, MediaEpisode } from "@space/shared/libraryTypes";
+import type { EpisodeResume } from "@space/shared/playbackResume";
 import { pickShowPlayEpisode } from "@space/shared/showPlayEpisode";
 
 /** Key of an episode in the set returned by `uploadedEpisodeKeys`. */
@@ -24,15 +25,28 @@ export const uploadedSeasonNumbers = (keys: ReadonlySet<string>): Set<number> =>
   return seasons;
 };
 
-/** The episode a show's Play button starts: the last played one, else the first one with a file (`pickShowPlayEpisode`). */
+/**
+ * The episode a show's Play button starts (`pickShowPlayEpisode`, LIB-DETAIL-01), from the synced resume points
+ * (`episode_resume_v1`), the same on every device: a save on the computer moves the phone's and the TV's pick too.
+ */
 export const playEpisode = (
   details: MediaDetails | null,
-  resumeEpisodeId: string | null,
+  resume: Readonly<Record<string, EpisodeResume>>,
   keys: ReadonlySet<string>,
 ): MediaEpisode | null => {
   if (!details || details.type !== "tv") return null;
   return pickShowPlayEpisode(details.episodes, {
-    resumeEpisodeId,
     hasFile: (episode) => keys.has(episodeFileKey(episode.seasonNumber, episode.episodeNumber)),
+    saveOf: (episode) => {
+      const saved = resume[episode.id];
+      if (!saved) return null;
+      const at = saved.updatedAt ? Date.parse(saved.updatedAt) : Number.NaN;
+      return {
+        progressPct: saved.progressPct,
+        positionSeconds: saved.positionSeconds,
+        durationSeconds: saved.durationSeconds,
+        savedAtMs: Number.isFinite(at) ? at : null,
+      };
+    },
   });
 };

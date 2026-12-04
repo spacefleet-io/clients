@@ -5,7 +5,7 @@
  * code and a new password reset it. The app hands the API calls in (`DesktopPasswordResetActions`).
  */
 import { useEffect, useState, type FormEvent } from "react";
-import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Input, Label } from "@space/ui";
+import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Input, Label, PasswordInput } from "@space/ui";
 import type { ClientUiLanguage } from "@space/shared/i18n";
 import { signInErrorText } from "@space/shared/signInError";
 import type { DesktopPasswordResetActions, DesktopPasswordResetResult } from "../passwordReset";
@@ -153,9 +153,8 @@ export function DesktopPasswordResetDialog({ language, open, onOpenChange, initi
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="resetPassword">{text("passwordLabel")}</Label>
-                <Input
+                <PasswordInput
                   id="resetPassword"
-                  type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   autoComplete="new-password"
@@ -164,9 +163,8 @@ export function DesktopPasswordResetDialog({ language, open, onOpenChange, initi
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="resetPasswordConfirm">{text("passwordConfirmLabel")}</Label>
-                <Input
+                <PasswordInput
                   id="resetPasswordConfirm"
-                  type="password"
                   value={passwordConfirm}
                   onChange={(event) => setPasswordConfirm(event.target.value)}
                   autoComplete="new-password"

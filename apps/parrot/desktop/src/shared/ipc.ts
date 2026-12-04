@@ -16,7 +16,7 @@ import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { CreditsProduct, SourceCredits } from "@space/metadata-client/credits";
 import type { ProfileFeatures } from "@space/shared/appFeatures";
 import type { ParrotImportEdit, ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
-import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotSongExtras, ParrotSongFieldDef, ParrotTag } from "@space/parrot-core";
+import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotSongExtras, ParrotSongFieldDef, ParrotTag, SavedQueue } from "@space/parrot-core";
 import type { ParrotPhotoCredit } from "@space/parrot-library-db-definition";
 import type { ParrotCoverCrop, ParrotImportPlacedFile, ParrotImportUnidentifiedFile } from "@space/parrot-core";
 import type { ParrotLibraryPatch } from "./libraryPatch";
@@ -332,6 +332,8 @@ export type ParrotLibrary = {
   songFields: ParrotSongFieldDef[];
   /** PAR-FIELD-02: the tempo detector the library's measured tempos come from (1: the first one, before it was kept). */
   bpmDetector: number;
+  /** PAR-HOME-02: the viewing profile's last session as the library holds it, saved by whichever device paused last. */
+  lastSession: SavedQueue | null;
 };
 
 export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string };
@@ -572,6 +574,8 @@ export type ParrotBridge = {
   onCoversWaiting(listener: (albumIds: string[]) => void): () => void;
   /** Saves playlist and heart edits into the encrypted library; the result is the library after the save (PAR-PL-03). */
   editPlaylists(edits: ParrotPlaylistEdit[]): Promise<ParrotLibraryResult>;
+  /** PAR-HOME-02: saves the session into the encrypted library unless it holds a newer or the same one; the library after. */
+  saveLastSession(saved: SavedQueue): Promise<ParrotLibraryResult>;
   /** Counts what deleting `target` would remove; changes nothing. */
   previewDelete(target: ParrotManageTarget): Promise<ParrotDeletePreview>;
   /** PAR-LIB-03: deletes the stored files first, then the rows, and publishes; the result is the library after it. */
@@ -790,6 +794,7 @@ export const PARROT_IPC = {
   getCoversWaiting: "parrot:library:covers-waiting",
   coversWaitingEvent: "parrot:library:covers-waiting-event",
   editPlaylists: "parrot:playlists:edit",
+  saveLastSession: "parrot:library:last-session",
   previewDelete: "parrot:library:delete-preview",
   deleteFromLibrary: "parrot:library:delete",
   getEditValues: "parrot:library:edit-values",

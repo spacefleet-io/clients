@@ -13,7 +13,7 @@ import {
 } from "@space/shared/signInError";
 import { useAuth } from "../auth";
 import { Button } from "@space/ui";
-import { Input } from "@space/ui";
+import { Input, PasswordInput } from "@space/ui";
 import { Label } from "@space/ui";
 import { BadgerPhoneSignInCard, BadgerSignInDivider } from "@space/ui/badger/sign-in";
 import { MASCOT_GLOW } from "@space/ui/floating-mascot";
@@ -324,10 +324,9 @@ export default function Login() {
                 <Label htmlFor="password" className="sr-only">
                   {t("login.passwordLabel")}
                 </Label>
-                <Lock className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground/70" size={18} />
-                <Input
+                <Lock className="pointer-events-none absolute left-4 z-10 top-1/2 -translate-y-1/2 text-muted-foreground/70" size={18} />
+                <PasswordInput
                   id="password"
-                  type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   autoComplete="current-password"

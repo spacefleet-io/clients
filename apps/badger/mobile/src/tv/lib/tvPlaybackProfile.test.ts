@@ -57,7 +57,6 @@ vi.mock("../../store/library", () => ({ useLibraryActions: () => libraryValue, u
 vi.mock("../../components/LoadingModalProvider", () => ({
   useLoadingModal: () => ({ showLoading: () => "modal", hideLoading: () => undefined }),
 }));
-vi.mock("../../lib/resume", () => ({ setLastPlayedEpisodeId: async () => undefined, reconcileResumeHints: async () => undefined }));
 vi.mock("../../lib/onboarding", () => ({ getStoredLibraryKey: async () => "key" }));
 // The account's stream limit (ACCT-STREAM) has its own tests; here a place is always free.
 vi.mock("../../lib/playback/streamSlot", () => ({ acquireStream: async () => "play", onStreamTakenOver: () => () => undefined, streamSlots: { release: async () => undefined } }));

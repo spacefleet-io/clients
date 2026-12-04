@@ -3,6 +3,10 @@ import { qualityRank } from "@/lib/labJobs";
 import { playableEpisodeKeysNow } from "@space/shared/offlineReach";
 import { getPlayableEpisodeKeySet } from "@space/shared/playableEpisodes";
 import { isEpisodeCompleted } from "@space/shared/playbackResume";
+import { pickShowPlayEpisode, SHOW_PLAY_RULE } from "@space/shared/showPlayEpisode";
+import { rendererLogger } from "@/logger";
+
+const log = rendererLogger.child({ scope: "media-details-processing" });
 
 export type EpisodeResumeEntry = {
   progressPct: number;
@@ -204,13 +208,30 @@ export const resolveDefaultPlayableEpisodeId = (
     .filter((episode) => filePresence.episodeHasFile.has(`${episode.seasonNumber}-${episode.episodeNumber}`))
     .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
   if (playable.length === 0) return null;
-  // Earliest non-completed playable episode wins; recency is intentionally
-  // ignored. Completion is credits-aware when markers are available, else
-  // 95 % pct fallback — single source of truth in isEpisodeCompleted.
-  const firstUnfinished = playable.find(
-    (episode) => !isEpisodeResumeCompleted(episodeResumeById.get(episode.id), episodeCreditsById?.get(episode.id))
+  // LIB-DETAIL-01: the one shared pick every Badger app uses, fed by the synced resume points
+  // (`episode_resume_v1`), so Play starts the same episode on this computer, the phone, the TV and the web.
+  // Completion is credits-aware when markers are known, else the 95 % rule. Only episodes with a file here
+  // are offered: Play must start something on this computer.
+  const target = pickShowPlayEpisode(playable, {
+    hasFile: () => true,
+    saveOf: (episode) => {
+      const resume = episodeResumeById.get(episode.id);
+      if (!resume) return null;
+      const credits = episodeCreditsById?.get(episode.id);
+      return {
+        progressPct: resume.progressPct,
+        positionSeconds: resume.positionSeconds ?? null,
+        durationSeconds: resume.durationSeconds ?? credits?.durationSeconds ?? null,
+        creditsStartSeconds: credits?.creditsStartSeconds ?? null,
+        savedAtMs: resume.updatedAtMs,
+      };
+    },
+  });
+  log.debug(
+    { mediaId: details.id, rule: SHOW_PLAY_RULE, playable: playable.length, saves: episodeResumeById.size, episodeId: target?.id ?? null },
+    "show.play_target"
   );
-  return firstUnfinished?.id ?? playable[0]?.id ?? null;
+  return target?.id ?? null;
 };
 
 /** Whether a saved resume entry counts as watched (credits-aware, else the 95 % rule). No entry = never started. */

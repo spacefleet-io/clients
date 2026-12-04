@@ -1,11 +1,12 @@
 /**
  * @test-id TV-DETAILS-RESUME-001
  * @level component
- * @why A show's Play button on the TV details offers the show's last-played episode ("Resume S1E02"). Back from the
- *   player, the details screen is the same instance (it only regains focus), and it read the last-played episode on
- *   mount only: after watching E2 past both resume thresholds, Play still offered the episode played before it (seen on
- *   the Apple TV simulator 2026-10-23: "Resume S1E01" after E2 stopped at 304 s). Rendered with react-test-renderer:
- *   react-native is replaced by host-element stand-ins, the library and the stored last-played episode by fakes.
+ * @why A show's Play button on the TV details offers the show's episode to resume ("Resume S1E02"), picked from the
+ *   synced resume points (LIB-DETAIL-01: the earliest episode not yet watched). Back from the player, the details
+ *   screen is the same instance (it only regains focus), and it read the points on mount only: after finishing E1 and
+ *   watching E2 past both resume thresholds, Play still offered the episode played before it (seen on the Apple TV
+ *   simulator 2026-10-23: "Resume S1E01" after E2 stopped at 304 s). Rendered with react-test-renderer: react-native is
+ *   replaced by host-element stand-ins, the library and its synced resume points by fakes.
  *
  * @bugfix @regression-proof
  * @req PLAY-RESUME-01[badger-tv]
@@ -29,7 +30,6 @@ const DURATION = 13698;
 
 const ctl = vi.hoisted(() => ({
   mediaId: "show-1",
-  lastPlayed: null as string | null,
   resume: {} as Record<string, unknown>,
   focusListeners: [] as Array<() => void>,
   backListeners: [] as Array<() => boolean>,
@@ -150,7 +150,6 @@ vi.mock("@react-navigation/native", () => ({
   }),
   useRoute: () => ({ params: { mediaId: ctl.mediaId } }),
 }));
-vi.mock("../../lib/resume", () => ({ getLastPlayedEpisodeId: async () => ctl.lastPlayed }));
 vi.mock("../../lib/useMediaImage", () => ({
   useMediaImage: (path: string | null, kind: string) => (kind === "backdrop" && path ? ctl.backdropUrl : null),
 }));
@@ -331,11 +330,12 @@ const movie = {
   progressPct: 40,
 } as unknown as MediaDetails;
 
-const watched = (positionSeconds: number): EpisodeResume => ({
+/** A synced resume point, as any device saved it (`episode_resume_v1`); `updatedAt` is when it was saved. */
+const watched = (positionSeconds: number, updatedAt = "2026-10-23T10:00:00Z"): EpisodeResume => ({
   progressPct: (positionSeconds / DURATION) * 100,
   positionSeconds,
   durationSeconds: DURATION,
-  updatedAt: "2026-10-23T10:00:00Z",
+  updatedAt,
 });
 
 const byId = (renderer: ReactTestRenderer, testID: string): ReactTestInstance[] =>
@@ -407,7 +407,6 @@ beforeEach(() => {
   ctl.youtubeAppInstalled = true;
   ctl.queriedUrls.length = 0;
   ctl.os = "android";
-  ctl.lastPlayed = null;
   ctl.resume = {};
   ctl.warmed.length = 0;
   ctl.media = [];
@@ -419,15 +418,13 @@ beforeEach(() => {
 
 describe("TV details Play button after the player (TV-DETAILS-RESUME-001)", () => {
   it("offers the episode just watched once the details regain focus", async () => {
-    ctl.lastPlayed = "e1";
     ctl.resume = { e1: watched(5205) };
     const renderer = await render("show-1");
     console.info("[TV-DETAILS-RESUME-001] on mount: Play reads", JSON.stringify(playLabel(renderer)));
     expect(playLabel(renderer)).toBe("Resume S1E01");
 
-    // The player played E2 past both thresholds (304 s of 13698 s: 15 s and 2%) and the remote's Back returned here.
-    ctl.lastPlayed = "e2";
-    ctl.resume = { e1: watched(5205), e2: watched(304) };
+    // The player finished E1 and played E2 past both thresholds (304 s of 13698 s: 15 s and 2%), then Back returned here.
+    ctl.resume = { e1: watched(13650), e2: watched(304, "2026-10-23T11:00:00Z") };
     bumpLibraryRevision();
     await act(async () => {
       ctl.focusListeners.slice().forEach((listener) => listener());
@@ -437,27 +434,25 @@ describe("TV details Play button after the player (TV-DETAILS-RESUME-001)", () =
     expect(playLabel(renderer)).toBe("Resume S1E02");
   });
 
-  it("offers Play, not Resume, for an episode just started below a threshold", async () => {
-    ctl.lastPlayed = "e1";
+  it("keeps Resume on the part-watched episode when another was only touched below a threshold", async () => {
     ctl.resume = { e1: watched(5205) };
     const renderer = await render("show-1");
 
-    // E2 played from the start for 21 s: past 15 s but below 2% (274 s), so no resume point.
-    ctl.lastPlayed = "e2";
-    ctl.resume = { e1: watched(5205), e2: watched(21) };
+    // E2 played from the start for 21 s: past 15 s but below 2% (274 s), so no resume point: a ghost touch does not
+    // take Play away from E1, still part-watched (synced saves, not this device's last played).
+    ctl.resume = { e1: watched(5205), e2: watched(21, "2026-10-23T11:00:00Z") };
     bumpLibraryRevision();
     await act(async () => {
       ctl.focusListeners.slice().forEach((listener) => listener());
     });
     await settle();
     console.info("[TV-DETAILS-RESUME-001] after 21 s of E2: Play reads", JSON.stringify(playLabel(renderer)));
-    expect(playLabel(renderer)).toBe("Play S1E02");
+    expect(playLabel(renderer)).toBe("Resume S1E01");
   });
 
   // #934: opening the details starts the reads Play waits on, for the episode Play would start.
   it("@req PLAY-ABR-05[badger-tv] warms the play start for the episode Play offers", async () => {
-    ctl.lastPlayed = "e2";
-    ctl.resume = { e1: watched(5205), e2: watched(304) };
+    ctl.resume = { e1: watched(13650), e2: watched(304, "2026-10-23T11:00:00Z") };
     const renderer = await render("show-1");
     console.info("[TV-DETAILS-RESUME-001] warmed on open", JSON.stringify(ctl.warmed), JSON.stringify(playLabel(renderer)));
     expect(playLabel(renderer)).toBe("Resume S1E02");
@@ -466,7 +461,6 @@ describe("TV details Play button after the player (TV-DETAILS-RESUME-001)", () =
 
   /** @req PERF-MOBILE-04[badger-tv] */
   it("reads nothing again when focus returns and the library did not change (#957)", async () => {
-    ctl.lastPlayed = "e1";
     ctl.resume = { e1: watched(5205) };
     const reads = { resume: 0, details: 0 };
     const library = ctl.library as Record<string, unknown>;
@@ -483,7 +477,7 @@ describe("TV details Play button after the player (TV-DETAILS-RESUME-001)", () =
       const renderer = await render("show-1");
       const afterMount = { ...reads };
       // A dialog, the player or another screen took the focus and handed it back; nothing was written meanwhile.
-      ctl.resume = { e1: watched(5205), e2: watched(304) };
+      ctl.resume = { e1: watched(5205), e2: watched(304, "2026-10-23T11:00:00Z") };
       await act(async () => {
         ctl.focusListeners.slice().forEach((listener) => listener());
       });
@@ -554,7 +548,6 @@ describe("TV details when the title cannot be read (TV-DETAILS-LOAD-FAIL-001)", 
  */
 describe("TV details hero focus (TV-DETAILS-FOCUS-001)", () => {
   it("puts Play and More in a TVFocusGuideView with autoFocus that also spans the poster", async () => {
-    ctl.lastPlayed = "e1";
     const renderer = await render("show-1");
     const guides = renderer.root.findAll((node) => (node.type as unknown) === "TVFocusGuideView" && node.props.autoFocus === true);
     const hero = guides.find((guide) => guide.findAll((node) => node.props.testID === "tv-details-play").length > 0);
@@ -974,12 +967,14 @@ describe("TV seasons then episodes menus (TV-DETAILS-SEASONS-001)", () => {
     expect(episodeIds(renderer)).toEqual(["tv-details-episode-1-1", "tv-details-episode-1-2", "tv-details-episode-1-3"]);
   });
 
-  it("@req UX-TV-08 opens on the season being resumed, even one without files", async () => {
-    ctl.lastPlayed = "f1";
+  it("@req UX-TV-08 opens on the season of the episode Play resumes, not on a part-watched one with no file here", async () => {
+    // S2E1 was half watched elsewhere but has no file in this library; Play picks in order among playable episodes
+    // (PLAY-RESUME-03), so S1E1 and its season 1.
+    ctl.resume = { f1: watched(5000) };
     const renderer = await render("show-2");
     console.info("[UX-TV-08] resumed season", JSON.stringify(seasonIds(renderer).filter((id) => one(renderer, id).props.accessibilityState?.selected)));
-    expect(one(renderer, "tv-details-season-2").props.accessibilityState).toEqual({ selected: true });
-    expect(episodeIds(renderer)).toEqual(["tv-details-episode-2-1", "tv-details-episode-2-2"]);
+    expect(one(renderer, "tv-details-season-1").props.accessibilityState).toEqual({ selected: true });
+    expect(episodeIds(renderer)).toEqual(["tv-details-episode-1-1", "tv-details-episode-1-2", "tv-details-episode-1-3"]);
   });
 
   it("@req UX-TV-08 shows a greyed episode's details on OK, without Play, and never starts the player", async () => {

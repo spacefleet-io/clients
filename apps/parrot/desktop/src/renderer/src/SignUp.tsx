@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, Input, Spinner } from "@space/ui";
+import { Button, Input, PasswordInput, Spinner } from "@space/ui";
 import { newsOptInText } from "@space/legal";
 import { signInErrorText } from "@space/shared/signInError";
 import { checkSignUpInput, disposableEmailCheck } from "@space/shared/signUp";
@@ -62,8 +62,8 @@ export function SignUpForm({ t, language, onCodeSent, onSignIn }: Common & { onC
     <form className="space-y-3" onSubmit={submit} data-testid="sign-up">
       <p className="text-sm text-muted-foreground">{t("signUp.body")}</p>
       <Input type="email" autoComplete="email" placeholder={t("signUp.email")} aria-label={t("signUp.email")} value={email} onChange={(e) => setEmail(e.target.value)} data-testid="signup-email" required />
-      <Input type="password" autoComplete="new-password" placeholder={t("signUp.password")} aria-label={t("signUp.password")} value={password} onChange={(e) => setPassword(e.target.value)} data-testid="signup-password" required />
-      <Input type="password" autoComplete="new-password" placeholder={t("signUp.confirm")} aria-label={t("signUp.confirm")} value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="signup-confirm" required />
+      <PasswordInput autoComplete="new-password" placeholder={t("signUp.password")} aria-label={t("signUp.password")} value={password} onChange={(e) => setPassword(e.target.value)} data-testid="signup-password" required />
+      <PasswordInput autoComplete="new-password" placeholder={t("signUp.confirm")} aria-label={t("signUp.confirm")} value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="signup-confirm" required />
       <label className="flex cursor-pointer items-start gap-3 text-left text-sm leading-relaxed text-muted-foreground">
         <input
           type="checkbox"

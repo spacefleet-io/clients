@@ -127,7 +127,7 @@ export const TvMediaDetailsScreen = () => {
   // The section this page was opened from, read once: its Back button names it and returns to it.
   const [backSection] = useState(currentTvSection);
 
-  const { details, overview, loading, failed, retry, resumeEpisodeId, episodeResume, activeSeason, setActiveSeason } = useMediaDetailsState(
+  const { details, overview, loading, failed, retry, episodeResume, activeSeason, setActiveSeason } = useMediaDetailsState(
     mediaId,
     navigation,
     "tv",
@@ -172,7 +172,7 @@ export const TvMediaDetailsScreen = () => {
         : [],
     [details, t],
   );
-  const nextEpisode = useMemo(() => playEpisode(details, resumeEpisodeId, episodeKeys), [details, episodeKeys, resumeEpisodeId]);
+  const nextEpisode = useMemo(() => playEpisode(details, episodeResume, episodeKeys), [details, episodeKeys, episodeResume]);
   const movieBlock = useMemo(() => (details?.type === "movie" ? movieMediaBlock(details) : null), [details]);
   const versionChips = useMemo(() => (details ? tvVersionChips(details, movieBlock) : []), [details, movieBlock]);
   const episodeBlocks = useMemo(() => episodeMediaBlocks(details), [details]);
