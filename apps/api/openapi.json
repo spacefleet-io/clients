@@ -13315,12 +13315,13 @@
           "Account"
         ],
         "summary": "Account news for the notice history",
-        "description": "UX-NOTICE-05: the account's news every device shows in its notice history, newest first, at most 50: a device signed in (never the one asking), a payment received or refused, the storage over its limit. Nothing about the library. Use case: each app polls it and merges the items into its history by key, keeping what was read or removed there.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "UX-NOTICE-05: the account's news every device shows in its notice history, newest first, at most 50: a device signed in (never the one asking), a payment received or refused, the storage over its limit. Nothing about the library. Use case: each app polls it and merges the items into its history by key, keeping what was read or removed there.\n\nPersonal token: accepted with the `account:read` scope (login sessions always work). Each token has its own request limit: 429 `token_rate_limited`.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
+        "x-token-scope": "account:read",
         "responses": {
           "200": {
             "description": "The account's news.",
@@ -13344,7 +13345,7 @@
             }
           },
           "401": {
-            "description": "Missing or unknown token.",
+            "description": "Missing, unknown or revoked token.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13365,7 +13366,7 @@
             }
           },
           "403": {
-            "description": "The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.",
+            "description": "The account is blocked or scheduled for deletion, or the personal token lacks the scope of the route (`requiredScope`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13376,12 +13377,51 @@
                       "enum": [
                         "account_blocked",
                         "account_deleted",
-                        "personal_token_not_allowed"
+                        "insufficient_scope"
                       ]
+                    },
+                    "requiredScope": {
+                      "type": "string"
                     }
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "This personal token made too many requests this minute; wait `retryAfterSeconds` (also sent as the `Retry-After` header).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string",
+                  "description": "Seconds to wait before retrying.",
+                  "example": "30"
+                },
+                "required": true,
+                "description": "Seconds to wait before retrying."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "token_rate_limited"
+                      ]
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "retryAfterSeconds"
                   ]
                 }
               }

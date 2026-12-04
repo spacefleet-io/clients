@@ -2,7 +2,6 @@ import type { IpcMain } from "electron";
 import { createDesktopFeedbackSender, type DesktopFeedbackBody } from "@space/error-report/desktop-feedback";
 import type { ErrorLog } from "@space/error-report/error-log";
 import { RECENT_FAILED_REQUEST_IDS_MAX, recentFailedRequestIds } from "@space/shared/apiFailure";
-import { sendFeedback } from "./api";
 
 export const FEEDBACK_SEND_CHANNEL = "sf-feedback-send";
 
@@ -44,8 +43,7 @@ export const registerFeedbackIpc = (
     appVersion: string;
     /** "linux 6.8.0"; the API keeps 32 characters. */
     platform: string;
-    /** `POST /feedback` with the session; main's API client (`./api` `sendFeedback`) by default. */
-    send?: (token: string, body: DesktopFeedbackBody) => Promise<unknown>;
+    send: (token: string, body: DesktopFeedbackBody) => Promise<unknown>;
     log: (line: string) => void;
     /** Main's own failed calls; `recentFailedRequestIds` of `@space/shared/apiFailure` by default. */
     mainRequestIds?: () => string[];
@@ -61,7 +59,7 @@ export const registerFeedbackIpc = (
     appVersion: deps.appVersion,
     platform: deps.platform,
     requestIds: () => mergeRequestIds(windowRequestIds, mainRequestIds()),
-    send: deps.send ?? sendFeedback,
+    send: deps.send,
     log: deps.log,
     fail: (line) => {
       deps.log(line);

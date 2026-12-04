@@ -12,7 +12,6 @@ import { createAppRelay } from "../../lib/playOnTv/appRelay";
 import { currentRemotePlayer, onRemotePlayerEvent } from "../../lib/playOnTv/playerLink";
 import type { StartCommand } from "../../lib/playOnTv/protocol";
 import { playEpisode, uploadedEpisodeKeys } from "../../lib/playback/episodeSelection";
-import { getAppSettings } from "../../lib/appSettings";
 import { navigationRef } from "../../navigation/AppNavigator";
 import { createTvReceiver, type StartOutcome } from "./playOnTvReceiver";
 
@@ -43,7 +42,7 @@ export const usePlayOnTvReceiver = (enabled: boolean): void => {
       if (details.type === "tv") {
         if (episodeId && !details.episodes.some((episode) => episode.id === episodeId)) return "media_not_found";
         // No episode named: the one the TV's own Play button would start (`pickShowPlayEpisode` on the synced resume points).
-        if (!episodeId) episodeId = playEpisode(details, await resumeMapRef.current(command.mediaId).catch(() => ({})), uploadedEpisodeKeys(details), getAppSettings().showPlayRule)?.id ?? null;
+        if (!episodeId) episodeId = playEpisode(details, await resumeMapRef.current(command.mediaId).catch(() => ({})), uploadedEpisodeKeys(details))?.id ?? null;
         if (!episodeId) return "media_not_found";
       } else {
         episodeId = null;

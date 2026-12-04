@@ -428,8 +428,7 @@ describe("INTG-PROF-01 viewing state follows the chosen profile", () => {
     expect(h.db.setTrackPrefsCalls).toEqual([]);
     const written = Object.fromEntries(h.db.settingWrites.map((entry) => [entry.key, JSON.parse(entry.value)]));
     expect(written["p:kid-id:media_progress_v1:movie-1"]).toMatchObject({ progressPct: 30 });
-    expect(written["p:kid-id:episode_resume_v1:ep-2"]).toMatchObject({ progressPct: 100, positionSeconds: 990, durationSeconds: 1000, seq: 1 });
-    expect(typeof written["p:kid-id:episode_resume_v1:ep-2"]?.writer, "PLAY-RESUME-03: the save names its writer").toBe("string");
+    expect(written["p:kid-id:episode_resume_v1:ep-2"]).toMatchObject({ progressPct: 100, positionSeconds: 990, durationSeconds: 1000 });
     // Show aggregate over the kid's own episodes only: ep-2 watched of 2 aired = 50 (the main profile's ep-1 does not count).
     expect(written["p:kid-id:media_progress_v1:show-1"]).toMatchObject({ progressPct: 50 });
     expect(written["p:kid-id:track_prefs_v1:movie-1"]).toMatchObject({ audioLanguage: "en" });

@@ -16,7 +16,6 @@ import {
   type PlayQueue,
 } from "@space/parrot-core";
 import { GaplessEngine, type GaplessContext, type GaplessElement, type GaplessLimiter } from "@space/parrot-core/gapless";
-import { ParrotNetworkReturn } from "@space/parrot-core/networkReturn";
 import { effectiveVolume, usePersistedVolume, VolumeControl } from "@space/ui";
 import { ParrotPlayerBar } from "@space/ui/parrot/screens";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
@@ -107,7 +106,6 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
 
   // PAR-PLAY-03 item 1: songs play gaplessly through the shared Web Audio engine.
   const engineRef = useRef<GaplessEngine | null>(null);
-  const networkReturnRef = useRef<ParrotNetworkReturn | null>(null);
   if (!engineRef.current) {
     engineRef.current = new GaplessEngine({
       createContext: () => new AudioContext({ latencyHint: "playback" }) as unknown as GaplessContext,
@@ -138,10 +136,7 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
           if (following && following !== latest.current.queue && currentEntry(following)?.key === key) latest.current.onQueue(following);
         },
         onEnd: () => next("ended"),
-        onError: () => {
-          setError(true);
-          networkReturnRef.current?.songFailed();
-        },
+        onError: () => setError(true),
         onDecoded: (key, buffer) => {
           // A song with no loudness yet is measured from this decode and evened from now on (PAR-PLAY-03 item 2).
           const decodedTrack = latest.current.queue.entries.find((queued) => queued.key === key)?.track;
@@ -189,33 +184,6 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
       }),
     [engine]
   );
-  // PAR-PLAY-12: a song that could not load because the network was gone loads again when it comes back, where it
-  // stopped, so the album goes on by itself; a song the user paused stays paused. The queue is never touched.
-  // `online` fires as soon as a link is up, often before traffic flows: the API is probed (up to about 2 minutes) and
-  // the song loads again at the first answer, or when its offline load fails after that.
-  useEffect(() => {
-    const networkReturn = new ParrotNetworkReturn({
-      probe: () => window.parrot.networkUsable(),
-      retry: () => {
-        const retried = engine.retry();
-        console.info(`[player] network back ${JSON.stringify({ key: engine.currentKey, retried })}`);
-        if (retried) setError(false);
-        return retried;
-      },
-      log: (line) => console.info(line),
-    });
-    networkReturnRef.current = networkReturn;
-    const back = () => {
-      console.info("[player] online: checking the network carries traffic");
-      networkReturn.back();
-    };
-    window.addEventListener("online", back);
-    return () => {
-      window.removeEventListener("online", back);
-      networkReturn.stop();
-      if (networkReturnRef.current === networkReturn) networkReturnRef.current = null;
-    };
-  }, [engine]);
   useEffect(
     () => () => {
       engine.stop();

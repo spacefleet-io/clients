@@ -129,20 +129,13 @@ const sessionProfileId = async (token: string) => {
   return main;
 };
 
-/** The profile and storage gateways to play from, or the error when the account cannot be reached (the phone is offline). */
-const reachAccount = async (token: string): Promise<{ profileId: string; gatewayBaseUrls: string[] } | { error: string }> => {
-  try {
-    return { profileId: await sessionProfileId(token), gatewayBaseUrls: await resolveGatewayCandidates(token, null) };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
-  }
-};
-
 /** Starts the proxy; "offline" when the account cannot be reached, so only kept songs can play. */
 const ensureProxy = async (token: string, libraryKey: string): Promise<"online" | "offline"> => {
-  const online = await reachAccount(token);
-  if ("error" in online) {
-    console.log("parrot.playback.offline", JSON.stringify({ message: online.error }));
+  let online: { profileId: string; gatewayBaseUrls: string[] };
+  try {
+    online = { profileId: await sessionProfileId(token), gatewayBaseUrls: await resolveGatewayCandidates(token, null) };
+  } catch (error) {
+    console.log("parrot.playback.offline", JSON.stringify({ message: error instanceof Error ? error.message : String(error) }));
     await MediaProxy.start({ libraryKeyBase64: libraryKey, config: { clientKind: "offline" } });
     return "offline";
   }
@@ -167,11 +160,9 @@ const queueGains = (shuffle: boolean) => parrotQueueGainsDb(queuedTracks, shuffl
 
 // A song the player stops on with an error (ERROR_CODE_IO_BAD_HTTP_STATUS: the proxy's read of a chunk failed) is
 // queued again once, from where it stopped, through a freshly checked proxy (PAR-PLAY-12). The raw code is logged,
-// never shown (UX-COPY-02); a second failure of the same song shows the plain message. While the account cannot be
-// reached (the phone is offline) nothing is touched: the player stays on the failed song with its whole queue, the
-// proxy keeps running, and the song keeps its retry. The native player loads the song again by itself once the network
-// is back (and plays it unless paused); the retry is for an error after that. A retry that never reached the player
-// is given back the same way, and the player is never handed a queue in a loop.
+// never shown (UX-COPY-02); a second failure of the same song shows the plain message. A retry that never reached the
+// player (the phone was offline, so the song had no playable file) is given back: the next error the player reports
+// for that song (Play tapped once the network is back) gets it, and the player is never handed a queue in a loop.
 let lastPlay: { token: string; libraryKey: string; albumTitle?: string } | null = null;
 /** Songs (track ids) given their one retry since the queue was last started. */
 const retriedTracks = new Set<string>();
@@ -211,13 +202,6 @@ const recoverFailedSong = (state: AudioPlaybackState) => {
   recovering = seen;
   void (async () => {
     try {
-      // Offline, rebuilding the queue would restart the proxy for kept songs only (every queued address goes dead)
-      // and cut the queue down to them: wait at the failed song instead, its queue intact.
-      const online = await reachAccount(play.token);
-      if ("error" in online) {
-        retriedTracks.delete(trackId);
-        return console.log("parrot.playback.wait_network", JSON.stringify({ trackId, key: state.key, error: state.error, positionMs, message: online.error }));
-      }
       const { items, start } = await queueItems({ ...play, tracks, startIndex: index, playsNow: true, gains: queueGains(queueShuffled) });
       // The queue was replaced (a new play, sign out) while the proxy was checked: that one stands.
       if (lastPlay !== play || queuedTracks !== tracks) {
