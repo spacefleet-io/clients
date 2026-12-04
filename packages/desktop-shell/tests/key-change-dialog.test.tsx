@@ -36,6 +36,8 @@ vi.mock("@space/ui", () => {
     DialogHeader: Plain,
     DialogTitle: Plain,
     Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+    PasswordInput: ({ bare: _bare, wrapperClassName: _wrapperClassName, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { bare?: boolean; wrapperClassName?: string }) => <input {...props} type="password" />,
+    PasswordRevealProvider: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
     Label: ({ children, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) => <label {...props}>{children}</label>,
   };
 });

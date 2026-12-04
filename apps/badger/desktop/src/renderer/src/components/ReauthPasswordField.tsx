@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Input, Label } from "@space/ui";
+import { Label, PasswordInput } from "@space/ui";
 import { useHasPassword } from "@/auth";
 
 /**
@@ -34,9 +34,8 @@ export default function ReauthPasswordField({
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input
+      <PasswordInput
         id={id}
-        type="password"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         autoComplete="current-password"

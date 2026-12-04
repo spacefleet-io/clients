@@ -10,6 +10,7 @@ import {
   Input,
   KeySavedWarningDialog,
   Label,
+  PasswordInput,
   Spinner,
 } from "@space/ui";
 import { BadgerPhoneSignInCard, BadgerSignInDivider } from "@space/ui/badger/sign-in";
@@ -440,10 +441,9 @@ function EraseDialog({
           {hasPassword ? (
             <div className="grid gap-2">
               <Label htmlFor="resetPassword">{text("erasePasswordLabel")}</Label>
-              <Input
+              <PasswordInput
                 id="resetPassword"
                 data-testid="reset-password"
-                type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 autoComplete="current-password"

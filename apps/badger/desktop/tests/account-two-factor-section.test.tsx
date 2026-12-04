@@ -23,6 +23,8 @@ vi.mock("@space/ui", () => ({
   CardHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   CardTitle: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  PasswordInput: ({ bare: _bare, wrapperClassName: _wrapperClassName, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { bare?: boolean; wrapperClassName?: string }) => <input {...props} type="password" />,
+  PasswordRevealProvider: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   Label: ({ children, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) => <label {...props}>{children}</label>,
   RadioGroup: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   RadioGroupItem: ({ value, id }: { value?: string; id?: string }) => <input type="radio" value={value} id={id} readOnly />,

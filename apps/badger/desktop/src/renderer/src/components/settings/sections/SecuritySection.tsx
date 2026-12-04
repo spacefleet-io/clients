@@ -16,7 +16,7 @@ import {
   setupTotp,
 } from "@/api";
 import { useAuth, useHasPassword } from "@/auth";
-import { Button, Input, Label } from "@space/ui";
+import { Button, Input, Label, PasswordInput } from "@space/ui";
 import { keyChangeOffered } from "@space/shared/keyChange";
 import { isClientUiLanguage } from "@space/shared";
 import { keyChangeText } from "@space/shared/keyChangeText";
@@ -350,9 +350,8 @@ export default function SecuritySection() {
           {hasPassword ? (
             <div className="grid gap-2">
               <Label htmlFor="currentPassword">{t("account.security.currentPassword")}</Label>
-              <Input
+              <PasswordInput
                 id="currentPassword"
-                type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 autoComplete="current-password"
@@ -361,9 +360,8 @@ export default function SecuritySection() {
           ) : null}
           <div className="grid gap-2">
             <Label htmlFor="newPassword">{t("account.security.newPassword")}</Label>
-            <Input
+            <PasswordInput
               id="newPassword"
-              type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               autoComplete="new-password"
@@ -371,9 +369,8 @@ export default function SecuritySection() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="newPasswordRepeat">{t("account.security.repeatNewPassword")}</Label>
-            <Input
+            <PasswordInput
               id="newPasswordRepeat"
-              type="password"
               value={newPasswordRepeat}
               onChange={(e) => setNewPasswordRepeat(e.target.value)}
               autoComplete="new-password"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CloseLabelProvider, RenderBoundary } from "@space/ui";
+import { CloseLabelProvider, PasswordRevealProvider, RenderBoundary } from "@space/ui";
 import type { ParrotState } from "../../shared/ipc";
 import { translator } from "./i18n";
 import SignIn from "./SignIn";
@@ -51,6 +51,7 @@ export default function App() {
   // the app's state from main again and mounts the screen anew once it is in.
   return (
     <CloseLabelProvider label={t("close")}>
+    <PasswordRevealProvider language={state.setup.language}>
       <RenderBoundary name={`screen:${screen}`} resetKey={screen} className="m-8" onRetry={refresh}>
         {screen === "sign-in" ? (
           <SignIn t={t} state={state} onState={setState} />
@@ -64,6 +65,7 @@ export default function App() {
       <ParrotUpdatePrompt language={state.setup.language} />
       {/* REL-CD-29: a build the API refuses (or release-status marks below the minimum) only offers the update. */}
       <UpdateRequiredGate language={state.setup.language} />
+    </PasswordRevealProvider>
     </CloseLabelProvider>
   );
 }
