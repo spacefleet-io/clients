@@ -777,21 +777,13 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       done();
     }
     const album = info.album.trim();
-    // PAR-LYR-01: the matched song's id from our copy (the one the song row stores) lets the copy read its lyrics directly.
-    const songId = info.trackMusicId && isParrotCopyId(info.trackMusicId) ? info.trackMusicId : null;
-    const question: MusicLyricsQuery = {
-      artist,
-      title,
-      ...(album ? { album } : {}),
-      ...(info.durationMs && info.durationMs > 0 ? { durationMs: info.durationMs } : {}),
-      ...(songId ? { id: songId } : {}),
-    };
+    const question: MusicLyricsQuery = { artist, title, ...(album ? { album } : {}), ...(info.durationMs && info.durationMs > 0 ? { durationMs: info.durationMs } : {}) };
     try {
       const answer = await lookup(question);
       lyricsFailedInARow = 0;
       const ctx = { now: Date.now(), newId: () => crypto.randomUUID() };
       const op = planParrotLyrics(trackId, answer, ctx);
-      log(`[parrot-import] lyrics of ${path.basename(info.file)}: ${op ? "found" : "none anywhere"} (asked ${songId ? "with" : "without"} the song's id)`);
+      log(`[parrot-import] lyrics of ${path.basename(info.file)}: ${op ? "found" : "none anywhere"}`);
       return op ?? planParrotLyricsNotFound(trackId, ctx);
     } catch (error) {
       lyricsFailedInARow += 1;
