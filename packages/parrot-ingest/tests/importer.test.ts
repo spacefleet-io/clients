@@ -906,6 +906,31 @@ describe("importParrotFiles lyrics and artist photos", () => {
     ]);
   });
 
+  // @bugfix: the lyrics lookup an import starts for each new song left out the song's matched catalog id, though the
+  // import stores it on the song, so our lyrics copy's direct read by song id went unused for every imported song.
+  // @req PAR-LYR-01[parrot]
+  it("sends the matched song's catalog id with the lyrics lookup it starts, and never an outside source's id", async () => {
+    const NOOK_ID = "6f1c2a3b-0000-4000-8000-00000000c0de";
+    const server = createFakeServer();
+    const messages: string[] = [];
+    const asked: Array<{ title: string; id?: string }> = [];
+    const result = await importParrotFiles([nook, fable], {
+      ...base(server, messages),
+      // Nook was matched to a song of our copy; Fable only to an outside source's song.
+      readInfo: async (file: string) => ({ ...(await matched(file)), trackMusicId: file === nook ? NOOK_ID : "dQw4w9WgXcQ" }),
+      lookupLyrics: async (question) => {
+        asked.push(question);
+        return { plain: null, synced: null };
+      },
+    });
+    llog("result", result);
+    llog("questions", asked);
+    expect(result.imported).toEqual([nook, fable]);
+    expect(asked).toHaveLength(2);
+    expect(asked.find((question) => question.title === "Nook")).toMatchObject({ artist: "Linnet Park", title: "Nook", id: NOOK_ID });
+    expect(asked.find((question) => question.title === "Fable")).not.toHaveProperty("id");
+  });
+
   it("asks nothing for a song whose file has lyrics, and names the songs whose lookup failed or was too slow", async () => {
     const server = createFakeServer();
     const messages: string[] = [];
