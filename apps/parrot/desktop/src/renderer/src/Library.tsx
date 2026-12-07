@@ -358,26 +358,16 @@ export default function Library({ t, state, onState }: Props) {
     setLoadError(null);
     loadsStarted.current += 1;
     const started = loadsStarted.current;
-    // A read that fails after a later read or patch already updated the window is stale: its error would sit over the
-    // library shown (seen at start-up after an update, the first read failing before the network was up).
-    const failed = (error: string) => {
-      if (loadsStarted.current !== started) {
-        console.info("[parrot:library] older read failed, a newer one is shown", JSON.stringify({ started, latest: loadsStarted.current, error }));
-        return;
-      }
-      setLoadError(error);
-    };
     try {
       const result = await window.parrot.getLibrary(refresh);
       if (result.ok) {
         setLibrary(result.library);
-        setLoadError(null);
         setSettlingArtists((settling) => (settling.size ? new Map([...settling].filter(([, from]) => from > started)) : settling));
-      } else failed(result.error);
+      } else setLoadError(result.error);
     } catch (error) {
       // A read that fails in main (it answered "database is not open" mid-import) shows here, not as an uncaught promise.
       console.error("[parrot:library] load failed", error);
-      failed(error instanceof Error ? error.message : String(error));
+      setLoadError(error instanceof Error ? error.message : String(error));
     }
   };
 
