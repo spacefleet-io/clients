@@ -5,6 +5,7 @@ import { formatLocalizedStorage, formatLocalizedStorageUsage, storageUsedPercent
 import { getCurrentLanguage, useTranslation } from "../i18n";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 import { MobileFounderBadge } from "./mobile-founder";
+import { reportShownError } from "@space/error-report/caught";
 
 /** How the app draws a titled group of rows: Badger's `SettingsGroup`, Parrot's Settings section. */
 export type MobileAccountPlanGroup = React.ComponentType<{ title: string; children: React.ReactNode }>;
@@ -57,7 +58,8 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
       const [sub, store] = await Promise.all([getSubscription(token), getAccountStorage(token)]);
       setSubscription(sub);
       setStorage(store);
-    } catch {
+    } catch (err) {
+      reportShownError(err, "account");
       setError(true);
     } finally {
       setLoading(false);

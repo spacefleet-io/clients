@@ -31,6 +31,7 @@ import { useSession } from "../state/session";
 import { useSignOut } from "../state/useSignOut";
 import { KeyPairingPanel } from "./PairingPanel";
 import { scopeLogger } from "@space/mobile-shell/logger";
+import { reportShownError } from "@space/error-report/caught";
 import { claimAccountKey } from "../lib/library";
 
 const log = scopeLogger("library-key");
@@ -134,6 +135,7 @@ export const useLibraryKeyEntry = () => {
       setError(t("libraryKeyStep.wrongKey"));
     } catch (err) {
       log.warn("library_key.check_failed", { message: err instanceof Error ? err.message : String(err) });
+      reportShownError(err, "library_key");
       setError(t("parrot.key.errors.unavailable"));
     } finally {
       setBusy(false);
@@ -204,6 +206,7 @@ export const useLibraryKeyEntry = () => {
       return true;
     } catch (err) {
       log.warn("library_key.create_failed", { message: err instanceof Error ? err.message : String(err) });
+      reportShownError(err, "library_key");
       setError(t("parrot.key.errors.unavailable"));
     } finally {
       setBusy(false);

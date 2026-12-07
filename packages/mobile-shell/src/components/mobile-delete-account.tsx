@@ -14,6 +14,7 @@ import { TOO_MANY_ATTEMPTS_KEY, isRateLimited, signInErrorValues, type SignInErr
 import { DELETE_CONFIRM_WORD, accountDeletionError, accountDeletionModeInput } from "../accountDeletion";
 import { getCurrentLanguage, useTranslation } from "../i18n";
 import { scopeLogger } from "../logger";
+import { reportShownError } from "@space/error-report/caught";
 import { useMobileShellTheme } from "../theme";
 import { MobileAuthButton, MobileAuthInput } from "./mobile-auth-form";
 
@@ -113,6 +114,8 @@ export const MobileDeleteAccount = ({ token, hasPassword: knownHasPassword, onUs
       const mapped = accountDeletionError(err instanceof ApiError ? err.payload?.error : null);
       if (mapped.needsCode) setNeedsCode(true);
       // ACCT-AUTH-11: too many wrong passwords or codes (429, OPS-LIMIT-05) says when to try again.
+      // Not a wrong password or code, nor too many tries: a real failure, reported (REL-LOG-06).
+      if (mapped.key === "failed" && !isRateLimited(err)) reportShownError(err, "delete_account");
       setError(isRateLimited(err) ? { key: TOO_MANY_ATTEMPTS_KEY, values: signInErrorValues(err) } : { key: `deleteAccount.errors.${mapped.key}` });
       setBusy(false);
       inFlight.current = false;
