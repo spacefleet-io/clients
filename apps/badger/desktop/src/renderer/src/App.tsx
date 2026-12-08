@@ -75,8 +75,9 @@ function AppContent() {
         </Suspense>
       ) : null}
       {/* REL-UPD-08: a new version found by the automatic checks is offered in a modal (Restart now once it has
-          downloaded; the package manager's Install now for a .deb/.rpm/.pacman copy), on every screen, signed in or out. */}
-      <DesktopUpdatePrompt controls={updater} language={i18n.language} appName="Badger" blocked={mustUpdate} />
+          downloaded; the package manager's Install now for a .deb/.rpm/.pacman copy), on every screen, signed in or out.
+          It waits only for playback: transcodes pick up again after the restart, so they never hold it. */}
+      <DesktopUpdatePrompt controls={updater} language={i18n.language} appName="Badger" blocked={mustUpdate} busyWorkResumes />
     </PasswordRevealProvider>
     </CloseLabelProvider>
   );

@@ -22,6 +22,7 @@ vi.mock("@sentry/electron/main", () => ({
 }));
 
 import { createElectronMainReporting, onlyErrorEvents } from "../src/electronMain";
+import { createReportTrail, setReportDetail, setReportTrail } from "../src/reportDetails";
 
 const DSN = "https://key@errors.example.test/1";
 const APPS = "[badger-desktop]";
@@ -73,6 +74,25 @@ describe("electron main reporting", () => {
     await reporting.setEnabled(true);
     expect(calls.init).toHaveLength(0);
     await expect(reporting.setEnabled(false)).resolves.toBeUndefined();
+  });
+
+  // @req REL-LOG-06[badger-desktop,parrot]
+  it(`@req REL-LOG-06${APPS} adds the app's log lines and device facts to a report, a window's screen kept`, async () => {
+    const trail = createReportTrail();
+    trail.record("warn", "library", "sync failed code=UNAVAILABLE");
+    setReportTrail(trail);
+    setReportDetail("arch", "x64");
+    setReportDetail("screen", "settings");
+    const reporting = createElectronMainReporting({ dsn: DSN, release: "1.0.0" });
+    await reporting.setEnabled(true);
+    const fromWindow = { message: "boom", contexts: { spacefleet: { screen: "library/details" } } };
+    const sent = calls.init[0].beforeSend(fromWindow, {});
+    console.info(`[electron-main-test] phase=details sent=${JSON.stringify(sent)}`);
+    setReportTrail(undefined);
+    setReportDetail("arch", undefined);
+    setReportDetail("screen", undefined);
+    expect(sent.contexts.spacefleet).toEqual({ screen: "library/details", arch: "x64" });
+    expect(sent.breadcrumbs.values.map((c: { message: string }) => c.message)).toEqual(["[library] sync failed code=UNAVAILABLE"]);
   });
 
   it("drops an envelope with no error event", () => {
