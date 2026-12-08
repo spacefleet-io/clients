@@ -24,7 +24,11 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
   },
 }));
 vi.mock("@sentry/react-native", () => sdk);
-vi.mock("react-native", () => ({ Platform: { isTV: false, OS: "android" } }));
+vi.mock("react-native", () => ({
+  Platform: { isTV: false, OS: "android" },
+  NativeModules: {},
+  AppState: { addEventListener: () => ({ remove: () => undefined }) },
+}));
 vi.mock("../src/lib/errorReportConfig", () => ({ getBuildDsn: () => dsnForBuild.value }));
 
 const dsnForBuild = vi.hoisted(() => ({ value: "" }));

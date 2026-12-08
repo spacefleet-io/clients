@@ -159,16 +159,24 @@ export const subtitlePickPatch = (track: { language: string; format?: string } |
 export type AudioTrackCandidate = { id: string; language: string };
 export type SubtitleTrackCandidate = { id: string; language: string; format?: string | null; forced?: boolean | null };
 /**
- * The user's default language settings, used when the remembered choice has no match. `subtitleSetAt` is when the
- * profile's subtitle language was last changed (its `fieldUpdatedAt.subtitleLanguage`); a change after the title's
- * record makes that language win over the title's remembered subtitle (PLAY-TRACK-11).
+ * The user's default language settings, used when the remembered choice has no match. `audioLanguage` null / absent =
+ * "Original": the title's `originalLanguage` (its catalog original language; a show's for an episode) when the file
+ * has it (PLAY-TRACK-01). `subtitleSetAt` is when the profile's subtitle language was last changed (its
+ * `fieldUpdatedAt.subtitleLanguage`); a change after the title's record makes that language win over the title's
+ * remembered subtitle (PLAY-TRACK-11).
  */
-export type TrackDefaults = { audioLanguage?: string | null; subtitle?: SubtitlePref | "off" | null; subtitleSetAt?: string | null };
+export type TrackDefaults = {
+  audioLanguage?: string | null;
+  originalLanguage?: string | null;
+  subtitle?: SubtitlePref | "off" | null;
+  subtitleSetAt?: string | null;
+};
 
 export type TrackSelection = {
   /** `null` = nothing matched; the caller keeps its own default track. */
   audioTrackId: string | null;
-  audioSource: "prefs" | "defaults" | "none";
+  /** `original` = Settings "Original" resolved to the title's original language. */
+  audioSource: "prefs" | "defaults" | "original" | "none";
   subtitle:
     | { mode: "off"; source: "prefs" | "defaults" }
     | { mode: "track"; id: string; source: "prefs" | "defaults" }
@@ -192,7 +200,8 @@ const pickSubtitle = (tracks: ReadonlyArray<SubtitleTrackCandidate>, pref: Subti
 
 /**
  * What to play for one file: the remembered choice of its movie/show, else the
- * default language settings, else "no choice" (the caller's own default).
+ * default language settings ("Original" = the title's original language), else
+ * "no choice" (the caller's own default).
  * A subtitle language changed in Settings after the title's record wins over its
  * remembered subtitle when the file has that language (PLAY-TRACK-11).
  * A remembered track the file lacks never rewrites the record.
@@ -208,8 +217,10 @@ export const resolveTrackSelection = (input: {
   let audioTrackId = pickAudio(audioTracks, prefs?.audioLanguage);
   let audioSource: TrackSelection["audioSource"] = audioTrackId ? "prefs" : "none";
   if (!audioTrackId) {
-    audioTrackId = pickAudio(audioTracks, defaults?.audioLanguage);
-    if (audioTrackId) audioSource = "defaults";
+    // PLAY-TRACK-01: a chosen language never falls to the original one; only "Original" (no language) means it.
+    const chosen = defaults?.audioLanguage;
+    audioTrackId = pickAudio(audioTracks, chosen || defaults?.originalLanguage);
+    if (audioTrackId) audioSource = chosen ? "defaults" : "original";
   }
 
   const fromSubtitlePref = (

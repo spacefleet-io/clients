@@ -170,12 +170,37 @@ describe("play start falls back to the profile's default audio language (PLAY-TR
     expect(start).toMatchObject({ audioDefault: "e3-fr", audioSource: "defaults" });
   });
 
-  it("@req PLAY-TRACK-01[badger-desktop] Original (null) or a language the file lacks keeps the file's own default track", () => {
+  it("@req PLAY-TRACK-01[badger-desktop] Original with the original language unknown, or a language the file lacks, keeps the file's own default track", () => {
     const original = resolvePlaybackStartTracks({ audioTracks: ep3Audio, subtitleTracks: [], episodeId: "ep-3", prefs: null, defaults: { audioLanguage: null } });
     const missing = resolvePlaybackStartTracks({ audioTracks: ep3Audio, subtitleTracks: [], episodeId: "ep-3", prefs: null, defaults: { audioLanguage: "de" } });
     console.info(`${T} original=${JSON.stringify(original)} missing(de)=${JSON.stringify(missing)}`);
     expect(original).toMatchObject({ audioDefault: "e3-ja", audioSource: "none" });
     expect(missing).toMatchObject({ audioDefault: "e3-ja", audioSource: "none" });
+  });
+
+  // Nadège's Brooklyn 99 report (2026-12-08): French releases flag the French dub as default next to the English original.
+  const frenchRelease = [
+    audio({ id: "b99-fr", language: "fre", isDefault: true, episodeId: "ep-b99" }),
+    audio({ id: "b99-en", language: "eng", isDefault: false, episodeId: "ep-b99" }),
+  ];
+
+  it("@req PLAY-TRACK-01[badger-desktop] Original starts in the title's original language when the file has it, not the file's default dub", () => {
+    const start = resolvePlaybackStartTracks({ audioTracks: frenchRelease, subtitleTracks: [], episodeId: "ep-b99", prefs: null, defaults: { audioLanguage: null, originalLanguage: "en" } });
+    console.info(`${T} phase=original original=en start=${JSON.stringify(start)}`);
+    expect(start).toMatchObject({ audioDefault: "b99-en", audioSource: "original" });
+  });
+
+  it("@req PLAY-TRACK-01[badger-desktop] Original with the original language absent from the file keeps the file's default", () => {
+    const start = resolvePlaybackStartTracks({ audioTracks: frenchRelease, subtitleTracks: [], episodeId: "ep-b99", prefs: null, defaults: { audioLanguage: null, originalLanguage: "ja" } });
+    console.info(`${T} phase=original-absent original=ja start=${JSON.stringify(start)}`);
+    expect(start).toMatchObject({ audioDefault: "b99-fr", audioSource: "none" });
+  });
+
+  it("@req PLAY-TRACK-04[badger-desktop] the title's remembered audio beats Original", () => {
+    const prefs = mergeTrackPrefs(null, { audioLanguage: "fr" }, NOW);
+    const start = resolvePlaybackStartTracks({ audioTracks: frenchRelease, subtitleTracks: [], episodeId: "ep-b99", prefs, defaults: { audioLanguage: null, originalLanguage: "en" } });
+    console.info(`${T} phase=original-vs-prefs prefs=fr original=en start=${JSON.stringify(start)}`);
+    expect(start).toMatchObject({ audioDefault: "b99-fr", audioSource: "prefs" });
   });
 
   it("@req PLAY-TRACK-04[badger-desktop] the title's remembered audio beats the default language", () => {
@@ -201,6 +226,7 @@ describe("play start falls back to the profile's default audio language (PLAY-TR
     expect(controller).toMatch(/defaultAudioLanguageRef\.current = clientConfig\.defaultAudioLanguage/);
     expect(controller).toMatch(/defaultSubtitleLanguageRef\.current = clientConfig\.defaultSubtitleLanguage/);
     expect(call).toMatch(/audioLanguage: defaultAudioLanguage,/);
+    expect(call, "Original needs the title's original language (PLAY-TRACK-01)").toMatch(/originalLanguage: m\.originalLanguage \?\? null/);
     expect(call).toMatch(/subtitle: defaultSubtitleLanguage \? \{ language: defaultSubtitleLanguage \} : null/);
   });
 });

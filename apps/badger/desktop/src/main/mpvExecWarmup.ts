@@ -12,7 +12,8 @@
 // blocks the worker, not the main thread, and it starts as soon as playback is
 // likely (the details dialog opens, a stream starts loading), so it overlaps the
 // pre-launch loads. The launch awaits it instead of paying the scan inside its
-// own spawn. Elsewhere it is a ~35 ms process, once per app session.
+// own spawn. Elsewhere it is a ~35 ms process, once per app session. Its first output
+// line gives the mpv version an opted-in error report carries (REL-LOG-06).
 
 import { Worker } from "node:worker_threads";
 import { buildExternalMpvTargetEnv, type ResolvedExternalMpvTarget } from "@space/mpv";
@@ -24,7 +25,8 @@ const logger = scopeLogger("mpv-exec-warmup");
 const WARMUP_TIMEOUT_MS = 30_000;
 
 export type MpvExecWarmupPlan = { bin: string; args: string[]; env: NodeJS.ProcessEnv; timeoutMs: number };
-export type MpvExecWarmupResult = { ms: number; ok: boolean; error: string | null };
+/** `firstLine`: the first line the exec printed (`mpv 0.39.0 Copyright …`, the version the report facts keep). */
+export type MpvExecWarmupResult = { ms: number; ok: boolean; error: string | null; firstLine: string | null };
 
 // CommonJS: an eval worker is not an ES module.
 const WORKER_SOURCE = `
@@ -33,18 +35,25 @@ const { spawnSync } = require("node:child_process");
 const startedAt = Date.now();
 const result = spawnSync(workerData.bin, workerData.args, {
   env: workerData.env,
-  stdio: "ignore",
+  stdio: ["ignore", "pipe", "ignore"],
+  encoding: "utf8",
   windowsHide: true,
   timeout: workerData.timeoutMs,
 });
+const firstLine = typeof result.stdout === "string" ? result.stdout.split("\\n", 1)[0].trim() : "";
 parentPort.postMessage({
   ms: Date.now() - startedAt,
   ok: !result.error && result.status === 0,
   error: result.error ? String(result.error.message) : result.status === 0 ? null : "exit " + String(result.status ?? result.signal),
+  firstLine: firstLine || null,
 });
 `;
 
-const runInWorker = (plan: MpvExecWarmupPlan): Promise<MpvExecWarmupResult> =>
+/**
+ * Runs `plan` once in a worker thread (its exec cannot block the main thread) and resolves with how it went and the
+ * first line it printed. Also runs `ffmpeg -version` for the report facts (REL-LOG-06).
+ */
+export const runExecInWorker = (plan: MpvExecWarmupPlan): Promise<MpvExecWarmupResult> =>
   new Promise((resolve) => {
     const startedAt = Date.now();
     const settle = (result: MpvExecWarmupResult) => {
@@ -53,8 +62,8 @@ const runInWorker = (plan: MpvExecWarmupPlan): Promise<MpvExecWarmupResult> =>
     };
     const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: plan });
     worker.once("message", (result: MpvExecWarmupResult) => settle(result));
-    worker.once("error", (error) => settle({ ms: Date.now() - startedAt, ok: false, error: error.message }));
-    worker.once("exit", (code) => settle({ ms: Date.now() - startedAt, ok: false, error: `worker exited ${code}` }));
+    worker.once("error", (error) => settle({ ms: Date.now() - startedAt, ok: false, error: error.message, firstLine: null }));
+    worker.once("exit", (code) => settle({ ms: Date.now() - startedAt, ok: false, error: `worker exited ${code}`, firstLine: null }));
   });
 
 export const planMpvExecWarmup = (target: ResolvedExternalMpvTarget): MpvExecWarmupPlan | null =>
@@ -77,7 +86,7 @@ export type MpvExecWarmup = {
 };
 
 export const createMpvExecWarmup = (
-  run: (plan: MpvExecWarmupPlan) => Promise<MpvExecWarmupResult> = runInWorker,
+  run: (plan: MpvExecWarmupPlan) => Promise<MpvExecWarmupResult> = runExecInWorker,
 ): MpvExecWarmup => {
   const runs = new Map<string, Promise<MpvExecWarmupResult | null>>();
   return {

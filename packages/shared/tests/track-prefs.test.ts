@@ -174,3 +174,46 @@ describe("a subtitle language changed after the title's choice wins (PLAY-TRACK-
     expect(unknownTime.subtitle).toEqual({ mode: "track", id: "s-en", source: "prefs" });
   });
 });
+
+// Nadège's Brooklyn 99 report (2026-12-08): a French release flags its French dub as default and also carries the
+// English original; "Original" in Settings played the French dub because it meant "no preference".
+describe("Settings 'Original' = the title's original language (PLAY-TRACK-01)", () => {
+  const T = "[track-prefs][original-audio]";
+  const frenchRelease = [
+    { id: "a-fr", language: "fre" },
+    { id: "a-en", language: "eng" },
+  ];
+  const resolve = (prefs: ReturnType<typeof mergeTrackPrefs> | null, originalLanguage: string | null | undefined) => {
+    const sel = resolveTrackSelection({ prefs, defaults: { audioLanguage: null, originalLanguage }, audioTracks: frenchRelease, subtitleTracks: [] });
+    console.info(`${T} prefs=${JSON.stringify(prefs?.audioLanguage ?? null)} original=${JSON.stringify(originalLanguage)} -> ${JSON.stringify(sel)}`);
+    return sel;
+  };
+
+  it("@req PLAY-TRACK-01 Original + original language in the file → that track, not the file's default", () => {
+    const sel = resolve(null, "en");
+    expect(sel.audioTrackId).toBe("a-en");
+    expect(sel.audioSource).toBe("original");
+  });
+
+  it("@req PLAY-TRACK-01 Original with the original language unknown → no choice (the file's default)", () => {
+    expect(resolve(null, null)).toMatchObject({ audioTrackId: null, audioSource: "none" });
+    expect(resolve(null, undefined)).toMatchObject({ audioTrackId: null, audioSource: "none" });
+  });
+
+  it("@req PLAY-TRACK-01 Original with the original language absent from the file → no choice (the file's default)", () => {
+    expect(resolve(null, "ja")).toMatchObject({ audioTrackId: null, audioSource: "none" });
+  });
+
+  it("@req PLAY-TRACK-04 a remembered audio choice beats Original", () => {
+    const sel = resolve(mergeTrackPrefs(null, { audioLanguage: "fr" }, NOW), "en");
+    expect(sel).toMatchObject({ audioTrackId: "a-fr", audioSource: "prefs" });
+  });
+
+  it("@req PLAY-TRACK-01 a chosen Settings language is not overridden by the original language", () => {
+    const sel = resolveTrackSelection({ prefs: null, defaults: { audioLanguage: "fr", originalLanguage: "en" }, audioTracks: frenchRelease, subtitleTracks: [] });
+    expect(sel).toMatchObject({ audioTrackId: "a-fr", audioSource: "defaults" });
+    // A chosen language the file lacks keeps the file's default; the original language only stands for "Original".
+    const lacking = resolveTrackSelection({ prefs: null, defaults: { audioLanguage: "de", originalLanguage: "en" }, audioTracks: frenchRelease, subtitleTracks: [] });
+    expect(lacking).toMatchObject({ audioTrackId: null, audioSource: "none" });
+  });
+});

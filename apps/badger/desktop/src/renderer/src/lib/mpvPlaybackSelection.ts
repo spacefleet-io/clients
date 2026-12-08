@@ -174,7 +174,8 @@ export const resolvePlaybackAudioState = ({
  * The audio + subtitle selection a play request starts from (PLAY-TRACK-04):
  * the remembered choice of the movie / show (`prefs`) when this episode has a
  * matching track, else the profile's "Default audio language" and "Subtitle
- * language" (`defaults`, PLAY-TRACK-01, ACCT-SQUAD-03) when the file has them,
+ * language" (`defaults`, PLAY-TRACK-01, ACCT-SQUAD-03; "Original" = the title's
+ * `defaults.originalLanguage`) when the file has them,
  * else the library's default track. `subtitlesOffRemembered`
  * tells the engine the "off" is the user's choice, so a default subtitle track
  * must not flip it back on.

@@ -1,5 +1,5 @@
 import { init, IPCMode, makeElectronTransport } from "@sentry/electron/main";
-import { scrubErrorEvent } from "./scrub";
+import { prepareReport } from "./reportDetails";
 import { createErrorReporting, type ErrorReporting } from "./controller";
 import { createReporterOptions, keepIntegrations, resolveDsn, type ReporterConfig } from "./options";
 
@@ -69,7 +69,7 @@ export function createElectronMainReporting(config: ReporterConfig): ErrorReport
       const options = createReporterOptions({ ...config, dsn });
       init({
         ...options,
-        beforeSend: (event) => (active ? scrubErrorEvent(event) : null),
+        beforeSend: (event) => (active ? prepareReport(event) : null),
         transport: (transportOptions): Transport => {
           const inner = makeElectronTransport(transportOptions);
           return {

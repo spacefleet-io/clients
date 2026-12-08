@@ -365,6 +365,18 @@ describe("DesktopUpdatePrompt waits for a good moment (REL-UPD-08)", () => {
     expect(q("update-prompt-busy")).toBeNull();
   });
 
+  it("@req REL-UPD-08 an app whose busy work resumes after a restart (Badger's transcodes) asks at once while the user works, and still waits for playback", async () => {
+    document.documentElement.setAttribute("data-app-busy", "");
+    const controls = makeControls(readyState());
+    await mount(<DesktopUpdatePrompt controls={controls} language="en" appName="Badger" busyWorkResumes />);
+    const busy = q("update-prompt");
+    const busyNote = q("update-prompt-busy");
+    await act(async () => document.documentElement.setAttribute("data-app-playback", ""));
+    const playing = q("update-prompt");
+    dump("busy-resumes", controls);
+    expect({ busy: busy !== null, busyNote, playing }).toEqual({ busy: true, busyNote: null, playing: null });
+  });
+
   it("@req REL-UPD-08 progress and results of an install the user started never wait", async () => {
     document.documentElement.setAttribute("data-app-playback", "");
     await mount(prompt(makeControls(systemState({ phase: "installing" }))));

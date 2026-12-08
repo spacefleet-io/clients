@@ -97,7 +97,7 @@ export function useImportLyrics(scan: ParrotImportScan, entries: ReadonlyMap<str
   /** Puts a file on a song (null: on none); the file that was on that song waits to be placed. */
   const pick = (file: string, song: LyricsSong | null) => {
     const before = song ? onSong.get(songKey(song)) : undefined;
-    console.info(`[import-review] lyrics ${fileName(file)} ${song ? `put on ${songKey(song)}` : "removed"}${before && before.item.file !== file ? `; ${before.item.name} waits to be placed` : ""}`);
+    console.info(`[import-review] lyrics ${JSON.stringify(fileName(file))} ${song ? `put on ${JSON.stringify(songKey(song))}` : "removed"}${before && before.item.file !== file ? `; ${JSON.stringify(before.item.name)} waits to be placed` : ""}`);
     setPicked((previous) => ({ ...previous, ...(before && before.item.file !== file ? { [before.item.file]: null } : {}), [file]: song }));
   };
 

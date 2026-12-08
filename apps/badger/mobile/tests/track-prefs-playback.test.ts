@@ -356,11 +356,50 @@ describe("the Settings default audio language is the fallback of the start plan 
   });
 
   // @req PLAY-TRACK-01[badger-mobile,badger-tv]
-  it("Original (no preference) or a language the file lacks forces nothing", () => {
+  it("Original with the original language unknown, or a language the file lacks, forces nothing", () => {
     expect(planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null })).toEqual({ audioIdx: null, subtitle: { mode: "default" } });
     const plan = planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: "ja" });
     log("plan default ja (file lacks it)", plan);
     expect(plan).toEqual({ audioIdx: null, subtitle: { mode: "default" } });
+  });
+
+  // Nadège's Brooklyn 99 report (2026-12-08): "Original" played the file's default dub. Here English is mpv's default
+  // and the title is French-original, so French can only come from the original language.
+  // @req PLAY-TRACK-01[badger-mobile,badger-tv]
+  it("Original starts in the title's original language when the file has it", () => {
+    const plan = planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "fr" });
+    log("plan Original, original fr", plan);
+    expect(plan).toEqual({ audioIdx: 1, subtitle: { mode: "default" } });
+  });
+
+  // @req PLAY-TRACK-01[badger-mobile,badger-tv]
+  it("Original with the original language absent from the file forces nothing", () => {
+    const plan = planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "ja" });
+    log("plan Original, original ja (file lacks it)", plan);
+    expect(plan).toEqual({ audioIdx: null, subtitle: { mode: "default" } });
+  });
+
+  // @req PLAY-TRACK-04[badger-mobile,badger-tv]
+  it("the title's remembered audio beats Original", () => {
+    const english = mergeTrackPrefs(null, { audioLanguage: "en" }, NOW);
+    const plan = planStartTracks(english, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "fr" });
+    log("plan remembered en, Original fr", plan);
+    expect(plan.audioIdx).toBe(0);
+  });
+
+  // @req PLAY-TRACK-01[badger-mobile,badger-tv]
+  it("the player is switched to the original-language audio at start under Original", async () => {
+    const original = fakePlayer();
+    await applyStartTracks({
+      plan: planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "fr" }),
+      audioTracks,
+      subtitleTracks,
+      playUrl: PLAY_URL,
+      directRender: false,
+      player: original.player,
+    });
+    log("player calls (Original fr)", original.calls);
+    expect(original.calls).toEqual([{ call: "setAudioTrack", args: [2] }]);
   });
 
   // @req PLAY-TRACK-04[badger-mobile,badger-tv]
