@@ -7,6 +7,8 @@
  *
  * Every warn/error line also goes to the app's error log (`readErrorLog`): the newest lines, scrubbed as they are
  * recorded, kept in memory only and sent solely with feedback the user chose to attach it to (UX-SUP-02, UX-SUP-05).
+ * Every info/warn/error line, in production builds too, also goes to the error-report trail: the last lines, scrubbed
+ * as they are recorded, kept in memory only and sent solely with an error report the user opted in to (REL-LOG-06).
  *
  * Usage:
  *   const log = scopeLogger("auth");
@@ -14,6 +16,7 @@
  *   log.error("login.failed", { status: 401 });
  */
 import { createErrorLog } from "@space/error-report/error-log";
+import { createReportTrail, setReportTrail } from "@space/error-report/report-details";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -28,13 +31,19 @@ const LEVEL_RANK: Record<LogLevel, number> = {
 const minLevel: LogLevel = typeof __DEV__ !== "undefined" && __DEV__ ? "debug" : "warn";
 
 const errorLog = createErrorLog();
+const reportTrail = createReportTrail();
+setReportTrail(reportTrail);
 
 export const readErrorLog = (): string => errorLog.read();
 
 const emit = (level: LogLevel, scope: string, event: string, data?: Record<string, unknown>) => {
   const prefix = `[${level.toUpperCase()}] [${scope}]`;
   const payload = data ? JSON.stringify(data) : undefined;
-  if (level === "warn" || level === "error") errorLog.record(level, scope, `${event}${payload ? ` ${payload}` : ""}`);
+  if (level !== "debug") {
+    const line = `${event}${payload ? ` ${payload}` : ""}`;
+    reportTrail.record(level, scope, line);
+    if (level !== "info") errorLog.record(level, scope, line);
+  }
   if (LEVEL_RANK[level] < LEVEL_RANK[minLevel]) return;
   const sink = level === "debug" || level === "info" ? console.log : console.warn;
   if (payload) {

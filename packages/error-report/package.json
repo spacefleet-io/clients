@@ -19,6 +19,8 @@
     "./caught": "./src/caught.ts",
     "./scrub": "./src/scrub.ts",
     "./error-log": "./src/errorLog.ts",
+    "./report-details": "./src/reportDetails.ts",
+    "./desktop-facts": "./src/desktopFacts.ts",
     "./build-config": "./src/buildConfig.ts",
     "./desktop": "./src/desktop.ts",
     "./desktop-main": "./src/desktopMain.ts",
