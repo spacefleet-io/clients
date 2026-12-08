@@ -1048,9 +1048,11 @@ app.whenReady().then(async () => {
     linuxPackageName: "spacebadger",
     // REL-UPD-08: the version the user chose to ignore, kept across restarts.
     ignoredVersionStore: ignoredVersionFileStore(join(app.getPath("userData"), "updater-ignored-version.json"), updaterLogger),
-    // The windows close instead of going to the tray; `before-quit` still asks about work in progress.
+    // The windows close instead of going to the tray, and `before-quit` does not ask about work in progress: Restart
+    // now is the user's answer, and lab transcodes pick up again after the restart (REL-UPD-08, RT-LIFE-04).
     onQuitForUpdate: () => {
       isQuitting = true;
+      quitConfirmed = true;
     },
   });
   desktopUpdater.register(() => mainWindow);

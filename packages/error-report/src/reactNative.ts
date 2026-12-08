@@ -52,8 +52,8 @@ export function createReactNativeReporting(config: ReporterConfig): ErrorReporti
       });
       active = true;
       close = () => Sentry.close();
-      setCaughtErrorSink((error, guard) => {
-        if (active) Sentry.captureException(error, { tags: { guard } });
+      setCaughtErrorSink((error, tags) => {
+        if (active) Sentry.captureException(error, { tags });
       });
       console.info("[error-report] reporting started");
     },

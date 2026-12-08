@@ -209,9 +209,13 @@ function scrubContexts(contexts: unknown): Json | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** The only tags a report keeps: which app, which platform, which kind of crash guard. Values are short fixed words. */
-const REPORT_TAG_KEYS = ["app", "platform", "guard"] as const;
-const REPORT_TAG_VALUE = /^[a-z][a-z0-9-]{0,31}$/;
+/**
+ * The only tags a report keeps: which app, which platform, which kind of crash guard, and for an error shown on
+ * screen where it was shown, the step that failed and the native code. Values are short fixed words: anything with a
+ * space, a slash or over 32 characters (a title, a path, a request id) is dropped.
+ */
+const REPORT_TAG_KEYS = ["app", "platform", "guard", "shown", "step", "code"] as const;
+const REPORT_TAG_VALUE = /^[a-z][a-z0-9_-]{0,31}$/;
 
 function scrubTags(tags: unknown): Json | undefined {
   if (!isRecord(tags)) return undefined;

@@ -34,7 +34,7 @@ export function createElectronRendererReporting(config: { release: string; app: 
         beforeSend: scrubErrorEvent,
         integrations: keepIntegrations(ELECTRON_RENDERER_INTEGRATIONS),
       });
-      setCaughtErrorSink((error, guard) => sdk.captureException(error, { tags: { guard } }));
+      setCaughtErrorSink((error, tags) => sdk.captureException(error, { tags }));
       stop = async () => {
         setCaughtErrorSink(undefined);
         await sdk.getClient()?.close(2000);
