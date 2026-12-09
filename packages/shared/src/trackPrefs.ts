@@ -9,11 +9,17 @@
  * port it to Python) is mirrored by the helpers below.
  */
 
+import { isRemovableSubtitleSource } from "./subtitleFetch";
+
 export const TRACK_PREFS_KEY_PREFIX = "track_prefs_v1:";
 
 export const trackPrefsKey = (mediaId: string) => `${TRACK_PREFS_KEY_PREFIX}${mediaId}`;
 
-export type SubtitlePref = { language: string; format?: string; forced?: boolean };
+/**
+ * `userAdded`: the pick was a subtitle the user got (fetched, or added from a file), not one that came with the video;
+ * it then wins over the file's own track of the same language (PLAY-SUBGET-19). Absent = one that came with the video.
+ */
+export type SubtitlePref = { language: string; format?: string; forced?: boolean; userAdded?: boolean };
 
 export type TrackPrefs = {
   /** Language the user picked for audio; `null` = no choice recorded. */
@@ -97,6 +103,7 @@ const parseSubtitlePref = (value: unknown): SubtitlePref | "off" | null | undefi
   const pref: SubtitlePref = { language: record.language };
   if (typeof record.format === "string" && record.format !== "") pref.format = record.format;
   if (typeof record.forced === "boolean") pref.forced = record.forced;
+  if (record.userAdded === true) pref.userAdded = true;
   return pref;
 };
 
@@ -127,6 +134,7 @@ const normalizeSubtitlePref = (pref: SubtitlePref | "off" | null): SubtitlePref 
   const next: SubtitlePref = { language };
   if (pref.format) next.format = pref.format;
   if (typeof pref.forced === "boolean") next.forced = pref.forced;
+  if (pref.userAdded) next.userAdded = true;
   return next;
 };
 
@@ -149,26 +157,47 @@ export const audioPickPatch = (track: { language: string }): TrackPrefsPatch | n
   return audioLanguage ? { audioLanguage } : null;
 };
 
-/** The prefs patch a user's subtitle pick stands for (`null` track = Off), or null for a track without a usable language. */
-export const subtitlePickPatch = (track: { language: string; format?: string } | null): TrackPrefsPatch | null => {
+/**
+ * The prefs patch a user's subtitle pick stands for (`null` track = Off), or null for a track without a usable language.
+ * A subtitle the user got (`source` fetched or added from a file) is remembered as such (PLAY-SUBGET-19).
+ */
+export const subtitlePickPatch = (
+  track: { language: string; format?: string; source?: string | null } | null,
+): TrackPrefsPatch | null => {
   if (!track) return { subtitle: "off" };
   const language = normalizeLanguageCode(track.language);
-  return language ? { subtitle: { language, format: track.format } } : null;
+  if (!language) return null;
+  return { subtitle: isRemovableSubtitleSource(track.source) ? { language, format: track.format, userAdded: true } : { language, format: track.format } };
 };
 
 export type AudioTrackCandidate = { id: string; language: string };
-export type SubtitleTrackCandidate = { id: string; language: string; format?: string | null; forced?: boolean | null };
+/** `source`: the library track's origin; a fetched or added one is what a `userAdded` pick matches (PLAY-SUBGET-19). */
+export type SubtitleTrackCandidate = {
+  id: string;
+  language: string;
+  format?: string | null;
+  forced?: boolean | null;
+  source?: string | null;
+};
 /**
- * The user's default language settings, used when the remembered choice has no match. `subtitleSetAt` is when the
- * profile's subtitle language was last changed (its `fieldUpdatedAt.subtitleLanguage`); a change after the title's
- * record makes that language win over the title's remembered subtitle (PLAY-TRACK-11).
+ * The user's default language settings, used when the remembered choice has no match. `audioLanguage` null / absent =
+ * "Original": the title's `originalLanguage` (its catalog original language; a show's for an episode) when the file
+ * has it (PLAY-TRACK-01). `subtitleSetAt` is when the profile's subtitle language was last changed (its
+ * `fieldUpdatedAt.subtitleLanguage`); a change after the title's record makes that language win over the title's
+ * remembered subtitle (PLAY-TRACK-11).
  */
-export type TrackDefaults = { audioLanguage?: string | null; subtitle?: SubtitlePref | "off" | null; subtitleSetAt?: string | null };
+export type TrackDefaults = {
+  audioLanguage?: string | null;
+  originalLanguage?: string | null;
+  subtitle?: SubtitlePref | "off" | null;
+  subtitleSetAt?: string | null;
+};
 
 export type TrackSelection = {
   /** `null` = nothing matched; the caller keeps its own default track. */
   audioTrackId: string | null;
-  audioSource: "prefs" | "defaults" | "none";
+  /** `original` = Settings "Original" resolved to the title's original language. */
+  audioSource: "prefs" | "defaults" | "original" | "none";
   subtitle:
     | { mode: "off"; source: "prefs" | "defaults" }
     | { mode: "track"; id: string; source: "prefs" | "defaults" }
@@ -178,13 +207,16 @@ export type TrackSelection = {
 const pickAudio = (tracks: ReadonlyArray<AudioTrackCandidate>, language: string | null | undefined): string | null =>
   language ? (tracks.find((track) => languagesMatch(track.language, language))?.id ?? null) : null;
 
+// Same language; then the same forced-ness, then the same origin (one the user got vs one that came with the video),
+// then the same format. The first track wins a tie.
 const pickSubtitle = (tracks: ReadonlyArray<SubtitleTrackCandidate>, pref: SubtitlePref): string | null => {
   let best: { id: string; score: number } | null = null;
   for (const track of tracks) {
     if (!languagesMatch(track.language, pref.language)) continue;
     const forcedMatch = Boolean(track.forced) === Boolean(pref.forced);
+    const originMatch = isRemovableSubtitleSource(track.source) === Boolean(pref.userAdded);
     const formatMatch = Boolean(pref.format) && track.format === pref.format;
-    const score = (forcedMatch ? 2 : 0) + (formatMatch ? 1 : 0);
+    const score = (forcedMatch ? 4 : 0) + (originMatch ? 2 : 0) + (formatMatch ? 1 : 0);
     if (best === null || score > best.score) best = { id: track.id, score };
   }
   return best?.id ?? null;
@@ -192,7 +224,8 @@ const pickSubtitle = (tracks: ReadonlyArray<SubtitleTrackCandidate>, pref: Subti
 
 /**
  * What to play for one file: the remembered choice of its movie/show, else the
- * default language settings, else "no choice" (the caller's own default).
+ * default language settings ("Original" = the title's original language), else
+ * "no choice" (the caller's own default).
  * A subtitle language changed in Settings after the title's record wins over its
  * remembered subtitle when the file has that language (PLAY-TRACK-11).
  * A remembered track the file lacks never rewrites the record.
@@ -208,8 +241,10 @@ export const resolveTrackSelection = (input: {
   let audioTrackId = pickAudio(audioTracks, prefs?.audioLanguage);
   let audioSource: TrackSelection["audioSource"] = audioTrackId ? "prefs" : "none";
   if (!audioTrackId) {
-    audioTrackId = pickAudio(audioTracks, defaults?.audioLanguage);
-    if (audioTrackId) audioSource = "defaults";
+    // PLAY-TRACK-01: a chosen language never falls to the original one; only "Original" (no language) means it.
+    const chosen = defaults?.audioLanguage;
+    audioTrackId = pickAudio(audioTracks, chosen || defaults?.originalLanguage);
+    if (audioTrackId) audioSource = chosen ? "defaults" : "original";
   }
 
   const fromSubtitlePref = (

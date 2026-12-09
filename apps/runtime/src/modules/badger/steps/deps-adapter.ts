@@ -1329,7 +1329,7 @@ export function buildBadgerStepDeps(
       recoverProducedMediaFromState(input.userId, input.jobId);
     if (!produced) {
       throw new Error(
-        `STEP_UPLOAD_PRODUCED_MISSING:${key} — extract/transcode must run first ` +
+        `STEP_UPLOAD_PRODUCED_MISSING:${JSON.stringify(key)} — extract/transcode must run first ` +
           `(cache miss + disk reconstruction failed)`
       );
     }

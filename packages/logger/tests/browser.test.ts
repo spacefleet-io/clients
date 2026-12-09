@@ -227,6 +227,26 @@ describe("createBrowserLogger", () => {
     }
   });
 
+  // @req REL-LOG-06[badger-desktop]
+  it("@req REL-LOG-06[badger-desktop] hands each warn, error and fatal line to the tap, even below the console level", () => {
+    const tapped: unknown[] = [];
+    const log = createBrowserLogger({ service: "renderer", tap: (level, fields, text) => void tapped.push([level, fields, text]) });
+    log.setLevel("fatal");
+    const child = log.child({ scope: "player" });
+    child.debug("not tapped");
+    child.info("not tapped");
+    child.warn({ code: "E_TRACK" }, "audio switch failed");
+    child.error("subtitle load failed");
+    child.fatal("gone");
+    console.log(`[logger-browser:tap] tapped=${JSON.stringify(tapped)}`);
+    expect(tapped).toEqual([
+      ["warn", { scope: "player", code: "E_TRACK" }, "audio switch failed"],
+      ["error", { scope: "player" }, "subtitle load failed"],
+      ["fatal", { scope: "player" }, "gone"],
+    ]);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   it("nested child preserves chain of bindings", () => {
     console.log(`[logger-browser:nested-child] root -> child(scope:a) -> child(stage:submit)`);
     const root = createBrowserLogger({ service: "renderer" });

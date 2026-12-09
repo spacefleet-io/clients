@@ -137,7 +137,8 @@ import {
   resolveFormatSwitchResumeTime,
   resolveReloadStartTime,
 } from "@/lib/pendingStartTarget";
-import { PrematureEofRecovery } from "@/lib/prematureEofRecovery";
+import { PrematureEofRecovery, earlyEndDiagnostics } from "@/lib/prematureEofRecovery";
+import { EARLY_END_MESSAGE, EarlyEndOnce } from "@space/shared/playbackEarlyEnd";
 import {
   OscTrackPicks,
   parseTrackPickedMessage,
@@ -3698,6 +3699,29 @@ export const useMpvPlaybackEngine = ({
     let loggedSkippedSave: string | null = null;
     // Premature-EOF recoveries for this poll session (issue #25 P6).
     const prematureEof = new PrematureEofRecovery();
+    // PLAY-END-01: one "playback ended early" error per poll session (one
+    // episode); with error reports on, that line is the Bugsink report.
+    const earlyEnd = new EarlyEndOnce();
+    const reportEarlyEnd = (cause: "eof-jumped-to-end" | "eof-before-end", position: number, retries: number, duration: number | null) => {
+      const fields = earlyEnd.report({ cause, position, duration: duration ?? 0, creditsStart: creditsStartRef.current, retries });
+      if (!fields) return;
+      // mpv may already be gone: a failed read leaves that field null, the line is logged regardless.
+      void Promise.allSettled([
+        getProperty(sendExternalRequestRaw, "demuxer-cache-state"),
+        getProperty(sendExternalRequestRaw, "demuxer-via-network"),
+        getProperty(sendExternalRequestRaw, "file-format"),
+        getProperty(sendExternalRequestRaw, "paused-for-cache"),
+      ]).then((reads) => {
+        const [cacheState, viaNetwork, fileFormat, pausedForCache] = reads.map((read) => (read.status === "fulfilled" ? read.value : null));
+        mpvLog.error({ ...fields, ...earlyEndDiagnostics({
+          cacheState,
+          viaNetwork,
+          fileFormat,
+          pausedForCache,
+          userPaused: userPausedRef.current,
+        }) }, EARLY_END_MESSAGE);
+      });
+    };
     // @bugfix @regression-proof issue #25 P19: while main reports the app
     // window hidden (mpv plays in its own window), the per-tick UI churn
     // (position, buffered bar, append %) is dropped and only the latest value
@@ -3809,20 +3833,32 @@ export const useMpvPlaybackEngine = ({
               creditsStart: creditsStartRef.current,
               now: sampledAt,
             });
+            const totalSeconds = typeof total === "number" ? total : null;
+            // A direct stream whose transfer failed: keep-open mpv sits on its last frame mid-file (no end-file event).
+            const stopVerdict = eofVerdict.kind === "none"
+              ? prematureEof.stoppedBeforeEnd({ eof: eof ?? null, time, duration: totalSeconds, creditsStart: creditsStartRef.current, now: sampledAt })
+              : ({ kind: "none" } as const);
             if (eofVerdict.kind === "give-up") {
               mpvLog.warn({ time, ...eofVerdict }, "poll: premature EOF persists after recoveries — accepting the end");
+              reportEarlyEnd("eof-jumped-to-end", eofVerdict.position, eofVerdict.attempts, totalSeconds);
+            } else if (stopVerdict.kind === "give-up") {
+              mpvLog.warn({ time, ...stopVerdict }, "poll: stream stopped before the end after recoveries — accepting the stop");
+              reportEarlyEnd("eof-before-end", stopVerdict.position, stopVerdict.attempts, totalSeconds);
             }
-            if (eofVerdict.kind === "recover") {
+            const recovery = eofVerdict.kind === "recover" ? eofVerdict : stopVerdict.kind === "recover" ? stopVerdict : null;
+            if (recovery) {
               timeTrusted = false;
               mpvLog.warn({
                 time,
                 duration: total ?? null,
-                ...eofVerdict,
+                ...recovery,
                 userPaused: userPausedRef.current,
-              }, "poll: premature EOF (time-pos jumped to the end) — seeking back to the last trusted position");
-              pendingStart.arm(eofVerdict.position);
-              seekTargetRef.current = eofVerdict.position;
-              void ensureExternalSeek(eofVerdict.position).then(() => {
+              }, eofVerdict.kind === "recover"
+                ? "poll: premature EOF (time-pos jumped to the end) — seeking back to the last trusted position"
+                : "poll: stream stopped before the end — seeking back there");
+              pendingStart.arm(recovery.position);
+              seekTargetRef.current = recovery.position;
+              void ensureExternalSeek(recovery.position).then(() => {
                 if (!cancelled && !userPausedRef.current) void resumeExternalPlayback({ auto: true });
               });
             } else {

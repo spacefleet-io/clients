@@ -559,6 +559,69 @@ export const shouldReloadLibraryAfterRuntimeReady = (input: {
   Boolean(input.error) &&
   Boolean(input.userId);
 
+/** The hard-fail copy for a library open that failed for no reason we can name (often a flaky network). */
+export const LIBRARY_LOAD_FAILED_MESSAGE = "Could not load your library database.";
+
+/**
+ * Should the provider try the library open again (UX-WAIT-06)? Only while the library is not open, no open is
+ * running, someone is signed in, and the failure is one a later try can fix: the generic load failure (a flaky link
+ * mid-open) or the blocking sync-unavailable copy. Decrypt, format-too-new, offline mode (own recovery poll) and
+ * missing-key errors are left to their own flows. An open still running can set the blocking copy before it ends and
+ * set it again when it fails; a try armed meanwhile would join that open and never fire again, so the wait starts
+ * once the open is over.
+ */
+export const shouldRetryFailedLibraryLoad = (input: {
+  error: string | null | undefined;
+  hasDb: boolean;
+  loading: boolean;
+  userId: string | null | undefined;
+}): boolean => {
+  if (input.hasDb || input.loading || !input.userId) return false;
+  const message = input.error?.trim();
+  return message === LIBRARY_LOAD_FAILED_MESSAGE || message === SYNC_UNAVAILABLE_BLOCKING_MESSAGE;
+};
+
+const LIBRARY_LOAD_RETRY_BACKOFF_MS = [2000, 5000, 10000, 20000, 40000, 60000] as const;
+
+/** Wait before retry number `attempt` (1-based) of a failed library open: grows, then stays at a minute. */
+export const libraryLoadRetryWaitMs = (attempt: number): number =>
+  LIBRARY_LOAD_RETRY_BACKOFF_MS[
+    Math.min(Math.max(attempt, 1), LIBRARY_LOAD_RETRY_BACKOFF_MS.length) - 1
+  ];
+
+/**
+ * UX-WAIT-06: a library open that failed on a flaky network is tried again, waiting longer after each failure (2s up
+ * to a minute). The wait starts when an open ends (`loading` false) with a retryable error, so each failed open arms
+ * one try even when it ends on the same message it set mid-open; a successful open (db set) stops it and resets the
+ * count.
+ */
+export const useFailedLibraryLoadRetry = (input: {
+  db: unknown;
+  error: string | null | undefined;
+  loading: boolean;
+  userId: string | null | undefined;
+  reload: () => void;
+}): void => {
+  const { db, error, loading, userId, reload } = input;
+  const attemptRef = useRef(0);
+  useEffect(() => {
+    if (db) attemptRef.current = 0;
+    if (!shouldRetryFailedLibraryLoad({ error, hasDb: Boolean(db), loading, userId })) {
+      if (error && !db && loading) libraryContextLog.info({ error }, "library open still running: retry waits for it");
+      return;
+    }
+    attemptRef.current += 1;
+    const attempt = attemptRef.current;
+    const waitMs = libraryLoadRetryWaitMs(attempt);
+    libraryContextLog.warn({ attempt, waitMs, error }, "library open failed: retrying after a wait");
+    const timer = window.setTimeout(() => {
+      libraryContextLog.info({ attempt }, "retrying the library open");
+      reload();
+    }, waitMs);
+    return () => window.clearTimeout(timer);
+  }, [db, error, loading, userId, reload]);
+};
+
 // ---------------------------------------------------------------------------
 // Online → offline auto-switch (the SYMMETRIC counterpart of the recovery poll
 // above). When the app is open+online and the backend dies mid-session, the app
@@ -827,6 +890,9 @@ export const LibraryProvider = ({
   // a time, so a burst of hints (e.g. several failed fallback polls) cannot spam
   // reload() / open a probe storm.
   const confirmOutageInFlightRef = useRef(false);
+  // The open library mirrored into a ref so the snapshot listener can tell "titles arrived but the open failed"
+  // without re-subscribing on every db change.
+  const dbRef = useRef<LibraryDb | null>(null);
   const uiSuspendCountRef = useRef(0);
   const uiSuspendedRef = useRef(false);
   const mediaRef = useRef<MediaRow[]>([]);
@@ -1432,9 +1498,23 @@ export const LibraryProvider = ({
               datasetStatus: await nextDb.getDatasetStatus().catch(() => null),
             });
             return;
-          } catch {
-            logLibraryStartup(traceId, "open.local.failed", { elapsedMs: stageSince() });
+          } catch (localErr) {
+            logLibraryStartup(traceId, "open.local.failed", {
+              elapsedMs: stageSince(),
+              message: getLibraryLoadErrorMessage(localErr),
+            });
+            // The db may already be set (the snapshot read failed after the open): close it so the provider reads
+            // "not open" and the failed-open retry (UX-WAIT-06) runs, instead of titles under a stale error card.
             resetLibraryState({
+              closeDb: () =>
+                setDb((prev) => {
+                  prev?.close();
+                  return null;
+                }),
+              clearDatasetSubscription: () => {
+                datasetUnsubscribeRef.current?.();
+                datasetUnsubscribeRef.current = null;
+              },
               syncMediaKey,
               updateMedia,
               updatePlaylists,
@@ -1444,7 +1524,7 @@ export const LibraryProvider = ({
               setSettingsMap,
               setDatasetStatus,
               setError,
-              error: "Could not load your library database.",
+              error: LIBRARY_LOAD_FAILED_MESSAGE,
             });
             return;
           }
@@ -1563,7 +1643,11 @@ export const LibraryProvider = ({
               setDatasetStatus(status);
             });
             await syncClientConfigFromDb(nextDb);
-            setDb(() => nextDb);
+            // A remote db opened just before the failure is replaced here: close it rather than leak it.
+            setDb((prev) => {
+              if (prev && prev !== nextDb) prev.close();
+              return nextDb;
+            });
             await refreshSnapshot(nextDb);
             setError(offlineMode ? OFFLINE_MODE_FALLBACK_MESSAGE : SYNC_UNAVAILABLE_FALLBACK_MESSAGE);
             logLibraryStartup(traceId, "open.local.fallback.success", {
@@ -1629,7 +1713,7 @@ export const LibraryProvider = ({
           ? "This library was created by a newer version of Badger Desktop."
           : isDecryptFailureMessage(err)
             ? "Could not decrypt your library. Double-check your encryption key."
-            : "Could not load your library database.";
+            : LIBRARY_LOAD_FAILED_MESSAGE;
         resetLibraryState({
           closeDb: () =>
             setDb((prev) => {
@@ -1725,11 +1809,27 @@ export const LibraryProvider = ({
       const parsed = parseSnapshotIpcPayload(payload);
       if (!parsed) return;
       applySnapshot(parsed.snapshot, { version: parsed.version });
+      // Main can still read the library (it just pushed titles) while our own open failed on a flaky link: the
+      // dashboard would show titles under a stale "library unavailable" card. Try the open again right away.
+      if (
+        shouldRetryFailedLibraryLoad({
+          error: errorRef.current,
+          hasDb: Boolean(dbRef.current),
+          loading: Boolean(loadInFlightRef.current),
+          userId: userIdRef.current,
+        })
+      ) {
+        libraryContextLog.info(
+          { error: errorRef.current },
+          "snapshot arrived while the library open had failed: reloading library",
+        );
+        reload();
+      }
     });
     return () => {
       unsubscribe?.();
     };
-  }, [applySnapshot]);
+  }, [applySnapshot, reload]);
 
   useEffect(() => {
     const handleE2eRefresh = () => {
@@ -1905,6 +2005,11 @@ export const LibraryProvider = ({
     );
     reload();
   }, [runtimeInstanceId, db, error, user?.id, reload]);
+
+  useEffect(() => {
+    dbRef.current = db;
+  }, [db]);
+  useFailedLibraryLoadRetry({ db, error, loading, userId: user?.id ?? null, reload });
 
   // Backend-reachability recovery. The 'online' listener above only fires on
   // navigator.onLine (OS link-state). When the OS network stayed UP but the

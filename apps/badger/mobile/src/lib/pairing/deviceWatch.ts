@@ -27,7 +27,7 @@ const saveKnown = (ids: string[]) => AsyncStorage.setItem(KNOWN_SESSIONS_KEY, JS
 export const rememberSession = async (sessionId: string): Promise<void> => {
   const known = (await loadKnown()) ?? [];
   if (!known.includes(sessionId)) await saveKnown([...known, sessionId]);
-  log.warn("approved.remembered", { sessionId });
+  log.info("approved.remembered", { sessionId });
   announceDevicesChanged();
 };
 
@@ -41,7 +41,7 @@ export const markDeviceSeen = async (sessionId: string | null): Promise<void> =>
   const known = await loadKnown();
   if (known === null || known.includes(sessionId)) return;
   await saveKnown([...known, sessionId]);
-  log.warn("notice.seen", { sessionId });
+  log.info("notice.seen", { sessionId });
 };
 
 export const forgetKnownSessions = (): Promise<void> => AsyncStorage.removeItem(KNOWN_SESSIONS_KEY);
@@ -57,7 +57,7 @@ export const checkForNewDevices = async (token: string): Promise<NewDeviceInfo[]
     const known = await loadKnown();
     const fresh = diffNewSessions(known, sessions);
     await saveKnown(sessions.map((session) => session.id));
-    log.warn("check.done", { sessions: sessions.length, firstLook: known === null, newDevices: fresh.length });
+    log.info("check.done", { sessions: sessions.length, firstLook: known === null, newDevices: fresh.length });
     for (const info of fresh) announceNewDevice(info);
     return fresh;
   } catch (error) {

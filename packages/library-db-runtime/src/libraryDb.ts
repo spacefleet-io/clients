@@ -430,7 +430,7 @@ const validateDbRow = (label: string, row: Record<string, unknown>) => {
         valueType: typeof value,
         value,
       }, "invalid bind value");
-      throw new Error(`DB_BIND_INVALID:${label}.${key}`);
+      throw new Error(`DB_BIND_INVALID:${label}.${JSON.stringify(key)}`);
     }
   }
 };

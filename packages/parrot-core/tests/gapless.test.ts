@@ -59,10 +59,22 @@ const setup = (
     suspend: async () => {},
   };
   // With the network gone (`options.network.offline`) the song's bytes cannot be fetched and the element cannot load
-  // it: it reports an error, as Chromium's <audio> does.
+  // it: it reports an error, as Chromium's <audio> does. `breakStream` is a stream that fails mid-song (the storage
+  // stopped answering): the element reports an error and stops, and refuses to play until it is given its source again.
   const listeners: Record<string, (() => void)[]> = {};
+  const fire = (type: string) => {
+    for (const listener of listeners[type] ?? []) listener();
+  };
+  let source = "";
+  let broken = false;
   const element: GaplessElement & { played: string[] } = {
-    src: "",
+    get src() {
+      return source;
+    },
+    set src(url: string) {
+      source = url;
+      broken = false;
+    },
     crossOrigin: null,
     currentTime: 0,
     duration: NaN,
@@ -71,9 +83,10 @@ const setup = (
     played: [],
     play: async () => {
       if (options.network?.offline) {
-        for (const listener of listeners.error ?? []) listener();
+        fire("error");
         throw new Error("NotSupportedError: offline");
       }
+      if (broken) throw new Error("NotSupportedError: the source failed");
       element.paused = false;
       element.played.push(element.src);
     },
@@ -86,12 +99,23 @@ const setup = (
       (listeners[type] ??= []).push(listener);
     },
   };
+  const breakStream = () => {
+    broken = true;
+    element.paused = true;
+    fire("error");
+  };
+  const endElement = () => {
+    element.paused = true;
+    fire("ended");
+  };
   const events: string[] = [];
+  const fetches: string[] = [];
   const engine = new GaplessEngine({
     createContext: () => ctx as unknown as GaplessContext,
     ...(options.limiter ? { createLimiter: () => options.limiter! } : {}),
     createElement: () => element,
     fetchBytes: async (url) => {
+      fetches.push(url);
       if (options.network?.offline) throw new Error("Failed to fetch");
       return new TextEncoder().encode(url).buffer as ArrayBuffer;
     },
@@ -114,7 +138,7 @@ const setup = (
     wall += ms;
     for (const timer of timers.splice(0)) if (timer.at <= wall) timer.callback();
   };
-  return { engine, ctx, started, events, element, flush, runTimers, pendingDecodes, paramCalls, connections };
+  return { engine, ctx, started, events, element, breakStream, endElement, fetches, flush, runTimers, pendingDecodes, paramCalls, connections };
 };
 
 describe("GaplessEngine (PAR-PLAY-03 item 1)", () => {
@@ -235,6 +259,143 @@ describe("GaplessEngine (PAR-PLAY-03 item 1)", () => {
     console.info(SUITE, "reloaded", live);
     expect(live.map((s) => s.url)).toEqual(["b", "c"]);
     expect(live[1]!.at).toBeCloseTo(live[0]!.at - live[0]!.offset + 50, 9);
+  });
+
+  // @req PAR-PLAY-16
+  // A one-song queue started with repeat all (or repeat one) already on: the player sets the song to follow itself
+  // again once it has loaded, while its samples may still be on their way. They are fetched once, and the song joins
+  // itself with no gap.
+  it("a song set to follow itself while it is still decoding joins itself with no gap, fetched once", async () => {
+    const t = setup({ a: 30 }, { slowDecode: new Set(["a"]) });
+    t.engine.setNext({ key: 1, url: "a", durationMs: 30_000, gainDb: 0 });
+    t.engine.load({ key: 1, url: "a", durationMs: 30_000, gainDb: 0 });
+    t.engine.setNext({ key: 1, url: "a", durationMs: 30_000, gainDb: 0 });
+    await t.flush();
+    t.pendingDecodes.splice(0).forEach((resolve) => resolve());
+    await t.flush();
+    await t.flush();
+    console.info(SUITE, "self set again after its load", t.started, "fetches", t.fetches);
+    expect(t.fetches).toEqual(["a"]);
+    expect(t.started.map((s) => s.url)).toEqual(["a", "a"]);
+    expect(t.started[1]!.at).toBeCloseTo(t.started[0]!.at - t.started[0]!.offset + 30, 9);
+    t.ctx.currentTime = t.started[1]!.at;
+    t.engine.tick();
+    expect(t.events).toContain("advance 1");
+    expect(t.events).not.toContain("end");
+  });
+});
+
+// Chris 2026-12-08 (PAR-PLAY-16): one song, repeat all. The player plays the same song again by seeking it to its start
+// and playing; that has to work whether the song played from its samples or from the element. A song whose stream
+// broke (the storage stopped answering mid-song) showed "This song couldn't be played." under a Pause button, and
+// Play pressed on it asked the broken element again, so it never played again.
+describe("GaplessEngine playing the same song again (PAR-PLAY-16)", () => {
+  // @req PAR-PLAY-16
+  it("a song that ended plays again from its start, from its samples and from the element, with no error", async () => {
+    const t = setup({ a: 30, b: 30 }, { slowDecode: new Set(["b"]) });
+    console.info(SUITE, "[again] phase: from the samples");
+    t.engine.load({ key: 1, url: "a", durationMs: 30_000, gainDb: 0 });
+    await t.flush();
+    t.ctx.currentTime = 31;
+    t.engine.tick();
+    expect(t.events).toContain("end");
+    t.engine.seek(0);
+    t.engine.play();
+    const live = t.started.filter((s) => !s.stopped);
+    console.info(SUITE, "[again] samples after the replay", live);
+    expect(live.map((s) => [s.url, s.offset])).toEqual([["a", 0]]);
+    expect(live[0]!.at).toBeGreaterThan(31);
+    console.info(SUITE, "[again] phase: from the element");
+    t.engine.load({ key: 2, url: "b", durationMs: 30_000, gainDb: 0 });
+    await t.flush();
+    t.runTimers(1000);
+    expect(t.element.played).toEqual(["b"]);
+    t.element.currentTime = 30;
+    t.endElement();
+    expect(t.events.filter((event) => event === "end")).toHaveLength(2);
+    t.engine.seek(0);
+    t.engine.play();
+    await t.flush();
+    console.info(SUITE, "[again] events", t.events);
+    expect(t.element.currentTime).toBe(0);
+    expect(t.element.played).toEqual(["b", "b"]);
+    expect(t.engine.playing).toBe(true);
+    expect(t.events.some((event) => event.startsWith("error"))).toBe(false);
+  });
+
+  // @req PAR-PLAY-16
+  // @bugfix @regression-proof
+  it("a song whose stream broke shows Play, and Play loads it again where it stopped, with no new error", async () => {
+    const t = setup({ a: 163 }, { slowDecode: new Set(["a"]) });
+    t.engine.load({ key: 1, url: "a", durationMs: 163_000, gainDb: 0 });
+    await t.flush();
+    t.runTimers(1000);
+    expect(t.element.played).toEqual(["a"]);
+    console.info(SUITE, "[broken] phase: the stream breaks at 150 s");
+    t.element.currentTime = 150;
+    t.breakStream();
+    console.info(SUITE, "[broken] events after the break", t.events);
+    expect(t.events.filter((event) => event.startsWith("error"))).toHaveLength(1);
+    expect(t.events.at(-1)).toBe("playing false");
+    console.info(SUITE, "[broken] phase: Play");
+    t.engine.play();
+    await t.flush();
+    t.runTimers(1000);
+    await t.flush();
+    console.info(SUITE, "[broken] events after Play", t.events);
+    expect(t.element.played).toEqual(["a", "a"]);
+    expect(t.engine.position()).toBe(150);
+    expect(t.engine.playing).toBe(true);
+    expect(t.events.at(-1)).toBe("playing true");
+    expect(t.events.filter((event) => event.startsWith("error"))).toHaveLength(1);
+  });
+
+  // @req PAR-PLAY-16
+  // A song whose stream broke stays silent under its Play button: its samples arriving after the break do not start
+  // it behind the user's back (only Play, or the network coming back, does), and Play then plays from those samples
+  // instead of fetching the song again from the storage that just failed.
+  it("a song whose stream broke stays silent when its samples arrive, and Play plays from them", async () => {
+    const t = setup({ a: 163 }, { slowDecode: new Set(["a"]) });
+    t.engine.load({ key: 1, url: "a", durationMs: 163_000, gainDb: 0 });
+    await t.flush();
+    t.runTimers(1000);
+    t.element.currentTime = 150;
+    t.breakStream();
+    console.info(SUITE, "[late samples] phase: the samples arrive after the break");
+    t.pendingDecodes.splice(0).forEach((resolve) => resolve());
+    await t.flush();
+    await t.flush();
+    console.info(SUITE, "[late samples] started", t.started, "events", t.events);
+    expect(t.started).toEqual([]);
+    expect(t.events.at(-1)).toBe("playing false");
+    console.info(SUITE, "[late samples] phase: Play");
+    t.engine.play();
+    await t.flush();
+    console.info(SUITE, "[late samples] after Play", t.started, "fetches", t.fetches);
+    expect(t.fetches).toEqual(["a"]);
+    expect(t.started.map((s) => s.url)).toEqual(["a"]);
+    expect(t.started[0]!.offset).toBeCloseTo(150, 9);
+  });
+
+  // @req PAR-PLAY-16
+  // The song's samples could not be had (the storage dropped): the loop set to follow it fetches them itself once the
+  // storage is back, rather than reusing the failure, so Play then plays from them and the next loop joins.
+  it("a song set to follow itself after its samples could not be had fetches them again", async () => {
+    const network = { offline: true };
+    const t = setup({ a: 30 }, { network });
+    t.engine.load({ key: 1, url: "a", durationMs: 30_000, gainDb: 0 });
+    await t.flush();
+    await t.flush();
+    console.info(SUITE, "[failed samples] phase: the storage is back, the song is set to follow itself");
+    network.offline = false;
+    t.engine.setNext({ key: 1, url: "a", durationMs: 30_000, gainDb: 0 });
+    await t.flush();
+    await t.flush();
+    t.engine.load({ key: 1, url: "a", durationMs: 30_000, gainDb: 0 });
+    await t.flush();
+    console.info(SUITE, "[failed samples] fetches", t.fetches, "started", t.started);
+    expect(t.fetches).toEqual(["a", "a"]);
+    expect(t.started.map((s) => s.url)).toEqual(["a"]);
   });
 });
 

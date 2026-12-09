@@ -178,6 +178,29 @@ describe("@req REL-LOG-06[badger-desktop] the step starts on 'Do not send' and o
     expect(adapter.create).not.toHaveBeenCalled();
   });
 
+  it("'Do not send' is preselected but grey, 'Send' stays in the accent colour whichever is picked (Chris 2026-12-08)", async () => {
+    installBridges("undecided");
+    await mount(OPEN);
+    const look = () => ({
+      on: find("first-setup-row-on")?.className ?? "",
+      off: find("first-setup-row-off")?.className ?? "",
+    });
+    const tones = (label: string) => {
+      const { on, off } = look();
+      console.info(`${P}:tones ${label} on=${find("first-setup-row-on")?.dataset.tone} off=${find("first-setup-row-off")?.dataset.tone}`);
+      expect(find("first-setup-row-on")?.dataset.tone).toBe("nudge");
+      expect(find("first-setup-row-off")?.dataset.tone).toBe("quiet");
+      expect(on).toContain("text-primary");
+      expect(off).toContain("text-muted-foreground");
+      expect(off).not.toContain("primary");
+    };
+    expect(find("first-setup-option-off")?.getAttribute("aria-checked")).toBe("true");
+    tones("off picked");
+    await click("first-setup-option-on");
+    expect(find("first-setup-option-on")?.getAttribute("aria-checked")).toBe("true");
+    tones("on picked");
+  });
+
   it("copy is the same yes/no question in both options, with no 'recommended' wording", async () => {
     installBridges("undecided");
     await mount(OPEN);

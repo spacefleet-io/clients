@@ -419,7 +419,11 @@ const isGuardianGate = (reason: string): boolean => reason.startsWith("guardian-
 const openRestartGate = (reason: string): void => {
   if (restartGate) {
     if (isGuardianGate(reason) && restartGate.reason !== reason) {
-      logger.info({ event: "runtime_restart_gate_taken_over", from: restartGate.reason, to: reason }, "guardian reports " + reason.slice("guardian-".length));
+      // A launch spawn failing over to the restart loop is a fault (REL-LOG-06 reports it); other takeovers are not.
+      const fields = { event: "runtime_restart_gate_taken_over", from: restartGate.reason, to: reason };
+      const line = "guardian reports " + reason.slice("guardian-".length);
+      if (reason === "guardian-restarting") logger.warn(fields, line);
+      else logger.info(fields, line);
       restartGate.reason = reason;
     }
     return;
@@ -430,7 +434,11 @@ const openRestartGate = (reason: string): void => {
   });
   const gate: RestartGate = { promise, resolve, reason, openedAt: Date.now() };
   restartGate = gate;
-  logger.warn({ event: "runtime_restart_gate_opened", reason }, "library calls will wait for the runtime to come back");
+  // The runtime spawning at launch is normal startup: info, so it is not a warning reported on every launch
+  // (REL-LOG-06). A restart or a failed call is a fault and warns.
+  const fields = { event: "runtime_restart_gate_opened", reason };
+  if (reason === "guardian-starting") logger.info(fields, "library calls will wait for the runtime to start");
+  else logger.warn(fields, "library calls will wait for the runtime to come back");
   if (reason.startsWith("call-failed")) void probeWhileGated(gate);
 };
 

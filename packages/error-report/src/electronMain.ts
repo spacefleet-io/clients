@@ -1,5 +1,6 @@
-import { init, IPCMode, makeElectronTransport } from "@sentry/electron/main";
-import { scrubErrorEvent } from "./scrub";
+import { captureException, captureMessage, init, IPCMode, makeElectronTransport } from "@sentry/electron/main";
+import { createLogReportSink, setLogReportSink } from "./logReports";
+import { prepareReport } from "./reportDetails";
 import { createErrorReporting, type ErrorReporting } from "./controller";
 import { createReporterOptions, keepIntegrations, resolveDsn, type ReporterConfig } from "./options";
 
@@ -62,6 +63,8 @@ export function createElectronMainReporting(config: ReporterConfig): ErrorReport
         return;
       }
       active = true;
+      // REL-LOG-06: main's warning and error lines are reported while reporting is on (a fresh per-run cap each time).
+      setLogReportSink(createLogReportSink({ captureMessage, captureException }));
       if (initialised) {
         console.info("[error-report] reporting resumed");
         return;
@@ -69,7 +72,7 @@ export function createElectronMainReporting(config: ReporterConfig): ErrorReport
       const options = createReporterOptions({ ...config, dsn });
       init({
         ...options,
-        beforeSend: (event) => (active ? scrubErrorEvent(event) : null),
+        beforeSend: (event) => (active ? prepareReport(event) : null),
         transport: (transportOptions): Transport => {
           const inner = makeElectronTransport(transportOptions);
           return {
@@ -90,6 +93,7 @@ export function createElectronMainReporting(config: ReporterConfig): ErrorReport
     },
     stop() {
       active = false;
+      setLogReportSink(undefined);
       console.info("[error-report] reporting stopped");
     },
   });

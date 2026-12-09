@@ -14,9 +14,10 @@
  * newer version asks again).
  * A mandatory update has its blocking screen instead (never Later/Ignore), and a screen the app marks `blocked` (its
  * own update-required prompt) owns the window. With automatic updates off the modal never opens.
- * The question waits while something plays (`<html data-app-playback>`), and while the app is busy with work a
- * restart would cut (`<html data-app-busy>`) unless the user has been away from the keyboard and mouse for
- * `UPDATE_PROMPT_IDLE_MS`; it then says that restarting interrupts that work.
+ * The question waits while something plays (`<html data-app-playback>`). In an app whose busy work a restart would
+ * interrupt (Parrot's imports and exports), it also waits while the app is busy (`<html data-app-busy>`) unless the user
+ * has been away from the keyboard and mouse for `UPDATE_PROMPT_IDLE_MS`, and it then says that restarting interrupts
+ * that work. An app whose busy work picks up again after a restart (`busyWorkResumes`, Badger's transcodes) asks at once.
  */
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Clock, Copy, Download, Loader2, RotateCw } from "lucide-react";
@@ -129,21 +130,24 @@ export type DesktopUpdatePromptProps = {
   appName: string;
   /** Another prompt owns the screen (the app's own update-required one). */
   blocked?: boolean;
+  /** The work the app marks busy picks up again after a restart (Badger's transcodes): it neither holds the question nor gets the interrupt note. */
+  busyWorkResumes?: boolean;
 };
 
-export function DesktopUpdatePrompt({ controls, language, appName, blocked = false }: DesktopUpdatePromptProps) {
+export function DesktopUpdatePrompt({ controls, language, appName, blocked = false, busyWorkResumes = false }: DesktopUpdatePromptProps) {
   const { state, download, install, remindLater, ignoreVersion } = controls;
   // Close on a result view (failed, pending), or on a ready update without a version (Later/Ignore need one).
   const [closed, setClosed] = useState<{ version: string | null; phase: string } | null>(null);
   const [, setTick] = useState(0);
   const activity = useActivity();
+  const busy = activity.busy && !busyWorkResumes;
   // Install (or, without it, Later / Close) takes the focus on open — never Ignore, which Enter must not hit by accident.
   const focusRef = useRef<HTMLButtonElement>(null);
   const view = updatePromptView(state);
   const asking = view !== null && isAsking(view);
   const heldByUser = asking && isHeldByUser(state);
   const idle = activity.idleFor() >= UPDATE_PROMPT_IDLE_MS;
-  const heldByActivity = asking && (activity.playing || (activity.busy && !idle));
+  const heldByActivity = asking && (activity.playing || (busy && !idle));
 
   // Re-evaluate when "Remind me later" runs out, and while a busy app waits for the user to go idle.
   const remindUntil = heldByUser && state.remindLater?.version === state.version ? state.remindLater.until : null;
@@ -152,7 +156,7 @@ export function DesktopUpdatePrompt({ controls, language, appName, blocked = fal
     const timer = setTimeout(() => setTick((n) => n + 1), Math.max(0, remindUntil - Date.now()) + 50);
     return () => clearTimeout(timer);
   }, [remindUntil]);
-  const waitingForIdle = asking && !heldByUser && !activity.playing && activity.busy && !idle;
+  const waitingForIdle = asking && !heldByUser && !activity.playing && busy && !idle;
   useEffect(() => {
     if (!waitingForIdle) return;
     const timer = setInterval(() => setTick((n) => n + 1), 30_000);
@@ -193,7 +197,7 @@ export function DesktopUpdatePrompt({ controls, language, appName, blocked = fal
   const showCommand = (view === "manual" || view === "flatpak" || view === "failed") && state.manualCommand;
   const title: UpdateSectionStringKey = view === "failed" ? "systemFailedTitle" : view === "ready" ? "readyTitle" : "systemPromptTitle";
   // Restarting (self) or installing (system, which relaunches the app) would cut the work the app marked busy.
-  const showBusyNote = (view === "ready" || view === "ask") && activity.busy;
+  const showBusyNote = (view === "ready" || view === "ask") && busy;
   const hasInstall = view === "ask" || view === "ready";
 
   return (

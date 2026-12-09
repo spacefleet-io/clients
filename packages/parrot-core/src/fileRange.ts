@@ -97,7 +97,7 @@ export const cachedChunkLoader = (input: {
     const promise = (async () => {
       const plain = await input.open(chunk);
       if (plain.length !== chunk.plainSize) {
-        throw new Error(`chunk ${chunk.objectKey} decrypted to ${plain.length} bytes, expected ${chunk.plainSize}`);
+        throw new Error(`chunk ${JSON.stringify(chunk.objectKey)} decrypted to ${plain.length} bytes, expected ${chunk.plainSize}`);
       }
       input.log?.(`[parrot-chunks] ${chunk.objectKey} ${plain.length} bytes in ${Date.now() - started} ms`);
       remember(chunk.objectKey, plain);

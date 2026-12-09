@@ -64,6 +64,8 @@ class PlaybackHttpServer(
   private val chunkFetcher: ChunkFetcher,
   /** Non-null: a cast server on the phone's Wi-Fi address behind a one-time token. Null: the loopback player proxy. */
   private val lan: LanBinding? = null,
+  /** PLAY-END-01: each object the player asked for and did not get (refusals the viewer sees excluded), for JS to log. */
+  private val onObjectFailed: ((ObjectFailure) -> Unit)? = null,
 ) {
   private var server: ServerSocket? = null
   private var port: Int = 0
@@ -432,6 +434,7 @@ class PlaybackHttpServer(
       }
     } catch (e: Throwable) {
       Log.e(TAG, "object.fetch.error connId=$connId key=$key", e)
+      ObjectFailure.of(e)?.let { onObjectFailed?.invoke(it) }
       writeStatusLineAndClose(output, 502, "text/plain", ByteArray(0))
       return
     }

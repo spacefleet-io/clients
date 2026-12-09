@@ -328,6 +328,40 @@ describe("track prefs sync through the library (PLAY-TRACK-04)", () => {
       await db.close();
     }
   });
+
+  // @req PLAY-TRACK-04[badger-mobile,badger-tv]
+  // @req PLAY-SUBGET-19[badger-mobile]
+  it("French audio and a fetched French subtitle picked on desktop arrive on the phone and start there, not the file's French", async () => {
+    // Exactly what desktop's OSC picks write (trackPrefsPatchForPick): audio "fr", then the fetched French srt.
+    const desktop = serializeTrackPrefs(
+      mergeTrackPrefs(
+        mergeTrackPrefs(null, { audioLanguage: "fr" }, "2026-12-08T20:00:00.000Z"),
+        { subtitle: { language: "fr", format: "srt", userAdded: true } },
+        "2026-12-08T20:00:01.000Z",
+      ),
+    );
+    setServer({
+      version: 12,
+      snapshotVersion: 10,
+      ops: [{ opId: "op-12", version: 12, op: settingOp("op-12", trackPrefsKey("show-1"), desktop) }],
+    });
+    seedSplitCache({ version: 10 });
+    const db = await openLocal();
+    try {
+      expect(await db.syncFromRemoteIfNewer(fx.meta ?? undefined)).toBe(true);
+      await settle(db);
+      const prefs = await db.getTrackPrefs("show-1");
+      log("desktop record on the phone", prefs);
+      expect(prefs?.subtitle, "the fetched mark survives the sync").toMatchObject({ language: "fr", userAdded: true });
+      const fetched: SubtitleTrack = { ...sub("s-fr-fetched", "fre"), source: "fetched:201" };
+      const plan = planStartTracks(prefs, audioTracks, [sub("s-en", "eng"), sub("s-fr", "fre"), fetched]);
+      log("phone start plan from the desktop record", plan);
+      expect(plan).toEqual({ audioIdx: 1, subtitle: { mode: "track", idx: 2 } });
+      expect(queuedTrackOps(), "applying the record never writes").toEqual([]);
+    } finally {
+      await db.close();
+    }
+  });
 });
 
 describe("the Settings default audio language is the fallback of the start plan (PLAY-TRACK-01, PLAY-TRACK-04)", () => {
@@ -356,11 +390,50 @@ describe("the Settings default audio language is the fallback of the start plan 
   });
 
   // @req PLAY-TRACK-01[badger-mobile,badger-tv]
-  it("Original (no preference) or a language the file lacks forces nothing", () => {
+  it("Original with the original language unknown, or a language the file lacks, forces nothing", () => {
     expect(planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null })).toEqual({ audioIdx: null, subtitle: { mode: "default" } });
     const plan = planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: "ja" });
     log("plan default ja (file lacks it)", plan);
     expect(plan).toEqual({ audioIdx: null, subtitle: { mode: "default" } });
+  });
+
+  // Nadège's Brooklyn 99 report (2026-12-08): "Original" played the file's default dub. Here English is mpv's default
+  // and the title is French-original, so French can only come from the original language.
+  // @req PLAY-TRACK-01[badger-mobile,badger-tv]
+  it("Original starts in the title's original language when the file has it", () => {
+    const plan = planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "fr" });
+    log("plan Original, original fr", plan);
+    expect(plan).toEqual({ audioIdx: 1, subtitle: { mode: "default" } });
+  });
+
+  // @req PLAY-TRACK-01[badger-mobile,badger-tv]
+  it("Original with the original language absent from the file forces nothing", () => {
+    const plan = planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "ja" });
+    log("plan Original, original ja (file lacks it)", plan);
+    expect(plan).toEqual({ audioIdx: null, subtitle: { mode: "default" } });
+  });
+
+  // @req PLAY-TRACK-04[badger-mobile,badger-tv]
+  it("the title's remembered audio beats Original", () => {
+    const english = mergeTrackPrefs(null, { audioLanguage: "en" }, NOW);
+    const plan = planStartTracks(english, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "fr" });
+    log("plan remembered en, Original fr", plan);
+    expect(plan.audioIdx).toBe(0);
+  });
+
+  // @req PLAY-TRACK-01[badger-mobile,badger-tv]
+  it("the player is switched to the original-language audio at start under Original", async () => {
+    const original = fakePlayer();
+    await applyStartTracks({
+      plan: planStartTracks(null, audioTracks, subtitleTracks, { audioLanguage: null, originalLanguage: "fr" }),
+      audioTracks,
+      subtitleTracks,
+      playUrl: PLAY_URL,
+      directRender: false,
+      player: original.player,
+    });
+    log("player calls (Original fr)", original.calls);
+    expect(original.calls).toEqual([{ call: "setAudioTrack", args: [2] }]);
   });
 
   // @req PLAY-TRACK-04[badger-mobile,badger-tv]
@@ -493,6 +566,21 @@ describe("the player's picker callbacks remember picks per media (PLAY-TRACK-04)
       { mediaId: "movie-1", patch: { subtitle: { language: "fr", format: "vtt" } } },
       { mediaId: "movie-1", patch: { subtitle: "off" } },
     ]);
+  });
+
+  // @bugfix fetched-sub-on (Chris 2026-12-08, Nadège's Brooklyn 99 report): a fetched French was remembered as plain
+  // "French", so the next play started the file's own French. @regression-proof
+  // @req PLAY-SUBGET-19[badger-mobile,badger-tv] @req PLAY-TRACK-04[badger-mobile,badger-tv]
+  it("a fetched French pick is remembered as the user's own and the replay starts it, not the file's French", async () => {
+    const { save, saved } = fakeSaver();
+    const fetched: SubtitleTrack = { ...sub("s-fr-hi", "fre"), source: "fetched:201" };
+    const tracks = [sub("s-en", "eng"), sub("s-fr", "fre"), fetched];
+    await rememberSubtitlePick(save, "show-1", fetched);
+    log("saved fetched pick", saved);
+    expect(saved).toEqual([{ mediaId: "show-1", patch: { subtitle: { language: "fr", format: "vtt", userAdded: true } } }]);
+    const plan = planStartTracks(mergeTrackPrefs(null, saved[0]!.patch, NOW), audioTracks, tracks);
+    log("fetched replay plan", plan);
+    expect(plan.subtitle).toEqual({ mode: "track", idx: 2 });
   });
 
   // @req PLAY-TRACK-04[badger-mobile,badger-tv]

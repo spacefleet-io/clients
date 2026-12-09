@@ -48,8 +48,11 @@ import {
   parrotArtistEditValues,
   parrotTrackEditValues,
   planParrotDelete,
-  planParrotLastSession,
+  planParrotHome,
   readParrotLastSession,
+  readParrotListeningHistory,
+  type ListeningHistory,
+  type ParrotHome,
   type SavedQueue,
   saveParrotEdit,
   type ParrotEditCover,
@@ -643,20 +646,28 @@ const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unkno
 export const readLastSession = async (scope: ViewingScope): Promise<SavedQueue | null> => (db ? readParrotLastSession(libraryQuery, scope) : null);
 
 /**
- * Publishes this phone's session as the profile's last one, in the save queue; nothing when no library is open or it
- * already holds this session or a later one (another device's newer pause wins). Resolves to the version, or null.
+ * PAR-HOME-02: the profile's plays from every device, as the open library holds them; null with no library open or
+ * none saved yet. Home shows them merged with the phone's own.
  */
-export const saveLastSession = (scope: ViewingScope, saved: SavedQueue): Promise<number | null> =>
+export const readListeningHistory = async (scope: ViewingScope): Promise<ListeningHistory | null> => (db ? readParrotListeningHistory(libraryQuery, scope) : null);
+
+/**
+ * Publishes this phone's Home (its session and its plays) to the profile's in the library, in one save in the save
+ * queue; nothing when no library is open or it already holds them (another device's newer pause wins, plays merge).
+ * Resolves to the version, or null.
+ */
+export const saveHome = (scope: ViewingScope, home: ParrotHome): Promise<number | null> =>
   saver.serial(async () => {
     if (!db) return null;
-    const plan = () => planParrotLastSession(libraryQuery, scope, saved, { now: Date.now(), newId: () => crypto.randomUUID() });
-    const op = await plan();
-    if (!op) return null;
-    log("parrot.library.last_session.save", { songs: saved.songs.length, position: saved.position, positionMs: Math.round(saved.positionMs), savedAt: saved.savedAt });
-    return saver.publish("last session", [op], async () => {
-      const again = await plan();
-      return again ? [again] : [];
+    const plan = () => planParrotHome(libraryQuery, scope, home, { now: Date.now(), newId: () => crypto.randomUUID() });
+    const ops = await plan();
+    if (!ops.length) return null;
+    log("parrot.library.home.save", {
+      session: home.session ? { songs: home.session.songs.length, position: home.session.position, positionMs: Math.round(home.session.positionMs), savedAt: home.session.savedAt } : null,
+      historyAlbums: home.history?.albums.length ?? null,
+      ops: ops.length,
     });
+    return saver.publish("home", ops, plan);
   });
 
 const openLibraryMoves = parrotProfileLibraryMoves({
