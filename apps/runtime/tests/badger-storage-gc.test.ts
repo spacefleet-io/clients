@@ -1,5 +1,3 @@
-import { serializeTitleVariants } from "@space/shared/titleLanguage";
-import { serializeTitleEdit, serializeTitleSets } from "@space/shared/titleSets";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BadgerModule } from "../src/modules/badger";
 import type { RuntimeCommandRequest } from "../src/types";
@@ -249,8 +247,6 @@ const mockSnapshot = (
       seasonPosterPaths?: (string | null)[];
       episodeStillPaths?: (string | null)[];
     };
-    /** The library's synced settings, as the snapshot carries them (title sets and edits hold pictures). */
-    settings?: Record<string, { value: string; updatedAt: string }>;
   }
 ) => {
   vi.spyOn(module.libraryDbService, "getSnapshot").mockReturnValue({
@@ -362,7 +358,6 @@ const mockSnapshot = (
         })),
       },
     ],
-    settings: opts.settings,
   } as any);
 };
 
@@ -636,64 +631,6 @@ describe("badger storage gc", () => {
       });
       throw err;
     }
-    module.shutdown();
-  });
-
-  it("@req LIB-LANG-03 @bugfix @regression-proof keeps artwork that only a title set, a user edit or an old title note points at, and still deletes real orphans", async () => {
-    const label = "keeps-title-set-artwork";
-    const art = (name: string) => `shards/pool-a/assets/${name}`;
-    const live = art("row-poster.jpg");
-    const setsOnly = [art("sets-fr-poster.jpg"), art("sets-fr-backdrop.jpg"), art("sets-en-poster.jpg")];
-    const editOnly = [art("edit-poster.jpg"), art("edit-backdrop.jpg")];
-    const noteOnly = [art("note-original-poster.jpg"), art("note-original-backdrop.jpg")];
-    const orphan = art("orphan-poster.jpg");
-    const ref = (key: string) => `asset:image/jpeg::${key}`;
-    const vaultKeys = [live, ...setsOnly, ...editOnly, ...noteOnly, orphan];
-    console.info(`[${SUITE}:${label}] vault=${vaultKeys.length}: 1 row poster, ${setsOnly.length} sets, ${editOnly.length} edit, ${noteOnly.length} note, 1 orphan; expects only ${orphan} deleted`);
-    const fetchStub = buildFetchStub({ vaultKeys, deleteResponse: { deleted: 1, reclaimedBytes: 1024 } });
-    vi.stubGlobal("fetch", fetchStub);
-    const module = new BadgerModule();
-    await openQueue(module);
-    const updatedAt = new Date().toISOString();
-    mockSnapshot(module, {
-      artwork: { posterPath: ref(live) },
-      settings: {
-        "title_language_v2": { value: "original", updatedAt },
-        "title_sets_v2:media-1": {
-          value: serializeTitleSets({
-            sets: {
-              fr: { title: "La Chute du faucon noir", posterPath: ref(setsOnly[0]), backdropPath: ref(setsOnly[1]) },
-              en: { title: "Black Hawk Down", posterPath: ref(setsOnly[2]), backdropPath: "/catalogOnly.jpg" },
-            },
-            fetchedAt: updatedAt,
-          }),
-          updatedAt,
-        },
-        "title_edit_v2:media-1": {
-          value: serializeTitleEdit({ title: "Mine", posterPath: ref(editOnly[0]), backdropPath: ref(editOnly[1]), updatedAt }),
-          updatedAt,
-        },
-        "title_variants_v1:media-1": {
-          value: serializeTitleVariants({
-            rowLanguage: "fr",
-            rowTitle: "Test Movie",
-            original: { language: "en", title: "Black Hawk Down", posterPath: ref(noteOnly[0]), backdropPath: ref(noteOnly[1]) },
-            fetchedAt: updatedAt,
-          }),
-          updatedAt,
-        },
-        // A cleared record (`""`) counts nothing and must not throw.
-        "title_edit_v2:media-2": { value: "", updatedAt },
-      },
-    });
-
-    const response = await runGc(module, false);
-    const deleteCalls = fetchStub.mock.calls.filter(([url]: [string, ...unknown[]]) => String(url).includes("/storage/delete"));
-    const deletedKeys: string[] = deleteCalls.flatMap((call) => JSON.parse(String((call[1] as RequestInit | undefined)?.body)).keys ?? []);
-    console.info(`[${SUITE}:${label}] response ok=${response.ok} result=${JSON.stringify(response.result)} deletedKeys=${JSON.stringify(deletedKeys)}`);
-    expect(response.ok).toBe(true);
-    expect(deletedKeys).toEqual([orphan]);
-    expect(response.result).toMatchObject({ orphanedKeys: 1, deletedKeys: 1, failedKeys: 0 });
     module.shutdown();
   });
 

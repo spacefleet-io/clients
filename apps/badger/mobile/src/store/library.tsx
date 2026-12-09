@@ -14,13 +14,11 @@ import type { SearchEpisode } from "../lib/phoneSearch";
 import { onViewingScopeChange } from "../lib/profiles/activeViewingScope";
 import { attachProfileSettingsLibrary } from "../lib/profileSettings";
 import { setMobileTextsLibrary } from "../lib/metadata/keptTexts";
-import { pickTitleArt } from "@space/shared/titleSets";
-import { accountLanguageOf } from "@space/shared/accountLanguage";
-import { startLibraryTitleSets } from "../lib/libraryTitleSets";
-import type { TitleSetsRunner } from "../lib/titleSetsRunner";
-import { EMPTY_TITLE_SETTINGS, type LibraryTitleSettings } from "../lib/titleSettings";
-import { attachAccountTitleLanguage, useAccountTitleLanguage } from "../lib/accountTitleLanguage";
-import { profileStore, type ProfileLibraryMoves } from "../lib/profiles/profileStore";
+import { useAppSettings } from "../lib/appSettings";
+import { shownTitleArt, type TitleVariants } from "@space/shared/titleLanguage";
+import { startLibraryTitleVariants } from "../lib/libraryTitleVariants";
+import type { TitleVariantsRunner } from "../lib/titleVariants";
+import { profileStore, useProfiles, type ProfileLibraryMoves } from "../lib/profiles/profileStore";
 import {
   clearLibraryKey,
   getStoredLibraryKey,
@@ -352,23 +350,12 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   const [db, setDb] = useState<LibraryDb | null>(null);
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistRow[]>([]);
-  // ACCT-PROF-03, LIB-LANG-03: every film's title sets and the user's edit (synced library settings), re-read with the
-  // lists. The media rows are never rewritten for language: the display is picked from these at draw time.
-  const [titleSettings, setTitleSettings] = useState<LibraryTitleSettings>(EMPTY_TITLE_SETTINGS);
-  const titleSetsRunnerRef = useRef<TitleSetsRunner | null>(null);
+  // ACCT-PROF-03: every title's variant row (`title_variants_v1:<media id>`), re-read with the lists.
+  const [titleVariants, setTitleVariants] = useState<ReadonlyMap<string, TitleVariants>>(() => new Map());
+  const titleVariantsRunnerRef = useRef<TitleVariantsRunner | null>(null);
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(false);
   const { t, i18n } = useTranslation();
-  // The language titles are picked in is the ACCOUNT's (the signed-in user's `uiLanguage`, kept in step with the
-  // server), never this device's screen language: the phone and the Apple TV must agree. The screen language only
-  // stands in while the account has none.
-  const accountLanguageSource = accountLanguageOf(user) ? "account" : "app";
-  const accountLanguage = accountLanguageOf(user) ?? i18n.language;
-  const accountLanguageRef = useRef(accountLanguage);
-  accountLanguageRef.current = accountLanguage;
-  // The account-wide "How should titles appear?" option; "app" until it is read.
-  const accountOption = useAccountTitleLanguage();
-  const titleLanguage = accountOption ?? "app";
   const [error, setError] = useState<LibraryMessage | null>(null);
   const [loadStatus, setLoadStatus] = useState<StoredLoadStatus>({ kind: "ready" });
   const [contractIssue, setContractIssue] = useState<string | null>(null);
@@ -436,15 +423,15 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       try {
         do {
           state.again = false;
-          const [nextMedia, nextPlaylists, nextTitles] = await Promise.all([
+          const [nextMedia, nextPlaylists, nextVariants] = await Promise.all([
             source.listMedia(),
             source.listPlaylists(),
-            source.readTitleSettings(),
+            source.readTitleVariants(),
           ]);
           if (activeDbRef.current !== source) return;
           setMedia(nextMedia);
           setPlaylists(nextPlaylists);
-          setTitleSettings(nextTitles);
+          setTitleVariants(nextVariants);
           console.warn(
             "library.data.refreshed",
             JSON.stringify({ mediaCount: nextMedia.length, playlistCount: nextPlaylists.length })
@@ -686,52 +673,46 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
           // load's own sync result refreshed them, behind generation/active-db
           // guards, so a first-login sync that finished while the guard was
           // false left Home on "No media yet" until a manual pull-to-refresh.
-          // ACCT-PROF-03: titles, posters and backdrops are picked at draw time from the synced title sets; this pass
-          // only fills the sets in, in the background, on open, when the account option or account language changes
-          // and when tickets arrive. Never on a sync. No media row is written for language.
-          const titleSetsRunner = startLibraryTitleSets({
+          // ACCT-PROF-03: titles, posters and backdrops follow the profiles' title-language choices; the pass runs in
+          // the background on open, after each sync, when a choice or the account language changes, and when tickets
+          // arrive. The old titles stay shown until it replaces them.
+          const titleVariantsRunner = startLibraryTitleVariants({
             db: nextDb,
             token,
             keyBase64: key,
-            accountLanguage: () => accountLanguageRef.current,
+            onRowArtChanged: () => artworkCopy.migrate(),
             onChanged: () => void refreshListsFrom(nextDb),
           });
-          titleSetsRunnerRef.current = titleSetsRunner;
+          titleVariantsRunnerRef.current = titleVariantsRunner;
           const unsubscribeData = nextDb.onDataChanged(() => {
             void refreshListsFrom(nextDb);
             artworkCopy.migrate();
+            titleVariantsRunner.request("sync");
           });
           // LIB-SYNC-13: the tab bar's sign follows what this db's syncs do (found newer, each page, a snapshot).
           const unsubscribeProgress = nextDb.onSyncProgress(syncTracker.progress);
           // The active profile's playback settings and language live in this library (ACCT-SQUAD-03).
           const detachProfileSettings = attachProfileSettingsLibrary(nextDb);
-          // The account-wide title option (`title_language_v2`) lives in this library too.
-          const detachTitleLanguage = attachAccountTitleLanguage({
-            db: nextDb,
-            profiles: () => profileStore.getSnapshot().profiles,
-            subscribeProfiles: profileStore.subscribe,
-          });
           datasetUnsubscribeRef.current = () => {
             unsubscribeStatus();
             unsubscribeData();
             unsubscribeProgress();
             artworkCopy.stop();
-            titleSetsRunner.stop();
-            if (titleSetsRunnerRef.current === titleSetsRunner) titleSetsRunnerRef.current = null;
-            detachTitleLanguage();
+            titleVariantsRunner.stop();
+            if (titleVariantsRunnerRef.current === titleVariantsRunner) titleVariantsRunnerRef.current = null;
             detachProfileSettings();
           };
           setDb(nextDb);
           activeDbRef.current = nextDb;
           openedDb = null;
-          const [nextMedia, nextPlaylists, nextTitles] = await Promise.all([
+          const [nextMedia, nextPlaylists, nextVariants] = await Promise.all([
             nextDb.listMedia(),
             nextDb.listPlaylists(),
-            nextDb.readTitleSettings(),
+            nextDb.readTitleVariants(),
           ]);
           setMedia(nextMedia);
           setPlaylists(nextPlaylists);
-          setTitleSettings(nextTitles);
+          setTitleVariants(nextVariants);
           const dbMediaCount = await nextDb.countMediaItems();
           const mediaIds = nextMedia.map((item) => item.id);
           const uniqueMediaIds = new Set(mediaIds);
@@ -751,7 +732,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
           // `loadStatus.kind === "ready"` for "is the home rendered".
           setLoadStatus({ kind: "ready" });
           artworkCopy.migrate();
-          titleSetsRunner.request("open");
+          titleVariantsRunner.request("open");
         };
 
         try {
@@ -988,24 +969,18 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
               setDatasetStatus(next);
             });
             const detachFallbackSettings = attachProfileSettingsLibrary(fallbackDb);
-            const detachFallbackTitleLanguage = attachAccountTitleLanguage({
-              db: fallbackDb,
-              profiles: () => profileStore.getSnapshot().profiles,
-              subscribeProfiles: profileStore.subscribe,
-            });
             datasetUnsubscribeRef.current = () => {
               unsubscribeFallbackStatus();
               detachFallbackSettings();
-              detachFallbackTitleLanguage();
             };
-            const [nextMedia, nextPlaylists, nextTitles] = await Promise.all([
+            const [nextMedia, nextPlaylists, nextVariants] = await Promise.all([
               fallbackDb.listMedia(),
               fallbackDb.listPlaylists(),
-              fallbackDb.readTitleSettings(),
+              fallbackDb.readTitleVariants(),
             ]);
             setMedia(nextMedia);
             setPlaylists(nextPlaylists);
-            setTitleSettings(nextTitles);
+            setTitleVariants(nextVariants);
             const offlineDetail = formatLibraryError(err);
             const reason = inferOfflineReason(err);
             setError(null);
@@ -1156,12 +1131,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
 
   const syncLists = useCallback(async () => {
     if (!db) return;
-    const [nextMedia, nextPlaylists, nextTitles] = await Promise.all([
-      db.listMedia(),
-      db.listPlaylists(),
-      db.readTitleSettings(),
-    ]);
-    setTitleSettings(nextTitles);
+    const [nextMedia, nextPlaylists] = await Promise.all([db.listMedia(), db.listPlaylists()]);
     setMedia(nextMedia);
     setPlaylists(nextPlaylists);
     const dbMediaCount = await db.countMediaItems();
@@ -1540,37 +1510,23 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   offlineRef.current = loadStatus.kind === "offline";
   recoverRef.current = () => refreshFrom("stream");
 
-  // ACCT-PROF-03, LIB-LANG-03: every screen shows the title, poster and backdrop picked from the film's sets and the
-  // user's edit, by the account option and the account language.
+  // ACCT-PROF-03: every screen shows the active profile's choice of title, poster and backdrop, from the title's
+  // variant row; the library row keeps the account language's set.
+  const [{ titleLanguage }] = useAppSettings();
   const getMediaDetails = useCallback(
     async (mediaId: string, options?: { chunks?: boolean }) => {
       if (!db) return null;
       const details = await db.getMediaDetails(mediaId, options);
-      if (!details) return null;
-      return pickTitleArt(details, {
-        sets: titleSettings.sets.get(mediaId) ?? null,
-        edit: titleSettings.edits.get(mediaId) ?? null,
-        titleLanguage,
-        accountLanguage,
-      });
+      return details ? shownTitleArt(details, titleVariants.get(mediaId) ?? null, titleLanguage) : null;
     },
-    [db, titleSettings, titleLanguage, accountLanguage]
+    [db, titleVariants, titleLanguage]
   );
-  // A new option or account language: the pass fetches the sets it now needs (never blocking the screens). The
-  // first known value is the one "open" already runs with.
-  const lastChoiceRef = useRef<string | null>(null);
+  // A new choice or account language: the pass fetches what the profiles now need (never blocking the screens).
+  const accountLanguage = i18n.language;
+  const { profiles } = useProfiles();
   useEffect(() => {
-    if (accountOption === null) return;
-    const choice = `${accountOption}:${accountLanguage}`;
-    const previous = lastChoiceRef.current;
-    lastChoiceRef.current = choice;
-    console.info(
-      "library.titleSets.account_language",
-      JSON.stringify({ source: accountLanguageSource, language: accountLanguage, titleLanguage: accountOption })
-    );
-    if (previous === null || previous === choice) return;
-    titleSetsRunnerRef.current?.request("choice");
-  }, [accountOption, accountLanguage, accountLanguageSource]);
+    titleVariantsRunnerRef.current?.request("choice");
+  }, [titleLanguage, accountLanguage, profiles]);
 
   const getPlaybackChunks = useCallback(
     async (formatIds: string[], audioTrackIds: string[]): Promise<PlaybackChunks> => {
@@ -1889,16 +1845,8 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   }, [db, awaitDatasetReady]);
 
   const shownMedia = useMemo(
-    () =>
-      media.map((item) =>
-        pickTitleArt(item, {
-          sets: titleSettings.sets.get(item.id) ?? null,
-          edit: titleSettings.edits.get(item.id) ?? null,
-          titleLanguage,
-          accountLanguage,
-        })
-      ),
-    [media, titleSettings, titleLanguage, accountLanguage],
+    () => media.map((item) => shownTitleArt(item, titleVariants.get(item.id) ?? null, titleLanguage)),
+    [media, titleVariants, titleLanguage],
   );
   const dataValue = useMemo<LibraryDataValue>(
     () => ({ media: shownMedia, playlists }),

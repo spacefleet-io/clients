@@ -218,9 +218,8 @@ export function useWindowFileDrop({
   const dropPayload = useCallback(
     (dt: DataTransfer | null) => {
       const { importable, images, refused } = sortDrop(dt, latest.current.isImportableFile, latest.current.getPathForFile);
-      // Info, not a warning: a drop is ordinary use, and every renderer warning becomes its own error report (REL-LOG-06).
-      // Parrot's main log keeps this line by its exact shape (`rendererConsole.ts`), Badger's report trail keeps info.
-      console.info(`[window-drop] ${importable.length} importable, ${images.length} image(s) left out, ${refused.length} refused`);
+      // A warning, not info: the desktop apps forward only renderer warnings and errors to the main log (UX-ADD-01).
+      console.warn(`[window-drop] ${importable.length} importable, ${images.length} image(s) left out, ${refused.length} refused`);
       if (refused.length > 0) latest.current.onRefused?.(refused.map((key) => key.split(/[\\/]/).pop() ?? key));
       if (importable.length === 0) {
         dragCounter.current = 0;
@@ -234,17 +233,15 @@ export function useWindowFileDrop({
   );
 
   useEffect(() => {
-    // Says once per drag why a drag from outside is not taken: Parrot's main log keeps the line (UX-ADD-01, MPV-GPU-04),
-    // the only trace Chris's Wayland session leaves of a drop that "doesn't work". It is info: standing aside is the
-    // designed behaviour, not a fault, and every renderer warning becomes its own error report (REL-LOG-06). A drag
-    // from the file manager comes in from outside and never gets a dragend or a mousemove here, so the next drag starts
-    // when the last one left the window or dropped. The line names the reason and the drag's types, never a file or a
-    // path.
+    // Says once per drag why a drag from outside is not taken: the renderer's warnings reach the main log, the only
+    // trace Chris's Wayland session leaves of a drop that "doesn't work" (UX-ADD-01, MPV-GPU-04). A drag from the file
+    // manager comes in from outside and never gets a dragend or a mousemove here, so the next drag starts when the last
+    // one left the window or dropped. The line names the reason and the drag's types, never a file or a path.
     let warned = false;
     const warnOnce = (reason: string, e: DragEvent) => {
       if (warned) return;
       warned = true;
-      console.info(`[window-drop] file drag not taken: ${reason}; types ${JSON.stringify(Array.from(e.dataTransfer?.types ?? []))}`);
+      console.warn(`[window-drop] file drag not taken: ${reason}; types ${JSON.stringify(Array.from(e.dataTransfer?.types ?? []))}`);
     };
     const dragOver = () => {
       warned = false;
@@ -296,7 +293,7 @@ export function useWindowFileDrop({
       const edge = Math.round(Math.min(was.x, was.y, window.innerWidth - was.x, window.innerHeight - was.y));
       const facts = `${after} ms after it left, ${moved} px from its last position (${Math.round(was.x)},${Math.round(was.y)}), that ${edge} px from the edge, buttons ${e.buttons}, over the window ${was.at - was.since} ms; types ${JSON.stringify(was.types)}`;
       if (e.buttons === 0 && after <= DROP_LOST_WITHIN_MS && moved <= DROP_LOST_NEAR_PX && edge >= DROP_LOST_EDGE_PX) {
-        // A warning: a drop the compositor lost is a fault the user sees (a toast in Parrot), so it is reported (REL-LOG-06).
+        // A warning: the desktop apps forward only renderer warnings and errors to the main log (UX-ADD-01).
         console.warn(`[window-drop] drop lost: the drag ended over the window without a drop (the compositor cancelled it); ${facts}`);
         latest.current.onDropLost?.();
         return;

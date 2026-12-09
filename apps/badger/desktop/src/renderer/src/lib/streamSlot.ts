@@ -4,14 +4,10 @@
  *
  * - `useMpvPlaybackEngine`'s loadStream calls `acquireDesktopStreamSlot()` before a STREAMED source loads, never for an
  *   offline copy (ACCT-STREAM-03). A place already held (next episode, format reload) is reused without a request.
- *   `"cancel"` = the user chose Cancel in the stream-limit picker (every device playing, ACCT-STREAM-02): the load ends
- *   as stopped (no error shown) and the player closes.
+ *   `"cancel"` = the user chose Cancel at "Already playing on {device}. Play here instead?": the load ends as stopped
+ *   (no error shown) and the player closes.
  * - Another device takes the place over: the player closes and `StreamSlotPrompt` shows "Playing on {device} now".
  * - The engine's teardown (player closed) calls `releaseDesktopStreamSlot()`.
- * - ACCT-STREAM-08: the user pausing calls `pauseDesktopStreamSlot()` (the place goes back at once, no notice); the
- *   user pressing play after that calls `resumeDesktopStreamSlot()` first: at the limit it asks the same question, and
- *   `"cancel"` keeps the player paused (it never closes it). A pause while no place is held (offline copy, already
- *   paused) remembers nothing, so play just plays.
  *
  * The session token and the player's close action are handed in by `MediaPlaybackController` while it is mounted; the
  * API base URL is read at every request (the API host can change at sign-in).
@@ -36,12 +32,6 @@ export type DesktopStreamSlot = {
   gate: StreamSlotGate;
   acquire: () => Promise<"play" | "cancel">;
   release: () => Promise<void>;
-  /** The user paused: give the held place back now (ACCT-STREAM-08). */
-  pause: () => Promise<void>;
-  /** The user pressed play after `pause`: "play" = play on, "cancel" = stay paused. "play" when nothing was paused. */
-  resume: () => Promise<"play" | "cancel">;
-  /** True while a user pause gave the place back and play has not got it again. */
-  pausedByUser: () => boolean;
 };
 
 export const createDesktopStreamSlot = (deps: DesktopStreamSlotDeps): DesktopStreamSlot => {
@@ -57,41 +47,15 @@ export const createDesktopStreamSlot = (deps: DesktopStreamSlotDeps): DesktopStr
     log: (event, fields) => log.info(fields, event),
     ...(deps.timers ? { timers: deps.timers } : {}),
   });
-  let userPaused = false;
   return {
     gate,
     acquire: async (): Promise<"play" | "cancel"> => {
-      userPaused = false;
       const answer = await gate.acquire({ owner: "player" });
       log.info({ answer }, "stream_slot.acquire");
       if (answer === "cancel") deps.closePlayback();
       return answer;
     },
-    release: () => {
-      userPaused = false;
-      return gate.release("player");
-    },
-    pause: async () => {
-      if (!gate.holding) {
-        log.info({ userPaused }, "stream_slot.pause_skipped: no place held");
-        return;
-      }
-      userPaused = true;
-      log.info({}, "stream_slot.pause: giving the place back");
-      await gate.pause("player");
-    },
-    resume: async (): Promise<"play" | "cancel"> => {
-      if (!userPaused) {
-        log.info({}, "stream_slot.resume: nothing paused, play");
-        return "play";
-      }
-      const answer = await gate.resume();
-      log.info({ answer }, "stream_slot.resume");
-      // Cancel at the limit stays paused (the player stays open); the next play asks again.
-      if (answer === "play") userPaused = false;
-      return answer;
-    },
-    pausedByUser: () => userPaused,
+    release: () => gate.release("player"),
   };
 };
 
@@ -129,6 +93,3 @@ const desktopStreamSlot = createDesktopStreamSlot({
 export const desktopStreamSlotGate = desktopStreamSlot.gate;
 export const acquireDesktopStreamSlot = desktopStreamSlot.acquire;
 export const releaseDesktopStreamSlot = desktopStreamSlot.release;
-export const pauseDesktopStreamSlot = desktopStreamSlot.pause;
-export const resumeDesktopStreamSlot = desktopStreamSlot.resume;
-export const isDesktopStreamSlotPausedByUser = desktopStreamSlot.pausedByUser;

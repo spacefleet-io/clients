@@ -7,7 +7,6 @@ import {
   subscribeAppWindowVisibility,
 } from "@/lib/appWindowVisibility";
 import { buildChunkMapFromFormat, buildHlsTrackFromChunkMap, type ChunkMap } from "@/lib/mpvPlaybackMaps";
-import { createTimePosTrace } from "@/lib/timePosTrace";
 import {
   autoPlayAllowed,
   createMpvPauseReports,
@@ -161,13 +160,7 @@ import {
   playbackLoadFailureKey,
   runReportingLoadFailure,
 } from "@/lib/playbackLoadFailure";
-import {
-  acquireDesktopStreamSlot,
-  isDesktopStreamSlotPausedByUser,
-  pauseDesktopStreamSlot,
-  releaseDesktopStreamSlot,
-  resumeDesktopStreamSlot,
-} from "@/lib/streamSlot";
+import { acquireDesktopStreamSlot, releaseDesktopStreamSlot } from "@/lib/streamSlot";
 import { noteHelloPlay } from "@space/shared/dailyHello";
 import { isQualityPreset, type QualityPreset } from "@/lib/config";
 import type { MediaFormat } from "@/lib/libraryDb";
@@ -1438,37 +1431,14 @@ export const useMpvPlaybackEngine = ({
   // `eof`: mpv's `eof-reached` from the same read. keep-open's own pause at the
   // end of the file is not the user's (it would block the premature-EOF
   // recovery's play).
-  // ACCT-STREAM-08: play pressed in mpv itself (Space, OSC, media keys) after a user pause that gave the stream place
-  // back: mpv is paused again at once and the place is asked for first; Cancel at the limit stays paused.
-  const streamResumeAskingRef = useRef(false);
-  const askStreamAfterMpvPlay = async () => {
-    if (streamResumeAskingRef.current) return;
-    streamResumeAskingRef.current = true;
-    try {
-      mpvLog.info("mpv resumed after a user pause that gave the stream place back — pausing until the place is given");
-      await sendPauseCommand(true);
-      const answer = await resumeDesktopStreamSlot();
-      mpvLog.info({ answer }, "stream place after mpv play");
-      if (answer === "cancel") return;
-      userPausedRef.current = false;
-      notePlayRequest();
-      await sendPauseCommand(false);
-      setIsPlaying(true);
-    } finally {
-      streamResumeAskingRef.current = false;
-    }
-  };
   const noteMpvPause = (next: unknown, eof: unknown) => {
     const previous = mpvPauseReports.note(next);
     if (isUserPause({ previous, next, eof, lastSentPause: lastSentPauseRef.current, now: Date.now() })) {
       userPausedRef.current = true;
       userPausedAtRef.current = Date.now();
       mpvLog.info("user paused in mpv — automatic play is off until the next play request");
-      void pauseDesktopStreamSlot();
     } else if (previous === false && next === true && eof === true) {
       mpvLog.info("mpv paused at the end of the file (keep-open) — not a user pause");
-    } else if (previous === true && next === false && isDesktopStreamSlotPausedByUser()) {
-      void askStreamAfterMpvPlay();
     }
   };
   const notePlayRequest = () => {
@@ -1796,10 +1766,8 @@ export const useMpvPlaybackEngine = ({
       };
       // ACCT-STREAM-01..03: a streamed source asks the server for this profile's place first (the question at the
       // limit included; a place already held is reused); a downloaded copy never counts and gives a held place back.
-      // Cancel closes the player quietly (lib/streamSlot.ts). ACCT-STREAM-08: a paused reload (track or quality
-      // change, Start over) after the user's pause gave the place back asks nothing; the next play asks (resume).
+      // Cancel closes the player quietly (lib/streamSlot.ts).
       if (isOfflineSource) void releaseDesktopStreamSlot();
-      else if (options.paused && isDesktopStreamSlotPausedByUser()) mpvLog.info({}, "stream_slot.reload_while_paused: not asking");
       else if ((await acquireDesktopStreamSlot()) === "cancel") throw new Error(PLAYBACK_LOAD_STOPPED);
       if (helloNotedFileRef.current !== fileIdRef.current) {
         helloNotedFileRef.current = fileIdRef.current;
@@ -3586,14 +3554,41 @@ export const useMpvPlaybackEngine = ({
   // time-pos uses options.throttleMs=250 because mpv pushes time-pos at
   // decode rate (30-60 Hz); the trailing-throttle keeps IPC at the same
   // 250 ms cadence as today's poll.
-  // Diagnostic-only time-pos subscriber for the mpv-launch-loop investigation (lib/timePosTrace.ts): a 1 Hz sample
-  // and every backward jump. Independent of observePropertyEnabledRef so we get the signal whether the Tier-4 push
-  // pipeline is on or off.
+  // Diagnostic-only time-pos subscriber for the mpv-launch-loop investigation.
+  // Logs every time-pos value mpv pushes so we can detect retrograde jumps
+  // (current_value < previous_value - 1) — the signature of an mpv-internal
+  // segment-reset or a stray seek command. Independent of observePropertyEnabledRef
+  // so we get the signal whether the Tier-4 push pipeline is on or off.
   useEffect(() => {
     if (!open || !mpvFlagsRef.current.externalPlayer) return;
+    let lastValue: number | null = null;
+    let lastLogAt = 0;
     const unsubscribe = mpvClient.observe(
       "time-pos",
-      createTimePosTrace({ log: mpvLog, lifecycleKind: () => lifecycleRef.current.kind, windowHidden: isAppWindowHidden }),
+      (value) => {
+        const v = typeof value === "number" ? value : null;
+        if (v === null) return;
+        const now = Date.now();
+        // Log every ~1s OR if we detect a retrograde jump >1s.
+        const retrograde = lastValue !== null && v < lastValue - 1;
+        if (retrograde) {
+          mpvLog.warn({
+            from: lastValue,
+            to: v,
+            jumpSec: (lastValue ?? 0) - v,
+            lifecycleKind: lifecycleRef.current.kind,
+          }, "time-pos RETROGRADE jump (segment reset or seek)");
+        }
+        if (now - lastLogAt > 1000 || retrograde) {
+          const sample = { timePos: v, lifecycleKind: lifecycleRef.current.kind };
+          // 1 Hz info while visible; debug while the window is hidden (issue
+          // #25 P19-residual — no per-tick info logs from an invisible window).
+          if (isAppWindowHidden()) mpvLog.debug(sample, "time-pos sample (hidden)");
+          else mpvLog.info(sample, "time-pos sample");
+          lastLogAt = now;
+        }
+        lastValue = v;
+      },
       { throttleMs: 100 },
     );
     return () => {
@@ -4293,19 +4288,12 @@ export const useMpvPlaybackEngine = ({
   const togglePlay = async () => {
     if (isBuffering) return;
     const next = !isPlaying;
-    // ACCT-STREAM-08: play after a user pause asks for the stream place first; Cancel at the limit stays paused.
-    if (next && (await resumeDesktopStreamSlot()) === "cancel") {
-      mpvLog.info("play after pause: the user chose Cancel at the stream limit — staying paused");
-      return;
-    }
     userPausedRef.current = !next;
     if (next) notePlayRequest();
     else noteUserPause();
     holdManualState(400);
     await sendPauseCommand(!next);
     setIsPlaying(next);
-    // ACCT-STREAM-08: a user pause gives the stream place back at once.
-    if (!next) void pauseDesktopStreamSlot();
   };
 
   const toggleMute = () => {

@@ -47,7 +47,6 @@ import {
   overlapsHiddenSpan,
   recordHiddenTransition,
 } from "../src/renderer/src/lib/e2ePerfProbe";
-import { setLogReportSink, type LogReportLevel } from "@space/error-report/log-reports";
 import type { BrowserWindow } from "electron";
 
 const LOG = "[hidden-renderer-quiet]";
@@ -335,45 +334,28 @@ describe("engine setProgress while hidden (@bugfix @regression-proof issue #25 P
   });
 
   // @bugfix @regression-proof alert audit #3356 A17: LIBRARY_NOT_READY reached Bugsink as an unhandled rejection
-  // (badger-desktop 0.1.20, 2026-11-20) when playback unmounted after the library closed; then, once warnings were
-  // reported (REL-LOG-06), as the warning it was logged as (BADGER-DESKTOP-8, 0.1.149, library reload on reconnect).
-  it("a replayed save the closed library refuses is not reported, never an unhandled rejection; other failures are", async () => {
+  // (badger-desktop 0.1.20, 2026-11-20) when playback unmounted after the library closed.
+  it("a replayed save the closed library refuses is logged, never an unhandled rejection", async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
-    const reports: { level: LogReportLevel; line: string }[] = [];
     process.on("unhandledRejection", onUnhandled);
-    setLogReportSink((level, _scope, line) => reports.push({ level, line }));
     try {
       const lib = fakeLibrary();
-      let refusal: Error | null = null;
-      const library: LibrarySetProgress = async (...args) => {
-        if (refusal) throw refusal;
+      let libraryOpen = true;
+      const deferred = createHiddenDeferredProgress(async (...args) => {
+        if (!libraryOpen) throw new Error("LIBRARY_NOT_READY");
         return lib.setProgress(...args);
-      };
-      const deferred = createHiddenDeferredProgress(library);
+      });
       const detach = deferred.attach();
       __setAppWindowHiddenForTests({ hidden: true, atMs: T0, reason: "external-mpv-hide" });
       await deferred.setProgress("m3", 50, null, null);
-      expect(lib.calls.map((c) => c.deferUi)).toEqual([true]);
-      refusal = new Error("LIBRARY_NOT_READY");
+      libraryOpen = false;
       detach();
       // No delay: one macrotask turn is when Node reports a rejection nobody handled.
       await new Promise((resolveTurn) => setImmediate(resolveTurn));
       expect(unhandled).toEqual([]);
       expect(lib.stateWrites()).toHaveLength(0);
-      expect(reports).toEqual([]);
-
-      refusal = null;
-      const again = createHiddenDeferredProgress(library);
-      const detachAgain = again.attach();
-      await again.setProgress("m4", 10, null, null);
-      refusal = new Error("SQLITE_FULL");
-      detachAgain();
-      await new Promise((resolveTurn) => setImmediate(resolveTurn));
-      console.info(`${LOG} replay refusals reported: ${JSON.stringify(reports)}`);
-      expect(reports).toEqual([{ level: "warning", line: "applying a progress saved while hidden failed" }]);
     } finally {
-      setLogReportSink(undefined);
       process.off("unhandledRejection", onUnhandled);
     }
   });

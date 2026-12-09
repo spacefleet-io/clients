@@ -2,18 +2,15 @@
  * @test-id STREAM-SLOT-PHONE-001
  * @level integration
  *
- * The account's stream limit on Badger's phone player (ACCT-STREAM-01..04, -08). Mounts the real `usePlayerSession` with
- * the real app gate (`src/lib/playback/streamSlot.ts`, `@space/stream-slots`) over a fake API answering
- * `POST /playback/streams`, heartbeats and `DELETE`; the question is read from the gate state the app's modal
- * (`MobileStreamSlotPrompt`) renders, and answered the way its buttons do (`streamSlots.answer`):
+ * The account's stream limit on Badger's phone player (ACCT-STREAM-01..04). Mounts the real `usePlayerSession` with the
+ * real app gate (`src/lib/playback/streamSlot.ts`, `@space/stream-slots`) over a fake API answering
+ * `POST /playback/streams`, heartbeats and `DELETE`, with React Native's `Alert` captured:
  *  - a streamed file asks for a place before the proxy starts, and plays when one is free;
- *  - at the limit the gate asks with every device playing (oldest first, the oldest preselected); picking another
- *    one stops that one, Cancel closes the player with nothing started and nothing taken over;
- *  - another device taking the place over closes the player and leaves "Playing on {device} now" to show;
+ *  - at the limit the native alert says "Already playing on {device}. Play here instead?" (app language); Play here
+ *    takes the place over, Cancel closes the player with nothing started and nothing taken over;
+ *  - another device taking the place over closes the player and says "Playing on {device} now";
  *  - a download played from disk never asks;
- *  - casting takes the place as kind `cast`, handed over from the player without a question; closing frees it;
- *  - the user's pause (`streamUserPause`, what the controls, the remote and the OS media controls call) gives the
- *    place back at once, play asks again first; at the limit Cancel leaves the video paused.
+ *  - casting takes the place as kind `cast`, handed over from the player without a question; closing frees it.
  */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -23,7 +20,7 @@ type ApiCall = { method: string; path: string; body: unknown; auth: string | nul
 type Reply = { status: number; body?: unknown };
 
 const ctl = vi.hoisted(() => ({
-  paused: [] as boolean[],
+  alerts: [] as Array<{ title: string; buttons: Array<{ text: string; onPress?: () => void }> }>,
   language: "en",
   downloaded: false,
   startProxyCalls: 0,
@@ -54,7 +51,13 @@ const libraryValue = {
   datasetStatus: { core: true, metadata: true, playback: true },
 };
 
-vi.mock("react-native", () => ({}));
+vi.mock("react-native", () => ({
+  Alert: {
+    alert: (title: string, _message?: string, buttons?: Array<{ text: string; onPress?: () => void }>) => {
+      ctl.alerts.push({ title, buttons: buttons ?? [] });
+    },
+  },
+}));
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async () => null, setItem: async () => undefined, removeItem: async () => undefined },
 }));
@@ -89,8 +92,7 @@ vi.mock("@space/shared/playableEpisodes", () => ({
 }));
 
 import { usePlayerSession, type PlayerSession } from "../src/screens/player/usePlayerSession";
-import { acquireStream, streamSlots, streamUserPause } from "../src/lib/playback/streamSlot";
-import { streamSlotPrompt, type PlayingOnDevice } from "@space/stream-slots";
+import { acquireStream, streamSlots } from "../src/lib/playback/streamSlot";
 import { setViewingScope } from "../src/lib/profiles/activeViewingScope";
 import { MAIN_VIEWING_SCOPE, viewingScopeFor } from "@space/shared/profileViewing";
 
@@ -103,19 +105,10 @@ const started = (streamId: string): Reply => ({
   status: 201,
   body: { streamId, profileId: PROFILE_ID, heartbeatIntervalSeconds: 20, expiresInSeconds: 60 },
 });
-const PLAYING_ON: PlayingOnDevice[] = [
-  { streamId: "oldest", deviceName: "TV du salon", deviceType: "tv", startedAt: "2026-11-11T01:00:00Z" },
-  { streamId: "middle", deviceName: "Mac de Chris", deviceType: "desktop", startedAt: "2026-11-11T02:00:00Z" },
-  { streamId: "newest", deviceName: null, deviceType: "mobile", startedAt: "2026-11-11T03:00:00Z" },
-];
-const atLimit = (playingOn: PlayingOnDevice[] = PLAYING_ON): Reply => ({
+const atLimit = (deviceName: string | null, deviceType = "tv"): Reply => ({
   status: 409,
-  body: { error: "stream_limit", limit: playingOn.length, playingOn },
+  body: { error: "stream_limit", limit: 1, playingOn: [{ streamId: "other", deviceName, deviceType, startedAt: "2026-11-11T01:00:00Z" }] },
 });
-const asking = () => {
-  const state = streamSlots.getState();
-  return state.kind === "asking" ? state : null;
-};
 
 const json = (reply: Reply) =>
   new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
@@ -148,7 +141,7 @@ const mount = async () => {
 const streamCalls = () => ctl.calls.filter((call) => call.path.includes("/playback/streams"));
 
 beforeEach(() => {
-  ctl.paused = [];
+  ctl.alerts = [];
   ctl.language = "en";
   ctl.downloaded = false;
   ctl.startProxyCalls = 0;
@@ -199,7 +192,7 @@ describe("Badger phone player obeys the account's stream limit", () => {
     });
     expect(latest?.phase).toBe("ready");
     expect(ctl.startProxyCalls).toBe(1);
-    expect(streamSlots.getState()).toEqual({ kind: "playing" });
+    expect(ctl.alerts).toEqual([]);
 
     log("phase.close");
     await act(async () => {
@@ -212,38 +205,35 @@ describe("Badger phone player obeys the account's stream limit", () => {
     expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/s1") });
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile] at the limit the gate asks with every device playing, the oldest preselected; picking another stops that one", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile] at the limit the alert asks 'Play here instead?' and Play here takes the place over", async () => {
     ctl.language = "fr";
-    ctl.startReplies.push(atLimit(), started("s2"));
+    ctl.startReplies.push(atLimit("TV du salon"), started("s2"));
     await mount();
-    const question = asking();
-    const prompt = question ? streamSlotPrompt(ctl.language, question.playingOn, { timeZone: "UTC" }) : null;
-    log("phase.asked", { state: streamSlots.getState(), prompt, proxies: ctl.startProxyCalls });
+    log("phase.asked", { alerts: ctl.alerts.map((alert) => ({ title: alert.title, buttons: alert.buttons.map((button) => button.text) })), proxies: ctl.startProxyCalls });
     expect(ctl.startProxyCalls).toBe(0);
-    expect(question?.playingOn.map((device) => device.streamId)).toEqual(["oldest", "middle", "newest"]);
-    expect(prompt?.rows.map((row) => row.label)).toEqual(["TV du salon", "Mac de Chris", expect.any(String)]);
-    expect(prompt?.defaultStreamId).toBe("oldest");
-    expect([prompt?.confirm, prompt?.cancel]).toEqual(["Arrêter et lire ici", "Annuler"]);
+    expect(ctl.alerts).toHaveLength(1);
+    expect(ctl.alerts[0]?.title).toBe("Déjà en lecture sur TV du salon. Lire ici à la place ?");
+    expect(ctl.alerts[0]?.buttons.map((button) => button.text)).toEqual(["Annuler", "Lire ici"]);
 
-    log("phase.stop-middle");
+    log("phase.play-here");
     await act(async () => {
-      streamSlots.answer({ stop: "middle" });
+      ctl.alerts[0]?.buttons[1]?.onPress?.();
     });
     await settle();
     log("phase.played", { phase: latest?.phase, calls: streamCalls() });
-    expect(streamCalls()).toMatchObject([{ body: { takeover: false } }, { body: { takeover: true, takeoverStreamId: "middle" } }]);
+    expect(streamCalls()).toMatchObject([{ body: { takeover: false } }, { body: { takeover: true } }]);
     expect(latest?.phase).toBe("ready");
     expect(latest?.closeReason).toBeNull();
     expect(ctl.startProxyCalls).toBe(1);
   });
 
   it("@req ACCT-STREAM-02[badger-mobile] Cancel closes the player: no proxy, no takeover, no error", async () => {
-    ctl.startReplies.push(atLimit());
+    ctl.startReplies.push(atLimit(null, "mobile"));
     await mount();
-    log("phase.asked", { state: streamSlots.getState() });
-    expect(asking()?.playingOn).toHaveLength(3);
+    log("phase.asked", { title: ctl.alerts[0]?.title });
+    expect(ctl.alerts[0]?.title).toBe("Already playing on a phone. Play here instead?");
     await act(async () => {
-      streamSlots.answer("cancel");
+      ctl.alerts[0]?.buttons[0]?.onPress?.();
     });
     await settle();
     log("phase.cancelled", { phase: latest?.phase, error: latest?.error, closeReason: latest?.closeReason, calls: streamCalls() });
@@ -273,10 +263,10 @@ describe("Badger phone player obeys the account's stream limit", () => {
       vi.advanceTimersByTime(20_000);
     });
     await settle(5);
-    log("phase.taken-over", { closeReason: latest?.closeReason, gate: streamSlots.getState() });
+    log("phase.taken-over", { closeReason: latest?.closeReason, alerts: ctl.alerts.map((alert) => alert.title), gate: streamSlots.getState() });
     expect(latest?.closeReason).toBe("takenOver");
-    // The modal shows "Playing on Pixel de Chris now" from this state until Close (`dismiss`).
-    expect(streamSlots.getState()).toEqual({ kind: "takenOver", device: { deviceName: "Pixel de Chris", deviceType: "mobile" } });
+    expect(ctl.alerts.map((alert) => alert.title)).toEqual(["Playing on Pixel de Chris now"]);
+    expect(streamSlots.getState()).toEqual({ kind: "idle" });
     expect(streamSlots.holding).toBe(false);
   });
 
@@ -307,7 +297,7 @@ describe("Badger phone player obeys the account's stream limit", () => {
       "POST ",
     ]);
     expect(streamCalls()[2]).toMatchObject({ body: { app: "badger", profileId: PROFILE_ID, kind: "cast", takeover: false } });
-    expect(streamSlots.getState()).toEqual({ kind: "playing" });
+    expect(ctl.alerts).toEqual([]);
     expect(streamSlots.holding).toBe(true);
 
     log("phase.cast-stopped");
@@ -316,94 +306,5 @@ describe("Badger phone player obeys the account's stream limit", () => {
     // A cast of a download never asks either.
     expect(await acquireStream({ token: "phone-token", kind: "cast", owner: "cast", offline: true })).toBe("play");
     expect(streamCalls()).toHaveLength(4);
-  });
-
-  /** What the player screen builds: mpv's pause recorded, the download flag read from the session. */
-  const userPauseForPlayer = () =>
-    streamUserPause(
-      "player",
-      async (paused) => {
-        ctl.paused.push(paused);
-      },
-      () => latest?.offline !== true,
-    );
-
-  it("@req ACCT-STREAM-08[badger-mobile] the user's pause gives the place back at once; play takes one again without a question while one is free", async () => {
-    ctl.startReplies.push(started("s1"), started("s2"));
-    await mount();
-    const control = userPauseForPlayer();
-    log("phase.pause");
-    await act(async () => {
-      await control.pause();
-    });
-    log("phase.paused", { paused: ctl.paused, gate: streamSlots.getState(), holding: streamSlots.holding, calls: streamCalls() });
-    expect(ctl.paused).toEqual([true]);
-    expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/s1") });
-    expect(streamSlots.holding).toBe(false);
-
-    log("phase.play");
-    let answer: string | null = null;
-    await act(async () => {
-      answer = await control.play();
-    });
-    log("phase.played", { answer, paused: ctl.paused, calls: streamCalls() });
-    expect(answer).toBe("play");
-    expect(ctl.paused).toEqual([true, false]);
-    expect(streamCalls().at(-1)).toMatchObject({ method: "POST", body: { kind: "play", takeover: false } });
-    expect(streamSlots.holding).toBe(true);
-  });
-
-  it("@req ACCT-STREAM-08[badger-mobile] play after a pause at the limit asks with every device; Cancel stays paused, the next play asks again", async () => {
-    ctl.startReplies.push(started("s1"), atLimit(), atLimit(), started("s2"));
-    await mount();
-    const control = userPauseForPlayer();
-    await act(async () => {
-      await control.pause();
-    });
-
-    log("phase.play-at-limit");
-    let first: Promise<string> | null = null;
-    await act(async () => {
-      first = control.play();
-    });
-    await settle(5);
-    log("phase.asked", { gate: streamSlots.getState(), paused: ctl.paused });
-    expect(asking()?.playingOn.map((device) => device.streamId)).toEqual(["oldest", "middle", "newest"]);
-    expect(ctl.paused).toEqual([true]);
-    await act(async () => {
-      streamSlots.answer("cancel");
-    });
-    expect(await first).toBe("cancel");
-    log("phase.cancelled", { paused: ctl.paused, gate: streamSlots.getState(), calls: streamCalls() });
-    expect(ctl.paused).toEqual([true]);
-    expect(streamCalls()).not.toContainEqual(expect.objectContaining({ method: "POST", body: expect.objectContaining({ takeover: true }) }));
-
-    log("phase.play-again");
-    let second: Promise<string> | null = null;
-    await act(async () => {
-      second = control.play();
-    });
-    await settle(5);
-    expect(asking()?.playingOn).toHaveLength(3);
-    await act(async () => {
-      streamSlots.answer("playHere");
-    });
-    expect(await second).toBe("play");
-    log("phase.played", { paused: ctl.paused, calls: streamCalls() });
-    expect(ctl.paused).toEqual([true, false]);
-    expect(streamCalls().at(-1)).toMatchObject({ method: "POST", body: { kind: "play", takeover: true, takeoverStreamId: "oldest" } });
-  });
-
-  it("@req ACCT-STREAM-08[badger-mobile] a download played from disk pauses and plays without touching the place", async () => {
-    ctl.downloaded = true;
-    await mount();
-    const control = userPauseForPlayer();
-    await act(async () => {
-      await control.pause();
-      await control.play();
-    });
-    log("phase.offline-toggle", { paused: ctl.paused, calls: streamCalls() });
-    expect(ctl.paused).toEqual([true, false]);
-    expect(streamCalls()).toEqual([]);
   });
 });

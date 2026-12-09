@@ -37,31 +37,6 @@ import { retry } from "@space/shared/retry";
 
 const logger = scopeLogger("library-db-proxy");
 
-/** Set by main's before-quit (`noteAppQuitting`), right before the guardian stops the runtime on purpose. */
-let appQuitting = false;
-
-/** The app is quitting: the runtime stop that follows is deliberate, so the library calls it fails are not faults. */
-export const noteAppQuitting = (): void => {
-  appQuitting = true;
-};
-
-/**
- * A failed runtime call: a warning (reported), except while the app quits, when the
- * call lost a race with the deliberate runtime stop and is logged at info with
- * `appQuitting: true` (Bugsink BADGER-DESKTOP-10, BADGER-DESKTOP-11).
- */
-const logCallFailure = (fields: Record<string, unknown>, line?: string): void => {
-  if (appQuitting) {
-    const quitting = { ...fields, appQuitting: true };
-    if (line === undefined) logger.info(quitting);
-    else logger.info(quitting, line);
-  } else if (line === undefined) {
-    logger.warn(fields);
-  } else {
-    logger.warn(fields, line);
-  }
-};
-
 const RUNTIME_BASE_URL = String(process.env.SF_RUNTIME_BASE_URL ?? "http://127.0.0.1:3020")
   .trim()
   .replace(/\/+$/, "");
@@ -353,6 +328,7 @@ export const LIBRARY_REPLAYABLE_METHODS: Record<string, "read" | "idempotent-wri
   mediaHasVideoFiles: "read",
   resolveEpisodeId: "read",
   applyArtworkCopies: "idempotent-write",
+  replaceMediaTitleArt: "idempotent-write",
   setActiveProfile: "idempotent-write",
   setProgress: "idempotent-write",
   setSetting: "idempotent-write",
@@ -582,7 +558,7 @@ const sendSurvivingRestart = async <T>(method: string, send: () => Promise<T>): 
     // RUNTIME_RESTART_WAIT_MS (one bounded wait per call).
     const alreadyWaitedInVain = Object.hasOwn(RUNTIME_NOT_RECOVERED_OUTCOMES, beforeSend);
     if (!retrySafe || runtimeLost || alreadyWaitedInVain) {
-      logCallFailure(
+      logger.warn(
         { event: "library_call_failed_no_retry", method, kind, runtimeLost, beforeSend, error: message },
         "library call failed; not retried",
       );
@@ -593,7 +569,7 @@ const sendSurvivingRestart = async <T>(method: string, send: () => Promise<T>): 
     // re-open release the gate; RUNTIME_RESTART_WAIT_MS bounds the wait until
     // the guardian takes it over, RUNTIME_GUARDIAN_RESTART_WAIT_MS after.
     openRestartGate(`call-failed:${kind}`);
-    logCallFailure(
+    logger.warn(
       { event: "library_call_retrying_after_restart", method, kind, error: message },
       "library call failed across a runtime restart; waiting for the runtime, then retrying once",
     );
@@ -603,7 +579,7 @@ const sendSurvivingRestart = async <T>(method: string, send: () => Promise<T>): 
       logger.info({ event: "library_call_retry_succeeded", method, kind }, "library call succeeded on retry");
       return result;
     } catch (retryError) {
-      logCallFailure(
+      logger.warn(
         {
           event: "library_call_retry_failed",
           method,
@@ -646,7 +622,7 @@ const sendOpenCommand = async (
       if (!keepRemoteIntent) {
         lastOpen = { payload: openPayloadOf(payload), mode };
       }
-      logCallFailure(
+      logger.warn(
         { mode, error: error instanceof Error ? error.message : String(error) },
         "library open failed: runtime unreachable; will re-open when the runtime is ready",
       );
@@ -771,7 +747,7 @@ const runSnapshotFetch = async (reason: string): Promise<void> => {
     applySnapshot(snapshot, version, { source: `fetch:${reason}` });
     logger.info({ event: "snapshot_fetch_done", reason, version: version ?? null, ms: Date.now() - startedAt });
   } catch (error) {
-    logCallFailure({
+    logger.warn({
       event: "snapshot_fetch_failed",
       reason,
       message: error instanceof Error ? error.message : String(error),
@@ -826,7 +802,7 @@ const runDeltaFetch = async (mediaIds: string[], tip: number | undefined, source
     });
     return true;
   } catch (error) {
-    logCallFailure({
+    logger.warn({
       event: "snapshot_delta_failed",
       source,
       message: error instanceof Error ? error.message : String(error),
@@ -988,7 +964,7 @@ const ensureLibraryEventStream = (): void => {
   // stream tears down the underlying WS and frees listeners as a unit.
   void unsubscribe;
   void libraryEventStream.start().catch((err) => {
-    logCallFailure({
+    logger.warn({
       event: "library_event_stream_start_failed",
       message: err instanceof Error ? err.message : String(err),
     });
@@ -1045,7 +1021,7 @@ export const refreshAndEmitProxySnapshot = async (options: { force?: boolean; re
     if (typeof status.version === "number") targetVersion = status.version;
     publishedVersion = status.publishedVersion;
   } catch (error) {
-    logCallFailure({
+    logger.warn({
       event: "refresh_snapshot_status_failed",
       reason,
       message: error instanceof Error ? error.message : String(error),
@@ -1136,7 +1112,7 @@ export const registerLibraryDbRuntimeProxy = (
         lastEmittedVersion = v;
       }
     } catch (e) {
-      logCallFailure({ event: "initial_status_fetch_failed", error: e instanceof Error ? e.message : String(e) }, "initial status fetch failed");
+      logger.warn({ error: e instanceof Error ? e.message : String(e) }, "initial status fetch failed");
     }
     // Fetch initial snapshot for local cache. A (re-)open may land on a
     // different library or a lower version, so the next snapshot is
@@ -1175,7 +1151,7 @@ export const registerLibraryDbRuntimeProxy = (
         lastEmittedVersion = v;
       }
     } catch (e) {
-      logCallFailure({ event: "open_local_status_fetch_failed", error: e instanceof Error ? e.message : String(e) }, "open-local: status fetch failed");
+      logger.warn({ error: e instanceof Error ? e.message : String(e) }, "open-local: status fetch failed");
     }
     invalidateCachedSnapshotVersion("open-local");
     await fetchSnapshotCoalesced("open-local");
@@ -1337,7 +1313,6 @@ export const resetLibraryDbRuntimeProxyForTests = async () => {
   setActivePlaybackProfileId(null);
   reopenGeneration += 1;
   runtimeLost = false;
-  appQuitting = false;
   releaseRestartGate("test-reset");
   getWindow = null;
   unsubscribeVisibility?.();

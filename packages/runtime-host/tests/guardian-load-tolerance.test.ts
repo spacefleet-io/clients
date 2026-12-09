@@ -229,8 +229,6 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       expect(diagnostics).toHaveBeenCalledWith(70_000);
       expect(failed?.meta?.diagnostics).toMatchObject({ state: "D", syscall: "fsync /data/runtime_jobs.db-wal" });
       expect(failed?.meta?.load).toMatchObject({ loadFactor: 1 });
-      // The reported line (REL-LOG-06) keeps only code fields: the runtime's state is one.
-      expect(failed?.meta?.code).toBe("runtime_D");
     } catch (err) {
       dump(label, { logs: s.logs.slice(-20) });
       throw err;
@@ -257,7 +255,6 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       const failed = s.logs.find((l) => l.message === "health check failed");
       console.info(`[${SUITE}:${label}] first failure meta=${JSON.stringify(failed?.meta)}`);
       expect(failed?.meta?.diagnostics).toEqual({ error: "diagnostics timed out after 10000 ms" });
-      expect(failed?.meta?.code).toBe("runtime_dump_failed");
       // Each later tick waits out the cap too, yet the restart decision still lands.
       await advance(25_000);
       expect(s.logs.some((l) => l.message === "max health failures reached, restarting")).toBe(true);

@@ -1071,50 +1071,6 @@ describe("RuntimeGuardian", () => {
     expect(elapsedMs).toBeLessThan(GRACE_MS + 1_000);
   });
 
-  it("@bugfix stop drains our own child at info when runtime.pid is missing (BADGER-DESKTOP-9) @req RT-LIFE-04 @req REL-LOG-06", async () => {
-    const dir = setup();
-    const signals: string[] = [];
-    const logs: { level: string; message: string; meta?: Record<string, unknown> }[] = [];
-    const child = Object.assign(new EventEmitter(), { pid: 61002, killed: false, kill: vi.fn(), unref: vi.fn() });
-    const guardian = new RuntimeGuardian(
-      {
-        appName: "badger",
-        spawnCommand: dummySpawn,
-        runtimeDataDir: dir,
-        runtimePort: 39999,
-        healthIntervalMs: 100_000,
-        spawnDeadlineMs: 1000,
-        shutdownGraceMs: 2_000,
-        log: (level, message, meta) => logs.push({ level, message, meta }),
-      },
-      {
-        spawn: vi.fn(() => child as unknown as ChildProcess),
-        healthProbe: async () => false,
-        waitForReady: async () => true,
-        processPid: 11111,
-        processKill: vi.fn((_pid: number, signal?: string | number) => {
-          signals.push(String(signal));
-          return true;
-        }),
-        requestStop: (pid) => {
-          signals.push(`stop:${pid}`);
-          setImmediate(() => child.emit("exit", 0, null));
-          return true;
-        },
-        hostLoad: idleLoad,
-      },
-    );
-    await guardian.start();
-    rmSync(joinPath(dir, "runtime.pid"), { force: true });
-    await guardian.stop();
-    console.info(`[${SUITE}:stop-pid-file-missing] signals=${JSON.stringify(signals)} logs=${JSON.stringify(logs.filter((l) => l.level !== "debug").map((l) => `${l.level}:${l.message}`))}`);
-    expect(signals).toEqual(["stop:61002"]);
-    expect(logs.find((l) => l.message === "stopping runtime process")?.meta).toMatchObject({ pid: 61002, pidFile: "missing" });
-    expect(logs.find((l) => l.message === "runtime process exited" && l.level === "info")).toBeDefined();
-    // A deliberate stop of our own runtime is no fault: nothing from it reaches an error report.
-    expect(logs.filter((l) => (l.level === "warn" || l.level === "error") && l.message !== "runtime process exited")).toEqual([]);
-  });
-
   // --- Scenario: killSync kills runtime synchronously ---
   it("@bugfix @regression-proof killSync kills runtime without async for process.on('exit')", async () => {
     const dir = setup();

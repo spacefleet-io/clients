@@ -1042,9 +1042,7 @@ export const registerExternalMpv = (
     }
   });
   ipc.handle("sf-mpv-external-stop", () => {
-    // Every playback ends here (the viewer closes the player, or the video ended and the renderer closes it): info,
-    // so it is not reported as a warning (REL-LOG-06, Bugsink BADGER-DESKTOP-7).
-    logger.info({ hadClient: Boolean(currentClient) }, "renderer requested external mpv stop; disposing mpv and showing app window");
+    logger.warn({ hadClient: Boolean(currentClient) }, "renderer requested external mpv stop; disposing mpv and showing app window");
     // Also cancels a launch still awaiting its backdrop fetch: it has no
     // client to dispose yet and would otherwise spawn mpv after the stop.
     playLaunchSeq += 1;

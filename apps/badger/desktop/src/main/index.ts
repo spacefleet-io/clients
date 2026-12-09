@@ -22,7 +22,6 @@ import { killAllMpvProcessGroupsSync } from "./mpvProcessGroup";
 import { MISSING_BINARIES_MESSAGE, missingBinariesReport } from "./missing-binaries";
 import { getActiveLibraryDb, registerLibraryDbIpc } from "./libraryDbIpc";
 import {
-  noteAppQuitting,
   noteRuntimeLost,
   noteRuntimeRestarting,
   noteRuntimeStarting,
@@ -349,11 +348,9 @@ const clientIdentity = desktopClientIdentity({
 setClientIdentity(clientIdentity);
 // UX-SUP-05: the newest warning and error lines (scrubbed as recorded), sent only with feedback the user attaches it to.
 const errorLog = createErrorLog();
-// REL-LOG-31: one local line per failed API call of this process, with the server's request id (never reported on its
-// own, REL-LOG-06: the code that cannot handle a failed call reports it).
-const apiFailureLogger = scopeLogger("app-main", { reported: false });
+// REL-LOG-31: one local line per failed API call of this process, with the server's request id (never reported).
 logFailedApiCalls((fields) => {
-  apiFailureLogger.warn({ event: "api_call_failed", ...fields }, "api: call failed");
+  logger.warn({ event: "api_call_failed", ...fields }, "api: call failed");
   errorLog.record("warn", "api", `call failed status=${fields.status} code=${fields.code} requestId=${fields.requestId}`);
 });
 const feedbackLogger = scopeLogger("feedback");
@@ -1185,8 +1182,6 @@ app.on("before-quit", (event) => {
   handoffBridge?.stop();
   handoffBridge = null;
   appTray.destroy();
-  // Library calls still in flight lose the race with this stop: not faults (BADGER-DESKTOP-10).
-  noteAppQuitting();
   void runtimeGuardian.stop();
 });
 
