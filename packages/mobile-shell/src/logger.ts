@@ -37,7 +37,7 @@ setReportTrail(reportTrail);
 
 export const readErrorLog = (): string => errorLog.read();
 
-const emit = (level: LogLevel, scope: string, event: string, data: Record<string, unknown> | undefined, reports: boolean) => {
+const emit = (level: LogLevel, scope: string, event: string, data?: Record<string, unknown>) => {
   const prefix = `[${level.toUpperCase()}] [${scope}]`;
   const payload = data ? JSON.stringify(data) : undefined;
   if (level !== "debug") {
@@ -47,7 +47,7 @@ const emit = (level: LogLevel, scope: string, event: string, data: Record<string
       errorLog.record(level, scope, line);
       // REL-LOG-06 (Chris 2026-12-08): reported on its own while error reports are on (a no-op while off): the event
       // and its code fields, so one recurring line is one issue whatever its other fields hold.
-      const reported = reports ? logReportLineOf(event, data ?? {}) : undefined;
+      const reported = logReportLineOf(event, data ?? {});
       if (reported) reportLogLine(level, scope, reported, data ? logReportErrorOf(data) : undefined);
     }
   }
@@ -67,16 +67,9 @@ export type MobileLogger = {
   error: (event: string, data?: Record<string, unknown>) => void;
 };
 
-/**
- * `reported: false` (REL-LOG-31): the scope's warn and error lines still go to the device log, the error log and the
- * report trail, but are never reported on their own (REL-LOG-06): lines about answers the calling code handles itself.
- */
-export const scopeLogger = (scope: string, options: { reported?: boolean } = {}): MobileLogger => {
-  const reports = options.reported ?? true;
-  return {
-    debug: (event, data) => emit("debug", scope, event, data, reports),
-    info: (event, data) => emit("info", scope, event, data, reports),
-    warn: (event, data) => emit("warn", scope, event, data, reports),
-    error: (event, data) => emit("error", scope, event, data, reports),
-  };
-};
+export const scopeLogger = (scope: string): MobileLogger => ({
+  debug: (event, data) => emit("debug", scope, event, data),
+  info: (event, data) => emit("info", scope, event, data),
+  warn: (event, data) => emit("warn", scope, event, data),
+  error: (event, data) => emit("error", scope, event, data),
+});

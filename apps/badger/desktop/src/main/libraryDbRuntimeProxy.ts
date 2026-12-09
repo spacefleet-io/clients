@@ -353,6 +353,7 @@ export const LIBRARY_REPLAYABLE_METHODS: Record<string, "read" | "idempotent-wri
   mediaHasVideoFiles: "read",
   resolveEpisodeId: "read",
   applyArtworkCopies: "idempotent-write",
+  replaceMediaTitleArt: "idempotent-write",
   setActiveProfile: "idempotent-write",
   setProgress: "idempotent-write",
   setSetting: "idempotent-write",

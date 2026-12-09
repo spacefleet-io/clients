@@ -13,5 +13,4 @@ export const logger = createLogger({
  */
 export const mainReportTrail = createReportTrail();
 
-export const scopeLogger = (scope: string, options: { reported?: boolean } = {}) =>
-  teeLoggerToTrail(childLogger(logger, { scope }), scope, mainReportTrail, options);
+export const scopeLogger = (scope: string) => teeLoggerToTrail(childLogger(logger, { scope }), scope, mainReportTrail);

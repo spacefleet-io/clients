@@ -66,7 +66,6 @@
     "./trackPrefs": "./src/trackPrefs.ts",
     "./localizedTexts": "./src/localizedTexts.ts",
     "./titleLanguage": "./src/titleLanguage.ts",
-    "./titleSets": "./src/titleSets.ts",
     "./subtitleFetch": "./src/subtitleFetch.ts",
     "./subtitleTwins": "./src/subtitleTwins.ts",
     "./subtitleVtt": "./src/subtitleVtt.ts",

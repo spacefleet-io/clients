@@ -1,16 +1,14 @@
 /**
- * "How should titles appear?" (ACCT-PROF-03) in Badger phone and TV: asked once per ACCOUNT, at first setup, only of
- * an account whose main profile was created since the question exists and that never answered it (on any profile);
- * outside the phone's first setup on its own screen right after the profile is picked (the TV), never over the first
- * setup (where it is a numbered step).
+ * "How should titles appear?" (ACCT-PROF-03) in Badger phone and TV: asked only of a profile created since the
+ * question exists that never answered it, outside the phone's first setup on its own screen right after the profile
+ * is picked (a profile created later, the TV), never over the first setup (where it is a numbered step).
  *
  * @req ACCT-PROF-03[badger-mobile,badger-tv]
  */
 import { describe, expect, it, vi } from "vitest";
 import { TITLE_LANGUAGE_ASKED_SINCE } from "@space/shared/titleLanguage";
 import { resolveNavigatorScreen } from "../src/navigation/resolveScreen";
-import { accountNeedsTitleLanguage } from "../src/lib/titleLanguageQuestion";
-import type { AccountTitleLanguageRead } from "../src/lib/accountTitleLanguage";
+import { activeProfileNeedsTitleLanguage } from "../src/lib/titleLanguageQuestion";
 import { createFakeAsyncStorage } from "./harness";
 
 const fakeStorage = createFakeAsyncStorage();
@@ -27,27 +25,20 @@ vi.mock("react-native", () => ({ Platform: { isTV: false, OS: "android" } }));
 const NEW = { id: "p-new", name: "Kid", avatar: 1, avatarId: "fox" as const, createdAt: TITLE_LANGUAGE_ASKED_SINCE, isMain: false, features: {} };
 const OLD = { id: "p-old", name: "Main", avatar: 0, avatarId: "raccoon" as const, createdAt: "2026-01-02T00:00:00.000Z", isMain: true, features: {} };
 
-const NEW_MAIN = { ...OLD, id: "p-new-main", createdAt: TITLE_LANGUAGE_ASKED_SINCE };
-
 describe("who is asked", () => {
-  it("only an account created since the question exists that never answered, once; unknown until its settings are read", () => {
-    const read = (value: string | null, ...answers: Array<unknown>): AccountTitleLanguageRead => ({
-      value,
-      main: null,
-      profiles: answers.map((titleLanguage) => (titleLanguage === undefined ? null : ({ titleLanguage } as never))),
-    });
-    const cases: Array<[string, Array<typeof OLD | typeof NEW>, AccountTitleLanguageRead | null, boolean | null]> = [
-      ["no profile listed yet", [], read(null), null],
-      ["library settings not read", [NEW_MAIN], null, null],
-      ["new account, never answered", [NEW_MAIN, NEW], read(null, undefined, undefined), true],
-      ["answered on the account key", [NEW_MAIN, NEW], read("original", undefined, undefined), false],
-      ["answered app on the account key", [NEW_MAIN, NEW], read("app"), false],
-      ["a profile answered before it was account-wide", [NEW_MAIN, NEW], read(null, undefined, "original"), false],
-      ["garbage answers", [NEW_MAIN, NEW], read("klingon", "klingon"), true],
-      ["account from before the question", [OLD, NEW], read(null, undefined, undefined), false],
+  it("only a profile created since the question exists that never answered; unknown until picked and read", () => {
+    const profiles = [OLD, NEW];
+    const cases: Array<[string, string | null, { titleLanguage?: unknown } | null, boolean | null]> = [
+      ["no profile picked", null, {}, null],
+      ["settings not read", NEW.id, null, null],
+      ["new, never answered", NEW.id, {}, true],
+      ["new, answered original", NEW.id, { titleLanguage: "original" }, false],
+      ["new, answered app", NEW.id, { titleLanguage: "app" }, false],
+      ["new, garbage answer", NEW.id, { titleLanguage: "klingon" }, true],
+      ["existing profile, never answered", OLD.id, {}, false],
     ];
-    for (const [label, profiles, answer, expected] of cases) {
-      const got = accountNeedsTitleLanguage({ profiles }, answer);
+    for (const [label, activeId, answer, expected] of cases) {
+      const got = activeProfileNeedsTitleLanguage({ profiles, activeId }, answer);
       console.info("[title-language] needs", { label, got });
       expect(got, label).toBe(expected);
     }

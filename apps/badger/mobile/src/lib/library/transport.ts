@@ -176,13 +176,11 @@ export const encodeBase64 = (bytes: Uint8Array): string => {
  * Downloads the snapshot's chunks into `targetPath`. Each chunk is written at its own offset as soon as it lands,
  * in 1 MB slices, while up to DOWNLOAD_CONCURRENCY other chunks keep downloading: no batch waits for its slowest
  * chunk before anything is written, and a chunk's bytes are dropped once written. Logs `library.snapshot.download`.
- * `onChunk` runs after each chunk is written (a sync's progress, LIB-SYNC-27); when it throws, the download stops.
  */
 export const downloadChunksToFile = async (
   token: string,
   manifest: { chunks: Array<{ hash: string; size: number }> },
-  targetPath: string,
-  onChunk?: () => void
+  targetPath: string
 ) => {
   const startedAt = Date.now();
   await RNFS.writeFile(targetPath, "", "base64");
@@ -211,7 +209,6 @@ export const downloadChunksToFile = async (
         writes += 1;
       }
       writeMs += Date.now() - writeStartedAt;
-      onChunk?.();
     }
   };
   const run = () =>
