@@ -18,12 +18,13 @@ import { createParrotOp, parrotLibraryMigrationStatements, type ParrotLibraryOp 
 import { viewingScopeFor } from "@space/shared/profileViewing";
 import { parrotLibraryStatementsForOps } from "../src/librarySchema";
 import {
-  createLastSessionPublisher,
+  createHomePublisher,
+  emptyHistory,
   homeJump,
   MAIN_VIEWING_SCOPE,
   newerSavedQueue,
   parrotOpStatements,
-  planParrotLastSession,
+  planParrotHome,
   planParrotProfilePromotion,
   planParrotProfileWipe,
   readParrotLastSession,
@@ -37,6 +38,9 @@ const log = (label: string, payload: unknown) => console.info(`[PARROT-CORE-SHAR
 const KID = viewingScopeFor({ id: "kid", isMain: false });
 let n = 0;
 const ctx = (now: number) => ({ now, newId: () => `op-${++n}` });
+// The session part of a Home save (the history has its own test, PARROT-CORE-SHARED-HISTORY-001).
+const planSession = async (query: ParrotLibraryQuery, scope: typeof KID, saved: SavedQueue, c: ReturnType<typeof ctx>) =>
+  (await planParrotHome(query, scope, { session: saved, history: null }, c))[0] ?? null;
 
 const open = () => {
   const db = new Database(":memory:");
@@ -75,7 +79,7 @@ describe("PARROT-CORE-SHARED-SESSION-001 the last session follows the user acros
     const phoneLocal = session(["p1", "p2"], 0, 30_000, 1_000);
     // The computer plays a shuffled queue with repeat on and pauses 1:18 into its second song, later.
     const computer = session(["c1", "c2", "c3"], 1, 78_000, 5_000, { shuffle: true, repeat: "all", queued: [2, 0, 1] });
-    apply(library, [await planParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE, computer, ctx(5_000))]);
+    apply(library, [await planSession(queryOf(library), MAIN_VIEWING_SCOPE, computer, ctx(5_000))]);
 
     // The phone opens the same library.
     const synced = await readParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE);
@@ -108,13 +112,13 @@ describe("PARROT-CORE-SHARED-SESSION-001 the last session follows the user acros
   it("@req PAR-HOME-02 an older session never overwrites a newer one, and the same session is not saved again", async () => {
     const library = open();
     const newer = session(["c1", "c2"], 1, 10_000, 9_000);
-    apply(library, [await planParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE, newer, ctx(9_000))]);
+    apply(library, [await planSession(queryOf(library), MAIN_VIEWING_SCOPE, newer, ctx(9_000))]);
     const older = session(["p1"], 0, 3_000, 4_000);
-    expect(await planParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE, older, ctx(9_500))).toBeNull();
+    expect(await planSession(queryOf(library), MAIN_VIEWING_SCOPE, older, ctx(9_500))).toBeNull();
     // Same songs and place, only a later savedAt: nothing to publish.
-    expect(await planParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE, { ...newer, savedAt: 9_800 }, ctx(9_800))).toBeNull();
+    expect(await planSession(queryOf(library), MAIN_VIEWING_SCOPE, { ...newer, savedAt: 9_800 }, ctx(9_800))).toBeNull();
     // A moved place is a change.
-    const moved = await planParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE, { ...newer, positionMs: 20_000, savedAt: 9_900 }, ctx(9_900));
+    const moved = await planSession(queryOf(library), MAIN_VIEWING_SCOPE, { ...newer, positionMs: 20_000, savedAt: 9_900 }, ctx(9_900));
     expect(moved?.type).toBe("setting.set");
     expect(await readParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE)).toEqual(newer);
   });
@@ -123,14 +127,14 @@ describe("PARROT-CORE-SHARED-SESSION-001 the last session follows the user acros
     const library = open();
     const mine = session(["c1"], 0, 5_000, 1_000);
     const kids = session(["p2"], 0, 7_000, 2_000);
-    apply(library, [await planParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE, mine, ctx(1_000))]);
-    apply(library, [await planParrotLastSession(queryOf(library), KID, kids, ctx(2_000))]);
+    apply(library, [await planSession(queryOf(library), MAIN_VIEWING_SCOPE, mine, ctx(1_000))]);
+    apply(library, [await planSession(queryOf(library), KID, kids, ctx(2_000))]);
     expect(await readParrotLastSession(queryOf(library), MAIN_VIEWING_SCOPE)).toEqual(mine);
     expect(await readParrotLastSession(queryOf(library), KID)).toEqual(kids);
 
     const promoted = open();
-    apply(promoted, [await planParrotLastSession(queryOf(promoted), MAIN_VIEWING_SCOPE, mine, ctx(1_000))]);
-    apply(promoted, [await planParrotLastSession(queryOf(promoted), KID, kids, ctx(2_000))]);
+    apply(promoted, [await planSession(queryOf(promoted), MAIN_VIEWING_SCOPE, mine, ctx(1_000))]);
+    apply(promoted, [await planSession(queryOf(promoted), KID, kids, ctx(2_000))]);
     const promote = await planParrotProfilePromotion(queryOf(promoted), "kid", ctx(3_000));
     log("promotion session ops", promote.filter((op) => op.type === "setting.set").map((op) => op.payload));
     apply(promoted, promote);
@@ -146,7 +150,7 @@ describe("PARROT-CORE-SHARED-SESSION-001 the last session follows the user acros
   it("@req PAR-HOME-02 a web page reads the synced session at once (no await)", async () => {
     const library = open();
     const computer = session(["c1", "c2"], 1, 61_000, 7_000);
-    apply(library, [await planParrotLastSession(queryOf(library), KID, computer, ctx(7_000))]);
+    apply(library, [await planSession(queryOf(library), KID, computer, ctx(7_000))]);
     const all = <T,>(sql: string, params: unknown[]) => library.prepare(sql).all(...(params as never[])) as T[];
     expect(readParrotLastSessionNow(all, KID)).toEqual(computer);
     expect(readParrotLastSessionNow(all, MAIN_VIEWING_SCOPE)).toBeNull();
@@ -165,12 +169,14 @@ describe("PARROT-CORE-SHARED-SESSION-001 the last session follows the user acros
     let synced: SavedQueue | null = null;
     const sent: { savedAt: number; why: string }[] = [];
     let fail = false;
-    const publisher = createLastSessionPublisher({
+    const publisher = createHomePublisher({
       current: () => current,
       synced: () => synced,
-      publish: async (saved, why) => {
+      history: () => emptyHistory(),
+      syncedHistory: () => null,
+      publish: async ({ session: saved }, why) => {
         if (fail) throw new Error("offline");
-        sent.push({ savedAt: saved.savedAt, why });
+        if (saved) sent.push({ savedAt: saved.savedAt, why });
       },
       timers,
       log: (message, details) => log(message, details ?? {}),

@@ -176,13 +176,12 @@ describe("Parrot desktop: the main-side stream place", () => {
 });
 
 const state: ParrotState = {
-  setup: { step: "errorReports", done: true, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "errorReports", done: true, language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: true,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 const library = {

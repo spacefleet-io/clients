@@ -1,5 +1,5 @@
 import { setCaughtErrorSink } from "./caught";
-import { scrubErrorEvent } from "./scrub";
+import { prepareReport } from "./reportDetails";
 import { createErrorReporting, type ErrorReporting } from "./controller";
 import { createReporterOptions, keepIntegrations, resolveDsn, type ReporterConfig } from "./options";
 
@@ -47,13 +47,13 @@ export function createReactNativeReporting(config: ReporterConfig): ErrorReporti
         enableNativeCrashHandling: false,
         enableAutoSessionTracking: false,
         enableNativeNagger: false,
-        beforeSend: (event) => (active ? scrubErrorEvent(event) : null),
+        beforeSend: (event) => (active ? prepareReport(event) : null),
         integrations: keepIntegrations(REACT_NATIVE_INTEGRATIONS),
       });
       active = true;
       close = () => Sentry.close();
-      setCaughtErrorSink((error, guard) => {
-        if (active) Sentry.captureException(error, { tags: { guard } });
+      setCaughtErrorSink((error, tags) => {
+        if (active) Sentry.captureException(error, { tags });
       });
       console.info("[error-report] reporting started");
     },

@@ -45,13 +45,12 @@ import Setup from "../src/renderer/src/Setup";
 import { translator } from "../src/renderer/src/i18n";
 
 const state: ParrotState = {
-  setup: { step: "libraryKey", done: false, language: "fr", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "libraryKey", done: false, language: "fr", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "https://api.example.test",
   isDevBuild: false,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 
@@ -125,7 +124,7 @@ describe("@req ACCT-PAIR-01 Parrot desktop key step: get the key from another de
     expect(q("key-lost-start-new-library")).not.toBeNull();
   });
 
-  it("a verified key from main reloads the state and moves on to the folders", async () => {
+  it("a verified key from main reloads the state and moves on to start at login", async () => {
     await act(async () => q("key-from-another-device")!.click());
     let check = "";
     await act(async () => {
@@ -134,7 +133,7 @@ describe("@req ACCT-PAIR-01 Parrot desktop key step: get the key from another de
     dump("verified");
     expect(check).toBe("verified");
     expect(getState).toHaveBeenCalledTimes(1);
-    expect(saveSetup).toHaveBeenCalledWith({ step: "folders" });
+    expect(saveSetup).toHaveBeenCalledWith({ step: "startAtLogin" });
   });
 
   it("a mismatch keeps the pairing view and reloads nothing", async () => {

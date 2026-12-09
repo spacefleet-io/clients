@@ -87,7 +87,7 @@ export const installFaultUploadWrapperIfNeeded = () => {
       const hangMs = faultUploadActive.hangMs;
       if (hangMs !== null) {
         if (!faultUploadHang) {
-          console.log(`sf_fault: holding the job's upload ${hangMs} ms via SF_FAULT_HANG_UPLOAD_MS (first piece ${objectKey})`);
+          console.log(`sf_fault: holding the job's upload ${hangMs} ms via SF_FAULT_HANG_UPLOAD_MS (first piece ${JSON.stringify(objectKey)})`);
           const { promise, resolve } = Promise.withResolvers<void>();
           setTimeout(resolve, hangMs);
           faultUploadHang = promise;

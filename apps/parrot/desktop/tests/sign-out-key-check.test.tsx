@@ -27,13 +27,12 @@ const t = translator("en");
 const en = PARROT_STRINGS.en;
 
 const signedIn = (asksKeySavedBeforeSignOut: boolean, step: ParrotState["setup"]["step"] = "libraryKey"): ParrotState => ({
-  setup: { step, done: step === "errorReports", language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step, done: step === "errorReports", language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: asksKeySavedBeforeSignOut,
   asksKeySavedBeforeSignOut,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 });
 const signedOutState: ParrotState = { ...signedIn(false), user: null, hasLibraryKey: false };

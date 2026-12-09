@@ -8,6 +8,13 @@ export type EmailDomainDecision = {
   normalizedDomain?: string;
 };
 
+/**
+ * ACCT-AUTH-01: an address SpaceFleet can mail by its form: a local part and a domain of two or more non-empty labels,
+ * the last one at least two characters, no spaces and one `@`. `name@spacefleet.` or `name@localhost` cannot be mailed:
+ * SES refuses them at RCPT TO, so the account they would make could never be verified.
+ */
+export const isEmailAddressForm = (email: string) => /^[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}$/.test(email);
+
 export const normalizeDomain = (input: string) => input.trim().toLowerCase().replace(/\.+$/, "");
 
 export const splitDomainList = (value?: string | null) =>

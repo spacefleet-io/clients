@@ -29,6 +29,8 @@ export type SubtitleOption = {
   isDefault?: boolean;
   objectKey?: string | null;
   format?: string | null;
+  /** The library row's `source` (e.g. `fetched:<id>`): a pick of a fetched or added subtitle is remembered as the user's own (PLAY-SUBGET-19). */
+  source?: string | null;
 };
 
 export type SubtitleImageCue = {

@@ -7,6 +7,7 @@ import { useAuth } from "../store/auth";
 import { useLibraryStatus } from "../store/library";
 import { MobileUpdateRequiredScreen, useAppUpdateRequired } from "@space/mobile-shell/update-required";
 import { translate, useTranslation } from "@space/mobile-shell/i18n";
+import { followReportScreen } from "@space/mobile-shell/report-screen";
 import { LoginScreen } from "../screens/LoginScreen";
 import { OnboardingKeyScreen } from "../screens/OnboardingKeyScreen";
 import { ErrorReportsScreen } from "../screens/ErrorReportsScreen";
@@ -143,6 +144,8 @@ const DownloadsScreenLazy = withSuspense(DownloadsScreen, "DownloadsScreen");
 const OfflineContentScreenLazy = withSuspense(OfflineContentScreen, "OfflineContentScreen");
 
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
+// REL-LOG-06: an opted-in error report names the route shape the app is on.
+followReportScreen(navigationRef);
 
 /** Transparent screens, cards and headers over the sky (UX-SKY-04). */
 const navigationTheme = mobileNavigationTheme(DarkTheme, theme.colors);

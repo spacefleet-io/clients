@@ -115,6 +115,7 @@
     "./profileStore": "./src/profileStore.ts",
     "./profileViewing": "./src/profileViewing.ts",
     "./artworkImage": "./src/artworkImage.ts",
+    "./artworkRetry": "./src/artworkRetry.ts",
     "./useArtworkState": "./src/useArtworkState.ts",
     "./profileSettings": "./src/profileSettings.ts",
     "./profileTexts": "./src/profileTexts.ts",

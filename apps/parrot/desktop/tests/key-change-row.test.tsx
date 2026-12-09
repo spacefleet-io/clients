@@ -57,13 +57,12 @@ const bridge = (over: Partial<ParrotKeyChangeBridge> = {}): ParrotKeyChangeBridg
 });
 
 const signedOut: ParrotState = {
-  setup: { step: "errorReports", done: true, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "errorReports", done: true, language: "en", startAtLogin: false, errorReports: false },
   user: null,
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 

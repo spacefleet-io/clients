@@ -134,7 +134,7 @@ describe("replaceFetchedSubtitle", () => {
       ["removeTrack", "track-1"],
       ["inUse", "obj/old"],
       ["delete", "obj/old"],
-      ["remember", { language: "es", format: "srt" }],
+      ["remember", { language: "es", format: "srt", source: "fetched:12" }],
     ]);
   });
 
@@ -170,7 +170,7 @@ describe("replaceFetchedSubtitle", () => {
     const { calls, deleteFailures, deps } = recording({ failDelete: true });
     await replaceFetchedSubtitle(stored(), candidate(12), () => {}, deps);
     expect(deleteFailures).toEqual(["obj/old"]);
-    expect(calls).toContainEqual(["remember", { language: "es", format: "srt" }]);
+    expect(calls).toContainEqual(["remember", { language: "es", format: "srt", source: "fetched:12" }]);
   });
 
   it("aborted mid-download leaves the old track alone", async () => {

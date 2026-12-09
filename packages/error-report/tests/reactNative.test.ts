@@ -16,6 +16,7 @@ const sdk = vi.hoisted(() => ({
 vi.mock("@sentry/react-native", () => sdk);
 
 import { createReactNativeReporting } from "../src/reactNative";
+import { setReportDetail } from "../src/reportDetails";
 
 const DSN = "https://key@errors.example.test/2";
 const event = { event_id: "abcdef0123456789abcdef0123456789", platform: "javascript", level: "error", message: "boom" };
@@ -62,6 +63,19 @@ describe("react native reporting", () => {
     console.info("[rn-test] init calls after on/off/on =", sdk.init.mock.calls.length);
     expect(sdk.init).toHaveBeenCalledTimes(2);
     expect(sdk.init.mock.calls[1][0].beforeSend(event, {})).not.toBeNull();
+  });
+
+  // @req REL-LOG-06[badger-mobile]
+  it(`@req REL-LOG-06[badger-mobile] adds the screen and the phone's model to a report`, async () => {
+    setReportDetail("screen", "library/details");
+    setReportDetail("model", "Pixel 8 Pro");
+    const reporting = createReactNativeReporting({ dsn: DSN, release: "1.0.0" });
+    await reporting.setEnabled(true);
+    const sent = sdk.init.mock.calls[0][0].beforeSend(event, {});
+    console.info(`[rn-test] phase=details contexts=${JSON.stringify(sent.contexts)}`);
+    setReportDetail("screen", undefined);
+    setReportDetail("model", undefined);
+    expect(sent.contexts.spacefleet).toEqual({ screen: "library/details", model: "Pixel 8 Pro" });
   });
 
   // @req REL-LOG-06[badger-mobile]

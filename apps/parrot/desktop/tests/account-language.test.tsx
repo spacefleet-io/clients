@@ -20,13 +20,12 @@ import App from "../src/renderer/src/App";
 const SUITE = "[PARROT-DESKTOP-ACCOUNT-LANGUAGE-001]";
 
 const signedOut = (language: ParrotLanguage): ParrotState => ({
-  setup: { step: "libraryKey", done: false, language, folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "libraryKey", done: false, language, startAtLogin: false, errorReports: false },
   user: null,
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:3000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 });
 

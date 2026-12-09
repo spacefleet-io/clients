@@ -21,13 +21,12 @@ import { translator } from "../src/renderer/src/i18n";
 
 const SUITE = "[PARROT-DESKTOP-EXTRAS-001]";
 const state: ParrotState = {
-  setup: { step: "errorReports", done: true, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "errorReports", done: true, language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: true,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 const track = (id: string, title: string, albumId: string, albumTitle: string, artistId: string, artistName: string) => ({

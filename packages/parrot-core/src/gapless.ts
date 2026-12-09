@@ -265,12 +265,15 @@ export class GaplessEngine {
     const keep = !reuse && this.next && !this.next.disposed ? this.next : null;
     if (reuse) this.cancelScheduled(reuse);
     if (keep) this.cancelScheduled(keep);
+    const previous = this.current;
     this.dispose(this.current);
     if (this.next !== reuse && this.next !== keep) this.dispose(this.next);
     this.next = keep;
     const slot = reuse ?? this.newSlot(track);
     slot.track = track;
     slot.gain.gain.value = dbToGain(track.gainDb);
+    // The same song loading again (Play or the network coming back after it failed) keeps the samples it already has.
+    if (!slot.buffer && previous?.buffer && previous.track.url === track.url) slot.buffer = previous.buffer;
     this.current = slot;
     this.paused = !autoplay;
     const { ctx } = this.context();
@@ -302,7 +305,8 @@ export class GaplessEngine {
         else this.startElement(slot, offset);
         return;
       }
-      if (buffer && slot.mode === "element") this.handOver(slot, buffer);
+      // A song that could not be played stays silent until Play or the network coming back loads it again.
+      if (buffer && slot.mode === "element" && !slot.failed) this.handOver(slot, buffer);
     });
   }
 
@@ -319,9 +323,23 @@ export class GaplessEngine {
     return true;
   }
 
+  /**
+   * The song could not be played (its stream broke, or it could not load): nothing sounds, so the player shows Play
+   * (PAR-PLAY-16). The engine stays meant to play (`paused` is the user's pause), so the network coming back still
+   * loads it again (PAR-PLAY-12). A play() interrupted on purpose (a pause, a new song) and a song already dropped are
+   * not failures.
+   */
   private fail(slot: Slot, error: unknown) {
+    const name = (error as { name?: unknown } | null)?.name;
+    const reason = error instanceof Error ? `${String(name)}: ${error.message}` : String(error);
+    if (slot.disposed || slot !== this.current || name === "AbortError") {
+      this.log(`${slot.track.key}: play stopped, not a failure (${reason})`);
+      return;
+    }
+    this.log(`${slot.track.key}: could not be played at ${this.position().toFixed(3)} s (${reason})`);
     slot.failed = true;
     this.options.events.onError(error);
+    this.options.events.onPlaying(false);
   }
 
   private startBuffer(slot: Slot, offset: number) {
@@ -474,10 +492,19 @@ export class GaplessEngine {
     if (!track) return;
     const slot = this.newSlot(track);
     this.next = slot;
-    // Repeat one queues the same song again: its samples are already here.
-    if (this.current?.buffer && this.current.track.url === track.url) {
-      slot.buffer = this.current.buffer;
-      slot.decoding = Promise.resolve(slot.buffer);
+    // Repeat one (or repeat all on a one-song queue) queues the same song again: its samples are already here, or on
+    // their way for the current song, and are not fetched twice. If those could not be had, it fetches its own.
+    const current = this.current;
+    if (current?.decoding && current.track.url === track.url) {
+      slot.decoding = current.decoding.then((buffer) => {
+        if (slot.disposed) return buffer;
+        if (buffer) {
+          slot.buffer = buffer;
+          return buffer;
+        }
+        slot.decoding = null;
+        return this.decode(slot);
+      });
     }
     void this.decode(slot).then(() => {
       if (slot === this.next) this.scheduleNext();
@@ -571,6 +598,14 @@ export class GaplessEngine {
   play() {
     const current = this.current;
     if (!current) return;
+    if (current.failed) {
+      // The element that failed refuses to play again: the song loads again where it stopped (from its start after
+      // its end), from the samples when they are here (PAR-PLAY-16).
+      const startMs = current.ended ? 0 : this.position() * 1000;
+      this.log(`${current.track.key}: could not be played, loads again at ${Math.round(startMs)} ms`);
+      this.load(current.track, startMs);
+      return;
+    }
     this.paused = false;
     const { ctx } = this.context();
     void ctx.resume();

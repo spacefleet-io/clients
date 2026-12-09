@@ -1,7 +1,7 @@
 import { setCaughtErrorSink } from "./caught";
 import { createErrorReporting, type ErrorReporting } from "./controller";
 import { createReporterOptions, keepIntegrations, type ReportApp } from "./options";
-import { scrubErrorEvent } from "./scrub";
+import { prepareReport } from "./reportDetails";
 
 /**
  * Browser-SDK default integrations that we keep in the renderer. Breadcrumb,
@@ -31,10 +31,10 @@ export function createElectronRendererReporting(config: { release: string; app: 
       sdk.init({
         ...createReporterOptions({ dsn: "", release: config.release, app: config.app, platform: "desktop" }),
         dsn: undefined,
-        beforeSend: scrubErrorEvent,
+        beforeSend: prepareReport,
         integrations: keepIntegrations(ELECTRON_RENDERER_INTEGRATIONS),
       });
-      setCaughtErrorSink((error, guard) => sdk.captureException(error, { tags: { guard } }));
+      setCaughtErrorSink((error, tags) => sdk.captureException(error, { tags }));
       stop = async () => {
         setCaughtErrorSink(undefined);
         await sdk.getClient()?.close(2000);
