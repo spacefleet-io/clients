@@ -26,6 +26,7 @@ import { editionResumeKey, editionResumeValue } from "@space/shared/mediaEdition
 import { loadClientConfig, saveClientConfig, subscribeClientConfig } from "@/lib/config";
 import { useClientConfig } from "@/lib/useClientConfig";
 import { readProfileSettingsRow, scopedProfileSettingsKey, type ProfileSettings } from "@space/shared/profileSettings";
+import { parseTitleVariants, profileTitleLanguage, shownTitleArt, titleVariantsKey } from "@space/shared/titleLanguage";
 import { viewingScopeFor } from "@space/shared/profileViewing";
 import { loadComposedClientConfig, persistComposedClientConfig, type DeviceCapacityStore } from "@/lib/profileClientConfig";
 import { decryptBase64ToBytes } from "@/lib/crypto";
@@ -38,10 +39,7 @@ import { coalesceRefresh } from "@/lib/coalesceRefresh";
 import { createDesktopArtworkHealer, getDesktopArtworkHealer, setDesktopArtworkHealer } from "@/lib/artworkHeal";
 import { refetchCollapsedCasts } from "@space/library-db-runtime/castRefetch";
 import { startCrewBackfill } from "@/lib/crewBackfill";
-import { startTitleSetsFill } from "@/lib/titleSetsPass";
-import { accountTitleOptionOf, displayedTitleArt, profileSettingsOf } from "@/lib/titleSetsDisplay";
-import { titleEditKey } from "@space/shared/titleSets";
-import { accountLanguageOf } from "@space/shared/accountLanguage";
+import { startTitleVariantsReconcile } from "@/lib/titleVariantsPass";
 import { uploadEncryptedAssetFromMetadata } from "@/lib/assets";
 import { getDesktopMetadata } from "@/lib/metadataTickets";
 import { shouldLogoutAfterAuthProbe } from "@/lib/authGuards";
@@ -2452,19 +2450,13 @@ export const LibraryProvider = ({
     [db, runOptimisticWrite]
   );
 
-  // ACCT-PROF-03 / LIB-LANG-03: every screen shows the picked title, poster and backdrop: the user's edit, else the
-  // title set of the language the account option and the ACCOUNT language select (never the device's screen language).
-  // While signed in `clientConfig.uiLanguage` follows the account (UX-I18N-07), `accountLanguageOf(user)` is the
-  // server's value itself.
+  // ACCT-PROF-03: every screen shows the active profile's set of title, poster and backdrop; the media row keeps the
+  // account-language set and the original set rides in its `title_variants_v1:<media id>` row.
   const clientConfig = useClientConfig();
-  const accountLanguage = accountLanguageOf(user) ?? clientConfig.uiLanguage ?? "en";
-  const mainProfileSettings = useMemo(() => {
-    const main = profiles.profiles.find((profile) => profile.isMain);
-    return main ? profileSettingsOf((key) => settingsMap[key], main) : null;
-  }, [profiles.profiles, settingsMap]);
-  const accountOption = useMemo(
-    () => accountTitleOptionOf(settingsMap, mainProfileSettings),
-    [settingsMap, mainProfileSettings]
+  const titleLanguage = profileTitleLanguage(clientConfig);
+  const titleVariantsOf = useCallback(
+    (mediaId: string) => parseTitleVariants(settingsMapRef.current[titleVariantsKey(mediaId)]?.value),
+    []
   );
 
   const getLibraryMediaDetails = useCallback(
@@ -2477,10 +2469,12 @@ export const LibraryProvider = ({
   const getMediaDetails = useCallback(
     (mediaId: string) => {
       const details = mediaDetailsMap[mediaId];
-      return details ? displayedTitleArt(details, settingsMap, accountOption, accountLanguage) : null;
+      return details
+        ? shownTitleArt(details, parseTitleVariants(settingsMap[titleVariantsKey(mediaId)]?.value), titleLanguage)
+        : null;
     },
-    // A set or edit that arrives in settingsMap (a fill, an edit, a sync) re-renders the shown title.
-    [mediaDetailsMap, settingsMap, accountOption, accountLanguage]
+    // A variant row that arrives in settingsMap re-renders the shown title.
+    [mediaDetailsMap, titleLanguage, settingsMap]
   );
 
   const fetchMediaDetails = useCallback(
@@ -2490,9 +2484,9 @@ export const LibraryProvider = ({
       if (details) {
         setMediaDetailsMap((prev) => ({ ...prev, [mediaId]: details }));
       }
-      return details ? displayedTitleArt(details, settingsMapRef.current, accountOption, accountLanguage) : null;
+      return details ? shownTitleArt(details, titleVariantsOf(mediaId), titleLanguage) : null;
     },
-    [db, accountOption, accountLanguage]
+    [db, titleLanguage, titleVariantsOf]
   );
 
   const listPlaylistItems = useCallback(
@@ -2737,8 +2731,6 @@ export const LibraryProvider = ({
         const merged = await db.refreshShowEpisodes(mediaId, withAssets);
         libraryContextLog.info({ mediaId, source: "restore", ...merged }, "library.showRefresh");
       }
-      // LIB-LANG-03: a restore also drops the user's own edit, so the catalogue's sets show again on every device.
-      await db.setSetting(titleEditKey(mediaId), "");
       await requestSnapshotRefresh(db);
       // Restore copies poster, backdrop, cast and season posters itself; stills and anything it could not copy follow.
       copyMediaArtwork(mediaId);
@@ -2820,26 +2812,32 @@ export const LibraryProvider = ({
     };
   }, [db, token, systemIssue, datasetStatus.metadata, requestSnapshotRefresh]);
 
-  // ACCT-PROF-03 / LIB-LANG-03: the library keeps the per-language title, poster and backdrop sets as synced settings.
-  // The fill runs after the library opens and again when the account option or the account language changes (never on
-  // every sync), in the background; the titles shown meanwhile stay until the new sets arrive. It first brings the
-  // library up to the server's head: an offline open or an open whose sync failed holds a stale copy, and the fill's
-  // last-writer-wins rows would write over newer choices other devices made.
-  const titleSetsRunRef = useRef<{ db: LibraryDb; key: string } | null>(null);
+  // ACCT-PROF-03: the library keeps the title, poster and backdrop sets every profile needs. The pass runs after the
+  // library opens and again when a profile's option or the account language changes, in the background; the titles
+  // shown meanwhile stay until replaced.
+  const accountLanguage = clientConfig.uiLanguage || "en";
+  const profileOptionsKey = profiles.profiles
+    .map((profile) => {
+      const row = settingsMap[scopedProfileSettingsKey(viewingScopeFor(profile))];
+      return profileTitleLanguage(row ? readProfileSettingsRow(row.value, row.updatedAt) : null);
+    })
+    .join(",");
+  const titleVariantsRunRef = useRef<{ db: LibraryDb; key: string } | null>(null);
   useEffect(() => {
-    if (!db || !token || systemIssue || !datasetStatus.metadata) return;
-    const key = `${accountLanguage}|${accountOption}`;
-    if (titleSetsRunRef.current?.db === db && titleSetsRunRef.current.key === key) return;
-    titleSetsRunRef.current = { db, key };
+    if (!db || !token || systemIssue || !datasetStatus.metadata || !profileOptionsKey) return;
+    const key = `${accountLanguage}|${profileOptionsKey}`;
+    if (titleVariantsRunRef.current?.db === db && titleVariantsRunRef.current.key === key) return;
+    titleVariantsRunRef.current = { db, key };
     let finished = false;
-    const run = startTitleSetsFill({
+    const run = startTitleVariantsReconcile({
       db,
       details: (type, catalogId, language) => getMetadataDetails(token, type, catalogId, language),
       accountLanguage,
-      titleLanguage: accountOption,
+      profileOptions: profileOptionsKey.split(",").map((option) => (option === "original" ? "original" : "app")),
       legacyLibraryLanguage: settingsMapRef.current["library_metadata_language"]?.value ?? null,
       ticketsLeft: () => getDesktopMetadata().reserve.count(),
       ticketFloor: ARTWORK_COPY_TICKET_FLOOR,
+      onRowArtChanged: copyMediaArtwork,
       uploadArtwork: (kind, path) =>
         toUploadOutcome(
           async (uploadKind, uploadPath) => {
@@ -2851,40 +2849,19 @@ export const LibraryProvider = ({
           path
         ),
       onChanged: () => requestSnapshotRefresh(db),
-      catchUp: async () => {
-        const meta = await getLibraryMeta(token);
-        if (meta.syncUnavailable) throw new Error("SYNC_UNAVAILABLE");
-        if (!meta.exists) return;
-        const changed = await db.syncFromRemoteIfNewer(meta);
-        libraryContextLog.info({ remoteVersion: meta.version, changed }, "library.titleSets.syncedBeforeFill");
-        if (changed) {
-          await refreshSnapshot(db);
-          await syncClientConfigFromDb(db);
-        }
-      },
     });
-    libraryContextLog.info({ key }, "library.titleSets.scheduled");
+    libraryContextLog.info({ key }, "library.titleVariants.scheduled");
     void run.done.then((result) => {
       finished = result !== null;
     });
     return () => {
       run.stop();
-      // A run cut short (a newer option, sign-out) starts again on the next run; stored sets are not asked again.
-      if (!finished && titleSetsRunRef.current?.db === db && titleSetsRunRef.current.key === key) {
-        titleSetsRunRef.current = null;
+      // A pass cut short (a newer option, sign-out) starts again on the next run; stored sets are not asked again.
+      if (!finished && titleVariantsRunRef.current?.db === db && titleVariantsRunRef.current.key === key) {
+        titleVariantsRunRef.current = null;
       }
     };
-  }, [
-    db,
-    token,
-    systemIssue,
-    datasetStatus.metadata,
-    accountLanguage,
-    accountOption,
-    requestSnapshotRefresh,
-    refreshSnapshot,
-    syncClientConfigFromDb,
-  ]);
+  }, [db, token, systemIssue, datasetStatus.metadata, accountLanguage, profileOptionsKey, requestSnapshotRefresh, copyMediaArtwork]);
 
   const removeEpisodesNotInCatalog = useCallback(
     async (mediaId: string, episodeIds: string[]) => {
@@ -3411,11 +3388,12 @@ export const LibraryProvider = ({
     [ensureWritable]
   );
 
-  // ACCT-PROF-03 / LIB-LANG-03: every shown title, poster and backdrop is picked at draw time from the library's
-  // title sets and the user's edit; the media row itself is never rewritten for language.
   const shownMedia = useMemo(
-    () => media.map((item) => displayedTitleArt(item, settingsMap, accountOption, accountLanguage)),
-    [media, settingsMap, accountOption, accountLanguage]
+    () =>
+      titleLanguage === "original"
+        ? media.map((item) => shownTitleArt(item, parseTitleVariants(settingsMap[titleVariantsKey(item.id)]?.value), titleLanguage))
+        : media,
+    [media, titleLanguage, settingsMap]
   );
   const dataValue = useMemo<LibraryDataValue>(
     () => ({

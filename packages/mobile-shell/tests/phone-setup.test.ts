@@ -128,7 +128,7 @@ describe("phone setup title language step (Badger phone only)", () => {
     expect(phoneSetupNumberedSteps({ pairedKey: true })).toEqual(["notifications", "errorReports"]);
   });
 
-  it("comes right after the key, before notifications, numbered, while the account never answered", () => {
+  it("comes right after the key, before notifications, numbered, while the profile picked never answered", () => {
     askTitleLanguageInSetup(() => true);
     console.info("[phone-setup] title asked", phoneSetupSteps({ pairedKey: false }));
     expect(phoneSetupSteps({ pairedKey: false })).toEqual(["language", "signIn", "libraryKey", "titleLanguage", "notifications", "errorReports"]);
@@ -142,7 +142,7 @@ describe("phone setup title language step (Badger phone only)", () => {
     expect(parsePhoneSetupProgress(JSON.stringify({ step: "titleLanguage" })).step).toBe("titleLanguage");
   });
 
-  it("is skipped once the account has an answer, even when saved at that step", () => {
+  it("is skipped once the profile has an answer, even when saved at that step", () => {
     askTitleLanguageInSetup(() => false);
     expect(phoneSetupNumberedSteps({ pairedKey: false })).toEqual(["libraryKey", "notifications", "errorReports"]);
     expect(resolvePhoneSetupStep(at("titleLanguage"), { hasKey: true, signedIn: true })).toBe("notifications");

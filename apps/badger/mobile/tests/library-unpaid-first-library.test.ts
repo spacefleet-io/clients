@@ -75,13 +75,8 @@ vi.mock("../src/lib/mediaCrypto", () => ({ setMediaKeyFromBase64: () => undefine
 vi.mock("../src/lib/crypto", () => ({ decryptBase64ToBytes: async () => new Uint8Array() }));
 vi.mock("../src/lib/networkListener", () => ({ onNetworkRecover: () => () => undefined }));
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
-vi.mock("../src/lib/libraryTitleSets", () => ({
-  startLibraryTitleSets: () => ({ request: () => undefined, stop: () => undefined, idle: async () => undefined }),
-}));
-// The account-wide title option lives in the library settings the fake db does not carry: a stand-in.
-vi.mock("../src/lib/accountTitleLanguage", () => ({
-  attachAccountTitleLanguage: () => () => undefined,
-  useAccountTitleLanguage: () => "app",
+vi.mock("../src/lib/libraryTitleVariants", () => ({
+  startLibraryTitleVariants: () => ({ request: () => undefined, stop: () => undefined }),
 }));
 vi.mock("../src/native/pushHandler", () => ({
   getOrCreateDeviceId: async () => "device",

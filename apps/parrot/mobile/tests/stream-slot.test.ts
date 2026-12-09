@@ -5,29 +5,24 @@
  * @req ACCT-STREAM-02[parrot]
  * @req ACCT-STREAM-03[parrot]
  * @req ACCT-STREAM-04[parrot]
- * @req ACCT-STREAM-08[parrot]
  * @why The account's stream limit on Parrot's phone player. The real `playTracks` / `queueTracks` / `stopPlayback` and
  *   the real app gate (`src/lib/streamSlot.ts`, `@space/stream-slots`) run over a fake API answering
- *   `POST /playback/streams`, heartbeats and `DELETE`, with the native player captured. The question is read from the
- *   gate state the app's modal (`MobileStreamSlotPrompt`) renders and answered the way its buttons do
- *   (`streamSlots.answer`):
+ *   `POST /playback/streams`, heartbeats and `DELETE`, with React Native's `Alert` and the native player captured:
  *   - streamed songs ask for a place (app `parrot`, the listening profile) before the queue is handed to the player;
- *   - at the limit the gate asks with every device playing, the oldest preselected; picking another stops that one,
- *     Cancel leaves the music as it was and `usePlay` shows no error;
- *   - another device taking the place over stops the music and leaves "Playing on {device} now" to show;
+ *   - at the limit the native alert asks "Already playing on {device}. Play here instead?"; Play here takes the place
+ *     over, Cancel leaves the music as it was and `usePlay` shows no error;
+ *   - another device taking the place over stops the music and says "Playing on {device} now";
  *   - songs kept on the phone, or no connection, never ask;
- *   - sign-out and the music's end give the place back; heartbeats run every 20 s;
- *   - the user's pause (`musicUserPause`, every play / pause button) gives the place back at once and play asks first,
- *     Cancel staying paused; a pause or play from the lock screen (the player's own state change) does the same.
+ *   - sign-out and the music's end give the place back; heartbeats run every 20 s.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type ApiCall = { method: string; path: string; body: unknown; auth: string | null };
 type Reply = { status: number; body?: unknown };
-type PlayerState = { state: string; playWhenReady?: boolean; suppressed?: boolean; mediaId?: string | null };
-type StateListener = (state: PlayerState) => void;
+type StateListener = (state: { state: string; playing: boolean }) => void;
 
 const ctl = vi.hoisted(() => ({
+  alerts: [] as Array<{ title: string; buttons: Array<{ text: string; onPress?: () => void }> }>,
   language: "en",
   kept: new Set<string>(),
   offline: false,
@@ -50,7 +45,13 @@ vi.mock("react", async () => {
   };
   return { ...actual, default: { ...actual, useState }, useState };
 });
-vi.mock("react-native", () => ({}));
+vi.mock("react-native", () => ({
+  Alert: {
+    alert: (title: string, _message?: string, buttons?: Array<{ text: string; onPress?: () => void }>) => {
+      ctl.alerts.push({ title, buttons: buttons ?? [] });
+    },
+  },
+}));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: (route: string) => ctl.player.push(`navigate ${route}`) }) }));
 vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }), getCurrentLanguage: () => ctl.language }));
 vi.mock("@space/mobile-shell/logger", () => ({
@@ -70,14 +71,7 @@ vi.mock("@space/mobile-media-proxy", () => ({
   },
 }));
 vi.mock("@space/mobile-audio-playback", () => ({
-  showsPause: (state: PlayerState) => state.playWhenReady === true && state.suppressed !== true && state.state !== "ended",
   AudioPlayback: {
-    pause: async () => {
-      ctl.player.push("pause");
-    },
-    play: async () => {
-      ctl.player.push("play");
-    },
     setQueue: async (items: Array<{ id: string }>) => {
       ctl.player.push(`setQueue ${items.map((item) => item.id).join(",")}`);
       return { state: "buffering" };
@@ -124,8 +118,7 @@ vi.mock("../src/lib/kept", () => ({ keptFileIdFor: (trackId: string) => (ctl.kep
 
 import { setApiBaseUrl } from "@space/shared/api";
 import { playTracks, queueTracks, stopPlayback } from "../src/lib/playback";
-import { musicUserPause, streamSlots } from "../src/lib/streamSlot";
-import { streamSlotPrompt } from "@space/stream-slots";
+import { streamSlots } from "../src/lib/streamSlot";
 import { setActiveProfile } from "../src/lib/activeProfile";
 import { usePlay } from "../src/state/usePlay";
 
@@ -142,16 +135,10 @@ const atLimit = (...devices: Array<{ name: string | null; type: string; at: stri
   status: 409,
   body: {
     error: "stream_limit",
-    limit: devices.length,
+    limit: 2,
     playingOn: devices.map((device, index) => ({ streamId: `other-${index}`, deviceName: device.name, deviceType: device.type, startedAt: device.at })),
   },
 });
-/** Three devices, oldest first (the server's order): the profile's limit. */
-const THREE = [
-  { name: "Pixel de Léa", type: "mobile", at: "2026-11-11T01:00:00Z" },
-  { name: "Mac de Chris", type: "desktop", at: "2026-11-11T02:00:00Z" },
-  { name: "Salon", type: "tv", at: "2026-11-11T03:00:00Z" },
-];
 
 const track = (id: string) => ({ id, albumId: "al-1", title: id, artistName: "Juniper Skies", number: 1, disc: 1, durationMs: 1000, cover: null });
 const tracks = [track("tr-1"), track("tr-2")];
@@ -161,29 +148,15 @@ const streamCalls = () => ctl.calls.filter((call) => call.path.includes("/playba
 const settle = async (rounds = 10) => {
   for (let i = 0; i < rounds; i += 1) await Promise.resolve();
 };
-/** Resolves once the gate asks (after the 409 arrives): what the modal then shows. */
-const nextQuestion = async () => {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const stop = streamSlots.subscribe(() => {
-    if (streamSlots.getState().kind === "asking") resolve();
-  });
-  if (streamSlots.getState().kind === "asking") resolve();
-  await promise;
-  stop();
-  const state = streamSlots.getState();
-  log("question", state);
-  return state.kind === "asking" ? state : null;
+/** Waits until the alert is up (the gate asks after the 409 arrives). */
+const nextAlert = async () => {
+  for (let i = 0; i < 50 && ctl.alerts.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  log("alert", ctl.alerts.map((alert) => ({ title: alert.title, buttons: alert.buttons.map((button) => button.text) })));
+  return ctl.alerts[0];
 };
-/** The native player changed (notification, lock screen, headset, or the app's own play / pause). */
-const emit = async (state: PlayerState) => {
-  log("player.state", state);
-  for (const listener of ctl.stateListeners) listener(state);
-  await settle();
-};
-const PLAYING: PlayerState = { state: "ready", playWhenReady: true, mediaId: "tr-1" };
-const PAUSED: PlayerState = { state: "ready", playWhenReady: false, mediaId: "tr-1" };
 
 beforeEach(() => {
+  ctl.alerts = [];
   ctl.language = "en";
   ctl.kept = new Set();
   ctl.offline = false;
@@ -213,8 +186,6 @@ beforeEach(() => {
 afterEach(async () => {
   await streamSlots.release();
   streamSlots.dismiss();
-  // The app's player watch keeps the last state it saw: start every test from a paused player.
-  await emit(PAUSED);
   vi.useRealTimers();
   vi.restoreAllMocks();
   setActiveProfile(null);
@@ -232,7 +203,7 @@ describe("Parrot phone player obeys the account's stream limit", () => {
       auth: "Bearer phone-token",
     });
     expect(ctl.player).toEqual(["setQueue tr-1,tr-2"]);
-    expect(streamSlots.getState()).toEqual({ kind: "playing" });
+    expect(ctl.alerts).toEqual([]);
 
     log("phase.queue-more");
     await queueTracks({ token: "phone-token", libraryKey: "key", tracks: [track("tr-3")] as never, where: "end" });
@@ -247,35 +218,36 @@ describe("Parrot phone player obeys the account's stream limit", () => {
     expect(streamSlots.holding).toBe(false);
   });
 
-  it("@req ACCT-STREAM-02[parrot] at the limit the gate asks with every device playing, the oldest preselected; picking another stops that one", async () => {
+  it("@req ACCT-STREAM-02[parrot] at the limit the alert asks 'Play here instead?' about the oldest stream; Play here takes it over", async () => {
     ctl.language = "fr";
-    ctl.startReplies.push(atLimit(...THREE), started("s2"));
+    ctl.startReplies.push(
+      atLimit({ name: "Mac de Chris", type: "desktop", at: "2026-11-11T02:00:00Z" }, { name: "Pixel de Léa", type: "mobile", at: "2026-11-11T01:00:00Z" }),
+      started("s2")
+    );
     const playing = play();
-    const question = await nextQuestion();
-    const prompt = question ? streamSlotPrompt(ctl.language, question.playingOn, { timeZone: "UTC" }) : null;
-    log("phase.asked", { prompt, player: ctl.player });
-    expect(prompt?.rows.map((row) => row.label)).toEqual(["Pixel de Léa", "Mac de Chris", "Salon"]);
-    expect(prompt?.defaultStreamId).toBe("other-0");
-    expect([prompt?.confirm, prompt?.cancel]).toEqual(["Arrêter et lire ici", "Annuler"]);
+    const alert = await nextAlert();
+    expect(alert?.title).toBe("Déjà en lecture sur Pixel de Léa. Lire ici à la place ?");
+    expect(alert?.buttons.map((button) => button.text)).toEqual(["Annuler", "Lire ici"]);
     expect(ctl.player).toEqual([]);
 
-    log("phase.stop-mac");
-    streamSlots.answer({ stop: "other-1" });
+    log("phase.play-here");
+    alert?.buttons[1]?.onPress?.();
     await playing;
     log("phase.played", { calls: streamCalls(), player: ctl.player });
-    expect(streamCalls()).toMatchObject([{ body: { takeover: false } }, { body: { takeover: true, takeoverStreamId: "other-1" } }]);
+    expect(streamCalls()).toMatchObject([{ body: { takeover: false } }, { body: { takeover: true } }]);
     expect(ctl.player).toEqual(["setQueue tr-1,tr-2"]);
   });
 
   it("@req ACCT-STREAM-02[parrot] Cancel leaves the music as it was: no queue change, no takeover, no error shown", async () => {
-    ctl.startReplies.push(atLimit(...THREE));
+    ctl.startReplies.push(atLimit({ name: null, type: "mobile", at: "2026-11-11T01:00:00Z" }));
     const { play: playFromScreen } = usePlay();
     const playing = playFromScreen(tracks as never, 0, { title: "Low Orbit" });
-    const question = await nextQuestion();
-    expect(question?.playingOn).toHaveLength(3);
+    const alert = await nextAlert();
+    expect(alert?.title).toBe("Already playing on a phone. Play here instead?");
+    expect(alert?.buttons.map((button) => button.text)).toEqual(["Cancel", "Play here"]);
 
     log("phase.cancel");
-    streamSlots.answer("cancel");
+    alert?.buttons[0]?.onPress?.();
     await playing;
     log("phase.cancelled", { calls: streamCalls(), player: ctl.player, errors: ctl.errors });
     expect(ctl.player).toEqual([]);
@@ -284,7 +256,7 @@ describe("Parrot phone player obeys the account's stream limit", () => {
     expect(streamSlots.holding).toBe(false);
   });
 
-  it("@req ACCT-STREAM-02[parrot] @req ACCT-STREAM-04[parrot] heartbeats every 20 s; taken over by another device, the music stops and the modal says where it plays now", async () => {
+  it("@req ACCT-STREAM-02[parrot] @req ACCT-STREAM-04[parrot] heartbeats every 20 s; taken over by another device, the music stops and the alert says where it plays now", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     ctl.startReplies.push(started("s1"));
     await play();
@@ -301,9 +273,8 @@ describe("Parrot phone player obeys the account's stream limit", () => {
     // The 409 reaches the gate after more microtask turns than settle() gives on some hosts (the public GitHub runner):
     // wait for the stop itself.
     await vi.waitFor(() => expect(ctl.player).toEqual(["setQueue tr-1,tr-2", "stop"]));
-    log("phase.taken-over", { player: ctl.player, gate: streamSlots.getState() });
-    // The modal shows "Playing on Mac de Chris now" from this state until Close (`dismiss`).
-    expect(streamSlots.getState()).toEqual({ kind: "takenOver", device: { deviceName: "Mac de Chris", deviceType: "desktop" } });
+    log("phase.taken-over", { player: ctl.player, alerts: ctl.alerts.map((alert) => alert.title), gate: streamSlots.getState() });
+    expect(ctl.alerts.map((alert) => alert.title)).toEqual(["Playing on Mac de Chris now"]);
     expect(streamSlots.holding).toBe(false);
   });
 
@@ -311,7 +282,7 @@ describe("Parrot phone player obeys the account's stream limit", () => {
     ctl.startReplies.push(started("s3"));
     await play();
     log("phase.ended", { listeners: ctl.stateListeners.length });
-    await emit({ state: "ended", playWhenReady: false });
+    for (const listener of ctl.stateListeners) listener({ state: "ended", playing: false });
     await settle();
     log("phase.released", { calls: streamCalls() });
     expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/s3") });
@@ -337,86 +308,5 @@ describe("Parrot phone player obeys the account's stream limit", () => {
     ctl.startReplies.push(started("s4"));
     await play();
     expect(streamCalls()).toHaveLength(1);
-  });
-
-  it("@req ACCT-STREAM-08[parrot] the user's pause gives the place back at once; play takes one again while one is free", async () => {
-    ctl.startReplies.push(started("s1"), started("s2"));
-    await play();
-    await emit(PLAYING);
-
-    log("phase.pause");
-    await musicUserPause.pause();
-    await emit(PAUSED);
-    log("phase.paused", { player: ctl.player, calls: streamCalls() });
-    expect(ctl.player).toEqual(["setQueue tr-1,tr-2", "pause"]);
-    expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/s1") });
-    expect(streamSlots.holding).toBe(false);
-
-    log("phase.play");
-    expect(await musicUserPause.play()).toBe("play");
-    log("phase.played", { player: ctl.player, calls: streamCalls() });
-    expect(ctl.player.at(-1)).toBe("play");
-    expect(streamCalls().at(-1)).toMatchObject({ method: "POST", body: { app: "parrot", kind: "play", takeover: false } });
-    expect(streamSlots.holding).toBe(true);
-  });
-
-  it("@req ACCT-STREAM-08[parrot] play after a pause at the limit asks with every device; Cancel stays paused, picking one plays here", async () => {
-    ctl.startReplies.push(started("s1"), atLimit(...THREE), atLimit(...THREE), started("s2"));
-    await play();
-    await emit(PLAYING);
-    await musicUserPause.pause();
-    await emit(PAUSED);
-
-    log("phase.play-at-limit");
-    const first = musicUserPause.play();
-    expect((await nextQuestion())?.playingOn.map((device) => device.deviceName)).toEqual(["Pixel de Léa", "Mac de Chris", "Salon"]);
-    streamSlots.answer("cancel");
-    expect(await first).toBe("cancel");
-    log("phase.cancelled", { player: ctl.player, gate: streamSlots.getState() });
-    expect(ctl.player.at(-1)).toBe("pause");
-    expect(streamSlots.holding).toBe(false);
-
-    log("phase.play-again");
-    const second = musicUserPause.play();
-    expect((await nextQuestion())?.playingOn).toHaveLength(3);
-    streamSlots.answer({ stop: "other-2" });
-    expect(await second).toBe("play");
-    log("phase.played", { player: ctl.player, calls: streamCalls() });
-    expect(ctl.player.at(-1)).toBe("play");
-    expect(streamCalls().at(-1)).toMatchObject({ method: "POST", body: { takeover: true, takeoverStreamId: "other-2" } });
-  });
-
-  it("@req ACCT-STREAM-08[parrot] a pause on the lock screen gives the place back; a play there at the limit pauses again and asks", async () => {
-    ctl.startReplies.push(started("s1"), atLimit(...THREE));
-    await play();
-    await emit(PLAYING);
-
-    log("phase.lock-screen-pause");
-    await emit(PAUSED);
-    await vi.waitFor(() => expect(streamSlots.holding).toBe(false));
-    log("phase.lock-screen-paused", { calls: streamCalls() });
-    expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/s1") });
-
-    log("phase.lock-screen-play");
-    await emit(PLAYING);
-    const question = await nextQuestion();
-    log("phase.lock-screen-asked", { player: ctl.player, question });
-    expect(ctl.player.at(-1)).toBe("pause");
-    expect(question?.playingOn).toHaveLength(3);
-    streamSlots.answer("cancel");
-    await settle();
-    log("phase.lock-screen-cancelled", { player: ctl.player });
-    expect(ctl.player.at(-1)).toBe("pause");
-    expect(streamSlots.holding).toBe(false);
-  });
-
-  it("@req ACCT-STREAM-08[parrot] kept songs pause and play without touching the place", async () => {
-    ctl.kept = new Set(["tr-1", "tr-2"]);
-    await play();
-    await musicUserPause.pause();
-    expect(await musicUserPause.play()).toBe("play");
-    log("phase.kept-toggle", { player: ctl.player, calls: streamCalls() });
-    expect(ctl.player).toEqual(["setQueue tr-1,tr-2", "pause", "play"]);
-    expect(streamCalls()).toEqual([]);
   });
 });

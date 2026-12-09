@@ -13991,7 +13991,7 @@
           "Playback"
         ],
         "summary": "Start a stream",
-        "description": "Takes one of the profile's stream slots before playback starts: by default at most 1 stream per profile at a time in Badger, 3 in Parrot; an admin may set another number per account type or per account (ACCT-STREAM-07). At the limit the answer is 409 `stream_limit` listing every device playing, oldest first; the app shows that list, the user picks the one to stop, and the app sends the same request with `takeover: true` and `takeoverStreamId` naming it (ACCT-STREAM-02). `takeover` without an id ends the oldest stream(s) (apps that cannot ask, such as Kodi and the Jellyfin plugin). The same login session starting again replaces its own stream. A stream not heard from for 60 s no longer counts. Casting counts as the casting phone's stream (`kind: \"cast\"`); offline playback never asks.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Takes one of the profile's stream slots before playback starts: by default at most 1 stream per profile at a time in Badger, 2 in Parrot; an admin may set another number per account type or per account (ACCT-STREAM-07). At the limit the answer is 409 `stream_limit` naming the devices playing; the app asks \"Already playing on <device>. Play here instead?\" and, on yes, sends the same request with `takeover: true`, which ends the oldest stream(s). The same login session starting again replaces its own stream. A stream not heard from for 60 s no longer counts. Casting counts as the casting phone's stream (`kind: \"cast\"`); offline playback never asks.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -14026,12 +14026,7 @@
                   },
                   "takeover": {
                     "type": "boolean",
-                    "description": "At the limit, end the stream `takeoverStreamId` names (else the oldest) and start this one."
-                  },
-                  "takeoverStreamId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "With `takeover`: the live stream the user chose to stop. If it is no longer live and the profile is still at the limit, 409 `stream_limit` with the fresh list; if a place is free, the stream just starts."
+                    "description": "At the limit, end the oldest stream(s) and start this one."
                   }
                 },
                 "required": [
@@ -14139,7 +14134,7 @@
             }
           },
           "409": {
-            "description": "The profile already plays `limit` streams in this app and `takeover` was not set, or the stream `takeoverStreamId` names is no longer live; `playingOn` is the current list.",
+            "description": "The profile already plays `limit` streams in this app and `takeover` was not set.",
             "content": {
               "application/json": {
                 "schema": {

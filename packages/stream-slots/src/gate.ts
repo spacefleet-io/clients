@@ -7,12 +7,11 @@ import { StreamSlot, type StreamSlotOptions } from "./streamSlot";
  * the phone / TV app and Parrot differ only in how they draw the question and stop their engine:
  *
  * - `await gate.acquire()` before a streamed source loads. `"play"` → load it; `"cancel"` → the user chose Cancel at
- *   the limit question: close the player (or leave the music as it was), nothing else changes. While the question is
- *   open the state is `asking` with every device playing (`playingOn`, oldest first; draw it with
- *   `streamSlotPrompt`), and `gate.answer({ stop: streamId } | "playHere" | "cancel")` settles it ("playHere" stops
- *   the oldest). The choice starts again with `takeover: true` and that stream's id; when the list changed meanwhile
- *   and the profile is still at the limit, the question opens again with the fresh list. A place already held for
- *   the same `kind` (format reload, next episode, next song) is reused without a request.
+ *   "Already playing on {device}. Play here instead?": close the player (or leave the music as it was), nothing else
+ *   changes. While the question is open the state is `asking` (draw it with `streamSlotText`) and
+ *   `gate.answer("playHere" | "cancel")` settles it; Play here starts again with `takeover: true` (and asks again
+ *   when yet another device took the place meanwhile). A place already held for the same `kind` (format reload, next
+ *   episode, next song) is reused without a request.
  * - Casting (ACCT-STREAM-03): `acquire({ kind: "cast" })`; a held place of the other kind is given back and taken
  *   again with the new kind (the server replaces the login session's own stream, so this never asks).
  * - `owner`: the screen that holds the place. `release(owner)` frees it only while that owner still holds it, so a
@@ -21,10 +20,6 @@ import { StreamSlot, type StreamSlotOptions } from "./streamSlot";
  *   `takenOver` until `gate.dismiss()`, so the player can show "Playing on {device} now" after it closed.
  * - `await gate.release()` when the player closes or the music stops: frees the place (also one taken by a start
  *   that answered late).
- * - Pause (ACCT-STREAM-08): `await gate.pause(owner)` when the user pauses: the place goes back at once, like
- *   `release(owner)`, with no notice. `await gate.resume()` when the user presses play again: asks for a place with
- *   the kind and owner held at the pause, exactly like `acquire` (at the limit the state turns `asking`); `"play"` →
- *   play on, `"cancel"` → stay paused.
  * - Offline playback of a download never calls `acquire` (ACCT-STREAM-03).
  *
  * The API cannot be reached (network down, 5xx): the player plays without a place and asks again on the next
@@ -33,13 +28,11 @@ import { StreamSlot, type StreamSlotOptions } from "./streamSlot";
 
 export type StreamSlotGateState =
   | { kind: "idle" }
-  /** `device` = the oldest (what "playHere" stops); `playingOn` = every device playing, oldest first. */
-  | { kind: "asking"; device: StreamDevice; playingOn: PlayingOnDevice[] }
+  | { kind: "asking"; device: StreamDevice }
   | { kind: "playing" }
   | { kind: "takenOver"; device: StreamDevice };
 
-/** `{ stop }` = the streamId of the device to stop; `"playHere"` = stop the oldest; `"cancel"` = change nothing. */
-export type StreamSlotAnswer = "cancel" | "playHere" | { stop: string };
+export type StreamSlotAnswer = "playHere" | "cancel";
 
 export type StreamSlotGateOptions = Omit<StreamSlotOptions, "profileId" | "onTakenOver" | "client" | "kind"> & {
   client: StreamSlotsClient;
@@ -58,13 +51,9 @@ export type StreamSlotAcquireOptions = {
 
 const IDLE: StreamSlotGateState = { kind: "idle" };
 
-/** The devices playing, oldest first (the order the question lists them in; the first is preselected). */
-export const playingOldestFirst = (playingOn: readonly PlayingOnDevice[]): PlayingOnDevice[] =>
-  [...playingOn].sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)) || a.streamId.localeCompare(b.streamId));
-
-/** The device "Play here" stops: the oldest stream of the profile. */
-export const deviceToTakeOver = (playingOn: readonly PlayingOnDevice[]): StreamDevice => {
-  const oldest = playingOldestFirst(playingOn)[0];
+/** The device "Play here" stops: the oldest stream of the profile (the API's takeover ends the oldest). */
+export const deviceToTakeOver = (playingOn: PlayingOnDevice[]): StreamDevice => {
+  const oldest = [...playingOn].sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)))[0];
   return { deviceName: oldest?.deviceName ?? null, deviceType: oldest?.deviceType ?? null };
 };
 
@@ -80,10 +69,6 @@ export class StreamSlotGate {
   private unchecked = false;
   /** Bumped by every release so a late answer of an older acquire is ignored. */
   private generation = 0;
-  /** What the last `pause` gave back, so `resume` asks again for the same kind and owner. */
-  private paused: { kind: StreamKind; owner: string | null } | null = null;
-  /** The last released place's stop request while in flight: a new start waits for it (else Badger, limit 1, could meet its own stream). */
-  private stopping: Promise<void> | null = null;
 
   constructor(private readonly options: StreamSlotGateOptions) {}
 
@@ -103,7 +88,6 @@ export class StreamSlotGate {
 
   async acquire(options: StreamSlotAcquireOptions = {}): Promise<"play" | "cancel"> {
     const kind = options.kind ?? "play";
-    this.paused = null;
     if (options.owner !== undefined) this.owner = options.owner;
     if (this.holding && this.slotKind === kind) {
       this.log("stream_slot.gate.reuse", { kind, unchecked: this.unchecked });
@@ -125,53 +109,17 @@ export class StreamSlotGate {
     return run;
   }
 
-  /** Settles the open limit question. */
+  /** Settles the open "Play here instead?" question. */
   answer(answer: StreamSlotAnswer): void {
     const pending = this.pendingAnswer;
     this.pendingAnswer = null;
-    this.log("stream_slot.gate.answer", {
-      answer: typeof answer === "string" ? answer : "stop",
-      streamId: typeof answer === "string" ? null : answer.stop,
-      open: pending !== null,
-    });
+    this.log("stream_slot.gate.answer", { answer, open: pending !== null });
     pending?.(answer);
   }
 
   /** Hides the "Playing on {device} now" notice. */
   dismiss(): void {
     if (this.state.kind === "takenOver") this.setState(IDLE);
-  }
-
-  /**
-   * The user paused (ACCT-STREAM-08): give the place back now, like `release(owner)`, and remember its kind and
-   * owner for `resume`. Skipped (and nothing remembered) when another owner holds the place. Never throws.
-   */
-  async pause(owner?: string): Promise<void> {
-    if (owner !== undefined && this.owner !== null && this.owner !== owner) {
-      this.log("stream_slot.gate.pause_skipped", { owner, holder: this.owner });
-      return;
-    }
-    const paused = { kind: this.slotKind, owner: owner ?? this.owner };
-    this.log("stream_slot.gate.pause", { kind: paused.kind, owner: paused.owner, streamId: this.slot?.streamId ?? null });
-    // Remembered before the stop request returns: a play pressed meanwhile must resume with this kind and owner.
-    const stopped = this.release(owner);
-    this.paused = paused;
-    await stopped;
-  }
-
-  /**
-   * The user pressed play after `pause` (ACCT-STREAM-08): ask for a place again with the same kind and owner, like a
-   * new start. `"play"` → play on; `"cancel"` → the user chose Cancel at the limit: stay paused (a later `resume`
-   * asks again). Without an earlier pause it is `acquire()` (a place still held is reused).
-   */
-  async resume(): Promise<"play" | "cancel"> {
-    const paused = this.paused;
-    const generation = this.generation;
-    this.log("stream_slot.gate.resume", { kind: paused?.kind ?? null, owner: paused?.owner ?? null });
-    const outcome = await this.acquire({ kind: paused?.kind, owner: paused?.owner ?? undefined });
-    // Cancel at the limit: still paused, so the next play asks again the same way (not after a release meanwhile).
-    if (outcome === "cancel" && paused !== null && generation === this.generation) this.paused = paused;
-    return outcome;
   }
 
   /**
@@ -194,23 +142,14 @@ export class StreamSlotGate {
     this.generation += 1;
     this.unchecked = false;
     this.owner = null;
-    this.paused = null;
     if (this.pendingAnswer !== null) this.answer("cancel");
     const slot = this.slot;
     this.slot = null;
     if (this.state.kind !== "takenOver") this.setState(IDLE);
-    if (!slot) return;
-    const stop = slot.stop();
-    this.stopping = stop;
-    await stop;
-    if (this.stopping === stop) this.stopping = null;
+    await slot?.stop();
   }
 
   private async run(generation: number, kind: StreamKind): Promise<"play" | "cancel"> {
-    if (this.stopping) {
-      await this.stopping;
-      if (generation !== this.generation) return "cancel";
-    }
     const slot = new StreamSlot({
       ...this.options,
       kind,
@@ -220,11 +159,10 @@ export class StreamSlotGate {
     this.slot = slot;
     this.slotKind = kind;
     let takeover = false;
-    let takeoverStreamId: string | undefined;
     for (;;) {
       let result;
       try {
-        result = await slot.start({ takeover, takeoverStreamId });
+        result = await slot.start({ takeover });
       } catch (error) {
         if (generation !== this.generation) return "cancel";
         this.log("stream_slot.gate.unreachable", { kind, takeover });
@@ -251,10 +189,10 @@ export class StreamSlotGate {
         this.setState({ kind: "playing" });
         return "play";
       }
-      const playingOn = playingOldestFirst(result.playingOn);
+      const device = deviceToTakeOver(result.playingOn);
       const pending = Promise.withResolvers<StreamSlotAnswer>();
       this.pendingAnswer = pending.resolve;
-      this.setState({ kind: "asking", device: deviceToTakeOver(playingOn), playingOn });
+      this.setState({ kind: "asking", device });
       const answer = await pending.promise;
       if (answer === "cancel" || generation !== this.generation) {
         if (this.slot === slot) this.slot = null;
@@ -262,7 +200,6 @@ export class StreamSlotGate {
         return "cancel";
       }
       takeover = true;
-      takeoverStreamId = answer === "playHere" ? playingOn[0]?.streamId : answer.stop;
     }
   }
 

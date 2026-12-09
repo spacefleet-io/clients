@@ -46,7 +46,6 @@ import {
 import { formatEpisodeLabel } from "../lib/playback/nextEpisode";
 import { localPlaybackMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
-import { streamUserPause } from "../lib/playback/streamSlot";
 import { useMediaImage } from "../lib/useMediaImage";
 import { formatNowPlaying } from "@space/shared/nowPlaying";
 import {
@@ -177,16 +176,6 @@ const PlayerScreenInner = ({
   const session = useLocalizedPlayback(usePlayerSession(mediaId, episodeId));
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  // ACCT-STREAM-08: the user's own pause gives the stream place back at once; play (the button, the remote, the OS
-  // media controls, "Play on TV", and every resume after a sheet the app paused for) asks for it again first, Cancel
-  // at the limit stays paused. A download played from disk never asks. Pauses the app makes itself stay raw mpv calls.
-  const pauseControl = useMemo(
-    () => streamUserPause("player", (paused) => MpvControl.setPaused(paused), () => !sessionRef.current.offline),
-    [],
-  );
-  const resumePlayback = useCallback(() => {
-    void pauseControl.play().catch((error: unknown) => console.warn("stream_slot.player.resume_failed", JSON.stringify({ error: String(error) })));
-  }, [pauseControl]);
   const { t } = useTranslation();
   /** TV: the controls' size multiplier (UX-TV-13; 2 on an Apple TV's 1920x1080 points). Phones keep their own sizes. */
   const windowTvScale = useTvScale();
@@ -751,8 +740,8 @@ const PlayerScreenInner = ({
   }, [latest, saveProgress]);
   const closeCastPicker = useCallback(() => {
     setCastPickerOpen(false);
-    resumePlayback();
-  }, [resumePlayback]);
+    void MpvControl.setPaused(false).catch(() => undefined);
+  }, []);
 
   // --- "Get more subtitles…" (PLAY-SUBGET-02, -24, phone and TV) ----------------------------------------------------
   // The subtitle menu's row after the tracks, also with no track at all, and the only one that searches online: the
@@ -781,12 +770,12 @@ const PlayerScreenInner = ({
   // the menu; null resumes as it was.
   const switchOnAddedSubtitle = useCallback((added: FetchedSubtitleTrack | null) => {
     if (!added) {
-      resumePlayback();
+      void MpvControl.setPaused(false).catch(() => undefined);
       return;
     }
     setAddedSubtitles((prev) => ({ ...prev, fetched: [...prev.fetched, fetchedSubtitleToPlayerTrack(added)] }));
     setSwitchOnSubtitleId(added.id);
-  }, [resumePlayback]);
+  }, []);
   const closeSubtitleFetch = useCallback(
     (added: FetchedSubtitleTrack | null) => {
       setSubtitleFetchOpen(false);
@@ -806,9 +795,9 @@ const PlayerScreenInner = ({
       .catch((err: unknown) => console.warn("subtitle_fetch.player.switch_on_failed", JSON.stringify({ error: String(err) })))
       .finally(() => {
         console.info("subtitle_fetch.player.resume", JSON.stringify({ idx, id: switchOnSubtitleId }));
-        resumePlayback();
+        void MpvControl.setPaused(false).catch(() => undefined);
       });
-  }, [menuSubtitleTracks, switchOnSubtitleId, resumePlayback]);
+  }, [menuSubtitleTracks, switchOnSubtitleId]);
   const subtitleUnavailableReason = useMemo(() => {
     const copy = subtitleFetchCopy(getCurrentLanguage());
     return !online ? copy.offline : playsFromDownload ? copy.fromDownload : null;
@@ -864,13 +853,13 @@ const PlayerScreenInner = ({
       setVersionTrack(null);
       console.info("subtitle_version.player.close", JSON.stringify({ oldId: old?.id ?? null, newId: replacement?.id ?? null }));
       if (!replacement || !old) {
-        resumePlayback();
+        void MpvControl.setPaused(false).catch(() => undefined);
         return;
       }
       setAddedSubtitles((prev) => replacePlayerSubtitle(prev, old.id, fetchedSubtitleToPlayerTrack(replacement)));
       setSwitchOnSubtitleId(replacement.id);
     },
-    [versionTrack, resumePlayback],
+    [versionTrack],
   );
   const tryAnotherSubtitle = useMemo(() => {
     if (!canSearchSubtitlesById) return null;
@@ -911,8 +900,8 @@ const PlayerScreenInner = ({
   useOsMediaSession(
     osMediaState,
     {
-      play: resumePlayback,
-      pause: () => void pauseControl.pause().catch((error: unknown) => console.warn("stream_slot.player.pause_failed", JSON.stringify({ error: String(error) }))),
+      play: () => void MpvControl.setPaused(false).catch(() => undefined),
+      pause: () => void MpvControl.setPaused(true).catch(() => undefined),
       stop: handleBackPress,
       next: goToNextEpisode,
       previous: goToPreviousEpisode,
@@ -931,12 +920,7 @@ const PlayerScreenInner = ({
     apply: (command) =>
       applyRemoteCommand(command, {
         controls: controlsRef.current,
-        // ACCT-STREAM-08: the phone's play / pause are the user's own, through the stream limit.
-        player: {
-          setPaused: (paused: boolean) => (paused ? pauseControl.pause() : pauseControl.play()),
-          seek: (seconds, mode) => MpvControl.seek(seconds, mode),
-          seekRelative: (seconds, mode) => MpvControl.seekRelative(seconds, mode),
-        },
+        player: MpvControl,
         audioTrackCount: sessionRef.current.metadata?.audioTracks.length ?? 0,
         subtitleTrackCount: sessionRef.current.metadata?.subtitleTracks.length ?? 0,
         close: handleBackPress,
@@ -1447,7 +1431,6 @@ const PlayerScreenInner = ({
           }}
           onDismissPrompt={dismissPrompt}
           onLeave={handleBackPress}
-          userPause={pauseControl}
         />
       ) : null}
       <PlayerControls
@@ -1485,7 +1468,6 @@ const PlayerScreenInner = ({
         onControlsBottomInset={IS_TV ? setControlsInset : undefined}
         uiScale={controlsScale}
         onBackPress={handleBackPress}
-        onTogglePause={pauseControl.toggle}
       />
       {shouldShowSpinner(snapshot) && !failure ? <PlayerSpinner slow={slowLoading} launching={!firstFrameShown} /> : null}
       {tooWeak ? <DeviceTooWeakNotice pinned={tooWeak.pinned} onKeepWatching={keepWatchingTooWeak} /> : null}

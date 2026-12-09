@@ -2,11 +2,11 @@
  * Stream slots (ACCT-STREAM-01..04): the wire contract between the API's playback stream routes
  * and every player. The API imports these constants too, so the limits and codes have one source.
  *
- * - ACCT-STREAM-01: a profile plays at most 1 stream at a time in Badger, 3 in Parrot. The API refuses the
- *   next one before playback starts (`POST /playback/streams` → 409 `stream_limit`, listing every live stream).
- * - ACCT-STREAM-02: at the limit the new device lists the devices playing and the user picks the one to stop
- *   (`streamSlotPrompt`); start again with `takeover: true` + `takeoverStreamId`, the stopped device learns it on its
- *   next heartbeat (409 `stream_taken_over`) and stops, saying "Playing on <new device> now". Never a dead-end error.
+ * - ACCT-STREAM-01: a profile plays at most 1 stream at a time in Badger, 2 in Parrot. The API refuses the
+ *   next one before playback starts (`POST /playback/streams` → 409 `stream_limit`).
+ * - ACCT-STREAM-02: at the limit the new device asks "Already playing on <device>. Play here instead?";
+ *   yes = start again with `takeover: true`, the other device learns it on its next heartbeat (409
+ *   `stream_taken_over`) and stops, saying "Playing on <new device> now". Never a dead-end error.
  * - ACCT-STREAM-03: casting counts as the casting phone's own stream: the phone keeps (or starts with
  *   `kind: "cast"`) its lease and keeps heartbeating while the receiver plays; the receiver never takes one.
  *   Offline playback of downloads never calls this API.
@@ -24,7 +24,7 @@ export type StreamKind = (typeof STREAM_KINDS)[number];
  * ACCT-STREAM-01: live streams a single profile may hold per app, by default. The API seeds each account type's number
  * with it and falls back to it when a type has none; an admin may change either (ACCT-STREAM-07).
  */
-export const STREAM_LIMITS: Readonly<Record<StreamApp, number>> = { badger: 1, parrot: 3 };
+export const STREAM_LIMITS: Readonly<Record<StreamApp, number>> = { badger: 1, parrot: 2 };
 
 /** ACCT-STREAM-04: how often a playing device heartbeats. */
 export const STREAM_HEARTBEAT_INTERVAL_SECONDS = 20;
@@ -47,13 +47,7 @@ export type StartStreamRequest = {
   app: StreamApp;
   profileId?: string;
   kind?: StreamKind;
-  /** At the limit, end a stream to make room: the one named by `takeoverStreamId`, else the oldest. */
   takeover?: boolean;
-  /**
-   * With `takeover`: the live stream of the same profile and app to end. No longer live and the profile still at
-   * the limit → 409 `stream_limit` with the fresh list; a place free by then → the stream just starts.
-   */
-  takeoverStreamId?: string;
 };
 
 /** 201 of `POST /playback/streams`. */

@@ -627,19 +627,14 @@ export type ParrotBridge = {
    */
   measureUrl(fileId: string): Promise<string>;
   /**
-   * ACCT-STREAM-01..04: asks for one of the profile's streams before a song starts. At the limit the window lists
-   * every device playing (ACCT-STREAM-02); `"cancel"`: the user chose Cancel. A song kept on this computer never asks.
+   * ACCT-STREAM-01..04: asks for one of the profile's streams before a song starts. `"cancel"`: the user chose Cancel
+   * at "Already playing on {device}. Play here instead?". A song kept on this computer never asks.
    */
   streamAcquire(trackId: string): Promise<"play" | "cancel">;
-  /** ACCT-STREAM-08: the user paused; the place goes back at once. */
-  streamPause(): Promise<void>;
-  /** ACCT-STREAM-08: the user plays again after a pause; asks again at the limit. `"cancel"`: stay paused. */
-  streamResume(trackId: string): Promise<"play" | "cancel">;
   /** PAR-PLAY-12: true when the API answers (its `/health`), i.e. the network carries traffic, not just a link. */
   networkUsable(): Promise<boolean>;
   /** OPS-BIZ-20: the window opened a screen; adds one to the daily hello's screen tally. */
   noteScreen(): Promise<void>;
-  /** The user's pick at the limit: `{ stop: streamId }` stops that device, "cancel" changes nothing. */
   streamAnswer(answer: StreamSlotAnswer): Promise<void>;
   /** Closes the "Playing on {device} now" notice. */
   streamDismiss(): Promise<void>;
@@ -821,8 +816,6 @@ export const PARROT_IPC = {
   playbackUrl: "parrot:player:url",
   measureUrl: "parrot:player:measure-url",
   streamAcquire: "parrot:stream:acquire",
-  streamPause: "parrot:stream:pause",
-  streamResume: "parrot:stream:resume",
   networkUsable: "parrot:network:usable",
   noteScreen: "parrot:usage:note-screen",
   streamAnswer: "parrot:stream:answer",

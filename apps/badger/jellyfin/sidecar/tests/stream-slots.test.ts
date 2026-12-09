@@ -48,11 +48,6 @@ const fakeApi = (opts: { otherPlaying?: { deviceName: string | null; deviceType:
       takenOverBy = by;
       mine = null;
     },
-    /** Another device starts while this server holds no place (e.g. it is paused): the profile is at the limit. */
-    otherStarts: (device: { deviceName: string | null; deviceType: string | null }) => {
-      other = device;
-    },
-    otherPlaying: () => other,
   };
 };
 
@@ -106,7 +101,7 @@ describe("Jellyfin stream place (sidecar)", () => {
     expect(api.calls[0]).toEqual({ op: "start", body: { app: "badger", profileId: PROFILE, kind: "play", takeover: false } });
     expect(api.held()).toBe("stream-1");
     expect([...timers.intervals.values()].map((entry) => entry.ms)).toEqual([20_000]);
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "play" });
+    expect(slots.poll("jf-session-1", "en")).toEqual({ status: "play" });
 
     console.log(`${T} phase: heartbeat`);
     await timers.tick();
@@ -123,7 +118,7 @@ describe("Jellyfin stream place (sidecar)", () => {
     expect(api.held()).toBeNull();
     expect(timers.intervals.size).toBe(0);
     expect(slots.holderSession).toBeNull();
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "idle" });
+    expect(slots.poll("jf-session-1", "en")).toEqual({ status: "idle" });
   });
 
   it("@req ACCT-STREAM-02[badger-jellyfin] at the limit the viewer gets the question, nothing changes, and starting the title again plays here", async () => {
@@ -139,7 +134,7 @@ describe("Jellyfin stream place (sidecar)", () => {
     });
     expect(api.held()).toBeNull();
     expect(api.calls.map((call) => call.op)).toEqual(["start"]);
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "idle" });
+    expect(slots.poll("jf-session-1", "en")).toEqual({ status: "idle" });
 
     console.log(`${T} phase: another title is a new question, not an answer`);
     expect((await slots.start(play("jf-session-1", "item-big-buck-bunny"))).status).toBe("limit");
@@ -149,10 +144,9 @@ describe("Jellyfin stream place (sidecar)", () => {
     const here = await slots.start(play("jf-session-1"));
     dump();
     expect(here).toEqual({ status: "play", takeover: true });
-    // "Play here" stops the oldest stream: the shared gate names it (`playingOn[0]`), Jellyfin draws no list to pick from.
     expect(api.calls.filter((call) => call.op === "start").at(-1)).toEqual({
       op: "start",
-      body: { app: "badger", profileId: PROFILE, kind: "play", takeover: true, takeoverStreamId: "other" },
+      body: { app: "badger", profileId: PROFILE, kind: "play", takeover: true },
     });
     expect(api.held()).not.toBeNull();
   });
@@ -175,12 +169,12 @@ describe("Jellyfin stream place (sidecar)", () => {
     api.takeOverFrom({ deviceName: "Office laptop", deviceType: "desktop" });
     await timers.tick();
     dump();
-    expect(await slots.poll("jf-session-1", "en")).toEqual({
+    expect(slots.poll("jf-session-1", "en")).toEqual({
       status: "takenOver",
       device: { deviceName: "Office laptop", deviceType: "desktop" },
       text: "Playing on Office laptop now",
     });
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "idle" });
+    expect(slots.poll("jf-session-1", "en")).toEqual({ status: "idle" });
     expect(timers.intervals.size).toBe(0);
   });
 
@@ -195,12 +189,12 @@ describe("Jellyfin stream place (sidecar)", () => {
       device: { deviceName: "Bedroom TV", deviceType: "jellyfin" },
       text: "Already playing on Bedroom TV. Play here instead?",
     });
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "play" });
+    expect(slots.poll("jf-session-1", "en")).toEqual({ status: "play" });
 
     console.log(`${T} phase: second session answers Play here`);
     expect(await slots.start(play("jf-session-2", "item-tears-of-steel", "Kitchen tablet"))).toEqual({ status: "play", takeover: true });
     expect(slots.holderSession).toBe("jf-session-2");
-    expect(await slots.poll("jf-session-1", "en")).toMatchObject({ status: "takenOver", text: "Playing on Kitchen tablet now" });
+    expect(slots.poll("jf-session-1", "en")).toMatchObject({ status: "takenOver", text: "Playing on Kitchen tablet now" });
     console.log(`${T} phase: the first session's stop no longer frees the place`);
     await slots.stop("jf-session-1");
     expect(api.held()).not.toBeNull();
@@ -227,118 +221,5 @@ describe("Jellyfin stream place (sidecar)", () => {
     expect(await (await call("stream/stop", { session: "jf-1" })).json()).toEqual({ ok: true });
     dump();
     expect(api.held()).toBeNull();
-  });
-
-  it("@req ACCT-STREAM-08[badger-jellyfin] a paused playback gives its place back at once, with no notice, and play with a free place plays on", async () => {
-    const { api, slots, timers, dump } = setup();
-    await slots.start(play("jf-session-1"));
-    console.log(`${T} phase: pause`);
-    expect(await slots.poll("jf-session-1", "en", true)).toEqual({ status: "paused" });
-    dump();
-    expect(api.calls.at(-1)).toEqual({ op: "stop", body: "stream-1" });
-    expect(api.held()).toBeNull();
-    expect(timers.intervals.size).toBe(0); // no heartbeat while paused
-    expect(slots.holderSession).toBeNull();
-    console.log(`${T} phase: still paused, nothing more is sent`);
-    const callsWhilePaused = api.calls.length;
-    expect(await slots.poll("jf-session-1", "en", true)).toEqual({ status: "paused" });
-    expect(api.calls).toHaveLength(callsWhilePaused);
-
-    console.log(`${T} phase: play again, place free`);
-    const [first, second] = await Promise.all([slots.poll("jf-session-1", "en"), slots.poll("jf-session-1", "en")]);
-    dump();
-    expect(first).toEqual({ status: "play" });
-    expect(second).toEqual({ status: "play" }); // a second poll during the request waits for it, never asks twice
-    expect(api.calls.filter((call) => call.op === "start")).toEqual([
-      { op: "start", body: { app: "badger", profileId: PROFILE, kind: "play", takeover: false } },
-      { op: "start", body: { app: "badger", profileId: PROFILE, kind: "play", takeover: false } },
-    ]);
-    expect(api.held()).toBe("stream-2");
-    expect(slots.holderSession).toBe("jf-session-1");
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "play" });
-
-    console.log(`${T} phase: stop after pause and play frees the place`);
-    await slots.poll("jf-session-1", "en", true);
-    await slots.stop("jf-session-1");
-    expect(api.held()).toBeNull();
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "idle" });
-  });
-
-  it("@req ACCT-STREAM-08[badger-jellyfin] paused again while play is still asking: the place goes back once the ask settles", async () => {
-    const { api, slots, dump } = setup();
-    await slots.start(play("jf-session-1"));
-    await slots.poll("jf-session-1", "en", true);
-    console.log(`${T} phase: play, then pause before the start answers`);
-    const playing = slots.poll("jf-session-1", "en");
-    const pausedAgain = slots.poll("jf-session-1", "en", true);
-    expect(await playing).toEqual({ status: "play" });
-    expect(await pausedAgain).toEqual({ status: "paused" });
-    dump();
-    expect(api.held()).toBeNull();
-    expect(slots.holderSession).toBeNull();
-    expect(await slots.poll("jf-session-1", "en", true)).toEqual({ status: "paused" });
-  });
-
-  it("@req ACCT-STREAM-08[badger-jellyfin] play after a pause at the limit asks like a new start; play again in the window stops the oldest stream", async () => {
-    const { api, slots, clock, dump } = setup();
-    await slots.start(play("jf-session-1"));
-    await slots.poll("jf-session-1", "en", true);
-    api.otherStarts({ deviceName: "Kitchen phone", deviceType: "mobile" });
-
-    console.log(`${T} phase: play at the limit`);
-    const refused = await slots.poll("jf-session-1", "en");
-    dump();
-    expect(refused).toEqual({ status: "limit", device: { deviceName: "Kitchen phone", deviceType: "mobile" }, text: "Already playing on Kitchen phone. Play here instead?" });
-    expect(api.held()).toBeNull();
-    expect(api.otherPlaying()).not.toBeNull();
-    expect(await slots.poll("jf-session-1", "en", true)).toEqual({ status: "paused" }); // the plugin paused it again
-
-    console.log(`${T} phase: play again past the window asks again`);
-    clock.now += PLAY_HERE_WINDOW_MS + 1;
-    expect((await slots.poll("jf-session-1", "en")).status).toBe("limit");
-    expect(await slots.poll("jf-session-1", "en", true)).toEqual({ status: "paused" });
-
-    console.log(`${T} phase: play again within the window = Play here`);
-    clock.now += PLAY_HERE_WINDOW_MS - 1;
-    const here = await slots.poll("jf-session-1", "en");
-    dump();
-    expect(here).toEqual({ status: "play" });
-    const takeover = api.calls.filter((call) => call.op === "start").at(-1);
-    // The oldest stream (the only one playing here), as on a new start: the shared gate's "playHere" names it.
-    expect(takeover).toEqual({ op: "start", body: { app: "badger", profileId: PROFILE, kind: "play", takeover: true, takeoverStreamId: "other" } });
-    expect(api.otherPlaying()).toBeNull();
-    expect(slots.holderSession).toBe("jf-session-1");
-  });
-
-  it("@req ACCT-STREAM-08[badger-jellyfin] another Jellyfin session may play while one is paused; the paused one meets the limit on play", async () => {
-    const { api, slots, dump } = setup();
-    await slots.start(play("jf-session-1"));
-    await slots.poll("jf-session-1", "en", true);
-    console.log(`${T} phase: second session starts on the freed place`);
-    expect(await slots.start(play("jf-session-2", "item-other", "Bedroom TV"))).toEqual({ status: "play", takeover: false });
-    console.log(`${T} phase: first session presses play`);
-    expect(await slots.poll("jf-session-1", "en")).toMatchObject({ status: "limit", text: "Already playing on Bedroom TV. Play here instead?" });
-    console.log(`${T} phase: a play report before the plugin's pause took effect is not the second press`);
-    expect(await slots.poll("jf-session-1", "en")).toMatchObject({ status: "limit" });
-    expect(slots.holderSession).toBe("jf-session-2");
-    console.log(`${T} phase: paused by the plugin, then play again = Play here`);
-    expect(await slots.poll("jf-session-1", "en", true)).toEqual({ status: "paused" });
-    expect(await slots.poll("jf-session-1", "en")).toEqual({ status: "play" });
-    dump();
-    expect(slots.holderSession).toBe("jf-session-1");
-    expect(await slots.poll("jf-session-2", "en")).toMatchObject({ status: "takenOver", text: "Playing on Living room (Jellyfin Web) now" });
-  });
-
-  it("@req ACCT-STREAM-08[badger-jellyfin] the route passes paused=true from the plugin", async () => {
-    const { api, slots } = setup();
-    const deps = { isStarting: () => false, isLibraryReady: () => true, getStatus: () => ({}), log: () => {}, streams: slots } as unknown as IntegrationDeps;
-    const get = (path: string) => handleIntegrationRequest(new Request(`http://127.0.0.1/integration/v1/${path}`), deps);
-    await slots.start(play("jf-1"));
-    const paused = await (await get("stream/jf-1?language=en&paused=true")).json();
-    console.log(`${T} route paused -> ${JSON.stringify(paused)} calls=${JSON.stringify(api.calls)}`);
-    expect(paused).toEqual({ status: "paused" });
-    expect(api.held()).toBeNull();
-    expect(await (await get("stream/jf-1?language=en")).json()).toEqual({ status: "play" });
-    expect(api.held()).toBe("stream-2");
   });
 });

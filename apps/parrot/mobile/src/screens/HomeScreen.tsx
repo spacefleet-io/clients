@@ -9,7 +9,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Pause, Play } from "lucide-react-native";
-import { showsPause } from "@space/mobile-audio-playback";
+import { AudioPlayback, showsPause } from "@space/mobile-audio-playback";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileHomeRail, MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { libraryContent } from "@space/shared/libraryContent";
@@ -35,7 +35,6 @@ import { nowPlayingOf } from "../lib/nowPlaying";
 import { useListeningHistory, useSavedQueue } from "../state/history";
 import { listAlbums, listArtists, listSongs } from "../lib/library";
 import { resumeSavedQueue } from "../lib/resumeQueue";
-import { musicUserPause } from "../lib/streamSlot";
 import { PARROT_MASCOT } from "../brand";
 import { colors, spacing } from "../theme";
 import { HomeWave, ParrotArt } from "./art";
@@ -115,7 +114,7 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
     });
   const onPrimary = () => {
     log.info("jump_press", { kind: jump?.kind ?? null, button: button?.kind ?? null, live: button?.live ?? false, restored: Boolean(session?.restored) });
-    if (button?.live) return void (button.kind === "pause" ? musicUserPause.pause() : musicUserPause.play());
+    if (button?.live) return void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play());
     if (session?.restored) return resumeQueue(session.restored);
     if (session) return playAlbum(session.track.albumId, session.entry);
     if (jump?.kind === "start") playAlbum(jump.album.id, null);

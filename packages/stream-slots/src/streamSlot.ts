@@ -5,9 +5,9 @@ import type { StartStreamResult, StreamSlotsClient } from "./client";
  * One player's stream slot (ACCT-STREAM-01..04). Every online player (desktop, phone, TV, web, Parrot) holds one
  * while it streams:
  *
- * 1. `await slot.start()` before playback starts. `started` → play. `limit` → list the devices playing and let the
- *    user pick the one to stop (`streamSlotPrompt(lang, playingOn)`); "Stop and play here" calls
- *    `slot.start({ takeover: true, takeoverStreamId })`, "Cancel" leaves everything as it is (ACCT-STREAM-02).
+ * 1. `await slot.start()` before playback starts. `started` → play. `limit` → ask
+ *    "Already playing on {device}. Play here instead?" (`streamSlotText(lang, "alreadyPlaying", …)`); "Play here"
+ *    calls `slot.start({ takeover: true })`, "Cancel" leaves everything as it is (ACCT-STREAM-02).
  * 2. While playing, the slot heartbeats every 20 s on its own (ACCT-STREAM-04). When another device takes the slot
  *    over, the heartbeat stops and `onTakenOver(device)` fires once: stop playback and show
  *    "Playing on {device} now" (`streamSlotText(lang, "playingElsewhere", …)`).
@@ -65,26 +65,19 @@ export class StreamSlot {
     return this.current;
   }
 
-  /**
-   * Asks the API for the slot. `takeover` ends the stream `takeoverStreamId` names (else the oldest) to make room.
-   * Throws `StreamSlotsError` when the API cannot be reached or fails.
-   */
-  async start(options: { takeover?: boolean; takeoverStreamId?: string } = {}): Promise<StartStreamResult> {
+  /** Asks the API for the slot. Throws `StreamSlotsError` when the API cannot be reached or fails. */
+  async start(options: { takeover?: boolean } = {}): Promise<StartStreamResult> {
     this.clearTimer();
     const generation = ++this.generation;
-    const takeover = options.takeover === true;
-    const takeoverStreamId = takeover ? options.takeoverStreamId : undefined;
     const result = await this.options.client.startStream({
       app: this.options.app,
       ...(this.options.profileId ? { profileId: this.options.profileId } : {}),
       kind: this.options.kind ?? "play",
-      takeover,
-      ...(takeoverStreamId ? { takeoverStreamId } : {}),
+      takeover: options.takeover === true,
     });
     this.log("stream_slot.start", {
       app: this.options.app,
-      takeover,
-      takeoverStreamId: takeoverStreamId ?? null,
+      takeover: options.takeover === true,
       status: result.status,
       ...(result.status === "started" ? { streamId: result.stream.streamId } : { limit: result.limit, playing: result.playingOn.length }),
     });

@@ -27,7 +27,7 @@
     },
     "apps/badger/desktop": {
       "name": "@space/badger-desktop",
-      "version": "0.1.157",
+      "version": "0.1.153",
       "dependencies": {
         "better-sqlite3": "^13.2.0",
         "drizzle-orm": "^0.45.3",
@@ -228,7 +228,7 @@
     },
     "apps/parrot/desktop": {
       "name": "@space/parrot-desktop",
-      "version": "0.1.144",
+      "version": "0.1.142",
       "devDependencies": {
         "@playwright/test": "~1.65.1",
         "@rolldown/plugin-babel": "^0.3.2",
@@ -777,7 +777,6 @@
         "@space/pairing-crypto": "workspace:*",
         "@space/profile-avatars": "workspace:*",
         "@space/shared": "workspace:*",
-        "@space/stream-slots": "workspace:*",
         "fflate": "^0.8.3",
         "i18next": "^27.2.10",
         "lucide-react-native": "^1.73.0",

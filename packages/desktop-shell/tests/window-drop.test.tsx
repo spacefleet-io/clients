@@ -189,7 +189,7 @@ describe("useWindowFileDrop + WindowDropOverlay", () => {
     // Parrot 0.1.73 on KDE Wayland, 2026-11-26: a folder dragged from Dolphin showed the forbidden cursor and dropped to
     // nothing, with no window-drop line in the log: the drag listed no type at all, so the window said "none" silently.
     const onDrop = vi.fn();
-    const warn = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     act(() => root.render(<Harness onDrop={onDrop} />));
     const uris = "file:///home/me/Musique/Ella%20and%20Louis";
     const moving = { types: [], files: [], items: [], getData: () => "", dropEffect: "none" } as unknown as DataTransfer;
@@ -218,7 +218,7 @@ describe("useWindowFileDrop + WindowDropOverlay", () => {
     // Chris, 2026-11-26: drops refused again and again with no window-drop line: a file manager drag never gets a
     // dragend or a mousemove in the window, so the once-per-reason warning stayed silent, and a uri-list-only drag
     // the window stood aside for was never logged at all.
-    const warn = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     act(() => root.render(<Harness onDrop={vi.fn()} standAside={() => true} />));
     const lines = () => warn.mock.calls.map((call) => String(call[0]));
     const folder = transfer({ uris: "file:///home/me/Musique/Secret%20Album" });
@@ -575,12 +575,9 @@ describe("useWindowFileDrop + WindowDropOverlay", () => {
     });
   });
 
-  it("says in an info line (kept by Parrot's main log) why a file drag is not taken, once per reason, and what a drop held", () => {
-    // Bugsink PARROT-DESKTOP, 0.1.141, 2026-12-09: "[window-drop] 2 importable, 0 image(s) left out, 0 refused" opened an
-    // error report and an alert: every renderer warning is its own report (REL-LOG-06), and an ordinary drop warned.
+  it("says in a warning (forwarded to the main log) why a file drag is not taken, once per reason, and what a drop held", () => {
     const onDrop = vi.fn();
-    const warn = vi.spyOn(console, "info").mockImplementation(() => {});
-    const realWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     let aside = false;
     act(() => root.render(<Harness onDrop={onDrop} standAside={() => aside} getPathForFile={(file) => `/drop/${file.name}`} />));
     const dt = transfer({ files: [video("ep.mkv")] });
@@ -639,9 +636,7 @@ describe("useWindowFileDrop + WindowDropOverlay", () => {
     console.log("[window-drop.test] drop warnings", JSON.stringify(lines()));
     expect(onDrop).toHaveBeenCalledWith(["/drop/ep.mkv"]);
     expect(lines().at(-1)).toContain("[window-drop] 1 importable");
-    expect(realWarn.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith("[window-drop]"))).toEqual([]);
     warn.mockRestore();
-    realWarn.mockRestore();
   });
 
   it("startProcessing/stopProcessing drive the overlay for drops that arrive another way", () => {

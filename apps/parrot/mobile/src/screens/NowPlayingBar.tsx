@@ -8,7 +8,6 @@ import { AudioPlayback, showsPause } from "@space/mobile-audio-playback";
 import { parrotCoverThumbKey } from "@space/parrot-core";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { nowPlayingTitles } from "../lib/nowPlaying";
-import { musicUserPause } from "../lib/streamSlot";
 import { usePlayerState } from "../state/usePlayerState";
 import { colors, spacing } from "../theme";
 import { ParrotArt } from "./art";
@@ -62,7 +61,7 @@ export const NowPlayingBar = ({ onOpen }: { onOpen: () => void }) => {
             accessibilityRole="button"
             accessibilityLabel={showsPause(state) ? t("player.controls.pause") : t("player.controls.play")}
             hitSlop={12}
-            onPress={() => void musicUserPause.toggle(!showsPause(state))}
+            onPress={() => void (showsPause(state) ? AudioPlayback.pause() : AudioPlayback.play())}
             style={styles.toggle}
           >
             {showsPause(state) ? <Pause color={colors.accentText} fill={colors.accentText} size={18} /> : <Play color={colors.accentText} fill={colors.accentText} size={18} />}

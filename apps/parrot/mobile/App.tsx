@@ -48,8 +48,6 @@ import { AccountLanguagePromptHost } from "@space/mobile-shell/account-language-
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { MobileUpdateRequiredScreen, useAppUpdateRequired } from "@space/mobile-shell/update-required";
 import { SelfUpdateConsent, SelfUpdateDialog, startSelfUpdate } from "@space/mobile-self-update";
-import { MobileStreamSlotPrompt } from "@space/mobile-shell/stream-slot-prompt";
-import { streamSlots } from "./src/lib/streamSlot";
 import { MobileSkyLayer, mobileNavigationTheme } from "@space/mobile-shell/components";
 import { ScreenLayout } from "./src/navigation/ScreenLayout";
 import { colors, parrotShellTheme } from "./src/theme";
@@ -311,8 +309,6 @@ const App = () => (
           {/* REL-UPD-06: "Keep Parrot up to date?" once on a hand install, then the update dialog. */}
           <SelfUpdateConsent />
           <SelfUpdateDialog />
-          {/* ACCT-STREAM-02: at the stream limit, which device to stop; drawn like the desktop update modal. */}
-          <MobileStreamSlotPrompt gate={streamSlots} />
         </MobileSkyLayer>
       </SafeAreaView>
     </SafeAreaProvider>
