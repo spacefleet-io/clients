@@ -42,7 +42,6 @@ const baseSetup = (): ParrotSetupState => ({
   step: "errorReports",
   done: false,
   language: "en",
-  folders: [],
   startAtLogin: false,
   errorReports: false,
 });

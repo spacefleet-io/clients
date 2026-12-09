@@ -85,7 +85,8 @@ const config = {
 };
 
 // Release builds whose error reports (REL-LOG-06) read as source lines: see @space/error-report/metro.
-module.exports = require('@space/error-report/metro').withErrorReportSourcemaps(
-  mergeConfig(getDefaultConfig(__dirname), config),
+// The Android release jobs share their transform cache (REL-ENV-45); without the job's env it changes nothing.
+module.exports = require('@space/mobile-shell/metro-cache').withRemoteCache(
+  require('@space/error-report/metro').withErrorReportSourcemaps(mergeConfig(getDefaultConfig(__dirname), config), __dirname),
   __dirname
 );

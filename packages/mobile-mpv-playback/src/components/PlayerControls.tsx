@@ -83,6 +83,12 @@ const formatTime = (seconds: number) => {
 };
 
 export type PlayerControlsProps = {
+  /**
+   * The play / pause button and the handle's `togglePause` (ACCT-STREAM-08): given the paused state shown now, the
+   * app pauses or plays through the stream limit (pausing gives the place back, playing asks first). Without it the
+   * button toggles mpv directly.
+   */
+  onTogglePause?: (paused: boolean) => Promise<unknown>;
   labels: PlayerControlsLabels;
   hlsUrl: string;
   fullDuration: number;
@@ -351,6 +357,7 @@ export const PlayerControls = (
     tryAnotherSubtitle,
     addSubtitleFile,
     uiScale = 1,
+    onTogglePause,
   }: PlayerControlsProps,
 ) => {
   const theme = useMemo<PlayerControlsTheme>(
@@ -732,7 +739,12 @@ export const PlayerControls = (
   }, [windowWidth, seekBy, flashSeekToast, show, sheet, visible, clearHide, fadeAnim, labels]);
 
   const togglePause = async () => {
-    try { await MpvControl.togglePause(); } catch {}
+    try {
+      if (onTogglePause) await onTogglePause(pausedRef.current);
+      else await MpvControl.togglePause();
+    } catch (error) {
+      console.warn("player.controls.toggle_pause_failed", JSON.stringify({ paused: pausedRef.current, error: String(error) }));
+    }
     scheduleHide();
   };
 

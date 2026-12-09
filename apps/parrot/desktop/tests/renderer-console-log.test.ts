@@ -40,6 +40,21 @@ describe(`[${SUITE}]`, () => {
     expect(rendererConsoleLine("info", "[bpm] detector v2 → v3: Titanic song(s) to measure again")).toBeNull();
   });
 
+  it("@req UX-ADD-01[parrot] keeps the window drop's info lines whole, and only lines of exactly their shapes", () => {
+    const kept = [
+      "[window-drop] 2 importable, 0 image(s) left out, 0 refused",
+      '[window-drop] file drag not taken: stands aside for <div role="dialog" data-testid="edit-dialog"> on screen; types ["Files"]',
+      '[window-drop] file drag not taken: stands aside: the app asked it to stand aside; types ["text/uri-list"]',
+      '[window-drop] file drag not taken: no "Files" in the drag, deciding at the drop; types []',
+      '[window-drop] file drag not taken: not a file drag; types ["text/plain","text/html"]',
+    ];
+    for (const line of kept) expect(rendererConsoleLine("info", line)).toBe(`[renderer:info] ${line}`);
+    expect(rendererConsoleLine("info", "[window-drop] 2 importable, 0 image(s) left out, 0 refused /home/chris/Musique")).toBeNull();
+    expect(rendererConsoleLine("info", '[window-drop] file drag not taken: not a file drag; types ["Radiohead OK Computer"]')).toBeNull();
+    expect(rendererConsoleLine("info", '[window-drop] file drag not taken: stands aside for <div data-title="Titanic"> on screen; types []')).toBeNull();
+    expect(rendererConsoleLine("info", "[window-drop] drag left the window: 3 ms after it left")).toBeNull();
+  });
+
   it("@req PAR-FIELD-03 the main process records only warnings and errors in the error log, never the kept info lines", () => {
     const handler = mainSource.slice(mainSource.indexOf('"console-message"'), mainSource.indexOf('"console-message"') + 400);
     expect(handler).toContain('if (details.level === "error" || details.level === "warning") errorLog.record(');

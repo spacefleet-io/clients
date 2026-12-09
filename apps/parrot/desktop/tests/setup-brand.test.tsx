@@ -38,13 +38,12 @@ import Setup from "../src/renderer/src/Setup";
 import { translator } from "../src/renderer/src/i18n";
 
 const state: ParrotState = {
-  setup: { step: "language", done: false, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "language", done: false, language: "en", startAtLogin: false, errorReports: false },
   user: null,
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "https://api.example.test",
   isDevBuild: false,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 

@@ -573,7 +573,7 @@ export function DesktopTourHost({
   const [step, setStep] = useState<"review" | "jobs" | null>(null);
   const scene = useTourScene();
   // Jobs listed when "Show the tour again" opened step 1: a count above it is a new job. On the first run every job is
-  // the first import's (a setup's folder scan lists its job before step 1 could open), so it starts at none.
+  // the first import's (an import started as Home opened lists its job before step 1 could open), so it starts at none.
   const jobsBaseline = useRef<number | null>(0);
 
   useEffect(() => setArmed((current) => current || !suppressed), [suppressed]);
@@ -590,7 +590,7 @@ export function DesktopTourHost({
     // Peek, and take the request only as step 1 opens: React may mount the host twice (StrictMode), and the first
     // mount's cleanup cancels its timer, so taking it here would leave the second mount with nothing to open.
     if (!isDesktopTourRequested() && (suppressed || isDesktopTourStepSeen("intro"))) return;
-    // An import that reached its review before the delay ran out (Parrot's setup scans the folders it was given)
+    // An import that reached its review before the delay ran out (one started as Home opened)
     // already counts as the first one: step 1 stays closed.
     const timer = window.setTimeout(() => {
       if (!isDesktopTourRequested() && isDesktopTourStepSeen("intro")) return;
@@ -635,7 +635,7 @@ export function DesktopTourHost({
       setStep("review");
       return;
     }
-    // Step 3 follows step 2: a job listed before any import review (the setup's folder scan) or a panel opened before
+    // Step 3 follows step 2: a job listed before any import review (an import started as Home opened) or a panel opened before
     // it waits, and the job still counts once step 2 has been seen.
     if (!isDesktopTourStepSeen("review") || isDesktopTourStepSeen("jobs")) return;
     if (scene.panel || scene.jobsCount > jobsBaseline.current) {

@@ -56,6 +56,20 @@ describe("startQueue / advance / goBack", () => {
     expect(nextRepeatMode("one")).toBe("off");
   });
 
+  // @bugfix @regression-proof Chris 2026-12-08: one song on repeat all reached its end and stopped, the desktop bar
+  // still showing Pause. `advance` handed back a copy of the queue on the same entry, so the players saw "another
+  // song" whose entry was already loaded and loaded nothing. The same queue back is the players' "play it again" signal.
+  // @req PAR-PLAY-16
+  it("repeat all on a one-song queue plays the same entry again, handing back the very queue; repeat off stops", () => {
+    const single = setRepeat(startQueue(["a"], 0), "all");
+    expect(advance(single, "ended")).toBe(single);
+    expect(advance(single, "skip")).toBe(single);
+    expect(transportState(single).canNext).toBe(true);
+    const wraps = setRepeat(startQueue(["a", "b"], 1), "all");
+    expect(advance(wraps, "ended")).not.toBe(wraps);
+    expect(advance(setRepeat(single, "off"), "ended")).toBeNull();
+  });
+
   it("an empty queue plays nothing", () => {
     expect(advance(emptyQueue<string>(), "skip")).toBeNull();
     expect(now(startQueue([], 0))).toBeNull();

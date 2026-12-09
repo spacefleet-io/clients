@@ -1,5 +1,6 @@
 import { setCaughtErrorSink } from "./caught";
-import { scrubErrorEvent } from "./scrub";
+import { createLogReportSink, setLogReportSink } from "./logReports";
+import { prepareReport } from "./reportDetails";
 import { createErrorReporting, type ErrorReporting } from "./controller";
 import { createReporterOptions, keepIntegrations, resolveDsn, type ReporterConfig } from "./options";
 
@@ -47,19 +48,25 @@ export function createReactNativeReporting(config: ReporterConfig): ErrorReporti
         enableNativeCrashHandling: false,
         enableAutoSessionTracking: false,
         enableNativeNagger: false,
-        beforeSend: (event) => (active ? scrubErrorEvent(event) : null),
+        beforeSend: (event) => (active ? prepareReport(event) : null),
         integrations: keepIntegrations(REACT_NATIVE_INTEGRATIONS),
       });
       active = true;
       close = () => Sentry.close();
-      setCaughtErrorSink((error, guard) => {
-        if (active) Sentry.captureException(error, { tags: { guard } });
+      setCaughtErrorSink((error, tags) => {
+        if (active) Sentry.captureException(error, { tags });
       });
+      // REL-LOG-06: the app's warning and error lines are reported too.
+      setLogReportSink(createLogReportSink({
+        captureMessage: (message, context) => (active ? Sentry.captureMessage(message, context) : undefined),
+        captureException: (error, context) => (active ? Sentry.captureException(error, context) : undefined),
+      }));
       console.info("[error-report] reporting started");
     },
     async stop() {
       active = false;
       setCaughtErrorSink(undefined);
+      setLogReportSink(undefined);
       const closing = close;
       close = undefined;
       await closing?.();

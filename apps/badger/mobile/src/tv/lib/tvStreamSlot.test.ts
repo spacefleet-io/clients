@@ -2,18 +2,21 @@
  * @test-id STREAM-SLOT-TV-001
  * @level integration
  *
- * The account's stream limit on Badger's TV app (ACCT-STREAM-01..04). The TV's `Player` route is the shared
+ * The account's stream limit on Badger's TV app (ACCT-STREAM-01..04, -08). The TV's `Player` route is the shared
  * `PlayerScreen` / `usePlayerSession` (see `tvPlaybackProfile.test.ts`), so this mounts the real `usePlayerSession`
  * with the real app gate (`src/lib/playback/streamSlot.ts`, `@space/stream-slots`) as the TV runs it (`Platform.isTV`
- * true, the TV's own sign-in token), over a fake API answering `POST /playback/streams`, heartbeats and `DELETE`, with
- * the native `Alert` (an Android TV / tvOS dialog the remote moves through) captured:
+ * true, the TV's own sign-in token), over a fake API answering `POST /playback/streams`, heartbeats and `DELETE`. The
+ * question is read from the gate state the app's modal (`MobileStreamSlotPrompt`, focus on the preselected row) renders
+ * and answered the way its buttons do (`streamSlots.answer`):
  *  - a streamed title asks for a place for the watching profile before the proxy starts, and closing frees it;
- *  - with the phone or the desktop playing, the TV asks "Already playing on {device}. Play here instead?"; Play here
- *    takes the place over, Cancel closes the player with nothing started;
+ *  - at the limit the TV asks with every device playing, oldest preselected; picking another stops that one, Cancel
+ *    closes the player with nothing started;
  *  - the TV heartbeats every 20 s; when the phone takes the place over, the TV player closes and says
  *    "Playing on {device} now";
  *  - a "Play on TV" start from the phone (UX-TV-02) is the TV's own playback: the phone, as the remote, holds no place,
- *    so the TV takes one place for the profile and the account still counts one stream; a download never asks.
+ *    so the TV takes one place for the profile and the account still counts one stream; a download never asks;
+ *  - the remote's pause key (the real `TvPlayerRemote`) gives the place back at once, its play key asks first; at the
+ *    limit Cancel stays paused.
  */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -23,7 +26,8 @@ type ApiCall = { method: string; path: string; body: unknown; auth: string | nul
 type Reply = { status: number; body?: unknown };
 
 const ctl = vi.hoisted(() => ({
-  alerts: [] as Array<{ title: string; buttons: Array<{ text: string; onPress?: () => void }> }>,
+  paused: [] as boolean[],
+  tvHandler: null as ((event: { eventType: string }) => void) | null,
   language: "en",
   downloaded: false,
   startProxyCalls: 0,
@@ -58,10 +62,10 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../tests/setup/reactNativeMock")).reactNativeBase(),
   // The TV build: react-native-tvos reports `isTV` on Android TV and Apple TV alike.
   Platform: { isTV: true, OS: "android", select: <T,>(choices: { android?: T; default?: T }) => choices.android ?? choices.default },
-  Alert: {
-    alert: (title: string, _message?: string, buttons?: Array<{ text: string; onPress?: () => void }>) => {
-      ctl.alerts.push({ title, buttons: buttons ?? [] });
-    },
+  // Android TV: no touch-surface pan (the remote skips the Siri Remote scrub).
+  TVEventControl: undefined,
+  useTVEventHandler: (handler: (event: { eventType: string }) => void) => {
+    ctl.tvHandler = handler;
   },
 }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -74,6 +78,12 @@ vi.mock("@space/mobile-mpv-playback", () => ({
       return "http://127.0.0.1:1/master.m3u8";
     },
     stopProxy: async () => true,
+  },
+  MpvControl: {
+    setPaused: async (paused: boolean) => {
+      ctl.paused.push(paused);
+    },
+    seek: async () => undefined,
   },
 }));
 vi.mock("@space/mobile-shell/i18n", () => ({ translate: (key: string) => key, getCurrentLanguage: () => ctl.language }));
@@ -98,7 +108,10 @@ vi.mock("@space/shared/playableEpisodes", () => ({
 }));
 
 import { usePlayerSession, type PlayerSession } from "../../screens/player/usePlayerSession";
-import { streamSlots } from "../../lib/playback/streamSlot";
+import { streamSlots, streamUserPause } from "../../lib/playback/streamSlot";
+import { TvPlayerRemote } from "../components/TvPlayerRemote";
+import { MpvControl } from "@space/mobile-mpv-playback";
+import { streamSlotPrompt, type PlayingOnDevice } from "@space/stream-slots";
 import { setViewingScope } from "../../lib/profiles/activeViewingScope";
 import { MAIN_VIEWING_SCOPE, viewingScopeFor } from "@space/shared/profileViewing";
 
@@ -111,10 +124,26 @@ const started = (streamId: string): Reply => ({
   status: 201,
   body: { streamId, profileId: PROFILE_ID, heartbeatIntervalSeconds: 20, expiresInSeconds: 60 },
 });
-const atLimit = (deviceName: string | null, deviceType = "tv"): Reply => ({
-  status: 409,
-  body: { error: "stream_limit", limit: 1, playingOn: [{ streamId: "other", deviceName, deviceType, startedAt: "2026-11-11T01:00:00Z" }] },
-});
+const PLAYING_ON: PlayingOnDevice[] = [
+  { streamId: "oldest", deviceName: "Pixel", deviceType: "mobile", startedAt: "2026-11-11T01:00:00Z" },
+  { streamId: "middle", deviceName: "Office laptop", deviceType: "desktop", startedAt: "2026-11-11T02:00:00Z" },
+  { streamId: "newest", deviceName: "Bedroom TV", deviceType: "tv", startedAt: "2026-11-11T03:00:00Z" },
+];
+const atLimit = (): Reply => ({ status: 409, body: { error: "stream_limit", limit: 3, playingOn: PLAYING_ON } });
+const asking = () => {
+  const state = streamSlots.getState();
+  return state.kind === "asking" ? state : null;
+};
+
+const REMOTE_CONTEXT = {
+  overlayVisible: false,
+  sheetOpen: false,
+  promptOpen: false,
+  nextCardOpen: false,
+  noticeOpen: false,
+  pillVisible: false,
+  progressFocused: false,
+};
 
 const json = (reply: Reply) =>
   new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
@@ -122,10 +151,28 @@ const json = (reply: Reply) =>
     headers: { "content-type": "application/json" },
   });
 
+/** The player screen on TV: the session plus the real remote, its play / pause keys built as `PlayerScreen` builds them. */
 let latest: PlayerSession | null = null;
 const Harness = () => {
   latest = usePlayerSession("media-1", null);
-  return null;
+  const userPause = React.useMemo(
+    () => streamUserPause("player", (paused) => MpvControl.setPaused(paused), () => latest?.offline !== true),
+    [],
+  );
+  return React.createElement(TvPlayerRemote, {
+    controlsRef: { current: null },
+    context: REMOTE_CONTEXT,
+    onDismissPrompt: () => undefined,
+    onLeave: () => undefined,
+    userPause,
+  });
+};
+const pressKey = async (eventType: "play" | "pause") => {
+  log("remote.key", { eventType });
+  await act(async () => {
+    ctl.tvHandler?.({ eventType });
+  });
+  await settle(5);
 };
 let renderer: ReactTestRenderer | null = null;
 
@@ -147,7 +194,8 @@ const mount = async () => {
 const streamCalls = () => ctl.calls.filter((call) => call.path.includes("/playback/streams"));
 
 beforeEach(() => {
-  ctl.alerts = [];
+  ctl.paused = [];
+  ctl.tvHandler = null;
   ctl.language = "en";
   ctl.downloaded = false;
   ctl.startProxyCalls = 0;
@@ -199,7 +247,7 @@ describe("Badger TV player obeys the account's stream limit", () => {
     });
     expect(latest?.phase).toBe("ready");
     expect(ctl.startProxyCalls).toBe(1);
-    expect(ctl.alerts).toEqual([]);
+    expect(streamSlots.getState()).toEqual({ kind: "playing" });
 
     log("phase.back");
     await act(async () => {
@@ -211,22 +259,23 @@ describe("Badger TV player obeys the account's stream limit", () => {
     expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/tv-1") });
   });
 
-  it("@req ACCT-STREAM-02[badger-tv] with the desktop playing, the TV asks 'Play here instead?' and Play here takes the place over", async () => {
-    ctl.startReplies.push(atLimit("Office laptop", "desktop"), started("tv-2"));
+  it("@req ACCT-STREAM-02[badger-tv] at the limit the TV asks with every device playing, the oldest preselected; picking another stops that one", async () => {
+    ctl.startReplies.push(atLimit(), started("tv-2"));
     await mount();
-    log("phase.asked", { alerts: ctl.alerts.map((alert) => ({ title: alert.title, buttons: alert.buttons.map((button) => button.text) })), proxies: ctl.startProxyCalls });
+    const question = asking();
+    const prompt = question ? streamSlotPrompt(ctl.language, question.playingOn, { timeZone: "UTC" }) : null;
+    log("phase.asked", { state: streamSlots.getState(), prompt, proxies: ctl.startProxyCalls });
     expect(ctl.startProxyCalls).toBe(0);
-    expect(ctl.alerts).toHaveLength(1);
-    expect(ctl.alerts[0]?.title).toBe("Already playing on Office laptop. Play here instead?");
-    expect(ctl.alerts[0]?.buttons.map((button) => button.text)).toEqual(["Cancel", "Play here"]);
+    expect(prompt?.rows.map((row) => row.label)).toEqual(["Pixel", "Office laptop", "Bedroom TV"]);
+    expect(prompt?.defaultStreamId).toBe("oldest");
 
-    log("phase.play-here");
+    log("phase.stop-newest");
     await act(async () => {
-      ctl.alerts[0]?.buttons[1]?.onPress?.();
+      streamSlots.answer({ stop: "newest" });
     });
     await settle();
     log("phase.played", { phase: latest?.phase, calls: streamCalls() });
-    expect(streamCalls()).toMatchObject([{ body: { takeover: false } }, { body: { takeover: true } }]);
+    expect(streamCalls()).toMatchObject([{ body: { takeover: false } }, { body: { takeover: true, takeoverStreamId: "newest" } }]);
     expect(latest?.phase).toBe("ready");
     expect(latest?.closeReason).toBeNull();
     expect(ctl.startProxyCalls).toBe(1);
@@ -234,12 +283,12 @@ describe("Badger TV player obeys the account's stream limit", () => {
 
   it("@req ACCT-STREAM-02[badger-tv] Cancel closes the TV player: no proxy, no takeover, no error", async () => {
     ctl.language = "de";
-    ctl.startReplies.push(atLimit("Pixel", "mobile"));
+    ctl.startReplies.push(atLimit());
     await mount();
-    log("phase.asked", { title: ctl.alerts[0]?.title, buttons: ctl.alerts[0]?.buttons.map((button) => button.text) });
-    expect(ctl.alerts[0]?.title).toContain("Pixel");
+    log("phase.asked", { state: streamSlots.getState() });
+    expect(asking()?.playingOn).toHaveLength(3);
     await act(async () => {
-      ctl.alerts[0]?.buttons[0]?.onPress?.();
+      streamSlots.answer("cancel");
     });
     await settle();
     log("phase.cancelled", { phase: latest?.phase, error: latest?.error, closeReason: latest?.closeReason, calls: streamCalls() });
@@ -269,9 +318,10 @@ describe("Badger TV player obeys the account's stream limit", () => {
       vi.advanceTimersByTime(20_000);
     });
     await settle(5);
-    log("phase.taken-over", { closeReason: latest?.closeReason, alerts: ctl.alerts.map((alert) => alert.title), gate: streamSlots.getState() });
+    log("phase.taken-over", { closeReason: latest?.closeReason, gate: streamSlots.getState() });
     expect(latest?.closeReason).toBe("takenOver");
-    expect(ctl.alerts.map((alert) => alert.title)).toEqual(["Playing on Pixel de Chris now"]);
+    // The modal shows "Playing on Pixel de Chris now" from this state until Close (`dismiss`).
+    expect(streamSlots.getState()).toEqual({ kind: "takenOver", device: { deviceName: "Pixel de Chris", deviceType: "mobile" } });
     expect(streamSlots.holding).toBe(false);
   });
 
@@ -280,10 +330,10 @@ describe("Badger TV player obeys the account's stream limit", () => {
     // profile's single stream, asked once, with no question while the profile has a free place.
     ctl.startReplies.push(started("tv-remote-start"));
     await mount();
-    log("phase.remote-start", { calls: streamCalls(), alerts: ctl.alerts.length });
+    log("phase.remote-start", { calls: streamCalls(), gate: streamSlots.getState() });
     expect(streamCalls()).toHaveLength(1);
     expect(streamCalls()[0]).toMatchObject({ body: { kind: "play", takeover: false } });
-    expect(ctl.alerts).toEqual([]);
+    expect(streamSlots.getState()).toEqual({ kind: "playing" });
     await act(async () => {
       renderer?.unmount();
     });
@@ -298,5 +348,51 @@ describe("Badger TV player obeys the account's stream limit", () => {
     expect(latest?.phase).toBe("ready");
     expect(latest?.offline).toBe(true);
     expect(streamCalls().filter((call) => call.method === "POST")).toEqual([]);
+  });
+
+  it("@req ACCT-STREAM-08[badger-tv] the remote's pause key gives the place back at once; its play key takes one again while one is free", async () => {
+    ctl.startReplies.push(started("tv-1"), started("tv-2"));
+    await mount();
+    expect(streamSlots.holding).toBe(true);
+
+    await pressKey("pause");
+    log("phase.paused", { paused: ctl.paused, gate: streamSlots.getState(), calls: streamCalls() });
+    expect(ctl.paused).toEqual([true]);
+    expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/tv-1") });
+    expect(streamSlots.holding).toBe(false);
+
+    await pressKey("play");
+    log("phase.played", { paused: ctl.paused, gate: streamSlots.getState(), calls: streamCalls() });
+    expect(ctl.paused).toEqual([true, false]);
+    expect(streamCalls().at(-1)).toMatchObject({ method: "POST", body: { kind: "play", takeover: false } });
+    expect(streamSlots.holding).toBe(true);
+  });
+
+  it("@req ACCT-STREAM-08[badger-tv] the play key after a pause at the limit asks with every device; Cancel stays paused, picking one plays here", async () => {
+    ctl.startReplies.push(started("tv-1"), atLimit(), atLimit(), started("tv-2"));
+    await mount();
+    await pressKey("pause");
+
+    await pressKey("play");
+    log("phase.asked", { gate: streamSlots.getState(), paused: ctl.paused });
+    expect(asking()?.playingOn.map((device) => device.streamId)).toEqual(["oldest", "middle", "newest"]);
+    await act(async () => {
+      streamSlots.answer("cancel");
+    });
+    await settle(5);
+    log("phase.cancelled", { paused: ctl.paused, gate: streamSlots.getState(), calls: streamCalls() });
+    expect(ctl.paused).toEqual([true]);
+    expect(streamSlots.holding).toBe(false);
+
+    await pressKey("play");
+    expect(asking()?.playingOn).toHaveLength(3);
+    await act(async () => {
+      streamSlots.answer({ stop: "middle" });
+    });
+    await settle(5);
+    log("phase.played", { paused: ctl.paused, calls: streamCalls() });
+    expect(ctl.paused).toEqual([true, false]);
+    expect(streamCalls().at(-1)).toMatchObject({ method: "POST", body: { kind: "play", takeover: true, takeoverStreamId: "middle" } });
+    expect(streamSlots.holding).toBe(true);
   });
 });

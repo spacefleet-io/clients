@@ -13,15 +13,17 @@ import { useTvScale } from "@space/mobile-shell/tv/tvScale";
 import { scaleStyleSheet } from "@space/shared/uiScale";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileSetupMascot, TV_SETUP_CARD_TOP, TV_SETUP_MASCOT_SIZE } from "@space/mobile-shell/setup-step";
+import { ERROR_REPORTS_TONES } from "@space/shared/choiceTone";
 
 const log = scopeLogger("onboarding");
 
 /**
- * Setup step asked once, after the library key (REL-LOG-06): send error reports to SpaceFleet or not. Neither answer is
- * styled as the preferred one. On TV both answers are remote buttons that show a ring while they have the focus (the
- * phone button shows none, which left the remote with no visible choice), and the remote starts on "No" (UX-TV-14):
- * a screen with no focused button leaves OK doing nothing, and starting on "No" keeps sending off unless the user
- * moves to "Yes". The answer is saved on this device only; the Settings screen has the same switch for changing it later.
+ * Setup step asked once, after the library key (REL-LOG-06): send error reports to SpaceFleet or not. As on the computer
+ * and in the phone setup (Chris 2026-12-09), "Yes" is drawn in the accent and "No" quiet, with no "Recommended" badge.
+ * On TV both answers are remote buttons that show a ring while they have the focus (the phone button shows none, which
+ * left the remote with no visible choice), and the remote starts on "No" (UX-TV-14): a screen with no focused button
+ * leaves OK doing nothing, and starting on "No" keeps sending off unless the user moves to "Yes"; the focus alone shows
+ * the pick. The answer is saved on this device only; the Settings screen has the same switch for changing it later.
  */
 export const ErrorReportsScreen = () => {
   const [, update] = useAppSettings();
@@ -49,7 +51,7 @@ const PhoneErrorReports = ({ onAnswer }: AnswerProps) => {
           <Text style={styles.description}>{t("errorReports.description")}</Text>
           <MobileErrorReportsLink />
         </View>
-        <MobileButton testID="error-reports-send" label={t("errorReports.send")} variant="secondary" onPress={() => onAnswer(true)} />
+        <MobileButton testID="error-reports-send" label={t("errorReports.send")} variant="primary" onPress={() => onAnswer(true)} />
         <MobileButton testID="error-reports-decline" label={t("errorReports.decline")} variant="secondary" onPress={() => onAnswer(false)} />
       </ScrollView>
     </MobileScreen>
@@ -81,8 +83,15 @@ const TvErrorReports = ({ onAnswer }: AnswerProps) => {
         </Text>
         <Text style={styles.tvBody}>{t("tvShell.errorReports.body")}</Text>
         <View style={styles.tvActions}>
-          <PairingButton compact testID="error-reports-send" label={t("tvShell.errorReports.send")} onPress={() => onAnswer(true)} />
-          <PairingButton compact preferredFocus testID="error-reports-decline" label={t("tvShell.errorReports.decline")} onPress={() => onAnswer(false)} />
+          <PairingButton compact tone={ERROR_REPORTS_TONES.on} testID="error-reports-send" label={t("tvShell.errorReports.send")} onPress={() => onAnswer(true)} />
+          <PairingButton
+            compact
+            preferredFocus
+            tone={ERROR_REPORTS_TONES.off}
+            testID="error-reports-decline"
+            label={t("tvShell.errorReports.decline")}
+            onPress={() => onAnswer(false)}
+          />
         </View>
         <Text style={styles.tvFooter}>{t("tvShell.errorReports.footer")}</Text>
       </View>

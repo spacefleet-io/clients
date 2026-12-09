@@ -124,6 +124,20 @@ export type RuntimeHostDeps = {
   portReleased?: (host: string, port: number, timeoutMs?: number) => Promise<boolean>;
 };
 
+/**
+ * The failed probe's runtime state as a short code (`runtime_D`, `runtime_R`, `runtime_not-responding`,
+ * `runtime_dead`): the one part of the platform dump an error report may keep (REL-LOG-06), so a report says whether
+ * the runtime was blocked in I/O, busy on CPU, or idle while its answer did not arrive. Bounded values: Bugsink
+ * groups by it.
+ */
+export const healthFailureCode = (diagnostics: Record<string, unknown> | null): string => {
+  if (!diagnostics) return "runtime_pid_unknown";
+  if (diagnostics.alive === false) return "runtime_dead";
+  const state = typeof diagnostics.state === "string" ? /^[A-Za-z-]{1,24}/.exec(diagnostics.state)?.[0] : undefined;
+  if (state) return `runtime_${state}`;
+  return typeof diagnostics.error === "string" ? "runtime_dump_failed" : "runtime_state_unknown";
+};
+
 export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
   private readonly dataDir: string;
   /** No `runtimeDataDir` option: the dir comes from the platform, which prepares it (owner-only, legacy migration). */
@@ -934,6 +948,8 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     // The dump is a child process: stop() or a restart may have landed meanwhile.
     if (this.stopped || this.restartInFlight) return;
     this._log("warn", "health check failed", {
+      // REL-LOG-06: a reported line keeps only its code fields, so the runtime's state rides in `code`.
+      code: healthFailureCode(diagnostics),
       consecutiveFailures: this.consecutiveFailures,
       maxFailures: this.maxFailures,
       streakMs,
@@ -1133,12 +1149,18 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
    * runtime halfway through that drain.
    */
   private async killRuntime() {
-    const pid = readRuntimePid(this.pidPath);
+    const pidFromFile = readRuntimePid(this.pidPath);
     const child = this.child;
+    const liveChildPid = child && this.isChildAlive(child) ? (child.pid ?? null) : null;
+    // A missing runtime.pid does not make our own live child a stranger: it is the runtime this
+    // deliberate stop is for, stopped the same way, at info (BADGER-DESKTOP-9). `pidFile` keeps
+    // the anomaly visible in the log.
+    const pid = pidFromFile ?? liveChildPid;
     const startedAt = Date.now();
     this._log("info", "stopping runtime process", {
       pid: pid ?? null,
       childPid: child?.pid ?? null,
+      pidFile: pidFromFile === null ? "missing" : pidFromFile === liveChildPid ? "own-child" : "not-own-child",
       graceMs: this.shutdownGraceMs,
     });
     // Deliberate stop: its exit must not re-enter the crash-restart path.

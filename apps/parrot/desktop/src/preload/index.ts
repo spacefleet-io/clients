@@ -154,7 +154,7 @@ const bridge: ParrotBridge = {
     return () => ipcRenderer.off(PARROT_IPC.coversWaitingEvent, handler);
   },
   editPlaylists: (edits) => ipcRenderer.invoke(PARROT_IPC.editPlaylists, edits),
-  saveLastSession: (saved) => ipcRenderer.invoke(PARROT_IPC.saveLastSession, saved),
+  saveHome: (home) => ipcRenderer.invoke(PARROT_IPC.saveHome, home),
   previewDelete: (target) => ipcRenderer.invoke(PARROT_IPC.previewDelete, target),
   deleteFromLibrary: (target) => ipcRenderer.invoke(PARROT_IPC.deleteFromLibrary, target),
   getEditValues: (target) => ipcRenderer.invoke(PARROT_IPC.getEditValues, target),
@@ -173,6 +173,8 @@ const bridge: ParrotBridge = {
   playbackUrl: (fileId) => ipcRenderer.invoke(PARROT_IPC.playbackUrl, fileId),
   measureUrl: (fileId) => ipcRenderer.invoke(PARROT_IPC.measureUrl, fileId),
   streamAcquire: (trackId) => ipcRenderer.invoke(PARROT_IPC.streamAcquire, trackId),
+  streamPause: () => ipcRenderer.invoke(PARROT_IPC.streamPause),
+  streamResume: (trackId) => ipcRenderer.invoke(PARROT_IPC.streamResume, trackId),
   networkUsable: () => ipcRenderer.invoke(PARROT_IPC.networkUsable),
   noteScreen: () => ipcRenderer.invoke(PARROT_IPC.noteScreen),
   streamAnswer: (answer) => ipcRenderer.invoke(PARROT_IPC.streamAnswer, answer),

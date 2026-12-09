@@ -15,6 +15,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  audioPickPatch,
+  mergeTrackPrefs,
+  resolveTrackSelection,
+  serializeTrackPrefs,
+  subtitlePickPatch,
+} from "@space/shared/trackPrefs";
 import { LibraryDb } from "../src/libraryDb";
 
 const TAG = "[track-prefs]";
@@ -128,5 +135,42 @@ describe("synced track prefs (PLAY-TRACK-04)", () => {
     await db.setTrackPrefs("movie-1", { audioLanguage: "de" });
     expect(db.getTrackPrefs("movie-1")?.audioLanguage).toBe("de");
     db.close();
+  });
+
+  it("@req PLAY-TRACK-04 @req PLAY-SUBGET-19 French audio and a fetched French subtitle picked on the phone start on desktop", async () => {
+    // Chris 2026-12-08: picks resume on the other device. The phone writes its picks with the same shared helpers
+    // (rememberAudioPick / rememberSubtitlePick -> audioPickPatch / subtitlePickPatch); its op is plain JSON like this one.
+    const at = "2026-12-08T20:00:00.000Z";
+    const phone = mergeTrackPrefs(
+      mergeTrackPrefs(null, audioPickPatch({ language: "fre" })!, at),
+      subtitlePickPatch({ language: "fre", format: "vtt", source: "fetched:201" })!,
+      at,
+    );
+    const op = { id: "op-phone", type: "setting.set", createdAt: at, payload: { key: "track_prefs_v1:show-1", value: serializeTrackPrefs(phone), updatedAt: at } };
+
+    const desktop = await openDevice("desktop");
+    await internalsOf(desktop).applyLibraryOps([op]);
+    const prefs = desktop.getTrackPrefs("show-1");
+    console.info(`${TAG} desktop after the phone's op: ${JSON.stringify(prefs)}`);
+    expect(prefs).toMatchObject({ audioLanguage: "fr", subtitle: { language: "fr", format: "vtt", userAdded: true } });
+
+    // Desktop's start (resolvePlaybackStartTracks) runs this shared selection on the file's tracks.
+    const selection = resolveTrackSelection({
+      prefs,
+      defaults: { subtitle: { language: "fr" } },
+      audioTracks: [
+        { id: "a-en", language: "eng" },
+        { id: "a-fr", language: "fre" },
+      ],
+      subtitleTracks: [
+        { id: "s-fr-forced", language: "fre", format: "srt", forced: true, source: "file" },
+        { id: "s-fr", language: "fre", format: "srt", source: "file" },
+        { id: "s-fr-fetched", language: "fre", format: "srt", source: "fetched:201" },
+      ],
+    });
+    console.info(`${TAG} desktop start from the phone's picks: ${JSON.stringify(selection)}`);
+    expect(selection.audioTrackId).toBe("a-fr");
+    expect(selection.subtitle).toEqual({ mode: "track", id: "s-fr-fetched", source: "prefs" });
+    desktop.close();
   });
 });

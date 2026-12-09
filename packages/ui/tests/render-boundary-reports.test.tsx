@@ -14,11 +14,11 @@ const Bomb = (): React.ReactNode => {
 };
 
 describe("RenderBoundary reports what it catches", () => {
-  const caught: Array<{ message: string; guard: CaughtErrorGuard }> = [];
+  const caught: Array<{ message: string; guard: CaughtErrorGuard | undefined }> = [];
   beforeEach(() => {
     caught.length = 0;
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    setCaughtErrorSink((error, guard) => caught.push({ message: (error as Error).message, guard }));
+    setCaughtErrorSink((error, { guard }) => caught.push({ message: (error as Error).message, guard }));
   });
   afterEach(() => {
     cleanup();

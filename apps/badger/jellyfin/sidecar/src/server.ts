@@ -509,7 +509,10 @@ export const handleIntegrationRequest = async (req: Request, deps: IntegrationDe
     }
 
     if (head === "stream" && method === "GET" && segments[1]) {
-      return json(deps.streams.poll(decodeURIComponent(segments[1]), url.searchParams.get("language") ?? "en"));
+      // `paused=true` while the Jellyfin player is paused: the place goes back (ACCT-STREAM-08).
+      return json(
+        await deps.streams.poll(decodeURIComponent(segments[1]), url.searchParams.get("language") ?? "en", url.searchParams.get("paused") === "true")
+      );
     }
 
     if (head === "media" && method === "DELETE") {

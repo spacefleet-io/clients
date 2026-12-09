@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CastContext, MediaHlsSegmentFormat, MediaHlsVideoSegmentFormat, MediaPlayerIdleReason, MediaPlayerState, MediaStreamType, type CastSession } from "react-native-google-cast";
 import { AirPlayPlayer, CastServer, MpvControl } from "@space/mobile-mpv-playback";
 import { MediaVolume } from "@space/mobile-media-volume";
@@ -14,11 +14,12 @@ import { CastTokenIssuer } from "../../lib/cast/castToken";
 import { castTiming } from "../../lib/cast/castTiming";
 import { activeCastTracks, castTrackChoices, pickCastTrack, type CastActiveTracks, type CastTrackChoices } from "../../lib/cast/castTracks";
 import { airPlayMuteLevel, followsDeviceVolume } from "../../lib/cast/castVolume";
+import { getAppSettings } from "../../lib/appSettings";
 import { planStartTracks, rememberAudioPick, rememberSubtitlePick, type TrackPrefsSaver } from "../../lib/playback/trackPrefs";
 import { armStartOver, commitProgressSave, createProgressGate, planProgressSave } from "../../lib/playback/progressSave";
 import { selectMarkersForPlayback } from "../../lib/playback/nextEpisode";
 import type { PlayerErrorCode } from "../player/usePlayerSession";
-import { acquireStream, onStreamTakenOver, streamSlots } from "../../lib/playback/streamSlot";
+import { acquireStream, onStreamTakenOver, streamSlots, streamUserPause } from "../../lib/playback/streamSlot";
 
 const POLL_MS = 1000;
 const SAVE_INTERVAL_MS = 5000;
@@ -229,6 +230,8 @@ export const useCastPlayback = (mediaId: string, episodeId: string | null, targe
   /** Set while a track pick reloads the device: the poll must not read the swap as an end or a failure. */
   const switching = useRef(false);
   const volumeState = useRef({ lastLocalAt: 0, lastSentAt: 0 });
+  /** False while a download is cast from disk: it holds no stream place, so pause and play never ask (ACCT-STREAM-03). */
+  const castStreamed = useRef(false);
 
   const save = useCallback(
     (final: boolean, completed = false) => {
@@ -322,7 +325,9 @@ export const useCastPlayback = (mediaId: string, episodeId: string | null, targe
 
       // ACCT-STREAM-03: casting is this phone's stream (kind `cast`; the receiver takes none). A download cast from
       // disk never asks.
-      const slotAnswer = await acquireStream({ token, kind: "cast", owner: "cast", offline: source.proxyConfig.clientKind === "offline" });
+      const castOffline = source.proxyConfig.clientKind === "offline";
+      castStreamed.current = !castOffline;
+      const slotAnswer = await acquireStream({ token, kind: "cast", owner: "cast", offline: castOffline });
       if (!alive) return;
       if (slotAnswer === "cancel") {
         console.warn("[cast] stream slot cancelled");
@@ -331,7 +336,12 @@ export const useCastPlayback = (mediaId: string, episodeId: string | null, targe
       }
 
       const profile = target.kind === "airplay" ? airPlayProfile() : castProfileForModel(target.modelName);
-      const startTracks = planStartTracks(trackPrefs, source.metadata.audioTracks, source.metadata.subtitleTracks);
+      // PLAY-TRACK-01: the cast starts in the same audio as the phone would: the Settings language, else under "Original"
+      // the title's original language, when the file has it.
+      const startTracks = planStartTracks(trackPrefs, source.metadata.audioTracks, source.metadata.subtitleTracks, {
+        audioLanguage: getAppSettings().defaultAudioLanguage ?? null,
+        originalLanguage: details.originalLanguage ?? null,
+      });
       // The receiver's launch (about 4 s on a Google TV) is the longest step of a cast start: it starts as soon as the title
       // is known to be castable, while the server starts and the subtitle is converted, not after (UX-TV-03 cast-start
       // latency). A refusal or a failed server never reaches it.
@@ -477,13 +487,32 @@ export const useCastPlayback = (mediaId: string, episodeId: string | null, targe
     // The target is fixed for the screen's life (the route is keyed by it).
   }, [mediaId, episodeId, token]);
 
-  /** Plays (`true`) or pauses (`false`) on the device; the view follows at once, the next poll corrects it. */
-  const setPlaying = useCallback(async (playing: boolean) => {
-    const active = remote.current;
-    if (!active) return;
-    setView((v) => ({ ...v, playing }));
-    await (playing ? active.play() : active.pause()).catch((err) => console.warn("[cast] play/pause failed", JSON.stringify({ error: String(err) })));
-  }, []);
+  /**
+   * Plays (`true`) or pauses (`false`) on the device; the view follows at once, the next poll corrects it. The user's
+   * pause gives the cast's stream place back, play asks for it again first; Cancel at the limit stays paused
+   * (ACCT-STREAM-08).
+   */
+  const castPause = useMemo(
+    () =>
+      streamUserPause(
+        "cast",
+        async (paused) => {
+          const active = remote.current;
+          if (!active) return;
+          setView((v) => ({ ...v, playing: !paused }));
+          await (paused ? active.pause() : active.play()).catch((err) => console.warn("[cast] play/pause failed", JSON.stringify({ error: String(err) })));
+        },
+        () => castStreamed.current,
+      ),
+    [],
+  );
+  const setPlaying = useCallback(
+    async (playing: boolean) => {
+      if (!remote.current) return;
+      await (playing ? castPause.play() : castPause.pause());
+    },
+    [castPause],
+  );
 
   const togglePlay = useCallback(() => setPlaying(!viewRef.current.playing), [setPlaying]);
 

@@ -228,7 +228,7 @@ describe("storeFetchedSubtitle (PLAY-SUBGET-17, -19)", () => {
       ["download", 77],
       ["upload", "1\n", "srt"],
       ["addTrack", { language: "es", label: "Spanish 2", objectKey: "obj/key", format: "srt", source: "fetched:77" }],
-      ["remember", { language: "es", format: "srt" }],
+      ["remember", { language: "es", format: "srt", source: "fetched:77" }],
     ]);
   });
 

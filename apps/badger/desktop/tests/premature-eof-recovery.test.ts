@@ -21,7 +21,9 @@ import {
   PREMATURE_EOF_MAX_RECOVERIES,
   PREMATURE_EOF_RECOVERY_WAIT_MS,
   PrematureEofRecovery,
+  earlyEndDiagnostics,
 } from "../src/renderer/src/lib/prematureEofRecovery";
+import { EARLY_END_MIN_GAP_SEC, END_ZONE_SEC as SHARED_END_ZONE_SEC } from "@space/shared/playbackEarlyEnd";
 
 const LOG = "[premature-eof-recovery]";
 const DURATION = 720;
@@ -153,9 +155,9 @@ describe("premature EOF recovery (@bugfix @regression-proof issue #25 P6)", () =
       observe: /prematureEof\.observe\(/.test(src),
       creditsZone: /creditsStart: creditsStartRef\.current/.test(src),
       stallDisarms: /prematureEof\.recoveryStalled\([\s\S]{0,300}pendingStart\.arm\(null\)/.test(src),
-      distrusts: /eofVerdict\.kind === "recover"[\s\S]{0,80}timeTrusted = false/.test(src),
-      armsTarget: /pendingStart\.arm\(eofVerdict\.position\)/.test(src),
-      seeksBack: /ensureExternalSeek\(eofVerdict\.position\)/.test(src),
+      distrusts: /if \(recovery\) \{[\s\S]{0,40}timeTrusted = false/.test(src),
+      armsTarget: /pendingStart\.arm\(recovery\.position\)/.test(src),
+      seeksBack: /ensureExternalSeek\(recovery\.position\)/.test(src),
     };
     console.info(`${LOG} phase=source-wiring ${JSON.stringify(wiring)}`);
     expect(wiring).toEqual({
@@ -186,5 +188,139 @@ describe("premature EOF recovery (@bugfix @regression-proof issue #25 P6)", () =
     expect(start).toBeGreaterThanOrEqual(0);
     expect(seekTrustsTarget).toBe(true);
     expect(verdict.kind).toBe("none");
+  });
+});
+
+// @req PLAY-END-01: a direct stream whose transfer failed (curl "Transferred a partial file" after its retries) leaves
+// keep-open mpv at EOF on its last frame with time-pos still mid-file (observed 2026-12-08: time-pos 17.856 of 60.023,
+// eof-reached true, demuxer cache eof true with no bytes ahead, and no end-file event). `observe` has nothing to undo
+// there, and the player used to sit stopped with no log at all.
+describe("playback that stops before the end (PLAY-END-01)", () => {
+  const stuck = (overrides: Partial<Parameters<PrematureEofRecovery["stoppedBeforeEnd"]>[0]>) => ({
+    eof: true,
+    time: 17.856,
+    duration: 60.023,
+    creditsStart: null,
+    now: NOW,
+    ...overrides,
+  });
+
+  it("the desktop and the shared rule use the same gap and end zone", () => {
+    expect(END_ZONE_SEC).toBe(SHARED_END_ZONE_SEC);
+    expect(EARLY_END_MIN_GAP_SEC).toBe(5);
+  });
+
+  it("mpv held at EOF mid-file for the wait is a stop before the end: seek back there first", () => {
+    const recovery = new PrematureEofRecovery();
+    const checks = [
+      recovery.stoppedBeforeEnd(stuck({})),
+      recovery.stoppedBeforeEnd(stuck({ now: NOW + PREMATURE_EOF_RECOVERY_WAIT_MS - 1 })),
+      recovery.stoppedBeforeEnd(stuck({ now: NOW + PREMATURE_EOF_RECOVERY_WAIT_MS })),
+    ];
+    console.info(`${LOG} phase=stopped-before-end checks=${JSON.stringify(checks)}`);
+    expect(checks).toEqual([{ kind: "none" }, { kind: "none" }, { kind: "recover", position: 17.856, attempt: 1 }]);
+  });
+
+  it("a direct stream that stops again at the same place gets the same 2 recoveries, then the stop is accepted", () => {
+    const recovery = new PrematureEofRecovery();
+    const verdicts = [];
+    let now = NOW;
+    // Each round: mpv sits at EOF for the wait; after a recovery the seek lands a few tenths further and fails again.
+    for (const time of [17.856, 17.9, 18.2, 18.2]) {
+      recovery.stoppedBeforeEnd(stuck({ time, now }));
+      now += PREMATURE_EOF_RECOVERY_WAIT_MS;
+      verdicts.push(recovery.stoppedBeforeEnd(stuck({ time, now })));
+      now += 1_000;
+    }
+    console.info(`${LOG} phase=stopped-retries verdicts=${JSON.stringify(verdicts)}`);
+    expect(verdicts).toEqual([
+      { kind: "recover", position: 17.856, attempt: 1 },
+      { kind: "recover", position: 17.9, attempt: 2 },
+      { kind: "give-up", position: 18.2, attempts: PREMATURE_EOF_MAX_RECOVERIES },
+      { kind: "give-up", position: 18.2, attempts: PREMATURE_EOF_MAX_RECOVERIES },
+    ]);
+  });
+
+  it("a recovered stream that played on and stops further on starts its recoveries again", () => {
+    const recovery = new PrematureEofRecovery();
+    const at = (time: number, now: number) => {
+      recovery.stoppedBeforeEnd(stuck({ time, now }));
+      return recovery.stoppedBeforeEnd(stuck({ time, now: now + PREMATURE_EOF_RECOVERY_WAIT_MS }));
+    };
+    at(17.856, NOW);
+    at(17.856, NOW + 10_000);
+    const further = at(40, NOW + 30_000);
+    console.info(`${LOG} phase=stopped-further verdict=${JSON.stringify(further)}`);
+    expect(further).toEqual({ kind: "recover", position: 40, attempt: 1 });
+  });
+
+  it("a brief EOF that playback leaves again, a normal end and the end zone never are", () => {
+    const recovery = new PrematureEofRecovery();
+    recovery.stoppedBeforeEnd(stuck({}));
+    const resumed = recovery.stoppedBeforeEnd(stuck({ eof: false, time: 18.5, now: NOW + 1_000 }));
+    const eofAgain = recovery.stoppedBeforeEnd(stuck({ time: 40, now: NOW + 2_000 }));
+    const tooSoonAfterResume = recovery.stoppedBeforeEnd(stuck({ time: 40, now: NOW + 2_000 + PREMATURE_EOF_RECOVERY_WAIT_MS - 1 }));
+    const atEnd = new PrematureEofRecovery();
+    const naturalEnd = [atEnd.stoppedBeforeEnd(stuck({ time: 60 })), atEnd.stoppedBeforeEnd(stuck({ time: 60, now: NOW + 60_000 }))];
+    const inZone = new PrematureEofRecovery();
+    const endZone = [inZone.stoppedBeforeEnd(stuck({ time: 50 })), inZone.stoppedBeforeEnd(stuck({ time: 50, now: NOW + 60_000 }))];
+    const inCredits = new PrematureEofRecovery();
+    const credits = [
+      inCredits.stoppedBeforeEnd(stuck({ time: 30, creditsStart: 25 })),
+      inCredits.stoppedBeforeEnd(stuck({ time: 30, creditsStart: 25, now: NOW + 60_000 })),
+    ];
+    console.info(`${LOG} phase=not-stopped ${JSON.stringify({ resumed, eofAgain, tooSoonAfterResume, naturalEnd, endZone, credits })}`);
+    for (const verdict of [resumed, eofAgain, tooSoonAfterResume, ...naturalEnd, ...endZone, ...credits]) expect(verdict).toEqual({ kind: "none" });
+  });
+
+  it("the diagnostics are bounded code fields, never a path, title or address", () => {
+    const fields = earlyEndDiagnostics({
+      cacheState: { eof: true, underrun: false, "fw-bytes": 0, "cache-duration": 0, "total-bytes": 1162816 },
+      viaNetwork: true,
+      fileFormat: "mkv",
+      pausedForCache: false,
+      userPaused: false,
+    });
+    const odd = earlyEndDiagnostics({
+      cacheState: null,
+      viaNetwork: null,
+      fileFormat: "/home/someone/Brooklyn Nine-Nine S04E01.mkv",
+      pausedForCache: null,
+      userPaused: true,
+    });
+    console.info(`${LOG} phase=diagnostics fields=${JSON.stringify(fields)} odd=${JSON.stringify(odd)}`);
+    expect(fields).toEqual({
+      cacheEof: true,
+      underrun: false,
+      bytesAhead: false,
+      cacheAhead: "0-2s",
+      source: "network",
+      container: "mkv",
+      pausedForCache: false,
+      userPaused: false,
+    });
+    expect(odd).toEqual({
+      cacheEof: null,
+      underrun: null,
+      bytesAhead: null,
+      cacheAhead: null,
+      source: null,
+      container: "other",
+      pausedForCache: null,
+      userPaused: true,
+    });
+  });
+
+  it("the engine poll logs one early end on give-up and on a stop before the end", () => {
+    const src = readFileSync(resolve(__dirname, "../src/renderer/src/lib/useMpvPlaybackEngine.ts"), "utf8");
+    const wiring = {
+      oncePerSession: /const earlyEnd = new EarlyEndOnce\(\)/.test(src),
+      giveUp: /eofVerdict\.kind === "give-up"[\s\S]{0,300}reportEarlyEnd\("eof-jumped-to-end", eofVerdict\.position, eofVerdict\.attempts/.test(src),
+      stopped: /stopVerdict\.kind === "give-up"[\s\S]{0,300}reportEarlyEnd\("eof-before-end", stopVerdict\.position, stopVerdict\.attempts/.test(src),
+      stopRecovers: /const recovery = eofVerdict\.kind === "recover" \? eofVerdict : stopVerdict\.kind === "recover" \? stopVerdict : null;[\s\S]{0,900}pendingStart\.arm\(recovery\.position\)[\s\S]{0,200}ensureExternalSeek\(recovery\.position\)/.test(src),
+      errors: /mpvLog\.error\(\{ \.\.\.fields, \.\.\.earlyEndDiagnostics\([\s\S]{0,400}EARLY_END_MESSAGE\)/.test(src),
+    };
+    console.info(`${LOG} phase=early-end-wiring ${JSON.stringify(wiring)}`);
+    expect(wiring).toEqual({ oncePerSession: true, giveUp: true, stopped: true, stopRecovers: true, errors: true });
   });
 });

@@ -83,12 +83,14 @@ export const shuffleQueue = <T>(
 /**
  * The queue after the current song, or null when playback stops. `ended` is the song finishing on its own: repeat-one
  * plays it again then, while a skip always moves on. At the end, repeat-all starts over and repeat off stops.
+ * PAR-PLAY-16: when the same entry plays again (repeat-one, or repeat-all on a one-song queue) the very same queue comes
+ * back, which every player reads as "start this song over"; a copy would look like another song already loaded.
  */
 export const advance = <T>(queue: PlayQueue<T>, reason: "ended" | "skip"): PlayQueue<T> | null => {
   if (queue.position < 0) return null;
   if (reason === "ended" && queue.repeat === "one") return queue;
   if (queue.position + 1 < queue.entries.length) return { ...queue, position: queue.position + 1 };
-  if (queue.repeat === "all") return { ...queue, position: 0 };
+  if (queue.repeat === "all") return queue.position === 0 ? queue : { ...queue, position: 0 };
   return null;
 };
 

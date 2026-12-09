@@ -44,9 +44,13 @@ final class PlaybackHttpServer {
 
   private let lan: LanBinding?
 
-  init(fetcher: ChunkFetcher, lan: LanBinding? = nil) {
+  /// PLAY-END-01: each object the player asked for and did not get (refusals the viewer sees excluded), for JS to log.
+  private let onObjectFailed: ((ObjectFailure) -> Void)?
+
+  init(fetcher: ChunkFetcher, lan: LanBinding? = nil, onObjectFailed: ((ObjectFailure) -> Void)? = nil) {
     self.fetcher = fetcher
     self.lan = lan
+    self.onObjectFailed = onObjectFailed
     workers.name = "PlaybackHttp.workers"
     workers.maxConcurrentOperationCount = Self.workerThreads
     workers.qualityOfService = .userInitiated
@@ -375,6 +379,7 @@ final class PlaybackHttpServer {
       }
     } catch {
       PlaybackLog.error("object.fetch.error key=\(key) err=\(error.localizedDescription)")
+      if let failure = ObjectFailure.of(error) { onObjectFailed?(failure) }
       return respond(conn, status: 502, contentType: "text/plain", body: Data())
     }
     PlaybackLog.debug("object.fetch.done key=\(key) bytes=\(payload.count) elapsedMs=\(Int(Date().timeIntervalSince(t0) * 1000))")
