@@ -315,7 +315,7 @@ import { createSetupSaver, reapplyStartAtLoginAtLaunch } from "./errorReports";
 import { requestFlatpakAutostart } from "./flatpakAutostart";
 import { createParrotPairingApprover } from "./pairingApprove";
 import { completeParrotKeyPairing, completeParrotPairedSignIn, type ParrotPairedSignInDeps } from "./pairedSignIn";
-import { createDesktopStreamSlots, parseStreamSlotAnswer } from "./streamSlot";
+import { createDesktopStreamSlots } from "./streamSlot";
 import { importCoverOf, PARROT_MUSIC_ID, searchParrotImportAlbums } from "./importSearch";
 import {
   importEnded,
@@ -4054,9 +4054,7 @@ const registerIpc = () => {
     }
   });
   ipcMain.handle(PARROT_IPC.noteScreen, () => noteHelloScreen());
-  ipcMain.handle(PARROT_IPC.streamAnswer, (_event, answer: unknown) => streamSlots.answer(parseStreamSlotAnswer(answer)));
-  ipcMain.handle(PARROT_IPC.streamPause, () => streamSlots.pause());
-  ipcMain.handle(PARROT_IPC.streamResume, async (_event, trackId: unknown) => streamSlots.resume(String(trackId)));
+  ipcMain.handle(PARROT_IPC.streamAnswer, (_event, answer: unknown) => streamSlots.answer(answer === "playHere" ? "playHere" : "cancel"));
   ipcMain.handle(PARROT_IPC.streamDismiss, () => streamSlots.dismiss());
   ipcMain.handle(PARROT_IPC.streamRelease, () => streamSlots.release());
   ipcMain.handle(PARROT_IPC.getStreamState, () => streamSlots.state());

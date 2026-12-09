@@ -37,9 +37,9 @@ public sealed class StreamLimitGuardTests
             return Failure is null ? Task.FromResult(StartAnswer) : Task.FromException<SbStreamAnswer>(Failure);
         }
 
-        public Task<SbStreamAnswer> PollAsync(string session, string language, bool paused, CancellationToken ct)
+        public Task<SbStreamAnswer> PollAsync(string session, string language, CancellationToken ct)
         {
-            Calls.Add(paused ? $"poll {session} {language} paused" : $"poll {session} {language}");
+            Calls.Add($"poll {session} {language}");
             return Failure is null ? Task.FromResult(PollAnswer) : Task.FromException<SbStreamAnswer>(Failure);
         }
 
@@ -65,12 +65,6 @@ public sealed class StreamLimitGuardTests
             Calls.Add($"stop-playback {session}");
             return Task.CompletedTask;
         }
-
-        public Task PausePlaybackAsync(string session, CancellationToken ct)
-        {
-            Calls.Add($"pause-playback {session}");
-            return Task.CompletedTask;
-        }
     }
 
     private static (FakeSidecar Sidecar, FakePlayers Players, StreamLimitGuard Guard) Setup()
@@ -94,7 +88,7 @@ public sealed class StreamLimitGuardTests
     {
         var (sidecar, players, guard) = Setup();
         var allowed = await guard.OnStartAsync("s1", "item-sintel", "Living room TV", "en-US", CancellationToken.None);
-        var keeps = await guard.OnProgressAsync("s1", "en-US", false, CancellationToken.None);
+        var keeps = await guard.OnProgressAsync("s1", "en-US", CancellationToken.None);
         await guard.OnStoppedAsync("s1", CancellationToken.None);
         Dump("start, progress, stop", sidecar, players);
 
@@ -126,7 +120,7 @@ public sealed class StreamLimitGuardTests
         var (sidecar, players, guard) = Setup();
         await guard.OnStartAsync("s1", "item-tears-of-steel", "Bedroom", "fr", CancellationToken.None);
         sidecar.PollAnswer = new SbStreamAnswer { Status = "takenOver", Text = "Lecture en cours sur Office laptop" };
-        var keeps = await guard.OnProgressAsync("s1", "fr", false, CancellationToken.None);
+        var keeps = await guard.OnProgressAsync("s1", "fr", CancellationToken.None);
         Dump("taken over", sidecar, players);
 
         Assert.False(keeps);
@@ -140,50 +134,12 @@ public sealed class StreamLimitGuardTests
         var (sidecar, players, guard) = Setup();
         sidecar.Failure = new HttpRequestException("connection refused");
         var allowed = await guard.OnStartAsync("s1", "item-sintel", null, "en", CancellationToken.None);
-        var keeps = await guard.OnProgressAsync("s1", "en", false, CancellationToken.None);
+        var keeps = await guard.OnProgressAsync("s1", "en", CancellationToken.None);
         await guard.OnStoppedAsync("s1", CancellationToken.None);
         Dump("service down", sidecar, players);
 
         Assert.True(allowed);
         Assert.True(keeps);
         Assert.Empty(players.Calls);
-    }
-
-    // @req ACCT-STREAM-08[badger-jellyfin]
-    [Fact]
-    public async Task StreamLimit_a_paused_player_gives_its_place_back_with_no_notice()
-    {
-        var (sidecar, players, guard) = Setup();
-        await guard.OnStartAsync("s1", "item-sintel", "Living room TV", "en", CancellationToken.None);
-        sidecar.PollAnswer = new SbStreamAnswer { Status = "paused" };
-        var keeps = await guard.OnProgressAsync("s1", "en", true, CancellationToken.None);
-        Dump("paused", sidecar, players);
-
-        Assert.True(keeps);
-        Assert.Equal("poll s1 en paused", sidecar.Calls[^1]);
-        Assert.Empty(players.Calls);
-    }
-
-    // @req ACCT-STREAM-08[badger-jellyfin]
-    [Fact]
-    public async Task StreamLimit_play_after_a_pause_at_the_limit_asks_and_pauses_again_never_stops()
-    {
-        var (sidecar, players, guard) = Setup();
-        await guard.OnStartAsync("s1", "item-sintel", "Living room TV", "en", CancellationToken.None);
-        sidecar.PollAnswer = new SbStreamAnswer { Status = "paused" };
-        await guard.OnProgressAsync("s1", "en", true, CancellationToken.None);
-        sidecar.PollAnswer = new SbStreamAnswer { Status = "limit", Text = "Already playing on Kitchen phone. Play here instead?" };
-        var keeps = await guard.OnProgressAsync("s1", "en", false, CancellationToken.None);
-        Dump("play at the limit", sidecar, players);
-
-        Assert.False(keeps);
-        Assert.Equal("poll s1 en", sidecar.Calls[^1]);
-        Assert.Equal(new[] { "message s1: Already playing on Kitchen phone. Play here instead?", "pause-playback s1" }, players.Calls);
-
-        sidecar.PollAnswer = new SbStreamAnswer { Status = "play" };
-        var again = await guard.OnProgressAsync("s1", "en", false, CancellationToken.None);
-        Dump("play again = Play here", sidecar, players);
-        Assert.True(again);
-        Assert.Equal(2, players.Calls.Count);
     }
 }

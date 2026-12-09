@@ -319,12 +319,12 @@ const queueItems = async (input: {
 };
 
 /**
- * Streamed songs ask for one of the profile's streams first (ACCT-STREAM-02). Cancel at the limit forgets the entries
- * just registered and throws `STREAM_CANCELLED` before the player is touched, so the music stays as it was.
- * `addsToQueue`: the songs join the queue playing rather than replace it.
+ * Streamed songs ask for one of the profile's streams first (ACCT-STREAM-02). Cancel at "Already playing on {device}.
+ * Play here instead?" forgets the entries just registered and throws `STREAM_CANCELLED` before the player is touched,
+ * so the music stays as it was.
  */
-const ensureStream = async (token: string, streamed: boolean, items: AudioQueueItem[], addsToQueue: boolean) => {
-  if ((await withStep("stream", acquireStream({ token, streamed, addsToQueue }))) !== "cancel") {
+const ensureStream = async (token: string, streamed: boolean, items: AudioQueueItem[]) => {
+  if ((await withStep("stream", acquireStream({ token, streamed }))) !== "cancel") {
     // OPS-BIZ-20: one play for the daily hello's tally (streamed or kept).
     noteHelloPlay();
     return;
@@ -365,7 +365,7 @@ export const playTracks = async (input: {
   const previousKeys = [...openCopies.keys()];
   const gains = parrotQueueGainsDb(input.tracks, shuffled, getEvenVolume());
   const { items, start, streamed, itemAt } = await queueItems({ ...input, playsNow: true, gains });
-  await ensureStream(input.token, streamed, items, false);
+  await ensureStream(input.token, streamed, items);
   queuedTracks = input.tracks;
   queueMixed = false;
   queueShuffled = shuffled;
@@ -398,7 +398,7 @@ export const queueTracks = async (input: { token: string; libraryKey: string; al
   const tracks = [...queuedTracks, ...fresh.map((track) => ({ ...track, albumTitle: track.albumTitle ?? input.albumTitle }))];
   const gains = parrotQueueGainsDb(tracks, true, getEvenVolume());
   const { items, streamed } = await queueItems({ ...input, tracks: fresh, startIndex: 0, playsNow: false, gains });
-  await ensureStream(input.token, streamed, items, true);
+  await ensureStream(input.token, streamed, items);
   queuedTracks = tracks;
   queueMixed = true;
   lastPlay ??= { token: input.token, libraryKey: input.libraryKey };

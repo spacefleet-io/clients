@@ -143,11 +143,7 @@ def acquire(api, profile_id, language, ask):
 
 class Holder(object):
     """The service's hold on a place while Kodi plays: `due` claims a heartbeat slot every 20 s, `beat` sends it and
-    returns the text to show when the playback must stop because another device took the place.
-
-    ACCT-STREAM-08: `pause` gives the place back at once (no notice) and `resume` asks for it again exactly like a
-    new start (`acquire`: at the limit Kodi's yes/no question, "Play here" stops the oldest stream). `stream_id` is
-    None while paused, or for a playback the API could not be asked about; no heartbeat goes out then."""
+    returns the text to show when the playback must stop because another device took the place."""
 
     def __init__(self, api_factory, profile_id, stream_id, language, now):
         self.api_factory = api_factory
@@ -155,20 +151,16 @@ class Holder(object):
         self.stream_id = stream_id
         self.language = language
         self.last = now
-        self.paused = False
 
     def due(self, now):
-        if self.stream_id is None or now - self.last < HEARTBEAT_SECONDS:
+        if now - self.last < HEARTBEAT_SECONDS:
             return False
         self.last = now
         return True
 
     def beat(self):
-        stream_id = self.stream_id
-        if stream_id is None:
-            return None  # paused (the place went back) since this beat was due
         api = self.api_factory()
-        res = heartbeat(api, stream_id)
+        res = heartbeat(api, self.stream_id)
         if res["status"] == "taken_over":
             return text(self.language, "playingElsewhere", res["device"])
         if res["status"] != "ended":
@@ -181,32 +173,5 @@ class Holder(object):
             self.stream_id = restarted["streamId"]
         return None
 
-    def pause(self):
-        """The user paused (ACCT-STREAM-08): the place goes back now, with no "Playing on" notice."""
-        stream_id, self.stream_id = self.stream_id, None
-        log("stream place: paused (giving back %s, was paused=%s)" % (stream_id, self.paused))
-        self.paused = True
-        if stream_id:
-            stop_stream(self.api_factory(), stream_id)
-
-    def resume(self, ask, now):
-        """The user pressed play after `pause` (ACCT-STREAM-08): ask again like a new start. "play" plays on (with a
-        place, or without one when the API cannot be reached); "cancel" (No at the limit) stays paused, and the next
-        `resume` asks again. Without an earlier pause the place is still held: "play", nothing sent."""
-        if not self.paused:
-            log("stream place: resume without a pause (holding %s)" % self.stream_id)
-            return "play"
-        outcome, stream_id = acquire(self.api_factory(), self.profile_id, self.language, ask)
-        log("stream place: resume -> %s stream=%s" % (outcome, stream_id))
-        if outcome == "cancel":
-            return "cancel"
-        self.paused = False
-        self.stream_id = stream_id
-        self.last = now
-        return "play"
-
     def release(self):
-        stream_id, self.stream_id = self.stream_id, None
-        self.paused = False
-        if stream_id:
-            stop_stream(self.api_factory(), stream_id)
+        stop_stream(self.api_factory(), self.stream_id)

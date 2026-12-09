@@ -3,7 +3,6 @@
 // the same `playPause` event. On Android the player's media session answers those keys itself (see `tvRemoteAction`).
 import { Platform, useTVEventHandler } from "react-native";
 import { AudioPlayback, showsPause } from "@space/mobile-audio-playback";
-import { musicUserPause } from "../lib/streamSlot";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { tvRemoteAction, type TvRemoteAction } from "./tvModel";
 
@@ -13,7 +12,7 @@ const run = async (action: TvRemoteAction) => {
   if (action === "next") return AudioPlayback.next();
   if (action === "previous") return AudioPlayback.previous();
   const state = await AudioPlayback.getState();
-  return musicUserPause.toggle(!showsPause(state));
+  return showsPause(state) ? AudioPlayback.pause() : AudioPlayback.play();
 };
 
 export const useTvRemoteKeys = (): void => {

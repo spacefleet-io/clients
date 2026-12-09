@@ -135,14 +135,9 @@ public sealed class SidecarClient
     public Task<SbStreamAnswer> StartStreamAsync(string session, string item, string? deviceName, string language, CancellationToken ct) =>
         SendJsonAsync<SbStreamAnswer>(HttpMethod.Post, "stream/start", new { session, item, deviceName, language }, ct);
 
-    /// <summary>
-    /// ACCT-STREAM-02: whether the session still holds the place ("takenOver" once another device chose Play here).
-    /// ACCT-STREAM-08: `paused` gives the place back; the first poll after play asks again ("play" or "limit").
-    /// </summary>
-    public Task<SbStreamAnswer> PollStreamAsync(string session, string language, bool paused, CancellationToken ct) =>
-        GetJsonAsync<SbStreamAnswer>(
-            $"stream/{Uri.EscapeDataString(session)}?language={Uri.EscapeDataString(language)}{(paused ? "&paused=true" : string.Empty)}",
-            ct);
+    /// <summary>ACCT-STREAM-02: whether the session still holds the place ("takenOver" once another device chose Play here).</summary>
+    public Task<SbStreamAnswer> PollStreamAsync(string session, string language, CancellationToken ct) =>
+        GetJsonAsync<SbStreamAnswer>($"stream/{Uri.EscapeDataString(session)}?language={Uri.EscapeDataString(language)}", ct);
 
     /// <summary>ACCT-STREAM-04: frees the place the session holds (a no-op for any other session).</summary>
     public Task StopStreamAsync(string session, CancellationToken ct) =>

@@ -16,7 +16,6 @@ import { useTvScale, useTvStyles } from "@space/mobile-shell/tv/tvScale";
 import { nextRepeatMode, parrotCoverThumbKey } from "@space/parrot-core";
 import { nowPlayingTitles } from "../lib/nowPlaying";
 import { isRecovering, setPlaybackShuffle } from "../lib/playback";
-import { musicUserPause } from "../lib/streamSlot";
 import { ParrotArt } from "../screens/art";
 import { usePlaylistEditor } from "../state/playlistEditor";
 import { usePlayerState } from "../state/usePlayerState";
@@ -54,7 +53,7 @@ export const TvTransport = ({ state, withShuffle = true, withRepeat = true, pref
         size={PLAY}
         hasTVPreferredFocus={preferPlay}
         label={pause ? t("player.controls.pause") : t("player.controls.play")}
-        onPress={() => void musicUserPause.toggle(!pause).catch(failed(pause ? "pause" : "play"))}
+        onPress={() => void (pause ? AudioPlayback.pause() : AudioPlayback.play()).catch(failed(pause ? "pause" : "play"))}
       />
       <TvRoundButton testID="tv-now-next" icon={SkipForward} filled size={CONTROL} label={t("parrot.player.next")} onPress={() => void AudioPlayback.next().catch(failed("next"))} />
       {withRepeat ? (

@@ -47,12 +47,6 @@ class SbPlayer(xbmc.Player):
     def onPlayBackEnded(self):
         self.service.on_stopped(ended=True)
 
-    def onPlayBackPaused(self):
-        self.service.on_paused()
-
-    def onPlayBackResumed(self):
-        self.service.on_resumed()
-
     def onPlayBackError(self):
         self.service.on_stopped(ended=False)
 
@@ -197,59 +191,17 @@ class Service(object):
 
     # -------------------------------------------------------------- stream place (ACCT-STREAM-01..04)
     def hold_stream(self):
-        """Keep the place the play handler took: heartbeats every 20 s from here, given back on stop or pause. A
-        playback the API could not be asked about (no streamId) is held without a place, so a resume still asks."""
+        """Keep the place the play handler took: heartbeats every 20 s from here, given back on stop."""
         try:
             taken = json.loads(get_prop("stream") or "{}")
         except ValueError:
             taken = {}
         set_prop("stream", "")
-        if not taken:
+        if not taken.get("streamId"):
             return
         with self.lock:
-            self.stream = stream_slot.Holder(lambda: core.Context().api, taken.get("profileId"), taken.get("streamId"),
+            self.stream = stream_slot.Holder(lambda: core.Context().api, taken.get("profileId"), taken["streamId"],
                                              taken.get("language") or "en", time.time())
-
-    def on_paused(self):
-        """ACCT-STREAM-08: a paused Kodi gives its place back at once (no notice). The pool runs one task at a time, so
-        this pause, a later resume and the stop's release reach the API in order."""
-        with self.lock:
-            holder = self.stream if self.cur else None
-        if not holder:
-            return
-        log("playback paused: giving the stream place back")
-        self.pool.submit(holder.pause)
-
-    def on_resumed(self):
-        with self.lock:
-            holder = self.stream if self.cur else None
-        if not holder:
-            return
-        log("playback resumed: asking for the stream place again")
-        self.pool.submit(self.resume_stream, holder)
-
-    def resume_stream(self, holder):
-        """ACCT-STREAM-08: play again asks like a new start; at the limit Kodi's yes/no question ("Play here" stops the
-        oldest stream), No pauses the player again."""
-        try:
-            outcome = holder.resume(playback.ask_play_here, time.time())
-        except Exception as exc:  # noqa: BLE001
-            log("stream place resume failed (kept playing): %s" % exc, "warning")
-            return
-        with self.lock:
-            current = self.stream is holder
-        if not current:
-            # Stopped or replaced while the question was open: give back what the resume took.
-            log("stream place resumed after its playback ended: giving it back")
-            holder.release()
-            return
-        if outcome == "cancel":
-            log("stream place: No at the limit, pausing again")
-            try:
-                if self.player.isPlayingVideo() and not xbmc.getCondVisibility("Player.Paused"):
-                    self.player.pause()
-            except RuntimeError as exc:
-                log("pause after No failed: %s" % exc, "warning")
 
     def beat_stream(self, holder):
         message = holder.beat()

@@ -36,7 +36,6 @@ import { MobileBottomSheet, MobileSheetScrollView, useMobileDismissPan } from "@
 import { SHEET_CLOSE_MS } from "@space/mobile-shell/bottom-sheet-motion";
 import { formatDuration, nextRepeatMode, parrotCoverThumbKey } from "@space/parrot-core";
 import { nowPlayingTitles } from "../lib/nowPlaying";
-import { musicUserPause } from "../lib/streamSlot";
 import { usePlaylistEditor } from "../state/playlistEditor";
 import { usePlayerState } from "../state/usePlayerState";
 import { useUpNext } from "../state/useUpNext";
@@ -229,7 +228,7 @@ export const PlayerScreen = () => {
           <Control label={t("parrot.player.previous")} onPress={() => void AudioPlayback.previous()}>
             <SkipBack color={colors.text} fill={colors.text} size={30} />
           </Control>
-          <Control big label={showsPause(state) ? t("player.controls.pause") : t("player.controls.play")} onPress={() => void musicUserPause.toggle(!showsPause(state))}>
+          <Control big label={showsPause(state) ? t("player.controls.pause") : t("player.controls.play")} onPress={() => void (showsPause(state) ? AudioPlayback.pause() : AudioPlayback.play())}>
             {showsPause(state) ? <Pause color={colors.accentText} fill={colors.accentText} size={34} /> : <Play color={colors.accentText} fill={colors.accentText} size={34} />}
           </Control>
           <Control label={t("parrot.player.next")} onPress={() => void AudioPlayback.next()}>

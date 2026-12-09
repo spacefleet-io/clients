@@ -17,6 +17,7 @@ import type {
 } from "@space/shared/libraryTypes";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
 import type { ArtworkApplyResult, ArtworkCopy, ArtworkSlot } from "@space/library-db-definition/artworkCopy";
+import type { TitleArt } from "@space/shared/titleLanguage";
 
 export type {
   AudioTrack,
@@ -286,6 +287,11 @@ export class LibraryDb {
   /** META-ART-01: swap copied artwork in (compare-and-set against the catalog path each copy was made from). */
   applyArtworkCopies(mediaId: string, copies: ArtworkCopy[]) {
     return call<ArtworkApplyResult>(this.handle, "applyArtworkCopies", [mediaId, copies]);
+  }
+
+  /** ACCT-PROF-03: put the account-language title art on a media row (compare-and-set against `expected`). */
+  replaceMediaTitleArt(mediaId: string, expected: TitleArt, next: TitleArt) {
+    return call<boolean>(this.handle, "replaceMediaTitleArt", [mediaId, expected, next]);
   }
 
   replaceMediaTrailers(mediaId: string, trailers: TitleDetails["trailers"]) {

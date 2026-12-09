@@ -10,7 +10,7 @@
 import React from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { Pause, Play } from "lucide-react-native";
-import { showsPause } from "@space/mobile-audio-playback";
+import { AudioPlayback, showsPause } from "@space/mobile-audio-playback";
 import { MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
@@ -36,7 +36,6 @@ import { PARROT_MASCOT } from "../brand";
 import { listAlbums, listArtists, listSongs } from "../lib/library";
 import { nowPlayingOf } from "../lib/nowPlaying";
 import { resumeSavedQueue } from "../lib/resumeQueue";
-import { musicUserPause } from "../lib/streamSlot";
 import { ParrotArt } from "../screens/art";
 import { useListeningHistory, useSavedQueue } from "../state/history";
 import { useSession } from "../state/session";
@@ -107,7 +106,7 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
   };
   const onPrimary = () => {
     log.info("jump_press", { kind: jump?.kind ?? null, button: button?.kind ?? null, live: button?.live ?? false, restored: Boolean(session?.restored) });
-    if (button?.live) return void (button.kind === "pause" ? musicUserPause.pause() : musicUserPause.play());
+    if (button?.live) return void (button.kind === "pause" ? AudioPlayback.pause() : AudioPlayback.play());
     // Resume puts the last queue back (PAR-HOME-01): its songs, its order, the songs before for Previous, its song
     // where it stopped, shuffle and repeat.
     if (session?.restored) return void resumeSavedQueue(play, session.restored);
