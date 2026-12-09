@@ -8,7 +8,6 @@
 import { AppState, Platform } from "react-native";
 import { createReactNativeReporting } from "@space/error-report/react-native";
 import { setReportDetail, sizeBucket } from "@space/error-report/report-details";
-import { nativeAppInfo } from "@space/mobile-media-proxy/app-info";
 import { downloadsNativeAvailable, nativeGetStatus } from "@space/mobile-media-proxy/downloads";
 import type { ErrorReporting, ReportApp } from "@space/error-report";
 import { scopeLogger } from "./logger";
@@ -103,13 +102,11 @@ export const followPhoneDiskFree = (): (() => void) => {
  * touched when that answer is "send" and this build has a DSN (`dsn` comes from the app's generated build config,
  * empty string when the build has none, as `ReporterConfig` expects). A build with no DSN neither asks the question nor
  * shows the switch (`errorReportsOffered`, issue #2570). Every report names the app and whether it ran on a phone or a TV.
- * Its release is the store version the release workflow stamped into the native build (`nativeAppInfo`, REL-CD-29):
- * `package.json`'s version stays 0.0.1 and only stands in when the native module cannot say (issue #6362).
  */
 export const startErrorReporting = (options: {
   app: ReportApp;
   dsn: string;
-  packageVersion: string;
+  release: string;
   setting: ErrorReportsSettingSource;
 }): void => {
   if (started) return;
@@ -117,11 +114,10 @@ export const startErrorReporting = (options: {
   setErrorReportsOffered(options.dsn);
   setPhoneReportDetails(options.app);
   followPhoneDiskFree();
-  const release = nativeAppInfo().version ?? options.packageVersion;
-  log.info("start", { offered: errorReportsOffered(), release });
+  log.info("start", { offered: errorReportsOffered() });
   const platform = Platform.isTV === true ? "tv" : "phone";
   followErrorReportSetting(
-    createReactNativeReporting({ dsn: options.dsn, release, app: options.app, platform }),
+    createReactNativeReporting({ dsn: options.dsn, release: options.release, app: options.app, platform }),
     options.setting,
   );
 };
