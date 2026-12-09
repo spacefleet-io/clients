@@ -342,6 +342,8 @@ import { createDesktopFeedbackSender, type DesktopFeedbackInput } from "@space/e
 import { registerErrorReportsIpc } from "@space/error-report/desktop-main";
 import { createDesktopErrorReports } from "@space/error-report/desktop-main-reports";
 import { createErrorLog } from "@space/error-report/error-log";
+import { setReportDetail } from "@space/error-report/report-details";
+import { backgroundJob, plugReportContext, trailLevelOf } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
 import { createLibraryDbs } from "./libraryDbs";
@@ -390,6 +392,21 @@ const logFile = join(userDataDir, "logs", "parrot-main.log");
 // happened; the window's warnings and errors go in scrubbed (REL-LOG-06).
 if (existsSync(logFile) && statSync(logFile).size > 5 * 1024 * 1024) rmSync(logFile, { force: true });
 
+// REL-LOG-06: the last log lines an opted-in error report carries (scrubbed as recorded), with this computer's facts.
+const reportTrail = plugReportContext({
+  os: getDesktopPlatform().id,
+  arch: process.arch,
+  packaged: app.isPackaged,
+  env: process.env,
+  resourcesPath: process.resourcesPath,
+  dataDir: userDataDir,
+  systemVersion: () => process.getSystemVersion(),
+  language: () => store?.setup.language,
+});
+/**
+ * A line of the main log file (and the console) only. These diagnostic lines name the user's files, folders, albums
+ * and songs freely, so they never join the report trail (REL-LOG-06): only `fail` lines and the window's lines do.
+ */
 const log = (line: string) => {
   const stamped = `${new Date().toISOString()} ${line}`;
   console.log(stamped);
@@ -407,9 +424,10 @@ logFailedApiCalls(({ status, code, requestId }) => log(`[api] call failed status
 watchLibraryTunnelWarnings((event, payload) => log(`[tunnel] ${event} ${JSON.stringify(payload)}`));
 // UX-SUP-05: the newest warning and error lines (scrubbed as recorded), sent only with feedback the user attaches it to.
 const errorLog = createErrorLog();
-/** A failure line: the main log, and the error log feedback can carry. */
+/** A failure line: the main log, the report trail as an error, and the error log feedback can carry. */
 const fail = (line: string) => {
   log(line);
+  reportTrail.record("error", "main", line);
   errorLog.record("error", "main", line);
 };
 
@@ -1043,6 +1061,8 @@ const idleImport: ParrotImportStatus = {
   error: null,
 };
 let importStatus = idleImport;
+// REL-LOG-06: what runs in the background when a report is made.
+setReportDetail("job", () => backgroundJob({ importPhase: importStatus.phase, exports: exportJobs.list() }));
 
 /**
  * UX-JOBS-01: every import on this computer, newest first, each tagged with its account, kept in userData across
@@ -4137,6 +4157,8 @@ const createWindow = () => {
   // Hidden, not destroyed: the music plays in this window's renderer (PAR-PLAY-03).
   attachCloseToTray(mainWindow, { background: "hide", isQuitting: () => isQuitting, hasTray: () => appTray.active });
   mainWindow.webContents.on("console-message", (details) => {
+    const level = trailLevelOf(details.level);
+    if (level) reportTrail.record(level, "window", details.message);
     const line = rendererConsoleLine(details.level, details.message);
     if (!line) return;
     log(line);

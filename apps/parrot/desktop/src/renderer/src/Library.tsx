@@ -160,6 +160,7 @@ import { useSignOutWithKeyCheck } from "./SignOutKeyCheck";
 import PairDevice from "./PairDevice";
 import { startLoudnessPass } from "./loudness";
 import { useNoteScreen } from "./noteScreen";
+import { libraryScreenShape, useReportScreen } from "./reportScreen";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { useAppPlaybackMark } from "@space/ui/app-playback-mark";
 import { usePlaybackUploadsLease } from "./playbackUploads";
@@ -243,6 +244,8 @@ export default function Library({ t, state, onState }: Props) {
   const [route, setRoute] = useState<Route>({ kind: "home" });
   // OPS-BIZ-20: each page the library opens (home, an album, an artist, settings…) counts as one opened screen.
   useNoteScreen(JSON.stringify(route));
+  // REL-LOG-06: an error report's screen, the page's shape only (no album, artist, playlist or genre).
+  useReportScreen(libraryScreenShape(route, genresTab ? "genres" : view));
   const [previous, setPrevious] = useState<Route[]>([]);
   const [playing, setPlaying] = useState(false);
   // #3350 C4: the position lives outside this component's state, so a tick redraws only Home or Now playing.

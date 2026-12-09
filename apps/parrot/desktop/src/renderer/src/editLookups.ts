@@ -59,7 +59,7 @@ export function useEditLyrics({
     // The main process runs the lookups one after the other and holds the waiting ones as "Looking for lyrics…".
     const answers = await Promise.all(songs.map((id) => window.parrot.fetchLyrics(id).catch((error: unknown) => ({ ok: false as const, error: String(error) }))));
     const failed = answers.find((answer) => !answer.ok);
-    if (failed && !failed.ok) console.warn(`[parrot] edit dialog lyrics lookup failed for ${forKey}: ${failed.error}`);
+    if (failed && !failed.ok) console.warn(`[parrot] edit dialog lyrics lookup failed for ${JSON.stringify(forKey)}: ${failed.error}`);
     setAsk({ key: forKey, state: failed && !failed.ok ? { status: "failed", reason: failed.error } : { status: "idle" } });
     await readLyrics(forKey, ids);
   };
@@ -71,7 +71,7 @@ export function useEditLyrics({
       if (cancelled) return;
       const never = answers.filter(([, lyrics]) => parrotEditLyricsNeedsLookup(lyrics)).map(([id]) => id);
       if (never.length > 0 && ask?.key !== key) {
-        console.info(`[parrot] edit dialog asks lyrics for ${never.length} never-looked-up song(s) of ${key}`);
+        console.info(`[parrot] edit dialog asks lyrics for ${never.length} never-looked-up song(s) of ${JSON.stringify(key)}`);
         void searchLyrics(key, never);
       }
     });

@@ -13,6 +13,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createErrorLog } from "@space/error-report/error-log";
+import { createReportTrail } from "@space/error-report/report-details";
 import type { DesktopFeedbackBody } from "@space/error-report/desktop-feedback";
 import { clearRecentFailedRequestIds } from "@space/shared/apiFailure";
 import { desktopFeedbackStrings } from "@space/desktop-shell/components";
@@ -194,8 +195,9 @@ describe("Badger desktop main: the feedback sender", () => {
   it("sends as badger-desktop with the window's session; the log only when ticked, scrubbed", async () => {
     const { feedback, errorLog } = setUp();
     feedback.setToken("tok-1");
-    recordRendererConsole(errorLog, "error", "fetch failed for /home/alice/Videos/Secret Film (2024).mkv");
-    recordRendererConsole(errorLog, "info", "not kept");
+    const trail = createReportTrail();
+    recordRendererConsole(errorLog, trail, "error", "fetch failed for /home/alice/Videos/Secret Film (2024).mkv");
+    recordRendererConsole(errorLog, trail, "info", "not kept");
     expect(await handler!(null, { message: "no log", attachLog: false })).toEqual({ ok: true });
     expect(await handler!(null, { message: "with log", attachLog: true })).toEqual({ ok: true });
     console.info(P, "sent", JSON.stringify(sent), "lines", JSON.stringify(lines));

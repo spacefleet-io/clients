@@ -109,12 +109,14 @@ const CONTROLS_THEME = { accent: theme.colors.accent };
 
 /**
  * The profile's "Default audio language" and "Subtitle language" (ACCT-SQUAD-03), read at play start only, with when
- * the subtitle language was last changed (PLAY-TRACK-11).
+ * the subtitle language was last changed (PLAY-TRACK-11), and the title's original language "Original" stands for
+ * (PLAY-TRACK-01; the show's for an episode).
  */
-const startTrackDefaults = (): StartTrackDefaults => {
+const startTrackDefaults = (originalLanguage: string | null | undefined): StartTrackDefaults => {
   const settings = getAppSettings();
   return {
     audioLanguage: settings.defaultAudioLanguage ?? null,
+    originalLanguage: originalLanguage ?? null,
     subtitleLanguage: settings.defaultSubtitleLanguage ?? null,
     subtitleSetAt: settings.defaultSubtitleLanguageSetAt ?? null,
   };
@@ -397,10 +399,10 @@ const PlayerScreenInner = ({
             session.trackPrefs,
             session.metadata.audioTracks,
             session.metadata.subtitleTracks,
-            startTrackDefaults(),
+            startTrackDefaults(session.details?.originalLanguage),
           )
         : null,
-    [session.metadata, session.trackPrefs],
+    [session.metadata, session.trackPrefs, session.details?.originalLanguage],
   );
   const [appliedStartTracks, setAppliedStartTracks] = useState<StartTrackPlan | null>(null);
   const shownStartTracks = appliedStartTracks ?? startTracks;
@@ -411,7 +413,7 @@ const PlayerScreenInner = ({
     startTracksApplied.current = true;
     const directRender = directRenderOf(snapshot) === true;
     const plan = directRender
-      ? planStartTracks(session.trackPrefs, metadata.audioTracks, metadata.subtitleTracks, startTrackDefaults(), true)
+      ? planStartTracks(session.trackPrefs, metadata.audioTracks, metadata.subtitleTracks, startTrackDefaults(session.details?.originalLanguage), true)
       : startTracks;
     setAppliedStartTracks(plan);
     void applyStartTracks({
