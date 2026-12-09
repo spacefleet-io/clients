@@ -103,8 +103,9 @@ gradle=./gradlew
 [ -f "$mobile/android/gradlew" ] || gradle=gradle
 # clean runs on its own: in one invocation with assembleRelease, after an earlier (Play) build in the same checkout,
 # Gradle ran the subprojects' clean (ordered only within its own project) after react-native-reanimated's up-to-date prefab tasks, deleting their output, and the
-# app's CMake configure failed on the missing prefab directory (badger-android-release run 14645).
-(cd "$mobile/android" && "$gradle" "${gradle_args[@]}" clean >&2)
+# app's CMake configure failed on the missing prefab directory (badger-android-release run 14645). Quiet, so its task
+# summary (every clean task "executed") never counts as Gradle cache misses in the CI's cache figures (REL-LOG-47).
+(cd "$mobile/android" && "$gradle" "${gradle_args[@]}" -q clean >&2)
 (cd "$mobile/android" && "$gradle" "${gradle_args[@]}" :app:assembleRelease >&2)
 
 out="$root/$mobile/android/app/build/outputs/apk/release"

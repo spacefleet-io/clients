@@ -123,8 +123,9 @@ public sealed class PlaybackForwarder : IHostedService
     {
         if (IsOurs(e.Item) && e.Session?.Id is { } sessionId)
         {
-            // ACCT-STREAM-02: another device's Play here stops this one.
-            _ = _streams.OnProgressAsync(sessionId, Language, CancellationToken.None);
+            // ACCT-STREAM-02: another device's Play here stops this one. ACCT-STREAM-08: paused gives the place back,
+            // play again asks first.
+            _ = _streams.OnProgressAsync(sessionId, Language, e.IsPaused, CancellationToken.None);
         }
 
         _ = ForwardPlaybackAsync(e, stopped: false);
@@ -150,8 +151,8 @@ public sealed class PlaybackForwarder : IHostedService
         public Task<SbStreamAnswer> StartAsync(string session, string item, string? deviceName, string language, CancellationToken ct) =>
             _client.StartStreamAsync(session, item, deviceName, language, ct);
 
-        public Task<SbStreamAnswer> PollAsync(string session, string language, CancellationToken ct) =>
-            _client.PollStreamAsync(session, language, ct);
+        public Task<SbStreamAnswer> PollAsync(string session, string language, bool paused, CancellationToken ct) =>
+            _client.PollStreamAsync(session, language, paused, ct);
 
         public Task StopAsync(string session, CancellationToken ct) => _client.StopStreamAsync(session, ct);
     }
@@ -167,6 +168,9 @@ public sealed class PlaybackForwarder : IHostedService
 
         public Task StopPlaybackAsync(string session, CancellationToken ct) =>
             _sessions.SendPlaystateCommand(session, session, new PlaystateRequest { Command = PlaystateCommand.Stop }, ct);
+
+        public Task PausePlaybackAsync(string session, CancellationToken ct) =>
+            _sessions.SendPlaystateCommand(session, session, new PlaystateRequest { Command = PlaystateCommand.Pause }, ct);
     }
 
     private async Task ForwardPlaybackAsync(PlaybackProgressEventArgs e, bool stopped)

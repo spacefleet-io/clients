@@ -162,11 +162,20 @@ export const createFounderWatch = ({
 
 const founderLog = scopeLogger("founder");
 
+/**
+ * The watch's lines: a failure is a warning, the rest (the status read at every start, the seen-mark sent) is info, so
+ * only a fault becomes its own error report (REL-LOG-06).
+ */
+export const logFounderEvent = (event: string, payload: Record<string, unknown>): void => {
+  if (event.endsWith(".failed")) founderLog.warn(event, payload);
+  else founderLog.info(event, payload);
+};
+
 /** The app's one watch: Badger and Parrot each run one, against the API their `@space/shared/api` points at. */
 export const founderWatch = createFounderWatch({
   fetchStatus: (token) => getFounderStatus(token),
   markSeen: (token) => markFounderNoticeSeen(token),
-  log: (event, payload) => founderLog.warn(event, payload),
+  log: logFounderEvent,
 });
 
 /**

@@ -58,8 +58,7 @@ describe("appSettings defaults", () => {
         movie: { view: "posters", sortBy: "name", sortDirection: "asc" },
         tv: { view: "posters", sortBy: "name", sortDirection: "asc" },
       },
-      // ACCT-PROF-03: titles, posters and backdrops show in the app's language until the profile picks otherwise.
-      titleLanguage: "app",
+      // ACCT-PROF-03: the title option is the account's, not a profile's (`title_language_v2`), so it has no per-profile default here.
       // PLAY-RESUME-03: a show's Play continues where the profile left off until the profile picks show order.
       showPlayRule: "continue",
     });

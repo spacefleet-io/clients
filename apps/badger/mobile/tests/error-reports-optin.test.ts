@@ -24,10 +24,15 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
   },
 }));
 vi.mock("@sentry/react-native", () => sdk);
-vi.mock("react-native", () => ({ Platform: { isTV: false, OS: "android" } }));
+vi.mock("react-native", () => ({
+  Platform: { isTV: false, OS: "android" },
+  NativeModules: nativeModules,
+  AppState: { addEventListener: () => ({ remove: () => undefined }) },
+}));
 vi.mock("../src/lib/errorReportConfig", () => ({ getBuildDsn: () => dsnForBuild.value }));
 
 const dsnForBuild = vi.hoisted(() => ({ value: "" }));
+const nativeModules = vi.hoisted((): Record<string, unknown> => ({}));
 const fetchSpy = vi.fn();
 
 const flush = async () => {
@@ -47,6 +52,7 @@ beforeEach(() => {
   console.info("[error-reports:reset] clearing storage and spies");
   fakeStorage._backing.clear();
   dsnForBuild.value = TEST_DSN;
+  delete nativeModules.SpaceAppInfo;
   sdk.init.mockReset();
   sdk.close.mockReset();
   sdk.close.mockResolvedValue(true);
@@ -106,7 +112,8 @@ describe("error reports are off until the user opts in", () => {
 
 describe("opting in", () => {
   // @req REL-LOG-06[badger-mobile]
-  it("starts the JavaScript SDK with the build DSN and the app version once a saved yes is read at startup", async () => {
+  it("starts the JavaScript SDK with the build DSN and the store version once a saved yes is read at startup", async () => {
+    nativeModules.SpaceAppInfo = { appVersion: "0.1.144", installer: "org.fdroid.fdroid" };
     fakeStorage._backing.set("sf:app-settings:v1", JSON.stringify({ errorReports: true, errorReportsDecided: true }));
     const { reporting } = await boot();
     reporting.startErrorReporting();
@@ -114,10 +121,9 @@ describe("opting in", () => {
     expect(sdk.init).toHaveBeenCalledTimes(1);
     const options = sdk.init.mock.calls[0][0];
     console.info("[error-reports] init options:", JSON.stringify({ ...options, beforeSend: typeof options.beforeSend, integrations: typeof options.integrations }));
-    const pkg = (await import("../package.json")).default;
     expect(options).toMatchObject({
       dsn: TEST_DSN,
-      release: pkg.version,
+      release: "0.1.144",
       enableNative: false,
       enableNativeCrashHandling: false,
       enableAutoSessionTracking: false,
@@ -126,6 +132,17 @@ describe("opting in", () => {
       tracesSampleRate: 0,
     });
     expect(typeof options.beforeSend).toBe("function");
+  });
+
+  // @req REL-LOG-06[badger-mobile]
+  it("falls back to the package version as the release when the native build states no version", async () => {
+    fakeStorage._backing.set("sf:app-settings:v1", JSON.stringify({ errorReports: true, errorReportsDecided: true }));
+    const { reporting } = await boot();
+    reporting.startErrorReporting();
+    await vi.waitFor(() => expect(sdk.init).toHaveBeenCalled(), { timeout: 5000 });
+    const pkg = (await import("../package.json")).default;
+    console.info("[error-reports] fallback release:", sdk.init.mock.calls[0][0].release);
+    expect(sdk.init.mock.calls[0][0]).toMatchObject({ release: pkg.version });
   });
 
   // @req REL-LOG-06[badger-mobile]

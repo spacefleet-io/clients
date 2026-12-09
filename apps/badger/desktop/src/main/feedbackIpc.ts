@@ -1,6 +1,7 @@
 import type { IpcMain } from "electron";
 import { createDesktopFeedbackSender, type DesktopFeedbackBody } from "@space/error-report/desktop-feedback";
 import type { ErrorLog } from "@space/error-report/error-log";
+import type { ReportTrail } from "@space/error-report/report-details";
 import { RECENT_FAILED_REQUEST_IDS_MAX, recentFailedRequestIds } from "@space/shared/apiFailure";
 import { sendFeedback } from "./api";
 
@@ -24,12 +25,15 @@ export const mergeRequestIds = (windowIds: readonly string[], mainIds: readonly 
 };
 
 /**
- * A warning or error the window printed, recorded into the error log a feedback message can carry (UX-SUP-05); the
- * log scrubs it as it records it (REL-LOG-06). Other levels are not kept.
+ * A line the window printed. Warnings and errors go into the error log a feedback message can carry (UX-SUP-05);
+ * info lines too into main's report trail (REL-LOG-06), which an opted-in error report carries. Both scrub the line
+ * as they record it. Debug lines are not kept.
  */
-export const recordRendererConsole = (errorLog: ErrorLog, level: string, message: string): void => {
-  if (level !== "error" && level !== "warning") return;
-  errorLog.record(level === "error" ? "error" : "warn", "renderer", message);
+export const recordRendererConsole = (errorLog: ErrorLog, trail: ReportTrail, level: string, message: string): void => {
+  const kept = level === "error" ? "error" : level === "warning" ? "warn" : level === "info" ? "info" : null;
+  if (!kept) return;
+  trail.record(kept, "renderer", message);
+  if (kept !== "info") errorLog.record(kept, "renderer", message);
 };
 
 /**

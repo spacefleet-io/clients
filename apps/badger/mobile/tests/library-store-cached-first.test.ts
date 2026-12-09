@@ -67,7 +67,7 @@ const makeFakeDb = (rows: Row[]) => ({
   countLibraryContents: async () => ({ titles: rows.length, episodes: 0 }),
   listMedia: async () => [...rows],
   listPlaylists: async () => [],
-  readTitleVariants: async () => new Map(),
+  readTitleSettings: async () => ({ sets: new Map(), edits: new Map() }),
   countMediaItems: async () => rows.length,
   flushPending: async () => undefined,
   getVersion: () => 7,
@@ -135,8 +135,13 @@ vi.mock("../src/lib/crypto", () => ({
 vi.mock("../src/lib/networkListener", () => ({ onNetworkRecover: () => () => undefined }));
 // The artwork copy (META-ART-01) talks to the metadata service and the storage tunnel: a no-op stand-in here.
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
-vi.mock("../src/lib/libraryTitleVariants", () => ({
-  startLibraryTitleVariants: () => ({ request: () => undefined, stop: () => undefined }),
+vi.mock("../src/lib/libraryTitleSets", () => ({
+  startLibraryTitleSets: () => ({ request: () => undefined, stop: () => undefined, idle: async () => undefined }),
+}));
+// The account-wide title option lives in the library settings the fake db does not carry: a stand-in.
+vi.mock("../src/lib/accountTitleLanguage", () => ({
+  attachAccountTitleLanguage: () => () => undefined,
+  useAccountTitleLanguage: () => "app",
 }));
 vi.mock("../src/lib/profileSettings", () => ({
   attachProfileSettingsLibrary: () => {

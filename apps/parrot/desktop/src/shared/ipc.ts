@@ -16,7 +16,7 @@ import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { CreditsProduct, SourceCredits } from "@space/metadata-client/credits";
 import type { ProfileFeatures } from "@space/shared/appFeatures";
 import type { ParrotImportEdit, ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
-import type { KeepCopyChoice, KeptKind, KeptStatus, ParrotEditTarget, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotSongExtras, ParrotSongFieldDef, ParrotTag, SavedQueue } from "@space/parrot-core";
+import type { KeepCopyChoice, KeptKind, KeptStatus, ListeningHistory, ParrotEditTarget, ParrotHome, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotSongExtras, ParrotSongFieldDef, ParrotTag, SavedQueue } from "@space/parrot-core";
 import type { ParrotPhotoCredit } from "@space/parrot-library-db-definition";
 import type { ParrotCoverCrop, ParrotImportPlacedFile, ParrotImportUnidentifiedFile } from "@space/parrot-core";
 import type { ParrotLibraryPatch } from "./libraryPatch";
@@ -83,7 +83,7 @@ export const PARROT_LANGUAGES: readonly ParrotLanguage[] = ["en", "fr", "nl", "d
  * setup (Chris 2026-11-09). "Your profile" (UX-SETUP-10) shows only while the main profile still owes it; otherwise
  * setup skips it and does not count it.
  */
-export const PARROT_SETUP_STEPS = ["language", "libraryKey", "profile", "folders", "startAtLogin", "errorReports"] as const;
+export const PARROT_SETUP_STEPS = ["language", "libraryKey", "profile", "startAtLogin", "errorReports"] as const;
 export type ParrotSetupStep = (typeof PARROT_SETUP_STEPS)[number];
 
 /** The screens of this setup run: "Your profile" only while it is counted (the main profile owes it, or answered it here). */
@@ -95,8 +95,6 @@ export type ParrotSetupState = {
   step: ParrotSetupStep;
   done: boolean;
   language: ParrotLanguage;
-  /** Folders to import once at the end of setup; empty = "no folder for now". */
-  folders: string[];
   startAtLogin: boolean;
   errorReports: boolean;
 };
@@ -111,8 +109,6 @@ export type ParrotState = {
   asksKeySavedBeforeSignOut: boolean;
   apiBaseUrl: string;
   isDevBuild: boolean;
-  /** The system's Music folder when it exists (UX-SETUP-06), else null. */
-  musicFolder: string | null;
   appVersion: string;
 };
 
@@ -334,6 +330,8 @@ export type ParrotLibrary = {
   bpmDetector: number;
   /** PAR-HOME-02: the viewing profile's last session as the library holds it, saved by whichever device paused last. */
   lastSession: SavedQueue | null;
+  /** PAR-HOME-02: the viewing profile's listening history as the library holds it, every device's plays merged. */
+  listeningHistory: ListeningHistory | null;
 };
 
 export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string };
@@ -574,8 +572,11 @@ export type ParrotBridge = {
   onCoversWaiting(listener: (albumIds: string[]) => void): () => void;
   /** Saves playlist and heart edits into the encrypted library; the result is the library after the save (PAR-PL-03). */
   editPlaylists(edits: ParrotPlaylistEdit[]): Promise<ParrotLibraryResult>;
-  /** PAR-HOME-02: saves the session into the encrypted library unless it holds a newer or the same one; the library after. */
-  saveLastSession(saved: SavedQueue): Promise<ParrotLibraryResult>;
+  /**
+   * PAR-HOME-02: saves the session and the listening history into the encrypted library, one save; a session older than
+   * or the same as the library's is left out, the history is merged with the library's. The library after.
+   */
+  saveHome(home: ParrotHome): Promise<ParrotLibraryResult>;
   /** Counts what deleting `target` would remove; changes nothing. */
   previewDelete(target: ParrotManageTarget): Promise<ParrotDeletePreview>;
   /** PAR-LIB-03: deletes the stored files first, then the rows, and publishes; the result is the library after it. */
@@ -626,14 +627,19 @@ export type ParrotBridge = {
    */
   measureUrl(fileId: string): Promise<string>;
   /**
-   * ACCT-STREAM-01..04: asks for one of the profile's streams before a song starts. `"cancel"`: the user chose Cancel
-   * at "Already playing on {device}. Play here instead?". A song kept on this computer never asks.
+   * ACCT-STREAM-01..04: asks for one of the profile's streams before a song starts. At the limit the window lists
+   * every device playing (ACCT-STREAM-02); `"cancel"`: the user chose Cancel. A song kept on this computer never asks.
    */
   streamAcquire(trackId: string): Promise<"play" | "cancel">;
+  /** ACCT-STREAM-08: the user paused; the place goes back at once. */
+  streamPause(): Promise<void>;
+  /** ACCT-STREAM-08: the user plays again after a pause; asks again at the limit. `"cancel"`: stay paused. */
+  streamResume(trackId: string): Promise<"play" | "cancel">;
   /** PAR-PLAY-12: true when the API answers (its `/health`), i.e. the network carries traffic, not just a link. */
   networkUsable(): Promise<boolean>;
   /** OPS-BIZ-20: the window opened a screen; adds one to the daily hello's screen tally. */
   noteScreen(): Promise<void>;
+  /** The user's pick at the limit: `{ stop: streamId }` stops that device, "cancel" changes nothing. */
   streamAnswer(answer: StreamSlotAnswer): Promise<void>;
   /** Closes the "Playing on {device} now" notice. */
   streamDismiss(): Promise<void>;
@@ -796,7 +802,7 @@ export const PARROT_IPC = {
   getCoversWaiting: "parrot:library:covers-waiting",
   coversWaitingEvent: "parrot:library:covers-waiting-event",
   editPlaylists: "parrot:playlists:edit",
-  saveLastSession: "parrot:library:last-session",
+  saveHome: "parrot:library:home",
   previewDelete: "parrot:library:delete-preview",
   deleteFromLibrary: "parrot:library:delete",
   getEditValues: "parrot:library:edit-values",
@@ -815,6 +821,8 @@ export const PARROT_IPC = {
   playbackUrl: "parrot:player:url",
   measureUrl: "parrot:player:measure-url",
   streamAcquire: "parrot:stream:acquire",
+  streamPause: "parrot:stream:pause",
+  streamResume: "parrot:stream:resume",
   networkUsable: "parrot:network:usable",
   noteScreen: "parrot:usage:note-screen",
   streamAnswer: "parrot:stream:answer",

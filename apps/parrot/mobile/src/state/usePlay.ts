@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { ParrotCoverKeys, TrackRow } from "@space/parrot-core";
+import { errorCode, errorStep, reportShownError } from "@space/error-report/caught";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import type { AudioQueueInsert } from "@space/mobile-audio-playback";
@@ -47,8 +48,32 @@ export const usePlay = () => {
   return usePlayWith(() => navigation.navigate("Player"));
 };
 
+export type PlayControls = {
+  play: (
+    tracks: PlayTrack[],
+    index: number,
+    album?: { title: string; cover?: ParrotCoverKeys | null },
+    options?: { startPositionMs?: number; shuffle?: boolean; order?: number[]; openPlayer?: boolean },
+  ) => Promise<boolean>;
+  queue: (tracks: PlayTrack[], where: AudioQueueInsert, album?: { title: string; cover?: ParrotCoverKeys | null }) => Promise<number | null>;
+  starting: string | null;
+  error: string | null;
+};
+
+/**
+ * A song that cannot start or be queued shows a message, so it is reported (REL-LOG-06) with the step that failed
+ * and the native code; the log line carries both too. No file to play is an expected outcome (offline, a song never
+ * uploaded), not a failure.
+ */
+const failed = (err: unknown, message: string, shown: "play" | "queue") => {
+  const step = errorStep(err);
+  const code = errorCode(err);
+  if (message !== "NO_PLAYABLE_FILE") reportShownError(err, shown);
+  return { message, step, code };
+};
+
 /** `usePlay` with the app's own way to open the player: the TV opens its Now playing page, with no navigator (PAR-TV-07). */
-export const usePlayWith = (openPlayer: () => void) => {
+export const usePlayWith = (openPlayer: () => void): PlayControls => {
   const { t } = useTranslation();
   const { token, libraryKey } = useSignedIn();
   const [starting, setStarting] = useState<string | null>(null);
@@ -75,7 +100,7 @@ export const usePlayWith = (openPlayer: () => void) => {
         log.info("play.stream_cancelled", {});
         return false;
       }
-      log.warn("play.start_failed", { message });
+      log.warn("play.start_failed", failed(err, message, "play"));
       // The raw message is in the log line above, never on screen (PAR-PLAY-12, UX-COPY-02).
       setError(message === "NO_PLAYABLE_FILE" ? t("parrot.album.noPlayableFile") : t("parrot.album.playFailed"));
       return false;
@@ -100,7 +125,7 @@ export const usePlayWith = (openPlayer: () => void) => {
         log.info("play.stream_cancelled", { where });
         return null;
       }
-      log.warn("play.queue_failed", { message, where });
+      log.warn("play.queue_failed", { ...failed(err, message, "queue"), where });
       setError(message === "NO_PLAYABLE_FILE" ? t("parrot.album.noPlayableFile") : t("parrot.album.playFailed"));
       return null;
     }

@@ -23,6 +23,8 @@
     "./app-busy-mark": "./src/app-busy-mark.ts",
     "./star-sky": "./src/star-sky.tsx",
     "./stream-slot-prompt": "./src/stream-slot-prompt.tsx",
+    "./prompt-modal": "./src/prompt-modal.tsx",
+    "./stream-slot-pause": "./src/stream-slot-pause.ts",
     "./button": "./src/button.tsx",
     "./poster-play-overlay": "./src/poster-play-overlay.tsx",
     "./unavailable": "./src/unavailable.ts",

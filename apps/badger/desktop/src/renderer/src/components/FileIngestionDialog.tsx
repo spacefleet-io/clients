@@ -2662,8 +2662,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           if (!token) {
             throw new Error("AUTH_REQUIRED");
           }
-          // ACCT-PROF-03: titles + artwork are stored in the account's language; the original set a profile may
-          // want is fetched in the background (`titleVariantsPass`). Descriptions stay live.
+          // ACCT-PROF-03: titles + artwork are stored in the account's language; the other language set
+          // is fetched in the background (`titleSetsPass`). Descriptions stay live.
           const details = await withMetadataRetry(() =>
             getTitleDetailsForLibrary(token, match.type, match.id, { accountLanguage: i18n.language || "en" })
           );

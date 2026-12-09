@@ -56,6 +56,6 @@ export const startParrotErrorReporting = (dsn: string = readBuildDsn()): void =>
   startErrorReporting({
     app: "parrot",
     dsn,
-    release: packageJson.version,
+    packageVersion: packageJson.version,
     setting: { load: loadErrorReportsSetting, get: getErrorReportsSetting, subscribe: subscribeErrorReportsSetting },
   });

@@ -156,7 +156,7 @@ def kodi_language():
     return xbmc.getLanguage(xbmc.ISO_639_1) if HAVE_KODI else "en"
 
 
-def _ask_play_here(question, play_here, cancel):
+def ask_play_here(question, play_here, cancel):
     return yes_no("Badger", question, yes=play_here, no=cancel)
 
 
@@ -230,11 +230,12 @@ def play(ctx, handle, media_id, episode_id=None, from_library=False):
         start = resume if choice == 0 else None
     # ACCT-STREAM-01/02: the profile's one place in Badger, asked for before anything plays; the service keeps it.
     language = kodi_language()
-    outcome, stream_id = stream_slot.acquire(ctx.api, ctx.profile_id, language, _ask_play_here)
+    outcome, stream_id = stream_slot.acquire(ctx.api, ctx.profile_id, language, ask_play_here)
     if outcome == "cancel":
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         return
-    set_prop("stream", json.dumps({"streamId": stream_id, "profileId": ctx.profile_id, "language": language}) if stream_id else "")
+    # No streamId: the API could not be asked; the service still holds the playback so a pause and play ask again.
+    set_prop("stream", json.dumps({"streamId": stream_id, "profileId": ctx.profile_id, "language": language}))
     li, url = build_play_item(ctx, base, unit, start)
     info = now_playing_info(ctx, unit)
     info["resume"] = start  # the service seeks there after AV start when Kodi did not honour StartOffset

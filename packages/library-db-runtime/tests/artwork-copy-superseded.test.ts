@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { copyMediaArtwork, type ArtworkKind, type ArtworkUploadOutcome } from "@space/library-db-definition/artworkCopy";
+import { serializeTitleEdit, serializeTitleSets, titleEditKey, titleSetsKey } from "@space/shared/titleSets";
 import { LibraryDb } from "../src/libraryDb";
 
 const TAG = "[artwork-copy-superseded]";
@@ -144,5 +145,35 @@ describe("STOR-PLACE-11 on the shared library runtime", () => {
     await applyRemote(db, [remoteUpsert(db, mediaId, { posterPath: own.posterPath!, backdropPath: own.backdropPath!, updatedAt: later })]);
     log("phase: newer remote row holding our copy", { deletedKeys });
     expect(deletedKeys).toEqual([]);
+  });
+});
+
+describe("LIB-LANG-03 title sets and edits keep our copy", () => {
+  const ownRef = (kind: ArtworkKind, path: string) => `asset:image/jpeg::${ownKey(kind, path)}`;
+
+  it("@req LIB-LANG-03 a picture a title set or a user edit still points at is not deleted when the row's picture is replaced @bugfix @regression-proof", async () => {
+    const db = await open();
+    const mediaId = await addWithOwnCopy(db);
+    const poster = ownRef("poster", "/poster-10378.jpg");
+    const backdrop = ownRef("backdrop", "/backdrop-10378.jpg");
+    // The set keeps our poster; the user's edit keeps our backdrop.
+    await db.setSetting(titleSetsKey(mediaId), serializeTitleSets({ sets: { en: { title: "Big Buck Bunny", posterPath: poster, backdropPath: null } }, fetchedAt: "2026-12-09T00:00:00.000Z" }));
+    await db.setSetting(titleEditKey(mediaId), serializeTitleEdit({ title: null, posterPath: null, backdropPath: backdrop, updatedAt: "2026-12-09T00:00:00.000Z" }));
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await applyRemote(db, [remoteUpsert(db, mediaId, { posterPath: otherRef("poster"), backdropPath: otherRef("backdrop"), updatedAt: later })]);
+    log("phase: other device's row replaced ours, sets and edit still hold them", { poster: db.getMediaDetails(mediaId)?.posterPath, deletedKeys });
+    expect(db.getMediaDetails(mediaId)?.posterPath).toBe(otherRef("poster"));
+    expect(deletedKeys).toEqual([]);
+  });
+
+  it("@req LIB-LANG-03 a cleared title set and edit hold nothing: our superseded copies are deleted @regression-proof", async () => {
+    const db = await open();
+    const mediaId = await addWithOwnCopy(db);
+    await db.setSetting(titleSetsKey(mediaId), "");
+    await db.setSetting(titleEditKey(mediaId), "");
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await applyRemote(db, [remoteUpsert(db, mediaId, { posterPath: otherRef("poster"), backdropPath: otherRef("backdrop"), updatedAt: later })]);
+    log("phase: cleared records", { deletedKeys });
+    expect([...deletedKeys].sort()).toEqual(ownKeys);
   });
 });

@@ -60,7 +60,6 @@ const WRITE_METHODS = new Set([
   "moveEpisodeToSlot",
   "updateMediaMetadata",
   "applyArtworkCopies",
-  "replaceMediaTitleArt",
   "replaceMediaTrailers",
   "setSetting",
   "addMediaEdition",

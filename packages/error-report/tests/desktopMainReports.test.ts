@@ -19,6 +19,8 @@ const calls = vi.hoisted(() => ({ init: [] as InitOptions[] }));
 vi.mock("@sentry/electron/main", () => ({
   init: (options: InitOptions) => calls.init.push(options),
   IPCMode: { Classic: 2 },
+  captureMessage: () => undefined,
+  captureException: () => undefined,
   makeElectronTransport: () => ({ send: async () => ({ statusCode: 200 }), flush: async () => true }),
 }));
 

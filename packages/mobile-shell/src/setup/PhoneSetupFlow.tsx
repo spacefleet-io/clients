@@ -6,6 +6,7 @@
 // what differs: how its language and error-reports answers are kept, the notifications text, and its own screens
 // (Parrot's library key).
 import React, { useEffect, useRef, useState } from "react";
+import { ERROR_REPORTS_TONES } from "@space/shared/choiceTone";
 import { getCurrentLanguage, isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
 import { MobileChoiceMenu, MobileSetupChoices, MobileSetupStep } from "../components/mobile-setup-step";
 import { MobileFlag } from "../components/mobile-flag";
@@ -119,7 +120,8 @@ const NotificationsStep = ({ progress, advance, back, notificationsBodyKey, onLa
 
 const ErrorReportsStep = ({ progress, advance, back, errorReports, onLanguage }: SharedStepProps) => {
   const { t } = useTranslation();
-  // REL-LOG-06: off unless the user picks it.
+  // REL-LOG-06: off unless the user picks it. "Don't send" is preselected but grey, "Send" always in the accent, with no
+  // "Recommended" badge (Chris 2026-12-09, as on the computer): the radio alone shows the pick.
   const [answer, setAnswer] = useState<"send" | "decline">(() => (errorReports.initial() ? "send" : "decline"));
   const [busy, setBusy] = useState(false);
   const { step, total } = phoneSetupPosition(progress);
@@ -147,8 +149,8 @@ const ErrorReportsStep = ({ progress, advance, back, errorReports, onLanguage }:
       <MobileErrorReportsLink testID="setup-error-reports-link" />
       <MobileSetupChoices
         choices={[
-          { value: "decline", label: t("errorReports.decline") },
-          { value: "send", label: t("errorReports.send") },
+          { value: "decline", label: t("errorReports.decline"), tone: ERROR_REPORTS_TONES.off },
+          { value: "send", label: t("errorReports.send"), tone: ERROR_REPORTS_TONES.on },
         ]}
         selected={answer}
         onSelect={setAnswer}

@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Pencil } from "lucide-react";
 import { Button, LanguageSelect } from "@space/ui";
 import { CLIENT_UI_LANGUAGES } from "@space/shared";
-import { profileTitleLanguage, type TitleLanguageTexts } from "@space/shared/titleLanguage";
+import type { TitleLanguageTexts } from "@space/shared/titleLanguage";
 import { TitleLanguageChoice } from "@space/ui/title-language";
+import { useAccountTitleLanguage } from "@/lib/useAccountTitleLanguage";
 import { useClientSettings } from "@/lib/settings/useClientSettings";
 import { SettingField, SettingPanel } from "../kit";
 
@@ -12,6 +13,7 @@ export default function GeneralSection() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { config, updateSetting } = useClientSettings();
+  const { option: titleOption, setOption: setTitleOption } = useAccountTitleLanguage();
 
   return (
     <div className="space-y-4">
@@ -26,14 +28,14 @@ export default function GeneralSection() {
         />
       </SettingField>
 
-      {/* ACCT-PROF-03: the active profile's title option; changing it fetches the other set in the background. */}
+      {/* ACCT-PROF-03: one option for the whole account (`title_language_v2`); changing it fetches the other set in the background. */}
       <SettingField label={t("titleLanguage.settingTitle")} hint={t("titleLanguage.settingDescription")}>
         <div data-testid="settings-title-language">
           <TitleLanguageChoice
             texts={t("titleLanguage", { returnObjects: true }) as TitleLanguageTexts}
             ariaLabel={t("titleLanguage.settingTitle")}
-            value={profileTitleLanguage(config)}
-            onChange={(next) => updateSetting("titleLanguage", next)}
+            value={titleOption}
+            onChange={(next) => void setTitleOption(next)}
           />
         </div>
       </SettingField>

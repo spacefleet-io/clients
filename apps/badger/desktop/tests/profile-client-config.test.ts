@@ -219,47 +219,23 @@ describe("desktop playback settings per profile", () => {
   });
 
   // @req ACCT-PROF-03[badger-desktop]
-  it("each profile keeps its own title option, shared with phone and TV, and a profile that never answered reads as App language and is never seeded", async () => {
+  it("the title option is not a profile field any more: a profile's old per-profile answer is neither loaded into the config nor written back", async () => {
     const T = "[profile-client-config:title-language]";
     const { rows, store } = memoryStore({
       [CLIENT_CONFIG_SETTING_KEY]: accountBlob,
-      // Answered on the phone for profile B.
+      // Answered per profile on an older build.
       "p:b:profile_settings_v1": JSON.stringify({ titleLanguage: "original", updatedAt: "2026-11-17T00:00:00.000Z" }),
     });
     const b0 = await loadComposedClientConfig({ db: store, profile: OTHER, local: defaultClientConfig });
-    console.info(`${T} phase=load-b titleLanguage=${b0.titleLanguage}`);
-    expect(b0.titleLanguage).toBe("original");
+    console.info(`${T} phase=load-b config=${JSON.stringify(Object.keys(b0).filter((key) => key.toLowerCase().includes("title")))}`);
+    expect("titleLanguage" in b0, "the config carries no title option").toBe(false);
 
-    // A switches in with B's view still on screen: A never answered, so it is unanswered (shown as "app") and not seeded.
-    const a0 = await loadComposedClientConfig({ db: store, profile: MAIN, local: b0 });
-    console.info(`${T} phase=load-a titleLanguage=${a0.titleLanguage} row=${rows.get("profile_settings_v1")}`);
-    expect(a0.titleLanguage).toBeNull();
-    expect(parseProfileSettings(rows.get("profile_settings_v1"))?.titleLanguage, "never seeded").toBeUndefined();
-
-    // Desktop answers for A: saved in A's row under the shared name, never in B's or the account's.
-    await persistComposedClientConfig({ db: store, profile: MAIN, previous: a0, config: { ...a0, titleLanguage: "original" } });
-    expect(parseProfileSettings(rows.get("profile_settings_v1"))?.titleLanguage).toBe("original");
-    await persistComposedClientConfig({ db: store, profile: OTHER, previous: b0, config: { ...b0, titleLanguage: "app" } });
+    // Saving another field of B's settings keeps B's old row field untouched and writes no title option anywhere else.
+    await persistComposedClientConfig({ db: store, profile: OTHER, previous: b0, config: { ...b0, defaultSubtitleLanguage: "fr" } });
     console.info(`${T} phase=saved a=${rows.get("profile_settings_v1")} b=${rows.get("p:b:profile_settings_v1")}`);
-    expect(parseProfileSettings(rows.get("p:b:profile_settings_v1"))?.titleLanguage).toBe("app");
-    expect(parseProfileSettings(rows.get("profile_settings_v1"))?.titleLanguage, "B's change leaves A's choice").toBe("original");
+    expect(parseProfileSettings(rows.get("profile_settings_v1"))?.titleLanguage, "A's row never gets it").toBeUndefined();
     expect(JSON.parse(rows.get(CLIENT_CONFIG_SETTING_KEY)!).titleLanguage ?? null).toBeNull();
-  });
-
-  // @req ACCT-PROF-03[badger-desktop]
-  it("keeping the preselected 'App language everywhere' is saved in the profile (UX-SETUP-09), even when this computer's config still shows 'app'", async () => {
-    const T = "[profile-client-config:title-keep-default]";
-    const { rows, store } = memoryStore({ [CLIENT_CONFIG_SETTING_KEY]: accountBlob });
-    // This computer's config answered "app" for an earlier profile; the new profile never answered.
-    const stale: ClientConfig = { ...defaultClientConfig, titleLanguage: "app" };
-    const shown = await loadComposedClientConfig({ db: store, profile: OTHER, local: stale });
-    console.info(`${T} phase=load titleLanguage=${shown.titleLanguage} row=${rows.get("p:b:profile_settings_v1")}`);
-    expect(shown.titleLanguage, "an unanswered profile reads null, never this computer's value").toBeNull();
-
-    // The gate's Finish with the preselected answer: `{ ...loadClientConfig(), titleLanguage: "app" }`.
-    await persistComposedClientConfig({ db: store, profile: OTHER, previous: shown, config: { ...shown, titleLanguage: "app" } });
-    console.info(`${T} phase=answered row=${rows.get("p:b:profile_settings_v1")}`);
-    expect(parseProfileSettings(rows.get("p:b:profile_settings_v1"))?.titleLanguage, "the kept default reaches the profile").toBe("app");
+    expect(rows.get("title_language_v2") ?? null, "the account option is written only by the settings screen and the first-setup question").toBeNull();
   });
 
   // @req ACCT-SQUAD-03

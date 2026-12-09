@@ -32,7 +32,7 @@ import { founderCopy } from "@space/shared/founder";
 import type { Session } from "@space/shared/api";
 import { formatMediaLanguageOptionLabel } from "@space/shared/media-languages";
 import { AUDIO_LANGUAGE_CHOICES } from "@space/shared/profileSettings";
-import { TITLE_LANGUAGES } from "@space/shared/titleLanguage";
+import { DEFAULT_TITLE_LANGUAGE, TITLE_LANGUAGES } from "@space/shared/titleLanguage";
 import { SHOW_PLAY_RULES } from "@space/shared/showPlayEpisode";
 import { sessionDetail, sessionDisplayName, useAccountDevices } from "../../lib/accountDevices";
 import { asksKeySavedBeforeSigningOut } from "../../lib/onboarding";
@@ -45,6 +45,7 @@ import {
 } from "../../lib/appSettings";
 import { chooseUiLanguage } from "../../lib/uiLanguage";
 import { useProfiles } from "../../lib/profiles/profileStore";
+import { setAccountTitleLanguage, useAccountTitleLanguage } from "../../lib/accountTitleLanguage";
 import { mobileCreditsSource } from "../../lib/metadata/runtime";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { useAuth } from "../../store/auth";
@@ -111,6 +112,8 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
   const { logout } = useAuth();
   const navigation = useNavigation<Nav>();
   const [settings, update] = useAppSettings();
+  // ACCT-PROF-03: "How should titles appear?" is one choice for the whole account, not a profile's.
+  const titleLanguage = useAccountTitleLanguage() ?? DEFAULT_TITLE_LANGUAGE;
   const devices = useAccountDevices(token);
   const skyScroll = useSkyScroll();
   const styles = useTvStyles(baseStyles);
@@ -268,23 +271,23 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
     [subtitleChoice, subtitleOptions, update],
   );
 
-  // ACCT-PROF-03: how this profile sees titles, posters and backdrops (the setup asked it of new profiles).
+  // ACCT-PROF-03: how the account sees titles, posters and backdrops (the setup asked it once, at the account's start).
   const titleLanguageItems = useMemo<TvListDialogItem[]>(
     () =>
       TITLE_LANGUAGES.map((value) => ({
         key: value,
         label: t(`titleLanguage.${value}.label`),
         detail: t(`titleLanguage.${value}.description`),
-        selected: value === settings.titleLanguage,
+        selected: value === titleLanguage,
         testID: `tv-title-language-${value}`,
         onPress: () => {
           log("titleLanguage", { choice: value });
-          update({ titleLanguage: value });
+          setAccountTitleLanguage(value);
           setDialog(null);
           setReturnFocus("titleLanguage");
         },
       })),
-    [settings.titleLanguage, t, update],
+    [titleLanguage, t],
   );
 
   // PLAY-RESUME-03: what a show's Play button starts for this profile (two choices, in a window like the others).
@@ -598,7 +601,7 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
                 icon={Type}
                 title={t("titleLanguage.settingTitle")}
                 description={t("titleLanguage.settingDescription")}
-                end={{ kind: "value", value: t(`titleLanguage.${settings.titleLanguage}.label`) }}
+                end={{ kind: "value", value: t(`titleLanguage.${titleLanguage}.label`) }}
                 hasTVPreferredFocus={returnFocus === "titleLanguage"}
                 onPress={() => openDialog({ kind: "titleLanguage" })}
               />

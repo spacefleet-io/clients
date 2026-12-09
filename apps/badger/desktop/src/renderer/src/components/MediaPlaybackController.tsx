@@ -665,6 +665,7 @@ export default function MediaPlaybackController({
     const defaultAudioLanguage = defaultAudioLanguageRef.current;
     const defaultSubtitleLanguage = defaultSubtitleLanguageRef.current;
     const subtitleSetAt = getActiveProfileSettingsRef.current?.()?.fieldUpdatedAt?.subtitleLanguage ?? null;
+    // "Original" (no audio language) = the title's original language; `m` is the show for an episode (PLAY-TRACK-01).
     const { audioDefault, audioSource, subDefault, subtitlesOffRemembered } = resolvePlaybackStartTracks({
       audioTracks: m.audioTracks,
       subtitleTracks: m.subtitleTracks,
@@ -672,12 +673,13 @@ export default function MediaPlaybackController({
       prefs,
       defaults: {
         audioLanguage: defaultAudioLanguage,
+        originalLanguage: m.originalLanguage ?? null,
         subtitle: defaultSubtitleLanguage ? { language: defaultSubtitleLanguage } : null,
         subtitleSetAt,
       },
     });
     // eslint-disable-next-line no-console -- intentional track-prefs diagnostic (keep-diagnostic-logs)
-    console.info("[track-prefs] play-start selection", { mediaId: m.id, episodeId: ep, prefs, defaultAudioLanguage, defaultSubtitleLanguage, subtitleSetAt, audioDefault, audioSource, subDefault, subtitlesOffRemembered });
+    console.info("[track-prefs] play-start selection", { mediaId: m.id, episodeId: ep, prefs, defaultAudioLanguage, originalLanguage: m.originalLanguage ?? null, defaultSubtitleLanguage, subtitleSetAt, audioDefault, audioSource, subDefault, subtitlesOffRemembered });
     resetAudio(audioDefault);
     resetSub(subDefault);
     if (subtitlesOffRemembered) markSubtitlesOff("off");

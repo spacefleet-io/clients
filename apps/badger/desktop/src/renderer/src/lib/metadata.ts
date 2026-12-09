@@ -148,8 +148,8 @@ export const localizeSearchResultForLibrary = async (
 
 // Full details (seasons, episodes, cast) for a NEW import, in the account's language (ACCT-PROF-03): the stored
 // title, poster and backdrop are the account-language set from the start, the English one when that title is not
-// in Latin letters. The original-language set a profile may want is fetched later by the title-variants pass
-// (`titleVariantsPass.ts`). The account-language answer is kept as the title's texts (LIB-LANG-02).
+// in Latin letters. The other language sets are fetched later by the title-sets pass
+// (`titleSetsPass.ts`). The account-language answer is kept as the title's texts (LIB-LANG-02).
 export const getTitleDetailsForLibrary = async (
   token: string,
   type: TitleType,

@@ -95,7 +95,7 @@ describe("subtitleFetchPhoneInput", () => {
       ["upload", "media-sintel", null, "1\n", "srt"],
       ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9" }],
     ]);
-    const patch = subtitlePickPatch({ language: "fr", format: "srt" });
+    const patch = subtitlePickPatch({ language: "fr", format: "srt", source: "fetched:9" });
     expect(patch).not.toBeNull();
     expect(calls[3]).toEqual(["prefs", "media-sintel", patch]);
     expect(added).toEqual([{ id: "sub-new", language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9" }]);
@@ -337,7 +337,7 @@ describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
       ["inUse", "obj/es-1.srt"],
       ["delete", ["obj/es-1.srt"]],
     ]);
-    expect(calls[7]).toEqual(["prefs", "media-sintel", subtitlePickPatch({ language: "es", format: "srt" })]);
+    expect(calls[7]).toEqual(["prefs", "media-sintel", subtitlePickPatch({ language: "es", format: "srt", source: "fetched:12" })]);
     expect(added).toEqual([{ id: "sub-es-2", language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }]);
 
     // What PlayerScreen does with it on close: the old row now holds the new track, nothing else changes.

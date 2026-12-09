@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { setLogReportSink } from "@space/error-report/log-reports";
 import { changeLanguage, initI18n, translate } from "../src/i18n";
 import { generateDeviceKeyPair, openSealedKey, pairingCheckCode, pairingCommitment } from "@space/pairing-crypto";
 import {
@@ -402,5 +403,24 @@ describe("app-neutral wording", () => {
     } finally {
       await changeLanguage("en");
     }
+  });
+});
+
+// REL-LOG-06 (Chris 2026-12-09): with error reports on, each warning line is its own Bugsink report, which posts an
+// alert and starts an agent. A pairing that goes well is not a fault, so its lines must not be warnings.
+describe("pairing: a pairing that goes well reports nothing", () => {
+  afterEach(() => setLogReportSink(undefined));
+
+  it("@req REL-LOG-06[badger-mobile,badger-tv,parrot] look-up, check, approve and deny log no warning", async () => {
+    const reported: unknown[] = [];
+    setLogReportSink((level, scope, line) => void reported.push([level, scope, line]));
+    const pair = generateDeviceKeyPair();
+    const deps = makeDeps({ lookup: vi.fn(async () => makeRequest({ publicKey: pair.publicKey, check: undefined })) });
+    const found = await lookupDevice(deps, "tok", "abcd-efgh");
+    const checked = await checkDevice(deps, "tok", found);
+    await approveDevice(deps, "tok", checked);
+    await denyDevice(deps, "tok", checked);
+    console.info("[pair-log-reports] phase=reported", JSON.stringify(reported));
+    expect(reported).toEqual([]);
   });
 });

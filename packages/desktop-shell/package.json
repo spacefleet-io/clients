@@ -20,6 +20,7 @@
     "./components": "./src/components.ts",
     "./pair-with-phone-strings": "./src/components/pair-with-phone-strings.ts",
     "./desktop-status-chip": "./src/components/desktop-status-chip.tsx",
+    "./error-reports-link": "./src/components/error-reports-link.tsx",
     "./profile-setup": "./src/profile-setup.ts",
     "./pages": "./src/pages.ts",
     "./guards": "./src/guards.ts",

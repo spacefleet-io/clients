@@ -42,12 +42,13 @@ export function createReporterOptions(config: ReporterConfig) {
     ...(tags ? { initialScope: { tags } } : {}),
     sendDefaultPii: false,
     maxBreadcrumbs: 0,
+    // No trace is sampled, so no transaction or span is ever made. No `beforeSendTransaction` hook either: the SDK
+    // warns at every start that it is ignored (spans stream by default), and that warning would be its own report.
     tracesSampleRate: 0,
     attachStacktrace: true,
     sendClientReports: false,
     enableLogs: false,
     beforeSend: scrubErrorEvent,
-    beforeSendTransaction: () => null,
     beforeBreadcrumb: () => null,
   };
 }

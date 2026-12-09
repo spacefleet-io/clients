@@ -95,6 +95,10 @@ export const badgerDbStatus = defineCommand({
   resultSchema: z.object({
     open: z.boolean(),
     version: z.unknown(),
+    // Newest version the runtime has published in a `badger.library.updated`
+    // frame. Behind `version` while a `deferPublish` write's frame is held
+    // back (#25); absent from older runtimes.
+    publishedVersion: z.number().optional(),
     datasetStatus: z.unknown(),
   }),
 });

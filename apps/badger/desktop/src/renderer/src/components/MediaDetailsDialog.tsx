@@ -29,6 +29,8 @@ import {
   useLibraryShell,
 } from "@/lib/libraryContext";
 import { plainDataEqual } from "@/lib/plainDataEqual";
+import { titleEditChange } from "@/lib/titleSetsDisplay";
+import { parseTitleEdit, titleEditKey } from "@space/shared/titleSets";
 import { useLabJobsData } from "@/lib/labJobs";
 import { isLibraryVersionPending } from "@/lib/runtimeIngestJobs";
 import { useLoadingModal } from "@/components/LoadingModalProvider";
@@ -245,6 +247,7 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
     listSkipAnalysis,
     upsertSkipAnalysis,
     replaceSkipMarkers,
+    setSharedSetting,
   } = useLibraryActions();
   const { showLoading, hideLoading } = useLoadingModal();
   const detailsLoadingRef = useRef<string | null>(null);
@@ -750,10 +753,11 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
       return;
     }
     if (selectedDetails) {
-      // The edit starts from the library's own title, never the profile's original-title view (ACCT-PROF-03).
-      setDraft(buildDraft(getLibraryMediaDetails(selectedDetails.id) ?? selectedDetails));
+      // The form shows what the screens show (the picked title and pictures); the save keeps the row's own values
+      // unless the user changes a field (ACCT-PROF-03).
+      setDraft(buildDraft(selectedDetails));
     }
-  }, [editMode, selectedDetails, getLibraryMediaDetails]);
+  }, [editMode, selectedDetails]);
 
   useEffect(() => {
     if (!editMode) {
@@ -1070,16 +1074,26 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
         }))
       );
 
+      // The row keeps what the library stored unless the user changed that field; what the user changed is also
+      // stored as `title_edit_v2:<id>`, merged into the stored edit so its untouched parts stay (ACCT-PROF-03).
+      const rowDetails = getLibraryMediaDetails(selectedDetails.id) ?? selectedDetails;
+      const change = titleEditChange(
+        { title: selectedDetails.title, posterPath: selectedDetails.posterPath ?? null, backdropPath: selectedDetails.backdropPath ?? null },
+        { title: draft.title, posterPath, backdropPath },
+        new Date().toISOString(),
+        parseTitleEdit(getSharedSetting(titleEditKey(selectedDetails.id))?.value)
+      );
+
       await updateMediaMetadata({
         mediaId: selectedDetails.id,
         media: {
-          title: draft.title.trim() || selectedDetails.title,
+          title: change.title ?? rowDetails.title,
           originalTitle: draft.originalTitle.trim() || null,
           originalLanguage: draft.originalLanguage.trim() || null,
           overview: draft.overview.trim() || null,
           year: draft.year.trim() || null,
-          posterPath,
-          backdropPath,
+          posterPath: change.posterPath ?? rowDetails.posterPath ?? null,
+          backdropPath: change.backdropPath ?? rowDetails.backdropPath ?? null,
           genres: Array.isArray(draft.genres) ? draft.genres : [],
           totalEpisodes: selectedDetails.totalEpisodes ?? null,
         },
@@ -1087,6 +1101,10 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
         seasons,
         episodes,
       });
+      if (change.record !== null) {
+        await setSharedSetting(titleEditKey(selectedDetails.id), change.record);
+        playbackDiagLog.info({ mediaId: selectedDetails.id }, "library.titleSets.editSaved");
+      }
 
       setEditMode(false);
       refreshSelected();

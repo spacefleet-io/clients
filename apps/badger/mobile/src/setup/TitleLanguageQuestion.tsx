@@ -1,5 +1,6 @@
 // "How should titles appear?" (ACCT-PROF-03): the two options with their two examples each, "App language everywhere"
-// preselected, the answer saved in the profile's settings (`titleLanguage`, synced). Asked as a numbered step of the
+// preselected, the answer saved as the ACCOUNT's one synced library setting (`title_language_v2`, every profile and
+// device). Asked once per account, as a numbered step of the
 // phone's first setup, right after the key and "Who's watching?" (UX-SETUP-03, `TitleLanguageStep`), and otherwise
 // (a profile created later, the TV, UX-SETUP-04) on its own screen without a step count right after the profile is
 // picked (`TitleLanguageScreen`). The same texts as every other app (`titleLanguage.*`, REL-FAM-02).
@@ -14,7 +15,7 @@ import { scopeLogger } from "@space/mobile-shell/logger";
 import { phoneSetupPosition } from "@space/mobile-shell/setup";
 import type { PhoneSetupStepProps } from "@space/mobile-shell/setup-flow";
 import { MobileChoiceList, MobileSetupChoices, MobileSetupMascot, MobileSetupStep, TV_SETUP_CARD_TOP, TV_SETUP_MASCOT_SIZE } from "@space/mobile-shell/setup-step";
-import { useActiveTitleLanguageAnswer } from "../lib/profileSettings";
+import { useAccountTitleLanguageRead } from "../lib/accountTitleLanguage";
 import { answerTitleLanguage } from "../lib/titleLanguageQuestion";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { useTvScale, useTvStyles } from "@space/mobile-shell/tv/tvScale";
@@ -32,7 +33,7 @@ export const titleLanguageChoices = (t: TFunction) =>
     return { value, label: t(`titleLanguage.${value}.label`), detail: `${t(`titleLanguage.${value}.description`)}\n${shown}` };
   });
 
-/** Saves the answer in the active profile (through its settings binding) and logs it. */
+/** Saves the answer as the account's option (the synced library setting) and logs it. */
 const saveTitleLanguage = (titleLanguage: TitleLanguage, where: "setup" | "screen") => {
   log.info("answered", { titleLanguage, where, tv: IS_TV });
   answerTitleLanguage(titleLanguage);
@@ -43,8 +44,8 @@ export const TitleLanguageStep = ({ progress, advance, back, onLanguage }: Phone
   const { t } = useTranslation();
   const [answer, setAnswer] = useState<TitleLanguage>(DEFAULT_TITLE_LANGUAGE);
   const [busy, setBusy] = useState(false);
-  // The sky alone until the profile's settings are read: a profile that already answered skips the step.
-  if (useActiveTitleLanguageAnswer() === null) return <View testID="setup-title-language-wait" />;
+  // The sky alone until the account's option is read: an account that already answered skips the step.
+  if (useAccountTitleLanguageRead() === null) return <View testID="setup-title-language-wait" />;
   const { step, total } = phoneSetupPosition(progress);
   return (
     <MobileSetupStep

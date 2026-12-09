@@ -14,15 +14,16 @@
  * newer version asks again).
  * A mandatory update has its blocking screen instead (never Later/Ignore), and a screen the app marks `blocked` (its
  * own update-required prompt) owns the window. With automatic updates off the modal never opens.
- * The question waits while something plays (`<html data-app-playback>`), and while the app is busy with work a
- * restart would cut (`<html data-app-busy>`) unless the user has been away from the keyboard and mouse for
- * `UPDATE_PROMPT_IDLE_MS`; it then says that restarting interrupts that work.
+ * The question waits while something plays (`<html data-app-playback>`). In an app whose busy work a restart would
+ * interrupt (Parrot's imports and exports), it also waits while the app is busy (`<html data-app-busy>`) unless the user
+ * has been away from the keyboard and mouse for `UPDATE_PROMPT_IDLE_MS`, and it then says that restarting interrupts
+ * that work. An app whose busy work picks up again after a restart (`busyWorkResumes`, Badger's transcodes) asks at once.
  */
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Clock, Copy, Download, Loader2, RotateCw } from "lucide-react";
 import { APP_BUSY_ATTRIBUTE } from "@space/ui/app-busy-mark";
 import { APP_PLAYBACK_ATTRIBUTE } from "@space/ui/app-playback-mark";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@space/ui";
+import { Button, PromptModal } from "@space/ui";
 import { systemFailureKey, updateSectionText, type UpdateSectionStringKey } from "./strings";
 import type { DesktopUpdaterControls } from "./useUpdater";
 import type { UpdaterState } from "./types";
@@ -129,21 +130,24 @@ export type DesktopUpdatePromptProps = {
   appName: string;
   /** Another prompt owns the screen (the app's own update-required one). */
   blocked?: boolean;
+  /** The work the app marks busy picks up again after a restart (Badger's transcodes): it neither holds the question nor gets the interrupt note. */
+  busyWorkResumes?: boolean;
 };
 
-export function DesktopUpdatePrompt({ controls, language, appName, blocked = false }: DesktopUpdatePromptProps) {
+export function DesktopUpdatePrompt({ controls, language, appName, blocked = false, busyWorkResumes = false }: DesktopUpdatePromptProps) {
   const { state, download, install, remindLater, ignoreVersion } = controls;
   // Close on a result view (failed, pending), or on a ready update without a version (Later/Ignore need one).
   const [closed, setClosed] = useState<{ version: string | null; phase: string } | null>(null);
   const [, setTick] = useState(0);
   const activity = useActivity();
+  const busy = activity.busy && !busyWorkResumes;
   // Install (or, without it, Later / Close) takes the focus on open — never Ignore, which Enter must not hit by accident.
   const focusRef = useRef<HTMLButtonElement>(null);
   const view = updatePromptView(state);
   const asking = view !== null && isAsking(view);
   const heldByUser = asking && isHeldByUser(state);
   const idle = activity.idleFor() >= UPDATE_PROMPT_IDLE_MS;
-  const heldByActivity = asking && (activity.playing || (activity.busy && !idle));
+  const heldByActivity = asking && (activity.playing || (busy && !idle));
 
   // Re-evaluate when "Remind me later" runs out, and while a busy app waits for the user to go idle.
   const remindUntil = heldByUser && state.remindLater?.version === state.version ? state.remindLater.until : null;
@@ -152,7 +156,7 @@ export function DesktopUpdatePrompt({ controls, language, appName, blocked = fal
     const timer = setTimeout(() => setTick((n) => n + 1), Math.max(0, remindUntil - Date.now()) + 50);
     return () => clearTimeout(timer);
   }, [remindUntil]);
-  const waitingForIdle = asking && !heldByUser && !activity.playing && activity.busy && !idle;
+  const waitingForIdle = asking && !heldByUser && !activity.playing && busy && !idle;
   useEffect(() => {
     if (!waitingForIdle) return;
     const timer = setInterval(() => setTick((n) => n + 1), 30_000);
@@ -193,110 +197,81 @@ export function DesktopUpdatePrompt({ controls, language, appName, blocked = fal
   const showCommand = (view === "manual" || view === "flatpak" || view === "failed") && state.manualCommand;
   const title: UpdateSectionStringKey = view === "failed" ? "systemFailedTitle" : view === "ready" ? "readyTitle" : "systemPromptTitle";
   // Restarting (self) or installing (system, which relaunches the app) would cut the work the app marked busy.
-  const showBusyNote = (view === "ready" || view === "ask") && activity.busy;
+  const showBusyNote = (view === "ready" || view === "ask") && busy;
   const hasInstall = view === "ask" || view === "ready";
 
+  const footer = working ? null : (
+    <>
+      {canHold ? (
+        <>
+          <Button type="button" variant="ghost" size="sm" data-testid="update-prompt-ignore" onClick={() => void ignoreVersion()}>
+            {text("ignore")}
+          </Button>
+          <Button ref={hasInstall ? undefined : focusRef} type="button" variant="outline" size="sm" data-testid="update-prompt-later" onClick={later}>
+            {text("remindLater")}
+          </Button>
+        </>
+      ) : (
+        <Button ref={hasInstall ? undefined : focusRef} type="button" variant="outline" size="sm" data-testid="update-prompt-close" onClick={close}>
+          {text("close")}
+        </Button>
+      )}
+      {view === "ask" ? (
+        <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={() => void download()}>
+          {text("installNow")}
+        </Button>
+      ) : view === "ready" ? (
+        <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={install}>
+          {text("restartNow")}
+        </Button>
+      ) : null}
+    </>
+  );
+
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next && !working) (asking ? later : close)();
-      }}
+    <PromptModal
+      testId="update-prompt"
+      view={view}
+      role={view === "failed" ? "alertdialog" : "dialog"}
+      icon={Icon}
+      tone={view === "failed" ? "destructive" : "primary"}
+      spinning={working}
+      title={text(title)}
+      message={message}
+      messageTestId="update-prompt-message"
+      locked={working}
+      initialFocus={focusRef}
+      onDismiss={asking ? later : close}
+      footer={footer}
     >
-      <DialogContent
-        data-testid="update-prompt"
-        data-view={view}
-        role={view === "failed" ? "alertdialog" : "dialog"}
-        // Wide enough for three buttons in French ("Me le rappeler plus tard"); the footer wraps rather than overflow.
-        className="max-w-lg"
-        hideCloseButton={working}
-        onEscapeKeyDown={(event) => {
-          if (working) event.preventDefault();
-        }}
-        onInteractOutside={(event) => {
-          if (working) event.preventDefault();
-        }}
-        onOpenAutoFocus={(event) => {
-          if (!focusRef.current) return;
-          event.preventDefault();
-          focusRef.current.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Icon
-              className={`size-5 shrink-0 ${view === "failed" ? "text-destructive" : "text-primary"} ${working ? "animate-spin" : ""}`}
-              aria-hidden
-            />
-            {text(title)}
-          </DialogTitle>
-          <DialogDescription className="text-foreground" data-testid="update-prompt-message">
-            {message}
-          </DialogDescription>
-        </DialogHeader>
-        {showBusyNote ? (
-          <p data-testid="update-prompt-busy" className="text-sm text-muted-foreground">
-            {text("busyNote")}
-          </p>
-        ) : null}
-        {view === "failed" && state.failureDetail ? (
-          <pre data-testid="update-prompt-detail" className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">
-            {state.failureDetail}
-          </pre>
-        ) : null}
-        {view === "installing" && flatpak ? (
-          // The Flatpak portal reports its progress; the package manager does not.
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={state.progress}
-            data-testid="update-prompt-progress"
-            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-          >
-            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${state.progress}%` }} />
-          </div>
-        ) : working ? (
-          <div role="progressbar" aria-busy="true" className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
-          </div>
-        ) : null}
-        {showCommand ? <ManualUpdateCommand command={state.manualCommand ?? ""} text={text} hint={view !== "flatpak"} /> : null}
-        {working ? null : (
-          <DialogFooter className="gap-2 sm:flex-wrap sm:gap-2">
-            {canHold ? (
-              <>
-                <Button type="button" variant="ghost" size="sm" data-testid="update-prompt-ignore" onClick={() => void ignoreVersion()}>
-                  {text("ignore")}
-                </Button>
-                <Button
-                  ref={hasInstall ? undefined : focusRef}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid="update-prompt-later"
-                  onClick={later}
-                >
-                  {text("remindLater")}
-                </Button>
-              </>
-            ) : (
-              <Button ref={hasInstall ? undefined : focusRef} type="button" variant="outline" size="sm" data-testid="update-prompt-close" onClick={close}>
-                {text("close")}
-              </Button>
-            )}
-            {view === "ask" ? (
-              <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={() => void download()}>
-                {text("installNow")}
-              </Button>
-            ) : view === "ready" ? (
-              <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={install}>
-                {text("restartNow")}
-              </Button>
-            ) : null}
-          </DialogFooter>
-        )}
-      </DialogContent>
-    </Dialog>
+      {showBusyNote ? (
+        <p data-testid="update-prompt-busy" className="text-sm text-muted-foreground">
+          {text("busyNote")}
+        </p>
+      ) : null}
+      {view === "failed" && state.failureDetail ? (
+        <pre data-testid="update-prompt-detail" className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">
+          {state.failureDetail}
+        </pre>
+      ) : null}
+      {view === "installing" && flatpak ? (
+        // The Flatpak portal reports its progress; the package manager does not.
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={state.progress}
+          data-testid="update-prompt-progress"
+          className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+        >
+          <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${state.progress}%` }} />
+        </div>
+      ) : working ? (
+        <div role="progressbar" aria-busy="true" className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+        </div>
+      ) : null}
+      {showCommand ? <ManualUpdateCommand command={state.manualCommand ?? ""} text={text} hint={view !== "flatpak"} /> : null}
+    </PromptModal>
   );
 }

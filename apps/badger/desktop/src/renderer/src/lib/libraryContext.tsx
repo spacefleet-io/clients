@@ -26,7 +26,6 @@ import { editionResumeKey, editionResumeValue } from "@space/shared/mediaEdition
 import { loadClientConfig, saveClientConfig, subscribeClientConfig } from "@/lib/config";
 import { useClientConfig } from "@/lib/useClientConfig";
 import { readProfileSettingsRow, scopedProfileSettingsKey, type ProfileSettings } from "@space/shared/profileSettings";
-import { parseTitleVariants, profileTitleLanguage, shownTitleArt, titleVariantsKey } from "@space/shared/titleLanguage";
 import { viewingScopeFor } from "@space/shared/profileViewing";
 import { loadComposedClientConfig, persistComposedClientConfig, type DeviceCapacityStore } from "@/lib/profileClientConfig";
 import { decryptBase64ToBytes } from "@/lib/crypto";
@@ -39,7 +38,10 @@ import { coalesceRefresh } from "@/lib/coalesceRefresh";
 import { createDesktopArtworkHealer, getDesktopArtworkHealer, setDesktopArtworkHealer } from "@/lib/artworkHeal";
 import { refetchCollapsedCasts } from "@space/library-db-runtime/castRefetch";
 import { startCrewBackfill } from "@/lib/crewBackfill";
-import { startTitleVariantsReconcile } from "@/lib/titleVariantsPass";
+import { startTitleSetsFill } from "@/lib/titleSetsPass";
+import { accountTitleOptionOf, displayedTitleArt, profileSettingsOf } from "@/lib/titleSetsDisplay";
+import { titleEditKey } from "@space/shared/titleSets";
+import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { uploadEncryptedAssetFromMetadata } from "@/lib/assets";
 import { getDesktopMetadata } from "@/lib/metadataTickets";
 import { shouldLogoutAfterAuthProbe } from "@/lib/authGuards";
@@ -559,6 +561,69 @@ export const shouldReloadLibraryAfterRuntimeReady = (input: {
   Boolean(input.error) &&
   Boolean(input.userId);
 
+/** The hard-fail copy for a library open that failed for no reason we can name (often a flaky network). */
+export const LIBRARY_LOAD_FAILED_MESSAGE = "Could not load your library database.";
+
+/**
+ * Should the provider try the library open again (UX-WAIT-06)? Only while the library is not open, no open is
+ * running, someone is signed in, and the failure is one a later try can fix: the generic load failure (a flaky link
+ * mid-open) or the blocking sync-unavailable copy. Decrypt, format-too-new, offline mode (own recovery poll) and
+ * missing-key errors are left to their own flows. An open still running can set the blocking copy before it ends and
+ * set it again when it fails; a try armed meanwhile would join that open and never fire again, so the wait starts
+ * once the open is over.
+ */
+export const shouldRetryFailedLibraryLoad = (input: {
+  error: string | null | undefined;
+  hasDb: boolean;
+  loading: boolean;
+  userId: string | null | undefined;
+}): boolean => {
+  if (input.hasDb || input.loading || !input.userId) return false;
+  const message = input.error?.trim();
+  return message === LIBRARY_LOAD_FAILED_MESSAGE || message === SYNC_UNAVAILABLE_BLOCKING_MESSAGE;
+};
+
+const LIBRARY_LOAD_RETRY_BACKOFF_MS = [2000, 5000, 10000, 20000, 40000, 60000] as const;
+
+/** Wait before retry number `attempt` (1-based) of a failed library open: grows, then stays at a minute. */
+export const libraryLoadRetryWaitMs = (attempt: number): number =>
+  LIBRARY_LOAD_RETRY_BACKOFF_MS[
+    Math.min(Math.max(attempt, 1), LIBRARY_LOAD_RETRY_BACKOFF_MS.length) - 1
+  ];
+
+/**
+ * UX-WAIT-06: a library open that failed on a flaky network is tried again, waiting longer after each failure (2s up
+ * to a minute). The wait starts when an open ends (`loading` false) with a retryable error, so each failed open arms
+ * one try even when it ends on the same message it set mid-open; a successful open (db set) stops it and resets the
+ * count.
+ */
+export const useFailedLibraryLoadRetry = (input: {
+  db: unknown;
+  error: string | null | undefined;
+  loading: boolean;
+  userId: string | null | undefined;
+  reload: () => void;
+}): void => {
+  const { db, error, loading, userId, reload } = input;
+  const attemptRef = useRef(0);
+  useEffect(() => {
+    if (db) attemptRef.current = 0;
+    if (!shouldRetryFailedLibraryLoad({ error, hasDb: Boolean(db), loading, userId })) {
+      if (error && !db && loading) libraryContextLog.info({ error }, "library open still running: retry waits for it");
+      return;
+    }
+    attemptRef.current += 1;
+    const attempt = attemptRef.current;
+    const waitMs = libraryLoadRetryWaitMs(attempt);
+    libraryContextLog.warn({ attempt, waitMs, error }, "library open failed: retrying after a wait");
+    const timer = window.setTimeout(() => {
+      libraryContextLog.info({ attempt }, "retrying the library open");
+      reload();
+    }, waitMs);
+    return () => window.clearTimeout(timer);
+  }, [db, error, loading, userId, reload]);
+};
+
 // ---------------------------------------------------------------------------
 // Online → offline auto-switch (the SYMMETRIC counterpart of the recovery poll
 // above). When the app is open+online and the backend dies mid-session, the app
@@ -827,6 +892,9 @@ export const LibraryProvider = ({
   // a time, so a burst of hints (e.g. several failed fallback polls) cannot spam
   // reload() / open a probe storm.
   const confirmOutageInFlightRef = useRef(false);
+  // The open library mirrored into a ref so the snapshot listener can tell "titles arrived but the open failed"
+  // without re-subscribing on every db change.
+  const dbRef = useRef<LibraryDb | null>(null);
   const uiSuspendCountRef = useRef(0);
   const uiSuspendedRef = useRef(false);
   const mediaRef = useRef<MediaRow[]>([]);
@@ -1432,9 +1500,23 @@ export const LibraryProvider = ({
               datasetStatus: await nextDb.getDatasetStatus().catch(() => null),
             });
             return;
-          } catch {
-            logLibraryStartup(traceId, "open.local.failed", { elapsedMs: stageSince() });
+          } catch (localErr) {
+            logLibraryStartup(traceId, "open.local.failed", {
+              elapsedMs: stageSince(),
+              message: getLibraryLoadErrorMessage(localErr),
+            });
+            // The db may already be set (the snapshot read failed after the open): close it so the provider reads
+            // "not open" and the failed-open retry (UX-WAIT-06) runs, instead of titles under a stale error card.
             resetLibraryState({
+              closeDb: () =>
+                setDb((prev) => {
+                  prev?.close();
+                  return null;
+                }),
+              clearDatasetSubscription: () => {
+                datasetUnsubscribeRef.current?.();
+                datasetUnsubscribeRef.current = null;
+              },
               syncMediaKey,
               updateMedia,
               updatePlaylists,
@@ -1444,7 +1526,7 @@ export const LibraryProvider = ({
               setSettingsMap,
               setDatasetStatus,
               setError,
-              error: "Could not load your library database.",
+              error: LIBRARY_LOAD_FAILED_MESSAGE,
             });
             return;
           }
@@ -1563,7 +1645,11 @@ export const LibraryProvider = ({
               setDatasetStatus(status);
             });
             await syncClientConfigFromDb(nextDb);
-            setDb(() => nextDb);
+            // A remote db opened just before the failure is replaced here: close it rather than leak it.
+            setDb((prev) => {
+              if (prev && prev !== nextDb) prev.close();
+              return nextDb;
+            });
             await refreshSnapshot(nextDb);
             setError(offlineMode ? OFFLINE_MODE_FALLBACK_MESSAGE : SYNC_UNAVAILABLE_FALLBACK_MESSAGE);
             logLibraryStartup(traceId, "open.local.fallback.success", {
@@ -1629,7 +1715,7 @@ export const LibraryProvider = ({
           ? "This library was created by a newer version of Badger Desktop."
           : isDecryptFailureMessage(err)
             ? "Could not decrypt your library. Double-check your encryption key."
-            : "Could not load your library database.";
+            : LIBRARY_LOAD_FAILED_MESSAGE;
         resetLibraryState({
           closeDb: () =>
             setDb((prev) => {
@@ -1725,11 +1811,27 @@ export const LibraryProvider = ({
       const parsed = parseSnapshotIpcPayload(payload);
       if (!parsed) return;
       applySnapshot(parsed.snapshot, { version: parsed.version });
+      // Main can still read the library (it just pushed titles) while our own open failed on a flaky link: the
+      // dashboard would show titles under a stale "library unavailable" card. Try the open again right away.
+      if (
+        shouldRetryFailedLibraryLoad({
+          error: errorRef.current,
+          hasDb: Boolean(dbRef.current),
+          loading: Boolean(loadInFlightRef.current),
+          userId: userIdRef.current,
+        })
+      ) {
+        libraryContextLog.info(
+          { error: errorRef.current },
+          "snapshot arrived while the library open had failed: reloading library",
+        );
+        reload();
+      }
     });
     return () => {
       unsubscribe?.();
     };
-  }, [applySnapshot]);
+  }, [applySnapshot, reload]);
 
   useEffect(() => {
     const handleE2eRefresh = () => {
@@ -1905,6 +2007,11 @@ export const LibraryProvider = ({
     );
     reload();
   }, [runtimeInstanceId, db, error, user?.id, reload]);
+
+  useEffect(() => {
+    dbRef.current = db;
+  }, [db]);
+  useFailedLibraryLoadRetry({ db, error, loading, userId: user?.id ?? null, reload });
 
   // Backend-reachability recovery. The 'online' listener above only fires on
   // navigator.onLine (OS link-state). When the OS network stayed UP but the
@@ -2345,13 +2452,19 @@ export const LibraryProvider = ({
     [db, runOptimisticWrite]
   );
 
-  // ACCT-PROF-03: every screen shows the active profile's set of title, poster and backdrop; the media row keeps the
-  // account-language set and the original set rides in its `title_variants_v1:<media id>` row.
+  // ACCT-PROF-03 / LIB-LANG-03: every screen shows the picked title, poster and backdrop: the user's edit, else the
+  // title set of the language the account option and the ACCOUNT language select (never the device's screen language).
+  // While signed in `clientConfig.uiLanguage` follows the account (UX-I18N-07), `accountLanguageOf(user)` is the
+  // server's value itself.
   const clientConfig = useClientConfig();
-  const titleLanguage = profileTitleLanguage(clientConfig);
-  const titleVariantsOf = useCallback(
-    (mediaId: string) => parseTitleVariants(settingsMapRef.current[titleVariantsKey(mediaId)]?.value),
-    []
+  const accountLanguage = accountLanguageOf(user) ?? clientConfig.uiLanguage ?? "en";
+  const mainProfileSettings = useMemo(() => {
+    const main = profiles.profiles.find((profile) => profile.isMain);
+    return main ? profileSettingsOf((key) => settingsMap[key], main) : null;
+  }, [profiles.profiles, settingsMap]);
+  const accountOption = useMemo(
+    () => accountTitleOptionOf(settingsMap, mainProfileSettings),
+    [settingsMap, mainProfileSettings]
   );
 
   const getLibraryMediaDetails = useCallback(
@@ -2364,12 +2477,10 @@ export const LibraryProvider = ({
   const getMediaDetails = useCallback(
     (mediaId: string) => {
       const details = mediaDetailsMap[mediaId];
-      return details
-        ? shownTitleArt(details, parseTitleVariants(settingsMap[titleVariantsKey(mediaId)]?.value), titleLanguage)
-        : null;
+      return details ? displayedTitleArt(details, settingsMap, accountOption, accountLanguage) : null;
     },
-    // A variant row that arrives in settingsMap re-renders the shown title.
-    [mediaDetailsMap, titleLanguage, settingsMap]
+    // A set or edit that arrives in settingsMap (a fill, an edit, a sync) re-renders the shown title.
+    [mediaDetailsMap, settingsMap, accountOption, accountLanguage]
   );
 
   const fetchMediaDetails = useCallback(
@@ -2379,9 +2490,9 @@ export const LibraryProvider = ({
       if (details) {
         setMediaDetailsMap((prev) => ({ ...prev, [mediaId]: details }));
       }
-      return details ? shownTitleArt(details, titleVariantsOf(mediaId), titleLanguage) : null;
+      return details ? displayedTitleArt(details, settingsMapRef.current, accountOption, accountLanguage) : null;
     },
-    [db, titleLanguage, titleVariantsOf]
+    [db, accountOption, accountLanguage]
   );
 
   const listPlaylistItems = useCallback(
@@ -2626,6 +2737,8 @@ export const LibraryProvider = ({
         const merged = await db.refreshShowEpisodes(mediaId, withAssets);
         libraryContextLog.info({ mediaId, source: "restore", ...merged }, "library.showRefresh");
       }
+      // LIB-LANG-03: a restore also drops the user's own edit, so the catalogue's sets show again on every device.
+      await db.setSetting(titleEditKey(mediaId), "");
       await requestSnapshotRefresh(db);
       // Restore copies poster, backdrop, cast and season posters itself; stills and anything it could not copy follow.
       copyMediaArtwork(mediaId);
@@ -2707,32 +2820,26 @@ export const LibraryProvider = ({
     };
   }, [db, token, systemIssue, datasetStatus.metadata, requestSnapshotRefresh]);
 
-  // ACCT-PROF-03: the library keeps the title, poster and backdrop sets every profile needs. The pass runs after the
-  // library opens and again when a profile's option or the account language changes, in the background; the titles
-  // shown meanwhile stay until replaced.
-  const accountLanguage = clientConfig.uiLanguage || "en";
-  const profileOptionsKey = profiles.profiles
-    .map((profile) => {
-      const row = settingsMap[scopedProfileSettingsKey(viewingScopeFor(profile))];
-      return profileTitleLanguage(row ? readProfileSettingsRow(row.value, row.updatedAt) : null);
-    })
-    .join(",");
-  const titleVariantsRunRef = useRef<{ db: LibraryDb; key: string } | null>(null);
+  // ACCT-PROF-03 / LIB-LANG-03: the library keeps the per-language title, poster and backdrop sets as synced settings.
+  // The fill runs after the library opens and again when the account option or the account language changes (never on
+  // every sync), in the background; the titles shown meanwhile stay until the new sets arrive. It first brings the
+  // library up to the server's head: an offline open or an open whose sync failed holds a stale copy, and the fill's
+  // last-writer-wins rows would write over newer choices other devices made.
+  const titleSetsRunRef = useRef<{ db: LibraryDb; key: string } | null>(null);
   useEffect(() => {
-    if (!db || !token || systemIssue || !datasetStatus.metadata || !profileOptionsKey) return;
-    const key = `${accountLanguage}|${profileOptionsKey}`;
-    if (titleVariantsRunRef.current?.db === db && titleVariantsRunRef.current.key === key) return;
-    titleVariantsRunRef.current = { db, key };
+    if (!db || !token || systemIssue || !datasetStatus.metadata) return;
+    const key = `${accountLanguage}|${accountOption}`;
+    if (titleSetsRunRef.current?.db === db && titleSetsRunRef.current.key === key) return;
+    titleSetsRunRef.current = { db, key };
     let finished = false;
-    const run = startTitleVariantsReconcile({
+    const run = startTitleSetsFill({
       db,
       details: (type, catalogId, language) => getMetadataDetails(token, type, catalogId, language),
       accountLanguage,
-      profileOptions: profileOptionsKey.split(",").map((option) => (option === "original" ? "original" : "app")),
+      titleLanguage: accountOption,
       legacyLibraryLanguage: settingsMapRef.current["library_metadata_language"]?.value ?? null,
       ticketsLeft: () => getDesktopMetadata().reserve.count(),
       ticketFloor: ARTWORK_COPY_TICKET_FLOOR,
-      onRowArtChanged: copyMediaArtwork,
       uploadArtwork: (kind, path) =>
         toUploadOutcome(
           async (uploadKind, uploadPath) => {
@@ -2744,19 +2851,40 @@ export const LibraryProvider = ({
           path
         ),
       onChanged: () => requestSnapshotRefresh(db),
+      catchUp: async () => {
+        const meta = await getLibraryMeta(token);
+        if (meta.syncUnavailable) throw new Error("SYNC_UNAVAILABLE");
+        if (!meta.exists) return;
+        const changed = await db.syncFromRemoteIfNewer(meta);
+        libraryContextLog.info({ remoteVersion: meta.version, changed }, "library.titleSets.syncedBeforeFill");
+        if (changed) {
+          await refreshSnapshot(db);
+          await syncClientConfigFromDb(db);
+        }
+      },
     });
-    libraryContextLog.info({ key }, "library.titleVariants.scheduled");
+    libraryContextLog.info({ key }, "library.titleSets.scheduled");
     void run.done.then((result) => {
       finished = result !== null;
     });
     return () => {
       run.stop();
-      // A pass cut short (a newer option, sign-out) starts again on the next run; stored sets are not asked again.
-      if (!finished && titleVariantsRunRef.current?.db === db && titleVariantsRunRef.current.key === key) {
-        titleVariantsRunRef.current = null;
+      // A run cut short (a newer option, sign-out) starts again on the next run; stored sets are not asked again.
+      if (!finished && titleSetsRunRef.current?.db === db && titleSetsRunRef.current.key === key) {
+        titleSetsRunRef.current = null;
       }
     };
-  }, [db, token, systemIssue, datasetStatus.metadata, accountLanguage, profileOptionsKey, requestSnapshotRefresh, copyMediaArtwork]);
+  }, [
+    db,
+    token,
+    systemIssue,
+    datasetStatus.metadata,
+    accountLanguage,
+    accountOption,
+    requestSnapshotRefresh,
+    refreshSnapshot,
+    syncClientConfigFromDb,
+  ]);
 
   const removeEpisodesNotInCatalog = useCallback(
     async (mediaId: string, episodeIds: string[]) => {
@@ -3283,12 +3411,11 @@ export const LibraryProvider = ({
     [ensureWritable]
   );
 
+  // ACCT-PROF-03 / LIB-LANG-03: every shown title, poster and backdrop is picked at draw time from the library's
+  // title sets and the user's edit; the media row itself is never rewritten for language.
   const shownMedia = useMemo(
-    () =>
-      titleLanguage === "original"
-        ? media.map((item) => shownTitleArt(item, parseTitleVariants(settingsMap[titleVariantsKey(item.id)]?.value), titleLanguage))
-        : media,
-    [media, titleLanguage, settingsMap]
+    () => media.map((item) => displayedTitleArt(item, settingsMap, accountOption, accountLanguage)),
+    [media, settingsMap, accountOption, accountLanguage]
   );
   const dataValue = useMemo<LibraryDataValue>(
     () => ({

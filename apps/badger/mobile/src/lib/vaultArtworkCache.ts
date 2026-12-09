@@ -42,7 +42,8 @@ export type VaultArtworkCache = {
   getCached: (ref: string) => string | null;
   /**
    * `file://` URL of the decrypted picture: the file on this device first, else `download` (the user's storage,
-   * decrypted, as base64) once, written to the cache. Null when it cannot be had now. Never rejects.
+   * decrypted, as base64) once, written to the cache. Null when a sign-out landed meanwhile (keep nothing). Rejects
+   * when the read failed (a flaky network, a timeout, signed out): the tile's hook tries it again (UX-WAIT-03).
    */
   load: (ref: string, download: (objectKey: string) => Promise<string>) => Promise<string | null>;
   /**
@@ -174,8 +175,11 @@ export const createVaultArtworkCache = (deps: VaultArtworkCacheDeps): VaultArtwo
           deps.onEvent?.("artwork.vault.downloaded", { bytes: Math.ceil((base64.length * 3) / 4) });
           return url;
         } catch (error) {
-          deps.onEvent?.("artwork.vault.failed", { reason: error instanceof Error ? error.name : "unknown" });
-          return null;
+          deps.onEvent?.("artwork.vault.failed", {
+            reason: error instanceof Error ? error.name : "unknown",
+            message: error instanceof Error ? error.message : String(error),
+          });
+          throw error;
         }
       })().finally(() => {
         if (inflight.get(cacheKey) === task) inflight.delete(cacheKey);

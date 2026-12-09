@@ -120,6 +120,14 @@ const probeSocket = (socketPath: string): Promise<boolean> =>
   });
 
 /**
+ * Whether mpv's process exit is the normal end of a playback rather than a fault: exit code 0 (the viewer quit mpv,
+ * or mpv answered the app's `quit`), or a SIGTERM/SIGKILL that follows a quit the app asked for (the escalation of
+ * `dispose()`/`terminateProcessGroup`). Any other code or signal, or a signal nobody asked for, is a fault.
+ */
+export const isExpectedMpvExit = (code: number | null, signal: NodeJS.Signals | null, quitRequested: boolean): boolean =>
+  code === 0 || (quitRequested && (signal === "SIGTERM" || signal === "SIGKILL"));
+
+/**
  * Wait until mpv's IPC socket accepts a connection. Gives up at once when
  * `isProcessAlive()` turns false (mpv exited: no socket will ever come), or
  * after `maxMs`.
@@ -514,7 +522,12 @@ export class UnixSocketMpvClient implements MpvClient {
     });
 
     process.on("exit", (code, signal) => {
-      logger.warn({ launchId: this.launchId, code, signal }, "process exited");
+      // A clean exit (code 0: the viewer quit mpv, or it answered the app's `quit`) and the app's own SIGTERM/SIGKILL
+      // after a quit are how every playback ends: info, so they are not reported as warnings (REL-LOG-06, Bugsink
+      // BADGER-DESKTOP-6). Any other code or signal is mpv failing and warns.
+      const exitFields = { launchId: this.launchId, code, signal };
+      if (isExpectedMpvExit(code, signal, this.quitRequested || this.disposing)) logger.info(exitFields, "process exited");
+      else logger.warn(exitFields, "process exited");
       this.quitRequested = true;
       // If the leader died while other group members live on, they are orphans the
       // app no longer talks to: take the whole group down.

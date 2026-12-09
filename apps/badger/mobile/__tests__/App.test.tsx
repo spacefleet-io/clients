@@ -71,6 +71,11 @@ jest.mock('@space/mobile-shell/account-language-prompt', () => ({
   AccountLanguagePromptHost: () => null,
 }));
 
+// ACCT-STREAM-02: the stream-slot prompt draws lucide icons (ESM, not transformed here); a shell module like the others above.
+jest.mock('@space/mobile-shell/stream-slot-prompt', () => ({
+  MobileStreamSlotPrompt: () => null,
+}));
+
 // REL-UPD-06: the self-update dialogs import the shell's setup step (lucide icons, native modules); a shell module like
 // the others above.
 jest.mock('@space/mobile-self-update', () => ({

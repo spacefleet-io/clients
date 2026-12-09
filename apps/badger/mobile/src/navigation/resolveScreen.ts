@@ -58,7 +58,7 @@ export const resolveNavigatorScreen = (input: {
   setup?: SetupGate | null;
   /** Badger TV: the language (step 0) is not chosen yet (`tvSetup.ts`). Absent = chosen (phone). */
   tvLanguagePending?: boolean;
-  /** The profile picked must answer "How should titles appear?" (ACCT-PROF-03, `useTitleLanguageQuestion`). */
+  /** The account must answer "How should titles appear?" once (ACCT-PROF-03, `useTitleLanguageQuestion`). */
   titleLanguageQuestion?: boolean;
   /** The profile picked has "Your profile" pending (UX-SETUP-10, `useProfileSetupQuestion`). */
   profileSetupQuestion?: boolean;

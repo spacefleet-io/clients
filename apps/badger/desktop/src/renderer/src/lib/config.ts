@@ -1,7 +1,6 @@
 import { DEFAULT_ACCOUNT_LANGUAGE, isClientUiLanguage, pickStartLanguage, type ClientUiLanguage } from "@space/shared";
 import { isAudioLanguageChoice, type AudioLanguageChoice } from "@space/shared/profileSettings";
 import { isShowPlayRule, type ShowPlayRule } from "@space/shared/showPlayEpisode";
-import { isTitleLanguage, type TitleLanguage } from "@space/shared/titleLanguage";
 import { normalizeLanguageCode } from "@space/shared/trackPrefs";
 import { readJson, writeJson } from "./storage";
 import { DEFAULT_TRANSCODE_OUTPUTS } from "../../../shared/labQueueShared";
@@ -92,12 +91,6 @@ export type ClientConfig = {
    */
   defaultSubtitleLanguage: AudioLanguageChoice | null;
   /**
-   * How titles, posters and backdrops appear (ACCT-PROF-03): "app" (the account's language) or "original". Belongs to
-   * the profile (ACCT-SQUAD-03), shared with phone and TV as `titleLanguage`; null for a profile that never answered
-   * (reads as "app", `profileTitleLanguage`). Never seeded from the account or this computer.
-   */
-  titleLanguage: TitleLanguage | null;
-  /**
    * What a show's Play button plays (LIB-DETAIL-01): "continue" (the last-played episode, or the next one once it is
    * watched) or "show-order" (the earliest unfinished). Belongs to the profile (ACCT-SQUAD-03), shared with phone and
    * TV as `showPlayRule`; null = never chosen, reads as the default (`profileShowPlayRule`). Never seeded.
@@ -159,7 +152,6 @@ export const defaultClientConfig: ClientConfig = {
   skipMode: "auto",
   defaultAudioLanguage: null,
   defaultSubtitleLanguage: null,
-  titleLanguage: null,
   showPlayRule: null,
   watchedDirectories: [],
   runtimeEngineV2Enabled: true,
@@ -287,7 +279,6 @@ const normalizeClientConfig = (stored: Record<string, unknown> | null): ClientCo
   }
   merged.defaultAudioLanguage = coerceLanguageChoice(stored.defaultAudioLanguage);
   merged.defaultSubtitleLanguage = coerceLanguageChoice(stored.defaultSubtitleLanguage);
-  merged.titleLanguage = isTitleLanguage(stored.titleLanguage) ? stored.titleLanguage : null;
   merged.showPlayRule = isShowPlayRule(stored.showPlayRule) ? stored.showPlayRule : null;
 
   // V2 ingest is the default. Existing users without the key in their stored

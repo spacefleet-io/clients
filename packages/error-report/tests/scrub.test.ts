@@ -156,6 +156,31 @@ describe("error report scrubber", () => {
     expect(scrubText("x is not a function")).toBe("x is not a function");
   });
 
+  it(`@req REL-LOG-06${APPS} keeps a log field's name, and its value only when that is shaped like error text`, () => {
+    const output = scrubText("upload failed status=503 code=UNAVAILABLE title=Numb kind=Linkin Park");
+    console.info(`[scrub] phase=fields output=${output}`);
+    expect(output).toBe("upload failed status=503 code=UNAVAILABLE title=<redacted> kind=<redacted>");
+  });
+
+  it(`@req REL-LOG-06${APPS} keeps an error class as a field value, a version and a platform word, and still drops a title`, () => {
+    const output = scrubText("[parrot] start v0.1.131 linux-x64 errorName=Error title=Numb");
+    console.info(`[scrub] phase=versions output=${output}`);
+    expect(output).toBe("[parrot] start v0.1.131 linux-x64 errorName=Error title=<redacted>");
+  });
+
+  it(`@req REL-LOG-06${APPS} drops a lowercase word that holds digits: a host name, a release name, an id`, () => {
+    const output = scrubText("cannot reach nas01.lan for the.office.s03e04.720p.web as tz4a98xxat96iws9zmbrgj3a or abc123");
+    console.info(`[scrub] phase=digit-words output=${output}`);
+    for (const leaked of ["nas01", "s03e04", "tz4a98xxat96iws9zmbrgj3a", "abc123"]) expect(output).not.toContain(leaked);
+    expect(output.startsWith("cannot reach ")).toBe(true);
+  });
+
+  it(`@req REL-LOG-06${APPS} drops a lyrics, cue sheet, playlist or text file name`, () => {
+    const output = scrubText("cannot read airbag.lrc, airbag.cue, airbag.m3u8 or airbag.txt");
+    console.info(`[scrub] phase=side-files output=${output}`);
+    expect(output).not.toContain("airbag");
+  });
+
   // @req REL-LOG-06[badger-desktop,badger-mobile]
   it(`@req REL-LOG-06${APPS} removes a title written into a message without quotes`, () => {
     const cases: Array<[string, string[]]> = [

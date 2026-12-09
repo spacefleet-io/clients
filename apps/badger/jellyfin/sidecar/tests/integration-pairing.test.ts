@@ -230,7 +230,7 @@ const deps = (overrides: Partial<IntegrationDeps> = {}): IntegrationDeps => ({
   signOut: async () => undefined,
   chooseProfile: async () => status(),
   listProfiles: async () => ({ profile: null, profiles: [], required: false }),
-  streams: { start: async () => ({ status: "play", takeover: false }), poll: () => ({ status: "idle" }), stop: async () => {} },
+  streams: { start: async () => ({ status: "play", takeover: false }), poll: async () => ({ status: "idle" }), stop: async () => {} },
   log: () => undefined,
   ...overrides,
 });

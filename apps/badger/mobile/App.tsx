@@ -17,6 +17,8 @@ import { MobileShellThemeProvider } from "@space/mobile-shell/theme";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { AccountLanguagePromptHost } from "@space/mobile-shell/account-language-prompt";
 import { SelfUpdateConsent, SelfUpdateDialog, startSelfUpdate } from "@space/mobile-self-update";
+import { MobileStreamSlotPrompt } from "@space/mobile-shell/stream-slot-prompt";
+import { streamSlots } from "./src/lib/playback/streamSlot";
 import { badgerShellTheme, theme } from "./src/theme/theme";
 
 // The sign-in screen's mascot, floated by the window crash screen too (UX-CRASH-01).
@@ -76,6 +78,8 @@ function App() {
                   {/* REL-UPD-06: "Keep Badger up to date?" once on a hand install, then the update dialog. */}
                   <SelfUpdateConsent />
                   <SelfUpdateDialog />
+                  {/* ACCT-STREAM-02: at the stream limit, which device to stop; drawn like the desktop update modal. */}
+                  <MobileStreamSlotPrompt gate={streamSlots} />
                 </GestureHandlerRootView>
               </LoadingModalProvider>
             </LibraryProvider>

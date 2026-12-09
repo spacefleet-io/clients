@@ -22,6 +22,8 @@ export type ParrotLibraryPatch = {
   bpmDetector: ParrotLibrary["bpmDetector"];
   /** The profile's last session (PAR-HOME-02), whole: one small value. */
   lastSession: ParrotLibrary["lastSession"];
+  /** The profile's listening history (PAR-HOME-02), whole: at most a few dozen albums. */
+  listeningHistory: ParrotLibrary["listeningHistory"];
 };
 
 const applyList = <T extends Row>(list: readonly T[], patch: ParrotListPatch<T>): T[] => {
@@ -62,6 +64,7 @@ export const diffParrotLibrary = (before: ParrotLibrary, after: ParrotLibrary): 
   songFields: after.songFields,
   bpmDetector: after.bpmDetector,
   lastSession: after.lastSession,
+  listeningHistory: after.listeningHistory,
 });
 
 /** `library` with `patch` applied; the lists nothing changed in stay the same objects. */
@@ -76,6 +79,7 @@ export const applyParrotLibraryPatch = (library: ParrotLibrary, patch: ParrotLib
   songFields: JSON.stringify(library.songFields) === JSON.stringify(patch.songFields) ? library.songFields : patch.songFields,
   bpmDetector: patch.bpmDetector,
   lastSession: patch.lastSession,
+  listeningHistory: patch.listeningHistory,
 });
 
 /** How many rows a patch carries, for the log. */

@@ -588,7 +588,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
     void (async () => {
       for (const card of missing) {
         const pictures = await window.parrot.importAlbumPictures(card.files.map((entry) => entry.file)).catch((error: unknown) => {
-          console.warn(`[import-review] pictures of ${card.key} failed`, error);
+          console.warn(`[import-review] pictures of ${JSON.stringify(card.key)} failed`, error);
           return [] as ParrotImportPicture[];
         });
         setPicturesOf((previous) => ({ ...previous, [card.key]: [...pictures].sort((a, b) => b.files - a.files) }));
@@ -722,7 +722,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
   const moveAlsoOn = (file: string, to: "there" | "home") => {
     const flag = alsoOn[file];
     if (!flag) return;
-    console.info(`[import-review] ${JSON.stringify(fileName(file))} moved ${to === "there" ? `to ${flag.there.albumKey}` : `back to ${flag.home.albumKey}`}`);
+    console.info(`[import-review] ${JSON.stringify(fileName(file))} moved ${to === "there" ? "to" : "back to"} ${JSON.stringify(to === "there" ? flag.there.albumKey : flag.home.albumKey)}`);
     setPlaces((previous) => ({ ...previous, [file]: flag[to] }));
     setLost((previous) => new Set([...previous].filter((one) => one !== file)));
   };
@@ -805,7 +805,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
     const loose = [...paired].flatMap(([file, track]) => (track ? [] : [file]));
     const merged = albums[albumKey] !== undefined && Object.values(places).some((place) => place.albumKey === albumKey);
     console.info(
-      `[import-review] ${card.key} moved to ${albumKey}${merged ? " (already in this import: merged)" : ""}: ${onTracks.length} song(s) on its tracks, ${loose.length} with no track`,
+      `[import-review] ${JSON.stringify(card.key)} moved to ${JSON.stringify(albumKey)}${merged ? " (already in this import: merged)" : ""}: ${onTracks.length} song(s) on its tracks, ${loose.length} with no track`,
     );
     setTyped((previous) => Object.fromEntries(Object.entries(previous).filter(([file]) => !onTracks.some((placed) => placed.file === file))));
     setAlbums((previous) => ({ ...previous, [albumKey]: previous[albumKey] ?? target }));
@@ -823,7 +823,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
   const clearMatch = (card: Card) => {
     const files = card.files.map((entry) => entry.file);
     const next = checkAfter(card);
-    console.info(`[import-review] match ${card.key} cleared: ${files.length} song(s) back as is; next check ${next?.key ?? "none"}`);
+    console.info(`[import-review] match ${JSON.stringify(card.key)} cleared: ${files.length} song(s) back as is; next check ${next ? JSON.stringify(next.key) : "none"}`);
     setPlaces((previous) => Object.fromEntries(Object.entries(previous).filter(([file]) => !files.includes(file))));
     setLost((previous) => new Set([...previous, ...files]));
     if (next) select(next);
@@ -832,7 +832,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
   const confirmMatch = (card: Card) => {
     if (card.kind !== "library") return;
     const next = checkAfter(card);
-    console.info(`[import-review] match ${card.key} confirmed by the user; next check ${next?.key ?? "none"}`);
+    console.info(`[import-review] match ${JSON.stringify(card.key)} confirmed by the user; next check ${next ? JSON.stringify(next.key) : "none"}`);
     setConfirmed((previous) => new Set(previous).add(parrotAlbumKey(card.found.album)));
     if (next) select(next);
   };
@@ -840,7 +840,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
   const walkChecks = () => {
     const next = current && pending.some((one) => one.key === current.key) ? (checkAfter(current) ?? current) : pending[0];
     if (!next) return;
-    console.info(`[import-review] walk: ${pending.length} check(s) left, showing ${next.key}`);
+    console.info(`[import-review] walk: ${pending.length} check(s) left, showing ${JSON.stringify(next.key)}`);
     select(next);
   };
   /** Moves a file album's song to `to` (an index between its songs); the numbers follow the order. */
@@ -943,7 +943,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
     const shown = coverOf(card);
     const pictures = picturesOf[card.key];
     const choose = (picture: ParrotImportPicture | null) => {
-      console.info(`[import-review] ${card.key} cover: ${picture ? `${picture.id} (${picture.width} × ${picture.height})` : "its own"}`);
+      console.info(`[import-review] ${JSON.stringify(card.key)} cover: ${picture ? `${picture.id} (${picture.width} × ${picture.height})` : "its own"}`);
       setCovers((previous) => ({ ...previous, [card.key]: { picture, crop: null } }));
       setCoverMenu(false);
     };
@@ -1331,7 +1331,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
                 suggest={suggest}
                 onChange={(value) => typeAlbum(card, "artist", value)}
                 onPick={(artist, album) => {
-                  console.info(`[import-review] ${card.key} artist picked from the suggestions`);
+                  console.info(`[import-review] ${JSON.stringify(card.key)} artist picked from the suggestions`);
                   setAlbumTyped((previous) => ({ ...previous, [card.key]: { ...previous[card.key], artist, ...(album ? { album } : {}) } }));
                 }}
               />
@@ -1569,7 +1569,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
           crop={framingCover.crop}
           onCancel={() => setFraming(null)}
           onUse={(crop) => {
-            console.info(`[import-review] ${framingCard.key} cover framed: ${crop ? `${crop.left.toFixed(3)},${crop.top.toFixed(3)} × ${crop.size.toFixed(3)}` : "centre"}`);
+            console.info(`[import-review] ${JSON.stringify(framingCard.key)} cover framed: ${crop ? `${crop.left.toFixed(3)},${crop.top.toFixed(3)} × ${crop.size.toFixed(3)}` : "centre"}`);
             setCovers((previous) => ({ ...previous, [framingCard.key]: { picture: previous[framingCard.key]?.picture ?? null, crop } }));
             setFraming(null);
           }}
@@ -1680,7 +1680,7 @@ function AlbumSearch({
                 meta={t(`import.match.incomplete.${pluralForm(language, total)}`, { have, total })}
                 selectLabel={t("import.match.moveHere")}
                 onSelect={() => {
-                  console.info(`[import-review] move to ${key}, already in this import (${have} of ${total} tracks)`);
+                  console.info(`[import-review] move to ${JSON.stringify(key)}, already in this import (${have} of ${total} tracks)`);
                   choose({ album: found.album, cover: found.cover });
                 }}
                 data-testid="import-match-here-result"
