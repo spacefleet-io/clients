@@ -22,13 +22,12 @@ import { translator } from "../src/renderer/src/i18n";
 
 const SUITE = "[PARROT-DESKTOP-SHELL-001]";
 const state: ParrotState = {
-  setup: { step: "errorReports", done: true, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "errorReports", done: true, language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: true,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 const track = (id: string, title: string, albumId: string, albumTitle: string, number: number, artistId = "art-1", artistName = "Test Band") => ({
@@ -92,7 +91,7 @@ describe("Parrot desktop shell", () => {
         ...streamBridgeStub(),
         ...exportBridgeStub(),
         getLibrary: vi.fn(async () => ({ ok: true, library })),
-        saveLastSession: vi.fn(async () => ({ ok: true, library })),
+        saveHome: vi.fn(async () => ({ ok: true, library })),
         sendFeedback: vi.fn(async () => ({ ok: true })),
         getImportStatus: vi.fn(async () => ({ running: false, phase: "idle", done: 0, total: 0, imported: 0, skipped: 0, failed: 0 })),
         getImportScan: vi.fn(async () => null),
@@ -200,7 +199,7 @@ describe("Parrot desktop shell", () => {
     console.info(SUITE, "resumed", q("player-title")[0]?.textContent, "at", audio.currentTime);
     expect(q("player-title")[0]?.textContent).toContain("Lantern");
     expect(audio.currentTime).toBe(78);
-    // The play is written back to this computer's history, nowhere else.
+    // The play is written to this computer's history; the next save carries it to the library (PAR-HOME-02).
     expect(JSON.parse(localStorage.getItem("parrot.history.u1")!).albums[0].trackId).toBe("t2");
   });
 
@@ -246,7 +245,7 @@ describe("Parrot desktop shell", () => {
       JSON.stringify({ version: 1, songs: ["t1", "t2"], queued: [0, 1], position: 0, shuffle: false, repeat: "off", positionMs: 5_000, savedAt: 1_000 })
     );
     const phone = { version: 1, songs: ["t2", "t3"], queued: [0, 1], position: 1, shuffle: true, repeat: "one", positionMs: 78_000, savedAt: 9_000 };
-    window.parrot.getLibrary = vi.fn(async () => ({ ok: true, library: { ...library, lastSession: phone } })) as never;
+    window.parrot.getLibrary = vi.fn(async () => ({ ok: true, library: { ...library, lastSession: phone, listeningHistory: null } })) as never;
     await mount();
     console.info(SUITE, "synced card", q("home-jump-title")[0]?.textContent, q("home-resume")[0]?.textContent);
     expect(q("home-jump-title")[0]?.textContent).toBe("Gale");
@@ -259,7 +258,7 @@ describe("Parrot desktop shell", () => {
     expect(audio.currentTime).toBe(78);
     expect(q("player-repeat")[0]?.getAttribute("data-repeat")).toBe("one");
     // This computer's own older session is not published over the phone's.
-    expect(window.parrot.saveLastSession).not.toHaveBeenCalled();
+    expect(window.parrot.saveHome).not.toHaveBeenCalled();
   });
 
   // @bugfix @regression-proof
@@ -281,14 +280,16 @@ describe("Parrot desktop shell", () => {
       setTimeout(resolve, 3_100);
       await promise;
     });
-    const save = vi.mocked(window.parrot.saveLastSession);
-    console.info(SUITE, "published", save.mock.calls.map(([saved]) => saved));
+    const save = vi.mocked(window.parrot.saveHome);
+    console.info(SUITE, "published", save.mock.calls.map(([home]) => home));
     expect(save).toHaveBeenCalled();
-    const published = save.mock.calls.at(-1)![0];
+    const published = save.mock.calls.at(-1)![0].session!;
     expect(published.songs).toEqual(["t1", "t3", "t2"]);
     expect(published.position).toBe(1);
     expect(published.repeat).toBe("all");
     expect(published.positionMs).toBe(42_000);
+    // The song played goes with it, so the other devices' Recently played shows it too.
+    expect(save.mock.calls.at(-1)![0].history?.albums[0]?.albumId).toBe("alb-2");
   }, 10_000);
 
   // @req PAR-HOME-02
@@ -304,9 +305,54 @@ describe("Parrot desktop shell", () => {
     } finally {
       delete (document as { visibilityState?: string }).visibilityState;
     }
-    const save = vi.mocked(window.parrot.saveLastSession);
+    const save = vi.mocked(window.parrot.saveHome);
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0]![0]).toMatchObject({ songs: ["t1"], positionMs: 12_000, savedAt: 5 });
+    // Nothing was played here: the session goes alone.
+    expect(save.mock.calls[0]![0]).toMatchObject({ session: { songs: ["t1"], positionMs: 12_000, savedAt: 5 }, history: null });
+  });
+
+  // @bugfix @regression-proof
+  // @req PAR-HOME-01
+  // @req PAR-HOME-02
+  // Chris 2026-12-08: "that's what I recently played on this specific computer where I've just installed Parrot, but the
+  // content of the sections should be account wide, not client specific."
+  it("Home shows what every device played: another device's plays lead Recently played, the artists and Jump back in", async () => {
+    localStorage.setItem(
+      "parrot.history.u1",
+      JSON.stringify({ version: 1, albums: [{ albumId: "alb-1", trackId: "t2", positionMs: 78_000, playedAt: 1_000 }], artistPlays: { "art-1": 1 } })
+    );
+    const phone = { version: 1, albums: [{ albumId: "alb-2", trackId: "t3", positionMs: 30_000, playedAt: 9_000 }], artistPlays: { "art-2": 5 } };
+    window.parrot.getLibrary = vi.fn(async () => ({ ok: true, library: { ...library, lastSession: null, listeningHistory: phone } })) as never;
+    await mount();
+    const recent = [...q("home-recent")[0]!.querySelectorAll('[data-testid="home-album"]')].map((el) => el.textContent);
+    console.info(SUITE, "account-wide home", { jump: q("home-jump-title")[0]?.textContent, recent, artists: q("home-artist").map((el) => el.textContent) });
+    expect(q("home-recent")[0]?.textContent).toContain("Recently played");
+    expect(recent).toHaveLength(2);
+    expect(recent[0]).toContain("Second Wind");
+    expect(recent[1]).toContain("First Light");
+    expect(q("home-jump-title")[0]?.textContent).toBe("Gale");
+    expect(q("home-resume")[0]?.textContent).toBe("Resume 0:30");
+    expect(q("home-artist").map((el) => el.textContent)).toEqual(["Other Act", "Test Band"]);
+  });
+
+  // @bugfix @regression-proof
+  // @req PAR-HOME-02
+  it("hiding the window publishes this computer's plays, so the other devices' Recently played shows them", async () => {
+    localStorage.setItem(
+      "parrot.history.u1",
+      JSON.stringify({ version: 1, albums: [{ albumId: "alb-1", trackId: "t2", positionMs: 78_000, playedAt: 1_000 }], artistPlays: { "art-1": 1 } })
+    );
+    await mount();
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    try {
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    } finally {
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+    const save = vi.mocked(window.parrot.saveHome);
+    console.info(SUITE, "history published", save.mock.calls.map(([home]) => home));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]![0].history?.albums.map((album) => album.albumId)).toEqual(["alb-1"]);
   });
 
   // @req PAR-HOME-01

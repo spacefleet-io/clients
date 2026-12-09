@@ -14,6 +14,7 @@ import { CastTokenIssuer } from "../../lib/cast/castToken";
 import { castTiming } from "../../lib/cast/castTiming";
 import { activeCastTracks, castTrackChoices, pickCastTrack, type CastActiveTracks, type CastTrackChoices } from "../../lib/cast/castTracks";
 import { airPlayMuteLevel, followsDeviceVolume } from "../../lib/cast/castVolume";
+import { getAppSettings } from "../../lib/appSettings";
 import { planStartTracks, rememberAudioPick, rememberSubtitlePick, type TrackPrefsSaver } from "../../lib/playback/trackPrefs";
 import { armStartOver, commitProgressSave, createProgressGate, planProgressSave } from "../../lib/playback/progressSave";
 import { selectMarkersForPlayback } from "../../lib/playback/nextEpisode";
@@ -331,7 +332,12 @@ export const useCastPlayback = (mediaId: string, episodeId: string | null, targe
       }
 
       const profile = target.kind === "airplay" ? airPlayProfile() : castProfileForModel(target.modelName);
-      const startTracks = planStartTracks(trackPrefs, source.metadata.audioTracks, source.metadata.subtitleTracks);
+      // PLAY-TRACK-01: the cast starts in the same audio as the phone would: the Settings language, else under "Original"
+      // the title's original language, when the file has it.
+      const startTracks = planStartTracks(trackPrefs, source.metadata.audioTracks, source.metadata.subtitleTracks, {
+        audioLanguage: getAppSettings().defaultAudioLanguage ?? null,
+        originalLanguage: details.originalLanguage ?? null,
+      });
       // The receiver's launch (about 4 s on a Google TV) is the longest step of a cast start: it starts as soon as the title
       // is known to be castable, while the server starts and the subtitle is converted, not after (UX-TV-03 cast-start
       // latency). A refusal or a failed server never reaches it.

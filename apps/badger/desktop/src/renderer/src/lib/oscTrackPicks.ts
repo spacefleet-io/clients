@@ -28,6 +28,7 @@ import {
 import { formatPlayerTrackLabel } from "@/lib/playerTrackLabel";
 import type { SubtitleOption } from "@/lib/playbackTypes";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
+import { isRemovableSubtitleSource } from "@space/shared/subtitleFetch";
 
 export type OscTrackProperty = "aid" | "sid";
 export type OscTrackPick = { property: OscTrackProperty; value: LoadfileTrackSelection };
@@ -177,7 +178,10 @@ export const trackPrefsPatchForPick = (params: {
   if (pick.property === "aid") return track?.lang ? { audioLanguage: track.lang } : null;
   const option = subtitleOptionId && subtitleOptionId !== "off" ? subtitleOptions.find((entry) => entry.id === subtitleOptionId) : undefined;
   if (option) {
-    return { subtitle: { language: option.language, ...(option.format ? { format: option.format } : {}) } };
+    // A subtitle the user fetched or added is remembered as theirs, so it wins over the file's own track of that
+    // language at the next play (PLAY-SUBGET-19).
+    const userAdded = isRemovableSubtitleSource(option.source);
+    return { subtitle: { language: option.language, ...(option.format ? { format: option.format } : {}), ...(userAdded ? { userAdded: true } : {}) } };
   }
   return track?.lang ? { subtitle: { language: track.lang } } : null;
 };

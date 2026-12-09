@@ -127,3 +127,78 @@ describe("desktop browsing shows the user's own artwork copy (META-ART-01/02)", 
     expect(offenders).toEqual([]);
   });
 });
+
+describe("[@bugfix][@regression-proof] a cover whose read failed on a flaky network comes back (UX-WAIT-05)", () => {
+  // Chris 2026-12-08, on a train: Baron Noir, The Odyssey and Les Choristes kept their fallback for good while the
+  // other covers loaded. Pre-fix one failed read set the tile to `none` and nothing ever read it again.
+  const settle = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  const look = () => container.querySelector("[data-artwork]")?.getAttribute("data-artwork") ?? null;
+  const src = () => container.querySelector("img")?.getAttribute("src") ?? null;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("@req UX-WAIT-05 shows the fallback after a failed read, then the cover once a later read gets through", async () => {
+    fakes.getDecryptedAssetUrl.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await act(async () => {
+      root.render(<MediaImage path={REF} alt="art" />);
+    });
+    await settle(50);
+    log("phase: first read failed", { look: look(), src: src(), reads: fakes.getDecryptedAssetUrl.mock.calls.length });
+    expect(look()).toBe("failed");
+    expect(fakes.getDecryptedAssetUrl).toHaveBeenCalledTimes(1);
+
+    await settle(2_100);
+    log("phase: retried", { look: look(), src: src(), reads: fakes.getDecryptedAssetUrl.mock.calls.length });
+    expect(fakes.getDecryptedAssetUrl).toHaveBeenCalledTimes(2);
+    expect(src()).toBe("blob:vault-copy");
+  });
+
+  it("@req UX-WAIT-05 reads again as soon as the device is back online, while it waits a minute between reads", async () => {
+    fakes.getDecryptedAssetUrl.mockRejectedValue(new Error("Failed to fetch"));
+    await act(async () => {
+      root.render(<MediaImage path={REF} alt="art" />);
+    });
+    await settle(10 * 60_000);
+    const readsOffline = fakes.getDecryptedAssetUrl.mock.calls.length;
+    log("phase: still offline", { look: look(), reads: readsOffline });
+    expect(look()).toBe("failed");
+    expect(readsOffline, "the reads go on once a minute, with no fixed count").toBeGreaterThan(8);
+
+    fakes.getDecryptedAssetUrl.mockResolvedValue("blob:vault-copy");
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await settle(50);
+    log("phase: online", { look: look(), src: src(), reads: fakes.getDecryptedAssetUrl.mock.calls.length });
+    expect(fakes.getDecryptedAssetUrl.mock.calls.length).toBe(readsOffline + 1);
+    expect(src()).toBe("blob:vault-copy");
+    fakes.getDecryptedAssetUrl.mockReset();
+    fakes.getDecryptedAssetUrl.mockImplementation(async () => "blob:vault-copy");
+  });
+
+  it("@req UX-WAIT-05 a download cut mid-stream (reported as a missing object) that the healer leaves alone is read again", async () => {
+    // Hand check 2026-12-08: the gateway reports any stream error as `download_source_missing`. The healer found
+    // the object still there (`artworkHeal.not_missing`), so nothing was healed; pre-fix the tile kept its fallback.
+    fakes.getDecryptedAssetUrl.mockRejectedValueOnce(new Error("download_source_missing"));
+    await act(async () => {
+      root.render(<MediaImage path={REF} alt="art" />);
+    });
+    await settle(50);
+    log("phase: stream cut", { look: look(), reads: fakes.getDecryptedAssetUrl.mock.calls.length });
+    expect(look()).toBe("failed");
+
+    await settle(2_100);
+    log("phase: retried", { look: look(), src: src(), reads: fakes.getDecryptedAssetUrl.mock.calls.length });
+    expect(fakes.getDecryptedAssetUrl).toHaveBeenCalledTimes(2);
+    expect(src()).toBe("blob:vault-copy");
+  });
+});

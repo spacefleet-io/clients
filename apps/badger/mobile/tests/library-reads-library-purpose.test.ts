@@ -24,6 +24,8 @@ vi.mock("react-native-fs", () => ({
     exists: async () => false,
     mkdir: async () => undefined,
     writeFile: async () => undefined,
+    moveFile: async () => undefined,
+    readDir: async () => [],
   },
 }));
 vi.mock("react-native-quick-crypto", () => ({

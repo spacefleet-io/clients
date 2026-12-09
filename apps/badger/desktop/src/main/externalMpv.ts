@@ -1069,4 +1069,6 @@ export const registerExternalMpv = (
   ipc.handle("sf-mpv-warm", async () => {
     await execWarmup.warm(resolveMpvBinary());
   });
+  // REL-LOG-06: the mpv version of the report facts comes from this one first exec, started early off the play path.
+  return { warmMpvExec: () => execWarmup.warm(resolveMpvBinary()) };
 };

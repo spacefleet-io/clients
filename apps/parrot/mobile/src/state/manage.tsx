@@ -60,6 +60,7 @@ import { ParrotArt } from "../screens/art";
 import { colors, spacing } from "../theme";
 import { useEditLookups, type EditLookups } from "./editLookups";
 import { useSession } from "./session";
+import { reportShownError } from "@space/error-report/caught";
 
 /** A song or an album the form edits; `coverKey` shows an album's current cover beside the picker. */
 export type EditableItem = { kind: "track" | "album"; id: string; title: string; coverKey?: string | null };
@@ -199,6 +200,7 @@ export const ManageProvider = ({ children }: { children: React.ReactNode }) => {
       await changeLibrary("edit", () => editDetails(target.kind === "track" && more ? { ...target, more } : target, item.kind === "album" ? cover : null));
       setEditing(null);
     } catch (error) {
+      reportShownError(error, "save");
       setEditError(t("shell.manage.saveFailed", { reason: errorText(error) }));
     } finally {
       setBusy(false);
@@ -215,6 +217,7 @@ export const ManageProvider = ({ children }: { children: React.ReactNode }) => {
       await changeLibrary("edit", () => editDetails({ kind: "artist", id: editingArtist.id, edit }, picture && picture !== "automatic" ? picture : null));
       setEditingArtist(null);
     } catch (error) {
+      reportShownError(error, "save");
       setEditError(t("shell.manage.saveFailed", { reason: errorText(error) }));
     } finally {
       setBusy(false);

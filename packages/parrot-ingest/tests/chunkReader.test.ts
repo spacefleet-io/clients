@@ -218,7 +218,7 @@ describe("parrot chunk loader", () => {
       clientType: "parrot-desktop",
       openSession: store.openSession,
     });
-    await expect(load(wrongSize)).rejects.toThrow(`chunk ${wrongSize.objectKey} decrypted to 1000 bytes, expected 999`);
+    await expect(load(wrongSize)).rejects.toThrow(`chunk ${JSON.stringify(wrongSize.objectKey)} decrypted to 1000 bytes, expected 999`);
     const wrongKey = createParrotChunkLoader({
       token: () => "t",
       profileId: async () => PROFILE_ID,

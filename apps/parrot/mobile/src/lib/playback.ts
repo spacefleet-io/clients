@@ -11,6 +11,7 @@
 // the gapless player readies the right one. Once the player has asked for a song, its copy never changes. Kept songs
 // always play their kept original.
 import { listProfiles } from "@space/shared/api";
+import { reportShownError, withStep } from "@space/error-report/caught";
 import { mainProfileId } from "@space/shared/profiles";
 import { MediaProxy, resolveGatewayCandidates } from "@space/mobile-media-proxy";
 import { AudioPlayback, type AudioPlaybackState, type AudioQueueInsert, type AudioQueueItem } from "@space/mobile-audio-playback";
@@ -143,13 +144,16 @@ const ensureProxy = async (token: string, libraryKey: string): Promise<"online" 
   const online = await reachAccount(token);
   if ("error" in online) {
     console.log("parrot.playback.offline", JSON.stringify({ message: online.error }));
-    await MediaProxy.start({ libraryKeyBase64: libraryKey, config: { clientKind: "offline" } });
+    await withStep("proxy_start", MediaProxy.start({ libraryKeyBase64: libraryKey, config: { clientKind: "offline" } }));
     return "offline";
   }
-  await MediaProxy.start({
-    libraryKeyBase64: libraryKey,
-    config: { clientKind: "storage-tunnel", gatewayBaseUrls: online.gatewayBaseUrls, authToken: token, appId: "parrot", profileId: online.profileId },
-  });
+  await withStep(
+    "proxy_start",
+    MediaProxy.start({
+      libraryKeyBase64: libraryKey,
+      config: { clientKind: "storage-tunnel", gatewayBaseUrls: online.gatewayBaseUrls, authToken: token, appId: "parrot", profileId: online.profileId },
+    }),
+  );
   watchCopies();
   // The same config reuses the running proxy; another one (a new token) rebuilds it on a new port and forgets its
   // files, so every play registers its queue again.
@@ -203,6 +207,9 @@ const recoverFailedSong = (state: AudioPlaybackState) => {
     "parrot.playback.error",
     JSON.stringify({ error: state.error, key: state.key, trackId, positionMs: state.positionMs, retry: skipped ? `skipped:${skipped}` : "once" }),
   );
+  // A song the player stops on for good shows the plain message: report it (REL-LOG-06), with the player's code. The
+  // first error of a song is not reported while its retry is being prepared; the retry failing is.
+  if (skipped) reportShownError(Object.assign(new Error(state.error), { code: state.error }), "player");
   if (!play || skipped) return;
   retriedTracks.add(trackId);
   const positionMs = Math.max(0, state.positionMs ?? 0);
@@ -225,12 +232,13 @@ const recoverFailedSong = (state: AudioPlaybackState) => {
         return console.log("parrot.playback.recover_dropped", JSON.stringify({ trackId, reason: "queue_replaced" }));
       }
       for (const key of previousKeys) openCopies.delete(key);
-      await AudioPlayback.setQueue(items, start, positionMs);
+      await withStep("set_queue", AudioPlayback.setQueue(items, start, positionMs));
       await AudioPlayback.setShuffle(queueShuffled).catch(() => undefined);
       console.log("parrot.playback.recovered", JSON.stringify({ trackId, error: state.error, positionMs, items: items.length }));
     } catch (error) {
       retriedTracks.delete(trackId);
       console.log("parrot.playback.recover_failed", JSON.stringify({ trackId, message: error instanceof Error ? error.message : String(error), retry: "given_back" }));
+      reportShownError(error, "recover");
     } finally {
       if (recovering === seen) recovering = null;
     }
@@ -272,7 +280,7 @@ const queueItems = async (input: {
   for (const [index, track] of input.tracks.entries()) {
     const keptFileId = keptFileIdFor(track.id);
     if (mode === "offline" && !keptFileId) continue;
-    const files = await trackFiles(track.id);
+    const files = await withStep("track_files", trackFiles(track.id));
     const kept = keptFileId ? (files.find((file) => file.id === keptFileId) ?? null) : null;
     const file =
       kept ??
@@ -287,12 +295,12 @@ const queueItems = async (input: {
     if (mode === "online" && !keptFileId) streamed = true;
     // Each queue entry has its own key, so its copy can be settled before it plays without touching the others.
     const key = `${track.id}~${++queueKeyCounter}`;
-    const url = await MediaProxy.registerChunkedFile({ ...(await chunkedFile(file)), id: key });
+    const url = await withStep("register", MediaProxy.registerChunkedFile({ ...(await withStep("chunked_file", chunkedFile(file))), id: key }));
     if (!kept && mode === "online" && !(input.playsNow && index === input.startIndex)) {
       openCopies.set(key, { files, durationMs: track.durationMs, fileId: file.id });
     }
     const coverKey = track.cover?.coverObjectKey ?? null;
-    const artworkUri = coverKey && coverKey === startCover ? await startArtwork : keptCoverUri(coverKey);
+    const artworkUri = coverKey && coverKey === startCover ? await withStep("cover", startArtwork) : keptCoverUri(coverKey);
     // No mime type: the copy behind the key may still change format (FLAC original, Ogg Opus light copy); the player
     // reads it from the file.
     items.push({
@@ -316,7 +324,7 @@ const queueItems = async (input: {
  * so the music stays as it was.
  */
 const ensureStream = async (token: string, streamed: boolean, items: AudioQueueItem[]) => {
-  if ((await acquireStream({ token, streamed })) !== "cancel") {
+  if ((await withStep("stream", acquireStream({ token, streamed }))) !== "cancel") {
     // OPS-BIZ-20: one play for the daily hello's tally (streamed or kept).
     noteHelloPlay();
     return;
@@ -371,7 +379,7 @@ export const playTracks = async (input: {
   if (input.order) {
     console.log("parrot.playback.saved_order", JSON.stringify({ asked: input.order.length, items: items.length, start, kept: Boolean(order), shuffle: shuffled }));
   }
-  const state = await AudioPlayback.setQueue(items, start, input.startPositionMs ?? 0, order);
+  const state = await withStep("set_queue", AudioPlayback.setQueue(items, start, input.startPositionMs ?? 0, order));
   return AudioPlayback.setShuffle(shuffled).catch(() => state);
 };
 
@@ -381,7 +389,7 @@ export const playTracks = async (input: {
  * or holds up next are left out. Resolves to how many songs were added; 0 means they were all there already.
  */
 export const queueTracks = async (input: { token: string; libraryKey: string; albumTitle?: string; tracks: QueueTrack[]; where: AudioQueueInsert }) => {
-  const [now, upNext] = await Promise.all([AudioPlayback.getState(), AudioPlayback.getUpNext()]);
+  const [now, upNext] = await withStep("queue_state", Promise.all([AudioPlayback.getState(), AudioPlayback.getUpNext()]));
   const fresh = notYetQueued([now.mediaId, ...upNext], input.tracks, (track) => track.id);
   console.log("parrot.queue.add", JSON.stringify({ where: input.where, asked: input.tracks.length, added: fresh.length, playing: now.mediaId, upNext: upNext.length }));
   if (fresh.length === 0) return 0;
@@ -394,7 +402,7 @@ export const queueTracks = async (input: { token: string; libraryKey: string; al
   queuedTracks = tracks;
   queueMixed = true;
   lastPlay ??= { token: input.token, libraryKey: input.libraryKey };
-  await AudioPlayback.addItems(items, input.where);
+  await withStep("add_items", AudioPlayback.addItems(items, input.where));
   await AudioPlayback.setGains(gains).catch(() => undefined);
   return fresh.length;
 };

@@ -37,6 +37,7 @@ import {
 } from "@space/mobile-media-proxy/downloads";
 import { translate } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
+import { followReportJob } from "@space/mobile-shell/report-job";
 import { fileForDownload, readKeepLibrary, setLibraryCopyKept } from "./library";
 import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { parrotOfflineTrackIds, type OfflineManageRow } from "@space/shared/offlineManage";
@@ -246,6 +247,9 @@ export const keepChoices = async (kind: KeptKind, id: string): Promise<KeepCopyC
 export const keptFileIdFor = (trackId: string): string | null => instance?.keptFileId(trackId) ?? null;
 
 export const getKeptStatus = (): KeptStatus => current;
+
+// An opted-in error report says songs were being kept on the phone (REL-LOG-06).
+followReportJob(() => (current.downloading ? "download" : undefined));
 
 export const subscribeKept = (listener: () => void): (() => void) => {
   listeners.add(listener);

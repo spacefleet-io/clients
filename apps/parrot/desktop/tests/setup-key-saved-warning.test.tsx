@@ -66,13 +66,12 @@ import Setup from "../src/renderer/src/Setup";
 import { translator } from "../src/renderer/src/i18n";
 
 const state: ParrotState = {
-  setup: { step: "libraryKey", done: false, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "libraryKey", done: false, language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "https://api.example.test",
   isDevBuild: false,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 
@@ -165,7 +164,7 @@ describe("@req ACCT-DEV-04 Parrot desktop new key: I've written it down, then th
     dump("confirmed");
     expect(setLibraryKey).toHaveBeenCalledWith(created.keyBase64);
     expect(saveSetup).toHaveBeenCalledTimes(1);
-    expect(saveSetup.mock.calls[0]![0].step).toBe("folders");
+    expect(saveSetup.mock.calls[0]![0].step).toBe("startAtLogin");
     expect(q("key-saved-warning")).toBeNull();
   });
 });

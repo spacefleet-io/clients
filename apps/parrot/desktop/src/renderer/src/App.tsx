@@ -9,6 +9,7 @@ import { LoadingMascot } from "./LoadingMascot";
 import { ParrotUpdatePrompt } from "./updates";
 import { UpdateRequiredGate } from "./UpdateRequiredGate";
 import { useNoteScreen } from "./noteScreen";
+import { appScreenShape, useReportScreen } from "./reportScreen";
 
 const screenOf = (state: ParrotState) => {
   const ready = state.setup.done && state.user && state.hasLibraryKey;
@@ -38,7 +39,10 @@ export default function App() {
   }, [state]);
 
   // OPS-BIZ-20: sign-in and setup count here; the library counts its own pages (Library.tsx).
-  useNoteScreen(state && screenOf(state) !== "library" ? screenOf(state) : null);
+  const shown = state ? screenOf(state) : null;
+  useNoteScreen(shown !== "library" ? shown : null);
+  // REL-LOG-06: an error report's screen; the library sets its own pages' (Library.tsx).
+  useReportScreen(state && shown && shown !== "library" ? appScreenShape(shown, state.setup.step) : null);
   if (!state) {
     return (
       <div className="flex h-screen items-center justify-center">

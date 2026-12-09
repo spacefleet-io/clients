@@ -16,6 +16,7 @@ import { mergeTrackPrefs } from "@space/shared/trackPrefs";
 import {
   resolvePlaybackAudioState,
   resolvePlaybackStartTracks,
+  resolvePlaybackSubtitleState,
 } from "../src/renderer/src/lib/mpvPlaybackSelection";
 import { trackPrefsPatchForPick } from "../src/renderer/src/lib/oscTrackPicks";
 
@@ -170,12 +171,37 @@ describe("play start falls back to the profile's default audio language (PLAY-TR
     expect(start).toMatchObject({ audioDefault: "e3-fr", audioSource: "defaults" });
   });
 
-  it("@req PLAY-TRACK-01[badger-desktop] Original (null) or a language the file lacks keeps the file's own default track", () => {
+  it("@req PLAY-TRACK-01[badger-desktop] Original with the original language unknown, or a language the file lacks, keeps the file's own default track", () => {
     const original = resolvePlaybackStartTracks({ audioTracks: ep3Audio, subtitleTracks: [], episodeId: "ep-3", prefs: null, defaults: { audioLanguage: null } });
     const missing = resolvePlaybackStartTracks({ audioTracks: ep3Audio, subtitleTracks: [], episodeId: "ep-3", prefs: null, defaults: { audioLanguage: "de" } });
     console.info(`${T} original=${JSON.stringify(original)} missing(de)=${JSON.stringify(missing)}`);
     expect(original).toMatchObject({ audioDefault: "e3-ja", audioSource: "none" });
     expect(missing).toMatchObject({ audioDefault: "e3-ja", audioSource: "none" });
+  });
+
+  // Nadège's Brooklyn 99 report (2026-12-08): French releases flag the French dub as default next to the English original.
+  const frenchRelease = [
+    audio({ id: "b99-fr", language: "fre", isDefault: true, episodeId: "ep-b99" }),
+    audio({ id: "b99-en", language: "eng", isDefault: false, episodeId: "ep-b99" }),
+  ];
+
+  it("@req PLAY-TRACK-01[badger-desktop] Original starts in the title's original language when the file has it, not the file's default dub", () => {
+    const start = resolvePlaybackStartTracks({ audioTracks: frenchRelease, subtitleTracks: [], episodeId: "ep-b99", prefs: null, defaults: { audioLanguage: null, originalLanguage: "en" } });
+    console.info(`${T} phase=original original=en start=${JSON.stringify(start)}`);
+    expect(start).toMatchObject({ audioDefault: "b99-en", audioSource: "original" });
+  });
+
+  it("@req PLAY-TRACK-01[badger-desktop] Original with the original language absent from the file keeps the file's default", () => {
+    const start = resolvePlaybackStartTracks({ audioTracks: frenchRelease, subtitleTracks: [], episodeId: "ep-b99", prefs: null, defaults: { audioLanguage: null, originalLanguage: "ja" } });
+    console.info(`${T} phase=original-absent original=ja start=${JSON.stringify(start)}`);
+    expect(start).toMatchObject({ audioDefault: "b99-fr", audioSource: "none" });
+  });
+
+  it("@req PLAY-TRACK-04[badger-desktop] the title's remembered audio beats Original", () => {
+    const prefs = mergeTrackPrefs(null, { audioLanguage: "fr" }, NOW);
+    const start = resolvePlaybackStartTracks({ audioTracks: frenchRelease, subtitleTracks: [], episodeId: "ep-b99", prefs, defaults: { audioLanguage: null, originalLanguage: "en" } });
+    console.info(`${T} phase=original-vs-prefs prefs=fr original=en start=${JSON.stringify(start)}`);
+    expect(start).toMatchObject({ audioDefault: "b99-fr", audioSource: "prefs" });
   });
 
   it("@req PLAY-TRACK-04[badger-desktop] the title's remembered audio beats the default language", () => {
@@ -201,6 +227,7 @@ describe("play start falls back to the profile's default audio language (PLAY-TR
     expect(controller).toMatch(/defaultAudioLanguageRef\.current = clientConfig\.defaultAudioLanguage/);
     expect(controller).toMatch(/defaultSubtitleLanguageRef\.current = clientConfig\.defaultSubtitleLanguage/);
     expect(call).toMatch(/audioLanguage: defaultAudioLanguage,/);
+    expect(call, "Original needs the title's original language (PLAY-TRACK-01)").toMatch(/originalLanguage: m\.originalLanguage \?\? null/);
     expect(call).toMatch(/subtitle: defaultSubtitleLanguage \? \{ language: defaultSubtitleLanguage \} : null/);
   });
 });
@@ -225,6 +252,41 @@ describe("an OSC pick becomes a prefs patch (PLAY-TRACK-04)", () => {
       subtitle: { language: "fre", format: "srt" },
     });
     expect(trackPrefsPatchForPick({ pick: { property: "sid", value: 4 }, trackList, subtitleOptions, subtitleOptionId: null })).toEqual({ subtitle: { language: "ger" } });
+  });
+});
+
+// @bugfix fetched-sub-on (Chris 2026-12-08, Nadège's Brooklyn 99 report): a French subtitle fetched through
+// "Get more subtitles…" was remembered as plain "French, srt", so the next play started the file's own French.
+// @regression-proof
+describe("a fetched subtitle picked in the player is remembered as the user's own (PLAY-SUBGET-19)", () => {
+  const T = `${TAG}[fetched]`;
+  const fileFrench = sub({ id: "e1-sub-fr", language: "fre", isDefault: true, episodeId: "ep-1" });
+  const fetchedFrench = sub({ id: "e1-sub-fr-hi", language: "fre", isDefault: false, episodeId: "ep-1", source: "fetched:201", label: "French (hearing impaired)" });
+  const tracks = [sub({ id: "e1-sub-en", language: "eng", isDefault: false, episodeId: "ep-1" }), fileFrench, fetchedFrench];
+  const trackList = [
+    { id: 1, type: "sub", lang: "fre" },
+    { id: 2, type: "sub", lang: "fre" },
+  ];
+
+  it("@req PLAY-SUBGET-19[badger-desktop] @req PLAY-TRACK-04[badger-desktop] the fetched option's pick says userAdded and the replay starts the fetched French", () => {
+    const { options } = resolvePlaybackSubtitleState({ subtitleTracks: tracks, episodeId: "ep-1", selectedSubtitleId: "", subtitlesOffLabel: "Off" });
+    console.info(`${T} options=${JSON.stringify(options.map((option) => ({ id: option.id, source: option.source })))}`);
+    const patch = trackPrefsPatchForPick({ pick: { property: "sid", value: 2 }, trackList, subtitleOptions: options, subtitleOptionId: "e1-sub-fr-hi" });
+    console.info(`${T} patch=${JSON.stringify(patch)}`);
+    expect(patch).toEqual({ subtitle: { language: "fre", format: "srt", userAdded: true } });
+    const prefs = mergeTrackPrefs(null, patch!, NOW);
+    const start = resolvePlaybackStartTracks({ audioTracks: ep1Audio, subtitleTracks: tracks, episodeId: "ep-1", prefs });
+    console.info(`${T} replay start=${JSON.stringify(start)}`);
+    expect(start.subDefault).toBe("e1-sub-fr-hi");
+  });
+
+  it("@req PLAY-TRACK-04[badger-desktop] picking the file's French back starts the file's French again", () => {
+    const { options } = resolvePlaybackSubtitleState({ subtitleTracks: tracks, episodeId: "ep-1", selectedSubtitleId: "", subtitlesOffLabel: "Off" });
+    const patch = trackPrefsPatchForPick({ pick: { property: "sid", value: 1 }, trackList, subtitleOptions: options, subtitleOptionId: "e1-sub-fr" });
+    console.info(`${T} file pick patch=${JSON.stringify(patch)}`);
+    expect(patch).toEqual({ subtitle: { language: "fre", format: "srt" } });
+    const prefs = mergeTrackPrefs(mergeTrackPrefs(null, { subtitle: { language: "fre", format: "srt", userAdded: true } }, NOW), patch!, NOW);
+    expect(resolvePlaybackStartTracks({ audioTracks: ep1Audio, subtitleTracks: tracks, episodeId: "ep-1", prefs }).subDefault).toBe("e1-sub-fr");
   });
 });
 

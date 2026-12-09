@@ -96,6 +96,10 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState(false);
   const lastSaved = useRef(0);
+  // Bumped whenever the engine used up the song set to follow (it joined it, or a load took it over as the song to
+  // play). The same entry following itself (repeat one, or repeat all on a one-song queue) leaves the queue as it was,
+  // so this is what sets the next loop up again (PAR-PLAY-16).
+  const [rearm, setRearm] = useState(0);
   const entry = currentEntry(queue);
   const track = entry?.track;
   // The player's own level, remembered on this computer (PAR-PLAY-05). It scales the output only, on top of each
@@ -134,8 +138,10 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
         onAdvance: (key) => {
           // The next song already sounds, joined to the last one: the queue follows it.
           lastSaved.current = 0;
+          setRearm((count) => count + 1);
           const following = advance(latest.current.queue, "ended");
           if (following && following !== latest.current.queue && currentEntry(following)?.key === key) latest.current.onQueue(following);
+          else console.info(`[player] joined ${JSON.stringify({ key, sameEntry: following === latest.current.queue })}`);
         },
         onEnd: () => next("ended"),
         onError: () => {
@@ -199,7 +205,11 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
       retry: () => {
         const retried = engine.retry();
         console.info(`[player] network back ${JSON.stringify({ key: engine.currentKey, retried })}`);
-        if (retried) setError(false);
+        if (retried) {
+          setError(false);
+          // The reload may take over the song set to follow: it is set again.
+          setRearm((count) => count + 1);
+        }
         return retried;
       },
       log: (line) => console.info(line),
@@ -225,7 +235,11 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
   );
   const play = async () => {
     if (!holdsStream.current && track && !(await askStream(track))) return;
+    // A song that could not be played loads again on Play (PAR-PLAY-16): its error goes until it fails again, and the
+    // song set to follow (which that load may take over) is set again.
+    setError(false);
     engine.play();
+    setRearm((count) => count + 1);
   };
 
   // PAR-PLAY-03 item 2: songs play as recorded unless "Even out volume" is on. On, each song is brought to the level
@@ -303,13 +317,15 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
       if (cancelled) return;
       const from = startAt && startAt.key === entry.key ? startAt.ms : 0;
       engine.load({ key: entry.key, url, durationMs: song.durationMs, gainDb: gainFor(song) }, from);
+      setRearm((count) => count + 1);
     })();
     return () => {
       cancelled = true;
     };
   }, [entry?.key, track?.id]);
 
-  // The song after this one (repeat one: this one again) is decoded ahead so it joins with no gap.
+  // The song after this one (repeat one, or repeat all on a one-song queue: this one again) is decoded ahead so it joins
+  // with no gap, and again after each join.
   const following = advance(queue, "ended");
   const nextEntry = following ? currentEntry(following) : null;
   const nextFileId = nextEntry?.track.fileId ?? null;
@@ -326,11 +342,12 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
     return () => {
       cancelled = true;
     };
-  }, [nextEntry?.key, nextFileId, entry?.key, nextGain]);
+  }, [nextEntry?.key, nextFileId, entry?.key, nextGain, rearm]);
 
   const next = (reason: "ended" | "skip") => {
     const { queue: now, onQueue: setQueue } = latest.current;
     const after = advance(now, reason);
+    console.info(`[player] next ${JSON.stringify({ reason, repeat: now.repeat, songs: now.entries.length, position: now.position, outcome: !after ? "stop" : after === now ? "again" : "move" })}`);
     if (!after) {
       engine.pause();
       // The queue is over: the place goes back; playing again asks again.
@@ -338,9 +355,17 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
       return;
     }
     if (after === now) {
-      // Repeat one: the same entry again, from the start.
-      engine.seek(0);
-      engine.play();
+      // The same entry again (repeat one, or repeat all on a one-song queue, PAR-PLAY-16): from the start. A song
+      // that could not be played loads again; the song to follow is set again after it. Next after the queue ended or
+      // was taken over asks for the place first, like Play (ACCT-STREAM-01..04).
+      void (async () => {
+        const song = latest.current.track;
+        if (!holdsStream.current && song && !(await askStream(song))) return;
+        setError(false);
+        engine.seek(0);
+        engine.play();
+        setRearm((count) => count + 1);
+      })();
       return;
     }
     setQueue(after);
