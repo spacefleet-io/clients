@@ -13,6 +13,8 @@ import { usePlayerSession } from "./player/usePlayerSession";
 import { useLocalizedPlayback } from "../lib/useLocalizedShowDetails";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { episodeSwitchStartAt } from "@space/shared/playbackResume";
+import { EARLY_END_MESSAGE, EarlyEndOnce, cacheAheadBucket } from "@space/shared/playbackEarlyEnd";
+import { scopeLogger } from "@space/mobile-shell/logger";
 import { useTvScale } from "@space/mobile-shell/tv/tvScale";
 import { TvPlayerRemote } from "../tv/components/TvPlayerRemote";
 import { PlayerCastPicker } from "../components/PlayerCastPicker";
@@ -44,6 +46,7 @@ import {
 import { formatEpisodeLabel } from "../lib/playback/nextEpisode";
 import { localPlaybackMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
+import { streamUserPause } from "../lib/playback/streamSlot";
 import { useMediaImage } from "../lib/useMediaImage";
 import { formatNowPlaying } from "@space/shared/nowPlaying";
 import {
@@ -104,17 +107,21 @@ import { playbackBufferCap } from "../lib/playback/trafficBuffer";
 
 const SAVE_INTERVAL_MS = 5_000;
 const NEXT_EPISODE_COUNTDOWN_S = 5;
+/** The app logger: its warning lines reach the error-report trail and, with reports on, Bugsink (REL-LOG-06). */
+const playbackLog = scopeLogger("playback");
 /** The controls wear the Badger shell's accent on phone and TV, so the player matches the rest of the app (PLAY-LOOK-01). */
 const CONTROLS_THEME = { accent: theme.colors.accent };
 
 /**
  * The profile's "Default audio language" and "Subtitle language" (ACCT-SQUAD-03), read at play start only, with when
- * the subtitle language was last changed (PLAY-TRACK-11).
+ * the subtitle language was last changed (PLAY-TRACK-11), and the title's original language "Original" stands for
+ * (PLAY-TRACK-01; the show's for an episode).
  */
-const startTrackDefaults = (): StartTrackDefaults => {
+const startTrackDefaults = (originalLanguage: string | null | undefined): StartTrackDefaults => {
   const settings = getAppSettings();
   return {
     audioLanguage: settings.defaultAudioLanguage ?? null,
+    originalLanguage: originalLanguage ?? null,
     subtitleLanguage: settings.defaultSubtitleLanguage ?? null,
     subtitleSetAt: settings.defaultSubtitleLanguageSetAt ?? null,
   };
@@ -170,6 +177,16 @@ const PlayerScreenInner = ({
   const session = useLocalizedPlayback(usePlayerSession(mediaId, episodeId));
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  // ACCT-STREAM-08: the user's own pause gives the stream place back at once; play (the button, the remote, the OS
+  // media controls, "Play on TV", and every resume after a sheet the app paused for) asks for it again first, Cancel
+  // at the limit stays paused. A download played from disk never asks. Pauses the app makes itself stay raw mpv calls.
+  const pauseControl = useMemo(
+    () => streamUserPause("player", (paused) => MpvControl.setPaused(paused), () => !sessionRef.current.offline),
+    [],
+  );
+  const resumePlayback = useCallback(() => {
+    void pauseControl.play().catch((error: unknown) => console.warn("stream_slot.player.resume_failed", JSON.stringify({ error: String(error) })));
+  }, [pauseControl]);
   const { t } = useTranslation();
   /** TV: the controls' size multiplier (UX-TV-13; 2 on an Apple TV's 1920x1080 points). Phones keep their own sizes. */
   const windowTvScale = useTvScale();
@@ -397,10 +414,10 @@ const PlayerScreenInner = ({
             session.trackPrefs,
             session.metadata.audioTracks,
             session.metadata.subtitleTracks,
-            startTrackDefaults(),
+            startTrackDefaults(session.details?.originalLanguage),
           )
         : null,
-    [session.metadata, session.trackPrefs],
+    [session.metadata, session.trackPrefs, session.details?.originalLanguage],
   );
   const [appliedStartTracks, setAppliedStartTracks] = useState<StartTrackPlan | null>(null);
   const shownStartTracks = appliedStartTracks ?? startTracks;
@@ -411,7 +428,7 @@ const PlayerScreenInner = ({
     startTracksApplied.current = true;
     const directRender = directRenderOf(snapshot) === true;
     const plan = directRender
-      ? planStartTracks(session.trackPrefs, metadata.audioTracks, metadata.subtitleTracks, startTrackDefaults(), true)
+      ? planStartTracks(session.trackPrefs, metadata.audioTracks, metadata.subtitleTracks, startTrackDefaults(session.details?.originalLanguage), true)
       : startTracks;
     setAppliedStartTracks(plan);
     void applyStartTracks({
@@ -521,6 +538,8 @@ const PlayerScreenInner = ({
   const wasPlaying = useRef(false);
   /** The position of the last frame shown; null until one was. */
   const lastPlayedSeconds = useRef<number | null>(null);
+  /** The position of the last frame shown before mpv reported its end (keep-open mpv may jump time-pos to the end). */
+  const positionBeforeEof = useRef<number | null>(null);
   // Explicit one-shot state, never derived from render (see `lib/playback/progressSave.ts`).
   const progressGate = useRef(createProgressGate());
 
@@ -651,6 +670,8 @@ const PlayerScreenInner = ({
   const onSeekIssued = useCallback(
     (target: number) => {
       seekPending.current = { at: Date.now(), target };
+      // PLAY-END-01: the viewer's seek is where playback is now, so a seek to the end is a normal end, not an early one.
+      positionBeforeEof.current = target;
       switcher.noteSeek(target);
       if (abrRef.current) noteSeek(abrRef.current, Date.now());
     },
@@ -696,6 +717,8 @@ const PlayerScreenInner = ({
   // --- Per-snapshot logic: metrics, failure, skip markers, ABR, HEVC lag, EOF, saving ----------
   const autoSkipRef = useRef(createAutoSkipState());
   const eofHandled = useRef(false);
+  // PLAY-END-01: one "playback ended early" error per playback; the screen is keyed per episode, Retry starts a new one.
+  const earlyEnd = useRef(new EarlyEndOnce());
   const prevPaused = useRef<boolean | null>(null);
 
   /** Set when this player hands over to another episode: the "Play on TV" phone keeps its remote instead of seeing an end. */
@@ -728,8 +751,8 @@ const PlayerScreenInner = ({
   }, [latest, saveProgress]);
   const closeCastPicker = useCallback(() => {
     setCastPickerOpen(false);
-    void MpvControl.setPaused(false).catch(() => undefined);
-  }, []);
+    resumePlayback();
+  }, [resumePlayback]);
 
   // --- "Get more subtitles…" (PLAY-SUBGET-02, -24, phone and TV) ----------------------------------------------------
   // The subtitle menu's row after the tracks, also with no track at all, and the only one that searches online: the
@@ -758,12 +781,12 @@ const PlayerScreenInner = ({
   // the menu; null resumes as it was.
   const switchOnAddedSubtitle = useCallback((added: FetchedSubtitleTrack | null) => {
     if (!added) {
-      void MpvControl.setPaused(false).catch(() => undefined);
+      resumePlayback();
       return;
     }
     setAddedSubtitles((prev) => ({ ...prev, fetched: [...prev.fetched, fetchedSubtitleToPlayerTrack(added)] }));
     setSwitchOnSubtitleId(added.id);
-  }, []);
+  }, [resumePlayback]);
   const closeSubtitleFetch = useCallback(
     (added: FetchedSubtitleTrack | null) => {
       setSubtitleFetchOpen(false);
@@ -783,9 +806,9 @@ const PlayerScreenInner = ({
       .catch((err: unknown) => console.warn("subtitle_fetch.player.switch_on_failed", JSON.stringify({ error: String(err) })))
       .finally(() => {
         console.info("subtitle_fetch.player.resume", JSON.stringify({ idx, id: switchOnSubtitleId }));
-        void MpvControl.setPaused(false).catch(() => undefined);
+        resumePlayback();
       });
-  }, [menuSubtitleTracks, switchOnSubtitleId]);
+  }, [menuSubtitleTracks, switchOnSubtitleId, resumePlayback]);
   const subtitleUnavailableReason = useMemo(() => {
     const copy = subtitleFetchCopy(getCurrentLanguage());
     return !online ? copy.offline : playsFromDownload ? copy.fromDownload : null;
@@ -841,13 +864,13 @@ const PlayerScreenInner = ({
       setVersionTrack(null);
       console.info("subtitle_version.player.close", JSON.stringify({ oldId: old?.id ?? null, newId: replacement?.id ?? null }));
       if (!replacement || !old) {
-        void MpvControl.setPaused(false).catch(() => undefined);
+        resumePlayback();
         return;
       }
       setAddedSubtitles((prev) => replacePlayerSubtitle(prev, old.id, fetchedSubtitleToPlayerTrack(replacement)));
       setSwitchOnSubtitleId(replacement.id);
     },
-    [versionTrack],
+    [versionTrack, resumePlayback],
   );
   const tryAnotherSubtitle = useMemo(() => {
     if (!canSearchSubtitlesById) return null;
@@ -888,8 +911,8 @@ const PlayerScreenInner = ({
   useOsMediaSession(
     osMediaState,
     {
-      play: () => void MpvControl.setPaused(false).catch(() => undefined),
-      pause: () => void MpvControl.setPaused(true).catch(() => undefined),
+      play: resumePlayback,
+      pause: () => void pauseControl.pause().catch((error: unknown) => console.warn("stream_slot.player.pause_failed", JSON.stringify({ error: String(error) }))),
       stop: handleBackPress,
       next: goToNextEpisode,
       previous: goToPreviousEpisode,
@@ -908,7 +931,12 @@ const PlayerScreenInner = ({
     apply: (command) =>
       applyRemoteCommand(command, {
         controls: controlsRef.current,
-        player: MpvControl,
+        // ACCT-STREAM-08: the phone's play / pause are the user's own, through the stream limit.
+        player: {
+          setPaused: (paused: boolean) => (paused ? pauseControl.pause() : pauseControl.play()),
+          seek: (seconds, mode) => MpvControl.seek(seconds, mode),
+          seekRelative: (seconds, mode) => MpvControl.seekRelative(seconds, mode),
+        },
         audioTrackCount: sessionRef.current.metadata?.audioTracks.length ?? 0,
         subtitleTrackCount: sessionRef.current.metadata?.subtitleTracks.length ?? 0,
         close: handleBackPress,
@@ -1028,6 +1056,13 @@ const PlayerScreenInner = ({
       const event = parseSiloTrafficEvent(raw);
       if (event) onSiloEventRef.current(event, true);
     });
+  }, [proxyReady]);
+
+  // PLAY-END-01 (Chris, 2026-12-09: "warnings should be logged and sent too"): a piece the proxy could not get mpv is the
+  // cause of an early end, logged as a warning (a Bugsink report with error reports on, REL-LOG-06): codes and statuses only.
+  useEffect(() => {
+    if (!proxyReady) return;
+    return PlaybackBridge.onObjectFailed((failure) => playbackLog.warn("playback object failed", failure));
   }, [proxyReady]);
 
   // Fallback only: the proxy reports every few seconds while it fetches, so the poll runs when it was silent for a whole interval.
@@ -1198,7 +1233,10 @@ const PlayerScreenInner = ({
     wasPlaying.current = isPlayingNow;
     // Where Retry resumes (PLAY-RESUME-07): the last position a frame was shown at. A load that failed leaves mpv idle
     // at 0:00 with no frame, so the position it reports then is never taken.
-    if (snapshot.voConfigured && !snapshot.idle && snapshot.position > 0) lastPlayedSeconds.current = snapshot.position;
+    if (snapshot.voConfigured && !snapshot.idle && snapshot.position > 0) {
+      lastPlayedSeconds.current = snapshot.position;
+      if (!snapshot.eof) positionBeforeEof.current = snapshot.position;
+    }
 
     // Auto quality: decoder-bound check first, then network ABR (`stepAbr` from @space/playback-abr).
     const ctrl = abrRef.current;
@@ -1284,6 +1322,23 @@ const PlayerScreenInner = ({
     if (snapshot.eof && firstFrameAt.current !== null && !eofHandled.current) {
       eofHandled.current = true;
       console.warn("playback.eof", JSON.stringify({ position: Math.round(snapshot.position), hasNext: current.nextEpisode !== null }));
+      // PLAY-END-01: an end well before the last seconds is mpv giving up (a failed fetch), not the episode ending. With
+      // error reports on, this error line is the report (REL-LOG-06): fixed words and buckets only.
+      const earlyEndFields = earlyEnd.current.report({
+        cause: "eof-before-end",
+        position: positionBeforeEof.current,
+        duration,
+        creditsStart: current.markers.find((marker) => marker.type === "credits")?.startSeconds ?? null,
+        retries: 0,
+      });
+      if (earlyEndFields) {
+        playbackLog.error(EARLY_END_MESSAGE, {
+          ...earlyEndFields,
+          pausedForCache: snapshot.pausedForCache,
+          cacheAhead: cacheAheadBucket(snapshot.cacheDuration),
+          tv: IS_TV,
+        });
+      }
       saveProgress(snapshot, true, true);
       if (current.nextEpisode) {
         setNextCard({ countdown: settings.autoplayNextEpisode ? NEXT_EPISODE_COUNTDOWN_S : null });
@@ -1319,6 +1374,7 @@ const PlayerScreenInner = ({
     loadingSince.current = null;
     if (abrRef.current) noteLoadStarted(abrRef.current, Date.now());
     eofHandled.current = false;
+    earlyEnd.current.reset();
     // Retry resumes where playback stopped (PLAY-RESUME-07), not where this session first started.
     const pos = lastPlayedSeconds.current ?? 0;
     console.warn("playback.retry", JSON.stringify({ lastPlayedSeconds: pos, reported: latest.current?.position ?? null }));
@@ -1391,6 +1447,7 @@ const PlayerScreenInner = ({
           }}
           onDismissPrompt={dismissPrompt}
           onLeave={handleBackPress}
+          userPause={pauseControl}
         />
       ) : null}
       <PlayerControls
@@ -1428,6 +1485,7 @@ const PlayerScreenInner = ({
         onControlsBottomInset={IS_TV ? setControlsInset : undefined}
         uiScale={controlsScale}
         onBackPress={handleBackPress}
+        onTogglePause={pauseControl.toggle}
       />
       {shouldShowSpinner(snapshot) && !failure ? <PlayerSpinner slow={slowLoading} launching={!firstFrameShown} /> : null}
       {tooWeak ? <DeviceTooWeakNotice pinned={tooWeak.pinned} onKeepWatching={keepWatchingTooWeak} /> : null}

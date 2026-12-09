@@ -62,7 +62,7 @@ export const requireDeviceUnlock = async (): Promise<void> => {
     const options = unlockOptions();
     const existing = await Keychain.getGenericPassword(options);
     if (existing) {
-      log.warn("unlocked", { via: "read" });
+      log.info("unlocked", { via: "read" });
       return;
     }
     // First use on this phone (or the OS dropped the item because the lock changed): create the
@@ -71,7 +71,7 @@ export const requireDeviceUnlock = async (): Promise<void> => {
     if (!created) throw new Error("keychain refused to store the unlock marker");
     const verified = await Keychain.getGenericPassword(options);
     if (!verified) throw new Error("unlock marker unreadable after creation");
-    log.warn("unlocked", { via: "create" });
+    log.info("unlocked", { via: "create" });
   } catch (error) {
     if (isCancel(error)) {
       log.warn("cancelled", { error: error instanceof Error ? error.message : String(error) });

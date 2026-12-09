@@ -7,12 +7,15 @@
  * @req ACCT-STREAM-02[badger-desktop]
  * @req ACCT-STREAM-03[badger-desktop]
  * @req ACCT-STREAM-04[badger-desktop]
+ * @req ACCT-STREAM-08[badger-desktop]
  *
  * The account's stream limit on Badger desktop: a streamed film asks for a place first (app `badger`, the active
- * profile), at the limit the window asks "Already playing on {device}. Play here instead?" (Play here takes over,
- * Cancel takes nothing and closes the player), a heartbeat answered "taken over" closes the player and says
- * "Playing on {device} now", and closing the player gives the place back. A downloaded copy never reaches the gate
- * (`useMpvPlaybackEngine` releases instead of acquiring), which the last case pins at the gate's side.
+ * profile), at the limit the window lists every device playing, oldest first and preselected ("Stop and play here"
+ * stops the chosen one, Cancel takes nothing and closes the player), a heartbeat answered "taken over" closes the
+ * player and says "Playing on {device} now", and closing the player gives the place back. Pausing gives the place back
+ * at once; play after that asks again, and Cancel there stays paused without closing the player (ACCT-STREAM-08).
+ * A downloaded copy never reaches the gate (`useMpvPlaybackEngine` releases instead of acquiring), which the last case
+ * pins at the gate's side.
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -32,10 +35,13 @@ const started = (streamId: string): Reply => ({
   status: 201,
   body: { streamId, profileId: PROFILE, heartbeatIntervalSeconds: 20, expiresInSeconds: 60 },
 });
-const atLimit = (deviceName: string | null, deviceType = "tv"): Reply => ({
-  status: 409,
-  body: { error: "stream_limit", limit: 1, playingOn: [{ streamId: "other", deviceName, deviceType, startedAt: "2026-11-11T01:00:00Z" }] },
-});
+/** Three devices playing on the profile, given out of order: the window lists them oldest first. */
+const PLAYING_ON = [
+  { streamId: "s-phone", deviceName: "Kitchen phone", deviceType: "mobile", app: "badger", kind: "play", startedAt: "2026-11-11T09:00:00.000Z" },
+  { streamId: "s-tv", deviceName: "Living room TV", deviceType: "tv", app: "badger", kind: "play", startedAt: "2026-11-11T08:00:00.000Z" },
+  { streamId: "s-web", deviceName: null, deviceType: "web", app: "badger", kind: "play", startedAt: "2026-11-11T10:00:00.000Z" },
+];
+const atLimit3: Reply = { status: 409, body: { error: "stream_limit", limit: 3, playingOn: PLAYING_ON } };
 const takenOver = (deviceName: string): Reply => ({
   status: 409,
   body: { error: "stream_taken_over", byDeviceName: deviceName, byDeviceType: "phone" },
@@ -151,22 +157,39 @@ describe("Badger desktop player obeys the account's stream limit", () => {
     expect(closes).toBe(0);
   });
 
-  it("@req ACCT-STREAM-02[badger-desktop] at the limit the window asks 'Play here instead?' and Play here takes the place over", async () => {
+  const rows = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-testid="stream-slot-row"]')].map((row) => ({
+      id: row.dataset.streamId,
+      selected: row.dataset.selected,
+      text: row.textContent,
+    }));
+
+  it("@req ACCT-STREAM-02[badger-desktop] at the limit the window lists every device oldest first, and the pick stops that one", async () => {
     const slot = makeSlot();
     await mount(slot);
-    starts.push(atLimit("Living room TV"), started("s2"));
+    starts.push(atLimit3, started("s2"));
     const answer = slot.acquire();
     await settle();
     const prompt = byTestId("stream-slot-prompt");
-    console.info(`${SUITE} phase.asked ${prompt?.textContent}`);
-    expect(prompt?.textContent).toContain(streamSlotText("en", "alreadyPlaying", { deviceName: "Living room TV", deviceType: "tv" }));
-    expect(byTestId("stream-slot-play-here")?.textContent).toBe("Play here");
+    console.info(`${SUITE} phase.asked ${prompt?.textContent}; rows ${JSON.stringify(rows())}`);
+    expect(prompt?.textContent).toContain("Already playing on 3 devices");
+    expect(prompt?.textContent).toContain("Choose the one to stop, and play here instead.");
+    expect(rows().map((row) => row.id)).toEqual(["s-tv", "s-phone", "s-web"]);
+    expect(rows().map((row) => row.selected)).toEqual(["true", "false", "false"]);
+    expect(rows()[2]?.text).toContain("a web browser");
+    expect(byTestId("stream-slot-confirm")?.textContent).toBe("Stop and play here");
+    expect(document.activeElement).toBe(byTestId("stream-slot-confirm"));
     expect(byTestId("stream-slot-cancel")?.textContent).toBe("Cancel");
 
-    await act(async () => byTestId("stream-slot-play-here")?.click());
+    // Not the oldest: the kitchen phone.
+    await act(async () => document.querySelectorAll<HTMLElement>('[data-testid="stream-slot-row"]')[1]?.click());
+    expect(rows().map((row) => row.selected)).toEqual(["false", "true", "false"]);
+    await act(async () => byTestId("stream-slot-confirm")?.click());
     expect(await answer).toBe("play");
     await settle();
+    console.info(`${SUITE} phase.picked ${JSON.stringify(streamPosts().map((call) => call.body))}`);
     expect(streamPosts().map((call) => call.body?.takeover)).toEqual([false, true]);
+    expect(streamPosts()[1]?.body).toMatchObject({ app: "badger", takeover: true, takeoverStreamId: "s-phone" });
     expect(slot.gate.getState().kind).toBe("playing");
     expect(byTestId("stream-slot-prompt")).toBeNull();
     expect(closes).toBe(0);
@@ -175,10 +198,10 @@ describe("Badger desktop player obeys the account's stream limit", () => {
   it("@req ACCT-STREAM-02[badger-desktop] Cancel takes nothing over and closes the player", async () => {
     const slot = makeSlot();
     await mount(slot);
-    starts.push(atLimit(null, "phone"));
+    starts.push(atLimit3);
     const answer = slot.acquire();
     await settle();
-    expect(byTestId("stream-slot-prompt")?.textContent).toContain(streamSlotText("en", "alreadyPlaying", { deviceName: null, deviceType: "phone" }));
+    expect(rows()).toHaveLength(3);
 
     await act(async () => byTestId("stream-slot-cancel")?.click());
     expect(await answer).toBe("cancel");
@@ -188,6 +211,46 @@ describe("Badger desktop player obeys the account's stream limit", () => {
     expect(closes).toBe(1);
     expect(slot.gate.getState().kind).toBe("idle");
     expect(byTestId("stream-slot-prompt")).toBeNull();
+  });
+
+  it("@req ACCT-STREAM-08[badger-desktop] pause gives the place back at once; play at the limit asks, Cancel stays paused", async () => {
+    const slot = makeSlot();
+    await mount(slot);
+    starts.push(started("s4"));
+    expect(await slot.acquire()).toBe("play");
+    await slot.pause();
+    console.info(`${SUITE} phase.paused ${JSON.stringify(calls.map((call) => `${call.method} ${call.url}`))}`);
+    expect(calls.at(-1)).toMatchObject({ method: "DELETE", url: `${API}/playback/streams/s4` });
+    expect(slot.pausedByUser()).toBe(true);
+    expect(slot.gate.holding).toBe(false);
+    expect(byTestId("stream-slot-prompt")).toBeNull();
+    // A second pause report (mpv's own) gives nothing back twice.
+    await slot.pause();
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+
+    starts.push(atLimit3);
+    const resumed = slot.resume();
+    await settle();
+    console.info(`${SUITE} phase.resume-asked rows ${JSON.stringify(rows())}`);
+    expect(rows()).toHaveLength(3);
+    await act(async () => byTestId("stream-slot-cancel")?.click());
+    expect(await resumed).toBe("cancel");
+    await settle();
+    // Cancel after a pause stays paused: the player is not closed, and the next play asks again.
+    expect(closes).toBe(0);
+    expect(slot.pausedByUser()).toBe(true);
+    expect(byTestId("stream-slot-prompt")).toBeNull();
+
+    starts.push(started("s5"));
+    expect(await slot.resume()).toBe("play");
+    console.info(`${SUITE} phase.resumed ${JSON.stringify(streamPosts().map((call) => call.body))}`);
+    expect(streamPosts()).toHaveLength(3);
+    expect(slot.gate.getState().kind).toBe("playing");
+    expect(slot.pausedByUser()).toBe(false);
+    // Play with nothing paused just plays, no request.
+    expect(await slot.resume()).toBe("play");
+    expect(streamPosts()).toHaveLength(3);
+    await slot.release();
   });
 
   it("@req ACCT-STREAM-02[badger-desktop] another device taking the place over closes the player and says where it plays now", async () => {

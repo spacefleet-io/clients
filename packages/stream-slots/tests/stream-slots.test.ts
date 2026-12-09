@@ -241,7 +241,7 @@ describe("prompt text", () => {
     expect(streamSlotText("ja", "playHere")).toBe("Play here");
   });
 
-  it("keeps the ACCT-STREAM-01 limits", () => {
-    expect(STREAM_LIMITS).toEqual({ badger: 1, parrot: 2 });
+  it("@req ACCT-STREAM-01[api] keeps the limits: Badger 1, Parrot 3", () => {
+    expect(STREAM_LIMITS).toEqual({ badger: 1, parrot: 3 });
   });
 });

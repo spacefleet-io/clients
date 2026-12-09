@@ -14,7 +14,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { LibraryDbGroup } from "@space/library-db-definition/manifest";
 import { getGroupDdlStatements } from "@space/library-db-definition/migrations";
@@ -74,6 +74,12 @@ export const fx = {
   opsPageSize: null as number | null,
   /** `fetchLibraryOpsPage` rejects like a read that broke ("Network request failed") when asked from this version on. */
   opsFailFrom: null as number | null,
+  /** `fetchLibraryOpsPage` never answers (a read stuck on a dead connection). */
+  opsHang: false,
+  /** `putLibraryOp` answers after this many ms (a slow but working upload). */
+  putDelayMs: 0,
+  /** Server calls in order: `page:<since>` per op page read, `put` per op upload. */
+  calls: [] as string[],
   /** The page's `targetOpStreamVersion` (LIB-FMT-13): 4 on a switched account. */
   opsTargetOpStreamVersion: null as number | null,
   /** Size (bytes) of the encrypted snapshot file `buildChunkIndexFromFile` reports (LIB-SYNC-12). */
@@ -157,6 +163,9 @@ export const resetFixture = () => {
   fx.opsTooOldFrom = null;
   fx.opsPageSize = null;
   fx.opsFailFrom = null;
+  fx.opsHang = false;
+  fx.putDelayMs = 0;
+  fx.calls = [];
   fx.snapshotBytes = 0;
   fx.postedOps = [];
   fx.nextPutVersion = 0;
@@ -591,13 +600,15 @@ export const settle = async (db: object) => {
 // through a dynamic import inside each factory:
 //   vi.mock("../src/lib/library/transport", async () => (await import("./library-db-fixture")).transportMock());
 
-export const quickCryptoMock = () => ({ default: { randomBytes, randomUUID } });
+export const quickCryptoMock = () => ({ default: { createHash, randomBytes, randomUUID } });
 
 /** The native op page reader over `fx.serverOps` (meta and db reads go through `sharedApiMock`). */
 export const opsPageMock = (actual: typeof OpsPage) => ({
   ...actual,
   fetchLibraryOpsPage: async (_token: string, _keyBase64: string, since: number) => {
     fx.opsSince.push(since);
+    fx.calls.push(`page:${since}`);
+    if (fx.opsHang) return new Promise<never>(() => undefined);
     if (fx.opsFailFrom !== null && since >= fx.opsFailFrom) throw new TypeError("Network request failed");
     return opsResponse(since);
   },
@@ -616,8 +627,10 @@ export const sharedApiMock = (actual: typeof SharedApi) => ({
     formats?: LibraryWriterFormats
   ) => {
     fx.putOpCalls += 1;
+    fx.calls.push("put");
     fx.postedOps.push(_payload);
     fx.declaredFormats.op.push(formats);
+    if (fx.putDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, fx.putDelayMs));
     const accepted = fx.putOpAcceptsOpStream !== null && (formats?.opStreamVersion ?? 0) >= fx.putOpAcceptsOpStream;
     if (fx.putOpError && !accepted) throw new actual.ApiError(fx.putOpError.status, fx.putOpError.payload, fx.putOpError.requestId);
     return { version: fx.nextPutVersion, stateHash: null, lastOpId: null };

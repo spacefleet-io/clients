@@ -7,6 +7,7 @@ import React, { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Minus, Plus } from "lucide-react-native";
 import { AudioPlayback } from "@space/mobile-audio-playback";
+import { musicUserPause } from "../lib/streamSlot";
 import { MobileButton, MobileIconButton } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { KeyboardAvoidingForm, useKeyboardOpen } from "@space/mobile-shell/keyboard";
@@ -150,7 +151,7 @@ export const LyricsEditor = ({
                   variant="secondary"
                   style={styles.inline}
                   label={playing ? t("shell.lyricsEditor.pause") : t("shell.lyricsEditor.play")}
-                  onPress={() => void (playing ? AudioPlayback.pause() : AudioPlayback.play())}
+                  onPress={() => void musicUserPause.toggle(!playing)}
                 />
                 <MobileButton testID="lyrics-editor-tap" style={styles.inline} label={t("shell.lyricsEditor.tap")} onPress={() => void tap()} />
                 <MobileIconButton
@@ -177,7 +178,7 @@ export const LyricsEditor = ({
                   disabled={currentMs === null}
                   onPress={() => {
                     if (currentMs === null) return;
-                    void AudioPlayback.seekTo(currentMs).then(() => (playing ? undefined : AudioPlayback.play()));
+                    void AudioPlayback.seekTo(currentMs).then(() => (playing ? undefined : musicUserPause.play()));
                   }}
                 />
                 <MobileButton

@@ -212,9 +212,9 @@ export type TitleLanguageTexts = {
 export const titleLanguageTexts: Record<TitleLanguageTextLanguage, TitleLanguageTexts> = {
   en: {
     question: "How should titles appear?",
-    intro: "Only for this profile. You can change it later in Settings.",
+    intro: "For the whole account, on every profile and device. You can change it later in Settings.",
     settingTitle: "Titles and posters",
-    settingDescription: "The language of titles, posters and backdrops for this profile.",
+    settingDescription: "The language of titles, posters and backdrops for the whole account.",
     app: {
       label: "App language everywhere",
       description: "Titles, posters and backdrops in the app's language, like everything else.",
@@ -229,9 +229,9 @@ export const titleLanguageTexts: Record<TitleLanguageTextLanguage, TitleLanguage
   },
   fr: {
     question: "Comment afficher les titres ?",
-    intro: "Pour ce profil uniquement. Vous pourrez le changer plus tard dans les Réglages.",
+    intro: "Pour tout le compte, sur chaque profil et chaque appareil. Vous pourrez le changer plus tard dans les Réglages.",
     settingTitle: "Titres et affiches",
-    settingDescription: "La langue des titres, affiches et images de fond pour ce profil.",
+    settingDescription: "La langue des titres, affiches et images de fond pour tout le compte.",
     app: {
       label: "Langue de l'app partout",
       description: "Titres, affiches et images de fond dans la langue de l'app, comme tout le reste.",
@@ -246,9 +246,9 @@ export const titleLanguageTexts: Record<TitleLanguageTextLanguage, TitleLanguage
   },
   nl: {
     question: "Hoe moeten titels worden getoond?",
-    intro: "Alleen voor dit profiel. Je kunt het later wijzigen in Instellingen.",
+    intro: "Voor het hele account, op elk profiel en elk apparaat. Je kunt het later wijzigen in Instellingen.",
     settingTitle: "Titels en posters",
-    settingDescription: "De taal van titels, posters en achtergronden voor dit profiel.",
+    settingDescription: "De taal van titels, posters en achtergronden voor het hele account.",
     app: {
       label: "Overal de taal van de app",
       description: "Titels, posters en achtergronden in de taal van de app, net als de rest.",
@@ -263,9 +263,9 @@ export const titleLanguageTexts: Record<TitleLanguageTextLanguage, TitleLanguage
   },
   de: {
     question: "Wie sollen Titel angezeigt werden?",
-    intro: "Nur für dieses Profil. Du kannst es später in den Einstellungen ändern.",
+    intro: "Für das ganze Konto, auf jedem Profil und Gerät. Du kannst es später in den Einstellungen ändern.",
     settingTitle: "Titel und Poster",
-    settingDescription: "Die Sprache von Titeln, Postern und Hintergründen für dieses Profil.",
+    settingDescription: "Die Sprache von Titeln, Postern und Hintergründen für das ganze Konto.",
     app: {
       label: "Überall die App-Sprache",
       description: "Titel, Poster und Hintergründe in der Sprache der App, wie alles andere.",
@@ -280,9 +280,9 @@ export const titleLanguageTexts: Record<TitleLanguageTextLanguage, TitleLanguage
   },
   es: {
     question: "¿Cómo se muestran los títulos?",
-    intro: "Solo para este perfil. Puedes cambiarlo más tarde en Ajustes.",
+    intro: "Para toda la cuenta, en cada perfil y dispositivo. Puedes cambiarlo más tarde en Ajustes.",
     settingTitle: "Títulos y pósteres",
-    settingDescription: "El idioma de los títulos, pósteres y fondos para este perfil.",
+    settingDescription: "El idioma de los títulos, pósteres y fondos para toda la cuenta.",
     app: {
       label: "Idioma de la app en todo",
       description: "Títulos, pósteres y fondos en el idioma de la app, como todo lo demás.",

@@ -9,6 +9,7 @@
  */
 import { useMemo, useSyncExternalStore } from "react";
 import { scopeLogger } from "@space/mobile-shell/logger";
+import { downloadsRunning, followReportJob } from "@space/mobile-shell/report-job";
 import { completedMediaIds, needsResume } from "./decisions";
 import {
   downloadsNativeAvailable,
@@ -57,6 +58,9 @@ const subscribe = (listener: () => void) => {
 
 /** Current downloads state (non-reactive). */
 export const getDownloadsState = getSnapshot;
+
+// An opted-in error report says a download was running (REL-LOG-06).
+followReportJob(() => (downloadsRunning(getSnapshot()) ? "download" : undefined));
 
 /** Completed download for a file, or undefined. */
 export const getCompletedDownload = (fileId: string): DownloadItem | undefined =>

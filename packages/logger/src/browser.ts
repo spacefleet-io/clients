@@ -35,14 +35,22 @@ export interface BrowserLogger {
   warn(obj: Record<string, unknown> | string, msg?: string): void;
   error(obj: Record<string, unknown> | string, msg?: string): void;
   fatal(obj: Record<string, unknown> | string, msg?: string): void;
-  child(bindings: Record<string, unknown>): BrowserLogger;
+  /** `{ tap: false }`: the child's lines (and its children's) skip the logger's tap, e.g. a line never to report. */
+  child(bindings: Record<string, unknown>, options?: { tap?: boolean }): BrowserLogger;
   readonly level: BrowserLogLevel;
   setLevel(level: BrowserLogLevel): void;
 }
 
+/** Sees each warn, error and fatal line, whatever the console level: its level, its fields (bindings merged in), its message. */
+export type BrowserLogTap = (level: TappedLevel, fields: Record<string, unknown>, text: string) => void;
+type TappedLevel = "warn" | "error" | "fatal";
+const isTapped = (level: BrowserLogLevel): level is TappedLevel => level === "warn" || level === "error" || level === "fatal";
+
 export type CreateBrowserLoggerOptions = {
   service: string;
   bindings?: Record<string, unknown>;
+  /** Called for each warn, error and fatal line before level gating, e.g. to report it (REL-LOG-06). */
+  tap?: BrowserLogTap;
 };
 
 const isValidLevel = (value: unknown): value is BrowserLogLevel =>
@@ -104,13 +112,15 @@ const consoleFor = (level: BrowserLogLevel): ((...args: unknown[]) => void) => {
 type Shared = {
   service: string;
   level: BrowserLogLevel;
+  tap?: BrowserLogTap;
 };
 
-const makeLogger = (shared: Shared, bindings: Record<string, unknown>): BrowserLogger => {
+const makeLogger = (shared: Shared, bindings: Record<string, unknown>, tapped = true): BrowserLogger => {
   const emit = (level: BrowserLogLevel, objOrMsg: Record<string, unknown> | string, msg?: string) => {
-    if (LEVEL_ORDER[level] < LEVEL_ORDER[shared.level]) return;
     const [extra, text] =
       typeof objOrMsg === "string" ? [{}, objOrMsg] : [objOrMsg, msg ?? ""];
+    if (tapped && shared.tap && isTapped(level)) shared.tap(level, { ...bindings, ...extra }, text);
+    if (LEVEL_ORDER[level] < LEVEL_ORDER[shared.level]) return;
     const payload = { level, service: shared.service, ...bindings, ...extra };
     const write = consoleFor(level);
     if (text) {
@@ -127,7 +137,7 @@ const makeLogger = (shared: Shared, bindings: Record<string, unknown>): BrowserL
     warn: (obj, msg) => emit("warn", obj, msg),
     error: (obj, msg) => emit("error", obj, msg),
     fatal: (obj, msg) => emit("fatal", obj, msg),
-    child: (extra) => makeLogger(shared, { ...bindings, ...extra }),
+    child: (extra, options) => makeLogger(shared, { ...bindings, ...extra }, tapped && (options?.tap ?? true)),
     get level() {
       return shared.level;
     },
@@ -143,6 +153,7 @@ export const createBrowserLogger = (options: CreateBrowserLoggerOptions): Browse
   const shared: Shared = {
     service: options.service,
     level: resolveInitialLevel(),
+    tap: options.tap,
   };
   const logger = makeLogger(shared, options.bindings ?? {});
 

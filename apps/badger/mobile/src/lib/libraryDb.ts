@@ -35,12 +35,12 @@ import {
 } from "./library/transport";
 import { findMediaPlacementId } from "@space/shared/mediaPlacement";
 import {
-  TITLE_VARIANTS_KEY_PREFIX,
-  isTitleVariantsKey,
-  parseTitleVariants,
-  type TitleArt,
-  type TitleVariants,
-} from "@space/shared/titleLanguage";
+  EMPTY_TITLE_SETTINGS,
+  TITLE_SETTINGS_QUERY,
+  TITLE_SETTINGS_QUERY_ARGS,
+  titleSettingsFromRows,
+  type LibraryTitleSettings,
+} from "./titleSettings";
 import { encryptMediaObject } from "./mediaCrypto";
 import { bumpLibraryRevision, bumpSyncedLibraryRevision } from "./libraryRevision";
 import {
@@ -368,6 +368,9 @@ const waitForPendingCloses = async () => {
 };
 // Progress-only op batches wait longer than structural edits (desktop defers them 10 s too).
 const PROGRESS_FLUSH_DELAY_MS = 10_000;
+/** LIB-SYNC-25: uploads between two writes of the pending file and the cursor during a flush. */
+const OPS_FLUSH_PERSIST_EVERY = 20;
+const noop = () => undefined;
 
 const pickBlob = async (token: string, knownMeta?: LibraryMeta) => {
   const [meta, cache] = await Promise.all([knownMeta ?? readLibraryMeta(token), loadCache()]);
@@ -546,6 +549,12 @@ const mapGenres = (rows: Array<{ media_id: string; genre_id: number }>) => {
 
 /** The library meta a caller already holds (stream event); absent = fetch it fresh. */
 type LibraryMetaHint = { exists: boolean; version: number };
+/**
+ * LIB-SYNC-27: `stage(name)` names the sync step about to run (logged, re-arms the stall timer). `progress()` says the
+ * open step moved (one change sent, one chunk landed) and re-arms the timer. `hold()` stops the timer for local work
+ * that must not be left halfway (swapping the library files). Each throws SYNC_ABANDONED once the run was given up.
+ */
+type SyncStage = ((name: string, fields?: Record<string, unknown>) => void) & { progress: () => void; hold: () => void };
 
 export class LibraryDb {
   private token: string;
@@ -601,6 +610,20 @@ export class LibraryDb {
   private syncInFlight: Promise<boolean> | null = null;
   private syncFollowUp: { promise: Promise<boolean>; meta: LibraryMetaHint | undefined } | null = null;
   private applyingRemoteOps = false;
+  /**
+   * LIB-SYNC-24: per title (and per `${mediaId}:playback:${fileKey}` on op stream 4), the digest of what was last
+   * queued without its clock, and that clock. A save that changed nothing but `updated_at` is not uploaded again.
+   * In memory for the session, as in the runtime; cleared on every remote apply so re-creating an older state still
+   * uploads.
+   */
+  private lastQueuedUpsertSignature = new Map<string, { signature: string; updatedAt: string }>();
+  /** LIB-SYNC-27: a sync step that has not moved for this long is given up (inactivity, not a whole-run deadline). */
+  private syncStallMs = 60_000;
+  /** LIB-SYNC-27: bumped by each sync run; a run whose generation is stale stops at its next step. */
+  private syncGeneration = 0;
+  /** LIB-LANG-03: settles the first time a sync after open has read every change on the server. */
+  private caughtUpOnce = Promise.withResolvers<void>();
+  private hasCaughtUp = false;
   private datasetStatus = { core: true, metadata: true, playback: true };
   private datasetListeners = new Set<(status: { core: boolean; metadata: boolean; playback: boolean }) => void>();
   private secondaryOpsInFlight: Promise<void> | null = null;
@@ -1374,9 +1397,14 @@ export class LibraryDb {
     if (this.closed || this.opsFlushTimer || this.opsFlushInFlight || this.opsFlushUnauthorized) return;
     this.opsFlushTimer = setTimeout(() => {
       this.opsFlushTimer = null;
-      this.flushOps().catch((error) => {
-        console.warn("library.ops.flush.failed", JSON.stringify({ error: errorMessage(error) }));
-      });
+      // LIB-SYNC-26: a running sync reads the server's changes and uploads at its end; an upload started meanwhile
+      // went out before that read and was refused as stale.
+      const running = this.syncInFlight;
+      (running ? running.then(noop, noop) : Promise.resolve())
+        .then(() => this.flushOps())
+        .catch((error) => {
+          console.warn("library.ops.flush.failed", JSON.stringify({ error: errorMessage(error) }));
+        });
     }, delayMs);
   }
 
@@ -1384,11 +1412,41 @@ export class LibraryDb {
   // switch only gates uploading them. Dropping them while sync is off left older queued ops to be
   // replayed over newer local writes.
   private async queueOp(op: LibraryOp, flushDelayMs = 250) {
-    if (this.closed || this.applyingRemoteOps) return;
+    return this.queueOps([op], flushDelayMs);
+  }
+
+  /** Several ops of one change, queued with one pending-file write (LIB-SYNC-25). False when nothing was queued. */
+  private async queueOps(ops: LibraryOp[], flushDelayMs = 250): Promise<boolean> {
+    if (this.closed || this.applyingRemoteOps || !ops.length) return false;
     bumpLibraryRevision();
-    this.pendingOps.push(op);
+    this.pendingOps.push(...ops);
     await savePendingOps(this.pendingOps);
     this.scheduleOpsFlush(flushDelayMs);
+    return true;
+  }
+
+  /** LIB-SYNC-24: a change that was not queued must not be remembered as sent, or its next save is skipped. */
+  private forgetQueuedSignatures(mediaId: string) {
+    const playbackPrefix = `${mediaId}:playback:`;
+    for (const key of [...this.lastQueuedUpsertSignature.keys()]) {
+      if (key === mediaId || key.startsWith(playbackPrefix)) this.lastQueuedUpsertSignature.delete(key);
+    }
+    console.debug("library.ops.upsert.memo.dropped", JSON.stringify({ mediaId }));
+  }
+
+  /** LIB-SYNC-24: true when `payload` (without its clock) is what was last queued for `key`; memoes it otherwise. */
+  private unchangedSinceQueued(key: string, payload: unknown, updatedAt: string): string | null {
+    const signature = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("base64") as string;
+    const lastQueued = this.lastQueuedUpsertSignature.get(key);
+    if (lastQueued?.signature === signature) return lastQueued.updatedAt;
+    this.lastQueuedUpsertSignature.set(key, { signature, updatedAt });
+    return null;
+  }
+
+  /** The writer moved the row's clock but nothing is sent: put back the clock the last queued upsert carries (LIB-SYNC-08). */
+  private async restoreQueuedClock(mediaId: string, updatedAt: string) {
+    await this.coreDb.executeSql("UPDATE media_items SET updated_at = ? WHERE id = ?;", [updatedAt, mediaId]);
+    console.debug("library.ops.upsert.skipped", JSON.stringify({ mediaId }));
   }
 
   /**
@@ -1457,11 +1515,19 @@ export class LibraryDb {
       await this.queueMediaUpsertV4(details);
       return;
     }
+    const { updatedAt: _updatedAt, ...comparable } = details;
+    const lastClock = this.unchangedSinceQueued(mediaId, comparable, details.updatedAt);
+    if (lastClock !== null) {
+      await this.restoreQueuedClock(mediaId, lastClock);
+      return;
+    }
     void this.queueOp({
       id: crypto.randomUUID(),
       type: "media.upsert",
       createdAt: nowIso(),
       payload: { details },
+    }).then((queued) => {
+      if (!queued) this.forgetQueuedSignatures(mediaId);
     });
   }
 
@@ -1496,9 +1562,15 @@ export class LibraryDb {
       "SELECT file_id FROM media_file_playback WHERE media_id = ?;",
       [mediaId]
     );
-    const ops: LibraryOp[] = [
-      { id: crypto.randomUUID(), type: "media.upsert", createdAt, payload: { details: translated.upsert.payload.details } } satisfies MediaUpsertV4Op,
-    ];
+    const core = translated.upsert.payload.details;
+    const { updatedAt: _coreUpdatedAt, ...comparableCore } = core;
+    const lastCoreClock = this.unchangedSinceQueued(mediaId, comparableCore, core.updatedAt);
+    const ops: LibraryOp[] = [];
+    if (lastCoreClock === null) {
+      ops.push({ id: crypto.randomUUID(), type: "media.upsert", createdAt, payload: { details: core } } satisfies MediaUpsertV4Op);
+    } else {
+      await this.restoreQueuedClock(mediaId, lastCoreClock);
+    }
     const clocks = new SqlBatcher();
     const currentKeys = new Set<string>();
     for (const set of translated.playbackSets) {
@@ -1515,6 +1587,8 @@ export class LibraryDb {
           return list ? { ...track, chunkList: chunkListToJson(list) } : track;
         }),
       };
+      const { updatedAt: _setUpdatedAt, ...comparableSet } = payload;
+      if (this.unchangedSinceQueued(`${mediaId}:playback:${fileKey}`, comparableSet, payload.updatedAt) !== null) continue;
       clocks.add(
         `INSERT INTO media_file_playback (media_id, file_id, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(media_id, file_id) DO UPDATE SET updated_at = excluded.updated_at;`,
@@ -1525,6 +1599,7 @@ export class LibraryDb {
     for (const { file_id } of announced) {
       const fileKey = String(file_id);
       if (currentKeys.has(fileKey)) continue;
+      this.lastQueuedUpsertSignature.delete(`${mediaId}:playback:${fileKey}`);
       clocks.add("DELETE FROM media_file_playback WHERE media_id = ? AND file_id = ?;", [mediaId, fileKey]);
       ops.push({
         id: crypto.randomUUID(),
@@ -1534,7 +1609,7 @@ export class LibraryDb {
       } satisfies MediaFilePlaybackDeleteOp);
     }
     await clocks.flush(playbackDb);
-    for (const op of ops) await this.queueOp(op);
+    if (!(await this.queueOps(ops)) && ops.length) this.forgetQueuedSignatures(mediaId);
   }
 
   // Op blobs are not touched: ops live in the server's database (LIB-STORE-04), the server removes the old
@@ -1684,6 +1759,13 @@ export class LibraryDb {
 
   /** Local `app_settings` write + its coalesced `setting.set` op (the transport of every non-main profile's state). */
   private async writeScopedSetting(key: string, value: string, updatedAt: string) {
+    // LIB-SYNC-24: the value it already holds is neither written nor sent again (a fill pass re-deriving the same
+    // title sets, a settings screen saving unchanged values).
+    const current = await queryAll<{ value: string | null }>(this.coreDb, "SELECT value FROM app_settings WHERE key = ?;", [key]);
+    if (current.length && current[0]!.value === value) {
+      console.debug("library.setting.unchanged", JSON.stringify({ key }));
+      return;
+    }
     await this.coreDb.executeSql(
       "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
       [key, value, updatedAt]
@@ -2331,6 +2413,8 @@ export class LibraryDb {
 
   private async applyLibraryOps(ops: LibraryOp[]) {
     if (!ops.length) return;
+    // LIB-SYNC-24: another device's change may undo what was last queued; putting it back must upload again.
+    this.lastQueuedUpsertSignature.clear();
     const normalizedOps = compactLibraryOps(await this.foldProfileSettingsOps(ops));
     if (!normalizedOps.length) return;
     const opCounts = normalizedOps.reduce<Record<string, number>>((acc, op) => {
@@ -2435,7 +2519,7 @@ export class LibraryDb {
    * pulls the newer remote ops right after this returns — and starting one would wait on the very
    * sync that is waiting on this flush.
    */
-  private async flushOps(options: { insideSync?: boolean } = {}) {
+  private async flushOps(options: { insideSync?: boolean; progress?: () => void } = {}) {
     if (!this.syncEnabled || this.opsFlushInFlight || this.opsFlushUnauthorized) return;
     if (!this.pendingOps.length) return;
     // LIB-SYNC-17: stuck behind repeated 409s, only the scheduled slow retry uploads (a sync or a write does not
@@ -2448,10 +2532,29 @@ export class LibraryDb {
     // LIB-FMT-13: one re-read of meta + conversion + resend per flush when the server says the account's op stream
     // differs from the one this write declared; a second refusal waits for the next flush.
     let switchRetried = false;
+    // LIB-SYNC-25: the snapshot count, the pending file and the cursor are written once per batch of uploads, not
+    // after each one. A crash before the write only sends the batch again, and the server answers a resent op id
+    // with the version it already gave it.
+    let sentOps: PendingOp[] = [];
+    let sentSizes: number[] = [];
+    const persistSent = async () => {
+      if (!sentOps.length) return;
+      const ops = sentOps;
+      const sizes = sentSizes;
+      sentOps = [];
+      sentSizes = [];
+      await this.noteSnapshotOps(ops, sizes);
+      await savePendingOps(this.pendingOps);
+      await this.persistCursor("own_op");
+      debugLog("library.ops.flush.batch", { sent: ops.length, pendingOps: this.pendingOps.length });
+    };
     try {
       // The declared op stream depends on the playback file's layout, known once it opened.
       await this.getPlaybackDb();
       while (this.pendingOps.length > 0) {
+        // LIB-SYNC-27: inside a sync each send counts as progress; a run given up throws here and sends no more
+        // (the finally below still saves what went out).
+        options.progress?.();
         const op = this.pendingOps[0];
         const payload = encodeUtf8(JSON.stringify(op));
         const encrypted = await encryptOpPayload(this.keyBase64, payload);
@@ -2470,10 +2573,12 @@ export class LibraryDb {
           this.pendingOps.shift();
           this.opsFlushConsecutive409 = 0;
           this.opsFlushStuckUntil = 0;
-          await this.noteSnapshotOps([op], [encrypted.length]);
-          await savePendingOps(this.pendingOps);
-          await this.persistCursor("own_op");
+          sentOps.push(op);
+          sentSizes.push(encrypted.length);
+          if (sentOps.length >= OPS_FLUSH_PERSIST_EVERY) await persistSent();
         } catch (error) {
+          // What went out before the refusal is on disk before any re-read or retry.
+          await persistSent();
           const refused409 = error instanceof ApiError && error.status === 409;
           if (refused409) this.opsFlushConsecutive409 += 1;
           // REL-LOG-31 / LIB-SYNC-16: why the server refused (code, request id, versions), never the op or its id.
@@ -2530,6 +2635,9 @@ export class LibraryDb {
         }
       }
     } finally {
+      await persistSent().catch((error) => {
+        console.warn("library.ops.flush.persist_failed", JSON.stringify({ error: errorMessage(error) }));
+      });
       this.opsFlushInFlight = false;
       if (this.pendingOps.length > 0) {
         const stuckFor = this.opsFlushStuckUntil - Date.now();
@@ -2973,38 +3081,14 @@ export class LibraryDb {
     await this.writeScopedSetting(key, value, nowIso());
   }
 
-  /** ACCT-PROF-03: every media's title variant row (`title_variants_v1:<media id>`), parsed, by media id. */
-  async readTitleVariants(): Promise<Map<string, TitleVariants>> {
-    const out = new Map<string, TitleVariants>();
-    if (this.closed) return out;
-    const rows = await queryAll<{ key: string; value: string | null }>(
-      this.coreDb,
-      "SELECT key, value FROM app_settings WHERE key LIKE ?;",
-      [`${TITLE_VARIANTS_KEY_PREFIX}%`]
-    );
-    for (const row of rows) {
-      if (!isTitleVariantsKey(row.key)) continue;
-      const variants = parseTitleVariants(row.value);
-      if (variants) out.set(row.key.slice(TITLE_VARIANTS_KEY_PREFIX.length), variants);
-    }
-    return out;
-  }
-
   /**
-   * ACCT-PROF-03: swaps a media row's title, poster and backdrop for another language's set and syncs the title
-   * (`media.upsert`). Compare-and-set: written only while the row still holds `expected`, so an edit or a sync that
-   * landed meanwhile wins. Returns whether the row was replaced.
+   * ACCT-PROF-03, LIB-LANG-03: every film's title sets and the user's edits, in one query by key prefix
+   * (`title_sets_v2:`, `title_edit_v2:`: library-wide `setting.set` rows).
    */
-  async replaceTitleArt(mediaId: string, expected: TitleArt, next: TitleArt): Promise<boolean> {
-    if (this.closed) return false;
-    const [result] = await this.coreDb.executeSql(
-      "UPDATE media_items SET title = ?, poster_path = ?, backdrop_path = ?, updated_at = ? WHERE id = ? AND title = ? AND poster_path IS ? AND backdrop_path IS ?;",
-      [next.title, next.posterPath, next.backdropPath, nowIso(), mediaId, expected.title, expected.posterPath, expected.backdropPath]
-    );
-    const replaced = (result?.rowsAffected ?? 0) > 0;
-    console.info("library.titleArt.replaced", JSON.stringify({ mediaId, replaced }));
-    if (replaced) await this.queueMediaUpsert(mediaId);
-    return replaced;
+  async readTitleSettings(): Promise<LibraryTitleSettings> {
+    if (this.closed) return EMPTY_TITLE_SETTINGS;
+    const rows = await queryAll<{ key: string; value: string | null }>(this.coreDb, TITLE_SETTINGS_QUERY, TITLE_SETTINGS_QUERY_ARGS);
+    return titleSettingsFromRows(rows);
   }
 
   /**
@@ -3698,7 +3782,60 @@ export class LibraryDb {
       this.syncRunStarted = false;
       this.emitSyncProgress({ kind: "end", error });
     };
-    const run = this.runSyncFromRemoteIfNewer(metaOverride)
+    // LIB-SYNC-27: every step re-arms an inactivity timer. A step that does not move for `syncStallMs` (a read on a
+    // dead connection never answers) gives the run up: its caller gets LIBRARY_SYNC_STALLED, the single-flight slot
+    // is freed for the next sync, and the abandoned run stops at its next step (its generation is stale).
+    const generation = ++this.syncGeneration;
+    const startedAt = Date.now();
+    let current = "start";
+    let stepStartedAt = startedAt;
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    const { promise: stalled, reject: giveUp } = Promise.withResolvers<never>();
+    const arm = () => {
+      clearTimeout(stallTimer ?? undefined);
+      stallTimer = setTimeout(() => {
+        if (generation !== this.syncGeneration) return;
+        this.syncGeneration += 1;
+        console.warn(
+          "library.sync.stalled",
+          JSON.stringify({ stage: current, ms: Date.now() - stepStartedAt, runMs: Date.now() - startedAt, remoteVersion: this.remoteVersion })
+        );
+        giveUp(new Error("LIBRARY_SYNC_STALLED"));
+      }, this.syncStallMs);
+    };
+    const live = () => {
+      if (generation !== this.syncGeneration) throw new Error("SYNC_ABANDONED");
+    };
+    const stage: SyncStage = Object.assign(
+      (name: string, fields?: Record<string, unknown>) => {
+        live();
+        console.warn(
+          "library.sync.stage",
+          JSON.stringify({ stage: name, previous: current, previousMs: Date.now() - stepStartedAt, ...fields })
+        );
+        current = name;
+        stepStartedAt = Date.now();
+        arm();
+      },
+      {
+        progress: () => {
+          live();
+          arm();
+        },
+        hold: () => {
+          live();
+          clearTimeout(stallTimer ?? undefined);
+          stallTimer = null;
+        },
+      }
+    );
+    arm();
+    const inner = this.runSyncFromRemoteIfNewer(metaOverride, stage).finally(() => clearTimeout(stallTimer ?? undefined));
+    // An abandoned run's own end (SYNC_ABANDONED, or the hung read failing late) has no caller left.
+    inner.catch((error: unknown) => {
+      if (generation !== this.syncGeneration) debugLog("library.sync.abandoned_end", { error: errorMessage(error) });
+    });
+    const run = Promise.race([inner, stalled])
       .then(
         (changed) => {
           ended(null);
@@ -3716,23 +3853,67 @@ export class LibraryDb {
     return run;
   }
 
-  private async runSyncFromRemoteIfNewer(metaOverride: LibraryMetaHint | undefined): Promise<boolean> {
+  /**
+   * LIB-LANG-03: resolves once a sync since open has read every change on the server, never on the saved copy alone.
+   * Background passes that write synced rows (the title sets) wait for it, so they never stamp a stale copy newer than
+   * an edit made on another device while this one was closed.
+   */
+  whenCaughtUp(): Promise<void> {
+    return this.caughtUpOnce.promise;
+  }
+
+  /**
+   * LIB-SYNC-26: reads the server's new changes first and uploads this device's own last, on top of them. Uploading
+   * first sent every queued change against a version the server had moved past: each was refused (409), then the
+   * read ran, then the upload again.
+   */
+  private async runSyncFromRemoteIfNewer(metaOverride: LibraryMetaHint | undefined, stage: SyncStage): Promise<boolean> {
     if (!this.syncEnabled) return false;
     if (this.pendingSync) {
+      stage("flush.pending");
       await this.flushPending().catch(() => undefined);
       return false;
     }
     if (this.secondaryOpsInFlight) {
+      stage("secondary.wait");
       await this.secondaryOpsInFlight.catch(() => undefined);
     }
-    await this.flushOps({ insideSync: true }).catch(() => undefined);
+    let result: { changed: boolean; caughtUp: boolean };
+    try {
+      result = await this.pullRemoteChanges(metaOverride, stage);
+    } catch (error) {
+      // The read failed: the device's own changes still go, from the flush timer once this run has ended.
+      if (this.pendingOps.length) this.scheduleOpsFlush();
+      throw error;
+    }
+    if (result.caughtUp && !this.hasCaughtUp) {
+      this.hasCaughtUp = true;
+      console.warn("library.sync.caught_up", JSON.stringify({ remoteVersion: this.remoteVersion, pendingOps: this.pendingOps.length }));
+      this.caughtUpOnce.resolve();
+    }
+    if (result.caughtUp && this.pendingOps.length) {
+      stage("push", { pendingOps: this.pendingOps.length });
+      await this.flushOps({ insideSync: true, progress: stage.progress }).catch(() => undefined);
+    } else if (this.pendingOps.length) {
+      this.scheduleOpsFlush();
+    }
+    return result.changed;
+  }
+
+  /** The read half of a sync. `caughtUp` is false when a page's rows failed to land and the cursor was rewound. */
+  private async pullRemoteChanges(
+    metaOverride: LibraryMetaHint | undefined,
+    stage: SyncStage
+  ): Promise<{ changed: boolean; caughtUp: boolean }> {
+    const unchanged = { changed: false, caughtUp: true };
+    stage("meta");
     const meta = metaOverride ?? (await readLibraryMeta(this.token));
     if (!meta || typeof meta.version !== "number") {
-      return false;
+      return { changed: false, caughtUp: false };
     }
-    if (!meta.exists) return false;
+    if (!meta.exists) return unchanged;
     await this.adoptTargetOpStreamVersion(meta);
-    if (meta.version <= this.remoteVersion) return false;
+    if (meta.version <= this.remoteVersion) return unchanged;
     this.emitSyncProgress({ kind: "start", fromVersion: this.remoteVersion, toVersion: meta.version });
     debugLog("library.ops.meta", {
       metaVersion: meta.version,
@@ -3741,6 +3922,7 @@ export class LibraryDb {
     });
 
     let pageStartedAt = Date.now();
+    stage("pull.page", { since: this.remoteVersion, metaVersion: meta.version });
     let page = await fetchLibraryOpsPage(this.token, this.keyBase64, this.remoteVersion);
     // Op-stream version gate — fail fast BEFORE downloading or decrypting any
     // op payload. If the server's op stream is a newer format than this build
@@ -3773,7 +3955,8 @@ export class LibraryDb {
       if (page.tooOld) {
         debugLog("library.ops.snapshot", { reason: "too_old" });
         this.emitSyncProgress({ kind: "snapshot" });
-        return (await this.syncFromSnapshot(meta)) || changed;
+        stage("snapshot", { since: this.remoteVersion });
+        return { changed: (await this.syncFromSnapshot(meta, stage)) || changed, caughtUp: true };
       }
       if (!page.ops.length) {
         debugLog("library.ops.empty", { version: page.version, remoteVersion: this.remoteVersion });
@@ -3785,15 +3968,17 @@ export class LibraryDb {
           this.durableVersion = Math.max(this.durableVersion, page.version);
           await this.persistCursor("sync_empty");
         }
-        return changed;
+        return { changed, caughtUp: true };
       }
       // LIB-SYNC-13: the page's size lets the sign show before a large page holds the thread.
       this.emitSyncProgress({ kind: "fetch", bytes: page.bytes });
-      if (!(await this.applyOpPage(page, listMs))) return true;
+      stage("apply", { version: page.version, count: page.ops.length, bytes: page.bytes });
+      if (!(await this.applyOpPage(page, listMs))) return { changed: true, caughtUp: false };
       changed = true;
       this.emitSyncProgress({ kind: "page", version: page.version });
-      if (!page.hasMore) return true;
+      if (!page.hasMore) return { changed: true, caughtUp: true };
       pageStartedAt = Date.now();
+      stage("pull.page", { since: page.version, metaVersion: meta.version });
       page = await fetchLibraryOpsPage(this.token, this.keyBase64, page.version);
     }
   }
@@ -3875,8 +4060,9 @@ export class LibraryDb {
     await removeDownloadsOutsideLibrary(libraryMediaIds);
   }
 
-  private async syncFromSnapshot(metaOverride?: { exists: boolean; version: number }) {
+  private async syncFromSnapshot(metaOverride?: { exists: boolean; version: number }, stage?: SyncStage) {
     return withSnapshotLock(async () => {
+      this.lastQueuedUpsertSignature.clear();
       if (this.secondaryOpsInFlight) {
         await this.secondaryOpsInFlight.catch(() => undefined);
       }
@@ -3897,8 +4083,11 @@ export class LibraryDb {
         .toString(36)
         .slice(2)}.blob`;
       try {
-        await downloadChunksToFile(this.token, manifest, tempPath);
+        // LIB-SYNC-27: each chunk that lands counts as progress; the local file swap below is never left halfway.
+        await downloadChunksToFile(this.token, manifest, tempPath, stage?.progress);
+        stage?.progress();
         await decryptFileToDb(this.keyBase64, tempPath, nextDbPath);
+        stage?.hold();
         await this.coreDb.close();
         await (await this.getMetadataDb()).close();
         await (await this.getPlaybackDb()).close();

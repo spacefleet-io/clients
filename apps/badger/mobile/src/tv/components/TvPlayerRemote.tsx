@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { BackHandler, Platform, StyleSheet, useTVEventHandler, View } from "react-native";
 import type { TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
 import { MpvControl, type PlayerControlsHandle } from "@space/mobile-mpv-playback";
+import type { UserPause } from "@space/stream-slots";
 import {
   HOLD_MAX_MS,
   HOLD_RELEASE_GUARD_MS,
@@ -43,6 +44,11 @@ export type TvPlayerRemoteProps = {
   onDismissPrompt: (prompt: "pill" | "next-card" | "notice") => void;
   /** Stop on the remote: leave the player for the title (the player screen's own Back). */
   onLeave: () => void;
+  /**
+   * The remote's own play and pause keys (ACCT-STREAM-08): pausing gives the stream place back, playing asks for it
+   * again first (Cancel at the limit stays paused).
+   */
+  userPause: Pick<UserPause, "pause" | "play">;
 };
 
 /** A hold in progress: its direction, when it started, and the timer repeating the jump. */
@@ -53,7 +59,7 @@ type Hold = { direction: -1 | 1; startedAt: number; timer: Parameters<typeof cle
  * runs what `remoteAction` decides. Mounted by the player screen on TV only, while a video plays; the phone never
  * renders it. Every decision is logged (`tv.player.remote`) so a session's key presses can be replayed from the log.
  */
-export const TvPlayerRemote = ({ controlsRef, context, onDismissPrompt, onLeave }: TvPlayerRemoteProps) => {
+export const TvPlayerRemote = ({ controlsRef, context, onDismissPrompt, onLeave, userPause }: TvPlayerRemoteProps) => {
   /**
    * Back just closed a menu, and the screen has not re-rendered without it yet: keys pressed in between already see
    * it closed, so an arrow right after Back moves the focus instead of switching the closing menu's tab (issue 1004).
@@ -66,6 +72,8 @@ export const TvPlayerRemote = ({ controlsRef, context, onDismissPrompt, onLeave 
   onDismissPromptRef.current = onDismissPrompt;
   const onLeaveRef = useRef(onLeave);
   onLeaveRef.current = onLeave;
+  const userPauseRef = useRef(userPause);
+  userPauseRef.current = userPause;
 
   /** Before a key is decided: the controls' own reading beats a context the screen has not re-rendered yet. */
   const syncControlsVisible = useCallback(() => {
@@ -86,9 +94,10 @@ export const TvPlayerRemote = ({ controlsRef, context, onDismissPrompt, onLeave 
           return true;
         case "set-paused":
           // The remote's separate play / pause keys set the state instead of toggling it (play on a playing video
-          // stays playing); a paused video brings the controls up through the overlay's own paused effect.
+          // stays playing); a paused video brings the controls up through the overlay's own paused effect. Both go
+          // through the stream limit (ACCT-STREAM-08).
           console.info("tv.player.remote.set_paused", JSON.stringify({ paused: action.paused }));
-          void MpvControl.setPaused(action.paused).catch((error: unknown) => {
+          void (action.paused ? userPauseRef.current.pause() : userPauseRef.current.play()).catch((error: unknown) => {
             console.error("tv.player.remote.set_paused_failed", JSON.stringify({ paused: action.paused, error: String(error) }));
           });
           return true;

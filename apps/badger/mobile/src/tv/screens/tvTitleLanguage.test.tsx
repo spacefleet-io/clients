@@ -50,7 +50,7 @@ vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
 });
 vi.mock("@space/mobile-shell/components", () => ({ MobileAppBackdrop: "MobileAppBackdrop" }));
 vi.mock("lucide-react-native", () => ({ Check: "Check", ChevronRight: "ChevronRight" }));
-vi.mock("../../lib/profileSettings", () => ({ useActiveTitleLanguageAnswer: () => false }));
+vi.mock("../../lib/accountTitleLanguage", () => ({ useAccountTitleLanguageRead: () => ({ value: null, main: null, profiles: [] }) }));
 vi.mock("../../lib/titleLanguageQuestion", () => ({ answerTitleLanguage: () => undefined }));
 
 let renderer: ReactTestRenderer | null = null;

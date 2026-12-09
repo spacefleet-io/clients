@@ -112,7 +112,7 @@ const CATALOG_PATH = /^\/[^/]/;
  * title not in Latin letters, else the old library language when one was pinned, else the old "auto" choice (the
  * original language when written in Latin letters, else the app's).
  */
-const legacyRowLanguage = (media: TitleVariantsMedia, legacy: string | null | undefined, account: string): string => {
+export const legacyRowLanguage = (media: TitleVariantsMedia, legacy: string | null | undefined, account: string): string => {
   if (needsTitleFallback(media.title)) return "und";
   if (legacy && legacy !== AUTO) return normalizeMediaLanguageCode(legacy);
   const original = normalizeMediaLanguageCode(media.originalLanguage);

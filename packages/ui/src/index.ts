@@ -10,6 +10,7 @@ export * from "./card";
 export * from "./checkbox";
 export * from "./close-label";
 export * from "./dialog";
+export * from "./prompt-modal";
 export * from "./input";
 export * from "./password-input";
 export * from "./label";

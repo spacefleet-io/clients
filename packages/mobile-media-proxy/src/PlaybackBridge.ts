@@ -48,6 +48,26 @@ export const PLAYBACK_DOWNLOAD_EVENT = "SpacePlaybackDownload";
 export type PlaybackDownload = { bytes: number; ms: number };
 
 /**
+ * Device event of the native playback proxy (PLAY-END-01): one object the player asked for and did not get, `{ status,
+ * reason, upstreamStatus? }`: the status the player got (502), a fixed reason code and the gateway's own status when it
+ * answered one. Never the error text (it carries the object key). A refusal the app already shows the viewer (free
+ * playback refused, profile required) sends nothing.
+ */
+export const PLAYBACK_OBJECT_FAILED_EVENT = "SpacePlaybackObjectFailed";
+
+const OBJECT_FAILURE_REASONS: Record<string, true> = { upstream_status: true, network: true, decrypt_failed: true, unknown: true };
+
+export type PlaybackObjectFailure = { status: number; reason: string; upstreamStatus?: number };
+
+/** The event's payload with only its known fields; a reason the proxy did not code is `unknown`. Null for a malformed one. */
+export const parsePlaybackObjectFailure = (raw: unknown): PlaybackObjectFailure | null => {
+  if (!raw || typeof raw !== "object" || !("status" in raw) || typeof raw.status !== "number") return null;
+  const reason = "reason" in raw && typeof raw.reason === "string" && OBJECT_FAILURE_REASONS[raw.reason] ? raw.reason : "unknown";
+  const upstreamStatus = "upstreamStatus" in raw && typeof raw.upstreamStatus === "number" ? raw.upstreamStatus : undefined;
+  return upstreamStatus === undefined ? { status: raw.status, reason } : { status: raw.status, reason, upstreamStatus };
+};
+
+/**
  * Bridge to the native HLS proxy. The full playback hot path runs in
  * Kotlin: HTTP server, OkHttp tunnel client, AES-256-GCM decrypt, HLS
  * playlist generation.
@@ -111,6 +131,15 @@ export const PlaybackBridge = {
   /** Subscribes to the gateway's traffic answers heard by the proxy; returns the unsubscribe function. */
   onTraffic: (handler: (event: unknown) => void): (() => void) => {
     const subscription = DeviceEventEmitter.addListener(PLAYBACK_TRAFFIC_EVENT, handler);
+    return () => subscription.remove();
+  },
+
+  /** Subscribes to the objects the proxy could not get the player (PLAY-END-01); returns the unsubscribe function. */
+  onObjectFailed: (handler: (failure: PlaybackObjectFailure) => void): (() => void) => {
+    const subscription = DeviceEventEmitter.addListener(PLAYBACK_OBJECT_FAILED_EVENT, (raw: unknown) => {
+      const failure = parsePlaybackObjectFailure(raw);
+      if (failure) handler(failure);
+    });
     return () => subscription.remove();
   },
 };

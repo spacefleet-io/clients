@@ -20,6 +20,7 @@ import { existsSync, promises as fsPromises } from "node:fs";
 import { loadJobStateSync } from "@space/content-core";
 import { dirname as pathDirname, join as joinPath } from "node:path";
 import { deleteOfflinePieceItem, offlinePieceItemPath } from "@space/library-db-runtime/offlinePieceStore";
+import { artworkKeysOfTitleSetting } from "@space/library-db-runtime/titleArtworkKeys";
 import { isValidPlacementId, parseMediaPlacementIdFromObjectKey } from "@space/shared/storagePlacement";
 import { collectMediaKeysInUse } from "@space/library-db-definition/mediaDetails";
 import {
@@ -87,7 +88,7 @@ export const installFaultUploadWrapperIfNeeded = () => {
       const hangMs = faultUploadActive.hangMs;
       if (hangMs !== null) {
         if (!faultUploadHang) {
-          console.log(`sf_fault: holding the job's upload ${hangMs} ms via SF_FAULT_HANG_UPLOAD_MS (first piece ${objectKey})`);
+          console.log(`sf_fault: holding the job's upload ${hangMs} ms via SF_FAULT_HANG_UPLOAD_MS (first piece ${JSON.stringify(objectKey)})`);
           const { promise, resolve } = Promise.withResolvers<void>();
           setTimeout(resolve, hangMs);
           faultUploadHang = promise;
@@ -2764,6 +2765,7 @@ export class BadgerModule {
         result: {
           open: this.libraryDbService.isOpen(),
           version: this.libraryDbService.getVersion(),
+          publishedVersion: this.libraryDbService.getPublishedVersion(),
           datasetStatus: this.libraryDbService.getDatasetStatus(),
         },
         error: null,
@@ -2993,6 +2995,10 @@ export class BadgerModule {
       const referenced = new Set<string>();
       for (const item of snapshot.mediaDetails ?? []) {
         for (const key of collectMediaKeysInUse(item)) referenced.add(key);
+      }
+      // LIB-LANG-03: a title set, a user edit or an old title note can hold the only reference to a copied picture.
+      for (const [settingKey, setting] of Object.entries(snapshot.settings ?? {})) {
+        for (const key of artworkKeysOfTitleSetting(settingKey, setting.value)) referenced.add(key);
       }
 
       // Safety net: if nothing is referenced but storage has objects, refuse to GC.

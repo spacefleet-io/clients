@@ -51,7 +51,8 @@ const DEVICE_LABELS: Readonly<Record<StreamSlotLanguage, Readonly<Record<string,
   es: { desktop: "una computadora", mobile: "un teléfono", tv: "un televisor", web: "un navegador web", kodi: "Kodi", jellyfin: "Jellyfin", other: "otro dispositivo" },
 };
 
-const languageOf = (language: string): StreamSlotLanguage => {
+/** `language` ("fr-BE", "nl") as one of the app languages; unknown ones fall back to English. */
+export const streamSlotLanguage = (language: string): StreamSlotLanguage => {
   const base = language.toLowerCase().split(/[-_]/u)[0];
   return (STREAM_SLOT_LANGUAGES as readonly string[]).includes(base) ? (base as StreamSlotLanguage) : "en";
 };
@@ -60,12 +61,12 @@ const languageOf = (language: string): StreamSlotLanguage => {
 export const deviceLabel = (language: string, device: { deviceName: string | null; deviceType?: string | null }): string => {
   const name = device.deviceName?.trim();
   if (name) return name;
-  const labels = DEVICE_LABELS[languageOf(language)];
+  const labels = DEVICE_LABELS[streamSlotLanguage(language)];
   return labels[device.deviceType ?? "other"] ?? labels.other;
 };
 
 /** The text for `key` in `language` (unknown languages fall back to English), with `{device}` filled in. */
 export const streamSlotText = (language: string, key: StreamSlotTextKey, device?: { deviceName: string | null; deviceType?: string | null }): string => {
-  const template = STREAM_SLOT_STRINGS[languageOf(language)][key];
+  const template = STREAM_SLOT_STRINGS[streamSlotLanguage(language)][key];
   return device ? template.replace("{device}", deviceLabel(language, device)) : template;
 };

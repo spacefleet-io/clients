@@ -463,6 +463,52 @@ const isClientDisconnect = (req: http.IncomingMessage, res: http.ServerResponse,
   );
 };
 
+/** Why a piece failed, as a fixed code: never the error's text, which can carry an object key. */
+type ObjectFailureReason =
+  | "upstream_status"
+  | "tunnel_error"
+  | "network"
+  | "media_key_missing"
+  | "media_payload_invalid"
+  | "media_payload_truncated"
+  | "token_missing"
+  | "local_object_missing"
+  | "unknown";
+
+const CODED_FAILURES: Record<string, ObjectFailureReason> = {
+  media_key_missing: "media_key_missing",
+  media_payload_invalid: "media_payload_invalid",
+  media_payload_truncated: "media_payload_truncated",
+  token_missing: "token_missing",
+  local_object_missing: "local_object_missing",
+};
+
+const objectFailureReason = (error: unknown): ObjectFailureReason => {
+  if (error instanceof StorageTunnelError) return "upstream_status";
+  if (!(error instanceof Error)) return "unknown";
+  const coded = CODED_FAILURES[error.message];
+  if (coded) return coded;
+  if (error.message.startsWith("TUNNEL_DOWNLOAD_ERROR_")) return "tunnel_error";
+  if (error instanceof TypeError || ("code" in error && typeof error.code === "string")) return "network";
+  return "unknown";
+};
+
+/**
+ * PLAY-END-01: a piece mpv asked for and did not get (fully) is the cause of an early end, so it is a warning in the
+ * main log, which is a Bugsink report when error reports are on (REL-LOG-06): the status mpv got, whether the body was
+ * cut, and a coded reason. A refusal the app shows the viewer (unpaid, free refused, stopped, profile) is not a fault.
+ */
+const warnObjectFailure = (route: "object" | "stream", status: number, cut: boolean, error: unknown) => {
+  if (isSubscriptionUnpaidError(error) || isFreePlaybackRefusedError(error) || isPlaybackStoppedError(error) || isPlaybackProfileError(error)) return;
+  logger.warn({
+    route,
+    status,
+    ...(cut ? { cut } : {}),
+    reason: objectFailureReason(error),
+    ...(error instanceof StorageTunnelError ? { upstreamStatus: error.status } : {}),
+  }, "playback object failed");
+};
+
 const writeBufferToResponse = async (
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -1218,6 +1264,7 @@ export class PlaybackServer {
           }
           const message = error instanceof Error ? error.message : "local_fetch_failed";
           logPlayback("object.error", { key, error: message });
+          warnObjectFailure("object", 500, false, error);
           res.writeHead(500).end(message);
           return;
         }
@@ -1264,7 +1311,10 @@ export class PlaybackServer {
       }
       const message = error instanceof Error ? error.message : "playback_failed";
       logPlayback("object.error", { key, error: message });
-      res.writeHead(playbackFailureStatus(error)).end(message);
+      const status = res.headersSent ? res.statusCode : playbackFailureStatus(error);
+      warnObjectFailure("object", status, res.headersSent, error);
+      if (res.headersSent) res.destroy();
+      else res.writeHead(status).end(message);
     }
   }
 
@@ -1415,6 +1465,7 @@ export class PlaybackServer {
       if (isClientDisconnect(req, res, error)) {
         return;
       }
+      warnObjectFailure("stream", res.headersSent ? res.statusCode : playbackFailureStatus(error), res.headersSent, error);
       if (!res.headersSent) {
         const message = error instanceof Error ? error.message : "stream_failed";
         res.writeHead(playbackFailureStatus(error)).end(message);

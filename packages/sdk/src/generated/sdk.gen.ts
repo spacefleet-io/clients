@@ -1036,7 +1036,7 @@ export const updateProfile = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Start a stream
  *
- * Takes one of the profile's stream slots before playback starts: by default at most 1 stream per profile at a time in Badger, 2 in Parrot; an admin may set another number per account type or per account (ACCT-STREAM-07). At the limit the answer is 409 `stream_limit` naming the devices playing; the app asks "Already playing on <device>. Play here instead?" and, on yes, sends the same request with `takeover: true`, which ends the oldest stream(s). The same login session starting again replaces its own stream. A stream not heard from for 60 s no longer counts. Casting counts as the casting phone's stream (`kind: "cast"`); offline playback never asks.
+ * Takes one of the profile's stream slots before playback starts: by default at most 1 stream per profile at a time in Badger, 3 in Parrot; an admin may set another number per account type or per account (ACCT-STREAM-07). At the limit the answer is 409 `stream_limit` listing every device playing, oldest first; the app shows that list, the user picks the one to stop, and the app sends the same request with `takeover: true` and `takeoverStreamId` naming it (ACCT-STREAM-02). `takeover` without an id ends the oldest stream(s) (apps that cannot ask, such as Kodi and the Jellyfin plugin). The same login session starting again replaces its own stream. A stream not heard from for 60 s no longer counts. Casting counts as the casting phone's stream (`kind: "cast"`); offline playback never asks.
  *
  * Personal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.
  */

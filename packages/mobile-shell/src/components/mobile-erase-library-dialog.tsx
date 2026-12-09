@@ -7,6 +7,7 @@ import { MobileButtonFace } from "./mobile-button-face";
 import { MOBILE_PASSWORD_REVEAL_INSET, MobilePasswordRevealOverlay } from "./mobile-password-reveal";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 import { TV_FOCUS_RING_WIDTH } from "./tv-focus";
+import { reportShownError } from "@space/error-report/caught";
 
 type Field = "confirm" | "password" | "code";
 
@@ -98,6 +99,8 @@ export const MobileEraseLibraryDialog = ({ visible, onCancel, onConfirm, onOther
       } else {
         const rateLimited = tooManyAttemptsText(t, err);
         const plain = !apiCode && err instanceof Error && err.message ? err.message : null;
+        // Not a wrong password or code, nor too many tries: a real failure, reported (REL-LOG-06).
+        if (!rateLimited && !apiCode) reportShownError(err, "erase");
         setError(rateLimited ?? plain ?? t("eraseLibrary.errorGeneric"));
       }
     } finally {

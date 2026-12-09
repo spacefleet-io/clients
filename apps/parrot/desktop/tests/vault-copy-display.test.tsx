@@ -27,13 +27,12 @@ const T = "[PARROT-DESKTOP-VAULT-COPY-001]";
 const phase = (name: string, payload: Record<string, unknown> = {}) => console.info(T, `phase=${name}`, JSON.stringify(payload));
 
 const state: ParrotState = {
-  setup: { step: "errorReports", done: true, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "errorReports", done: true, language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: true,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 const track = (id: string, title: string, albumId: string, albumTitle: string, number: number) => ({

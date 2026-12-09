@@ -76,6 +76,7 @@ import { isProfileSettingsKey, mergeProfileSettingsOps, resetProfileSettingsValu
 import { EPISODE_SAVE_WRITER, nextEpisodeSaveSeq } from "@space/shared/playbackResume";
 import { defaultEditionId, editionResumeValue } from "@space/shared/mediaEditions";
 import { isLocalizedTextKey } from "@space/shared/localizedTexts";
+import { artworkKeysOfTitleSetting, isTitleArtworkSettingKey } from "./titleArtworkKeys";
 import { LIBRARY_SYNC_STUCK_AFTER_409S, libraryRefusalFields } from "@space/shared/apiFailure";
 import { createOrm, MainSqliteDatabase, openDatabase } from "./db";
 import { abandonPreparedOffLoopWals, enableOffLoopWal, prepareOffLoopWal, registerOffLoopWal, releaseOffLoopWals } from "./walCheckpointer";
@@ -430,7 +431,7 @@ const validateDbRow = (label: string, row: Record<string, unknown>) => {
         valueType: typeof value,
         value,
       }, "invalid bind value");
-      throw new Error(`DB_BIND_INVALID:${label}.${key}`);
+      throw new Error(`DB_BIND_INVALID:${label}.${JSON.stringify(key)}`);
     }
   }
 };
@@ -4686,6 +4687,11 @@ export class LibraryDb {
     for (const row of this.metadata.select({ path: mediaSeasons.posterPath }).from(mediaSeasons).all()) add(row.path);
     for (const row of this.metadata.select({ path: mediaEpisodes.stillPath }).from(mediaEpisodes).all()) add(row.path);
     for (const row of this.metadata.select({ path: people.profilePath }).from(people).all()) add(row.path);
+    // LIB-LANG-03: a title set, a user edit or an old title note can hold the only reference to a copied picture.
+    for (const row of this.core.select({ key: appSettings.key, value: appSettings.value }).from(appSettings).all()) {
+      if (!isTitleArtworkSettingKey(row.key)) continue;
+      for (const key of artworkKeysOfTitleSetting(row.key, row.value)) keys.add(key);
+    }
     return keys;
   }
 
@@ -4706,38 +4712,6 @@ export class LibraryDb {
     // Counts only: the keys are storage object names.
     logger.info({ count: superseded.length }, "artwork copies replaced through sync — deleting them (STOR-PLACE-11)");
     await this.removeUploadedChunks(superseded);
-  }
-
-  /**
-   * ACCT-PROF-03: puts the account-language title, poster and backdrop on a media row (the title-variants pass).
-   * Compare-and-set: written only while the row still holds `expected`, so an edit made meanwhile wins. Returns false
-   * when the row changed or is gone.
-   */
-  replaceMediaTitleArt(
-    mediaId: string,
-    expected: { title: string; posterPath: string | null; backdropPath: string | null },
-    next: { title: string; posterPath: string | null; backdropPath: string | null },
-  ): Promise<boolean> {
-    const [row] = this.core
-      .select({ title: mediaItems.title, posterPath: mediaItems.posterPath, backdropPath: mediaItems.backdropPath })
-      .from(mediaItems)
-      .where(eq(mediaItems.id, mediaId))
-      .limit(1)
-      .all();
-    const holds =
-      !!row &&
-      row.title === expected.title &&
-      (row.posterPath ?? null) === expected.posterPath &&
-      (row.backdropPath ?? null) === expected.backdropPath;
-    logger.info({ mediaId, replaced: holds }, "replaceMediaTitleArt");
-    if (!holds) return Promise.resolve(false);
-    this.core
-      .update(mediaItems)
-      .set({ title: next.title, posterPath: next.posterPath, backdropPath: next.backdropPath, updatedAt: nowIso() })
-      .where(eq(mediaItems.id, mediaId))
-      .run();
-    this.queueMediaUpsert(mediaId);
-    return this.persist().then(() => true);
   }
 
   replaceMediaTrailers(mediaId: string, trailers: MediaTrailer[]) {

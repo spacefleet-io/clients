@@ -3,6 +3,8 @@ import type { StreamSlotAnswer, StreamSlotGateState } from "@space/stream-slots"
 
 export type StreamBridgeStub = {
   streamAcquire: Mock<(trackId: string) => Promise<"play" | "cancel">>;
+  streamPause: Mock<() => Promise<void>>;
+  streamResume: Mock<(trackId: string) => Promise<"play" | "cancel">>;
   streamAnswer: Mock<(answer: StreamSlotAnswer) => Promise<void>>;
   streamDismiss: Mock<() => Promise<void>>;
   streamRelease: Mock<() => Promise<void>>;
@@ -16,6 +18,8 @@ export type StreamBridgeStub = {
  */
 export const streamBridgeStub = (): StreamBridgeStub => ({
   streamAcquire: vi.fn(async (_trackId: string) => "play" as const),
+  streamPause: vi.fn(async () => undefined),
+  streamResume: vi.fn(async (_trackId: string) => "play" as const),
   streamAnswer: vi.fn(async (_answer: StreamSlotAnswer) => undefined),
   streamDismiss: vi.fn(async () => undefined),
   streamRelease: vi.fn(async () => undefined),

@@ -137,7 +137,7 @@ describe("Add a subtitle file… (PLAY-SUBGET-23)", () => {
     const calls = {
       upload: vi.fn(async (_content: string, _format: string) => "obj-1"),
       addTrack: vi.fn(async (_track: { language: string; label: string; objectKey: string; format: string; source: string }) => {}),
-      rememberChoice: vi.fn(async (_choice: { language: string; format: string }) => {}),
+      rememberChoice: vi.fn(async (_choice: { language: string; format: string; source: string }) => {}),
     };
     const value: StoreSubtitleFileDeps = {
       uiLanguage: "en",
@@ -171,7 +171,7 @@ describe("Add a subtitle file… (PLAY-SUBGET-23)", () => {
     expect(stored).toEqual({ language: "fr", label: "Français 2", format: "srt", source: ADDED_SUBTITLE_FILE_SOURCE });
     expect(calls.upload).toHaveBeenCalledWith(SRT, "srt");
     expect(calls.addTrack).toHaveBeenCalledWith({ ...stored, objectKey: "obj-1" });
-    expect(calls.rememberChoice).toHaveBeenCalledWith({ language: "fr", format: "srt" });
+    expect(calls.rememberChoice).toHaveBeenCalledWith({ language: "fr", format: "srt", source: ADDED_SUBTITLE_FILE_SOURCE });
   });
 
   it("names a file whose language can't be told by its file name", async () => {

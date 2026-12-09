@@ -142,9 +142,11 @@ import {
   planParrotDelete,
   PARROT_BPM_MAX,
   planParrotBpmDetector,
-  planParrotLastSession,
+  planParrotHome,
   readParrotLastSession,
+  readParrotListeningHistory,
   parseSavedQueue,
+  parseHistory,
   planParrotTrackBpm,
   PARROT_BPM_DETECTOR_SQL,
   parrotBpmDetectorOf,
@@ -313,7 +315,7 @@ import { createSetupSaver, reapplyStartAtLoginAtLaunch } from "./errorReports";
 import { requestFlatpakAutostart } from "./flatpakAutostart";
 import { createParrotPairingApprover } from "./pairingApprove";
 import { completeParrotKeyPairing, completeParrotPairedSignIn, type ParrotPairedSignInDeps } from "./pairedSignIn";
-import { createDesktopStreamSlots } from "./streamSlot";
+import { createDesktopStreamSlots, parseStreamSlotAnswer } from "./streamSlot";
 import { importCoverOf, PARROT_MUSIC_ID, searchParrotImportAlbums } from "./importSearch";
 import {
   importEnded,
@@ -342,6 +344,9 @@ import { createDesktopFeedbackSender, type DesktopFeedbackInput } from "@space/e
 import { registerErrorReportsIpc } from "@space/error-report/desktop-main";
 import { createDesktopErrorReports } from "@space/error-report/desktop-main-reports";
 import { createErrorLog } from "@space/error-report/error-log";
+import { reportLogLine } from "@space/error-report/log-reports";
+import { setReportDetail } from "@space/error-report/report-details";
+import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
 import { createLibraryDbs } from "./libraryDbs";
@@ -390,6 +395,21 @@ const logFile = join(userDataDir, "logs", "parrot-main.log");
 // happened; the window's warnings and errors go in scrubbed (REL-LOG-06).
 if (existsSync(logFile) && statSync(logFile).size > 5 * 1024 * 1024) rmSync(logFile, { force: true });
 
+// REL-LOG-06: the last log lines an opted-in error report carries (scrubbed as recorded), with this computer's facts.
+const reportTrail = plugReportContext({
+  os: getDesktopPlatform().id,
+  arch: process.arch,
+  packaged: app.isPackaged,
+  env: process.env,
+  resourcesPath: process.resourcesPath,
+  dataDir: userDataDir,
+  systemVersion: () => process.getSystemVersion(),
+  language: () => store?.setup.language,
+});
+/**
+ * A line of the main log file (and the console) only. These diagnostic lines name the user's files, folders, albums
+ * and songs freely, so they never join the report trail (REL-LOG-06): only `fail` lines and the window's lines do.
+ */
 const log = (line: string) => {
   const stamped = `${new Date().toISOString()} ${line}`;
   console.log(stamped);
@@ -407,10 +427,13 @@ logFailedApiCalls(({ status, code, requestId }) => log(`[api] call failed status
 watchLibraryTunnelWarnings((event, payload) => log(`[tunnel] ${event} ${JSON.stringify(payload)}`));
 // UX-SUP-05: the newest warning and error lines (scrubbed as recorded), sent only with feedback the user attaches it to.
 const errorLog = createErrorLog();
-/** A failure line: the main log, and the error log feedback can carry. */
+/** A failure line: the main log, the report trail as an error, the error log feedback can carry, and its own report. */
 const fail = (line: string) => {
   log(line);
+  reportTrail.record("error", "main", line);
   errorLog.record("error", "main", line);
+  // REL-LOG-06: reported on its own while error reports are on (a no-op while off).
+  reportLogLine("error", "main", line);
 };
 
 log(`[parrot] start v${app.getVersion()} ${process.platform}-${process.arch} api=${apiBaseUrl} devBuild=${isDevBuild} userData=${userDataDir}`);
@@ -661,28 +684,15 @@ const exportJobs = createParrotExportJobs({
 /** The running scan or upload's own stop, for the Jobs panel's X (UX-JOBS-02); null while none runs. */
 let importRun: AbortController | null = null;
 
-const musicFolder = (): string | null => {
-  try {
-    const folder = app.getPath("music");
-    return existsSync(folder) ? folder : null;
-  } catch {
-    return null;
-  }
-};
+const defaultSetup = (): ParrotSetupState => ({
+  step: "language",
+  done: false,
+  language: parrotLanguageFor(app.getLocale()),
+  startAtLogin: true,
+  errorReports: false,
+});
 
-const defaultSetup = (): ParrotSetupState => {
-  const music = musicFolder();
-  return {
-    step: "language",
-    done: false,
-    language: parrotLanguageFor(app.getLocale()),
-    folders: music ? [music] : [],
-    startAtLogin: true,
-    errorReports: false,
-  };
-};
-
-/** Starts Parrot when the user logs in (UX-SETUP-06 step 5). Only a packaged app registers itself. */
+/** Starts Parrot when the user logs in (UX-SETUP-06, the start-at-login step). Only a packaged app registers itself. */
 const applyStartAtLogin = (on: boolean) => {
   if (!app.isPackaged) {
     log(`[login-item] start at login=${on} not applied: not a packaged app`);
@@ -1023,7 +1033,6 @@ const currentState = async (): Promise<ParrotState> => {
     asksKeySavedBeforeSignOut: signedIn && asksKeySavedBeforeSignOut(store.libraryKey()),
     apiBaseUrl,
     isDevBuild,
-    musicFolder: musicFolder(),
     appVersion: app.getVersion(),
   };
 };
@@ -1043,6 +1052,8 @@ const idleImport: ParrotImportStatus = {
   error: null,
 };
 let importStatus = idleImport;
+// REL-LOG-06: what runs in the background when a report is made.
+setReportDetail("job", () => backgroundJob({ importPhase: importStatus.phase, exports: exportJobs.list() }));
 
 /**
  * UX-JOBS-01: every import on this computer, newest first, each tagged with its account, kept in userData across
@@ -1266,8 +1277,10 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
   // PAR-FIELD-02: the detector the measured tempos come from; the renderer measures again what an older one measured.
   const bpmDetector = db ? parrotBpmDetectorOf(db.prepare(PARROT_BPM_DETECTOR_SQL).all() as { value: string }[]) : 1;
   const { playlists, tags } = db ? listParrotPlaylistLibrary(db, scope) : { playlists: [], tags: [] };
-  // PAR-HOME-02: the profile's last session from any device; the query runs now, before the wait below.
+  // PAR-HOME-02: the profile's last session and listening history from every device; the queries run now, before the
+  // wait below.
   const lastSessionRead = db ? readParrotLastSession(libraryQuery(db), scope) : Promise.resolve(null);
+  const listeningHistoryRead = db ? readParrotListeningHistory(libraryQuery(db), scope) : Promise.resolve(null);
   // Covers and artist photos are both served by the local server, by their storage keys.
   const server = albums.some((album) => album.coverObjectKey) || artists.some((artist) => artist.pictureObjectKey)
     ? await ensurePlayback().catch((error: unknown) => {
@@ -1276,7 +1289,8 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
       })
     : null;
   const url = (key: string | null) => (key && server ? server.coverUrlFor(key) : null);
-  const lastSession = await lastSessionRead;
+  const [lastSession, listeningHistory] = await Promise.all([lastSessionRead, listeningHistoryRead]);
+  console.info(`[home-sync] library read: last session ${lastSession ? `saved at ${new Date(lastSession.savedAt).toISOString()}` : "none"}, history ${listeningHistory?.albums.length ?? 0} album(s), profile ${scope.profileId ?? "main"}`);
   const result = {
     ok: true as const,
     library: {
@@ -1298,6 +1312,7 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
       songFields: fieldLibrary?.defs ?? [],
       bpmDetector,
       lastSession,
+      listeningHistory,
     },
   };
   shownLibrary = result.library;
@@ -1395,14 +1410,18 @@ const editPlaylists = (edits: unknown): Promise<ParrotLibraryResult> => {
 };
 
 /**
- * PAR-HOME-02: saves the window's last session (a pause, the window hidden, quitting) into the encrypted library, so
- * the next device's "Jump back in" picks it up. Nothing is published when the library holds a session saved later
- * (another device paused since) or the same one.
+ * PAR-HOME-02: saves the window's Home state (a pause, the window hidden, quitting) into the encrypted library, so every
+ * other device of the account shows it: the last session for "Jump back in" (left out when the library holds one saved
+ * later, or the same one) and this device's listening history, merged with the library's, for "Recently played" and
+ * the artists.
  */
-const saveLastSession = (raw: unknown): Promise<ParrotLibraryResult> => {
+const saveHome = (raw: unknown): Promise<ParrotLibraryResult> => {
   const run = async (): Promise<ParrotLibraryResult> => {
-    const saved = parseSavedQueue(typeof raw === "string" ? raw : JSON.stringify(raw ?? null));
-    if (!saved) return { ok: false, error: "invalid session" };
+    const value = (raw && typeof raw === "object" ? raw : {}) as { session?: unknown; history?: unknown };
+    const session = value.session == null ? null : parseSavedQueue(JSON.stringify(value.session));
+    const history = value.history == null ? null : parseHistory(JSON.stringify(value.history));
+    if (value.session != null && !session) return { ok: false, error: "invalid session" };
+    if (!session && !history) return { ok: false, error: "nothing to save" };
     const token = store.token();
     const key = store.libraryKey();
     if (!token || !key) return { ok: false, error: "not signed in" };
@@ -1410,14 +1429,16 @@ const saveLastSession = (raw: unknown): Promise<ParrotLibraryResult> => {
     if (!library) return { ok: false, error: "library not loaded" };
     const opened = library.db;
     const scope = viewingScope;
-    const build = async (db: ParrotLibraryDb) => {
-      const op = await planParrotLastSession(libraryQuery(db), scope, saved, { now: Date.now(), newId: randomUUID });
-      return op ? [op] : [];
-    };
+    const home = { session, history };
+    const build = (db: ParrotLibraryDb) => planParrotHome(libraryQuery(db), scope, home, { now: Date.now(), newId: randomUUID });
     const ops = await build(opened);
-    log(`[last-session] ${ops.length ? "saving" : "not saving"}: song ${saved.position + 1} of ${saved.songs.length} at ${saved.positionMs} ms, saved at ${new Date(saved.savedAt).toISOString()}, profile ${scope.profileId ?? "main"}`);
+    const what = [
+      session ? `song ${session.position + 1} of ${session.songs.length} at ${session.positionMs} ms saved at ${new Date(session.savedAt).toISOString()}` : null,
+      history ? `history of ${history.albums.length} album(s)` : null,
+    ].filter(Boolean).join(", ");
+    log(`[home-sync] ${ops.length ? `saving ${ops.length} change(s)` : "not saving"}: ${what}, profile ${scope.profileId ?? "main"}`);
     if (ops.length === 0) return libraryResult();
-    const result = await publishLibraryChange("last-session", `song ${saved.position + 1} of ${saved.songs.length}`, opened, ops, build, token, key);
+    const result = await publishLibraryChange("home", what, opened, ops, build, token, key);
     if (result.ok && library) keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
     return result;
   };
@@ -3990,7 +4011,7 @@ const registerIpc = () => {
   });
   ipcMain.handle(PARROT_IPC.getCoversWaiting, () => albumCoversWaiting);
   ipcMain.handle(PARROT_IPC.editPlaylists, (_event, edits: unknown) => editPlaylists(edits));
-  ipcMain.handle(PARROT_IPC.saveLastSession, (_event, saved: unknown) => saveLastSession(saved));
+  ipcMain.handle(PARROT_IPC.saveHome, (_event, home: unknown) => saveHome(home));
   ipcMain.handle(PARROT_IPC.previewDelete, (_event, target: unknown) => previewDelete(target));
   ipcMain.handle(PARROT_IPC.deleteFromLibrary, (_event, target: unknown) => deleteFromLibrary(target));
   ipcMain.handle(PARROT_IPC.getEditValues, (_event, target: unknown) => getEditValues(target));
@@ -4033,7 +4054,9 @@ const registerIpc = () => {
     }
   });
   ipcMain.handle(PARROT_IPC.noteScreen, () => noteHelloScreen());
-  ipcMain.handle(PARROT_IPC.streamAnswer, (_event, answer: unknown) => streamSlots.answer(answer === "playHere" ? "playHere" : "cancel"));
+  ipcMain.handle(PARROT_IPC.streamAnswer, (_event, answer: unknown) => streamSlots.answer(parseStreamSlotAnswer(answer)));
+  ipcMain.handle(PARROT_IPC.streamPause, () => streamSlots.pause());
+  ipcMain.handle(PARROT_IPC.streamResume, async (_event, trackId: unknown) => streamSlots.resume(String(trackId)));
   ipcMain.handle(PARROT_IPC.streamDismiss, () => streamSlots.dismiss());
   ipcMain.handle(PARROT_IPC.streamRelease, () => streamSlots.release());
   ipcMain.handle(PARROT_IPC.getStreamState, () => streamSlots.state());
@@ -4137,6 +4160,9 @@ const createWindow = () => {
   // Hidden, not destroyed: the music plays in this window's renderer (PAR-PLAY-03).
   attachCloseToTray(mainWindow, { background: "hide", isQuitting: () => isQuitting, hasTray: () => appTray.active });
   mainWindow.webContents.on("console-message", (details) => {
+    const level = trailLevelOf(details.level);
+    if (level) reportTrail.record(level, "window", details.message);
+    reportWindowConsole(details.level, details.message);
     const line = rendererConsoleLine(details.level, details.message);
     if (!line) return;
     log(line);

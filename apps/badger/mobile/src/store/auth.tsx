@@ -60,6 +60,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // The token the current session was started with; a late `/auth/me` answer for a token that has since been
   // replaced (login) or dropped (logout) must not resurrect the old session.
   const sessionTokenRef = useRef<string | null>(null);
+  // `logout` reads the user through this ref, not as a dependency: every `/auth/me` answer is a new user object, and a
+  // `logout` (and so `refresh`) whose identity followed it re-ran every effect keyed on them. The player's "re-read
+  // the account after a failed open" effect then called `/auth/me` in a loop until the API rate limit refused the
+  // session (prod, 2026-12-09).
+  const userRef = useRef<User | null>(user);
+  userRef.current = user;
 
   const persistUser = useCallback(async (next: User | null) => {
     if (!next) {
@@ -106,7 +112,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           if (storedUser?.id) await keptKeyOwnerStore.write(storedUser.id).catch(() => undefined);
         } else {
           // Offline / server down: keep the stored session so downloads stay playable.
-          log.warn("load.offline_keep_session", { hasUser: Boolean(storedUser) });
+          log.info("load.offline_keep_session", { hasUser: Boolean(storedUser) });
         }
       }
     };
@@ -173,7 +179,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       await apiLogout(token).catch(() => undefined);
     }
     // Whose key a refused session keeps; the saved user covers a session whose state has not caught up yet.
-    const ownerId = user?.id ?? (await loadStoredUser().catch(() => null))?.id ?? null;
+    const ownerId = userRef.current?.id ?? (await loadStoredUser().catch(() => null))?.id ?? null;
     sessionTokenRef.current = null;
     setToken(null);
     setUserState(null);
@@ -188,7 +194,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       await keptKeyOwnerStore.write(ownerId).catch(() => undefined);
     }
     clearPlayStartWarm();
-  }, [token, user]);
+  }, [token]);
 
   const refresh = useCallback(async () => {
     if (!token) return;

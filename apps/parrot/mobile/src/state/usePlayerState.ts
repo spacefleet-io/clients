@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AudioPlayback, showsPause, type AudioPlaybackState } from "@space/mobile-audio-playback";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { nowPlayingOf, type NowPlaying } from "../lib/nowPlaying";
+import { musicUserPause } from "../lib/streamSlot";
 
 /** The player's state: every change it reports, plus the position polled while something plays. */
 export const usePlayerState = (pollMs = 500): AudioPlaybackState | null => {
@@ -39,7 +40,7 @@ export const togglePlayback = async (): Promise<void> => {
     const state = await AudioPlayback.getState();
     const pause = showsPause(state);
     log.info("toggle", { mediaId: state.mediaId, pause });
-    await (pause ? AudioPlayback.pause() : AudioPlayback.play());
+    await musicUserPause.toggle(!pause);
   } catch (error) {
     log.warn("toggle_failed", { message: error instanceof Error ? error.message : String(error) });
   }

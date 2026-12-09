@@ -149,6 +149,7 @@ export {
 export { libraryKeyEraseOutcomeOf, type LibraryKeyEraseOutcome } from "./libraryKeyErase";
 export { libraryKeyStepText, type LibraryKeyStepStringKey } from "./components/library-key-step-strings";
 export { ChoiceList, type ChoiceListOption } from "./components/choice-list";
+export { CHOICE_TONE_CLASS, ERROR_REPORTS_TONES, type ChoiceTone } from "./components/choice-tone";
 export {
   DesktopSettingsShell,
   type DesktopSettingsGroup,

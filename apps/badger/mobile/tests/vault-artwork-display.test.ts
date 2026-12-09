@@ -26,6 +26,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type * as SharedApi from "@space/shared/api";
+import type * as NetworkListener from "../src/lib/networkListener";
 import { ARTWORK_COPY_PAUSE_MS, type ArtworkCopy, type ArtworkSlot } from "@space/library-db-definition/artworkCopy";
 import { createVaultArtworkCache, type ArtworkCacheFileInfo } from "../src/lib/vaultArtworkCache";
 import { ARTWORK_COPY_FAILED_RETRY_MS, ARTWORK_COPY_TICKET_FLOOR, startArtworkCopy } from "../src/lib/artworkCopy";
@@ -45,6 +46,10 @@ const edge = vi.hoisted(() => ({
   downloads: [] as string[],
   /** Every call a display path made into the metadata runtime (must stay empty). */
   metadataCalls: [] as string[],
+  /** Downloads still to fail with a network error (a flaky connection). */
+  failures: 0,
+  /** Who listens for the phone coming back online (`onNetworkRecover`). */
+  recover: new Set<() => void>(),
 }));
 
 vi.mock("react-native-fs", () => ({
@@ -75,6 +80,10 @@ vi.mock("@space/shared/api", async (importOriginal) => ({
   downloadStorageObjectViaTunnel: async (_token: string, objectKey: string) => {
     edge.downloads.push(objectKey);
     const stored = edge.vault.get(objectKey);
+    if (edge.failures > 0) {
+      edge.failures -= 1;
+      throw new TypeError("Network request failed");
+    }
     if (stored === undefined) throw new Error(`no object ${objectKey}`);
     return new TextEncoder().encode(stored);
   },
@@ -84,6 +93,18 @@ vi.mock("../src/lib/crypto", () => ({
   decryptBase64ToBytes: async (_key: string, text: string) => new Uint8Array(Buffer.from(text.replace(/^enc:/u, ""), "base64")),
 }));
 vi.mock("../src/lib/onboarding", () => ({ getStoredLibraryKey: async () => "library-key" }));
+// Like the real one: fires once, then stops listening.
+vi.mock("../src/lib/networkListener", async (importOriginal) => ({
+  ...(await importOriginal<typeof NetworkListener>()),
+  onNetworkRecover: (callback: () => void) => {
+    const once = () => {
+      edge.recover.delete(once);
+      callback();
+    };
+    edge.recover.add(once);
+    return () => void edge.recover.delete(once);
+  },
+}));
 vi.mock("../src/store/auth", () => ({ useAuth: () => ({ token: "session-token", loading: false }) }));
 // The metadata runtime as a recorder: every picture entry point a display path could reach counts a call.
 vi.mock("../src/lib/metadata/runtime", () => {
@@ -142,6 +163,8 @@ beforeEach(() => {
   edge.vault.clear();
   edge.downloads.length = 0;
   edge.metadataCalls.length = 0;
+  edge.failures = 0;
+  edge.recover.clear();
   edge.vault.set(POSTER_KEY, `enc:${JPEG_BASE64}`);
 });
 
@@ -479,5 +502,96 @@ describe("the artwork copy: the one place the phone spends tickets on pictures (
     expect(url).toBeNull();
     expect(disk.size).toBe(0);
     expect(cache.getCached(POSTER_REF)).toBeNull();
+  });
+});
+
+describe("[@bugfix][@regression-proof] a cover whose read failed on a flaky network comes back (UX-WAIT-05)", () => {
+  // Chris 2026-12-08, on a train: Baron Noir, The Odyssey and Les Choristes kept their fallback for good on the phone
+  // while the other covers loaded. Pre-fix one failed download set the tile to "no picture" and it was never read again.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const wait = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await settle();
+  };
+
+  // @req UX-WAIT-05[badger-mobile,badger-tv]
+  it("shows the fallback after a failed download, then the cover once a later download gets through", async () => {
+    const T = "flaky-retry";
+    edge.failures = 1;
+    const view = await renderImage(POSTER_REF);
+    mounted.push(view.tree);
+    await settle();
+    dump(T, "after first download", { url: view.latest(), downloads: edge.downloads });
+    expect(view.latest()).toBeNull();
+    expect(edge.downloads).toEqual([POSTER_KEY]);
+
+    phase(T, "act: the first wait runs out");
+    await wait(2_100);
+    dump(T, "after retry", { url: view.latest(), downloads: edge.downloads });
+    expect(edge.downloads).toEqual([POSTER_KEY, POSTER_KEY]);
+    expect(view.latest()).toMatch(/^file:\/\/\/phone-cache\/assets\//u);
+  });
+
+  // @req UX-WAIT-05[badger-mobile,badger-tv]
+  it("reads the cover again as soon as the phone is back online, while it waits a minute between reads", async () => {
+    const T = "flaky-online";
+    edge.failures = 1_000;
+    const view = await renderImage(POSTER_REF);
+    mounted.push(view.tree);
+    await settle();
+    await wait(10 * 60_000);
+    const offline = edge.downloads.length;
+    dump(T, "still offline", { url: view.latest(), downloads: offline, listeners: edge.recover.size });
+    expect(view.latest()).toBeNull();
+    expect(offline, "the reads go on once a minute, with no fixed count").toBeGreaterThan(8);
+    expect(edge.recover.size, "a tile with no picture listens for the network coming back").toBe(1);
+
+    phase(T, "act: the phone is back online");
+    edge.failures = 0;
+    await act(async () => {
+      for (const callback of [...edge.recover]) callback();
+    });
+    await settle();
+    dump(T, "online", { url: view.latest(), downloads: edge.downloads.length, listeners: edge.recover.size });
+    expect(edge.downloads).toHaveLength(offline + 1);
+    expect(view.latest()).toMatch(/^file:\/\/\/phone-cache\/assets\//u);
+    expect(edge.recover.size, "a tile showing its picture stops listening").toBe(0);
+  });
+
+  // @req UX-WAIT-05[badger-mobile,badger-tv]
+  it("listens again after a recovery whose read failed: the second tunnel's end brings the cover back", async () => {
+    const T = "two-tunnels";
+    edge.failures = 1_000;
+    const view = await renderImage(POSTER_REF);
+    mounted.push(view.tree);
+    await settle();
+    expect(edge.recover.size).toBe(1);
+
+    phase(T, "act: first tunnel ends, but the read still fails");
+    await act(async () => {
+      for (const callback of [...edge.recover]) callback();
+    });
+    await settle();
+    const afterFirst = edge.downloads.length;
+    dump(T, "after first recovery", { url: view.latest(), downloads: afterFirst, listeners: edge.recover.size });
+    expect(view.latest()).toBeNull();
+    expect(edge.recover.size, "the tile listens again for the next recovery").toBe(1);
+
+    phase(T, "act: second tunnel ends, the read gets through");
+    edge.failures = 0;
+    await act(async () => {
+      for (const callback of [...edge.recover]) callback();
+    });
+    await settle();
+    dump(T, "after second recovery", { url: view.latest(), downloads: edge.downloads.length, listeners: edge.recover.size });
+    expect(edge.downloads).toHaveLength(afterFirst + 1);
+    expect(view.latest()).toMatch(/^file:\/\/\/phone-cache\/assets\//u);
   });
 });

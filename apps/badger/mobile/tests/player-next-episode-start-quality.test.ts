@@ -62,7 +62,7 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => navigation,
 }));
 vi.mock("@space/mobile-mpv-playback", () => ({
-  PlaybackBridge: { onTraffic: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
+  PlaybackBridge: { onTraffic: () => () => undefined, onObjectFailed: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
   MpvControl: {
     getDecoderCaps: async () => null,
     setImmersiveLandscape: async () => undefined,

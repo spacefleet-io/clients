@@ -12,6 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { keyValueHelloStore, noteHelloScreen, startDailyHello } from "@space/shared/dailyHello";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { createNavigationContainerRef, DarkTheme, NavigationContainer } from "@react-navigation/native";
+import { followReportScreen } from "@space/mobile-shell/report-screen";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 import { MobileProfilesScreen } from "@space/mobile-shell/profiles-screen";
 import type { ApiProfile } from "@space/shared/profiles";
@@ -47,6 +48,8 @@ import { AccountLanguagePromptHost } from "@space/mobile-shell/account-language-
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { MobileUpdateRequiredScreen, useAppUpdateRequired } from "@space/mobile-shell/update-required";
 import { SelfUpdateConsent, SelfUpdateDialog, startSelfUpdate } from "@space/mobile-self-update";
+import { MobileStreamSlotPrompt } from "@space/mobile-shell/stream-slot-prompt";
+import { streamSlots } from "./src/lib/streamSlot";
 import { MobileSkyLayer, mobileNavigationTheme } from "@space/mobile-shell/components";
 import { ScreenLayout } from "./src/navigation/ScreenLayout";
 import { colors, parrotShellTheme } from "./src/theme";
@@ -62,6 +65,8 @@ const pairLinks = createPendingPairLink();
 
 const Stack = createNativeStackNavigator<RootStack>();
 const navigationRef = createNavigationContainerRef<RootStack>();
+// REL-LOG-06: an opted-in error report names the route shape the app is on.
+followReportScreen(navigationRef);
 
 // Transparent navigator: every screen and header shows the sky behind it (UX-SKY-04).
 const theme = mobileNavigationTheme(DarkTheme, colors);
@@ -306,6 +311,8 @@ const App = () => (
           {/* REL-UPD-06: "Keep Parrot up to date?" once on a hand install, then the update dialog. */}
           <SelfUpdateConsent />
           <SelfUpdateDialog />
+          {/* ACCT-STREAM-02: at the stream limit, which device to stop; drawn like the desktop update modal. */}
+          <MobileStreamSlotPrompt gate={streamSlots} />
         </MobileSkyLayer>
       </SafeAreaView>
     </SafeAreaProvider>

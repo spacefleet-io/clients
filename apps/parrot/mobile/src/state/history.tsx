@@ -1,18 +1,20 @@
-// The active profile's listening history on this phone (PAR-HOME-02, ACCT-PROF-01), for Home: loaded from AsyncStorage
-// when a profile is picked, and kept up to date from the player's states (a new song records a play, a playing song its
-// position every few seconds and on pause). Next to it the profile's last queue, which Home's "Jump back in" resumes
-// (PAR-HOME-01): saved each time the player's queue changes (song, songs, shuffle, repeat), and its place on the same
-// cadence and on pause. The history stays on the phone; the last queue is the account's: the library carries the one
-// any device saved last, which Home resumes when it is newer than the phone's own, and the phone's goes to the library
-// when the music pauses for a few seconds or the app goes to the background.
-import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+// The active profile's listening history for Home (PAR-HOME-02, ACCT-PROF-01): the phone's own plays, loaded from
+// AsyncStorage when a profile is picked and kept up to date from the player's states (a new song records a play, a
+// playing song its position every few seconds and on pause), merged with the plays every other device saved in the
+// library: Home's sections are the account's, not the phone's. Next to it the profile's last queue, which Home's "Jump
+// back in" resumes (PAR-HOME-01): saved each time the player's queue changes (song, songs, shuffle, repeat), and its
+// place on the same cadence and on pause. The library carries the last session any device saved, which Home resumes
+// when it is newer than the phone's own; the phone's session and plays go to the library when the music pauses for a
+// few seconds or the app goes to the background.
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { AudioPlayback, type AudioPlaybackState } from "@space/mobile-audio-playback";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import {
-  createLastSessionPublisher,
+  createHomePublisher,
   emptyHistory,
   HISTORY_POSITION_EVERY_MS,
+  mergeHistories,
   newerSavedQueue,
   rememberPlayerQueue,
   rememberPosition,
@@ -21,7 +23,7 @@ import {
 } from "@space/parrot-core";
 import { viewingScopeFor } from "@space/shared/profileViewing";
 import { historyStep, loadHistory, loadSavedQueue, saveHistory, saveSavedQueue, type HistoryOwner } from "../lib/history";
-import { readLastSession, saveLastSession } from "../lib/library";
+import { readLastSession, readListeningHistory, saveHome } from "../lib/library";
 import { nowPlayingTitles } from "../lib/nowPlaying";
 import { useSession } from "./session";
 
@@ -48,6 +50,10 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
   const lastShape = useRef<string | null>(null);
   /** The profile's last session as the open library holds it (another device's, or this phone's once published). */
   const synced = useRef<SavedQueue | null>(null);
+  /** The profile's plays from every device as the open library holds them (PAR-HOME-02). */
+  const [syncedHistory, setSyncedHistory] = useState<ListeningHistory | null>(null);
+  const syncedHistoryRef = useRef<ListeningHistory | null>(null);
+  const accountHistory = useMemo(() => mergeHistories(history, syncedHistory), [history, syncedHistory]);
   /** Takes the synced session when it was saved after the phone's own; set by the profile's effect below. */
   const mergeSynced = useRef<(why: string) => void>(() => undefined);
   const { library } = useSession();
@@ -62,6 +68,8 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
     setSavedQueue(null);
     lastShape.current = null;
     synced.current = null;
+    syncedHistoryRef.current = null;
+    setSyncedHistory(null);
     const owner = { userId, profileId, isMain };
     const scope = viewingScopeFor({ id: profileId, isMain });
     const apply = (next: ListeningHistory) => {
@@ -85,14 +93,22 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
       applyQueue(next, "synced");
     };
     // Not at every song: each save publishes the whole library.
-    const publisher = createLastSessionPublisher({
+    const publisher = createHomePublisher({
       current: () => currentQueue.current,
       synced: () => synced.current,
-      publish: async (saved) => {
-        const version = await saveLastSession(scope, saved);
-        if (version !== null) synced.current = saved;
+      history: () => current.current,
+      syncedHistory: () => syncedHistoryRef.current,
+      publish: async (home) => {
+        const version = await saveHome(scope, home);
+        if (version === null) return;
+        if (home.session) synced.current = home.session;
+        const plays = await readListeningHistory(scope);
+        if (!live) return;
+        syncedHistoryRef.current = plays;
+        setSyncedHistory(plays);
+        log.info("history.published", { version, albums: plays?.albums.length ?? 0 });
       },
-      log: (message, details) => log.info(`session.${message.replace(/[^a-z]+/gi, "_")}`, details ?? {}),
+      log: (message, details) => log.info(`home.${message.replace(/[^a-z]+/gi, "_")}`, details ?? {}),
     });
     let wasPlaying: boolean | null = null;
     const rememberQueue = (state: AudioPlaybackState) => {
@@ -161,15 +177,19 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
     };
   }, [userId, profileId, isMain]);
 
-  // The library opened, or a newer one came from another device (PAR-SYNC-01): its session is read again.
+  // The library opened, or a newer one came from another device (PAR-SYNC-01): its session and plays are read again.
   useEffect(() => {
     if (libraryVersion === null) return;
     let live = true;
-    void readLastSession(viewingScopeFor({ id: profileId, isMain })).then(
-      (session) => {
+    const scope = viewingScopeFor({ id: profileId, isMain });
+    void Promise.all([readLastSession(scope), readListeningHistory(scope)]).then(
+      ([session, plays]) => {
         if (!live) return;
         synced.current = session;
+        syncedHistoryRef.current = plays;
+        setSyncedHistory(plays);
         log.info("queue.synced_read", session ? { libraryVersion, songs: session.songs.length, current: session.songs[session.position], positionMs: session.positionMs, savedAt: session.savedAt } : { libraryVersion, saved: false });
+        log.info("history.synced_read", { libraryVersion, albums: plays?.albums.length ?? 0 });
         mergeSynced.current("library");
       },
       (error: unknown) => log.warn("queue.synced_read_failed", { message: error instanceof Error ? error.message : String(error) }),
@@ -180,7 +200,7 @@ export const HistoryProvider = ({ owner: { userId, profileId, isMain }, children
   }, [libraryVersion, profileId, isMain]);
 
   return (
-    <HistoryContext.Provider value={history}>
+    <HistoryContext.Provider value={accountHistory}>
       <SavedQueueContext.Provider value={savedQueue}>{children}</SavedQueueContext.Provider>
     </HistoryContext.Provider>
   );
