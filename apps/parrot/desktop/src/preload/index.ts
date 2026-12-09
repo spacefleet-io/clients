@@ -154,7 +154,7 @@ const bridge: ParrotBridge = {
     return () => ipcRenderer.off(PARROT_IPC.coversWaitingEvent, handler);
   },
   editPlaylists: (edits) => ipcRenderer.invoke(PARROT_IPC.editPlaylists, edits),
-  saveLastSession: (saved) => ipcRenderer.invoke(PARROT_IPC.saveLastSession, saved),
+  saveHome: (home) => ipcRenderer.invoke(PARROT_IPC.saveHome, home),
   previewDelete: (target) => ipcRenderer.invoke(PARROT_IPC.previewDelete, target),
   deleteFromLibrary: (target) => ipcRenderer.invoke(PARROT_IPC.deleteFromLibrary, target),
   getEditValues: (target) => ipcRenderer.invoke(PARROT_IPC.getEditValues, target),

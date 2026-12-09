@@ -23,14 +23,21 @@ export type StartTrackPlan = {
 };
 
 /**
- * The profile's Settings defaults (PLAY-TRACK-01 audio, ACCT-SQUAD-03 subtitles); `null` / absent = no preference.
+ * The profile's Settings defaults (PLAY-TRACK-01 audio, ACCT-SQUAD-03 subtitles). Audio `null` / absent = "Original":
+ * the title's `originalLanguage` (the show's for an episode) when the file has it; subtitle `null` = no preference.
  * `subtitleSetAt`: when the subtitle language was last changed; newer than the title's choice, it wins (PLAY-TRACK-11).
  */
-export type StartTrackDefaults = { audioLanguage?: string | null; subtitleLanguage?: string | null; subtitleSetAt?: string | null };
+export type StartTrackDefaults = {
+  audioLanguage?: string | null;
+  originalLanguage?: string | null;
+  subtitleLanguage?: string | null;
+  subtitleSetAt?: string | null;
+};
 
 /**
  * What to start with, per title: the remembered choice of the movie / show when this file has a matching track,
- * else the Settings "Default audio language" / "Subtitle language" when this file has it, else nothing is forced
+ * else the Settings "Default audio language" ("Original" = the title's original language) / "Subtitle language"
+ * when this file has it, else nothing is forced
  * (mpv's own default audio, subtitles off). Audio and subtitles fall back separately. A "Subtitle language" changed
  * after the title's last choice comes first for subtitles when the file has it (PLAY-TRACK-11).
  * A remembered track the file lacks is simply not applied (the record is never rewritten).
@@ -55,13 +62,25 @@ export const planStartTracks = (
     prefs,
     defaults: {
       audioLanguage: defaults.audioLanguage ?? null,
+      originalLanguage: defaults.originalLanguage ?? null,
       subtitle: defaults.subtitleLanguage ? { language: defaults.subtitleLanguage } : null,
       subtitleSetAt: defaults.subtitleSetAt ?? null,
     },
     audioTracks: audioTracks.map((track) => ({ id: track.id, language: track.language })),
-    subtitleTracks: startable.map((track) => ({ id: track.id, language: track.language, format: track.format })),
+    subtitleTracks: startable.map((track) => ({ id: track.id, language: track.language, format: track.format, source: track.source })),
   });
   const audioIdx = selection.audioSource !== "none" ? audioTracks.findIndex((track) => track.id === selection.audioTrackId) : -1;
+  console.info(
+    "[track-prefs] start.audio",
+    JSON.stringify({
+      remembered: prefs?.audioLanguage ?? null,
+      defaultAudioLanguage: defaults.audioLanguage ?? null,
+      originalLanguage: defaults.originalLanguage ?? null,
+      audioSource: selection.audioSource,
+      audioTrackId: selection.audioTrackId,
+      audioIdx,
+    }),
+  );
   const { subtitle } = selection;
   const subtitleIdx = subtitle.mode === "track" ? subtitleTracks.findIndex((track) => track.id === subtitle.id) : -1;
   return {
@@ -93,7 +112,7 @@ export const rememberAudioPick = async (save: TrackPrefsSaver, mediaId: string, 
 export const rememberSubtitlePick = async (
   save: TrackPrefsSaver,
   mediaId: string,
-  track: Pick<SubtitleTrack, "language" | "format"> | null,
+  track: Pick<SubtitleTrack, "language" | "format" | "source"> | null,
 ): Promise<void> => {
   const patch = subtitlePickPatch(track);
   if (patch) await save(mediaId, patch).catch(saveFailed);

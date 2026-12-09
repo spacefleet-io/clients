@@ -4,12 +4,15 @@ import { Flag } from "@space/ui/flag";
 import { MASCOT_GLOW } from "@space/ui/floating-mascot";
 import { CLIENT_UI_LANGUAGES, isClientUiLanguage } from "@space/shared/i18n";
 import {
+  CHOICE_TONE_CLASS,
   ChoiceList,
   DesktopKeyLoadFailedRetry,
+  type ChoiceTone,
   DesktopStartupCard,
   DesktopStartupControls,
   ErrorReportsLink,
   LIBRARY_KEY_STEP_FIT,
+  ERROR_REPORTS_TONES,
   LibraryKeyStep,
   libraryKeyStepText,
   type LibraryKeyEraseOutcome,
@@ -89,12 +92,13 @@ export default function Setup({ t, state, onState }: Props) {
   const nextStep = steps[index + 1];
   const next = (patch: Partial<ParrotSetupState>) => (nextStep ? go(nextStep, patch) : undefined);
 
-  // A run resumed on "Your profile" (or a list that turned out not to owe it): setup moves on to the folders.
+  // A run resumed on "Your profile" (or a list that turned out not to owe it): setup moves on to the step after it.
   const skipProfile = setup.step === "profile" && !withProfile && !busy;
+  const afterProfile: ParrotSetupStep = "startAtLogin";
   useEffect(() => {
     if (!skipProfile) return;
-    console.info(`[parrot:setup] "Your profile" not owed (profile ${setupProfile?.id ?? "none"}): on to the folders`);
-    void go("folders");
+    console.info(`[parrot:setup] "Your profile" not owed (profile ${setupProfile?.id ?? "none"}): on to ${afterProfile}`);
+    void go(afterProfile);
   }, [skipProfile]);
 
   // A new key, or the account's, once main has the key step's answer.
@@ -181,8 +185,8 @@ export default function Setup({ t, state, onState }: Props) {
       const done = await window.parrot.saveSetup({ errorReports: draft.errorReports, done: true });
       // REL-LOG-06: main stored the answer; this window starts (or keeps off) its reporting now, not at the next start.
       void applyErrorReports();
-      // PAR-UP-05: setup only scans; the library shows what it found and uploads nothing until the user confirms.
-      if (done.setup.folders.length > 0) await window.parrot.scanImport(done.setup.folders);
+      // UX-SETUP-06: setup imports nothing; the first music comes from the empty library (drop or "+", PAR-TOUR-01).
+      console.info("[parrot:setup] setup finished: the library starts empty");
       onState(done);
     } finally {
       setBusy(false);
@@ -267,40 +271,6 @@ export default function Setup({ t, state, onState }: Props) {
       );
       break;
     }
-    case "folders":
-      body = (
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">{t("folders.explain")}</p>
-          <ul className="space-y-2" data-testid="folders-list">
-            {draft.folders.map((folder) => (
-              <li key={folder} className="flex items-center justify-between gap-3 rounded-md bg-card px-3 py-2 text-sm">
-                <span className="truncate">{folder}</span>
-                <Button size="sm" variant="ghost" onClick={() => setDraft({ ...draft, folders: draft.folders.filter((f) => f !== folder) })}>
-                  {t("folders.remove")}
-                </Button>
-              </li>
-            ))}
-            {draft.folders.length === 0 && <li className="text-sm text-muted-foreground">{t("folders.none")}</li>}
-          </ul>
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                const picked = await window.parrot.pickFolders();
-                setDraft({ ...draft, folders: [...new Set([...draft.folders, ...picked])] });
-              }}
-            >
-              {t("folders.add")}
-            </Button>
-            {draft.folders.length > 0 && (
-              <Button variant="ghost" onClick={() => setDraft({ ...draft, folders: [] })}>
-                {t("folders.none")}
-              </Button>
-            )}
-          </div>
-        </div>
-      );
-      break;
     case "startAtLogin":
       body = (
         <Choices
@@ -328,8 +298,8 @@ export default function Setup({ t, state, onState }: Props) {
             name="errorReports"
             value={draft.errorReports ? "on" : "off"}
             options={[
-              { value: "off", label: t("errorReports.off") },
-              { value: "on", label: t("errorReports.on") },
+              { value: "off", label: t("errorReports.off"), tone: ERROR_REPORTS_TONES.off },
+              { value: "on", label: t("errorReports.on"), tone: ERROR_REPORTS_TONES.on },
             ]}
             onChange={(value) => setDraft({ ...draft, errorReports: value === "on" })}
           />
@@ -374,7 +344,7 @@ export default function Setup({ t, state, onState }: Props) {
             progress={{ current, total: numbered.length }}
             onBack={back}
             onSaving={() => setProfileAnswered(true)}
-            onDone={() => go("folders")}
+            onDone={() => go(afterProfile)}
           />
         ) : (
           <Spinner />
@@ -402,13 +372,7 @@ export default function Setup({ t, state, onState }: Props) {
   }
 
   const answerOf = (step: ParrotSetupStep): Partial<ParrotSetupState> =>
-    step === "language"
-      ? { language: draft.language }
-      : step === "folders"
-        ? { folders: draft.folders }
-        : step === "startAtLogin"
-          ? { startAtLogin: draft.startAtLogin }
-          : {};
+    step === "language" ? { language: draft.language } : step === "startAtLogin" ? { startAtLogin: draft.startAtLogin } : {};
   const loadFailedText = onKeyStep && keyMode === "failed" ? keyStepLoadFailedText(setup.language, keyLoadFailed) : null;
 
   // The fleet's startup card with the Parrot mascot on it (UX-THEME-02, UX-SETUP-08), the same card Badger's first setup uses.
@@ -475,7 +439,8 @@ export default function Setup({ t, state, onState }: Props) {
 function Choices<V extends string>(props: {
   name: string;
   value: V;
-  options: { value: V; label: string }[];
+  /** `tone`: the row's own look whatever is picked (REL-LOG-06); without one, the picked row is outlined in the accent. */
+  options: { value: V; label: string; tone?: ChoiceTone }[];
   onChange: (value: V) => void;
   recommended?: V;
   t?: Translate;
@@ -485,7 +450,10 @@ function Choices<V extends string>(props: {
       {props.options.map((option) => (
         <label
           key={option.value}
-          className={`flex cursor-pointer items-center gap-3 rounded-md border px-4 py-3 ${props.value === option.value ? "border-primary" : "border-border"}`}
+          className={`flex cursor-pointer items-center gap-3 rounded-md border px-4 py-3 ${
+            option.tone ? CHOICE_TONE_CLASS[option.tone] : props.value === option.value ? "border-primary" : "border-border"
+          }`}
+          data-tone={option.tone}
         >
           <input
             type="radio"

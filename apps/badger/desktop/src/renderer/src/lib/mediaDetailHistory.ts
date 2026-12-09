@@ -50,10 +50,16 @@ export function useMediaDetailHistory() {
 
   const back = useCallback(() => {
     const history = readMediaDetailHistory(location);
+    const steps = history.mediaDetailDepth + 1;
+    // The window's own position in its history (BrowserRouter keeps it in `history.state.idx`). A page reopened at
+    // launch arrives through a replacing redirect, so its location key is not "default" although nothing is behind it:
+    // going back would do nothing (2026-12-08). Only the index tells.
+    const windowIndex: unknown = (window.history.state as { idx?: unknown } | null)?.idx;
+    const nothingBehind = history.mediaDetailOpenedFirst || (typeof windowIndex === "number" && windowIndex < steps);
     // eslint-disable-next-line no-console -- intentional [media-detail-history] diagnostic (keep-diagnostic-logs)
-    console.info("[media-detail-history] back link", history);
-    if (history.mediaDetailOpenedFirst) navigate("/media-library");
-    else navigate(-(history.mediaDetailDepth + 1));
+    console.info("[media-detail-history] back link", { ...history, windowIndex, nothingBehind });
+    if (nothingBehind) navigate("/media-library");
+    else navigate(-steps);
   }, [location, navigate]);
 
   return { searchParams, setTrailerParam, back };

@@ -12,6 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { keyValueHelloStore, noteHelloScreen, startDailyHello } from "@space/shared/dailyHello";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { createNavigationContainerRef, DarkTheme, NavigationContainer } from "@react-navigation/native";
+import { followReportScreen } from "@space/mobile-shell/report-screen";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 import { MobileProfilesScreen } from "@space/mobile-shell/profiles-screen";
 import type { ApiProfile } from "@space/shared/profiles";
@@ -62,6 +63,8 @@ const pairLinks = createPendingPairLink();
 
 const Stack = createNativeStackNavigator<RootStack>();
 const navigationRef = createNavigationContainerRef<RootStack>();
+// REL-LOG-06: an opted-in error report names the route shape the app is on.
+followReportScreen(navigationRef);
 
 // Transparent navigator: every screen and header shows the sky behind it (UX-SKY-04).
 const theme = mobileNavigationTheme(DarkTheme, colors);

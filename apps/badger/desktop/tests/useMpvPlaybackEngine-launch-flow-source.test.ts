@@ -120,22 +120,15 @@ describe("@bugfix @regression-proof useMpvPlaybackEngine launch-flow source cont
     );
   });
 
-  it("ede80b62: HLS prewarm is wrapped in a Promise.race with a PREWARM_BUDGET_MS cap (2 s)", () => {
+  it("ede80b62: HLS prewarm is capped by PREWARM_BUDGET_MS (2 s)", () => {
     // The budget constant must exist and equal 2000 ms — the prewarm
     // pre-launch wait MUST be bounded so a slow tunnel can't block the
-    // window-hide path indefinitely.
+    // window-hide path indefinitely. The race itself lives in
+    // `prewarmWithinBudget` (tests/hls-prewarm-cap.test.ts runs it).
     expect(engineSource).toMatch(/const PREWARM_BUDGET_MS\s*=\s*2000;/);
-    // It must be raced against the prewarmPlaybackHlsSession promise.
-    // Both `prewarmPlaybackHlsSession` and `Promise.race(...PREWARM_BUDGET_MS...)`
-    // must appear in proximity (cap distance to keep the assertion tight).
-    const prewarmCall = engineSource.search(/window\.sf\?\.prewarmPlaybackHlsSession/);
+    const prewarmCall = engineSource.search(/prewarmWithinBudget\(\{/);
     expect(prewarmCall).toBeGreaterThan(-1);
-    // Slice from the call site forward — Promise.race against the budget
-    // must appear within ~600 characters (the actual race lives ~10 lines
-    // below the call).
-    const after = engineSource.slice(prewarmCall, prewarmCall + 800);
-    expect(after).toMatch(/Promise\.race/);
-    expect(after).toMatch(/PREWARM_BUDGET_MS/);
+    expect(engineSource.slice(prewarmCall, prewarmCall + 800)).toMatch(/budgetMs:\s*PREWARM_BUDGET_MS/);
   });
 
   it("PLAY-TRACK-07 interim: launch payload carries only sidecars already on disk; the rest land later", () => {

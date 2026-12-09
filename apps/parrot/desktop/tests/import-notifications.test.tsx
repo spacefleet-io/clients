@@ -23,13 +23,12 @@ import { translator } from "../src/renderer/src/i18n";
 
 const SUITE = "[PARROT-DESKTOP-IMPORT-NOTIFICATIONS-001]";
 const stateIn = (language: ParrotLanguage): ParrotState => ({
-  setup: { step: "errorReports", done: true, language, folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "errorReports", done: true, language, startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: true,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 });
 const library = {

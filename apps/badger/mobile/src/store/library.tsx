@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState, type AppStateStatus } from "react-native";
 import type { MediaDetails, MediaRow, PlaylistRow } from "@space/shared/libraryTypes";
 import { ApiError, getApiBaseUrl, getSystemContract, getSystemContractIssue } from "@space/shared/api";
+import { reportShownError } from "@space/error-report/caught";
 import { libraryReadOpStreamVersion, readLibraryMeta } from "../lib/library/libraryReads";
 import type { LibraryMeta, RotationOwnLibrary, SystemContract } from "@space/shared/api";
 import type { TrackPrefs, TrackPrefsPatch } from "@space/shared/trackPrefs";
@@ -370,8 +371,8 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   // started before then can only end with nothing open, so a load asked for meanwhile must not just join it.
   const dbDropEpochRef = useRef(0);
   const loadInFlightDropEpochRef = useRef(0);
-  // `logout` changes identity with every fresh `user` object from auth; `load` reads it here so that swap never
-  // re-runs the load effect (whose cleanup closes the library).
+  // `load` reads `logout` through this ref so its identity is never a dependency of the load effect (whose cleanup
+  // closes the library).
   const logoutRef = useRef(logout);
   logoutRef.current = logout;
   const loadGenerationRef = useRef(0);
@@ -1016,6 +1017,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
               setDatasetStatus({ core: false, metadata: false, playback: false });
               return;
             }
+            reportShownError(err, "library");
             const message = formatLibraryError(err);
             setError(message);
             setLoadStatus({ kind: "fatal", error: message });

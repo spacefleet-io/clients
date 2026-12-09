@@ -106,7 +106,7 @@ vi.mock("@react-navigation/native", () => {
 vi.mock("@space/mobile-mpv-playback", () => ({
   MpvPlayer: "MpvPlayer",
   PlayerControls: "PlayerControls",
-  PlaybackBridge: { onTraffic: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
+  PlaybackBridge: { onTraffic: () => () => undefined, onObjectFailed: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
   // PlayerScreen switches episodes through this since #1762 (PLAY-OSMEDIA-01); the core hold is native, the switch is ours.
   switchEpisodeKeepingCore: async (_player: unknown, _input: unknown, switchNow: () => void) => switchNow(),
   MpvControl: {

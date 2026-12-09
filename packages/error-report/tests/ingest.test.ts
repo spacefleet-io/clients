@@ -10,7 +10,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gunzipSync } from "node:zlib";
 import * as Sentry from "@sentry/node";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createErrorReporting, createReporterOptions } from "../src";
 
 const APPS = "[badger-desktop,badger-mobile]";
@@ -105,5 +105,22 @@ describe("opt-in gates the ingest host", () => {
     await Sentry.flush(1000);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(received.length).toBe(before);
+  });
+});
+
+describe("the SDK starts quietly", () => {
+  // REL-LOG-06 (2026-12-09): with error reports on, a window's console warning is its own report (Parrot desktop), so
+  // the SDK's own start-up warning about our options would be reported on every launch.
+  it(`@req REL-LOG-06${APPS} starting the SDK with our options writes no warning`, async () => {
+    const warn = vi.spyOn(console, "warn");
+    try {
+      sdk.start();
+      const sdkWarnings = warn.mock.calls.filter((call) => String(call[0]).startsWith("[Sentry]"));
+      console.info("[ingest-test] phase=start warnings", JSON.stringify(sdkWarnings));
+      expect(sdkWarnings).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      await sdk.stop();
+    }
   });
 });

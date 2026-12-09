@@ -27,7 +27,7 @@ import {
 } from "@space/parrot-core";
 import { useOwnLyrics } from "./ownLyrics";
 import { RenderBoundary } from "@space/ui/render-boundary";
-import { Button, Notifications, toast } from "@space/ui";
+import { Button, cn, Notifications, toast } from "@space/ui";
 import { BadgerIconButton, badgerTopBarIcons } from "@space/ui/badger";
 import { LibraryLoading } from "./LoadingMascot";
 import { parrotSongsView } from "./songsView";
@@ -97,7 +97,8 @@ import {
   parrotEditFields,
   parrotEditTarget,
   parseHistory,
-  createLastSessionPublisher,
+  createHomePublisher,
+  mergeHistories,
   newerSavedQueue,
   parseSavedQueue,
   profileHomeKeys,
@@ -160,6 +161,7 @@ import { useSignOutWithKeyCheck } from "./SignOutKeyCheck";
 import PairDevice from "./PairDevice";
 import { startLoudnessPass } from "./loudness";
 import { useNoteScreen } from "./noteScreen";
+import { libraryScreenShape, useReportScreen } from "./reportScreen";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { useAppPlaybackMark } from "@space/ui/app-playback-mark";
 import { usePlaybackUploadsLease } from "./playbackUploads";
@@ -243,6 +245,8 @@ export default function Library({ t, state, onState }: Props) {
   const [route, setRoute] = useState<Route>({ kind: "home" });
   // OPS-BIZ-20: each page the library opens (home, an album, an artist, settings…) counts as one opened screen.
   useNoteScreen(JSON.stringify(route));
+  // REL-LOG-06: an error report's screen, the page's shape only (no album, artist, playlist or genre).
+  useReportScreen(libraryScreenShape(route, genresTab ? "genres" : view));
   const [previous, setPrevious] = useState<Route[]>([]);
   const [playing, setPlaying] = useState(false);
   // #3350 C4: the position lives outside this component's state, so a tick redraws only Home or Now playing.
@@ -533,6 +537,15 @@ export default function Library({ t, state, onState }: Props) {
   const syncedSession = library?.lastSession ?? null;
   const syncedRef = useRef(syncedSession);
   syncedRef.current = syncedSession;
+  // PAR-HOME-02: so is the history. Home and the Recently played sort show this computer's plays merged with every other
+  // device's, as the library carries them.
+  const syncedHistory = library?.listeningHistory ?? null;
+  const syncedHistoryRef = useRef(syncedHistory);
+  syncedHistoryRef.current = syncedHistory;
+  const accountHistory = useMemo(() => mergeHistories(history, syncedHistory), [history, syncedHistory]);
+  useEffect(() => {
+    console.info("[parrot-home-sync] history shown", { local: history.albums.length, synced: syncedHistory?.albums.length ?? 0, shown: accountHistory.albums.length, newest: accountHistory.albums[0]?.albumId ?? null });
+  }, [accountHistory]);
   useEffect(() => {
     if (!homeKeys || !syncedSession) return;
     saveQueue((current) => {
@@ -541,20 +554,25 @@ export default function Library({ t, state, onState }: Props) {
       return next;
     });
   }, [homeKeys, syncedSession, saveQueue]);
-  // The window's session goes to the library when the music pauses (after 3 s still paused), the window is hidden or
-  // closes: not at every song, since each save publishes the whole library. A session no newer than the synced one stays.
+  // The window's session and history go to the library when the music pauses (after 3 s still paused), the window is
+  // hidden or closes: not at every song, since each save publishes the whole library. A session no newer than the
+  // synced one stays; the history goes when it adds plays the library lacks.
   const savedQueueRef = useRef(savedQueue);
   savedQueueRef.current = savedQueue;
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const [publisher] = useState(() =>
-    createLastSessionPublisher({
+    createHomePublisher({
       current: () => savedQueueRef.current,
       synced: () => syncedRef.current,
-      publish: async (saved, why) => {
-        const result = await window.parrot.saveLastSession(saved);
+      history: () => historyRef.current,
+      syncedHistory: () => syncedHistoryRef.current,
+      publish: async (home, why) => {
+        const result = await window.parrot.saveHome(home);
         if (!result.ok) throw new Error(`${why}: ${result.error}`);
         setLibrary(result.library);
       },
-      log: (message, details) => console.info(`[parrot-last-queue] ${message}`, details ?? {}),
+      log: (message, details) => console.info(`[parrot-home-publish] ${message}`, details ?? {}),
     })
   );
   useEffect(() => publisher.playing(playing), [playing, publisher]);
@@ -652,7 +670,7 @@ export default function Library({ t, state, onState }: Props) {
     albums,
     artists,
     songs: tracks,
-    history,
+    history: accountHistory,
     likedSongIds,
     genreIndex,
     songFields,
@@ -1016,7 +1034,7 @@ export default function Library({ t, state, onState }: Props) {
   };
   const coverTooLarge = t("manage.coverTooLarge", { max: String(PARROT_COVER_MAX_BYTES / 2 ** 20) });
 
-  // Every song that starts goes to the front of this computer's history (Home's "Jump back in").
+  // Every song that starts goes to the front of this computer's history; the next save carries it to the library.
   const playingKey = currentEntry(queue)?.key;
   useEffect(() => {
     if (playingTrack) saveHistory((current) => recordPlay(current, playingTrack, Date.now()));
@@ -1327,7 +1345,7 @@ export default function Library({ t, state, onState }: Props) {
           artists={artists}
           content={content}
           tracks={tracks}
-          history={history}
+          history={accountHistory}
           playingTrack={playingTrack}
           playing={playing}
           clock={clock}
@@ -1358,6 +1376,7 @@ export default function Library({ t, state, onState }: Props) {
       if (!playingTrack) return null;
       const album = coverFor(playingTrack.albumId);
       return (
+        <div className="flex min-h-0 flex-1 flex-col">
         <ClockedNowPlaying
           like={like(playingTrack)}
           back={{ label: t("back"), onClick: back }}
@@ -1424,6 +1443,7 @@ export default function Library({ t, state, onState }: Props) {
             ].filter((row) => row.value),
           }}
         />
+        </div>
       );
     }
     if (route.kind === "genre") {
@@ -1876,7 +1896,8 @@ export default function Library({ t, state, onState }: Props) {
           ) : null
         }
       />
-      <main className="min-h-0 flex-1 overflow-y-auto px-10 py-8">
+      {/* PAR-LOOK-07: on now-playing the page fills main's height (a flex column), so only the tab content scrolls. */}
+      <main className={cn("min-h-0 flex-1 overflow-y-auto px-10 py-8", route.kind === "nowPlaying" && "flex flex-col")}>
         <FounderBanner language={language} status={founder.status} onDismiss={founder.dismiss} className="mb-6" />
         {loadError && <p className="text-sm text-destructive">{t("library.loadError", { error: loadError })}</p>}
         {content === "loading" && !loadError && route.kind !== "settings" && <LibraryLoading label={t("library.loading")} />}

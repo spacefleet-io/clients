@@ -90,7 +90,7 @@ const stepOutputs = async <T>(engine: EngineV2, jobId: string, kind: string, key
   const found = await engine.get(jobId);
   const step = found?.steps.find((candidate) => candidate.kind === kind);
   const value = (step?.outputs as Record<string, unknown> | undefined)?.[key];
-  if (value === undefined) throw new Error(`job ${jobId} has no ${kind} ${key}`);
+  if (value === undefined) throw new Error(`job ${jobId} has no ${kind} ${JSON.stringify(key)}`);
   return value as T;
 };
 

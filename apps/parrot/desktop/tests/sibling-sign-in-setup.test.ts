@@ -24,7 +24,7 @@ describe("Parrot setup after a same-device sign-in", () => {
     expect(next).toBe(to);
   });
 
-  it.each(["profile", "folders", "startAtLogin", "errorReports"] as const)("leaves a setup already at %s where it is", (from) => {
+  it.each(["profile", "startAtLogin", "errorReports"] as const)("leaves a setup already at %s where it is", (from) => {
     const next = setupStepAfterSiblingSignIn(from);
     console.info(SUITE, "step after sibling sign-in", { from, next });
     expect(next).toBeNull();

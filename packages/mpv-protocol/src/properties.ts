@@ -74,7 +74,9 @@ export type MpvProperty =
   | "audio-pts"
   | "current-ao"
   | "audio-device"
-  | "audio-device-list";
+  | "audio-device-list"
+  | "demuxer-via-network"
+  | "file-format";
 
 /**
  * Per-property value type as it appears in mpv's `data` field on a
@@ -130,6 +132,10 @@ export type MpvPropertyTypes = {
   "audio-device": string;
   /** Outputs mpv can see; changes when a device appears or goes away. */
   "audio-device-list": Array<{ name: string; description: string }>;
+  /** True when the demuxer reads over the network (http, hls), false for a local file. */
+  "demuxer-via-network": boolean;
+  /** Demuxer name of the open file ("mkv", "mov,mp4,m4a,3gp,3g2,mj2", "hls", …). */
+  "file-format": string;
 };
 
 export type MpvPropertyValue<P extends MpvProperty> = MpvPropertyTypes[P];

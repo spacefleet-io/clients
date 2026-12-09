@@ -859,6 +859,24 @@ local function announce_osc_seek(seconds)
   mp.commandv("script-message", "sf-osc-seek", string.format("%.3f", seconds))
 end
 
+-- LEFT / RIGHT seek 10 s relative. Each press announces where it lands (from
+-- the previous press's target while mpv has not landed yet, the way mpv
+-- chains relative seeks), so the app trusts a press to the end as the
+-- viewer's and never takes it for an early end (PLAY-END-01).
+local arrow_seek_target = nil
+
+local function arrow_seek(delta)
+  local base = arrow_seek_target or mp.get_property_number("time-pos", 0)
+  local target = math.max(0, base + delta)
+  local duration = mp.get_property_number("duration")
+  if duration and duration > 0 then
+    target = math.min(duration, target)
+  end
+  arrow_seek_target = target
+  announce_osc_seek(target)
+  mp.commandv("seek", delta, "relative")
+end
+
 -- ---------------------------------------------------------------------------
 -- Skip UI (PLAY-SKIP-03/04/10): the "Intro skipped. Was it right?" line after
 -- an intro skip, the control bar's intro / credits menu, and the change panel:
@@ -2062,13 +2080,13 @@ mp.add_forced_key_binding("LEFT", "sf-seek-back-10", function()
   if skip_ui_key("LEFT") then
     return
   end
-  mp.commandv("seek", -10, "relative")
+  arrow_seek(-10)
 end)
 mp.add_forced_key_binding("RIGHT", "sf-seek-forward-10", function()
   if skip_ui_key("RIGHT") then
     return
   end
-  mp.commandv("seek", 10, "relative")
+  arrow_seek(10)
 end)
 mp.add_forced_key_binding("UP", "sf-volume-up", function()
   mp.commandv("add", "volume", 5)
@@ -2371,6 +2389,7 @@ mp.register_event("file-loaded", function()
 end)
 
 mp.register_event("playback-restart", function()
+  arrow_seek_target = nil
   ensure_subtitles_applied()
   ensure_chapters_applied()
 end)

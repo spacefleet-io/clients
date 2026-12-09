@@ -1,10 +1,12 @@
-// What this device has played, for Home (PAR-HOME-01): "Jump back in", "Recently played" and "Your artists".
-// The history stays on the device that played (PAR-HOME-02): it is never uploaded, never shared and never used to
-// suggest music (PAR-PROD-02). Immutable, like the queue, so React state, a store or a test hold it the same way.
+// What the profile has played, for Home (PAR-HOME-01): "Jump back in", "Recently played" and "Your artists".
+// Each device keeps its own copy as it plays; on a pause, the app going away or quitting, the copy is merged into the
+// profile's history in the user's end-to-end encrypted library, and every device shows its own copy merged with the
+// library's (PAR-HOME-02), so Home is the account's, not the device's. It is never used to suggest music
+// (PAR-PROD-02). Immutable, like the queue, so React state, a store or a test hold it the same way.
 import { sortTracks } from "./catalog";
 import { sortParrotAlbums, type ParrotSortableAlbum } from "./librarySort";
 
-/** One album played on this device, newest first in `ListeningHistory.albums`. */
+/** One album the profile played, newest first in `ListeningHistory.albums`. */
 export type HistoryAlbum = {
   albumId: string;
   /** The song that was playing last in this album, and how far in it was, for "Resume". */
@@ -16,7 +18,7 @@ export type HistoryAlbum = {
 export type ListeningHistory = {
   version: 1;
   albums: HistoryAlbum[];
-  /** How many songs of each artist this device started, for the order of "Your artists". */
+  /** How many songs of each artist the profile started, for the order of "Your artists". */
   artistPlays: Record<string, number>;
 };
 
@@ -98,6 +100,37 @@ export const recordPlay = (history: ListeningHistory, track: PlayedTrack, now: n
   artistPlays: track.artistId ? { ...history.artistPlays, [track.artistId]: (history.artistPlays[track.artistId] ?? 0) + 1 } : history.artistPlays,
 });
 
+/**
+ * This device's history (`local`) merged with the profile's history in the library (`synced`, PAR-HOME-02): every
+ * album either played, at its latest play (a tie keeps this device's), newest first, at most `HISTORY_ALBUM_LIMIT`; each
+ * artist at the larger of the two counts. Not the sum: a device's copy that already went to the library would count
+ * again at each publish. Returns `local` itself when there is no synced history.
+ */
+export const mergeHistories = (local: ListeningHistory, synced: ListeningHistory | null): ListeningHistory => {
+  if (!synced) return local;
+  const byAlbum = new Map<string, HistoryAlbum>();
+  for (const entry of [...local.albums, ...synced.albums]) {
+    const kept = byAlbum.get(entry.albumId);
+    if (!kept || entry.playedAt > kept.playedAt) byAlbum.set(entry.albumId, entry);
+  }
+  const artistPlays = { ...synced.artistPlays };
+  for (const [id, count] of Object.entries(local.artistPlays)) artistPlays[id] = Math.max(count, artistPlays[id] ?? 0);
+  const albums = [...byAlbum.values()].sort((a, b) => b.playedAt - a.playedAt).slice(0, HISTORY_ALBUM_LIMIT);
+  return { version: 1, albums, artistPlays };
+};
+
+/** True when both histories hold the same albums, songs, places and artist counts. */
+export const sameHistory = (a: ListeningHistory, b: ListeningHistory): boolean => {
+  if (a.albums.length !== b.albums.length) return false;
+  for (let i = 0; i < a.albums.length; i += 1) {
+    const x = a.albums[i]!;
+    const y = b.albums[i]!;
+    if (x.albumId !== y.albumId || x.trackId !== y.trackId || x.positionMs !== y.positionMs || x.playedAt !== y.playedAt) return false;
+  }
+  const artists = Object.keys(a.artistPlays);
+  return artists.length === Object.keys(b.artistPlays).length && artists.every((id) => a.artistPlays[id] === b.artistPlays[id]);
+};
+
 /** Remembers how far the playing song got, so "Resume" starts there. Only the album's own entry changes. */
 export const recordPosition = (history: ListeningHistory, track: Pick<PlayedTrack, "id" | "albumId">, positionMs: number): ListeningHistory => {
   const index = history.albums.findIndex((entry) => entry.albumId === track.albumId);
@@ -123,7 +156,7 @@ export const recentAlbums = <A extends { id: string }>(history: ListeningHistory
 const byName = new Intl.Collator().compare;
 
 /**
- * The library's artists, the ones played most on this device first, then by name. With a `limit`, only that many
+ * The library's artists, the ones the profile played most first, then by name. With a `limit`, only that many
  * first ones: one pass that keeps the best so far, about one compare per artist instead of a whole sort (PAR-PERF-01).
  */
 export const artistsByPlays = <A extends { id: string; name: string }>(history: ListeningHistory, artists: readonly A[], limit = Infinity): A[] => {
@@ -145,19 +178,20 @@ export const artistsByPlays = <A extends { id: string; name: string }>(history: 
 export const HOME_ROW_LIMIT = 12;
 
 export type HomeView<A, R, T> = {
-  /** The "Jump back in" card; `entry` is null when nothing was played here yet ("Start listening"). */
+  /** The "Jump back in" card; `entry` is null when the profile played nothing yet ("Start listening"). */
   jump: { album: A; entry: HistoryAlbum | null } | null;
   /** The song the card resumes, when the history names one still in the library. */
   jumpTrack: T | undefined;
-  /** True when the album row shows albums played here ("Recently played"), false for the library's ("Albums"). */
+  /** True when the album row shows albums the profile played ("Recently played"), false for the library's ("Albums"). */
   played: boolean;
   albums: A[];
   artists: R[];
 };
 
 /**
- * What Home shows (PAR-HOME-01), the same on every surface: the last album played on this device, else the library's
- * first album; the albums played here newest first, else the library's; the artists played most first.
+ * What Home shows (PAR-HOME-01), the same on every surface, from the history `history` (this device's merged with the
+ * library's, PAR-HOME-02): the last album the profile played on any device, else the library's first album; the albums
+ * played newest first, else the library's; the artists played most first.
  */
 export const homeView = <A extends { id: string }, R extends { id: string; name: string }, T extends { id: string }>(
   history: ListeningHistory,

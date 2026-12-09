@@ -58,13 +58,12 @@ import App from "../src/renderer/src/App";
 const say = (line: string, extra?: unknown) => console.info(`[PARROT-DESKTOP-SIGN-IN-FIRST-001] ${line}`, extra ?? "");
 
 const baseState = (patch: Partial<ParrotState> = {}): ParrotState => ({
-  setup: { step: "language", done: false, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "language", done: false, language: "en", startAtLogin: false, errorReports: false },
   user: null,
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:3000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
   ...patch,
 });
@@ -227,7 +226,7 @@ describe("Parrot desktop: sign-in first, then setup", () => {
     await mount();
     expect(host.querySelector('[data-testid="setup-libraryKey"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="signed-in-as"]')?.textContent).toContain("a@b.c");
-    expect(host.querySelector('[data-testid="setup-progress"]')?.textContent).toBe("Step 1 of 4");
+    expect(host.querySelector('[data-testid="setup-progress"]')?.textContent).toBe("Step 1 of 3");
   });
 
   it("@req UX-SETUP-08[parrot] @req UX-KEY-01[parrot] the key step has one main button: Continue uses the typed words' key, then moves on", async () => {
@@ -272,7 +271,7 @@ describe("Parrot desktop: sign-in first, then setup", () => {
     expect(next()?.disabled).toBe(false);
     await act(async () => next()?.click());
     expect(setLibraryKey).toHaveBeenCalledWith(key.keyBase64);
-    expect(saveSetup).toHaveBeenLastCalledWith({ step: "folders" });
+    expect(saveSetup).toHaveBeenLastCalledWith({ step: "startAtLogin" });
   });
 
   it("@req UX-KEY-01[parrot] the key step still takes the old 44-character key", async () => {

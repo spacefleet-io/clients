@@ -18,6 +18,7 @@
 import { rendererLogger } from "@/logger";
 import { isLibraryKeyAcknowledged } from "@/lib/onboarding";
 import { errorReports } from "@/lib/errorReports";
+import { ERROR_REPORTS_TONES, type ChoiceTone } from "@space/desktop-shell/components";
 import type { ErrorReportsState } from "@space/error-report/desktop";
 import { errorReportsPrivacyUrl } from "@space/shared/websiteLinks";
 import type { TranscodeHardware } from "@space/shared/transcodeHardware";
@@ -64,6 +65,8 @@ export type FirstSetupStep = {
   later?: string;
   /** A small link after the explanation: its i18n label key and the address it opens, in the app's language. */
   infoLink?: { label: string; href: (language: string) => string };
+  /** Each option's own look whatever is picked (REL-LOG-06); a step without tones outlines the picked option in the accent. */
+  tones?: Readonly<Record<string, ChoiceTone>>;
   /** Store the user's choice through the existing per-computer IPC answer. */
   save: (bridge: DeviceSettingsBridge, choice: string, device: FirstSetupDevice) => Promise<unknown>;
 };
@@ -91,6 +94,8 @@ const errorReportsStep: FirstSetupStep = {
   infoLink: { label: "settings.system.errorReports.link", href: errorReportsPrivacyUrl },
   needed: (device) => device.errorReports?.decision === "undecided",
   recommended: () => null,
+  // "Do not send" starts picked but grey; "Send" is in the accent colour (Chris 2026-12-08).
+  tones: ERROR_REPORTS_TONES,
   preselected: () => "off",
   reason: () => null,
   later: "firstSetup.settingsLaterErrorReports",

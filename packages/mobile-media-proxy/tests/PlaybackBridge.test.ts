@@ -36,7 +36,7 @@ vi.mock("react-native", () => ({
   },
 }));
 
-import { MediaProxy, PlaybackBridge } from "../src/PlaybackBridge";
+import { MediaProxy, PlaybackBridge, parsePlaybackObjectFailure } from "../src/PlaybackBridge";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 const METADATA_JSON = JSON.stringify({ videos: [], audioTracks: [], subtitleTracks: [], chapters: [], encryptionKeyBase64: "" });
@@ -322,5 +322,23 @@ describe("PlaybackBridge — native module absent (autolink not run)", () => {
       dumpPlaybackBridgeSnapshot("autolink-fallback", { thrownMessage });
       throw err;
     }
+  });
+});
+
+/** @req PLAY-END-01 */
+describe("parsePlaybackObjectFailure — the native proxy's failed-object event (PLAY-END-01)", () => {
+  it("keeps the status, a known reason and the gateway's status", () => {
+    expect(parsePlaybackObjectFailure({ status: 502, reason: "upstream_status", upstreamStatus: 404 })).toEqual({ status: 502, reason: "upstream_status", upstreamStatus: 404 });
+    expect(parsePlaybackObjectFailure({ status: 502, reason: "network" })).toEqual({ status: 502, reason: "network" });
+  });
+
+  it("never passes free text on: an unknown reason becomes unknown, extra fields are dropped", () => {
+    expect(parsePlaybackObjectFailure({ status: 502, reason: "spool_entry_gone: users/secret", key: "users/secret" })).toEqual({ status: 502, reason: "unknown" });
+  });
+
+  it("drops a payload that is not one", () => {
+    expect(parsePlaybackObjectFailure(null)).toBeNull();
+    expect(parsePlaybackObjectFailure("x")).toBeNull();
+    expect(parsePlaybackObjectFailure({ reason: "network" })).toBeNull();
   });
 });

@@ -15,10 +15,15 @@
     "./electron-renderer": "./src/electronRenderer.ts",
     "./electron-preload": "./src/electronPreload.ts",
     "./react-native": "./src/reactNative.ts",
+    "./browser": "./src/browser.ts",
+    "./web-player": "./src/webPlayer.ts",
     "./consent-file": "./src/consentFile.ts",
     "./caught": "./src/caught.ts",
+    "./log-reports": "./src/logReports.ts",
     "./scrub": "./src/scrub.ts",
     "./error-log": "./src/errorLog.ts",
+    "./report-details": "./src/reportDetails.ts",
+    "./desktop-facts": "./src/desktopFacts.ts",
     "./build-config": "./src/buildConfig.ts",
     "./desktop": "./src/desktop.ts",
     "./desktop-main": "./src/desktopMain.ts",
@@ -32,10 +37,14 @@
     "@space/shared": "workspace:*"
   },
   "peerDependencies": {
+    "@sentry/browser": "^10.78.0",
     "@sentry/react-native": "^8.36.0",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
+    "@sentry/browser": {
+      "optional": true
+    },
     "@sentry/react-native": {
       "optional": true
     },
@@ -44,6 +53,7 @@
     }
   },
   "devDependencies": {
+    "@sentry/browser": "10.78.0",
     "@sentry/node": "^11.20.0",
     "@sentry/react-native": "^8.36.0",
     "@sentry/electron": "^8.5.0",
