@@ -25,13 +25,12 @@ import Setup from "../src/renderer/src/Setup";
 import { translator } from "../src/renderer/src/i18n";
 
 const state: ParrotState = {
-  setup: { step: "libraryKey", done: false, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "libraryKey", done: false, language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "https://api.example.test",
   isDevBuild: false,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 
@@ -116,7 +115,7 @@ describe("ACCT-UNPAID-06: Parrot desktop's key step for an unpaid account", () =
     await click("unpaid-setup-try-again");
     dump("renewed");
     expect(q("unpaid-setup-step")).toBeNull();
-    expect(saveSetup).toHaveBeenCalledWith({ step: "folders" });
+    expect(saveSetup).toHaveBeenCalledWith({ step: "startAtLogin" });
   });
 
   it("Renew that cannot read the plan stays on the screen and says it is not renewed", async () => {

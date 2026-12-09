@@ -419,7 +419,11 @@ const isGuardianGate = (reason: string): boolean => reason.startsWith("guardian-
 const openRestartGate = (reason: string): void => {
   if (restartGate) {
     if (isGuardianGate(reason) && restartGate.reason !== reason) {
-      logger.info({ event: "runtime_restart_gate_taken_over", from: restartGate.reason, to: reason }, "guardian reports " + reason.slice("guardian-".length));
+      // A launch spawn failing over to the restart loop is a fault (REL-LOG-06 reports it); other takeovers are not.
+      const fields = { event: "runtime_restart_gate_taken_over", from: restartGate.reason, to: reason };
+      const line = "guardian reports " + reason.slice("guardian-".length);
+      if (reason === "guardian-restarting") logger.warn(fields, line);
+      else logger.info(fields, line);
       restartGate.reason = reason;
     }
     return;
@@ -430,7 +434,11 @@ const openRestartGate = (reason: string): void => {
   });
   const gate: RestartGate = { promise, resolve, reason, openedAt: Date.now() };
   restartGate = gate;
-  logger.warn({ event: "runtime_restart_gate_opened", reason }, "library calls will wait for the runtime to come back");
+  // The runtime spawning at launch is normal startup: info, so it is not a warning reported on every launch
+  // (REL-LOG-06). A restart or a failed call is a fault and warns.
+  const fields = { event: "runtime_restart_gate_opened", reason };
+  if (reason === "guardian-starting") logger.info(fields, "library calls will wait for the runtime to start");
+  else logger.warn(fields, "library calls will wait for the runtime to come back");
   if (reason.startsWith("call-failed")) void probeWhileGated(gate);
 };
 
@@ -989,6 +997,12 @@ const teardownLibraryEventStream = (): void => {
  *     delivers the change (applied as a delta merge), fetching only if it
  *     misses SNAPSHOT_FRAME_WAIT_MS;
  *   - version unknown / no stream → one coalesced fetch.
+ * The wait targets the newest version the runtime has PUBLISHED: versions
+ * past it belong to `deferPublish` progress saves whose frame the runtime
+ * holds back (#25), so no frame can deliver them within the wait. Waiting on
+ * them timed out and fetched the full snapshot on every read during hidden
+ * playback (Bugsink BADGER-DESKTOP-4). Their held frame (or the next
+ * immediate publish) brings them, as for the saves themselves.
  *
  * `options.force` bypasses the 200ms emit throttle (setProgress from the mpv
  * exit path; the user navigates straight back to the title).
@@ -1001,15 +1015,21 @@ export const refreshAndEmitProxySnapshot = async (options: { force?: boolean; re
   }
   const reason = options.reason ?? "refresh";
   let targetVersion: number | undefined;
+  let publishedVersion: number | undefined;
   try {
     const status = await c.sendCommand(badgerDbStatus, {});
     if (typeof status.version === "number") targetVersion = status.version;
+    publishedVersion = status.publishedVersion;
   } catch (error) {
     logger.warn({
       event: "refresh_snapshot_status_failed",
       reason,
       message: error instanceof Error ? error.message : String(error),
     });
+  }
+  if (typeof targetVersion === "number" && typeof publishedVersion === "number" && publishedVersion < targetVersion) {
+    logger.info({ event: "refresh_snapshot_publish_deferred", reason, version: targetVersion, publishedVersion, cachedSnapshotVersion: cachedSnapshotVersion ?? null });
+    targetVersion = publishedVersion;
   }
   if (
     typeof targetVersion === "number" &&

@@ -1,27 +1,53 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { type HlsPrewarmResult, type PrewarmLog, prewarmWithinBudget } from "../src/renderer/src/lib/playbackPrelaunch";
+
 /**
  * @bugfix @regression-proof
  *
- * Regression test for commit ede80b62 — HLS prewarm capped at 2 s via
- * Promise.race. Pre-cap the prewarm await was unbounded: a slow storage
- * tunnel chunk fetch could stall the entire launch flow before mpv
- * even spawned. User-observed delay between "click Resume" and
- * "Electron window hides behind mpv" was up to ~60 s on cold-storage paths.
+ * Commit ede80b62 capped the HLS prewarm at 2 s: uncapped, a slow storage tunnel chunk fetch stalled the launch
+ * before mpv spawned (up to ~60 s between "click Resume" and the window hiding behind mpv). Past the budget the launch
+ * goes on and mpv fetches the cold chunks itself.
  *
- * Post-fix: prewarm waits at most PREWARM_BUDGET_MS (2 s). If the
- * underlying `window.sf.prewarmPlaybackHlsSession` hangs, the
- * Promise.race resolves to `null` and the launch proceeds — mpv fetches
- * the cold chunks itself (it starts as soon as playable), and
- * the window-hide path remains bounded.
+ * @bugfix hls-prewarm-budget-reported-as-fault (Bugsink BADGER-DESKTOP-3, 2026-12-09): the overrun is the designed
+ * slow-link path, but it logged at warn, and since REL-LOG-06 (0.1.149) every warning line opens a Bugsink issue and
+ * an alert. It logs at info now; a prewarm that throws still warns.
  *
- * The behavior is dispatched from the engine's `loadStream` (renderer)
- * but the actual race shape is provider-pattern independent. This test
- * reproduces the production race using `vi.useFakeTimers()` and the
- * same shape (`prewarmPromise`, `timeoutPromise`,
- * `Promise.race([prewarmPromise, timeoutPromise])`) so any refactor
- * that breaks the cap behavior fails this test.
+ * These tests run the real `prewarmWithinBudget` the engine's `loadStream` calls.
  */
+
+const PREWARM_BUDGET_MS = 2000;
+const TAG = "[hls-prewarm-cap]";
+
+type LogCall = { level: "info" | "warn"; fields: Record<string, unknown>; message: string };
+
+const recordingLog = () => {
+  const calls: LogCall[] = [];
+  return {
+    calls,
+    log: {
+      info: (fields: Record<string, unknown>, message: string) => calls.push({ level: "info", fields, message }),
+      warn: (fields: Record<string, unknown>, message: string) => calls.push({ level: "warn", fields, message }),
+    },
+    dump: (label: string) => console.error(`${TAG}:${label} log calls=${JSON.stringify(calls)}`),
+  };
+};
+
+const resolvesAfter = (ms: number, result: HlsPrewarmResult) => {
+  const { promise, resolve } = Promise.withResolvers<HlsPrewarmResult>();
+  setTimeout(() => resolve(result), ms);
+  return promise;
+};
+
+const run = (prewarm: () => Promise<HlsPrewarmResult>, log: PrewarmLog, isOfflineSource = false) =>
+  prewarmWithinBudget({
+    prewarm,
+    budgetMs: PREWARM_BUDGET_MS,
+    isOfflineSource,
+    logFields: { sessionId: "s1", startSeconds: 120 },
+    log,
+    startedAtMs: Date.now(),
+  });
 
 describe("@bugfix @regression-proof HLS prewarm cap (PREWARM_BUDGET_MS = 2000 ms)", () => {
   beforeEach(() => {
@@ -31,123 +57,78 @@ describe("@bugfix @regression-proof HLS prewarm cap (PREWARM_BUDGET_MS = 2000 ms
     vi.useRealTimers();
   });
 
-  const PREWARM_BUDGET_MS = 2000;
-
-  // On a race-outcome assertion failure, dump the budget and the observed
-  // result so it's clear whether the inner promise or the timeout won.
-  // Wrapped in try/catch so a dump failure can't mask the assertion.
-  const dumpHlsPrewarmCapSnapshot = (label: string, budgetMs: number, result: unknown) => {
-    try {
-      console.error(`=== [hls-prewarm-cap:${label}] race snapshot ===`);
-      console.error(`budgetMs=${budgetMs} resultIsNull=${result === null}`);
-      console.error(`result=${JSON.stringify(result)}`);
-    } catch (err) {
-      console.error(`(snapshot failed: ${err instanceof Error ? err.message : String(err)})`);
-    }
-  };
-
-  const raceWithBudget = async <T,>(
-    inner: Promise<T>,
-    budgetMs: number,
-  ): Promise<T | null> => {
-    const timeoutPromise = new Promise<null>((resolve) => {
-      setTimeout(() => resolve(null), budgetMs);
-    });
-    return await Promise.race([inner, timeoutPromise]);
-  };
-
-  it("@bugfix @regression-proof fast prewarm: returns the real result, no fallback", async () => {
-    const inner = new Promise<{ warmedKeys: string[]; missedKeys: string[]; elapsedMs: number }>(
-      (resolve) => {
-        setTimeout(() => resolve({
-          warmedKeys: ["video-init", "video-segment-100", "audio-init", "audio-segment-100"],
-          missedKeys: [],
-          elapsedMs: 50,
-        }), 50);
-      },
-    );
-    console.info("[hls-prewarm-cap:fast] inner resolves at 50ms, budget=2000ms; advancing fake timers by 60ms");
-    const racePromise = raceWithBudget(inner, PREWARM_BUDGET_MS);
-    // Advance just past 50 ms — race resolves with the real result.
+  it("fast prewarm: answers with its result, logged at info", async () => {
+    const rec = recordingLog();
+    console.info(`${TAG}:fast prewarm answers at 50 ms, budget ${PREWARM_BUDGET_MS} ms`);
+    const pending = run(() => resolvesAfter(50, { warmedKeys: ["vi", "vs", "ai", "as"], missedKeys: [], elapsedMs: 50 }), rec.log);
     await vi.advanceTimersByTimeAsync(60);
-    const result = await racePromise;
+    const result = await pending;
     try {
-      expect(result).not.toBeNull();
-      expect(result?.warmedKeys).toHaveLength(4);
+      expect(result).toEqual({ sourceUnreachable: false });
+      expect(rec.calls).toEqual([
+        expect.objectContaining({ level: "info", message: "loadStream: hls prewarm complete", fields: expect.objectContaining({ warmed: 4, missed: 0 }) }),
+      ]);
     } catch (err) {
-      dumpHlsPrewarmCapSnapshot("fast-prewarm-assert-failed", PREWARM_BUDGET_MS, result);
+      rec.dump("fast");
       throw err;
     }
   });
 
-  it("@bugfix @regression-proof slow prewarm: returns null after budget (proceeds with cold launch)", async () => {
-    // Inner never resolves within the budget (simulates a slow storage tunnel).
-    const inner = new Promise<{ warmedKeys: string[]; missedKeys: string[]; elapsedMs: number }>(
-      (resolve) => {
-        setTimeout(() => resolve({
-          warmedKeys: [],
-          missedKeys: ["video-init"],
-          elapsedMs: 60000,
-        }), 60000);
-      },
-    );
-    console.info("[hls-prewarm-cap:slow] inner resolves at 60000ms, budget=2000ms; advancing fake timers by budget+1ms");
-    const racePromise = raceWithBudget(inner, PREWARM_BUDGET_MS);
-    // Advance just past 2 s — timeoutPromise wins.
-    await vi.advanceTimersByTimeAsync(PREWARM_BUDGET_MS + 1);
-    const result = await racePromise;
+  it("slow prewarm: the launch goes on at the budget, and the overrun is an info line, never a warning (BADGER-DESKTOP-3)", async () => {
+    const rec = recordingLog();
+    console.info(`${TAG}:slow prewarm answers at 60000 ms, budget ${PREWARM_BUDGET_MS} ms`);
+    let settled = false;
+    const pending = run(() => resolvesAfter(60_000, { warmedKeys: [], missedKeys: ["vi"], elapsedMs: 60_000 }), rec.log).then((r) => {
+      settled = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(PREWARM_BUDGET_MS - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    const result = await pending;
     try {
-      expect(result).toBeNull();
+      // A timeout is not "unreachable": the server may be up but slow, a valid cold launch.
+      expect(result).toEqual({ sourceUnreachable: false });
+      expect(rec.calls.filter((c) => c.level === "warn")).toEqual([]);
+      expect(rec.calls).toEqual([
+        expect.objectContaining({
+          level: "info",
+          message: "loadStream: hls prewarm exceeded budget — proceeding (mpv fetches the cold chunks itself)",
+          fields: expect.objectContaining({ sessionId: "s1", startSeconds: 120, budgetMs: PREWARM_BUDGET_MS }),
+        }),
+      ]);
     } catch (err) {
-      dumpHlsPrewarmCapSnapshot("slow-prewarm-assert-failed", PREWARM_BUDGET_MS, result);
+      rec.dump("slow");
       throw err;
     }
   });
 
-  it("@bugfix @regression-proof budget boundary: just below 2 s still resolves to real (fast-path)", async () => {
-    const inner = new Promise<{ warmedKeys: string[]; missedKeys: string[]; elapsedMs: number }>(
-      (resolve) => {
-        // Resolve at 1.9 s — just inside the budget.
-        setTimeout(() => resolve({
-          warmedKeys: ["k1"],
-          missedKeys: [],
-          elapsedMs: 1900,
-        }), 1900);
-      },
-    );
-    console.info("[hls-prewarm-cap:boundary] inner resolves at 1900ms (inside budget); advancing fake timers by 1950ms");
-    const racePromise = raceWithBudget(inner, PREWARM_BUDGET_MS);
-    await vi.advanceTimersByTimeAsync(1950);
-    const result = await racePromise;
+  it("a prewarm that warmed nothing and missed something marks the source unreachable, except an offline source", async () => {
+    const rec = recordingLog();
+    const nothing = { warmedKeys: [], missedKeys: ["vi"], elapsedMs: 30 };
+    const streamed = run(() => resolvesAfter(30, nothing), rec.log, false);
+    const offline = run(() => resolvesAfter(30, nothing), rec.log, true);
+    await vi.advanceTimersByTimeAsync(40);
     try {
-      expect(result).not.toBeNull();
-      expect(result?.warmedKeys).toEqual(["k1"]);
+      expect(await streamed).toEqual({ sourceUnreachable: true });
+      expect(await offline).toEqual({ sourceUnreachable: false });
     } catch (err) {
-      dumpHlsPrewarmCapSnapshot("boundary-below-budget-assert-failed", PREWARM_BUDGET_MS, result);
+      rec.dump("unreachable");
       throw err;
     }
   });
 
-  it("@bugfix @regression-proof when prewarm throws, the race result is the thrown rejection (caller catches)", async () => {
-    // The production code wraps the whole prewarm block in try/catch
-    // and logs a warning. The race itself rejects when inner rejects.
-    console.info("[hls-prewarm-cap:reject] inner rejects with tunnel_dead; expecting race to propagate the rejection");
-    const inner = Promise.reject(new Error("tunnel_dead"));
-    let caught: unknown = null;
+  it("a prewarm that throws is still a warning and the launch goes on cold", async () => {
+    const rec = recordingLog();
+    console.info(`${TAG}:reject prewarm rejects with tunnel_dead`);
+    const result = await run(() => Promise.reject(new Error("tunnel_dead")), rec.log);
     try {
-      await raceWithBudget(inner, PREWARM_BUDGET_MS);
+      expect(result).toEqual({ sourceUnreachable: false });
+      expect(rec.calls).toEqual([
+        expect.objectContaining({ level: "warn", message: "loadStream: hls prewarm failed (proceeding with cold launch)", fields: expect.objectContaining({ error: "tunnel_dead" }) }),
+      ]);
     } catch (err) {
-      caught = err;
-    }
-    console.info(`[hls-prewarm-cap:reject] caught=${caught instanceof Error ? caught.message : String(caught)}`);
-    try {
-      expect((caught as Error)?.message).toBe("tunnel_dead");
-    } catch (err) {
-      dumpHlsPrewarmCapSnapshot(
-        "reject-propagation-assert-failed",
-        PREWARM_BUDGET_MS,
-        caught instanceof Error ? caught.message : caught,
-      );
+      rec.dump("reject");
       throw err;
     }
   });

@@ -27,6 +27,12 @@ import { scopeLogger } from "../logger";
 
 const log = scopeLogger("pairing");
 
+/** The shared check's lines: its two "went well" lines are info, every refusal or failure a warning (REL-LOG-06). */
+const logPairingCheckLine = (message: string, extra?: Record<string, unknown>): void => {
+  if (message.endsWith(": lookup ok") || message.endsWith(": check ready")) log.info(message, extra);
+  else log.warn(message, extra);
+};
+
 export type PairingRequestInfo = {
   requestId: string;
   /** The app asking to sign in (ACCT-PAIR-05): any Badger or Parrot app; a lookup without it (an older API) is Badger's. */
@@ -233,7 +239,7 @@ export const lookupDevice = async (
     log.warn("lookup.update_required", { app: request.app, deviceType: request.deviceType, protocol: request.protocol ?? null });
     throw new PairingFlowError("update_required");
   }
-  log.warn("lookup.ok", {
+  log.info("lookup.ok", {
     requestId: request.requestId,
     app: request.app,
     deviceType: request.deviceType,
@@ -270,7 +276,7 @@ export const checkDevice = async (
   const app = normalizeSpaceAppId(request.app) ?? DEFAULT_SPACE_APP_ID;
   try {
     const checked = await runPairingCheck(
-      { ...deps, log: (message, extra) => log.warn(message, extra) },
+      { ...deps, log: logPairingCheckLine },
       token,
       { ...request, app, purpose: request.purpose === "key" ? "key" : undefined },
       scannedLink,
@@ -339,7 +345,7 @@ export const approveDevice = async (
 
   try {
     const result = await deps.approve(token, request.requestId, sealedKey, password, twoFactorCode);
-    log.warn("approve.ok", { requestId: request.requestId, sessionId: result.sessionId ?? null });
+    log.info("approve.ok", { requestId: request.requestId, sessionId: result.sessionId ?? null });
     return { sessionId: result.sessionId ?? null };
   } catch (error) {
     const mapped = mapApiError(error);
@@ -351,7 +357,7 @@ export const approveDevice = async (
 export const denyDevice = async (deps: PairingDeps, token: string, request: PairingRequestInfo): Promise<void> => {
   try {
     await deps.deny(token, request.requestId);
-    log.warn("deny.ok", { requestId: request.requestId });
+    log.info("deny.ok", { requestId: request.requestId });
   } catch (error) {
     // The code expires by itself in minutes, so a failed deny is reported but never blocks leaving.
     const mapped = mapApiError(error);

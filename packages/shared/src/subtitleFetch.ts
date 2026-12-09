@@ -463,7 +463,7 @@ export const storeSubtitleFile = async (
   const objectKey = await deps.upload(file.content, format);
   const stored = { language, label, format, source: ADDED_SUBTITLE_FILE_SOURCE };
   await deps.addTrack({ ...stored, objectKey });
-  await deps.rememberChoice({ language, format });
+  await deps.rememberChoice({ language, format, source: ADDED_SUBTITLE_FILE_SOURCE });
   return stored;
 };
 
@@ -474,7 +474,7 @@ export type StoreFetchedSubtitleDeps = {
   upload: (content: string, format: string) => Promise<string>;
   addTrack: (track: { language: string; label: string; objectKey: string; format: string; source: string }) => Promise<void>;
   /** Makes it the film's or show's remembered subtitle (PLAY-SUBGET-19, `subtitlePickPatch`). */
-  rememberChoice: (choice: { language: string; format: string }) => Promise<void>;
+  rememberChoice: (choice: { language: string; format: string; source: string }) => Promise<void>;
 };
 
 /**
@@ -501,7 +501,7 @@ export const storeFetchedSubtitle = async (
     format: file.format,
     source: fetchedSubtitleSource(entry.best.fileId),
   });
-  await deps.rememberChoice({ language: entry.language, format: file.format });
+  await deps.rememberChoice({ language: entry.language, format: file.format, source: fetchedSubtitleSource(entry.best.fileId) });
 };
 
 /** A fetched subtitle of the film or episode, as the library lists it ("Try another version", PLAY-SUBGET-07). */
@@ -594,5 +594,5 @@ export const replaceFetchedSubtitle = async (
   }
   await deps.removeTrack(track.id);
   if (track.objectKey && track.objectKey !== objectKey) await releaseUnusedObject(track.objectKey, deps);
-  await deps.rememberChoice({ language: track.language, format: downloaded.format });
+  await deps.rememberChoice({ language: track.language, format: downloaded.format, source: fetchedSubtitleSource(file.fileId) });
 };

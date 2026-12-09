@@ -94,7 +94,8 @@ export const PairDeviceScreen = ({ token, deps, initialCode, onApproved, onClose
     const ask = async () => {
       if (Platform.OS === "android") {
         const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
-        log.warn("camera.permission", { result });
+        if (result === PermissionsAndroid.RESULTS.GRANTED) log.info("camera.permission", { result });
+        else log.warn("camera.permission", { result });
         if (!cancelled) setCameraState(result === PermissionsAndroid.RESULTS.GRANTED ? "granted" : "denied");
       } else if (!cancelled) {
         // iOS asks by itself the first time the camera view starts.
@@ -133,7 +134,7 @@ export const PairDeviceScreen = ({ token, deps, initialCode, onApproved, onClose
   // A pairing link (https://spacefleet.io/pair/<app>?code=..., ACCT-PAIR-06) lands here with the code already filled in.
   useEffect(() => {
     if (initialCode) {
-      log.warn("deep_link.received", { length: initialCode.length });
+      log.info("deep_link.received", { length: initialCode.length });
       void lookup(initialCode);
     }
   }, [initialCode, lookup]);

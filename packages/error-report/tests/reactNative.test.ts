@@ -11,11 +11,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const sdk = vi.hoisted(() => ({
   init: vi.fn(),
   close: vi.fn(),
+  captureMessage: vi.fn(),
+  captureException: vi.fn(),
 }));
 
 vi.mock("@sentry/react-native", () => sdk);
 
 import { createReactNativeReporting } from "../src/reactNative";
+import { setReportDetail } from "../src/reportDetails";
+import { reportLogLine } from "../src/logReports";
 
 const DSN = "https://key@errors.example.test/2";
 const event = { event_id: "abcdef0123456789abcdef0123456789", platform: "javascript", level: "error", message: "boom" };
@@ -23,6 +27,8 @@ const event = { event_id: "abcdef0123456789abcdef0123456789", platform: "javascr
 beforeEach(() => {
   sdk.init.mockReset();
   sdk.close.mockReset();
+  sdk.captureMessage.mockReset();
+  sdk.captureException.mockReset();
   sdk.close.mockResolvedValue(true);
 });
 
@@ -65,9 +71,38 @@ describe("react native reporting", () => {
   });
 
   // @req REL-LOG-06[badger-mobile]
+  it(`@req REL-LOG-06[badger-mobile] adds the screen and the phone's model to a report`, async () => {
+    setReportDetail("screen", "library/details");
+    setReportDetail("model", "Pixel 8 Pro");
+    const reporting = createReactNativeReporting({ dsn: DSN, release: "1.0.0" });
+    await reporting.setEnabled(true);
+    const sent = sdk.init.mock.calls[0][0].beforeSend(event, {});
+    console.info(`[rn-test] phase=details contexts=${JSON.stringify(sent.contexts)}`);
+    setReportDetail("screen", undefined);
+    setReportDetail("model", undefined);
+    expect(sent.contexts.spacefleet).toEqual({ screen: "library/details", model: "Pixel 8 Pro" });
+  });
+
+  // @req REL-LOG-06[badger-mobile]
   it(`@req REL-LOG-06[badger-mobile] never starts the SDK for a build without a valid DSN`, async () => {
     const reporting = createReactNativeReporting({ dsn: "", release: "1.0.0" });
     await reporting.setEnabled(true);
     expect(sdk.init).not.toHaveBeenCalled();
+  });
+
+  // @req REL-LOG-06[badger-mobile,badger-tv,parrot]
+  it(`@req REL-LOG-06[badger-mobile,badger-tv,parrot] reports warning and error lines only while reporting is on`, async () => {
+    const reporting = createReactNativeReporting({ dsn: DSN, release: "1.0.0" });
+    await reporting.setEnabled(true);
+    const failure = new Error("track list missing");
+    reportLogLine("warn", "player", "audio track switch failed");
+    reportLogLine("error", "player", "subtitle load failed", failure);
+    await reporting.setEnabled(false);
+    reportLogLine("warn", "player", "while off");
+    console.info("[rn-test] messages =", JSON.stringify(sdk.captureMessage.mock.calls), "exceptions =", sdk.captureException.mock.calls.length);
+    expect(sdk.captureMessage.mock.calls).toEqual([
+      ["[player] audio track switch failed", { level: "warning", fingerprint: ["player", "audio track switch failed"] }],
+    ]);
+    expect(sdk.captureException.mock.calls).toEqual([[failure, { level: "error", fingerprint: ["player", "subtitle load failed"] }]]);
   });
 });

@@ -51,7 +51,9 @@ import {
   shouldDisableHardwareAcceleration,
   shouldDisableSpellcheck,
 } from "./electronPerformance";
-import { scopeLogger } from "./logger";
+import { mainReportTrail, scopeLogger } from "./logger";
+import { setMainReportDetails } from "./reportContext";
+import { runExecInWorker } from "./mpvExecWarmup";
 import { isAllowedExternalUrl } from "@space/desktop-shell/externalUrl";
 import { createMetadataTicketsStorage, registerMetadataTicketsIpc } from "./metadataTicketsIpc";
 import { registerSessionIpc } from "./sessionIpc";
@@ -60,6 +62,8 @@ import { SIBLING_SIGN_IN_ARG, armSiblingHiddenQuit, isSiblingSignInLaunch, type 
 import { setClientIdentity } from "@space/shared/appVersion";
 import { logFailedApiCalls } from "@space/shared/apiFailure";
 import { createErrorLog } from "@space/error-report/error-log";
+import { ffmpegVersionOf, mpvVersionOf, probeToolVersion } from "@space/error-report/desktop-facts";
+import { setReportTrail } from "@space/error-report/report-details";
 import { CLIENT_IDENTITY_CHANNEL, desktopClientIdentity } from "@space/desktop-shell/client-identity";
 import { serveStorageUnitBase } from "@space/desktop-shell/storage-units";
 import { PROVIDER_RETURN_IPC } from "../shared/providerReturn";
@@ -267,7 +271,21 @@ console.info("[handoff] badger:// protocol registration", badgerLinks.register({
 
 // REL-LOG-06: error reports are off until the user opts in (setup step or Settings). The answer
 // lives in <userData>/error-reports.json; the SDK is only initialised for "on", as early as the
-// userData path is known so startup crashes are covered.
+// userData path is known so startup crashes are covered. An opted-in report carries main's last log lines (main's
+// and the window's) and anonymous facts about this computer, each read when the report is made.
+setReportTrail(mainReportTrail);
+setMainReportDetails({
+  os: getDesktopPlatform().id,
+  arch: process.arch,
+  packaged: app.isPackaged,
+  env: process.env,
+  resourcesPath: process.resourcesPath,
+  dataDir: app.getPath("userData"),
+  systemVersion: () => process.getSystemVersion(),
+  language: () => mainUiLanguage(),
+  processing: () => hasActiveProcessing(),
+  playing: () => isExternalMpvAlive(),
+});
 const errorReportsLogger = scopeLogger("error-report");
 const errorReports = createDesktopErrorReports({
   app: "badger",
@@ -606,6 +624,8 @@ const armUploadPlaybackPolicy = () => {
  * both cores busy ~10 s (runtime spawn, renderer boot, Defender scans).
  */
 const STARTUP_PROBE_DELAY_MS = 10_000;
+/** `ffmpeg -version` exits at once; this only bounds a wedged exec (REL-LOG-06 report facts). */
+const FFMPEG_VERSION_TIMEOUT_MS = 30_000;
 const ffmpegRuntimeBridge = new FfmpegRuntimeBridge();
 let mainWindow: BrowserWindow | null = null;
 const appTray = createAppTray({
@@ -779,7 +799,8 @@ const createWindow = (options: { show?: boolean } = {}) => {
     return { action: "deny" };
   });
   mainWindow = win;
-  win.webContents.on("console-message", (details) => recordRendererConsole(errorLog, details.level, details.message));
+  win.webContents.on("console-message", (details) =>
+    recordRendererConsole(errorLog, mainReportTrail, details.level, details.message));
   trackAppWindowVisibility(win);
   forwardEscapeKey(win.webContents);
   if (!show) markAppWindowVisibility(win, true, "handoff-background-start");
@@ -1000,7 +1021,7 @@ app.whenReady().then(async () => {
     }
   );
   registerAppWindowVisibilityIpc(ipcMain);
-  registerExternalMpv(ipcMain, () => mainWindow, showMainWindow, {
+  const mpvExec = registerExternalMpv(ipcMain, () => mainWindow, showMainWindow, {
     onPlaybackClosed: (reason) => {
       playbackServer?.clearObjectPayloadCache(reason);
       handoffBridge?.onPlaybackClosed(reason);
@@ -1048,9 +1069,11 @@ app.whenReady().then(async () => {
     linuxPackageName: "spacebadger",
     // REL-UPD-08: the version the user chose to ignore, kept across restarts.
     ignoredVersionStore: ignoredVersionFileStore(join(app.getPath("userData"), "updater-ignored-version.json"), updaterLogger),
-    // The windows close instead of going to the tray; `before-quit` still asks about work in progress.
+    // The windows close instead of going to the tray, and `before-quit` does not ask about work in progress: Restart
+    // now is the user's answer, and lab transcodes pick up again after the restart (REL-UPD-08, RT-LIFE-04).
     onQuitForUpdate: () => {
       isQuitting = true;
+      quitConfirmed = true;
     },
   });
   desktopUpdater.register(() => mainWindow);
@@ -1082,6 +1105,17 @@ app.whenReady().then(async () => {
     startupProbesRan = true;
     detectOnFirstStart(deviceSettings);
     if (!armUploadPolicyNow) armUploadPlaybackPolicy();
+    // REL-LOG-06: the mpv and ffmpeg versions of the report facts, each from one exec in a worker (#928), never at
+    // report time. mpv shares the warm-up exec the first play awaits; ffmpeg runs `-version`.
+    void probeToolVersion("mpv", async () => (await mpvExec.warmMpvExec())?.firstLine, mpvVersionOf);
+    const ffmpegBin = process.env.SF_FFMPEG_PATH;
+    if (ffmpegBin) {
+      void probeToolVersion(
+        "ffmpeg",
+        async () => (await runExecInWorker({ bin: ffmpegBin, args: ["-version"], env: process.env, timeoutMs: FFMPEG_VERSION_TIMEOUT_MS })).firstLine,
+        ffmpegVersionOf,
+      );
+    }
   };
   const deferStartupProbes = () => setTimeout(runStartupProbes, STARTUP_PROBE_DELAY_MS).unref();
   win.webContents.once("did-finish-load", deferStartupProbes);

@@ -84,7 +84,7 @@ export function useEditLookups({
   const searchLyrics = async (forKey: string, target: { kind: "track" | "album"; id: string }, songs: readonly string[]) => {
     if (songs.length === 0) return;
     setAsk({ key: forKey, state: { status: "busy" } });
-    console.info(`[parrot] edit dialog looks for lyrics of ${songs.length} song(s) of ${forKey}`);
+    console.info(`[parrot] edit dialog looks for lyrics of ${songs.length} song(s) of ${JSON.stringify(forKey)}`);
     let failed: string | null = null;
     // One at a time, as the automatic pass asks: the lookup service is never flooded by one album.
     for (const id of songs) {
@@ -108,11 +108,11 @@ export function useEditLookups({
         if (cancelled) return;
         const never = parrotEditAlbumLyricsToAsk(answers.map(([id, lyrics]) => ({ id, lyrics })));
         if (never.length > 0 && ask?.key !== key) {
-          console.info(`[parrot] edit dialog asks lyrics for ${never.length} never-looked-up song(s) of ${key}`);
+          console.info(`[parrot] edit dialog asks lyrics for ${never.length} never-looked-up song(s) of ${JSON.stringify(key)}`);
           void searchLyrics(key, item, never);
         }
       },
-      (error: unknown) => console.warn(`[parrot] edit dialog could not read lyrics of ${key}: ${errorText(error)}`)
+      (error: unknown) => console.warn(`[parrot] edit dialog could not read lyrics of ${JSON.stringify(key)}: ${errorText(error)}`)
     );
     return () => {
       cancelled = true;
@@ -158,10 +158,10 @@ export function useEditLookups({
     try {
       const { results } = await (await lookupClient()).musicSuggest(parrotMusicSuggestQuery(query));
       outcome = { results: parrotLookupSuggestions(results, query) };
-      console.info(`[parrot] edit dialog suggest ${forKey} ${query.field}: ${results.length} from the lookup`);
+      console.info(`[parrot] edit dialog suggest ${JSON.stringify(forKey)} ${query.field}: ${results.length} from the lookup`);
     } catch (error) {
       outcome = { failed: errorText(error) };
-      console.warn(`[parrot] edit dialog suggest lookup failed for ${forKey} ${query.field}: ${outcome.failed}`);
+      console.warn(`[parrot] edit dialog suggest lookup failed for ${JSON.stringify(forKey)} ${query.field}: ${outcome.failed}`);
     } finally {
       state.busy = false;
     }

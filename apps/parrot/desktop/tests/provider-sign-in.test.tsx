@@ -61,13 +61,12 @@ const sha256Base64url = (value: string) => createHash("sha256").update(value).di
 const resetText = passwordResetText("en");
 
 const state: ParrotState = {
-  setup: { step: "libraryKey", done: false, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "libraryKey", done: false, language: "en", startAtLogin: false, errorReports: false },
   user: null,
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:3000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 } as ParrotState;
 

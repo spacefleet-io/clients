@@ -42,6 +42,8 @@ type FakePlayer = {
   loads: { url: string; startSeconds: number; options: string }[];
   paused: boolean[];
   traffic: StorageTraffic | null;
+  /** The screen's listener of the proxy's failed-object event, while subscribed. */
+  objectFailed: ((failure: unknown) => void) | null;
   reloads: number;
   /** Fake-clock time of the last snapshot read: a playing file's position advances by the time since. */
   readAt: number;
@@ -54,7 +56,7 @@ type FakePlayer = {
 };
 
 /** The fake native player: what `getPlaybackSnapshot` reports, and every load / pause the screen sends. */
-const fake = vi.hoisted((): FakePlayer => ({ snapshot: null, afterLoad: null, loads: [], paused: [], traffic: null, reloads: 0, readAt: 0, progress: [], session: null, keepAwake: [] }));
+const fake = vi.hoisted((): FakePlayer => ({ snapshot: null, afterLoad: null, loads: [], paused: [], traffic: null, objectFailed: null, reloads: 0, readAt: 0, progress: [], session: null, keepAwake: [] }));
 /** Signed-in token and the metadata service's episode names per language (LIB-LANG-01); signed out by default. */
 const metadata = vi.hoisted(() => ({ token: null as string | null, language: "en", episodes: {} as Record<string, { seasonNumber: number; episodeNumber: number; name: string | null; overview: string | null }[]> }));
 vi.mock("../src/lib/metadata/runtime", () => ({
@@ -99,7 +101,18 @@ vi.mock("@space/mobile-mpv-playback", () => ({
   // The app is in front in these tests: the switch runs at once, with no core held for a hidden switch.
   switchEpisodeKeepingCore: async (_player: unknown, _input: unknown, switchNow: () => void) => switchNow(),
   // The native proxy's traffic events: none in these tests (the poll answers through `fetchTraffic`).
-  PlaybackBridge: { onTraffic: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
+  // The proxy's failed-object events (PLAY-END-01): a test fires one through `fake.objectFailed`.
+  PlaybackBridge: {
+    onTraffic: () => () => undefined,
+    onObjectFailed: (handler: (failure: unknown) => void) => {
+      fake.objectFailed = handler;
+      return () => {
+        fake.objectFailed = null;
+      };
+    },
+    setBufferCap: async () => true,
+    warmRung: () => null,
+  },
   MpvControl: {
     getPlaybackSnapshot: async () => {
       const snapshot = fake.snapshot;
@@ -538,5 +551,94 @@ describe("player screen: episode names in the interface language, as on the titl
     const header = hosts(tree, "PlayerControls")[0]!.props.title;
     console.info(`${ID} [phase:playing] header=${JSON.stringify(header)}`);
     expect(header).toBe("The Show · S1 E1 · Le pilote");
+  });
+});
+
+/** @req PLAY-END-01[badger-mobile,badger-tv] */
+describe("player screen: playback that stops before the end logs one error (PLAY-END-01)", () => {
+  const ID = "MOBILE-PLAYER-SCREEN-PLAYBACK-001/early-end";
+  /** The "playback ended early" lines the playback logger wrote (the line error reports send to Bugsink). */
+  const earlyEndLines = (warn: { mock: { calls: unknown[][] } }) =>
+    warn.mock.calls.filter((call) => String(call[0]).includes("playback ended early")).map((call) => ({ head: String(call[0]), data: JSON.parse(String(call[1])) as Record<string, unknown> }));
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const playThenEof = async (playedTo: number, eofAt: number) => {
+    const warn = vi.spyOn(console, "warn");
+    fake.snapshot = snap({ position: playedTo });
+    await mount();
+    await advance(1_000);
+    // keep-open mpv at its end: eof, paused on the last frame (time-pos may have jumped to the end).
+    fake.snapshot = { ...fake.snapshot!, eof: true, paused: true, position: eofAt };
+    await advance(3_000);
+    return { warn, lines: earlyEndLines(warn) };
+  };
+
+  it("an episode that stops mid-file logs one error from the playback logger, with fixed words and buckets only", async () => {
+    const { warn, lines } = await playThenEof(1200, 1201);
+    await advance(3_000);
+    const after = earlyEndLines(warn);
+    console.info(`${ID} [phase:mid-file] lines=${JSON.stringify(after)}`);
+    expect(after).toHaveLength(1);
+    expect(lines[0]!.head).toBe("[ERROR] [playback] playback ended early");
+    expect(lines[0]!.data).toMatchObject({ event: "playback-ended-early", cause: "eof-before-end", missing: "10m+", at: "25-50%", retries: 0 });
+    for (const value of Object.values(lines[0]!.data)) expect(typeof value === "string" ? value.length : 0).toBeLessThan(40);
+  });
+
+  it("an end where mpv jumped time-pos to the end is reported at the last position that played", async () => {
+    const { lines } = await playThenEof(1200, 3600);
+    console.info(`${ID} [phase:jumped] lines=${JSON.stringify(lines)}`);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.data).toMatchObject({ cause: "eof-before-end", missing: "10m+", at: "25-50%" });
+  });
+
+  it("a normal end (the last seconds) logs nothing", async () => {
+    const { lines } = await playThenEof(3590, 3600);
+    console.info(`${ID} [phase:normal-end] lines=${JSON.stringify(lines)}`);
+    expect(lines).toEqual([]);
+  });
+
+  it("the viewer seeking to the end is a normal end, not an early one", async () => {
+    const warn = vi.spyOn(console, "warn");
+    fake.snapshot = snap({ position: 1200 });
+    const tree = await mount();
+    await advance(1_000);
+    await act(async () => {
+      hosts(tree, "PlayerControls")[0]!.props.onSeekIssued(3595);
+    });
+    // mpv hits eof before a poll ever saw the new position.
+    fake.snapshot = { ...fake.snapshot!, eof: true, paused: true, position: 3600 };
+    await advance(3_000);
+    console.info(`${ID} [phase:seek-to-end] lines=${JSON.stringify(earlyEndLines(warn))}`);
+    expect(earlyEndLines(warn)).toEqual([]);
+  });
+
+  // Chris, 2026-12-09: "warnings should be logged and sent too": the piece the proxy could not get is the cause.
+  it("a piece the proxy could not fetch logs one warning with its status and code", async () => {
+    const warn = vi.spyOn(console, "warn");
+    fake.snapshot = snap({ position: 1200 });
+    await mount();
+    await advance(1_000);
+    expect(fake.objectFailed).toBeTypeOf("function");
+    await act(async () => {
+      fake.objectFailed?.({ status: 502, reason: "upstream_status", upstreamStatus: 404 });
+    });
+    const lines = warn.mock.calls.filter((call) => String(call[0]).includes("playback object failed")).map((call) => ({ head: String(call[0]), data: JSON.parse(String(call[1])) as unknown }));
+    console.info(`${ID} [phase:object-failed] lines=${JSON.stringify(lines)}`);
+    expect(lines).toEqual([{ head: "[WARN] [playback] playback object failed", data: { status: 502, reason: "upstream_status", upstreamStatus: 404 } }]);
+  });
+
+  it("the viewer closing the player mid-file logs nothing", async () => {
+    const warn = vi.spyOn(console, "warn");
+    fake.snapshot = snap({ position: 1200 });
+    const tree = await mount();
+    await advance(1_000);
+    await act(async () => {
+      tree.unmount();
+    });
+    renderer = null;
+    console.info(`${ID} [phase:user-stop] lines=${JSON.stringify(earlyEndLines(warn))}`);
+    expect(earlyEndLines(warn)).toEqual([]);
   });
 });
