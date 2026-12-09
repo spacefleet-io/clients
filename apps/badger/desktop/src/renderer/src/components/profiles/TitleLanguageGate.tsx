@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { type TitleLanguage } from "@space/shared/titleLanguage";
-import { needsAccountTitleLanguageQuestion, TITLE_LANGUAGE_SETTING_KEY } from "@space/shared/titleSets";
+import { readProfileSettingsRow, scopedProfileSettingsKey } from "@space/shared/profileSettings";
+import { viewingScopeFor } from "@space/shared/profileViewing";
+import { needsTitleLanguageQuestion, type TitleLanguage } from "@space/shared/titleLanguage";
 import { useLibraryActions, useLibraryShell } from "@/lib/libraryContext";
+import { loadClientConfig, saveClientConfig } from "@/lib/config";
 import { useProfiles } from "@/lib/profileStore";
-import { profileSettingsOf } from "@/lib/titleSetsDisplay";
-import { notifyError } from "@/lib/notify";
 import { settleTitleQuestion, useSetupRunState } from "@/lib/titleLanguageSetup";
 import { rendererLogger } from "@/logger";
 import TitleLanguageQuestion from "./TitleLanguageQuestion";
@@ -12,54 +12,42 @@ import TitleLanguageQuestion from "./TitleLanguageQuestion";
 const log = rendererLogger.child({ scope: "title-language" });
 
 /**
- * ACCT-PROF-03: once the open library's settings are read, an account that must answer "How should titles appear?"
- * (`needsAccountTitleLanguageQuestion`: main profile created since the question exists, never answered on any app,
- * on any profile) sees it before the app, ONCE for the whole account. The answer is the account-wide library setting
- * `title_language_v2`, so the phone and the TV see it at once and never ask.
+ * ACCT-PROF-03: once the picked profile's settings are read from the open library, a profile that must answer
+ * "How should titles appear?" (`needsTitleLanguageQuestion`: created since the question exists, never answered on any
+ * app) sees it before the app. The answer goes to the profile's settings (`titleLanguage`) through the client config,
+ * which writes the changed field to the profile's row.
  */
 export default function TitleLanguageGate({ children }: { children: ReactNode }) {
   const profiles = useProfiles();
   const { loading, error, datasetStatus } = useLibraryShell();
-  const { getSharedSetting, setSharedSetting } = useLibraryActions();
+  const { getSharedSetting } = useLibraryActions();
   // The step shown, read from the run's state so it follows the run (counted 3 once "Your profile" was answered).
   const { titleStep } = useSetupRunState();
-  const [answered, setAnswered] = useState(false);
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
 
-  const main = profiles.profiles.find((candidate) => candidate.isMain) ?? null;
+  const profile = profiles.profiles.find((candidate) => candidate.id === profiles.activeId) ?? null;
   const ready = !loading && datasetStatus.core && !error;
-  const answerRow = getSharedSetting(TITLE_LANGUAGE_SETTING_KEY);
-  const ask =
-    !!main &&
-    ready &&
-    !answered &&
-    needsAccountTitleLanguageQuestion(
-      main,
-      answerRow?.value,
-      profiles.profiles.map((profile) => profileSettingsOf(getSharedSetting, profile))
-    );
-  const settledWithoutAsking = !!main && (ready || !!error) && !ask && !answered;
+  const row = profile ? getSharedSetting(scopedProfileSettingsKey(viewingScopeFor(profile))) : null;
+  const settings = row ? readProfileSettingsRow(row.value, row.updatedAt) : null;
+  const ask = !!profile && ready && answeredFor !== profile.id && needsTitleLanguageQuestion(profile, settings);
+  const settledWithoutAsking = !!profile && (ready || !!error) && !ask && answeredFor !== profile.id;
 
   useEffect(() => {
-    // Not needed for this account (an older account, or answered on another app): the setup counts on without it.
+    // Not needed for this profile (an older profile, or answered on another app): the setup counts on without it.
     if (settledWithoutAsking) settleTitleQuestion(false);
   }, [settledWithoutAsking]);
 
   useEffect(() => {
-    if (ask && main) log.info({ mainProfileId: main.id, createdAt: main.createdAt }, "title language question shown");
-  }, [ask, main]);
+    if (ask && profile) log.info({ profileId: profile.id, createdAt: profile.createdAt }, "title language question shown");
+  }, [ask, profile]);
 
-  if (!ask || !main) return <>{children}</>;
-  const answer = async (choice: TitleLanguage) => {
-    log.info({ choice }, "title language answered");
-    setAnswered(true);
+  if (!ask || !profile) return <>{children}</>;
+  const answer = (choice: TitleLanguage) => {
+    log.info({ profileId: profile.id, choice }, "title language answered");
+    // The config read fresh: the profile's other settings stay as the library holds them.
+    saveClientConfig({ ...loadClientConfig(), titleLanguage: choice, configured: true });
+    setAnsweredFor(profile.id);
     settleTitleQuestion(true);
-    try {
-      await setSharedSetting(TITLE_LANGUAGE_SETTING_KEY, choice);
-    } catch (err) {
-      log.warn({ choice, err: String(err) }, "title language answer not saved");
-      notifyError(err instanceof Error ? err.message : String(err));
-      setAnswered(false);
-    }
   };
-  return <TitleLanguageQuestion step={titleStep} onAnswer={(choice) => void answer(choice)} />;
+  return <TitleLanguageQuestion step={titleStep} onAnswer={answer} />;
 }

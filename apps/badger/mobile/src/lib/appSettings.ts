@@ -22,6 +22,7 @@ import {
 } from "@space/shared/libraryView";
 import { AUDIO_LANGUAGE_CHOICES, type AudioLanguageChoice } from "@space/shared/profileSettings";
 import { DEFAULT_SHOW_PLAY_RULE, isShowPlayRule, type ShowPlayRule } from "@space/shared/showPlayEpisode";
+import { isTitleLanguage, type TitleLanguage } from "@space/shared/titleLanguage";
 import { normalizeLanguageCode } from "@space/shared/trackPrefs";
 import { scopeLogger } from "@space/mobile-shell/logger";
 
@@ -84,6 +85,12 @@ export type AppSettings = {
    */
   defaultSubtitleLanguageSetAt: string | null;
   /**
+   * How titles appear (ACCT-PROF-03): "app" = title, poster and backdrop in the account's language, "original" = in
+   * the media's original language (non-Latin originals stay in the account's language). Follows the profile; a
+   * profile that never answered shows "app", never seeded from this device.
+   */
+  titleLanguage: TitleLanguage;
+  /**
    * What a show's Play button starts (PLAY-RESUME-03): "continue" = the last-played episode (the next one once it is
    * watched), "show-order" = the earliest unfinished. Follows the profile (`showPlayRule`); a profile that never
    * chose shows the default, never seeded from this device.
@@ -119,6 +126,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
   defaultAudioLanguage: null,
   defaultSubtitleLanguage: null,
   defaultSubtitleLanguageSetAt: null,
+  titleLanguage: "app",
   showPlayRule: DEFAULT_SHOW_PLAY_RULE,
   errorReports: false,
   errorReportsDecided: false,
@@ -171,6 +179,7 @@ const sanitize = (raw: unknown): Partial<AppSettings> => {
   else if (typeof input.defaultSubtitleLanguageSetAt === "string" && Number.isFinite(Date.parse(input.defaultSubtitleLanguageSetAt))) {
     out.defaultSubtitleLanguageSetAt = input.defaultSubtitleLanguageSetAt;
   }
+  if (isTitleLanguage(input.titleLanguage)) out.titleLanguage = input.titleLanguage;
   if (isShowPlayRule(input.showPlayRule)) out.showPlayRule = input.showPlayRule;
   if (input.libraryView !== undefined) out.libraryView = sanitizeLibraryViewPrefs(input.libraryView);
   return out;
@@ -186,6 +195,7 @@ export const PROFILE_APP_SETTING_KEYS = [
   "defaultAudioLanguage",
   "defaultSubtitleLanguage",
   "defaultSubtitleLanguageSetAt",
+  "titleLanguage",
   "showPlayRule",
 ] as const satisfies ReadonlyArray<keyof AppSettings>;
 
@@ -262,8 +272,7 @@ const apply = (clean: Partial<AppSettings>): Partial<AppSettings> => {
   return changed;
 };
 
-/** A user edit (Settings): only the fields whose value changed go to the profile. */
-export const updateAppSettings = (patch: Partial<AppSettings>): void => {
+const edit = (patch: Partial<AppSettings>, answer: boolean): void => {
   const clean = sanitize(patch);
   // Choosing on or off (setup step or Settings) is the answer to the error-report question.
   if (clean.errorReports !== undefined) clean.errorReportsDecided = true;
@@ -274,9 +283,18 @@ export const updateAppSettings = (patch: Partial<AppSettings>): void => {
   // PLAY-TRACK-11: a subtitle language changed here is newer than every title's choice so far; the profile's own
   // stamp replaces this one at the next load.
   if (changed.defaultSubtitleLanguage !== undefined) apply({ defaultSubtitleLanguageSetAt: new Date().toISOString() });
-  const profilePatch = pickProfileFields(changed);
+  const profilePatch = pickProfileFields(answer ? clean : changed);
   if (profileEditSink && Object.keys(profilePatch).length > 0) profileEditSink(profilePatch);
 };
+
+/** A user edit (Settings): only the fields whose value changed go to the profile. */
+export const updateAppSettings = (patch: Partial<AppSettings>): void => edit(patch, false);
+
+/**
+ * UX-SETUP-09: a first-run answer confirmed with Next. Every given profile field goes to the profile even when it
+ * equals the value already shown (the preselected default), so the question counts as answered.
+ */
+export const answerAppSettings = (patch: Partial<AppSettings>): void => edit(patch, true);
 
 /** Shows the active profile's stored playback settings (ACCT-SQUAD-03); unlike a user edit, nothing goes back to the profile. */
 export const applyProfileAppSettings = (patch: Partial<ProfileAppSettings>): void => {

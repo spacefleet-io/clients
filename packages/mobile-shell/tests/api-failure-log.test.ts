@@ -9,8 +9,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@space/shared/api";
 import { logApiFailuresOnDevice } from "../src/apiFailureLog";
-import { readErrorLog, scopeLogger } from "../src/logger";
-import { setLogReportSink } from "@space/error-report/log-reports";
+import { readErrorLog } from "../src/logger";
 
 const SUITE = "mobile-api-failure-log";
 const log = (testId: string, phase: string, data?: unknown) =>
@@ -40,29 +39,5 @@ describe("phone: a failed API call's local line", () => {
     );
     expect(feedbackLog).toContain("[WARN] [api] call.failed");
     expect(feedbackLog).not.toContain(REQUEST_ID);
-  });
-
-  /**
-   * @bugfix @regression-proof Bugsink BADGER-MOBILE-2/3 (2026-12-09): with error reports on, the 426 that makes a v4
-   *   phone convert its library and the 409 it resends after each became a Bugsink issue and paged the alert room.
-   * @req REL-LOG-31[badger-mobile,badger-tv,parrot,parrot-tv]
-   */
-  it("is never reported on its own, while another warning line still is", () => {
-    const testId = "MOBILE-SHELL-API-FAILURE-001b";
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const reported: string[] = [];
-    setLogReportSink((level, scope, line) => void reported.push(`${level} [${scope}] ${line}`));
-    try {
-      stop = logApiFailuresOnDevice();
-      void new ApiError(426, { error: "app_update_required", reason: "library_op_stream", opStreamVersion: 4 }, REQUEST_ID);
-      void new ApiError(409, { error: "version_conflict", version: 15 }, REQUEST_ID);
-      scopeLogger("library").warn("sync.failed", { code: "x" });
-      const deviceLines = warn.mock.calls.map((call) => call.map(String).join(" "));
-      log(testId, "state", { reported, deviceLines });
-      expect(reported).toEqual(["warning [library] sync.failed code=x"]);
-      expect(deviceLines.filter((line) => line.startsWith("[WARN] [api] call.failed"))).toHaveLength(2);
-    } finally {
-      setLogReportSink(undefined);
-    }
   });
 });

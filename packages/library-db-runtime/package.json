@@ -21,8 +21,7 @@
     "./crypto": "./src/crypto.ts",
     "./castRefetch": "./src/castRefetch.ts",
     "./crewBackfill": "./src/crewBackfill.ts",
-    "./offlinePieceStore": "./src/offlinePieceStore.ts",
-    "./titleArtworkKeys": "./src/titleArtworkKeys.ts"
+    "./offlinePieceStore": "./src/offlinePieceStore.ts"
   },
   "dependencies": {
     "@space/library-db-definition": "workspace:*",

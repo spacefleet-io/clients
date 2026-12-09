@@ -68,8 +68,6 @@ export type { EpisodeText, FetchEpisodes, LocalizedEpisode, LocalizedEpisodeMap,
 export { createDetailsTexts } from "./localizedTexts";
 export type { AskDetails, DetailsTextItem, DetailsTexts, DetailsTextsDeps, LocalizedTextLibrary } from "./localizedTexts";
 export { reconcileTitleVariants, TITLE_VARIANTS_PAUSE_MS } from "./titleVariants";
-export { fillTitleSets } from "./titleSets";
-export type { FillTitleSetsDeps, FillTitleSetsResult, TitleSetsLibrary, TitleSetsMedia } from "./titleSets";
 export type {
   AskTitleArt,
   ReconcileTitleVariantsDeps,

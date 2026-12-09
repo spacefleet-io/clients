@@ -23,6 +23,8 @@ import {
   type ProfileSettingsPatch,
   type SeededProfileSetting,
 } from "@space/shared/profileSettings";
+import { isTitleLanguage, profileTitleLanguage } from "@space/shared/titleLanguage";
+import { useSyncExternalStore } from "react";
 import type { ViewingScope } from "@space/shared/profileViewing";
 import {
   DEFAULT_QUALITIES,
@@ -50,13 +52,16 @@ const toDefaultQuality = (quality: ProfileSettings["quality"]): DefaultQuality |
 /** What the stored profile value shows on this device; fields this device cannot show are left out. */
 const fromProfile = (stored: ProfileSettings | null): Partial<ProfileAppSettings> => {
   if (!stored) {
-    return { defaultSubtitleLanguage: null, defaultSubtitleLanguageSetAt: null, showPlayRule: profileShowPlayRule(null) };
+    return { titleLanguage: "app", defaultSubtitleLanguage: null, defaultSubtitleLanguageSetAt: null, showPlayRule: profileShowPlayRule(null) };
   }
   const out: Partial<ProfileAppSettings> = {};
   if (stored.autoplayNextEpisode !== undefined) out.autoplayNextEpisode = stored.autoplayNextEpisode;
   if (stored.autoSkipIntro !== undefined) out.autoSkipIntro = stored.autoSkipIntro;
   if (stored.autoSkipCredits !== undefined) out.autoSkipCredits = stored.autoSkipCredits;
   if (stored.forceQuality !== undefined) out.forceQuality = stored.forceQuality;
+  // ACCT-PROF-03: a profile that never answered shows titles in the app's language, whatever another profile picked
+  // on this device; never seeded.
+  out.titleLanguage = profileTitleLanguage(stored);
   const quality = toDefaultQuality(stored.quality);
   if (quality !== undefined) out.defaultQuality = quality;
   if (stored.audioLanguage === null) out.defaultAudioLanguage = null;
@@ -83,6 +88,7 @@ const toProfilePatch = (settings: Partial<ProfileAppSettings>): ProfileSettingsP
   if (settings.defaultQuality !== undefined) out.quality = settings.defaultQuality;
   if (settings.defaultAudioLanguage !== undefined) out.audioLanguage = settings.defaultAudioLanguage;
   if (settings.defaultSubtitleLanguage !== undefined) out.subtitleLanguage = settings.defaultSubtitleLanguage;
+  if (settings.titleLanguage !== undefined) out.titleLanguage = settings.titleLanguage;
   if (settings.showPlayRule !== undefined) out.showPlayRule = settings.showPlayRule;
   return out;
 };
@@ -96,6 +102,25 @@ let chain: Promise<void> = Promise.resolve();
 let editSeq = 0;
 const lastEdit = new Map<keyof ProfileSettingsPatch, number>();
 const markEdited = (key: keyof ProfileSettingsPatch) => lastEdit.set(key, ++editSeq);
+
+/**
+ * The active profile's stored "How should titles appear?" answer (ACCT-PROF-03), as `needsTitleLanguageQuestion`
+ * takes it; null until the profile's settings are read, so the question never flashes for a profile that answered.
+ */
+let titleAnswer: { titleLanguage?: unknown } | null = null;
+const titleAnswerListeners = new Set<() => void>();
+const setTitleAnswer = (next: { titleLanguage?: unknown } | null) => {
+  if (next === titleAnswer || (next && titleAnswer && next.titleLanguage === titleAnswer.titleLanguage)) return;
+  titleAnswer = next;
+  for (const listener of titleAnswerListeners) listener();
+};
+export const getActiveTitleLanguageAnswer = (): { titleLanguage?: unknown } | null => titleAnswer;
+export const subscribeActiveTitleLanguageAnswer = (listener: () => void): (() => void) => {
+  titleAnswerListeners.add(listener);
+  return () => titleAnswerListeners.delete(listener);
+};
+export const useActiveTitleLanguageAnswer = () =>
+  useSyncExternalStore(subscribeActiveTitleLanguageAnswer, getActiveTitleLanguageAnswer, getActiveTitleLanguageAnswer);
 
 const enqueue = (label: string, job: () => Promise<void>): Promise<void> => {
   chain = chain.then(job).catch((error: unknown) => {
@@ -113,6 +138,7 @@ const saveEdit = (patch: ProfileSettingsPatch) => {
   }
   const scope = getViewingScope();
   for (const key of Object.keys(patch) as (keyof ProfileSettingsPatch)[]) markEdited(key);
+  if (isTitleLanguage(patch.titleLanguage)) setTitleAnswer({ titleLanguage: patch.titleLanguage });
   void enqueue("save", async () => {
     await target.setProfileSettings(patch, scope);
     log.info("saved", { profileId: scope.profileId, ...patch });
@@ -143,6 +169,7 @@ const reload = (reason: "attach" | "switch" | "sync"): Promise<void> => {
     }
 
     const edited = new Set([...lastEdit].filter(([, seq]) => seq > queuedAt).map(([key]) => key));
+    if (!edited.has("titleLanguage")) setTitleAnswer({ titleLanguage: stored?.titleLanguage });
     const playback = fromProfile(stored);
     for (const key of edited) {
       if (key === "quality") delete playback.defaultQuality;
@@ -164,7 +191,10 @@ const reload = (reason: "attach" | "switch" | "sync"): Promise<void> => {
 export const attachProfileSettingsLibrary = (db: ProfileSettingsLibrary): (() => void) => {
   library = db;
   setProfileEditSink((patch) => saveEdit(toProfilePatch(patch)));
-  const offScope = onViewingScopeChange(() => void reload("switch"));
+  const offScope = onViewingScopeChange(() => {
+    setTitleAnswer(null);
+    void reload("switch");
+  });
   const offData = db.onDataChanged(() => void reload("sync"));
   void reload("attach");
   return () => {
@@ -172,6 +202,7 @@ export const attachProfileSettingsLibrary = (db: ProfileSettingsLibrary): (() =>
     offData();
     if (library !== db) return;
     library = null;
+    setTitleAnswer(null);
     setProfileEditSink(null);
   };
 };
@@ -185,5 +216,6 @@ export const __resetProfileSettingsForTests = (): void => {
   chain = Promise.resolve();
   editSeq = 0;
   lastEdit.clear();
+  setTitleAnswer(null);
   setProfileEditSink(null);
 };
