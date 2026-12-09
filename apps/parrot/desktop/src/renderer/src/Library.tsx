@@ -27,7 +27,7 @@ import {
 } from "@space/parrot-core";
 import { useOwnLyrics } from "./ownLyrics";
 import { RenderBoundary } from "@space/ui/render-boundary";
-import { Button, cn, Notifications, toast } from "@space/ui";
+import { Button, Notifications, toast } from "@space/ui";
 import { BadgerIconButton, badgerTopBarIcons } from "@space/ui/badger";
 import { LibraryLoading } from "./LoadingMascot";
 import { parrotSongsView } from "./songsView";
@@ -1376,7 +1376,6 @@ export default function Library({ t, state, onState }: Props) {
       if (!playingTrack) return null;
       const album = coverFor(playingTrack.albumId);
       return (
-        <div className="flex min-h-0 flex-1 flex-col">
         <ClockedNowPlaying
           like={like(playingTrack)}
           back={{ label: t("back"), onClick: back }}
@@ -1443,7 +1442,6 @@ export default function Library({ t, state, onState }: Props) {
             ].filter((row) => row.value),
           }}
         />
-        </div>
       );
     }
     if (route.kind === "genre") {
@@ -1896,8 +1894,7 @@ export default function Library({ t, state, onState }: Props) {
           ) : null
         }
       />
-      {/* PAR-LOOK-07: on now-playing the page fills main's height (a flex column), so only the tab content scrolls. */}
-      <main className={cn("min-h-0 flex-1 overflow-y-auto px-10 py-8", route.kind === "nowPlaying" && "flex flex-col")}>
+      <main className="min-h-0 flex-1 overflow-y-auto px-10 py-8">
         <FounderBanner language={language} status={founder.status} onDismiss={founder.dismiss} className="mb-6" />
         {loadError && <p className="text-sm text-destructive">{t("library.loadError", { error: loadError })}</p>}
         {content === "loading" && !loadError && route.kind !== "settings" && <LibraryLoading label={t("library.loading")} />}

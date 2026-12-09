@@ -26,8 +26,6 @@ const ctl = vi.hoisted(() => ({
   patches: [] as Array<Record<string, unknown>>,
   events: [] as Array<{ event: string; payload: unknown }>,
   profiles: [] as Array<{ id: string; name: string; isMain: boolean }>,
-  titleChoices: [] as string[],
-  titleListeners: new Set<(value: string) => void>(),
 }));
 
 vi.mock("react-native", async () => {
@@ -102,24 +100,6 @@ vi.mock("../../lib/appSettings", async (importOriginal) => {
         setSettings((prev) => ({ ...prev, ...patch }));
       };
       return [settings, update];
-    },
-  };
-});
-// ACCT-PROF-03: the title option is the account's synced setting, not a profile patch.
-vi.mock("../../lib/accountTitleLanguage", async () => {
-  const ReactModule = await import("react");
-  return {
-    useAccountTitleLanguage: () => {
-      const [value, setValue] = ReactModule.useState<string>("app");
-      ReactModule.useEffect(() => {
-        ctl.titleListeners.add(setValue);
-        return () => void ctl.titleListeners.delete(setValue);
-      }, []);
-      return value;
-    },
-    setAccountTitleLanguage: (value: string) => {
-      ctl.titleChoices.push(value);
-      for (const listener of ctl.titleListeners) listener(value);
     },
   };
 });
@@ -214,7 +194,6 @@ beforeEach(() => {
   resetTvSettingsGroup();
   ctl.backHandlers = [];
   ctl.patches = [];
-  ctl.titleChoices = [];
   ctl.events = [];
   ctl.profiles = [{ id: "p-1", name: "Main", isMain: true }];
   vi.spyOn(console, "info").mockImplementation((event: unknown, payload?: unknown) => {
@@ -389,7 +368,7 @@ describe("quality is one row with its value (UX-TV-43)", () => {
     expect(items.every(has)).toBe(true);
 
     await press("tv-quality-720p");
-    phase("picked", { choices: ctl.titleChoices, open: has("tv-quality-dialog"), preferred: preferred() });
+    phase("picked", { patches: ctl.patches, open: has("tv-quality-dialog"), preferred: preferred() });
     expect(ctl.patches).toEqual([{ defaultQuality: "720p" }]);
     expect(has("tv-quality-dialog")).toBe(false);
     expect(preferred()).toEqual(["tv-settings-quality"]);
@@ -413,7 +392,7 @@ describe("quality is one row with its value (UX-TV-43)", () => {
 
 describe("how titles appear is one row with its value (ACCT-PROF-03)", () => {
   /** @req ACCT-PROF-03[badger-tv] */
-  it("reads App language everywhere, opens both options in a window and saves the pick as the account's option", async () => {
+  it("reads App language everywhere, opens both options in a window and saves the pick in the profile's settings", async () => {
     await render("language");
     expect(has("tv-settings-original-titles")).toBe(false);
     expect(textOf(one("tv-settings-title-language"))).toContain("Titles and posters");
@@ -428,8 +407,7 @@ describe("how titles appear is one row with its value (ACCT-PROF-03)", () => {
 
     await press("tv-title-language-original");
     phase("picked", { patches: ctl.patches, open: has("tv-title-language-dialog"), preferred: preferred() });
-    expect(ctl.titleChoices, "the account option is written, never a profile patch").toEqual(["original"]);
-    expect(ctl.patches).toEqual([]);
+    expect(ctl.patches).toEqual([{ titleLanguage: "original" }]);
     expect(has("tv-title-language-dialog")).toBe(false);
     expect(preferred()).toEqual(["tv-settings-title-language"]);
     expect(textOf(one("tv-settings-title-language"))).toContain("Original version");

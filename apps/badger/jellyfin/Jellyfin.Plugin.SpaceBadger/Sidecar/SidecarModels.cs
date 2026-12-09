@@ -226,10 +226,9 @@ public sealed class SbProgressResult
 }
 
 /// <summary>
-/// ACCT-STREAM-01/02/08: the sidecar's answer about the server's stream place for one Jellyfin session
-/// (apps/badger/jellyfin/sidecar/src/streamSlots.ts). Status is "play", "limit", "takenOver", "paused" (the paused
-/// session gave its place back) or "idle"; Text is the shared prompt (packages/stream-slots/src/strings.ts) for
-/// "limit" and "takenOver". A poll answers "limit" when play after a pause met the limit.
+/// ACCT-STREAM-01/02: the sidecar's answer about the server's stream place for one Jellyfin session
+/// (apps/badger/jellyfin/sidecar/src/streamSlots.ts). Status is "play", "limit", "takenOver" or "idle";
+/// Text is the shared prompt (packages/stream-slots/src/strings.ts) for "limit" and "takenOver".
 /// </summary>
 public sealed class SbStreamAnswer
 {

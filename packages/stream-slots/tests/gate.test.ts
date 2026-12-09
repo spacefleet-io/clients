@@ -1,7 +1,7 @@
 /**
  * @level unit
  * `StreamSlotGate`: the player-facing flow the phone, TV and Parrot players share (ACCT-STREAM-01..04): ask before
- * playing, the limit question (every device playing, the user picks the one to stop), takeover, the taken-over notice, release, casting, and
+ * playing, the "Play here instead?" question at the limit, takeover, the taken-over notice, release, casting, and
  * what happens when the API cannot be reached. Runs against a fake `StreamSlotsClient` and fake timers.
  * The per-app wiring is proven next to each app (badger-mobile `tests/stream-slot-phone.test.ts`, Parrot phone
  * `tests/stream-slot.test.ts`, Parrot desktop `tests/stream-slot.test.tsx`).
@@ -28,13 +28,9 @@ const fakeClient = () => {
   const stops: string[] = [];
   const startReplies: Step[] = [];
   const beatReplies: Array<HeartbeatResult | Error> = [];
-  /** Set to hold every stop request until it resolves; `events` records start/stop order. */
-  const stopHold: { wait: Promise<void> | null } = { wait: null };
-  const events: string[] = [];
   const client: StreamSlotsClient = {
     startStream: async (request) => {
       starts.push(request);
-      events.push("start");
       const reply = startReplies.shift();
       console.info(`[${SUITE}] start ${JSON.stringify(request)} -> ${reply instanceof Error ? reply.message : (reply?.status ?? "none")}`);
       if (!reply) throw new Error("no start reply queued");
@@ -50,11 +46,9 @@ const fakeClient = () => {
     stopStream: async (streamId) => {
       console.info(`[${SUITE}] stop ${streamId}`);
       stops.push(streamId);
-      if (stopHold.wait) await stopHold.wait;
-      events.push(`stopped ${streamId}`);
     },
   };
-  return { client, starts, stops, startReplies, beatReplies, stopHold, events };
+  return { client, starts, stops, startReplies, beatReplies };
 };
 
 const fakeTimers = () => {
@@ -79,16 +73,6 @@ const atLimit = (deviceName: string | null, deviceType = "tv"): StartStreamResul
   status: "limit",
   limit: 1,
   playingOn: [{ streamId: "other", deviceName, deviceType, startedAt: "2026-11-06T10:00:00Z" }],
-});
-/** Parrot at its limit of 3, listed newest first so the gate's own ordering is what the test sees. */
-const threeAtLimit = (): StartStreamResult => ({
-  status: "limit",
-  limit: 3,
-  playingOn: [
-    { streamId: "pixel", deviceName: "Pixel", deviceType: "mobile", startedAt: "2026-12-09T14:36:00Z" },
-    { streamId: "office-pc", deviceName: "office-pc", deviceType: "desktop", startedAt: "2026-12-09T14:35:00Z" },
-    { streamId: "den-pc", deviceName: "den-pc", deviceType: "desktop", startedAt: "2026-12-09T02:29:00Z" },
-  ],
 });
 
 /** Settles the fake client's already-resolved promises (microtasks only, no clock). */
@@ -128,20 +112,16 @@ describe("StreamSlotGate", () => {
     expect(api.starts).toHaveLength(1);
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] at the limit asks about the device playing; Play here takes its place over", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot] at the limit asks 'Play here instead?'; Play here takes the place over", async () => {
     const { gate, api } = makeGate();
     api.startReplies.push(atLimit("Living room TV"), started("s2"));
     const answer = gate.acquire();
     await flush();
     console.info(`[${SUITE}] state at limit ${JSON.stringify(gate.getState())}`);
-    expect(gate.getState()).toEqual({
-      kind: "asking",
-      device: { deviceName: "Living room TV", deviceType: "tv" },
-      playingOn: [{ streamId: "other", deviceName: "Living room TV", deviceType: "tv", startedAt: "2026-11-06T10:00:00Z" }],
-    });
+    expect(gate.getState()).toEqual({ kind: "asking", device: { deviceName: "Living room TV", deviceType: "tv" } });
     gate.answer("playHere");
     expect(await answer).toBe("play");
-    expect(api.starts.map((start) => [start.takeover, start.takeoverStreamId ?? null])).toEqual([[false, null], [true, "other"]]);
+    expect(api.starts.map((start) => start.takeover)).toEqual([false, true]);
     expect(gate.getState()).toEqual({ kind: "playing" });
   });
 
@@ -165,75 +145,15 @@ describe("StreamSlotGate", () => {
     await flush();
     gate.answer("playHere");
     await flush();
-    expect(gate.getState()).toMatchObject({ kind: "asking", device: { deviceName: "Laptop", deviceType: "desktop" } });
+    expect(gate.getState()).toEqual({ kind: "asking", device: { deviceName: "Laptop", deviceType: "desktop" } });
     gate.answer("playHere");
     expect(await answer).toBe("play");
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] lists every device playing, oldest first, and stops the one the user picks", async () => {
-    const { gate, api } = makeGate("p1", "parrot");
-    // Chris's case (prod, 2026-12-09): two computers and a phone; the user keeps the oldest computer.
-    api.startReplies.push(threeAtLimit(), started("s4"));
-    const answer = gate.acquire();
-    await flush();
-    const state = gate.getState();
-    console.info(`[${SUITE}] state at limit ${JSON.stringify(state)}`);
-    if (state.kind !== "asking") throw new Error(`expected asking, got ${state.kind}`);
-    expect(state.playingOn.map((device) => device.streamId)).toEqual(["den-pc", "office-pc", "pixel"]);
-    expect(state.device).toEqual({ deviceName: "den-pc", deviceType: "desktop" });
-    gate.answer({ stop: "office-pc" });
-    expect(await answer).toBe("play");
-    console.info(`[${SUITE}] starts ${JSON.stringify(api.starts)}`);
-    expect(api.starts.map((start) => [start.takeover, start.takeoverStreamId ?? null])).toEqual([
-      [false, null],
-      [true, "office-pc"],
-    ]);
-    expect(gate.getState()).toEqual({ kind: "playing" });
-  });
-
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] the picked device stopped meanwhile and the place is still taken: asks again with the fresh list", async () => {
-    const { gate, api } = makeGate("p1", "parrot");
-    const fresh: StartStreamResult = {
-      status: "limit",
-      limit: 3,
-      playingOn: [
-        { streamId: "den-pc", deviceName: "den-pc", deviceType: "desktop", startedAt: "2026-12-09T02:29:00Z" },
-        { streamId: "pixel", deviceName: "Pixel", deviceType: "mobile", startedAt: "2026-12-09T14:36:00Z" },
-        { streamId: "tablet", deviceName: "Tablet", deviceType: "mobile", startedAt: "2026-12-09T14:40:00Z" },
-      ],
-    };
-    api.startReplies.push(threeAtLimit(), fresh, started("s5"));
-    const answer = gate.acquire();
-    await flush();
-    gate.answer({ stop: "office-pc" });
-    await flush();
-    const state = gate.getState();
-    console.info(`[${SUITE}] state after the stale pick ${JSON.stringify(state)}`);
-    if (state.kind !== "asking") throw new Error(`expected asking, got ${state.kind}`);
-    expect(state.playingOn.map((device) => device.streamId)).toEqual(["den-pc", "pixel", "tablet"]);
-    gate.answer("playHere");
-    expect(await answer).toBe("play");
-    expect(api.starts.map((start) => start.takeoverStreamId ?? null)).toEqual([null, "office-pc", "den-pc"]);
-  });
-
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] Cancel at the list sends nothing more", async () => {
-    const { gate, api } = makeGate("p1", "parrot");
-    api.startReplies.push(threeAtLimit());
-    const answer = gate.acquire();
-    await flush();
-    gate.answer("cancel");
-    expect(await answer).toBe("cancel");
-    console.info(`[${SUITE}] starts after cancel ${JSON.stringify(api.starts)}`);
-    expect(api.starts).toHaveLength(1);
-    expect(api.stops).toEqual([]);
-    expect(gate.getState()).toEqual({ kind: "idle" });
-  });
-
-  it("@req ACCT-STREAM-02[parrot] with several streams playing (Parrot) the oldest is the one Play here stops", () => {
+  it("@req ACCT-STREAM-02[parrot] with two streams playing (Parrot) the question names the oldest, the one Play here stops", () => {
     const device = deviceToTakeOver([
       { streamId: "b", deviceName: "Kitchen phone", deviceType: "mobile", startedAt: "2026-11-06T10:05:00Z" },
       { streamId: "a", deviceName: "Office laptop", deviceType: "desktop", startedAt: "2026-11-06T10:00:00Z" },
-      { streamId: "c", deviceName: "Car", deviceType: "mobile", startedAt: "2026-11-06T10:09:00Z" },
     ]);
     console.info(`[${SUITE}] device to take over ${JSON.stringify(device)}`);
     expect(device).toEqual({ deviceName: "Office laptop", deviceType: "desktop" });
@@ -299,7 +219,7 @@ describe("StreamSlotGate", () => {
       await flush();
       if (beat % 30 === 0) console.info(`[${SUITE}] long-play beat=${beat} (${beat * 20}s) state=${JSON.stringify(gate.getState())} holding=${gate.holding} stops=${JSON.stringify(api.stops)}`);
     }
-    // A prompt closed twice or a TV back press reaching `answer` while no question is open changes nothing.
+    // An alert's onDismiss or a TV back press reaching `answer` while no question is open changes nothing.
     gate.answer("cancel");
     await flush();
     console.info(`[${SUITE}] long-play end starts=${JSON.stringify(api.starts)} stops=${JSON.stringify(api.stops)} states=${JSON.stringify(states)}`);
@@ -392,110 +312,5 @@ describe("StreamSlotGate", () => {
     api.startReplies.push(started("m1"));
     expect(await gate.acquire()).toBe("play");
     expect(api.starts).toEqual([{ app: "parrot", profileId: "p9", kind: "play", takeover: false }]);
-  });
-
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] pause gives the place back at once, with no notice; resume asks again and plays", async () => {
-    const { gate, api, clock, takenOver, states } = makeGate("p1", "parrot");
-    api.startReplies.push(started("s1"), started("s2"));
-    expect(await gate.acquire({ owner: "player" })).toBe("play");
-    await gate.pause("player");
-    console.info(`[${SUITE}] after pause state=${JSON.stringify(gate.getState())} stops=${JSON.stringify(api.stops)} holding=${gate.holding}`);
-    expect(api.stops).toEqual(["s1"]);
-    expect(gate.holding).toBe(false);
-    expect(clock.count()).toBe(0);
-    expect(gate.getState()).toEqual({ kind: "idle" });
-    expect(takenOver).toEqual([]);
-    expect(states.some((state) => state.kind === "takenOver")).toBe(false);
-
-    expect(await gate.resume()).toBe("play");
-    console.info(`[${SUITE}] after resume starts=${JSON.stringify(api.starts)}`);
-    expect(api.starts.map((start) => [start.kind, start.takeover])).toEqual([
-      ["play", false],
-      ["play", false],
-    ]);
-    expect(gate.getState()).toEqual({ kind: "playing" });
-    expect(clock.count()).toBe(1);
-    // The owner held at the pause still holds the resumed place: a stale screen cannot free it.
-    await gate.release("other-screen");
-    expect(gate.holding).toBe(true);
-  });
-
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] resume at the limit opens the question; Cancel stays paused and the next play asks again", async () => {
-    const { gate, api } = makeGate("p1", "parrot");
-    api.startReplies.push(started("s1"), threeAtLimit(), threeAtLimit(), started("s2"));
-    await gate.acquire({ owner: "player" });
-    await gate.pause("player");
-
-    const first = gate.resume();
-    await flush();
-    const state = gate.getState();
-    console.info(`[${SUITE}] resume at limit ${JSON.stringify(state)}`);
-    if (state.kind !== "asking") throw new Error(`expected asking, got ${state.kind}`);
-    expect(state.playingOn.map((device) => device.streamId)).toEqual(["den-pc", "office-pc", "pixel"]);
-    gate.answer("cancel");
-    expect(await first).toBe("cancel");
-    expect(gate.holding).toBe(false);
-    expect(gate.getState()).toEqual({ kind: "idle" });
-
-    const second = gate.resume();
-    await flush();
-    expect(gate.getState()).toMatchObject({ kind: "asking" });
-    gate.answer({ stop: "den-pc" });
-    expect(await second).toBe("play");
-    console.info(`[${SUITE}] starts ${JSON.stringify(api.starts)}`);
-    expect(api.starts.map((start) => [start.takeover, start.takeoverStreamId ?? null])).toEqual([
-      [false, null],
-      [false, null],
-      [false, null],
-      [true, "den-pc"],
-    ]);
-  });
-
-  it("@req ACCT-STREAM-08[badger-mobile] a cast paused resumes as a cast; another screen's pause leaves the place alone", async () => {
-    const { gate, api } = makeGate();
-    api.startReplies.push(started("cast-1"), started("cast-2"));
-    await gate.acquire({ kind: "cast", owner: "cast" });
-    await gate.pause("player");
-    expect(api.stops).toEqual([]);
-    expect(gate.holding).toBe(true);
-    await gate.pause("cast");
-    expect(await gate.resume()).toBe("play");
-    console.info(`[${SUITE}] starts ${JSON.stringify(api.starts)} stops ${JSON.stringify(api.stops)}`);
-    expect(api.starts.map((start) => start.kind)).toEqual(["cast", "cast"]);
-    expect(api.stops).toEqual(["cast-1"]);
-  });
-
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] a player closed while paused does not come back as paused", async () => {
-    const { gate, api } = makeGate();
-    api.startReplies.push(started("cast-1"), started("play-1"));
-    await gate.acquire({ kind: "cast", owner: "cast" });
-    await gate.pause("cast");
-    await gate.release();
-    // Nothing paused any more: resume is a plain start (kind play), not the forgotten cast.
-    expect(await gate.resume()).toBe("play");
-    expect(api.starts.map((start) => start.kind)).toEqual(["cast", "play"]);
-  });
-
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] play pressed while the pause's stop is still in flight waits for it and keeps kind and owner", async () => {
-    const { gate, api } = makeGate();
-    api.startReplies.push(started("cast-1"), started("cast-2"));
-    await gate.acquire({ kind: "cast", owner: "cast" });
-    const held = Promise.withResolvers<void>();
-    api.stopHold.wait = held.promise;
-    const pausing = gate.pause("cast");
-    const resuming = gate.resume();
-    await flush();
-    console.info(`[${SUITE}] while stop in flight events=${JSON.stringify(api.events)}`);
-    expect(api.starts).toHaveLength(1); // no new start before the old stream is gone
-    held.resolve();
-    await pausing;
-    expect(await resuming).toBe("play");
-    console.info(`[${SUITE}] events=${JSON.stringify(api.events)} starts=${JSON.stringify(api.starts)}`);
-    expect(api.events).toEqual(["start", "stopped cast-1", "start"]);
-    expect(api.starts.map((start) => start.kind)).toEqual(["cast", "cast"]);
-    expect(gate.holding).toBe(true);
-    // The resumed place keeps the pausing owner: another screen cannot free it.
-    await gate.release("player");
-    expect(gate.holding).toBe(true);
   });
 });

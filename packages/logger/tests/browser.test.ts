@@ -247,19 +247,6 @@ describe("createBrowserLogger", () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  // @req REL-LOG-31[badger-desktop]
-  it("@req REL-LOG-31[badger-desktop] a child made with tap off (and its children) skips the tap but still logs", () => {
-    const tapped: unknown[] = [];
-    const log = createBrowserLogger({ service: "renderer", tap: (level, fields, text) => void tapped.push([level, fields, text]) });
-    const quiet = log.child({ scope: "api" }, { tap: false });
-    quiet.warn({ status: 409 }, "[api] call failed");
-    quiet.child({ stage: "x" }, { tap: true }).error("still untapped");
-    log.child({ scope: "player" }).warn("tapped");
-    console.log(`[logger-browser:untapped] tapped=${JSON.stringify(tapped)} warn=${warnSpy.mock.calls.length}`);
-    expect(tapped).toEqual([["warn", { scope: "player" }, "tapped"]]);
-    expect(warnSpy).toHaveBeenCalledTimes(2);
-  });
-
   it("nested child preserves chain of bindings", () => {
     console.log(`[logger-browser:nested-child] root -> child(scope:a) -> child(stage:submit)`);
     const root = createBrowserLogger({ service: "renderer" });

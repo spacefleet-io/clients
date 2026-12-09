@@ -27,7 +27,6 @@ import {
 import { automaticSkyMode } from "../lib/skyMode";
 import { chooseUiLanguage } from "../lib/uiLanguage";
 import { useProfiles } from "../lib/profiles/profileStore";
-import { setAccountTitleLanguage, useAccountTitleLanguage } from "../lib/accountTitleLanguage";
 import { mobileCreditsSource } from "../lib/metadata/runtime";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { ChoiceRow, Divider, LinkRow, SettingsGroup, SwitchRow } from "../components/SettingsRows";
@@ -35,7 +34,7 @@ import { keyChangeOffered } from "@space/shared/keyChange";
 import { keyChangeText } from "@space/shared/keyChangeText";
 import { isClientUiLanguage } from "@space/shared/i18n";
 import { useKeyRotationReadiness } from "@space/shared/useKeyRotationReadiness";
-import { DEFAULT_TITLE_LANGUAGE, TITLE_LANGUAGES } from "@space/shared/titleLanguage";
+import { TITLE_LANGUAGES } from "@space/shared/titleLanguage";
 import { SHOW_PLAY_RULES } from "@space/shared/showPlayEpisode";
 import { useSignOut } from "../lib/useSignOut";
 import { PasswordChangeSection } from "../components/AccountSecurity";
@@ -74,8 +73,6 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
   const signOut = useSignOut();
   const navigation = useNavigation<Nav>();
   const [settings, update] = useAppSettings();
-  // ACCT-PROF-03: "How should titles appear?" is one choice for the whole account, not a profile's.
-  const titleLanguage = useAccountTitleLanguage() ?? DEFAULT_TITLE_LANGUAGE;
   const skyScroll = useSkyScroll();
   const language = i18n.language;
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -347,14 +344,14 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
           onChange={(code) => void onLanguage(code)}
         />
         <Divider />
-        {/* ACCT-PROF-03: how the account sees titles, posters and backdrops, on every profile and device. */}
+        {/* ACCT-PROF-03: how this profile sees titles, posters and backdrops; the setup asked it of new profiles. */}
         <ChoiceRow
           title={t("titleLanguage.settingTitle")}
           description={t("titleLanguage.settingDescription")}
           testID="settings-title-language"
           options={TITLE_LANGUAGES.map((value) => ({ value, label: t(`titleLanguage.${value}.label`) }))}
-          value={titleLanguage}
-          onChange={setAccountTitleLanguage}
+          value={settings.titleLanguage}
+          onChange={(titleLanguage) => update({ titleLanguage })}
         />
       </SettingsGroup>
 

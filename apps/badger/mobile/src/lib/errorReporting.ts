@@ -1,7 +1,6 @@
 /**
  * Badger's opt-in error reports (REL-LOG-06), on the phone app basis shared with Parrot (REL-FAM-03,
- * `@space/mobile-shell/errorReporting`): Badger only supplies its DSN, its package version (the fallback release) and
- * where its answer is stored.
+ * `@space/mobile-shell/errorReporting`): Badger only supplies its DSN, its version and where its answer is stored.
  */
 import { startErrorReporting as startShared } from "@space/mobile-shell/errorReporting";
 import packageJson from "../../package.json";
@@ -13,6 +12,6 @@ export const startErrorReporting = (): void =>
   startShared({
     app: "badger",
     dsn: getBuildDsn(),
-    packageVersion: packageJson.version,
+    release: packageJson.version,
     setting: { load: loadAppSettings, get: getAppSettings, subscribe: subscribeAppSettings },
   });

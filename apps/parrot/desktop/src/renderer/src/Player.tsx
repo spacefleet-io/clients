@@ -160,28 +160,13 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
   const engine = engineRef.current;
 
   // ACCT-STREAM-01..04: a song asks main for one of the profile's streams before it loads (main skips the question for
-  // a song kept on this computer and reuses a place it already holds). Cancel at the limit question (every device
-  // playing, ACCT-STREAM-02) closes the player; another device taking the place over pauses it, and playing again asks
-  // again. ACCT-STREAM-08: pausing gives the place back at once; Play after that asks again, and Cancel stays paused.
+  // a song kept on this computer and reuses a place it already holds). Cancel at "Already playing on {device}. Play
+  // here instead?" closes the player; another device taking the place over pauses it, and playing again asks again.
   const holdsStream = useRef(false);
-  /** The user paused while holding a place and gave it back: Play asks again (`streamResume`). */
-  const pausedStream = useRef(false);
   const giveStreamBack = () => {
-    pausedStream.current = false;
     if (!holdsStream.current) return;
     holdsStream.current = false;
     void window.parrot.streamRelease();
-  };
-  /** The user paused (button, Space, media key): the place goes back at once. */
-  const pauseByUser = () => {
-    engine.pause();
-    const song = latest.current.track;
-    if (song) onPosition(song, engine.position() * 1000);
-    if (!holdsStream.current) return;
-    holdsStream.current = false;
-    pausedStream.current = true;
-    console.info(`[stream] pause ${JSON.stringify({ trackId: song?.id ?? null })}`);
-    void window.parrot.streamPause();
   };
   const closePlayer = () => {
     engine.stop();
@@ -191,22 +176,12 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
   };
   /** True once this song may play; false (the player closed) when the user chose Cancel. */
   const askStream = async (song: ParrotLibraryTrack): Promise<boolean> => {
-    pausedStream.current = false;
     const answer = await window.parrot.streamAcquire(song.id);
     console.info(`[stream] acquire ${JSON.stringify({ trackId: song.id, answer })}`);
     if (answer === "cancel") {
       closePlayer();
       return false;
     }
-    holdsStream.current = true;
-    return true;
-  };
-  /** Play after the user's pause: true once the place is back; false (still paused) when the user chose Cancel. */
-  const resumeStream = async (song: ParrotLibraryTrack): Promise<boolean> => {
-    const answer = await window.parrot.streamResume(song.id);
-    console.info(`[stream] resume ${JSON.stringify({ trackId: song.id, answer })}`);
-    if (answer === "cancel") return false;
-    pausedStream.current = false;
     holdsStream.current = true;
     return true;
   };
@@ -259,10 +234,7 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
     [engine]
   );
   const play = async () => {
-    if (!holdsStream.current && track) {
-      const allowed = pausedStream.current ? await resumeStream(track) : await askStream(track);
-      if (!allowed) return;
-    }
+    if (!holdsStream.current && track && !(await askStream(track))) return;
     // A song that could not be played loads again on Play (PAR-PLAY-16): its error goes until it fails again, and the
     // song set to follow (which that load may take over) is set again.
     setError(false);
@@ -424,7 +396,10 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
     },
     {
       play: () => void play(),
-      pause: pauseByUser,
+      pause: () => {
+        engine.pause();
+        if (track) onPosition(track, engine.position() * 1000);
+      },
       stop: () => {
         engine.stop();
         setPlaying(false);
@@ -438,8 +413,10 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
   );
 
   const toggle = () => {
-    if (playing) pauseByUser();
-    else void play();
+    if (playing) {
+      engine.pause();
+      if (track) onPosition(track, engine.position() * 1000);
+    } else void play();
   };
   // The toggle reads this render's state, so the ref is refilled after every render.
   useEffect(() => {

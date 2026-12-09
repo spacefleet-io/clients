@@ -5218,13 +5218,9 @@ export type StartPlaybackStreamData = {
          */
         kind?: 'play' | 'cast';
         /**
-         * At the limit, end the stream `takeoverStreamId` names (else the oldest) and start this one.
+         * At the limit, end the oldest stream(s) and start this one.
          */
         takeover?: boolean;
-        /**
-         * With `takeover`: the live stream the user chose to stop. If it is no longer live and the profile is still at the limit, 409 `stream_limit` with the fresh list; if a place is free, the stream just starts.
-         */
-        takeoverStreamId?: string;
     };
     path?: never;
     query?: never;
@@ -5257,7 +5253,7 @@ export type StartPlaybackStreamErrors = {
         error: 'profile_not_found';
     };
     /**
-     * The profile already plays `limit` streams in this app and `takeover` was not set, or the stream `takeoverStreamId` names is no longer live; `playingOn` is the current list.
+     * The profile already plays `limit` streams in this app and `takeover` was not set.
      */
     409: StreamLimit;
 };

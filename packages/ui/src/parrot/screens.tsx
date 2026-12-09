@@ -449,10 +449,10 @@ export function ParrotLyricsPane(props: ParrotLyricsPaneProps) {
   const { labels } = ownLyrics;
   const hasWords = Boolean(lyrics?.synced || lyrics?.plain);
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="lyrics-pane">
+    <div data-testid="lyrics-pane">
       <LyricsWords {...props} />
       {lyrics !== undefined && (
-        <div className="mt-4 flex shrink-0 flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="rounded-full" onClick={ownLyrics.onEdit} data-testid={hasWords ? "lyrics-edit" : "lyrics-add"}>
             <PenLine className="mr-2 h-4 w-4" aria-hidden />
             {hasWords ? labels.edit : labels.add}
@@ -478,24 +478,14 @@ export function ParrotLyricsPane(props: ParrotLyricsPaneProps) {
  */
 function LyricsWords({ lyrics, positionMs, onSeek, labels, fetchLyrics }: ParrotLyricsPaneProps) {
   const active = lyrics?.synced ? activeLyricIndex(lyrics.synced, positionMs) : -1;
-  const list = useRef<HTMLDivElement | null>(null);
   const current = useRef<HTMLButtonElement | null>(null);
-  // Centres the line sung now inside the lyrics' own box. Never scrollIntoView: it scrolls every scrolling ancestor
-  // too, so the whole page slid down as the song went on and hid the cover.
   useEffect(() => {
-    const box = list.current;
-    const line = current.current;
-    if (!box || !line) return;
-    box.scrollTo?.({ top: line.offsetTop - (box.clientHeight - line.offsetHeight) / 2, behavior: "smooth" });
+    current.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }, [active]);
   if (lyrics?.synced) {
     return (
-      <div className="flex min-h-0 max-w-2xl flex-1 flex-col">
-        <div
-          ref={list}
-          className="relative flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pb-[40cqh] pr-2 pt-[6cqh] [mask-image:linear-gradient(transparent,black_8%,black_85%,transparent)] [scrollbar-width:none]"
-          data-testid="lyrics-synced"
-        >
+      <div className="max-w-2xl">
+        <div className="flex max-h-[min(60vh,560px)] flex-col gap-5 overflow-y-auto pb-24 pr-2 [scrollbar-width:none]" data-testid="lyrics-synced">
           {lyrics.synced.map((line, index) => {
             const state = index === active ? "now" : index < active ? "past" : "next";
             return (
@@ -519,7 +509,7 @@ function LyricsWords({ lyrics, positionMs, onSeek, labels, fetchLyrics }: Parrot
             );
           })}
         </div>
-        <p className="mt-4 shrink-0 text-xs text-muted-foreground">
+        <p className="mt-6 text-xs text-muted-foreground">
           {lyrics.own ? (labels.ownSyncedLyricsSource ?? labels.syncedLyricsSource) : lyrics.fetched ? labels.fetchedSyncedLyricsSource : labels.syncedLyricsSource}
         </p>
       </div>
@@ -527,11 +517,11 @@ function LyricsWords({ lyrics, positionMs, onSeek, labels, fetchLyrics }: Parrot
   }
   if (lyrics?.plain) {
     return (
-      <div className="flex min-h-0 max-w-2xl flex-1 flex-col">
-        <p className="min-h-0 flex-1 overflow-y-auto whitespace-pre-line text-xl font-semibold leading-relaxed text-foreground/80" data-testid="lyrics-plain">
+      <div className="max-w-2xl">
+        <p className="max-h-[min(60vh,560px)] overflow-y-auto whitespace-pre-line text-xl font-semibold leading-relaxed text-foreground/80" data-testid="lyrics-plain">
           {lyrics.plain}
         </p>
-        <p className="mt-4 shrink-0 text-xs text-muted-foreground">
+        <p className="mt-6 text-xs text-muted-foreground">
           {lyrics.own ? (labels.ownPlainLyricsSource ?? labels.plainLyricsSource) : lyrics.fetched ? labels.fetchedPlainLyricsSource : labels.plainLyricsSource}
         </p>
       </div>
@@ -584,8 +574,7 @@ function LyricsWords({ lyrics, positionMs, onSeek, labels, fetchLyrics }: Parrot
  * The now-playing page (PAR-LOOK-01): Back at the top like every other page (PAR-NAV-07), then the large cover with the
  * title, artist and album under it, and on the right the Lyrics / Up next / About tabs. The Lyrics tab shows the song's
  * own lyrics, synced line by line when they can be (`ParrotLyricsPane`), and says "No lyrics yet" plainly for a song
- * with none (PAR-LYR-04). The page fills the height its host gives it and never scrolls as a whole (PAR-LOOK-07): the
- * cover shrinks to fit the window, and the tab's content scrolls in its own box.
+ * with none (PAR-LYR-04).
  */
 export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
   const { track, coverSrc, playing, tab, labels, entries, position } = props;
@@ -595,14 +584,10 @@ export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
     { value: "about", label: labels.about },
   ];
   return (
-    <section className="flex h-full min-h-0 flex-col" data-testid="now-playing">
-      {/* self-start: in this flex column a stretched button would center its label. */}
-      <div className="shrink-0 self-start">
-        <ParrotBackButton label={props.back.label} onClick={props.back.onClick} />
-      </div>
-      {/* A size container: the cover's side follows the room left (cqw, cqh), so it is whole at any window size. */}
-      <div className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-12 px-10 [container-type:size]">
-        <div className="w-[max(8rem,min(520px,42cqw,calc(100cqh-6.5rem)))] min-w-0">
+    <section data-testid="now-playing">
+      <ParrotBackButton label={props.back.label} onClick={props.back.onClick} />
+      <div className="grid grid-cols-[minmax(0,520px)_1fr] gap-16 px-10 pb-10">
+        <div className="min-w-0">
           <button type="button" className="block w-full" onClick={props.onOpenAlbum} aria-label={track.albumTitle} data-testid="now-playing-cover">
             <ParrotCover seed={track.albumId} src={coverSrc} fetching={props.coverFetching} label={track.albumTitle} className="w-full shadow-2xl" />
           </button>
@@ -624,8 +609,8 @@ export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
             {props.like}
           </div>
         </div>
-        <div className="flex h-[100cqh] min-h-0 min-w-0 flex-col">
-          <div className="inline-flex shrink-0 gap-1 self-start rounded-full border border-[#30363d] bg-card/60 p-1" role="tablist">
+        <div className="min-w-0">
+          <div className="inline-flex gap-1 rounded-full border border-[#30363d] bg-card/60 p-1" role="tablist">
             {tabs.map((item) => (
               <button
                 key={item.value}
@@ -643,7 +628,7 @@ export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
               </button>
             ))}
           </div>
-          <div className={cn("mt-8 flex min-h-0 flex-1 flex-col", tab !== "lyrics" && "overflow-y-auto")} data-testid={`now-playing-${tab}`}>
+          <div className="mt-8" data-testid={`now-playing-${tab}`}>
             {tab === "lyrics" && (
               <ParrotLyricsPane
                 lyrics={props.lyrics}

@@ -3,7 +3,7 @@
  * UX-SETUP-07): the language first (step 0, before the sign-in), the sign-in (not counted), then the setup steps
  * numbered from 1: the library key only after a regular sign-in, "Your profile" (while the profile picked never set
  * up its name and avatar, UX-SETUP-10: `askProfileSetupInSetup`), "How should titles appear?" (Badger only, while the
- * account never answered it, ACCT-PROF-03: `askTitleLanguageInSetup`), notifications, send error reports (only
+ * profile picked never answered it, ACCT-PROF-03: `askTitleLanguageInSetup`), notifications, send error reports (only
  * in a build that can send them, REL-LOG-06: `errorReportsOffered`). One question per screen with Back and Next; the
  * numbered ones say "step N of M".
  *
@@ -58,7 +58,7 @@ const PHONE_SETUP_STEPS: ReadonlyArray<SetupStepSpec<PhoneSetupStep>> = [
   { step: "libraryKey", scope: "device" },
   // Kept on the server per profile (UX-SETUP-10): skipped once the profile picked set up its name and avatar.
   { step: "profileSetup", scope: "account" },
-  // Kept in the account's synced library settings (ACCT-PROF-03): skipped once the account has an answer, from any client.
+  // Kept in the profile's settings (ACCT-PROF-03): skipped once the profile picked has an answer, from any client.
   { step: "titleLanguage", scope: "account" },
   { step: "notifications", scope: "device" },
   { step: "errorReports", scope: "device" },
@@ -69,7 +69,7 @@ let titleLanguageAsked: () => boolean = () => false;
 
 /**
  * Badger phone's setup asks "How should titles appear?" right after the key and "Who's watching?" (ACCT-PROF-03,
- * UX-SETUP-03) while `asked()` holds (the account never answered it), or once answered in
+ * UX-SETUP-03) while `asked()` holds (no profile picked yet, or the one picked never answered), or once answered in
  * this setup (`titleLanguageAnswered`).
  */
 export const askTitleLanguageInSetup = (asked: () => boolean): void => {

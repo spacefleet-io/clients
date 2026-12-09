@@ -217,6 +217,33 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
     expect(getCurrentLanguage()).toBe("en");
   });
 
+  it("@req ACCT-PROF-03 each profile keeps its own title language, never seeded: a profile that never answered sees the app's language", async () => {
+    const { appSettings, scope, binding } = await loadModules();
+    const library = createLibrary();
+    scope.setViewingScope(PARENTS);
+    binding.attachProfileSettingsLibrary(library);
+    await settle();
+    expect(appSettings.getAppSettings().titleLanguage, "never answered: the app's language").toBe("app");
+    expect(library.values.get("p:parents:profile_settings_v1") ?? "", "the first read never seeds the title language").not.toContain("titleLanguage");
+    appSettings.updateAppSettings({ titleLanguage: "original" });
+    await settle();
+    log("library after parents pick the original version", library.dump());
+    expect(JSON.parse(library.values.get("p:parents:profile_settings_v1") ?? "null").titleLanguage).toBe("original");
+
+    scope.setViewingScope(KIDS);
+    await settle();
+    expect(appSettings.getAppSettings().titleLanguage, "the kids never answered: the app's language").toBe("app");
+    expect(library.values.get("p:kids:profile_settings_v1") ?? "", "the switch never writes the parents' choice into the kids'").not.toContain("titleLanguage");
+
+    scope.setViewingScope(PARENTS);
+    await settle();
+    expect(appSettings.getAppSettings().titleLanguage).toBe("original");
+
+    library.remote(PARENTS, { titleLanguage: "app" });
+    await settle();
+    expect(appSettings.getAppSettings().titleLanguage, "a choice made on another device shows here").toBe("app");
+  });
+
   it("@req PLAY-RESUME-03[badger-mobile,badger-tv] each profile keeps its own show Play button rule, never seeded: unset reads \"Continue where I left off\"", async () => {
     const { appSettings, scope, binding } = await loadModules();
     const library = createLibrary();

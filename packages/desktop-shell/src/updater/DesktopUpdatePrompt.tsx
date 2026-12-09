@@ -23,7 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Clock, Copy, Download, Loader2, RotateCw } from "lucide-react";
 import { APP_BUSY_ATTRIBUTE } from "@space/ui/app-busy-mark";
 import { APP_PLAYBACK_ATTRIBUTE } from "@space/ui/app-playback-mark";
-import { Button, PromptModal } from "@space/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@space/ui";
 import { systemFailureKey, updateSectionText, type UpdateSectionStringKey } from "./strings";
 import type { DesktopUpdaterControls } from "./useUpdater";
 import type { UpdaterState } from "./types";
@@ -200,78 +200,107 @@ export function DesktopUpdatePrompt({ controls, language, appName, blocked = fal
   const showBusyNote = (view === "ready" || view === "ask") && busy;
   const hasInstall = view === "ask" || view === "ready";
 
-  const footer = working ? null : (
-    <>
-      {canHold ? (
-        <>
-          <Button type="button" variant="ghost" size="sm" data-testid="update-prompt-ignore" onClick={() => void ignoreVersion()}>
-            {text("ignore")}
-          </Button>
-          <Button ref={hasInstall ? undefined : focusRef} type="button" variant="outline" size="sm" data-testid="update-prompt-later" onClick={later}>
-            {text("remindLater")}
-          </Button>
-        </>
-      ) : (
-        <Button ref={hasInstall ? undefined : focusRef} type="button" variant="outline" size="sm" data-testid="update-prompt-close" onClick={close}>
-          {text("close")}
-        </Button>
-      )}
-      {view === "ask" ? (
-        <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={() => void download()}>
-          {text("installNow")}
-        </Button>
-      ) : view === "ready" ? (
-        <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={install}>
-          {text("restartNow")}
-        </Button>
-      ) : null}
-    </>
-  );
-
   return (
-    <PromptModal
-      testId="update-prompt"
-      view={view}
-      role={view === "failed" ? "alertdialog" : "dialog"}
-      icon={Icon}
-      tone={view === "failed" ? "destructive" : "primary"}
-      spinning={working}
-      title={text(title)}
-      message={message}
-      messageTestId="update-prompt-message"
-      locked={working}
-      initialFocus={focusRef}
-      onDismiss={asking ? later : close}
-      footer={footer}
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !working) (asking ? later : close)();
+      }}
     >
-      {showBusyNote ? (
-        <p data-testid="update-prompt-busy" className="text-sm text-muted-foreground">
-          {text("busyNote")}
-        </p>
-      ) : null}
-      {view === "failed" && state.failureDetail ? (
-        <pre data-testid="update-prompt-detail" className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">
-          {state.failureDetail}
-        </pre>
-      ) : null}
-      {view === "installing" && flatpak ? (
-        // The Flatpak portal reports its progress; the package manager does not.
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={state.progress}
-          data-testid="update-prompt-progress"
-          className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-        >
-          <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${state.progress}%` }} />
-        </div>
-      ) : working ? (
-        <div role="progressbar" aria-busy="true" className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-          <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
-        </div>
-      ) : null}
-      {showCommand ? <ManualUpdateCommand command={state.manualCommand ?? ""} text={text} hint={view !== "flatpak"} /> : null}
-    </PromptModal>
+      <DialogContent
+        data-testid="update-prompt"
+        data-view={view}
+        role={view === "failed" ? "alertdialog" : "dialog"}
+        // Wide enough for three buttons in French ("Me le rappeler plus tard"); the footer wraps rather than overflow.
+        className="max-w-lg"
+        hideCloseButton={working}
+        onEscapeKeyDown={(event) => {
+          if (working) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          if (working) event.preventDefault();
+        }}
+        onOpenAutoFocus={(event) => {
+          if (!focusRef.current) return;
+          event.preventDefault();
+          focusRef.current.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Icon
+              className={`size-5 shrink-0 ${view === "failed" ? "text-destructive" : "text-primary"} ${working ? "animate-spin" : ""}`}
+              aria-hidden
+            />
+            {text(title)}
+          </DialogTitle>
+          <DialogDescription className="text-foreground" data-testid="update-prompt-message">
+            {message}
+          </DialogDescription>
+        </DialogHeader>
+        {showBusyNote ? (
+          <p data-testid="update-prompt-busy" className="text-sm text-muted-foreground">
+            {text("busyNote")}
+          </p>
+        ) : null}
+        {view === "failed" && state.failureDetail ? (
+          <pre data-testid="update-prompt-detail" className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground">
+            {state.failureDetail}
+          </pre>
+        ) : null}
+        {view === "installing" && flatpak ? (
+          // The Flatpak portal reports its progress; the package manager does not.
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={state.progress}
+            data-testid="update-prompt-progress"
+            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+          >
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${state.progress}%` }} />
+          </div>
+        ) : working ? (
+          <div role="progressbar" aria-busy="true" className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+          </div>
+        ) : null}
+        {showCommand ? <ManualUpdateCommand command={state.manualCommand ?? ""} text={text} hint={view !== "flatpak"} /> : null}
+        {working ? null : (
+          <DialogFooter className="gap-2 sm:flex-wrap sm:gap-2">
+            {canHold ? (
+              <>
+                <Button type="button" variant="ghost" size="sm" data-testid="update-prompt-ignore" onClick={() => void ignoreVersion()}>
+                  {text("ignore")}
+                </Button>
+                <Button
+                  ref={hasInstall ? undefined : focusRef}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="update-prompt-later"
+                  onClick={later}
+                >
+                  {text("remindLater")}
+                </Button>
+              </>
+            ) : (
+              <Button ref={hasInstall ? undefined : focusRef} type="button" variant="outline" size="sm" data-testid="update-prompt-close" onClick={close}>
+                {text("close")}
+              </Button>
+            )}
+            {view === "ask" ? (
+              <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={() => void download()}>
+                {text("installNow")}
+              </Button>
+            ) : view === "ready" ? (
+              <Button ref={focusRef} type="button" size="sm" data-testid="update-prompt-install" onClick={install}>
+                {text("restartNow")}
+              </Button>
+            ) : null}
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

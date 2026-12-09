@@ -8,5 +8,4 @@ export * from "./client";
 export * from "./streamSlot";
 export * from "./strings";
 export * from "./gate";
-export * from "./userPause";
-export * from "./prompt";
+export * from "./alerts";

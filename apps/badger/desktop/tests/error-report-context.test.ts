@@ -101,18 +101,6 @@ describe("@req REL-LOG-06[badger-desktop] main's log lines in the report trail",
     ]);
   });
 
-  it("@req REL-LOG-31[badger-desktop] a logger teed with reported off keeps its trail but reports nothing on its own", () => {
-    const reported: unknown[] = [];
-    setLogReportSink((...args) => void reported.push(args));
-    const trail = createReportTrail();
-    const log = teeLoggerToTrail(silentLogger().child({ scope: "app-main" }), "app-main", trail, { reported: false });
-    log.warn({ event: "api_call_failed", status: 426, code: "app_update_required" }, "api: call failed");
-    const lines = trail.breadcrumbs().map((b) => b.message);
-    console.info(P, "phase=tee-unreported", JSON.stringify({ lines, reported: reported.length }));
-    expect(reported).toHaveLength(0);
-    expect(lines.some((line) => line.includes("api: call failed"))).toBe(true);
-  });
-
   it("@req REL-LOG-06[badger-desktop] does not report the window's forwarded console lines in main (the window reports its own)", () => {
     const reported: unknown[] = [];
     setLogReportSink((...args) => void reported.push(args));

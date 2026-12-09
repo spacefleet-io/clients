@@ -142,7 +142,7 @@ describe("window drop during an import [@bugfix][@regression-proof]", () => {
     ["scanning", status({ running: true, phase: "scanning" })],
   ])("takes songs dropped while an import is %s and hands them to main to wait behind it", async (_label, during) => {
     await send(during);
-    const info = vi.spyOn(console, "info");
+    const warn = vi.spyOn(console, "warn");
     const drag = songDrag();
     await act(async () => {
       document.body.dispatchEvent(dragEvent("dragenter", drag));
@@ -152,7 +152,7 @@ describe("window drop during an import [@bugfix][@regression-proof]", () => {
     expect(drag.dropEffect).toBe("copy");
     await act(async () => document.body.dispatchEvent(dragEvent("drop", drag)));
     await flush();
-    const asides = info.mock.calls.filter(([line]) => String(line).includes("stand aside"));
+    const asides = warn.mock.calls.filter(([line]) => String(line).includes("stand aside"));
     console.info(`${SUITE} ${during.phase}: scanImport calls=${vi.mocked(window.parrot.scanImport).mock.calls.length}, stand-aside lines=${asides.length}`);
     expect(window.parrot.scanImport).toHaveBeenCalledWith(["/music/song.flac"]);
     expect(asides).toEqual([]);
@@ -182,14 +182,14 @@ describe("window drop during an import [@bugfix][@regression-proof]", () => {
     await send(status({ phase: "review", total: 2 }));
     const review = document.querySelector('[data-testid="import-review"]');
     expect(review).not.toBeNull();
-    const info = vi.spyOn(console, "info");
+    const warn = vi.spyOn(console, "warn");
     const drag = songDrag();
     const over = dragEvent("dragover", drag);
     await act(async () => {
       review!.dispatchEvent(dragEvent("dragenter", drag));
       review!.dispatchEvent(over);
     });
-    const asides = info.mock.calls.filter(([line]) => String(line).includes("stands aside"));
+    const asides = warn.mock.calls.filter(([line]) => String(line).includes("stands aside"));
     console.info(`${SUITE} review open: dropEffect=${drag.dropEffect}, stand-aside lines=${JSON.stringify(asides)}`);
     // 0.1.122: "file drag not taken: stands aside for <div role="dialog" data-testid="import-review"> on screen", 🚫.
     expect(asides).toEqual([]);
