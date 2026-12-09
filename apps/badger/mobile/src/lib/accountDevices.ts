@@ -9,6 +9,7 @@ import { getCurrentLanguage, translate } from "@space/mobile-shell/i18n";
 import { subscribeDevicesChanged, subscribeNewDevice } from "./pairing/newDevice";
 import { deviceTypeLabel, sessionDeviceType } from "@space/mobile-shell/pairing-approve";
 import { scopeLogger } from "@space/mobile-shell/logger";
+import { reportShownError } from "@space/error-report/caught";
 
 const log = scopeLogger("devices");
 
@@ -52,6 +53,7 @@ export const useAccountDevices = (token: string): AccountDevices => {
       setSessions(result.sessions);
     } catch (err) {
       log.warn("list.failed", { error: err instanceof Error ? err.message : String(err) });
+      reportShownError(err, "devices");
       setError("load");
     } finally {
       setLoading(false);
@@ -70,11 +72,12 @@ export const useAccountDevices = (token: string): AccountDevices => {
     async (session: Session) => {
       try {
         await revokeDevice(token, session.id);
-        log.warn("sign_out.ok", { sessionId: session.id });
+        log.info("sign_out.ok", { sessionId: session.id });
         setSessions((prev) => prev.filter((item) => item.id !== session.id));
         return true;
       } catch (err) {
         log.warn("sign_out.failed", { sessionId: session.id, error: err instanceof Error ? err.message : String(err) });
+        reportShownError(err, "devices");
         setError("revoke");
         return false;
       }

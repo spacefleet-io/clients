@@ -110,6 +110,19 @@ describe("runtime library progress publish (#25) @bugfix @regression-proof", () 
     expect(events[0].payload).toMatchObject({ previousVersion: 7, changedMediaIds: ["m1"] });
   });
 
+  it("reports the published version behind the db version while the frame is held (BADGER-DESKTOP-4)", async () => {
+    const { service, state, events } = makeService();
+    await service.call("setProgress", ["m1", 10], { deferPublish: true });
+    await service.call("setProgress", ["m1", 11], { deferPublish: true });
+    console.info(`[progress-publish-defer:published-version] held version=${service.getVersion()} published=${service.getPublishedVersion()}`);
+    // The desktop waits only for published versions: the held ones have no frame yet.
+    expect(service.getVersion()).toBe(9);
+    expect(service.getPublishedVersion()).toBe(7);
+    await vi.advanceTimersByTimeAsync(COALESCE_MS);
+    log("published-version", state, events);
+    expect(service.getPublishedVersion()).toBe(9);
+  });
+
   it("an immediate publish carries the deferred write; the timer then publishes nothing", async () => {
     const { service, state, events } = makeService();
     await service.call("setProgress", ["m1", 30], { deferPublish: true });

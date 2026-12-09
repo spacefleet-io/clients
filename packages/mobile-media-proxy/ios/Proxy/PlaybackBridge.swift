@@ -14,6 +14,8 @@ final class PlaybackBridge: RCTEventEmitter {
   private static let trafficEvent = "SpacePlaybackTraffic"
   /// Device event JS (`MediaProxy.onDownload`) listens to: `{ bytes, ms }` of each object the player's fetches downloaded.
   private static let downloadEvent = "SpacePlaybackDownload"
+  /// Device event JS (`PlaybackBridge.onObjectFailed`) listens to: `{ status, reason, upstreamStatus? }` (PLAY-END-01).
+  private static let objectFailedEvent = "SpacePlaybackObjectFailed"
 
   /// The live module's emitter. The proxy outlives a JS reload (it is reused for the same backend), so its tunnel client
   /// emits through whichever module is current rather than the one that built it.
@@ -48,7 +50,7 @@ final class PlaybackBridge: RCTEventEmitter {
 
   override class func requiresMainQueueSetup() -> Bool { false }
 
-  override func supportedEvents() -> [String]! { [Self.trafficEvent, Self.downloadEvent] }
+  override func supportedEvents() -> [String]! { [Self.trafficEvent, Self.downloadEvent, Self.objectFailedEvent] }
 
   @objc(startProxy:libraryKeyBase64:config:resolve:reject:)
   func startProxy(
@@ -196,7 +198,9 @@ final class PlaybackBridge: RCTEventEmitter {
         trafficOwner?.sendEvent(withName: trafficEvent, body: event)
       },
       onDownloaded: { bytes, ms in trafficOwner?.sendEvent(withName: downloadEvent, body: ["bytes": bytes, "ms": ms]) })
-    let s = PlaybackHttpServer(fetcher: fetcher)
+    let s = PlaybackHttpServer(
+      fetcher: fetcher,
+      onObjectFailed: { failure in trafficOwner?.sendEvent(withName: objectFailedEvent, body: failure.eventBody) })
     built = s
     try s.start()
     s.setBufferCap(bufferCapSeconds)

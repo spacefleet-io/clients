@@ -54,13 +54,12 @@ import App from "../src/renderer/src/App";
 const say = (line: string, extra?: unknown) => console.info(`[PARROT-DESKTOP-SIGN-UP-001] ${line}`, extra ?? "");
 
 const baseState = (patch: Partial<ParrotState> = {}): ParrotState => ({
-  setup: { step: "libraryKey", done: false, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "libraryKey", done: false, language: "en", startAtLogin: false, errorReports: false },
   user: null,
   hasLibraryKey: false,
   asksKeySavedBeforeSignOut: false,
   apiBaseUrl: "http://localhost:3000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
   ...patch,
 });

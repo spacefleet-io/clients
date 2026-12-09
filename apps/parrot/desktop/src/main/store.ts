@@ -81,7 +81,14 @@ export const openParrotStore = async (input: {
   const readState = (): StoredState => {
     try {
       const parsed = JSON.parse(readFileSync(statePath, "utf8")) as Partial<StoredState>;
-      const setup = { ...input.defaultSetup(), ...parsed.setup };
+      // A file from before setup stopped importing folders (UX-SETUP-06) may still hold them, or stop on their step:
+      // the folders are dropped and a run quit there resumes on the step that came after it (UX-SETUP-07).
+      const { folders: _folders, ...storedSetup } = (parsed.setup ?? {}) as Partial<ParrotSetupState> & { folders?: unknown };
+      const setup = { ...input.defaultSetup(), ...storedSetup };
+      if ((setup.step as string) === "folders") {
+        input.log("[parrot:setup] stored setup stopped on the removed folders step: resuming on start at login");
+        setup.step = "startAtLogin";
+      }
       if (!PARROT_SETUP_STEPS.includes(setup.step)) setup.step = "language";
       return {
         version: 1,

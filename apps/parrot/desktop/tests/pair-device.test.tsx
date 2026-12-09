@@ -43,13 +43,12 @@ const PASSWORD = "correct horse";
 const apiError = (status: number, error: string) => Object.assign(new Error(error), { status, payload: { error } });
 
 const state: ParrotState = {
-  setup: { step: "errorReports", done: true, language: "en", folders: [], startAtLogin: false, errorReports: false },
+  setup: { step: "errorReports", done: true, language: "en", startAtLogin: false, errorReports: false },
   user: { id: "u1", email: "parrot-test@example.test" },
   hasLibraryKey: true,
   asksKeySavedBeforeSignOut: true,
   apiBaseUrl: "http://localhost:11000",
   isDevBuild: true,
-  musicFolder: null,
   appVersion: "0.0.0",
 };
 

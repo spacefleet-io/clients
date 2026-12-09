@@ -7,6 +7,7 @@ import {
   subscribeAppWindowVisibility,
 } from "@/lib/appWindowVisibility";
 import { buildChunkMapFromFormat, buildHlsTrackFromChunkMap, type ChunkMap } from "@/lib/mpvPlaybackMaps";
+import { createTimePosTrace } from "@/lib/timePosTrace";
 import {
   autoPlayAllowed,
   createMpvPauseReports,
@@ -35,7 +36,7 @@ import { useMpvSkipEdit } from "@/lib/useMpvSkipEdit";
 import { getDecryptedAssetUrl, isAssetKey } from "@/lib/assets";
 import { getStoredLibraryKey } from "@/lib/onboarding";
 import { objectUrlToDataUrl, resolvePlaybackBackdrop } from "@/lib/playbackBackdrop";
-import { formatLaunchTimeline, runPrelaunchLoads } from "@/lib/playbackPrelaunch";
+import { formatLaunchTimeline, prewarmWithinBudget, runPrelaunchLoads } from "@/lib/playbackPrelaunch";
 import {
   buildExternalMetadataCommands,
   buildExternalPlaybackMetadataPayload,
@@ -137,7 +138,8 @@ import {
   resolveFormatSwitchResumeTime,
   resolveReloadStartTime,
 } from "@/lib/pendingStartTarget";
-import { PrematureEofRecovery } from "@/lib/prematureEofRecovery";
+import { PrematureEofRecovery, earlyEndDiagnostics } from "@/lib/prematureEofRecovery";
+import { EARLY_END_MESSAGE, EarlyEndOnce } from "@space/shared/playbackEarlyEnd";
 import {
   OscTrackPicks,
   parseTrackPickedMessage,
@@ -1898,53 +1900,24 @@ export const useMpvPlaybackEngine = ({
             // the server may be up but slow, which is a valid cold launch.
             // @bugfix offline-playback-silent-bounce-when-unreachable
             const runPrewarm = async (): Promise<{ sourceUnreachable: boolean }> => {
-              let sourceUnreachable = false;
-              try {
-                // Offline sessions prewarm too: the pieces are read and decrypted locally (no tunnel), so mpv's
-                // first reads are warm. @bugfix offline-playback-ignored-local-file
-                if (window.sf?.prewarmPlaybackHlsSession) {
-                  const prewarmPromise = window.sf.prewarmPlaybackHlsSession({
+              // Offline sessions prewarm too: the pieces are read and decrypted locally (no tunnel), so mpv's
+              // first reads are warm. @bugfix offline-playback-ignored-local-file
+              const prewarmSession = window.sf?.prewarmPlaybackHlsSession;
+              if (!prewarmSession) return { sourceUnreachable: false };
+              return await prewarmWithinBudget({
+                prewarm: () =>
+                  prewarmSession({
                     sessionId: session.id,
                     videoId: effectiveFormat?.id ?? null,
                     audioId: selectedAudioId ?? null,
                     startSeconds: options.startTime ?? null,
-                  });
-                  const timeoutPromise = new Promise<null>((resolve) =>
-                    window.setTimeout(() => resolve(null), PREWARM_BUDGET_MS),
-                  );
-                  const prewarmResult = await Promise.race([prewarmPromise, timeoutPromise]);
-                  if (prewarmResult === null) {
-                    mpvLog.warn({
-                      sessionId: session.id,
-                      startSeconds: options.startTime ?? null,
-                      budgetMs: PREWARM_BUDGET_MS,
-                      elapsedMs: Date.now() - prewarmStartMs,
-                    }, "loadStream: hls prewarm exceeded budget — proceeding (mpv fetches the cold chunks itself)");
-                  } else {
-                    mpvLog.info({
-                      sessionId: session.id,
-                      startSeconds: options.startTime ?? null,
-                      warmed: prewarmResult.warmedKeys.length,
-                      missed: prewarmResult.missedKeys.length,
-                      elapsedMs: prewarmResult.elapsedMs,
-                    }, "loadStream: hls prewarm complete");
-                    // Zero warmed + at least one missed = the tunnel delivered
-                    // nothing → source unreachable. Never for an offline source:
-                    // its pieces are on this device.
-                    sourceUnreachable =
-                      !isOfflineSource &&
-                      prewarmResult.warmedKeys.length === 0 &&
-                      prewarmResult.missedKeys.length > 0;
-                  }
-                }
-              } catch (error) {
-                mpvLog.warn({
-                  sessionId: session.id,
-                  elapsedMs: Date.now() - prewarmStartMs,
-                  error: error instanceof Error ? error.message : String(error),
-                }, "loadStream: hls prewarm failed (proceeding with cold launch)");
-              }
-              return { sourceUnreachable };
+                  }),
+                budgetMs: PREWARM_BUDGET_MS,
+                isOfflineSource,
+                logFields: { sessionId: session.id, startSeconds: options.startTime ?? null },
+                log: mpvLog,
+                startedAtMs: prewarmStartMs,
+              });
             };
             // The bundled mpv's first exec (Defender's scan) runs in a main-side worker during these loads;
             // the launch below awaits it. Usually already started when the details dialog opened (#928).
@@ -3582,41 +3555,14 @@ export const useMpvPlaybackEngine = ({
   // time-pos uses options.throttleMs=250 because mpv pushes time-pos at
   // decode rate (30-60 Hz); the trailing-throttle keeps IPC at the same
   // 250 ms cadence as today's poll.
-  // Diagnostic-only time-pos subscriber for the mpv-launch-loop investigation.
-  // Logs every time-pos value mpv pushes so we can detect retrograde jumps
-  // (current_value < previous_value - 1) — the signature of an mpv-internal
-  // segment-reset or a stray seek command. Independent of observePropertyEnabledRef
-  // so we get the signal whether the Tier-4 push pipeline is on or off.
+  // Diagnostic-only time-pos subscriber for the mpv-launch-loop investigation (lib/timePosTrace.ts): a 1 Hz sample
+  // and every backward jump. Independent of observePropertyEnabledRef so we get the signal whether the Tier-4 push
+  // pipeline is on or off.
   useEffect(() => {
     if (!open || !mpvFlagsRef.current.externalPlayer) return;
-    let lastValue: number | null = null;
-    let lastLogAt = 0;
     const unsubscribe = mpvClient.observe(
       "time-pos",
-      (value) => {
-        const v = typeof value === "number" ? value : null;
-        if (v === null) return;
-        const now = Date.now();
-        // Log every ~1s OR if we detect a retrograde jump >1s.
-        const retrograde = lastValue !== null && v < lastValue - 1;
-        if (retrograde) {
-          mpvLog.warn({
-            from: lastValue,
-            to: v,
-            jumpSec: (lastValue ?? 0) - v,
-            lifecycleKind: lifecycleRef.current.kind,
-          }, "time-pos RETROGRADE jump (segment reset or seek)");
-        }
-        if (now - lastLogAt > 1000 || retrograde) {
-          const sample = { timePos: v, lifecycleKind: lifecycleRef.current.kind };
-          // 1 Hz info while visible; debug while the window is hidden (issue
-          // #25 P19-residual — no per-tick info logs from an invisible window).
-          if (isAppWindowHidden()) mpvLog.debug(sample, "time-pos sample (hidden)");
-          else mpvLog.info(sample, "time-pos sample");
-          lastLogAt = now;
-        }
-        lastValue = v;
-      },
+      createTimePosTrace({ log: mpvLog, lifecycleKind: () => lifecycleRef.current.kind, windowHidden: isAppWindowHidden }),
       { throttleMs: 100 },
     );
     return () => {
@@ -3698,6 +3644,29 @@ export const useMpvPlaybackEngine = ({
     let loggedSkippedSave: string | null = null;
     // Premature-EOF recoveries for this poll session (issue #25 P6).
     const prematureEof = new PrematureEofRecovery();
+    // PLAY-END-01: one "playback ended early" error per poll session (one
+    // episode); with error reports on, that line is the Bugsink report.
+    const earlyEnd = new EarlyEndOnce();
+    const reportEarlyEnd = (cause: "eof-jumped-to-end" | "eof-before-end", position: number, retries: number, duration: number | null) => {
+      const fields = earlyEnd.report({ cause, position, duration: duration ?? 0, creditsStart: creditsStartRef.current, retries });
+      if (!fields) return;
+      // mpv may already be gone: a failed read leaves that field null, the line is logged regardless.
+      void Promise.allSettled([
+        getProperty(sendExternalRequestRaw, "demuxer-cache-state"),
+        getProperty(sendExternalRequestRaw, "demuxer-via-network"),
+        getProperty(sendExternalRequestRaw, "file-format"),
+        getProperty(sendExternalRequestRaw, "paused-for-cache"),
+      ]).then((reads) => {
+        const [cacheState, viaNetwork, fileFormat, pausedForCache] = reads.map((read) => (read.status === "fulfilled" ? read.value : null));
+        mpvLog.error({ ...fields, ...earlyEndDiagnostics({
+          cacheState,
+          viaNetwork,
+          fileFormat,
+          pausedForCache,
+          userPaused: userPausedRef.current,
+        }) }, EARLY_END_MESSAGE);
+      });
+    };
     // @bugfix @regression-proof issue #25 P19: while main reports the app
     // window hidden (mpv plays in its own window), the per-tick UI churn
     // (position, buffered bar, append %) is dropped and only the latest value
@@ -3809,20 +3778,32 @@ export const useMpvPlaybackEngine = ({
               creditsStart: creditsStartRef.current,
               now: sampledAt,
             });
+            const totalSeconds = typeof total === "number" ? total : null;
+            // A direct stream whose transfer failed: keep-open mpv sits on its last frame mid-file (no end-file event).
+            const stopVerdict = eofVerdict.kind === "none"
+              ? prematureEof.stoppedBeforeEnd({ eof: eof ?? null, time, duration: totalSeconds, creditsStart: creditsStartRef.current, now: sampledAt })
+              : ({ kind: "none" } as const);
             if (eofVerdict.kind === "give-up") {
               mpvLog.warn({ time, ...eofVerdict }, "poll: premature EOF persists after recoveries — accepting the end");
+              reportEarlyEnd("eof-jumped-to-end", eofVerdict.position, eofVerdict.attempts, totalSeconds);
+            } else if (stopVerdict.kind === "give-up") {
+              mpvLog.warn({ time, ...stopVerdict }, "poll: stream stopped before the end after recoveries — accepting the stop");
+              reportEarlyEnd("eof-before-end", stopVerdict.position, stopVerdict.attempts, totalSeconds);
             }
-            if (eofVerdict.kind === "recover") {
+            const recovery = eofVerdict.kind === "recover" ? eofVerdict : stopVerdict.kind === "recover" ? stopVerdict : null;
+            if (recovery) {
               timeTrusted = false;
               mpvLog.warn({
                 time,
                 duration: total ?? null,
-                ...eofVerdict,
+                ...recovery,
                 userPaused: userPausedRef.current,
-              }, "poll: premature EOF (time-pos jumped to the end) — seeking back to the last trusted position");
-              pendingStart.arm(eofVerdict.position);
-              seekTargetRef.current = eofVerdict.position;
-              void ensureExternalSeek(eofVerdict.position).then(() => {
+              }, eofVerdict.kind === "recover"
+                ? "poll: premature EOF (time-pos jumped to the end) — seeking back to the last trusted position"
+                : "poll: stream stopped before the end — seeking back there");
+              pendingStart.arm(recovery.position);
+              seekTargetRef.current = recovery.position;
+              void ensureExternalSeek(recovery.position).then(() => {
                 if (!cancelled && !userPausedRef.current) void resumeExternalPlayback({ auto: true });
               });
             } else {

@@ -370,6 +370,11 @@ export class BadgerLibraryDbService {
     return this.db?.getVersion() ?? 0;
   }
 
+  /** Newest version published in a `library.updated` frame; behind `getVersion()` while a deferred publish is held (#25). */
+  getPublishedVersion(): number {
+    return this.lastSnapshotVersion;
+  }
+
   getDatasetStatus(): { core: boolean; metadata: boolean; playback: boolean } | null {
     if (!this.db) return null;
     return this.db.getDatasetStatus();

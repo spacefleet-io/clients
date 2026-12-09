@@ -78,6 +78,18 @@ class PlaybackBridge(reactContext: ReactApplicationContext) :
       .emit(DOWNLOAD_EVENT, event)
   }
 
+  private fun emitObjectFailed(failure: ObjectFailure) {
+    if (!reactApplicationContext.hasActiveReactInstance()) return
+    val event = Arguments.createMap().apply {
+      putInt("status", 502)
+      putString("reason", failure.reason)
+      failure.upstreamStatus?.let { putInt("upstreamStatus", it) }
+    }
+    reactApplicationContext
+      .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+      .emit(OBJECT_FAILED_EVENT, event)
+  }
+
   /**
    * Starts (or reuses) the native HLS proxy.
    *
@@ -242,7 +254,7 @@ class PlaybackBridge(reactContext: ReactApplicationContext) :
       onTrafficReport = { report -> built?.setTrafficHigh(report.high) },
       onDownloaded = { bytes, ms -> trafficOwner?.emitDownloaded(bytes, ms) },
     )
-    val s = PlaybackHttpServer(fetcher)
+    val s = PlaybackHttpServer(fetcher, onObjectFailed = { failure -> trafficOwner?.emitObjectFailed(failure) })
     s.start()
     built = s
     s.setBufferCap(bufferCapSeconds)
@@ -320,6 +332,9 @@ class PlaybackBridge(reactContext: ReactApplicationContext) :
 
     /** Device event JS (`MediaProxy.onDownload`) listens to: `{ bytes, ms }` of each object the player's fetches downloaded. */
     private const val DOWNLOAD_EVENT = "SpacePlaybackDownload"
+
+    /** Device event JS (`PlaybackBridge.onObjectFailed`) listens to: `{ status, reason, upstreamStatus? }` (PLAY-END-01). */
+    private const val OBJECT_FAILED_EVENT = "SpacePlaybackObjectFailed"
 
     /**
      * The live module's emitter. The proxy outlives a JS reload (it is reused for the same backend), so its tunnel client

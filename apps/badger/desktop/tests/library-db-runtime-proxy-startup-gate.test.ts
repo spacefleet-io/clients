@@ -16,18 +16,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }));
 vi.mock("../src/main/libraryDbAccessor", () => ({ setLibraryDbAccessorToken: vi.fn() }));
 const proxyLog = vi.hoisted(() => {
-  const events: Array<{ event: string; fields: Record<string, unknown> }> = [];
-  const record = (args: unknown[]) => {
+  const events: Array<{ event: string; fields: Record<string, unknown>; level: string }> = [];
+  const record = (args: unknown[], level = "info") => {
     const fields = (args[0] ?? {}) as Record<string, unknown>;
-    if (typeof fields.event === "string") events.push({ event: fields.event, fields });
+    if (typeof fields.event === "string") events.push({ event: fields.event, fields, level });
   };
   return { events, record };
 });
 vi.mock("../src/main/logger", () => ({
   scopeLogger: () => ({
     info: (...args: unknown[]) => proxyLog.record(args),
-    warn: (...args: unknown[]) => proxyLog.record(args),
-    error: (...args: unknown[]) => proxyLog.record(args),
+    warn: (...args: unknown[]) => proxyLog.record(args, "warn"),
+    error: (...args: unknown[]) => proxyLog.record(args, "error"),
     debug: vi.fn(),
   }),
 }));
@@ -160,6 +160,24 @@ describe("library DB runtime proxy: startup gate while the runtime spawns (#928)
     expect(takeover?.fields).toMatchObject({ from: "guardian-starting", to: "guardian-restarting" });
     await reopenAfterRuntimeReady();
     await expect(waiting).resolves.toBeUndefined();
+  });
+
+  // REL-LOG-06 (2026-12-09): with error reports on, each warning line is its own report; the runtime spawning at
+  // launch is normal startup, so it must not warn on every launch, while a restart is a real fault and still warns.
+  it("@req REL-LOG-06[badger-desktop] the gate opened for the launch spawn logs at info; a restart still warns", async () => {
+    noteRuntimeStarting();
+    noteRuntimeRestarting();
+    await reopenAfterRuntimeReady();
+    noteRuntimeRestarting();
+    const levels = proxyLog.events
+      .filter((e) => e.event === "runtime_restart_gate_opened" || e.event === "runtime_restart_gate_taken_over")
+      .map((e) => [e.event, e.fields.reason ?? e.fields.to, e.level]);
+    console.info("[proxy-startup-gate] phase=levels", JSON.stringify(levels));
+    expect(levels).toEqual([
+      ["runtime_restart_gate_opened", "guardian-starting", "info"],
+      ["runtime_restart_gate_taken_over", "guardian-restarting", "warn"],
+      ["runtime_restart_gate_opened", "guardian-restarting", "warn"],
+    ]);
   });
 
   it("with no guardian gate open, waiting resolves immediately and an open goes straight out", async () => {

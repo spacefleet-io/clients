@@ -54,3 +54,72 @@ export const formatLaunchTimeline = (stages: Record<string, number | null>): str
   Object.entries(stages)
     .map(([name, ms]) => `${name}=${ms === null ? "-" : Math.round(ms)}`)
     .join(" ");
+
+export interface HlsPrewarmResult {
+  warmedKeys: string[];
+  missedKeys: string[];
+  elapsedMs: number;
+}
+
+export interface PrewarmLog {
+  info(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
+}
+
+export interface PrewarmWithinBudgetOptions {
+  prewarm: () => Promise<HlsPrewarmResult>;
+  budgetMs: number;
+  isOfflineSource: boolean;
+  /** Fields every prewarm line carries (session id, resume offset). */
+  logFields: Record<string, unknown>;
+  log: PrewarmLog;
+  startedAtMs: number;
+  now?: () => number;
+}
+
+/**
+ * The HLS prewarm of a launch, capped at `budgetMs`: past it the launch goes on and mpv fetches the cold chunks
+ * itself (@bugfix mpv-window-hide-delay-uncapped-prewarm). `sourceUnreachable` is true only when the prewarm
+ * answered having warmed nothing and missed something (the tunnel delivered nothing), never on a timeout nor for an
+ * offline source (@bugfix offline-playback-silent-bounce-when-unreachable).
+ *
+ * A prewarm past its budget is the designed slow-link path, not a fault, so it logs at info: a warning opens a
+ * Bugsink issue and an alert (REL-LOG-06, REL-LOG-12). A prewarm that throws is still a warning.
+ */
+export const prewarmWithinBudget = async ({
+  prewarm,
+  budgetMs,
+  isOfflineSource,
+  logFields,
+  log,
+  startedAtMs,
+  now = Date.now,
+}: PrewarmWithinBudgetOptions): Promise<{ sourceUnreachable: boolean }> => {
+  const budget = Promise.withResolvers<null>();
+  const timer = setTimeout(() => budget.resolve(null), budgetMs);
+  try {
+    const result = await Promise.race([prewarm(), budget.promise]);
+    if (result === null) {
+      log.info(
+        { ...logFields, budgetMs, elapsedMs: now() - startedAtMs },
+        "loadStream: hls prewarm exceeded budget — proceeding (mpv fetches the cold chunks itself)",
+      );
+      return { sourceUnreachable: false };
+    }
+    log.info(
+      { ...logFields, warmed: result.warmedKeys.length, missed: result.missedKeys.length, elapsedMs: result.elapsedMs },
+      "loadStream: hls prewarm complete",
+    );
+    return {
+      sourceUnreachable: !isOfflineSource && result.warmedKeys.length === 0 && result.missedKeys.length > 0,
+    };
+  } catch (error) {
+    log.warn(
+      { ...logFields, elapsedMs: now() - startedAtMs, error: error instanceof Error ? error.message : String(error) },
+      "loadStream: hls prewarm failed (proceeding with cold launch)",
+    );
+    return { sourceUnreachable: false };
+  } finally {
+    clearTimeout(timer);
+  }
+};

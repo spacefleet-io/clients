@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, CardFooter, Label, RadioGroup, RadioGroupItem } from "@space/ui";
-import { DesktopStartupCard, DesktopStartupControls, DesktopStartupPage } from "@space/desktop-shell/components";
+import { CHOICE_TONE_CLASS, DesktopStartupCard, DesktopStartupControls, DesktopStartupPage } from "@space/desktop-shell/components";
 import SetupLanguageMenu from "@/components/SetupLanguageMenu";
 import mascotWebp from "@/assets/mascot.webp";
 import { SETUP_CARD_FIT, SETUP_PAGE_FIT } from "@/components/setupFit";
@@ -185,10 +185,15 @@ export default function FirstSetup({ device, steps, onDone, stepOffset = 0 }: Fi
             >
               {step.options.map((value) => {
                 const id = `first-setup-${step.id}-${value}`;
+                const tone = step.tones?.[value];
                 return (
                   <div
                     key={value}
-                    className="flex items-start gap-3 rounded-md border border-border px-3 py-2.5 has-[[data-state=checked]]:border-primary [@media(max-height:700px)]:py-2"
+                    className={`flex items-start gap-3 rounded-md border px-3 py-2.5 [@media(max-height:700px)]:py-2 ${
+                      tone ? CHOICE_TONE_CLASS[tone] : "border-border has-[[data-state=checked]]:border-primary"
+                    }`}
+                    data-tone={tone}
+                    data-testid={`first-setup-row-${value}`}
                   >
                     <RadioGroupItem value={value} id={id} className="mt-0.5" data-testid={`first-setup-option-${value}`} />
                     <Label htmlFor={id} className="grid cursor-pointer gap-1 font-normal [@media(max-height:700px)]:gap-0.5">

@@ -14,7 +14,7 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedQueue } from "@space/parrot-core";
+import type { ListeningHistory, SavedQueue } from "@space/parrot-core";
 
 const TAG = "[PARROT-MOBILE-SHARED-SESSION-001]";
 
@@ -23,7 +23,9 @@ const state = vi.hoisted(() => ({
   onState: [] as ((s: Record<string, unknown>) => void)[],
   phoneSaved: null as unknown,
   librarySession: null as unknown,
-  published: [] as { scope: unknown; saved: SavedQueue }[],
+  phoneHistory: null as ListeningHistory | null,
+  libraryHistory: null as ListeningHistory | null,
+  published: [] as { scope: unknown; saved: SavedQueue | null; history: ListeningHistory | null }[],
 }));
 
 vi.mock("react-native", () => ({
@@ -51,7 +53,7 @@ vi.mock("@space/mobile-audio-playback", () => ({
   },
 }));
 vi.mock("../src/lib/history", () => ({
-  loadHistory: async () => ({ version: 1, albums: [], artistPlays: {} }),
+  loadHistory: async () => state.phoneHistory ?? { version: 1, albums: [], artistPlays: {} },
   loadSavedQueue: async () => state.phoneSaved,
   saveHistory: async () => undefined,
   saveSavedQueue: async () => undefined,
@@ -59,15 +61,16 @@ vi.mock("../src/lib/history", () => ({
 }));
 vi.mock("../src/lib/library", () => ({
   readLastSession: async () => state.librarySession,
-  saveLastSession: async (scope: unknown, saved: SavedQueue) => {
-    state.published.push({ scope, saved });
+  readListeningHistory: async () => state.libraryHistory,
+  saveHome: async (scope: unknown, home: { session: SavedQueue | null; history: ListeningHistory | null }) => {
+    state.published.push({ scope, saved: home.session, history: home.history });
     return 4;
   },
 }));
 vi.mock("../src/lib/nowPlaying", () => ({ nowPlayingTitles: () => null }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", version: 3 } }) }));
 
-import { HistoryProvider, useSavedQueue } from "../src/state/history";
+import { HistoryProvider, useListeningHistory, useSavedQueue } from "../src/state/history";
 
 const computer: SavedQueue = {
   version: 1,
@@ -82,8 +85,10 @@ const computer: SavedQueue = {
 const phoneOlder: SavedQueue = { ...computer, songs: ["p1", "p2"], position: 0, shuffle: false, repeat: "off", positionMs: 12_000, savedAt: 1_000 };
 
 let seen: SavedQueue | null = null;
+let seenHistory: ListeningHistory | null = null;
 const Probe = () => {
   seen = useSavedQueue();
+  seenHistory = useListeningHistory();
   return null;
 };
 const settle = async () => {
@@ -107,8 +112,9 @@ describe("PAR-HOME-02: the last session follows the profile across devices", () 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(10_000);
-    Object.assign(state, { appState: [], onState: [], phoneSaved: phoneOlder, librarySession: computer, published: [] });
+    Object.assign(state, { appState: [], onState: [], phoneSaved: phoneOlder, librarySession: computer, phoneHistory: null, libraryHistory: null, published: [] });
     seen = null;
+    seenHistory = null;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -140,19 +146,61 @@ describe("PAR-HOME-02: the last session follows the profile across devices", () 
     console.info(TAG, "published after pause", JSON.stringify(state.published));
     expect(state.published).toHaveLength(1);
     expect(state.published[0]?.scope).toEqual({ profileId: "main", prefix: "" });
-    expect(state.published[0]?.saved.songs).toEqual(["p1", "p2", "p3"]);
-    expect(state.published[0]?.saved.position).toBe(1);
-    expect(state.published[0]?.saved.positionMs).toBe(6_000);
+    expect(state.published[0]?.saved?.songs).toEqual(["p1", "p2", "p3"]);
+    expect(state.published[0]?.saved?.position).toBe(1);
+    expect(state.published[0]?.saved?.positionMs).toBe(6_000);
 
     vi.setSystemTime(20_000);
     await act(async () => state.onState.forEach((listener) => listener(player(true, 7_000))));
     await settle();
     await act(async () => state.appState.forEach((listener) => listener("background")));
     await settle();
-    console.info(TAG, "published after background", JSON.stringify(state.published.map((p) => p.saved.positionMs)));
+    console.info(TAG, "published after background", JSON.stringify(state.published.map((p) => p.saved?.positionMs)));
     expect(state.published).toHaveLength(2);
-    expect(state.published[1]?.saved.positionMs).toBe(7_000);
+    expect(state.published[1]?.saved?.positionMs).toBe(7_000);
     act(() => renderer.unmount());
     expect(state.appState).toHaveLength(0);
+  });
+});
+
+// Chris 2026-12-08: "the content of the sections should be account wide, not client specific."
+// @bugfix @regression-proof
+describe("PAR-HOME-02: Home's plays are the account's, not the phone's", () => {
+  const played = (albumId: string, trackId: string, playedAt: number, artistPlays: Record<string, number>): ListeningHistory => ({
+    version: 1,
+    albums: [{ albumId, trackId, positionMs: 30_000, playedAt }],
+    artistPlays,
+  });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(10_000);
+    Object.assign(state, {
+      appState: [],
+      onState: [],
+      phoneSaved: null,
+      librarySession: null,
+      phoneHistory: played("al-phone", "p1", 4_000, { "ar-phone": 1 }),
+      libraryHistory: played("al-computer", "c1", 7_000, { "ar-computer": 5 }),
+      published: [],
+    });
+    seenHistory = null;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("Home shows what the computer played next to the phone's own plays, latest first", async () => {
+    const renderer = await mount();
+    console.info(TAG, "history", JSON.stringify(seenHistory));
+    expect(seenHistory?.albums.map((album) => album.albumId)).toEqual(["al-computer", "al-phone"]);
+    expect(seenHistory?.artistPlays).toEqual({ "ar-computer": 5, "ar-phone": 1 });
+    act(() => renderer.unmount());
+  });
+
+  it("going to the background publishes the phone's own plays to the library", async () => {
+    const renderer = await mount();
+    await act(async () => state.appState.forEach((listener) => listener("background")));
+    await settle();
+    console.info(TAG, "published", JSON.stringify(state.published.map((p) => p.history?.albums.map((album) => album.albumId) ?? null)));
+    expect(state.published.map((p) => p.history?.albums.map((album) => album.albumId))).toEqual([["al-phone"]]);
+    act(() => renderer.unmount());
   });
 });

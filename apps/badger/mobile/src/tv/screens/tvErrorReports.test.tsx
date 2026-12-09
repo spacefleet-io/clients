@@ -3,9 +3,11 @@
  * @level component
  * @why The "Send error reports?" setup step is the first question a TV asks after sign-in. On a real TV (SDMC QS02,
  *   2026-10-26) the remote moved focus between its two answers but neither one looked different while focused, so the
- *   user could not tell what OK would pick and was stuck. On TV each answer must show it has the remote's focus, and
- *   neither may be styled as the preferred one (REL-LOG-06); the remote starts on "No" so a screen never opens with
- *   nothing focused (UX-TV-15, Google TV "Salon", 2026-11-08). Rendered with react-test-renderer:
+ *   user could not tell what OK would pick and was stuck. On TV each answer must show it has the remote's focus; the
+ *   remote starts on "No" so a screen never opens with nothing focused and OK never turns sending on by itself
+ *   (UX-TV-15, Google TV "Salon", 2026-11-08). As on the computer and the phone (Chris 2026-12-09, REL-LOG-06), "No"
+ *   is drawn quiet (dark pill, grey label) and "Yes" in the accent whichever has the focus; the focus alone shows the
+ *   pick. Rendered with react-test-renderer:
  *   react-native is replaced by host-element stand-ins and the stored settings by an in-memory store.
  *
  * @req REL-LOG-06[badger-tv]
@@ -21,6 +23,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { initI18n } from "@space/mobile-shell/i18n";
 import { ErrorReportsScreen } from "../../screens/ErrorReportsScreen";
 import { setupMascotOverlap, TV_SETUP_MASCOT_SIZE } from "@space/mobile-shell/setup-step";
+import { mergeMobileShellTheme } from "@space/mobile-shell/theme";
 
 const ctl = vi.hoisted(() => {
   // Metro turns `require("../assets/mascot.webp")` into an image reference; plain node would parse the bytes as JS.
@@ -87,7 +90,14 @@ const flat = (style: unknown): Record<string, unknown> =>
 const looks = (id: string) => {
   const node = one(id);
   const s = flat(node.props.style);
-  return { borderColor: s.borderColor, outlineWidth: s.outlineWidth, transform: JSON.stringify(s.transform ?? null), backgroundColor: s.backgroundColor };
+  const label = node.findAll((n) => (n.type as unknown) === "Text")[0];
+  return {
+    borderColor: s.borderColor,
+    outlineWidth: s.outlineWidth,
+    transform: JSON.stringify(s.transform ?? null),
+    backgroundColor: s.backgroundColor,
+    label: flat(label.props.style).color,
+  };
 };
 
 describe("TV error reports question", () => {
@@ -118,8 +128,28 @@ describe("TV error reports question", () => {
     }
   });
 
-  it("@req REL-LOG-06 styles both answers alike", () => {
-    expect(looks("error-reports-send")).toEqual(looks("error-reports-decline"));
+  it("@req REL-LOG-06 Yes is in the accent and No is quiet, whichever has the focus (Chris 2026-12-09)", async () => {
+    const theme = mergeMobileShellTheme(null);
+    const { colors } = theme;
+    const check = (when: string) => {
+      const send = looks("error-reports-send");
+      const decline = looks("error-reports-decline");
+      console.info("[TV-ERROR-REPORTS-001] tones", when, JSON.stringify({ send, decline }));
+      expect(send.backgroundColor).toBe(colors.accent);
+      expect(send.label).toBe(theme.accentTextHex);
+      expect(decline.backgroundColor).toBe(colors.surfaceRaised);
+      expect(decline.label).toBe(colors.textMuted);
+    };
+    check("idle");
+    // On a real TV the remote starts on No (hasTVPreferredFocus, which the test renderer does not fire): the focus
+    // ring alone marks it, it stays the quiet pill.
+    await act(async () => one("error-reports-decline").props.onFocus());
+    check("No focused");
+    await act(async () => one("error-reports-decline").props.onBlur());
+    await act(async () => one("error-reports-send").props.onFocus());
+    check("Yes focused");
+    await act(async () => one("error-reports-send").props.onBlur());
+    check("after Yes had the focus");
   });
 
   // @bugfix: on the real Google TV "Salon" (2026-11-08) no answer had the focus until a direction was pressed.

@@ -1133,12 +1133,18 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
    * runtime halfway through that drain.
    */
   private async killRuntime() {
-    const pid = readRuntimePid(this.pidPath);
+    const pidFromFile = readRuntimePid(this.pidPath);
     const child = this.child;
+    const liveChildPid = child && this.isChildAlive(child) ? (child.pid ?? null) : null;
+    // A missing runtime.pid does not make our own live child a stranger: it is the runtime this
+    // deliberate stop is for, stopped the same way, at info (BADGER-DESKTOP-9). `pidFile` keeps
+    // the anomaly visible in the log.
+    const pid = pidFromFile ?? liveChildPid;
     const startedAt = Date.now();
     this._log("info", "stopping runtime process", {
       pid: pid ?? null,
       childPid: child?.pid ?? null,
+      pidFile: pidFromFile === null ? "missing" : pidFromFile === liveChildPid ? "own-child" : "not-own-child",
       graceMs: this.shutdownGraceMs,
     });
     // Deliberate stop: its exit must not re-enter the crash-restart path.

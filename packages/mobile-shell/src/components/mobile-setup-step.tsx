@@ -8,6 +8,7 @@
 import React, { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp } from "lucide-react-native";
 import { ActivityIndicator, BackHandler, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
+import type { ChoiceTone } from "@space/shared/choiceTone";
 import { KeyboardAvoidingForm } from "../keyboard";
 import { getCurrentLanguage, isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
 import { useMobileShellTheme } from "../theme";
@@ -483,9 +484,13 @@ const MobileSetupStepTv = ({ step, total, title, body, children, secondary, onBa
   );
 };
 
-type Choice<T extends string> = { value: T; label: string; detail?: string };
+type Choice<T extends string> = { value: T; label: string; detail?: string; tone?: ChoiceTone };
 
-/** The answers of a setup question as cards with a radio; the recommended answer comes preselected by the caller (null: none yet). */
+/**
+ * The answers of a setup question as cards with a radio, preselected by the caller (null: none yet). Without a tone the
+ * picked card is drawn in the app's colour; with tones (`@space/shared/choiceTone`) each card keeps its own look
+ * whatever is picked ("nudge" in the accent, "quiet" in grey) and the radio alone shows the pick.
+ */
 export const MobileSetupChoices = <T extends string>({
   choices,
   selected,
@@ -511,19 +516,28 @@ export const MobileSetupChoices = <T extends string>({
             style={[
               styles.choice,
               {
-                // The chosen card: the app's colour as border and a 12% tint.
-                backgroundColor: on ? `${theme.colors.accent}1f` : "#ffffff08",
-                borderColor: on ? theme.colors.accent : theme.colors.border,
+                // Untoned: the chosen card gets the app's colour as border and a 12% tint. Toned: a nudge card always
+                // gets a 60% accent border and a 10% tint, a quiet card the plain grey card.
+                backgroundColor: choice.tone === "nudge" ? `${theme.colors.accent}1a` : !choice.tone && on ? `${theme.colors.accent}1f` : "#ffffff08",
+                borderColor: choice.tone === "nudge" ? `${theme.colors.accent}99` : !choice.tone && on ? theme.colors.accent : theme.colors.border,
                 padding: theme.spacing.md,
                 gap: theme.spacing.md,
               },
             ]}
           >
             <View style={[styles.radio, { borderColor: on ? theme.colors.accent : theme.colors.controlBorder }]}>
-              {on ? <View style={[styles.radioDot, { backgroundColor: theme.colors.accent }]} /> : null}
+              {on ? <View testID={`setup-choice-${choice.value}-dot`} style={[styles.radioDot, { backgroundColor: theme.colors.accent }]} /> : null}
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ color: theme.colors.text, fontSize: theme.font.size.md, fontWeight: "700" }}>{choice.label}</Text>
+              <Text
+                style={{
+                  color: choice.tone === "nudge" ? theme.colors.accent : choice.tone === "quiet" ? theme.colors.textMuted : theme.colors.text,
+                  fontSize: theme.font.size.md,
+                  fontWeight: "700",
+                }}
+              >
+                {choice.label}
+              </Text>
               {choice.detail ? <Text style={{ color: theme.colors.textMuted, fontSize: theme.font.size.sm, lineHeight: 18 }}>{choice.detail}</Text> : null}
             </View>
           </Pressable>

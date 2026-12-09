@@ -32,11 +32,18 @@ export const createHiddenDeferredProgress = (setProgress: LibrarySetProgress) =>
     const latest = [...pending.values()];
     pending.clear();
     deferredSaves = 0;
-    // On unmount the library may already be closed (signing out, switching libraries): its setProgress rejects with
-    // LIBRARY_NOT_READY, and that save is the only one lost. An uncaught rejection reached Bugsink (badger-desktop
-    // 0.1.20, 2026-11-20, alert audit #3356 A17).
+    // Each replayed save was already written to the library while hidden (`deferUi`); the replay only updates library
+    // state. On unmount the library may be closed (signing out, switching libraries, or the reload when the network
+    // comes back): its setProgress rejects with LIBRARY_NOT_READY, nothing is lost (the reopened library reads the
+    // stored progress) and nobody has to act, so that is an info line. An uncaught rejection reached Bugsink
+    // (badger-desktop 0.1.20, alert audit #3356 A17), then the warning it became did once warnings were reported
+    // (REL-LOG-06; badger-desktop 0.1.149, BADGER-DESKTOP-8). Any other failure stays a warning.
     for (const args of latest) {
       setProgress(...args).catch((error: unknown) => {
+        if (error instanceof Error && error.message === "LIBRARY_NOT_READY") {
+          log.info({ reason }, "library closed before the progress saved while hidden was applied; already stored");
+          return;
+        }
         log.warn({ err: error, reason }, "applying a progress saved while hidden failed");
       });
     }

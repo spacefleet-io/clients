@@ -208,6 +208,7 @@ function AuthenticatedRoutes() {
   const { startProcessing, stopProcessing } = drop;
   const hasHandledInitialRouteRef = useRef(false);
   const initialRestoreFromRef = useRef<string | null>(null);
+  const initialRestoreToRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!shouldPreloadPrimaryRoutes(Boolean(user))) return;
@@ -314,9 +315,17 @@ function AuthenticatedRoutes() {
 
   if (!hasHandledInitialRouteRef.current && !loading) {
     hasHandledInitialRouteRef.current = true;
-    if (initialRestoreRoute) {
-      return <Navigate to={initialRestoreRoute} replace />;
+    initialRestoreToRef.current = initialRestoreRoute;
+  }
+  // The restore redirect stays in place until the router has landed on it. React Router commits a location change in a
+  // transition, so any other render in between (the profile session starting) rendered the routes on the launch path,
+  // and the catch-all's own redirect sent a reopened detail page to Home (LIB-DETAIL-05, 2026-12-08).
+  if (initialRestoreToRef.current) {
+    if (initialRestorePending) {
+      authenticatedAppLog.info({ from: location.pathname, to: initialRestoreToRef.current }, "restoring the last route");
+      return <Navigate to={initialRestoreToRef.current} replace />;
     }
+    initialRestoreToRef.current = null;
   }
 
   const content = (
