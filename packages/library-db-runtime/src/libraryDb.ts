@@ -2828,18 +2828,13 @@ export class LibraryDb {
     this.scheduleOpsFlush();
   }
 
-  /**
-   * `playbackFiles` (LIB-SYNC-24): the file keys (`playbackFileKey`) whose playback this save may have changed. Left
-   * out, every file's playback is compared and sent; `[]` for a save that only touches the title row (metadata,
-   * artwork, trailers), so a device that just restarted (nothing memoed yet) does not resend every file of the title.
-   */
-  private queueMediaUpsert(mediaId: string, playbackFiles?: readonly string[]) {
+  private queueMediaUpsert(mediaId: string) {
     this.noteMediaChanged(mediaId);
     if (!this.syncEnabled || this.applyingRemoteOps) return;
     const details = this.getMediaDetails(mediaId);
     if (!details) return;
     if (this.targetOpStreamVersion === 4 && this.packedPlayback) {
-      this.queueMediaUpsertV4(details, playbackFiles);
+      this.queueMediaUpsertV4(details);
       return;
     }
     // A write that changed nothing but the row's updatedAt (markMediaPlayable
@@ -2874,21 +2869,13 @@ export class LibraryDb {
    * A title's change as op stream 4 (LIB-FMT-11): its details as a `media.upsert` without playback, one
    * `media.file.playback.set` per file (and the no-file group) whose playback changed since it was last queued, and a
    * `media.file.playback.delete` per file whose playback is gone. Each part is compared with what was last queued for
-   * it, so adding one format to one file of a show uploads that file's playback only. With `playbackFiles`, only those
-   * files' playback is compared and only those files can be announced gone (a later full save sends the other deletes).
+   * it, so adding one format to one file of a show uploads that file's playback only.
    */
-  private queueMediaUpsertV4(details: MediaDetails, playbackFiles?: readonly string[]) {
+  private queueMediaUpsertV4(details: MediaDetails) {
     const mediaId = details.id;
     const createdAt = nowIso();
     const translated = translateV3MediaUpsert({ id: mediaId, type: "media.upsert", createdAt, payload: { details } });
-    const scope = playbackFiles ? new Set(playbackFiles) : null;
-    const playbackSets = scope
-      ? translated.playbackSets.filter((set) => scope.has(playbackFileKey(set.payload.fileId)))
-      : translated.playbackSets;
-    if (scope) {
-      logger.debug({ mediaId, files: translated.playbackSets.length, compared: playbackSets.length }, "queueMediaUpsertV4: scoped playback");
-    }
-    const ownerIds = playbackSets.flatMap((set) => [
+    const ownerIds = translated.playbackSets.flatMap((set) => [
       ...set.payload.formats.map((format) => format.id),
       ...set.payload.audioTracks.map((track) => track.id),
     ]);
@@ -2922,20 +2909,14 @@ export class LibraryDb {
       `INSERT INTO media_file_playback (media_id, file_id, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(media_id, file_id) DO UPDATE SET updated_at = excluded.updated_at`
     );
-    // A scoped save announces gone only its own files: a removed subtitle may have been a file's last playback.
-    const announcedKeys =
-      scope?.size === 0
-        ? new Set<string>()
-        : new Set(
-            (this.playbackSqlite.prepare("SELECT file_id FROM media_file_playback WHERE media_id = ?").all(mediaId) as Array<{
-              file_id: string;
-            }>)
-              .map((row) => String(row.file_id))
-              .filter((fileKey) => !scope || scope.has(fileKey))
-          );
+    const announcedKeys = new Set(
+      (this.playbackSqlite.prepare("SELECT file_id FROM media_file_playback WHERE media_id = ?").all(mediaId) as Array<{
+        file_id: string;
+      }>).map((row) => String(row.file_id))
+    );
     const currentKeys = new Set<string>();
     let tooLarge: PlaybackOpTooLargeError | null = null;
-    for (const set of playbackSets) {
+    for (const set of translated.playbackSets) {
       const fileKey = playbackFileKey(set.payload.fileId);
       currentKeys.add(fileKey);
       const payload = {
@@ -2963,9 +2944,8 @@ export class LibraryDb {
       playbackClock.run(mediaId, fileKey, payload.updatedAt);
       ops.push(op);
     }
-    // A scoped save leaves the gone files (and the ones noted removed) to the next full save of the title.
-    const removedKeys = new Set([...announcedKeys, ...(scope ? [] : (this.removedPlaybackFiles.get(mediaId) ?? []))]);
-    if (!scope) this.removedPlaybackFiles.delete(mediaId);
+    const removedKeys = new Set([...announcedKeys, ...(this.removedPlaybackFiles.get(mediaId) ?? [])]);
+    this.removedPlaybackFiles.delete(mediaId);
     for (const fileKey of removedKeys) {
       if (currentKeys.has(fileKey)) continue;
       const fileId = fileKey === "" ? null : fileKey;
@@ -4580,8 +4560,7 @@ export class LibraryDb {
     }
 
     if (touched) {
-      // The title row, its seasons, episodes and people only: no file's playback changed (LIB-SYNC-24).
-      this.queueMediaUpsert(mediaId, []);
+      this.queueMediaUpsert(mediaId);
     }
     return this.persist();
   }
@@ -4700,8 +4679,7 @@ export class LibraryDb {
     // A person's photo shows in every title they play in: those titles changed too.
     for (const personId of touchedPeople) this.noteMediaOfPerson(personId);
     this.core.update(mediaItems).set({ updatedAt: nowIso() }).where(eq(mediaItems.id, mediaId)).run();
-    // Artwork lives on the title, its seasons, episodes and people: no file's playback changed (LIB-SYNC-24).
-    this.queueMediaUpsert(mediaId, []);
+    this.queueMediaUpsert(mediaId);
     return this.persist().then(() => result);
   }
 
@@ -4763,8 +4741,7 @@ export class LibraryDb {
         .run();
     });
     this.core.update(mediaItems).set({ updatedAt: timestamp }).where(eq(mediaItems.id, mediaId)).run();
-    // Trailers live on the title row: no file's playback changed (LIB-SYNC-24).
-    this.queueMediaUpsert(mediaId, []);
+    this.queueMediaUpsert(mediaId);
     return this.persist();
   }
 
@@ -7116,22 +7093,20 @@ export class LibraryDb {
       source: source || "srt",
       createdAt: timestamp,
     }).run();
-    // The subtitle names no file: only the no-file group's playback changed (LIB-SYNC-24).
-    this.queueMediaUpsert(mediaId, [playbackFileKey(null)]);
+    this.queueMediaUpsert(mediaId);
     return this.persist();
   }
 
   removeSubtitleTrack(trackId: string) {
     const row = this.playback
-      .select({ mediaId: mediaSubtitles.mediaId, fileId: mediaSubtitles.fileId })
+      .select({ mediaId: mediaSubtitles.mediaId })
       .from(mediaSubtitles)
       .where(eq(mediaSubtitles.id, trackId))
       .limit(1)
       .all()[0];
     this.playback.delete(mediaSubtitles).where(eq(mediaSubtitles.id, trackId)).run();
     if (row?.mediaId) {
-      // Only the playback of the file the subtitle belonged to changed (LIB-SYNC-24).
-      this.queueMediaUpsert(String(row.mediaId), [playbackFileKey(row.fileId ? String(row.fileId) : null)]);
+      this.queueMediaUpsert(String(row.mediaId));
     }
     return this.persist();
   }

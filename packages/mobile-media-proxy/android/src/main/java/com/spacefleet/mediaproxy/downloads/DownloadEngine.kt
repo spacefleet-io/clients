@@ -218,18 +218,17 @@ class DownloadEngine private constructor(context: Context) {
     }
   }
 
-  /** The default network's capabilities, or null when the phone has none. */
-  private fun defaultCaps(): NetworkCapabilities? {
-    val cm = connectivity ?: return null
-    val net = cm.activeNetwork ?: return null
-    return cm.getNetworkCapabilities(net)
+  fun networkType(): String {
+    val cm = connectivity ?: return "none"
+    val net = cm.activeNetwork ?: return "none"
+    val caps = cm.getNetworkCapabilities(net) ?: return "none"
+    return when {
+      caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+      caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+      caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+      else -> "other"
+    }
   }
-
-  /** `wifi | ethernet | cellular | other | none`; a VPN with no network under it is `none` (OFFL-NET-01). */
-  fun networkType(): String = defaultCaps()?.let { DeviceNetworkState.typeOf(it) } ?: "none"
-
-  /** Android validated the default network (a hint for the apps' reachability tracker, OFFL-NET-01). */
-  fun networkValidated(): Boolean = defaultCaps()?.let { DeviceNetworkState.validatedOf(it) } ?: false
 
   fun freeBytes(): Long = store.freeBytes()
 
@@ -858,10 +857,14 @@ class DownloadEngine private constructor(context: Context) {
   }
 
   private fun computeNetworkAllowed(): Boolean {
-    val type = networkType()
-    if (type == "none") return false
+    val cm = connectivity ?: return false
+    val net = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(net) ?: return false
+    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
     val wifiOnly = config?.wifiOnly ?: true
-    return !wifiOnly || type == "wifi" || type == "ethernet"
+    if (!wifiOnly) return true
+    return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+      caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
   }
 
   private fun registerNetworkCallbackLocked() {

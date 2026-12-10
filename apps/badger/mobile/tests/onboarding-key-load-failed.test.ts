@@ -80,8 +80,7 @@ vi.mock("../src/lib/libraryDb", () => ({
   LibraryDb: { open: async () => ({ close: async () => undefined }), clearLocalCache: async () => undefined },
 }));
 // The real ApiError (the screen's error class reads its status); only the reads are scripted.
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", async () => ({
   ApiError: (await vi.importActual<typeof SharedApi>("@space/shared/api")).ApiError,
   getLibraryMetaForKeyStep: async () => {
     const next = ctl.reads[ctl.readCount] ?? ctl.reads[ctl.reads.length - 1];

@@ -1,18 +1,15 @@
-import type { ReactNode, RefObject } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import type { RefObject } from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Bell, FlaskConical, House, LibraryBig, ListMusic, Settings } from "lucide-react";
-import { badgerTopBarIcons } from "@space/ui/badger";
-import { DesktopTopNavMenu, type DesktopTopNavMenuEntry } from "@space/desktop-shell/components";
-import type { ProfileMenuProps } from "@space/ui/profiles";
-import { useIngestion } from "@/lib/ingestionContext";
-import { OPEN_JOBS_EVENT } from "@/lib/skipCatchUp";
-import { OPEN_NOTIFICATIONS_EVENT, OPEN_SEARCH_EVENT } from "@/lib/topNavEvents";
+import { Button, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@space/ui";
+import { desktopTopNavDisabledClassName } from "@space/desktop-shell/components";
+import { ProfileMenuItems, useProfilesSnapshot, type ProfileMenuProps } from "@space/ui/profiles";
 
-// The narrow window's menu. TopNav renders its burger eagerly and lazy-loads this component on the first open, so the
-// Sheet primitives stay out of the TopNav chunk (issue #25: TopNav sat at 44.75 of its 45 KiB budget).
-// UX-TOP-04: once only the burger fits, the sheet holds everything the bar held — the tabs, Search, Add, Jobs,
-// Notifications, Settings — then the avatar menu's entries (UX-TOP-01: every profile, Add, Manage, Sign out).
+// The narrow-window navigation sheet. TopNav renders its trigger button eagerly
+// and lazy-loads this component on the first open, so the Sheet primitives stay
+// out of the TopNav chunk (issue #25: TopNav sat at 44.75 of its 45 KiB budget).
+// UX-TOP-01: below the bar's breakpoint the avatar menu is hidden with the other icons, so the sheet ends with the
+// same entries (every profile, Add profile, Manage profiles, Sign out) from the shared `ProfileMenuItems`.
 export default function TopNavMobileMenu({
   open,
   onOpenChange,
@@ -29,52 +26,82 @@ export default function TopNavMobileMenu({
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const { openIngestion } = useIngestion();
-  const icon = "h-4 w-4";
-  const tab = (id: string, to: string, label: string, glyph: ReactNode, needsMedia: boolean): DesktopTopNavMenuEntry => ({
-    id,
-    label,
-    icon: glyph,
-    // UX-LIBTAB-01: while the library is empty, Library and Playlists are greyed out and open nothing.
-    disabled: needsMedia && !hasMedia,
-    active: pathname === to || pathname.startsWith(`${to}/`),
-    onSelect: () => navigate(to),
-    testId: `top-nav-menu-${id}`,
-  });
-  const action = (id: string, label: string, glyph: ReactNode, onSelect: () => void): DesktopTopNavMenuEntry => ({
-    id,
-    label,
-    icon: glyph,
-    onSelect,
-    testId: `top-nav-menu-${id}`,
-  });
+  const snapshot = useProfilesSnapshot(profileMenu.store);
+  const current = snapshot.profiles.find((p) => p.id === snapshot.activeId);
   return (
-    <DesktopTopNavMenu
-      open={open}
-      onOpenChange={onOpenChange}
-      triggerRef={triggerRef}
-      logoSrc={iconSrc}
-      title={t("brand.app")}
-      navLabel={t("nav.appNav")}
-      description={t("nav.openMenu")}
-      nav={[
-        tab("home", "/home", t("nav.dashboard"), <House className={icon} />, false),
-        tab("library", "/media-library", t("nav.library"), <LibraryBig className={icon} />, true),
-        tab("playlists", "/playlists", t("nav.playlists"), <ListMusic className={icon} />, true),
-      ]}
-      actions={[
-        action("search", t("nav.search"), badgerTopBarIcons.search, () => window.dispatchEvent(new Event(OPEN_SEARCH_EVENT))),
-        action("add", t("nav.addMedia"), badgerTopBarIcons.add, () => openIngestion()),
-        action("jobs", t("nav.jobs.title"), <FlaskConical className={icon} />, () => window.dispatchEvent(new CustomEvent(OPEN_JOBS_EVENT))),
-        action("notifications", t("notify.bell"), <Bell className={icon} />, () =>
-          window.dispatchEvent(new Event(OPEN_NOTIFICATIONS_EVENT))
-        ),
-        action("settings", t("nav.settings"), <Settings className={icon} />, () => navigate("/settings")),
-      ]}
-      profileMenu={profileMenu}
-      profilesLabel={(name) => t("profiles.menuA11y", { name })}
-    />
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        // Scrolls on a short window: five profiles and their entries are taller than a 600 px window.
+        // Thin dark scrollbar, so it doesn't show Chromium's light-grey default on the dark sheet.
+        className="w-[320px] sm:w-[360px] overflow-y-auto [scrollbar-color:#30363d_transparent] [scrollbar-width:thin] bg-[#0d1117] text-white"
+        // No SheetTrigger here (the button lives in TopNav), so hand focus back
+        // to it ourselves when the sheet closes.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          triggerRef.current?.focus();
+        }}
+      >
+        <SheetHeader className="sr-only">
+          <SheetTitle>{t("nav.appNav")}</SheetTitle>
+          <SheetDescription>{t("nav.openMenu")}</SheetDescription>
+        </SheetHeader>
+        <div className="flex items-center gap-3 pb-6">
+          <img className="h-[45px] w-[45px]" src={iconSrc} alt={t("brand.app")} />
+          <div>
+            <div className="font-semibold leading-tight">{t("brand.app")}</div>
+            <div className="text-sm text-[#8b949e]">{t("nav.appNav")}</div>
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <Button
+            asChild
+            variant="ghost"
+            className="justify-start text-[#8b949e] hover:text-white hover:bg-[#161b22] text-xs font-black uppercase tracking-[0.12em]"
+          >
+            <Link to="/home">{t("nav.dashboard")}</Link>
+          </Button>
+          {/* UX-LIBTAB-01: while the library is empty, Library and Playlists are greyed out and open nothing. */}
+          {(
+            [
+              ["/media-library", t("nav.library")],
+              ["/playlists", t("nav.playlists")],
+            ] as const
+          ).map(([to, label]) =>
+            hasMedia ? (
+              <Button
+                key={to}
+                asChild
+                variant="ghost"
+                className="justify-start text-[#8b949e] hover:text-white hover:bg-[#161b22] text-xs font-black uppercase tracking-[0.12em]"
+              >
+                <Link to={to}>{label}</Link>
+              </Button>
+            ) : (
+              <Button
+                key={to}
+                variant="ghost"
+                className={`justify-start ${desktopTopNavDisabledClassName} text-xs font-black uppercase tracking-[0.12em]`}
+                disabled
+              >
+                {label}
+              </Button>
+            )
+          )}
+          <Button
+            asChild
+            variant="ghost"
+            className="justify-start text-[#8b949e] hover:text-white hover:bg-[#161b22] text-xs font-black uppercase tracking-[0.12em]"
+          >
+            <Link to="/settings">{t("nav.settings")}</Link>
+          </Button>
+        </div>
+        <div className="my-6 h-px bg-[#30363d]" />
+        {/* px-2 lines the entries up with the nav; the separator steps back out so it is as wide and as dark as the divider above. */}
+        <div role="menu" aria-label={t("profiles.menuA11y", { name: current?.name ?? "" })} data-testid="top-nav-mobile-profiles" className="grid gap-0.5 px-2 [&>[role=separator]]:-mx-2 [&>[role=separator]]:bg-[#30363d]">
+          <ProfileMenuItems {...profileMenu} onPicked={() => onOpenChange(false)} testIdPrefix="top-nav-mobile-profile" />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

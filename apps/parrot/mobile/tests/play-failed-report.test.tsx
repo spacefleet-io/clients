@@ -34,7 +34,7 @@ const P = "[PARROT-MOBILE-PLAY-FAILED-REPORT-001]";
 
 vi.mock("react-native", () => ({ Alert: { alert: () => undefined }, Platform: { OS: "android" } }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => undefined }) }));
-vi.mock("@space/shared/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/shared/api")>()), listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
+vi.mock("@space/shared/api", () => ({ listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
 vi.mock("@space/shared/dailyHello", () => ({ noteHelloPlay: () => undefined }));
 vi.mock("@space/mobile-media-proxy", () => ({
   MediaProxy: {

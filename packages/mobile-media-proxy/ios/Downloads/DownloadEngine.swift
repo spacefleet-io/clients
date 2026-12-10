@@ -283,11 +283,6 @@ public final class DownloadEngine: NSObject, URLSessionDataDelegate {
   /// Set by `DownloadsBridge`; receives the state JSON for the `SpaceDownloadsChanged` event.
   var listener: ((String) -> Void)?
   weak var listenerOwner: AnyObject?
-  /// Set by `DownloadsBridge`; receives `{ networkType }` for the `SpaceDeviceNetworkChanged` event (OFFL-NET-01) the
-  /// moment the path's type changes, so the apps' reachability tracker re-asks the server without waiting for its poll.
-  /// iOS has no "validated" signal (`.satisfied` only means a route exists), so no `validated` field: the probe decides.
-  var networkListener: ((String) -> Void)?
-  private var lastEmittedNetworkType: String?
 
   private struct Tunnel {
     let sessionId: String
@@ -551,8 +546,7 @@ public final class DownloadEngine: NSObject, URLSessionDataDelegate {
     remove(ids: order)
   }
 
-  /// `{ networkType, freeBytes }`. Waits (briefly) for the first network path update after launch. No `validated`: iOS
-  /// does not say whether the path reaches the internet; the JS reachability tracker asks the server (OFFL-NET-01).
+  /// `{ networkType, freeBytes }`. Waits (briefly) for the first network path update after launch.
   func statusJSON(_ completion: @escaping (String) -> Void) {
     let reply = { [self] in
       let root: [String: Any] = ["networkType": networkType(), "freeBytes": store.freeBytes()]
@@ -1386,17 +1380,6 @@ public final class DownloadEngine: NSObject, URLSessionDataDelegate {
     statusWaiters = []
     waiters.forEach { $0() }
     refreshNetwork()
-    emitDeviceNetwork()
-  }
-
-  /// Engine-queue only. Pushes `{ networkType }` when it changed (OFFL-NET-01).
-  private func emitDeviceNetwork() {
-    let type = networkType()
-    guard type != lastEmittedNetworkType else { return }
-    lastEmittedNetworkType = type
-    NSLog("[Downloads] device.network type=%@ status=%@", type, String(describing: lastPath?.status))
-    let data = (try? JSONSerialization.data(withJSONObject: ["networkType": type])) ?? Data("{}".utf8)
-    networkListener?(String(decoding: data, as: UTF8.self))
   }
 
   private func computeAllowed(_ path: NWPath) -> Bool {
