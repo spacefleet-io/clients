@@ -24,8 +24,9 @@ export const useAccountNews = (
     const sync = startAccountNewsSync({
       history,
       fetchNews,
-      // Offline or signed out: the history keeps what it has and the next read tries again.
-      log: (message, error) => log.warn("read.failed", { message, error: error instanceof Error ? error.message : String(error) }),
+      // Offline or signed out: the history keeps what it has and the next read tries again. Offline logs at info.
+      log: (message, error, level) =>
+        log[level]("read.failed", { message, error: error instanceof Error ? error.message : String(error) }),
     });
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void sync.refresh();

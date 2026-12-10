@@ -3,6 +3,7 @@
  * every minute, and whenever the app comes back to the front, and merge what comes into the history. Each app gives
  * its own fetch (its api client and token) and calls `refresh` from its own "came to the front" event.
  */
+import { isNetworkFailure } from "@space/shared/signInError";
 import { accountNewsEntries, type NoticeHistory } from "./history";
 
 export const ACCOUNT_NEWS_POLL_MS = 60_000;
@@ -23,7 +24,11 @@ export const startAccountNewsSync = ({
   /** The JSON body of `GET /account/notices`. */
   fetchNews: () => Promise<unknown>;
   intervalMs?: number;
-  log?: (message: string, error: unknown) => void;
+  /**
+   * A failed read: at `info` when it never reached the server (the device's network, not a fault), else at `warn`,
+   * which the apps report (REL-LOG-06).
+   */
+  log?: (message: string, error: unknown, level: "info" | "warn") => void;
 }): AccountNewsSync => {
   let stopped = false;
   let running: Promise<void> | null = null;
@@ -34,7 +39,11 @@ export const startAccountNewsSync = ({
         if (!stopped) history.mergeAccountNews(accountNewsEntries(payload));
       })
       // No news this time (offline, signed out): the next poll tries again; the history keeps what it has.
-      .catch((error: unknown) => log?.("account news could not be read", error))
+      .catch((error: unknown) =>
+        isNetworkFailure(error)
+          ? log?.("account news could not be read: the server could not be reached", error, "info")
+          : log?.("account news could not be read", error, "warn"),
+      )
       .finally(() => {
         running = null;
       });

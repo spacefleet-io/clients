@@ -93,6 +93,7 @@ export default function SubtitleFetchDialog({
           <SubtitleFetchFlow
             uiLanguage={uiLanguage}
             libraryFileName={listing?.libraryFileName ?? null}
+            libraryFrameRate={listing?.libraryFrameRate ?? null}
             existingTracks={listing?.existingTracks ?? []}
             offline={offline}
             findTitle={findTitle}

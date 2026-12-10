@@ -5284,7 +5284,7 @@ export class LibraryDb {
     filename: string,
     season?: number | null,
     episode?: number | null,
-    options?: { editionId?: string | null; originalSizeBytes?: number | null }
+    options?: { editionId?: string | null; originalSizeBytes?: number | null; frameRate?: number | null }
   ) {
     const fileId = randomUUID();
     const timestamp = nowIso();
@@ -5344,6 +5344,7 @@ export class LibraryDb {
       status: "local",
       editionId,
       originalSizeBytes: normalizeOptionalNumber(options?.originalSizeBytes ?? null),
+      frameRate: normalizeOptionalNumber(options?.frameRate ?? null),
     }).run();
     this.ensureEpisodeEntry(mediaId, seasonValue, episodeValue);
     // NOTE: hasFiles is intentionally NOT flipped here. Linking a file row is a
@@ -7926,6 +7927,7 @@ export class LibraryDb {
         editionId: mediaFiles.editionId,
         contentSha256: mediaFiles.contentSha256,
         originalSizeBytes: mediaFiles.originalSizeBytes,
+        frameRate: mediaFiles.frameRate,
       })
       .from(mediaFiles)
       .where(eq(mediaFiles.mediaId, mediaId))
@@ -7941,6 +7943,7 @@ export class LibraryDb {
       editionId: row.editionId ?? null,
       contentSha256: row.contentSha256 ?? null,
       originalSizeBytes: row.originalSizeBytes ?? null,
+      frameRate: row.frameRate ?? null,
     }));
     // LIB-EDIT-01: each film / episode's editions, oldest first (the chooser orders them, PLAY-OPEN-02).
     const editions = this.metadata

@@ -118,6 +118,7 @@ export const subtitleFetchPhoneInput = (params: {
   return {
     uiLanguage: params.uiLanguage,
     libraryFileName: shape.libraryFileName,
+    libraryFrameRate: shape.libraryFrameRate,
     existingTracks: shape.existingTracks,
     search: (match) => {
       const request = match ? subtitleFetchTarget(media, episodeId, match.catalogId)?.request : target?.request;
@@ -191,6 +192,7 @@ export const subtitleTryAnotherPhoneInput = (params: {
   return {
     uiLanguage: params.uiLanguage,
     libraryFileName: target.libraryFileName,
+    libraryFrameRate: target.libraryFrameRate,
     track,
     search: () => params.client.subtitles(target.request),
     replace: (file, report, signal) => replaceFetchedSubtitle(track, file, report, deps, signal),

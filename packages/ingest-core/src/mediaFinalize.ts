@@ -51,6 +51,11 @@ export type ProducedMedia = {
    * (a format job, a media rebuilt from disk, the web player).
    */
   originalSizeBytes?: number | null;
+  /**
+   * Frame rate of the source video stream, fps rounded to 3 decimals (PLAY-SUBGET-14), from the `video-source` output's
+   * probe; null when unknown or the job has no source output (a format job).
+   */
+  frameRate?: number | null;
 };
 
 type UploadFileResult = {
@@ -217,6 +222,10 @@ const throwIfAborted = (signal?: AbortSignal) => {
 /** The pieces of the file the user added: the source video and every audio track (STOR-USE-02 `source`). */
 const isSourceOutput = (output: OutputState) => output.id === "video-source" || output.kind === "audio";
 
+/** The probed frame rate the `video-source` output carries (PLAY-SUBGET-14); null when absent. */
+export const sourceFrameRateOf = (state: JobState<unknown>): number | null =>
+  state.outputs.find((output) => output.id === "video-source")?.frameRate ?? null;
+
 /**
  * STOR-USE-02: the file counts at the size the user's computer showed, spread over its source pieces in proportion to
  * each piece's size. Every source piece takes part, uploaded or not, so a resumed upload declares the same share for a
@@ -325,7 +334,7 @@ const buildProducedMedia = (
     });
   }
 
-  return { videoFormats, audioTracks, subtitleTracks, originalSizeBytes };
+  return { videoFormats, audioTracks, subtitleTracks, originalSizeBytes, frameRate: sourceFrameRateOf(state) };
 };
 
 const collectUploadTotals = async (state: JobState<unknown>, subtitleStates: SubtitleState[]) => {
