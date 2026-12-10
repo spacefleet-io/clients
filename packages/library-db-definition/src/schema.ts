@@ -35,8 +35,6 @@ export const mediaFiles = sqliteTable("media_files", {
   contentSha256: text("content_sha256"),
   /** STOR-USE-02: the size the user's computer showed for the file (`fs.stat`); backfilled from the source copy. */
   originalSizeBytes: integer("original_size_bytes"),
-  /** PLAY-SUBGET-14: the video stream's frame rate, fps rounded to 3 decimals; null when unknown or stored before it. */
-  frameRate: real("frame_rate"),
 });
 
 /** LIB-EDIT-01: editions (cuts) of a film, or of one episode (`season`/`episode` set). */

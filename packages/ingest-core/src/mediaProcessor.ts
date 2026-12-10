@@ -20,9 +20,8 @@ import {
 import { encodePlaybackGate } from "@space/ffmpeg/playbackGate";
 
 import { estimateBitrateKbps, guessQualityLabel } from "./labQueueShared";
-import { parseFfprobeFrameRate } from "@space/library-db-definition/frameRate";
 import { ResumableJobStateStore, type JobState, type OutputState, type SegmentEntry, type SubtitleState } from "@space/content-core";
-import { finalizeMediaJob, sourceFrameRateOf, type ProducedMedia, type ProducedAudioTrack, type ProducedSubtitle, type ProducedVideoFormat } from "./mediaFinalize";
+import { finalizeMediaJob, type ProducedMedia, type ProducedAudioTrack, type ProducedSubtitle, type ProducedVideoFormat } from "./mediaFinalize";
 import { defaultCodecForQuality, normalizeSourceCodec, QUALITY_ORDER, type CodecPreset, type QualityPreset, type SourceCodec } from "./quality";
 import { UploadSessionManager, uploadEncryptedObjectFile } from "@space/content-core/storageTransport";
 import { reclaimOrphanEncoder, releaseEncoderLease, writeEncoderLease } from "./encoderLease";
@@ -1642,8 +1641,6 @@ export const produceMediaOutputs = async (
   const sourceHeight = Number(videoStream?.height ?? 0);
   const sourceWidth = Number(videoStream?.width ?? 0);
   const rawCodec = String(videoStream?.codec_name ?? "unknown");
-  // PLAY-SUBGET-14: stored on the file row so subtitles timed for the same frame rate rank first.
-  const sourceFrameRate = parseFfprobeFrameRate(videoStream);
   const overrideQuality =
     payload.sourceQualityOverride && QUALITY_ORDER.includes(payload.sourceQualityOverride as QualityPreset)
       ? payload.sourceQualityOverride
@@ -1659,7 +1656,7 @@ export const produceMediaOutputs = async (
   }
   if (!streamingMode) {
     payload.onLog?.(
-      `[probe] video ${sourceWidth || "?"}x${sourceHeight || "?"} → ${sourceQuality} (${rawCodec} → source codec ${sourceCodec}) fps ${sourceFrameRate ?? "unknown"} (avg ${String(videoStream?.avg_frame_rate ?? "-")}, r ${String(videoStream?.r_frame_rate ?? "-")})`
+      `[probe] video ${sourceWidth || "?"}x${sourceHeight || "?"} → ${sourceQuality} (${rawCodec} → source codec ${sourceCodec})`
     );
   }
   const chapters =
@@ -1795,7 +1792,6 @@ export const produceMediaOutputs = async (
     sourceOutput.quality = sourceQuality;
     sourceOutput.codec = sourceCodec;
     sourceOutput.durationSeconds = durationSeconds;
-    sourceOutput.frameRate = sourceFrameRate;
 
     const needsSourceEncode = !sourceOutput.encodingComplete || (await ensureDashOutput(sourceOutput));
     if (needsSourceEncode) {
@@ -2111,7 +2107,7 @@ const buildEmptyProducedMedia = (
       isDefault: false,
     });
   }
-  return { videoFormats, audioTracks, subtitleTracks, frameRate: sourceFrameRateOf(state) };
+  return { videoFormats, audioTracks, subtitleTracks };
 };
 
 /**

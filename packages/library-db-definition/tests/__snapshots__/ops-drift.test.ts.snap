@@ -173,9 +173,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-00-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -487,9 +486,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-01-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -801,9 +799,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-02-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -1115,9 +1112,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-03-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -1429,9 +1425,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-04-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -1743,9 +1738,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-05-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -2057,9 +2051,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-06-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -2371,9 +2364,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-07-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -2685,9 +2677,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-08-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [
@@ -2999,9 +2990,8 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             "ed-m-09-x-x",
             null,
             null,
-            null,
           ],
-          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+          "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
         },
         {
           "params": [

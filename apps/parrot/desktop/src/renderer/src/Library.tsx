@@ -54,7 +54,7 @@ import {
 } from "@space/ui/parrot/library";
 import { ParrotNameLink } from "@space/ui/parrot";
 import { ParrotGenreGallery, ParrotGenrePageView, type ParrotGenreLabels } from "@space/ui/parrot/genres";
-import { ApiError, type MusicGenres } from "@space/shared/api";
+import type { MusicGenres } from "@space/shared/api";
 import { ParrotAlbumMenu, parrotCardControls, parrotSongMenuItems, type ParrotCardPlayer } from "@space/ui/parrot/card-actions";
 import { ParrotConfirmDialog, ParrotPlaylistArt, ParrotPlaylistTile, ParrotSmartPlaylistBadge, useParrotPlaylistEditor } from "@space/ui/parrot/playlists";
 import { ParrotMenu, type ParrotMenuItem } from "@space/ui/parrot/menu";
@@ -178,17 +178,13 @@ const OPEN_JOBS: NoticeAction = { label: { key: "notify.job.openJobs" }, target:
  * Settings ▸ Account: pairing another device, the plan panel and its storage.
  */
 const ACCOUNT_NEWS_TARGETS = new Set(["devices", "billing", "storage"]);
-/**
- * The account's news through main, which holds the session; a refused read throws its code for the log, a read that
- * never reached the server throws the SDK's own `no_response`, so the poll logs it at info (REL-LOG-06).
- */
+/** The account's news through main, which holds the session; a refused read throws its code for the log. */
 const fetchAccountNews = async () => {
   const result = await window.parrot.listAccountNotices();
-  if (!result.ok) throw result.unreachable ? new ApiError(0, { error: "no_response" }) : new Error(result.code);
+  if (!result.ok) throw new Error(result.code);
   return result.value;
 };
-const onAccountNewsError = (message: string, error: unknown, level: "info" | "warn") =>
-  console[level](`[parrot:account-news] ${message}`, error instanceof Error ? error.message : String(error));
+const onAccountNewsError = (message: string, error: unknown) => console.warn(`[parrot:account-news] ${message}`, error instanceof Error ? error.message : String(error));
 
 /** A queued song is the same song as another when the ids match: the library hands out fresh rows (PAR-CARD-02). */
 const songId = (track: ParrotLibraryTrack) => track.id;

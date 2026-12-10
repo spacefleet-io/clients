@@ -12,7 +12,6 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { getFounderStatus, markFounderNoticeSeen } from "@space/shared/api";
 import { founderCopy, founderSinceText, type FounderStatusResponse } from "@space/shared/founder";
-import { isNetworkFailure } from "@space/shared/signInError";
 import { scopeLogger } from "./logger";
 
 /** A foreground return asks again at most this often; a start or a sign-in always asks. */
@@ -117,8 +116,7 @@ export const createFounderWatch = ({
         notify();
         if (announce) for (const listener of noticeListeners) listener();
       } catch (error) {
-        // Never reached the server (the device's network): `.unreachable` logs at info, not as a reported warning.
-        log?.(isNetworkFailure(error) ? "founder.status.unreachable" : "founder.status.failed", { error: errorText(error) });
+        log?.("founder.status.failed", { error: errorText(error) });
       } finally {
         if (token === forToken) inFlight = null;
       }

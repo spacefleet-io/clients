@@ -173,38 +173,6 @@ describe("rankSubtitleCandidates (PLAY-SUBGET-14)", () => {
     const many = candidate({ downloadCount: 50 });
     expect(rankSubtitleCandidates([few, many], null)).toEqual([many, few]);
   });
-
-  it("then the same frame rate, before resolution and downloads", () => {
-    const brigade = "The.Brigade.S03E04.1080p.WEB.h264-ROWAN.mkv";
-    const popular25 = candidate({ release: "The.Brigade.S03E04.720p.WEB", fps: 25, downloadCount: 9000 });
-    const film = candidate({ release: "The.Brigade.S03E04.720p.WEB", fps: 23.976, downloadCount: 40 });
-    const ranked = rankSubtitleCandidates([popular25, film], brigade, 23.976);
-    console.info("[subtitle-rank] frame rate", { brigade, ranked: ranked.map((c) => [c.fps, c.downloadCount]) });
-    expect(ranked).toEqual([film, popular25]);
-    const fullHd25 = candidate({ release: "The.Brigade.S03E04.1080p.WEB", fps: 25, downloadCount: 1 });
-    expect(rankSubtitleCandidates([fullHd25, film], brigade, 23.976)[0]).toBe(film);
-    expect(rankSubtitleCandidates([film, popular25], brigade, 23.98)[0]).toBe(film);
-    const bluRay = candidate({ release: "The.Brigade.S03E04.1080p.BluRay", fps: 23.976, downloadCount: 9000 });
-    expect(rankSubtitleCandidates([bluRay, popular25], brigade, 23.976)[0]).toBe(popular25);
-  });
-
-  it("skips the frame rate when the library or the subtitle has none", () => {
-    const known = candidate({ fps: 23.976, downloadCount: 10 });
-    const unknown = candidate({ fps: null, downloadCount: 20 });
-    const older = candidate({ downloadCount: 30 });
-    expect(rankSubtitleCandidates([known, unknown, older], fileName, 23.976)).toEqual([known, older, unknown]);
-    expect(rankSubtitleCandidates([known, unknown, older], fileName, null)).toEqual([older, unknown, known]);
-    expect(rankSubtitleCandidates([known, unknown, older], fileName)).toEqual([older, unknown, known]);
-  });
-
-  it("buildSubtitleEntries picks the file of the library's frame rate", () => {
-    const at25 = candidate({ language: "en", fps: 25, downloadCount: 900 });
-    const at24 = candidate({ language: "en", fps: 23.976, downloadCount: 9 });
-    const [entry] = buildSubtitleEntries({ candidates: [at25, at24], libraryFrameRate: 25, uiLanguage: "en", labels });
-    expect(entry?.best).toBe(at25);
-    const [film] = buildSubtitleEntries({ candidates: [at25, at24], libraryFrameRate: 23.976, uiLanguage: "en", labels });
-    expect(film?.best).toBe(at24);
-  });
 });
 
 describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
@@ -214,7 +182,7 @@ describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
     episodes: [{ id: "ep-s3e4", seasonNumber: 3, episodeNumber: 4 }],
     files: [
       { filename: "The.Brigade.S03E03.mkv", season: 3, episode: 3 },
-      { filename: "The Brigade - S03E04 - 1080p WEB.mkv", season: 3, episode: 4, frameRate: 23.976 },
+      { filename: "The Brigade - S03E04 - 1080p WEB.mkv", season: 3, episode: 4 },
     ],
     subtitleTracks: [
       { episodeId: "ep-s3e4", language: "es", label: "Spanish", source: "srt" },
@@ -227,7 +195,6 @@ describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
     expect(subtitleFetchTarget(show, "ep-s3e4")).toEqual({
       request: { type: "tv", id: 900104, season: 3, episode: 4 },
       libraryFileName: "The Brigade - S03E04 - 1080p WEB.mkv",
-      libraryFrameRate: 23.976,
       existingTracks: [{ language: "es", label: "Spanish", source: "srt" }],
     });
   });
@@ -235,8 +202,6 @@ describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
   it("searches a movie by catalog ID; nothing without one", () => {
     const movie = { type: "movie", catalogId: 900021, episodes: [], files: [{ filename: "Sandglass.mkv", season: null, episode: null }], subtitleTracks: [] };
     expect(subtitleFetchTarget(movie, null)?.request).toEqual({ type: "movie", id: 900021 });
-    expect(subtitleFetchTarget(movie, null)?.libraryFrameRate).toBeNull();
-    expect(subtitleFetchTarget({ ...movie, files: [{ ...movie.files[0]!, frameRate: 25 }] }, null)?.libraryFrameRate).toBe(25);
     expect(subtitleFetchTarget({ ...movie, catalogId: null }, null)).toBeNull();
     expect(subtitleFetchTarget(show, null)).toBeNull();
   });

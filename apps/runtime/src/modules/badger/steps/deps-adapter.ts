@@ -426,8 +426,6 @@ type PersistedOutputLike = {
   language?: string;
   label?: string;
   chapters?: Array<{ title: string; startSeconds: number }>;
-  /** PLAY-SUBGET-14: probed fps of the source video, on `video-source` only. */
-  frameRate?: number | null;
   encodingComplete?: boolean;
   /** Seed of a seeded output's chunk keys (LIB-FMT-11); absent when its keys are random. */
   chunkKeySeed?: string;
@@ -571,7 +569,6 @@ export const recoverProducedMediaFromState = (
       videoFormats,
       audioTracks,
       subtitleTracks,
-      frameRate: outputs.find((output) => output.id === "video-source")?.frameRate ?? null,
     };
   } catch {
     return null;
@@ -1450,9 +1447,8 @@ export function buildBadgerStepDeps(
         input.filename,
         input.season ?? null,
         input.episode ?? null,
-        // STOR-USE-02: the size the user's computer showed for the file (source jobs only); PLAY-SUBGET-14: the source
-        // video's fps. From the resolved `produced`: `input.produced` is unset when the engine runs commit.
-        { originalSizeBytes: produced.originalSizeBytes ?? null, frameRate: produced.frameRate ?? null },
+        // STOR-USE-02: the size the user's computer showed for the file (source jobs only).
+        { originalSizeBytes: input.produced?.originalSizeBytes ?? null },
       ])) as string;
 
       // Phase 2: identify the source-extracted row inside this source-job's

@@ -867,10 +867,6 @@ export const useMpvPlaybackEngine = ({
     getMediaObjectKeys,
     selectedSubtitle: selectedLibrarySubtitle,
     setTrackPrefs,
-    readFrameRate: async () => {
-      const fps = await getProperty(sendExternalRequest, "container-fps");
-      return typeof fps === "number" && Number.isFinite(fps) && fps > 0 ? Math.round(fps * 1000) / 1000 : null;
-    },
     sendExternalCommand,
     sendPauseCommand,
     subtitlesOffLabel: t("player.subtitlesOff"),

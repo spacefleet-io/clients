@@ -789,8 +789,6 @@ export type SubtitleCandidate = {
   release: string;
   fileName: string;
   downloadCount: number;
-  /** The frame rate the file was timed for, for the app's ranking (PLAY-SUBGET-14); null when unknown, absent from a service before it. */
-  fps?: number | null;
   ready: boolean;
 };
 

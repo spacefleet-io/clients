@@ -15,7 +15,6 @@
     "./manifest": "./src/manifest.ts",
     "./crewDdl": "./src/crewDdl.ts",
     "./editionDdl": "./src/editionDdl.ts",
-    "./frameRate": "./src/frameRate.ts",
     "./originalSize": "./src/originalSize.ts",
     "./ops": "./src/ops.ts",
     "./mediaDetails": "./src/mediaDetails.ts",

@@ -109,7 +109,7 @@ vi.mock("../src/components/PlaylistsPanel", () => ({ PlaylistsPanel: () => null 
 // The phone Search overlay (UX-PHONE-12) pulls react-native-fs and the real shell components, which plain node cannot load.
 vi.mock("../src/components/PhoneSearch", () => ({ PhoneSearch: () => null }));
 vi.mock("../src/screens/SettingsScreen", () => ({ SettingsScreen: () => createElement("SettingsScreen") }));
-// The notice tab (MOBILE-SHELL-NOTICE-HISTORY-001) and its device storage load native modules plain node cannot load.
+// The header bell (MOBILE-SHELL-NOTICE-HISTORY-001) and its device storage load native modules plain node cannot load.
 vi.mock("@space/mobile-shell/notice-bell", () => ({ MobileNoticeBell: () => null }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: { getItem: async () => null, setItem: async () => undefined } }));
 

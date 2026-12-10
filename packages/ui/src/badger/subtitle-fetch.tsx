@@ -39,8 +39,6 @@ export type SubtitleFetchFlowProps = {
   uiLanguage: string;
   /** The library file's original name, for ranking (PLAY-SUBGET-14). Never sent anywhere. */
   libraryFileName?: string | null;
-  /** The library file's video frame rate, for ranking (PLAY-SUBGET-14); null when unknown. Never sent anywhere. */
-  libraryFrameRate?: number | null;
   /** The subtitles the movie or episode already has (PLAY-SUBGET-17, -18). */
   existingTracks: readonly SubtitleFetchExistingTrack[];
   /** The device has no connection: nothing is searched (PLAY-SUBGET-12). */

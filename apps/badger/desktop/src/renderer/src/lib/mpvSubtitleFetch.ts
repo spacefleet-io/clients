@@ -190,7 +190,6 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
       entries = buildSubtitleEntries({
         candidates: result.subtitles,
         libraryFileName: target.libraryFileName,
-        libraryFrameRate: target.libraryFrameRate,
         existingTracks: target.existingTracks,
         uiLanguage: deps.uiLanguage,
         labels: subtitleFetchLabels(copy),

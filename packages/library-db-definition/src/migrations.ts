@@ -204,7 +204,6 @@ const metadataDdl: ReadonlyArray<string> = [
     edition_id TEXT,
     content_sha256 TEXT,
     original_size_bytes INTEGER,
-    frame_rate REAL,
     FOREIGN KEY(media_id) REFERENCES media_items(id) ON DELETE CASCADE
   );`,
   `CREATE INDEX IF NOT EXISTS media_files_media_id_idx ON media_files(media_id);`,

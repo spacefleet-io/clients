@@ -5,8 +5,8 @@
  *
  * - One entry per language, kind and cut (PLAY-SUBGET-06, -15, -16); the raw files are never shown.
  * - Inside an entry the files are ranked against the user's own file name (PLAY-SUBGET-14): version tag, then
- *   disc or download format, then frame rate, then resolution, then download count. The frame-rate step needs both
- *   rates; a file the library has no rate for, or a subtitle the metadata service lists none for, skips it.
+ *   disc or download format and resolution, then download count. The frame-rate step is skipped: the library stores
+ *   no frame rate.
  * - The entry name is the language in the UI language plus "(Hearing impaired)" / "(Foreign parts only)", and a
  *   cut ("French — Director's cut"); the stored track gets that name, numbered when taken (PLAY-SUBGET-17, -18).
  * - An entry whose language and kind the copy already has is marked (PLAY-SUBGET-18).
@@ -49,8 +49,6 @@ export type SubtitleFetchCandidate = {
   release: string;
   fileName: string;
   downloadCount: number;
-  /** The frame rate the subtitle was timed for; null or absent when unknown. */
-  fps?: number | null;
   ready: boolean;
 };
 
@@ -108,8 +106,6 @@ export type BuildSubtitleEntriesInput = {
   candidates: readonly SubtitleFetchCandidate[];
   /** The library file's original name (`media_files.filename`), for the release ranking. */
   libraryFileName?: string | null;
-  /** The library file's video frame rate (`media_files.frame_rate`, or the player's own reading), for the ranking. */
-  libraryFrameRate?: number | null;
   existingTracks?: readonly SubtitleFetchExistingTrack[];
   uiLanguage: string;
   labels: SubtitleFetchLabels;
@@ -205,27 +201,12 @@ const fileNameFacts = (name: string | null | undefined): FileNameFacts => {
   return { versionTag: versionTagMatch?.[1]?.toLowerCase() ?? null, format, resolution };
 };
 
-/** Two frame rates within this many frames a second are the same (23.976 and 23.98 name one rate). */
-const FRAME_RATE_TOLERANCE = 0.05;
-
-const isKnownFrameRate = (fps: number | null | undefined): fps is number => typeof fps === "number" && Number.isFinite(fps) && fps > 0;
-
-/**
- * How well a subtitle file was made for the user's copy: version tag, then format, then frame rate (skipped unless
- * both are known), then resolution. A different frame rate drifts further from the video every minute, so it outranks
- * the resolution, which does not change the timing.
- */
-const matchScore = (library: FileNameFacts, libraryFrameRate: number | null | undefined, candidate: SubtitleFetchCandidate) => {
+/** How well a subtitle file was made for the user's copy: version tag, then format, then resolution. */
+const fileNameMatchScore = (library: FileNameFacts, candidate: SubtitleFetchCandidate) => {
   const own = [fileNameFacts(candidate.release), fileNameFacts(candidate.fileName)];
   let score = 0;
   if (library.versionTag && own.some((facts) => facts.versionTag === library.versionTag)) score += 100;
   if (library.format && own.some((facts) => facts.format === library.format)) score += 10;
-  if (
-    isKnownFrameRate(libraryFrameRate) &&
-    isKnownFrameRate(candidate.fps) &&
-    Math.abs(candidate.fps - libraryFrameRate) < FRAME_RATE_TOLERANCE
-  )
-    score += 5;
   if (library.resolution && own.some((facts) => facts.resolution === library.resolution)) score += 1;
   return score;
 };
@@ -233,12 +214,11 @@ const matchScore = (library: FileNameFacts, libraryFrameRate: number | null | un
 /** The files of one entry, best first (PLAY-SUBGET-14). */
 export const rankSubtitleCandidates = (
   candidates: readonly SubtitleFetchCandidate[],
-  libraryFileName?: string | null,
-  libraryFrameRate?: number | null
+  libraryFileName?: string | null
 ): SubtitleFetchCandidate[] => {
   const library = fileNameFacts(libraryFileName);
   return candidates
-    .map((candidate) => ({ candidate, score: matchScore(library, libraryFrameRate, candidate) }))
+    .map((candidate) => ({ candidate, score: fileNameMatchScore(library, candidate) }))
     .sort(
       (a, b) =>
         b.score - a.score ||
@@ -270,7 +250,6 @@ export const uniqueSubtitleTrackName = (name: string, takenLabels: Iterable<stri
 export const buildSubtitleEntries = ({
   candidates,
   libraryFileName,
-  libraryFrameRate,
   existingTracks = [],
   uiLanguage,
   labels,
@@ -300,7 +279,7 @@ export const buildSubtitleEntries = ({
     const kindName = group.kind === "hi" ? labels.hearingImpaired : group.kind === "foreign" ? labels.foreignPartsOnly : null;
     const withKind = kindName ? `${base} (${kindName})` : base;
     const name = group.cut ? `${withKind} — ${labels.cuts[group.cut]}` : withKind;
-    const files = rankSubtitleCandidates(group.files, libraryFileName, libraryFrameRate);
+    const files = rankSubtitleCandidates(group.files, libraryFileName);
     const matches = existing.filter((track) => track.language === language && track.kind === group.kind);
     const already = matches.some((track) => track.fetched) ? "fetched" : matches.length > 0 ? "file" : null;
     return {
@@ -333,7 +312,7 @@ type SubtitleFetchMedia = {
   type: string;
   catalogId: number | null;
   episodes: ReadonlyArray<{ id: string; seasonNumber: number; episodeNumber: number }>;
-  files: ReadonlyArray<{ filename: string; season: number | null; episode: number | null; frameRate?: number | null }>;
+  files: ReadonlyArray<{ filename: string; season: number | null; episode: number | null }>;
   subtitleTracks: ReadonlyArray<{
     episodeId: string | null;
     language: string;
@@ -346,14 +325,12 @@ type SubtitleFetchMedia = {
 export type SubtitleFetchTarget = {
   request: SubtitleFetchRequest;
   libraryFileName: string | null;
-  /** The file's video frame rate as the library stores it; null for a file added before it was recorded. */
-  libraryFrameRate: number | null;
   existingTracks: SubtitleFetchExistingTrack[];
 };
 
 /**
- * What "Get subtitles" needs for a movie (`episodeId` null) or one episode: the search, the file name and frame rate to
- * rank against, and the subtitles it already has (OCR twins are not tracks of their own). `catalogId` is the film or show
+ * What "Get subtitles" needs for a movie (`episodeId` null) or one episode: the search, the file name to rank
+ * against, and the subtitles it already has (OCR twins are not tracks of their own). `catalogId` is the film or show
  * the user picked by title when the media has none (PLAY-SUBGET-24, `subtitleFetchNeedsTitle`). Null without a catalog ID.
  */
 export const subtitleFetchTarget = (
@@ -370,7 +347,6 @@ export const subtitleFetchTarget = (
     return {
       request: { type: "movie", id: catalogId },
       libraryFileName: media.files[0]?.filename ?? null,
-      libraryFrameRate: media.files[0]?.frameRate ?? null,
       existingTracks,
     };
   }
@@ -380,7 +356,6 @@ export const subtitleFetchTarget = (
   return {
     request: { type: "tv", id: catalogId, season: episode.seasonNumber, episode: episode.episodeNumber },
     libraryFileName: file?.filename ?? null,
-    libraryFrameRate: file?.frameRate ?? null,
     existingTracks,
   };
 };

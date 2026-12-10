@@ -49,7 +49,6 @@ export type MediaDetailsQueryName =
   | "editions"
   | "fileEditions"
   | "fileSizes"
-  | "fileFrameRates"
   | "chunkLists";
 
 /**
@@ -61,7 +60,6 @@ const OPTIONAL_QUERIES: ReadonlySet<MediaDetailsQueryName> = new Set([
   "editions",
   "fileEditions",
   "fileSizes",
-  "fileFrameRates",
   "chunkLists",
 ]);
 
@@ -132,8 +130,6 @@ export const mediaDetailsQueries = (mediaId: string, options: { chunks?: boolean
     q("fileEditions", "metadata", "SELECT id, edition_id, content_sha256 FROM media_files WHERE media_id = ?;"),
     // STOR-USE-02. Separate too, so a library from before the column still reads its files and editions.
     q("fileSizes", "metadata", "SELECT id, original_size_bytes FROM media_files WHERE media_id = ?;"),
-    // PLAY-SUBGET-14. Separate too, so a library from before the column still reads its files.
-    q("fileFrameRates", "metadata", "SELECT id, frame_rate FROM media_files WHERE media_id = ?;"),
     q(
       "editions",
       "metadata",
@@ -266,8 +262,6 @@ export const assembleMediaDetails = (mediaId: string, rows: MediaDetailsRows): M
   for (const row of rows.fileEditions ?? []) editionByFile.set(String(row.id), row);
   const sizeByFile = new Map<string, unknown>();
   for (const row of rows.fileSizes ?? []) sizeByFile.set(String(row.id), row.original_size_bytes);
-  const frameRateByFile = new Map<string, unknown>();
-  for (const row of rows.fileFrameRates ?? []) frameRateByFile.set(String(row.id), row.frame_rate);
   const files: MediaFile[] = (rows.files ?? []).map((row) => {
     const edition = editionByFile.get(String(row.id));
     return {
@@ -279,7 +273,6 @@ export const assembleMediaDetails = (mediaId: string, rows: MediaDetailsRows): M
       // LIB-EDIT-01: absent on a library from before editions (the file is its unit's unnamed edition).
       ...(edition ? { editionId: strOrNull(edition.edition_id), contentSha256: strOrNull(edition.content_sha256) } : {}),
       ...(sizeByFile.has(String(row.id)) ? { originalSizeBytes: numOrNull(sizeByFile.get(String(row.id))) } : {}),
-      ...(frameRateByFile.has(String(row.id)) ? { frameRate: numOrNull(frameRateByFile.get(String(row.id))) } : {}),
     };
   });
   const skipMarkers: MediaSkipMarker[] = (rows.skipMarkers ?? []).map((row) => ({

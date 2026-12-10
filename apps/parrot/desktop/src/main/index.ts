@@ -115,7 +115,6 @@ import { checkKeptLibraryKey } from "@space/desktop-shell/library-kept-key";
 import { serveStorageUnitBase } from "@space/desktop-shell/storage-units";
 import { createPasswordResetActions } from "@space/desktop-shell/password-reset";
 import { eraseAccountLibrary } from "./libraryErase";
-import { billingFailure } from "./billingFailure";
 import { parseParrotTracklist, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_OP_STREAM_VERSION } from "@space/parrot-library-db-definition/ops";
 import {
@@ -3369,7 +3368,8 @@ const keyChange = createParrotKeyChange({
 
 /**
  * A billing call with the session token (ACCT-PAY-01). The API's error code travels back as `code`
- * (an Error thrown across IPC would lose it), worded and logged by `billingFailure`.
+ * (an Error thrown across IPC would lose it), with `excessBytes` for a `library_too_large` refusal
+ * (ACCT-PLAN-08), so the shared plan change words it as in Badger.
  */
 const billingCall = async <T>(name: string, call: (token: string) => Promise<T>): Promise<ParrotBillingResult<T>> => {
   const token = store.token();
@@ -3377,10 +3377,11 @@ const billingCall = async <T>(name: string, call: (token: string) => Promise<T>)
   try {
     return { ok: true, value: await call(token) };
   } catch (error) {
-    const failure = billingFailure(name, error);
-    if (failure.reported) fail(failure.line);
-    else log(failure.line);
-    return failure.result;
+    const message = errorText(error);
+    const code = /^[a-z][a-z0-9_]*$/.test(message) ? message : "request_failed";
+    fail(`[billing] ${name} failed: ${code}${code === message ? "" : ` (${message})`}`);
+    const excessBytes = error instanceof ApiError ? Number(error.payload.excessBytes) : Number.NaN;
+    return Number.isFinite(excessBytes) && excessBytes > 0 ? { ok: false, code, excessBytes } : { ok: false, code };
   }
 };
 

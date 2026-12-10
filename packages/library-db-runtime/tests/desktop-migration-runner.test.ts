@@ -134,7 +134,7 @@ describe("Phase 7.3 — desktop wires shared runMigrations per group", () => {
       // New entries land here when an index change / column drop / data backfill is added.
       expect(desktopCoreMigrations.map((m) => m.version)).toEqual([1, 2]);
       expect(desktopPlaybackMigrations.map((m) => m.version)).toEqual([1]);
-      expect(desktopMetadataMigrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5]);
+      expect(desktopMetadataMigrations.map((m) => m.version)).toEqual([1, 2, 3, 4]);
       expect(desktopIngestMigrations.length).toBe(0);
       expect(desktopTemplatesMigrations.length).toBe(0);
     } catch (err) {

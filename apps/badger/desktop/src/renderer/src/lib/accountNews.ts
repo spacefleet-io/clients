@@ -22,7 +22,7 @@ const subscribeShown = (onShown: () => void) =>
     if (!hidden) onShown();
   });
 
-const onError = (message: string, error: unknown, level: "info" | "warn") => log[level]({ err: error }, message);
+const onError = (message: string, error: unknown) => log.warn({ err: error }, message);
 
 /**
  * UX-NOTICE-05: the account's news joins the bell's history now, every minute and when the window comes back (also

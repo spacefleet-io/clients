@@ -93,7 +93,7 @@ export const mediaFilesAndEditionsStatements = (
       ]);
     }
     statements.push([
-      "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+      "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
       [
         file.id,
         mediaId,
@@ -105,7 +105,6 @@ export const mediaFilesAndEditionsStatements = (
         editionId,
         file.contentSha256 ?? null,
         file.originalSizeBytes ?? null,
-        file.frameRate ?? null,
       ],
     ]);
   }

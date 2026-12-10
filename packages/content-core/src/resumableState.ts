@@ -25,8 +25,6 @@ export type OutputState = {
   language?: string;
   label?: string;
   chapters?: Array<{ title: string; startSeconds: number }>;
-  /** PLAY-SUBGET-14: the probed frame rate of the source video stream (fps, 3 decimals); set on `video-source` only. */
-  frameRate?: number | null;
   encodingComplete?: boolean;
   completedParts?: Array<{
     partNumber: number;

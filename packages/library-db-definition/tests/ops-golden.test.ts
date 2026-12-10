@@ -651,9 +651,8 @@ describe("buildOpStatements — golden fixtures", () => {
                 "ed-media-1-x-x",
                 null,
                 null,
-                null,
               ],
-              "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+              "sql": "INSERT OR REPLACE INTO media_files (id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
             },
             {
               "params": [
