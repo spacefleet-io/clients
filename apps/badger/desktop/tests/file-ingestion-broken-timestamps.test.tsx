@@ -55,9 +55,8 @@ vi.mock("@space/ui", async (importOriginal) => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    // `{count}` and `{time}` stay visible, so the times the window shows can be read back.
     t: (key: string, vars?: Record<string, unknown>) =>
-      typeof vars?.count === "number" ? `${key}:${vars.count}` : typeof vars?.time === "string" ? `${key}[${vars.time}]` : key,
+      typeof vars?.count === "number" ? `${key}:${vars.count}` : key,
     i18n: { language: "en" },
   }),
 }));
@@ -72,7 +71,6 @@ vi.mock("../src/renderer/src/lib/useClientConfig", () => ({
     enableCodecSelection: false,
     transcodeOutputs: [],
     trailerSource: { provider: "youtube", validated: true, invidiousUrl: "" },
-    maxParallelExtractions: 2,
   }),
 }));
 
@@ -143,15 +141,14 @@ type TimestampCheck = {
   damaged: boolean;
   collapsedRatio: number;
   durationSeconds: number | null;
-  estimate: { videoSpeeds: number[]; audioSpeed: number | null; concurrency: number } | null;
+  estimate: { estimatedSeconds: number } | null;
 };
 const healthy: TimestampCheck = { damaged: false, collapsedRatio: 0, durationSeconds: 3000, estimate: null };
-/** A damaged 3000 s file whose re-encode runs at `videoSpeeds[c - 1]` while c run at once; null = not measured. */
-const damaged = (videoSpeeds: number[] | null): TimestampCheck => ({
+const damaged = (estimatedSeconds: number | null): TimestampCheck => ({
   damaged: true,
   collapsedRatio: 0.8,
   durationSeconds: 3000,
-  estimate: videoSpeeds === null ? null : { videoSpeeds, audioSpeed: null, concurrency: videoSpeeds.length },
+  estimate: estimatedSeconds === null ? null : { estimatedSeconds },
 });
 
 let probeMedia: Mock<(path: string) => Promise<unknown>>;
@@ -299,7 +296,7 @@ describe("FileIngestionDialog — damaged video timestamps on Add", () => {
   });
 
   it("@req INGS-SOURCE-04 a damaged file opens one window with its re-encode time instead of the import", async () => {
-    checks[LANTERN] = damaged([2]);
+    checks[LANTERN] = damaged(1500);
     await dropAndWaitForAdd([LANTERN]);
     await click(addButton(), "add");
     expect(getTitleDetailsForLibrary).not.toHaveBeenCalled();
@@ -309,33 +306,15 @@ describe("FileIngestionDialog — damaged video timestamps on Add", () => {
     console.info(`${P}:single items=${JSON.stringify(items.map((item) => item.textContent))}`);
     expect(items).toHaveLength(1);
     expect(items[0]?.textContent).toContain("Lantern Harbor (2019).mkv");
-    // 3000 s at 2x → 25 minutes, wrapped in "about".
-    expect(items[0]?.textContent).toContain("ingestion.brokenTimestamps.about[ingestion.brokenTimestamps.minutes:25]");
+    // 1500 s → 25 minutes, wrapped in "about".
+    expect(items[0]?.textContent).toContain("ingestion.brokenTimestamps.about");
     expect(byTestId("import-broken-ts-reencode")?.textContent).toBe("ingestion.brokenTimestamps.reencode");
     expect(byTestId("import-broken-ts-drop")?.textContent).toBe("ingestion.brokenTimestamps.drop");
     expect(byTestId("import-broken-ts-total")).not.toBeNull();
   });
 
-  it("@req INGS-SOURCE-04 times are those of the encodes running together, and the total is the wall time, not the sum", async () => {
-    // Alone an encode runs at 2x; two at once (the source lane cap here) run at 1x each.
-    checks[LANTERN] = damaged([2, 1]);
-    checks[ORCHARD] = damaged([2, 1]);
-    await dropAndWaitForAdd([LANTERN, ORCHARD]);
-    expect(checkVideoTimestamps).toHaveBeenCalledWith(LANTERN, { sourceLaneCap: 2 });
-    await click(addButton(), "add");
-    await waitForTimestampWindow("parallel");
-    const items = Array.from(container?.querySelectorAll('[data-testid="import-broken-ts-item"]') ?? []).map((item) => item.textContent);
-    const total = byTestId("import-broken-ts-total")?.textContent;
-    console.info(`${P}:parallel items=${JSON.stringify(items)} total=${total}`);
-    // Both run together at 1x: 3000 s = 50 min each (25 min would be the solo speed)…
-    expect(items).toHaveLength(2);
-    for (const item of items) expect(item).toContain("ingestion.brokenTimestamps.minutes:50]");
-    // …and side by side, so the import takes 50 min, not 1 h 40.
-    expect(total).toBe("ingestion.brokenTimestamps.total[ingestion.brokenTimestamps.about[ingestion.brokenTimestamps.minutes:50]]");
-  });
-
   it("@req INGS-SOURCE-04 Re-encode to fix carries the whole import on", async () => {
-    checks[LANTERN] = damaged([2]);
+    checks[LANTERN] = damaged(1500);
     await dropAndWaitForAdd([LANTERN, ORCHARD]);
     await click(addButton(), "add");
     await waitForTimestampWindow("reencode");

@@ -212,53 +212,6 @@ describe("fetchDeps", () => {
     await fetchDeps({ targetId: "linux-x64", repoRoot: tempDir(), cacheDir: tempDir(), baseUrl: mirror, fetchImpl, token: "tok", log: () => {} });
     expect(seen).toEqual([{ url: `${url}${SHA256_SUFFIX}`, auth: undefined }, { url, auth: undefined }]);
   });
-
-  // @req REL-DEPS-18[ci]
-  it("retries a 503 from GitHub's storage and fetches the bundle (run 76119)", async () => {
-    const bundle = await makeBundle();
-    const tag = releaseTag(bundle.target, packageVersion(bundle.hash));
-    const github = fakeGitHub({
-      [tag]: { [archiveFileName(bundle.target)]: bundle.body, [`${archiveFileName(bundle.target)}${SHA256_SUFFIX}`]: Buffer.from(`${bundle.sha256}  x\n`) },
-    });
-    let refused = 0;
-    const fetchImpl: FetchLike = async (input, init) => {
-      if (String(input).endsWith("/media-deps-linux-x64.tar.gz") && refused++ === 0) return new Response("unavailable", { status: 503 });
-      return github.fetchImpl(input, init);
-    };
-    const logs: string[] = [];
-    const result = await fetchDeps({ targetId: "linux-x64", repoRoot: tempDir(), cacheDir: tempDir(), fetchImpl, token: "tok", retryDelaysMs: [0, 0, 0], log: (line) => logs.push(line) });
-    expect(result.status).toBe("fetched");
-    expect(refused).toBe(2);
-    expect(github.calls).toEqual(["GET release", "GET asset", "STORAGE media-deps-linux-x64.tar.gz.sha256", "GET asset", "GET asset", "STORAGE media-deps-linux-x64.tar.gz"]);
-    expect(logs.some((line) => line.includes("download_failed:503") && line.includes("retry 1/3"))).toBe(true);
-  }, 30_000);
-
-  // @req REL-DEPS-18[ci]
-  it("retries a network failure, then gives up with the last 5xx after the retries", async () => {
-    let calls = 0;
-    const fetchImpl: FetchLike = async () => {
-      calls++;
-      if (calls === 1) throw new TypeError("fetch failed");
-      return new Response("", { status: 502 });
-    };
-    await expect(
-      fetchDeps({ targetId: "linux-x64", repoRoot: tempDir(), cacheDir: tempDir(), fetchImpl, ...plain, retryDelaysMs: [0, 0, 0] })
-    ).rejects.toThrow("download_failed:502");
-    expect(calls).toBe(4);
-  });
-
-  // @req REL-DEPS-18[ci]
-  it("never retries a 4xx", async () => {
-    let calls = 0;
-    const fetchImpl: FetchLike = async () => {
-      calls++;
-      return new Response("", { status: 403 });
-    };
-    await expect(
-      fetchDeps({ targetId: "linux-x64", repoRoot: tempDir(), cacheDir: tempDir(), fetchImpl, ...plain, retryDelaysMs: [0, 0, 0] })
-    ).rejects.toThrow("download_failed:403");
-    expect(calls).toBe(1);
-  });
 });
 
 describe("releasesToken", () => {

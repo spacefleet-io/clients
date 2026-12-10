@@ -13,7 +13,6 @@
     "./labQueueShared": "./src/labQueueShared.ts",
     "./quality": "./src/quality.ts",
     "./timestampHealth": "./src/timestampHealth.ts",
-    "./reencodeSchedule": "./src/reencodeSchedule.ts",
     "./mediaProcessor": "./src/mediaProcessor.ts",
     "./parseMediaFilename": "./src/parseMediaFilename.ts",
     "./subtitleLanguageDetection": "./src/subtitleLanguageDetection.ts",

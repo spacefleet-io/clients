@@ -13,7 +13,7 @@ import type { ApiProfile, ProfilesResponse } from "./profiles";
 import type { ProfileAvatarId } from "./profileAvatars";
 import type { ProfileFeatures } from "./appFeatures";
 import type { AccountLanguage } from "./i18n";
-import { REQUEST_TIMEOUT_ERROR, SIGN_IN_TIMEOUT_MS, isNetworkFailure } from "./signInError";
+import { REQUEST_TIMEOUT_ERROR, SIGN_IN_TIMEOUT_MS } from "./signInError";
 import { KEY_STEP_META_TIMEOUT_MS, keyStepMetaErrorClass, type KeyStepMetaRead } from "./keyStepMetaRead";
 import { FOUNDER_NOTICE_SEEN_PATH, FOUNDER_STATUS_PATH, type FounderStatusResponse } from "./founder";
 
@@ -166,11 +166,9 @@ export type LoginDevice = { deviceType?: string; deviceName?: string };
 
 /**
  * Runs one request and gives up after `timeoutMs` with `ApiError(0, { error: "timeout" })`, so a server that never
- * answers ends in "the server did not answer", not an endless spinner (sign-in: ACCT-AUTH-11, key step: UX-KEY-02,
- * launch reads on a weak link: OFFL-NET-01). `send` gets the signal that is aborted at the bound: pass it to the fetch
- * so the hung request is cancelled, not left running.
+ * answers ends in "the server did not answer", not an endless spinner (sign-in: ACCT-AUTH-11, key step: UX-KEY-02).
  */
-export const withRequestTimeout = async <T>(send: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T> => {
+const withRequestTimeout = async <T>(send: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T> => {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Race the request against the clock as well as aborting it: a fetch that ignores the abort still ends here.
@@ -936,8 +934,11 @@ export const getLibraryMetaForKeyStep = async (
   }
 };
 
-/** `GET /library/db`: where the library snapshot lives and which version it is. */
-export type LibraryDbInfo = {
+export const getLibraryDb = (
+  token: string,
+  appId: SpaceAppId = DEFAULT_SPACE_APP_ID,
+  readOpStreamVersion?: number
+): Promise<{
   exists: boolean;
   version: number;
   snapshotVersion: number;
@@ -950,96 +951,7 @@ export type LibraryDbInfo = {
   chunkSize: number | null;
   /** As `LibraryMeta.targetOpStreamVersion`. */
   targetOpStreamVersion?: number;
-};
-
-export const getLibraryDb = (
-  token: string,
-  appId: SpaceAppId = DEFAULT_SPACE_APP_ID,
-  readOpStreamVersion?: number,
-  signal?: AbortSignal
-): Promise<LibraryDbInfo> =>
-  unwrap(sdk.getLibraryDb({ ...libraryReadScope(token, appId, readOpStreamVersion), ...(signal ? { signal } : {}) }));
-
-/**
- * The bound on each launch read (OFFL-NET-01): on a weak or half-dead link a request can hang for minutes, so the app
- * gives up after this and opens its offline copy, well inside "the library within a few seconds".
- */
-export const LAUNCH_REQUEST_TIMEOUT_MS = 8_000;
-
-export type LaunchReadOptions = {
-  /** As `getLibraryMeta`'s `readOpStreamVersion` (LIB-FMT-13). */
-  readOpStreamVersion?: number;
-  /** Default {@link LAUNCH_REQUEST_TIMEOUT_MS}. */
-  timeoutMs?: number;
-};
-
-const launchRead = async <T>(name: string, send: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T> => {
-  const startedAt = Date.now();
-  try {
-    const value = await withRequestTimeout(send, timeoutMs);
-    console.log(`launch.read ${JSON.stringify({ read: name, outcome: "ok", durationMs: Date.now() - startedAt })}`);
-    return value;
-  } catch (error) {
-    console.log(
-      `launch.read ${JSON.stringify({
-        read: name,
-        outcome: "failed",
-        durationMs: Date.now() - startedAt,
-        timeoutMs,
-        reachFailure: isReachFailure(error),
-        status: error instanceof ApiError ? error.status : null,
-        error: error instanceof ApiError ? (error.payload?.error ?? null) : error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-      })}`
-    );
-    throw error;
-  }
-};
-
-/** `getLibraryMeta` for app launch (the key check, OFFL-NET-01): bounded, aborted at the bound. */
-export const getLibraryMetaForLaunch = (
-  token: string,
-  appId: SpaceAppId = DEFAULT_SPACE_APP_ID,
-  { readOpStreamVersion, timeoutMs = LAUNCH_REQUEST_TIMEOUT_MS }: LaunchReadOptions = {}
-): Promise<LibraryMeta> =>
-  launchRead("library_meta", (signal) => getLibraryMeta(token, appId, readOpStreamVersion, signal), timeoutMs);
-
-/** `getLibraryDb` for app launch (OFFL-NET-01): bounded, aborted at the bound. */
-export const getLibraryDbForLaunch = (
-  token: string,
-  appId: SpaceAppId = DEFAULT_SPACE_APP_ID,
-  { readOpStreamVersion, timeoutMs = LAUNCH_REQUEST_TIMEOUT_MS }: LaunchReadOptions = {}
-): Promise<LibraryDbInfo> =>
-  launchRead("library_db", (signal) => getLibraryDb(token, appId, readOpStreamVersion, signal), timeoutMs);
-
-/**
- * One bounded `GET /health` (OFFL-NET-01): resolves `true` when the SpaceFleet API itself answers `{ ok: true }`;
- * throws otherwise. A Wi-Fi login page or a link that passes nothing throws an error {@link isReachFailure} accepts.
- */
-export const probeApiHealth = async (timeoutMs: number): Promise<true> => {
-  const health = await withRequestTimeout((signal) => unwrap(sdk.getHealth({ ...scoped(), signal })), timeoutMs);
-  if ((health as { ok?: unknown } | undefined)?.ok !== true) throw new ApiError(200, { error: "invalid_response" });
-  return true;
-};
-
-/** Messages of failures that never reached the server, beyond `isNetworkFailure`: a stalled transfer the app gave up. */
-const STALLED_FAILURE = /timed out|LIBRARY_SYNC_STALLED/i;
-
-/**
- * Whether a failed request means "the server cannot be reached from here" (OFFL-NET-01), as opposed to an answer the
- * server gave. True: no response, a timeout or abort, a 2xx that is not the API (captive portal), 502/503/504 from a
- * proxy in front of it, the platform's fetch failure, a stalled read. False: 401/403 and every other 4xx, 500, and
- * the app's own errors. The reachability tracker counts only these, so a refused session never shows "offline".
- */
-export const isReachFailure = (err: unknown): boolean => {
-  if (err instanceof ApiError) {
-    if (err.status === 0) return true;
-    if (err.payload?.error === "invalid_response") return true;
-    return err.status === 502 || err.status === 503 || err.status === 504;
-  }
-  if (!(err instanceof Error)) return false;
-  if (err.name === "AbortError" || err.name === "TimeoutError" || err.name === "TypeError") return true;
-  return isNetworkFailure(err) || STALLED_FAILURE.test(err.message);
-};
+}> => unwrap(sdk.getLibraryDb(libraryReadScope(token, appId, readOpStreamVersion)));
 
 export const getLibraryOps = async (
   token: string,

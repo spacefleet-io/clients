@@ -3,13 +3,11 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState, Platform } from "react-native";
 import type { ShellAuthSession } from "@space/mobile-shell/services/auth";
 import type { AccountAccess } from "@space/shared/accountAccess";
-import { getApiBaseUrl, getLibraryMetaForLaunch, getMe, logout, type LibraryMeta, type User } from "@space/shared/api";
-import { onReachable, reportRequestFailed, reportRequestOk } from "@space/mobile-media-proxy/reachability";
+import { getApiBaseUrl, getLibraryMeta, getMe, logout, type User } from "@space/shared/api";
 import { decryptBase64ToBytes } from "@space/mobile-shell/libraryEnvelope";
 import {
   checkKeptLibraryKey,
   keptLibraryKeyIsStale,
-  keptLibraryKeyVerdict,
   watchKeptLibraryKey,
   type KeptLibraryKeyVerdict,
 } from "@space/mobile-shell/kept-library-key";
@@ -32,10 +30,6 @@ import { applyAccountLanguage, forgetAccountLanguage, reconcileAfterSignIn, setu
 import { publishSiblingStatus } from "@space/mobile-shell/sibling";
 
 const log = scopeLogger("session");
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** A library load running; `again` holds the session of a call that came meanwhile, run once it ends. */
-type LoadRun = { again: { token: string; key: string } | null };
 
 /** The first setup still has the sign-in's language to settle (UX-SETUP-08): it asks, not the session. */
 const languageLeftToSetup = async (): Promise<boolean> => {
@@ -112,11 +106,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
   const [access, setAccess] = useState<AccountAccess | null>(null);
   const [localChanges, setLocalChanges] = useState(0);
   useEffect(() => onLibraryChanged(() => setLocalChanges((count) => count + 1)), []);
-  // The library load (OFFL-NET-01): one at a time, whether a library (the copy or the server's) is open, and a count
-  // that sign-out and a forgotten key move on, so a load still running for the old session stops.
-  const loadRun = useRef<LoadRun | null>(null);
-  const libraryOpened = useRef(false);
-  const loadGeneration = useRef(0);
 
   // The automatic lyrics lookup (PAR-LYR-01): one pass at a time, run again when the library opens during one; the songs
   // that next pass will ask are pending from then on (PAR-LYR-06).
@@ -293,8 +282,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
    * key goes too on a Sign out, but stays after a rejected session, remembered as that account's.
    */
   const clearLocal = useCallback(async (reason: SignedOutReason) => {
-    loadGeneration.current += 1;
-    libraryOpened.current = false;
     await stopPlayback();
     stopAutoLyrics();
     stopAutoPictures();
@@ -337,8 +324,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
    */
   const forgetLibraryKey = useCallback(async (verdict: KeptLibraryKeyVerdict) => {
     log.warn("kept_key.forgotten", { verdict });
-    loadGeneration.current += 1;
-    libraryOpened.current = false;
     await stopPlayback();
     stopAutoLyrics();
     stopAutoPictures();
@@ -355,145 +340,62 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
   const checkKey = useCallback(
     (token: string, key: string) =>
       checkKeptLibraryKey(key, {
-        fetchMeta: () => getLibraryMetaForLaunch(token, "parrot"),
+        fetchMeta: () => getLibraryMeta(token, "parrot"),
         decrypt: decryptBase64ToBytes,
         log: (event, details) => log.info(event, details),
       }),
     []
   );
 
-  /**
-   * One pass of opening the library (OFFL-NET-01, PAR-OFFL-04):
-   * 1. nothing open yet: the copy on the phone opens at once, so the library shows within a moment on any connection;
-   * 2. the server's meta, read with a bound: a link that never answers fails within `LAUNCH_REQUEST_TIMEOUT_MS`, and
-   *    its outcome goes to the shared reachability (`@space/mobile-media-proxy/reachability`), which greys out what
-   *    is not kept and calls back when the server is reachable again;
-   * 3. the kept key is checked against it (UX-KEY-01; no answer keeps it);
-   * 4. the server's library opens, or the open copy catches up to it; failing that, the copy stays open, and only
-   *    with no copy at all the screen says the library could not open (it opens by itself once reachable).
-   */
-  const loadOnce = useCallback(
+  const load = useCallback(
     async (token: string, key: string) => {
-      const generation = loadGeneration.current;
-      // Signed out or the key forgotten meanwhile: this pass is over.
-      const gone = () => loadGeneration.current !== generation;
+      setLibrary((prev) => ({ ...prev, status: "loading", error: null }));
+      // Before the library opens (and anything publishes): a key the account no longer has goes. No connection keeps it.
+      const verdict = await checkKey(token, key);
+      if (keptLibraryKeyIsStale(verdict)) {
+        await forgetLibraryKey(verdict);
+        return;
+      }
       const opened = (snapshotVersion: number) => {
-        libraryOpened.current = true;
         setLibrary({ status: "ready", error: null, version: snapshotVersion });
         // An open library finishes a main profile's move left halfway and erases profiles deleted elsewhere (ACCT-PROF-02).
         profileStore.attachLibrary(profileLibraryMoves);
         void startKeeping(token)
           .then(keptLibraryLoaded)
-          .catch((error: unknown) => log.warn("kept.start_failed", { message: errorMessage(error) }));
+          .catch((error: unknown) => log.warn("kept.start_failed", { message: error instanceof Error ? error.message : String(error) }));
       };
-      const failed = async (error: unknown) => {
+      try {
+        opened((await openLibrary(token, key)).snapshotVersion);
+        // The tickets are asked for once the library opens, never by a first lookup (META-ANON-02). Only the server's
+        // library is looked up: the offline copy below has no connection to ask with.
+        startLookup();
+        startAutoLyrics();
+        startAutoPictures();
+        startAutoCovers();
+        startCopyChanges();
+        // The catalog's genre list (PAR-GENRE-01, PAR-LIB-07): tidies the genres and builds the Genres tab once in.
+        void loadPhoneGenreCatalog().catch((error: unknown) => log.warn("genres.load_failed", { message: error instanceof Error ? error.message : String(error) }));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
         const outcome = libraryOpenOutcome(error);
-        log.warn("library.open_failed", { message: errorMessage(error), outcome, copyOpen: libraryOpened.current });
+        log.warn("library.open_failed", { message, outcome });
         if (outcome === "sessionRejected") {
           // A Try again can never work with a token the server refused: back to sign-in, saying why.
           setSignInNotice("sessionRejected");
           await clearLocal("sessionRejected");
           return;
         }
-        // The copy on the phone stays open (PAR-OFFL-04): a return of the connection opens the server's library.
-        if (libraryOpened.current) return;
-        setLibrary({ status: outcome === "missing" ? "missing" : "error", error: errorMessage(error), version: 0 });
-      };
-
-      if (!libraryOpened.current) {
-        setLibrary((prev) => (prev.status === "ready" ? prev : { ...prev, status: "loading", error: null }));
-        const copy = await openLibraryCopy(token, key).catch((error: unknown) => {
-          log.warn("library.copy_open_failed", { message: errorMessage(error) });
-          return null;
-        });
-        if (gone()) return;
-        log.info("library.copy_at_start", { version: copy?.snapshotVersion ?? null });
-        if (copy) opened(copy.snapshotVersion);
-      }
-
-      let meta: LibraryMeta | null = null;
-      let metaError: unknown = null;
-      try {
-        meta = await getLibraryMetaForLaunch(token, "parrot");
-        reportRequestOk();
-      } catch (error) {
-        metaError = error;
-        reportRequestFailed(error);
-      }
-      if (gone()) return;
-      // Before the server's library opens (and anything publishes): a key the account no longer has goes. No answer
-      // keeps it.
-      const verdict = await keptLibraryKeyVerdict(key, meta, decryptBase64ToBytes);
-      log.info("kept_key.checked", { verdict, hasKeyProbe: Boolean(meta?.keyProbe), exists: meta?.exists ?? null, server: meta?.snapshotVersion ?? null });
-      if (gone()) return;
-      if (keptLibraryKeyIsStale(verdict)) {
-        await forgetLibraryKey(verdict);
-        return;
-      }
-      if (!meta) {
-        await failed(metaError);
-        return;
-      }
-
-      try {
-        if (libraryOpened.current) {
-          // The copy (or an earlier server library) is open: a newer snapshot replaces it in place, without closing
-          // the screens or what plays.
-          const version = await catchUpLibrary(meta.snapshotVersion);
-          if (gone()) return;
-          log.info("library.caught_up_on_load", { server: meta.snapshotVersion, opened: version });
-          if (version !== null) {
-            setLibrary({ status: "ready", error: null, version });
-            void keptLibraryLoaded().catch(() => undefined);
-          }
-        } else {
-          const { snapshotVersion } = await openLibrary(token, key);
-          if (gone()) return;
-          opened(snapshotVersion);
+        // No connection, but songs are kept on this phone: the library copy kept with them opens instead (PAR-OFFL-01).
+        const copy = outcome === "error" ? await openLibraryCopy(token, key).catch(() => null) : null;
+        if (copy) {
+          log.info("library.opened_offline_copy", { version: copy.snapshotVersion });
+          opened(copy.snapshotVersion);
+          return;
         }
-        reportRequestOk();
-      } catch (error) {
-        reportRequestFailed(error);
-        if (gone()) return;
-        await failed(error);
-        return;
-      }
-
-      // The tickets are asked for once the server answers, never by a first lookup (META-ANON-02). Only a reachable
-      // server is looked up: the copy alone has no connection to ask with.
-      startLookup();
-      startAutoLyrics();
-      startAutoPictures();
-      startAutoCovers();
-      startCopyChanges();
-      // The catalog's genre list (PAR-GENRE-01, PAR-LIB-07): tidies the genres and builds the Genres tab once in.
-      void loadPhoneGenreCatalog().catch((error: unknown) => log.warn("genres.load_failed", { message: errorMessage(error) }));
-    },
-    [clearLocal, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers, startCopyChanges]
-  );
-
-  /**
-   * Opens the library, one pass at a time: a call while one runs (a start, a Try again, each return of the
-   * connection) runs once more after it, with the latest session, instead of a second pass alongside.
-   */
-  const load = useCallback(
-    async (token: string, key: string) => {
-      const running = loadRun.current;
-      if (running) {
-        running.again = { token, key };
-        log.info("library.load_queued");
-        return;
-      }
-      const run: LoadRun = { again: null };
-      loadRun.current = run;
-      try {
-        await loadOnce(token, key);
-      } finally {
-        loadRun.current = null;
-        if (run.again) void load(run.again.token, run.again.key);
+        setLibrary({ status: outcome === "missing" ? "missing" : "error", error: message, version: 0 });
       }
     },
-    [loadOnce]
+    [checkKey, clearLocal, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers]
   );
 
   // The download notification follows the app's language: the engine gets its text again when it changes.
@@ -505,18 +407,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
 
   useEffect(() => {
     if (session && libraryKey) void load(session.token, libraryKey);
-  }, [session, libraryKey, load]);
-
-  // Every return of the server (OFFL-NET-01): the shared reachability calls back on each offline -> online change,
-  // debounced against a flapping link; the copy left open catches up, or the library that could not open opens. No
-  // restart and no tap, as often as the connection comes and goes.
-  useEffect(() => {
-    if (!session || !libraryKey) return;
-    const { token } = session;
-    return onReachable(() => {
-      log.info("library.reachable_again");
-      void load(token, libraryKey);
-    });
   }, [session, libraryKey, load]);
 
   // Live while open (PAR-SYNC-01, LIB-SYNC-05/09): the API tells every connected device when the library changes; a newer

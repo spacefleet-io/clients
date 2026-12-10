@@ -93,8 +93,6 @@ export const fx = {
   putOpAcceptsOpStream: null as number | null,
   /** `putLibraryDb` (PUT /library/db, the snapshot publish) calls; rejects with `putDbError` when set. */
   putDbCalls: 0,
-  /** `getLibraryMeta` (GET /library/db/meta) calls. */
-  metaReads: 0,
   putDbError: null as { status: number; payload: Record<string, unknown> } | null,
   /** The `formats` argument of every `putLibraryOp` / `putLibraryDb` call, in call order. */
   declaredFormats: { op: [] as Array<LibraryWriterFormats | undefined>, db: [] as Array<LibraryWriterFormats | undefined> },
@@ -174,7 +172,6 @@ export const resetFixture = () => {
   fx.putOpError = null;
   fx.putOpAcceptsOpStream = null;
   fx.putDbCalls = 0;
-  fx.metaReads = 0;
   fx.putDbError = null;
   fx.declaredFormats = { op: [], db: [] };
   fx.openGate.clear();
@@ -619,10 +616,7 @@ export const opsPageMock = (actual: typeof OpsPage) => ({
 
 export const sharedApiMock = (actual: typeof SharedApi) => ({
   ...actual,
-  getLibraryMeta: async () => {
-    fx.metaReads += 1;
-    return fx.meta;
-  },
+  getLibraryMeta: async () => fx.meta,
   putLibraryOp: async (
     _token: string,
     _baseVersion: number,
@@ -639,8 +633,7 @@ export const sharedApiMock = (actual: typeof SharedApi) => ({
     if (fx.putDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, fx.putDelayMs));
     const accepted = fx.putOpAcceptsOpStream !== null && (formats?.opStreamVersion ?? 0) >= fx.putOpAcceptsOpStream;
     if (fx.putOpError && !accepted) throw new actual.ApiError(fx.putOpError.status, fx.putOpError.payload, fx.putOpError.requestId);
-    // Like the server (LibraryOpUploadResult): the new head and the version of the latest full copy.
-    return { version: fx.nextPutVersion, snapshotVersion: fx.serverSnapshotVersion, stateHash: null, lastOpId: null };
+    return { version: fx.nextPutVersion, stateHash: null, lastOpId: null };
   },
   putLibraryDb: async (
     _token: string,

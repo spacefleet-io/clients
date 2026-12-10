@@ -89,8 +89,7 @@ vi.mock("@space/mobile-shell/i18n", () => ({
   MOBILE_UI_LANGUAGES: [{ code: "en", nativeName: "English", flag: "" }],
   useTranslation: () => ({ t: h.i18n!.t.bind(h.i18n), i18n: h.i18n! }),
 }));
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", async () => ({
   ApiError: (await vi.importActual<typeof SharedApi>("@space/shared/api")).ApiError,
   requestPasswordReset: vi.fn(),
   confirmPasswordReset: vi.fn(),

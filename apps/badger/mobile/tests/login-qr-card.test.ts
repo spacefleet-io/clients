@@ -66,9 +66,8 @@ vi.mock("@space/mobile-shell/i18n", () => ({
   MOBILE_UI_LANGUAGES: [{ code: "en", nativeName: "English" }],
   useTranslation: () => ({ t: (k: string) => k, i18n: { language: "en" } }),
 }));
-vi.mock("@space/shared/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/shared/api")>()), ApiError: class extends Error {}, requestPasswordReset: vi.fn(), confirmPasswordReset: vi.fn() }));
-vi.mock("@space/shared/signInError", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/signInError")>()),
+vi.mock("@space/shared/api", () => ({ ApiError: class extends Error {}, requestPasswordReset: vi.fn(), confirmPasswordReset: vi.fn() }));
+vi.mock("@space/shared/signInError", () => ({
   classifySignInError: vi.fn(),
   signInErrorDetails: vi.fn(),
   signInErrorMessageKey: vi.fn(),
