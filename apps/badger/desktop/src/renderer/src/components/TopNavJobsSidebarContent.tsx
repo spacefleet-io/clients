@@ -335,13 +335,10 @@ export default function TopNavJobsSidebarContent() {
               type="button"
               onClick={handleDismissStaleJobs}
               className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-destructive transition"
-              aria-label={t("nav.jobs.dismissStaleJobs", "Dismiss stale jobs")}
-              title={t("nav.jobs.dismissStaleJobsTooltip", {
-                count: staleOrphanGroupIds.length,
-                defaultValue: "{{count}} stale orphan groups — click to sweep",
-              })}
+              aria-label={t("nav.jobs.dismissStaleJobs")}
+              title={t("nav.jobs.dismissStaleJobsTooltip", { count: staleOrphanGroupIds.length })}
             >
-              {t("nav.jobs.dismissStaleJobs", "Dismiss stale jobs")}
+              {t("nav.jobs.dismissStaleJobs")}
             </button>
           ) : null}
           </>

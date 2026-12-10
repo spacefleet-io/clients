@@ -50,7 +50,7 @@ vi.mock("@space/mobile-shell/components", async () => {
     useSkyScroll: () => ({}),
   };
 });
-vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }), getCurrentLanguage: () => "fr" }));
+vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "fr" } }) }));
 vi.mock("../src/store/library", () => ({
   useLibraryData: () => ({ media: ctl.media }),
   // `loading: false` as the store reports it before its load starts and while a saved copy waits for the sync.

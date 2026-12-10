@@ -464,7 +464,8 @@ export const registerExternalMpv = (
       return;
     }
     if (shown.via === "timeout" || shown.via === "exited") {
-      logger.warn({ ...shown }, "[handoff] mpv's window never reported shown; hiding the app window anyway");
+      // `code` names how the wait ended in the error report (it keeps only code fields, REL-LOG-06).
+      logger.warn({ ...shown, code: shown.via }, "[handoff] mpv's window never reported shown; hiding the app window anyway");
     } else {
       logger.info({ ...shown }, "[handoff] mpv's window is shown; hiding app window");
     }
@@ -558,6 +559,15 @@ export const registerExternalMpv = (
         unsetEnv: mpvWindow.unsetEnv,
         WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY ?? null,
         XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE ?? null,
+        // The plan in fixed words for the error report's log trail, which keeps only code fields: a report of a window
+        // that never showed (BADGER-DESKTOP-17) must say which session mpv was given (REL-LOG-06). The vo list follows
+        // from it (`unset=DISPLAY` is the Wayland plan, gpu then wlshm) and is left out: the scrubber redacts it.
+        code: [
+          `session-${process.env.XDG_SESSION_TYPE?.trim().toLowerCase() || "unset"}`,
+          `wayland=${process.env.WAYLAND_DISPLAY ? "set" : "unset"}`,
+          `x11=${process.env.DISPLAY ? "set" : "unset"}`,
+          `unset=${mpvWindow.unsetEnv.join("-") || "none"}`,
+        ].join(" "),
       }, "mpv window plan");
       const extra = process.env.SF_MPV_EXTERNAL_ARGS?.trim();
       const logFileEnv = process.env.SF_MPV_EXTERNAL_LOG_FILE?.trim();
@@ -802,7 +812,13 @@ export const registerExternalMpv = (
           // error for a bad cached image). It says nothing about the stream,
           // so it must not reach the handoff's load-failure watcher.
           backdropStillShowing = false;
-          logger.info({ reason: event.reason, fileError: event.fileError, backdropFile }, "end-file: backdrop still ended (not forwarded)");
+          logger.info({
+            reason: event.reason,
+            fileError: event.fileError,
+            backdropFile,
+            code: event.reason ?? "none",
+            errorCode: event.fileError ?? undefined,
+          }, "end-file: backdrop still ended (not forwarded)");
           if (event.reason === "error" && backdropFile) {
             void fs.rm(backdropFile, { force: true }).catch(() => {});
           }

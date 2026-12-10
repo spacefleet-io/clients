@@ -96,8 +96,8 @@ describe("free-space check", () => {
     expect(d.requiredBytes).toBe(requiredBytesFor(2 * GB));
     expect(d.freeBytes).toBe(2 * GB);
     const message = translate("downloads.refused.insufficientSpace.message", {
-      required: formatBytes(d.requiredBytes),
-      free: formatBytes(d.freeBytes),
+      required: formatBytes(d.requiredBytes, "en"),
+      free: formatBytes(d.freeBytes, "en"),
     });
     expect(message).toMatch(/Not enough storage/);
     expect(message).toContain("2.2 GB");
@@ -116,18 +116,18 @@ describe("free-space check", () => {
   });
 
   it("formatBytes", () => {
-    expect(formatBytes(0)).toBe("0 MB");
-    expect(formatBytes(512)).toBe("512 B");
-    expect(formatBytes(5 * MB)).toBe("5 MB");
-    expect(formatBytes(1.5 * GB)).toBe("1.5 GB");
+    expect(formatBytes(0, "en")).toBe("0 MB");
+    expect(formatBytes(512, "en")).toBe("512 B");
+    expect(formatBytes(5 * MB, "en")).toBe("5 MB");
+    expect(formatBytes(1.5 * GB, "en")).toBe("1.5 GB");
   });
 
   // @req STOR-UNIT-01
   it("[STOR-UNIT-01-DL-01] formatBytes reads 1000-based on a phone, like its file manager, and 1024-based when pinned", () => {
     setStorageUnitBase(1000);
-    const decimal = [formatBytes(0), formatBytes(512), formatBytes(5 * MB), formatBytes(1.5 * GB)];
+    const decimal = [formatBytes(0, "en"), formatBytes(512, "en"), formatBytes(5 * MB, "en"), formatBytes(1.5 * GB, "en")];
     setStorageUnitBase(1024);
-    const binary = [formatBytes(0), formatBytes(512), formatBytes(5 * MB), formatBytes(1.5 * GB)];
+    const binary = [formatBytes(0, "en"), formatBytes(512, "en"), formatBytes(5 * MB, "en"), formatBytes(1.5 * GB, "en")];
     console.info("[STOR-UNIT-01-DL-01] sizes per base", { decimal, binary });
     expect(decimal).toEqual(["0 MB", "512 B", "5 MB", "1.6 GB"]);
     expect(binary).toEqual(["0 MB", "512 B", "5 MB", "1.5 GB"]);
@@ -137,10 +137,10 @@ describe("free-space check", () => {
   it("[STOR-UNIT-02-DL-01] formatBytes writes the French separator and octet units, and the refusal reads them", async () => {
     try {
       await changeLanguage("fr");
-      const sizes = [formatBytes(0), formatBytes(512), formatBytes(800 * MB), formatBytes(1.5 * GB), formatBytes(1.5 * 1024 * GB)];
+      const sizes = [formatBytes(0, "fr"), formatBytes(512, "fr"), formatBytes(800 * MB, "fr"), formatBytes(1.5 * GB, "fr"), formatBytes(1.5 * 1024 * GB, "fr")];
       const message = translate("downloads.refused.insufficientSpace.message", {
-        required: formatBytes(requiredBytesFor(2 * GB)),
-        free: formatBytes(2 * GB),
+        required: formatBytes(requiredBytesFor(2 * GB), "fr"),
+        free: formatBytes(2 * GB, "fr"),
       });
       console.info("[STOR-UNIT-02-DL-01] French sizes", { sizes, message });
       expect(sizes).toEqual(["0 Mo", "512 o", "800 Mo", "1,5 Go", "1,5 To"]);

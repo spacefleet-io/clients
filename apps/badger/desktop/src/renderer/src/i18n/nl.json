@@ -110,7 +110,10 @@
         "meaningFailedFilm": "Deze film heeft geen voorbeelden voor de tijdbalk tot het opnieuw draait.",
         "meaningRetryWait": "Badger probeert deze video om {{time}} vanzelf opnieuw."
       },
-      "clearFinished": "Afgeronde taken wissen"
+      "clearFinished": "Afgeronde taken wissen",
+      "dismissStaleJobs": "Vastgelopen taken wissen",
+      "dismissStaleJobsTooltip_one": "{{count}} takengroep is vastgelopen zonder dat er nog iets draait. Klik om die te wissen.",
+      "dismissStaleJobsTooltip_other": "{{count}} takengroepen zijn vastgelopen zonder dat er nog iets draait. Klik om ze te wissen."
     },
     "account": "Account"
   },
@@ -2054,6 +2057,22 @@
     }
   },
   "ingestion": {
+    "brokenTimestamps": {
+      "title_one": "Een video heeft beschadigde tijdstempels",
+      "title_other": "{{count}} video's hebben beschadigde tijdstempels",
+      "body_one": "De beelden hebben een verkeerde timing, waardoor de video op elke speler hapert. Badger kan hem opnieuw coderen om dit op te lossen, wat even duurt op deze computer, of hem buiten deze import laten.",
+      "body_other": "De beelden hebben een verkeerde timing, waardoor deze video's op elke speler haperen. Badger kan ze opnieuw coderen om dit op te lossen, wat even duurt op deze computer, of ze buiten deze import laten.",
+      "lessThanMinute": "minder dan een minuut",
+      "minutes_one": "{{count}} minuut",
+      "minutes_other": "{{count}} minuten",
+      "hoursMinutes": "{{hours}} u {{minutes}} min",
+      "about": "ongeveer {{time}}",
+      "timeUnknown": "duur onbekend",
+      "total": "Totaal: {{time}}",
+      "note": "Je andere video's worden gewoon geïmporteerd.",
+      "drop": "Niet importeren",
+      "reencode": "Opnieuw coderen om te herstellen"
+    },
     "quota": {
       "titleDoesNotFit": "Niet genoeg ruimte voor deze import",
       "titleHighUsage": "Deze import vult je ruimte bijna helemaal",

@@ -106,7 +106,13 @@ import {
   type LibrarySqlStatement,
   type OpStatementsByGroup,
 } from "@space/library-db-definition/ops";
-import { isProgressClassOp, SNAPSHOT_TAIL_BYTES_THRESHOLD } from "@space/library-db-definition/opClass";
+import {
+  isProgressClassOp,
+  SNAPSHOT_TAIL_BYTES_THRESHOLD,
+  SNAPSHOT_TAIL_OPS_CAP,
+  snapshotTailOps,
+  snapshotTailOpsCapReached,
+} from "@space/library-db-definition/opClass";
 import { readMediaDetails } from "@space/library-db-definition/mediaDetails";
 import { mediaFilesAndEditionsStatements } from "@space/library-db-definition/editionDdl";
 import type { SearchEpisode } from "./phoneSearch";
@@ -547,8 +553,19 @@ const mapGenres = (rows: Array<{ media_id: string; genre_id: number }>) => {
   return map;
 };
 
-/** The library meta a caller already holds (stream event); absent = fetch it fresh. */
-type LibraryMetaHint = { exists: boolean; version: number };
+/**
+ * The library meta a caller already holds (stream event); absent = fetch it fresh. `snapshotVersion` (and
+ * `snapshotHistory` when the caller has it) let an in-sync device check the LIB-SYNC-28 cap on the meta it already
+ * read; a hint without them skips that check (no extra meta GET).
+ */
+type LibraryMetaHint = {
+  exists: boolean;
+  version: number;
+  snapshotVersion?: number;
+  snapshotHistory?: Array<{ createdAt: string }>;
+};
+/** Why a LIB-SYNC-28 check ran: after this device's own flush, or on a sync's meta read. */
+type TailCapTrigger = "flush" | "sync";
 /**
  * LIB-SYNC-27: `stage(name)` names the sync step about to run (logged, re-arms the stall timer). `progress()` says the
  * open step moved (one change sent, one chunk landed) and re-arms the timer. `hold()` stops the timer for local work
@@ -600,6 +617,13 @@ export class LibraryDb {
    * rebuilt the whole snapshot again (0.1.17 on op9: two 52 s builds, the first PUT a 409). It now joins the first.
    */
   private compactionInFlight: Promise<void> | null = null;
+  /**
+   * LIB-SYNC-28: the server's latest full copy version as last seen (meta reads, op pages, op uploads, own publishes),
+   * null until one is seen. With `remoteVersion` it gives the change list since that copy without asking the server.
+   */
+  private serverSnapshotVersion: number | null = null;
+  /** When a LIB-SYNC-28 copy last failed: the next try waits SNAPSHOT_MIN_INTERVAL_MS, not every flush or SSE event. */
+  private tailCapFailedAtMs: number | null = null;
   /**
    * Single-flight remote sync. The foreground scheduler, the library stream, push and the store's
    * preflight all call syncFromRemoteIfNewer; two overlapping runs read the same remoteVersion and
@@ -1507,12 +1531,17 @@ export class LibraryDb {
     await this.queueOp(op, PROGRESS_FLUSH_DELAY_MS);
   }
 
-  private async queueMediaUpsert(mediaId: string) {
+  /**
+   * `playbackFiles` (LIB-SYNC-24): the file keys (`playbackFileKey`) whose playback this save may have changed. Left
+   * out, every file's playback is compared and sent; `[]` for a save that only touches the title row (metadata,
+   * artwork), so a phone that just restarted (nothing memoed yet) does not resend every file of the title.
+   */
+  private async queueMediaUpsert(mediaId: string, playbackFiles?: readonly string[]) {
     // The upsert op carries the library's own row (main profile progress), never a profile's overlay.
     const details = await this.getMediaDetails(mediaId, { ownStorage: true });
     if (!details) return;
     if (this.writtenOpStreamVersion() === 4) {
-      await this.queueMediaUpsertV4(details);
+      await this.queueMediaUpsertV4(details, playbackFiles);
       return;
     }
     const { updatedAt: _updatedAt, ...comparable } = details;
@@ -1535,13 +1564,24 @@ export class LibraryDb {
    * A title's change as op stream 4 (LIB-FMT-11), as the runtime sends it: its details as a `media.upsert` without
    * playback, one `media.file.playback.set` per file (and the no-file group) carrying the stored packed lists, and a
    * `media.file.playback.delete` per file announced before whose playback is gone. Each set also stamps this device's
-   * playback clock for the file, so an older remote set never replaces what it just wrote (LIB-SYNC-08).
+   * playback clock for the file, so an older remote set never replaces what it just wrote (LIB-SYNC-08). With
+   * `playbackFiles`, only those files' sets are compared and only those files can be announced gone.
    */
-  private async queueMediaUpsertV4(details: MediaDetails) {
+  private async queueMediaUpsertV4(details: MediaDetails, playbackFiles?: readonly string[]) {
     const mediaId = details.id;
     const createdAt = nowIso();
     const translated = translateV3MediaUpsert({ id: mediaId, type: "media.upsert", createdAt, payload: { details } });
-    const ownerIds = translated.playbackSets.flatMap((set) => [
+    const scope = playbackFiles ? new Set(playbackFiles) : null;
+    const playbackSets = scope
+      ? translated.playbackSets.filter((set) => scope.has(playbackFileKey(set.payload.fileId)))
+      : translated.playbackSets;
+    if (scope) {
+      console.debug(
+        "library.ops.upsert.scoped",
+        JSON.stringify({ mediaId, files: translated.playbackSets.length, compared: playbackSets.length })
+      );
+    }
+    const ownerIds = playbackSets.flatMap((set) => [
       ...set.payload.formats.map((format) => format.id),
       ...set.payload.audioTracks.map((track) => track.id),
     ]);
@@ -1557,11 +1597,13 @@ export class LibraryDb {
       );
       for (const row of rows) stored.set(String(row.owner_id), packedListFromRow(row));
     }
-    const announced = await queryAll<{ file_id: string }>(
-      playbackDb,
-      "SELECT file_id FROM media_file_playback WHERE media_id = ?;",
-      [mediaId]
-    );
+    // A scoped save announces gone only its own files: a removed subtitle may have been a file's last playback.
+    const announced =
+      scope?.size === 0
+        ? []
+        : (
+            await queryAll<{ file_id: string }>(playbackDb, "SELECT file_id FROM media_file_playback WHERE media_id = ?;", [mediaId])
+          ).filter(({ file_id }) => !scope || scope.has(String(file_id)));
     const core = translated.upsert.payload.details;
     const { updatedAt: _coreUpdatedAt, ...comparableCore } = core;
     const lastCoreClock = this.unchangedSinceQueued(mediaId, comparableCore, core.updatedAt);
@@ -1573,7 +1615,7 @@ export class LibraryDb {
     }
     const clocks = new SqlBatcher();
     const currentKeys = new Set<string>();
-    for (const set of translated.playbackSets) {
+    for (const set of playbackSets) {
       const fileKey = playbackFileKey(set.payload.fileId);
       currentKeys.add(fileKey);
       const payload = {
@@ -2562,6 +2604,7 @@ export class LibraryDb {
           const baseVersion = this.remoteVersion;
           const result = await putLibraryOp(this.token, baseVersion, op.id, encrypted, undefined, undefined, this.writerFormats());
           this.remoteVersion = result.version;
+          this.noteServerSnapshotVersion(result.snapshotVersion);
           // Our own op is already applied locally; it only extends the durable
           // cursor when every remote op before it is on disk too.
           if (this.durableVersion >= baseVersion) {
@@ -2676,8 +2719,13 @@ export class LibraryDb {
   }
 
   private async resetSnapshotOps(snapshotVersion: number) {
+    this.noteServerSnapshotVersion(snapshotVersion);
     this.snapshotOps = { snapshotVersion, count: 0, bytes: 0, bytesThreshold: SNAPSHOT_TAIL_BYTES_THRESHOLD };
     await saveSnapshotOpCount(this.snapshotOps).catch(() => undefined);
+  }
+
+  private noteServerSnapshotVersion(snapshotVersion: unknown) {
+    if (typeof snapshotVersion === "number" && Number.isFinite(snapshotVersion)) this.serverSnapshotVersion = snapshotVersion;
   }
 
   private maybeCompactAfterOps(): Promise<void> {
@@ -2691,11 +2739,25 @@ export class LibraryDb {
     // Below the thresholds nothing is asked of the server at all (no meta round-trip per flush).
     const counted = await this.loadSnapshotOps();
     const byCount = counted.count >= OPS_SNAPSHOT_THRESHOLD;
-    if (!byCount && counted.bytes < counted.bytesThreshold) return;
+    const byBytes = counted.bytes >= counted.bytesThreshold;
+    // LIB-SYNC-28: the change list since the server's copy, progress included, as far as this phone already knows it.
+    const byTailCap =
+      this.serverSnapshotVersion !== null &&
+      snapshotTailOpsCapReached({ version: this.remoteVersion, snapshotVersion: this.serverSnapshotVersion });
+    if (!byCount && !byBytes && !byTailCap) return;
     const meta = await readLibraryMeta(this.token).catch(() => null);
     if (!meta?.exists) return;
+    this.noteServerSnapshotVersion(meta.snapshotVersion);
     // The snapshot PUT declares the op stream of the rows it carries: a switched account converts first (LIB-FMT-13).
     await this.adoptTargetOpStreamVersion(meta);
+    if (snapshotTailOpsCapReached(meta)) {
+      // The cap bounds the server's change list whatever this phone counted, so neither an untagged or outdated count
+      // nor LIB-SYNC-12's "larger than the tail" stops it.
+      await this.publishTailCapCopy(meta, "flush");
+      return;
+    }
+    if (byTailCap) this.logTailCap("flush", "skip", "below_cap", meta);
+    if (!byCount && !byBytes) return;
     if (counted.snapshotVersion === -1) {
       // No record of which snapshot the count started from (first run on this build, cache cleared):
       // adopt the server's current one and keep counting; never upload on an untagged count.
@@ -2715,6 +2777,84 @@ export class LibraryDb {
     await this.uploadSnapshot(meta.version, byCount ? undefined : counted.bytes).catch((error) => {
       console.warn("library.snapshot.compaction.failed", JSON.stringify({ error: errorMessage(error) }));
     });
+  }
+
+  /**
+   * LIB-SYNC-28 on a sync's meta read: an idle phone that is in sync publishes the copy too, so the change list stays
+   * bounded when the writer is another device. Runs beside the sync (never inside its stall timer, LIB-SYNC-27) and
+   * joins any compaction already running. Uses the meta the sync read: no extra meta GET (LIB-STORE-05).
+   */
+  private maybeCompactForTailCap(meta: LibraryMetaHint) {
+    if (typeof meta.snapshotVersion !== "number") return;
+    const server = { version: meta.version, snapshotVersion: meta.snapshotVersion };
+    this.noteServerSnapshotVersion(server.snapshotVersion);
+    if (!snapshotTailOpsCapReached(server)) return;
+    if (this.compactionInFlight) {
+      this.logTailCap("sync", "skip", "in_flight", server);
+      return;
+    }
+    this.compactionInFlight = this.publishTailCapCopy({ ...meta, snapshotVersion: server.snapshotVersion }, "sync").finally(() => {
+      this.compactionInFlight = null;
+    });
+  }
+
+  /**
+   * LIB-SYNC-28: publish a full copy because the server's change list reached SNAPSHOT_TAIL_OPS_CAP. Only on a meta
+   * whose version is this phone's (LIB-SYNC-20) and that every remote op up to is on disk (a copy that misses one is
+   * stale, LIB-SYNC-14); never twice within SNAPSHOT_MIN_INTERVAL_MS when the history says when the last one was, and a
+   * failed one waits that long before the next try.
+   */
+  private async publishTailCapCopy(meta: LibraryMetaHint & { snapshotVersion: number }, trigger: TailCapTrigger) {
+    if (meta.version !== this.remoteVersion) {
+      this.logTailCap(trigger, "skip", trigger === "sync" ? "not_in_sync" : "stale_meta", meta);
+      return;
+    }
+    if (this.durableVersion < meta.version) {
+      this.logTailCap(trigger, "skip", "not_durable", meta);
+      return;
+    }
+    const latestSnapshotMs = getLatestSnapshotMs(meta.snapshotHistory);
+    if (latestSnapshotMs && Date.now() - latestSnapshotMs < SNAPSHOT_MIN_INTERVAL_MS) {
+      this.logTailCap(trigger, "skip", "min_interval", meta);
+      return;
+    }
+    if (this.tailCapFailedAtMs !== null && Date.now() - this.tailCapFailedAtMs < SNAPSHOT_MIN_INTERVAL_MS) {
+      this.logTailCap(trigger, "skip", "retry_wait", meta);
+      return;
+    }
+    this.logTailCap(trigger, "publish", null, meta);
+    const startedAt = Date.now();
+    const published = await this.uploadSnapshot(meta.version).catch((error) => {
+      console.warn("library.snapshot.compaction.failed", JSON.stringify({ trigger, reason: "tail_cap", error: errorMessage(error) }));
+      return false;
+    });
+    this.tailCapFailedAtMs = published ? null : Date.now();
+    console.warn(
+      "library.snapshot.tail_cap.done",
+      JSON.stringify({ trigger, published, ms: Date.now() - startedAt, snapshotVersion: this.serverSnapshotVersion, remoteVersion: this.remoteVersion })
+    );
+  }
+
+  private logTailCap(
+    trigger: TailCapTrigger,
+    decision: "publish" | "skip",
+    reason: string | null,
+    meta: { version: number; snapshotVersion: number }
+  ) {
+    console.warn(
+      "library.snapshot.tail_cap",
+      JSON.stringify({
+        trigger,
+        decision,
+        reason,
+        tailOps: snapshotTailOps(meta),
+        cap: SNAPSHOT_TAIL_OPS_CAP,
+        version: meta.version,
+        snapshotVersion: meta.snapshotVersion,
+        remoteVersion: this.remoteVersion,
+        durableVersion: this.durableVersion,
+      })
+    );
   }
 
   /**
@@ -2805,11 +2945,12 @@ export class LibraryDb {
 
   /**
    * `maxBytes` is set when the snapshot is due by tail bytes alone (LIB-SYNC-12): a snapshot larger than the tail it
-   * replaces is not published, and the byte threshold rises to its size instead.
+   * replaces is not published, and the byte threshold rises to its size instead. Resolves true once the snapshot is
+   * published, false when it was dropped (larger than the tail, quota, stale).
    */
-  private async uploadSnapshot(expectedVersion: number, maxBytes?: number) {
+  private async uploadSnapshot(expectedVersion: number, maxBytes?: number): Promise<boolean> {
     await ensureLibraryDir();
-    await withSnapshotLock(async () => {
+    return withSnapshotLock(async () => {
       // Read before the build: ops applied while it runs only add to what the snapshot holds.
       const coveredVersion = this.durableVersion;
       const snapshotDb = await this.buildSnapshotDb();
@@ -2825,7 +2966,7 @@ export class LibraryDb {
         await snapshotDb.close();
         await removeSnapshotDbFile();
         await RNFS.unlink(snapshotPath).catch(() => undefined);
-        return;
+        return false;
       }
       const chunkRefs = chunkIndex.chunks.map((entry) => entry.hash);
       const snapshotId = createSnapshotId();
@@ -2856,7 +2997,7 @@ export class LibraryDb {
           debugLog("library.snapshot.upload.quota_exceeded");
           this.pendingSync = null;
           await clearPending();
-          return;
+          return false;
         }
         throw uploadErr;
       }
@@ -2876,7 +3017,7 @@ export class LibraryDb {
         await clearPending();
         await snapshotDb.close();
         await removeSnapshotDbFile();
-        return;
+        return false;
       }
       this.remoteVersion = result.version;
       this.durableVersion = Math.max(this.durableVersion, result.version);
@@ -2897,6 +3038,7 @@ export class LibraryDb {
       await snapshotDb.close();
       await removeSnapshotDbFile();
       await this.runLibraryGc();
+      return true;
     });
   }
 
@@ -2967,7 +3109,8 @@ export class LibraryDb {
         ]
       );
     }
-    await this.queueMediaUpsert(payload.mediaId);
+    // The title row only: no file's playback changed (LIB-SYNC-24).
+    await this.queueMediaUpsert(payload.mediaId, []);
   }
 
   async setProgress(mediaId: string, progressPct: number) {
@@ -3129,7 +3272,8 @@ export class LibraryDb {
       [id, track.mediaId, track.episodeId, track.language, track.label, track.objectKey, track.format, track.source, nowIso()]
     );
     console.info("library.subtitle.added", JSON.stringify({ mediaId: track.mediaId, episodeId: track.episodeId, id, language: track.language, source: track.source }));
-    await this.queueMediaUpsert(track.mediaId);
+    // A phone's subtitle names no file: only the no-file group's playback changed (LIB-SYNC-24).
+    await this.queueMediaUpsert(track.mediaId, [playbackFileKey(null)]);
     return id;
   }
 
@@ -3141,7 +3285,11 @@ export class LibraryDb {
   async removeSubtitleTrack(trackId: string): Promise<void> {
     if (this.closed) throw new Error("library_closed");
     const db = await this.getPlaybackDb();
-    const rows = await queryAll<{ media_id: string }>(db, "SELECT media_id FROM media_subtitles WHERE id = ?;", [trackId]);
+    const rows = await queryAll<{ media_id: string; file_id: string | null }>(
+      db,
+      "SELECT media_id, file_id FROM media_subtitles WHERE id = ?;",
+      [trackId]
+    );
     const mediaId = rows[0]?.media_id;
     if (!mediaId) {
       console.warn("library.subtitle.remove_missing", JSON.stringify({ id: trackId }));
@@ -3149,7 +3297,8 @@ export class LibraryDb {
     }
     await db.executeSql("DELETE FROM media_subtitles WHERE id = ?;", [trackId]);
     console.info("library.subtitle.removed", JSON.stringify({ mediaId, id: trackId }));
-    await this.queueMediaUpsert(mediaId);
+    // Only the playback of the file the subtitle belonged to changed (LIB-SYNC-24).
+    await this.queueMediaUpsert(mediaId, [playbackFileKey(rows[0]?.file_id ?? null)]);
   }
 
   /** Whether a subtitle track still names this stored file: "Try another version" deletes the old one when none does. */
@@ -3221,7 +3370,8 @@ export class LibraryDb {
     console.info("library.artwork.applied", JSON.stringify({ mediaId, applied, skipped: unapplied.length }));
     if (applied === 0) return outcome;
     await this.coreDb.executeSql("UPDATE media_items SET updated_at = ? WHERE id = ?;", [nowIso(), mediaId]);
-    await this.queueMediaUpsert(mediaId);
+    // Artwork lives on the title, its seasons, episodes and people: no file's playback changed (LIB-SYNC-24).
+    await this.queueMediaUpsert(mediaId, []);
     return outcome;
   }
 
@@ -3913,7 +4063,10 @@ export class LibraryDb {
     }
     if (!meta.exists) return unchanged;
     await this.adoptTargetOpStreamVersion(meta);
-    if (meta.version <= this.remoteVersion) return unchanged;
+    if (meta.version <= this.remoteVersion) {
+      this.maybeCompactForTailCap(meta);
+      return unchanged;
+    }
     this.emitSyncProgress({ kind: "start", fromVersion: this.remoteVersion, toVersion: meta.version });
     debugLog("library.ops.meta", {
       metaVersion: meta.version,
@@ -3941,6 +4094,7 @@ export class LibraryDb {
       }
       assertOpStreamSupported(page);
       await this.adoptTargetOpStreamVersion(page);
+      this.noteServerSnapshotVersion(page.snapshotVersion);
       const listMs = Date.now() - pageStartedAt;
       debugLog("library.ops.list", {
         version: page.version,

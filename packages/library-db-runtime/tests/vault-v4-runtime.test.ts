@@ -8,6 +8,7 @@
  *   unswitched one, so this pins each step on the real LibraryDb.
  *
  * @req LIB-FMT-11[badger-desktop,runtime] LIB-FMT-12[badger-desktop,runtime] LIB-FMT-13[badger-desktop,runtime]
+ * @req LIB-SYNC-24[badger-desktop,runtime]
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -552,6 +553,58 @@ describe("vault v4 runtime (LIB-FMT-11/12/13)", () => {
     expect(after.files.map((file) => file.id)).toEqual([episodeTwoFile]);
     expect(reader.listMediaFormats(showId)).toEqual([]);
     for (const db of [writer, reader]) db.close();
+  }, 90_000);
+
+  // @bugfix @regression-proof LIB-SYNC-24: Badger resent every file's playback after each restart (Pixel logcat,
+  // 2026-12-10): the "sent last" memo is empty after a restart, so a title-only save compared every file afresh.
+  it("after a restart, a title-only save sends no file's playback and a subtitle sends only its file's", async () => {
+    const { db: seeded, movieId, showId } = await seedV3Library();
+    fake.target = 4;
+    await syncOnce(seeded);
+    expect(seeded.isPackedPlaybackLayout()).toBe(true);
+    await seeded.updateMediaMetadata({ mediaId: showId, media: { title: "Vault V4 Show", posterPath: "/catalog-poster.jpg" } });
+    await waitFor("poster path flushed", () => drained(seeded));
+    seeded.close();
+
+    log("phase:restart (nothing memoed)");
+    const db = await LibraryDb.open(TOKEN, KEY);
+    db.setSyncEnabled(true);
+    await syncOnce(db);
+    const playbackSets = async (from: number) =>
+      (await decodedOps(from)).flatMap((entry) => (entry.op.type === "media.file.playback.set" ? [entry.op.payload] : []));
+
+    log("phase:metadata refresh and artwork copy on the show");
+    const opsBefore = fake.ops.length;
+    await db.updateMediaMetadata({ mediaId: showId, media: { title: "Vault V4 Show (renamed)", posterPath: "/catalog-poster.jpg" } });
+    const applied = await db.applyArtworkCopies(showId, [
+      { target: "mediaPoster", id: showId, path: "/catalog-poster.jpg", value: `${PLACEMENT}/poster-copy` },
+    ]);
+    expect(applied.applied).toBe(1);
+    await waitFor("title-only ops flushed", () => drained(db));
+    const titleOnly = await decodedOps(opsBefore);
+    log("state:title-only", titleOnly.map((entry) => entry.op.type));
+    expect(titleOnly.length).toBeGreaterThan(0);
+    expect(titleOnly.every((entry) => entry.op.type === "media.upsert")).toBe(true);
+
+    log("phase:subtitle added to the movie and removed");
+    const opsBeforeSubtitle = fake.ops.length;
+    await db.addSubtitleTrack(movieId, null, "fr", "Français", `${PLACEMENT}/sub-fr`, "vtt");
+    await waitFor("subtitle add flushed", () => drained(db));
+    const added = await playbackSets(opsBeforeSubtitle);
+    log("state:subtitle-added", added.map((set) => set.fileId));
+    expect(added.map((set) => set.fileId)).toEqual([null]);
+    expect(added[0]!.subtitles.map((subtitle) => subtitle.language)).toEqual(["fr"]);
+    const trackId = added[0]!.subtitles[0]!.id;
+    const opsBeforeRemove = fake.ops.length;
+    await db.removeSubtitleTrack(trackId);
+    await waitFor("subtitle remove flushed", () => drained(db));
+    const removed = await playbackSets(opsBeforeRemove);
+    log("state:subtitle-removed", removed.map((set) => set.fileId));
+    expect(removed.map((set) => set.fileId)).toEqual([null]);
+    expect(removed[0]!.subtitles).toEqual([]);
+    // The movie file's playback is never dropped on the way: no delete went up.
+    expect((await decodedOps(opsBeforeSubtitle)).some((entry) => entry.op.type === "media.file.playback.delete")).toBe(false);
+    db.close();
   }, 90_000);
 
   it("a version-3 device that receives a v4 op converts before applying it", async () => {

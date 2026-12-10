@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useMemo, useState } from "react";
 import { useMobileSheetClose } from "@space/mobile-shell/bottom-sheet";
-import { getCurrentLanguage } from "@space/mobile-shell/i18n";
+import { useTranslation } from "@space/mobile-shell/i18n";
 import type { MediaDetails } from "@space/shared/libraryTypes";
 import { useLibraryActions } from "../store/library";
 import { metadataClient } from "../lib/metadata/runtime";
@@ -26,6 +26,8 @@ const SheetPanel = ({ input, offline }: Pick<SubtitleFetchPanelProps, "input" | 
 export const SubtitleFetchSheet = memo(({ request, onClosed }: { request: SubtitleFetchRequest | null; onClosed: () => void }) => {
   const sheet = usePickerSheet();
   const online = useNetworkOnline();
+  const { i18n } = useTranslation();
+  const language = i18n.language;
   const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, setTrackPrefs } = useLibraryActions();
   const [media, setMedia] = useState<MediaDetails | null>(null);
 
@@ -52,12 +54,12 @@ export const SubtitleFetchSheet = memo(({ request, onClosed }: { request: Subtit
         ? subtitleFetchPhoneInput({
             media,
             episodeId: request.episodeId,
-            uiLanguage: getCurrentLanguage(),
+            uiLanguage: language,
             client: metadataClient,
             actions: { uploadSubtitleContent, addSubtitleTrack, setTrackPrefs },
           })
         : null,
-    [addSubtitleTrack, media, request, setTrackPrefs, uploadSubtitleContent],
+    [addSubtitleTrack, language, media, request, setTrackPrefs, uploadSubtitleContent],
   );
 
   // Closed by the backdrop, the handle, Android Back or the flow itself, once slid out: the flow unmounts and a running

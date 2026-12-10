@@ -348,7 +348,7 @@ describe("TopNavJobsSidebarContent — bugfix coverage", () => {
     mockGroups = [makeGroup("media-1", [makeJob("job-active", "transcoding")], "transcoding")];
     mockStaleOrphanGroupIds = [];
     await render(<View />);
-    const dismissBtn = container!.querySelector('button[aria-label="Dismiss stale jobs"]');
+    const dismissBtn = container!.querySelector('button[aria-label="nav.jobs.dismissStaleJobs"]');
     console.info(`[top-nav-jobs-sidebar:stale-hidden] "Dismiss stale jobs" present=${dismissBtn !== null} (expect absent)`);
     if (dismissBtn !== null) dumpTopNavJobsSidebarSnapshot("stale-hidden-unexpected-button");
     expect(dismissBtn).toBeNull();
@@ -359,7 +359,7 @@ describe("TopNavJobsSidebarContent — bugfix coverage", () => {
     mockGroups = [makeGroup("media-1", [makeJob("job-active", "transcoding")], "transcoding")];
     mockStaleOrphanGroupIds = ["orphan-1", "orphan-2", "orphan-3"];
     await render(<View />);
-    const dismissBtn = container!.querySelector('button[aria-label="Dismiss stale jobs"]');
+    const dismissBtn = container!.querySelector('button[aria-label="nav.jobs.dismissStaleJobs"]');
     console.info(`[top-nav-jobs-sidebar:stale-sweep] "Dismiss stale jobs" present=${dismissBtn !== null} (expect present)`);
     if (dismissBtn === null) dumpTopNavJobsSidebarSnapshot("stale-sweep-missing-button");
     expect(dismissBtn).not.toBeNull();
