@@ -1,7 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, getMe, isSessionRejected, login as apiLogin, logout as apiLogout, type LoginDevice, User } from "@space/shared/api";
-import { isNetworkFailure } from "@space/shared/signInError";
 import { keepsKeyOnSignIn, keyAfterSignedOut, type SignedOutReason } from "@space/shared/keptLibraryKey";
 import { LibraryDb } from "../lib/libraryDb";
 import { scopeLogger } from "@space/mobile-shell/logger";
@@ -101,9 +100,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setUserState(res.user);
         await persistUser(res.user);
       } catch (err) {
-        // Never reached the server (the device's network, e.g. back from sleep before it reconnects): info, not a
-        // reported error (REL-LOG-06); the session is kept below either way.
-        log[isNetworkFailure(err) ? "info" : "error"]("load.failed", { error: err instanceof Error ? err.message : String(err) });
+        log.error("load.failed", { error: err instanceof Error ? err.message : String(err) });
         if (sessionTokenRef.current !== storedToken) return;
         if (isSessionRejected(err)) {
           sessionTokenRef.current = null;
