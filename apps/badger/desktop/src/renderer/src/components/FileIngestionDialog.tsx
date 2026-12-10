@@ -57,6 +57,7 @@ import { sidecarSubtitleFileId } from "@space/shared/libraryTypes";
 import { fileUriPath } from "@space/desktop-shell/window-drop";
 import { getSnapshot as getRuntimeJobsSnapshot } from "@/lib/runtimeJobsStore";
 import type { QuotaDialogItem } from "@/components/FileIngestionQuotaDialog";
+import type { BrokenTimestampsItem } from "@/components/FileIngestionBrokenTimestampsDialog";
 
 const subtitleDetectLog = rendererLogger.child({ scope: "subtitle-detect" });
 const subtitleSampleLog = rendererLogger.child({ scope: "subtitle-sample-ui" });
@@ -100,6 +101,7 @@ import {
   detectSubtitleLanguage,
   detectSubtitleLanguageFromSamples,
 } from "@space/ingest-core/subtitleLanguageDetection";
+import { scheduleReencodes } from "@space/ingest-core/reencodeSchedule";
 import type { LabQueueFileInput } from "../../../shared/labQueueShared";
 import { translateActionsToV2Sources, type V2SubmitSource } from "@/components/fileIngestionV2Translate";
 import {
@@ -134,6 +136,16 @@ type Candidate = {
     subtitleTracks: Array<{ index: number; language: string; label: string; codec: string | null }>;
   } | null;
   probeError?: string;
+  /** INGS-SOURCE-04: whether the video's timestamps are damaged (checked after the probe). */
+  timestamps?:
+    | { status: "checking" }
+    | { status: "ok" }
+    | {
+        status: "damaged";
+        durationSeconds: number | null;
+        /** Re-encode speeds measured on this computer (`estimateSourceReencode`); null when the measure failed. */
+        estimate: { videoSpeeds: number[]; audioSpeed: number | null; concurrency: number } | null;
+      };
   status: "pending" | "scanning" | "searching" | "ready" | "error";
   error?: string;
   /** Translated hint under `error` when the automatic search failed (it differs from the no-match hint). */
@@ -207,6 +219,7 @@ const FileIngestionResolveVideoDialog = lazy(() => import("@/components/FileInge
 const FileIngestionDummyDialog = lazy(() => import("@/components/FileIngestionDummyDialog"));
 const FileIngestionTrailerDialogs = lazy(() => import("@/components/FileIngestionTrailerDialogs"));
 const FileIngestionQuotaDialog = lazy(() => import("@/components/FileIngestionQuotaDialog"));
+const FileIngestionBrokenTimestampsDialog = lazy(() => import("@/components/FileIngestionBrokenTimestampsDialog"));
 
 export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, open, onOpenChange }: FileIngestionDialogProps) {
   const { t, i18n } = useTranslation();
@@ -289,6 +302,13 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   const [storageSummary, setStorageSummary] = useState<AccountStorageSummary | null>(null);
   // The upsell window raised by Add; null when no gate is open.
   const [quotaGate, setQuotaGate] = useState<{ items: QuotaDialogItem[]; pendingLocalBytes: number } | null>(null);
+  // INGS-SOURCE-04: the damaged-timestamps window raised by Add (after the quota window); null when not open.
+  const [timestampGate, setTimestampGate] = useState<{
+    items: BrokenTimestampsItem[];
+    /** Wall time of all the measured re-encodes, run as the import runs them; null when none was measured. */
+    totalSeconds: number | null;
+    onlyItemIds?: ReadonlySet<string>;
+  } | null>(null);
   const audioPlaybackRef = useRef<{ id: string | null; audio: HTMLAudioElement | null }>({ id: null, audio: null });
   const resetTimeoutRef = useRef<number | null>(null);
   const mediaRef = useRef(media);
@@ -1230,8 +1250,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           candidate.kind === "video" &&
           candidate.status === "ready" &&
           candidate.match &&
-          !candidate.probe &&
-          !candidate.probeError
+          ((!candidate.probe && !candidate.probeError) ||
+            // INGS-SOURCE-04: Add waits for the timestamp check, so the damaged-timestamps window can list every file.
+            candidate.timestamps?.status === "checking")
       ).length,
     [candidates]
   );
@@ -1366,6 +1387,46 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       const subtitleCandidates = initialList.filter((candidate) => candidate.kind === "subtitle");
       void Promise.all(subtitleCandidates.map((candidate) => tryDetectSubtitleDraftLanguage(candidate)));
 
+      // INGS-SOURCE-04: check each probed video's timestamps; a damaged file is raised at Add.
+      // One at a time: a damaged file's estimate runs a sample encode.
+      let timestampChecks = Promise.resolve();
+      const checkCandidateTimestamps = (
+        candidateId: string,
+        path: string,
+        checkVideoTimestamps: NonNullable<NonNullable<typeof window.sf>["checkVideoTimestamps"]>,
+      ) => {
+        timestampChecks = timestampChecks.then(async () => {
+          let timestamps: NonNullable<Candidate["timestamps"]> = { status: "ok" };
+          try {
+            const result = await checkVideoTimestamps(path, { sourceLaneCap: clientConfig.maxParallelExtractions });
+            ingestLog.info(
+              {
+                damaged: result.damaged,
+                collapsedRatio: result.collapsedRatio,
+                durationSeconds: result.durationSeconds,
+                concurrency: result.estimate?.concurrency ?? null,
+                videoSpeeds: result.estimate?.videoSpeeds ?? null,
+                audioSpeed: result.estimate?.audioSpeed ?? null,
+              },
+              "import-broken-ts.checked",
+            );
+            if (result.damaged) {
+              timestamps = {
+                status: "damaged",
+                durationSeconds: result.durationSeconds,
+                estimate: result.estimate
+                  ? { videoSpeeds: result.estimate.videoSpeeds, audioSpeed: result.estimate.audioSpeed, concurrency: result.estimate.concurrency }
+                  : null,
+              };
+            }
+          } catch (error) {
+            // A check that cannot run never blocks the import.
+            ingestLog.warn({ error: error instanceof Error ? error.name : "unknown" }, "import-broken-ts.check-failed");
+          }
+          setCandidates((prev) => prev.map((c) => (c.id === candidateId ? { ...c, timestamps } : c)));
+        });
+      };
+
       const probeCandidates = async () => {
         if (!window.sf?.probeMedia) return;
         for (const candidate of initialList) {
@@ -1382,9 +1443,15 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
               name: candidate.name,
               subtitleTracks: probe?.subtitleTracks?.length ?? 0,
             });
+            const checkVideoTimestamps = window.sf.checkVideoTimestamps;
             setCandidates((prev) =>
-              prev.map((c) => (c.id === candidate.id ? { ...c, probe, probeError: undefined } : c))
+              prev.map((c) =>
+                c.id === candidate.id
+                  ? { ...c, probe, probeError: undefined, ...(checkVideoTimestamps ? { timestamps: { status: "checking" as const } } : {}) }
+                  : c
+              )
             );
+            if (checkVideoTimestamps) checkCandidateTimestamps(candidate.id, candidate.path, checkVideoTimestamps);
             if (probe?.subtitleTracks?.length) {
               logSubtitleDetect("probe.detect_dispatch", {
                 candidateId: candidate.id,
@@ -1604,6 +1671,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       clearManualSearch();
       resetTimeoutRef.current = null;
       setQuotaGate(null);
+      setTimestampGate(null);
     }, 250);
   }, [open, initialPaths, pathsNonce]);
 
@@ -2521,8 +2589,18 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   /**
    * `bypassQuota`: the quota window was answered (upgrade, current plan, or a selection).
    * `onlyItemIds`: the movies/episodes ticked in that window; the others stay out of the import.
+   * `timestampChoice`: the damaged-timestamps window was answered (INGS-SOURCE-04): its files are
+   * re-encoded, or left out of the import.
    */
-  const handleAdd = async ({ bypassQuota = false, onlyItemIds }: { bypassQuota?: boolean; onlyItemIds?: ReadonlySet<string> } = {}) => {
+  const handleAdd = async ({
+    bypassQuota = false,
+    onlyItemIds,
+    timestampChoice,
+  }: {
+    bypassQuota?: boolean;
+    onlyItemIds?: ReadonlySet<string>;
+    timestampChoice?: { choice: "reencode" | "drop"; candidateIds: ReadonlySet<string> };
+  } = {}) => {
     if (candidates.length === 0) return;
     if (
       unmatchedCandidates.length > 0 ||
@@ -2565,6 +2643,53 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       }
     }
 
+    // Movies/episodes left unticked in the quota window stay out of the import (INGS-QUOTA-01).
+    const keptSlotCandidateIds = onlyItemIds
+      ? new Set(
+          mergedGroups.flatMap((group) =>
+            listEpisodeGroups(group)
+              .filter((episodeGroup) => onlyItemIds.has(episodeGroup.id))
+              .flatMap((episodeGroup) => episodeGroup.candidates.map((candidate) => candidate.id)),
+          ),
+        )
+      : null;
+
+    // INGS-SOURCE-04: videos with damaged timestamps would judder on every player; the user
+    // chooses once, for all of them, to re-encode them or leave them out.
+    if (!timestampChoice) {
+      const damaged = readyCandidates.flatMap((candidate) =>
+        candidate.kind === "video" &&
+        candidate.timestamps?.status === "damaged" &&
+        (!keptSlotCandidateIds || keptSlotCandidateIds.has(candidate.id))
+          ? [{ candidate, timestamps: candidate.timestamps }]
+          : [],
+      );
+      if (damaged.length > 0) {
+        // The re-encodes run as source jobs, `concurrency` at once, in this order: each file's time is
+        // its span in that lane schedule and the total is the schedule's wall time (not the sum).
+        const works = damaged.flatMap(({ candidate, timestamps }) =>
+          timestamps.estimate && timestamps.durationSeconds
+            ? [{ id: candidate.id, durationSeconds: timestamps.durationSeconds, ...timestamps.estimate }]
+            : [],
+        );
+        const laneCap = works.length > 0 ? Math.min(...works.map((work) => work.concurrency)) : null;
+        const schedule = laneCap !== null ? scheduleReencodes(works, laneCap) : null;
+        const secondsById = new Map(schedule?.files.map((file) => [file.id, Math.ceil(file.seconds)]));
+        const items = damaged.map(({ candidate }) => ({
+          id: candidate.id,
+          label: candidate.name,
+          estimatedSeconds: secondsById.get(candidate.id) ?? null,
+        }));
+        const totalSeconds = schedule ? Math.ceil(schedule.totalSeconds) : null;
+        ingestLog.info(
+          { files: damaged.length, measured: works.length, laneCap, fileSeconds: items.map((item) => item.estimatedSeconds), totalSeconds },
+          "import-broken-ts.shown",
+        );
+        setTimestampGate({ items, totalSeconds, onlyItemIds });
+        return;
+      }
+    }
+
     setAdding(true);
     const duplicatesByPath = new Map<string, Candidate>();
     const deduped: Candidate[] = [];
@@ -2579,18 +2704,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       const diff = readyCandidates.length - deduped.length;
       toast(t("ingestion.toasts.removedDuplicates", { count: diff }));
     }
-    // Movies/episodes left unticked in the quota window stay out of the import (INGS-QUOTA-01).
-    const keptSlotCandidateIds = onlyItemIds
-      ? new Set(
-          mergedGroups.flatMap((group) =>
-            listEpisodeGroups(group)
-              .filter((episodeGroup) => onlyItemIds.has(episodeGroup.id))
-              .flatMap((episodeGroup) => episodeGroup.candidates.map((candidate) => candidate.id)),
-          ),
-        )
-      : null;
+    const droppedCandidateIds = timestampChoice?.choice === "drop" ? timestampChoice.candidateIds : null;
+    const reencodeCandidateIds = timestampChoice?.choice === "reencode" ? timestampChoice.candidateIds : null;
     const dedupedIds = new Set(
-      deduped.map((candidate) => candidate.id).filter((id) => !keptSlotCandidateIds || keptSlotCandidateIds.has(id)),
+      deduped
+        .map((candidate) => candidate.id)
+        .filter((id) => (!keptSlotCandidateIds || keptSlotCandidateIds.has(id)) && !droppedCandidateIds?.has(id)),
     );
     const subtitleAutoOverrideByCandidate = new Map<string, Array<{ index: number; language: string; label: string }>>();
     deduped.forEach((candidate) => {
@@ -2805,6 +2924,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
             groupId,
             jobType: "source",
             includeSource: true,
+            // INGS-SOURCE-04: the user chose to fix this file's damaged timestamps.
+            ...(reencodeCandidateIds?.has(candidate.id) ? { reencodeSource: true } : {}),
             includeFallback: false,
             // Keep source imports playable: always extract at least one audio track.
             includeAudio: true,
@@ -4204,7 +4325,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                           pendingProbeCount > 0 ||
                           unresolvedInputCount > 0 ||
                           pendingSkipDataCount > 0 ||
-                          quotaGate !== null
+                          quotaGate !== null ||
+                          timestampGate !== null
                         }
                         className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:border disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
                       >
@@ -4614,6 +4736,42 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
             onCancel={() => {
               ingestLog.info({ items: quotaGate.items.length }, "import-quota.cancelled");
               setQuotaGate(null);
+            }}
+          />
+        </Suspense>
+      ) : null}
+
+      {open && timestampGate ? (
+        <Suspense fallback={null}>
+          <FileIngestionBrokenTimestampsDialog
+            items={timestampGate.items}
+            totalSeconds={timestampGate.totalSeconds}
+            onReencode={() => {
+              ingestLog.info({ files: timestampGate.items.length }, "import-broken-ts.reencode");
+              const { onlyItemIds } = timestampGate;
+              setTimestampGate(null);
+              void handleAdd({
+                bypassQuota: true,
+                onlyItemIds,
+                timestampChoice: { choice: "reencode", candidateIds: new Set(timestampGate.items.map((item) => item.id)) },
+              });
+            }}
+            onDrop={() => {
+              const dropped = new Set(timestampGate.items.map((item) => item.id));
+              const { onlyItemIds } = timestampGate;
+              const remaining = candidates.filter(
+                (candidate) => candidate.status === "ready" && candidate.match && candidate.kind === "video" && !dropped.has(candidate.id),
+              ).length;
+              ingestLog.info({ files: dropped.size, remaining }, "import-broken-ts.drop");
+              setTimestampGate(null);
+              setCandidates((prev) => prev.filter((candidate) => !dropped.has(candidate.id)));
+              if (remaining > 0) {
+                void handleAdd({ bypassQuota: true, onlyItemIds, timestampChoice: { choice: "drop", candidateIds: dropped } });
+              }
+            }}
+            onCancel={() => {
+              ingestLog.info({ files: timestampGate.items.length }, "import-broken-ts.cancelled");
+              setTimestampGate(null);
             }}
           />
         </Suspense>

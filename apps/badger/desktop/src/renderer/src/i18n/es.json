@@ -110,7 +110,10 @@
         "meaningFailedFilm": "Esta película no tiene vistas previas de la barra de progreso hasta que se vuelva a ejecutar.",
         "meaningRetryWait": "Badger vuelve a intentar este vídeo por sí solo a las {{time}}."
       },
-      "clearFinished": "Borrar las terminadas"
+      "clearFinished": "Borrar las terminadas",
+      "dismissStaleJobs": "Quitar tareas atascadas",
+      "dismissStaleJobsTooltip_one": "{{count}} grupo de tareas está atascado sin nada en curso. Haz clic para quitarlo.",
+      "dismissStaleJobsTooltip_other": "{{count}} grupos de tareas están atascados sin nada en curso. Haz clic para quitarlos."
     },
     "account": "Cuenta"
   },
@@ -2054,6 +2057,22 @@
     }
   },
   "ingestion": {
+    "brokenTimestamps": {
+      "title_one": "Un vídeo tiene marcas de tiempo dañadas",
+      "title_other": "{{count}} vídeos tienen marcas de tiempo dañadas",
+      "body_one": "Sus fotogramas llevan tiempos erróneos, así que daría tirones en cualquier reproductor. Badger puede recodificarlo para arreglarlo, lo que lleva un rato en este ordenador, o dejarlo fuera de esta importación.",
+      "body_other": "Sus fotogramas llevan tiempos erróneos, así que darían tirones en cualquier reproductor. Badger puede recodificarlos para arreglarlo, lo que lleva un rato en este ordenador, o dejarlos fuera de esta importación.",
+      "lessThanMinute": "menos de un minuto",
+      "minutes_one": "{{count}} minuto",
+      "minutes_other": "{{count}} minutos",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "about": "unos {{time}}",
+      "timeUnknown": "duración desconocida",
+      "total": "Total: {{time}}",
+      "note": "Tus otros vídeos se importan con normalidad.",
+      "drop": "No importar",
+      "reencode": "Recodificar para arreglar"
+    },
     "quota": {
       "titleDoesNotFit": "No hay espacio suficiente para esta importación",
       "titleHighUsage": "Esta importación casi llena tu espacio",

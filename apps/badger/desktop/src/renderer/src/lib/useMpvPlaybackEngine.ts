@@ -140,6 +140,7 @@ import {
 } from "@/lib/pendingStartTarget";
 import { PrematureEofRecovery, earlyEndDiagnostics } from "@/lib/prematureEofRecovery";
 import { EARLY_END_MESSAGE, EarlyEndOnce } from "@space/shared/playbackEarlyEnd";
+import { createDesktopLag, type DesktopLag } from "@/lib/playbackLagDesktop";
 import {
   OscTrackPicks,
   parseTrackPickedMessage,
@@ -179,6 +180,12 @@ const mpvLog = rendererLogger.child({ scope: "mpv" });
 const mpvSubtitleLog = rendererLogger.child({ scope: "mpv-subtitle" });
 const subPipelineLog = rendererLogger.child({ scope: "sub-pipeline" });
 const abrLog = rendererLogger.child({ scope: "playback-abr" });
+/** PLAY-LAG-01: the "playback lagged" warning and its detail line (the same `playback` scope as the other players). */
+const playbackLagLog = rendererLogger.child({ scope: "playback" });
+const playbackLagOut = {
+  info: (line: string) => playbackLagLog.info(line),
+  warn: (fields: Record<string, unknown>, message: string) => playbackLagLog.warn(fields, message),
+};
 /** UX-NOTICE-11: every automatic quality change (cap, decoder fallback, down- or upshift) is one notice that replaces itself. */
 export const ABR_SWITCH_NOTICE_KEY = "abr-switch";
 
@@ -463,6 +470,9 @@ export const useMpvPlaybackEngine = ({
     noteLaunch(ctrl);
     return ctrl;
   });
+  // PLAY-LAG-01: one laggy-playback watcher per movie / episode, kept across reloads of the same one (a quality switch is
+  // not a new playback). The poll effect creates it; the ABR tick and the seek paths feed it.
+  const playbackLagRef = useRef<{ key: string; lag: DesktopLag } | null>(null);
   // Last held-downshift reason logged, so a hold logs once, not every tick.
   const abrHeldLoggedRef = useRef<DownshiftHeld | null>(null);
   const userTargetQualityRef = useRef<QualityPreset | null>(null);
@@ -1018,6 +1028,7 @@ export const useMpvPlaybackEngine = ({
       const loadInFlight = pendingStart.isLoadInFlight();
       seekTargetRef.current = target;
       noteSeek(abrCtrl, Date.now());
+      playbackLagRef.current?.lag.seeked(Date.now());
       lastKnownTimeRef.current = target;
       const armed = pendingStart.userSeek(target);
       mpvLog.info({ target, armed, loadInFlight }, "osc seek announced — carried as the pending start target");
@@ -3682,6 +3693,16 @@ export const useMpvPlaybackEngine = ({
     // PLAY-END-01: one "playback ended early" error per poll session (one
     // episode); with error reports on, that line is the Bugsink report.
     const earlyEnd = new EarlyEndOnce();
+    const lagKey = `${media.id}:${episodeId ?? ""}`;
+    if (playbackLagRef.current?.key !== lagKey) {
+      playbackLagRef.current = { key: lagKey, lag: createDesktopLag(Date.now(), playbackLagOut) };
+    } else {
+      // Same movie / episode, new mpv load (quality switch, reload): its refill is not lag.
+      playbackLagRef.current.lag.reloaded(Date.now());
+    }
+    const lag = playbackLagRef.current.lag;
+    // Last trusted position seen by this poll session: the start is when it first moves forward while playing.
+    let lagLastTime: number | null = null;
     const reportEarlyEnd = (cause: "eof-jumped-to-end" | "eof-before-end", position: number, retries: number, duration: number | null) => {
       const fields = earlyEnd.report({ cause, position, duration: duration ?? 0, creditsStart: creditsStartRef.current, retries });
       if (!fields) return;
@@ -3898,6 +3919,22 @@ export const useMpvPlaybackEngine = ({
             setBufferingFromPoll(false);
           }
         }
+        // mpv's position moving forward while it plays: the first frame is up. (The ABR clock's first frame is not
+        // usable here: mpv's playback-restart can land before the load is noted, which clears it.)
+        const lagTime = timeTrusted && typeof time === "number" ? time : null;
+        const advancing = lagTime !== null && lagLastTime !== null && lagTime > lagLastTime
+          && pausedForCache === false && paused === false;
+        if (lagTime !== null) lagLastTime = lagTime;
+        lag.poll({
+          nowMs: Date.now(),
+          started: advancing,
+          pausedForCache: typeof pausedForCache === "boolean" ? pausedForCache : null,
+          paused: typeof paused === "boolean" ? paused : null,
+          userPaused: userPausedRef.current,
+          seekPending: pendingStart.get() !== null,
+          position: timeTrusted && typeof time === "number" ? time : null,
+          duration: progressDuration,
+        });
         if (progressDuration !== null && typeof cacheEnd === "number" && progressDuration > 0) {
           const pct = Math.min(100, Math.max(0, (cacheEnd / progressDuration) * 100));
           uiAppendProgress.set(Math.round(pct));
@@ -4037,7 +4074,8 @@ export const useMpvPlaybackEngine = ({
             return;
           }
         }
-        if (variants.length < 2) return;
+        // A file with a single version gets no ABR decision, but its decoder evidence still feeds the lag watcher.
+        const singleVersion = variants.length < 2;
         const ladderInputs = abrLadderInputsRef.current;
 
         // The mpv cache the upshift gate derives from: re-read every ~10 s (cache-secs is shortened during a first-GOP
@@ -4055,6 +4093,21 @@ export const useMpvPlaybackEngine = ({
           getProperty(sendExternalRequestRaw, "avsync"),
           getProperty(sendExternalRequestRaw, "hwdec-current"),
         ]);
+        playbackLagRef.current?.lag.decode({
+          nowMs: now,
+          timePos: typeof timePos === "number" ? timePos : null,
+          paused: paused === true,
+          seeking: seeking === true,
+          pausedForCache,
+          droppedFrames:
+            (typeof frameDrops === "number" ? frameDrops : 0) + (typeof decoderDrops === "number" ? decoderDrops : 0),
+          avsyncSeconds: typeof avsync === "number" ? avsync : null,
+          bufferSeconds: bufferSecondsRaw ?? 0,
+          hwdec: typeof hwdec === "string" ? hwdec : null,
+          codec: currentFmt.codec ?? null,
+          quality: currentFmt.quality ?? null,
+        });
+        if (singleVersion) return;
         // The link meter's own estimate (0 until its first sample): the controller adopts it as is (`netBpsIsSmoothed`).
         const netBps = link?.bps ?? 0;
         const bufferSeconds = bufferSecondsRaw ?? 0;
@@ -4347,6 +4400,7 @@ export const useMpvPlaybackEngine = ({
     seekTargetRef.current = clamped;
     // The refill stall after a seek is the seek, not the network: hold ABR downshifts for it.
     noteSeek(abrCtrl, Date.now());
+    playbackLagRef.current?.lag.seeked(Date.now());
     // The seek target is the trusted position from now on: an app seek
     // straight to the end must not read as a premature EOF and be seeked
     // back (issue #25 P6), same as the OSC seek handler.

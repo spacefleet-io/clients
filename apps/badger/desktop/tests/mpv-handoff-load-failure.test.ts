@@ -29,6 +29,7 @@ import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { classifyExternalLoadSignal, type ExternalLoadSignal } from "@space/desktop-mpv-playback";
+import { setLogReportSink } from "@space/error-report/log-reports";
 import { UnixSocketMpvClient } from "../src/main/mpvSocketClient";
 
 const TAG = "[mpv-handoff-load-failure]";
@@ -243,6 +244,48 @@ describe("UnixSocketMpvClient end-file surfacing (main)", () => {
     expect(seen).toEqual({ reason: "error", fileError: "loading failed", playlistEntryId: 1 });
     unsubscribe();
     await client.dispose();
+  });
+
+  // @bugfix mpv-end-file-report-without-error (Bugsink BADGER-DESKTOP-16, release 0.1.167): the report of a failed
+  // file said only "mpv end-file event"; mpv's reason and error text were dropped, so what failed was unknowable.
+  it("@bugfix @regression-proof reports a failed file with mpv's reason and error, and a replaced one not at all", async () => {
+    const reports: Array<{ level: string; scope: string; line: string }> = [];
+    setLogReportSink((level, scope, line) => {
+      console.info(`${TAG} report level=${level} scope=${scope} line=${line}`);
+      reports.push({ level, scope, line });
+    });
+    try {
+      const client = new UnixSocketMpvClient();
+      // @ts-expect-error — exercising the live-launch state without spawn.
+      client.socketPath = socketPath;
+      // @ts-expect-error — same.
+      client._state = "ready";
+      const ends: unknown[] = [];
+      const twoEnds = Promise.withResolvers<void>();
+      client.on("end-file", (event) => {
+        ends.push(event);
+        if (ends.length === 2) twoEnds.resolve();
+      });
+      const unsubscribe = client.observe("time-pos", () => undefined);
+      await mock.firstCommand;
+      // The backdrop still replaced by the stream (stop), then a file mpv could not play (error).
+      mock.push({ event: "end-file", reason: "stop", playlist_entry_id: 1 });
+      mock.push({ event: "end-file", reason: "error", playlist_entry_id: 2, file_error: "video output initialization failed" });
+      await twoEnds.promise;
+      const endReports = reports.filter((r) => r.scope === "mpv-external-client" && r.line.startsWith("mpv end-file"));
+      console.info(`${TAG} end-file reports=${JSON.stringify(endReports)} ends=${JSON.stringify(ends)}`);
+      expect(endReports).toEqual([
+        {
+          level: "warning",
+          scope: "mpv-external-client",
+          line: "mpv end-file event errorCode=video output initialization failed code=error",
+        },
+      ]);
+      unsubscribe();
+      await client.dispose();
+    } finally {
+      setLogReportSink(undefined);
+    }
   });
 });
 

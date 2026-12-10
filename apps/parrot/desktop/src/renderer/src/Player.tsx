@@ -16,6 +16,8 @@ import {
   type PlayQueue,
 } from "@space/parrot-core";
 import { GaplessEngine, type GaplessContext, type GaplessElement, type GaplessLimiter } from "@space/parrot-core/gapless";
+import { createSongLag, type SongLag } from "@space/parrot-core/songLag";
+import { playbackLagWarnText } from "@space/shared/playbackLag";
 import { ParrotNetworkReturn } from "@space/parrot-core/networkReturn";
 import { effectiveVolume, usePersistedVolume, VolumeControl } from "@space/ui";
 import { ParrotPlayerBar } from "@space/ui/parrot/screens";
@@ -112,6 +114,16 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
   // PAR-PLAY-03 item 1: songs play gaplessly through the shared Web Audio engine.
   const engineRef = useRef<GaplessEngine | null>(null);
   const networkReturnRef = useRef<ParrotNetworkReturn | null>(null);
+  // PLAY-LAG-01: a song that keeps waiting for data, or takes 10 s to sound, sends one anonymous warning; the window's
+  // console warnings are the error reports (REL-LOG-06), the info detail line rides in their trail.
+  const lagRef = useRef<SongLag | null>(null);
+  if (!lagRef.current) {
+    lagRef.current = createSongLag({
+      info: (line) => console.info(`[player] ${line}`),
+      report: (report) => console.warn(`[player] ${playbackLagWarnText(report.cause)}`),
+    });
+  }
+  const lag = lagRef.current;
   if (!engineRef.current) {
     engineRef.current = new GaplessEngine({
       createContext: () => new AudioContext({ latencyHint: "playback" }) as unknown as GaplessContext,
@@ -123,10 +135,14 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
         return response.arrayBuffer();
       },
       events: {
-        onPlaying: setPlaying,
+        onPlaying: (on) => {
+          setPlaying(on);
+          lag.playing(on, Date.now());
+        },
         onTime: (seconds) => {
           setPosition(seconds);
           const { track: playingTrack, onClock: clock, onPosition: save } = latest.current;
+          lag.tick(Date.now(), seconds, playingTrack?.durationMs ? playingTrack.durationMs / 1000 : null);
           const ms = seconds * 1000;
           clock?.(ms);
           if (playingTrack && Math.abs(ms - lastSaved.current) >= HISTORY_POSITION_EVERY_MS) {
@@ -137,6 +153,7 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
         onDuration: setDuration,
         onAdvance: (key) => {
           // The next song already sounds, joined to the last one: the queue follows it.
+          lag.song(Date.now(), true);
           lastSaved.current = 0;
           setRearm((count) => count + 1);
           const following = advance(latest.current.queue, "ended");
@@ -153,6 +170,9 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
           const decodedTrack = latest.current.queue.entries.find((queued) => queued.key === key)?.track;
           if (decodedTrack && withMeasuredLoudness(decodedTrack).gainDb === null) measureDecodedLoudness(decodedTrack.id, buffer as unknown as AudioBuffer);
         },
+        onStarted: () => lag.started(Date.now()),
+        onBuffering: (waiting) => lag.buffering(waiting, Date.now()),
+        onSeek: () => lag.seeked(Date.now()),
         log: (line) => console.info(line),
       },
     });
@@ -344,6 +364,7 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
       const url = await window.parrot.playbackUrl(fileId);
       if (cancelled) return;
       const from = startAt && startAt.key === entry.key ? startAt.ms : 0;
+      lag.song(Date.now(), true);
       engine.load({ key: entry.key, url, durationMs: song.durationMs, gainDb: gainFor(song) }, from);
       setRearm((count) => count + 1);
     })();
