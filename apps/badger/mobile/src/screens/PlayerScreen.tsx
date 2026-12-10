@@ -3,7 +3,7 @@ import { AppState, BackHandler, Platform, StyleSheet, View } from "react-native"
 import { StackActions, useNavigation, useRoute } from "@react-navigation/native";
 import { MpvControl, MpvPlayer, PlaybackBridge, PlayerControls, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
 import { directRenderOf, loadsOcrTwin } from "@space/mobile-mpv-playback/ocrTwin";
-import { useTranslation } from "@space/mobile-shell/i18n";
+import { getCurrentLanguage, useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions } from "../store/library";
 import { useAuth } from "../store/auth";
 import { playerFailureMessage } from "@space/mobile-shell/unpaid-access";
@@ -31,7 +31,6 @@ import {
   TrafficCapNotice,
 } from "./player/PlayerOverlays";
 import { usePlaybackSnapshot } from "../lib/playback/usePlaybackSnapshot";
-import { createMobileLag, type MobileLag } from "../lib/playback/playbackLagMobile";
 import { buildStartOptions, detectPlaybackFailure, shouldShowLoadingHint, shouldShowSpinner, trackLoading, type PlaybackFailureCode } from "../lib/playback/health";
 import { armStartOver, commitProgressSave, createProgressGate, planProgressSave } from "../lib/playback/progressSave";
 import { applyStartTracks, planStartTracks, rememberAudioPick, rememberSubtitlePick, resolveMpvAudioId, type StartTrackDefaults, type StartTrackPlan } from "../lib/playback/trackPrefs";
@@ -110,11 +109,6 @@ const SAVE_INTERVAL_MS = 5_000;
 const NEXT_EPISODE_COUNTDOWN_S = 5;
 /** The app logger: its warning lines reach the error-report trail and, with reports on, Bugsink (REL-LOG-06). */
 const playbackLog = scopeLogger("playback");
-/** PLAY-LAG-01: the lag report's two lines (detail info, then the anonymous warn that is the Bugsink report). */
-const playbackLagOut = {
-  info: (line: string) => playbackLog.info(line),
-  warn: (message: string, fields: Record<string, unknown>) => playbackLog.warn(message, fields),
-};
 /** The controls wear the Badger shell's accent on phone and TV, so the player matches the rest of the app (PLAY-LOOK-01). */
 const CONTROLS_THEME = { accent: theme.colors.accent };
 
@@ -193,8 +187,7 @@ const PlayerScreenInner = ({
   const resumePlayback = useCallback(() => {
     void pauseControl.play().catch((error: unknown) => console.warn("stream_slot.player.resume_failed", JSON.stringify({ error: String(error) })));
   }, [pauseControl]);
-  const { t, i18n } = useTranslation();
-  const language = i18n.language;
+  const { t } = useTranslation();
   /** TV: the controls' size multiplier (UX-TV-13; 2 on an Apple TV's 1920x1080 points). Phones keep their own sizes. */
   const windowTvScale = useTvScale();
   const controlsScale = IS_TV ? windowTvScale : 1;
@@ -203,8 +196,8 @@ const PlayerScreenInner = ({
   // player only reports a failed open, so name the real cause once the account is known to be unpaid.
   const offline = session.offline;
   const failureText = useCallback(
-    (code: string) => playerFailureMessage(t, code, user?.access, language, Date.now(), { offline }),
-    [t, user?.access, language, offline],
+    (code: string) => playerFailureMessage(t, code, user?.access, getCurrentLanguage(), Date.now(), { offline }),
+    [t, user?.access, offline],
   );
   const controlLabels = useMemo<PlayerControlsLabels>(
     () => ({
@@ -681,7 +674,6 @@ const PlayerScreenInner = ({
       positionBeforeEof.current = target;
       switcher.noteSeek(target);
       if (abrRef.current) noteSeek(abrRef.current, Date.now());
-      lagRef.current?.seeked(Date.now());
     },
     [switcher],
   );
@@ -727,8 +719,6 @@ const PlayerScreenInner = ({
   const eofHandled = useRef(false);
   // PLAY-END-01: one "playback ended early" error per playback; the screen is keyed per episode, Retry starts a new one.
   const earlyEnd = useRef(new EarlyEndOnce());
-  // PLAY-LAG-01: one "playback lagged" warning per playback; created at the first poll, a Retry starts a new one.
-  const lagRef = useRef<MobileLag | null>(null);
   const prevPaused = useRef<boolean | null>(null);
 
   /** Set when this player hands over to another episode: the "Play on TV" phone keeps its remote instead of seeing an end. */
@@ -820,13 +810,13 @@ const PlayerScreenInner = ({
       });
   }, [menuSubtitleTracks, switchOnSubtitleId, resumePlayback]);
   const subtitleUnavailableReason = useMemo(() => {
-    const copy = subtitleFetchCopy(language);
+    const copy = subtitleFetchCopy(getCurrentLanguage());
     return !online ? copy.offline : playsFromDownload ? copy.fromDownload : null;
-  }, [language, online, playsFromDownload]);
+  }, [online, playsFromDownload]);
   const getMoreSubtitles = useMemo(() => {
     if (!canGetMoreSubtitles) return null;
-    return { title: subtitleFetchCopy(language).getMore, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFetch };
-  }, [canGetMoreSubtitles, language, subtitleUnavailableReason, openSubtitleFetch]);
+    return { title: subtitleFetchCopy(getCurrentLanguage()).getMore, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFetch };
+  }, [canGetMoreSubtitles, subtitleUnavailableReason, openSubtitleFetch]);
 
   // --- "Add a subtitle file…" (PLAY-SUBGET-23, phone only) ----------------------------------------------------------
   // After "Get more subtitles…": pauses, opens the system's file picker and stores the file in the vault like a
@@ -848,8 +838,8 @@ const PlayerScreenInner = ({
   );
   const addSubtitleFile = useMemo(() => {
     if (IS_TV || session.details === null) return null;
-    return { title: subtitleFetchCopy(language).addFile, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFile };
-  }, [session.details, language, subtitleUnavailableReason, openSubtitleFile]);
+    return { title: subtitleFetchCopy(getCurrentLanguage()).addFile, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFile };
+  }, [session.details, subtitleUnavailableReason, openSubtitleFile]);
 
   // --- "Try another version" (PLAY-SUBGET-07, phone and TV) ---------------------------------------------------------
   // In the subtitle menu after "Get more subtitles…" while the subtitle on is a fetched one. Picking it pauses and shows
@@ -885,12 +875,12 @@ const PlayerScreenInner = ({
   const tryAnotherSubtitle = useMemo(() => {
     if (!canSearchSubtitlesById) return null;
     return {
-      title: subtitleFetchCopy(language).tryAnother,
+      title: subtitleFetchCopy(getCurrentLanguage()).tryAnother,
       isFetched: (track: SubtitleTrack) => isFetchedSubtitleSource(track.source),
       unavailableReason: subtitleUnavailableReason,
       onPress: openSubtitleVersion,
     };
-  }, [canSearchSubtitlesById, language, subtitleUnavailableReason, openSubtitleVersion]);
+  }, [canSearchSubtitlesById, subtitleUnavailableReason, openSubtitleVersion]);
   const castTo = useCallback(
     (target: CastTarget) => {
       console.info("playback.cast.handover", JSON.stringify({ mediaId, episodeId: sessionRef.current.episode?.id ?? episodeId }));
@@ -1183,15 +1173,6 @@ const PlayerScreenInner = ({
       switching: switcher.switching,
     });
     if (startedAt.current === null && loadingSince.current === null && loadStartedAt.current !== null) startedAt.current = now;
-    // PLAY-LAG-01: rebuffering, slow start, decode lag and frames out of order, reported once, never naming the media.
-    if (lagRef.current === null) lagRef.current = createMobileLag(loadStartedAt.current ?? now, playbackLagOut);
-    lagRef.current.sample(snapshot, {
-      nowMs: now,
-      started: firstFrameAt.current !== null || startedAt.current !== null,
-      seekPending: seekPending.current !== null,
-      switching: switcher.switching,
-      fromDownload: current.offline,
-    });
     const stuckLoadingMs = loadingSince.current === null ? 0 : now - loadingSince.current;
     setSlowLoading(shouldShowLoadingHint(stuckLoadingMs));
 
@@ -1394,7 +1375,6 @@ const PlayerScreenInner = ({
     if (abrRef.current) noteLoadStarted(abrRef.current, Date.now());
     eofHandled.current = false;
     earlyEnd.current.reset();
-    lagRef.current = null;
     // Retry resumes where playback stopped (PLAY-RESUME-07), not where this session first started.
     const pos = lastPlayedSeconds.current ?? 0;
     console.warn("playback.retry", JSON.stringify({ lastPlayedSeconds: pos, reported: latest.current?.position ?? null }));

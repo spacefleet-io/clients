@@ -110,10 +110,7 @@
         "meaningFailedFilm": "This film has no seek-bar previews until it runs again.",
         "meaningRetryWait": "Badger tries this video again on its own at {{time}}."
       },
-      "clearFinished": "Clear finished",
-      "dismissStaleJobs": "Dismiss stale jobs",
-      "dismissStaleJobsTooltip_one": "{{count}} job group is stuck with nothing left running. Click to clear it.",
-      "dismissStaleJobsTooltip_other": "{{count}} job groups are stuck with nothing left running. Click to clear them."
+      "clearFinished": "Clear finished"
     },
     "account": "Account"
   },

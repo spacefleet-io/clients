@@ -10,7 +10,7 @@
  * @req UX-TV-40[badger-tv]
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { initI18n } from "@space/mobile-shell/i18n";
+import { changeLanguage, initI18n } from "@space/mobile-shell/i18n";
 import type { AudioTrack, MediaDetails, MediaFormat, MediaRow, SubtitleTrack } from "@space/shared/libraryTypes";
 import { getStorageUnitBase, setStorageUnitBase } from "@space/shared/format";
 import {
@@ -186,8 +186,7 @@ describe("TV details media mapping (TV-DETAILS-MEDIA-001)", () => {
   it("puts the original quality first, marked, then one chip per smaller copy, highest first", () => {
     const block = mediaBlockForFile(movie, "f1", null);
     log("movie block", block);
-    expect(block.original).toEqual({ quality: "2160p HDR", format: "HEVC · Dolby Vision", sizeMb: 18841.6 });
-    expect(formatSizeMb(block.original?.sizeMb, "en")).toBe("18.4 GB");
+    expect(block.original).toEqual({ quality: "2160p HDR", format: "HEVC · Dolby Vision", size: "18.4 GB" });
     expect(block.qualities).toEqual([
       { label: "2160p HDR", original: true },
       { label: "1080p", original: false },
@@ -247,23 +246,24 @@ describe("TV details media mapping (TV-DETAILS-MEDIA-001)", () => {
     expect(codecLabel({ codec: "av1", codecString: null })).toBe("AV1");
     expect(qualityLabel({ quality: "1080p", codecString: "avc1.640028" })).toBe("1080p");
     expect(qualityLabel({ quality: "2160p HDR", codecString: "dvh1.05.06" })).toBe("2160p HDR");
-    expect(formatSizeMb(850, "en")).toBe("850 MB");
-    expect(formatSizeMb(2355, "en")).toBe("2.3 GB");
-    expect(formatSizeMb(0, "en")).toBeNull();
+    expect(formatSizeMb(850)).toBe("850 MB");
+    expect(formatSizeMb(2355)).toBe("2.3 GB");
+    expect(formatSizeMb(0)).toBeNull();
   });
 
   // @req STOR-UNIT-01
   it("[STOR-UNIT-01-TV-01] sizes in MiB read 1000-based on a TV/phone, like its file manager, and 1024-based when pinned", () => {
     setStorageUnitBase(1000);
-    const decimal = { small: formatSizeMb(850, "en"), large: formatSizeMb(2355, "en") };
+    const decimal = { small: formatSizeMb(850), large: formatSizeMb(2355) };
     setStorageUnitBase(1024);
-    const binary = { small: formatSizeMb(850, "en"), large: formatSizeMb(2355, "en") };
+    const binary = { small: formatSizeMb(850), large: formatSizeMb(2355) };
     log("[STOR-UNIT-01-TV-01] sizes per base", { decimal, binary });
     expect(decimal).toEqual({ small: "891 MB", large: "2.5 GB" });
     expect(binary).toEqual({ small: "850 MB", large: "2.3 GB" });
   });
 
   // @bugfix @regression-proof — German TV showed "6.3 GB": sizes used a dot whatever the language.
+  // English last, so the tests after this one run in the default language again.
   // @req STOR-UNIT-02[badger-tv]
   for (const [lng, size] of [
     ["de", "6,3 GB"],
@@ -271,8 +271,9 @@ describe("TV details media mapping (TV-DETAILS-MEDIA-001)", () => {
     ["fr", "6,3 Go"],
     ["en", "6.3 GB"],
   ] as const) {
-    it(`[TV-DECIMAL-001] ${lng}: sizes use the language's decimal mark ("${size}")`, () => {
-      const got = { size: formatSizeMb(6451, lng), small: formatSizeMb(850, lng) };
+    it(`[TV-DECIMAL-001] ${lng}: sizes use the language's decimal mark ("${size}")`, async () => {
+      await changeLanguage(lng);
+      const got = { size: formatSizeMb(6451), small: formatSizeMb(850) };
       log(`decimal mark ${lng}`, got);
       expect(got).toEqual({ size, small: lng === "fr" ? "850 Mo" : "850 MB" });
     });

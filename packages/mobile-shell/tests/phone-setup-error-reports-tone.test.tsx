@@ -34,7 +34,8 @@ vi.mock("lucide-react-native", () => ({ ArrowLeft: "ArrowLeft", Check: "Check", 
 vi.mock("../src/keyboard", () => ({ KeyboardAvoidingForm: "KeyboardAvoidingForm" }));
 vi.mock("../src/logger", () => ({ scopeLogger: () => ({ info: (...args: unknown[]) => console.info("[setup-log]", ...args), warn: () => undefined }) }));
 vi.mock("../src/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({ t: (key: string) => key }),
+  getCurrentLanguage: () => "en",
   isMobileUiLanguage: () => true,
   MOBILE_UI_LANGUAGES: [{ code: "en", nativeName: "English" }],
 }));

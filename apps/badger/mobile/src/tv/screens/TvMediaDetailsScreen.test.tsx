@@ -133,7 +133,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@space/mobile-shell/i18n")>();
-  return { ...actual, useTranslation: () => ({ t: actual.translate, i18n: { get language() { return actual.getCurrentLanguage(); } } }) };
+  return { ...actual, useTranslation: () => ({ t: actual.translate, i18n: { language: "en" } }) };
 });
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({

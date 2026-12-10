@@ -314,7 +314,7 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
     const rows = sessions.map((session) => ({
       key: session.id,
       label: session.current ? t("tvShell.devices.thisDevice", { name: sessionDisplayName(session) }) : sessionDisplayName(session),
-      detail: sessionDetail(session, language),
+      detail: sessionDetail(session),
       testID: session.current ? "tv-device-current" : `tv-device-other-${other++}`,
       onPress: () => (session.current ? void signOutSelfFromDevices(session) : openDialog({ kind: "signOutDevice", session })),
     }));
@@ -322,7 +322,7 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
       ...rows,
       { key: "refresh", label: t("account.devices.refresh"), testID: "tv-devices-refresh", onPress: () => void reloadDevices() },
     ];
-  }, [language, openDialog, reloadDevices, sessions, signOutSelfFromDevices, t]);
+  }, [openDialog, reloadDevices, sessions, signOutSelfFromDevices, t]);
 
   const confirmItems = useMemo<TvListDialogItem[]>(() => {
     if (dialog?.kind !== "signOutDevice") return [];

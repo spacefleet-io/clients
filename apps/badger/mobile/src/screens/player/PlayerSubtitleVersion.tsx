@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from "react-native";
 import { Check } from "lucide-react-native";
-import { useTranslation } from "@space/mobile-shell/i18n";
+import { getCurrentLanguage } from "@space/mobile-shell/i18n";
 import type { MediaDetails } from "@space/shared/libraryTypes";
 import { subtitleFetchCopy, type FetchedSubtitleTrack as LibraryFetchedSubtitleTrack } from "@space/shared/subtitleFetch";
 import { subtitleVersionLine, tryAnotherSubtitleVersion, type SubtitleVersionStep } from "@space/shared/subtitleFetchFlow";
@@ -40,9 +40,7 @@ export const PlayerSubtitleVersion = memo(
     const stored = useRef<FetchedSubtitleTrack | null>(null);
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
-    const { i18n } = useTranslation();
-    const language = i18n.language;
-    const copy = subtitleFetchCopy(language);
+    const copy = subtitleFetchCopy(getCurrentLanguage());
 
     useEffect(() => {
       let cancelled = false;
@@ -67,9 +65,7 @@ export const PlayerSubtitleVersion = memo(
           ? subtitleTryAnotherPhoneInput({
               media,
               episodeId,
-              // The language the panel opened in: a new input would restart the run, so a later switch only
-              // changes the copy around it.
-              uiLanguage: language,
+              uiLanguage: getCurrentLanguage(),
               track,
               client: metadataClient,
               actions: { uploadSubtitleContent, addSubtitleTrack, removeSubtitleTrack, subtitleObjectInUse, deleteStoredObjects, setTrackPrefs },

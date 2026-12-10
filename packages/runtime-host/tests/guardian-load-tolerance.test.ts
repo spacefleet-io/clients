@@ -230,7 +230,7 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       expect(failed?.meta?.diagnostics).toMatchObject({ state: "D", syscall: "fsync /data/runtime_jobs.db-wal" });
       expect(failed?.meta?.load).toMatchObject({ loadFactor: 1 });
       // The reported line (REL-LOG-06) keeps only code fields: the runtime's state is one.
-      expect(failed?.meta?.code).toBe("runtime_disk_wait");
+      expect(failed?.meta?.code).toBe("runtime_D");
     } catch (err) {
       dump(label, { logs: s.logs.slice(-20) });
       throw err;

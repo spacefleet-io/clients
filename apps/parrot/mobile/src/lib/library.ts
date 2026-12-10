@@ -1,21 +1,14 @@
 // The Parrot library on the phone: the account's encrypted snapshot (`/library/*` under `x-space-app: parrot`), opened
 // with the library key and kept as a SQLite file for the screens' queries. Playlist and heart edits are written into
-// that copy and published back as the next snapshot (./saveEdits, PAR-PL-02/03/04). That copy is also the offline
-// library (PAR-OFFL-01, OFFL-NET-01): the phone opens it at once on every start, and keeps it when the server cannot
-// be reached.
+// that copy and published back as the next snapshot (./saveEdits, PAR-PL-02/03/04). While something is kept on the
+// phone (PAR-OFFL-01), that copy is also the offline library: with no connection the phone opens it instead.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Buffer } from "buffer";
 import { Platform } from "react-native";
 import RNFS from "react-native-fs";
 import SQLite from "react-native-sqlite-storage";
 import crypto from "react-native-quick-crypto";
-import {
-  downloadStorageObjectViaTunnel,
-  getLibraryDbForLaunch,
-  getLibraryMeta,
-  putLibraryDb,
-  uploadStorageObjectViaTunnel,
-} from "@space/shared/api";
+import { downloadStorageObjectViaTunnel, getLibraryDb, getLibraryMeta, putLibraryDb, uploadStorageObjectViaTunnel } from "@space/shared/api";
 import { TRUSTED_CHUNK_REFS_VERSION } from "@space/shared/contracts/library";
 import { openRemoteLibrarySnapshot } from "@space/mobile-shell/librarySnapshot";
 import { STORAGE_FORMAT_VERSION } from "@space/library-db-definition/storageFormat";
@@ -205,13 +198,12 @@ let coverKeys: Promise<Map<string, ParrotCoverKeys>> | null = null;
 
 /**
  * Downloads and opens the account's Parrot library. Throws `LIBRARY_MISSING` when the account has none yet and
- * `DECRYPT_FAILED` when the key does not open it. The library read is bounded (OFFL-NET-01): a link that never answers
- * fails it within `LAUNCH_REQUEST_TIMEOUT_MS` instead of holding the start.
+ * `DECRYPT_FAILED` when the key does not open it.
  */
 export const openLibrary = async (token: string, libraryKey: string): Promise<{ snapshotVersion: number }> => {
   libraryMissing = false;
   const { dbBytes, snapshotVersion } = await openRemoteLibrarySnapshot(libraryKey, {
-    getLibraryDb: () => getLibraryDbForLaunch(token, "parrot"),
+    getLibraryDb: () => getLibraryDb(token, "parrot"),
     download: async (objectKey) => {
       const bytes = await downloadStorageObjectViaTunnel(token, objectKey, {
         clientType: "mobile",
@@ -242,12 +234,7 @@ export const openLibrary = async (token: string, libraryKey: string): Promise<{ 
   coverKeys = null;
   const path = dbPath();
   await RNFS.mkdir(path.slice(0, path.lastIndexOf("/")));
-  // Written beside the copy, then moved over it: a write cut short (the app killed, the disk full) never leaves a
-  // broken file where the offline copy was.
-  const pending = `${path}.download`;
-  await RNFS.writeFile(pending, Buffer.from(dbBytes).toString("base64"), "base64");
-  await RNFS.unlink(path).catch(() => undefined);
-  await RNFS.moveFile(pending, path);
+  await RNFS.writeFile(path, Buffer.from(dbBytes).toString("base64"), "base64");
   const opened = await openLibraryFile();
   // A snapshot published by an older build is brought to schema 10 in the phone's own copy (e.g. the small cover
   // column, PAR-META-04); a file at 11 stays there (API-VER-01). The next playlist save publishes it at that schema.
@@ -265,35 +252,42 @@ export const openLibrary = async (token: string, libraryKey: string): Promise<{ 
   return { snapshotVersion };
 };
 
-/** The version of the library copy on the phone: written on every open and publish, it opens that copy offline. */
+/** Remembers which version the kept offline copy is, while something is kept (the marker opens it offline). */
 const COPY_KEY = "parrot.library.offlineCopy";
 /** Device-local memory of when each album's cover was last asked for (PAR-META-20): `{albumId: at}`. */
 const ALBUM_COVERS_ASKED_KEY = "parrot.albumCovers.asked";
 /** Device-local memory of the last music-copy check (PAR-COPY-01): `{checkedAt, version}`. */
 const COPY_CHANGES_CHECK_KEY = "parrot.copyChanges.check";
+let copyKept = false;
 const recordLibraryCopy = async () => {
-  if (db) await AsyncStorage.setItem(COPY_KEY, String(openedVersion));
+  if (copyKept && db) await AsyncStorage.setItem(COPY_KEY, String(openedVersion));
 };
 
 /**
- * Opens the library copy the phone holds, without the server (PAR-OFFL-01, OFFL-NET-01): the start shows it at once,
- * and it stays open while the server cannot be reached. Whether or not anything is kept, the copy of the library is
- * on the phone until sign-out. Null when there is no copy (never opened on this phone, or signed out).
+ * PAR-OFFL-01: something is kept on the phone (or nothing any more). While something is, the library copy stays usable
+ * offline; with nothing kept, the phone opens the server's library or nothing, as before.
+ */
+export const setLibraryCopyKept = async (kept: boolean) => {
+  copyKept = kept;
+  if (kept) await recordLibraryCopy();
+  else await AsyncStorage.removeItem(COPY_KEY);
+  log("parrot.library.copy", { kept, version: openedVersion });
+};
+
+/**
+ * The server's library could not be downloaded (no connection): opens the copy the phone kept for its kept songs.
+ * Null when nothing is kept, so the caller shows the error as before.
  */
 export const openLibraryCopy = async (token: string, libraryKey: string): Promise<{ snapshotVersion: number } | null> => {
   const marker = await AsyncStorage.getItem(COPY_KEY).catch(() => null);
-  if (!(await RNFS.exists(dbPath()))) {
-    log("parrot.library.no_copy", { marker });
-    return null;
-  }
+  if (marker === null || !(await RNFS.exists(dbPath()))) return null;
   await closeDb();
   coverKeys = null;
   db = await openLibraryFile();
-  // A copy from a build that only marked it while something was kept has no marker: version 0 still opens it, and
-  // the server's version replaces it as soon as it answers.
   openedVersion = Number(marker) || 0;
   session = { token, libraryKey };
-  log("parrot.library.opened_copy", { version: openedVersion, marked: marker !== null });
+  copyKept = true;
+  log("parrot.library.opened_copy", { version: openedVersion });
   return { snapshotVersion: openedVersion };
 };
 
@@ -305,6 +299,7 @@ export const removeLibrary = async () => {
   session = null;
   libraryMissing = false;
   coverKeys = null;
+  copyKept = false;
   await closeDb();
   await RNFS.unlink(dbPath()).catch(() => undefined);
   await AsyncStorage.removeItem(COPY_KEY).catch(() => undefined);

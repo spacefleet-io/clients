@@ -13,7 +13,7 @@ import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View }
 import { ArrowLeft, ChevronDown, ChevronRight, Trash2 } from "lucide-react-native";
 import type { OfflineManageList, OfflineManageRow } from "@space/shared/offlineManage";
 import { formatLocalizedStorage } from "@space/shared/format";
-import { useTranslation } from "../i18n";
+import { getCurrentLanguage, useTranslation } from "../i18n";
 import { scopeLogger } from "../logger";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 
@@ -49,15 +49,14 @@ export const visibleOfflineRows = (rows: readonly OfflineManageRow[], expanded: 
     ...(expanded.has(row.key) && row.children.length > 0 ? visibleOfflineRows(row.children, expanded, depth + 1) : []),
   ]);
 
-export const formatOfflineBytes = (bytes: number, language: string): string =>
-  formatLocalizedStorage(bytes, language, { minUnit: bytes > 0 ? "B" : "MB" });
+export const formatOfflineBytes = (bytes: number): string =>
+  formatLocalizedStorage(bytes, getCurrentLanguage(), { minUnit: bytes > 0 ? "B" : "MB" });
 
 const TOP_ART = 44;
 const NESTED_ART = 36;
 
 export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack, renderArtwork, header }: MobileOfflineContentProps) => {
-  const { t, i18n } = useTranslation();
-  const language = i18n.language;
+  const { t } = useTranslation();
   const theme = useMobileShellTheme();
   const styles = useMemo(() => stylesFor(theme), [theme]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -91,10 +90,10 @@ export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack,
         parts.push(t("offlineContent.episodeNumber", { season: row.seasonNumber, episode: row.episodeNumber }));
       }
       if (row.subtitle) parts.push(row.subtitle);
-      parts.push(formatOfflineBytes(row.bytes, language));
+      parts.push(formatOfflineBytes(row.bytes));
       return parts.join(" · ");
     },
-    [t, language]
+    [t]
   );
 
   const run = useCallback(async (key: string, action: () => Promise<void>) => {
@@ -226,7 +225,7 @@ export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack,
               {list ? (
                 <Text style={styles.summaryText}>
                   <Text testID="offline-content-total" style={styles.summaryValue}>
-                    {formatOfflineBytes(list.totalBytes, language)}
+                    {formatOfflineBytes(list.totalBytes)}
                   </Text>{" "}
                   {t("offlineContent.totalSuffix")}
                 </Text>

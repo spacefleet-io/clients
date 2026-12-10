@@ -55,7 +55,7 @@ vi.mock("@space/mobile-shell/theme", async (importOriginal) => {
 });
 vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@space/mobile-shell/i18n")>();
-  return { ...actual, useTranslation: () => ({ t: actual.translate, i18n: { language: "en" } }) };
+  return { ...actual, useTranslation: () => ({ t: actual.translate, i18n: { language: "en" } }), getCurrentLanguage: () => "en" };
 });
 vi.mock("@space/mobile-shell/components", () => ({ MobileAppBackdrop: "MobileAppBackdrop" }));
 vi.mock("lucide-react-native", () => ({ Check: "Check", ChevronRight: "ChevronRight" }));

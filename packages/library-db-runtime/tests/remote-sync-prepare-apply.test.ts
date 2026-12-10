@@ -30,7 +30,6 @@ import * as realApi from "../src/api";
 import type { LibraryMeta } from "../src/api";
 import { encryptBytesToBytes } from "../src/crypto";
 import { decryptLibraryPayload } from "../src/payloadCodec";
-import { SNAPSHOT_TAIL_OPS_CAP } from "@space/library-db-definition/opClass";
 
 const TAG = "[remote-sync-prepare-apply]";
 const log = (phase: string, data?: unknown) =>
@@ -76,8 +75,6 @@ const fake = {
   // Bytes of every GET /library/db/meta answer served, as JSON (LIB-STORE-05 measurement).
   metaBytes: 0,
   publishes: [] as Array<{ snapshotId: string; chunkRefs: string[]; chunkRefsSource?: { client: string; refsVersion: number } }>,
-  // When set, meta's snapshot history names one full copy made at this time (SNAPSHOT_MIN_INTERVAL_MS); else empty.
-  snapshotCreatedAt: null as string | null,
   reset() {
     this.exists = false;
     this.version = 0;
@@ -102,7 +99,6 @@ const fake = {
     this.refuseOps = 0;
     this.refusals = 0;
     this.publishes = [];
-    this.snapshotCreatedAt = null;
   },
   async hold(label: string) {
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -146,10 +142,7 @@ const fake = {
       snapshotId: this.snapshotId,
       manifestKey: this.manifestKey,
       chunkSize: null,
-      snapshotHistory:
-        this.snapshotCreatedAt && this.snapshotId && this.manifestKey
-          ? [{ snapshotId: this.snapshotId, manifestKey: this.manifestKey, createdAt: this.snapshotCreatedAt }]
-          : [],
+      snapshotHistory: [],
       opsHistory: [],
       storageFormatVersion: 1,
       opStreamVersion: 1,
@@ -392,21 +385,6 @@ const waitFor = async (label: string, predicate: () => boolean, timeoutMs = 10_0
 };
 
 const drained = (db: Db) => internalsOf(db).pendingOps.length === 0 && !internalsOf(db).opsFlushInFlight;
-
-const snapshotsPublished = () => fake.calls.filter((call) => call.startsWith("putLibraryDb ")).length;
-const metaCalls = () => fake.calls.filter((call) => call.startsWith("getLibraryMeta")).length;
-// Test seam: the 250 ms debounce makes 300 uploads take minutes of wall time,
-// so drive the real flush loop directly until the queue is empty.
-const flushUntilDrained = async (db: Db) => {
-  const flushable = db as unknown as { flushOps(): Promise<void> };
-  await waitFor("queue filled", () => internalsOf(db).pendingOps.length > 0 || drained(db));
-  const started = Date.now();
-  while (!drained(db)) {
-    if (Date.now() - started > 60_000) throw new Error("flushUntilDrained timeout");
-    await flushable.flushOps();
-    await Bun.sleep(5);
-  }
-};
 
 const progressOf = (db: Db, mediaId: string) => db.getMediaDetails(mediaId)?.progressPct ?? null;
 
@@ -847,6 +825,19 @@ describe("STOR-BW-09 — library reads open `library` sessions", () => {
 
 describe("LIB-SYNC-07 — viewing progress never causes a full save of the library", () => {
   const SNAPSHOT_THRESHOLD = 250; // OPS_SNAPSHOT_THRESHOLD in libraryDb.ts
+  const snapshotsPublished = () => fake.calls.filter((call) => call.startsWith("putLibraryDb ")).length;
+  // Test seam: the 250 ms debounce makes 300 uploads take minutes of wall time,
+  // so drive the real flush loop directly until the queue is empty.
+  const flushUntilDrained = async (db: Db) => {
+    const flushable = db as unknown as { flushOps(): Promise<void> };
+    await waitFor("queue filled", () => internalsOf(db).pendingOps.length > 0 || drained(db));
+    const started = Date.now();
+    while (!drained(db)) {
+      if (Date.now() - started > 60_000) throw new Error("flushUntilDrained timeout");
+      await flushable.flushOps();
+      await Bun.sleep(5);
+    }
+  };
 
   // @req LIB-SYNC-07[badger-desktop]
   // @req LIB-SYNC-07[runtime]
@@ -906,6 +897,7 @@ describe("LIB-SYNC-07 — viewing progress never causes a full save of the libra
     db.close();
   }, 120_000);
 
+  const metaCalls = () => fake.calls.filter((call) => call.startsWith("getLibraryMeta")).length;
   // @bugfix @regression-proof — pre-fix every op flush downloaded GET /library/db/meta only to
   // return because progress ops never reach the snapshot threshold (86.5 MB per device in the 2 h
   // playback bench before #744; one wasted request per flush after it).
@@ -1456,195 +1448,4 @@ describe("LIB-SYNC-23 — a reopened device applies every change made elsewhere 
     expect(saved.remoteVersion).toBe(internalsOf(offline).remoteVersion);
     offline.close();
   }, 30_000);
-});
-
-describe("LIB-SYNC-28 — the server's change list after the latest full copy is capped at 2000 ops", () => {
-  const serverTail = () => fake.version - fake.snapshotVersion;
-  const tailCapLines = () => loggedLines.filter((line) => line.msg.startsWith("library.snapshot.tail_cap"));
-  /** Another device plays: its progress saves land on the server until the tail after the full copy is `tail`. */
-  const remoteDevicePlaysUntilTail = async (mediaId: string, tail: number) => {
-    const before = serverTail();
-    for (let i = 0; serverTail() < tail; i += 1) await pushRemoteProgress(mediaId, i % 100);
-    log("phase:LIB-SYNC-28 remote device played", { tailBefore: before, tailAfter: serverTail(), version: fake.version });
-  };
-  const syncOnce = async (db: Db, label: string) => {
-    const before = { meta: metaCalls(), published: snapshotsPublished() };
-    const applied = await db.syncFromRemoteIfNewer(null);
-    const measured = {
-      label,
-      applied,
-      metaRequests: metaCalls() - before.meta,
-      published: snapshotsPublished() - before.published,
-      deviceRemoteVersion: internalsOf(db).remoteVersion,
-      serverVersion: fake.version,
-      serverSnapshotVersion: fake.snapshotVersion,
-      tail: serverTail(),
-    };
-    log(`measure:LIB-SYNC-28 sync ${label}`, measured);
-    return measured;
-  };
-
-  beforeEach(() => {
-    loggedLines.length = 0;
-  });
-
-  // @req LIB-SYNC-28[runtime]
-  // @req LIB-SYNC-28[badger-desktop]
-  it("an idle device in sync whose meta shows a tail of 2000 publishes the full copy on its sync, with no extra meta read", async () => {
-    const { db, mediaId } = await bootstrapWithMovie();
-    await remoteDevicePlaysUntilTail(mediaId, SNAPSHOT_TAIL_OPS_CAP);
-
-    // Behind the server: the sync brings the ops in and publishes nothing (it did not hold them at the meta read).
-    const catchUp = await syncOnce(db, "catch-up");
-    expect(catchUp.applied).toBe(true);
-    expect(catchUp.published).toBe(0);
-    expect(catchUp.deviceRemoteVersion).toBe(fake.version);
-
-    // The next sync finds the device in sync with a tail at the cap: one full copy, on the meta it read anyway.
-    const baseVersion = fake.version;
-    const inSync = await syncOnce(db, "in-sync");
-    expect(inSync.metaRequests).toBe(1);
-    expect(inSync.published).toBe(1);
-    expect(fake.calls.filter((call) => call.startsWith("putLibraryDb")).at(-1)).toBe(`putLibraryDb -> v=${baseVersion + 1}`);
-    expect(inSync.serverSnapshotVersion).toBe(baseVersion + 1);
-    expect(inSync.deviceRemoteVersion).toBe(baseVersion + 1);
-    expect(inSync.tail).toBe(0);
-    log("measure:LIB-SYNC-28 tail cap log", { lines: tailCapLines().map((line) => ({ msg: line.msg, ...line.fields })) });
-    expect(tailCapLines().find((line) => line.fields.decision === "publish")?.fields).toMatchObject({
-      trigger: "sync",
-      tailOps: SNAPSHOT_TAIL_OPS_CAP,
-      cap: SNAPSHOT_TAIL_OPS_CAP,
-    });
-
-    // The tail is back to zero: the following sync publishes nothing.
-    const after = await syncOnce(db, "after");
-    expect(after.published).toBe(0);
-    db.close();
-  }, 120_000);
-
-  // @req LIB-SYNC-28[runtime]
-  // @req LIB-SYNC-28[badger-desktop]
-  // @req LIB-STORE-05[runtime]
-  it("a device that only saves progress publishes the full copy on the flush whose op takes the tail to 2000, and reads no meta before it", async () => {
-    const { db, mediaId } = await bootstrapWithMovie();
-    const OWN_SAVES = 5;
-    await remoteDevicePlaysUntilTail(mediaId, SNAPSHOT_TAIL_OPS_CAP - OWN_SAVES);
-    await syncOnce(db, "catch-up");
-    const countedAtStart = internalsOf(db).opsSinceSnapshot.count;
-
-    const metaAtStart = metaCalls();
-    for (let pct = 1; pct < OWN_SAVES; pct += 1) {
-      db.setProgress(mediaId, pct);
-      await flushUntilDrained(db);
-    }
-    const below = { tail: serverTail(), metaRequests: metaCalls() - metaAtStart, published: snapshotsPublished() };
-    log("measure:LIB-SYNC-28 progress saves below the cap", below);
-    expect(below.tail).toBe(SNAPSHOT_TAIL_OPS_CAP - 1);
-    expect(below.metaRequests).toBe(0);
-
-    const publishedBefore = snapshotsPublished();
-    db.setProgress(mediaId, OWN_SAVES);
-    await flushUntilDrained(db);
-    const crossed = {
-      metaRequests: metaCalls() - metaAtStart,
-      published: snapshotsPublished() - publishedBefore,
-      serverSnapshotVersion: fake.snapshotVersion,
-      serverVersion: fake.version,
-      countedOps: internalsOf(db).opsSinceSnapshot.count,
-      lastCalls: fake.calls.slice(-4),
-    };
-    log("measure:LIB-SYNC-28 the progress save that reaches the cap", crossed);
-    expect(crossed.metaRequests).toBe(1);
-    expect(crossed.published).toBe(1);
-    expect(crossed.serverSnapshotVersion).toBe(crossed.serverVersion);
-    // LIB-SYNC-07 is unchanged: progress saves never count toward the 250-op threshold.
-    expect(crossed.countedOps).toBe(countedAtStart);
-    expect(tailCapLines().find((line) => line.fields.decision === "publish")?.fields).toMatchObject({
-      trigger: "flush",
-      tailOps: SNAPSHOT_TAIL_OPS_CAP,
-      cap: SNAPSHOT_TAIL_OPS_CAP,
-    });
-    db.close();
-  }, 120_000);
-
-  // @req LIB-SYNC-28[runtime]
-  // @req LIB-SYNC-28[badger-desktop]
-  // @req LIB-STORE-05[runtime]
-  it("one op below the cap, neither the sync nor a progress flush publishes, and the flush reads no meta", async () => {
-    const { db, mediaId } = await bootstrapWithMovie();
-    await remoteDevicePlaysUntilTail(mediaId, SNAPSHOT_TAIL_OPS_CAP - 2);
-    await syncOnce(db, "catch-up");
-    const inSync = await syncOnce(db, "in-sync below the cap");
-    expect(inSync.tail).toBe(SNAPSHOT_TAIL_OPS_CAP - 2);
-    expect(inSync.published).toBe(0);
-
-    const metaAtStart = metaCalls();
-    db.setProgress(mediaId, 42);
-    await flushUntilDrained(db);
-    const flushed = { tail: serverTail(), metaRequests: metaCalls() - metaAtStart, published: snapshotsPublished() };
-    log("measure:LIB-SYNC-28 progress flush one op below the cap", flushed);
-    expect(flushed.tail).toBe(SNAPSHOT_TAIL_OPS_CAP - 1);
-    expect(flushed.metaRequests).toBe(0);
-    const lastSync = await syncOnce(db, "in-sync one below the cap");
-    expect(lastSync.published).toBe(0);
-    expect(tailCapLines().filter((line) => line.fields.decision === "publish")).toEqual([]);
-    db.close();
-  }, 120_000);
-
-  // @req LIB-SYNC-28[runtime]
-  // @req LIB-SYNC-28[badger-desktop]
-  // @req LIB-SYNC-20[runtime]
-  it("a device that is not in sync when the cap is reached skips; once a sync brings it in sync it publishes", async () => {
-    const { db, mediaId } = await bootstrapWithMovie();
-    await remoteDevicePlaysUntilTail(mediaId, SNAPSHOT_TAIL_OPS_CAP - 1);
-    await syncOnce(db, "catch-up");
-
-    // The flush's own op reaches the cap, but another device saves between it and the compaction meta read.
-    fake.beforeMeta = () => pushRemoteProgress(mediaId, 66);
-    const publishedBefore = snapshotsPublished();
-    db.setProgress(mediaId, 65);
-    await flushUntilDrained(db);
-    const skipped = {
-      published: snapshotsPublished() - publishedBefore,
-      serverSnapshotVersion: fake.snapshotVersion,
-      deviceRemoteVersion: internalsOf(db).remoteVersion,
-      serverVersion: fake.version,
-      lines: tailCapLines().map((line) => ({ msg: line.msg, ...line.fields })),
-    };
-    log("measure:LIB-SYNC-28 cap reached, device behind", skipped);
-    expect(skipped.published).toBe(0);
-    expect(skipped.deviceRemoteVersion).toBe(skipped.serverVersion - 1);
-    expect(tailCapLines().find((line) => line.fields.trigger === "flush")?.fields).toMatchObject({
-      decision: "skip",
-      reason: "not_in_sync",
-    });
-
-    // The sync that brings the other device's save in does not publish (it was behind at its meta read)...
-    const catchUp = await syncOnce(db, "catch-up after skip");
-    expect(catchUp.published).toBe(0);
-    expect(progressOf(db, mediaId)).toBe(66);
-    // ...the next one does, holding every change.
-    const inSync = await syncOnce(db, "in-sync after skip");
-    expect(inSync.published).toBe(1);
-    expect(inSync.serverSnapshotVersion).toBe(inSync.serverVersion);
-    db.close();
-  }, 120_000);
-
-  // @req LIB-SYNC-28[runtime]
-  it("a full copy made less than 10 minutes ago holds the cap back (SNAPSHOT_MIN_INTERVAL_MS)", async () => {
-    const { db, mediaId } = await bootstrapWithMovie();
-    await remoteDevicePlaysUntilTail(mediaId, SNAPSHOT_TAIL_OPS_CAP);
-    await syncOnce(db, "catch-up");
-    fake.snapshotCreatedAt = new Date(Date.now() - 60_000).toISOString();
-    const recent = await syncOnce(db, "in-sync, full copy 1 min old");
-    expect(recent.published).toBe(0);
-    expect(tailCapLines().find((line) => line.fields.trigger === "sync")?.fields).toMatchObject({
-      decision: "skip",
-      reason: "min_interval",
-    });
-    fake.snapshotCreatedAt = new Date(Date.now() - 11 * 60_000).toISOString();
-    const old = await syncOnce(db, "in-sync, full copy 11 min old");
-    expect(old.published).toBe(1);
-    db.close();
-  }, 120_000);
 });

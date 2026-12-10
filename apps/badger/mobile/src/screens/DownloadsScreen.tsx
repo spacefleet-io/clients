@@ -13,7 +13,7 @@ import { describeError, formatBytes, isActiveStatus, itemPercent } from "../lib/
 import { trafficNoticeKey } from "../lib/downloads/trafficNotice";
 import type { DownloadItem } from "@space/mobile-media-proxy/downloads";
 import type { TFunction } from "i18next";
-import { translate, useTranslation } from "@space/mobile-shell/i18n";
+import { getCurrentLanguage, translate, useTranslation } from "@space/mobile-shell/i18n";
 import { formatLocalizedStorageUsage } from "@space/shared/format";
 import { theme } from "../theme/theme";
 
@@ -31,11 +31,11 @@ const compareItems = (a: DownloadItem, b: DownloadItem): number => {
   );
 };
 
-const statusLine = (item: DownloadItem, networkAllowed: boolean, wifiOnly: boolean, t: TFunction, language: string): string => {
+const statusLine = (item: DownloadItem, networkAllowed: boolean, wifiOnly: boolean, t: TFunction): string => {
   const waiting = wifiOnly ? t("downloads.status.waitingWifi") : t("downloads.status.waitingNetwork");
   switch (item.status) {
     case "completed":
-      return t("downloads.status.completed", { size: formatBytes(item.storedBytes || item.estimatedBytes, language), quality: item.quality });
+      return t("downloads.status.completed", { size: formatBytes(item.storedBytes || item.estimatedBytes), quality: item.quality });
     case "failed":
       return describeError(item);
     case "queued":
@@ -45,7 +45,7 @@ const statusLine = (item: DownloadItem, networkAllowed: boolean, wifiOnly: boole
     case "downloading": {
       if (!networkAllowed) return waiting;
       // Done against the total: never reads equal while bytes remain (STOR-UNIT-01); a zero start reads "0 MB" like formatBytes.
-      const { used: done, limit: total } = formatLocalizedStorageUsage(item.doneBytes, item.estimatedBytes, language, {
+      const { used: done, limit: total } = formatLocalizedStorageUsage(item.doneBytes, item.estimatedBytes, getCurrentLanguage(), {
         minUnit: item.doneBytes > 0 ? "B" : "MB",
       });
       return t("downloads.status.downloading", { percent: itemPercent(item), done, total });
@@ -63,7 +63,7 @@ type RowProps = {
 };
 
 const DownloadRow = memo(({ item, networkAllowed, wifiOnly, onOpen, onDelete, onRetry }: RowProps) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const active = isActiveStatus(item.status);
   const failed = item.status === "failed";
   const percent = itemPercent(item);
@@ -88,7 +88,7 @@ const DownloadRow = memo(({ item, networkAllowed, wifiOnly, onOpen, onDelete, on
           </Text>
         ) : null}
         <Text style={[styles.rowStatus, failed && { color: theme.colors.danger }]} numberOfLines={2}>
-          {statusLine(item, networkAllowed, wifiOnly, t, i18n.language)}
+          {statusLine(item, networkAllowed, wifiOnly, t)}
         </Text>
         {active ? (
           <View style={styles.track}>
@@ -110,8 +110,7 @@ const DownloadRow = memo(({ item, networkAllowed, wifiOnly, onOpen, onDelete, on
 DownloadRow.displayName = "DownloadRow";
 
 export const DownloadsScreen = () => {
-  const { t, i18n } = useTranslation();
-  const language = i18n.language;
+  const { t } = useTranslation();
   const navigation = useNavigation<Nav>();
   const state = useDownloads();
   const items = useMemo(() => [...state.items].sort(compareItems), [state.items]);
@@ -144,7 +143,7 @@ export const DownloadsScreen = () => {
   }, []);
   const retry = useCallback((id: string) => void retryDownloads([id]), []);
   const confirmDeleteAll = useCallback(() => {
-    Alert.alert(translate("downloads.deleteAll.title"), translate("downloads.deleteAll.message", { size: formatBytes(totalBytes, language) }), [
+    Alert.alert(translate("downloads.deleteAll.title"), translate("downloads.deleteAll.message", { size: formatBytes(totalBytes) }), [
       { text: translate("downloads.actions.keep"), style: "cancel" },
       {
         text: translate("downloads.deleteAll.confirm"),
@@ -152,7 +151,7 @@ export const DownloadsScreen = () => {
         onPress: () => void removeDownloads(state.items.map((i) => i.id)),
       },
     ]);
-  }, [language, state.items, totalBytes]);
+  }, [state.items, totalBytes]);
 
   const renderItem = useCallback(
     ({ item }: { item: DownloadItem }) => (
@@ -178,7 +177,7 @@ export const DownloadsScreen = () => {
           <Text style={styles.title} accessibilityRole="header">
             {t("downloads.title")}
           </Text>
-          <Text style={styles.summary}>{t("downloads.summary", { count: items.length, size: formatBytes(totalBytes, language) })}</Text>
+          <Text style={styles.summary}>{t("downloads.summary", { count: items.length, size: formatBytes(totalBytes) })}</Text>
         </View>
         {items.length > 0 ? (
           <MobileIconButton label={t("downloads.deleteAll.label")} onPress={confirmDeleteAll}>

@@ -26,15 +26,6 @@ export type GaplessEvents = {
   onError: (error: unknown) => void;
   /** A song's whole audio was decoded (current or next): the caller may measure it, e.g. for even volume. */
   onDecoded?: (key: number, buffer: GaplessBuffer) => void;
-  /** The loaded song first sounds (its samples start, or the element starts playing): how long a start took. */
-  onStarted?: () => void;
-  /**
-   * Element mode only: the element ran out of data mid-song (`waiting`, true) and plays again (false). Samples never
-   * wait; a hand-over to them, a pause or a new song ends the wait too.
-   */
-  onBuffering?: (waiting: boolean) => void;
-  /** A seek was asked: the wait for data after it is the refill, not lag. */
-  onSeek?: () => void;
   log?: (line: string) => void;
 };
 
@@ -122,8 +113,6 @@ type Slot = {
   bufferFade: GaplessGainNode | null;
   mode: "idle" | "buffer" | "element";
   ended: boolean;
-  /** The song made sound since it was loaded (`onStarted` sent). */
-  sounded: boolean;
   /** The song could not be played (its file did not load, e.g. the network was gone): `retry` loads it again. */
   failed: boolean;
   disposed: boolean;
@@ -135,8 +124,6 @@ export class GaplessEngine {
   private current: Slot | null = null;
   private next: Slot | null = null;
   private paused = true;
-  /** The element is waiting for data mid-song (`onBuffering(true)` sent and not yet ended). */
-  private waiting = false;
   private volume = 1;
   private limiting = false;
   private limiter: GaplessLimiter | null = null;
@@ -216,7 +203,6 @@ export class GaplessEngine {
       bufferFade: null,
       mode: "idle",
       ended: false,
-      sounded: false,
       failed: false,
       disposed: false,
     };
@@ -260,7 +246,6 @@ export class GaplessEngine {
     slot.source?.disconnect();
     slot.source = null;
     if (slot.element) {
-      if (this.elementSlot === slot) this.setWaiting(false);
       slot.element.pause();
       slot.element.removeAttribute("src");
       slot.element.load();
@@ -290,8 +275,6 @@ export class GaplessEngine {
     // The same song loading again (Play or the network coming back after it failed) keeps the samples it already has.
     if (!slot.buffer && previous?.buffer && previous.track.url === track.url) slot.buffer = previous.buffer;
     this.current = slot;
-    slot.sounded = false;
-    this.setWaiting(false);
     this.paused = !autoplay;
     const { ctx } = this.context();
     if (autoplay) void ctx.resume();
@@ -369,23 +352,6 @@ export class GaplessEngine {
     const at = ctx.currentTime + LEAD_S;
     this.playSource(slot, buffer, at, Math.min(Math.max(0, offset), buffer.duration));
     this.scheduleNext();
-    if (!this.paused) this.sounded(slot);
-  }
-
-  /** The current song makes sound for the first time since it loaded: `onStarted`, once. */
-  private sounded(slot: Slot) {
-    if (slot.sounded || slot !== this.current) return;
-    slot.sounded = true;
-    this.log(`${slot.track.key}: sounds`);
-    this.options.events.onStarted?.();
-  }
-
-  /** The element's wait for data begins or ends: `onBuffering`, on a change only. */
-  private setWaiting(on: boolean) {
-    if (this.waiting === on) return;
-    this.waiting = on;
-    this.log(on ? "the element waits for data" : "the element has data again");
-    this.options.events.onBuffering?.(on);
   }
 
   private playSource(slot: Slot, buffer: GaplessBuffer, at: number, offset: number, into: GaplessNode = slot.gain) {
@@ -422,16 +388,6 @@ export class GaplessEngine {
     element.addEventListener("error", () => {
       const slot = this.elementSlot;
       if (slot && slot === this.current && slot.mode === "element") this.fail(slot, new Error("the song could not be played"));
-    });
-    element.addEventListener("waiting", () => {
-      const slot = this.elementSlot;
-      if (slot && slot === this.current && slot.mode === "element" && !this.paused) this.setWaiting(true);
-    });
-    element.addEventListener("playing", () => {
-      const slot = this.elementSlot;
-      if (!slot || slot !== this.current || slot.mode !== "element") return;
-      this.sounded(slot);
-      this.setWaiting(false);
     });
     this.element = element;
     this.elementNode = node;
@@ -491,7 +447,6 @@ export class GaplessEngine {
     slot.elementFade.gain.setValueAtTime(1, at);
     slot.elementFade.gain.linearRampToValueAtTime(0, at + HANDOVER_FADE_S);
     slot.mode = "buffer";
-    this.setWaiting(false);
     this.playSource(slot, buffer, at, offset, bufferFade);
     this.log(`${slot.track.key}: hands over from the element to the samples at ${offset.toFixed(3)} s`);
     this.setTimer(() => {
@@ -615,8 +570,6 @@ export class GaplessEngine {
     this.log(`now playing ${next.track.key}`);
     if (next.buffer) this.options.events.onDuration(next.buffer.duration);
     this.options.events.onAdvance(next.track.key);
-    // A joined song sounds as it becomes current; one started late sounds right away too.
-    this.sounded(next);
     this.options.events.onTime(this.position());
   }
 
@@ -660,7 +613,6 @@ export class GaplessEngine {
       this.playSource(current, current.buffer, ctx.currentTime + LEAD_S, current.pendingOffset);
       this.scheduleNext();
     }
-    if (current.mode === "buffer" && current.source) this.sounded(current);
     if (current.mode === "element" && current.element?.paused) {
       current.element.play().catch((error: unknown) => this.fail(current, error));
     }
@@ -675,7 +627,6 @@ export class GaplessEngine {
   pause() {
     if (!this.current) return;
     this.paused = true;
-    this.setWaiting(false);
     if (this.ctx?.state === "running") void this.ctx.suspend();
     this.current.element?.pause();
     this.options.events.onPlaying(false);
@@ -685,7 +636,6 @@ export class GaplessEngine {
   seek(seconds: number) {
     const current = this.current;
     if (!current || !this.ctx) return;
-    this.options.events.onSeek?.();
     current.ended = false;
     if (current.mode === "element" && current.element) {
       current.element.currentTime = Math.max(0, seconds);

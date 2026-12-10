@@ -377,8 +377,7 @@ describe("engineV2.setLaneCaps", () => {
 // Host-aware lane ceilings: on the reference 4-core machine only ONE libx264
 // encode may run at a time, whatever the user's "parallel transcodes" setting.
 // ---------------------------------------------------------------------------
-import { clampLaneCapsForHost } from "@space/runtime-jobs-engine/engineV2Lanes";
-import { maxLaneCapsForHost } from "@space/shared/laneCaps";
+import { clampLaneCapsForHost, maxLaneCapsForHost } from "@space/runtime-jobs-engine/engineV2Lanes";
 
 describe("host-aware lane caps", () => {
   it("maxLaneCapsForHost: one encode per 4 cores (min 1), one extract per 2 cores (min 1)", () => {

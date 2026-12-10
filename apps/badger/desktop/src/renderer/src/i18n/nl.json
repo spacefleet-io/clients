@@ -110,10 +110,7 @@
         "meaningFailedFilm": "Deze film heeft geen voorbeelden voor de tijdbalk tot het opnieuw draait.",
         "meaningRetryWait": "Badger probeert deze video om {{time}} vanzelf opnieuw."
       },
-      "clearFinished": "Afgeronde taken wissen",
-      "dismissStaleJobs": "Vastgelopen taken wissen",
-      "dismissStaleJobsTooltip_one": "{{count}} takengroep is vastgelopen zonder dat er nog iets draait. Klik om die te wissen.",
-      "dismissStaleJobsTooltip_other": "{{count}} takengroepen zijn vastgelopen zonder dat er nog iets draait. Klik om ze te wissen."
+      "clearFinished": "Afgeronde taken wissen"
     },
     "account": "Account"
   },

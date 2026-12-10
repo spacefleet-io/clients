@@ -10,12 +10,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { RENDER_ERROR_COPY } from "@space/shared/renderError";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
-/**
- * `value` is i18next's language now (what `useTranslation` follows); `firstRead` is what a one-off
- * `getCurrentLanguage()` call answered on the first render, which the React Compiler keeps returning in the built app
- * (#6439: the item placeholder sat in a never-invalidated cache block).
- */
-const lang = vi.hoisted(() => ({ value: "de", firstRead: "de" }));
+const lang = vi.hoisted(() => ({ value: "de" }));
 
 // Host components: the test renderer draws them as plain nodes.
 vi.mock("react-native", () => ({
@@ -31,10 +26,7 @@ vi.mock("../src/theme", () => ({
     accentTextHex: "#121421",
   }),
 }));
-vi.mock("../src/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: lang.value } }),
-  getCurrentLanguage: () => lang.firstRead,
-}));
+vi.mock("../src/i18n", () => ({ getCurrentLanguage: () => lang.value }));
 // The window notice's sky and mascot, as plain host nodes (their own tests cover them).
 vi.mock("../src/components/mobile-app-backdrop", () => ({ default: "MobileAppBackdrop" }));
 vi.mock("../src/components/mobile-auth-brand", () => ({ MobileAuthBrand: "MobileAuthBrand" }));
@@ -72,7 +64,6 @@ describe("MobileRenderBoundary item guard", () => {
   let errors: MockInstance<typeof console.error>;
   beforeEach(() => {
     lang.value = "de";
-    lang.firstRead = "de";
     errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
   afterEach(() => errors.mockRestore());
@@ -114,19 +105,5 @@ describe("MobileRenderBoundary item guard", () => {
     const [placeholder] = byTestId(renderer, "render-boundary-item:library-card:b");
     expect(placeholder.props.style).toContainEqual({ width: 120 });
     expect(texts(renderer)).toContain(RENDER_ERROR_COPY.nl.itemFailed);
-  });
-
-  // @req UX-I18N-07[badger-mobile] @req UX-I18N-07[badger-tv]: the placeholder follows the account's language, not a cached first read.
-  it("shows the placeholder in the language i18next shows now, not the first render's (#6439)", () => {
-    lang.firstRead = "fr";
-    lang.value = "nl";
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(React.createElement(List, { renderItem: guardRenderItem<Row>("song-row", ({ item }) => React.createElement(Card, { row: item })) }));
-    });
-    const shown = texts(renderer);
-    console.info("[MOBILE-SHELL-RENDER-BOUNDARY-004] live=nl firstRead=fr shown:", JSON.stringify(shown));
-    expect(shown).toContain(RENDER_ERROR_COPY.nl.itemFailed);
-    expect(shown).not.toContain(RENDER_ERROR_COPY.fr.itemFailed);
   });
 });

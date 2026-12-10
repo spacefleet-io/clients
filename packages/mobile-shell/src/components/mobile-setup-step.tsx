@@ -10,7 +10,7 @@ import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp } from "lucide-r
 import { ActivityIndicator, BackHandler, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import type { ChoiceTone } from "@space/shared/choiceTone";
 import { KeyboardAvoidingForm } from "../keyboard";
-import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
+import { getCurrentLanguage, isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import { MobileLanguageMenu } from "./mobile-language-menu";
 
@@ -71,13 +71,13 @@ export const MobileSetupHeader = ({
   onLanguage?: (code: MobileUiLanguage) => void;
 }) => {
   const theme = useMobileShellTheme();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { part, scale } = useContext(SetupHeaderPart);
   const counted = step > 0;
   const language = onLanguage ? (
     <View testID="setup-language-menu">
       <MobileLanguageMenu
-        current={i18n.language}
+        current={getCurrentLanguage()}
         languages={MOBILE_UI_LANGUAGES}
         onSelect={(code) => {
           if (isMobileUiLanguage(code)) onLanguage(code);

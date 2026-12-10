@@ -37,7 +37,7 @@ vi.mock("@space/mobile-shell/bottom-sheet", () => ({
 }));
 vi.mock("@space/mobile-shell/i18n", () => {
   const t = (key: string) => key;
-  return { translate: t, useTranslation: () => ({ t, i18n: { language: "en" } }) };
+  return { translate: t, getCurrentLanguage: () => "en", useTranslation: () => ({ t }) };
 });
 vi.mock("@space/mobile-shell/theme", () => {
   const colors = new Proxy({}, { get: () => "#888" });

@@ -30,7 +30,7 @@ vi.mock("../src/components/mobile-auth-form", () => ({ MobileAuthButton: "Mobile
 vi.mock("../src/theme", () => ({
   useMobileShellTheme: () => ({ colors: { accent: "#3ddc84", text: "#fff", textMuted: "#aaa", surface: "#111", border: "#333", danger: "#f00" } }),
 }));
-vi.mock("../src/i18n", () => ({ useTranslation: () => ({ t: h.i18n!.t.bind(h.i18n), i18n: { language: "en" } }) }));
+vi.mock("../src/i18n", () => ({ getCurrentLanguage: () => "en", useTranslation: () => ({ t: h.i18n!.t.bind(h.i18n) }) }));
 vi.mock("../src/logger", () => ({ scopeLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 vi.mock("@space/shared/api", async () => ({
   ApiError: (await vi.importActual<typeof SharedApi>("@space/shared/api")).ApiError,

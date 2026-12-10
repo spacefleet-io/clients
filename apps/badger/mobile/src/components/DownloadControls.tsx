@@ -14,15 +14,15 @@ import { inScopeFileIds, type OfflineScope } from "../lib/downloads/scope";
 import { downloadedSeasonNumbers, seasonPickerChanges, seasonPickerRows, type SeasonPickerRow } from "../lib/downloads/seasonPicker";
 import { theme } from "../theme/theme";
 
-const alertForResult = (result: StartDownloadResult, language: string): void => {
+const alertForResult = (result: StartDownloadResult): void => {
   switch (result.kind) {
     case "refused":
       if (result.refusal.reason === "insufficient_space") {
         Alert.alert(
           translate("downloads.refused.insufficientSpace.title"),
           translate("downloads.refused.insufficientSpace.message", {
-            required: formatBytes(result.refusal.requiredBytes, language),
-            free: formatBytes(result.refusal.freeBytes, language),
+            required: formatBytes(result.refusal.requiredBytes),
+            free: formatBytes(result.refusal.freeBytes),
           }),
         );
       } else {
@@ -57,8 +57,6 @@ const alertForResult = (result: StartDownloadResult, language: string): void => 
  */
 export const useScopeDownload = (details: MediaDetails, scope: OfflineScope) => {
   const { token } = useAuth();
-  const { i18n } = useTranslation();
-  const language = i18n.language;
   const { getMediaDetails } = useLibraryActions();
   const { byId, state } = useDownloadsById();
   const scopeKey = scope.kind === "season" ? `season-${scope.seasonNumber}` : scope.kind === "episode" ? `ep-${scope.seasonNumber}-${scope.episodeNumber}` : scope.kind;
@@ -87,7 +85,7 @@ export const useScopeDownload = (details: MediaDetails, scope: OfflineScope) => 
           token,
           loadFullDetails: (id) => getMediaDetails(id),
           chooseQuality: askDownloadQuality,
-        }).then((result) => alertForResult(result, language));
+        }).then(alertForResult);
         return;
       case "queued":
       case "waiting":
@@ -112,7 +110,7 @@ export const useScopeDownload = (details: MediaDetails, scope: OfflineScope) => 
         }
         return;
     }
-  }, [pill, token, details, scope, fileIds, byId, getMediaDetails, language]);
+  }, [pill, token, details, scope, fileIds, byId, getMediaDetails]);
 
   return { pill, onPress, hasFiles: fileIds.length > 0 };
 };
@@ -221,8 +219,6 @@ export const seasonRowStatus = (row: SeasonPickerRow, t: TFunction): string => {
  */
 export const useShowSeasonDownloads = (details: MediaDetails | null) => {
   const { token } = useAuth();
-  const { i18n } = useTranslation();
-  const language = i18n.language;
   const { getMediaDetails } = useLibraryActions();
   const { byId, state } = useDownloadsById();
   const rows = useMemo(
@@ -245,7 +241,7 @@ export const useShowSeasonDownloads = (details: MediaDetails | null) => {
           loadFullDetails: (id) => getMediaDetails(id),
           chooseQuality: askDownloadQuality,
         });
-        alertForResult(result, language);
+        alertForResult(result);
       };
       if (removeIds.length === 0) {
         void startAdds();
@@ -260,7 +256,7 @@ export const useShowSeasonDownloads = (details: MediaDetails | null) => {
         },
       ]);
     },
-    [details, rows, byId, token, getMediaDetails, language],
+    [details, rows, byId, token, getMediaDetails],
   );
 
   return { rows, downloadedSeasons, apply };

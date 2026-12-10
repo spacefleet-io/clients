@@ -26,7 +26,7 @@ vi.mock("react-native", () => ({
 vi.mock("../src/theme", () => ({
   useMobileShellTheme: () => ({ colors: {}, accentHex: "#ffb357", accentTextHex: "#121421" }),
 }));
-vi.mock("../src/i18n", () => ({ useTranslation: () => ({ i18n: { language: stubs.lang.value } }) }));
+vi.mock("../src/i18n", () => ({ getCurrentLanguage: () => stubs.lang.value }));
 // The window notice's sky and mascot, as plain host nodes (their own tests cover them).
 vi.mock("../src/components/mobile-app-backdrop", () => ({ default: "MobileAppBackdrop" }));
 vi.mock("../src/components/mobile-auth-brand", () => ({ MobileAuthBrand: "MobileAuthBrand" }));

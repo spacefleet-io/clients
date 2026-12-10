@@ -9,6 +9,7 @@
 import type { MediaDetails, MediaEpisode, MediaFile, MediaFormat, MediaRow, MediaTrailer, MediaType } from "@space/shared/libraryTypes";
 import { isOcrTwin } from "@space/shared/subtitleTwins";
 import { formatLocalizedStorage } from "@space/shared/format";
+import { getCurrentLanguage } from "@space/mobile-shell/i18n";
 import { selectFileTracks } from "../../lib/downloads/planner";
 import { episodeFileKey } from "../../lib/playback/episodeSelection";
 
@@ -77,11 +78,8 @@ export type MediaQualityChip = { label: string; original: boolean };
 
 export type MediaTracksBlock = {
   fileId: string;
-  /**
-   * The original quality ("2160p HDR"), its format ("HEVC · Dolby Vision") and size in MiB; null without formats. The size
-   * stays a number: the block is built once per title, and the screen writes it in the language shown now (UX-I18N-07).
-   */
-  original: { quality: string; format: string; sizeMb: number } | null;
+  /** The original quality ("2160p HDR"), its format ("HEVC · Dolby Vision") and size ("18.4 GB"); null without formats. */
+  original: { quality: string; format: string; size: string | null } | null;
   /** Every quality to play: the original first, then the copies, highest first. One chip per quality. */
   qualities: readonly MediaQualityChip[];
   audio: readonly string[];
@@ -116,10 +114,10 @@ export const codecLabel = (format: Pick<MediaFormat, "codec" | "codecString">): 
   return isDolbyVision(format) ? `${codec} · Dolby Vision` : codec;
 };
 
-/** "18,4 Go" in French, "18,4 GB" in German, "850 MB"; null for an unknown or empty size. Number and unit follow the UI language the caller read from i18next (STOR-UNIT-02). */
-export const formatSizeMb = (sizeMb: number | null | undefined, language: string): string | null => {
+/** "18,4 Go" in French, "18,4 GB" in German, "850 MB"; null for an unknown or empty size. Number and unit follow the UI language (STOR-UNIT-02). */
+export const formatSizeMb = (sizeMb: number | null | undefined): string | null => {
   if (typeof sizeMb !== "number" || !Number.isFinite(sizeMb) || sizeMb <= 0) return null;
-  return formatLocalizedStorage(sizeMb * 1024 ** 2, language, { minUnit: "MB", maxUnit: "GB" });
+  return formatLocalizedStorage(sizeMb * 1024 ** 2, getCurrentLanguage(), { minUnit: "MB", maxUnit: "GB" });
 };
 
 /** Lines of a quality label ("2160p" → 2160), 0 when it has none. */
@@ -150,7 +148,7 @@ export const mediaBlockForFile = (details: MediaDetails, fileId: string, episode
   const durations = formats.map((format) => format.durationSeconds ?? 0).filter((seconds) => seconds > 0);
   return {
     fileId,
-    original: head ? { quality: qualityLabel(head), format: codecLabel(head), sizeMb: head.sizeMb } : null,
+    original: head ? { quality: qualityLabel(head), format: codecLabel(head), size: formatSizeMb(head.sizeMb) } : null,
     qualities,
     audio: unique(audioTracks.map((track) => track.label || track.language)),
     // An OCR twin (PLAY-TRACK-05) is the text copy of a picture track the player loads in its place: never listed.

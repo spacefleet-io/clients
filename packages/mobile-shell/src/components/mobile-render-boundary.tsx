@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View, type ImageSourcePropType, type Style
 import { crashAfterRetry, memoryReloadMarker, popupCrashNotice, renderErrorCopyFor, renderErrorWindowDetail } from "@space/shared/renderError";
 import { reportCaughtError } from "@space/error-report/caught";
 
-import { useTranslation } from "../i18n";
+import { getCurrentLanguage } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import MobileAppBackdrop from "./mobile-app-backdrop";
 import { MobileAuthBrand } from "./mobile-auth-brand";
@@ -214,8 +214,7 @@ export const guardRenderItem =
 /** The placeholder of one list item that crashed. */
 const MobileItemFallback = ({ name, style }: { name: string; style?: StyleProp<ViewStyle> }) => {
   const theme = useMobileShellTheme();
-  const { i18n } = useTranslation();
-  const copy = renderErrorCopyFor(i18n.language);
+  const copy = renderErrorCopyFor(getCurrentLanguage());
   return (
     <View testID={`render-boundary-item:${name}`} style={[styles.item, { borderColor: theme.colors.border }, style]}>
       <Text style={[styles.itemText, { color: theme.colors.textMuted }]}>{copy.itemFailed}</Text>
@@ -242,8 +241,7 @@ export const MobileRenderFallback = ({
   mascotSource?: ImageSourcePropType;
 }) => {
   const theme = useMobileShellTheme();
-  const { i18n } = useTranslation();
-  const copy = renderErrorCopyFor(i18n.language);
+  const copy = renderErrorCopyFor(getCurrentLanguage());
   const retry = (
     <Pressable
       accessibilityRole="button"
@@ -286,9 +284,8 @@ export const MobileRenderFallback = ({
 const MobilePopupCrashNotice = () => {
   const closed = React.useSyncExternalStore(popupCrashNotice.subscribe, popupCrashNotice.current, popupCrashNotice.current);
   const theme = useMobileShellTheme();
-  const { i18n } = useTranslation();
   if (!closed) return null;
-  const copy = renderErrorCopyFor(i18n.language);
+  const copy = renderErrorCopyFor(getCurrentLanguage());
   return (
     <View
       accessibilityRole="alert"

@@ -16,7 +16,7 @@ import { usePickerSheet } from "./usePickerSheet";
  * sheet (backdrop, drag) cancels the download.
  */
 export const DownloadQualitySheet = memo(() => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const sheet = usePickerSheet();
   const choices = useDownloadQualityRequest();
   const shown = useRef(false);
@@ -61,11 +61,11 @@ export const DownloadQualitySheet = memo(() => {
               sheet.close(() => answerDownloadQuality(choice.quality));
             }}
             accessibilityRole="button"
-            accessibilityLabel={`${choice.quality} ${formatBytes(choice.totalBytes, i18n.language)}`}
+            accessibilityLabel={`${choice.quality} ${formatBytes(choice.totalBytes)}`}
           >
             <View style={styles.rowMain}>
               <Text style={styles.quality}>{choice.quality}</Text>
-              <Text style={styles.size}>{formatBytes(choice.totalBytes, i18n.language)}</Text>
+              <Text style={styles.size}>{formatBytes(choice.totalBytes)}</Text>
             </View>
             {choice.fallbacks.map((fallback) => (
               <Text key={fallback.quality} style={styles.note}>

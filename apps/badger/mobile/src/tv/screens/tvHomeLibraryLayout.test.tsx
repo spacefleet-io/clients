@@ -82,7 +82,7 @@ vi.mock("lucide-react-native", () => ({
   ChevronDown: "ChevronDownIcon",
 }));
 vi.mock("@space/mobile-shell/components", () => ({ SkyCover: "SkyCover", MobileLibraryLoading: "MobileLibraryLoading", useSkyScroll: () => ({}) }));
-vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
+vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }), getCurrentLanguage: () => "en" }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: (...args: unknown[]) => ctl.navigate(...args) }) }));
 /** One actions object for the whole run, as the real store gives: a new one per render would refetch forever. */
 const libraryActions = vi.hoisted(() => ({

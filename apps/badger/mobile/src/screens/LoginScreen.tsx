@@ -21,7 +21,7 @@ import {
 } from "@space/mobile-shell/components";
 import { useMobileProviderSignIn, type ProviderSignInNotice } from "@space/mobile-shell/provider-sign-in";
 import { useMobileShellTheme } from "@space/mobile-shell/theme";
-import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
+import { getCurrentLanguage, isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
 import type { LoginDevice, User } from "@space/shared/api";
 import { getStoredApiHost, serverPickerAllowed, setStoredApiHost } from "../lib/apiConfig";
 import { useAuth } from "../store/auth";
@@ -81,7 +81,7 @@ const AuthScreenInner = ({
   /** Opens the code sign-in (UX-PHONE-05, ACCT-PAIR-01). */
   onQrSignIn: () => void;
 }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   // Phone only (ACCT-AUTH-10): the sign-up form, or its email code step (also opened by a sign-in whose email is unverified).
   const [mode, setMode] = useState<"signin" | "signup" | "verify">("signin");
   const [resetOpen, setResetOpen] = useState(false);
@@ -94,7 +94,7 @@ const AuthScreenInner = ({
   const [currentHost, setCurrentHost] = useState("");
 
   // Language
-  const [lang, setLang] = useState(i18n.language);
+  const [lang, setLang] = useState(getCurrentLanguage());
 
   useEffect(() => {
     if (!serverPicker) return;

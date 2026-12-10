@@ -110,10 +110,7 @@
         "meaningFailedFilm": "Ce film n’a pas d’aperçus de barre de lecture tant qu’il n’est pas relancé.",
         "meaningRetryWait": "Badger réessaie cette vidéo de lui-même à {{time}}."
       },
-      "clearFinished": "Effacer les tâches terminées",
-      "dismissStaleJobs": "Retirer les tâches bloquées",
-      "dismissStaleJobsTooltip_one": "{{count}} groupe de tâches est bloqué sans rien en cours. Cliquez pour le retirer.",
-      "dismissStaleJobsTooltip_other": "{{count}} groupes de tâches sont bloqués sans rien en cours. Cliquez pour les retirer."
+      "clearFinished": "Effacer les tâches terminées"
     },
     "account": "Compte"
   },
@@ -723,7 +720,7 @@
     "delete": "Supprimer de la bibliothèque",
     "deleting": "Suppression…",
     "deleteTitle": "Supprimer de la bibliothèque\u202f?",
-    "deleteConfirm": "Supprimer \"{{title}}\" de votre bibliothèque\u202f? Cela retire aussi les fichiers envoyés, s'il y en a.",
+    "deleteConfirm": "Supprimer \"{{title}}\" de votre bibliothèque\u202f? Cela retire aussi les fichiers ajoutés (simulé).",
     "deleteCancel": "Annuler",
     "detail": {
       "back": "Bibliothèque",

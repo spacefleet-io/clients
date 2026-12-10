@@ -100,8 +100,6 @@ export const uploadEncryptedContentObject = async (
     }
   }
 
-  // A sibling's failure or a cancel that came while this one read the ledger: send nothing more.
-  throwIfAborted(options.signal);
   const uploaded = await uploadEncryptedContentBytes(runtime, token, {
     plaintext: await fs.readFile(filePath),
     logicalRef: filePath,

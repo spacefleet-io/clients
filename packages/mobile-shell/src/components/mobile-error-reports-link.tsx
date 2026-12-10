@@ -3,7 +3,7 @@
 import React from "react";
 import { Linking, StyleSheet, Text, type TextStyle } from "react-native";
 import { errorReportsPrivacyUrl } from "@space/shared/websiteLinks";
-import { useTranslation } from "../i18n";
+import { getCurrentLanguage, useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 
 type MobileErrorReportsLinkProps = {
@@ -12,14 +12,14 @@ type MobileErrorReportsLinkProps = {
 };
 
 export const MobileErrorReportsLink = ({ testID = "error-reports-link", style }: MobileErrorReportsLinkProps) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const theme = useMobileShellTheme();
   return (
     <Text
       testID={testID}
       accessibilityRole="link"
       style={[styles.link, { color: theme.colors.accent }, style]}
-      onPress={() => void Linking.openURL(errorReportsPrivacyUrl(i18n.language))}
+      onPress={() => void Linking.openURL(errorReportsPrivacyUrl(getCurrentLanguage()))}
     >
       {t("settings.privacy.errorReports.link")}
     </Text>

@@ -5,7 +5,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Download } from "lucide-react-native";
 import type { MediaRow } from "@space/shared/libraryTypes";
 import { MobileEmptyLibrary, MobileEmptyLibraryAction, MobileLibraryLoading, useSkyScroll } from "@space/mobile-shell/components";
-import { useTranslation } from "@space/mobile-shell/i18n";
+import { getCurrentLanguage, useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions, useLibraryData, useLibraryStatus } from "../store/library";
 import { continuePlayerParams } from "../tv/lib/continueStart";
 import { RootStackParamList } from "../navigation/AppNavigator";
@@ -36,7 +36,7 @@ type HomeScreenProps = {
  * only once the library is known to be empty; until then the app's opening screen says "Loading library" (UX-WAIT-04).
  */
 export const HomeScreen = memo(({ onSeeAll }: HomeScreenProps) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { media } = useLibraryData();
   const { settled, error, refresh } = useLibraryStatus();
   const navigation = useNavigation<Nav>();
@@ -91,7 +91,7 @@ export const HomeScreen = memo(({ onSeeAll }: HomeScreenProps) => {
             <MobileEmptyLibraryAction
               label={t("home.emptyLibrary.getDesktop")}
               icon={<Download size={16} color={theme.accentTextHex} />}
-              onPress={() => void Linking.openURL(websiteUrl("downloads", i18n.language)).catch(() => undefined)}
+              onPress={() => void Linking.openURL(websiteUrl("downloads", getCurrentLanguage())).catch(() => undefined)}
             />
           }
           steps={[

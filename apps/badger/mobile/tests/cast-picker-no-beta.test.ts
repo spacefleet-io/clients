@@ -32,7 +32,7 @@ vi.mock("@space/mobile-shell/i18n", async () => {
   }
   await i18next.init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
   const translate = (key: string, options?: Record<string, unknown>) => i18next.t(key, options);
-  return { translate, useTranslation: () => ({ t: translate, i18n: i18next }) };
+  return { translate, getCurrentLanguage: () => i18next.language, useTranslation: () => ({ t: translate }) };
 });
 
 const openSheet: PickerSheet = {

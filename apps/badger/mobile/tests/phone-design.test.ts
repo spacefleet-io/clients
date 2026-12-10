@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@space/mobile-shell/i18n", () => ({ translate: (k: string) => k }));
+vi.mock("@space/mobile-shell/i18n", () => ({ getCurrentLanguage: () => "en", translate: (k: string) => k }));
 vi.mock("../src/lib/downloads/planner", () => ({ selectFileTracks: () => ({ audioTracks: [], subtitleTracks: [] }) }));
 
 vi.mock("react-native", () => ({ Platform: { OS: "android", constants: {} } }));

@@ -211,50 +211,24 @@ export const buildSourceReencodeArgs = (options: {
   };
 };
 
-/** Seconds of the file encoded per video sample to time the machine. */
+/** Seconds of the file encoded to time the machine. */
 export const ESTIMATE_SAMPLE_SECONDS = 10;
-/** Seconds of the audio tracks encoded to time the audio pass (it runs ~20x realtime: a shorter sample is mostly startup). */
-export const ESTIMATE_AUDIO_SAMPLE_SECONDS = 60;
 
 export type SourceReencodeEstimate = {
-  codec: CodecPreset;
-  /** Source seconds per video sample. */
+  /** Seconds the whole re-encode should take on this computer. */
+  estimatedSeconds: number;
+  /** Source seconds encoded per wall-clock second in the sample. */
+  speed: number;
   sampleSeconds: number;
-  /**
-   * Speed (source seconds per wall second) of one video re-encode while `c` of them run at once,
-   * at index `c - 1`, for c = 1..concurrency. Each level is the mean of its `c` concurrent samples.
-   */
-  videoSpeeds: number[];
-  /** Speed of the AAC audio pass that follows the video in the same step; null when no track needs encoding. */
-  audioSpeed: number | null;
-  audioSampleSeconds: number;
-  /** Wall time of the whole measurement. */
   sampleElapsedMs: number;
-};
-
-/** Run one sample encode and return its speed (source seconds per wall second). */
-const timeSample = async (args: string[], sampleSeconds: number, ffmpegPath: string | undefined): Promise<number> => {
-  const startedAt = performance.now();
-  const result = await runFfmpeg(["-v", "error", ...args, "-f", "null", "-"], {
-    progress: { enabled: false },
-    ...(ffmpegPath ? { ffmpegPath } : {}),
-  });
-  // A failed sample would time nothing: the caller shows the time as unknown.
-  if (result.code !== 0) throw new Error("SOURCE_REENCODE_ESTIMATE_FAILED");
-  return sampleSeconds / (Math.max(1, performance.now() - startedAt) / 1000);
+  codec: CodecPreset;
 };
 
 /**
- * Measure the re-encode on the user's own computer and file, as the import will run it.
- *
- * The import runs up to `concurrency` re-encodes at once (the `source` lane cap), each with the
- * host thread cap, so a solo sample overstates the speed (~1.9x on a 32-thread host running 3).
- * For each c in 1..concurrency, c samples of ESTIMATE_SAMPLE_SECONDS run at once, at c different
- * points of the file (which also averages out a quiet or busy scene), and give the per-encode
- * speed at that load. The AAC pass over `audioStreams` (audio-relative indexes of the tracks that
- * are not AAC already) follows the video in the same job; it is timed on
- * ESTIMATE_AUDIO_SAMPLE_SECONDS while the last round's video samples run, the load it meets in the
- * import. `scheduleReencodes` (`./reencodeSchedule`) turns the speeds into times.
+ * Time the re-encode by running it for ESTIMATE_SAMPLE_SECONDS from a third
+ * into the file (output discarded), and scale to the whole duration. Measured
+ * on the user's own computer and file, so decode cost (10-bit HEVC …) and the
+ * CPU are both in it.
  */
 export const estimateSourceReencode = async (
   inputPath: string,
@@ -262,65 +236,46 @@ export const estimateSourceReencode = async (
     durationSeconds: number;
     sourceQuality: QualityPreset;
     frameRate: number | null;
-    /** Re-encodes the import runs at once: the source lane cap on this computer. */
-    concurrency: number;
-    audioStreams: readonly number[];
     ffmpegPath?: string;
   }
 ): Promise<SourceReencodeEstimate> => {
   const codec = sourceReencodeCodec(options.sourceQuality);
-  const duration = options.durationSeconds;
-  const sampleSeconds = Math.min(ESTIMATE_SAMPLE_SECONDS, duration);
-  const audioSampleSeconds = Math.min(ESTIMATE_AUDIO_SAMPLE_SECONDS, duration);
+  const sampleSeconds = Math.min(ESTIMATE_SAMPLE_SECONDS, options.durationSeconds);
+  const start = Math.max(0, Math.min(options.durationSeconds / 3, options.durationSeconds - sampleSeconds));
   const args = buildSourceReencodeArgs({ codec, frameRate: options.frameRate });
-  const concurrency = Math.max(1, Math.trunc(options.concurrency));
-  const videoSample = (start: number) =>
-    timeSample(
-      [...args.input, "-ss", start.toFixed(3), "-i", inputPath, "-t", String(sampleSeconds), "-map", "0:v:0", "-an", "-sn", "-dn", ...args.output],
-      sampleSeconds,
-      options.ffmpegPath
-    );
-  const audioSample = () =>
-    timeSample(
-      [
-        "-ss",
-        Math.max(0, Math.min(duration / 2, duration - audioSampleSeconds)).toFixed(3),
-        "-i",
-        inputPath,
-        "-t",
-        String(audioSampleSeconds),
-        "-vn",
-        "-sn",
-        "-dn",
-        ...options.audioStreams.flatMap((index) => ["-map", `0:a:${index}`]),
-        "-c:a",
-        "aac",
-      ],
-      audioSampleSeconds,
-      options.ffmpegPath
-    );
   const startedAt = performance.now();
-  const videoSpeeds: number[] = [];
-  let audioSpeed: number | null = null;
-  for (let count = 1; count <= concurrency; count += 1) {
-    // Sample i of `count` starts (i + 1) / (count + 1) into the file.
-    const starts = Array.from({ length: count }, (_, index) =>
-      Math.max(0, Math.min((duration * (index + 1)) / (count + 1), duration - sampleSeconds))
-    );
-    const withAudio = count === concurrency && options.audioStreams.length > 0;
-    const [speeds, roundAudioSpeed] = await Promise.all([
-      Promise.all(starts.map(videoSample)),
-      withAudio ? audioSample() : Promise.resolve(null),
-    ]);
-    videoSpeeds.push(speeds.reduce((sum, speed) => sum + speed, 0) / speeds.length);
-    if (withAudio) audioSpeed = roundAudioSpeed;
-  }
+  const result = await runFfmpeg(
+    [
+      "-v",
+      "error",
+      ...args.input,
+      "-ss",
+      start.toFixed(3),
+      "-i",
+      inputPath,
+      "-t",
+      String(sampleSeconds),
+      "-map",
+      "0:v:0",
+      "-an",
+      "-sn",
+      "-dn",
+      ...args.output,
+      "-f",
+      "null",
+      "-",
+    ],
+    { progress: { enabled: false }, ...(options.ffmpegPath ? { ffmpegPath: options.ffmpegPath } : {}) }
+  );
+  // A failed sample would time nothing: the caller shows the time as unknown.
+  if (result.code !== 0) throw new Error("SOURCE_REENCODE_ESTIMATE_FAILED");
+  const sampleElapsedMs = Math.max(1, performance.now() - startedAt);
+  const speed = sampleSeconds / (sampleElapsedMs / 1000);
   return {
-    codec,
+    estimatedSeconds: Math.ceil(options.durationSeconds / speed),
+    speed,
     sampleSeconds,
-    videoSpeeds,
-    audioSpeed,
-    audioSampleSeconds,
-    sampleElapsedMs: Math.round(performance.now() - startedAt),
+    sampleElapsedMs: Math.round(sampleElapsedMs),
+    codec,
   };
 };

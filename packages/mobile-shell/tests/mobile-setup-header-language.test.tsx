@@ -29,10 +29,8 @@ vi.mock("react-native-svg", () => ({ SvgXml: "SvgXml" }));
 vi.mock("lucide-react-native", () => ({ ArrowLeft: "ArrowLeft", Check: "Check", ChevronDown: "ChevronDown", ChevronRight: "ChevronRight", ChevronUp: "ChevronUp", Globe: "Globe" }));
 vi.mock("../src/keyboard", () => ({ KeyboardAvoidingForm: "KeyboardAvoidingForm" }));
 vi.mock("../src/i18n", () => ({
-  useTranslation: () => ({
-    t: (key: string, values?: Record<string, number>) => (values ? `${key}(${values.step}/${values.total})` : key),
-    i18n: { language: "en" },
-  }),
+  useTranslation: () => ({ t: (key: string, values?: Record<string, number>) => (values ? `${key}(${values.step}/${values.total})` : key) }),
+  getCurrentLanguage: () => "en",
   isMobileUiLanguage: (code: string) => ["en", "fr", "de", "nl", "es"].includes(code),
   MOBILE_UI_LANGUAGES: [
     { code: "en", nativeName: "English" },

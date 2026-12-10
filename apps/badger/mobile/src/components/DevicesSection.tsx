@@ -21,7 +21,7 @@ export const DevicesSection = ({ token, openRequest = 0 }: { token: string; open
   useEffect(() => {
     if (openRequest > 0) openSheet();
   }, [openRequest, openSheet]);
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const theme = useMobileShellTheme();
   const { sessions, loading, error, load, signOut } = useAccountDevices(token);
 
@@ -69,7 +69,7 @@ export const DevicesSection = ({ token, openRequest = 0 }: { token: string; open
                     : sessionDisplayName(session)}
                 </Text>
                 <Text style={[styles.line, { color: theme.colors.textMuted }]}>
-                  {sessionDetail(session, i18n.language)}
+                  {sessionDetail(session)}
                 </Text>
               </View>
               {!session.current ? (

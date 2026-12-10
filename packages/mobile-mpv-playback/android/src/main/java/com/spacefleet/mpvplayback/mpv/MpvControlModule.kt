@@ -382,7 +382,6 @@ class MpvControlModule(reactContext: ReactApplicationContext) :
       map.putString("videoCodec", safeGetString("video-format"))
       map.putDouble("frameDrops", safeGetInt("frame-drop-count").toDouble())
       map.putDouble("decoderFrameDrops", safeGetInt("decoder-frame-drop-count").toDouble())
-      map.putDouble("invalidVideoTimestamps", MpvLogBridge.invalidVideoTimestamps.toDouble())
       map.putInt("vid", safeGetTrackIdOrNull("vid") ?: -1)
       map.putInt("aid", safeGetTrackIdOrNull("aid") ?: -1)
       map.putInt("sid", safeGetTrackIdOrNull("sid") ?: -1)

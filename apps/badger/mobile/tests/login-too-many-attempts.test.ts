@@ -67,12 +67,12 @@ vi.mock("@space/mobile-shell/theme", () => ({
   useMobileShellTheme: () => ({ colors: { accent: "#ffb357", text: "#fff", textMuted: "#aaa", bg: "#000", border: "#333", danger: "#f00" } }),
 }));
 vi.mock("@space/mobile-shell/i18n", () => ({
+  getCurrentLanguage: () => h.i18n!.language,
   isMobileUiLanguage: () => true,
   MOBILE_UI_LANGUAGES: [{ code: "en", nativeName: "English", flag: "" }],
-  useTranslation: () => ({ t: h.i18n!.t.bind(h.i18n), i18n: h.i18n! }),
+  useTranslation: () => ({ t: h.i18n!.t.bind(h.i18n) }),
 }));
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", async () => ({
   ApiError: (await vi.importActual<typeof SharedApi>("@space/shared/api")).ApiError,
   requestPasswordReset: (...a: unknown[]) => h.requestPasswordReset(...a),
   confirmPasswordReset: vi.fn(),

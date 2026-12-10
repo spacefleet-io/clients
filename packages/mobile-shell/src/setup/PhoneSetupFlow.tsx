@@ -7,7 +7,7 @@
 // (Parrot's library key).
 import React, { useEffect, useRef, useState } from "react";
 import { ERROR_REPORTS_TONES } from "@space/shared/choiceTone";
-import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
+import { getCurrentLanguage, isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
 import { MobileChoiceMenu, MobileSetupChoices, MobileSetupStep } from "../components/mobile-setup-step";
 import { MobileFlag } from "../components/mobile-flag";
 import { MobileErrorReportsLink } from "../components/mobile-error-reports-link";
@@ -47,8 +47,8 @@ export type PhoneSetupFlowProps = {
 type SharedStepProps = PhoneSetupStepProps & Pick<PhoneSetupFlowProps, "onLanguage" | "notificationsBodyKey" | "errorReports">;
 
 const LanguageStep = ({ progress, advance, onLanguage }: SharedStepProps) => {
-  const { t, i18n } = useTranslation();
-  const [language, setLanguage] = useState(i18n.language);
+  const { t } = useTranslation();
+  const [language, setLanguage] = useState(() => getCurrentLanguage());
   const { step, total } = phoneSetupPosition(progress);
   return (
     <MobileSetupStep

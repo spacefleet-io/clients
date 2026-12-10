@@ -110,10 +110,7 @@
         "meaningFailedFilm": "Esta película no tiene vistas previas de la barra de progreso hasta que se vuelva a ejecutar.",
         "meaningRetryWait": "Badger vuelve a intentar este vídeo por sí solo a las {{time}}."
       },
-      "clearFinished": "Borrar las terminadas",
-      "dismissStaleJobs": "Quitar tareas atascadas",
-      "dismissStaleJobsTooltip_one": "{{count}} grupo de tareas está atascado sin nada en curso. Haz clic para quitarlo.",
-      "dismissStaleJobsTooltip_other": "{{count}} grupos de tareas están atascados sin nada en curso. Haz clic para quitarlos."
+      "clearFinished": "Borrar las terminadas"
     },
     "account": "Cuenta"
   },

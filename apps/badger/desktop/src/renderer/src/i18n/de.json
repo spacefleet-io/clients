@@ -110,10 +110,7 @@
         "meaningFailedFilm": "Dieser Film hat keine Vorschaubilder für die Zeitleiste, bis es erneut läuft.",
         "meaningRetryWait": "Badger versucht dieses Video um {{time}} von selbst erneut."
       },
-      "clearFinished": "Abgeschlossene entfernen",
-      "dismissStaleJobs": "Hängende Aufgaben entfernen",
-      "dismissStaleJobsTooltip_one": "{{count}} Aufgabengruppe hängt, ohne dass noch etwas läuft. Klicken, um sie zu entfernen.",
-      "dismissStaleJobsTooltip_other": "{{count}} Aufgabengruppen hängen, ohne dass noch etwas läuft. Klicken, um sie zu entfernen."
+      "clearFinished": "Abgeschlossene entfernen"
     },
     "account": "Konto"
   },

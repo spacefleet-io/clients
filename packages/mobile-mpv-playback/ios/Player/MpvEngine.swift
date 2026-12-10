@@ -51,22 +51,6 @@ final class MpvEngine {
     return currentEngine
   }
 
-  private static var storedInvalidVideoTimestamps = 0
-
-  /// Cumulative count of mpv "Invalid video timestamp" warnings since the process started (frames out of order).
-  /// `getPlaybackSnapshot` reports it; the JS lag detector (PLAY-LAG-01) judges how fast it grows.
-  static var invalidVideoTimestamps: Int {
-    registryLock.lock()
-    defer { registryLock.unlock() }
-    return storedInvalidVideoTimestamps
-  }
-
-  private static func countInvalidVideoTimestamp() {
-    registryLock.lock()
-    defer { registryLock.unlock() }
-    storedInvalidVideoTimestamps += 1
-  }
-
   private static var storedAudioPlan: (spdif: String, channels: String)?
 
   /// The TV audio plan from JS (`MpvControl.setAudioOutput`, MPV-TV-03): a core created after the call starts with it.
@@ -451,7 +435,6 @@ final class MpvEngine {
     case MPV_EVENT_LOG_MESSAGE:
       guard let m = ev.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee else { return }
       let text = String(cString: m.text).trimmingCharacters(in: .whitespacesAndNewlines)
-      if text.contains("Invalid video timestamp") { MpvEngine.countInvalidVideoTimestamp() }
       PlaybackLog.mpv(level: m.log_level, "[\(String(cString: m.prefix))] \(text)")
     case MPV_EVENT_START_FILE:
       loadStartedAt = CACurrentMediaTime()

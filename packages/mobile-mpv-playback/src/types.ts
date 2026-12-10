@@ -116,11 +116,6 @@ export type PlaybackSnapshot = PlaybackState & {
   videoCodec: string;
   frameDrops: number;
   decoderFrameDrops: number;
-  /**
-   * Cumulative count of mpv "Invalid video timestamp" warnings since the app process started (frames out of order).
-   * Process-wide, never reset per file: judge how fast it grows (PLAY-LAG-01), not its value.
-   */
-  invalidVideoTimestamps: number;
   /** mpv `avsync`: audio/video difference in seconds (0 when unknown). */
   avsync: number;
   /**

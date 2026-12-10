@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { getAccountStorage, getSubscription, type AccountStorageSummary, type SubscriptionSummary } from "@space/shared/api";
 import { formatLocalizedStorage, formatLocalizedStorageUsage, storageUsedPercent } from "@space/shared/format";
-import { useTranslation } from "../i18n";
+import { getCurrentLanguage, useTranslation } from "../i18n";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 import { MobileFounderBadge } from "./mobile-founder";
 import { reportShownError } from "@space/error-report/caught";
@@ -19,8 +19,8 @@ export type MobileAccountPlanPanelProps = {
 
 /** Evaluated at render (not module load) so the unit, the decimal mark and the date format follow the UI language. */
 const BOUNDS = { minUnit: "MB", maxUnit: "GB" } as const;
-const formatBytes = (bytes: number, language: string) => formatLocalizedStorage(bytes, language, BOUNDS);
-const formatDate = (iso: string | null | undefined, language: string) => (iso ? new Date(iso).toLocaleDateString(language) : null);
+const formatBytes = (bytes: number) => formatLocalizedStorage(bytes, getCurrentLanguage(), BOUNDS);
+const formatDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(getCurrentLanguage()) : null);
 
 const warningColor = (colors: MobileShellTheme["colors"], level: AccountStorageSummary["warningLevel"]) => {
   if (level === "blocked") return colors.danger;
@@ -44,8 +44,7 @@ const Line = ({ label, value, valueColor }: { label: string; value: string; valu
  * (STOR-USE-01). Badger's Subscription screen and Parrot's Settings show this same panel (REL-FAM-03).
  */
 export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: MobileAccountPlanPanelProps) => {
-  const { t, i18n } = useTranslation();
-  const language = i18n.language;
+  const { t } = useTranslation();
   const { colors } = useMobileShellTheme();
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
   const [storage, setStorage] = useState<AccountStorageSummary | null>(null);
@@ -81,11 +80,11 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
         ? t("subscription.status.expired")
         : t("subscription.status.free");
   const appLines = (summary: AccountStorageSummary) =>
-    summary.apps.map((app) => <Line key={app.appId} label={app.label} value={formatBytes(app.usedBytes, language)} />);
+    summary.apps.map((app) => <Line key={app.appId} label={app.label} value={formatBytes(app.usedBytes)} />);
   const reserved = (summary: AccountStorageSummary) =>
     summary.reservedBytes > 0 ? (
       <Text style={[styles.hint, { color: colors.textDim }]}>
-        {t("subscription.storage.reserved", { size: formatBytes(summary.reservedBytes, language) })}
+        {t("subscription.storage.reserved", { size: formatBytes(summary.reservedBytes) })}
       </Text>
     ) : null;
 
@@ -130,12 +129,12 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
                 {subscription.paidUntil ? (
                   <Line
                     label={state === "unpaid" ? t("subscription.plan.endedOn") : t("subscription.plan.renewsOn")}
-                    value={formatDate(subscription.paidUntil, language) ?? ""}
+                    value={formatDate(subscription.paidUntil) ?? ""}
                   />
                 ) : null}
                 {state === "unpaid" && subscription.access?.wipeAt ? (
                   <Text style={[styles.warning, { color: colors.warning }]}>
-                    {t("subscription.plan.wipeWarning", { date: formatDate(subscription.access.wipeAt, language) })}
+                    {t("subscription.plan.wipeWarning", { date: formatDate(subscription.access.wipeAt) })}
                   </Text>
                 ) : null}
                 {storage && storage.storageAddonCount > 0 ? (
@@ -151,7 +150,7 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
         <Group title={t("subscription.storage.group")}>
           {storage.limitBytes === null ? (
             <View style={styles.body} testID="account-storage">
-              <Line label={t("subscription.storage.used")} value={formatBytes(storage.usedBytes, language)} />
+              <Line label={t("subscription.storage.used")} value={formatBytes(storage.usedBytes)} />
               {reserved(storage)}
               {appLines(storage)}
             </View>
@@ -162,7 +161,7 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
                 // Used against the limit: never reads equal (or reversed) when the bytes differ, e.g. 1 MB short of the limit (STOR-UNIT-01).
                 value={t(
                   "subscription.storage.usedOf",
-                  formatLocalizedStorageUsage(storage.usedBytes, storage.limitBytes, language, BOUNDS)
+                  formatLocalizedStorageUsage(storage.usedBytes, storage.limitBytes, getCurrentLanguage(), BOUNDS)
                 )}
               />
               <View

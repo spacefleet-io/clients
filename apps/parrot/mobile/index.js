@@ -28,8 +28,6 @@ require('react-native-gesture-handler');
 require('react-native-url-polyfill/auto');
 // Opt-in error reports (REL-LOG-06): applies the stored answer before React mounts; nothing starts while it is off.
 require('./src/lib/errorReports').startParrotErrorReporting();
-// Laggy playback (PLAY-LAG-01): one anonymous warning per song that keeps waiting for data or is slow to start.
-require('./src/lib/songLagPhone').watchPhoneSongLag();
 
 const { AppRegistry, Platform } = require('react-native');
 // Storage sizes follow this device's file manager (STOR-UNIT-01): Android and iOS count 1000-based "GB".

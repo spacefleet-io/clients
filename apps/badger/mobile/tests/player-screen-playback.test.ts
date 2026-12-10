@@ -31,7 +31,7 @@ const PLAY_URL = "http://127.0.0.1:40547/playback/hls/4bb5b7c2/master.m3u8";
 const snap = (over: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot => ({
   sampledAtMs: 0, position: 0, duration: 3600, paused: false, cacheEnd: 0, cacheDuration: 60, cacheSpeed: 0, eof: false,
   pausedForCache: false, seeking: false, idle: false, coreIdle: false, voConfigured: true, hwdec: "mediacodec",
-  currentVo: "gpu", videoCodec: "h264", frameDrops: 0, decoderFrameDrops: 0, invalidVideoTimestamps: 0, avsync: 0, netBps: 50_000_000, cacheSecs: 30, demuxerMaxBytes: 33554432, vid: 1, aid: 1, sid: 0, videoWidth: 1920, videoHeight: 1080,
+  currentVo: "gpu", videoCodec: "h264", frameDrops: 0, decoderFrameDrops: 0, avsync: 0, netBps: 50_000_000, cacheSecs: 30, demuxerMaxBytes: 33554432, vid: 1, aid: 1, sid: 0, videoWidth: 1920, videoHeight: 1080,
   ...over,
 });
 
@@ -149,7 +149,7 @@ vi.mock("@space/mobile-mpv-playback", () => ({
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
 vi.mock("@space/mobile-shell/i18n", () => {
   const t = (key: string) => key;
-  return { useTranslation: () => ({ t, i18n: { language: metadata.language } }) };
+  return { useTranslation: () => ({ t, i18n: { language: metadata.language } }), getCurrentLanguage: () => metadata.language };
 });
 vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
 vi.mock("../src/lib/useMediaImage", () => ({
