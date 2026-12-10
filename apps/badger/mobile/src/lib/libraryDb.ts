@@ -1531,17 +1531,12 @@ export class LibraryDb {
     await this.queueOp(op, PROGRESS_FLUSH_DELAY_MS);
   }
 
-  /**
-   * `playbackFiles` (LIB-SYNC-24): the file keys (`playbackFileKey`) whose playback this save may have changed. Left
-   * out, every file's playback is compared and sent; `[]` for a save that only touches the title row (metadata,
-   * artwork), so a phone that just restarted (nothing memoed yet) does not resend every file of the title.
-   */
-  private async queueMediaUpsert(mediaId: string, playbackFiles?: readonly string[]) {
+  private async queueMediaUpsert(mediaId: string) {
     // The upsert op carries the library's own row (main profile progress), never a profile's overlay.
     const details = await this.getMediaDetails(mediaId, { ownStorage: true });
     if (!details) return;
     if (this.writtenOpStreamVersion() === 4) {
-      await this.queueMediaUpsertV4(details, playbackFiles);
+      await this.queueMediaUpsertV4(details);
       return;
     }
     const { updatedAt: _updatedAt, ...comparable } = details;
@@ -1564,24 +1559,13 @@ export class LibraryDb {
    * A title's change as op stream 4 (LIB-FMT-11), as the runtime sends it: its details as a `media.upsert` without
    * playback, one `media.file.playback.set` per file (and the no-file group) carrying the stored packed lists, and a
    * `media.file.playback.delete` per file announced before whose playback is gone. Each set also stamps this device's
-   * playback clock for the file, so an older remote set never replaces what it just wrote (LIB-SYNC-08). With
-   * `playbackFiles`, only those files' sets are compared and only those files can be announced gone.
+   * playback clock for the file, so an older remote set never replaces what it just wrote (LIB-SYNC-08).
    */
-  private async queueMediaUpsertV4(details: MediaDetails, playbackFiles?: readonly string[]) {
+  private async queueMediaUpsertV4(details: MediaDetails) {
     const mediaId = details.id;
     const createdAt = nowIso();
     const translated = translateV3MediaUpsert({ id: mediaId, type: "media.upsert", createdAt, payload: { details } });
-    const scope = playbackFiles ? new Set(playbackFiles) : null;
-    const playbackSets = scope
-      ? translated.playbackSets.filter((set) => scope.has(playbackFileKey(set.payload.fileId)))
-      : translated.playbackSets;
-    if (scope) {
-      console.debug(
-        "library.ops.upsert.scoped",
-        JSON.stringify({ mediaId, files: translated.playbackSets.length, compared: playbackSets.length })
-      );
-    }
-    const ownerIds = playbackSets.flatMap((set) => [
+    const ownerIds = translated.playbackSets.flatMap((set) => [
       ...set.payload.formats.map((format) => format.id),
       ...set.payload.audioTracks.map((track) => track.id),
     ]);
@@ -1597,13 +1581,11 @@ export class LibraryDb {
       );
       for (const row of rows) stored.set(String(row.owner_id), packedListFromRow(row));
     }
-    // A scoped save announces gone only its own files: a removed subtitle may have been a file's last playback.
-    const announced =
-      scope?.size === 0
-        ? []
-        : (
-            await queryAll<{ file_id: string }>(playbackDb, "SELECT file_id FROM media_file_playback WHERE media_id = ?;", [mediaId])
-          ).filter(({ file_id }) => !scope || scope.has(String(file_id)));
+    const announced = await queryAll<{ file_id: string }>(
+      playbackDb,
+      "SELECT file_id FROM media_file_playback WHERE media_id = ?;",
+      [mediaId]
+    );
     const core = translated.upsert.payload.details;
     const { updatedAt: _coreUpdatedAt, ...comparableCore } = core;
     const lastCoreClock = this.unchangedSinceQueued(mediaId, comparableCore, core.updatedAt);
@@ -1615,7 +1597,7 @@ export class LibraryDb {
     }
     const clocks = new SqlBatcher();
     const currentKeys = new Set<string>();
-    for (const set of playbackSets) {
+    for (const set of translated.playbackSets) {
       const fileKey = playbackFileKey(set.payload.fileId);
       currentKeys.add(fileKey);
       const payload = {
@@ -3109,8 +3091,7 @@ export class LibraryDb {
         ]
       );
     }
-    // The title row only: no file's playback changed (LIB-SYNC-24).
-    await this.queueMediaUpsert(payload.mediaId, []);
+    await this.queueMediaUpsert(payload.mediaId);
   }
 
   async setProgress(mediaId: string, progressPct: number) {
@@ -3272,8 +3253,7 @@ export class LibraryDb {
       [id, track.mediaId, track.episodeId, track.language, track.label, track.objectKey, track.format, track.source, nowIso()]
     );
     console.info("library.subtitle.added", JSON.stringify({ mediaId: track.mediaId, episodeId: track.episodeId, id, language: track.language, source: track.source }));
-    // A phone's subtitle names no file: only the no-file group's playback changed (LIB-SYNC-24).
-    await this.queueMediaUpsert(track.mediaId, [playbackFileKey(null)]);
+    await this.queueMediaUpsert(track.mediaId);
     return id;
   }
 
@@ -3285,11 +3265,7 @@ export class LibraryDb {
   async removeSubtitleTrack(trackId: string): Promise<void> {
     if (this.closed) throw new Error("library_closed");
     const db = await this.getPlaybackDb();
-    const rows = await queryAll<{ media_id: string; file_id: string | null }>(
-      db,
-      "SELECT media_id, file_id FROM media_subtitles WHERE id = ?;",
-      [trackId]
-    );
+    const rows = await queryAll<{ media_id: string }>(db, "SELECT media_id FROM media_subtitles WHERE id = ?;", [trackId]);
     const mediaId = rows[0]?.media_id;
     if (!mediaId) {
       console.warn("library.subtitle.remove_missing", JSON.stringify({ id: trackId }));
@@ -3297,8 +3273,7 @@ export class LibraryDb {
     }
     await db.executeSql("DELETE FROM media_subtitles WHERE id = ?;", [trackId]);
     console.info("library.subtitle.removed", JSON.stringify({ mediaId, id: trackId }));
-    // Only the playback of the file the subtitle belonged to changed (LIB-SYNC-24).
-    await this.queueMediaUpsert(mediaId, [playbackFileKey(rows[0]?.file_id ?? null)]);
+    await this.queueMediaUpsert(mediaId);
   }
 
   /** Whether a subtitle track still names this stored file: "Try another version" deletes the old one when none does. */
@@ -3370,8 +3345,7 @@ export class LibraryDb {
     console.info("library.artwork.applied", JSON.stringify({ mediaId, applied, skipped: unapplied.length }));
     if (applied === 0) return outcome;
     await this.coreDb.executeSql("UPDATE media_items SET updated_at = ? WHERE id = ?;", [nowIso(), mediaId]);
-    // Artwork lives on the title, its seasons, episodes and people: no file's playback changed (LIB-SYNC-24).
-    await this.queueMediaUpsert(mediaId, []);
+    await this.queueMediaUpsert(mediaId);
     return outcome;
   }
 

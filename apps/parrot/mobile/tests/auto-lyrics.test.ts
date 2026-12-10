@@ -27,7 +27,6 @@ vi.mock("react-native-fs", () => ({
     mkdir: async () => undefined,
     writeFile: async () => undefined,
     unlink: async () => undefined,
-    moveFile: async () => undefined,
     exists: async () => false,
   },
 }));
@@ -47,17 +46,6 @@ vi.mock("react-native-sqlite-storage", () => ({
     },
   },
 }));
-// The library copy's marker (PAR-OFFL-01) is written on every open.
-vi.mock("@react-native-async-storage/async-storage", () => {
-  const items = new Map<string, string>();
-  return {
-    default: {
-      getItem: async (key: string) => items.get(key) ?? null,
-      setItem: async (key: string, value: string) => void items.set(key, value),
-      removeItem: async (key: string) => void items.delete(key),
-    },
-  };
-});
 vi.mock("@space/shared/api", () => ({ getLibraryDb: async () => ({}) }));
 vi.mock("@space/mobile-shell/librarySnapshot", () => ({
   openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array([1]), snapshotVersion: 7 }),

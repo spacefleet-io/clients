@@ -6,7 +6,7 @@ import React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DRAG_SCROLL_THRESHOLD_PX, useDragScroll } from "@space/ui/drag-scroll";
+import { DRAG_SCROLL_THRESHOLD_PX, useDragScroll } from "../src/renderer/src/lib/useDragScroll";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 

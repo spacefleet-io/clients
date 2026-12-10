@@ -27,7 +27,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
   },
 }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: (line: string, detail: unknown) => log(line, detail) }) }));
-vi.mock("@space/shared/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/shared/api")>()), listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
+vi.mock("@space/shared/api", () => ({ listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
 vi.mock("@space/mobile-media-proxy", () => ({
   MediaProxy: {
     start: async () => undefined,

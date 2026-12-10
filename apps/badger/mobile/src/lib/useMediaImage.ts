@@ -5,7 +5,7 @@ import { readArtworkWithRetry } from "@space/shared/artworkRetry";
 import { useAuth } from "../store/auth";
 import { getStoredLibraryKey } from "./onboarding";
 import { getCachedAssetUrl, getDecryptedAssetUrl } from "./assets";
-import { onReachable } from "@space/mobile-media-proxy/reachability";
+import { onNetworkRecover } from "./networkListener";
 
 const PENDING: ArtworkSource = { kind: "pending" };
 const NONE: ArtworkSource = { kind: "none" };
@@ -31,19 +31,19 @@ export const useMediaImageSource = (path: string | null, _kind: ArtworkKind): Ar
   const { token } = useAuth();
   // Kept with the path it is for, so a tile handed another title never draws the previous picture.
   const [answer, setAnswer] = useState<{ path: string | null; source: ArtworkSource }>(() => ({ path, source: seed(path) }));
-  // Bumped when the server becomes reachable again while the tile shows no picture: the read starts over.
+  // Bumped when the phone comes back online while the tile shows no picture: the read starts over.
   const [wake, setWake] = useState(0);
   const showsNone = answer.path === path && answer.source.kind === "none" && !!path && artworkDisplaySource(path) === "vault";
 
-  // Only a tile with no picture listens. `onReachable` (OFFL-NET-01) fires on every return, so a train with many
-  // tunnels retries after each one, including a weak link that never drops the device network.
+  // Only a tile with no picture listens: the download engine polls the network while anything subscribes.
+  // `onNetworkRecover` fires once, so `wake` re-subscribes after each recovery: a train has more than one tunnel.
   useEffect(() => {
     if (!showsNone) return undefined;
-    return onReachable(() => {
-      console.info("[artwork] artwork.vault.wake_online", { path });
+    return onNetworkRecover(() => {
+      console.info("[artwork] artwork.vault.wake_online", { path, wake });
       setWake((n) => n + 1);
     });
-  }, [showsNone, path]);
+  }, [showsNone, path, wake]);
 
   useEffect(() => {
     if (!path || artworkDisplaySource(path) !== "vault") return () => undefined;

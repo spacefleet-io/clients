@@ -101,8 +101,7 @@ vi.mock("@space/mobile-shell/logger", () => ({
   }),
 }));
 vi.mock("@space/mobile-shell/pairing-device", () => ({ currentPhoneDeviceName: (app: string) => `${app} (Pixel 8)` }));
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", async () => ({
   ApiError: (await vi.importActual<typeof SharedApi>("@space/shared/api")).ApiError,
   login: (...a: unknown[]) => h.login(...a),
   listSignInProviders: (...a: unknown[]) => h.listSignInProviders(...a),

@@ -93,56 +93,6 @@ describe("AdaptivePool", () => {
     vi.useRealTimers();
   });
 
-  it("@bugfix @regression-proof @req INGS-RESUME-02 retries the 404 invalid_session of a restarted gateway", async () => {
-    // A gateway copy redeployed mid-upload no longer knows the session (isTransientStorageTransportError):
-    // the chunk is retried on a fresh session instead of failing the whole import.
-    console.info(`[adaptive-pool:setup] gateway-restart case: maxRetries=1, 404 invalid_session once then ok (fake timers)`);
-    vi.useFakeTimers();
-    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0);
-    try {
-      const pool = new AdaptivePool({ initialConcurrency: 1, maxRetries: 1 });
-      let attempts = 0;
-      const task = vi.fn(async () => {
-        attempts += 1;
-        console.info(`[adaptive-pool:gateway-restart] attempt=${attempts}`);
-        if (attempts === 1) throw new StorageTunnelError(404, { error: "invalid_session" });
-        return "ok";
-      });
-
-      const promise = pool.run(task);
-      await vi.advanceTimersByTimeAsync(1_100);
-      await expect(promise).resolves.toBe("ok");
-      console.info(`[adaptive-pool:gateway-restart] resolved attempts=${attempts} stats=${JSON.stringify(pool.getStats())}`);
-      try {
-        expect(task).toHaveBeenCalledTimes(2);
-      } catch (err) {
-        dumpPoolSnapshot("gateway-restart", { pool, task });
-        throw err;
-      }
-    } finally {
-      randomSpy.mockRestore();
-      vi.useRealTimers();
-    }
-  });
-
-  it("still rejects any other 404 at once", async () => {
-    console.info(`[adaptive-pool:setup] other-404 case: StorageTunnelError(404 object_not_found) is permanent`);
-    const pool = new AdaptivePool({ initialConcurrency: 2, maxRetries: 3 });
-    const task = vi.fn(async () => {
-      throw new StorageTunnelError(404, { error: "object_not_found" });
-    });
-
-    await expect(pool.run(task)).rejects.toThrow("object_not_found");
-    console.info(`[adaptive-pool:other-404] taskCalls=${task.mock.calls.length} stats=${JSON.stringify(pool.getStats())}`);
-    try {
-      expect(task).toHaveBeenCalledTimes(1);
-      expect(pool.getStats().circuitOpen).toBe(false);
-    } catch (err) {
-      dumpPoolSnapshot("other-404", { pool, task });
-      throw err;
-    }
-  });
-
   it("does not retry or open circuit on local ENOENT file race errors", async () => {
     console.info(`[adaptive-pool:setup] enoent-race case: local ENOENT should be terminal (no retry, no circuit)`);
     const pool = new AdaptivePool({ initialConcurrency: 2, maxRetries: 3 });

@@ -43,8 +43,7 @@ vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: () => 
 vi.mock("../src/brand", () => ({ PARROT_MASCOT: 1 }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: () => undefined, warn: () => undefined }) }));
 // The real ApiError (the screen's error class reads its status); only the reads are scripted.
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", async () => ({
   ApiError: (await vi.importActual<typeof SharedApi>("@space/shared/api")).ApiError,
   getLibraryMetaForKeyStep: async () => {
     const next = phone.reads[phone.readCount] ?? phone.reads[phone.reads.length - 1];

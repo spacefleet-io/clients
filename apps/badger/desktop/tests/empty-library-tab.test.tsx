@@ -179,12 +179,9 @@ describe.each(PAGES)("BADGER-DESKTOP-EMPTY-TAB-001 the desktop's $name of an emp
     expect(byTestId(page)).not.toBeNull();
   });
 
-  it("the first title makes its narrow-menu entry open the page", async () => {
+  it("the first title turns its narrow-menu entry into a link", async () => {
     shell.mediaCount = 1;
     await render("/home");
-    expect(await narrowMenuEntry(label)).toEqual({ tag: "BUTTON", disabled: false, href: null });
-    const entry = [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((el) => el.textContent?.trim() === label);
-    await act(async () => entry!.click());
-    expect(byTestId(page)).not.toBeNull();
+    expect(await narrowMenuEntry(label)).toEqual({ tag: "A", disabled: false, href: path });
   });
 });
