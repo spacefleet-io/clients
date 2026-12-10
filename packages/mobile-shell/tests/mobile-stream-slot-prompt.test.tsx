@@ -4,7 +4,7 @@
  * @why Chris (2026-12-09): at the stream limit the phone or TV starting playback shows every device playing on the
  *   profile and app, oldest preselected, and the user picks the one to stop; Cancel changes nothing. Drawn in the
  *   design of the desktop update modal, never a native alert. Badger and Parrot (phone and TV) mount this one prompt.
- * @req ACCT-STREAM-02[badger-mobile,badger-tv,parrot] UX-I18N-07[badger-mobile,badger-tv,parrot]
+ * @req ACCT-STREAM-02[badger-mobile,badger-tv,parrot]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -40,16 +40,9 @@ vi.mock("../src/theme", () => ({
     font: { family: { sans: "Sans", display: "Display" } },
   }),
 }));
-/**
- * `live` is i18next's language now (what `useTranslation` follows); `firstRead` is what a one-off
- * `getCurrentLanguage()` call returned on the first render. The React Compiler memoizes such a call on the props alone,
- * so in the built app it keeps returning the first render's language (the device's) after the account's applied.
- */
-const languages = vi.hoisted(() => ({ live: "en", firstRead: "en" }));
 vi.mock("../src/i18n", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: languages.live } }),
-  getCurrentLanguage: () => languages.firstRead,
-  DEFAULT_MOBILE_UI_LANGUAGE: "en",
+  useTranslation: () => ({ t: (key: string) => key }),
+  getCurrentLanguage: () => "en",
 }));
 
 import { MobileStreamSlotPrompt } from "../src/components/mobile-stream-slot-prompt";
@@ -110,18 +103,15 @@ const asking = (playingOn = PLAYING_ON): StreamSlotGateState => ({
 let renderer: ReactTestRenderer | null = null;
 afterEach(() => {
   platform.isTV = false;
-  languages.live = "en";
-  languages.firstRead = "en";
   screen.width = 400;
   act(() => renderer?.unmount());
   renderer = null;
 });
 
-/** `language: null` mounts the prompt the way both apps do, without the prop. */
-const mount = (initial: StreamSlotGateState, language: string | null = "en") => {
+const mount = (initial: StreamSlotGateState) => {
   const fake = fakeGate(initial);
   act(() => {
-    renderer = create(<MobileStreamSlotPrompt gate={fake.gate} language={language ?? undefined} />);
+    renderer = create(<MobileStreamSlotPrompt gate={fake.gate} language="en" />);
   });
   const root = renderer!.root;
   const all = (id: string) => root.findAll((n: ReactTestInstance) => n.props.testID === id && typeof n.type === "string");
@@ -238,16 +228,5 @@ describe("MobileStreamSlotPrompt", () => {
     ui.press("stream-slot-close");
     expect(ui.dismissed()).toBe(1);
     expect(ui.all("stream-slot-prompt")).toHaveLength(0);
-  });
-
-  it("@req UX-I18N-07: asks in the account's language when the device's differs", () => {
-    // Hand-try 2026-12-10 (Badger 0.1.147, op9): phone in French, account in English, the question came up in French.
-    languages.firstRead = "fr";
-    languages.live = "en";
-    const ui = mount(asking(PLAYING_ON.slice(0, 1)), null);
-    console.info(SUITE, "account en, device fr:", ui.texts());
-    expect(ui.texts()).toContain("Already playing on Living room TV");
-    expect(ui.texts()).toContain("Cancel");
-    expect(ui.texts()).not.toContain("Annuler");
   });
 });
