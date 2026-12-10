@@ -35,7 +35,7 @@ export const METADATA_TABLES: readonly CopyTable[] = [
     "id, media_id, episode_id, type, start_seconds, end_seconds, source, confidence, created_at, updated_at",
   ],
   ["media_editions", "id, media_id, season, episode, name, name_user_set, duration_seconds, created_at"],
-  ["media_files", "id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes"],
+  ["media_files", "id, media_id, filename, season, episode, added_at, status, edition_id, content_sha256, original_size_bytes, frame_rate"],
   ["media_file_desired_formats", "id, media_id, file_id, quality, codec, bitrate_kbps"],
 ];
 

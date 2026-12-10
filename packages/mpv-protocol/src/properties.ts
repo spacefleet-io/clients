@@ -76,7 +76,8 @@ export type MpvProperty =
   | "audio-device"
   | "audio-device-list"
   | "demuxer-via-network"
-  | "file-format";
+  | "file-format"
+  | "container-fps";
 
 /**
  * Per-property value type as it appears in mpv's `data` field on a
@@ -136,6 +137,8 @@ export type MpvPropertyTypes = {
   "demuxer-via-network": boolean;
   /** Demuxer name of the open file ("mkv", "mov,mp4,m4a,3gp,3g2,mj2", "hls", …). */
   "file-format": string;
+  /** Video frame rate the container declares; unavailable without a video track. */
+  "container-fps": number;
 };
 
 export type MpvPropertyValue<P extends MpvProperty> = MpvPropertyTypes[P];

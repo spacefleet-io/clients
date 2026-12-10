@@ -19,7 +19,8 @@ export function useAccountNews({
   fetchNews: (() => Promise<unknown>) | null;
   /** The app's own "window shown again" event (an Electron window back from the tray), if it has one. */
   subscribeShown?: (onShown: () => void) => () => void;
-  onError?: (message: string, error: unknown) => void;
+  /** A failed read, at `info` when it never reached the server and at `warn` otherwise (`startAccountNewsSync`). */
+  onError?: (message: string, error: unknown, level: "info" | "warn") => void;
 }) {
   useEffect(() => {
     if (!history || !fetchNews) return;

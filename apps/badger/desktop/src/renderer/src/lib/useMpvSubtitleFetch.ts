@@ -11,6 +11,7 @@ import {
   subtitleTitleMatches,
   type StoredSubtitleFile,
   type SubtitleFetchEntry,
+  type SubtitleFetchTarget,
 } from "@space/shared/subtitleFetch";
 import { tryAnotherSubtitleVersion } from "@space/shared/subtitleFetchFlow";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
@@ -57,6 +58,11 @@ export const useMpvSubtitleFetch = (params: {
   /** The library subtitle that is on; null when Off or not a library track. */
   selectedSubtitle: SubtitleTrack | null;
   setTrackPrefs: (mediaId: string, patch: TrackPrefsPatch) => Promise<void>;
+  /**
+   * mpv's frame rate for the open file (`container-fps`), null when unknown. Ranks subtitles by frame rate for a
+   * library file recorded before frame rates were (PLAY-SUBGET-14); the stored rate wins when there is one.
+   */
+  readFrameRate?: () => Promise<number | null>;
   sendExternalCommand: (command: MpvCommand) => Promise<boolean>;
   sendPauseCommand: (paused: boolean) => Promise<unknown>;
   /** The menu's "Off" label, re-sent with the row's label when going on- or offline mid-playback. */
@@ -79,6 +85,37 @@ export const useMpvSubtitleFetch = (params: {
   );
   const latest = useRef({ ...params, online, uiLanguage, target, needsTitle });
   latest.current = { ...params, online, uiLanguage, target, needsTitle };
+  const liveFrameRate = useRef<number | null>(null);
+
+  // mpv knows the rate only once the file is open: retry a few times, well before anyone reaches the menu.
+  useEffect(() => {
+    liveFrameRate.current = null;
+    if (!params.open || (target && target.libraryFrameRate !== null)) return;
+    const read = latest.current.readFrameRate;
+    if (!read) return;
+    let live = true;
+    let timer: number | undefined;
+    const attempt = async (left: number) => {
+      const rate = await read().catch(() => null);
+      if (!live) return;
+      if (rate === null && left > 0) {
+        timer = window.setTimeout(() => void attempt(left - 1), 2000);
+        return;
+      }
+      liveFrameRate.current = rate;
+      log.info({ mediaId: params.media.id, episodeId: params.episodeId, rate }, "get more subtitles: frame rate read from mpv");
+    };
+    void attempt(15);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [params.open, target, params.media.id, params.episodeId]);
+  // The stored frame rate, else mpv's for a file recorded before frame rates were (PLAY-SUBGET-14).
+  const withFrameRate = (shape: SubtitleFetchTarget | null): SubtitleFetchTarget | null =>
+    shape && shape.libraryFrameRate === null && liveFrameRate.current !== null
+      ? { ...shape, libraryFrameRate: liveFrameRate.current }
+      : shape;
 
   useEffect(() => {
     if (!params.open) return;
@@ -131,11 +168,11 @@ export const useMpvSubtitleFetch = (params: {
         void now.sendPauseCommand(true);
         const resume = () => void latest.current.sendPauseCommand(false);
         const storeDeps = subtitleFetchStoreDeps({ media, episodeId, token, addSubtitleTrack, setTrackPrefs });
-        const target = now.target;
+        const target = withFrameRate(now.target);
         const needsTitle = now.needsTitle;
         flow = createMpvSubtitleFetch({
           uiLanguage: now.uiLanguage,
-          target: now.target,
+          target,
           search: (request) => metadataClient.subtitles(request),
           store: (entry, report, signal) => storeFetchedSubtitle(entry, report, storeDeps, signal),
           // No catalog id: the title the app shows, looked up through the metadata service's title search; only the
@@ -150,7 +187,7 @@ export const useMpvSubtitleFetch = (params: {
                 },
               }
             : undefined,
-          targetFor: (match) => subtitleFetchTarget(media, episodeId, match.catalogId),
+          targetFor: (match) => withFrameRate(subtitleFetchTarget(media, episodeId, match.catalogId)),
           addFile: {
             pick: async () => (await window.sf?.pickSubtitleFile?.()) ?? null,
             store: (file) => storeDesktopSubtitleFile(file, { media, episodeId, token, addSubtitleTrack, setTrackPrefs, uiLanguage: now.uiLanguage }),
@@ -169,6 +206,7 @@ export const useMpvSubtitleFetch = (params: {
                       {
                         uiLanguage: now.uiLanguage,
                         libraryFileName: target?.libraryFileName,
+                        libraryFrameRate: target?.libraryFrameRate,
                         track: replacing,
                         search: () =>
                           target ? metadataClient.subtitles(target.request) : Promise.resolve({ reachable: false, subtitles: [] }),
