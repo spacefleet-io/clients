@@ -5,8 +5,6 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { runFfmpeg, runFfprobe } from "@space/ffmpeg";
-import { getEffectiveCpuCount } from "@space/ffmpeg/hostCpu";
-import { maxLaneCapsForHost } from "@space/shared/laneCaps";
 import { estimateSourceReencode, probeVideoTimestampHealth, type SourceReencodeEstimate } from "@space/ingest-core/timestampHealth";
 import { guessQualityLabel } from "@space/ingest-core/labQueueShared";
 import { parseFfprobeFrameRate } from "@space/library-db-definition/frameRate";
@@ -203,18 +201,11 @@ const probeMedia = async (filePath: string): Promise<MediaProbeSummary> => {
 
 /**
  * INGS-SOURCE-04: are this file's video timestamps damaged (a player judders on it whatever it does)?
- * When they are, also measure how fast the "Re-encode to fix" choice runs on this computer with as
- * many re-encodes at once as the import runs (`sourceLaneCap`, clamped like the engine clamps it).
+ * When they are, also measure how long the "Re-encode to fix" choice would take on this computer.
  */
 const checkVideoTimestamps = async (
-  filePath: string,
-  options: { sourceLaneCap: number }
-): Promise<{
-  damaged: boolean;
-  collapsedRatio: number;
-  durationSeconds: number | null;
-  estimate: (SourceReencodeEstimate & { concurrency: number }) | null;
-}> => {
+  filePath: string
+): Promise<{ damaged: boolean; collapsedRatio: number; durationSeconds: number | null; estimate: SourceReencodeEstimate | null }> => {
   if (!ffprobePath) throw new Error("ffprobe_not_found");
   const health = await probeVideoTimestampHealth(filePath, { ffprobePath });
   logger.info(
@@ -225,37 +216,24 @@ const checkVideoTimestamps = async (
     return { damaged: health.damaged, collapsedRatio: health.collapsedRatio, durationSeconds: health.durationSeconds, estimate: null };
   }
   try {
-    const { streams } = await runFfprobe(["-v", "error", "-show_streams", "-print_format", "json", filePath], { ffprobePath });
-    const video = streams?.find((stream) => stream.codec_type === "video");
+    const { streams } = await runFfprobe(
+      ["-v", "error", "-select_streams", "v:0", "-show_streams", "-print_format", "json", filePath],
+      { ffprobePath }
+    );
+    const video = streams?.[0];
     const height = Number(video?.height) || 0;
     const width = Number(video?.width) || undefined;
-    // The audio pass encodes every track that is not AAC already (copied ones cost nothing).
-    const audioStreams = (streams ?? [])
-      .filter((stream) => stream.codec_type === "audio")
-      .flatMap((stream, index) => (String(stream.codec_name ?? "").toLowerCase() === "aac" ? [] : [index]));
-    const cpu = getEffectiveCpuCount();
-    const requestedCap = Math.max(1, Math.trunc(Number(options.sourceLaneCap)) || 1);
-    const concurrency = Math.min(requestedCap, maxLaneCapsForHost(cpu.count).source);
     const estimate = await estimateSourceReencode(filePath, {
       durationSeconds: health.durationSeconds,
       sourceQuality: guessQualityLabel(height, width),
       frameRate: parseFfprobeFrameRate(video),
-      concurrency,
-      audioStreams,
       ...(ffmpegPath ? { ffmpegPath } : {}),
     });
     logger.info(
-      {
-        durationSeconds: health.durationSeconds,
-        requestedCap,
-        cpuCount: cpu.count,
-        concurrency,
-        audioTracks: audioStreams.length,
-        ...estimate,
-      },
-      "[ingest-ts-health] re-encode estimated from sample encodes"
+      { durationSeconds: health.durationSeconds, ...estimate },
+      "[ingest-ts-health] re-encode estimated from a sample encode"
     );
-    return { damaged: true, collapsedRatio: health.collapsedRatio, durationSeconds: health.durationSeconds, estimate: { ...estimate, concurrency } };
+    return { damaged: true, collapsedRatio: health.collapsedRatio, durationSeconds: health.durationSeconds, estimate };
   } catch (error) {
     // The file is still flagged; the modal shows its time as unknown.
     logger.warn({ error: error instanceof Error ? error.name : "unknown" }, "[ingest-ts-health] re-encode estimate failed");
@@ -932,7 +910,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.173",
+  version: "0.1.169",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {

@@ -1,9 +1,5 @@
 package com.spacefleet.mediaproxy.downloads
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -29,27 +25,6 @@ class DownloadsModule(private val reactContext: ReactApplicationContext) :
 
   private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "DownloadsBridge-io") }
   private val engine: DownloadEngine get() = DownloadEngine.get(reactContext.applicationContext)
-  private val connectivity: ConnectivityManager? =
-    reactContext.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-  private val deviceNetwork = DeviceNetworkState()
-
-  /**
-   * OFFL-NET-01: pushes `SpaceDeviceNetworkChanged` (`{ networkType, validated }`) the moment the default network or its
-   * validation changes, so the apps' reachability tracker re-asks the server at once instead of on its next 3 s poll.
-   */
-  private val defaultNetworkWatch = object : ConnectivityManager.NetworkCallback() {
-    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-      val type = DeviceNetworkState.typeOf(caps)
-      val validated = DeviceNetworkState.validatedOf(caps)
-      if (deviceNetwork.capabilities(network.networkHandle, type, validated)) {
-        emitDeviceNetwork("capabilities vpn=${caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)}")
-      }
-    }
-
-    override fun onLost(network: Network) {
-      if (deviceNetwork.lost(network.networkHandle)) emitDeviceNetwork("lost")
-    }
-  }
 
   override fun getName(): String = "DownloadsBridge"
 
@@ -62,26 +37,10 @@ class DownloadsModule(private val reactContext: ReactApplicationContext) :
           .emit(EVENT_NAME, json)
       }
     }
-    try {
-      connectivity?.registerDefaultNetworkCallback(defaultNetworkWatch)
-    } catch (e: Throwable) {
-      Log.w(TAG, "device.network.watch_failed: ${e.message}")
-    }
-  }
-
-  private fun emitDeviceNetwork(why: String) {
-    val json = deviceNetwork.snapshotJson()
-    Log.i(TAG, "device.network $why $json")
-    if (reactContext.hasActiveReactInstance()) {
-      reactContext
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit(DEVICE_NETWORK_EVENT, json)
-    }
   }
 
   override fun invalidate() {
     engine.listener = null
-    runCatching { connectivity?.unregisterNetworkCallback(defaultNetworkWatch) }
     // Let queued calls finish, then retire the thread; a JS reload creates a fresh module + executor.
     io.shutdown()
     super.invalidate()
@@ -164,13 +123,12 @@ class DownloadsModule(private val reactContext: ReactApplicationContext) :
     run(promise) { engine.stateJson() }
   }
 
-  /** `{ networkType, validated, freeBytes }`: the JS-side start decision and the device-network hint (OFFL-NET-01). */
+  /** `{ networkType, freeBytes }` — inputs of the JS-side start decision. */
   @ReactMethod
   fun getStatus(promise: Promise) {
     run(promise) {
       JSONObject().apply {
         put("networkType", engine.networkType())
-        put("validated", engine.networkValidated())
         put("freeBytes", engine.freeBytes())
       }.toString()
     }
@@ -197,6 +155,5 @@ class DownloadsModule(private val reactContext: ReactApplicationContext) :
   companion object {
     private const val TAG = "DownloadsModule"
     const val EVENT_NAME = "SpaceDownloadsChanged"
-    const val DEVICE_NETWORK_EVENT = "SpaceDeviceNetworkChanged"
   }
 }

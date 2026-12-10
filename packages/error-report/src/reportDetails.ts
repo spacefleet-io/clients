@@ -6,10 +6,9 @@
  *
  * Anonymous by construction: a log line goes through the same scrubber as an error message as it is recorded, and a
  * request id is cut out first, as it ties a report to an account in the server logs (REL-LOG-31). A fact is a short
- * fixed word or version, a screen a route shape with no ids. No Sentry import: the UI packages load this without any
- * Sentry code; besides the scrubber it only reads the app's "please update" latch (`@space/shared/appVersion`).
+ * fixed word or version, a screen a route shape with no ids. No imports beyond the scrubber: the UI packages load
+ * this without any SDK code.
  */
-import { getAppUpdateRequired } from "@space/shared/appVersion";
 import { isRecord, REPORT_DETAIL_KEYS, REPORT_TRAIL_LINES, type ReportDetailKey, scrubErrorEvent, scrubText } from "./scrub";
 
 export { REPORT_DETAIL_KEYS, REPORT_TRAIL_LINES, type ReportDetailKey };
@@ -115,10 +114,5 @@ export function withReportDetails<T extends object>(event: T): T {
   return out as T;
 }
 
-/**
- * An app report's `beforeSend`: this process's trail and facts, then the scrubber. Nothing once the API refused this
- * build with "please update" (REL-CD-29): every later failure is that refusal, which the build's update fixes, so a
- * build below the floor opens no Bugsink issue (REL-LOG-06, 2026-12-10).
- */
-export const prepareReport = <T extends object>(event: T): T | null =>
-  getAppUpdateRequired() ? null : scrubErrorEvent(withReportDetails(event));
+/** An app report's `beforeSend`: this process's trail and facts, then the scrubber. */
+export const prepareReport = <T extends object>(event: T): T | null => scrubErrorEvent(withReportDetails(event));

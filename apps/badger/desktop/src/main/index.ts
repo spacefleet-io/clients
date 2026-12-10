@@ -100,7 +100,6 @@ import {
   takeDroppedProviderReturn,
   watchDroppedProviderReturn,
   trayLabelsFor,
-  DESKTOP_WINDOW_MIN_WIDTH,
 } from "@space/desktop-shell/main-shell";
 import { createDesktopUpdater, ignoredVersionFileStore } from "@space/desktop-shell/updater-main";
 // electron-updater is CommonJS: Node's ESM loader does not synthesize its named exports, so `import { autoUpdater }`
@@ -761,8 +760,7 @@ const createWindow = (options: { show?: boolean } = {}) => {
   const toolbarMinWidth = Number.parseInt(process.env.SF_WINDOW_MIN_WIDTH ?? "", 10);
   const minWidth = Number.isFinite(toolbarMinWidth) && toolbarMinWidth > 0
     ? Math.min(Math.floor(toolbarMinWidth), screenWidth)
-    : Math.min(DESKTOP_WINDOW_MIN_WIDTH, screenWidth);
-  logger.info({ minWidth, screenWidth }, "window.min_width");
+    : Math.min(1200, screenWidth);
   const width = Math.max(minWidth, Math.min(1600, Math.floor(screenWidth * 0.85)));
   const height = Math.min(1000, Math.floor(screenHeight * 0.85));
 
@@ -771,9 +769,6 @@ const createWindow = (options: { show?: boolean } = {}) => {
     width,
     height,
     minWidth,
-    // The page's own size (`useContentSize`), as Parrot: the setup screens are made to fit 800x600 (UX-SETUP-08) and the
-    // frame and title bar come on top on Windows and macOS.
-    useContentSize: true,
     minHeight: 600,
     backgroundColor: "#090b10",
     icon: iconPath,
@@ -1085,13 +1080,7 @@ app.whenReady().then(async () => {
     },
   });
   desktopUpdater.register(() => mainWindow);
-  // A health probe or a poll that spans a system sleep fails on wake; these lines put the sleep in a report's trail
-  // (BADGER-DESKTOP-19: one failed runtime probe after 1 h 47 min with no line at all).
-  powerMonitor.on("suspend", () => console.info("[power] system suspending"));
-  powerMonitor.on("resume", () => {
-    console.info("[power] system resumed");
-    desktopUpdater.nudge("resume");
-  });
+  powerMonitor.on("resume", () => desktopUpdater.nudge("resume"));
   // REL-UPD-08: the window back in front checks only after an absence of an hour; a blur starts the absence.
   app.on("browser-window-blur", () => desktopUpdater.nudge("blur"));
   app.on("browser-window-focus", () => desktopUpdater.nudge("focus"));

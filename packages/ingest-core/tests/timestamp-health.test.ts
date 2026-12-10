@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runFfmpeg } from "@space/ffmpeg";
-import { requireMediaBinary, syntheticYuvInput, writeSyntheticYuv, writeToneWav } from "@space/media-deps";
+import { requireMediaBinary, syntheticYuvInput, writeSyntheticYuv } from "@space/media-deps";
 import {
   DAMAGED_COLLAPSED_RATIO,
   assessPacketTimestamps,
@@ -159,19 +159,6 @@ describe("probeVideoTimestampHealth (real ffmpeg fixtures)", () => {
       ],
       { progress: { enabled: false } },
     );
-    // The same damaged video with a PCM track: the audio pass after the re-encode encodes it to AAC. The shipped bundle
-    // has no lavfi audio source, no s16le demuxer and no PCM encoder, so the tone is a .wav file (wav demuxer) whose
-    // PCM stream is copied into the mkv as is.
-    const wav = fixture("tone.wav");
-    writeToneWav(wav, { hz: 440, seconds: 20 });
-    await runFfmpeg(
-      [
-        "-y", "-v", "error", "-i", fixture("broken.mkv"), "-i", wav,
-        "-map", "0:v", "-map", "1:a", "-c", "copy", fixture("broken-audio.mkv"),
-      ],
-      { progress: { enabled: false } },
-    );
-    console.info(`[${SUITE}:setup] broken-audio.mkv = broken.mkv video + ${wav} (pcm_s16le, copied)`);
     console.info(`[${SUITE}:setup] fixtures ready`);
   }, 120_000);
 
@@ -194,33 +181,16 @@ describe("probeVideoTimestampHealth (real ffmpeg fixtures)", () => {
     expect(verdict.damaged).toBe(expected);
   });
 
-  it.skipIf(!ffmpegAvailable)("measures the re-encode under the real concurrency, video then audio", async () => {
-    const estimate = await estimateSourceReencode(fixture("broken-audio.mkv"), {
-      durationSeconds: 20,
-      sourceQuality: "240p",
-      frameRate: 25,
-      concurrency: 2,
-      audioStreams: [0],
-    });
-    console.info(`[${SUITE}:estimate] ${JSON.stringify(estimate)}`);
-    expect(estimate.codec).toBe("h264");
-    expect(estimate.sampleSeconds).toBe(10);
-    // One measured speed per number of encodes running at once, 1..concurrency.
-    expect(estimate.videoSpeeds).toHaveLength(2);
-    for (const speed of estimate.videoSpeeds) expect(speed).toBeGreaterThan(0);
-    expect(estimate.audioSpeed).toBeGreaterThan(0);
-  });
-
-  it.skipIf(!ffmpegAvailable)("a file with no audio to encode has no audio pass", async () => {
+  it.skipIf(!ffmpegAvailable)("estimates the re-encode time from a measured sample", async () => {
     const estimate = await estimateSourceReencode(fixture("broken.mkv"), {
       durationSeconds: 20,
       sourceQuality: "240p",
       frameRate: 25,
-      concurrency: 1,
-      audioStreams: [],
     });
-    console.info(`[${SUITE}:estimate-no-audio] ${JSON.stringify(estimate)}`);
-    expect(estimate.videoSpeeds).toHaveLength(1);
-    expect(estimate.audioSpeed).toBeNull();
+    console.info(`[${SUITE}:estimate] ${JSON.stringify(estimate)}`);
+    expect(estimate.codec).toBe("h264");
+    expect(estimate.sampleSeconds).toBe(10);
+    expect(estimate.speed).toBeGreaterThan(0);
+    expect(estimate.estimatedSeconds).toBe(Math.ceil(20 / estimate.speed));
   });
 });

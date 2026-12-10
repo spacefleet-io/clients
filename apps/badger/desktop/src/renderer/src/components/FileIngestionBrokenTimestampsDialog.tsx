@@ -8,17 +8,12 @@ export type BrokenTimestampsItem = {
   id: string;
   /** The file name, as the user picked it. */
   label: string;
-  /**
-   * How long "Re-encode to fix" takes for this file on this computer, with the other re-encodes
-   * of the import running beside it; null when it could not be measured.
-   */
+  /** How long "Re-encode to fix" takes for this file on this computer; null when it could not be measured. */
   estimatedSeconds: number | null;
 };
 
 type FileIngestionBrokenTimestampsDialogProps = {
   items: BrokenTimestampsItem[];
-  /** Wall time until every measured file is re-encoded (they run side by side, so not the sum); null when none was measured. */
-  totalSeconds: number | null;
   /** Import these files re-encoded from their frames (fresh timestamps). */
   onReencode: () => void;
   /** Leave these files out of the import; the others are imported as usual. */
@@ -44,16 +39,17 @@ export const formatReencodeDuration = (seconds: number, t: TFunction): string =>
 /**
  * INGS-SOURCE-04: files whose video timestamps are damaged would judder on every player.
  * The import asks once, for all of them: re-encode them to fix it (with the time it takes
- * on this computer, per file and for the whole import) or leave them out.
+ * on this computer, per file and in total) or leave them out.
  */
 export default function FileIngestionBrokenTimestampsDialog({
   items,
-  totalSeconds,
   onReencode,
   onDrop,
   onCancel,
 }: FileIngestionBrokenTimestampsDialogProps) {
   const { t } = useTranslation();
+  const known = items.filter((item) => item.estimatedSeconds !== null);
+  const totalSeconds = known.reduce((sum, item) => sum + (item.estimatedSeconds ?? 0), 0);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
@@ -80,7 +76,7 @@ export default function FileIngestionBrokenTimestampsDialog({
               </li>
             ))}
           </ul>
-          {totalSeconds !== null ? (
+          {known.length > 0 ? (
             <div data-testid="import-broken-ts-total" className="text-xs text-muted-foreground">
               {t("ingestion.brokenTimestamps.total", { time: formatReencodeDuration(totalSeconds, t) })}
             </div>

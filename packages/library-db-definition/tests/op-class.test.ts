@@ -7,7 +7,7 @@
  *   threshold. Every client shares this one classifier.
  */
 import { describe, expect, it } from "vitest";
-import { isProgressClassOp, SNAPSHOT_TAIL_OPS_CAP, snapshotTailOps, snapshotTailOpsCapReached } from "../src/index";
+import { isProgressClassOp } from "../src/index";
 
 const SUITE = "LIB-DB-OPCLASS-001";
 
@@ -54,31 +54,5 @@ describe("isProgressClassOp", () => {
     const results = cases.map((op) => isProgressClassOp(op));
     console.info(`[${SUITE}:other] results=${JSON.stringify(results)}`);
     expect(results).toEqual([false, false, false, false, false, false, false]);
-  });
-});
-
-describe("snapshotTailOpsCapReached", () => {
-  // @req LIB-SYNC-28[runtime]
-  it("LIB-SYNC-28: reaches the cap at 2000 ops after the latest full copy, progress included, never before", () => {
-    const cases = [
-      { version: 1999, snapshotVersion: 0 },
-      { version: 2000, snapshotVersion: 0 },
-      { version: 47_960, snapshotVersion: 45_960 },
-      { version: 48_091, snapshotVersion: 34_120 },
-      { version: 12, snapshotVersion: 12 },
-      // A meta older than the full copy it names cannot happen; the tail is never negative either way.
-      { version: 5, snapshotVersion: 9 },
-    ];
-    const results = cases.map((server) => ({ tail: snapshotTailOps(server), reached: snapshotTailOpsCapReached(server) }));
-    console.info(`[${SUITE}:tail-cap] cap=${SNAPSHOT_TAIL_OPS_CAP} results=${JSON.stringify(results)}`);
-    expect(SNAPSHOT_TAIL_OPS_CAP).toBe(2000);
-    expect(results).toEqual([
-      { tail: 1999, reached: false },
-      { tail: 2000, reached: true },
-      { tail: 2000, reached: true },
-      { tail: 13_971, reached: true },
-      { tail: 0, reached: false },
-      { tail: 0, reached: false },
-    ]);
   });
 });

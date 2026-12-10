@@ -101,7 +101,6 @@ import {
   detectSubtitleLanguage,
   detectSubtitleLanguageFromSamples,
 } from "@space/ingest-core/subtitleLanguageDetection";
-import { scheduleReencodes } from "@space/ingest-core/reencodeSchedule";
 import type { LabQueueFileInput } from "../../../shared/labQueueShared";
 import { translateActionsToV2Sources, type V2SubmitSource } from "@/components/fileIngestionV2Translate";
 import {
@@ -140,12 +139,7 @@ type Candidate = {
   timestamps?:
     | { status: "checking" }
     | { status: "ok" }
-    | {
-        status: "damaged";
-        durationSeconds: number | null;
-        /** Re-encode speeds measured on this computer (`estimateSourceReencode`); null when the measure failed. */
-        estimate: { videoSpeeds: number[]; audioSpeed: number | null; concurrency: number } | null;
-      };
+    | { status: "damaged"; durationSeconds: number | null; estimatedSeconds: number | null };
   status: "pending" | "scanning" | "searching" | "ready" | "error";
   error?: string;
   /** Translated hint under `error` when the automatic search failed (it differs from the no-match hint). */
@@ -303,12 +297,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   // The upsell window raised by Add; null when no gate is open.
   const [quotaGate, setQuotaGate] = useState<{ items: QuotaDialogItem[]; pendingLocalBytes: number } | null>(null);
   // INGS-SOURCE-04: the damaged-timestamps window raised by Add (after the quota window); null when not open.
-  const [timestampGate, setTimestampGate] = useState<{
-    items: BrokenTimestampsItem[];
-    /** Wall time of all the measured re-encodes, run as the import runs them; null when none was measured. */
-    totalSeconds: number | null;
-    onlyItemIds?: ReadonlySet<string>;
-  } | null>(null);
+  const [timestampGate, setTimestampGate] = useState<{ items: BrokenTimestampsItem[]; onlyItemIds?: ReadonlySet<string> } | null>(null);
   const audioPlaybackRef = useRef<{ id: string | null; audio: HTMLAudioElement | null }>({ id: null, audio: null });
   const resetTimeoutRef = useRef<number | null>(null);
   const mediaRef = useRef(media);
@@ -1398,25 +1387,16 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         timestampChecks = timestampChecks.then(async () => {
           let timestamps: NonNullable<Candidate["timestamps"]> = { status: "ok" };
           try {
-            const result = await checkVideoTimestamps(path, { sourceLaneCap: clientConfig.maxParallelExtractions });
+            const result = await checkVideoTimestamps(path);
             ingestLog.info(
-              {
-                damaged: result.damaged,
-                collapsedRatio: result.collapsedRatio,
-                durationSeconds: result.durationSeconds,
-                concurrency: result.estimate?.concurrency ?? null,
-                videoSpeeds: result.estimate?.videoSpeeds ?? null,
-                audioSpeed: result.estimate?.audioSpeed ?? null,
-              },
+              { damaged: result.damaged, collapsedRatio: result.collapsedRatio, estimatedSeconds: result.estimate?.estimatedSeconds ?? null },
               "import-broken-ts.checked",
             );
             if (result.damaged) {
               timestamps = {
                 status: "damaged",
                 durationSeconds: result.durationSeconds,
-                estimate: result.estimate
-                  ? { videoSpeeds: result.estimate.videoSpeeds, audioSpeed: result.estimate.audioSpeed, concurrency: result.estimate.concurrency }
-                  : null,
+                estimatedSeconds: result.estimate?.estimatedSeconds ?? null,
               };
             }
           } catch (error) {
@@ -2661,31 +2641,19 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         candidate.kind === "video" &&
         candidate.timestamps?.status === "damaged" &&
         (!keptSlotCandidateIds || keptSlotCandidateIds.has(candidate.id))
-          ? [{ candidate, timestamps: candidate.timestamps }]
+          ? [{ id: candidate.id, label: candidate.name, estimatedSeconds: candidate.timestamps.estimatedSeconds }]
           : [],
       );
       if (damaged.length > 0) {
-        // The re-encodes run as source jobs, `concurrency` at once, in this order: each file's time is
-        // its span in that lane schedule and the total is the schedule's wall time (not the sum).
-        const works = damaged.flatMap(({ candidate, timestamps }) =>
-          timestamps.estimate && timestamps.durationSeconds
-            ? [{ id: candidate.id, durationSeconds: timestamps.durationSeconds, ...timestamps.estimate }]
-            : [],
-        );
-        const laneCap = works.length > 0 ? Math.min(...works.map((work) => work.concurrency)) : null;
-        const schedule = laneCap !== null ? scheduleReencodes(works, laneCap) : null;
-        const secondsById = new Map(schedule?.files.map((file) => [file.id, Math.ceil(file.seconds)]));
-        const items = damaged.map(({ candidate }) => ({
-          id: candidate.id,
-          label: candidate.name,
-          estimatedSeconds: secondsById.get(candidate.id) ?? null,
-        }));
-        const totalSeconds = schedule ? Math.ceil(schedule.totalSeconds) : null;
+        const known = damaged.filter((item) => item.estimatedSeconds !== null);
         ingestLog.info(
-          { files: damaged.length, measured: works.length, laneCap, fileSeconds: items.map((item) => item.estimatedSeconds), totalSeconds },
+          {
+            files: damaged.length,
+            totalEstimatedSeconds: known.length > 0 ? known.reduce((sum, item) => sum + (item.estimatedSeconds ?? 0), 0) : null,
+          },
           "import-broken-ts.shown",
         );
-        setTimestampGate({ items, totalSeconds, onlyItemIds });
+        setTimestampGate({ items: damaged, onlyItemIds });
         return;
       }
     }
@@ -4745,7 +4713,6 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         <Suspense fallback={null}>
           <FileIngestionBrokenTimestampsDialog
             items={timestampGate.items}
-            totalSeconds={timestampGate.totalSeconds}
             onReencode={() => {
               ingestLog.info({ files: timestampGate.items.length }, "import-broken-ts.reencode");
               const { onlyItemIds } = timestampGate;

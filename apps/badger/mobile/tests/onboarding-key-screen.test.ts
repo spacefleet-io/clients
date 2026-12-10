@@ -105,8 +105,7 @@ vi.mock("../src/lib/libraryDb", () => ({
     },
   },
 }));
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", () => ({
   getLibraryMetaForKeyStep: async () => ({ ...ctl.meta }),
   resetLibrary: async (...args: unknown[]) => {
     ctl.reset.push(args);

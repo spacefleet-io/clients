@@ -21,10 +21,6 @@ module.exports = {
     "@space/mobile-media-volume": {
       root: path.resolve(__dirname, "../../../packages/mobile-media-volume"),
     },
-    // The notice tab kept out of the edge back gesture (UX-NOTICE-04).
-    "@space/mobile-shell": {
-      root: path.resolve(__dirname, "../../../packages/mobile-shell"),
-    },
     // Same-device sign-in with Badger (ACCT-PAIR-07).
     "@space/mobile-sibling": {
       root: path.resolve(__dirname, "../../../packages/mobile-sibling"),
