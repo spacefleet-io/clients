@@ -3,7 +3,7 @@
  * pill state). Native code executes the queue; every policy decision is made
  * here so it is unit tested (`tests/downloads-decisions.test.ts`).
  */
-import { getCurrentLanguage, translate } from "@space/mobile-shell/i18n";
+import { translate } from "@space/mobile-shell/i18n";
 import { formatLocalizedStorage } from "@space/shared/format";
 import type { DownloadItem, NetworkType } from "@space/mobile-media-proxy/downloads";
 
@@ -36,9 +36,9 @@ export type StartDecision =
     }
   | { action: "refuse"; reason: "no_network" };
 
-/** Human size in the current UI language: "800 Mo", "1,5 Go" in French (STOR-UNIT-02). A zero size reads "0 MB", not "0 B". */
-export const formatBytes = (bytes: number): string =>
-  formatLocalizedStorage(bytes, getCurrentLanguage(), { minUnit: bytes > 0 ? "B" : "MB" });
+/** Human size in the app language the caller read from i18next: "800 Mo", "1,5 Go" in French (STOR-UNIT-02). A zero size reads "0 MB", not "0 B". */
+export const formatBytes = (bytes: number, language: string): string =>
+  formatLocalizedStorage(bytes, language, { minUnit: bytes > 0 ? "B" : "MB" });
 
 /**
  * Decide whether a download of `estimatedBytes` may be enqueued now.

@@ -211,6 +211,8 @@ export function createBadgerIngestSubmitHandler(
             skipMarkers: source.skipMarkers ?? [],
             showSkipCache: source.showSkipCache ?? null,
             placementId,
+            // INGS-SOURCE-04: the user chose to fix damaged video timestamps by re-encoding the original.
+            reencodeSource: source.reencodeSource === true,
             // UX-JOBS-03: tells "same video" from "another file" when the import
             // fails and the file is processed again or picked again. Null when unreadable.
             sourceFingerprint: await fingerprintSourceFile(source.filename),

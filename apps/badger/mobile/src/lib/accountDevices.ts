@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { listDevices, revokeDevice, type Session } from "@space/shared/api";
-import { getCurrentLanguage, translate } from "@space/mobile-shell/i18n";
+import { translate } from "@space/mobile-shell/i18n";
 import { subscribeDevicesChanged, subscribeNewDevice } from "./pairing/newDevice";
 import { deviceTypeLabel, sessionDeviceType } from "@space/mobile-shell/pairing-approve";
 import { scopeLogger } from "@space/mobile-shell/logger";
@@ -14,10 +14,10 @@ import { reportShownError } from "@space/error-report/caught";
 const log = scopeLogger("devices");
 
 /** "Last seen: <date>" in the app's language, or "Last seen: unknown". */
-export const formatLastSeen = (value: string | undefined): string => {
+export const formatLastSeen = (value: string | undefined, language: string): string => {
   const date = value ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return translate("account.devices.lastSeenUnknown");
-  return translate("account.devices.lastSeen", { date: date.toLocaleString(getCurrentLanguage()) });
+  return translate("account.devices.lastSeen", { date: date.toLocaleString(language) });
 };
 
 /** Name shown for a signed-in device: the name it gave itself, else its type. */
@@ -25,7 +25,7 @@ export const sessionDisplayName = (session: Session): string =>
   session.deviceName?.trim() || deviceTypeLabel(sessionDeviceType(session) ?? session.clientType ?? null);
 
 /** "Phone · Last seen: …": the device's type and when it was last seen. */
-export const sessionDetail = (session: Session): string => `${deviceTypeLabel(sessionDeviceType(session))} · ${formatLastSeen(session.lastSeen)}`;
+export const sessionDetail = (session: Session, language: string): string => `${deviceTypeLabel(sessionDeviceType(session))} · ${formatLastSeen(session.lastSeen, language)}`;
 
 export type AccountDevicesError = "load" | "revoke";
 

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import { MobileAppBackdrop } from "../components";
-import { getCurrentLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "../i18n";
+import { MOBILE_UI_LANGUAGES, useTranslation } from "../i18n";
 import { MobileChoiceList, MobileSetupMascot, TV_SETUP_CARD_TOP, TV_SETUP_MASCOT_SIZE, tvChoiceListHeight } from "../components/mobile-setup-step";
 import { MobileFlag } from "../components/mobile-flag";
 import { scopeLogger } from "../logger";
@@ -30,10 +30,10 @@ export type TvLanguageViewProps = {
  * would scroll, UX-LIST-01), starting on the TV's language (UX-I18N-01), and Next at the bottom right.
  */
 export const TvLanguageView = ({ onPick, onNext }: TvLanguageViewProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const scale = useTvScale();
   const styles = useTvStyles(baseStyles);
-  const [language, setLanguage] = useState(() => getCurrentLanguage());
+  const [language, setLanguage] = useState(i18n.language);
   const [busy, setBusy] = useState(false);
   return (
     <View style={styles.screen} testID="tv-language">

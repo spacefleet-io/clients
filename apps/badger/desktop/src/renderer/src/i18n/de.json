@@ -2054,6 +2054,22 @@
     }
   },
   "ingestion": {
+    "brokenTimestamps": {
+      "title_one": "Ein Video hat beschädigte Zeitstempel",
+      "title_other": "{{count}} Videos haben beschädigte Zeitstempel",
+      "body_one": "Seine Bilder tragen falsche Zeitangaben, daher würde es auf jedem Player ruckeln. Badger kann es neu kodieren, um das zu beheben – das dauert auf diesem Computer eine Weile –, oder es aus diesem Import herauslassen.",
+      "body_other": "Ihre Bilder tragen falsche Zeitangaben, daher würden sie auf jedem Player ruckeln. Badger kann sie neu kodieren, um das zu beheben – das dauert auf diesem Computer eine Weile –, oder sie aus diesem Import herauslassen.",
+      "lessThanMinute": "weniger als eine Minute",
+      "minutes_one": "{{count}} Minute",
+      "minutes_other": "{{count}} Minuten",
+      "hoursMinutes": "{{hours}} Std. {{minutes}} Min.",
+      "about": "etwa {{time}}",
+      "timeUnknown": "Dauer unbekannt",
+      "total": "Gesamt: {{time}}",
+      "note": "Deine anderen Videos werden wie gewohnt importiert.",
+      "drop": "Nicht importieren",
+      "reencode": "Neu kodieren und beheben"
+    },
     "quota": {
       "titleDoesNotFit": "Nicht genug Platz für diesen Import",
       "titleHighUsage": "Dieser Import füllt deinen Speicher fast ganz",

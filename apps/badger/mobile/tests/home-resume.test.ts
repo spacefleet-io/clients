@@ -49,7 +49,7 @@ vi.mock("@space/mobile-shell/components", async () => {
   const shared = await import("@space/mobile-shell/empty-library");
   return { MobileEmptyLibrary: shared.MobileEmptyLibrary, MobileEmptyLibraryAction: shared.MobileEmptyLibraryAction, useSkyScroll: () => ({}) };
 });
-vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }), getCurrentLanguage: () => "fr" }));
+vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "fr" } }) }));
 vi.mock("../src/store/library", () => ({
   useLibraryData: () => ({ media: [show] }),
   useLibraryStatus: () => ({ settled: true, error: null, refresh: async () => undefined }),

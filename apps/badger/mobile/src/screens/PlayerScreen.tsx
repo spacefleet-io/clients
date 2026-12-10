@@ -3,7 +3,7 @@ import { AppState, BackHandler, Platform, StyleSheet, View } from "react-native"
 import { StackActions, useNavigation, useRoute } from "@react-navigation/native";
 import { MpvControl, MpvPlayer, PlaybackBridge, PlayerControls, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
 import { directRenderOf, loadsOcrTwin } from "@space/mobile-mpv-playback/ocrTwin";
-import { getCurrentLanguage, useTranslation } from "@space/mobile-shell/i18n";
+import { useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions } from "../store/library";
 import { useAuth } from "../store/auth";
 import { playerFailureMessage } from "@space/mobile-shell/unpaid-access";
@@ -187,7 +187,8 @@ const PlayerScreenInner = ({
   const resumePlayback = useCallback(() => {
     void pauseControl.play().catch((error: unknown) => console.warn("stream_slot.player.resume_failed", JSON.stringify({ error: String(error) })));
   }, [pauseControl]);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.language;
   /** TV: the controls' size multiplier (UX-TV-13; 2 on an Apple TV's 1920x1080 points). Phones keep their own sizes. */
   const windowTvScale = useTvScale();
   const controlsScale = IS_TV ? windowTvScale : 1;
@@ -196,8 +197,8 @@ const PlayerScreenInner = ({
   // player only reports a failed open, so name the real cause once the account is known to be unpaid.
   const offline = session.offline;
   const failureText = useCallback(
-    (code: string) => playerFailureMessage(t, code, user?.access, getCurrentLanguage(), Date.now(), { offline }),
-    [t, user?.access, offline],
+    (code: string) => playerFailureMessage(t, code, user?.access, language, Date.now(), { offline }),
+    [t, user?.access, language, offline],
   );
   const controlLabels = useMemo<PlayerControlsLabels>(
     () => ({
@@ -810,13 +811,13 @@ const PlayerScreenInner = ({
       });
   }, [menuSubtitleTracks, switchOnSubtitleId, resumePlayback]);
   const subtitleUnavailableReason = useMemo(() => {
-    const copy = subtitleFetchCopy(getCurrentLanguage());
+    const copy = subtitleFetchCopy(language);
     return !online ? copy.offline : playsFromDownload ? copy.fromDownload : null;
-  }, [online, playsFromDownload]);
+  }, [language, online, playsFromDownload]);
   const getMoreSubtitles = useMemo(() => {
     if (!canGetMoreSubtitles) return null;
-    return { title: subtitleFetchCopy(getCurrentLanguage()).getMore, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFetch };
-  }, [canGetMoreSubtitles, subtitleUnavailableReason, openSubtitleFetch]);
+    return { title: subtitleFetchCopy(language).getMore, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFetch };
+  }, [canGetMoreSubtitles, language, subtitleUnavailableReason, openSubtitleFetch]);
 
   // --- "Add a subtitle file…" (PLAY-SUBGET-23, phone only) ----------------------------------------------------------
   // After "Get more subtitles…": pauses, opens the system's file picker and stores the file in the vault like a
@@ -838,8 +839,8 @@ const PlayerScreenInner = ({
   );
   const addSubtitleFile = useMemo(() => {
     if (IS_TV || session.details === null) return null;
-    return { title: subtitleFetchCopy(getCurrentLanguage()).addFile, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFile };
-  }, [session.details, subtitleUnavailableReason, openSubtitleFile]);
+    return { title: subtitleFetchCopy(language).addFile, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFile };
+  }, [session.details, language, subtitleUnavailableReason, openSubtitleFile]);
 
   // --- "Try another version" (PLAY-SUBGET-07, phone and TV) ---------------------------------------------------------
   // In the subtitle menu after "Get more subtitles…" while the subtitle on is a fetched one. Picking it pauses and shows
@@ -875,12 +876,12 @@ const PlayerScreenInner = ({
   const tryAnotherSubtitle = useMemo(() => {
     if (!canSearchSubtitlesById) return null;
     return {
-      title: subtitleFetchCopy(getCurrentLanguage()).tryAnother,
+      title: subtitleFetchCopy(language).tryAnother,
       isFetched: (track: SubtitleTrack) => isFetchedSubtitleSource(track.source),
       unavailableReason: subtitleUnavailableReason,
       onPress: openSubtitleVersion,
     };
-  }, [canSearchSubtitlesById, subtitleUnavailableReason, openSubtitleVersion]);
+  }, [canSearchSubtitlesById, language, subtitleUnavailableReason, openSubtitleVersion]);
   const castTo = useCallback(
     (target: CastTarget) => {
       console.info("playback.cast.handover", JSON.stringify({ mediaId, episodeId: sessionRef.current.episode?.id ?? episodeId }));

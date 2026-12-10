@@ -2054,6 +2054,22 @@
     }
   },
   "ingestion": {
+    "brokenTimestamps": {
+      "title_one": "Une vidéo a des horodatages endommagés",
+      "title_other": "{{count}} vidéos ont des horodatages endommagés",
+      "body_one": "Ses images portent un minutage erroné\u202f: elle saccaderait sur tous les lecteurs. Badger peut la réencoder pour corriger cela, ce qui prend un moment sur cet ordinateur, ou la laisser hors de cet import.",
+      "body_other": "Leurs images portent un minutage erroné\u202f: elles saccaderaient sur tous les lecteurs. Badger peut les réencoder pour corriger cela, ce qui prend un moment sur cet ordinateur, ou les laisser hors de cet import.",
+      "lessThanMinute": "moins d’une minute",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hoursMinutes": "{{hours}} h {{minutes}}",
+      "about": "environ {{time}}",
+      "timeUnknown": "durée inconnue",
+      "total": "Total\u202f: {{time}}",
+      "note": "Vos autres vidéos sont importées normalement.",
+      "drop": "Ne pas importer",
+      "reencode": "Réencoder pour corriger"
+    },
     "quota": {
       "titleDoesNotFit": "Pas assez d’espace pour cet import",
       "titleHighUsage": "Cet import remplit presque votre espace",
