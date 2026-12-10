@@ -12,6 +12,7 @@
     "./chunkKeySeeds": "./src/chunkKeySeeds.ts",
     "./labQueueShared": "./src/labQueueShared.ts",
     "./quality": "./src/quality.ts",
+    "./timestampHealth": "./src/timestampHealth.ts",
     "./mediaProcessor": "./src/mediaProcessor.ts",
     "./parseMediaFilename": "./src/parseMediaFilename.ts",
     "./subtitleLanguageDetection": "./src/subtitleLanguageDetection.ts",

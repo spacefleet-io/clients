@@ -24,6 +24,7 @@ import { parseFfprobeFrameRate } from "@space/library-db-definition/frameRate";
 import { ResumableJobStateStore, type JobState, type OutputState, type SegmentEntry, type SubtitleState } from "@space/content-core";
 import { finalizeMediaJob, sourceFrameRateOf, type ProducedMedia, type ProducedAudioTrack, type ProducedSubtitle, type ProducedVideoFormat } from "./mediaFinalize";
 import { defaultCodecForQuality, normalizeSourceCodec, QUALITY_ORDER, type CodecPreset, type QualityPreset, type SourceCodec } from "./quality";
+import { buildFreshTimestampArgs, buildSourceReencodeArgs } from "./timestampHealth";
 import { UploadSessionManager, uploadEncryptedObjectFile } from "@space/content-core/storageTransport";
 import { reclaimOrphanEncoder, releaseEncoderLease, writeEncoderLease } from "./encoderLease";
 import { generatePreviewSheets, generateSkipPicture, type PreviewHardwareDecode } from "./previewSheets";
@@ -908,11 +909,37 @@ export const buildDashVideoArgs = (options: {
   fromStdin?: boolean;
   /** Explicit worker-thread cap (`0` = no cap). Defaults to `resolveFfmpegThreads()`. */
   threads?: number;
+  /**
+   * INGS-SOURCE-04: number the decoded frames afresh, evenly spaced at the
+   * source's frame rate, instead of keeping the file's damaged timestamps.
+   * `original`: this is the original's own re-encode, which uses
+   * `buildSourceReencodeArgs` instead of `encoder`'s recipe (`cpu` encoder
+   * only, at the source's own `quality`). Otherwise `encoder`'s recipe runs
+   * with `buildFreshTimestampArgs` added (any encoder but `copy`).
+   */
+  freshTimestamps?: { frameRate: number | null; original: boolean };
 }): string[] => {
-  const { encoder, quality = "360p" } = options;
-  const { preArgs, encoderArgs } = buildVideoEncoderArgs(encoder, options.vaapiDevice ?? null, quality);
-  const threadArgs =
-    encoder === "copy"
+  const { encoder, quality = "360p", freshTimestamps } = options;
+  if (freshTimestamps?.original && encoder !== "cpu") {
+    throw new Error(`FRESH_TIMESTAMPS_NEEDS_CPU_ENCODER: got ${encoder}`);
+  }
+  if (freshTimestamps && encoder === "copy") {
+    throw new Error("FRESH_TIMESTAMPS_NEEDS_ENCODE: got copy");
+  }
+  const reencode = freshTimestamps?.original
+    ? buildSourceReencodeArgs({
+        codec: defaultCodecForQuality(quality),
+        frameRate: freshTimestamps.frameRate,
+        threads: options.threads,
+      })
+    : null;
+  const fresh = freshTimestamps && !freshTimestamps.original ? buildFreshTimestampArgs(freshTimestamps.frameRate) : null;
+  const { preArgs, encoderArgs } = reencode
+    ? { preArgs: [], encoderArgs: reencode.output }
+    : buildVideoEncoderArgs(encoder, options.vaapiDevice ?? null, quality);
+  const threadArgs = reencode
+    ? { input: reencode.input, output: [] }
+    : encoder === "copy"
       ? { input: [], output: [] }
       : buildFfmpegThreadArgs({
           threads: options.threads,
@@ -923,6 +950,7 @@ export const buildDashVideoArgs = (options: {
     "-y",
     ...preArgs,
     ...threadArgs.input,
+    ...(fresh?.input ?? []),
     "-i",
     options.fromStdin ? "pipe:0" : options.inputPath,
     "-map",
@@ -933,6 +961,7 @@ export const buildDashVideoArgs = (options: {
     "-map_chapters",
     "-1",
     ...encoderArgs,
+    ...(fresh?.output ?? []),
     ...threadArgs.output,
     "-f",
     "dash",
@@ -965,7 +994,9 @@ const encodeDashVideo = async (
    * placeholder. Used by the post-ingest retranscode pipeline to feed
    * concatenated DASH init+segments without staging them to disk first.
    */
-  inputStream?: AsyncIterable<Uint8Array> | null
+  inputStream?: AsyncIterable<Uint8Array> | null,
+  /** INGS-SOURCE-04: see `buildDashVideoArgs` `freshTimestamps`. */
+  freshTimestamps?: { frameRate: number | null; original: boolean }
 ) => {
   await ensureDir(outputDir);
   const mpdPath = joinPath(outputDir, "manifest.mpd");
@@ -979,10 +1010,12 @@ const encodeDashVideo = async (
     quality,
     vaapiDevice,
     fromStdin: Boolean(inputStream),
+    freshTimestamps,
   });
   console.info("[mediaProcessor] video encode resource policy", {
     encoder,
     quality,
+    freshTimestamps: Boolean(freshTimestamps),
     niceness: resolveFfmpegNiceness(),
     // 0 = no cap (SF_FFMPEG_THREADS=0): ffmpeg picks its own pool size.
     threads: encoder === "copy" ? "n/a" : resolveFfmpegThreads(),
@@ -1064,7 +1097,9 @@ const encodeDashVideoWithFallback = async (
   progress?: { durationMs?: number | null; onUpdate?: (percent: number) => void },
   quality: QualityPreset = "360p",
   inputStream?: AsyncIterable<Uint8Array> | null,
-  reopenInputStream?: (() => AsyncIterable<Uint8Array>) | null
+  reopenInputStream?: (() => AsyncIterable<Uint8Array>) | null,
+  /** INGS-SOURCE-04: see `buildDashVideoArgs` `freshTimestamps`; kept on the CPU retry. */
+  freshTimestamps?: { frameRate: number | null; original: boolean }
 ) => {
   try {
     return await encodeDashVideo(
@@ -1076,7 +1111,8 @@ const encodeDashVideoWithFallback = async (
       onLog,
       progress,
       quality,
-      inputStream ?? null
+      inputStream ?? null,
+      freshTimestamps
     );
   } catch (err) {
     // A user cancel is not an encoder failure — never silently restart it.
@@ -1107,7 +1143,8 @@ const encodeDashVideoWithFallback = async (
       onLog,
       progress,
       quality,
-      retryStream
+      retryStream,
+      freshTimestamps
     );
   }
 };
@@ -1537,6 +1574,12 @@ type ProcessMediaJobPayload = {
   inputDurationSeconds?: number | null;
   sourceQualityOverride?: string;
   includeSource?: boolean;
+  /**
+   * INGS-SOURCE-04: the user chose to fix this file's damaged video
+   * timestamps at import. The original is re-encoded from its decoded frames
+   * (fresh timestamps) instead of being copied as-is.
+   */
+  reencodeSource?: boolean;
   includeFallback: boolean;
   /**
    * Explicit list of transcode variants to produce. When provided and
@@ -1789,11 +1832,15 @@ export const produceMediaOutputs = async (
     },
   });
 
+  // INGS-SOURCE-04: the user chose to fix this file's damaged timestamps, so
+  // the original and every smaller rendition get frames numbered afresh.
+  const reencodeSource = payload.reencodeSource === true && !streamingMode;
   if (payload.includeSource !== false) {
     const sourceOutputId = `video-source`;
     const sourceOutput = stateStore.ensureOutput(sourceOutputId, "video", SEGMENT_SECONDS_SOURCE);
     sourceOutput.quality = sourceQuality;
-    sourceOutput.codec = sourceCodec;
+    // A re-encoded original is our own encode: it carries the codec we produced, not the file's.
+    sourceOutput.codec = reencodeSource ? defaultCodecForQuality(sourceQuality as QualityPreset) : sourceCodec;
     sourceOutput.durationSeconds = durationSeconds;
     sourceOutput.frameRate = sourceFrameRate;
 
@@ -1802,14 +1849,22 @@ export const produceMediaOutputs = async (
       startTranscodeStep();
       sourceOutput.encodingComplete = false;
       throwIfAborted(payload.signal);
+      if (reencodeSource) {
+        payload.onLog?.(
+          `[source] re-encoding the original with fresh timestamps (${sourceOutput.codec}, fps ${sourceFrameRate})`
+        );
+      }
       const mpdPath = await encodeDashVideo(
         payload.inputPath,
         sourceOutput.outputDir,
         SEGMENT_SECONDS_SOURCE,
-        "copy",
+        reencodeSource ? "cpu" : "copy",
         payload.signal,
         logLine("video-source"),
-        makeProgressHandler()
+        makeProgressHandler(),
+        sourceQuality as QualityPreset,
+        null,
+        reencodeSource ? { frameRate: sourceFrameRate, original: true } : undefined
       );
       const mpd = await fs.readFile(mpdPath, "utf8");
       sourceOutput.codecString = extractCodecStringFromMpd(mpd, "video");
@@ -1867,7 +1922,8 @@ export const produceMediaOutputs = async (
         makeProgressHandler(),
         variant,
         payload.inputStream ?? null,
-        payload.reopenInputStream ?? null
+        payload.reopenInputStream ?? null,
+        reencodeSource ? { frameRate: sourceFrameRate, original: false } : undefined
       );
       const mpd = await fs.readFile(mpdPath, "utf8");
       variantOutput.codecString = extractCodecStringFromMpd(mpd, "video");
