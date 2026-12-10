@@ -63,6 +63,8 @@ export interface ExtractInput {
   audioOverrides?: Array<{ index: number; language: string; label: string }>;
   /** Same as audioOverrides, applied to subtitle tracks. */
   subtitleOverrides?: Array<{ index: number; language: string; label: string }>;
+  /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it (user chose the fix). */
+  reencodeSource?: boolean;
   signal: AbortSignal;
   /**
    * Progress callback. `stage` mirrors the legacy `processMediaJob` stage

@@ -152,6 +152,8 @@ export type ProcessMediaJobFn = (input: {
   libraryKeyBase64?: string | null;
   sourceQualityOverride?: string;
   includeSource?: boolean;
+  /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
+  reencodeSource?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -197,6 +199,8 @@ export type ProduceMediaOutputsFn = (input: {
   libraryKeyBase64?: string | null;
   sourceQualityOverride?: string;
   includeSource?: boolean;
+  /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
+  reencodeSource?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -835,6 +839,7 @@ export function buildBadgerStepDeps(
         inputPath: input.inputPath,
         libraryKeyBase64,
         includeSource: true,
+        reencodeSource: input.reencodeSource,
         includeFallback: false,
         includeAudio: true,
         includeSubtitles: true,
@@ -877,6 +882,7 @@ export function buildBadgerStepDeps(
       placementId: input.placementId,
       libraryKeyBase64,
       includeSource: true,
+      reencodeSource: input.reencodeSource,
       includeFallback: false,
       includeAudio: true,
       includeSubtitles: true,

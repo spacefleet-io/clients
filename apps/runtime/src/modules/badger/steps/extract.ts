@@ -87,6 +87,8 @@ export const extractStepHandler: StepHandler = async (ctx) => {
     audioOverrides,
     subtitleOverrides,
     placementId,
+    // INGS-SOURCE-04: set at submit when the user chose "Re-encode to fix".
+    reencodeSource: ctx.job.payload.reencodeSource === true,
     signal: ctx.signal,
     // Legacy processMediaJob is monolithic (encode + chunk + encrypt + upload
     // all in one call), so the engine's `upload` step runs as a no-op

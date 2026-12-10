@@ -45,6 +45,8 @@ export type V2SubmitSource = {
   skipMarkers?: BadgerIngestSkipMarker[];
   /** Full-show cache (TV only, idempotent across source jobs of the same show). */
   showSkipCache?: BadgerIngestShowSkipCache;
+  /** INGS-SOURCE-04: re-encode the original with fresh timestamps (user chose the fix). */
+  reencodeSource?: boolean;
 };
 
 /**
@@ -144,6 +146,7 @@ export const translateActionsToV2Sources = (
           audioOverrides: sanitizeOverrides(file.audioTrackOverrides),
           subtitleOverrides: sanitizeOverrides(file.subtitleTrackOverrides),
           ...(isTvSource ? { skipMarkers, showSkipCache } : {}),
+          ...(file.reencodeSource ? { reencodeSource: true } : {}),
         };
       });
     });

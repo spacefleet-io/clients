@@ -233,6 +233,12 @@ export const badgerIngestSubmitSourceItemSchema = z.object({
    */
   showSkipCache: badgerIngestShowSkipCacheSchema.optional(),
   /**
+   * INGS-SOURCE-04: the user chose "Re-encode to fix" for a file whose video
+   * timestamps are damaged. The original is encoded from its decoded frames
+   * (fresh timestamps) instead of being kept as-is.
+   */
+  reencodeSource: z.boolean().optional(),
+  /**
    * Optional client-supplied dedupe key. The runtime computes one if absent
    * (`${userId}|${filename}|source`). Defense-in-depth against duplicate
    * submissions — the SQLite store has a unique index on
