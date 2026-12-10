@@ -25,7 +25,7 @@ import {
   type StreamSlotAnswer,
   type StreamSlotGateState,
 } from "@space/stream-slots";
-import { getCurrentLanguage, useTranslation } from "../i18n";
+import { DEFAULT_MOBILE_UI_LANGUAGE, useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 import { TV_FOCUS_SCALE } from "./tv-focus";
@@ -40,7 +40,11 @@ export type StreamSlotPromptGate = {
 
 export type MobileStreamSlotPromptProps = {
   gate: StreamSlotPromptGate;
-  /** The UI language; default the app's current one. */
+  /**
+   * The UI language; default the app's live one (`useTranslation`'s `i18n.language`), so the account's language once
+   * applied (UX-I18N-07). Never a one-off `getCurrentLanguage()` call: the React Compiler memoizes it on this prop and
+   * the prompt kept the device's language from the app's first render (issue #6428).
+   */
   language?: string;
 };
 
@@ -54,8 +58,8 @@ const DEVICE_ICONS: Readonly<Record<string, IconComponent>> = { desktop: Monitor
 
 export const MobileStreamSlotPrompt = ({ gate, language }: MobileStreamSlotPromptProps) => {
   const state = useSyncExternalStore(gate.subscribe, gate.getState, gate.getState);
-  const { t } = useTranslation();
-  const lang = language ?? getCurrentLanguage();
+  const { t, i18n } = useTranslation();
+  const lang = language ?? i18n.language ?? DEFAULT_MOBILE_UI_LANGUAGE;
   if (state.kind === "asking") {
     // A stale pick re-opens the question with a fresh list: a new key starts it over on the new oldest device.
     const key = state.playingOn.map((device) => device.streamId).join(",");
