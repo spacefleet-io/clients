@@ -133,6 +133,7 @@ final class MpvControl: NSObject {
       "videoCodec": s("video-format"),
       "frameDrops": Double(i("frame-drop-count")),
       "decoderFrameDrops": Double(i("decoder-frame-drop-count")),
+      "invalidVideoTimestamps": Double(MpvEngine.invalidVideoTimestamps),
       "vid": id("vid"),
       "aid": id("aid"),
       "sid": id("sid"),

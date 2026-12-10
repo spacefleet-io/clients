@@ -18,7 +18,16 @@ import `is`.xyz.mpv.MPVLib
  */
 object MpvLogBridge : MPVLib.LogObserver {
 
+  /**
+   * Cumulative count of mpv "Invalid video timestamp" warnings since the process started (frames arriving out of
+   * order). Read by `getPlaybackSnapshot`; the JS lag detector (PLAY-LAG-01) judges how fast it grows.
+   */
+  @Volatile
+  var invalidVideoTimestamps = 0L
+    private set
+
   override fun logMessage(prefix: String, level: Int, text: String) {
+    if (text.contains(INVALID_VIDEO_TIMESTAMP)) invalidVideoTimestamps++
     val message = "[$prefix] ${text.trimEnd('\n', '\r', ' ')}"
     when (level) {
       MPVLib.MpvLogLevel.MPV_LOG_LEVEL_FATAL,
@@ -33,4 +42,5 @@ object MpvLogBridge : MPVLib.LogObserver {
   }
 
   private const val TAG = "MpvCore"
+  private const val INVALID_VIDEO_TIMESTAMP = "Invalid video timestamp"
 }

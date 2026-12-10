@@ -69,6 +69,8 @@ export const processBadgerMediaJob = async (input: {
   libraryKeyBase64?: string | null;
   sourceQualityOverride?: string;
   includeSource?: boolean;
+  /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
+  reencodeSource?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -93,6 +95,7 @@ export const processBadgerMediaJob = async (input: {
       placementId: input.placementId,
       sourceQualityOverride: input.sourceQualityOverride,
       includeSource: input.includeSource,
+      reencodeSource: input.reencodeSource,
       includeFallback: input.includeFallback,
       targetVariants: input.targetVariants,
       includeAudio: input.includeAudio,
@@ -140,6 +143,8 @@ export const produceBadgerMediaOutputs = async (input: {
   /** Duration hint used in streaming mode (probe is skipped, so no probed duration). */
   inputDurationSeconds?: number | null;
   includeSource?: boolean;
+  /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
+  reencodeSource?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -162,6 +167,7 @@ export const produceBadgerMediaOutputs = async (input: {
       inputDurationSeconds: input.inputDurationSeconds,
       sourceQualityOverride: input.sourceQualityOverride,
       includeSource: input.includeSource,
+      reencodeSource: input.reencodeSource,
       includeFallback: input.includeFallback,
       targetVariants: input.targetVariants,
       includeAudio: input.includeAudio,

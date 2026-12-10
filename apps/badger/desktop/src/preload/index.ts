@@ -5,6 +5,9 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { runFfmpeg, runFfprobe } from "@space/ffmpeg";
+import { estimateSourceReencode, probeVideoTimestampHealth, type SourceReencodeEstimate } from "@space/ingest-core/timestampHealth";
+import { guessQualityLabel } from "@space/ingest-core/labQueueShared";
+import { parseFfprobeFrameRate } from "@space/library-db-definition/frameRate";
 import type { MpvCommand, MpvExternalMessage, MpvResponse, OscActionFile, SubtitleEntry } from "@space/mpv-protocol";
 import type { PairingStartOptions } from "@space/desktop-shell/pairing";
 import type { BadgerExportEstimatePayload, BadgerExportSubmitPayload } from "@space/runtime-contracts/badger/export";
@@ -194,6 +197,48 @@ const probeMedia = async (filePath: string): Promise<MediaProbeSummary> => {
       codec: (stream.codec_name as string | undefined) ?? null,
     })),
   };
+};
+
+/**
+ * INGS-SOURCE-04: are this file's video timestamps damaged (a player judders on it whatever it does)?
+ * When they are, also measure how long the "Re-encode to fix" choice would take on this computer.
+ */
+const checkVideoTimestamps = async (
+  filePath: string
+): Promise<{ damaged: boolean; collapsedRatio: number; durationSeconds: number | null; estimate: SourceReencodeEstimate | null }> => {
+  if (!ffprobePath) throw new Error("ffprobe_not_found");
+  const health = await probeVideoTimestampHealth(filePath, { ffprobePath });
+  logger.info(
+    { packets: health.packets, collapsedGaps: health.collapsedGaps, collapsedRatio: health.collapsedRatio, damaged: health.damaged },
+    "[ingest-ts-health] video timestamps checked"
+  );
+  if (!health.damaged || !health.durationSeconds) {
+    return { damaged: health.damaged, collapsedRatio: health.collapsedRatio, durationSeconds: health.durationSeconds, estimate: null };
+  }
+  try {
+    const { streams } = await runFfprobe(
+      ["-v", "error", "-select_streams", "v:0", "-show_streams", "-print_format", "json", filePath],
+      { ffprobePath }
+    );
+    const video = streams?.[0];
+    const height = Number(video?.height) || 0;
+    const width = Number(video?.width) || undefined;
+    const estimate = await estimateSourceReencode(filePath, {
+      durationSeconds: health.durationSeconds,
+      sourceQuality: guessQualityLabel(height, width),
+      frameRate: parseFfprobeFrameRate(video),
+      ...(ffmpegPath ? { ffmpegPath } : {}),
+    });
+    logger.info(
+      { durationSeconds: health.durationSeconds, ...estimate },
+      "[ingest-ts-health] re-encode estimated from a sample encode"
+    );
+    return { damaged: true, collapsedRatio: health.collapsedRatio, durationSeconds: health.durationSeconds, estimate };
+  } catch (error) {
+    // The file is still flagged; the modal shows its time as unknown.
+    logger.warn({ error: error instanceof Error ? error.name : "unknown" }, "[ingest-ts-health] re-encode estimate failed");
+    return { damaged: true, collapsedRatio: health.collapsedRatio, durationSeconds: health.durationSeconds, estimate: null };
+  }
 };
 
 const sampleAudioTrack = async (payload: { path: string; index: number; startSeconds?: number; durationSeconds?: number }) => {
@@ -865,7 +910,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.164",
+  version: "0.1.169",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {
@@ -1273,6 +1318,7 @@ contextBridge.exposeInMainWorld("sf", {
   readDummyObject,
   decodeSupSubtitles,
   probeMedia,
+  checkVideoTimestamps,
   sampleAudioTrack,
   sampleSubtitleText,
   scanFiles: (paths: string[]) => ipcRenderer.invoke("sf-fs-scan", paths),

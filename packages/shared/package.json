@@ -74,6 +74,7 @@
     "./skipMarkers": "./src/skipMarkers.ts",
     "./playbackResume": "./src/playbackResume.ts",
     "./playbackEarlyEnd": "./src/playbackEarlyEnd.ts",
+    "./playbackLag": "./src/playbackLag.ts",
     "./progressBand": "./src/progressBand.ts",
     "./seasonName": "./src/seasonName.ts",
     "./showPlayEpisode": "./src/showPlayEpisode.ts",
