@@ -59,6 +59,10 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
 
   // The library revision of the last read: a focus with no library change since reads nothing.
   const readRevision = useRef(-1);
+  // The title and attempt whose outcome is on screen: its details, or "could not load". A re-read for the same pair (a
+  // background sync handed out new readers or flipped the metadata dataset) refreshes in place: no "loading", no blank
+  // sheet, the page stays as it is until the new read lands. Retry bumps the attempt, so it always shows loading.
+  const settled = useRef<{ mediaId: string; attempt: number; shown: boolean } | null>(null);
   const unchangedSinceRead = useCallback(() => {
     const revision = libraryRevision();
     if (revision === readRevision.current) {
@@ -72,8 +76,14 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
   useEffect(() => {
     let mounted = true;
     const run = async () => {
-      setLoading(true);
-      setFailed(false);
+      const before = settled.current;
+      const quiet = before?.mediaId === mediaId && before.attempt === attempt;
+      // A sync keeps the season tab the viewer is on; a title that appears (first read, or after "could not load") gets its default.
+      const keepSeason = quiet && before.shown;
+      if (!quiet) {
+        setLoading(true);
+        setFailed(false);
+      }
       try {
         if (!datasetStatus.metadata) await awaitDatasetReady("metadata");
         readRevision.current = libraryRevision();
@@ -84,24 +94,27 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
         if (!mounted) return;
         setDetails(data);
         setFailed(data === null);
+        settled.current = { mediaId, attempt, shown: data !== null };
         if (data?.type === "tv") {
           if (resumeMap) setEpisodeResume(resumeMap);
           const resumeEpisode = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data), getAppSettings().showPlayRule);
           log.info("play_target", { surface, mediaId, episodeId: resumeEpisode?.id ?? null, saved: Object.keys(resumeMap ?? {}).length });
-          const withFiles = uploadedSeasonNumbers(uploadedEpisodeKeys(data));
-          const season = defaultSeason(
-            data.seasons.map((item) => item.seasonNumber),
-            resumeEpisode?.seasonNumber ?? null,
-            withFiles,
-          );
-          log.info("default_season", { surface, mediaId, season, resumeSeason: resumeEpisode?.seasonNumber ?? null, seasonsWithFiles: [...withFiles] });
-          setActiveSeason(season);
+          if (!keepSeason) {
+            const withFiles = uploadedSeasonNumbers(uploadedEpisodeKeys(data));
+            const season = defaultSeason(
+              data.seasons.map((item) => item.seasonNumber),
+              resumeEpisode?.seasonNumber ?? null,
+              withFiles,
+            );
+            log.info("default_season", { surface, mediaId, season, resumeSeason: resumeEpisode?.seasonNumber ?? null, seasonsWithFiles: [...withFiles] });
+            setActiveSeason(season);
+          }
         }
         if (data) {
           const playTarget = playEpisode(data, resumeMap ?? {}, uploadedEpisodeKeys(data), getAppSettings().showPlayRule);
           warmPlayStart({ token, mediaId, details: data, episodeId: playTarget?.id ?? null, readTrackPrefs: getTrackPrefs });
         }
-        log.info("loaded", {
+        log.info(quiet ? "refreshed" : "loaded", {
           surface,
           mediaId,
           attempt,
@@ -114,9 +127,15 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
         });
       } catch (error) {
         if (!mounted) return;
-        log.error("load.failed", { surface, mediaId, attempt, error: error instanceof Error ? error.message : String(error) });
-        setDetails(null);
-        setFailed(true);
+        if (quiet) {
+          // The page stays as it is (the last good read, or "could not load"): the next sync retries.
+          log.warn("refresh.failed", { surface, mediaId, attempt, reason: "sync", error: error instanceof Error ? error.message : String(error) });
+        } else {
+          log.error("load.failed", { surface, mediaId, attempt, error: error instanceof Error ? error.message : String(error) });
+          setDetails(null);
+          setFailed(true);
+          settled.current = { mediaId, attempt, shown: false };
+        }
       }
       if (mounted) setLoading(false);
     };

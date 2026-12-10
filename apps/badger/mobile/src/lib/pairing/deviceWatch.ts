@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { listDevices } from "@space/shared/api";
+import { isNetworkFailure } from "@space/shared/signInError";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { announceDevicesChanged, announceNewDevice, diffNewSessions, type NewDeviceInfo } from "./newDevice";
 
@@ -61,7 +62,8 @@ export const checkForNewDevices = async (token: string): Promise<NewDeviceInfo[]
     for (const info of fresh) announceNewDevice(info);
     return fresh;
   } catch (error) {
-    log.warn("check.failed", { error: error instanceof Error ? error.message : String(error) });
+    // Never reached the server (the device's network): info, not a reported warning (REL-LOG-06).
+    log[isNetworkFailure(error) ? "info" : "warn"]("check.failed", { error: error instanceof Error ? error.message : String(error) });
     return [];
   }
 };

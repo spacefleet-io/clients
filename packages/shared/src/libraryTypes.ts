@@ -178,6 +178,12 @@ export type MediaFile = {
    * allowance. Backfilled from the source copy for files stored before it was recorded; absent in an op from an older client.
    */
   originalSizeBytes?: number | null;
+  /**
+   * The frame rate of the file's video stream, frames per second rounded to 3 decimals (23.976, 25, 29.97), read by
+   * ffprobe at ingest (PLAY-SUBGET-14: subtitles timed for the same frame rate rank first). Null when unknown or for
+   * files stored before it was recorded; absent in an op from an older client.
+   */
+  frameRate?: number | null;
 };
 
 /** One `media_editions` row (LIB-EDIT-01): a cut of a film, or of one episode (`season`/`episode` set). */

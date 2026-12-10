@@ -223,7 +223,9 @@ export const MainShellScreen = () => {
       tabBarLook="badger"
       tabBarAction={searchAction}
       tabBarBadge={tabBarBadge}
-      header={
+      overlay={
+        <>
+        {/* UX-NOTICE-04: the notice tab floats on the right edge, over the pages, under the search and the toasts. */}
         <MobileNoticeBell
           history={history}
           onOpenTarget={(target) => {
@@ -233,9 +235,6 @@ export const MainShellScreen = () => {
             else if (target === "billing" || target === "storage") navigation.navigate("Subscription");
           }}
         />
-      }
-      overlay={
-        <>
         <PhoneSearch visible={searchOpen} onClose={closeSearch} />
         {current?.kind === "device" ? (
           <MobileNoticeToast

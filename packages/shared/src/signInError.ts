@@ -48,6 +48,16 @@ const describeError = (err: unknown): string => {
   return cause instanceof Error ? `${err.name}: ${err.message} (${cause.message})` : `${err.name}: ${err.message}`;
 };
 
+/**
+ * The call never reached the server: no network, DNS, connection refused or reset, TLS (the SDK's `no_response`, or
+ * the platform's own fetch failure). Not a timeout and not an answer. A background read that fails this way is the
+ * device's network, not a fault, so it logs at info and never opens an error report (REL-LOG-06).
+ */
+export const isNetworkFailure = (err: unknown): boolean =>
+  err instanceof ApiError
+    ? err.status === 0 && err.payload?.error === "no_response"
+    : err instanceof Error && NETWORK_FAILURE.test(describeError(err));
+
 /** Sorts any error a sign-in call can throw into one {@link SignInFailure}. Never throws. */
 export const classifySignInError = (err: unknown): SignInFailure => {
   if (err instanceof ApiError) {

@@ -92,8 +92,6 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
   return (
     <ParrotSky>
       <View style={[styles.content, { paddingTop: insets.top }]}>
-        {/* UX-NOTICE-04: the bell sits above every tab page, as on Badger's phone; its entries open Settings. */}
-        <ParrotNoticeBell onOpenSettings={openSettings} />
         {/* A swipe left or right moves between the tabs, as on Badger's phone (UX-PHONE-09). */}
         <MobileTabPager tabIds={libraryClosed ? OPEN_WITHOUT_LIBRARY : TAB_IDS} activeTab={tab} onTabChange={changeTab}>
           {(id) =>
@@ -122,6 +120,9 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
         action={searchAction}
         badge={getUnpaidAccessInfo(access).unpaid ? <UnpaidAccessSign access={access} inline /> : undefined}
       />
+      {/* UX-NOTICE-04: the notice tab floats on the right edge over every tab page, as on Badger's phone, so no page
+          moves; its entries open Settings. */}
+      <ParrotNoticeBell onOpenSettings={openSettings} />
       <PhoneSearch visible={searchOpen} onClose={closeSearch} onOpenPlaylists={openPlaylists} />
       {/* WAIT-FOUND-04 / UX-NOTICE-01: the one-time "Founder ticket recognised" notice floats over the page, as on
           Badger's phone; tapping it opens Settings, where the badge is. While the player covers this screen it waits. */}

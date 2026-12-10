@@ -381,9 +381,11 @@ export type ParrotImportArtistPhoto = { photo: string | null; credit: ParrotPhot
  * A billing call made by main with the session token (ACCT-PAY-01). `code` is the API's error code
  * (`billing_unavailable`, `checkout_in_progress`, `library_too_large`, ...) or `request_failed`, so the
  * shared plan change words it the way it does in Badger; `excessBytes` rides a `library_too_large`
- * refusal (ACCT-PLAN-08).
+ * refusal (ACCT-PLAN-08); `unreachable` says the call never reached the server (the device's network).
  */
-export type ParrotBillingResult<T> = { ok: true; value: T } | { ok: false; code: string; excessBytes?: number };
+export type ParrotBillingResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; excessBytes?: number; unreachable?: true };
 
 /** The account's plan, as `GET /account/subscription` gives it, with a booked change and a held renewal (ACCT-PLAN-07/11). */
 export type ParrotSubscription = {

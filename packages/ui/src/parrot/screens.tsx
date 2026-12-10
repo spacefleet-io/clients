@@ -585,7 +585,9 @@ function LyricsWords({ lyrics, positionMs, onSeek, labels, fetchLyrics }: Parrot
  * title, artist and album under it, and on the right the Lyrics / Up next / About tabs. The Lyrics tab shows the song's
  * own lyrics, synced line by line when they can be (`ParrotLyricsPane`), and says "No lyrics yet" plainly for a song
  * with none (PAR-LYR-04). The page fills the height its host gives it and never scrolls as a whole (PAR-LOOK-07): the
- * cover shrinks to fit the window, and the tab's content scrolls in its own box.
+ * cover shrinks to fit the window, and the tab's content scrolls in its own box. Narrower than 40rem (a phone, a narrow
+ * window; measured on the page itself, the `np` container, not the viewport) it is one column: the cover and title on
+ * top, the tabs under them across the page's whole width.
  */
 export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
   const { track, coverSrc, playing, tab, labels, entries, position } = props;
@@ -595,15 +597,22 @@ export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
     { value: "about", label: labels.about },
   ];
   return (
-    <section className="flex h-full min-h-0 flex-col" data-testid="now-playing">
+    <section className="@container/np flex h-full min-h-0 flex-col" data-testid="now-playing">
       {/* self-start: in this flex column a stretched button would center its label. */}
       <div className="shrink-0 self-start">
         <ParrotBackButton label={props.back.label} onClick={props.back.onClick} />
       </div>
-      {/* A size container: the cover's side follows the room left (cqw, cqh), so it is whole at any window size. */}
-      <div className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-12 px-10 [container-type:size]">
-        <div className="w-[max(8rem,min(520px,42cqw,calc(100cqh-6.5rem)))] min-w-0">
-          <button type="button" className="block w-full" onClick={props.onOpenAlbum} aria-label={track.albumTitle} data-testid="now-playing-cover">
+      {/* A size container: the cover's side follows the room left (cqw, cqh), so it is whole at any window size. One
+          column under 40rem of page width: the cover takes at most half the height, the tabs get the rest. */}
+      <div className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-12 px-10 [container-type:size] @max-[40rem]/np:grid-cols-1 @max-[40rem]/np:grid-rows-[auto_minmax(0,1fr)] @max-[40rem]/np:gap-6 @max-[40rem]/np:px-0">
+        <div className="w-[max(8rem,min(520px,42cqw,calc(100cqh-6.5rem)))] min-w-0 @max-[40rem]/np:w-full">
+          <button
+            type="button"
+            className="block w-full @max-[40rem]/np:w-[max(6rem,min(100%,calc(50cqh-6.5rem)))]"
+            onClick={props.onOpenAlbum}
+            aria-label={track.albumTitle}
+            data-testid="now-playing-cover"
+          >
             <ParrotCover seed={track.albumId} src={coverSrc} fetching={props.coverFetching} label={track.albumTitle} className="w-full shadow-2xl" />
           </button>
           <div className="mt-6 flex items-start justify-between gap-4">
@@ -624,7 +633,7 @@ export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
             {props.like}
           </div>
         </div>
-        <div className="flex h-[100cqh] min-h-0 min-w-0 flex-col">
+        <div className="flex h-[100cqh] min-h-0 min-w-0 flex-col @max-[40rem]/np:h-auto">
           <div className="inline-flex shrink-0 gap-1 self-start rounded-full border border-[#30363d] bg-card/60 p-1" role="tablist">
             {tabs.map((item) => (
               <button
@@ -643,7 +652,7 @@ export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
               </button>
             ))}
           </div>
-          <div className={cn("mt-8 flex min-h-0 flex-1 flex-col", tab !== "lyrics" && "overflow-y-auto")} data-testid={`now-playing-${tab}`}>
+          <div className={cn("mt-8 flex min-h-0 flex-1 flex-col @max-[40rem]/np:mt-4", tab !== "lyrics" && "overflow-y-auto")} data-testid={`now-playing-${tab}`}>
             {tab === "lyrics" && (
               <ParrotLyricsPane
                 lyrics={props.lyrics}

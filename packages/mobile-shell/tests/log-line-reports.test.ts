@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLogReportSink } from "@space/error-report/log-reports";
-import { logFounderEvent } from "../src/founder";
+import { createFounderWatch, logFounderEvent } from "../src/founder";
 import { scopeLogger } from "../src/logger";
 
 vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove: () => undefined }) } }));
@@ -56,6 +56,26 @@ describe("phone and TV: ordinary lines are not warnings", () => {
     logFounderEvent("founder.seen.sent", {});
     logFounderEvent("founder.status.failed", { error: "offline" });
     console.info(SUITE, "phase=founder", JSON.stringify(reported));
+    expect(reported).toEqual([["warning", "founder", "founder.status.failed"]]);
+  });
+
+  /** @req REL-LOG-06[badger-mobile,badger-tv,parrot] */
+  it("@req REL-LOG-06[badger-mobile,badger-tv,parrot] a founder read that never reached the server is not reported; a server error is", async () => {
+    // Bugsink BADGER-MOBILE-6 (2026-12-10): a phone back from sleep before its network reconnected reported its reads.
+    const reported: unknown[] = [];
+    setLogReportSink((level, scope, line) => void reported.push([level, scope, line]));
+    const failures = [new TypeError("Network request failed"), new Error("server answered 500")];
+    const watch = createFounderWatch({
+      fetchStatus: () => Promise.reject(failures.shift()),
+      markSeen: () => Promise.resolve(),
+      throttleMs: 0,
+      log: logFounderEvent,
+    });
+    await watch.refresh("token", { force: true });
+    console.info(SUITE, "phase=founder-offline", JSON.stringify(reported));
+    expect(reported).toEqual([]);
+    await watch.refresh("token", { force: true });
+    console.info(SUITE, "phase=founder-server-error", JSON.stringify(reported));
     expect(reported).toEqual([["warning", "founder", "founder.status.failed"]]);
   });
 });

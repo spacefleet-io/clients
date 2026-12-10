@@ -7,9 +7,9 @@
  * @covers apps/parrot/mobile/src/screens/NoticeBell.tsx
  * @covers apps/parrot/mobile/src/state/notices.ts
  *
- * Parrot's phone bell is the shared `MobileNoticeBell` (Badger's phone's) over the signed-in user's history; every
- * entry's button opens Settings, where Parrot keeps the account. The history, on the phone and the TV, is kept under the
- * fleet's key for that user and fed the account's news with the session's token.
+ * Parrot's phone notice tab is the shared `MobileNoticeBell` (Badger's phone's, in Parrot's own accent) over the
+ * signed-in user's history; every entry's button opens Settings, where Parrot keeps the account. The history, on the
+ * phone and the TV, is kept under the fleet's key for that user and fed the account's news with the session's token.
  */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -21,10 +21,8 @@ const h = vi.hoisted(() => ({
   historyKeys: [] as (string | null)[],
   news: [] as [unknown, string | undefined][],
   bell: null as { history: unknown; onOpenTarget: (target: string) => void } | null,
-  Pass: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
 
-vi.mock("react-native", () => ({ StyleSheet: { create: <T,>(styles: T) => styles }, View: h.Pass }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: { name: "async-storage" } }));
 vi.mock("@space/mobile-shell/notice-history", () => ({
   useAccountNoticeHistory: (key: string | null) => {

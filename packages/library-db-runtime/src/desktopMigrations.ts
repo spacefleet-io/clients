@@ -23,6 +23,7 @@ import type { SqliteDb } from "@space/library-db-definition/migrations";
 import { MEDIA_CREW_DDL } from "@space/library-db-definition/crewDdl";
 import { editionsMigrationStatements } from "@space/library-db-definition/editionDdl";
 import { originalSizeMigrationStatements } from "@space/library-db-definition/originalSize";
+import { frameRateMigrationStatements } from "@space/library-db-definition/frameRate";
 import { catalogSourceMigrationStatements } from "@space/library-db-definition/legacyFormat";
 import { convertPlaybackToPackedLayout } from "@space/library-db-definition/packedPlayback";
 
@@ -86,6 +87,19 @@ export const desktopMetadataMigrations: ReadonlyArray<LibraryMigration<SqliteDb>
     up: (db) => {
       // META-SRC-09: each person's catalog id under the neutral source; other sites' ids are no longer kept.
       for (const statement of catalogSourceMigrationStatements("metadata")) db.exec(statement);
+    },
+  },
+  {
+    version: 5,
+    description: "media_files_frame_rate",
+    up: (db) => {
+      // PLAY-SUBGET-14: `media_files.frame_rate`, the video stream's fps. Adds only; older files stay unknown.
+      const columns = (db.prepare("PRAGMA table_info(media_files);").all() as Array<{ name?: string }>).map((row) =>
+        String(row?.name ?? "")
+      );
+      const statements = frameRateMigrationStatements(columns);
+      console.info("[library-frame-rate] migration.media_files_frame_rate", JSON.stringify({ columns: columns.length, statements: statements.length }));
+      for (const statement of statements) db.exec(statement);
     },
   },
 ];

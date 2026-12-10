@@ -4,6 +4,7 @@
 // `useAccountLanguageSync`, Parrot: `src/lib/accountLanguage`); the rules below are the same for both.
 import { reconcileAccountLanguage } from "@space/shared/accountLanguage";
 import { isAccountLanguage, type AccountLanguage } from "@space/shared/i18n";
+import { isNetworkFailure } from "@space/shared/signInError";
 import { scopeLogger } from "./logger";
 
 const log = scopeLogger("account_language");
@@ -149,7 +150,8 @@ export const createAccountLanguageSync = (deps: AccountLanguageSyncDeps): Accoun
       try {
         account = await input.fetchAccountLanguage();
       } catch (err) {
-        log.warn("read_failed", { error: message(err) });
+        // Never reached the server (the device's network): info, not a reported warning (REL-LOG-06).
+        log[isNetworkFailure(err) ? "info" : "warn"]("read_failed", { error: message(err) });
         return;
       }
       // Signed out (or a newer sync queued) while the read ran: its answer is no longer ours to apply.

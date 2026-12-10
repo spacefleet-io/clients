@@ -13,6 +13,7 @@ import { normalizePlaybackBlobRows } from "./library/playbackBlobMigration";
 import { MEDIA_CREW_DDL } from "@space/library-db-definition/crewDdl";
 import { editionsMigrationStatements } from "@space/library-db-definition/editionDdl";
 import { originalSizeMigrationStatements } from "@space/library-db-definition/originalSize";
+import { frameRateMigrationStatements } from "@space/library-db-definition/frameRate";
 import { catalogSourceMigrationStatements } from "@space/library-db-definition/legacyFormat";
 
 /**
@@ -141,6 +142,20 @@ export const metadataMigrations: ReadonlyArray<Migration> = [
     up: async (db) => {
       // META-SRC-09: each person's catalog id under the neutral source. Same statements as the desktop's metadata step 4.
       for (const statement of catalogSourceMigrationStatements("metadata")) await db.executeSql(statement);
+    },
+  },
+  {
+    version: 6,
+    description: "media_files_frame_rate_v6",
+    up: async (db) => {
+      // PLAY-SUBGET-14: `media_files.frame_rate`. Same statement as the desktop's metadata step 5; the phone gets the
+      // values from the desktop's ops.
+      const [result] = await db.executeSql("PRAGMA table_info(media_files);");
+      const columns: string[] = [];
+      for (let i = 0; i < (result?.rows.length ?? 0); i += 1) columns.push(String(result.rows.item(i)?.name ?? ""));
+      const statements = frameRateMigrationStatements(columns);
+      console.info("[library-frame-rate] migration.media_files_frame_rate", JSON.stringify({ columns: columns.length, statements: statements.length }));
+      for (const statement of statements) await db.executeSql(statement);
     },
   },
 ];

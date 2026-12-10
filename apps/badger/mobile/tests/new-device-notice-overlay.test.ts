@@ -54,12 +54,11 @@ vi.mock("@space/mobile-shell/components", () => {
   const passthrough = (props: { children?: ReactNode }) => createElement("Region", null, props.children);
   return {
     // The frame's contract: pages in the pager, `overlay` beside them (MOBILE-SHELL-NOTICE-OVERLAY-001 pins the real one).
-    MobileShellFrame: (props: { activeTab: string; overlay?: ReactNode; header?: ReactNode; children: (tabId: string) => ReactNode }) => {
+    MobileShellFrame: (props: { activeTab: string; overlay?: ReactNode; children: (tabId: string) => ReactNode }) => {
       state.frame = { activeTab: props.activeTab, overlay: props.overlay ?? null };
       return createElement(
         "Frame",
         null,
-        props.header ? createElement("HeaderSlot", null, props.header) : null,
         createElement("Pager", null, props.children(props.activeTab)),
         props.overlay ? createElement("OverlaySlot", null, props.overlay) : null,
       );
@@ -237,6 +236,12 @@ describe("the phone's new device notice floats over the page (UX-NOTICE-01)", ()
     const tree = render();
     const history = state.bell?.history;
     if (!history) throw new Error("no history handed to the bell");
+    // UX-NOTICE-01 / UX-NOTICE-04: the notice tab floats in the overlay, beside the pager, never inside the page flow.
+    const inSlot = (slot: string) =>
+      tree.root.findAll((node) => node.type === slot).flatMap((s) => s.findAll((node) => typeof node.type === "function" && node.type.name === "MobileNoticeBell"));
+    console.info("[MOBILE-NEW-DEVICE-NOTICE-OVERLAY-001] bell in overlay:", inSlot("OverlaySlot").length, "in pager:", inSlot("Pager").length);
+    expect(inSlot("OverlaySlot")).toHaveLength(1);
+    expect(inSlot("Pager")).toHaveLength(0);
     await history.ready;
     act(() => announceNewDevice(DEN_TV));
     act(() => announceNewDevice(DEN_TV));

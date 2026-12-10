@@ -46,6 +46,8 @@ export type SubtitleFetchFlowInput = {
   uiLanguage: string;
   /** The library file's original name, for ranking (PLAY-SUBGET-14). Never sent anywhere. */
   libraryFileName?: string | null;
+  /** The library file's video frame rate, for ranking (PLAY-SUBGET-14); null when unknown. Never sent anywhere. */
+  libraryFrameRate?: number | null;
   /** The subtitles the movie or episode already has (PLAY-SUBGET-17, -18). */
   existingTracks: readonly SubtitleFetchExistingTrack[];
   /**
@@ -69,11 +71,12 @@ export type SubtitleFetchFlowInput = {
 /** The step a search result leads to: the list, "no subtitles", or the "working on it" message (PLAY-SUBGET-05, -12). */
 export const subtitleFetchResultState = (
   result: SubtitleFetchSearchResult,
-  input: Pick<SubtitleFetchFlowInput, "uiLanguage" | "libraryFileName" | "existingTracks">
+  input: Pick<SubtitleFetchFlowInput, "uiLanguage" | "libraryFileName" | "libraryFrameRate" | "existingTracks">
 ): SubtitleFetchFlowState => {
   const entries = buildSubtitleEntries({
     candidates: result.subtitles,
     libraryFileName: input.libraryFileName,
+    libraryFrameRate: input.libraryFrameRate,
     existingTracks: input.existingTracks,
     uiLanguage: input.uiLanguage,
     labels: subtitleFetchLabels(subtitleFetchCopy(input.uiLanguage)),
@@ -187,6 +190,7 @@ export type SubtitleVersionStep = "looking" | SubtitleFetchStage | "replaced" | 
 export type TryAnotherSubtitleVersionInput = {
   uiLanguage: string;
   libraryFileName?: string | null;
+  libraryFrameRate?: number | null;
   /** The fetched subtitle to replace. */
   track: FetchedSubtitleTrack;
   /** Every subtitle of this movie or episode, through the metadata service and its cache (PLAY-SUBGET-03, -09). */
@@ -222,6 +226,7 @@ export const tryAnotherSubtitleVersion = async (
   const entries = buildSubtitleEntries({
     candidates: result.subtitles,
     libraryFileName: input.libraryFileName,
+    libraryFrameRate: input.libraryFrameRate,
     uiLanguage: input.uiLanguage,
     labels,
   });
