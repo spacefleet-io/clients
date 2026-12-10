@@ -21,7 +21,7 @@ const TAG = "[PARROT-MOBILE-UP-NEXT-ONCE-001]";
 const dump = (step: string) =>
   console.info(`${TAG} ${step}`, JSON.stringify({ now: player.ids[player.index] ?? null, upNext: player.ids.slice(player.index + 1), calls: player.calls }));
 
-vi.mock("@space/shared/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/shared/api")>()), listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
+vi.mock("@space/shared/api", () => ({ listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
 vi.mock("@space/mobile-media-proxy", () => ({
   MediaProxy: {
     start: async () => undefined,

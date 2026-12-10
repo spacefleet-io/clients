@@ -4,18 +4,13 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth";
 import { useLibraryShell } from "@/lib/libraryContext";
 import { useIngestion } from "@/lib/ingestionContext";
+import { Button } from "@space/ui";
 import { BadgerIconButton, badgerTopBarIcons } from "@space/ui/badger";
-import { House, LibraryBig, ListMusic, Loader2, Settings } from "lucide-react";
+import { House, LibraryBig, ListMusic, Loader2, Menu, Settings } from "lucide-react";
 import { shouldShowLibrarySyncBanner } from "@/lib/librarySyncStatus";
 import { getSystemIssueMessage } from "@/lib/systemIssueMessage";
 import iconPng from "@/assets/icon.png";
-import {
-  DesktopAppTopNav,
-  DesktopTopNavLabel,
-  DesktopTopNavMenuButton,
-  SyncBannerSurface,
-  desktopTopNavItemClassName,
-} from "@space/desktop-shell/components";
+import { DesktopAppTopNav, SyncBannerSurface, desktopTopNavItemClassName } from "@space/desktop-shell/components";
 import { ProfileMenu, type ProfileMenuProps } from "@space/ui/profiles";
 import { profileStore } from "@/lib/profileStore";
 import { rendererLogger } from "@/logger";
@@ -75,17 +70,16 @@ function TopNav() {
     ({ isActive }: { isActive: boolean }) =>
       [desktopTopNavItemClassName({ isActive }), dimmed ? "opacity-50" : ""].filter(Boolean).join(" ");
   // UX-LIBTAB-01: while the library is empty, Library and Playlists are greyed out and are not links.
-  // UX-TOP-04: the label is also the tab's tooltip, for when the bar only has room for the tabs' icons.
   const libraryTab = (to: string, testId: string, icon: ReactNode, label: string) =>
     hasMedia ? (
-      <NavLink to={to} className={navLinkClass()} data-testid={testId} title={label}>
+      <NavLink to={to} className={navLinkClass()} data-testid={testId}>
         {icon}
-        <DesktopTopNavLabel>{label}</DesktopTopNavLabel>
+        {label}
       </NavLink>
     ) : (
-      <div className={desktopTopNavItemClassName({ isActive: false, disabled: true })} aria-disabled="true" data-testid={testId} title={label}>
+      <div className={desktopTopNavItemClassName({ isActive: false, disabled: true })} aria-disabled="true" data-testid={testId}>
         {icon}
-        <DesktopTopNavLabel>{label}</DesktopTopNavLabel>
+        {label}
       </div>
     );
 
@@ -118,9 +112,9 @@ function TopNav() {
         desktopNav={
           user ? (
             <nav className="flex items-center gap-1">
-              <NavLink to="/home" className={navLinkClass()} title={t("nav.dashboard")}>
+              <NavLink to="/home" className={navLinkClass()}>
                 <House className="h-4 w-4" />
-                <DesktopTopNavLabel>{t("nav.dashboard")}</DesktopTopNavLabel>
+                {t("nav.dashboard")}
               </NavLink>
               {libraryTab("/media-library", "top-nav-library", <LibraryBig className="h-4 w-4" />, t("nav.library"))}
               {/* UX-TOP-01: Playlists is a main tab beside Home and Library, as in Parrot (PAR-NAV-01). */}
@@ -157,19 +151,25 @@ function TopNav() {
           ) : null
         }
         signOutAction={user ? <ProfileMenu {...profileMenu} /> : null}
-        // UX-TOP-04: once not even the icons fit, the burger alone opens a sheet with everything the bar held.
-        compactActions={
+        mobileActions={
           user ? (
             <>
-              <DesktopTopNavMenuButton
+              <Button
                 ref={mobileMenuTriggerRef}
-                label={t("nav.openMenu")}
-                open={mobileMenuOpen}
-                onOpen={() => {
+                variant="outline"
+                size="icon"
+                type="button"
+                aria-label={t("nav.openMenu")}
+                aria-haspopup="dialog"
+                aria-expanded={mobileMenuOpen}
+                className="relative border-[#30363d] text-[#8b949e] hover:text-white hover:bg-[#161b22]"
+                onClick={() => {
                   setMobileMenuMounted(true);
                   setMobileMenuOpen(true);
                 }}
-              />
+              >
+                <Menu className="h-4 w-4" />
+              </Button>
               {mobileMenuMounted ? (
                 <Suspense fallback={null}>
                   <TopNavMobileMenu

@@ -43,8 +43,7 @@ vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: () => 
 vi.mock("../src/brand", () => ({ PARROT_MASCOT: 1 }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: () => undefined, warn: () => undefined }) }));
 // A new account: no key anywhere yet, so the step makes one.
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", () => ({
   getLibraryMetaForKeyStep: async () => ({ keyProbe: phone.keyProbe, exists: false }),
   resetLibrary: async () => ({ ok: true }),
 }));

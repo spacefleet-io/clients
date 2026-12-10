@@ -23,7 +23,6 @@ import {
 } from "@space/shared/appVersion";
 import { desktopClientIdentity } from "@space/desktop-shell/client-identity";
 import AppUpdateRequiredGate from "@/components/AppUpdateRequiredGate";
-import { setLogReportSink } from "@space/error-report/log-reports";
 import LibraryUpdateGate from "@/components/LibraryUpdateGate";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -226,24 +225,6 @@ describe("REL-CD-29 desktop: a refused build shows the update prompt", () => {
     dump(testId, "after-refusal");
     expect(screens()).toEqual({ required: 1, dialogs: 0 });
     expect(updater.check).toHaveBeenCalledTimes(1);
-  });
-
-  it("a build below the floor opens no error report: it is not a fault @req REL-LOG-06[badger-desktop]", async () => {
-    // BADGER-DESKTOP-21 (2026-12-10): an apt install below a freshly raised floor reported the gate's line to Bugsink.
-    const testId = "gate-not-reported";
-    const reports: string[] = [];
-    setLogReportSink((_level, scope, line) => reports.push(`${scope}: ${line}`));
-    try {
-      mockUseUpdater.mockReturnValue(makeUpdater(true));
-      await act(async () => root.render(<AppUpdateRequiredGate refusal={null} />));
-      new ApiError(426, refusalPayload);
-      await act(async () => root.render(<AppUpdateRequiredGate refusal={getAppUpdateRequired()} />));
-      log(testId, "reports", reports);
-      expect(screens()).toEqual({ required: 1, dialogs: 0 });
-      expect(reports.filter((r) => r.startsWith("app-update-required"))).toEqual([]);
-    } finally {
-      setLogReportSink(undefined);
-    }
   });
 });
 

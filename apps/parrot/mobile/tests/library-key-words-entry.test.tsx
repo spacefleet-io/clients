@@ -53,8 +53,7 @@ vi.mock("@space/mobile-shell/key-load-failed-step", () => ({ MobileKeyLoadFailed
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: () => null }));
 vi.mock("../src/brand", () => ({ PARROT_MASCOT: 1 }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: () => undefined, warn: () => undefined }) }));
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", () => ({
   getLibraryMetaForKeyStep: async () => ({ keyProbe: phone.keyProbe, exists: phone.exists }),
   resetLibrary: async (...args: unknown[]) => {
     phone.reset.push(args);
