@@ -25,15 +25,17 @@ type MobileShellFrameProps = {
   backdropPaused?: boolean;
   /** The bottom bar's look (`MobileTabBar`'s `look`); Badger passes "badger" (UX-PHONE-06). */
   tabBarLook?: MobileTabBarLook;
-  /**
-   * Drawn on top of every page (absolutely positioned by itself), e.g. a `MobileNoticeToast` or the notice tab on the
-   * right edge (`MobileNoticeBell`, UX-NOTICE-04). Never in the page flow, so no page moves (UX-NOTICE-01).
-   */
+  /** Drawn on top of every page (absolutely positioned by itself), e.g. a `MobileNoticeToast`. Never in the page flow. */
   overlay?: React.ReactNode;
   /** A small lasting status sign on the tab bar's top edge (`MobileTabBar`'s `badge`), e.g. `MobileOfflineIndicator`. */
   tabBarBadge?: React.ReactNode;
   /** A button among the tabs that is not a page (`MobileTabBar`'s `action`, UX-PHONE-12): the pager never stops on it. */
   tabBarAction?: MobileTabBarAction;
+  /**
+   * The shell's header, a thin row above every page, end-aligned: the bell that opens the notices' history
+   * (`MobileNoticeBell`, UX-NOTICE-04). The pages start below it, so it never covers a page's title.
+   */
+  header?: React.ReactNode;
   children: (activeTab: string) => React.ReactNode;
 };
 
@@ -48,6 +50,7 @@ export const MobileShellFrame = ({
   overlay,
   tabBarBadge,
   tabBarAction,
+  header,
   children,
 }: MobileShellFrameProps) => {
   const theme = useMobileShellTheme();
@@ -74,6 +77,11 @@ export const MobileShellFrame = ({
         {showBackdrop ? <MobileAppBackdrop paused={backdropPaused} comets={comets} /> : null}
 
         <View style={[styles.main, { paddingTop: insets.top + 4 }]}>
+          {header ? (
+            <View style={styles.header} testID="shell-header">
+              {header}
+            </View>
+          ) : null}
           <MobileTabPager tabIds={visibleTabIds} activeTab={activeTab} onTabChange={onTabChange} pageStyle={styles.page}>
             {children}
           </MobileTabPager>
@@ -104,6 +112,12 @@ const styles = StyleSheet.create({
   },
   main: {
     flex: 1,
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    paddingHorizontal: 8,
   },
   page: {
     paddingHorizontal: 16,
