@@ -16,6 +16,7 @@
     "@space/desktop-platform": "workspace:*"
   },
   "devDependencies": {
+    "@space/error-report": "workspace:*",
     "vitest": "^5.1.2"
   }
 }

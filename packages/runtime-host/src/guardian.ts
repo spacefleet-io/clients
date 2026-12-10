@@ -125,16 +125,39 @@ export type RuntimeHostDeps = {
 };
 
 /**
- * The failed probe's runtime state as a short code (`runtime_D`, `runtime_R`, `runtime_not-responding`,
- * `runtime_dead`): the one part of the platform dump an error report may keep (REL-LOG-06), so a report says whether
- * the runtime was blocked in I/O, busy on CPU, or idle while its answer did not arrive. Bounded values: Bugsink
- * groups by it.
+ * Process-state letters of `/proc/<pid>/stat` (Linux) and the first letter of `ps` `stat` (macOS), as lowercase words.
+ * A report's line keeps only lowercase words (REL-LOG-06 scrubber): `runtime_D` arrived as `code=<redacted>`
+ * (BADGER-DESKTOP-19).
+ */
+const PROCESS_STATE_WORDS: Record<string, string> = {
+  R: "running",
+  S: "sleeping",
+  D: "disk_wait",
+  U: "disk_wait",
+  I: "idle",
+  T: "stopped",
+  t: "traced",
+  Z: "zombie",
+  X: "dead",
+  P: "parked",
+  W: "paging",
+  K: "wakekill",
+};
+
+/**
+ * The failed probe's runtime state as a short lowercase code (`runtime_disk_wait`, `runtime_running`,
+ * `runtime_not-responding`, `runtime_dead`): the one part of the platform dump an error report may keep (REL-LOG-06),
+ * so a report says whether the runtime was blocked in I/O, busy on CPU, or idle while its answer did not arrive.
+ * Bounded values: Bugsink groups by it.
  */
 export const healthFailureCode = (diagnostics: Record<string, unknown> | null): string => {
   if (!diagnostics) return "runtime_pid_unknown";
   if (diagnostics.alive === false) return "runtime_dead";
-  const state = typeof diagnostics.state === "string" ? /^[A-Za-z-]{1,24}/.exec(diagnostics.state)?.[0] : undefined;
-  if (state) return `runtime_${state}`;
+  const state = typeof diagnostics.state === "string" ? diagnostics.state : "";
+  // Windows reports words already ("running", "not-responding").
+  if (/^[a-z-]{2,24}$/.test(state)) return `runtime_${state}`;
+  const word = PROCESS_STATE_WORDS[state.charAt(0)];
+  if (word) return `runtime_${word}`;
   return typeof diagnostics.error === "string" ? "runtime_dump_failed" : "runtime_state_unknown";
 };
 

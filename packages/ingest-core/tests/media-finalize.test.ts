@@ -148,4 +148,92 @@ describe("media finalize", () => {
       throw err;
     }
   });
+
+  it("@bugfix @regression-proof @req INGS-RESUME-02 a failed upload aborts its sibling uploads and fails the job with its own error", async () => {
+    const jobDir = join(root, "job-sibling-abort");
+    await fs.mkdir(join(jobDir, "audio-en"), { recursive: true });
+    await fs.writeFile(join(jobDir, "input.mp4"), "input");
+    await fs.writeFile(join(jobDir, "audio-en", "init.m4s"), "en-init");
+    for (const name of ["seg-1.m4s", "seg-2.m4s", "seg-3.m4s"]) {
+      await fs.writeFile(join(jobDir, "audio-en", name), `en-${name}`);
+    }
+    const stateStore = await ResumableJobStateStore.open({ jobDir, inputPath: join(jobDir, "input.mp4"), userId: "user-1" });
+    const state = stateStore.getState();
+    state.outputs.push({
+      id: "audio-en",
+      kind: "audio",
+      codec: "aac",
+      segmentSeconds: 12,
+      outputDir: join(jobDir, "audio-en"),
+      init: { path: join(jobDir, "audio-en", "init.m4s") },
+      segments: ["seg-1.m4s", "seg-2.m4s", "seg-3.m4s"].map((name) => ({ path: join(jobDir, "audio-en", name) })),
+      language: "en",
+      encodingComplete: true,
+    });
+    await stateStore.save();
+
+    const callerAbort = new AbortController();
+    const original = new Error("invalid_session");
+    const siblingSignals = new Map<string, AbortSignal | undefined>();
+    // seg-1 fails only once both siblings are in flight, so they are the ones the failure must stop.
+    const siblingsInFlight = Promise.withResolvers<void>();
+    const log: string[] = [];
+    const finalizing = finalizeMediaJob({
+      stateStore,
+      placementId: "placement-finalize",
+      state,
+      sessionManager: new UploadSessionManager(stateStore),
+      subtitleStates: [],
+      audioStreamCount: 1,
+      includeAudio: true,
+      inputPath: join(jobDir, "input.mp4"),
+      jobDir,
+      durationSeconds: 36,
+      chapterBoundaries: [],
+      signal: callerAbort.signal,
+      onLog: (line) => log.push(line),
+      headObjects: async () => ({}),
+      uploadFile: async (filePath, options) => {
+        const name = filePath.split("/").pop()!;
+        console.info(`[${SUITE}:sibling-abort] uploadFile ${name} signalAborted=${options?.signal?.aborted}`);
+        if (name === "init.m4s") return { key: "key-init", sizeBytes: 7, checksum: "c" };
+        if (name === "seg-1.m4s") {
+          await siblingsInFlight.promise;
+          throw original;
+        }
+        // A sibling still in flight: it ends only when its signal aborts (or never, failing the test by timeout).
+        siblingSignals.set(name, options?.signal);
+        if (siblingSignals.size === 2) siblingsInFlight.resolve();
+        const signal = options?.signal;
+        const sibling = Promise.withResolvers<{ key: string; sizeBytes: number; checksum: string }>();
+        if (signal?.aborted) sibling.reject(new Error("CANCELLED"));
+        signal?.addEventListener("abort", () => sibling.reject(new Error("CANCELLED")), { once: true });
+        return sibling.promise;
+      },
+    });
+
+    const outcome = await finalizing.then(
+      () => "resolved",
+      (err: unknown) => err
+    );
+    console.info(
+      `[${SUITE}:sibling-abort] outcome=${outcome instanceof Error ? outcome.message : String(outcome)} ` +
+        `siblings=${JSON.stringify([...siblingSignals].map(([name, signal]) => [name, signal?.aborted]))} ` +
+        `callerAborted=${callerAbort.signal.aborted}`
+    );
+    try {
+      expect(outcome).toBe(original);
+      expect([...siblingSignals.keys()].sort()).toEqual(["seg-2.m4s", "seg-3.m4s"]);
+      for (const signal of siblingSignals.values()) expect(signal?.aborted).toBe(true);
+      // The job's own signal is the caller's: it stays untouched, so the job fails rather than reads as cancelled.
+      expect(callerAbort.signal.aborted).toBe(false);
+      // What did upload stays recorded for the next attempt to resume from.
+      expect(state.outputs[0]!.init!.uploaded).toBe(true);
+      expect(state.outputs[0]!.segments.map((segment) => Boolean(segment.uploaded))).toEqual([false, false, false]);
+    } catch (err) {
+      dumpFinalizeSnapshot("sibling-abort", { jobDir, outputs: state.outputs });
+      console.error(`log:\n${log.join("\n")}`);
+      throw err;
+    }
+  });
 });

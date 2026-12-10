@@ -73,7 +73,15 @@ vi.mock("../src/lib/onboarding", () => ({
 }));
 vi.mock("../src/lib/mediaCrypto", () => ({ setMediaKeyFromBase64: () => undefined }));
 vi.mock("../src/lib/crypto", () => ({ decryptBase64ToBytes: async () => new Uint8Array() }));
-vi.mock("../src/lib/networkListener", () => ({ onNetworkRecover: () => () => undefined }));
+// The shared reachability state held online and quiet: these tests drive the load and sync paths, not reconnection.
+vi.mock("@space/mobile-media-proxy/reachability", () => ({
+  getReach: () => "online",
+  subscribeReach: () => () => undefined,
+  useReach: () => "online",
+  reportRequestOk: () => undefined,
+  reportRequestFailed: () => undefined,
+  onReachable: () => () => undefined,
+}));
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
 vi.mock("../src/lib/libraryTitleSets", () => ({
   startLibraryTitleSets: () => ({ request: () => undefined, stop: () => undefined, idle: async () => undefined }),

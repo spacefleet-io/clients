@@ -456,7 +456,15 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
     );
   };
 
+  // One failed upload fails the job (INGS-RESUME-02): aborting this drops the job's other pieces still queued in the
+  // upload pool, and an in-flight one ends with the object it is sending (recorded in the upload ledger, so "upload
+  // again" keeps it) without starting another or reporting progress for a job already failed. The caller's signal
+  // stays untouched, so the job fails with the upload's own error rather than reads as cancelled.
+  const uploadAbort = new AbortController();
+  const uploadSignal = signal ? AbortSignal.any([signal, uploadAbort.signal]) : uploadAbort.signal;
+
   const bumpUploadProgress = () => {
+    if (uploadAbort.signal.aborted) return;
     if (totalUploadBytes <= 0) {
       onUploadProgress?.(100);
       return;
@@ -479,78 +487,86 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
     `already uploaded=${Math.round(uploadedBytes / (1024 * 1024))} MiB`
   );
 
-  for (const output of state.outputs) {
-    throwIfAborted(signal);
-    if (!output.init) {
-      throw new Error("INIT_SEGMENT_MISSING");
-    }
-
-    if (!output.init.uploaded) {
-      const initOutput = output;
-      uploadPromises.push((async () => {
-        throwIfAborted(signal);
-        const uploaded = await uploadFile(initOutput.init!.path, {
-          outputId: initOutput.id,
-          sessionManager,
-          signal,
-          placementId,
-          counting: countingOf(initOutput, initOutput.init!),
-        });
-        initOutput.init!.key = uploaded.key;
-        initOutput.init!.uploaded = true;
-        initOutput.init!.sizeBytes = uploaded.sizeBytes;
-        initOutput.init!.checksum = uploaded.checksum;
-        uploadedBytes += uploaded.sizeBytes;
-        bumpUploadProgress();
-      })());
-    }
-
-    const seed = output.chunkKeySeed;
-    output.segments.forEach((segment, chunkIndex) => {
-      if (segment.uploaded) return;
-      const currentSegment = segment;
-      const outputId = output.id;
-      const pieceOutput = output;
-      // Seeded output: chunk i is stored under the seed's key i (LIB-FMT-11), the same key again on a re-upload.
-      const objectKey = seed ? chunkKeyFromSeed(seed, placementId, chunkIndex) : undefined;
-      uploadPromises.push((async () => {
-        throwIfAborted(signal);
-        const uploaded = await uploadFile(currentSegment.path, {
-          outputId,
-          sessionManager,
-          signal,
-          placementId,
-          counting: countingOf(pieceOutput, currentSegment),
-          ...(objectKey ? { objectKey } : {}),
-        });
-        currentSegment.key = uploaded.key;
-        currentSegment.uploaded = true;
-        currentSegment.sizeBytes = uploaded.sizeBytes;
-        currentSegment.checksum = uploaded.checksum;
-        uploadedBytes += uploaded.sizeBytes;
-        bumpUploadProgress();
-      })());
-    });
-  }
-
-  for (const subtitle of subtitleStates) {
-    if (subtitle.uploaded) continue;
-    const currentSubtitle = subtitle;
-    uploadPromises.push((async () => {
+  try {
+    for (const output of state.outputs) {
       throwIfAborted(signal);
-      const uploaded = await uploadFile(currentSubtitle.path, { signal, placementId, counting: { role: "subtitle" } });
-      currentSubtitle.key = uploaded.key;
-      currentSubtitle.uploaded = true;
-      currentSubtitle.sizeBytes = uploaded.sizeBytes;
-      currentSubtitle.checksum = uploaded.checksum;
-      uploadedBytes += uploaded.sizeBytes;
-      bumpUploadProgress();
-    })());
-  }
+      if (!output.init) {
+        throw new Error("INIT_SEGMENT_MISSING");
+      }
 
-  const endUpload = phaseStart(`upload(${uploadPromises.length}_chunks)`);
-  await Promise.all(uploadPromises);
-  endUpload();
+      if (!output.init.uploaded) {
+        const initOutput = output;
+        uploadPromises.push((async () => {
+          throwIfAborted(uploadSignal);
+          const uploaded = await uploadFile(initOutput.init!.path, {
+            outputId: initOutput.id,
+            sessionManager,
+            signal: uploadSignal,
+            placementId,
+            counting: countingOf(initOutput, initOutput.init!),
+          });
+          initOutput.init!.key = uploaded.key;
+          initOutput.init!.uploaded = true;
+          initOutput.init!.sizeBytes = uploaded.sizeBytes;
+          initOutput.init!.checksum = uploaded.checksum;
+          uploadedBytes += uploaded.sizeBytes;
+          bumpUploadProgress();
+        })());
+      }
+
+      const seed = output.chunkKeySeed;
+      output.segments.forEach((segment, chunkIndex) => {
+        if (segment.uploaded) return;
+        const currentSegment = segment;
+        const outputId = output.id;
+        const pieceOutput = output;
+        // Seeded output: chunk i is stored under the seed's key i (LIB-FMT-11), the same key again on a re-upload.
+        const objectKey = seed ? chunkKeyFromSeed(seed, placementId, chunkIndex) : undefined;
+        uploadPromises.push((async () => {
+          throwIfAborted(uploadSignal);
+          const uploaded = await uploadFile(currentSegment.path, {
+            outputId,
+            sessionManager,
+            signal: uploadSignal,
+            placementId,
+            counting: countingOf(pieceOutput, currentSegment),
+            ...(objectKey ? { objectKey } : {}),
+          });
+          currentSegment.key = uploaded.key;
+          currentSegment.uploaded = true;
+          currentSegment.sizeBytes = uploaded.sizeBytes;
+          currentSegment.checksum = uploaded.checksum;
+          uploadedBytes += uploaded.sizeBytes;
+          bumpUploadProgress();
+        })());
+      });
+    }
+
+    for (const subtitle of subtitleStates) {
+      if (subtitle.uploaded) continue;
+      const currentSubtitle = subtitle;
+      uploadPromises.push((async () => {
+        throwIfAborted(uploadSignal);
+        const uploaded = await uploadFile(currentSubtitle.path, { signal: uploadSignal, placementId, counting: { role: "subtitle" } });
+        currentSubtitle.key = uploaded.key;
+        currentSubtitle.uploaded = true;
+        currentSubtitle.sizeBytes = uploaded.sizeBytes;
+        currentSubtitle.checksum = uploaded.checksum;
+        uploadedBytes += uploaded.sizeBytes;
+        bumpUploadProgress();
+      })());
+    }
+
+    const endUpload = phaseStart(`upload(${uploadPromises.length}_chunks)`);
+    await Promise.all(uploadPromises);
+    endUpload();
+  } catch (err) {
+    if (uploadPromises.length > 0) {
+      onLog?.(`[upload] failed: ${err instanceof Error ? err.message : String(err)}; stopping the job's other uploads`);
+    }
+    uploadAbort.abort();
+    throw err;
+  }
 
   const endPostUploadSave = phaseStart("stateStore.save#post-upload");
   await stateStore.save();

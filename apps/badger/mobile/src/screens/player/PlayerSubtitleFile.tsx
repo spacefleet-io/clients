@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from "react-native";
 import { Check } from "lucide-react-native";
-import { getCurrentLanguage } from "@space/mobile-shell/i18n";
+import { useTranslation } from "@space/mobile-shell/i18n";
 import { fillSubtitleFetchCopy, subtitleFetchCopy, UnreadableSubtitleFileError } from "@space/shared/subtitleFetch";
 import { SubtitlePanelButton, subtitlePanelStyles } from "../../components/SubtitleFetchPanel";
 import { useLibraryActions } from "../../store/library";
@@ -38,7 +38,9 @@ export const PlayerSubtitleFile = memo(
     const stored = useRef<FetchedSubtitleTrack | null>(null);
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
-    const copy = subtitleFetchCopy(getCurrentLanguage());
+    const { i18n } = useTranslation();
+    const language = i18n.language;
+    const copy = subtitleFetchCopy(language);
 
     // One pick per open. Leaving (Back) mid-way only stops the line: a save under way still lands in the library.
     useEffect(() => {
@@ -59,7 +61,8 @@ export const PlayerSubtitleFile = memo(
           const added = await storeSubtitleFilePhone(file, {
             media,
             episodeId,
-            uiLanguage: getCurrentLanguage(),
+            // The language the panel opened in: a later switch does not restart the pick.
+            uiLanguage: language,
             actions: { uploadSubtitleContent, addSubtitleTrack, setTrackPrefs },
             onTrackAdded: (track) => {
               stored.current = track;

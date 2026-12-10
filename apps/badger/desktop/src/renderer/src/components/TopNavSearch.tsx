@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { BadgerIconButton, badgerTopBarIcons } from "@space/ui/badger";
@@ -7,6 +7,7 @@ import { BadgerSearchPalette } from "@space/ui/badger/search-palette";
 import { useLibraryActions, useLibraryData } from "@/lib/libraryContext";
 import { mediaDetailPath } from "@/lib/mediaDetailRoute";
 import MediaImage from "@/components/MediaImage";
+import { OPEN_SEARCH_EVENT } from "@/lib/topNavEvents";
 
 /**
  * UX-SEARCH-01: the top bar's Search button and Ctrl+K / Cmd+K open the search palette over the current page;
@@ -20,6 +21,10 @@ export default function TopNavSearch() {
   const [open, setOpen] = useState(false);
   const openPalette = useCallback(() => setOpen(true), []);
   useSearchPaletteShortcut(openPalette);
+  useEffect(() => {
+    window.addEventListener(OPEN_SEARCH_EVENT, openPalette);
+    return () => window.removeEventListener(OPEN_SEARCH_EVENT, openPalette);
+  }, [openPalette]);
   const peopleOf = useCallback((id: string) => getMediaDetails(id)?.cast?.map((member) => member.name), [getMediaDetails]);
 
   return (

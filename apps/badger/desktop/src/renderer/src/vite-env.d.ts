@@ -275,6 +275,25 @@ interface Window {
       audioTracks: Array<{ index: number; language: string; label: string; codec: string | null; channels: number | null }>;
       subtitleTracks: Array<{ index: number; language: string; label: string; codec: string | null }>;
     }>;
+    /**
+     * INGS-SOURCE-04: whether the file's video timestamps are damaged and, when they are, how fast the
+     * "Re-encode to fix" choice runs on this computer: sample encodes of the file, 1..`concurrency` at
+     * once (`sourceLaneCap` clamped to this host), plus its audio pass.
+     */
+    checkVideoTimestamps?: (path: string, options: { sourceLaneCap: number }) => Promise<{
+      damaged: boolean;
+      collapsedRatio: number;
+      durationSeconds: number | null;
+      estimate: {
+        codec: "h264" | "hevc";
+        sampleSeconds: number;
+        videoSpeeds: number[];
+        audioSpeed: number | null;
+        audioSampleSeconds: number;
+        sampleElapsedMs: number;
+        concurrency: number;
+      } | null;
+    }>;
     sampleAudioTrack?: (payload: { path: string; index: number; startSeconds?: number; durationSeconds?: number }) => Promise<string>;
     sampleSubtitleText?: (payload: { path: string; index?: number; external?: boolean; sampleIndex?: number }) => Promise<{
       kind: "text" | "image" | "message";

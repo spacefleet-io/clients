@@ -13,7 +13,7 @@ type DesktopAppTopNavProps = {
   notificationAction?: ReactNode;
   accountAction?: ReactNode;
   signOutAction?: ReactNode;
-  mobileActions?: ReactNode;
+  compactActions?: ReactNode;
   reserveHeight?: boolean;
 };
 
@@ -28,7 +28,7 @@ export function DesktopAppTopNav({
   notificationAction,
   accountAction,
   signOutAction,
-  mobileActions,
+  compactActions,
   reserveHeight = true,
 }: DesktopAppTopNavProps) {
   const hasActions = Boolean(leadingActions || notificationAction || accountAction || signOutAction);
@@ -50,7 +50,7 @@ export function DesktopAppTopNav({
           </div>
         ) : null
       }
-      mobileActions={mobileActions}
+      compactActions={compactActions}
     />
   );
 }

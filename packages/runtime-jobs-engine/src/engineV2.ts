@@ -42,12 +42,12 @@ import {
   createLaneState,
   clampLaneCapsForHost,
   DEFAULT_LANE_CAPS,
-  maxLaneCapsForHost,
   releaseLane,
   tryReserveLane,
   type LaneCaps,
   type LaneState,
 } from "./engineV2Lanes";
+import { maxLaneCapsForHost } from "@space/shared/laneCaps";
 import {
   createRunnableSet,
   type RunnableBucketKey,

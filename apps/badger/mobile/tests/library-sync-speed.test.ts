@@ -46,6 +46,7 @@ type LibraryDbSeam = Pick<LibraryDb, keyof LibraryDb> & {
   syncStallMs: number;
   opsFlushInFlight: boolean;
   applyingRemoteOps: boolean;
+  targetOpStreamVersion: number;
   queueOp(op: unknown): Promise<void>;
   queueMediaUpsert(mediaId: string): Promise<void>;
   flushOps(): Promise<void>;
@@ -62,6 +63,36 @@ const seedTitle = (mediaId: string, updatedAt: string) => {
 const touchTitle = (mediaId: string, updatedAt: string) => {
   sqliteFile(CORE).prepare("UPDATE media_items SET updated_at = ? WHERE id = ?;").run(updatedAt, mediaId);
 };
+
+const METADATA = "library.metadata.sqlite";
+const PLAYBACK = "library.playback.sqlite";
+
+/** A show with `files` episode files, its playback already announced, on an account switched to op stream 4. */
+const seedAnnouncedShow = (mediaId: string, files: number) => {
+  seedTitle(mediaId, "2026-12-01T00:00:00.000Z");
+  sqliteFile(PLAYBACK).exec("PRAGMA user_version = 6;");
+  for (let i = 1; i <= files; i += 1) {
+    sqliteFile(METADATA)
+      .prepare("INSERT INTO media_files (id, media_id, filename, season, episode, added_at) VALUES (?, ?, ?, 1, ?, '2026-10-01T00:00:00.000Z');")
+      .run(`${mediaId}-f${i}`, mediaId, `e${i}.mkv`, i);
+    sqliteFile(PLAYBACK)
+      .prepare("INSERT INTO media_file_playback (media_id, file_id, updated_at) VALUES (?, ?, '2026-12-01T00:00:00.000Z');")
+      .run(mediaId, `${mediaId}-f${i}`);
+  }
+  sqliteFile(PLAYBACK)
+    .prepare("INSERT INTO media_file_playback (media_id, file_id, updated_at) VALUES (?, '', '2026-12-01T00:00:00.000Z');")
+    .run(mediaId);
+};
+
+/** A phone just restarted (nothing queued yet this session) on a switched account. */
+const openSwitchedPhone = async () => {
+  const db = await openPhone();
+  db.setSyncEnabled(false);
+  db.targetOpStreamVersion = 4;
+  return db;
+};
+
+const opTypes = (db: LibraryDbSeam) => db.pendingOps.map((op) => `${op.type}${op.type.startsWith("media.file.") ? `:${String(op.payload.fileId ?? "")}` : ""}`);
 
 let warnSpy: MockInstance<typeof console.warn>;
 const warned = (event: string) => warnSpy.mock.calls.filter((call) => call[0] === event).map((call) => JSON.parse(String(call[1] ?? "{}")));
@@ -134,6 +165,89 @@ describe("a change that changes nothing is not sent", () => {
       expect(fx.putOpCalls).toBe(1);
       expect(afterRepeat, "the repeat of the sent value is dropped").toBe(0);
       expect(sets, "a real change still goes").toEqual(['{"v":3}']);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe("a save that does not touch playback sends no file's playback (restart burst)", () => {
+  // @req LIB-SYNC-24[badger-mobile,badger-tv]
+  it("@bugfix @regression-proof after a restart, copying a show's artwork sends the title and no file's playback", async () => {
+    seedSplitCache({ version: 3 });
+    setServer({ version: 3, snapshotVersion: 3 });
+    seedAnnouncedShow("s1", 3);
+    sqliteFile(CORE).prepare("UPDATE media_items SET poster_path = '/catalog/p.jpg' WHERE id = 's1';").run();
+    const db = await openSwitchedPhone();
+    try {
+      const outcome = await db.applyArtworkCopies("s1", [{ target: "mediaPoster", id: "s1", path: "/catalog/p.jpg", value: "asset:p" }]);
+      await settle(db);
+      log("ops after artwork copy", { applied: outcome.applied, ops: opTypes(db) });
+      expect(outcome.applied).toBe(1);
+      expect(opTypes(db), "the poster lives on the title row only").toEqual(["media.upsert"]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  // @req LIB-SYNC-24[badger-mobile,badger-tv]
+  it("@bugfix @regression-proof after a restart, a metadata refresh of a show sends the title and no file's playback", async () => {
+    seedSplitCache({ version: 3 });
+    setServer({ version: 3, snapshotVersion: 3 });
+    seedAnnouncedShow("s1", 3);
+    const db = await openSwitchedPhone();
+    try {
+      await db.updateMediaMetadata({ mediaId: "s1", media: { title: "Renamed" } });
+      await settle(db);
+      log("ops after metadata refresh", { ops: opTypes(db) });
+      expect(opTypes(db)).toEqual(["media.upsert"]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  // @req LIB-SYNC-24[badger-mobile,badger-tv]
+  it("@bugfix @regression-proof after a restart, adding then removing a subtitle sends only the playback of the file it belongs to", async () => {
+    seedSplitCache({ version: 3 });
+    setServer({ version: 3, snapshotVersion: 3 });
+    seedAnnouncedShow("s1", 3);
+    sqliteFile(PLAYBACK)
+      .prepare(
+        "INSERT INTO media_subtitles (id, media_id, file_id, language, label, object_key, is_default, source, created_at) VALUES ('sub-f2', 's1', 's1-f2', 'fr', 'French', 'k', 0, 'upload', '2026-10-01T00:00:00.000Z');"
+      )
+      .run();
+    const db = await openSwitchedPhone();
+    try {
+      await db.addSubtitleTrack({ mediaId: "s1", episodeId: null, language: "en", label: "English", objectKey: "k2", format: "srt", source: "upload" });
+      await settle(db);
+      const afterAdd = opTypes(db);
+      await db.removeSubtitleTrack("sub-f2");
+      await settle(db);
+      const afterRemove = opTypes(db).slice(afterAdd.length);
+      log("ops after subtitle add / remove", { afterAdd, afterRemove });
+      expect(afterAdd, "a phone's subtitle names no file").toEqual(["media.upsert", "media.file.playback.set:"]);
+      expect(afterRemove, "the removed subtitle belonged to file 2").toEqual(["media.file.playback.set:s1-f2"]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  // @req LIB-SYNC-24[badger-mobile,badger-tv]
+  it("a change to a file's playback still sends that file's playback after a restart", async () => {
+    seedSplitCache({ version: 3 });
+    setServer({ version: 3, snapshotVersion: 3 });
+    seedAnnouncedShow("s1", 2);
+    const db = await openSwitchedPhone();
+    try {
+      await db.queueMediaUpsert("s1");
+      await settle(db);
+      log("ops after a full save", { ops: opTypes(db) });
+      expect(opTypes(db), "a save that names no scope still sends every file").toEqual([
+        "media.upsert",
+        "media.file.playback.set:s1-f1",
+        "media.file.playback.set:s1-f2",
+        "media.file.playback.set:",
+      ]);
     } finally {
       await db.close();
     }

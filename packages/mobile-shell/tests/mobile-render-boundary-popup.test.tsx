@@ -26,7 +26,7 @@ vi.mock("../src/theme", () => ({
     accentTextHex: "#121421",
   }),
 }));
-vi.mock("../src/i18n", () => ({ getCurrentLanguage: () => lang.value }));
+vi.mock("../src/i18n", () => ({ useTranslation: () => ({ i18n: { language: lang.value } }) }));
 // The window notice's sky and mascot, as plain host nodes (their own tests cover them).
 vi.mock("../src/components/mobile-app-backdrop", () => ({ default: "MobileAppBackdrop" }));
 vi.mock("../src/components/mobile-auth-brand", () => ({ MobileAuthBrand: "MobileAuthBrand" }));

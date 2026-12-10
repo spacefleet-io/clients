@@ -35,6 +35,10 @@ module.exports = {
     "@space/mobile-media-volume": {
       root: path.resolve(__dirname, "../../../packages/mobile-media-volume"),
     },
+    // The notice tab kept out of the edge back gesture (UX-NOTICE-04), shared with Parrot's phone app.
+    "@space/mobile-shell": {
+      root: path.resolve(__dirname, "../../../packages/mobile-shell"),
+    },
     // Same-device sign-in with Parrot (ACCT-PAIR-07), shared with Parrot's phone app.
     "@space/mobile-sibling": {
       root: path.resolve(__dirname, "../../../packages/mobile-sibling"),

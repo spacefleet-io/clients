@@ -9,7 +9,7 @@
  * port it to Python) is mirrored by the helpers below.
  */
 
-import { isRemovableSubtitleSource } from "./subtitleFetch";
+import { isRemovableSubtitleSource } from "./subtitleSource";
 
 export const TRACK_PREFS_KEY_PREFIX = "track_prefs_v1:";
 

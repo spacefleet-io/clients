@@ -911,8 +911,9 @@ const fetchSnapshotCoalesced = (reason: string): Promise<void> => {
 const handleLibraryEvent = (frame: RuntimeEventFrame): void => {
   if (frame.event === "badger.app.update_required") {
     // REL-CD-29 / LIB-FMT-13: the runtime's own API call was refused with "please update"; the renderer owns the
-    // update gate (its `appVersion` latch), so hand it the refusal as the API gave it.
-    logger.warn({ event: "app_update_required_from_runtime", payload: frame.payload });
+    // update gate (its `appVersion` latch), so hand it the refusal as the API gave it. Info: a build below the floor
+    // is not a fault and opens no Bugsink issue (REL-LOG-06, 2026-12-10).
+    logger.info({ event: "app_update_required_from_runtime", payload: frame.payload });
     const window = getWindow?.() ?? null;
     if (window && !window.isDestroyed()) window.webContents.send("sf-app-update-required", frame.payload);
     return;

@@ -42,7 +42,7 @@ import OfflineBadge from "@/components/OfflineBadge";
 import { useOfflineStateByMediaId, type OfflineStateRollUp } from "@/lib/offlineState";
 import { useContentStable } from "@/lib/useContentStable";
 import { titleUnavailableOffline, useLibraryOnline } from "@/lib/useLibraryOnline";
-import { useDragScroll } from "@/lib/useDragScroll";
+import { useDragScroll } from "@space/ui/drag-scroll";
 import { UNAVAILABLE_CLASS } from "@space/ui/unavailable";
 import emptyLibraryBg from "../assets/mascot.webp";
 import { BadgerRowHead } from "@space/ui/badger";

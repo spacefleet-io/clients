@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-LOCKSCREEN-ARTWORK-001] ${step}`, JSON.stringify(detail));
 
-vi.mock("@space/shared/api", () => ({ listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
+vi.mock("@space/shared/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/shared/api")>()), listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
 vi.mock("@space/mobile-media-proxy", () => ({
   MediaProxy: {
     start: async () => undefined,

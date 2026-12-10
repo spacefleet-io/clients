@@ -32,7 +32,7 @@ import { decryptBase64ToBytes } from "../lib/crypto";
 import { checkKeptLibraryKey, keptLibraryKeyIsStale, keptLibraryKeyVerdict, type KeptLibraryKeyVerdict } from "@space/mobile-shell/kept-library-key";
 import { classifyLibraryMeta, LibrarySyncUnavailableError } from "@space/shared/libraryMetaState";
 import { isUnpaidLibrarySetupRefusal } from "@space/shared/unpaidLibrarySetup";
-import { onNetworkRecover } from "../lib/networkListener";
+import { getReach, onReachable, reportRequestFailed, reportRequestOk, subscribeReach } from "@space/mobile-media-proxy/reachability";
 import { computeStreamBackoff } from "../lib/streamBackoff";
 import { createForegroundSyncScheduler, type AppStateLike } from "../lib/foregroundSync";
 import { createLibrarySyncTracker, type LibrarySyncSource, type LibrarySyncState } from "../lib/librarySyncStatus";
@@ -53,6 +53,16 @@ import { useTranslation } from "@space/mobile-shell/i18n";
  * client has no timeout of its own, so a hung connection would otherwise hold the library behind it forever.
  */
 const PREFLIGHT_TIMEOUT_MS = 15_000;
+
+/** How long a library stream may take to open before a captive or half-dead link is given up on and retried. */
+const STREAM_CONNECT_TIMEOUT_MS = 10_000;
+// Least time between two recoveries started because the shared state turned online without a settled return (it went
+// "checking" → "online" after one of our requests failed, which `onReachable` does not report). Bounds the loop of a
+// server that answers its health probe but fails the library's own requests.
+const REACH_ONLINE_RECOVER_SPACING_MS = 10_000;
+
+/** What react-native-sse dispatches to an "error" listener. */
+type StreamErrorEvent = { type?: "error" | "exception" | "timeout"; message?: string; xhrStatus?: number } | undefined;
 
 export type OfflineReason = "network" | "sync_error";
 
@@ -398,7 +408,13 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   // The live stream answering again proves the server is back: it hands recovery from "offline" to `refresh`,
   // which re-checks the snapshot and the key before clearing the banner. Refs, so the stream effect stays put.
   const offlineRef = useRef(false);
-  const recoverRef = useRef<() => Promise<void>>(async () => undefined);
+  const recoverRef = useRef<(source: LibrarySyncSource) => Promise<void>>(async () => undefined);
+  const recoverInFlightRef = useRef(false);
+  const reachableRef = useRef<() => void>(() => undefined);
+  const reachLostRef = useRef<() => void>(() => undefined);
+  const lastReachOnlineRecoverAtRef = useRef(0);
+  const streamKickRef = useRef<(why: string) => void>(() => undefined);
+  const streamConnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const datasetWaitersRef = useRef<{
     core: Array<() => void>;
     metadata: Array<() => void>;
@@ -778,17 +794,25 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
           // answer is only used once the contract verdict let the load go on.
           let metaError: unknown = null;
           const metaStartedAt = Date.now();
-          const metaRequest = withNetworkTimeout(readLibraryMeta(token), PREFLIGHT_TIMEOUT_MS, "library meta").catch((err) => {
-            if (err instanceof ApiError && err.status === 401) {
-              void logoutRef.current("sessionRejected");
-            }
-            metaError = err;
-            console.warn(
-              "library.meta.failed",
-              JSON.stringify({ apiBase: getApiBaseUrl(), error: describeError(err) })
-            );
-            return null;
-          });
+          // OFFL-NET-01: every real request outcome feeds the shared reachability state, so a weak link that answers
+          // nothing reads offline and one that answers again reads online, whatever the device's network flag says.
+          const metaRequest = withNetworkTimeout(readLibraryMeta(token), PREFLIGHT_TIMEOUT_MS, "library meta")
+            .then((answer) => {
+              reportRequestOk();
+              return answer;
+            })
+            .catch((err) => {
+              if (err instanceof ApiError && err.status === 401) {
+                void logoutRef.current("sessionRejected");
+              }
+              metaError = err;
+              reportRequestFailed(err);
+              console.warn(
+                "library.meta.failed",
+                JSON.stringify({ apiBase: getApiBaseUrl(), error: describeError(err), reach: getReach() })
+              );
+              return null;
+            });
 
           if (await contractBlocks()) {
             if (cachedDb) dropActiveDb("contract_blocked");
@@ -921,6 +945,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
                   "library.load.sync.failed",
                   JSON.stringify({ error: describeError(syncErr) })
                 );
+                reportRequestFailed(syncErr);
                 settle("sync_failed");
                 if (isDecryptError(syncErr)) {
                   await clearLibraryKey().catch(() => undefined);
@@ -1134,18 +1159,36 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     }
   }, [error]);
 
+  // OFFL-NET-01, OFFL-PLAY-03: the shared reachability state, fed by the validated device network AND by every real
+  // request outcome, decides when the library is offline and when it comes back. `onReachable` fires on EVERY return
+  // (not once, and not only on a device "none → connected" edge that a weak or captive link never produces), so the
+  // library leaves offline by itself as many times as the connection comes back. The handlers read the latest render
+  // through refs, so the subscription lives as long as the session and never re-registers per render.
   useEffect(() => {
-    if (loadStatus.kind !== "offline") return;
-    console.warn("library.network.listener.registered");
-    const unsubscribe = onNetworkRecover(() => {
-      console.warn("library.network.recovered");
-      reload();
+    if (!token) return;
+    console.warn("library.reach.listener.registered", JSON.stringify({ reach: getReach() }));
+    const unsubscribeReachable = onReachable(() => reachableRef.current());
+    const unsubscribeReach = subscribeReach((next) => {
+      console.warn("library.reach.changed", JSON.stringify({ reach: next }));
+      if (next === "offline") reachLostRef.current();
+      // The library can be offline while the shared state was never offline (our request failed or timed out, the
+      // probe then answered: "checking" → "online", no `onReachable`). Recover on that too, spaced.
+      if (next === "online" && offlineRef.current) {
+        const sinceLast = Date.now() - lastReachOnlineRecoverAtRef.current;
+        if (sinceLast < REACH_ONLINE_RECOVER_SPACING_MS) {
+          console.warn("library.reach.online.recover_spaced", JSON.stringify({ sinceLastMs: sinceLast }));
+          return;
+        }
+        lastReachOnlineRecoverAtRef.current = Date.now();
+        void recoverRef.current("reach");
+      }
     });
     return () => {
-      console.warn("library.network.listener.unregistered");
-      unsubscribe();
+      console.warn("library.reach.listener.unregistered");
+      unsubscribeReachable();
+      unsubscribeReach();
     };
-  }, [loadStatus.kind, reload]);
+  }, [token]);
 
   useEffect(() => {
     if (!db) return;
@@ -1183,6 +1226,10 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     if (!db || !token) return;
     let closed = false;
     const streamBackoffRef = { attempts: 0 };
+    // The connection whose "open" arrived; a kick leaves a working stream alone instead of replacing it.
+    let openStream: EventSource | null = null;
+    // When the current connection attempt started: every outcome (open, error, timeout) logs how long it took.
+    let connectStartedAt = 0;
 
     if (streamRef.current) {
       streamRef.current.close();
@@ -1216,6 +1263,14 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
         console.warn("library.stream.meta.exists_false_ignored");
         return;
       }
+      // OFFL-PLAY-03: the stream answering while the library shows offline means the server is back. The recovery
+      // re-checks the meta and syncs on its own; it no longer waits for a stream sync to succeed first, which let one
+      // stalled sync on the way back (a half-recovered link) leave the library offline for good.
+      if (offlineRef.current) {
+        console.warn("library.stream.offline.recover", JSON.stringify({ metaVersion: meta.version }));
+        await recoverRef.current("stream");
+        return;
+      }
       // No in-flight guard here: LibraryDb.syncFromRemoteIfNewer is single-flight and queues one
       // follow-up for a meta that arrives mid-sync. Dropping the event (the old guard) left a newer
       // remote version unsynced until the next event or foreground.
@@ -1232,24 +1287,61 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
         if (changed) {
           await syncLists();
         }
-        if (offlineRef.current) {
-          console.warn("library.stream.offline.recover");
-          await recoverRef.current();
-        }
       } catch (error) {
         console.warn("library.stream.sync.failed", JSON.stringify({ error: describeError(error) }));
+        reportRequestFailed(error);
       }
+    };
+
+    const clearConnectTimer = () => {
+      if (streamConnectTimerRef.current) {
+        clearTimeout(streamConnectTimerRef.current);
+        streamConnectTimerRef.current = null;
+      }
+    };
+
+    // Drops the current connection and tries again after the backoff (1 s doubling to 30 s).
+    const retryLater = (es: EventSource, why: string) => {
+      clearConnectTimer();
+      es.close();
+      if (streamRef.current === es) streamRef.current = null;
+      if (closed || paused) return;
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current);
+      const delay = computeStreamBackoff(streamBackoffRef.attempts);
+      console.warn(
+        "library.stream.backoff",
+        JSON.stringify({ attempts: streamBackoffRef.attempts, delayMs: delay, why })
+      );
+      streamBackoffRef.attempts += 1;
+      streamTimerRef.current = setTimeout(connect, delay);
     };
 
     const connect = () => {
       if (closed || paused) return;
       const url = `${getApiBaseUrl()}/library/db/stream?token=${encodeURIComponent(token)}&app=badger&opStream=${libraryReadOpStreamVersion}`;
-      console.warn("library.stream.connect", JSON.stringify({ url }));
+      connectStartedAt = Date.now();
+      console.warn("library.stream.connect", JSON.stringify({ url, reach: getReach(), attempt: streamBackoffRef.attempts }));
       const es = new EventSource(url, { lineEndingCharacter: "\n" });
       streamRef.current = es;
 
+      // A captive or half-dead link can hold the connection without ever answering: give it a bounded time to open.
+      clearConnectTimer();
+      streamConnectTimerRef.current = setTimeout(() => {
+        streamConnectTimerRef.current = null;
+        if (streamRef.current !== es) return;
+        console.warn(
+          "library.stream.connect.timeout",
+          JSON.stringify({ timeoutMs: STREAM_CONNECT_TIMEOUT_MS, ms: Date.now() - connectStartedAt })
+        );
+        reportRequestFailed(
+          new Error(`Network request failed: library stream did not open within ${STREAM_CONNECT_TIMEOUT_MS} ms`)
+        );
+        retryLater(es, "connect_timeout");
+      }, STREAM_CONNECT_TIMEOUT_MS);
+
       const handleMessage = (event: { data?: string }) => {
         markStreamEvent();
+        reportRequestOk();
         console.warn("library.stream.message", JSON.stringify({ length: event.data?.length ?? 0 }));
         if (!event.data || typeof event.data !== "string") return;
         const meta = (() => {
@@ -1263,36 +1355,87 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
         void handleMeta(meta);
       };
 
-      // react-native-sse's EventSource has a different type shape from the
-      // standard web EventSource. Use type-erased access for these properties.
-      const esAny = es as unknown as Record<string, unknown>;
-      esAny.onmessage = handleMessage;
+      // react-native-sse dispatches every event (errors included) to addEventListener handlers only; it never calls
+      // `onmessage`/`onerror` properties, so an error set there never ran and a dropped stream was never retried.
       es.addEventListener("message" as never, handleMessage as never);
 
-      esAny.onerror = () => {
-        console.warn("library.stream.error");
-        es.close();
-        if (closed || paused) return;
-        if (streamTimerRef.current) clearTimeout(streamTimerRef.current);
-        const delay = computeStreamBackoff(streamBackoffRef.attempts);
+      es.addEventListener("error" as never, ((event: StreamErrorEvent) => {
+        const status = event?.xhrStatus;
+        // HTTP answers (401, 5xx…) mean the server is reachable; only a status-less failure, an exception or a
+        // timeout is the network's fault.
+        const networkClass = event?.type !== "error" || !status;
         console.warn(
-          "library.stream.backoff",
-          JSON.stringify({ attempts: streamBackoffRef.attempts, delayMs: delay })
+          "library.stream.error",
+          JSON.stringify({
+            type: event?.type,
+            message: event?.message,
+            xhrStatus: status,
+            networkClass,
+            ms: Date.now() - connectStartedAt,
+            wasOpen: openStream === es,
+          })
         );
-        streamBackoffRef.attempts += 1;
-        streamTimerRef.current = setTimeout(connect, delay);
-      };
+        if (streamRef.current !== es) return;
+        if (networkClass) {
+          reportRequestFailed(
+            new Error(`Network request failed: library stream ${event?.message ?? event?.type ?? "error"}`)
+          );
+        }
+        retryLater(es, `error_${event?.type ?? "unknown"}`);
+      }) as never);
 
       es.addEventListener("open" as never, (() => {
-        console.warn("library.stream.open");
+        console.warn(
+          "library.stream.open",
+          JSON.stringify({ ms: Date.now() - connectStartedAt, offline: offlineRef.current, reach: getReach() })
+        );
+        openStream = es;
+        clearConnectTimer();
         streamBackoffRef.attempts = 0;
         markStreamEvent();
+        // A stream that opens proves the server answers (field log 2026-12-10: the stream came back while the
+        // library stayed offline for good). Reported to the shared state, which fires onReachable on a transition…
+        reportRequestOk();
+        // …and recovered here too, for the case where the shared state already read online (a probe answered first)
+        // while the library still shows offline: no transition, so no onReachable. The recovery is single-flight.
+        if (offlineRef.current) {
+          console.warn("library.stream.open.recover");
+          void recoverRef.current("stream");
+        }
       }) as never);
 
       es.addEventListener("ping" as never, (() => {
-        console.warn("library.stream.ping");
+        console.warn("library.stream.ping", JSON.stringify({ offline: offlineRef.current }));
         markStreamEvent();
+        reportRequestOk();
+        // A live stream (one ping per 25 s) while the library shows offline: the server answers, recover.
+        if (offlineRef.current) void recoverRef.current("stream");
       }) as never);
+    };
+
+    // The server is reachable again: reopen now instead of waiting out the backoff (up to 30 s).
+    streamKickRef.current = (why: string) => {
+      if (closed || paused) {
+        console.warn("library.stream.kick.skipped", JSON.stringify({ why, closed, paused }));
+        return;
+      }
+      if (streamRef.current && streamRef.current === openStream) {
+        console.warn("library.stream.kick.skipped", JSON.stringify({ why, reason: "already_open" }));
+        return;
+      }
+      console.warn("library.stream.kick", JSON.stringify({ why, hadStream: streamRef.current !== null }));
+      streamBackoffRef.attempts = 0;
+      if (streamTimerRef.current) {
+        clearTimeout(streamTimerRef.current);
+        streamTimerRef.current = null;
+      }
+      clearConnectTimer();
+      if (streamRef.current) {
+        streamRef.current.close();
+        streamRef.current = null;
+      }
+      markStreamEvent();
+      connect();
     };
 
     // Shuts the connection and its timers; `start` opens them again.
@@ -1305,6 +1448,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
         clearTimeout(streamTimerRef.current);
         streamTimerRef.current = null;
       }
+      clearConnectTimer();
       if (streamHealthTimerRef.current) {
         clearInterval(streamHealthTimerRef.current);
         streamHealthTimerRef.current = null;
@@ -1349,6 +1493,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
 
     return () => {
       closed = true;
+      streamKickRef.current = () => undefined;
       appStateSubscription.remove();
       stop();
     };
@@ -1358,21 +1503,37 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     if (!db || !token) return;
 
     const scheduler = createForegroundSyncScheduler(() => {
-      console.warn("library.appstate.foreground.sync.start");
+      const startedAt = Date.now();
+      // OFFL-NET-01: back to the front while the library shows offline is a recovery attempt (meta, then sync, then
+      // online), not a plain sync whose failure left nothing to retry (field log 2026-12-10, 14:26:09).
+      if (offlineRef.current) {
+        console.warn("library.appstate.foreground.recover", JSON.stringify({ reach: getReach() }));
+        streamKickRef.current("foreground");
+        void recoverRef.current("foreground");
+        return;
+      }
+      console.warn("library.appstate.foreground.sync.start", JSON.stringify({ reach: getReach() }));
       void (async () => {
         try {
+          // Every network step on the way back is bounded (field log 2026-12-10, 14:41:09: a foreground sync hung on
+          // a dead link until Chris force-closed). Meta is fetched once, with the load's time limit, and handed to the
+          // sync, which is itself bounded by its stall timer (LIB-SYNC-27).
+          let checkedMeta: LibraryMeta | undefined;
+          const fetchMeta = async () => {
+            if (checkedMeta) return checkedMeta;
+            const meta = await withNetworkTimeout(readLibraryMeta(token), PREFLIGHT_TIMEOUT_MS, "library meta");
+            reportRequestOk();
+            console.warn("library.appstate.foreground.meta", JSON.stringify({ version: meta.version, ms: Date.now() - startedAt }));
+            checkedMeta = meta;
+            return meta;
+          };
           // Back to the front: the library may have been erased (or its key remade) on another device meanwhile.
           // That verdict comes before this sync, which would otherwise publish pending changes under the old key.
           const key = await getStoredLibraryKey().catch(() => null);
-          // The key check's meta answer is the sync's too: one meta round trip on the way back, not two.
-          let checkedMeta: LibraryMeta | undefined;
           if (key) {
+            // The key check's meta answer is the sync's too: one meta round trip on the way back, not two.
             const verdict = await checkKeptLibraryKey(key, {
-              fetchMeta: async () => {
-                const meta = await withNetworkTimeout(readLibraryMeta(token), PREFLIGHT_TIMEOUT_MS, "library meta");
-                checkedMeta = meta;
-                return meta;
-              },
+              fetchMeta,
               decrypt: decryptBase64ToBytes,
               log: (event, details) => console.warn(`library.${event}`, JSON.stringify(details)),
             });
@@ -1380,6 +1541,8 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
               await forgetKeptKey(verdict, "foreground");
               return;
             }
+          } else {
+            await fetchMeta();
           }
           const changed = await syncTracker.track("foreground", () => db.syncFromRemoteIfNewer(checkedMeta));
           if (changed) {
@@ -1387,13 +1550,14 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
           }
           console.warn(
             "library.appstate.foreground.sync.done",
-            JSON.stringify({ changed })
+            JSON.stringify({ changed, ms: Date.now() - startedAt })
           );
         } catch (error) {
           console.warn(
             "library.appstate.foreground.sync.failed",
-            JSON.stringify({ error: describeError(error) })
+            JSON.stringify({ error: describeError(error), ms: Date.now() - startedAt })
           );
+          reportRequestFailed(error);
         }
       })();
     });
@@ -1480,7 +1644,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   }, [db, syncLists]);
 
   // `source`: "pull" for the user's pull-to-refresh (its result says "up to date" too), "stream" when the live stream
-  // answering again recovers an offline library.
+  // answering again recovers an offline library, "reach" when the shared reachability state says the server is back.
   const refreshFrom = useCallback(async (source: LibrarySyncSource) => {
     // An open library (ready, or offline with the saved copy on screen) syncs in place; only a missing one
     // needs the full load, which swaps the navigator to the loading screen.
@@ -1495,6 +1659,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       const synced = await syncTracker.track(source, async () => {
         // Same time limit as the load's meta check: a stalled API must not hold the pull spinner open.
         const meta = token ? await withNetworkTimeout(readLibraryMeta(token), PREFLIGHT_TIMEOUT_MS, "library meta") : null;
+        if (meta) reportRequestOk();
         // The library may have been erased, or its key remade, elsewhere: check the kept key first, as the load
         // does, so nothing below syncs or publishes with a key the account no longer has (UX-KEY-01).
         const key = meta ? await getStoredLibraryKey().catch(() => null) : null;
@@ -1514,12 +1679,12 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
         return changed;
       });
       if (synced === null) return;
-      if (loadStatus.kind === "offline") {
-        setError(null);
-        setLoadStatus({ kind: "ready" });
-      }
+      if (loadStatus.kind === "offline") setError(null);
+      // Functional update: the connection may have dropped and come back while this ran.
+      setLoadStatus((current) => (current.kind === "offline" ? { kind: "ready" } : current));
     } catch (error) {
       console.warn("library.refresh.sync.failed", JSON.stringify({ error: describeError(error), source }));
+      reportRequestFailed(error);
       // Same outcomes as the load path: a rejected session signs out, a wrong key asks for the key again.
       if (error instanceof ApiError && error.status === 401) {
         void logout("sessionRejected");
@@ -1538,7 +1703,47 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   }, [db, datasetStatus.core, forgetKeptKey, loadStatus.kind, logout, reload, syncLists, syncTracker, token]);
   const refresh = useCallback(() => refreshFrom("pull"), [refreshFrom]);
   offlineRef.current = loadStatus.kind === "offline";
-  recoverRef.current = () => refreshFrom("stream");
+  // One recovery at a time: the stream answering and the reachability state turning online often land together.
+  recoverRef.current = async (source: LibrarySyncSource) => {
+    if (recoverInFlightRef.current) {
+      console.warn("library.reach.recover.skipped_in_flight", JSON.stringify({ source }));
+      return;
+    }
+    recoverInFlightRef.current = true;
+    console.warn("library.reach.recover.start", JSON.stringify({ source, status: loadStatus.kind, reach: getReach() }));
+    try {
+      await refreshFrom(source);
+    } finally {
+      recoverInFlightRef.current = false;
+      console.warn("library.reach.recover.done", JSON.stringify({ source, reach: getReach() }));
+    }
+  };
+  reachableRef.current = () => {
+    console.warn("library.reach.online", JSON.stringify({ status: loadStatus.kind }));
+    streamKickRef.current("reach");
+    if (loadStatus.kind === "offline") {
+      void recoverRef.current("reach");
+    } else if (loadStatus.kind === "fatal" && loadStatus.error.key === "errors.library.unreachable") {
+      // No saved copy to show and the server was out of reach: load again now that it answers, no tap needed.
+      console.warn("library.reach.online.reload_after_unreachable");
+      reload();
+    }
+  };
+  // The connection dropped mid-session: the open library stays on screen, marked offline.
+  reachLostRef.current = () => {
+    if (loadStatus.kind !== "ready" || !db) {
+      console.warn("library.reach.offline.kept", JSON.stringify({ status: loadStatus.kind, hasDb: db !== null }));
+      return;
+    }
+    console.warn("library.reach.offline.enter", JSON.stringify({ version: db.getVersion() }));
+    setLoadStatus({
+      kind: "offline",
+      cacheVersion: db.getVersion(),
+      lastError: { key: "errors.library.unreachable", params: { url: getApiBaseUrl() } },
+      pendingOps: db.getPendingOpsCount(),
+      reason: "network",
+    });
+  };
 
   // ACCT-PROF-03, LIB-LANG-03: every screen shows the title, poster and backdrop picked from the film's sets and the
   // user's edit, by the account option and the account language.

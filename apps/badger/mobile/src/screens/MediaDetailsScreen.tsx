@@ -23,7 +23,7 @@ import { CastContext, useDevices } from "react-native-google-cast";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Captions, Cast, Check, ChevronLeft, Clapperboard, Download, ListPlus, Play, X } from "lucide-react-native";
 import YoutubePlayer from "react-native-youtube-iframe";
-import { getCurrentLanguage, useTranslation } from "@space/mobile-shell/i18n";
+import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { MobileSheetScrollView, useMobileDismissPan } from "@space/mobile-shell/bottom-sheet";
 import { MobileRailScroll, MobileSkeletonBlock, MobileSkeletonPulse, MobileSkyLayer } from "@space/mobile-shell/components";
@@ -79,7 +79,7 @@ const RIPPLE_LIGHT = { color: "rgba(219, 223, 240, 0.18)" } as const;
 const RIPPLE_DARK = { color: "rgba(18, 20, 33, 0.25)" } as const;
 
 export const MediaDetailsScreen = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [{ showPlayRule }] = useAppSettings();
   const navigation = useNavigation<Nav>();
   const route = useRoute();
@@ -178,7 +178,7 @@ export const MediaDetailsScreen = () => {
   const [subtitleRequest, setSubtitleRequest] = useState<SubtitleFetchRequest | null>(null);
   const closeSubtitleSheet = useCallback(() => setSubtitleRequest(null), []);
   const online = useNetworkOnline();
-  const subtitleCopy = subtitleFetchCopy(getCurrentLanguage());
+  const subtitleCopy = subtitleFetchCopy(i18n.language);
   const canGetSubtitles = details?.catalogId != null;
 
   const uploadedEpisodeKeys = useMemo(() => uploadedEpisodeKeysOf(details), [details]);

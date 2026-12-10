@@ -37,9 +37,8 @@ vi.mock("../src/i18n", async () => {
   });
   const translate = (key: string, options?: Record<string, unknown>) => i18next.t(key, options);
   return {
-    getCurrentLanguage: () => i18next.language,
     changeLanguage: (code: string) => i18next.changeLanguage(code),
-    useTranslation: () => ({ t: translate }),
+    useTranslation: () => ({ t: translate, i18n: i18next }),
   };
 });
 vi.mock("../src/theme", () => {

@@ -16,7 +16,9 @@ export const desktopShellComponents: DesktopShellComponentBoundary[] = [
   { id: "DesktopUnpaidSetupStep", description: "Shared setup step shown in place of the library creation for an unpaid account (ACCT-UNPAID-06)." },
   { id: "DesktopKeyLoadFailedStep", description: "Shared key step shown in place of \"Loading key…\" when the library meta read failed, with Retry (UX-KEY-02)." },
   { id: "DesktopKeyLoadFailedRetry", description: "Shared Retry row of the failed key load, for a setup card that already shows its title and sentence (UX-KEY-02)." },
-  { id: "DesktopTopNav", description: "Shared desktop top navigation frame." },
+  { id: "DesktopTopNav", description: "Shared desktop top navigation frame that measures its fit: labels, icons, or the burger (UX-TOP-04)." },
+  { id: "DesktopTopNavMenu", description: "Shared burger and right-side sheet holding the whole bar once only the menu fits (UX-TOP-04)." },
+  { id: "DesktopTopNavMenuButton", description: "Shared burger of the narrow top bar." },
   { id: "DesktopTopNavActions", description: "Shared top-nav icon and text action shells." },
   { id: "DesktopTopNavStyles", description: "Shared top-nav spacing and typography helpers." },
   { id: "DesktopNotificationTray", description: "Shared right-side notifications tray shell for desktop apps." },
@@ -63,7 +65,18 @@ export {
   desktopAuthSignupButtonClassName,
   desktopAuthSignupAccentTextClassName,
 } from "./components/desktop-auth-form";
-export { DesktopTopNavFrame } from "./components/desktop-top-nav-frame";
+export {
+  DesktopTopNavFrame,
+  DesktopTopNavLabel,
+  useDesktopTopNavFit,
+  type DesktopTopNavFit,
+} from "./components/desktop-top-nav-frame";
+export { DesktopTopNavMenuButton } from "./components/desktop-top-nav-menu-button";
+export {
+  DesktopTopNavMenu,
+  type DesktopTopNavMenuEntry,
+  type DesktopTopNavMenuProps,
+} from "./components/desktop-top-nav-menu";
 export { DesktopTopNavIconAction, DesktopTopNavTextAction } from "./components/desktop-top-nav-actions";
 export {
   desktopTopNavActiveIconClassName,

@@ -95,7 +95,20 @@ export type NetworkType = "wifi" | "ethernet" | "cellular" | "other" | "none";
 export type NativeStatus = {
   networkType: NetworkType;
   freeBytes: number;
+  /**
+   * Whether the OS checked that this network really reaches the internet (Android NET_CAPABILITY_VALIDATED, iOS path
+   * satisfied). Absent from an engine built before OFFL-NET-01.
+   */
+  validated?: boolean;
 };
+
+/**
+ * The phone's network as the OS sees it (OFFL-NET-01). `attached`: some network is up (false in airplane mode).
+ * `validated`: the OS checked it reaches the internet; `null` when the platform does not say. A weak or captive link is
+ * attached and often not validated, yet validation can also stay false on a network that works, so it is a hint only:
+ * `reachability.ts` decides by asking the API.
+ */
+export type DeviceNetwork = { attached: boolean; validated: boolean | null; type: NetworkType };
 
 /** One complete download with the space it takes on disk (Settings › "Manage offline content", OFFL-MANAGE-01). */
 export type OfflineInventoryItem = {
@@ -230,48 +243,93 @@ export const downloadNotificationLabels = (translate: (key: string, options?: Re
 });
 
 /**
- * Whether the phone has a network at all, read from the download engine's network check (no other native module):
- * false in airplane mode or with Wi-Fi and mobile data off. Polled every 3 s, and at once when the app comes back to the
- * front, only while a screen watches it. Without the native engine (tests, a build without it) it stays true.
- * Used to grey out what cannot play offline (PAR-OFFL-04, and Badger's OFFL-PLAY-03 through its `networkListener`).
+ * The phone's network (OFFL-NET-01), read from the download engine (no other native module): its
+ * `SpaceDeviceNetworkChanged` event as soon as the OS reports a change, plus `getStatus` polled every 3 s and at once
+ * when the app comes back to the front, only while something watches it. Without the native engine (TV, tests, a
+ * build without it) it stays attached with validation unknown, and the API probe decides.
+ * `getDeviceOnline` = attached: used to pause the download queue and, in older callers, to grey out what cannot play
+ * offline (PAR-OFFL-04, OFFL-PLAY-03); the apps' online state is `reachability.ts`.
  */
-let deviceOnline = true;
-const onlineListeners = new Set<() => void>();
-let stopOnlineWatch: (() => void) | null = null;
+export const DEVICE_NETWORK_EVENT = "SpaceDeviceNetworkChanged";
 
-const checkOnline = async () => {
-  if (!downloadsNativeAvailable()) return;
-  const next = await nativeGetStatus()
-    .then((status) => status.networkType !== "none")
-    .catch(() => deviceOnline);
-  if (next === deviceOnline) return;
-  deviceOnline = next;
-  for (const listener of onlineListeners) listener();
+let deviceNetwork: DeviceNetwork = { attached: true, validated: null, type: "other" };
+const networkListeners = new Set<(network: DeviceNetwork) => void>();
+let stopNetworkWatch: (() => void) | null = null;
+
+const NETWORK_TYPES: readonly NetworkType[] = ["wifi", "ethernet", "cellular", "other", "none"];
+
+/** `{ networkType, validated }` from the engine (status JSON or change event) as a {@link DeviceNetwork}. */
+export const parseDeviceNetwork = (raw: unknown): DeviceNetwork | null => {
+  const value = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
+  if (!value || typeof value !== "object") return null;
+  const { networkType, validated } = value as { networkType?: unknown; validated?: unknown };
+  if (!NETWORK_TYPES.includes(networkType as NetworkType)) return null;
+  const type = networkType as NetworkType;
+  return { attached: type !== "none", validated: typeof validated === "boolean" ? validated : null, type };
 };
 
-/** Watch `getDeviceOnline()`: the listener runs each time it flips. Returns the unsubscribe. */
-export const subscribeDeviceOnline = (listener: () => void): (() => void) => {
-  onlineListeners.add(listener);
-  if (!stopOnlineWatch) {
-    void checkOnline();
-    const timer = setInterval(() => void checkOnline(), 3000);
+const setDeviceNetwork = (next: DeviceNetwork, via: string) => {
+  if (next.attached === deviceNetwork.attached && next.validated === deviceNetwork.validated && next.type === deviceNetwork.type) return;
+  console.log(`device.network ${JSON.stringify({ via, from: deviceNetwork, to: next })}`);
+  deviceNetwork = next;
+  for (const listener of networkListeners) listener(next);
+};
+
+const checkNetwork = async (via: string) => {
+  if (!downloadsNativeAvailable()) return;
+  try {
+    const next = parseDeviceNetwork(await native().getStatus());
+    if (next) setDeviceNetwork(next, via);
+  } catch (error) {
+    // Keep the last known state: one failed read is not a network change.
+    console.log(`device.network.read_failed ${JSON.stringify({ via, error: String(error) })}`);
+  }
+};
+
+/** Watch {@link getDeviceNetwork}: the listener runs each time any of its fields changes. Returns the unsubscribe. */
+export const subscribeDeviceNetwork = (listener: (network: DeviceNetwork) => void): (() => void) => {
+  networkListeners.add(listener);
+  if (!stopNetworkWatch) {
+    void checkNetwork("start");
+    const timer = setInterval(() => void checkNetwork("poll"), 3000);
     const appState = AppState.addEventListener("change", (state) => {
-      if (state === "active") void checkOnline();
+      if (state === "active") void checkNetwork("foreground");
     });
-    stopOnlineWatch = () => {
+    const event = DeviceEventEmitter.addListener(DEVICE_NETWORK_EVENT, (payload: unknown) => {
+      try {
+        const next = parseDeviceNetwork(payload);
+        if (next) setDeviceNetwork(next, "event");
+      } catch (error) {
+        console.log(`device.network.event_bad ${JSON.stringify({ error: String(error) })}`);
+      }
+    });
+    stopNetworkWatch = () => {
       clearInterval(timer);
       appState.remove();
+      event.remove();
     };
   }
   return () => {
-    onlineListeners.delete(listener);
-    if (onlineListeners.size === 0 && stopOnlineWatch) {
-      stopOnlineWatch();
-      stopOnlineWatch = null;
+    networkListeners.delete(listener);
+    if (networkListeners.size === 0 && stopNetworkWatch) {
+      stopNetworkWatch();
+      stopNetworkWatch = null;
     }
   };
 };
 
-export const getDeviceOnline = (): boolean => deviceOnline;
+export const getDeviceNetwork = (): DeviceNetwork => deviceNetwork;
+
+/** Watch `getDeviceOnline()`: the listener runs each time it flips. Returns the unsubscribe. */
+export const subscribeDeviceOnline = (listener: () => void): (() => void) => {
+  let last = deviceNetwork.attached;
+  return subscribeDeviceNetwork((network) => {
+    if (network.attached === last) return;
+    last = network.attached;
+    listener();
+  });
+};
+
+export const getDeviceOnline = (): boolean => deviceNetwork.attached;
 
 export const useDeviceOnline = (): boolean => useSyncExternalStore(subscribeDeviceOnline, getDeviceOnline);

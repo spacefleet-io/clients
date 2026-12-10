@@ -32,10 +32,11 @@ export function UpdateRequiredGate({ language }: { language: ParrotLanguage }) {
     };
   }, []);
 
-  // One check per refusal: main latches the first one and never clears it.
+  // One check per refusal: main latches the first one and never clears it. Info, not warn: a build below the floor is
+  // working as designed, not a fault, so it opens no Bugsink issue (REL-LOG-06, 2026-12-10).
   useEffect(() => {
     if (!refusal) return;
-    console.warn(`[parrot] app update required: ${refusal.version} is below ${refusal.minVersion}`);
+    console.info(`[parrot] app update required: ${refusal.version} is below ${refusal.minVersion}`);
     void check();
   }, [refusal, check]);
 

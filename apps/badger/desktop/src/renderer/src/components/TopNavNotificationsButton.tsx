@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { NoticeBell } from "@space/desktop-shell/components";
 import { createDesktopNoticeHistory } from "@space/desktop-shell/services/notifications";
@@ -9,6 +9,7 @@ import { useAuth } from "@/auth";
 import { bindNoticeHistory, translate } from "@/lib/notify";
 import { noticeTargetPath, useAccountNews } from "@/lib/accountNews";
 import { useUnpaidHeadsUp } from "@/components/UnpaidAccessSign";
+import { OPEN_NOTIFICATIONS_EVENT } from "@/lib/topNavEvents";
 
 /**
  * The bell and its history (UX-NOTICE-04): the number of unread notices on it (UX-NOTICE-12), "9+" above 9, and the
@@ -34,7 +35,15 @@ function TopNavNotificationsButton({
   useUnpaidHeadsUp(history, userId);
   useAccountNews(history, token);
 
-  return <NoticeBell history={history} t={translate} onOpenTarget={openTarget} />;
+  // The narrow window's menu opens the same tray (UX-TOP-04).
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const openTray = () => setOpen(true);
+    window.addEventListener(OPEN_NOTIFICATIONS_EVENT, openTray);
+    return () => window.removeEventListener(OPEN_NOTIFICATIONS_EVENT, openTray);
+  }, []);
+
+  return <NoticeBell history={history} t={translate} onOpenTarget={openTarget} open={open} onOpenChange={setOpen} />;
 }
 
 export default memo(TopNavNotificationsButton);

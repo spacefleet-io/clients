@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getCurrentLanguage, useTranslation } from "@space/mobile-shell/i18n";
+import { useTranslation } from "@space/mobile-shell/i18n";
 import { HOME_LAYOUT_KEY, homeLayoutPlaylistIds, parseHomeLayout } from "@space/shared/homeLayout";
 import type { MediaRow } from "@space/shared/libraryTypes";
 import { useLibraryActions, useLibraryData } from "../store/library";
@@ -15,7 +15,7 @@ const EMPTY: Loaded = { raw: null, favoriteIds: new Set(), playlistItems: new Ma
  * change (a sync, a pull to refresh), so an edit on the computer shows after the next sync.
  */
 export const useHomeRails = (media: readonly MediaRow[]): HomeRailEntry[] => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { playlists } = useLibraryData();
   const { listPlaylistItems, readSetting } = useLibraryActions();
   const [loaded, setLoaded] = useState<Loaded>(EMPTY);
@@ -38,7 +38,7 @@ export const useHomeRails = (media: readonly MediaRow[]): HomeRailEntry[] => {
     };
   }, [listPlaylistItems, media, playlists, readSetting]);
 
-  const language = getCurrentLanguage();
+  const language = i18n.language;
   return useMemo(() => {
     // A section saved without an id is numbered by its place in the list, so its id holds across renders.
     let unsaved = 0;

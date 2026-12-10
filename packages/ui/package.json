@@ -72,7 +72,8 @@
     "./styles/float.css": "./src/styles/float.css",
     "./styles/parrot-dark.css": "./src/styles/parrot-dark.css",
     "./styles/space-palette.css": "./src/styles/space-palette.css",
-    "./styles/theme.css": "./src/styles/theme.css"
+    "./styles/theme.css": "./src/styles/theme.css",
+    "./drag-scroll": "./src/drag-scroll.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",

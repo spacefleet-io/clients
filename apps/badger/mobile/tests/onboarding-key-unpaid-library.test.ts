@@ -87,7 +87,8 @@ vi.mock("../src/lib/libraryDb", () => ({
   },
 }));
 // The key exists account-wide (Parrot's probe), but Badger has no library yet.
-vi.mock("@space/shared/api", () => ({
+vi.mock("@space/shared/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/shared/api")>()),
   getLibraryMetaForKeyStep: async () => ({ exists: false, bootstrapRequired: true, keyProbe: "probe" }),
   resetLibrary: async () => ({ ok: true }),
 }));

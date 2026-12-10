@@ -130,6 +130,9 @@ const setup = (
       onAdvance: (key) => events.push(`advance ${key}`),
       onEnd: () => events.push("end"),
       onError: (error) => events.push(`error ${String(error)}`),
+      onStarted: () => events.push("started"),
+      onBuffering: (waiting) => events.push(`buffering ${waiting ? "on" : "off"}`),
+      onSeek: () => events.push("seek"),
       log: (line) => console.info(SUITE, line),
     },
   });
@@ -138,7 +141,7 @@ const setup = (
     wall += ms;
     for (const timer of timers.splice(0)) if (timer.at <= wall) timer.callback();
   };
-  return { engine, ctx, started, events, element, breakStream, endElement, fetches, flush, runTimers, pendingDecodes, paramCalls, connections };
+  return { engine, ctx, started, events, element, breakStream, endElement, fetches, flush, runTimers, pendingDecodes, paramCalls, connections, fire };
 };
 
 describe("GaplessEngine (PAR-PLAY-03 item 1)", () => {
@@ -490,5 +493,67 @@ describe("GaplessEngine volume (PAR-PLAY-03 item 2, PAR-PLAY-05)", () => {
     console.info(SUITE, "[limiter] phase: back to Normal");
     t.engine.setLimiting(false);
     expect(switched).toEqual([true, false]);
+  });
+});
+
+describe("GaplessEngine start and buffering events (PLAY-LAG-01)", () => {
+  // @req PLAY-LAG-01[parrot]
+  it("tells once when a song first sounds from its samples, and again for the joined next song", async () => {
+    const t = setup({ a: 100, b: 50 });
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
+    await t.flush();
+    t.engine.pause();
+    t.engine.play();
+    t.engine.setNext({ key: 2, url: "b", durationMs: 50_000, gainDb: 0 });
+    await t.flush();
+    t.ctx.currentTime = t.started[1]!.at;
+    t.engine.tick();
+    console.info(SUITE, "events", t.events);
+    expect(t.events.filter((e) => e === "started" || e.startsWith("advance"))).toEqual(["started", "advance 2", "started"]);
+  });
+
+  // @req PLAY-LAG-01[parrot]
+  it("a song loaded paused sounds only when Play starts it", async () => {
+    const t = setup({ a: 100 });
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 }, 0, false);
+    await t.flush();
+    expect(t.events).not.toContain("started");
+    t.engine.play();
+    expect(t.events.filter((e) => e === "started")).toHaveLength(1);
+  });
+
+  // @req PLAY-LAG-01[parrot]
+  it("with slow decoding, the song sounds when the element starts playing, and a wait for data is told both ways", async () => {
+    const t = setup({ a: 100 }, { slowDecode: new Set(["a"]) });
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
+    await t.flush();
+    t.runTimers(1000);
+    expect(t.events).not.toContain("started");
+    t.fire("playing");
+    t.fire("waiting");
+    t.fire("waiting");
+    t.fire("playing");
+    console.info(SUITE, "events", t.events);
+    expect(t.events.filter((e) => e === "started" || e.startsWith("buffering"))).toEqual(["started", "buffering on", "buffering off"]);
+    t.engine.seek(40);
+    expect(t.events.at(-1)).toBe("seek");
+  });
+
+  // @req PLAY-LAG-01[parrot]
+  it("the hand-over to the samples ends a wait, and a wait while paused is not told", async () => {
+    const t = setup({ a: 100 }, { slowDecode: new Set(["a"]) });
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
+    await t.flush();
+    t.runTimers(1000);
+    t.fire("playing");
+    t.fire("waiting");
+    t.element.currentTime = 12;
+    t.pendingDecodes.splice(0).forEach((resolve) => resolve());
+    await t.flush();
+    await t.flush();
+    expect(t.events.filter((e) => e.startsWith("buffering"))).toEqual(["buffering on", "buffering off"]);
+    t.engine.pause();
+    t.fire("waiting");
+    expect(t.events.filter((e) => e.startsWith("buffering"))).toEqual(["buffering on", "buffering off"]);
   });
 });

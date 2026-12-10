@@ -16,6 +16,11 @@
  *   for kept songs only (every queued address went dead) and handed the player a queue cut down to the kept songs, or
  *   none. While the account cannot be reached the player is left as it is, on the failed song with its queue, and the
  *   retry is kept for when the network is back (the native player loads the song again by itself then).
+ * @why Bugsink PARROT-MOBILE-3, 2026-12-10 (Parrot Android 0.1.129, Pixel 10 Pro): "NO_PLAYABLE_FILE" reported from
+ *   the retry. The retry checked the account (GET /storage/placement 13:23:09, answered), then building the queue
+ *   checked it a second time; the network went in between, that second check hung until 13:26:16 and failed, so the
+ *   proxy was restarted for kept songs only (none on that phone) and the queue was given up. The retry builds its
+ *   queue on the one check it made.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,12 +34,14 @@ const state = vi.hoisted(() => ({
   hold: null as null | Promise<void>,
   /** When set, the phone is offline: the account (the storage gateway) cannot be reached and the library has no file. */
   offline: false,
+  /** When a number, the storage gateway answers that many more checks, then the network goes (the library stays readable). */
+  gatewayChecksLeft: null as number | null,
   /** Every MediaProxy.start, with its client kind. */
   starts: [] as string[],
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-PLAYBACK-RECOVER-001] ${step}`, JSON.stringify(detail));
 
-vi.mock("@space/shared/api", () => ({ listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
+vi.mock("@space/shared/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/shared/api")>()), listProfiles: async () => ({ profiles: [{ id: "profile-main", isMain: true }] }) }));
 vi.mock("@space/mobile-media-proxy", () => ({
   MediaProxy: {
     start: async (input: { config: { clientKind: string } }) => {
@@ -48,6 +55,10 @@ vi.mock("@space/mobile-media-proxy", () => ({
   },
   resolveGatewayCandidates: async () => {
     if (state.offline) throw new Error("Network request failed");
+    if (state.gatewayChecksLeft !== null) {
+      if (state.gatewayChecksLeft <= 0) throw new Error("Network request failed");
+      state.gatewayChecksLeft -= 1;
+    }
     return ["http://gateway.test"];
   },
 }));
@@ -95,6 +106,7 @@ vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null }));
 vi.mock("../src/lib/evenVolume", () => ({ getEvenVolume: () => ({ on: false, level: "normal" }), subscribeEvenVolume: () => () => undefined }));
 vi.mock("../src/lib/streamSlot", () => ({ acquireStream: async () => "play", releaseStream: async () => undefined }));
 
+import { setCaughtErrorSink } from "@space/error-report/caught";
 import { isRecovering, playTracks, stopPlayback } from "../src/lib/playback";
 
 const song = (id: string, title: string, number: number) => ({
@@ -133,6 +145,7 @@ describe("a song the player stops on with an error (PAR-PLAY-12)", () => {
     await stopPlayback();
     state.setQueues = [];
     state.offline = false;
+    state.gatewayChecksLeft = null;
     state.starts = [];
   });
 
@@ -151,6 +164,27 @@ describe("a song the player stops on with an error (PAR-PLAY-12)", () => {
     expect(retry.items[retry.start].key).not.toBe(firstKey);
     expect(retry.items[retry.start].album).toBe("Hollow Machine");
     expect(retry.positionMs).toBe(0);
+  });
+
+  it("@bugfix @regression-proof builds its retry on the one account check it made when the network goes right after", async () => {
+    // Bugsink PARROT-MOBILE-3: the retry's own check answered, a second check while building the queue failed, the
+    // proxy restarted for kept songs only and "NO_PLAYABLE_FILE" was reported.
+    const reports: string[] = [];
+    setCaughtErrorSink((error) => reports.push(error instanceof Error ? error.message : String(error)));
+    try {
+      await playTracks({ token: "tok", libraryKey: "lk", albumTitle: "Hollow Machine", tracks: album, startIndex: 1 });
+      state.gatewayChecksLeft = 1;
+      await fails("tr-armored", 30_000);
+      log("network_gone_mid_retry", { starts: state.starts, queues: state.setQueues.length, reports });
+      expect(state.starts).not.toContain("offline");
+      expect(reports).toEqual([]);
+      expect(state.setQueues).toHaveLength(2);
+      expect(lastQueue().items.map((item) => item.id)).toEqual(["tr-boot", "tr-armored", "tr-shutdown"]);
+      expect(lastQueue().items[lastQueue().start].id).toBe("tr-armored");
+      expect(lastQueue().positionMs).toBe(30_000);
+    } finally {
+      setCaughtErrorSink(undefined);
+    }
   });
 
   it("resumes at the position the error stopped it", async () => {

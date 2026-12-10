@@ -96,7 +96,8 @@ vi.mock("../src/lib/libraryDb", () => ({
   },
 }));
 // A brand-new account: the server never had a library, so the screen makes a key.
-vi.mock("@space/shared/api", () => ({
+vi.mock("@space/shared/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/shared/api")>()),
   getLibraryMetaForKeyStep: async () => ({ exists: false, keyProbe: null, bootstrapRequired: true }),
 }));
 

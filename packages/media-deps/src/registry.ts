@@ -83,12 +83,22 @@ const apiHeaders = (token: string, extra: Record<string, string> = {}) => ({
 
 const repoPath = (api: ReleasesApi) => `/repos/${api.repo ?? RELEASES_REPO}`;
 
+/** A release read the server answered with a non-success HTTP status (the message keeps the `<kind>:<status>:…` form). */
+export class ReleaseReadError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+}
+
 /** The release of `tag`; undefined when there is none (404). */
 const getRelease = async (api: ReleasesApi, tag: string): Promise<Release | undefined> => {
   const url = `${api.apiUrl ?? GITHUB_API_URL}${repoPath(api)}/releases/tags/${encodeURIComponent(tag)}`;
   const response = await api.fetchImpl(url, { headers: apiHeaders(api.token) });
   if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error(`release_lookup_failed:${response.status}:${tag}`);
+  if (!response.ok) throw new ReleaseReadError(`release_lookup_failed:${response.status}:${tag}`, response.status);
   return (await response.json()) as Release;
 };
 
@@ -113,12 +123,31 @@ const downloadAsset = async (api: ReleasesApi, asset: ReleaseAsset): Promise<Buf
   const response = await api.fetchImpl(asset.url, { headers: apiHeaders(api.token, { Accept: "application/octet-stream" }), redirect: "manual" });
   const location = response.headers.get("location");
   const final = response.status >= 300 && response.status < 400 && location ? await api.fetchImpl(location) : response;
-  if (!final.ok) throw new Error(`download_failed:${final.status}:${asset.url}`);
+  if (!final.ok) throw new ReleaseReadError(`download_failed:${final.status}:${asset.url}`, final.status);
   return Buffer.from(await final.arrayBuffer());
 };
 
 /** Appended to an anonymous GitHub 404: the repository is public, so the usual cause is a version not published (yet). */
 export const ANONYMOUS_GITHUB_HINT = ` (anonymous download: ${RELEASES_REPO} is public, so a 404 means this version is not published there; check that the deps-build run for this recipe published it, or set MEDIA_DEPS_GH_TOKEN or GH_TOKEN to read through the API)`;
+
+/**
+ * Waits before each new attempt of a release read that failed on the network or with a 5xx (GitHub answers a
+ * passing 503 now and then): three retries, about 20 s in all. A 4xx is the server's real answer and is never retried.
+ */
+export const READ_RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000, 15_000];
+
+const retryRead = async <T>(read: () => Promise<T>, what: string, delaysMs: readonly number[], log: (line: string) => void): Promise<T> => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      const delay = delaysMs[attempt];
+      if (delay === undefined || (error instanceof ReleaseReadError && error.status < 500)) throw error;
+      log(`[media-deps] reading ${what} failed (${error instanceof Error ? error.message : String(error)}); retry ${attempt + 1}/${delaysMs.length} in ${delay} ms`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+};
 
 /** Where one published version's files are read from: the plain release URLs, or the API when a token is at hand. */
 export type ReleaseFiles = {
@@ -137,40 +166,55 @@ export const releaseFiles = (options: {
   token?: string;
   fetchImpl?: FetchLike;
   apiUrl?: string;
+  /** Waits between attempts of a read that failed on the network or with a 5xx; default READ_RETRY_DELAYS_MS. */
+  retryDelaysMs?: readonly number[];
+  log?: (line: string) => void;
 }): ReleaseFiles => {
   const fetchImpl = options.fetchImpl ?? fetch;
   const baseUrl = options.baseUrl ?? releasesBaseUrl();
   const url = (file: string) => packageFileUrl(options.target, options.version, file, baseUrl);
+  const retrying = <T>(read: () => Promise<T>, file: string) =>
+    retryRead(read, url(file), options.retryDelaysMs ?? READ_RETRY_DELAYS_MS, options.log ?? ((line) => console.info(line)));
   if (!options.token || baseUrl !== DEFAULT_RELEASES_URL) {
     return {
       url,
-      exists: async (file) => {
-        const response = await fetchImpl(url(file), { method: "HEAD" });
-        if (response.ok) return true;
-        if (response.status === 404) return false;
-        throw new Error(`registry_head_failed:${response.status}:${url(file)}`);
-      },
-      get: async (file) => {
-        const response = await fetchImpl(url(file));
-        if (response.ok) return Buffer.from(await response.arrayBuffer());
-        // RELEASES_REPO is public, so an anonymous 404 from GitHub means the file is not published: say so, and
-        // name the token route through the API.
-        const anonymousGitHub = response.status === 404 && baseUrl === DEFAULT_RELEASES_URL;
-        throw new Error(`download_failed:${response.status}:${url(file)}${anonymousGitHub ? ANONYMOUS_GITHUB_HINT : ""}`);
-      },
+      exists: (file) =>
+        retrying(async () => {
+          const response = await fetchImpl(url(file), { method: "HEAD" });
+          if (response.ok) return true;
+          if (response.status === 404) return false;
+          throw new ReleaseReadError(`registry_head_failed:${response.status}:${url(file)}`, response.status);
+        }, file),
+      get: (file) =>
+        retrying(async () => {
+          const response = await fetchImpl(url(file));
+          if (response.ok) return Buffer.from(await response.arrayBuffer());
+          // RELEASES_REPO is public, so an anonymous 404 from GitHub means the file is not published: say so, and
+          // name the token route through the API.
+          const anonymousGitHub = response.status === 404 && baseUrl === DEFAULT_RELEASES_URL;
+          throw new ReleaseReadError(`download_failed:${response.status}:${url(file)}${anonymousGitHub ? ANONYMOUS_GITHUB_HINT : ""}`, response.status);
+        }, file),
     };
   }
   const api: ReleasesApi = { token: options.token, fetchImpl, apiUrl: options.apiUrl };
   let release: Promise<Release | undefined> | undefined;
-  const asset = async (file: string) => (await (release ??= getRelease(api, releaseTag(options.target, options.version))))?.assets.find((entry) => entry.name === file);
+  // A failed lookup is forgotten, so the next attempt asks again instead of reusing the rejection.
+  const asset = async (file: string) =>
+    (
+      await (release ??= getRelease(api, releaseTag(options.target, options.version)).catch((error: unknown) => {
+        release = undefined;
+        throw error;
+      }))
+    )?.assets.find((entry) => entry.name === file);
   return {
     url,
-    exists: async (file) => (await asset(file)) !== undefined,
-    get: async (file) => {
-      const found = await asset(file);
-      if (!found) throw new Error(`download_failed:404:${url(file)}`);
-      return downloadAsset(api, found);
-    },
+    exists: (file) => retrying(async () => (await asset(file)) !== undefined, file),
+    get: (file) =>
+      retrying(async () => {
+        const found = await asset(file);
+        if (!found) throw new ReleaseReadError(`download_failed:404:${url(file)}`, 404);
+        return downloadAsset(api, found);
+      }, file),
   };
 };
 
@@ -205,6 +249,8 @@ export type FetchDepsOptions = {
   /** GitHub token for reading the releases through the API; resolved by releasesToken() when omitted. */
   token?: string;
   apiUrl?: string;
+  /** Waits between attempts of a read that failed on the network or with a 5xx; default READ_RETRY_DELAYS_MS. */
+  retryDelaysMs?: readonly number[];
 };
 
 export type FetchDepsResult = { status: "cached" | "fetched"; dir: string; target: DepsTarget; version: string; manifest: DepsManifest };
@@ -240,6 +286,8 @@ export const fetchDeps = async (options: FetchDepsOptions): Promise<FetchDepsRes
     token: baseUrl === DEFAULT_RELEASES_URL ? (options.token ?? releasesToken()) : undefined,
     fetchImpl,
     apiUrl: options.apiUrl,
+    retryDelaysMs: options.retryDelaysMs,
+    log,
   });
   const archiveUrl = files.url(archiveFileName(target));
   const expected = (

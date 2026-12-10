@@ -9,7 +9,7 @@ import { MobileIconButton } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { offlineReach, type KeptKind, type KeptStatus, type OfflineReach } from "@space/parrot-core";
-import { useDeviceOnline } from "@space/mobile-media-proxy/downloads";
+import { useReach } from "@space/mobile-media-proxy/reachability";
 import { getKeptStatus, subscribeKept } from "../lib/kept";
 import { listSongs } from "../lib/library";
 import { useSession } from "../state/session";
@@ -49,11 +49,13 @@ export const useKept = (): KeptView => {
 };
 
 /**
- * While the phone is offline, what still plays (PAR-OFFL-04): the songs kept on it, and the albums, artists and
- * playlists holding one. Null while online, when everything plays. Screens grey out and disable the rest.
+ * While the server cannot be reached (PAR-OFFL-04, OFFL-NET-01), what still plays: the songs kept on the phone, and the
+ * albums, artists and playlists holding one. Null while the server is reachable (or still being checked), when
+ * everything plays. Screens grey out and disable the rest. The signal is the shared reachability: a weak link that is
+ * attached but never answers counts as offline, not only no network at all.
  */
 export const useOfflineReach = (): OfflineReach | null => {
-  const online = useDeviceOnline();
+  const online = useReach() !== "offline";
   const { status } = useKept();
   const { library } = useSession();
   const version = library.status === "ready" ? library.version : -1;

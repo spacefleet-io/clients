@@ -178,7 +178,9 @@ describe("Parrot desktop look", () => {
     console.info(SUITE, "phase=single-profile");
     const header = container.querySelector("header") as HTMLElement;
     const trigger = q("profile-menu")[0] as HTMLButtonElement;
-    const lastAction = [...header.querySelectorAll("button")].at(-1);
+    // The bar's wide row ends with it; the burger after it stands in only once the bar has no room (UX-TOP-04).
+    const compact = header.querySelector('[data-testid="top-nav-compact-actions"]') as HTMLElement;
+    const lastAction = [...header.querySelectorAll("button")].filter((el) => !compact.contains(el)).at(-1);
     console.info(SUITE, "trigger", trigger.outerHTML.slice(0, 300), "last bar button", lastAction?.getAttribute("data-testid"));
     expect(lastAction).toBe(trigger);
     expect(trigger.getAttribute("aria-label")).toBe("Profile menu (Chris)");
@@ -259,14 +261,42 @@ describe("Parrot desktop look", () => {
   // @req PAR-LOOK-04
   // @req PAR-NAV-01
   // @req PAR-PL-02
-  it("the centre of the top bar holds the Home, Library and Playlists tabs, the open one marked; icon only below 1024px", () => {
+  it("the centre of the top bar holds the Home, Library and Playlists tabs, the open one marked, labelled while they fit", () => {
     const header = container.querySelector("header") as HTMLElement;
     const tabs = [...header.querySelectorAll("nav button")];
     console.info(SUITE, "top bar tabs", tabs.map((el) => `${el.textContent}:${el.getAttribute("aria-current")}`));
     expect(tabs).toEqual([q("home-tab")[0], q("library-tab")[0], q("playlists-tab")[0]]);
     expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual(["Home", "Library", "Playlists"]);
+    expect(tabs.map((tab) => tab.getAttribute("title"))).toEqual(["Home", "Library", "Playlists"]);
     expect(tabs.map((tab) => tab.getAttribute("aria-current"))).toEqual([null, "page", null]);
-    for (const tab of tabs) expect(tab.querySelector("span")?.className).toBe("hidden lg:inline");
+    // jsdom lays nothing out, so the bar keeps its full fit: each label shows (UX-TOP-04 turns them to icons).
+    expect(header.getAttribute("data-top-nav-fit")).toBe("full");
+    for (const tab of tabs) expect(tab.querySelector("span")?.className).not.toContain("sr-only");
+  });
+
+  // @req UX-TOP-04[parrot]
+  it("the burger's sheet holds the tabs, search, add, jobs, notifications and settings, and a pick acts", async () => {
+    const header = container.querySelector("header") as HTMLElement;
+    expect(header.querySelector('[data-testid="top-nav-compact-actions"]')?.className).toBe("hidden");
+    await press("top-nav-menu-button");
+    const sheet = document.querySelector('[data-testid="top-nav-menu"]') as HTMLElement;
+    const entries = [...sheet.querySelectorAll<HTMLButtonElement>('[data-testid^="top-nav-menu-"]')].map((el) => `${el.dataset.testid}:${el.textContent}`);
+    console.info(SUITE, "burger entries", entries);
+    expect(entries.slice(0, 8)).toEqual([
+      "top-nav-menu-home:Home",
+      "top-nav-menu-library:Library",
+      "top-nav-menu-playlists:Playlists",
+      "top-nav-menu-search:Search",
+      "top-nav-menu-add:Add music",
+      "top-nav-menu-jobs:Jobs",
+      "top-nav-menu-notifications:Notifications",
+      "top-nav-menu-settings:Settings",
+    ]);
+    expect(sheet.querySelector('[data-testid="top-nav-menu-library"]')?.getAttribute("aria-current")).toBe("page");
+    await act(async () => (sheet.querySelector('[data-testid="top-nav-menu-settings"]') as HTMLButtonElement).click());
+    await flush();
+    expect(document.querySelector('[data-testid="top-nav-menu"]')).toBeNull();
+    expect(q("settings-page")).toHaveLength(1);
   });
 
   // @req PAR-LOOK-01

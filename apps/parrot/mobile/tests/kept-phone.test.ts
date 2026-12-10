@@ -5,8 +5,9 @@
  * @req PAR-OFFL-02[parrot]
  * @why The phone keeps songs through the shared keeping loop and the native download engine. Each kept song file must
  *   reach the engine as one titled "song" download with its chunk objects and gateways, or the notification and the
- *   offline file go wrong; songs a library load finds missing wait for Wi-Fi while a keep by hand goes at once; the
- *   library copy is kept for offline use only while something is kept; and sign-out leaves no kept song on the phone.
+ *   offline file go wrong; songs a library load finds missing wait for Wi-Fi while a keep by hand goes at once; and
+ *   sign-out leaves no kept song on the phone. (The library copy is the offline library whether or not anything is
+ *   kept: tests/library-offline-copy.test.ts.)
  *   The engine, storage and library are mocked; the downloads themselves are tried on a device.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +23,6 @@ const fake = vi.hoisted(() => ({
   items: [] as { id: string; kind: string; status: string }[],
   enqueued: [] as Record<string, unknown>[],
   removed: [] as string[][],
-  copyKept: [] as boolean[],
   /** More songs of album a1, with no file: the library lists them but none can play, so keeping never holds them. */
   unplayable: [] as string[],
 }));
@@ -84,7 +84,6 @@ vi.mock("../src/lib/library", async () => {
       artistName: "Nova",
       chunks: [{ objectKey: `obj-${trackId}-a` }, { objectKey: `obj-${trackId}-a` }, { objectKey: `obj-${trackId}-b` }],
     }),
-    setLibraryCopyKept: async (kept: boolean) => void fake.copyKept.push(kept),
   };
 });
 
@@ -102,7 +101,6 @@ beforeEach(() => {
   fake.items = [];
   fake.enqueued = [];
   fake.removed = [];
-  fake.copyKept = [];
   fake.unplayable = [];
 });
 
@@ -147,7 +145,6 @@ describe("keeping songs on the phone", () => {
       gatewayCandidates: ["https://gw.test"],
     });
     expect(fake.storage.has("parrot.kept")).toBe(true);
-    expect(fake.copyKept.at(-1)).toBe(true);
     expect(kept.getKeptStatus().entries.map((entry) => [entry.kind, entry.id])).toEqual([["song", "t2"]]);
   });
 
@@ -199,7 +196,6 @@ describe("keeping songs on the phone", () => {
     log("sign-out", { items: fake.items, storage: [...fake.storage.keys()] });
     expect(fake.items).toEqual([]);
     expect(fake.storage.has("parrot.kept")).toBe(false);
-    expect(fake.copyKept.at(-1)).toBe(false);
     expect(kept.getKeptStatus()).toBe(kept.EMPTY_KEPT_STATUS);
   });
 
@@ -219,11 +215,10 @@ describe("keeping songs on the phone", () => {
     ]);
     await kept.unkeepAll();
     await settled(kept);
-    log("remove-all", { entries: kept.getKeptStatus().entries, items: fake.items, copyKept: fake.copyKept.at(-1) });
+    log("remove-all", { entries: kept.getKeptStatus().entries, items: fake.items });
     expect(kept.getKeptStatus().entries).toEqual([]);
     expect(kept.keptSongs()).toEqual([]);
     expect(fake.items).toEqual([]);
-    expect(fake.copyKept.at(-1)).toBe(false);
   });
 
   // @req OFFL-MANAGE-01[parrot]

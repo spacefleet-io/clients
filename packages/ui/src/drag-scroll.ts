@@ -12,19 +12,27 @@ export const DRAG_SCROLL_THRESHOLD_PX = 5;
 /** Scroll distance per pointer pixel while dragging. */
 const DRAG_SCROLL_SPEED = 2;
 
-export const useDragScroll = <T extends HTMLElement>() => {
+/**
+ * `fromButtons`: a press on a button may start a drag too. Badger's rows keep their buttons (the poster's play and
+ * menu) out of the drag; Parrot's tiles are whole buttons, so its shelves drag from them and rely on `wasDrag` to keep
+ * the click that ends the drag from opening the album.
+ */
+export const useDragScroll = <T extends HTMLElement>({ fromButtons = false }: { fromButtons?: boolean } = {}) => {
   const scrollerRef = useRef<T | null>(null);
   const startRef = useRef<{ x: number; scrollLeft: number } | null>(null);
   const draggedRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
 
-  const onMouseDown = useCallback((event: MouseEvent) => {
-    const scroller = scrollerRef.current;
-    if (!scroller || event.button !== 0) return;
-    if ((event.target as HTMLElement).closest("button")) return;
-    startRef.current = { x: event.pageX, scrollLeft: scroller.scrollLeft };
-    draggedRef.current = false;
-  }, []);
+  const onMouseDown = useCallback(
+    (event: MouseEvent) => {
+      const scroller = scrollerRef.current;
+      if (!scroller || event.button !== 0) return;
+      if (!fromButtons && (event.target as HTMLElement).closest("button")) return;
+      startRef.current = { x: event.pageX, scrollLeft: scroller.scrollLeft };
+      draggedRef.current = false;
+    },
+    [fromButtons]
+  );
 
   const onMouseMove = useCallback((event: MouseEvent) => {
     const start = startRef.current;

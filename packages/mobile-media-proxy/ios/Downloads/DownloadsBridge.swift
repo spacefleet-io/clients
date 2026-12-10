@@ -12,6 +12,8 @@ import React
 @objc(DownloadsBridge)
 final class DownloadsBridge: RCTEventEmitter {
   private static let eventName = "SpaceDownloadsChanged"
+  /// `{ networkType }` on every path type change (OFFL-NET-01; `DEVICE_NETWORK_EVENT` in downloads.ts).
+  private static let deviceNetworkEventName = "SpaceDeviceNetworkChanged"
   private static let errorCode = "downloads_bridge_error"
 
   private let engine = DownloadEngine.shared
@@ -22,13 +24,14 @@ final class DownloadsBridge: RCTEventEmitter {
 
   override class func requiresMainQueueSetup() -> Bool { false }
 
-  override func supportedEvents() -> [String]! { [Self.eventName] }
+  override func supportedEvents() -> [String]! { [Self.eventName, Self.deviceNetworkEventName] }
 
   override func invalidate() {
     engine.queue.async {
       // A JS reload creates a fresh module before/after this one is torn down: only clear our own hook.
       if self.engine.listenerOwner === self {
         self.engine.listener = nil
+        self.engine.networkListener = nil
         self.engine.listenerOwner = nil
       }
     }
@@ -158,10 +161,11 @@ final class DownloadsBridge: RCTEventEmitter {
     }
   }
 
-  /// `{ networkType, freeBytes }`: inputs of the JS-side start decision.
+  /// `{ networkType, freeBytes }`: inputs of the JS-side start decision and the device-network hint (OFFL-NET-01).
   @objc(getStatus:reject:)
   func getStatus(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
     engine.queue.async {
+      self.attachListener()
       self.engine.statusJSON { resolve($0) }
     }
   }
@@ -172,6 +176,9 @@ final class DownloadsBridge: RCTEventEmitter {
     engine.listenerOwner = self
     engine.listener = { [weak self] json in
       self?.sendEvent(withName: Self.eventName, body: json)
+    }
+    engine.networkListener = { [weak self] json in
+      self?.sendEvent(withName: Self.deviceNetworkEventName, body: json)
     }
   }
 }

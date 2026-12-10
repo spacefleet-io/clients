@@ -11,6 +11,7 @@ export * from "./providerReturnDrop";
 export * from "./silentAudio";
 export * from "./tray";
 export * from "./userDataDir";
+export * from "./windowSize";
 
 /** The tray's words for an app: "Open <app>", Quit, and the app's name as tooltip. */
 export const trayLabelsFor = (strings: MainShellStrings, appName: string): TrayLabels => ({

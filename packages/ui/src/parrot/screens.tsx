@@ -13,6 +13,7 @@ import { usePlayPauseShortcut } from "../play-pause-shortcut";
 import { cn } from "../utils";
 import { ParrotCardOverlay, type ParrotCardControls } from "./card-actions";
 import { ParrotCover, ParrotEqualizer, ParrotNameLink, ParrotWaveSeek, useParrotSeekScrub } from "./components";
+import { useDragScroll } from "../drag-scroll";
 import { ParrotAlbumTile, ParrotBackButton } from "./library";
 
 const time = (ms: number) => formatDuration(Math.max(0, ms)) || "0:00";
@@ -55,20 +56,33 @@ export function ParrotShelf({ title, seeAll, onSeeAll, children, testId }: { tit
 }
 
 /**
- * One row of tiles that never wraps: as many as the width holds, like the design's seven albums at 1440px. The row
- * clips the tile that does not fit, so it keeps an 8px margin of its own inside the clip on the top, left and bottom
- * (and takes it back outside with a negative margin, so the tiles sit where they did): the playing album's green ring
- * is drawn 5px outside its cover and the tile lifts 2px on hover, and without that margin the row cut off the ring's
- * top and left side. The right side keeps its clip where it was, so the tile that does not fit shows no more of itself.
+ * One row of tiles that never wraps: as many as the width holds, like the design's seven albums at 1440px, and the rest
+ * a sideways scroll away (PAR-HOME-01): a wheel or trackpad swipe, or a drag with the mouse as on Badger's Home
+ * (UX-HOME-01, the shared `useDragScroll`). A press only turns into a drag past 5px, and the click that ends a drag
+ * opens nothing. The scrollbar is hidden, as on Badger. The row keeps an 8px margin of its own inside its scroll box
+ * on every side (and takes it back outside with a negative margin, so the tiles sit where they did): the playing
+ * album's green ring is drawn 5px outside its cover and the tile lifts 2px on hover, and without that margin the row
+ * cut off the ring.
  */
 export function ParrotShelfRow({ kind = "album", children, testId }: { kind?: "album" | "artist"; children: ReactNode; testId?: string }) {
+  const { scrollerRef, isDragging, wasDrag, handlers } = useDragScroll<HTMLUListElement>({ fromButtons: true });
   return (
     <ul
+      ref={scrollerRef}
       className={cn(
-        "-my-2 -ml-2 grid grid-flow-col gap-6 overflow-hidden py-2 pl-2",
+        "-mx-2 -my-2 grid grid-flow-col gap-6 overflow-x-auto overflow-y-hidden p-2 select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        isDragging && "cursor-grabbing",
         kind === "album" ? "auto-cols-[minmax(10.5rem,12rem)] grid-rows-1" : "auto-cols-[minmax(7.5rem,8.5rem)] grid-rows-1"
       )}
+      onClickCapture={(event) => {
+        // A keyboard click (detail 0) after a drag still opens the tile.
+        if (event.detail === 0 || !wasDrag()) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      {...handlers}
       data-testid={testId}
+      data-dragging={isDragging ? "true" : undefined}
     >
       {/* UX-CRASH-01: a tile that throws shows a placeholder in its place; the rest of the row stays. */}
       <GuardedItems name={testId ?? `${kind}-row`} className="aspect-square">

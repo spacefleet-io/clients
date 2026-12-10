@@ -130,8 +130,10 @@ const sessionProfileId = async (token: string) => {
   return main;
 };
 
+type ReachedAccount = { profileId: string; gatewayBaseUrls: string[] };
+
 /** The profile and storage gateways to play from, or the error when the account cannot be reached (the phone is offline). */
-const reachAccount = async (token: string): Promise<{ profileId: string; gatewayBaseUrls: string[] } | { error: string }> => {
+const reachAccount = async (token: string): Promise<ReachedAccount | { error: string }> => {
   try {
     return { profileId: await sessionProfileId(token), gatewayBaseUrls: await resolveGatewayCandidates(token, null) };
   } catch (error) {
@@ -139,9 +141,12 @@ const reachAccount = async (token: string): Promise<{ profileId: string; gateway
   }
 };
 
-/** Starts the proxy; "offline" when the account cannot be reached, so only kept songs can play. */
-const ensureProxy = async (token: string, libraryKey: string): Promise<"online" | "offline"> => {
-  const online = await reachAccount(token);
+/**
+ * Starts the proxy; "offline" when the account cannot be reached, so only kept songs can play. `reached`: the account
+ * as the caller just reached it, so it is not checked a second time (the network may go in between).
+ */
+const ensureProxy = async (token: string, libraryKey: string, reached?: ReachedAccount): Promise<"online" | "offline"> => {
+  const online = reached ?? (await reachAccount(token));
   if ("error" in online) {
     console.log("parrot.playback.offline", JSON.stringify({ message: online.error }));
     await withStep("proxy_start", MediaProxy.start({ libraryKeyBase64: libraryKey, config: { clientKind: "offline" } }));
@@ -225,7 +230,9 @@ const recoverFailedSong = (state: AudioPlaybackState) => {
         retriedTracks.delete(trackId);
         return console.log("parrot.playback.wait_network", JSON.stringify({ trackId, key: state.key, error: state.error, positionMs, message: online.error }));
       }
-      const { items, start } = await queueItems({ ...play, tracks, startIndex: index, playsNow: true, gains: queueGains(queueShuffled) });
+      // Built on that one check: a second one failing (the network went just now) would restart the proxy for kept
+      // songs only, the very thing waiting at the failed song avoids.
+      const { items, start } = await queueItems({ ...play, tracks, startIndex: index, playsNow: true, gains: queueGains(queueShuffled), reached: online });
       // The queue was replaced (a new play, sign out) while the proxy was checked: that one stands.
       if (lastPlay !== play || queuedTracks !== tracks) {
         for (const item of items) if (item.key) openCopies.delete(item.key);
@@ -268,11 +275,12 @@ const queueItems = async (input: {
   startIndex: number;
   playsNow: boolean;
   gains: Record<string, number>;
+  reached?: ReachedAccount;
 }) => {
   const { gains } = input;
   const startCover = input.tracks[input.startIndex]?.cover?.coverObjectKey ?? null;
   const startArtwork = coverUri(startCover);
-  const mode = await ensureProxy(input.token, input.libraryKey);
+  const mode = await ensureProxy(input.token, input.libraryKey, input.reached);
   const items: AudioQueueItem[] = [];
   const itemAt: number[] = input.tracks.map(() => -1);
   let start = 0;

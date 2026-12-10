@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, StyleSheet, View } from "react-native";
-import { getCurrentLanguage } from "@space/mobile-shell/i18n";
+import { useTranslation } from "@space/mobile-shell/i18n";
 import type { MediaDetails } from "@space/shared/libraryTypes";
 import { SubtitleFetchPanel } from "../../components/SubtitleFetchPanel";
 import { useLibraryActions } from "../../store/library";
@@ -21,6 +21,8 @@ export const PLAYER_SUBTITLE_ADDED_MS = 1500;
 export const PlayerSubtitleFetch = memo(
   ({ mediaId, episodeId, onClose }: { mediaId: string; episodeId: string | null; onClose: (added: FetchedSubtitleTrack | null) => void }) => {
     const online = useNetworkOnline();
+    const { i18n } = useTranslation();
+    const language = i18n.language;
     const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, setTrackPrefs } = useLibraryActions();
     const [media, setMedia] = useState<MediaDetails | null>(null);
     /** Set once the track is in the library (the save can no longer be abandoned); switched on when the panel closes. */
@@ -58,7 +60,7 @@ export const PlayerSubtitleFetch = memo(
           ? subtitleFetchPhoneInput({
               media,
               episodeId,
-              uiLanguage: getCurrentLanguage(),
+              uiLanguage: language,
               client: metadataClient,
               actions: { uploadSubtitleContent, addSubtitleTrack, setTrackPrefs },
               onTrackAdded: (track) => {
@@ -66,7 +68,7 @@ export const PlayerSubtitleFetch = memo(
               },
             })
           : null,
-      [addSubtitleTrack, episodeId, media, setTrackPrefs, uploadSubtitleContent],
+      [addSubtitleTrack, episodeId, language, media, setTrackPrefs, uploadSubtitleContent],
     );
 
     return (

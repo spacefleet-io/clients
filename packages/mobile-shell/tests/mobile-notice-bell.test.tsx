@@ -13,7 +13,9 @@
  *   sheet from the right, which marks everything seen (the tab shrinks back to the line) and closes on the scrim. A
  *   repeat of the same notice replaces its entry and counts once, each entry's button leads where the notice led, the
  *   cross removes one and "Clear all" empties it. Entries keep their text keys, so the list reads in the app's language
- *   of the moment, and the history survives a restart (AsyncStorage, one per user).
+ *   of the moment, and the history survives a restart (AsyncStorage, one per user). Chris 2026-12-10 (notice tab edge
+ *   gesture): on Android a swipe from the edge went back instead of opening the tab, so the tab's slice of the edge is
+ *   kept from the system back gesture while the tab shows.
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -25,7 +27,7 @@ import { useAccountNoticeHistory, type NoticeHistoryStorage } from "../src/notic
 import { MobileNoticeBell } from "../src/components/mobile-notice-bell";
 import { NOTICE_NUDGE_CYCLES, isLeftDrag, shouldNudge, shouldOpenFromDrag } from "../src/components/mobile-notice-tab-motion";
 
-const i18nState = vi.hoisted(() => ({ language: "en", accent: "#ffb357", loops: [] as { iterations?: number }[] }));
+const i18nState = vi.hoisted(() => ({ language: "en", accent: "#ffb357", loops: [] as { iterations?: number }[], edge: [] as string[] }));
 
 vi.mock("react-native", async () => {
   // Hoisted mock factory: React is imported inside it because the factory runs before the file's imports.
@@ -59,6 +61,14 @@ vi.mock("react-native", async () => {
       loop: (cycle: { start: () => void }, config: { iterations?: number }) => {
         i18nState.loops.push(config);
         return runs(() => cycle.start());
+      },
+    },
+    // The tab's view answers to tag 42 (its node mock carries its testID); the native edge-gesture calls are recorded.
+    findNodeHandle: (node: { testID?: string } | null) => (node?.testID === "notice-tab" ? 42 : null),
+    NativeModules: {
+      EdgeGestureExclusion: {
+        reserve: (tag: number) => i18nState.edge.push(`reserve ${tag}`),
+        release: (tag: number) => i18nState.edge.push(`release ${tag}`),
       },
     },
     Modal: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => (visible ? createElement("Modal", null, children) : null),
@@ -145,7 +155,9 @@ let opened: string[];
 
 const mount = () => {
   act(() => {
-    renderer = create(<MobileNoticeBell history={history} onOpenTarget={(target) => opened.push(target)} />);
+    renderer = create(<MobileNoticeBell history={history} onOpenTarget={(target) => opened.push(target)} />, {
+      createNodeMock: (element) => ({ testID: (element.props as { testID?: string }).testID }),
+    });
   });
   return renderer!;
 };
@@ -154,6 +166,7 @@ beforeEach(async () => {
   i18nState.language = "en";
   i18nState.accent = "#ffb357";
   i18nState.loops = [];
+  i18nState.edge = [];
   opened = [];
   history = createNoticeHistory({ storage: asyncStorageHistory(memoryStorage().storage, "test") });
   await history.ready;
@@ -250,12 +263,16 @@ describe("MobileNoticeBell", () => {
     expect(NOTICE_NUDGE_CYCLES).toBe(3);
   });
 
-  it("hides the tab while the sheet is open, marks all seen, and the scrim closes it back to a still line", () => {
+  it("hides the tab (and frees its edge slice) while the sheet is open, marks all seen, and the scrim closes it back to a still line", () => {
     const tree = mount();
+    // Android: the tab's slice of the right edge is kept from the back gesture while it shows, and freed with it.
+    expect(i18nState.edge).toEqual(["reserve 42"]);
     act(() => {
       history.record(deviceNotice("a", "Living room"));
     });
     press(tree, "nav-notifications");
+    log("edge gesture after open", JSON.stringify(i18nState.edge));
+    expect(i18nState.edge).toEqual(["reserve 42", "release 42"]);
     log("open: tab", byId(tree, "notice-tab").length, "sheet", byId(tree, "notice-history").length, "unread", history.unreadCount());
     expect(byId(tree, "notice-tab")).toHaveLength(0);
     expect(byId(tree, "notice-history")).toHaveLength(1);
@@ -272,6 +289,7 @@ describe("MobileNoticeBell", () => {
     expect(byId(tree, "notice-history")).toHaveLength(0);
     expect(byId(tree, "notice-tab-line")).toHaveLength(1);
     expect(i18nState.loops).toHaveLength(loopsBefore);
+    expect(i18nState.edge).toEqual(["reserve 42", "release 42", "reserve 42"]);
   });
 
   it("opens on a drag left past 20pt, not on a shorter one, and leaves vertical scrolls to the page", () => {
