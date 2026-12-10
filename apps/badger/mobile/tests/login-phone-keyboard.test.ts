@@ -67,8 +67,7 @@ vi.mock("@space/mobile-shell/i18n", () => ({
 // listSignInProviders: the provider rows (#2437) ask for the enabled providers on mount; none here.
 // listProfiles, createProfile, updateProfile, deleteProfile: the screen's import chain reaches the profile store (#3594),
 // which binds them at load; never called here.
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", () => ({
   ApiError: class extends Error {},
   requestPasswordReset: vi.fn(),
   confirmPasswordReset: vi.fn(),
@@ -78,8 +77,7 @@ vi.mock("@space/shared/api", async (importOriginal) => ({
   updateProfile: vi.fn(),
   deleteProfile: vi.fn(),
 }));
-vi.mock("@space/shared/signInError", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/signInError")>()),
+vi.mock("@space/shared/signInError", () => ({
   classifySignInError: vi.fn(),
   signInErrorDetails: vi.fn(),
   signInErrorMessageKey: vi.fn(),

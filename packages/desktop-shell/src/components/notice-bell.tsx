@@ -19,9 +19,6 @@ export type NoticeBellProps = {
   testIdSuffix?: string;
   /** A z-index class for the tray above the page's own fixed header (the website's top bar). */
   trayLayerClassName?: string;
-  /** Opened from elsewhere too (the narrow window's menu, UX-TOP-04): the app holds the open state. */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
 };
 
 /**
@@ -29,10 +26,8 @@ export type NoticeBellProps = {
  * "9+" above 9, none when all are seen (UX-NOTICE-12); it opens the history in the right-side tray, which marks every
  * entry seen, and so does an entry arriving while it is open.
  */
-export function NoticeBell({ history, t, onOpenTarget, testIdSuffix = "", trayLayerClassName, open: openProp, onOpenChange }: NoticeBellProps) {
-  const [ownOpen, setOwnOpen] = useState(false);
-  const open = openProp ?? ownOpen;
-  const setOpen = onOpenChange ?? setOwnOpen;
+export function NoticeBell({ history, t, onOpenTarget, testIdSuffix = "", trayLayerClassName }: NoticeBellProps) {
+  const [open, setOpen] = useState(false);
   const entries = useNoticeHistory(history);
   useEffect(() => {
     if (open) history?.markAllRead();

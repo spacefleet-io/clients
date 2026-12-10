@@ -5,8 +5,7 @@
  * arrives. A tap or a drag left opens the history, sliding in from the right over a dark scrim; tapping the scrim closes
  * it. Opening it marks every entry seen, and so does an entry arriving while it is open. Entries are drawn from their
  * text keys in the language of the moment (UX-NOTICE-13); an entry's button follows its target, the cross removes it.
- * The colours are the app's own theme, so Badger and Parrot each keep their accent. On Android the tab's box is kept
- * out of the system's edge "back" gesture while the tab is shown, so a drag that starts on it opens the history.
+ * The colours are the app's own theme, so Badger and Parrot each keep their accent.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -14,7 +13,6 @@ import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "reac
 import { Bell, X } from "lucide-react-native";
 import { badgeLabel, type HistoryEntry, type NoticeHistory } from "@space/notify-core/history";
 import { partText, titleText, type Translate } from "@space/notify-core/texts";
-import { useEdgeGestureExclusion } from "../edge-gesture";
 import { useTranslation } from "../i18n";
 import { noticeEntryTime, useNoticeHistory } from "../notice-history";
 import { useMobileShellTheme } from "../theme";
@@ -125,8 +123,6 @@ const MobileNoticeTab = ({ unread, label, onOpen }: MobileNoticeTabProps) => {
       }),
     [],
   );
-  const hit = useRef(null);
-  useEdgeGestureExclusion(hit, "notice-tab");
   const pillStyle = {
     width: morph.interpolate({ inputRange: [0, 1], outputRange: [NOTICE_LINE.width, NOTICE_TAB.width] }),
     height: morph.interpolate({ inputRange: [0, 1], outputRange: [NOTICE_LINE.height, NOTICE_TAB.height] }),
@@ -137,9 +133,6 @@ const MobileNoticeTab = ({ unread, label, onOpen }: MobileNoticeTabProps) => {
   };
   return (
     <Animated.View
-      ref={hit}
-      // Kept as a real native view: Fabric would otherwise flatten it and the edge exclusion would have no view.
-      collapsable={false}
       {...pan.panHandlers}
       style={[styles.tabHit, { top: insets.top + NOTICE_TAB_TOP, transform: [{ translateX: nudge }] }]}
       testID="notice-tab"

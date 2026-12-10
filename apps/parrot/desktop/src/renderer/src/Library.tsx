@@ -1,16 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Download, FlaskConical, House, LibraryBig, ListMusic, Loader2, Play, Plus, Search, Settings, Shuffle, Trash2 } from "lucide-react";
-import {
-  DesktopAppTopNav,
-  DesktopFeedbackDialog,
-  DesktopTopNavLabel,
-  DesktopTopNavMenu,
-  DesktopTopNavMenuButton,
-  type DesktopTopNavMenuEntry,
-  desktopTopNavIconActionClassName,
-  desktopTopNavItemClassName,
-  NoticeBell,
-} from "@space/desktop-shell/components";
+import { Download, House, LibraryBig, ListMusic, Loader2, Play, Search, Settings, Shuffle, Trash2 } from "lucide-react";
+import { DesktopAppTopNav, DesktopFeedbackDialog, desktopTopNavIconActionClassName, desktopTopNavItemClassName, NoticeBell } from "@space/desktop-shell/components";
 import { createDesktopNoticeHistory } from "@space/desktop-shell/services/notifications";
 import { createNotify } from "@space/desktop-shell/services/notify";
 import type { JobOutcome, NoticeAction, NoticePart } from "@space/notify-core/kinds";
@@ -155,7 +145,7 @@ import type { ParrotImportScan, ParrotImportStatus, ParrotLibrary, ParrotState }
 import { applyParrotLibraryPatch } from "../../shared/libraryPatch";
 import { SettingsPage, type ParrotSettingsSection } from "./AccountSettings";
 import { ParrotProfileSetupOverlays, profilesLog, useParrotDesktopProfileStore } from "./profiles";
-import { ParrotProfileMenu, parrotProfilesT, useParrotCurrentProfile } from "@space/ui/profiles";
+import { ParrotProfileMenu, useParrotCurrentProfile } from "@space/ui/profiles";
 import { FounderBanner } from "@space/ui/founder";
 import { useParrotFounderStatus } from "./founder";
 import AddMusic from "./AddMusic";
@@ -320,10 +310,6 @@ export default function Library({ t, state, onState }: Props) {
   // UX-NOTICE-06: a click on the system notification of a job that ended while the window was hidden opens Jobs.
   useEffect(() => window.parrot.hiddenJobNotices?.onOpenJobs(() => setJobsOpen(true)), []);
   const [searchOpen, setSearchOpen] = useState(false);
-  // UX-TOP-04: the burger's sheet, and the bell's tray it can open too, once only the burger fits the bar.
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [noticesOpen, setNoticesOpen] = useState(false);
-  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   // UX-SEARCH-03: Ctrl/Cmd+F opens the one search too, as Ctrl/Cmd+K does.
   useSearchPaletteShortcut(() => setSearchOpen(true), true, { find: true });
   // UX-NOTICE-04: the history behind the bell, one per user (the key an older version saved it under).
@@ -1810,12 +1796,11 @@ export default function Library({ t, state, onState }: Props) {
     return libraryPage();
   };
 
-  const tabActive = (kind: "home" | "library" | "playlists") =>
-    !(kind !== "home" && libraryClosed) &&
-    (route.kind === kind || (kind === "library" && (route.kind === "album" || route.kind === "artist" || route.kind === "genre")) || (kind === "playlists" && route.kind === "playlist"));
   const tab = (kind: "home" | "library" | "playlists", label: string, Icon: typeof House, testId: string) => {
     const disabled = kind !== "home" && libraryClosed;
-    const active = tabActive(kind);
+    const active =
+      !disabled &&
+      (route.kind === kind || (kind === "library" && (route.kind === "album" || route.kind === "artist" || route.kind === "genre")) || (kind === "playlists" && route.kind === "playlist"));
     return (
       <button
         type="button"
@@ -1828,8 +1813,8 @@ export default function Library({ t, state, onState }: Props) {
         data-testid={testId}
       >
         <Icon className="size-4" aria-hidden />
-        {/* Once the labels no longer fit, a tab shows only its icon (UX-TOP-04, PAR-LOOK-04). */}
-        <DesktopTopNavLabel>{label}</DesktopTopNavLabel>
+        {/* Below 1024px a tab shows only its icon, so the bar fits the 800px window (PAR-LOOK-04). */}
+        <span className="hidden lg:inline">{label}</span>
       </button>
     );
   };
@@ -1847,33 +1832,6 @@ export default function Library({ t, state, onState }: Props) {
       <Icon className="size-4" aria-hidden />
     </Button>
   );
-  const profileMenu = profileStore
-    ? {
-        store: profileStore,
-        log: profilesLog,
-        signOutLabel: t("library.signOut"),
-        onSignOut: () => void requestSignOut(),
-        onAddProfile: () => openProfiles(true),
-        onManageProfiles: () => openProfiles(false),
-      }
-    : null;
-  const menuTab = (kind: "home" | "library" | "playlists", label: string, Icon: typeof House): DesktopTopNavMenuEntry => ({
-    id: kind,
-    label,
-    icon: <Icon className="size-4" aria-hidden />,
-    disabled: kind !== "home" && libraryClosed,
-    active: tabActive(kind),
-    onSelect: () => go({ kind }),
-    testId: `top-nav-menu-${kind}`,
-  });
-  const menuAction = (id: string, label: string, Icon: typeof House, onSelect: () => void): DesktopTopNavMenuEntry => ({
-    id,
-    label,
-    icon: <Icon className="size-4" aria-hidden />,
-    active: id === "settings" && route.kind === "settings",
-    onSelect,
-    testId: `top-nav-menu-${id}`,
-  });
 
   return (
     <div className="flex h-screen flex-col">
@@ -1925,34 +1883,21 @@ export default function Library({ t, state, onState }: Props) {
           </>
         }
         notificationAction={
-          <NoticeBell history={noticeHistory} t={noticeT} onOpenTarget={openNoticeTarget} open={noticesOpen} onOpenChange={setNoticesOpen} />
+          <NoticeBell history={noticeHistory} t={noticeT} onOpenTarget={openNoticeTarget} />
         }
         accountAction={iconAction(t("nav.settings"), Settings, () => go({ kind: "settings" }), "nav-settings", { active: route.kind === "settings" })}
-        signOutAction={profileMenu ? <ParrotProfileMenu {...profileMenu} language={language} /> : null}
-        // UX-TOP-04: once not even the icons fit, the burger alone opens a sheet with everything the bar held.
-        compactActions={
-          <>
-            <DesktopTopNavMenuButton ref={menuTriggerRef} label={t("nav.openMenu")} open={menuOpen} onOpen={() => setMenuOpen(true)} />
-            <DesktopTopNavMenu
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              triggerRef={menuTriggerRef}
-              logoSrc="./icon.png"
-              title="Parrot"
-              navLabel={t("nav.appNav")}
-              description={t("nav.openMenu")}
-              nav={[menuTab("home", t("nav.home"), House), menuTab("library", t("library.title"), LibraryBig), menuTab("playlists", t("nav.playlists"), ListMusic)]}
-              actions={[
-                menuAction("search", searchPaletteStrings("parrot", language).title, Search, () => setSearchOpen(true)),
-                menuAction("add", t("addMusic.label"), Plus, () => setAddOpen(true)),
-                menuAction("jobs", t("jobs.title"), FlaskConical, () => setJobsOpen(true)),
-                menuAction("notifications", t("nav.notifications"), Bell, () => setNoticesOpen(true)),
-                menuAction("settings", t("nav.settings"), Settings, () => go({ kind: "settings" })),
-              ]}
-              profileMenu={profileMenu ? { ...profileMenu, t: parrotProfilesT(language) } : undefined}
-              profilesLabel={(name) => parrotProfilesT(language)("profiles.menuA11y", { name })}
+        signOutAction={
+          profileStore ? (
+            <ParrotProfileMenu
+              store={profileStore}
+              log={profilesLog}
+              language={language}
+              signOutLabel={t("library.signOut")}
+              onSignOut={() => void requestSignOut()}
+              onAddProfile={() => openProfiles(true)}
+              onManageProfiles={() => openProfiles(false)}
             />
-          </>
+          ) : null
         }
       />
       {/* PAR-LOOK-07: on now-playing the page fills main's height (a flex column), so only the tab content scrolls. */}

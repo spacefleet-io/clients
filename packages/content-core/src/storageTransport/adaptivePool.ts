@@ -4,10 +4,9 @@
  * Manages concurrent upload tasks with:
  * 1. Adaptive concurrency (ramping up/down based on success).
  * 2. Exponential backoff with jitter.
- * 3. Circuit breaker for 5xx/timeouts and transient gateway outages.
+ * 3. Circuit breaker for 5xx/timeouts.
  */
 import { AsyncResource } from "node:async_hooks";
-import { isTransientStorageTransportError } from "@space/shared/storageTunnel";
 import { scopeLogger } from "../logger";
 import type { UploadPlaybackGate } from "./uploadPlaybackGate";
 
@@ -183,11 +182,6 @@ export class AdaptivePool {
     }
     if (normalized.includes("upload_quota_exceeded") || normalized.includes("quota_exceeded")) {
       return { retryable: false, shouldCountForCircuit: false };
-    }
-    // A gateway outage the storage tunnel itself treats as transient (STOR-GATEWAY-04): a restarted or rolled copy
-    // answers 404 `invalid_session` for the session it no longer knows; a fresh attempt opens a new session.
-    if (isTransientStorageTransportError(err)) {
-      return { retryable: true, shouldCountForCircuit: true };
     }
     if (Number.isFinite(status)) {
       if (status >= 500) return { retryable: true, shouldCountForCircuit: true };

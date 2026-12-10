@@ -15,7 +15,7 @@
  * - A failure stays until a sync works: the saved library is still usable, the sign says it may be behind.
  */
 
-export type LibrarySyncSource = "start" | "foreground" | "stream" | "pull" | "reach";
+export type LibrarySyncSource = "start" | "foreground" | "stream" | "pull";
 
 /** What `LibraryDb.runSyncFromRemoteIfNewer` reports while it works. */
 export type LibrarySyncProgressEvent =
