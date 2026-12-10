@@ -150,7 +150,7 @@ vi.mock("@space/mobile-mpv-playback", () => ({
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
 vi.mock("@space/mobile-shell/i18n", () => {
   const t = (key: string) => key;
-  return { useTranslation: () => ({ t, i18n: { language: "en" } }), getCurrentLanguage: () => "en" };
+  return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
 });
 // The notices render once the UI language is loaded.
 vi.mock("../../lib/uiLanguage", () => ({ ensureI18n: async () => undefined }));

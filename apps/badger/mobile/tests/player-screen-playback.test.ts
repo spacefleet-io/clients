@@ -149,7 +149,7 @@ vi.mock("@space/mobile-mpv-playback", () => ({
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
 vi.mock("@space/mobile-shell/i18n", () => {
   const t = (key: string) => key;
-  return { useTranslation: () => ({ t, i18n: { language: metadata.language } }), getCurrentLanguage: () => metadata.language };
+  return { useTranslation: () => ({ t, i18n: { language: metadata.language } }) };
 });
 vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
 vi.mock("../src/lib/useMediaImage", () => ({

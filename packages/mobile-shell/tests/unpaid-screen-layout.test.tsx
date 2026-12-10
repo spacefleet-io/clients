@@ -25,8 +25,10 @@ vi.mock("react-native-safe-area-context", async () => {
   return { SafeAreaInsetsContext, useSafeAreaInsets: () => ReactActual.useContext(SafeAreaInsetsContext) };
 });
 vi.mock("../src/i18n", () => ({
-  getCurrentLanguage: () => "en",
-  useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => `${key}${options?.date ? `:${String(options.date)}` : ""}` }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) => `${key}${options?.date ? `:${String(options.date)}` : ""}`,
+    i18n: { language: "en" },
+  }),
 }));
 vi.mock("../src/theme", () => {
   const colors = new Proxy({}, { get: () => "#888" });
