@@ -26,6 +26,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type * as SharedApi from "@space/shared/api";
+import type * as NetworkListener from "../src/lib/networkListener";
 import { ARTWORK_COPY_PAUSE_MS, type ArtworkCopy, type ArtworkSlot } from "@space/library-db-definition/artworkCopy";
 import { createVaultArtworkCache, type ArtworkCacheFileInfo } from "../src/lib/vaultArtworkCache";
 import { ARTWORK_COPY_FAILED_RETRY_MS, ARTWORK_COPY_TICKET_FLOOR, startArtworkCopy } from "../src/lib/artworkCopy";
@@ -47,7 +48,7 @@ const edge = vi.hoisted(() => ({
   metadataCalls: [] as string[],
   /** Downloads still to fail with a network error (a flaky connection). */
   failures: 0,
-  /** Who listens for the server becoming reachable again (`onReachable`). */
+  /** Who listens for the phone coming back online (`onNetworkRecover`). */
   recover: new Set<() => void>(),
 }));
 
@@ -92,11 +93,16 @@ vi.mock("../src/lib/crypto", () => ({
   decryptBase64ToBytes: async (_key: string, text: string) => new Uint8Array(Buffer.from(text.replace(/^enc:/u, ""), "base64")),
 }));
 vi.mock("../src/lib/onboarding", () => ({ getStoredLibraryKey: async () => "library-key" }));
-// Like the shared reachability state (OFFL-NET-01): `onReachable` fires on every return of the server until unsubscribed.
-vi.mock("@space/mobile-media-proxy/reachability", () => ({
-  onReachable: (callback: () => void) => {
-    edge.recover.add(callback);
-    return () => void edge.recover.delete(callback);
+// Like the real one: fires once, then stops listening.
+vi.mock("../src/lib/networkListener", async (importOriginal) => ({
+  ...(await importOriginal<typeof NetworkListener>()),
+  onNetworkRecover: (callback: () => void) => {
+    const once = () => {
+      edge.recover.delete(once);
+      callback();
+    };
+    edge.recover.add(once);
+    return () => void edge.recover.delete(once);
   },
 }));
 vi.mock("../src/store/auth", () => ({ useAuth: () => ({ token: "session-token", loading: false }) }));

@@ -27,14 +27,13 @@ export default function AppUpdateRequiredGate({ refusal }: { refusal: AppUpdateR
   const { config, updateSetting } = useClientSettings();
 
   // One check per refusal: the refusal never clears, and `check` stays the same for the window's life. The mandatory
-  // flag is latched too, so either signal logs once. Info, not warn: a build below the floor is working as designed,
-  // not a fault, so it opens no Bugsink issue (REL-LOG-06, 2026-12-10); the API's 426 lines count such builds.
+  // flag is latched too, so either signal logs once.
   useEffect(() => {
     if (!refusal) {
-      gateLog.info({}, "mandatory update reported by release-status");
+      gateLog.warn({}, "mandatory update reported by release-status");
       return;
     }
-    gateLog.info({ refusal }, "app update required by the API");
+    gateLog.warn({ refusal }, "app update required by the API");
     void check();
   }, [refusal, check]);
 

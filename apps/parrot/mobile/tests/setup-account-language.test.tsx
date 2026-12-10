@@ -55,11 +55,10 @@ vi.mock("@space/mobile-shell/account-language-prompt", () => ({
     return phone.pick;
   },
 }));
-vi.mock("@space/shared/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@space/shared/api")>()),
+vi.mock("@space/shared/api", () => ({
   logout: async () => undefined,
   // The kept-key check (UX-KEY-01) gets no answer here: no verdict, so the key stays.
-  getLibraryMetaForLaunch: async () => {
+  getLibraryMeta: async () => {
     throw new Error("offline");
   },
   getMe: async () => ({ user: { id: "u1", email: "a@b.c", uiLanguage: phone.account ?? undefined, preferences: {} } }),
@@ -86,14 +85,7 @@ vi.mock("../src/lib/stores", () => ({
   keptKeyOwnerStore: { read: async () => null, write: async () => undefined, forget: async () => undefined },
   setupStore: { read: async () => phone.setup, write: async (next: unknown) => void (phone.setup = next) },
 }));
-vi.mock("@space/mobile-media-proxy/reachability", () => ({
-  onReachable: () => () => undefined,
-  reportRequestOk: () => undefined,
-  reportRequestFailed: () => undefined,
-  useReach: () => "online",
-}));
 vi.mock("../src/lib/library", () => ({
-  catchUpLibrary: async () => null,
   autoFetchLyrics: async () => ({}),
   autoFetchArtistPictures: async () => ({}),
   autoFetchAlbumCovers: async () => ({}),

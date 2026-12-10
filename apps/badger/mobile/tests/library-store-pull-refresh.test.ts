@@ -87,22 +87,15 @@ vi.mock("react-native", async () => ({
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
 }));
 /** The library's live stream, so a test can deliver a server message as the API does when it answers again. */
-const sse = vi.hoisted(() => ({
-  last: null as { emit: (type: string, event: unknown) => void } | null,
-}));
+const sse = vi.hoisted(() => ({ last: null as { onmessage: ((event: { data?: string }) => void) | null } | null }));
 vi.mock("react-native-sse", () => ({
-  // react-native-sse hands every event to addEventListener handlers only (never `onmessage`), so the fake does too.
   default: class {
-    listeners = new Map<string, Array<(event: unknown) => void>>();
+    onmessage: unknown = null;
+    onerror: unknown = null;
     constructor() {
       sse.last = this as never;
     }
-    emit(type: string, event: unknown) {
-      for (const listener of this.listeners.get(type) ?? []) listener(event);
-    }
-    addEventListener(type: string, listener: (event: unknown) => void) {
-      this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-    }
+    addEventListener() {}
     removeEventListener() {}
     close() {}
   },
@@ -129,15 +122,7 @@ vi.mock("../src/lib/crypto", () => ({
     return new Uint8Array();
   },
 }));
-// The shared reachability state held online and quiet: these tests drive the load and sync paths, not reconnection.
-vi.mock("@space/mobile-media-proxy/reachability", () => ({
-  getReach: () => "online",
-  subscribeReach: () => () => undefined,
-  useReach: () => "online",
-  reportRequestOk: () => undefined,
-  reportRequestFailed: () => undefined,
-  onReachable: () => () => undefined,
-}));
+vi.mock("../src/lib/networkListener", () => ({ onNetworkRecover: () => () => undefined }));
 // The artwork copy (META-ART-01) talks to the metadata service and the storage tunnel: a no-op stand-in here.
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
 vi.mock("../src/lib/libraryTitleSets", () => ({
@@ -347,7 +332,7 @@ describe("pull to refresh keeps the user on the current page", () => {
 
     fakeDbState.remoteRows = [{ id: "m4", title: "Added while offline" }];
     await act(async () => {
-      sse.last?.emit("message", { data: JSON.stringify({ exists: true, version: 6, snapshotVersion: 1, keyProbe: "probe" }) });
+      sse.last?.onmessage?.({ data: JSON.stringify({ exists: true, version: 6, snapshotVersion: 1, keyProbe: "probe" }) });
     });
     await flush();
     log("after stream message", { status: loadStatusKind, media: observedMedia, opens: fakeDbState.opens });

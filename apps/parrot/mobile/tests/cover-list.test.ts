@@ -31,7 +31,6 @@ vi.mock("react-native-fs", () => ({
     mkdir: async () => undefined,
     writeFile: async () => undefined,
     unlink: async () => undefined,
-    moveFile: async () => undefined,
     exists: async () => false,
   },
 }));
@@ -61,17 +60,6 @@ vi.mock("react-native-sqlite-storage", () => ({
 // picked here, so both natives only need to exist. Platform picks where the library file lives (@space/mobile-shell/app-data).
 vi.mock("react-native", () => ({ Image: { getSize: async () => ({ width: 0, height: 0 }) }, Platform: { OS: "android" } }));
 vi.mock("@bam.tech/react-native-image-resizer", () => ({ default: { createResizedImage: async () => ({ path: "" }) } }));
-// The library copy's marker (PAR-OFFL-01) is written on every open.
-vi.mock("@react-native-async-storage/async-storage", () => {
-  const items = new Map<string, string>();
-  return {
-    default: {
-      getItem: async (key: string) => items.get(key) ?? null,
-      setItem: async (key: string, value: string) => void items.set(key, value),
-      removeItem: async (key: string) => void items.delete(key),
-    },
-  };
-});
 vi.mock("@space/shared/api", () => ({
   getLibraryDb: async () => ({}),
   // The app's API config (src/config.ts) sets these once at load.

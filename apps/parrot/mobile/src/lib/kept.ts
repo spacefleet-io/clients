@@ -38,7 +38,7 @@ import {
 import { translate } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { followReportJob } from "@space/mobile-shell/report-job";
-import { fileForDownload, readKeepLibrary } from "./library";
+import { fileForDownload, readKeepLibrary, setLibraryCopyKept } from "./library";
 import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { parrotOfflineTrackIds, type OfflineManageRow } from "@space/shared/offlineManage";
 
@@ -131,11 +131,13 @@ const createKeeping = () =>
     },
     library: () => library,
     onChange: publish,
+    onKeptAny: (any) => void setLibraryCopyKept(any),
     log,
   });
 
 const ready = (): Promise<ParrotKeeping> => {
   keeping ??= createKeeping().then(async (created) => {
+    await setLibraryCopyKept(created.status().entries.length > 0);
     instance = created;
     publish(created.status());
     return created;
