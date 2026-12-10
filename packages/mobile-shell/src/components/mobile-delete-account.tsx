@@ -12,7 +12,7 @@ import { ApiError, cancelScheduledDeletion, deleteAccount, getDeletionOptions, g
 import { bookedDeletionDate, type AccountDeletionMode } from "@space/shared/accountDeletion";
 import { TOO_MANY_ATTEMPTS_KEY, isRateLimited, signInErrorValues, type SignInErrorValues } from "@space/shared/signInError";
 import { DELETE_CONFIRM_WORD, accountDeletionError, accountDeletionModeInput } from "../accountDeletion";
-import { getCurrentLanguage, useTranslation } from "../i18n";
+import { useTranslation } from "../i18n";
 import { scopeLogger } from "../logger";
 import { reportShownError } from "@space/error-report/caught";
 import { useMobileShellTheme } from "../theme";
@@ -20,7 +20,7 @@ import { MobileAuthButton, MobileAuthInput } from "./mobile-auth-form";
 
 const log = scopeLogger("delete-account");
 
-const formatDate = (iso: string) => new Date(iso).toLocaleDateString(getCurrentLanguage());
+const formatDate = (iso: string, language: string) => new Date(iso).toLocaleDateString(language);
 
 type Props = {
   token: string;
@@ -36,7 +36,8 @@ type Props = {
 
 export const MobileDeleteAccount = ({ token, hasPassword: knownHasPassword, onUserChanged, onBooked, onDeleted }: Props) => {
   const theme = useMobileShellTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.language;
   const [hasPassword, setHasPassword] = useState(knownHasPassword ?? true);
   /** ACCT-DEL-03: end of the paid year a request would be booked for (null: deleting is immediate). */
   const [periodEndDeleteAt, setPeriodEndDeleteAt] = useState<string | null>(null);
@@ -145,12 +146,12 @@ export const MobileDeleteAccount = ({ token, hasPassword: knownHasPassword, onUs
   return (
     <View style={styles.stack} testID="delete-account">
       <Text style={[styles.warning, { color: theme.colors.danger }]} testID="delete-account-warning">
-        {bookedDate ? t("deleteAccount.warningBooked", { date: formatDate(bookedDate) }) : t("deleteAccount.warning")}
+        {bookedDate ? t("deleteAccount.warningBooked", { date: formatDate(bookedDate, language) }) : t("deleteAccount.warning")}
       </Text>
       <Text style={[styles.body, { color: theme.colors.textMuted }]}>{t("deleteAccount.keepFiles")}</Text>
       {scheduledFor ? (
         <View style={card} testID="delete-account-scheduled">
-          <Text style={[styles.strong, { color: theme.colors.text }]}>{t("deleteAccount.scheduled", { date: formatDate(scheduledFor) })}</Text>
+          <Text style={[styles.strong, { color: theme.colors.text }]}>{t("deleteAccount.scheduled", { date: formatDate(scheduledFor, language) })}</Text>
           {cancelFailed ? (
             <Text style={[styles.error, { color: theme.colors.danger }]} accessibilityLiveRegion="polite">
               {t("deleteAccount.cancelScheduledFailed")}
@@ -165,7 +166,7 @@ export const MobileDeleteAccount = ({ token, hasPassword: knownHasPassword, onUs
               <Text style={[styles.strong, { color: theme.colors.text }]}>{t("deleteAccount.modeTitle")}</Text>
               {(["end_of_period", "now"] as const).map((option) => {
                 const selected = option === mode;
-                const label = option === "end_of_period" ? t("deleteAccount.modeEndOfPeriod", { date: formatDate(periodEndDeleteAt) }) : t("deleteAccount.modeNow");
+                const label = option === "end_of_period" ? t("deleteAccount.modeEndOfPeriod", { date: formatDate(periodEndDeleteAt, language) }) : t("deleteAccount.modeNow");
                 return (
                   <Pressable
                     key={option}

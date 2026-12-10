@@ -2,7 +2,7 @@ import React, { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { theme } from "../../../theme/theme";
-import type { MediaTracksBlock } from "../../lib/detailsMedia";
+import { formatSizeMb, type MediaTracksBlock } from "../../lib/detailsMedia";
 import { TV_RADIUS } from "../../lib/tvLook";
 import { useTvStyles } from "@space/mobile-shell/tv/tvScale";
 
@@ -18,7 +18,7 @@ type Props = {
  * first, marked), the audio and the subtitles. The same block for a movie and for an episode; never "versions".
  */
 export const TvMediaTracksBlock = memo(({ block, compact = false, testID }: Props) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const styles = useTvStyles(baseStyles);
   if (!block || !block.original) {
     return (
@@ -27,7 +27,7 @@ export const TvMediaTracksBlock = memo(({ block, compact = false, testID }: Prop
       </View>
     );
   }
-  const head = [block.original.format, block.original.size].filter(Boolean).join(" · ");
+  const head = [block.original.format, formatSizeMb(block.original.sizeMb, i18n.language)].filter(Boolean).join(" · ");
   return (
     <View style={styles.block} testID={testID}>
       <View style={styles.head}>

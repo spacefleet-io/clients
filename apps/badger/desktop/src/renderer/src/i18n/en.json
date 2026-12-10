@@ -110,7 +110,10 @@
         "meaningFailedFilm": "This film has no seek-bar previews until it runs again.",
         "meaningRetryWait": "Badger tries this video again on its own at {{time}}."
       },
-      "clearFinished": "Clear finished"
+      "clearFinished": "Clear finished",
+      "dismissStaleJobs": "Dismiss stale jobs",
+      "dismissStaleJobsTooltip_one": "{{count}} job group is stuck with nothing left running. Click to clear it.",
+      "dismissStaleJobsTooltip_other": "{{count}} job groups are stuck with nothing left running. Click to clear them."
     },
     "account": "Account"
   },
@@ -2054,6 +2057,22 @@
     }
   },
   "ingestion": {
+    "brokenTimestamps": {
+      "title_one": "A video has damaged timestamps",
+      "title_other": "{{count}} videos have damaged timestamps",
+      "body_one": "Its frames carry the wrong timing, so it would stutter on every player. Badger can re-encode it to fix this, which takes a while on this computer, or leave it out of this import.",
+      "body_other": "Their frames carry the wrong timing, so they would stutter on every player. Badger can re-encode them to fix this, which takes a while on this computer, or leave them out of this import.",
+      "lessThanMinute": "less than a minute",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "about": "about {{time}}",
+      "timeUnknown": "time unknown",
+      "total": "Total: {{time}}",
+      "note": "Your other videos are imported as usual.",
+      "drop": "Don't import",
+      "reencode": "Re-encode to fix"
+    },
     "quota": {
       "titleDoesNotFit": "Not enough space for this import",
       "titleHighUsage": "This import almost fills your space",

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertTriangle } from "lucide-react-native";
 import type { AccountAccess } from "@space/shared/accountAccess";
-import { getCurrentLanguage, useTranslation } from "../i18n";
+import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import { getUnpaidAccessInfo, unpaidMessage } from "../unpaidAccess";
 import { TV_SAFE_MARGIN_Y } from "../tv/layout";
@@ -42,7 +42,7 @@ export const UnpaidAccessSign = ({
   scale?: number;
 }) => {
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const theme = useMobileShellTheme();
   const { unpaid, wipeAt } = getUnpaidAccessInfo(access);
   if (!unpaid) return null;
@@ -51,7 +51,7 @@ export const UnpaidAccessSign = ({
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={unpaidMessage(t, "unpaidBanner", wipeAt, getCurrentLanguage())}
+      accessibilityLabel={unpaidMessage(t, "unpaidBanner", wipeAt, i18n.language)}
       pointerEvents="none"
       testID="unpaid-access-sign"
       style={[styles.pill, { borderColor: theme.colors.warning }]}

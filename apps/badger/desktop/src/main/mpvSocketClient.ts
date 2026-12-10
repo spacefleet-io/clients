@@ -1067,7 +1067,17 @@ export class UnixSocketMpvClient implements MpvClient {
           ? message.playlist_entry_id
           : null;
       const log = reason === "error" ? logger.warn.bind(logger) : logger.info.bind(logger);
-      log({ launchId: this.launchId, reason, fileError, playlistEntryId }, "mpv end-file event");
+      // `code` / `errorCode` carry mpv's reason and error text (a fixed mpv word set, never a path or a title)
+      // into the error report, which keeps only code fields: without them BADGER-DESKTOP-16 said "mpv end-file
+      // event" and nothing of what failed (REL-LOG-06).
+      log({
+        launchId: this.launchId,
+        reason,
+        fileError,
+        playlistEntryId,
+        code: reason ?? "none",
+        errorCode: fileError ?? undefined,
+      }, "mpv end-file event");
       if (reason === "quit") this.quitRequested = true;
       this.emitter.emit("end-file", { reason, fileError, playlistEntryId });
       return;

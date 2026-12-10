@@ -36,7 +36,7 @@ vi.mock("../src/i18n", async () => {
     interpolation: { escapeValue: false },
   });
   const translate = (key: string, options?: Record<string, unknown>) => i18next.t(key, options);
-  return { getCurrentLanguage: () => "en", useTranslation: () => ({ t: translate }) };
+  return { useTranslation: () => ({ t: translate, i18n: { language: "en" } }) };
 });
 vi.mock("../src/theme", () => {
   const colors = new Proxy({}, { get: () => "#888" });

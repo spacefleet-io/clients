@@ -39,7 +39,13 @@ import {
   type LibrarySnapshotManifest,
 } from "./snapshotTransport";
 import { rewriteLibraryBytesForReseal } from "./resealSnapshot";
-import { isProgressClassOp, SNAPSHOT_TAIL_BYTES_THRESHOLD } from "@space/library-db-definition/opClass";
+import {
+  isProgressClassOp,
+  SNAPSHOT_TAIL_BYTES_THRESHOLD,
+  SNAPSHOT_TAIL_OPS_CAP,
+  snapshotTailOps,
+  snapshotTailOpsCapReached,
+} from "@space/library-db-definition/opClass";
 import {
   addProfilePlaylistItem,
   buildMediaProgressValue,
@@ -1333,6 +1339,10 @@ export class LibraryDb {
   private pendingOps: PendingOp[];
   /** Non-progress ops since the last snapshot (LIB-SYNC-07), persisted across restarts. */
   private opsSinceSnapshot = loadOpsSinceSnapshot();
+  /** A compaction full copy is being built or uploaded (by a flush or a sync); one at a time. */
+  private compactionInFlight = false;
+  /** When the last LIB-SYNC-28 cap copy failed to publish; the next try waits SNAPSHOT_MIN_INTERVAL_MS. */
+  private tailCapFailedAtMs: number | null = null;
   private syncEnabled: boolean;
   private stateHash: string | null;
   private lastOpId: string | null;
@@ -8964,25 +8974,98 @@ export class LibraryDb {
     // progress-only flush (which never counts, LIB-SYNC-07) costs no meta GET.
     const counted = this.opsSinceSnapshot;
     const byCount = counted.count >= OPS_SNAPSHOT_THRESHOLD;
-    if (!byCount && counted.bytes < counted.bytesThreshold) return;
+    const byBytes = counted.bytes >= counted.bytesThreshold;
+    // LIB-SYNC-28: the flush just told this device the server's version and its latest full copy, so the change list
+    // after that copy (progress included) is known without a meta GET.
+    const byTailCap = snapshotTailOpsCapReached({ version: this.remoteVersion, snapshotVersion: counted.snapshotVersion });
+    if (!byCount && !byBytes && !byTailCap) return;
     const meta = await getLibraryMeta(this.token).catch(() => null);
     if (!meta?.exists) return;
     this.adoptTargetOpStreamVersion(meta);
-    if (counted.snapshotVersion !== meta.snapshotVersion) return;
-    // LIB-SYNC-20: the full copy is this device's copy. Another device saved since this flush, so meta.version holds a
-    // change this copy lacks: publishing on top of it would leave that change out of every copy a new reader gets.
-    // The next flush after the sync that brings it in tries again.
-    if (meta.version !== this.remoteVersion) return;
-    const latestSnapshotMs = getLatestSnapshotMs(meta.snapshotHistory);
-    if (latestSnapshotMs && Date.now() - latestSnapshotMs < SNAPSHOT_MIN_INTERVAL_MS) {
+    if (snapshotTailOpsCapReached(meta)) {
+      // The cap path ignores the local count (another device's copy restarting it does not matter: the server's tail
+      // is what grows) and LIB-SYNC-12's size limit (a copy larger than its tail must still bound the change list).
+      await this.publishCompactionCopy(meta, undefined, "flush");
       return;
     }
-    await this.uploadSnapshot(meta, byCount ? undefined : counted.bytes).catch((error: unknown) => {
+    if (byTailCap) {
+      this.logTailCap("flush", "skip", "below_cap", meta);
+    }
+    if (!byCount && !byBytes) return;
+    if (counted.snapshotVersion !== meta.snapshotVersion) return;
+    await this.publishCompactionCopy(meta, byCount ? undefined : counted.bytes, null);
+  }
+
+  /**
+   * Publishes this device's compaction full copy on top of `meta`, unless LIB-SYNC-20 or the minimum interval holds it
+   * back. `tailCapTrigger` names the LIB-SYNC-28 path that asked (null: the LIB-SYNC-07/12 thresholds did), and every
+   * cap decision is logged as `library.snapshot.tail_cap`.
+   */
+  // tla: LibrarySync/CompactSkip
+  // tla: LibrarySync/CompactPut
+  // tla: LibrarySync/SyncCompact
+  // tla: LibrarySync/SyncCompactSkip
+  private async publishCompactionCopy(meta: LibraryMeta, maxBytes: number | undefined, tailCapTrigger: "flush" | "sync" | null) {
+    const skip = (reason: string) => {
+      if (tailCapTrigger) this.logTailCap(tailCapTrigger, "skip", reason, meta);
+    };
+    // The flush and the sync both compact; one copy at a time.
+    if (this.compactionInFlight) return skip("in_flight");
+    // LIB-SYNC-20: the full copy is this device's copy. Another device saved since this device's last sync, so
+    // meta.version holds a change this copy lacks: publishing on top of it would leave that change out of every copy a
+    // new reader gets. The sync that brings it in tries again.
+    if (meta.version !== this.remoteVersion) return skip(meta.version < this.remoteVersion ? "stale_meta" : "not_in_sync");
+    const latestSnapshotMs = getLatestSnapshotMs(meta.snapshotHistory);
+    if (latestSnapshotMs && Date.now() - latestSnapshotMs < SNAPSHOT_MIN_INTERVAL_MS) return skip("min_interval");
+    // A cap copy that failed is not rebuilt and uploaded on every sync event: it waits the same interval.
+    if (tailCapTrigger && this.tailCapFailedAtMs !== null && Date.now() - this.tailCapFailedAtMs < SNAPSHOT_MIN_INTERVAL_MS) {
+      return skip("retry_wait");
+    }
+    if (tailCapTrigger) this.logTailCap(tailCapTrigger, "publish", null, meta);
+    this.compactionInFlight = true;
+    const startedAt = performance.now();
+    try {
+      await this.uploadSnapshot(meta, maxBytes);
+    } catch (error: unknown) {
       logger.error(
-        { baseVersion: meta.version, error: error instanceof Error ? error.message : String(error) },
+        { baseVersion: meta.version, tailCapTrigger, error: error instanceof Error ? error.message : String(error) },
         "uploadSnapshot: compaction snapshot upload failed — will retry on a later flush"
       );
-    });
+    } finally {
+      this.compactionInFlight = false;
+    }
+    if (!tailCapTrigger) return;
+    const published = this.remoteVersion !== meta.version;
+    this.tailCapFailedAtMs = published ? null : Date.now();
+    logger.info(
+      {
+        trigger: tailCapTrigger,
+        published,
+        baseVersion: meta.version,
+        version: this.remoteVersion,
+        tailOps: snapshotTailOps(meta),
+        ms: Math.round(performance.now() - startedAt),
+      },
+      published
+        ? "library.snapshot.tail_cap: full copy published — the server's change list restarts from it"
+        : "library.snapshot.tail_cap: full copy not published — retried after the minimum interval"
+    );
+  }
+
+  private logTailCap(trigger: "flush" | "sync", decision: "publish" | "skip", reason: string | null, meta: LibraryMeta) {
+    logger.info(
+      {
+        trigger,
+        decision,
+        reason,
+        tailOps: snapshotTailOps(meta),
+        cap: SNAPSHOT_TAIL_OPS_CAP,
+        version: meta.version,
+        snapshotVersion: meta.snapshotVersion,
+        remoteVersion: this.remoteVersion,
+      },
+      `library.snapshot.tail_cap: ${decision}${reason ? ` (${reason})` : ""}`
+    );
   }
 
   /**
@@ -9651,6 +9734,9 @@ export class LibraryDb {
     }
     if (meta.version <= this.remoteVersion) {
       await this.publishConvertedCopy(meta);
+      // LIB-SYNC-28: an in-sync device compacts on the meta this sync read anyway (no extra GET, LIB-STORE-05), so a
+      // change list grown by other devices is bounded even when this one never writes.
+      if (snapshotTailOpsCapReached(meta)) await this.publishCompactionCopy(meta, undefined, "sync");
       return { kind: "none" };
     }
 

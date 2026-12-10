@@ -144,6 +144,8 @@ export type LabQueueFileInput = {
   groupId?: string;
   jobType?: "source" | "transcode" | "download" | "export";
   includeSource?: boolean;
+  /** INGS-SOURCE-04: the user chose "Re-encode to fix" for damaged video timestamps. */
+  reencodeSource?: boolean;
   includeFallback?: boolean;
   includeAudio?: boolean;
   includeSubtitles?: boolean;
