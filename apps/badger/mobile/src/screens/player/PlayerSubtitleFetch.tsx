@@ -23,7 +23,7 @@ export const PlayerSubtitleFetch = memo(
     const online = useNetworkOnline();
     const { i18n } = useTranslation();
     const language = i18n.language;
-    const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, setTrackPrefs, writeSetting } = useLibraryActions();
+    const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, setTrackPrefs } = useLibraryActions();
     const [media, setMedia] = useState<MediaDetails | null>(null);
     /** Set once the track is in the library (the save can no longer be abandoned); switched on when the panel closes. */
     const stored = useRef<FetchedSubtitleTrack | null>(null);
@@ -62,13 +62,13 @@ export const PlayerSubtitleFetch = memo(
               episodeId,
               uiLanguage: language,
               client: metadataClient,
-              actions: { uploadSubtitleContent, addSubtitleTrack, setTrackPrefs, writeSetting },
+              actions: { uploadSubtitleContent, addSubtitleTrack, setTrackPrefs },
               onTrackAdded: (track) => {
                 stored.current = track;
               },
             })
           : null,
-      [addSubtitleTrack, episodeId, language, media, setTrackPrefs, uploadSubtitleContent, writeSetting],
+      [addSubtitleTrack, episodeId, language, media, setTrackPrefs, uploadSubtitleContent],
     );
 
     return (

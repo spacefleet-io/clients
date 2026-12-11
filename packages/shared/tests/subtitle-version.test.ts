@@ -116,8 +116,6 @@ describe("replaceFetchedSubtitle", () => {
       },
       onDeleteFailed: (key: string) => void deleteFailures.push(key),
       rememberChoice: async (choice: unknown) => void calls.push(["remember", choice]),
-      writeTiming: async (key: string, value: string) => void calls.push(["timing", key, value]),
-      video: null,
     };
     return { calls, deleteFailures, deps };
   };
@@ -132,7 +130,6 @@ describe("replaceFetchedSubtitle", () => {
     expect(calls).toEqual([
       ["download", 12],
       ["upload", "1\n", "srt"],
-      ["timing", "obj/new", "unknown"],
       ["addTrack", { language: "es", label: "Spanish 2", objectKey: "obj/new", format: "srt", source: "fetched:12" }],
       ["removeTrack", "track-1"],
       ["inUse", "obj/old"],
