@@ -280,36 +280,6 @@ describe(`[${SUITE}] onReachable @req OFFL-NET-01`, () => {
     await tick(REACH_SETTLE_MS + 200);
     expect(second).toBe(1);
   });
-
-  it("fires when the server answers again after one of the app's requests failed, though it never went offline", async () => {
-    const h = make(WIFI);
-    await tick(100);
-    expect(h.reach.getReach()).toBe("online");
-    // The library's read timed out on a link that recovers before the probe's bound: online -> checking -> online.
-    h.setServer("ok", 2_000);
-    h.reach.reportRequestFailed(new TypeError("Network request failed"));
-    expect(h.reach.getReach()).toBe("checking");
-    await tick(2_000 + REACH_SETTLE_MS + 200);
-    expect(h.states.map((s) => s.reach)).not.toContain("offline");
-    expect(h.reach.getReach()).toBe("online");
-    expect(h.fires).toHaveLength(1);
-  });
-
-  it("fires when a request failed during the start probe and the server then answered", async () => {
-    const h = make(WIFI);
-    h.reach.reportRequestFailed(new TypeError("Network request failed"));
-    await tick(100 + REACH_SETTLE_MS + 200);
-    expect(h.reach.getReach()).toBe("online");
-    expect(h.fires).toHaveLength(1);
-  });
-
-  it("an answer-class failure (401) while online never fires", async () => {
-    const h = make(WIFI);
-    await tick(100);
-    h.reach.reportRequestFailed(Object.assign(new Error("unauthorized"), { status: 401 }));
-    await tick(30_000);
-    expect(h.fires).toHaveLength(0);
-  });
 });
 
 describe(`[${SUITE}] Chris's Pixel, 2026-12-10 @req OFFL-NET-01`, () => {
@@ -438,18 +408,12 @@ describe(`[${SUITE}] chaos: a train ride @req OFFL-NET-01`, () => {
         h.reach.subscribeReach((r) => {
           if (r === "offline") lastOfflineAt = h.elapsed();
         });
-        // The app's own requests: every 4 s while it believes it is online, reported as they end. A failure reported
-        // while not offline is a loss of its own (the next return is announced even if the probe never read offline).
-        let failedWhileUp = 0;
+        // The app's own requests: every 4 s while it believes it is online, reported as they end.
         const appRequests = setInterval(() => {
           if (h.reach.getReach() !== "online") return;
           const ok = reachable(world);
           const settleIn = ok ? 100 : world === "none" ? 0 : 8_000;
-          setTimeout(() => {
-            if (ok) return h.reach.reportRequestOk();
-            if (h.reach.getReach() !== "offline") failedWhileUp++;
-            h.reach.reportRequestFailed(new TypeError("Network request failed"));
-          }, settleIn);
+          setTimeout(() => (ok ? h.reach.reportRequestOk() : h.reach.reportRequestFailed(new TypeError("Network request failed"))), settleIn);
         }, 4_000);
 
         let transitions = 0;
@@ -478,12 +442,11 @@ describe(`[${SUITE}] chaos: a train ride @req OFFL-NET-01`, () => {
         const offlineEntries = h.states.filter((s) => s.reach === "offline").length;
         const minutes = h.elapsed() / 60_000;
         console.info(
-          `[${SUITE}:chaos:${seed}:${hints}] minutes=${minutes.toFixed(1)} transitions=${transitions} validationFlips=${flips} offlineEntries=${offlineEntries} failedWhileUp=${failedWhileUp} fires=${h.fires.length} probes=${h.probes.length} minSpacing=${Math.min(...spacing)}`
+          `[${SUITE}:chaos:${seed}:${hints}] minutes=${minutes.toFixed(1)} transitions=${transitions} validationFlips=${flips} offlineEntries=${offlineEntries} fires=${h.fires.length} probes=${h.probes.length} minSpacing=${Math.min(...spacing)}`
         );
-        // No reload storm: never closer than the minimum spacing, never more than one per loss (offline, or a request
-        // that failed on the network while not offline).
+        // No reload storm: never closer than the minimum spacing, never more than one per time it went offline.
         for (const gap of spacing) expect(gap).toBeGreaterThanOrEqual(REACH_MIN_SPACING_MS);
-        expect(h.fires.length).toBeLessThanOrEqual(offlineEntries + failedWhileUp);
+        expect(h.fires.length).toBeLessThanOrEqual(offlineEntries);
         // No probe storm: device changes (one per step, plus each validation flip) plus at most one every 2 s.
         expect(h.probes.length).toBeLessThanOrEqual(60 + flips + 1 + Math.ceil(h.elapsed() / 2_000));
       });

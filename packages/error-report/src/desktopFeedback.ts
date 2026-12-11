@@ -5,7 +5,7 @@
 import { clampLog, type ErrorLog } from "./errorLog";
 
 /** What the renderer asks main to send. */
-export type DesktopFeedbackInput = { message: string };
+export type DesktopFeedbackInput = { message: string; attachLog: boolean };
 
 /** The `POST /feedback` body (`FeedbackInput` of `@space/shared/api`), restated so this package needs no app code. */
 export type DesktopFeedbackBody = {
@@ -19,8 +19,8 @@ export type DesktopFeedbackBody = {
 };
 
 /**
- * The message, always with the scrubbed error log (REL-LOG-06, UX-SUP-02; null when nothing was logged), and always the
- * request ids of the app's last failed API calls (UX-SUP-07).
+ * The message, plus the scrubbed error log (REL-LOG-06) only when the user ticked "Attach the app's error log", and
+ * always the request ids of the app's last failed API calls (UX-SUP-07).
  */
 export const createDesktopFeedbackSender = (deps: {
   app: DesktopFeedbackBody["app"];
@@ -42,12 +42,12 @@ export const createDesktopFeedbackSender = (deps: {
     app: deps.app,
     appVersion: deps.appVersion,
     platform: deps.platform.slice(0, 32),
-    log: clampLog(deps.errorLog.read()) || null,
+    log: input.attachLog === true ? clampLog(deps.errorLog.read()) || null : null,
     requestIds: deps.requestIds(),
   };
   try {
     await deps.send(token, body);
-    deps.log(`[feedback] sent (log ${body.log ? `${body.log.length} chars` : "empty"}, ${body.requestIds.length} request ids)`);
+    deps.log(`[feedback] sent (log ${body.log ? `${body.log.length} chars` : "not attached"}, ${body.requestIds.length} request ids)`);
     return { ok: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

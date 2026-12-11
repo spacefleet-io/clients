@@ -86,12 +86,11 @@ const makeFakeDb = () => {
 
 // ── Stand-in for the shared reachability module (contract: packages/mobile-media-proxy/src/reachability.ts) ──────
 // Network-class failures move it offline, a request that worked moves it online, and, as the real module does,
-// `onReachable` fires on every return to online that followed an `offline` or a network-class request failure (never
-// for a first start without one). The real module also probes on its own while offline; tests play the probe by
-// calling `reach.set("online")`.
+// `onReachable` fires on every return to online that followed an `offline` (never for "checking" → "online"). The real
+// module also probes on its own while offline; tests play the probe by calling `reach.set("online")`.
 const reach = vi.hoisted(() => {
   let state: Reach = "online";
-  let lost = false;
+  let wasOffline = false;
   const subscribers = new Set<(next: Reach) => void>();
   const reachables = new Set<() => void>();
   const counts = { ok: 0, failed: 0, ignoredFailures: 0, reachableFired: 0 };
@@ -103,19 +102,16 @@ const reach = vi.hoisted(() => {
     if (previous === next) return;
     state = next;
     console.info(`[library-store-reach-recovery] reach ${previous} -> ${next}`);
-    if (next === "offline") lost = true;
+    if (next === "offline") wasOffline = true;
     subscribers.forEach((cb) => cb(next));
-    if (next === "online" && lost) {
-      lost = false;
+    if (next === "online" && wasOffline) {
+      wasOffline = false;
       counts.reachableFired += 1;
       reachables.forEach((cb) => cb());
     }
   };
   return {
-    /**
-     * Plays a probe that answers before the shared module ever reads offline: while on, a network-class failure leaves
-     * the state where it is, but still counts as lost, so the next return to online fires `onReachable`.
-     */
+    /** Plays the shared module's settling grace: while on, failures are ignored and the state stays where it is. */
     grace,
     counts,
     subscribers,
@@ -124,7 +120,7 @@ const reach = vi.hoisted(() => {
     get: () => state,
     reset: () => {
       state = "online";
-      lost = false;
+      wasOffline = false;
       subscribers.clear();
       reachables.clear();
       counts.ok = 0;
@@ -138,13 +134,8 @@ const reach = vi.hoisted(() => {
       set("online");
     },
     reportRequestFailed: (err: unknown) => {
-      if (!isNetworkClass(err)) {
+      if (!isNetworkClass(err) || grace.on) {
         counts.ignoredFailures += 1;
-        return;
-      }
-      if (grace.on) {
-        counts.ignoredFailures += 1;
-        lost = true;
         return;
       }
       counts.failed += 1;
@@ -562,7 +553,7 @@ describe("Badger leaves offline by itself, every time the connection comes back 
     // is online and the library is still offline: no further transition will come from the shared state.
     await act(async () => {
       reach.set("online");
-      // The probe answers before the shared state reads offline again: the failed recovery does not flip it back.
+      // The real module's settling grace after a transition: the failed recovery does not flip it back offline.
       reach.grace.on = true;
     });
     await flush();
@@ -610,10 +601,10 @@ describe("Badger leaves offline by itself, every time the connection comes back 
   });
 
   // @req OFFL-PLAY-03 @req OFFL-NET-01
-  it("@bugfix the library is offline while the shared state only went checking → online, and onReachable brings it back", async () => {
-    // The library's own request failed while the shared state never read offline (its probe kept answering). The real
-    // module then goes "checking" → "online" on its probe and, since a request failed, reports it with `onReachable`:
-    // the one path back, no app-side watch of the state.
+  it("@bugfix the library is offline while the shared state only went checking → online (no onReachable) and it still recovers", async () => {
+    // The library's own request failed (a timeout during the settling grace) while the shared state stayed online:
+    // the library is offline, the shared state never was. The real module then goes "checking" → "online" on its
+    // probe, which `onReachable` does not report.
     reach.grace.on = true;
     fakeDbState.metaDown = true;
     await mount();
@@ -629,8 +620,8 @@ describe("Badger leaves offline by itself, every time the connection comes back 
     });
     await flush();
     log("after checking -> online", state());
-    expect(reach.counts.reachableFired, "the return after the failed request was reported").toBe(1);
-    expect(loadStatusKind, "the library left offline on onReachable").toBe("ready");
+    expect(reach.counts.reachableFired, "no settled return was reported").toBe(0);
+    expect(loadStatusKind, "the library left offline on the shared state's return to online").toBe("ready");
   });
 
   // @req OFFL-NET-01

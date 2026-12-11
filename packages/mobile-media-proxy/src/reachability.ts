@@ -17,12 +17,10 @@
  *   validation, or the app coming to the front makes it look again (`checking` for the first two).
  * - A device network change makes any probe in flight stale: its result is ignored.
  *
- * `onReachable(cb)`: once per settled recovery, every time it happens: back online after `offline`, or after one of the
- * app's requests failed on the network (`reportRequestFailed`) even if the probe answered before it ever read
- * `offline` (a read that timed out on a link that recovered at once). Never at the first start without such a failure.
+ * `onReachable(cb)`: once per settled offline -> online recovery, every time it happens, never at the first start.
  * It fires REACH_SETTLE_MS after the recovery, and at least REACH_MIN_SPACING_MS after the previous one; a link that
  * drops again before then cancels it, so a flapping connection collapses into one callback once it holds (no reload
- * storm). Listeners reload what they could not load.
+ * storm). Listeners reload what they could not load offline.
  */
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
@@ -98,8 +96,7 @@ export const createReachability = (deps: ReachDeps): Reachability => {
   let backoffIndex = 0;
   let probeTimer: ReturnType<typeof setTimeout> | null = null;
   let probeDueAt: number | null = null;
-  // The server was lost since the last `online`: offline, or a network-class failure of one of the app's requests.
-  let lost = false;
+  let wasOffline = false;
   let recoveryPending = false;
   let fireTimer: ReturnType<typeof setTimeout> | null = null;
   let lastFireAt: number | null = null;
@@ -158,13 +155,13 @@ export const createReachability = (deps: ReachDeps): Reachability => {
     log("state", { from: reach, to: next, why });
     reach = next;
     if (next === "offline") {
-      lost = true;
+      wasOffline = true;
       if (recoveryPending) log("reachable.cancelled", { why });
       recoveryPending = false;
       cancelFire();
     } else if (next === "online") {
-      if (lost) {
-        lost = false;
+      if (wasOffline) {
+        wasOffline = false;
         recoveryPending = true;
       }
       if (recoveryPending && !fireTimer) scheduleFire();
@@ -282,8 +279,6 @@ export const createReachability = (deps: ReachDeps): Reachability => {
     reportRequestFailed: (err) => {
       if (!deps.isReachFailure(err)) return log("request.failed_ignored", { error: describe(err) });
       log("request.failed", { error: describe(err), reach, probing });
-      // The app could not load something: whatever the probe says next, its return is a recovery to report.
-      lost = true;
       // Offline already: the waits go on as they are.
       if (reach === "offline") return;
       if (reach === "online") setReach("checking", "request_failed");

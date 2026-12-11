@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@space/ingest-core": "workspace:*",
+    "@space/metadata-client": "workspace:*",
     "@space/runtime-jobs": "workspace:*",
+    "@space/runtime-jobs-db": "workspace:*",
     "@space/runtime-jobs-engine": "workspace:*",
     "@space/ffmpeg": "workspace:*",
     "@space/shared": "workspace:*",

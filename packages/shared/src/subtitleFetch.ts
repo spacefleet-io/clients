@@ -13,7 +13,6 @@
  */
 import { ADDED_SUBTITLE_FILE_SOURCE, fetchedSubtitleFileId, fetchedSubtitleSource, isFetchedSubtitleSource } from "./subtitleSource";
 import { mediaLanguageNameWithoutIntl, normalizeMediaLanguageCode } from "./mediaLanguageDisplay";
-import { isKnownFrameRate, retimeFetchedSubtitle, subtitleTimingValue, type SubtitleRetimeVideo } from "./subtitleRetime";
 import de from "./subtitleFetchCopy/de.json";
 import en from "./subtitleFetchCopy/en.json";
 import es from "./subtitleFetchCopy/es.json";
@@ -198,6 +197,8 @@ const fileNameFacts = (name: string | null | undefined): FileNameFacts => {
 /** Two frame rates within this many frames a second are the same (23.976 and 23.98 name one rate). */
 const FRAME_RATE_TOLERANCE = 0.05;
 
+const isKnownFrameRate = (fps: number | null | undefined): fps is number => typeof fps === "number" && Number.isFinite(fps) && fps > 0;
+
 /**
  * How well a subtitle file was made for the user's copy: version tag, then format, then frame rate (skipped unless
  * both are known), then resolution. A different frame rate drifts further from the video every minute, so it outranks
@@ -321,8 +322,7 @@ type SubtitleFetchMedia = {
   type: string;
   catalogId: number | null;
   episodes: ReadonlyArray<{ id: string; seasonNumber: number; episodeNumber: number }>;
-  files: ReadonlyArray<{ id: string; filename: string; season: number | null; episode: number | null; frameRate?: number | null }>;
-  formats: ReadonlyArray<{ fileId: string; durationSeconds: number | null; isSource?: boolean }>;
+  files: ReadonlyArray<{ filename: string; season: number | null; episode: number | null; frameRate?: number | null }>;
   subtitleTracks: ReadonlyArray<{
     episodeId: string | null;
     language: string;
@@ -337,20 +337,13 @@ export type SubtitleFetchTarget = {
   libraryFileName: string | null;
   /** The file's video frame rate as the library stores it; null for a file added before it was recorded. */
   libraryFrameRate: number | null;
-  /** The file's length in seconds (its source format's), null when unknown: the retiming's sanity check (PLAY-SUBGET-26). */
-  libraryDurationSeconds: number | null;
   existingTracks: SubtitleFetchExistingTrack[];
 };
 
-/** The video a fetched subtitle is retimed for (PLAY-SUBGET-26): the target's file, or none without a target. */
-export const subtitleFetchVideo = (target: SubtitleFetchTarget | null): SubtitleRetimeVideo | null =>
-  target ? { frameRate: target.libraryFrameRate, durationSeconds: target.libraryDurationSeconds } : null;
-
 /**
  * What "Get subtitles" needs for a movie (`episodeId` null) or one episode: the search, the file name and frame rate to
- * rank against, the file's length, and the subtitles it already has (OCR twins are not tracks of their own). `catalogId`
- * is the film or show the user picked by title when the media has none (PLAY-SUBGET-24, `subtitleFetchNeedsTitle`).
- * Null without a catalog ID.
+ * rank against, and the subtitles it already has (OCR twins are not tracks of their own). `catalogId` is the film or show
+ * the user picked by title when the media has none (PLAY-SUBGET-24, `subtitleFetchNeedsTitle`). Null without a catalog ID.
  */
 export const subtitleFetchTarget = (
   media: SubtitleFetchMedia,
@@ -361,28 +354,22 @@ export const subtitleFetchTarget = (
   const existingTracks = media.subtitleTracks
     .filter((track) => (track.episodeId ?? null) === episodeId && !track.derivedFromSubtitleId)
     .map(({ language, label, source }) => ({ language, label, source }));
-  let request: SubtitleFetchRequest;
-  let file: SubtitleFetchMedia["files"][number] | undefined;
   if (!episodeId) {
     if (media.type === "tv") return null;
-    request = { type: "movie", id: catalogId };
-    file = media.files[0];
-  } else {
-    const episode = media.episodes.find((item) => item.id === episodeId);
-    if (!episode) return null;
-    request = { type: "tv", id: catalogId, season: episode.seasonNumber, episode: episode.episodeNumber };
-    file = media.files.find((item) => item.season === episode.seasonNumber && item.episode === episode.episodeNumber);
+    return {
+      request: { type: "movie", id: catalogId },
+      libraryFileName: media.files[0]?.filename ?? null,
+      libraryFrameRate: media.files[0]?.frameRate ?? null,
+      existingTracks,
+    };
   }
-  // The source format's length, else the longest of the file's other formats (all cut from the same video).
-  const formats = file ? media.formats.filter((format) => format.fileId === file.id && (format.durationSeconds ?? 0) > 0) : [];
-  const libraryDurationSeconds =
-    formats.find((format) => format.isSource === true)?.durationSeconds ??
-    (formats.length > 0 ? Math.max(...formats.map((format) => format.durationSeconds ?? 0)) : null);
+  const episode = media.episodes.find((item) => item.id === episodeId);
+  if (!episode) return null;
+  const file = media.files.find((item) => item.season === episode.seasonNumber && item.episode === episode.episodeNumber);
   return {
-    request,
+    request: { type: "tv", id: catalogId, season: episode.seasonNumber, episode: episode.episodeNumber },
     libraryFileName: file?.filename ?? null,
     libraryFrameRate: file?.frameRate ?? null,
-    libraryDurationSeconds,
     existingTracks,
   };
 };
@@ -491,21 +478,10 @@ export type StoreFetchedSubtitleDeps = {
   addTrack: (track: { language: string; label: string; objectKey: string; format: string; source: string }) => Promise<void>;
   /** Makes it the film's or show's remembered subtitle (PLAY-SUBGET-19, `subtitlePickPatch`). */
   rememberChoice: (choice: { language: string; format: string; source: string }) => Promise<void>;
-  /**
-   * The video it is fetched for (`subtitleFetchVideo`): a file timed at another speed is retimed to it before it is
-   * stored (PLAY-SUBGET-26). Null when unknown: stored as downloaded.
-   */
-  video: SubtitleRetimeVideo | null;
-  /**
-   * Records the frame rate the stored file's timing follows (`subtitleTimingKey(objectKey)` → `subtitleTimingValue`),
-   * so playback never retimes it again (PLAY-SUBGET-26). Called after `upload`, before `addTrack`.
-   */
-  writeTiming: (objectKey: string, value: string) => Promise<void>;
 };
 
 /**
- * Download → retime to the video's speed (PLAY-SUBGET-26) → encrypt and store → add the track under the entry's name →
- * remember it (PLAY-SUBGET-01, -17, -19).
+ * Download → encrypt and store → add the track under the entry's name → remember it (PLAY-SUBGET-01, -17, -19).
  * An aborted `signal` (Escape in the player, PLAY-SUBGET-02) stops before the next step: the downloaded file is
  * dropped and no track is added.
  */
@@ -516,13 +492,11 @@ export const storeFetchedSubtitle = async (
   signal?: AbortSignal
 ): Promise<void> => {
   report("downloading");
-  const downloaded = await deps.download(entry.best.fileId);
-  const file = retimeFetchedSubtitle(downloaded, deps.video, entry.best.fps);
+  const file = await deps.download(entry.best.fileId);
   signal?.throwIfAborted();
   report("saving");
   const objectKey = await deps.upload(file.content, file.format);
   signal?.throwIfAborted();
-  await deps.writeTiming(objectKey, subtitleTimingValue(file === downloaded ? entry.best.fps : deps.video?.frameRate));
   await deps.addTrack({
     language: entry.language,
     label: entry.trackName,
@@ -581,10 +555,7 @@ export type ReplaceFetchedSubtitleDeps = StoreFetchedSubtitleDeps & {
 
 // A stored file nothing in the library names is deleted at once rather than left to the orphan sweep (#2449).
 // Failing here never fails the replace: the subtitle is already swapped.
-export const releaseUnusedObject = async (
-  objectKey: string,
-  deps: Pick<ReplaceFetchedSubtitleDeps, "objectInUse" | "deleteObject" | "onDeleteFailed">
-) => {
+const releaseUnusedObject = async (objectKey: string, deps: ReplaceFetchedSubtitleDeps) => {
   try {
     if (await deps.objectInUse(objectKey)) return;
     await deps.deleteObject(objectKey);
@@ -594,7 +565,7 @@ export const releaseUnusedObject = async (
 };
 
 /**
- * Puts `file` in place of `track` (PLAY-SUBGET-07): download → retime (PLAY-SUBGET-26) → encrypt and store → add it under the same name and
+ * Puts `file` in place of `track` (PLAY-SUBGET-07): download → encrypt and store → add it under the same name and
  * language → drop the old track → delete the old stored file when nothing else names it → remember it, so the film
  * keeps one track of that name and no file is left behind. An aborted `signal` or a failure leaves the old track and
  * its file as they were; a new file stored before that is deleted again.
@@ -607,13 +578,11 @@ export const replaceFetchedSubtitle = async (
   signal?: AbortSignal
 ): Promise<void> => {
   report("downloading");
-  const fetched = await deps.download(file.fileId);
-  const downloaded = retimeFetchedSubtitle(fetched, deps.video, file.fps);
+  const downloaded = await deps.download(file.fileId);
   signal?.throwIfAborted();
   report("saving");
   const objectKey = await deps.upload(downloaded.content, downloaded.format);
   try {
-    await deps.writeTiming(objectKey, subtitleTimingValue(downloaded === fetched ? file.fps : deps.video?.frameRate));
     signal?.throwIfAborted();
     await deps.addTrack({
       language: track.language,

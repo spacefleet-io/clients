@@ -52,7 +52,7 @@ import {
   shouldDisableHardwareAcceleration,
   shouldDisableSpellcheck,
 } from "./electronPerformance";
-import { mainErrorLog, mainReportTrail, scopeLogger } from "./logger";
+import { mainReportTrail, scopeLogger } from "./logger";
 import { setMainReportDetails } from "./reportContext";
 import { runExecInWorker } from "./mpvExecWarmup";
 import { isAllowedExternalUrl } from "@space/desktop-shell/externalUrl";
@@ -62,6 +62,7 @@ import { createBadgerSiblingHost, registerSiblingIpc, siblingAccountOf } from ".
 import { SIBLING_SIGN_IN_ARG, armSiblingHiddenQuit, isSiblingSignInLaunch, type SiblingHiddenQuit } from "@space/desktop-shell/sibling-main";
 import { setClientIdentity } from "@space/shared/appVersion";
 import { logFailedApiCalls } from "@space/shared/apiFailure";
+import { createErrorLog } from "@space/error-report/error-log";
 import { ffmpegVersionOf, mpvVersionOf, probeToolVersion } from "@space/error-report/desktop-facts";
 import { setReportTrail } from "@space/error-report/report-details";
 import { CLIENT_IDENTITY_CHANNEL, desktopClientIdentity } from "@space/desktop-shell/client-identity";
@@ -347,18 +348,18 @@ const clientIdentity = desktopClientIdentity({
   env: process.env,
 });
 setClientIdentity(clientIdentity);
-// UX-SUP-02, UX-SUP-05: `mainErrorLog` is the log every feedback message carries: main's info, warning and error lines
-// (every `scopeLogger` line) and the window's, scrubbed as recorded.
+// UX-SUP-05: the newest warning and error lines (scrubbed as recorded), sent only with feedback the user attaches it to.
+const errorLog = createErrorLog();
 // REL-LOG-31: one local line per failed API call of this process, with the server's request id (never reported on its
-// own, REL-LOG-06: the code that cannot handle a failed call reports it). Its status and code also reach the feedback
-// log through the logger; the request id travels in the message's own field (UX-SUP-07).
+// own, REL-LOG-06: the code that cannot handle a failed call reports it).
 const apiFailureLogger = scopeLogger("app-main", { reported: false });
 logFailedApiCalls((fields) => {
   apiFailureLogger.warn({ event: "api_call_failed", ...fields }, "api: call failed");
+  errorLog.record("warn", "api", `call failed status=${fields.status} code=${fields.code} requestId=${fields.requestId}`);
 });
 const feedbackLogger = scopeLogger("feedback");
 const feedbackIpc = registerFeedbackIpc(ipcMain, {
-  errorLog: mainErrorLog,
+  errorLog,
   appVersion: app.getVersion(),
   platform: `${getDesktopPlatform().id} ${release()}`,
   log: (line) => feedbackLogger.info(line),
@@ -807,7 +808,7 @@ const createWindow = (options: { show?: boolean } = {}) => {
   });
   mainWindow = win;
   win.webContents.on("console-message", (details) =>
-    recordRendererConsole(mainErrorLog, mainReportTrail, details.level, details.message));
+    recordRendererConsole(errorLog, mainReportTrail, details.level, details.message));
   trackAppWindowVisibility(win);
   forwardEscapeKey(win.webContents);
   if (!show) markAppWindowVisibility(win, true, "handoff-background-start");

@@ -20,7 +20,7 @@ import {
   teeLoggerToTrail,
   trailLineOf,
 } from "../src/main/reportContext";
-import { logFieldsLineOf, setLogReportSink } from "@space/error-report/log-reports";
+import { setLogReportSink } from "@space/error-report/log-reports";
 import { recordRendererConsole } from "../src/main/feedbackIpc";
 import { screenOf } from "../src/renderer/src/lib/reportScreen";
 
@@ -113,22 +113,6 @@ describe("@req REL-LOG-06[badger-desktop] main's log lines in the report trail",
     expect(lines.some((line) => line.includes("api: call failed"))).toBe(true);
   });
 
-  it("@req UX-SUP-02[badger-desktop] a logger teed with the feedback log puts its info, warn and error lines there, scrubbed, not debug", () => {
-    const errorLog = createErrorLog();
-    const log = teeLoggerToTrail(silentLogger().child({ scope: "player" }), "player", createReportTrail(), { errorLog });
-    log.debug("player: frame");
-    log.info({ event: "track_picked", path: "/home/alice/Videos/Secret Film (2024).mkv" }, "player: audio track picked");
-    log.warn("player: slow start");
-    log.fatal("player: gone");
-    const text = errorLog.read();
-    console.info(P, "phase=tee-feedback-log", JSON.stringify(text));
-    expect(text).toContain("[INFO] [player] player: audio track picked event=track_picked");
-    expect(text).toContain("[WARN] [player] player: slow start");
-    expect(text).toContain("[ERROR] [player] player: gone");
-    expect(text).not.toContain("frame");
-    expect(text).not.toContain("Secret Film");
-  });
-
   it("@req REL-LOG-06[badger-desktop] does not report the window's forwarded console lines in main (the window reports its own)", () => {
     const reported: unknown[] = [];
     setLogReportSink((...args) => void reported.push(args));
@@ -137,24 +121,18 @@ describe("@req REL-LOG-06[badger-desktop] main's log lines in the report trail",
     expect(reported).toHaveLength(0);
   });
 
-  it("@req UX-SUP-02[badger-desktop] records the window's info, warning and error console lines, not debug, in the trail and the feedback log", () => {
+  it("records the window's info, warning and error console lines, not debug; only warnings and errors in the feedback log", () => {
     const trail = createReportTrail();
     const errorLog = createErrorLog();
-    const selection = { mediaId: "3f2c9a1e-7b4d-4e8f-9a0b-1c2d3e4f5a6b", prefs: { audio: "original" }, audioDefault: 2, audioSource: "original", subDefault: null };
     recordRendererConsole(errorLog, trail, "debug", "debug line");
-    recordRendererConsole(errorLog, trail, "info", logFieldsLineOf("[track-prefs] play-start selection", selection));
+    recordRendererConsole(errorLog, trail, "info", "[library] loaded");
     recordRendererConsole(errorLog, trail, "warning", "[library] slow");
     recordRendererConsole(errorLog, trail, "error", "fetch failed for /home/alice/Videos/Secret Film (2024).mkv");
     const lines = trail.breadcrumbs().map((b) => `${b.level} ${b.message}`);
-    const feedback = errorLog.read().split("\n");
-    console.info(P, "phase=renderer-console lines", JSON.stringify({ lines, feedback }));
+    console.info(P, "phase=renderer-console lines", JSON.stringify(lines));
     expect(lines.map((l) => l.split(" ")[0])).toEqual(["info", "warning", "error"]);
     expect(lines.every((l) => l.includes("[renderer]"))).toBe(true);
     expect(JSON.stringify(lines)).not.toContain("Secret Film");
-    expect(feedback.map((l) => l.split(" ")[1])).toEqual(["[INFO]", "[WARN]", "[ERROR]"]);
-    expect(feedback[0]).toContain("prefs.audio=original audioDefault=2 audioSource=original subDefault=null");
-    expect(feedback[0]).not.toContain(selection.mediaId);
-    expect(feedback.join("\n")).not.toContain("Secret Film");
   });
 });
 
