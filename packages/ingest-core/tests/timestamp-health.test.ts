@@ -124,17 +124,20 @@ describe("probeVideoTimestampHealth (real ffmpeg fixtures)", () => {
     console.info(`[${SUITE}:setup] root=${root}`);
     // CI runs the shipped ffmpeg bundle: no testsrc2 source, no select filter, no setts bitstream filter, and an
     // 8-bit-only libx265. The clip is raw block noise read with the rawvideo demuxer (@space/media-deps syntheticMedia).
+    // Every encode is `-preset ultrafast`: the verdicts read packet timestamps only, and ultrafast gives the same packet
+    // counts, B-frame reordering and collapsed timestamps for a quarter of the CPU (13 s instead of 52 s on 2 idle cores);
+    // at the default presets this hook ran past its 120 s on a loaded quick-checks runner (run 76365).
     const yuv = fixture("source.yuv");
     writeSyntheticYuv(yuv, { width: 320, height: 240, frames: 50 });
     const input = (rate: number) => ["-y", "-v", "error", ...syntheticYuvInput(yuv, { width: 320, height: 240, rate, seconds: 20 })];
     await runFfmpeg(
-      [...input(25), "-c:v", "libx264", "-bf", "3", "-g", "50", "-pix_fmt", "yuv420p", fixture("healthy-h264.mkv")],
+      [...input(25), "-c:v", "libx264", "-preset", "ultrafast", "-bf", "3", "-g", "50", "-pix_fmt", "yuv420p", fixture("healthy-h264.mkv")],
       { progress: { enabled: false } },
     );
     await runFfmpeg(
       [
         ...input(25),
-        "-c:v", "libx265", "-x265-params", "log-level=error:bframes=4", "-pix_fmt", "yuv420p",
+        "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:bframes=4", "-pix_fmt", "yuv420p",
         fixture("healthy-hevc.mkv"),
       ],
       { progress: { enabled: false } },
@@ -145,7 +148,7 @@ describe("probeVideoTimestampHealth (real ffmpeg fixtures)", () => {
       [
         ...input(22),
         "-fps_mode", "vfr", "-enc_time_base", "1/25",
-        "-c:v", "libx264", "-bf", "3", "-pix_fmt", "yuv420p", fixture("vfr.mkv"),
+        "-c:v", "libx264", "-preset", "ultrafast", "-bf", "3", "-pix_fmt", "yuv420p", fixture("vfr.mkv"),
       ],
       { progress: { enabled: false } },
     );
@@ -155,7 +158,7 @@ describe("probeVideoTimestampHealth (real ffmpeg fixtures)", () => {
       [
         ...input(25),
         "-fps_mode", "passthrough", "-enc_time_base", "8/25",
-        "-c:v", "libx265", "-x265-params", "log-level=error:bframes=4", "-pix_fmt", "yuv420p", fixture("broken.mkv"),
+        "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:bframes=4", "-pix_fmt", "yuv420p", fixture("broken.mkv"),
       ],
       { progress: { enabled: false } },
     );

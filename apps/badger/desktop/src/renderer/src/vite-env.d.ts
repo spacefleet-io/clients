@@ -136,10 +136,10 @@ interface Window {
     setPlaybackToken?: (token: string | null) => Promise<void>;
     setAuthToken?: (token: string | null) => Promise<void>;
     /**
-     * Settings > Help & feedback (UX-SUP-05): main sends it with the session it holds; the log only when ticked, and
+     * Settings > Help & feedback (UX-SUP-05): main sends it with the session it holds, always with the error log, and
      * `requestIds` (the window's last failed API calls, UX-SUP-07) merged with main's.
      */
-    sendFeedback?: (input: { message: string; attachLog: boolean; requestIds?: string[] }) => Promise<{ ok: boolean; error?: string }>;
+    sendFeedback?: (input: { message: string; requestIds?: string[] }) => Promise<{ ok: boolean; error?: string }>;
     createPlaybackStream?: (payload: {
       initKey: string;
       initSize: number;
