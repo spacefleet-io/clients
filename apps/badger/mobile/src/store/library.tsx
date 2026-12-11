@@ -174,8 +174,6 @@ type LibraryActionsValue = {
   getSystemPlaylistId: (slug: "favorites" | "watchlist") => Promise<string | null>;
   /** A library-wide setting (never a profile's `p:` key), e.g. the Home layout the computer saves (UX-HOME-06); null when none. */
   readSetting: (key: string) => Promise<string | null>;
-  /** Writes and syncs a library-wide setting, e.g. the frame rate a fetched subtitle's timing follows (PLAY-SUBGET-26). */
-  writeSetting: (key: string, value: string) => Promise<void>;
   setProgress: (mediaId: string, progressPct: number) => Promise<void>;
   /** `final` (pause/exit/background) also refreshes list state + rebuilds the snapshot cache. */
   setPlaybackProgress: (
@@ -1932,14 +1930,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     [db]
   );
 
-  const writeSetting = useCallback(
-    async (key: string, value: string) => {
-      if (!db) throw new Error("library_not_ready");
-      await db.writeSetting(key, value);
-    },
-    [db]
-  );
-
   const setProgress = useCallback(
     async (mediaId: string, progressPct: number) => {
       if (!db) return;
@@ -2128,7 +2118,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       deleteMedia,
       getSystemPlaylistId,
       readSetting,
-      writeSetting,
       setProgress,
       setPlaybackProgress,
       acknowledgeKey,
@@ -2158,7 +2147,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       removeFromPlaylist,
       getSystemPlaylistId,
       readSetting,
-      writeSetting,
       setProgress,
       setPlaybackProgress,
       acknowledgeKey,
