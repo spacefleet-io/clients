@@ -1,7 +1,7 @@
 import type { ClientUiLanguage } from "@space/shared/i18n";
 
-/** Every sentence of the desktop "Send feedback" form (UX-SUP-05), with the error-log tick and its hint (UX-SUP-02). */
-export type DesktopFeedbackStringKey = "title" | "send" | "cancel" | "sent" | "error" | "attachLog" | "attachLogHint";
+/** Every sentence of the desktop "Send feedback" form (UX-SUP-05), with the note that the error log goes along (UX-SUP-02). */
+export type DesktopFeedbackStringKey = "title" | "send" | "cancel" | "sent" | "error" | "logNote";
 
 /**
  * The form's text in the five client languages (UX-I18N-01), shared by Badger desktop and Parrot desktop so neither
@@ -15,8 +15,7 @@ export const desktopFeedbackStrings: Record<ClientUiLanguage, Record<DesktopFeed
     cancel: "Cancel",
     sent: "Thanks, we got it.",
     error: "Could not send. Try again.",
-    attachLog: "Attach the app's error log",
-    attachLogHint: "Helps us find a problem. It contains no titles or file names.",
+    logNote: "The app's log goes along to help us find a problem. It contains no titles or file names.",
   },
   fr: {
     title: "Dites-nous ce que vous en pensez",
@@ -24,8 +23,7 @@ export const desktopFeedbackStrings: Record<ClientUiLanguage, Record<DesktopFeed
     cancel: "Annuler",
     sent: "Merci, c’est bien reçu.",
     error: "Envoi impossible. Réessayez.",
-    attachLog: "Joindre le journal d’erreurs de l’application",
-    attachLogHint: "Nous aide à trouver un problème. Il ne contient ni titres ni noms de fichiers.",
+    logNote: "Le journal de l’application est joint pour nous aider à trouver un problème. Il ne contient ni titres ni noms de fichiers.",
   },
   nl: {
     title: "Vertel ons wat je ervan vindt",
@@ -33,8 +31,7 @@ export const desktopFeedbackStrings: Record<ClientUiLanguage, Record<DesktopFeed
     cancel: "Annuleren",
     sent: "Bedankt, ontvangen.",
     error: "Versturen mislukt. Probeer het opnieuw.",
-    attachLog: "Foutenlogboek van de app bijvoegen",
-    attachLogHint: "Helpt ons een probleem te vinden. Het bevat geen titels of bestandsnamen.",
+    logNote: "Het logboek van de app gaat mee om ons te helpen een probleem te vinden. Het bevat geen titels of bestandsnamen.",
   },
   de: {
     title: "Sag uns, was du denkst",
@@ -42,8 +39,7 @@ export const desktopFeedbackStrings: Record<ClientUiLanguage, Record<DesktopFeed
     cancel: "Abbrechen",
     sent: "Danke, ist angekommen.",
     error: "Senden fehlgeschlagen. Versuche es erneut.",
-    attachLog: "Fehlerprotokoll der App anhängen",
-    attachLogHint: "Hilft uns, ein Problem zu finden. Es enthält keine Titel oder Dateinamen.",
+    logNote: "Das Protokoll der App wird mitgeschickt, damit wir ein Problem finden. Es enthält keine Titel oder Dateinamen.",
   },
   es: {
     title: "Cuéntanos qué opinas",
@@ -51,7 +47,6 @@ export const desktopFeedbackStrings: Record<ClientUiLanguage, Record<DesktopFeed
     cancel: "Cancelar",
     sent: "Gracias, lo recibimos.",
     error: "No se pudo enviar. Vuelve a intentarlo.",
-    attachLog: "Adjuntar el registro de errores de la app",
-    attachLogHint: "Nos ayuda a encontrar un problema. No contiene títulos ni nombres de archivos.",
+    logNote: "El registro de la app se adjunta para ayudarnos a encontrar un problema. No contiene títulos ni nombres de archivos.",
   },
 };

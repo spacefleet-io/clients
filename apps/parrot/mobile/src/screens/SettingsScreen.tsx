@@ -1,7 +1,7 @@
 // Settings, the same rows as the desktop's Account and Settings pages (PAR-NAV-01): who is signed in, the plan and
 // storage (read only: no payment on a phone, ACCT-PAY-02; the phones' shared panel), pairing a device, who is listening (profiles, ACCT-PROF-01), the app's language,
 // Even out volume (off by default: songs play as recorded, PAR-PLAY-03), a message to the team (with the
-// error log when ticked), error reports, loading the library again, sign out (which stops the music and removes
+// error log always attached), error reports, loading the library again, sign out (which stops the music and removes
 // the library and key from the phone) and delete the account (ACCT-DEL-01: a phone that creates accounts deletes them).
 // Feedback and error reports are the phone apps' shared basis (REL-FAM-03).
 import React, { useEffect, useState } from "react";

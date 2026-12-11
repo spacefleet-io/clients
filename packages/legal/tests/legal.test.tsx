@@ -74,7 +74,7 @@ describe("legal pages: one source for the website", () => {
         expect(html).toContain(`data-testid="legal-${slug}"`);
         expect(html).toContain(LEGAL_CONTENT[lang].pages[slug].title.replace(/'/g, "&#x27;"));
         const links = pageLinks(pageText(LEGAL_CONTENT[lang], slug));
-        for (const other of links) expect(html).toContain(`href="/${lang}/${other}"`);
+        for (const other of links) expect(html).toContain(`href="/${lang}/${other}/"`);
         expect(html).toContain("FOOTER");
         expect(html).not.toContain("page:");
       }
@@ -87,10 +87,10 @@ describe("legal pages: one source for the website", () => {
     const en = renderToStaticMarkup(<LegalLinks language="en" />);
     expect(LEGAL_FOOTER_SLUGS).toEqual(["legal-notice", "privacy", "terms", "account-deletion", "security"]);
     for (const slug of LEGAL_FOOTER_SLUGS) {
-      expect(fr).toContain(`href="/fr/${slug}"`);
-      expect(en).toContain(`href="/en/${slug}"`);
+      expect(fr).toContain(`href="/fr/${slug}/"`);
+      expect(en).toContain(`href="/en/${slug}/"`);
     }
-    expect(renderToStaticMarkup(<LegalLinks language={undefined} />)).toContain('href="/en/privacy"');
+    expect(renderToStaticMarkup(<LegalLinks language={undefined} />)).toContain('href="/en/privacy/"');
   });
 });
 
@@ -517,12 +517,12 @@ describe("terms of service and sale", () => {
     );
     expect(boxes.match(/type="checkbox"/g)).toHaveLength(2);
     expect(boxes).not.toContain("checked");
-    expect(boxes).toContain('href="https://spacefleet.io/fr/terms"');
+    expect(boxes).toContain('href="https://spacefleet.io/fr/terms/"');
     expect(boxes).toContain('data-given="false"');
     expect(boxes).toContain(LEGAL_CONTENT.fr.consent.required);
     const signup = renderToStaticMarkup(<SignupTermsNotice language="en" />);
-    expect(signup).toContain('href="/en/terms"');
-    expect(signup).toContain('href="/en/privacy"');
+    expect(signup).toContain('href="/en/terms/"');
+    expect(signup).toContain('href="/en/privacy/"');
     expect(signup).not.toContain("checkbox");
   });
 });

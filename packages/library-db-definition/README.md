@@ -5,7 +5,7 @@ Shared **library DB definition** package.
 ## Scope
 - Canonical DB schema definitions (`schema.ts`).
 - Schema/bootstrap migrations (`migrations.ts`).
-- Mobile React Native SQL statement sets (`mobileSql.ts`).
+- The table-to-file manifest (`manifest.ts`) that mobile and desktop both build their per-file DDL from (`ensureLibrarySchemaAsync` for mobile).
 - Pure DB helper utilities (for example op compaction in `opCompaction.ts`).
 
 ## Non-goals

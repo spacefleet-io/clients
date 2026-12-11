@@ -4,8 +4,8 @@ import type { ClientUiLanguage } from "@space/shared/i18n";
 import { FEEDBACK_MESSAGE_MAX } from "@space/shared/feedback";
 import { desktopFeedbackStrings } from "./desktop-feedback-strings";
 
-/** What the form hands the app: the trimmed message (at most `FEEDBACK_MESSAGE_MAX`) and whether the user ticked "Attach the app's error log". */
-export type DesktopFeedbackInput = { message: string; attachLog: boolean };
+/** What the form hands the app: the trimmed message (at most `FEEDBACK_MESSAGE_MAX`); the app's main process always adds the error log (UX-SUP-02). */
+export type DesktopFeedbackInput = { message: string };
 
 export type DesktopFeedbackDialogProps = {
   language: ClientUiLanguage;
@@ -15,14 +15,13 @@ export type DesktopFeedbackDialogProps = {
 };
 
 /**
- * "Send feedback" (UX-SUP-05), one form for Badger desktop and Parrot desktop (REL-FAM-05): the error log goes along
- * only when the user ticks the box, unticked by default (UX-SUP-02). Each app opens it from its Settings and passes
+ * "Send feedback" (UX-SUP-05), one form for Badger desktop and Parrot desktop (REL-FAM-05): a message and Send, with no
+ * box to tick, since main always sends the error log along (UX-SUP-02). Each app opens it from its Settings and passes
  * the send call that reaches its own main process.
  */
 export function DesktopFeedbackDialog({ language, send, onClose }: DesktopFeedbackDialogProps) {
   const text = desktopFeedbackStrings[language];
   const [message, setMessage] = useState("");
-  const [attachLog, setAttachLog] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   return (
     <div className="fixed inset-0 flex items-center justify-center bg-black/60" data-testid="feedback-dialog">
@@ -40,19 +39,9 @@ export function DesktopFeedbackDialog({ language, send, onClose }: DesktopFeedba
           className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           data-testid="feedback-message"
         />
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="mt-1"
-            checked={attachLog}
-            onChange={(e) => setAttachLog(e.target.checked)}
-            data-testid="feedback-attach-log"
-          />
-          <span>
-            {text.attachLog}
-            <span className="block text-xs text-muted-foreground">{text.attachLogHint}</span>
-          </span>
-        </label>
+        <p className="text-xs text-muted-foreground" data-testid="feedback-log-note">
+          {text.logNote}
+        </p>
         {result && <p className="text-sm">{result}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -62,7 +51,7 @@ export function DesktopFeedbackDialog({ language, send, onClose }: DesktopFeedba
             disabled={!message.trim()}
             data-testid="feedback-send"
             onClick={async () => {
-              const sent = await send({ message: message.trim().slice(0, FEEDBACK_MESSAGE_MAX), attachLog }).catch(() => ({ ok: false }));
+              const sent = await send({ message: message.trim().slice(0, FEEDBACK_MESSAGE_MAX) }).catch(() => ({ ok: false }));
               setResult(sent.ok ? text.sent : text.error);
               if (sent.ok) setMessage("");
             }}

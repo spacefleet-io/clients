@@ -56,10 +56,6 @@ const PREFLIGHT_TIMEOUT_MS = 15_000;
 
 /** How long a library stream may take to open before a captive or half-dead link is given up on and retried. */
 const STREAM_CONNECT_TIMEOUT_MS = 10_000;
-// Least time between two recoveries started because the shared state turned online without a settled return (it went
-// "checking" → "online" after one of our requests failed, which `onReachable` does not report). Bounds the loop of a
-// server that answers its health probe but fails the library's own requests.
-const REACH_ONLINE_RECOVER_SPACING_MS = 10_000;
 
 /** What react-native-sse dispatches to an "error" listener. */
 type StreamErrorEvent = { type?: "error" | "exception" | "timeout"; message?: string; xhrStatus?: number } | undefined;
@@ -412,7 +408,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   const recoverInFlightRef = useRef(false);
   const reachableRef = useRef<() => void>(() => undefined);
   const reachLostRef = useRef<() => void>(() => undefined);
-  const lastReachOnlineRecoverAtRef = useRef(0);
   const streamKickRef = useRef<(why: string) => void>(() => undefined);
   const streamConnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const datasetWaitersRef = useRef<{
@@ -1161,7 +1156,8 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
 
   // OFFL-NET-01, OFFL-PLAY-03: the shared reachability state, fed by the validated device network AND by every real
   // request outcome, decides when the library is offline and when it comes back. `onReachable` fires on EVERY return
-  // (not once, and not only on a device "none → connected" edge that a weak or captive link never produces), so the
+  // (not once, and not only on a device "none → connected" edge that a weak or captive link never produces), including
+  // a return after one of the library's own requests failed while the shared state never read offline, so the
   // library leaves offline by itself as many times as the connection comes back. The handlers read the latest render
   // through refs, so the subscription lives as long as the session and never re-registers per render.
   useEffect(() => {
@@ -1171,17 +1167,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     const unsubscribeReach = subscribeReach((next) => {
       console.warn("library.reach.changed", JSON.stringify({ reach: next }));
       if (next === "offline") reachLostRef.current();
-      // The library can be offline while the shared state was never offline (our request failed or timed out, the
-      // probe then answered: "checking" → "online", no `onReachable`). Recover on that too, spaced.
-      if (next === "online" && offlineRef.current) {
-        const sinceLast = Date.now() - lastReachOnlineRecoverAtRef.current;
-        if (sinceLast < REACH_ONLINE_RECOVER_SPACING_MS) {
-          console.warn("library.reach.online.recover_spaced", JSON.stringify({ sinceLastMs: sinceLast }));
-          return;
-        }
-        lastReachOnlineRecoverAtRef.current = Date.now();
-        void recoverRef.current("reach");
-      }
     });
     return () => {
       console.warn("library.reach.listener.unregistered");

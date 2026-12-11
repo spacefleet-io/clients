@@ -21,6 +21,11 @@ import type { ParrotDesktopTrack, ParrotMeasuredBpm } from "../src/shared/ipc";
 import type * as TempoSectionModule from "../src/renderer/src/tempoSection";
 import { createLoudnessGate } from "../src/main/loudnessGate";
 import { rendererConsoleLine } from "../src/main/rendererConsole";
+// Imported once while the file is collected, so the pass's module graph is transformed (React Compiler included)
+// before any test starts and no test pays that inside its 15 s: on a loaded runner the first `launch` took longer than
+// that, timed out, and its pass, still running, measured its songs into the next tests (quick-checks run 76365).
+// `launch` still imports a fresh instance after `vi.resetModules()`; only the transform is reused.
+import "../src/renderer/src/loudness";
 
 const ID = "[PARROT-DESKTOP-BPM-PASS-001]";
 const log = (message: string, data?: unknown) => console.log(`${ID} ${message}`, data === undefined ? "" : JSON.stringify(data));

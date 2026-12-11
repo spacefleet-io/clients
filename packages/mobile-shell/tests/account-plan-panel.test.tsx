@@ -14,6 +14,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "i18next";
 import type { AccountStorageSummary, SubscriptionSummary } from "@space/shared/api";
+import { setCaughtErrorSink } from "@space/error-report/caught";
 
 const api = vi.hoisted(() => ({
   getSubscription: vi.fn<(token: string) => Promise<SubscriptionSummary>>(),
@@ -136,5 +137,28 @@ describe("the phones' plan panel", () => {
     expect(api.getSubscription).toHaveBeenCalledTimes(2);
     expect(r.root.findAll((node) => (node.type as unknown) === "Pressable")).toHaveLength(0);
     expect(planTexts(r)).toContain("Active");
+  });
+
+  /** @req REL-LOG-06[parrot,badger-mobile] */
+  it("@req REL-LOG-06[parrot,badger-mobile] a load that never reached the server shows the retry but opens no error report; a server failure does", async () => {
+    const reported: unknown[] = [];
+    setCaughtErrorSink((error, tags) => void reported.push([error instanceof Error ? error.message : error, tags]));
+    try {
+      api.getSubscription.mockRejectedValueOnce(new TypeError("Network request failed"));
+      api.getAccountStorage.mockResolvedValue(STORAGE);
+      const r = await mount();
+      expect(r.root.findAll((node) => (node.type as unknown) === "Pressable")).toHaveLength(1);
+      console.info("[MOBILE-SHELL-ACCOUNT-PLAN-PANEL-001] offline reported", JSON.stringify(reported));
+      expect(reported).toEqual([]);
+      act(() => renderer?.unmount());
+      renderer = null;
+
+      api.getSubscription.mockRejectedValueOnce(new Error("server answered 500"));
+      await mount();
+      console.info("[MOBILE-SHELL-ACCOUNT-PLAN-PANEL-001] server failure reported", JSON.stringify(reported));
+      expect(reported).toEqual([["server answered 500", { shown: "account" }]]);
+    } finally {
+      setCaughtErrorSink(undefined);
+    }
   });
 });
