@@ -507,9 +507,10 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     if (session && libraryKey) void load(session.token, libraryKey);
   }, [session, libraryKey, load]);
 
-  // Every return of the server (OFFL-NET-01): the shared reachability calls back on each offline -> online change,
-  // debounced against a flapping link; the copy left open catches up, or the library that could not open opens. No
-  // restart and no tap, as often as the connection comes and goes.
+  // Every return of the server (OFFL-NET-01): the shared reachability calls back on each offline -> online change, and
+  // on each return after one of our reads failed on the network (a meta read that timed out while its probe still
+  // answered), debounced against a flapping link; the copy left open catches up, or the library that could not open
+  // opens. No restart and no tap, as often as the connection comes and goes.
   useEffect(() => {
     if (!session || !libraryKey) return;
     const { token } = session;
