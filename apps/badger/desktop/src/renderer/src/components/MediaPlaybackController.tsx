@@ -38,7 +38,6 @@ import { useAppPlaybackMark } from "@space/ui/app-playback-mark";
 import { rendererLogger } from "@/logger";
 import { LaunchingLoader } from "@/components/LaunchingLoader";
 import { parseTrackPrefs, trackPrefsKey } from "@space/shared/trackPrefs";
-import { logFieldsLineOf } from "@space/error-report/log-reports";
 import { resolvePlaybackStartTracks } from "@/lib/mpvPlaybackSelection";
 import { useBadgerOsMediaSession } from "@/lib/osMediaSession";
 import { useLocalArtwork } from "@space/media-session/react";
@@ -127,7 +126,6 @@ export default function MediaPlaybackController({
     setMediaFormatChunks,
     setProgress,
     setTrackPrefs,
-    setSharedSetting,
     addSubtitleTrack,
     removeSubtitleTrackNow,
     getMediaObjectKeys,
@@ -598,8 +596,6 @@ export default function MediaPlaybackController({
     setProgress: engineSetProgress,
     trackPrefs: engineTrackPrefs,
     setTrackPrefs,
-    getSharedSetting,
-    setSharedSetting,
     addSubtitleTrack,
     removeSubtitleTrack: removeSubtitleTrackNow,
     getMediaObjectKeys,
@@ -682,11 +678,8 @@ export default function MediaPlaybackController({
         subtitleSetAt,
       },
     });
-    // The payload is `key=value` fields in the text: Electron's `console-message` turns an object argument into
-    // "[object Object]", the line reaches the feedback log (UX-SUP-02) only through it, and its scrubber keeps fields
-    // but not JSON.
     // eslint-disable-next-line no-console -- intentional track-prefs diagnostic (keep-diagnostic-logs)
-    console.info(logFieldsLineOf("[track-prefs] play-start selection", { mediaId: m.id, episodeId: ep, prefs, defaultAudioLanguage, originalLanguage: m.originalLanguage ?? null, defaultSubtitleLanguage, subtitleSetAt, audioDefault, audioSource, subDefault, subtitlesOffRemembered }));
+    console.info("[track-prefs] play-start selection", { mediaId: m.id, episodeId: ep, prefs, defaultAudioLanguage, originalLanguage: m.originalLanguage ?? null, defaultSubtitleLanguage, subtitleSetAt, audioDefault, audioSource, subDefault, subtitlesOffRemembered });
     resetAudio(audioDefault);
     resetSub(subDefault);
     if (subtitlesOffRemembered) markSubtitlesOff("off");

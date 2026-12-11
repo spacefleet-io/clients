@@ -6,7 +6,6 @@ import { useTranslation } from "../i18n";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 import { MobileFounderBadge } from "./mobile-founder";
 import { reportShownError } from "@space/error-report/caught";
-import { isNetworkFailure } from "@space/shared/signInError";
 
 /** How the app draws a titled group of rows: Badger's `SettingsGroup`, Parrot's Settings section. */
 export type MobileAccountPlanGroup = React.ComponentType<{ title: string; children: React.ReactNode }>;
@@ -61,9 +60,7 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
       setSubscription(sub);
       setStorage(store);
     } catch (err) {
-      // The box below offers the retry either way. A read that never reached the server is the device's network (back
-      // from sleep before it reconnects), not a fault: no error report (REL-LOG-06).
-      if (!isNetworkFailure(err)) reportShownError(err, "account");
+      reportShownError(err, "account");
       setError(true);
     } finally {
       setLoading(false);

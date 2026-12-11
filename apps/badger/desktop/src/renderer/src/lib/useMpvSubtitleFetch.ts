@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import i18n from "i18next";
 import type { MediaDetails, SubtitleTrack } from "@space/shared/libraryTypes";
 import {
@@ -8,15 +8,12 @@ import {
   subtitleFetchCopy,
   subtitleFetchNeedsTitle,
   subtitleFetchTarget,
-  subtitleFetchVideo,
   subtitleTitleMatches,
   type StoredSubtitleFile,
   type SubtitleFetchEntry,
   type SubtitleFetchTarget,
 } from "@space/shared/subtitleFetch";
 import { tryAnotherSubtitleVersion } from "@space/shared/subtitleFetchFlow";
-import { isKnownFrameRate, subtitleTimingKey } from "@space/shared/subtitleRetime";
-import { checkStoredSubtitleTiming, subtitleSearchFps } from "@space/shared/subtitleTiming";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
 import { buildScriptMessageCommand, LUA_CHANNELS, type MpvCommand, type SubtitleFetchView } from "@space/mpv-protocol";
 import { deleteStorageObjects } from "@/api";
@@ -44,9 +41,6 @@ const log = rendererLogger.child({ scope: "mpv-subtitle-fetch" });
  * "Add a subtitle file…" (PLAY-SUBGET-23), the menu's last row whenever the host can store: pauses, opens the OS file
  * picker (.srt/.ass/.ssa/.vtt), stores the file encrypted like a fetched subtitle (source "added-file"), then
  * `onFileAdded` switches it on and playback resumes. Offline it is marked and only says so, like "Get more".
- *
- * A fetched subtitle that is on is checked against the video's speed (PLAY-SUBGET-26): one made for another speed is
- * retimed, stored in place of the old one like "Try another version", and `onReplaced` switches mpv to it.
  */
 export const useMpvSubtitleFetch = (params: {
   open: boolean;
@@ -64,13 +58,6 @@ export const useMpvSubtitleFetch = (params: {
   /** The library subtitle that is on; null when Off or not a library track. */
   selectedSubtitle: SubtitleTrack | null;
   setTrackPrefs: (mediaId: string, patch: TrackPrefsPatch) => Promise<void>;
-  /** The library's synced settings: the frame rate a stored subtitle's timing follows (PLAY-SUBGET-26). */
-  getSharedSetting: (key: string) => { value: string } | null;
-  setSharedSetting: (key: string, value: string) => Promise<void>;
-  /** A stored subtitle's text, decrypted (the playback proxy mpv loads it from). */
-  readSubtitleText?: (objectKey: string) => Promise<string>;
-  /** Playing the pieces saved on this device: stored subtitles are not checked (PLAY-SUBGET-26). */
-  isOfflinePlayback?: () => boolean;
   /**
    * mpv's frame rate for the open file (`container-fps`), null when unknown. Ranks subtitles by frame rate for a
    * library file recorded before frame rates were (PLAY-SUBGET-14); the stored rate wins when there is one.
@@ -99,13 +86,10 @@ export const useMpvSubtitleFetch = (params: {
   const latest = useRef({ ...params, online, uiLanguage, target, needsTitle });
   latest.current = { ...params, online, uiLanguage, target, needsTitle };
   const liveFrameRate = useRef<number | null>(null);
-  // Re-runs the stored subtitle's speed check once mpv reports the rate (PLAY-SUBGET-26).
-  const [liveRate, setLiveRate] = useState<number | null>(null);
 
   // mpv knows the rate only once the file is open: retry a few times, well before anyone reaches the menu.
   useEffect(() => {
     liveFrameRate.current = null;
-    setLiveRate(null);
     if (!params.open || (target && target.libraryFrameRate !== null)) return;
     const read = latest.current.readFrameRate;
     if (!read) return;
@@ -119,7 +103,6 @@ export const useMpvSubtitleFetch = (params: {
         return;
       }
       liveFrameRate.current = rate;
-      setLiveRate(rate);
       log.info({ mediaId: params.media.id, episodeId: params.episodeId, rate }, "get more subtitles: frame rate read from mpv");
     };
     void attempt(15);
@@ -133,60 +116,6 @@ export const useMpvSubtitleFetch = (params: {
     shape && shape.libraryFrameRate === null && liveFrameRate.current !== null
       ? { ...shape, libraryFrameRate: liveFrameRate.current }
       : shape;
-
-  const replaceDeps = (now: typeof latest.current, trackId: string, what: string) => ({
-    objectInUse: async (key: string) => !now.getMediaObjectKeys || (await now.getMediaObjectKeys(now.media.id)).includes(key),
-    deleteObject: async (key: string) => {
-      if (!now.token) throw new Error("NO_TOKEN");
-      await deleteStorageObjects(now.token, [key]);
-      log.info({ mediaId: now.media.id, episodeId: now.episodeId, trackId, key }, `${what}: old file deleted`);
-    },
-    onDeleteFailed: (key: string, error: unknown) =>
-      log.warn({ mediaId: now.media.id, episodeId: now.episodeId, key, error: String(error) }, `${what}: old file kept`),
-  });
-
-  // A fetched subtitle made for another speed than this video is retimed and swapped in (PLAY-SUBGET-26): a
-  // subtitle fetched before the app retimed, or for a copy of another speed. Not offline, nor on saved pieces.
-  const selectedId = params.selectedSubtitle?.id;
-  const selectedKey = params.selectedSubtitle?.objectKey;
-  useEffect(() => {
-    const now = latest.current;
-    const track = now.selectedSubtitle;
-    const { media, episodeId, addSubtitleTrack, removeSubtitleTrack, readSubtitleText } = now;
-    if (!params.open || !track?.objectKey || !isFetchedSubtitleSource(track.source)) return;
-    if (!now.online || now.isOfflinePlayback?.() || !addSubtitleTrack || !removeSubtitleTrack || !readSubtitleText) return;
-    const video = subtitleFetchVideo(withFrameRate(subtitleFetchTarget(media, episodeId, 0)));
-    if (!isKnownFrameRate(video?.frameRate)) return;
-    const objectKey = track.objectKey;
-    const storeDeps = subtitleFetchStoreDeps({
-      media,
-      episodeId,
-      token: now.token,
-      addSubtitleTrack,
-      setTrackPrefs: now.setTrackPrefs,
-      video,
-      setSharedSetting: now.setSharedSetting,
-    });
-    const target = now.target;
-    void checkStoredSubtitleTiming({ ...track, objectKey, format: track.format ?? null }, () => readSubtitleText(objectKey), video, {
-      ...storeDeps,
-      ...replaceDeps(now, track.id, "subtitle retimed"),
-      readTiming: (key) => now.getSharedSetting(subtitleTimingKey(key))?.value ?? null,
-      searchFps: (fileId) =>
-        subtitleSearchFps(
-          () => (target ? metadataClient.subtitles(target.request) : Promise.resolve({ reachable: false, subtitles: [] })),
-          fileId
-        ),
-      removeTrack: removeSubtitleTrack,
-    })
-      .then((result) => result.saved)
-      .then(async (saved) => {
-        if (!saved || !latest.current.open || latest.current.selectedSubtitle?.id !== track.id) return;
-        log.info({ mediaId: media.id, episodeId, trackId: track.id }, "subtitle retimed: switching to the retimed copy");
-        await latest.current.onReplaced(track, episodeId);
-      })
-      .catch((error: unknown) => log.warn({ err: error, trackId: track.id }, "subtitle retimed: player swap failed"));
-  }, [params.open, selectedId, selectedKey, liveRate]);
 
   useEffect(() => {
     if (!params.open) return;
@@ -238,19 +167,8 @@ export const useMpvSubtitleFetch = (params: {
         );
         void now.sendPauseCommand(true);
         const resume = () => void latest.current.sendPauseCommand(false);
+        const storeDeps = subtitleFetchStoreDeps({ media, episodeId, token, addSubtitleTrack, setTrackPrefs });
         const target = withFrameRate(now.target);
-        // The rate and length a file made for another speed is retimed to (PLAY-SUBGET-26); a title-searched media's
-        // file doesn't depend on the catalog id, so a stand-in one reads it.
-        const video = subtitleFetchVideo(target ?? withFrameRate(subtitleFetchTarget(media, episodeId, 0)));
-        const storeDeps = subtitleFetchStoreDeps({
-          media,
-          episodeId,
-          token,
-          addSubtitleTrack,
-          setTrackPrefs,
-          video,
-          setSharedSetting: now.setSharedSetting,
-        });
         const needsTitle = now.needsTitle;
         flow = createMpvSubtitleFetch({
           uiLanguage: now.uiLanguage,
@@ -272,16 +190,7 @@ export const useMpvSubtitleFetch = (params: {
           targetFor: (match) => withFrameRate(subtitleFetchTarget(media, episodeId, match.catalogId)),
           addFile: {
             pick: async () => (await window.sf?.pickSubtitleFile?.()) ?? null,
-            store: (file) =>
-              storeDesktopSubtitleFile(file, {
-                media,
-                episodeId,
-                token,
-                addSubtitleTrack,
-                setTrackPrefs,
-                setSharedSetting: now.setSharedSetting,
-                uiLanguage: now.uiLanguage,
-              }),
+            store: (file) => storeDesktopSubtitleFile(file, { media, episodeId, token, addSubtitleTrack, setTrackPrefs, uiLanguage: now.uiLanguage }),
           },
           onFileAdded: (stored) => {
             log.info({ mediaId: media.id, episodeId, language: stored.language, label: stored.label }, "add a subtitle file: added, resuming");
@@ -308,8 +217,15 @@ export const useMpvSubtitleFetch = (params: {
                             stage,
                             {
                               ...storeDeps,
-                              ...replaceDeps(now, replacing.id, "try another version"),
                               removeTrack: removeSubtitleTrack,
+                              objectInUse: async (key) => !getMediaObjectKeys || (await getMediaObjectKeys(media.id)).includes(key),
+                              deleteObject: async (key) => {
+                                if (!token) throw new Error("NO_TOKEN");
+                                await deleteStorageObjects(token, [key]);
+                                log.info({ mediaId: media.id, episodeId, trackId: replacing.id, key }, "try another version: old file deleted");
+                              },
+                              onDeleteFailed: (key, error) =>
+                                log.warn({ mediaId: media.id, episodeId, key, error: String(error) }, "try another version: old file kept"),
                             },
                             replaceSignal
                           ),

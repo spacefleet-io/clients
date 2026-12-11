@@ -9,7 +9,7 @@ import { SettingGroup, SettingRow } from "../kit";
 
 /**
  * Settings > Help & feedback: "Send feedback" (UX-SUP-05) opens the desktop form Parrot uses too (REL-FAM-05). Main
- * sends it to `POST /feedback` with the session it holds, always with the error log (UX-SUP-02), and
+ * sends it to `POST /feedback` with the session it holds, the error log only when the box is ticked (UX-SUP-02) and
  * the request ids of the last failed calls (UX-SUP-07): the window calls the API itself, so it hands main its own ids.
  */
 export default function SupportSection() {

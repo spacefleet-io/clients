@@ -66,18 +66,3 @@ describe("phone: a failed API call's local line", () => {
     }
   });
 });
-
-describe("phone: the feedback log", () => {
-  /** @req UX-SUP-02[badger-mobile,parrot] */
-  it("carries the app's info lines in production builds too, scrubbed, and never debug lines", () => {
-    const testId = "MOBILE-SHELL-API-FAILURE-001c";
-    const logger = scopeLogger("player");
-    logger.debug("frame.drawn");
-    logger.info("track.picked", { audioSource: "original", file: "/storage/emulated/0/Movies/Secret Film.mkv" });
-    const feedbackLog = readErrorLog();
-    log(testId, "log", { feedbackLog });
-    expect(feedbackLog).toContain("[INFO] [player] track.picked audioSource=original file=<path>");
-    expect(feedbackLog).not.toContain("frame.drawn");
-    expect(feedbackLog).not.toContain("Secret Film");
-  });
-});

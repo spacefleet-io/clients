@@ -33,11 +33,6 @@ export type DesktopLagPoll = {
   userPaused: boolean;
   /** A requested start or seek has not landed yet. */
   seekPending: boolean;
-  /**
-   * The player waits for the viewer before it loads anything (the resume prompt, `deferPlayback`): play is not asked
-   * yet, so the slow-start clock is held and starts when the viewer answers.
-   */
-  waitingForViewer: boolean;
   position: number | null;
   duration: number | null;
 };
@@ -91,8 +86,7 @@ export const createDesktopLag = (nowMs: number, out: DesktopLagOut): DesktopLag 
       resetLagDetector(decoder, now);
     },
     poll: (s) => {
-      // Waiting on the viewer (resume prompt) holds the start clock like a pause before the first frame does.
-      const paused = s.waitingForViewer || s.userPaused || (s.paused === true && s.pausedForCache !== true);
+      const paused = s.userPaused || (s.paused === true && s.pausedForCache !== true);
       lag.observe({
         nowMs: s.nowMs,
         started: s.started,

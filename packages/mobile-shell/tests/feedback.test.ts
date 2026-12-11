@@ -4,7 +4,7 @@
  * @req UX-SUP-05
  * @req UX-SUP-02
  * @why "Send feedback" on the phone apps builds the `POST /feedback` body here: an empty message sends nothing, the
- *   error log always goes along (empty becomes null), and the log carries no address or file path.
+ *   error log goes along only when the user ticked the box, and the log carries no address or file path.
  */
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@space/shared/api";
@@ -16,34 +16,39 @@ const device: FeedbackDevice = { app: "badger-mobile", appVersion: "1.2.3", plat
 
 describe("send feedback (UX-SUP-05)", () => {
   it("sends nothing for an empty message", () => {
-    const body = buildFeedback({ message: "   \n " }, device, () => "log");
+    const body = buildFeedback({ message: "   \n ", attachLog: true }, device, () => "log");
     console.info("feedback.empty", body);
     expect(body).toBeNull();
   });
 
-  it("sends the trimmed message with the app, version and device, and an empty log as null", () => {
-    const body = buildFeedback({ message: "  Play froze  " }, device, () => "");
-    console.info("feedback.empty-log", body);
+  it("sends the trimmed message with the app, version and device, and no log when the box is not ticked", () => {
+    let logRead = false;
+    const body = buildFeedback({ message: "  Play froze  ", attachLog: false }, device, () => {
+      logRead = true;
+      return "secret";
+    });
+    console.info("feedback.no-log", body);
     expect(body).toEqual({ message: "Play froze", ...device, log: null, requestIds: [] });
+    expect(logRead).toBe(false);
   });
 
-  it("always attaches the error log, with no box to tick (UX-SUP-02)", () => {
-    const body = buildFeedback({ message: "Crash" }, device, () => "line one\nline two");
+  it("attaches the error log only when the box is ticked (UX-SUP-02)", () => {
+    const body = buildFeedback({ message: "Crash", attachLog: true }, device, () => "line one\nline two");
     console.info("feedback.with-log", body);
     expect(body?.log).toBe("line one\nline two");
   });
 
   /** @req UX-SUP-07[badger-mobile,parrot] */
-  it("always carries the request ids of the app's last failed API calls, alongside the log", () => {
+  it("always carries the request ids of the app's last failed API calls, with or without the log", () => {
     const ids = ["3f2c9a1e-7b4d-4e8f-9a0b-1c2d3e4f5a6b"];
-    const body = buildFeedback({ message: "Sync broke" }, device, () => "line one", () => ids);
+    const body = buildFeedback({ message: "Sync broke", attachLog: false }, device, () => "secret", () => ids);
     console.info("feedback.request-ids", body);
     expect(body?.requestIds).toEqual(ids);
-    expect(body?.log).toBe("line one");
+    expect(body?.log).toBeNull();
   });
 
   it("caps the message at the API's limit", () => {
-    const body = buildFeedback({ message: "x".repeat(FEEDBACK_MESSAGE_MAX + 50) }, device, () => "");
+    const body = buildFeedback({ message: "x".repeat(FEEDBACK_MESSAGE_MAX + 50), attachLog: false }, device, () => "");
     expect(body?.message.length).toBe(FEEDBACK_MESSAGE_MAX);
   });
 

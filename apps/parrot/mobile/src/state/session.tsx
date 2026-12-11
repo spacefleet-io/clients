@@ -4,7 +4,6 @@ import { AppState, Platform } from "react-native";
 import type { ShellAuthSession } from "@space/mobile-shell/services/auth";
 import type { AccountAccess } from "@space/shared/accountAccess";
 import { getApiBaseUrl, getLibraryMetaForLaunch, getMe, logout, type LibraryMeta, type User } from "@space/shared/api";
-import { isNetworkFailure } from "@space/shared/signInError";
 import { onReachable, reportRequestFailed, reportRequestOk } from "@space/mobile-media-proxy/reachability";
 import { decryptBase64ToBytes } from "@space/mobile-shell/libraryEnvelope";
 import {
@@ -604,9 +603,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       try {
         user = (await getMe(sessionToken)).user;
       } catch (error) {
-        // Never reached the server (the device's network, e.g. back from sleep before it reconnects): info, not a
-        // reported warning (REL-LOG-06); the next return to the front reads again.
-        log[isNetworkFailure(error) ? "info" : "warn"]("account.refresh_failed", { message: error instanceof Error ? error.message : String(error) });
+        log.warn("account.refresh_failed", { message: error instanceof Error ? error.message : String(error) });
         return;
       }
       if (!live) return;

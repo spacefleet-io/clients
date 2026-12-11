@@ -213,13 +213,8 @@ describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
     catalogId: 900104,
     episodes: [{ id: "ep-s3e4", seasonNumber: 3, episodeNumber: 4 }],
     files: [
-      { id: "f3", filename: "The.Brigade.S03E03.mkv", season: 3, episode: 3 },
-      { id: "f4", filename: "The Brigade - S03E04 - 1080p WEB.mkv", season: 3, episode: 4, frameRate: 23.976 },
-    ],
-    formats: [
-      { fileId: "f3", durationSeconds: 1290, isSource: true },
-      { fileId: "f4", durationSeconds: 1306.4, isSource: false },
-      { fileId: "f4", durationSeconds: 1306.5, isSource: true },
+      { filename: "The.Brigade.S03E03.mkv", season: 3, episode: 3 },
+      { filename: "The Brigade - S03E04 - 1080p WEB.mkv", season: 3, episode: 4, frameRate: 23.976 },
     ],
     subtitleTracks: [
       { episodeId: "ep-s3e4", language: "es", label: "Spanish", source: "srt" },
@@ -233,20 +228,12 @@ describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
       request: { type: "tv", id: 900104, season: 3, episode: 4 },
       libraryFileName: "The Brigade - S03E04 - 1080p WEB.mkv",
       libraryFrameRate: 23.976,
-      libraryDurationSeconds: 1306.5,
       existingTracks: [{ language: "es", label: "Spanish", source: "srt" }],
     });
   });
 
   it("searches a movie by catalog ID; nothing without one", () => {
-    const movie = {
-      type: "movie",
-      catalogId: 900021,
-      episodes: [],
-      files: [{ id: "f1", filename: "Sandglass.mkv", season: null, episode: null }],
-      formats: [],
-      subtitleTracks: [],
-    };
+    const movie = { type: "movie", catalogId: 900021, episodes: [], files: [{ filename: "Sandglass.mkv", season: null, episode: null }], subtitleTracks: [] };
     expect(subtitleFetchTarget(movie, null)?.request).toEqual({ type: "movie", id: 900021 });
     expect(subtitleFetchTarget(movie, null)?.libraryFrameRate).toBeNull();
     expect(subtitleFetchTarget({ ...movie, files: [{ ...movie.files[0]!, frameRate: 25 }] }, null)?.libraryFrameRate).toBe(25);
@@ -270,14 +257,11 @@ describe("storeFetchedSubtitle (PLAY-SUBGET-17, -19)", () => {
       upload: async (content, format) => (calls.push(["upload", content, format]), "obj/key"),
       addTrack: async (track) => void calls.push(["addTrack", track]),
       rememberChoice: async (choice) => void calls.push(["remember", choice]),
-      writeTiming: async (key, value) => void calls.push(["timing", key, value]),
-      video: null,
     });
     expect(stages).toEqual(["downloading", "saving"]);
     expect(calls).toEqual([
       ["download", 77],
       ["upload", "1\n", "srt"],
-      ["timing", "obj/key", "unknown"],
       ["addTrack", { language: "es", label: "Spanish 2", objectKey: "obj/key", format: "srt", source: "fetched:77" }],
       ["remember", { language: "es", format: "srt", source: "fetched:77" }],
     ]);
@@ -295,8 +279,6 @@ describe("storeFetchedSubtitle (PLAY-SUBGET-17, -19)", () => {
         upload: async () => (calls.push("upload"), "obj/key"),
         addTrack: async () => void calls.push("addTrack"),
         rememberChoice: async () => void calls.push("remember"),
-        writeTiming: async () => void calls.push("timing"),
-        video: null,
       },
       controller.signal
     );

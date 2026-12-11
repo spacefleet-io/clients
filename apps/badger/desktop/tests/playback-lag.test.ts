@@ -22,7 +22,6 @@ const playing = (nowMs: number, over: Partial<DesktopLagPoll> = {}): DesktopLagP
   paused: false,
   userPaused: false,
   seekPending: false,
-  waitingForViewer: false,
   position: 600 + nowMs / 1000,
   duration: 5400,
   ...over,
@@ -56,18 +55,6 @@ describe("Badger desktop laggy playback", () => {
     const r = recorder();
     const lag = createDesktopLag(0, r.out);
     for (let t = 0; t <= 12_000; t += 250) lag.poll(playing(t, { started: false, position: null }));
-    expect(r.warns.map((w) => w.fields.code)).toEqual(["slow-start"]);
-  });
-
-  it("the time the viewer spends on the resume prompt is not a slow start; the clock starts at their answer", () => {
-    // BADGER-DESKTOP-30: the prompt stayed open 8 s with no mpv, then "start over" was still loading 2 s later and the
-    // report fired; the 10 s count starts at the answer.
-    const r = recorder();
-    const lag = createDesktopLag(0, r.out);
-    for (let t = 0; t < 8_000; t += 250) lag.poll(playing(t, { started: false, paused: null, pausedForCache: null, position: null, waitingForViewer: true }));
-    for (let t = 8_000; t < 11_000; t += 250) lag.poll(playing(t, { started: false, position: null }));
-    expect(r.warns).toEqual([]);
-    for (let t = 11_000; t <= 20_000; t += 250) lag.poll(playing(t, { started: false, position: null }));
     expect(r.warns.map((w) => w.fields.code)).toEqual(["slow-start"]);
   });
 

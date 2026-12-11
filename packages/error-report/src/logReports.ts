@@ -56,28 +56,6 @@ export const logReportLineOf = (text: string, fields: object): string | undefine
   return parts.length > 0 ? parts.join(" ") : undefined;
 };
 
-const isPlainObject = (value: unknown): value is object =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Error);
-
-/**
- * The feedback log's line of a structured log call (UX-SUP-02): its message plus every field as `key=value`, a nested
- * object's as `key.sub=value`. Fields, not JSON: the scrubber drops quoted text whole, so a JSON payload would arrive
- * as `{<redacted>}`, while a field keeps a value shaped like a code (`audioSource=original`, `audioDefault=2`) and
- * still loses a title, a path or an id. An array goes as JSON, so its strings go.
- */
-export const logFieldsLineOf = (text: string, fields: object): string => {
-  const parts: string[] = text ? [text] : [];
-  const add = (prefix: string, source: object): void => {
-    for (const [key, value] of Object.entries(source)) {
-      if (value === undefined || typeof value === "function") continue;
-      if (isPlainObject(value)) add(`${prefix}${key}.`, value);
-      else parts.push(`${prefix}${key}=${Array.isArray(value) ? JSON.stringify(value) : String(value)}`);
-    }
-  };
-  add("", fields);
-  return parts.join(" ");
-};
-
 /** The Error a structured log line carries in `err` or `error`, for the report's stack. */
 export const logReportErrorOf = (fields: object): Error | undefined => {
   const err: unknown = Reflect.get(fields, "err");

@@ -5,9 +5,8 @@
  * LogBox (yellow "Open debugger to view warnings" banner) only shows real warnings. In production builds, only warn
  * and error are emitted.
  *
- * Every info/warn/error line, in production builds too, also goes to the app's feedback log (`readErrorLog`): the
- * newest lines, scrubbed as they are recorded, kept in memory only and sent with every feedback message (UX-SUP-02,
- * UX-SUP-05).
+ * Every warn/error line also goes to the app's error log (`readErrorLog`): the newest lines, scrubbed as they are
+ * recorded, kept in memory only and sent solely with feedback the user chose to attach it to (UX-SUP-02, UX-SUP-05).
  * Every info/warn/error line, in production builds too, also goes to the error-report trail: the last lines, scrubbed
  * as they are recorded, kept in memory only and sent solely with an error report the user opted in to (REL-LOG-06).
  *
@@ -17,7 +16,7 @@
  *   log.error("login.failed", { status: 401 });
  */
 import { createErrorLog } from "@space/error-report/error-log";
-import { logFieldsLineOf, logReportErrorOf, logReportLineOf, reportLogLine } from "@space/error-report/log-reports";
+import { logReportErrorOf, logReportLineOf, reportLogLine } from "@space/error-report/log-reports";
 import { createReportTrail, setReportTrail } from "@space/error-report/report-details";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
@@ -44,8 +43,8 @@ const emit = (level: LogLevel, scope: string, event: string, data: Record<string
   if (level !== "debug") {
     const line = `${event}${payload ? ` ${payload}` : ""}`;
     reportTrail.record(level, scope, line);
-    errorLog.record(level, scope, data ? logFieldsLineOf(event, data) : event);
     if (level !== "info") {
+      errorLog.record(level, scope, line);
       // REL-LOG-06 (Chris 2026-12-08): reported on its own while error reports are on (a no-op while off): the event
       // and its code fields, so one recurring line is one issue whatever its other fields hold.
       const reported = reports ? logReportLineOf(event, data ?? {}) : undefined;

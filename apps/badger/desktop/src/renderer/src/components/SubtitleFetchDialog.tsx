@@ -8,7 +8,6 @@ import {
   subtitleFetchCopy,
   subtitleFetchNeedsTitle,
   subtitleFetchTarget,
-  subtitleFetchVideo,
   subtitleTitleMatches,
   type SubtitleFetchEntry,
   type SubtitleTitleMatch,
@@ -48,7 +47,7 @@ export default function SubtitleFetchDialog({
 }: SubtitleFetchDialogProps) {
   const { i18n } = useTranslation();
   const { token } = useAuth();
-  const { addSubtitleTrack, setTrackPrefs, setSharedSetting } = useLibraryActions();
+  const { addSubtitleTrack, setTrackPrefs } = useLibraryActions();
   const uiLanguage = i18n.language || "en";
   const copy = subtitleFetchCopy(uiLanguage);
   const target = useMemo(() => subtitleFetchTarget(media, episodeId), [media, episodeId]);
@@ -80,13 +79,8 @@ export default function SubtitleFetchDialog({
 
   const store = useCallback(
     (entry: SubtitleFetchEntry, report: (stage: "downloading" | "saving") => void) =>
-      storeFetchedSubtitle(
-        entry,
-        report,
-        // Retimed to the episode's or film's speed when made for another (PLAY-SUBGET-26).
-        subtitleFetchStoreDeps({ media, episodeId, token, addSubtitleTrack, setTrackPrefs, video: subtitleFetchVideo(listing), setSharedSetting })
-      ),
-    [addSubtitleTrack, episodeId, listing, media, setSharedSetting, setTrackPrefs, token]
+      storeFetchedSubtitle(entry, report, subtitleFetchStoreDeps({ media, episodeId, token, addSubtitleTrack, setTrackPrefs })),
+    [addSubtitleTrack, episodeId, media, setTrackPrefs, token]
   );
 
   return (
