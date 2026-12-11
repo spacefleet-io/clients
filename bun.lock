@@ -27,7 +27,7 @@
     },
     "apps/badger/desktop": {
       "name": "@space/badger-desktop",
-      "version": "0.1.173",
+      "version": "0.1.179",
       "dependencies": {
         "better-sqlite3": "^13.2.0",
         "drizzle-orm": "^0.45.3",
@@ -228,7 +228,7 @@
     },
     "apps/parrot/desktop": {
       "name": "@space/parrot-desktop",
-      "version": "0.1.152",
+      "version": "0.1.157",
       "devDependencies": {
         "@playwright/test": "~1.65.1",
         "@rolldown/plugin-babel": "^0.3.2",
@@ -367,10 +367,8 @@
         "@space/library-db-definition": "workspace:*",
         "@space/library-db-runtime": "workspace:*",
         "@space/media-crypto": "workspace:*",
-        "@space/metadata-client": "workspace:*",
         "@space/runtime-contracts": "workspace:*",
         "@space/runtime-jobs": "workspace:*",
-        "@space/runtime-jobs-db": "workspace:*",
         "@space/runtime-jobs-engine": "workspace:*",
         "@space/shared": "workspace:*",
         "@space/tool-access": "workspace:*",

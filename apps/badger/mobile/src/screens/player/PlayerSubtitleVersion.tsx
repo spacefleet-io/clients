@@ -32,7 +32,7 @@ export const PlayerSubtitleVersion = memo(
     onClose: (replacement: FetchedSubtitleTrack | null) => void;
   }) => {
     const online = useNetworkOnline();
-    const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, removeSubtitleTrack, subtitleObjectInUse, deleteStoredObjects, setTrackPrefs } =
+    const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, removeSubtitleTrack, subtitleObjectInUse, deleteStoredObjects, setTrackPrefs, writeSetting } =
       useLibraryActions();
     const [media, setMedia] = useState<MediaDetails | null>(null);
     const [step, setStep] = useState<SubtitleVersionStep>("looking");
@@ -72,13 +72,13 @@ export const PlayerSubtitleVersion = memo(
               uiLanguage: language,
               track,
               client: metadataClient,
-              actions: { uploadSubtitleContent, addSubtitleTrack, removeSubtitleTrack, subtitleObjectInUse, deleteStoredObjects, setTrackPrefs },
+              actions: { uploadSubtitleContent, addSubtitleTrack, removeSubtitleTrack, subtitleObjectInUse, deleteStoredObjects, setTrackPrefs, writeSetting },
               onTrackAdded: (added) => {
                 stored.current = added;
               },
             })
           : null,
-      [addSubtitleTrack, deleteStoredObjects, episodeId, media, removeSubtitleTrack, setTrackPrefs, subtitleObjectInUse, track, uploadSubtitleContent],
+      [addSubtitleTrack, deleteStoredObjects, episodeId, media, removeSubtitleTrack, setTrackPrefs, subtitleObjectInUse, track, uploadSubtitleContent, writeSetting],
     );
 
     // A title without a catalog id has nothing to search by: the line says so (the row is only offered with one).

@@ -3,7 +3,7 @@
  * @level unit
  * @why Closed testers report problems from the app (REL-LAUNCH-06); a message sent to the wrong route, without the
  *   account's token or tagged as another app, never reaches the team's feedback inbox. Like Badger (REL-FAM-03), the
- *   error log goes along only when the user ticked the box, and it carries no address, path or account.
+ *   error log always goes along, and it carries no address, path or account.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@space/shared/api";
@@ -31,17 +31,16 @@ const stubFetch = (status: number, body: unknown, headers: Record<string, string
 };
 
 /** What the shared form sends for a draft. */
-const draftBody = (message: string, attachLog: boolean) => {
-  const body = buildFeedback({ message, attachLog }, parrotFeedbackDevice(), readErrorLog);
+const draftBody = (message: string) => {
+  const body = buildFeedback({ message }, parrotFeedbackDevice(), readErrorLog);
   if (!body) throw new Error("empty draft");
   return body;
 };
 
 describe("@req UX-SUP-05[parrot] Parrot phone feedback", () => {
-  it("posts the trimmed message as parrot-mobile with the session token and the app version, no log when unticked", async () => {
-    scopeLogger("play").warn("play.start_failed", { message: "boom" });
+  it("posts the trimmed message as parrot-mobile with the session token and the app version, and an empty error log as null", async () => {
     const calls = stubFetch(201, { id: "f1" });
-    await sendParrotFeedback("tok", draftBody("  the album won't play  ", false));
+    await sendParrotFeedback("tok", draftBody("  the album won't play  "));
     expect(calls).toHaveLength(1);
     const request = calls[0];
     expect(request.method).toBe("POST");
@@ -49,7 +48,7 @@ describe("@req UX-SUP-05[parrot] Parrot phone feedback", () => {
     expect(request.headers.get("authorization")).toBe("Bearer tok");
     expect(request.headers.get("x-space-app")).toBe("parrot");
     const sent = await request.json();
-    console.info(`${P} phase=unticked body=${JSON.stringify(sent)}`);
+    console.info(`${P} phase=empty-log body=${JSON.stringify(sent)}`);
     expect(sent).toEqual({
       message: "the album won't play",
       app: "parrot-mobile",
@@ -61,18 +60,18 @@ describe("@req UX-SUP-05[parrot] Parrot phone feedback", () => {
     });
   });
 
-  it("@req UX-SUP-02[parrot] @req PAR-SUP-01[parrot] ticked: sends the app's error log, cleaned of addresses, paths and accounts", async () => {
+  it("@req UX-SUP-02[parrot] @req PAR-SUP-01[parrot] always sends the app's log, info lines included, cleaned of addresses, paths and accounts", async () => {
     const log = scopeLogger("library");
     log.warn("library.open_failed", { message: "GET https://storage.example.test/lib/abc?sig=secret failed for tester@example.com" });
     log.error("play.start_failed", { message: "ENOENT /storage/emulated/0/Music/Secret Album/01 Track.flac" });
     log.info("library.opened", { albums: 3 });
     const calls = stubFetch(201, { id: "f2" });
-    await sendParrotFeedback("tok", draftBody("crash on play", true));
+    await sendParrotFeedback("tok", draftBody("crash on play"));
     const sent = await calls[0].json();
-    console.info(`${P} phase=ticked log=\n${sent.log}`);
+    console.info(`${P} phase=with-log log=\n${sent.log}`);
     expect(sent.log).toContain("[WARN] [library] library.open_failed");
     expect(sent.log).toContain("[ERROR] [library] play.start_failed");
-    expect(sent.log).not.toContain("library.opened");
+    expect(sent.log).toContain("[INFO] [library] library.opened albums=3");
     expect(sent.log).not.toContain("sig=secret");
     expect(sent.log).not.toContain("tester@example.com");
     expect(sent.log).not.toContain("/storage/emulated/0/Music");
@@ -81,7 +80,7 @@ describe("@req UX-SUP-05[parrot] Parrot phone feedback", () => {
 
   it("surfaces the API's refusal (rate limit) as an ApiError", async () => {
     stubFetch(429, { error: "rate_limited" });
-    await expect(sendParrotFeedback("tok", draftBody("hi", false))).rejects.toBeInstanceOf(ApiError);
+    await expect(sendParrotFeedback("tok", draftBody("hi"))).rejects.toBeInstanceOf(ApiError);
   });
 
   /** @req UX-SUP-07[parrot] */
@@ -89,12 +88,11 @@ describe("@req UX-SUP-05[parrot] Parrot phone feedback", () => {
     const requestId = "3f2c9a1e-7b4d-4e8f-9a0b-1c2d3e4f5a6b";
     // `../src/config` (imported by the sender) wires `logApiFailuresOnDevice`, which remembers failed calls' ids.
     stubFetch(404, { error: "not_found" }, { "x-request-id": requestId });
-    await sendParrotFeedback("tok", draftBody("first", false)).catch(() => undefined);
+    await sendParrotFeedback("tok", draftBody("first")).catch(() => undefined);
     const calls = stubFetch(201, { id: "f3" });
-    await sendParrotFeedback("tok", draftBody("the sync failed", false));
+    await sendParrotFeedback("tok", draftBody("the sync failed"));
     const sent = await calls[0].json();
     console.info(`${P} phase=request-ids body=${JSON.stringify(sent)}`);
     expect(sent.requestIds).toContain(requestId);
-    expect(sent.log).toBeNull();
   });
 });

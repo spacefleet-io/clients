@@ -235,6 +235,8 @@ export const useMpvPlaybackEngine = ({
   setProgress,
   trackPrefs,
   setTrackPrefs,
+  getSharedSetting,
+  setSharedSetting,
   addSubtitleTrack,
   removeSubtitleTrack,
   getMediaObjectKeys,
@@ -877,6 +879,14 @@ export const useMpvPlaybackEngine = ({
     getMediaObjectKeys,
     selectedSubtitle: selectedLibrarySubtitle,
     setTrackPrefs,
+    getSharedSetting,
+    setSharedSetting,
+    readSubtitleText: async (key) => {
+      const response = await fetch(await getPlaybackObjectUrl(key));
+      if (!response.ok) throw new Error(`subtitle read failed: ${response.status}`);
+      return response.text();
+    },
+    isOfflinePlayback: () => offlineSessionRef.current !== null,
     readFrameRate: async () => {
       const fps = await getProperty(sendExternalRequest, "container-fps");
       return typeof fps === "number" && Number.isFinite(fps) && fps > 0 ? Math.round(fps * 1000) / 1000 : null;
@@ -3932,6 +3942,7 @@ export const useMpvPlaybackEngine = ({
           paused: typeof paused === "boolean" ? paused : null,
           userPaused: userPausedRef.current,
           seekPending: pendingStart.get() !== null,
+          waitingForViewer: blockAutoPlayRef.current,
           position: timeTrusted && typeof time === "number" ? time : null,
           duration: progressDuration,
         });

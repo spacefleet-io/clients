@@ -427,7 +427,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 logFailedApiCalls(({ status, code, requestId }) => log(`[api] call failed status=${status} code=${code} requestId=${requestId}`));
 // PAR-UP-12: a storage transfer's retries, resumes and fallbacks (ids, keys and messages only), so a slow upload says why.
 watchLibraryTunnelWarnings((event, payload) => log(`[tunnel] ${event} ${JSON.stringify(payload)}`));
-// UX-SUP-05: the newest warning and error lines (scrubbed as recorded), sent only with feedback the user attaches it to.
+// UX-SUP-02, UX-SUP-05: the log every feedback message carries: the window's info, warning and error lines and main's
+// failures (scrubbed as recorded). Main's other `log` lines stay out: they name the user's files (REL-LOG-06).
 const errorLog = createErrorLog();
 /** A failure line: the main log, the report trail as an error, the error log feedback can carry, and its own report. */
 const fail = (line: string) => {
@@ -4160,12 +4161,15 @@ const createWindow = () => {
   attachCloseToTray(mainWindow, { background: "hide", isQuitting: () => isQuitting, hasTray: () => appTray.active });
   mainWindow.webContents.on("console-message", (details) => {
     const level = trailLevelOf(details.level);
-    if (level) reportTrail.record(level, "window", details.message);
+    if (level) {
+      reportTrail.record(level, "window", details.message);
+      // PAR-SUP-01: the feedback log takes every info, warning and error line of the window, scrubbed as recorded;
+      // parrot-main.log keeps only the lines `rendererConsoleLine` lets through (PAR-FIELD-03).
+      errorLog.record(level, "renderer", details.message);
+    }
     reportWindowConsole(details.level, details.message);
     const line = rendererConsoleLine(details.level, details.message);
-    if (!line) return;
-    log(line);
-    if (details.level === "error" || details.level === "warning") errorLog.record(details.level === "error" ? "error" : "warn", "renderer", details.message);
+    if (line) log(line);
   });
   installApplicationMenu();
   if (process.env.ELECTRON_RENDERER_URL) {

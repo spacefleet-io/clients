@@ -20,6 +20,7 @@ import { createSubtitleFetchFlow, tryAnotherSubtitleVersion, type SubtitleFetchF
 import { subtitlePickPatch } from "@space/shared/trackPrefs";
 import type { SubtitleTrack } from "@space/mobile-mpv-playback";
 import {
+  checkSubtitleTimingPhone,
   storeSubtitleFilePhone,
   subtitleFetchPhoneInput,
   subtitleTryAnotherPhoneInput,
@@ -34,7 +35,8 @@ const sintel = {
   type: "movie",
   catalogId: 45745,
   episodes: [],
-  files: [{ filename: "Sintel (2010) [1080p].mkv", season: null, episode: null }],
+  files: [{ id: "file-sintel", filename: "Sintel (2010) [1080p].mkv", season: null, episode: null }],
+  formats: [],
   subtitleTracks: [{ episodeId: null, language: "en", label: "English", source: "srt" }],
 } as unknown as MediaDetails;
 
@@ -53,6 +55,7 @@ const setup = () => {
     actions: {
       uploadSubtitleContent: async (mediaId, episodeId, content, format) => (calls.push(["upload", mediaId, episodeId, content, format]), "obj/fr.srt"),
       addSubtitleTrack: async (track) => (calls.push(["addTrack", track]), "sub-new"),
+      writeSetting: async (key, value) => void calls.push(["setting", key, value]),
       setTrackPrefs: async (mediaId, patch) => void calls.push(["prefs", mediaId, patch]),
     },
     onTrackAdded: (track) => added.push(track),
@@ -76,7 +79,7 @@ describe("subtitleFetchPhoneInput", () => {
       episodeId: null,
       uiLanguage: "en",
       client: { subtitles: async () => ({}) as never, subtitleFile: async () => ({}) as never, search: async () => ({}) as never },
-      actions: { uploadSubtitleContent: async () => "", addSubtitleTrack: async () => "", setTrackPrefs: async () => {} },
+      actions: { uploadSubtitleContent: async () => "", addSubtitleTrack: async () => "", writeSetting: async () => {}, setTrackPrefs: async () => {} },
     });
     expect(input).toBeNull();
   });
@@ -90,14 +93,16 @@ describe("subtitleFetchPhoneInput", () => {
     log("store calls", calls);
     expect(stages).toEqual(["downloading", "saving"]);
     expect(fetchedSubtitleSource(9)).toBe("fetched:9");
-    expect(calls.slice(0, 3)).toEqual([
+    expect(calls.slice(0, 4)).toEqual([
       ["download", 9],
       ["upload", "media-sintel", null, "1\n", "srt"],
+      // No frame rate on either side: recorded unknown, so playback never retimes it (PLAY-SUBGET-26).
+      ["setting", "subtitle_timing_v1:obj/fr.srt", "unknown"],
       ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9" }],
     ]);
     const patch = subtitlePickPatch({ language: "fr", format: "srt", source: "fetched:9" });
     expect(patch).not.toBeNull();
-    expect(calls[3]).toEqual(["prefs", "media-sintel", patch]);
+    expect(calls[4]).toEqual(["prefs", "media-sintel", patch]);
     expect(added).toEqual([{ id: "sub-new", language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9" }]);
   });
 });
@@ -115,7 +120,7 @@ describe("Get more subtitles for a title without a catalog id (PLAY-SUBGET-24)",
         subtitleFile: async () => ({}) as never,
         search: async (type, query) => (calls.push(["titleSearch", type, query]), { results, page: 1, totalPages: 1 }) as never,
       },
-      actions: { uploadSubtitleContent: async () => "", addSubtitleTrack: async () => "", setTrackPrefs: async () => {} },
+      actions: { uploadSubtitleContent: async () => "", addSubtitleTrack: async () => "", writeSetting: async () => {}, setTrackPrefs: async () => {} },
     });
     const states: SubtitleFetchFlowState[] = [];
     const flow = createSubtitleFetchFlow(() => input!, (state) => states.push(state));
@@ -175,6 +180,7 @@ describe("Add a subtitle file on the phone (PLAY-SUBGET-23)", () => {
           calls.push(["upload", mediaId, episodeId, content, format]), "obj/added.srt"
         ),
         addSubtitleTrack: async (track: unknown) => (calls.push(["addTrack", track]), "sub-added"),
+        writeSetting: async (key: string, value: string) => void calls.push(["setting", key, value]),
         setTrackPrefs: async (mediaId: string, patch: unknown) => void calls.push(["prefs", mediaId, patch]),
       },
       onTrackAdded: (track: FetchedSubtitleTrack) => added.push(track),
@@ -298,6 +304,7 @@ describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
       actions: {
         uploadSubtitleContent: async (mediaId, episodeId, content, format) => (calls.push(["upload", mediaId, episodeId, content, format]), "obj/es-2.srt"),
         addSubtitleTrack: async (track) => (calls.push(["addTrack", track]), "sub-es-2"),
+        writeSetting: async (key, value) => void calls.push(["setting", key, value]),
         removeSubtitleTrack: async (trackId) => void calls.push(["removeTrack", trackId]),
         subtitleObjectInUse: async (key) => (calls.push(["inUse", key]), inUse.includes(key)),
         deleteStoredObjects: async (keys) => void calls.push(["delete", keys]),
@@ -325,19 +332,20 @@ describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
     const { outcome, steps, calls, added } = await run([candidate(12), candidate(11), candidate(31, { language: "fr" })]);
     expect(outcome).toBe("replaced");
     expect(steps).toEqual(["looking", "downloading", "saving", "replaced"]);
-    expect(calls.slice(0, 5)).toEqual([
+    expect(calls.slice(0, 6)).toEqual([
       ["search", { type: "movie", id: 45745 }],
       ["download", 12],
       ["upload", "media-sintel", null, "v12\n", "srt"],
+      ["setting", "subtitle_timing_v1:obj/es-2.srt", "unknown"],
       ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }],
       ["removeTrack", "sub-es"],
     ]);
     // The old file is deleted once no track names it (#2502 follow-up: no leak like #2449).
-    expect(calls.slice(5, 7)).toEqual([
+    expect(calls.slice(6, 8)).toEqual([
       ["inUse", "obj/es-1.srt"],
       ["delete", ["obj/es-1.srt"]],
     ]);
-    expect(calls[7]).toEqual(["prefs", "media-sintel", subtitlePickPatch({ language: "es", format: "srt", source: "fetched:12" })]);
+    expect(calls[8]).toEqual(["prefs", "media-sintel", subtitlePickPatch({ language: "es", format: "srt", source: "fetched:12" })]);
     expect(added).toEqual([{ id: "sub-es-2", language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }]);
 
     // What PlayerScreen does with it on close: the old row now holds the new track, nothing else changes.
@@ -380,6 +388,7 @@ describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
       actions: {
         uploadSubtitleContent: async () => "",
         addSubtitleTrack: async () => "",
+        writeSetting: async () => {},
         removeSubtitleTrack: async () => {},
         subtitleObjectInUse: async () => true,
         deleteStoredObjects: async () => {},
@@ -395,5 +404,64 @@ describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
     expect(outcome).toBe("replaced");
     expect(calls).toContainEqual(["inUse", "obj/es-1.srt"]);
     expect(calls.filter((call) => (call as string[])[0] === "delete")).toEqual([]);
+  });
+});
+
+describe("playing a subtitle fetched earlier on the phone (PLAY-SUBGET-26)", () => {
+  // Nadège's case: a 25 fps episode copy, an English subtitle fetched before retiming, its file tagged 23.976.
+  // Each test its own stored file: a played file is checked once per session.
+  const episode = (objectKey: string) => ({
+    ...sintel,
+    files: [{ id: "file-sintel", filename: "Sintel (2010) [1080p].mkv", season: null, episode: null, frameRate: 25 }],
+    formats: [{ fileId: "file-sintel", isSource: true, durationSeconds: 1206 }],
+    subtitleTracks: [
+      ...sintel.subtitleTracks,
+      { id: "sub-old", episodeId: null, language: "en", label: "English (fetched)", source: "fetched:77", objectKey, format: "srt" },
+    ],
+  }) as unknown as MediaDetails;
+
+  const play = async (objectKey: string, settings: Record<string, string>, trackId = "sub-old") => {
+    const calls: unknown[] = [];
+    const replaced = await checkSubtitleTimingPhone({
+      media: episode(objectKey),
+      episodeId: null,
+      trackId,
+      readContent: async (key) => (calls.push(["read", key]), "1\n00:20:00,000 --> 00:20:01,000\nNine-Nine!\n"),
+      client: {
+        subtitles: async () => ({ reachable: true, subtitles: [{ fileId: 77, fps: 23.976 }] }) as never,
+        subtitleFile: async () => ({}) as never,
+      },
+      actions: {
+        readSetting: async (key) => settings[key] ?? null,
+        writeSetting: async (key, value) => void calls.push(["setting", key, value]),
+        uploadSubtitleContent: async (_mediaId, _episodeId, content, format) => (calls.push(["upload", content, format]), "obj/retimed.srt"),
+        addSubtitleTrack: async (track) => (calls.push(["addTrack", track]), "sub-retimed"),
+        removeSubtitleTrack: async (id) => void calls.push(["removeTrack", id]),
+        subtitleObjectInUse: async () => false,
+        deleteStoredObjects: async (keys) => void calls.push(["delete", keys]),
+        setTrackPrefs: async () => void calls.push(["prefs"]),
+      },
+    });
+    return { replaced, calls };
+  };
+
+  /** @req PLAY-SUBGET-26[badger-mobile] */
+  it("stores the subtitle retimed to the episode's speed in place of the old one, and the player gets the copy", async () => {
+    const { replaced, calls } = await play("obj/old.srt", {});
+    expect(calls).toEqual([
+      ["read", "obj/old.srt"],
+      ["upload", "1\n00:19:10,849 --> 00:19:11,808\nNine-Nine!\n", "srt"],
+      ["setting", "subtitle_timing_v1:obj/retimed.srt", "25"],
+      ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "en", label: "English (fetched)", objectKey: "obj/retimed.srt", format: "srt", source: "fetched:77" }],
+      ["removeTrack", "sub-old"],
+      ["delete", ["obj/old.srt"]],
+    ]);
+    expect(replaced).toEqual({ id: "sub-retimed", language: "en", label: "English (fetched)", objectKey: "obj/retimed.srt", format: "srt", source: "fetched:77" });
+  });
+
+  /** @req PLAY-SUBGET-26[badger-mobile] */
+  it("leaves a subtitle already recorded at the episode's speed, and one not fetched online, as stored", async () => {
+    expect(await play("obj/marked.srt", { "subtitle_timing_v1:obj/marked.srt": "25" })).toEqual({ replaced: null, calls: [] });
+    expect((await play("obj/other.srt", {}, "missing-track")).replaced).toBeNull();
   });
 });

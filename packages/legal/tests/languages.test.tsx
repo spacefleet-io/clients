@@ -112,7 +112,7 @@ describe("Dutch, German and Spanish legal pages (WEB-LEGAL-13)", () => {
         expect(html).toContain(PREVAILS[lang]);
         for (const section of content.pages[slug].sections) expect(html).toContain(section.heading.replace(/'/g, "&#x27;"));
         const links = parseLegalInline(JSON.stringify(content.pages[slug])).flatMap((p) => (p.kind === "page" ? [p.slug] : []));
-        for (const other of links) expect(html).toContain(`href="/${lang}/${other}"`);
+        for (const other of links) expect(html).toContain(`href="/${lang}/${other}/"`);
         expect(html).not.toContain("page:");
         console.info(`[legal:languages] rendered /${lang}/${slug}: ${html.length} chars, ${links.length} page links`);
       }
@@ -121,7 +121,7 @@ describe("Dutch, German and Spanish legal pages (WEB-LEGAL-13)", () => {
     const deFooter = renderToStaticMarkup(<LegalLinks language="de" />);
     const esFooter = renderToStaticMarkup(<LegalLinks language="es-ES" />);
     for (const [lang, html] of [["nl", nlFooter], ["de", deFooter], ["es", esFooter]] as const) {
-      expect(html).toContain(`href="/${lang}/privacy"`);
+      expect(html).toContain(`href="/${lang}/privacy/"`);
       expect(html).toContain(`>${LEGAL_CONTENT[lang].nav.privacy}</a>`);
     }
   });

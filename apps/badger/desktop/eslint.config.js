@@ -113,6 +113,7 @@ export default defineConfig([
       "e2e/harness-abuse-limits.e2e.test.ts",
       "e2e/web-home-library.e2e.test.ts",
       "e2e/web-player-chrome.e2e.test.ts",
+      "e2e/web-show-play-synced.e2e.test.ts",
     ],
     rules: {
       "no-restricted-imports": "off",

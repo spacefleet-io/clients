@@ -69,6 +69,8 @@
     "./titleLanguage": "./src/titleLanguage.ts",
     "./titleSets": "./src/titleSets.ts",
     "./subtitleFetch": "./src/subtitleFetch.ts",
+    "./subtitleRetime": "./src/subtitleRetime.ts",
+    "./subtitleTiming": "./src/subtitleTiming.ts",
     "./subtitleTwins": "./src/subtitleTwins.ts",
     "./subtitleVtt": "./src/subtitleVtt.ts",
     "./previewSheets": "./src/previewSheets.ts",

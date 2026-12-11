@@ -8,10 +8,10 @@ import { sendFeedback } from "./api";
 export const FEEDBACK_SEND_CHANNEL = "sf-feedback-send";
 
 /**
- * What Settings > Help & feedback asks main to send: the form's message and tick, plus the request ids of the
+ * What Settings > Help & feedback asks main to send: the form's message, plus the request ids of the
  * window's own last failed API calls (Badger's window calls the API itself, so main's list alone would miss them).
  */
-export type FeedbackIpcInput = { message: string; attachLog: boolean; requestIds?: string[] };
+export type FeedbackIpcInput = { message: string; requestIds?: string[] };
 
 /** UX-SUP-07: the window's ids then main's, each once (its latest place), at most the newest {@link RECENT_FAILED_REQUEST_IDS_MAX}. */
 export const mergeRequestIds = (windowIds: readonly string[], mainIds: readonly string[]): string[] => {
@@ -25,21 +25,21 @@ export const mergeRequestIds = (windowIds: readonly string[], mainIds: readonly 
 };
 
 /**
- * A line the window printed. Warnings and errors go into the error log a feedback message can carry (UX-SUP-05);
- * info lines too into main's report trail (REL-LOG-06), which an opted-in error report carries. Both scrub the line
- * as they record it. Debug lines are not kept.
+ * A line the window printed. Info, warning and error lines go into the log a feedback message carries (UX-SUP-05) and
+ * into main's report trail (REL-LOG-06), which an opted-in error report carries. Both scrub the line as they record
+ * it. Debug lines are not kept.
  */
 export const recordRendererConsole = (errorLog: ErrorLog, trail: ReportTrail, level: string, message: string): void => {
   const kept = level === "error" ? "error" : level === "warning" ? "warn" : level === "info" ? "info" : null;
   if (!kept) return;
   trail.record(kept, "renderer", message);
-  if (kept !== "info") errorLog.record(kept, "renderer", message);
+  errorLog.record(kept, "renderer", message);
 };
 
 /**
  * "Send feedback" for Badger desktop (UX-SUP-05): main holds the session the window signed in with and sends the
  * message to `POST /feedback` through the sender Parrot desktop uses too (`@space/error-report`, REL-FAM-03), with the
- * error log only when the user ticked it (UX-SUP-02) and the request ids of the last failed calls (UX-SUP-07).
+ * error log always (UX-SUP-02) and the request ids of the last failed calls (UX-SUP-07).
  */
 export const registerFeedbackIpc = (
   ipc: Pick<IpcMain, "handle">,
@@ -77,7 +77,7 @@ export const registerFeedbackIpc = (
     windowRequestIds = Array.isArray(value.requestIds)
       ? value.requestIds.filter((id): id is string => typeof id === "string").slice(-RECENT_FAILED_REQUEST_IDS_MAX)
       : [];
-    return send({ message: typeof value.message === "string" ? value.message : "", attachLog: value.attachLog === true });
+    return send({ message: typeof value.message === "string" ? value.message : "" });
   });
   return {
     /** The session the window last pushed to main (`sf-auth-set-token`); null when signed out. */

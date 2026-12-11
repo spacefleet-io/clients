@@ -34,6 +34,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { compareVersions } from "@space/shared/appVersion";
+import { isNetworkFailure } from "@space/shared/signInError";
 import {
   canAskPassword,
   detectLinuxInstall,
@@ -343,12 +344,22 @@ export const createDesktopUpdater = ({
     }
   };
 
+  /**
+   * REL-LOG-06 (BADGER-DESKTOP-29): a release-status read that never reached the server (no network yet after a wake,
+   * DNS, refused, TLS) is the device's network, not a fault: info, so it opens no error report. A server answer still warns.
+   */
+  const logFailedRead = (err: unknown, line: string): void => {
+    const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
+    if (isNetworkFailure(err)) logger.info({ message: errorMessage(err), cause }, `${line} — network unreachable`);
+    else logger.warn({ message: errorMessage(err), cause }, line);
+  };
+
   /** Best-effort mandatory-update signal from release-status, on top of electron-updater's own check. */
   const checkReleaseStatus = async (): Promise<void> => {
     try {
       emitMandatory(await fetchReleaseStatus());
     } catch (err) {
-      logger.warn({ message: errorMessage(err) }, "release-status check failed");
+      logFailedRead(err, "release-status check failed");
     }
   };
 
@@ -377,7 +388,7 @@ export const createDesktopUpdater = ({
       emit({ kind: "update-not-available", checkedAt: Date.now() });
       return { status: "up-to-date" };
     } catch (err) {
-      logger.warn({ message: errorMessage(err) }, "package update check failed");
+      logFailedRead(err, "package update check failed");
       emit({ kind: "error", message: errorMessage(err) });
       return { status: "error", message: errorMessage(err) };
     }
