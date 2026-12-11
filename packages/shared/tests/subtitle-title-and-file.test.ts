@@ -31,7 +31,8 @@ const movie = {
   title: "The Fellowship",
   catalogId: null as number | null,
   episodes: [] as Array<{ id: string; seasonNumber: number; episodeNumber: number }>,
-  files: [{ filename: "fellowship (2001).mkv", season: null, episode: null }],
+  files: [{ id: "f1", filename: "fellowship (2001).mkv", season: null, episode: null }],
+  formats: [] as Array<{ fileId: string; durationSeconds: number | null }>,
   subtitleTracks: [] as Array<{ episodeId: string | null; language: string; label: string; source: string }>,
 };
 
@@ -40,7 +41,7 @@ const show = {
   type: "tv",
   title: "The Brigade",
   episodes: [{ id: "ep-s3e4", seasonNumber: 3, episodeNumber: 4 }],
-  files: [{ filename: "The.Brigade.S03E04.mkv", season: 3, episode: 4 }],
+  files: [{ id: "f2", filename: "The.Brigade.S03E04.mkv", season: 3, episode: 4 }],
 };
 
 describe("a title with no catalog id is searched by the film or show the user picks (PLAY-SUBGET-24, -14)", () => {

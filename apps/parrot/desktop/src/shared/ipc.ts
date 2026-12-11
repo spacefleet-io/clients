@@ -650,7 +650,7 @@ export type ParrotBridge = {
   getStreamState(): Promise<StreamSlotGateState>;
   /** The question to ask, or another device took the place over (stop the music). */
   onStreamState(listener: (state: StreamSlotGateState) => void): () => void;
-  /** UX-SUP-05: the error log goes along only when `attachLog` is true. */
+  /** UX-SUP-05: main always sends the error log along (UX-SUP-02). */
   sendFeedback(input: DesktopFeedbackInput): Promise<{ ok: boolean; error?: string }>;
   /** REL-LOG-06: the user's answer about error reports (kept by main in `<userData>/error-reports.json`). */
   errorReports: ErrorReportsBridge;

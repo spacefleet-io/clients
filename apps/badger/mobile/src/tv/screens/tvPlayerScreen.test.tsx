@@ -767,7 +767,8 @@ describe("TV player: Get subtitles and Try another version in the player (PLAY-S
     title: "Sintel",
     catalogId: 45745,
     episodes: [],
-    files: [{ filename: "Sintel (2010).mkv", season: null, episode: null }],
+    files: [{ id: "file-1", filename: "Sintel (2010).mkv", season: null, episode: null }],
+    formats: [],
     subtitleTracks: [],
   };
   const fetchedEs = { ...subtitle("sub-es", "es"), label: "Spanish", source: "fetched:11" } as SubtitleTrack;

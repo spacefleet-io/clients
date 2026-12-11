@@ -14,6 +14,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShellAuthSession } from "@space/mobile-shell/services/auth";
+import { ApiError } from "@space/shared/api";
 
 const SUITE = "[PARROT-MOBILE-SESSION-ACCESS-001]";
 
@@ -21,7 +22,9 @@ const ctl = vi.hoisted(() => ({
   stored: null as ShellAuthSession | null,
   key: null as string | null,
   access: undefined as { state: string; wipeAt: string | null } | undefined,
-  meFails: false,
+  // What the next `/auth/me` read throws; null: it answers.
+  meFails: null as Error | null,
+  logs: [] as Array<{ level: "info" | "warn"; event: string }>,
   reads: [] as string[],
   appState: [] as Array<(status: string) => void>,
 }));
@@ -41,7 +44,12 @@ vi.mock("@space/mobile-shell/i18n", () => ({
   changeLanguage: async () => undefined,
   useTranslation: () => ({ i18n: { language: "en" }, t: (key: string) => key }),
 }));
-vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: () => undefined, warn: () => undefined }) }));
+vi.mock("@space/mobile-shell/logger", () => ({
+  scopeLogger: () => ({
+    info: (event: string) => void ctl.logs.push({ level: "info", event }),
+    warn: (event: string) => void ctl.logs.push({ level: "warn", event }),
+  }),
+}));
 vi.mock("@space/mobile-shell/account-language-prompt", () => ({
   askAccountLanguage: async () => "en",
 }));
@@ -54,7 +62,7 @@ vi.mock("@space/shared/api", async (importOriginal) => ({
   },
   getMe: async (token: string) => {
     ctl.reads.push(token);
-    if (ctl.meFails) throw new TypeError("Network request failed");
+    if (ctl.meFails) throw ctl.meFails;
     return { user: { id: "u1", email: "a@b.c", uiLanguage: undefined, preferences: {}, access: ctl.access } };
   },
   updateSettings: async () => ({ user: {} }),
@@ -149,7 +157,7 @@ const foreground = async () => {
 };
 
 beforeEach(() => {
-  Object.assign(ctl, { stored: null, key: "library-key", access: undefined, meFails: false, reads: [], appState: [] });
+  Object.assign(ctl, { stored: null, key: "library-key", access: undefined, meFails: null, logs: [], reads: [], appState: [] });
   session = null;
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 });
@@ -173,9 +181,26 @@ describe("@req ACCT-UNPAID-03[parrot] Parrot's session knows the account's acces
     console.info(SUITE, "foreground", JSON.stringify({ access: session?.access, reads: ctl.reads }));
     expect(session?.access).toEqual({ state: "paid", wipeAt: null });
     // A failed read keeps what was known.
-    ctl.meFails = true;
+    ctl.meFails = new TypeError("Network request failed");
     await foreground();
     expect(session?.access).toEqual({ state: "paid", wipeAt: null });
+  });
+
+  // @bugfix @regression-proof Bugsink PARROT-MOBILE-5: a Pixel woke after 13 h, read `/auth/me` before its network
+  // was back, and the warn-level `account.refresh_failed` opened an issue (REL-LOG-06: no network is not a fault).
+  it("@req REL-LOG-06[parrot] a read that never reached the server logs at info; a server failure still warns", async () => {
+    ctl.stored = ADA;
+    ctl.access = UNPAID;
+    await mount();
+    ctl.meFails = new TypeError("Network request failed");
+    await foreground();
+    ctl.meFails = new ApiError(0, { error: "no_response" });
+    await foreground();
+    ctl.meFails = new ApiError(500, { error: "internal_error" });
+    await foreground();
+    console.info(SUITE, "logs", JSON.stringify(ctl.logs));
+    expect(ctl.logs.filter((line) => line.event === "account.refresh_failed").map((line) => line.level)).toEqual(["info", "info", "warn"]);
+    expect(session?.access).toEqual(UNPAID);
   });
 
   it("knows nothing signed out, reads it after a sign-in and forgets it on Sign out", async () => {

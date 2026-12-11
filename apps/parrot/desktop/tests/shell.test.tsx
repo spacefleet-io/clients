@@ -551,7 +551,7 @@ describe("Parrot desktop shell", () => {
     });
     await click("feedback-send");
     console.info(SUITE, "feedback form", q("feedback-dialog")[0]?.textContent);
-    expect(window.parrot.sendFeedback).toHaveBeenCalledWith({ message: "shell feedback", attachLog: false });
+    expect(window.parrot.sendFeedback).toHaveBeenCalledWith({ message: "shell feedback" });
     expect(q("feedback-dialog")[0]?.textContent).toContain("Thanks, we got it.");
     await act(async () => [...q("feedback-dialog")[0]!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click());
     expect(q("feedback-dialog")).toHaveLength(0);

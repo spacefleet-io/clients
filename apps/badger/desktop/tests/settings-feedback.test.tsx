@@ -6,7 +6,7 @@
  * @req REL-FAM-05[ci]
  * @why #3830 review (Q-shared-desktop-feedback-form): Badger desktop had no way to send feedback. Settings > Help &
  *   feedback now opens the desktop form Parrot uses too (`@space/desktop-shell`), and main sends it to `POST /feedback`
- *   through the shared sender (`@space/error-report`), with the window's session, the error log only when ticked and
+ *   through the shared sender (`@space/error-report`), with the window's session, the error log (always, UX-SUP-02) and
  *   the request ids of the last failed calls of the window and of main.
  */
 import React, { act } from "react";
@@ -101,7 +101,7 @@ describe("Badger desktop Settings > Help & feedback", () => {
   });
 
   it("opens the shared form, and sends the message with the window's failed request ids through the bridge", async () => {
-    const sendFeedback = vi.fn(async (_input: { message: string; attachLog: boolean; requestIds?: string[] }) => ({ ok: true }));
+    const sendFeedback = vi.fn(async (_input: { message: string; requestIds?: string[] }) => ({ ok: true }));
     Object.defineProperty(window, "sf", { configurable: true, value: { sendFeedback } });
     await mount();
     const button = q("settings-feedback") as HTMLButtonElement;
@@ -111,19 +111,18 @@ describe("Badger desktop Settings > Help & feedback", () => {
     expect(q("feedback-dialog")).toBeNull();
     await act(async () => button.click());
     expect(q("feedback-dialog")).not.toBeNull();
-    const tick = q("feedback-attach-log") as HTMLInputElement;
-    expect(tick.checked).toBe(false);
+    expect(q("feedback-attach-log")).toBeNull();
+    expect(q("feedback-log-note")!.textContent).toBe(desktopFeedbackStrings.en.logNote);
 
     await typeMessage("  subtitles drift  ");
     await act(async () => (q("feedback-send") as HTMLButtonElement).click());
     console.info(P, "sent", JSON.stringify(sendFeedback.mock.calls));
-    expect(sendFeedback).toHaveBeenLastCalledWith({ message: "subtitles drift", attachLog: false, requestIds: [] });
+    expect(sendFeedback).toHaveBeenLastCalledWith({ message: "subtitles drift", requestIds: [] });
     expect(q("feedback-dialog")!.textContent).toContain(desktopFeedbackStrings.en.sent);
 
-    await act(async () => tick.click());
-    await typeMessage("with the log\nsecond line");
+    await typeMessage("second\nline");
     await act(async () => (q("feedback-send") as HTMLButtonElement).click());
-    expect(sendFeedback).toHaveBeenLastCalledWith({ message: "with the log\nsecond line", attachLog: true, requestIds: [] });
+    expect(sendFeedback).toHaveBeenLastCalledWith({ message: "second\nline", requestIds: [] });
 
     const cancel = [...q("feedback-dialog")!.querySelectorAll("button")].find((b) => b.textContent === desktopFeedbackStrings.en.cancel)!;
     await act(async () => cancel.click());
@@ -138,7 +137,7 @@ describe("Badger desktop Settings > Help & feedback", () => {
     console.info(P, "fr form", q("feedback-dialog")!.textContent);
     expect(container!.textContent).toContain("Donner votre avis");
     expect(q("feedback-dialog")!.textContent).toContain(desktopFeedbackStrings.fr.title);
-    expect(q("feedback-dialog")!.textContent).toContain(desktopFeedbackStrings.fr.attachLog);
+    expect(q("feedback-dialog")!.textContent).toContain(desktopFeedbackStrings.fr.logNote);
   });
 
   it("keeps the button off without the bridge (web build, tests)", async () => {
@@ -186,22 +185,22 @@ describe("Badger desktop main: the feedback sender", () => {
 
   it("sends nothing before the window pushed its session", async () => {
     setUp();
-    const result = await handler!(null, { message: "hi", attachLog: false });
+    const result = await handler!(null, { message: "hi" });
     console.info(P, "signed out", JSON.stringify(result));
     expect(result).toEqual({ ok: false, error: "not signed in" });
     expect(sent).toHaveLength(0);
   });
 
-  it("sends as badger-desktop with the window's session; the log only when ticked, scrubbed", async () => {
+  it("sends as badger-desktop with the window's session; always the scrubbed log, null when empty", async () => {
     const { feedback, errorLog } = setUp();
     feedback.setToken("tok-1");
     const trail = createReportTrail();
+    expect(await handler!(null, { message: "empty log" })).toEqual({ ok: true });
     recordRendererConsole(errorLog, trail, "error", "fetch failed for /home/alice/Videos/Secret Film (2024).mkv");
-    recordRendererConsole(errorLog, trail, "info", "not kept");
-    expect(await handler!(null, { message: "no log", attachLog: false })).toEqual({ ok: true });
-    expect(await handler!(null, { message: "with log", attachLog: true })).toEqual({ ok: true });
+    recordRendererConsole(errorLog, trail, "debug", "not kept");
+    expect(await handler!(null, { message: "with log" })).toEqual({ ok: true });
     console.info(P, "sent", JSON.stringify(sent), "lines", JSON.stringify(lines));
-    expect(sent[0]).toMatchObject({ token: "tok-1", body: { message: "no log", app: "badger-desktop", appVersion: "9.9.9", log: null } });
+    expect(sent[0]).toMatchObject({ token: "tok-1", body: { message: "empty log", app: "badger-desktop", appVersion: "9.9.9", log: null } });
     expect(sent[0]!.body.platform).toHaveLength(32);
     expect(sent[1]!.body.log).toContain("[renderer]");
     expect(sent[1]!.body.log).not.toContain("Secret Film");
@@ -211,7 +210,7 @@ describe("Badger desktop main: the feedback sender", () => {
   it("carries the window's and main's failed request ids, each once, the newest five", async () => {
     const { feedback } = setUp(["main-1", REQUEST_ID]);
     feedback.setToken("tok-1");
-    await handler!(null, { message: "ids", attachLog: false, requestIds: ["w-1", "w-2", REQUEST_ID, 42] });
+    await handler!(null, { message: "ids", requestIds: ["w-1", "w-2", REQUEST_ID, 42] });
     console.info(P, "ids", JSON.stringify(sent[0]!.body.requestIds));
     expect(sent[0]!.body.requestIds).toEqual(["w-1", "w-2", "main-1", REQUEST_ID]);
     expect(mergeRequestIds(["a", "b", "c", "d"], ["e", "f"])).toEqual(["b", "c", "d", "e", "f"]);
@@ -222,7 +221,7 @@ describe("Badger desktop main: the feedback sender", () => {
       throw new Error("offline");
     });
     feedback.setToken("tok-1");
-    const result = await handler!(null, { message: "x", attachLog: false });
+    const result = await handler!(null, { message: "x" });
     console.info(P, "failed", JSON.stringify(result), errorLog.read());
     expect(result).toEqual({ ok: false, error: "offline" });
     expect(lines).toContain("[feedback] not sent: offline");
