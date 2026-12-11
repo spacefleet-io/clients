@@ -3,7 +3,7 @@
  * @level unit
  * @why The Play closed test needs the phone's "Send feedback" entry (UX-SUP-05): Settings must lead to it and the form
  *   must reach the API's feedback inbox as `badger-mobile`, with the session token, the app version and the kind of
- *   phone, and the error log, which always goes along (UX-SUP-02). The test renders the real Settings and
+ *   phone, and the error log only when the user ticked the box (UX-SUP-02). The test renders the real Settings and
  *   Feedback screens with react-test-renderer and the real translation files; the network is a stubbed `fetch`.
  */
 import { createElement, type ReactElement, type ReactNode } from "react";

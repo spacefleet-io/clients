@@ -1,6 +1,6 @@
 /**
- * UX-SUP-05 / REL-LOG-06: the log every app attaches to feedback (always, UX-SUP-02) keeps the newest info, warning
- * and error lines and scrubs each line as it is recorded, so nothing personal ever sits in it.
+ * UX-SUP-05 / REL-LOG-06: the error log every app attaches to feedback (only when the user ticks it) keeps the newest
+ * warning and error lines and scrubs each line as it is recorded, so nothing personal ever sits in it.
  */
 import { describe, expect, it } from "vitest";
 import { createErrorLog, ERROR_LOG_LINES } from "../src/errorLog";

@@ -2,15 +2,14 @@ import { FEEDBACK_LOG_MAX_BYTES } from "@space/shared/feedback";
 import { scrubText } from "./scrub";
 
 /**
- * The app's log (UX-SUP-02, UX-SUP-05), shared by every SpaceFleet app that offers "Send feedback" (Badger and
- * Parrot, phone and desktop): the newest info, warning and error lines (what the app did, such as the audio and
- * subtitle tracks a playback picked, and what went wrong), kept in memory only and sent with every feedback message
- * (UX-SUP-02). Each line goes through the REL-LOG-06 scrubber as it is recorded, so the log never carries an address,
- * a path, a file name, a title or an account, whatever the caller passed in.
+ * The app's error log (UX-SUP-02, UX-SUP-05), shared by every SpaceFleet app that offers "Send feedback" (Badger and
+ * Parrot, phone and desktop): the newest warning and error lines, kept in memory only and sent solely with feedback
+ * the user chose to attach it to. Each line goes through the REL-LOG-06 scrubber as it is recorded, so the log never
+ * carries an address, a path, a file name, a title or an account, whatever the caller passed in.
  */
 export interface ErrorLog {
   /** Records one line, timestamped and scrubbed. `level` is the line's severity as the app's logger names it. */
-  record(level: "info" | "warn" | "error", scope: string, text: string): void;
+  record(level: "warn" | "error", scope: string, text: string): void;
   /** The kept lines, oldest first, one per line. */
   read(): string;
 }

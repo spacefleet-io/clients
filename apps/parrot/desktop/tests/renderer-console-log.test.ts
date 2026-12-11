@@ -11,11 +11,6 @@ import { rendererConsoleLine } from "../src/main/rendererConsole";
 
 const SUITE = "parrot-renderer-console-log";
 const mainSource = readFileSync(join(__dirname, "../src/main/index.ts"), "utf8");
-/** The window's `console-message` handler, up to its closing `});`. */
-const consoleMessageHandler = (): string => {
-  const start = mainSource.indexOf('"console-message"');
-  return mainSource.slice(start, mainSource.indexOf("\n  });", start));
-};
 
 describe(`[${SUITE}]`, () => {
   it("@req REL-LOG-06[parrot] writes a renderer warning or error without its URL, path, file name or title", () => {
@@ -60,16 +55,13 @@ describe(`[${SUITE}]`, () => {
     expect(rendererConsoleLine("info", "[window-drop] drag left the window: 3 ms after it left")).toBeNull();
   });
 
-  it("@req PAR-SUP-01 the main process records every info, warning and error line of the window in the feedback log, not only the lines parrot-main.log keeps", () => {
-    const handler = consoleMessageHandler();
-    const recorded = handler.indexOf('errorLog.record(level, "renderer", details.message)');
-    expect(recorded).toBeGreaterThan(0);
-    expect(handler.indexOf("rendererConsoleLine(details.level, details.message)")).toBeGreaterThan(recorded);
-    expect(handler).not.toMatch(/if \(!line\) return/);
+  it("@req PAR-FIELD-03 the main process records only warnings and errors in the error log, never the kept info lines", () => {
+    const handler = mainSource.slice(mainSource.indexOf('"console-message"'), mainSource.indexOf('"console-message"') + 400);
+    expect(handler).toContain('if (details.level === "error" || details.level === "warning") errorLog.record(');
   });
 
   it("@req REL-LOG-06[parrot] the main process writes renderer lines only through the scrubbing helper", () => {
-    const handler = consoleMessageHandler();
+    const handler = mainSource.slice(mainSource.indexOf('"console-message"'), mainSource.indexOf('"console-message"') + 400);
     console.info(`[${SUITE}] handler=${JSON.stringify(handler.slice(0, 200))}`);
     expect(handler).toContain("rendererConsoleLine(details.level, details.message)");
     expect(handler).not.toMatch(/log\(`\[renderer:\$\{details\.level\}\] \$\{details\.message\}`\)/);
