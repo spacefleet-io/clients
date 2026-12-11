@@ -1,6 +1,6 @@
 /**
  * "Send feedback" (UX-SUP-05), shared by the phone apps (Badger, Parrot): builds the `POST /feedback` body and maps the
- * API's answer to what the form shows. The error log always goes along (UX-SUP-02; null when nothing was logged); the log
+ * API's answer to what the form shows. The error log goes along only when the user ticked the box (UX-SUP-02); the log
  * (`@space/error-report/error-log`) scrubs each line with the REL-LOG-06 scrubber as it is recorded. The body always
  * carries the server's request ids of the app's last failed API calls (UX-SUP-07): ids only, so an admin finds the
  * server's lines about what went wrong.
@@ -19,7 +19,7 @@ export type FeedbackDevice = {
   deviceModel: string | null;
 };
 
-export type FeedbackDraft = { message: string };
+export type FeedbackDraft = { message: string; attachLog: boolean };
 
 /** The request body, or null when the message is empty after trimming. */
 export const buildFeedback = (
@@ -30,7 +30,7 @@ export const buildFeedback = (
 ): FeedbackInput | null => {
   const message = draft.message.trim().slice(0, FEEDBACK_MESSAGE_MAX);
   if (!message) return null;
-  const log = clampLog(readLog());
+  const log = draft.attachLog ? clampLog(readLog()) : null;
   return { message, ...device, log: log || null, requestIds: requestIds() };
 };
 

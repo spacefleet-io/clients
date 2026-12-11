@@ -5,7 +5,6 @@
  * never a title, a path, an address or an id; the scrubber checks each again when a report is made.
  */
 import { setDesktopReportDetails, type DesktopFactsDeps } from "@space/error-report/desktop-facts";
-import type { ErrorLog } from "@space/error-report/error-log";
 import { logReportErrorOf, logReportLineOf, reportLogLine } from "@space/error-report/log-reports";
 import { setReportDetail, type ReportTrail, type ReportTrailLevel } from "@space/error-report/report-details";
 
@@ -31,20 +30,18 @@ export const errorOfLogCall = (args: readonly unknown[]): Error | undefined => {
 };
 
 /**
- * `log` with each info, warn, error and fatal line also recorded in `trail` under `scope` (and in `errorLog`, the log
- * a feedback message carries, UX-SUP-05, when given), and each warn, error and fatal line reported on its own while
- * error reports are on (REL-LOG-06, Chris 2026-12-08; a no-op while off). A proxy rather than patched methods: pino
- * swaps its level methods when the level changes, the proxy still sees each call. `reported: false` keeps the trail
- * but never reports a line on its own (REL-LOG-31's failed-call line).
+ * `log` with each info, warn, error and fatal line also recorded in `trail` under `scope`, and each warn, error and
+ * fatal line reported on its own while error reports are on (REL-LOG-06, Chris 2026-12-08; a no-op while off). A
+ * proxy rather than patched methods: pino swaps its level methods when the level changes, the proxy still sees each
+ * call. `reported: false` keeps the trail but never reports a line on its own (REL-LOG-31's failed-call line).
  */
 export const teeLoggerToTrail = <L extends object>(
   log: L,
   scope: string,
   trail: ReportTrail,
-  options: { reported?: boolean; errorLog?: ErrorLog } = {}
+  options: { reported?: boolean } = {}
 ): L => {
   const reports = options.reported ?? true;
-  const errorLog = options.errorLog;
   const wrapped = new Map<string, { original: unknown; call: (...args: unknown[]) => unknown }>();
   return new Proxy(log, {
     get(target, prop, receiver) {
@@ -57,7 +54,6 @@ export const teeLoggerToTrail = <L extends object>(
         const line = trailLineOf(args);
         if (line) {
           trail.record(level, scope, line);
-          errorLog?.record(level, scope, line);
           if (reports && level !== "info") reportLogLine(level, scope, line, errorOfLogCall(args));
         }
         return (value as (...a: unknown[]) => unknown).apply(target, args);

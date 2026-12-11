@@ -20,7 +20,6 @@ const target: SubtitleFetchTarget = {
   request: { type: "movie", id: 603 },
   libraryFileName: "Sandglass (2021) [1080p].mkv",
   libraryFrameRate: null,
-  libraryDurationSeconds: null,
   existingTracks: [],
 };
 

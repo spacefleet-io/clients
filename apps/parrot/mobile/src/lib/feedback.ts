@@ -1,6 +1,6 @@
 // A tester's message to the team, through the API's shared feedback endpoint (`POST /feedback`, the shared
 // `sendFeedback` of `@space/shared/api`, scoped `parrot`): the same route and client every SpaceFleet app uses, tagged
-// `parrot-mobile`. The form, the body and the error log (always attached, scrubbed as it was
+// `parrot-mobile`. The form, the body and the error log (attached only when the user ticked the box, scrubbed as it was
 // recorded: UX-SUP-02, UX-SUP-05) are the phone apps' shared basis (`@space/mobile-shell`), exactly as in Badger
 // (REL-FAM-03).
 import { sendFeedback, type FeedbackInput } from "@space/shared/api";

@@ -58,8 +58,7 @@ import {
   type FetchedSubtitleTrack as LibraryFetchedSubtitleTrack,
 } from "@space/shared/subtitleFetch";
 import { useNetworkOnline } from "../lib/networkListener";
-import { checkSubtitleTimingPhone, type FetchedSubtitleTrack } from "../lib/subtitleFetchStore";
-import { metadataClient } from "../lib/metadata/runtime";
+import type { FetchedSubtitleTrack } from "../lib/subtitleFetchStore";
 import {
   fetchedSubtitleToPlayerTrack,
   replacePlayerSubtitle,
@@ -179,17 +178,7 @@ const PlayerScreenInner = ({
   startAt: PlayerStartAt | null;
 }) => {
   const navigation = useNavigation();
-  const {
-    setPlaybackProgress,
-    setTrackPrefs,
-    readSetting,
-    writeSetting,
-    uploadSubtitleContent,
-    addSubtitleTrack,
-    removeSubtitleTrack,
-    subtitleObjectInUse,
-    deleteStoredObjects,
-  } = useLibraryActions();
+  const { setPlaybackProgress, setTrackPrefs } = useLibraryActions();
   // Names come from the episode list's source (LIB-LANG-01): the header, next card and resume prompt match the title page.
   const session = useLocalizedPlayback(usePlayerSession(mediaId, episodeId));
   const sessionRef = useRef(session);
@@ -251,57 +240,6 @@ const PlayerScreenInner = ({
   const [addedSubtitles, setAddedSubtitles] = useState<{ fetched: SubtitleTrack[]; replaced: ReplacedSubtitles }>({ fetched: [], replaced: {} });
   const addedSubtitlesRef = useRef(addedSubtitles);
   addedSubtitlesRef.current = addedSubtitles;
-  const online = useNetworkOnline();
-  const onlineRef = useRef(online);
-  onlineRef.current = online;
-  /** A subtitle added or replaced during this playback to switch on once the menu lists it. */
-  const [switchOnSubtitleId, setSwitchOnSubtitleId] = useState<string | null>(null);
-
-  // --- A fetched subtitle at the video's speed (PLAY-SUBGET-26, phone and TV) -----------------------------------------
-  // One fetched before retiming existed (or on an app that does not retime) and made for another speed is retimed when
-  // it is turned on, at start or in the menu: the retimed copy replaces it in the library and in its menu row, and is
-  // switched on in its place without pausing or resuming. Needs the vault, so not offline nor while a download plays.
-  const shownSubtitleId = useRef<string | null>(null);
-  const retimeSwitchOnId = useRef<string | null>(null);
-  const checkSubtitleTiming = useCallback(
-    (trackId: string) => {
-      shownSubtitleId.current = trackId;
-      const { details, playUrl, offline, episode } = sessionRef.current;
-      if (!details || !playUrl || offline || !onlineRef.current) return;
-      void checkSubtitleTimingPhone({
-        media: details,
-        episodeId: episode?.id ?? null,
-        trackId,
-        readContent: async (objectKey) => {
-          const response = await fetch(playbackObjectUrl(playUrl, objectKey));
-          if (!response.ok) throw new Error(`subtitle_timing.read_failed:${response.status}`);
-          return response.text();
-        },
-        client: metadataClient,
-        actions: {
-          readSetting,
-          writeSetting,
-          uploadSubtitleContent,
-          addSubtitleTrack,
-          setTrackPrefs,
-          removeSubtitleTrack,
-          subtitleObjectInUse,
-          deleteStoredObjects,
-        },
-      })
-        .then((replacement) => {
-          if (!replacement) return;
-          setAddedSubtitles((prev) => replacePlayerSubtitle(prev, trackId, fetchedSubtitleToPlayerTrack(replacement)));
-          const shown = shownSubtitleId.current === trackId;
-          console.info("subtitle_timing.player.replaced", JSON.stringify({ oldId: trackId, newId: replacement.id, shown }));
-          if (!shown) return;
-          retimeSwitchOnId.current = replacement.id;
-          setSwitchOnSubtitleId(replacement.id);
-        })
-        .catch((err: unknown) => console.warn("subtitle_timing.player.failed", JSON.stringify({ error: String(err) })));
-    },
-    [readSetting, writeSetting, uploadSubtitleContent, addSubtitleTrack, setTrackPrefs, removeSubtitleTrack, subtitleObjectInUse, deleteStoredObjects],
-  );
   const [controlsVisible, setControlsVisible] = useState(true);
   /** TV: distance (dp) from the screen bottom to the controls' bottom bar top; subtitles sit above it while the controls show (MPV-OSC-02). */
   const [controlsInset, setControlsInset] = useState(0);
@@ -509,11 +447,7 @@ const PlayerScreenInner = ({
       player: MpvControl,
     })
       .then(
-        () => {
-          console.warn("playback.tracks.applied", JSON.stringify({ audioIdx: plan.audioIdx, subtitle: plan.subtitle, directRender }));
-          const startSubtitle = plan.subtitle.mode === "track" ? metadata.subtitleTracks[plan.subtitle.idx] : undefined;
-          if (startSubtitle) checkSubtitleTiming(startSubtitle.id);
-        },
+        () => console.warn("playback.tracks.applied", JSON.stringify({ audioIdx: plan.audioIdx, subtitle: plan.subtitle, directRender })),
         (err) => console.warn("playback.tracks.apply_failed", JSON.stringify({ error: String(err) })),
       )
       .then(async () => {
@@ -577,12 +511,8 @@ const PlayerScreenInner = ({
     [audioTracks],
   );
   const onSubtitlePick = useCallback(
-    (track: SubtitleTrack | null) => {
-      void rememberSubtitlePick(setTrackPrefs, mediaId, track);
-      if (track) checkSubtitleTiming(track.id);
-      else shownSubtitleId.current = null;
-    },
-    [mediaId, setTrackPrefs, checkSubtitleTiming],
+    (track: SubtitleTrack | null) => void rememberSubtitlePick(setTrackPrefs, mediaId, track),
+    [mediaId, setTrackPrefs],
   );
 
   // --- Diagnostics ---------------------------------------------------------------------------
@@ -841,7 +771,9 @@ const PlayerScreenInner = ({
   // the video; closing resumes, with the stored subtitle added to this playback's menu and switched on like a pick in the
   // menu (the controls' handle, so the pick is remembered, PLAY-SUBGET-19). Unavailable offline (PLAY-SUBGET-12) and while
   // a download on disk plays: the offline proxy can't load a subtitle stored in the vault after the download.
+  const online = useNetworkOnline();
   const [subtitleFetchOpen, setSubtitleFetchOpen] = useState(false);
+  const [switchOnSubtitleId, setSwitchOnSubtitleId] = useState<string | null>(null);
   const menuSubtitleTracks = useMemo(
     () => withFetchedSubtitles(session.metadata?.subtitleTracks ?? [], addedSubtitles.fetched, addedSubtitles.replaced),
     [session.metadata?.subtitleTracks, addedSubtitles],
@@ -879,14 +811,10 @@ const PlayerScreenInner = ({
     const controls = controlsRef.current;
     if (idx < 0 || !controls) return;
     setSwitchOnSubtitleId(null);
-    // A retimed copy (PLAY-SUBGET-26) takes the place of the subtitle playing: playback was never paused for it.
-    const retimed = retimeSwitchOnId.current === switchOnSubtitleId;
-    if (retimed) retimeSwitchOnId.current = null;
     void controls
       .selectSubtitle(idx, { reload: true })
       .catch((err: unknown) => console.warn("subtitle_fetch.player.switch_on_failed", JSON.stringify({ error: String(err) })))
       .finally(() => {
-        if (retimed) return;
         console.info("subtitle_fetch.player.resume", JSON.stringify({ idx, id: switchOnSubtitleId }));
         resumePlayback();
       });
