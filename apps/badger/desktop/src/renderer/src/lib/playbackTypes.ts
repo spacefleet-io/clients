@@ -90,6 +90,9 @@ export type UsePlaybackEngineParams = {
   /** Remembered audio/subtitle choice of this movie / show (PLAY-TRACK-04); null when none. */
   trackPrefs: TrackPrefs | null;
   setTrackPrefs: (mediaId: string, patch: TrackPrefsPatch) => Promise<void>;
+  /** The library's synced settings: the frame rate a fetched subtitle's timing follows (PLAY-SUBGET-26). */
+  getSharedSetting: (key: string) => { value: string } | null;
+  setSharedSetting: (key: string, value: string) => Promise<void>;
   /** Stores a subtitle track (library action); enables the mpv menu's "Get more subtitles…" row (PLAY-SUBGET-02). */
   addSubtitleTrack?: AddSubtitleTrack;
   /**

@@ -8,6 +8,7 @@
  * @req PAR-EMPTY-01[parrot]
  * @req UX-WAIT-04[parrot]
  * @req PAR-PERF-01[parrot]
+ * @req PAR-OFFL-04[parrot]
  * @why The phone opens on Home (PAR-NAV-02) and its Home is the desktop's (PAR-HOME-01): "Jump back in" on the last
  *   listening session on this phone: the song that was playing as the title, its album and artist as links under it,
  *   Resume and the wave, no Shuffle (Chris 2026-11-30); Resume puts the whole saved queue back (its songs, its song
@@ -23,11 +24,13 @@
  *   open library, and until then Home shows the app's loading screen, "Loading library…" (UX-WAIT-04). Home stays
  *   mounted behind the other tabs and polls the player each second: its rows are worked out again only when the library
  *   or the history change, never on that poll (PAR-PERF-01: a 100,000-song library sorted its artists and albums every
- *   second and froze the phone).
+ *   second and froze the phone). Offline, Home greys out and disables what is not kept on the phone with the library's
+ *   own shared rule and look (PAR-OFFL-04): Chris's Pixel on 2026-12-11 kept every Home tile in colour in airplane mode.
  */
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import type { ListeningHistory, SavedQueue } from "@space/parrot-core";
+import { offlineReach, type ListeningHistory, type OfflineReach, type SavedQueue } from "@space/parrot-core";
+import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
 
 const state = vi.hoisted(() => ({
   data: null as null | { albums: unknown[]; artists: unknown[]; songs: unknown[] },
@@ -41,6 +44,8 @@ const state = vi.hoisted(() => ({
   toggles: [] as string[],
   /** The last queue saved on this phone (PAR-HOME-01); null = none. */
   savedQueue: null as unknown,
+  /** What the phone reaches offline (PAR-OFFL-04); null = online. */
+  reach: null as null | OfflineReach,
   navigated: [] as unknown[][],
   /** How many times Home worked out its rows (`homeView`, `homeRecentlyAdded`). */
   computed: { view: 0, added: 0 },
@@ -148,6 +153,7 @@ vi.mock("@space/mobile-audio-playback", () => ({
   showsPause: (s: { playWhenReady: boolean; suppressed: boolean; state: string }) => s.playWhenReady && !s.suppressed && s.state !== "ended",
 }));
 vi.mock("../src/state/history", () => ({ useListeningHistory: () => state.history, useSavedQueue: () => state.savedQueue }));
+vi.mock("../src/screens/kept", () => ({ useOfflineReach: () => state.reach }));
 vi.mock("../src/lib/library", () => ({ listAlbums: async () => [], listArtists: async () => [], listSongs: async () => [] }));
 
 import { HomeScreen } from "../src/screens/HomeScreen";
@@ -462,6 +468,79 @@ describe("the phone's Home", () => {
     expect(unread.type).toBe("MobileLibraryLoading");
     expect(stale.type).toBe("MobileLibraryLoading");
     expect(read.type).toBe("EmptyLibrary");
+  });
+
+  it("@req PAR-OFFL-04 offline, Home greys out and disables what is not kept on the phone; kept tiles stay in colour", () => {
+    state.data = { albums, artists, songs };
+    state.history = {
+      version: 1,
+      albums: [
+        { albumId: "alb-me", trackId: "t-nook", positionMs: 78_000, playedAt: 20 },
+        { albumId: "alb-ht", trackId: "t-end", positionMs: 30_000, playedAt: 10 },
+      ],
+      artistPlays: { "art-lp": 4, "art-fm": 1 },
+    } as ListeningHistory;
+    state.savedQueue = null;
+    state.player = null;
+    const flat = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+    const render = () => {
+      const home = HomeScreen({ onSeeAll: () => undefined }) as unknown as Element;
+      const tiles = (id: string) => {
+        const rail = byTestId(home, id)!;
+        const items = rail.props.items as { id: string; title: string }[];
+        const renderItem = rail.props.renderItem as (item: unknown) => Element;
+        const unavailable = (album: unknown) => all(renderItem(album), (el) => el.type === "AlbumTile")[0]!.props.unavailable;
+        return Object.fromEntries(items.map((album) => [album.title.split(" ").at(-1)!.toLowerCase(), unavailable(album)]));
+      };
+      const artistRail = byTestId(home, "home-artists")!;
+      const artistTiles = Object.fromEntries(
+        (artistRail.props.items as { id: string; name: string }[]).map((artist) => {
+          const tile = (artistRail.props.renderItem as (item: unknown) => Element)(artist);
+          return [artist.name.split(" ")[0]!.toLowerCase(), { disabled: tile.props.disabled, look: flat(byTestId(tile, "artist-tile-content")!.props.style) }];
+        })
+      );
+      const jump = byTestId(home, "home-jump")!;
+      return {
+        played: tiles("home-albums"),
+        added: tiles("home-added"),
+        artists: artistTiles,
+        card: flat(byTestId(jump, "home-jump-content")!.props.style),
+        resumeDisabled: byTestId(jump, "home-resume")!.props.disabled,
+        albumOpens: byTestId(jump, "home-jump-album")!.props.onPress,
+      };
+    };
+
+    // Only "At the Gate" (Hollow Signal, Linnet Park) is kept; the card would resume Nook, which is not.
+    state.reach = offlineReach(new Set(["t-end"]), songs as never);
+    const onlyHollow = render();
+    log("offline-hollow", onlyHollow);
+    expect(onlyHollow.played).toEqual({ meltway: true, signal: false });
+    expect(onlyHollow.added).toMatchObject({ tied: true, signal: false });
+    expect(onlyHollow.artists.fern).toEqual({ disabled: true, look: expect.objectContaining(UNAVAILABLE_LOOK) });
+    expect(onlyHollow.artists.linnet!.disabled).toBe(false);
+    expect(onlyHollow.artists.linnet!.look.opacity).toBeUndefined();
+    expect(onlyHollow.card).toMatchObject(UNAVAILABLE_LOOK);
+    expect(onlyHollow.resumeDisabled).toBe(true);
+    expect(onlyHollow.albumOpens).toBeUndefined();
+
+    // Nook is kept: the card stays in colour and resumes; Hollow Signal greys out.
+    state.reach = offlineReach(new Set(["t-nook"]), songs as never);
+    const onlyNook = render();
+    log("offline-nook", onlyNook);
+    expect(onlyNook.played).toEqual({ meltway: false, signal: true });
+    expect(onlyNook.card.opacity).toBeUndefined();
+    expect(onlyNook.resumeDisabled).toBe(false);
+    expect(typeof onlyNook.albumOpens).toBe("function");
+
+    // Online nothing greys out.
+    state.reach = null;
+    const online = render();
+    log("online", online);
+    expect(Object.values(online.played)).toEqual([false, false]);
+    expect(Object.values(online.added)).toEqual([false, false, false]);
+    expect(Object.values(online.artists).map((tile) => tile.disabled)).toEqual([false, false]);
+    expect(online.card.opacity).toBeUndefined();
+    expect(online.resumeDisabled).toBe(false);
   });
 
   it("@req PAR-PERF-01 the player's poll each second never works Home's rows out again; a new history or library does", () => {

@@ -115,7 +115,8 @@ export const newsOptInText = (value: string | undefined): Pick<LegalConsent, "ne
 
 export const isLegalSlug = (value: string): value is LegalSlug => (LEGAL_SLUGS as readonly string[]).includes(value);
 
-export const legalPath = (lang: LegalLanguage, slug: LegalSlug): string => `/${lang}/${slug}`;
+/** WEB-SEO-01: with the trailing slash, the address the built page answers 200 on (nginx 301s the one without). */
+export const legalPath = (lang: LegalLanguage, slug: LegalSlug): string => `/${lang}/${slug}/`;
 
 export type LegalInline =
   | { kind: "text"; text: string }
