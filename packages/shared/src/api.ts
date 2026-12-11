@@ -382,7 +382,7 @@ export const completeStancerPayment = (token: string, paymentId: string): Promis
 export const listDevices = (token: string): Promise<{ sessions: Session[] }> =>
   unwrap(sdk.listDevices(scoped(token)));
 
-/** A "Send feedback" message (UX-SUP-05): `log` only when the user ticked the box, never a title or a file name. */
+/** A "Send feedback" message (UX-SUP-05): `log` is the app's error log, always sent (UX-SUP-02), never a title or a file name. */
 export type FeedbackInput = {
   message: string;
   app: "badger-mobile" | "parrot-mobile" | "badger-desktop" | "badger-tv" | "parrot-desktop" | "web";

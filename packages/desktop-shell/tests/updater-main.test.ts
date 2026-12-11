@@ -456,6 +456,33 @@ describe("createDesktopUpdater — Linux copies the package manager installed (R
     });
   });
 
+  // @bugfix @regression-proof BADGER-DESKTOP-29 (2026-12-10): a pacman copy's check on a wake, before the network was
+  // back, failed with `fetch failed` and opened a Bugsink issue. The device's network is not a fault (REL-LOG-06).
+  // @req REL-LOG-06[badger-desktop,parrot] an update check that never reached the server logs at info, a server answer still warns
+  it.each<[string, FetchAnswer, "info" | "warn", string, Record<string, unknown>]>([
+    [
+      "fetch failed",
+      new TypeError("fetch failed", { cause: new Error("Connect Timeout Error") }),
+      "info",
+      "package update check failed — network unreachable",
+      { message: "fetch failed", cause: "Connect Timeout Error" },
+    ],
+    ["HTTP 503", { ok: false, status: 503 } as FetchAnswer, "warn", "package update check failed", { message: "release-status answered HTTP 503" }],
+  ])("pacman copy, check fails with %s: Settings shows the failure, logged at %s", async (label, answer, level, line, fields) => {
+    vi.stubEnv("APPIMAGE", "");
+    const h = makeHarness({ platform: "linux", version: "0.1.5", probe: pacmanInstall().probe, fetchAnswer: answer });
+    h.register();
+    await settle();
+    const result = await h.invoke(UPDATER_CHANNELS.check);
+    h.dump(`package-check-${label}:after`);
+    await checked(h, `package-check-${label}`, () => {
+      expect(result).toMatchObject({ status: "error" });
+      expect(h.sent.at(-1)?.kind).toBe("error");
+      expect(h.logger[level]).toHaveBeenCalledWith(fields, line);
+      expect(h.logger.warn).toHaveBeenCalledTimes(level === "warn" ? 1 : 0);
+    });
+  });
+
   // @bugfix @regression-proof Chris 2026-11-23: the repository did not have the offered version yet ("notNewer"). The
   // version must not come back at every check in a loop: it is held back for an hour, then offered again.
   // @req REL-UPD-07[badger-desktop,parrot] after "not in the repository yet" the same version is not offered again for an hour
@@ -1211,7 +1238,9 @@ describe("createDesktopUpdater — release-status (mandatory update)", () => {
       expect(result).toEqual({ status: "up-to-date" });
       expect(sentMandatory(h)).toEqual([]);
       if (answer instanceof Error) {
-        expect(h.logger.warn).toHaveBeenCalledWith({ message: "ECONNREFUSED" }, "release-status check failed");
+        // REL-LOG-06: a read that never reached the server is the device's network, logged at info (BADGER-DESKTOP-29).
+        expect(h.logger.info).toHaveBeenCalledWith({ message: "ECONNREFUSED" }, "release-status check failed — network unreachable");
+        expect(h.logger.warn).not.toHaveBeenCalledWith(expect.anything(), "release-status check failed");
       }
     });
   });

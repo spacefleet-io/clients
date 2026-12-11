@@ -3932,6 +3932,7 @@ export const useMpvPlaybackEngine = ({
           paused: typeof paused === "boolean" ? paused : null,
           userPaused: userPausedRef.current,
           seekPending: pendingStart.get() !== null,
+          waitingForViewer: blockAutoPlayRef.current,
           position: timeTrusted && typeof time === "number" ? time : null,
           duration: progressDuration,
         });
