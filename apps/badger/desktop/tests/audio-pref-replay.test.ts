@@ -18,7 +18,7 @@ vi.mock("../src/main/api", () => ({
 }));
 
 import { buildMasterPlaylist, type HlsSession } from "../src/main/playbackServer";
-import { hlsAudioTrackFor, waitForSafeTrackSwitch } from "../src/renderer/src/lib/mpvPlaybackSelection";
+import { enforceAppAudioTrack, hlsAudioTrackFor, waitForSafeTrackSwitch } from "../src/renderer/src/lib/mpvPlaybackSelection";
 import { trackPrefsPatchForPick } from "../src/renderer/src/lib/oscTrackPicks";
 
 const TAG = "[audio-pref-replay]";
@@ -118,9 +118,9 @@ describe("the engine hands the app's audio choice to mpv (source guards, PLAY-TR
     expect(main).toContain("if (!backdropUsed) extraArgs.push(...buildLaunchTrackArgs(payload));");
     const start = engine.indexOf("// PLAY-TRACK-04: mpv plays the app's audio choice");
     const effect = engine.slice(start, engine.indexOf("}, [open, lifecycle, isReadyToReveal, audioOptions, selectedAudioId", start));
-    const wait = effect.indexOf("waitForSafeTrackSwitch(");
-    expect(wait).toBeGreaterThan(0);
-    expect(wait).toBeLessThan(effect.indexOf('buildSetPropertyCommand("aid", aid)'));
+    // The wait-then-set order lives in enforceAppAudioTrack (behaviour covered below and in next-episode-audio-after-reload).
+    expect(effect).toContain("enforceAppAudioTrack({");
+    expect(effect).toContain('setAid: () => sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid))');
     expect(effect).toContain('getProperty(sendExternalRequest, "time-pos")');
     expect(effect).toContain("cancelled = true;");
   });
@@ -146,5 +146,24 @@ describe("the aid set waits until mpv's refresh seek lands in the stream (#2762)
     expect(ok).toBe(false);
     expect(reads).toBe(3);
     expect(await waitForSafeTrackSwitch(async () => 5, () => true, 0)).toBe(false);
+  });
+});
+
+describe("the app's aid is set only once time-pos is safe (#2762)", () => {
+  it("@req PLAY-TRACK-04[badger-desktop] @bugfix @regression-proof #2762 no aid set while time-pos stays before the stream start", async () => {
+    let reads = 0;
+    const sets: number[] = [];
+    const result = await enforceAppAudioTrack({
+      aid: 2,
+      readAid: async () => 1,
+      readTimePos: async () => { reads += 1; return 0.07; },
+      cancelled: () => reads >= 3,
+      oscPickHeld: () => false,
+      setAid: async (aid) => { sets.push(aid); },
+      intervalMs: 0,
+    });
+    console.info(`[audio-pref-replay:#2762] ${JSON.stringify(result)} after ${reads} time-pos reads, sets=${JSON.stringify(sets)}`);
+    expect(result.outcome).toBe("skipped");
+    expect(sets).toEqual([]);
   });
 });

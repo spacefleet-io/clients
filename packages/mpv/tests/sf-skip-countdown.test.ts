@@ -196,10 +196,38 @@ describe.skipIf(!lua)("sf.lua end-of-media auto-advance only on a genuine end (P
     expect(result.nextEpisodeRequests).toBe(1);
   });
 
-  it("eof-seek-in-credits: a user seek past the end while the next-episode pill is up still opens it once", () => {
+  it("eof-seek-in-credits: RIGHT past the end while the next-episode pill is up (announced) still opens it once", () => {
     const result = runScenario("eof-seek-in-credits");
     const before = checkpoint(result, "before-seek");
     console.info(`${TAG} eof-seek-in-credits before=${JSON.stringify(before)} requests=${result.nextEpisodeRequests}`);
+    expect(before.kind).toBe("next_episode");
+    expect(result.nextEpisodeRequests).toBe(1);
+  });
+
+  /**
+   * @bugfix sf-credits-hiccup-opens-next-episode
+   * @regression-proof
+   *
+   * Nadège (Badger desktop, Mint 22.3, mpv 0.41.0; Bugsink 730896b8, feedback
+   * 8bcccf23): B99 S4 episodes cut in the credits. A stream hiccup there makes
+   * keep-open mpv jump time-pos to the end; with the "Next episode" pill up
+   * that jump was trusted as the viewer's and the next episode opened.
+   * @req PLAY-END-01[badger-desktop]
+   */
+  it("eof-hiccup-in-credits: an unannounced jump to the end while the next-episode pill is up opens nothing", () => {
+    const result = runScenario("eof-hiccup-in-credits");
+    const before = checkpoint(result, "before-eof");
+    const after = checkpoint(result, "after-eof");
+    console.info(`${TAG} eof-hiccup-in-credits before=${JSON.stringify(before)} after=${JSON.stringify(after)} requests=${result.nextEpisodeRequests}`);
+    expect(before.kind).toBe("next_episode");
+    expect(after.media).toBe(720);
+    expect(result.nextEpisodeRequests, "next-episode requests after a credits hiccup").toBe(0);
+  });
+
+  it("eof-seekbar-to-end: a seekbar seek to the end announced by tog4in1 still opens the next episode once", () => {
+    const result = runScenario("eof-seekbar-to-end");
+    const before = checkpoint(result, "before-seek");
+    console.info(`${TAG} eof-seekbar-to-end before=${JSON.stringify(before)} requests=${result.nextEpisodeRequests}`);
     expect(before.kind).toBe("next_episode");
     expect(result.nextEpisodeRequests).toBe(1);
   });

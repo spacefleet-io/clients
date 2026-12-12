@@ -322,7 +322,10 @@ beforeEach(async () => {
     );
   });
 });
-afterEach(() => act(() => tree.unmount()));
+afterEach(() => {
+  vi.useRealTimers();
+  return act(() => tree.unmount());
+});
 
 describe("PARROT-MOBILE-MANAGE-001 edit, look up, lyrics and delete on the phone", () => {
   it("PAR-META-16: Edit opens the form with the library's details and saves the typed ones", async () => {
@@ -391,8 +394,15 @@ describe("PARROT-MOBILE-MANAGE-001 edit, look up, lyrics and delete on the phone
     expect(byTestId("manage-suggest")).toHaveLength(0); // no list before typing
     const answer = Promise.withResolvers<unknown>();
     fake.suggestAnswer = answer.promise;
-    // Typed letter by letter: one question for the pause, never one per letter.
-    for (const text of ["m", "me", "met", "mete"]) await type("album", text);
+    // Typed letter by letter: one question for the pause, never one per letter. The clock is the test's own, so a slow
+    // host cannot stretch the gap between two letters past the pause and ask for "m" (quick-checks run 78911).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    for (const text of ["m", "me", "met", "mete"]) {
+      await type("album", text);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SUGGEST_ASK_DELAY_MS - 50);
+      });
+    }
     await flush();
     log("library", { fits: rows("manage-suggest-fits"), only: rows("manage-suggest-only") });
     expect(fake.suggestAsked).toEqual([]);
@@ -406,7 +416,10 @@ describe("PARROT-MOBILE-MANAGE-001 edit, look up, lyrics and delete on the phone
     one("manage-suggest-asking");
     expect(texts()).toContain(SHELL_EN["manage.suggestStillAsking"]);
     expect(byTestId("manage-suggest-failed")).toHaveLength(0);
-    await pause();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    vi.useRealTimers();
     log("asked", { asked: fake.suggestAsked });
     expect(fake.suggestAsked).toEqual([{ field: "album", text: "mete", title: "Numb", artist: "Pinkin Park" }]);
     one("manage-suggest-asking");

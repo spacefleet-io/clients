@@ -129,6 +129,24 @@ describe("@req REL-LOG-06[badger-desktop] main's log lines in the report trail",
     expect(text).not.toContain("Secret Film");
   });
 
+  it("@bugfix @regression-proof @req UX-SUP-05[badger-desktop] the feedback log keeps a main line's other fields, scrubbed; the trail keeps only the code ones", () => {
+    const errorLog = createErrorLog();
+    const trail = createReportTrail();
+    const log = teeLoggerToTrail(silentLogger().child({ scope: "mpv" }), "mpv", trail, { errorLog });
+    log.info({ audioSource: "prefs", aid: 2, file: "/home/nadege/Séries/Secret Show/S01E02.mkv", title: "Secret Show" }, "mpv: loadfile track options");
+    log.warn(new TypeError("aid out of range"), "mpv: set aid failed");
+    const text = errorLog.read();
+    const trailText = trail.breadcrumbs().map((b) => b.message).join("\n");
+    console.info(P, "phase=tee-feedback-fields", JSON.stringify({ text, trailText }));
+    expect(text).toContain("[INFO] [mpv] mpv: loadfile track options audioSource=prefs aid=2 file=");
+    expect(text).toContain("title=<redacted>");
+    expect(text).toContain("errorName=TypeError errorMessage=aid out of range");
+    expect(text).not.toContain("Secret");
+    expect(text).not.toContain("nadege");
+    expect(text).not.toContain("[object");
+    expect(trailText).not.toContain("audioSource=prefs");
+  });
+
   it("@req REL-LOG-06[badger-desktop] does not report the window's forwarded console lines in main (the window reports its own)", () => {
     const reported: unknown[] = [];
     setLogReportSink((...args) => void reported.push(args));

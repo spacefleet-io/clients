@@ -42,6 +42,13 @@ const failureMessage = (error: unknown): string =>
   error instanceof PairingFlowError ? pairingErrorMessage(error.kind, error.retryAfterMinutes) : pairingErrorMessage("unknown");
 
 /**
+ * How long a text field that comes back with an error waits before it asks for the focus: the tvOS keyboard the wrong
+ * entry was sent from is still closing for a while (still on screen 250 ms after its "done" in run 78296), and a field
+ * asked to focus meanwhile gets no keyboard. 1.2 s also covers an API answer quicker than that run's 0.7 s.
+ */
+export const TV_APPROVE_RETRY_FOCUS_MS = 1200;
+
+/**
  * Approving another device from a TV (ACCT-PAIR-01, ACCT-PAIR-02). There is no camera on a TV, so the code
  * is typed; the approval shows who is asking with the warning, then asks for the ACCOUNT PASSWORD. The password
  * goes to the API with the approval and is checked there before anything is approved: a wrong one leaves the
@@ -65,15 +72,22 @@ export const TvApprovePairingScreen = () => {
   // asked for the focus itself: it got it on first mount only because it is the first focusable view. After the
   // confirm step (whose focused button unmounts in the same commit) nothing took the focus, and the password field
   // came up unfocused. Ask for it explicitly whenever a text field appears.
+  // A field that comes back with an error (a wrong password or code, typed and sent from the tvOS keyboard) asks for it
+  // only once that keyboard has gone: asked while it was still closing, the field took the focus without a keyboard and
+  // Select on it opened none either, so the retry could not be typed (FULL 2026-12-11, badger-ios 17514, run 78296).
   const typing = stage.name === "code" || stage.name === "password";
+  const retry = (stage.name === "code" || stage.name === "password") && stage.error !== null;
   useEffect(() => {
     if (!typing) return undefined;
-    const id = setTimeout(() => {
-      console.info("[tv.approve] input.focus", { stage: stage.name, found: inputRef.current !== null });
-      inputRef.current?.focus();
-    }, 80);
+    const id = setTimeout(
+      () => {
+        console.info("[tv.approve] input.focus", { stage: stage.name, retry, found: inputRef.current !== null });
+        inputRef.current?.focus();
+      },
+      retry ? TV_APPROVE_RETRY_FOCUS_MS : 80,
+    );
     return () => clearTimeout(id);
-  }, [typing, stage.name]);
+  }, [typing, retry, stage.name]);
 
   useEffect(() => {
     mounted.current = true;

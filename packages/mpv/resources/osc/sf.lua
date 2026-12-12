@@ -855,8 +855,26 @@ end
 -- time-pos until the seek lands, so an ABR reload started meanwhile would
 -- restart at the old position (issue #25 P1b).
 -- Channel name: LUA_OUTBOUND_CHANNELS.OSC_SEEK in @space/mpv-protocol.
+-- The latest announced OSC seek ({ target, at = mp.get_time() }), from this
+-- script (seekbar, skip pill, arrow keys) or tog4in1 (seekbar, wheel). A jump
+-- into the end-of-media window is the viewer's only when an announce landing
+-- there preceded it (update_end_approach). Bugsink 730896b8.
+local last_osc_seek = nil
+-- What this script announced and has not had back yet (payload -> true): mpv
+-- hands its own script-message back to it, and that echo must not count as a
+-- second, later announce (it would overwrite a newer press's target).
+local own_osc_seeks = {}
+
+local function note_osc_seek(seconds, source)
+  last_osc_seek = { target = seconds, at = mp.get_time() }
+  msg.info(string.format("[sf-eof] osc seek announced target=%.3f source=%s", seconds, source))
+end
+
 local function announce_osc_seek(seconds)
-  mp.commandv("script-message", "sf-osc-seek", string.format("%.3f", seconds))
+  local payload = string.format("%.3f", seconds)
+  own_osc_seeks[payload] = true
+  note_osc_seek(seconds, "sf")
+  mp.commandv("script-message", "sf-osc-seek", payload)
 end
 
 -- LEFT / RIGHT seek 10 s relative. Each press announces where it lands (from
@@ -1674,16 +1692,40 @@ local TIME_POS_DISCONTINUITY_THRESHOLD = 1.5
 -- The end-of-media fallback opens the next episode in the last
 -- END_OF_MEDIA_FIRE_SECONDS of the file. It may only do so when playback
 -- reached that window naturally (P6, #25): a premature demux EOF (partial
--- segment, network error) makes keep-open mpv seek to the last frame, so
--- time-pos jumps e.g. 145.9 -> 720 and the old check opened the next episode
--- at minute 2. `playback_state.end_approach` is decided once per entry into
--- the window: true when the previous sample was a continuous step from
--- outside it, or when the jump started while the next-episode / skip-credits
--- pill was up (the user skipping the end: RIGHT, Skip credits). False for any
--- other jump in (premature EOF, seek, resume at the very end). Leaving the
--- window clears it.
+-- segment, network error, stalled fetch) makes keep-open mpv seek to the last
+-- frame, so time-pos jumps e.g. 145.9 -> 720 and the old check opened the next
+-- episode at minute 2. `playback_state.end_approach` is decided once per entry
+-- into the window: true when the previous sample was a continuous step from
+-- outside it, or when an OSC seek announced less than OSC_SEEK_TRUST_SECONDS
+-- earlier targets the window (the viewer skipping the end: RIGHT, Skip
+-- credits, seekbar, wheel). False for any other jump in (premature EOF,
+-- resume at the very end). Leaving the window clears it.
+--
+-- @bugfix @regression-proof Nadège (Mint 22.3, mpv 0.41.0; Bugsink 730896b8,
+-- feedback 8bcccf23): a jump that started while the next-episode /
+-- skip-credits pill was up used to count as the viewer's. A stream hiccup in
+-- the credits is such a jump, so the next episode opened and cut the credits.
 local END_OF_MEDIA_FIRE_SECONDS = 0.35
+-- A seek to the end over a slow stream can take seconds to land.
+local OSC_SEEK_TRUST_SECONDS = 30
 
+-- Whether the latest announced OSC seek is recent and lands in the end
+-- window, plus a log detail.
+local function announced_end_seek(duration)
+  local seek = last_osc_seek
+  if seek == nil then
+    return false, "none"
+  end
+  local age = mp.get_time() - seek.at
+  local detail = string.format("target=%.3f age=%.2f", seek.target, age)
+  if age > OSC_SEEK_TRUST_SECONDS then
+    return false, detail
+  end
+  return duration - seek.target <= END_OF_MEDIA_FIRE_SECONDS, detail
+end
+
+-- `prev_pill_kind` is logged only: the pill being up says nothing about who
+-- moved the playhead.
 local function update_end_approach(time_pos, prev_time_pos, prev_pill_kind)
   local duration = mp.get_property_number("duration", nil)
   if type(duration) ~= "number" or type(time_pos) ~= "number" or duration <= 0 then
@@ -1699,19 +1741,54 @@ local function update_end_approach(time_pos, prev_time_pos, prev_pill_kind)
   end
   local continuous = type(prev_time_pos) == "number"
     and duration - prev_time_pos > END_OF_MEDIA_FIRE_SECONDS
-  local from_end_pill = prev_pill_kind == "next_episode" or prev_pill_kind == "skip_credits"
-  local natural = continuous or from_end_pill
+  local announced, announce = announced_end_seek(duration)
+  if announced then
+    -- One announce vouches for one entry into the window.
+    last_osc_seek = nil
+  end
+  local natural = continuous or announced
   playback_state.end_approach = natural
   msg.info(string.format(
-    "[sf-eof] end window entered natural=%s continuous=%s prev_pill=%s prev=%s time_pos=%.2f duration=%.2f eof-reached=%s",
+    "[sf-eof] end window entered natural=%s continuous=%s announced=%s announce=%s prev_pill=%s prev=%s time_pos=%.2f duration=%.2f eof-reached=%s",
     tostring(natural),
     tostring(continuous),
+    tostring(announced),
+    announce,
     tostring(prev_pill_kind),
     tostring(prev_time_pos),
     time_pos,
     duration,
     tostring(mp.get_property_bool("eof-reached", false))
   ))
+end
+
+-- tog4in1 announces its seeks on the same channel the app reads (it cannot
+-- call note_osc_seek). Its message may only arrive after mpv already jumped:
+-- a window entry decided false then flips to the viewer's. This script's own
+-- announce comes back here too; that echo is already noted.
+local function on_osc_seek_message(payload)
+  local target = tonumber(payload)
+  if target == nil then
+    return
+  end
+  if own_osc_seeks[payload] then
+    own_osc_seeks[payload] = nil
+    return
+  end
+  note_osc_seek(target, "message")
+  if playback_state.end_approach ~= false then
+    return
+  end
+  local duration = mp.get_property_number("duration", nil)
+  if type(duration) ~= "number" or duration <= 0 then
+    return
+  end
+  local announced, announce = announced_end_seek(duration)
+  if announced then
+    last_osc_seek = nil
+    playback_state.end_approach = true
+    msg.info(string.format("[sf-eof] end window entry is the viewer's: late osc seek announce %s", announce))
+  end
 end
 
 -- 250 ms tick that re-runs refresh_pill while an auto-skip countdown is armed
@@ -2486,6 +2563,7 @@ end
 mp.register_script_message("sf-subtitles-json", apply_subtitles_json)
 mp.register_script_message("sf-chapters-json", apply_chapters_json)
 mp.register_script_message("sf-playback-json", apply_playback_json)
+mp.register_script_message("sf-osc-seek", on_osc_seek_message)
 -- MPV-AUDIO-01: the app saw the audio clock freeze (output not taking sound)
 -- and went on without sound ("stalled"); MPV-AUDIO-02: no sound output could
 -- be opened (reason "no-output"); or sound is back / being retried

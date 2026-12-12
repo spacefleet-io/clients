@@ -684,9 +684,10 @@ export default function MediaPlaybackController({
     });
     // The payload is `key=value` fields in the text: Electron's `console-message` turns an object argument into
     // "[object Object]", the line reaches the feedback log (UX-SUP-02) only through it, and its scrubber keeps fields
-    // but not JSON.
+    // but not JSON. The decision goes first: a line cut short (Nadège's feedback 2026-12-11 lost it at 300
+    // characters) still says what was picked and why.
     // eslint-disable-next-line no-console -- intentional track-prefs diagnostic (keep-diagnostic-logs)
-    console.info(logFieldsLineOf("[track-prefs] play-start selection", { mediaId: m.id, episodeId: ep, prefs, defaultAudioLanguage, originalLanguage: m.originalLanguage ?? null, defaultSubtitleLanguage, subtitleSetAt, audioDefault, audioSource, subDefault, subtitlesOffRemembered }));
+    console.info(logFieldsLineOf("[track-prefs] play-start selection", { audioSource, audioDefault, subDefault, subtitlesOffRemembered, mediaId: m.id, episodeId: ep, prefs, defaultAudioLanguage, originalLanguage: m.originalLanguage ?? null, defaultSubtitleLanguage, subtitleSetAt }));
     resetAudio(audioDefault);
     resetSub(subDefault);
     if (subtitlesOffRemembered) markSubtitlesOff("off");

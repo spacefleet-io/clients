@@ -14,14 +14,17 @@
 // playhead, and the player seeks back to the last trusted position, which
 // makes mpv fetch the segment again.
 //
-// The end zone is the user's: from the credits marker, or the last
-// END_ZONE_SEC when there is none (the OSC's next-episode pill window), a
-// jump to the end is "skip the rest" (RIGHT, Skip credits) and is trusted.
 // Every seek the viewer makes is announced before mpv moves: the app's own
 // seeks arm the pending start target, and sf.lua's seekbar, skip pill and
 // arrow keys send `sf-osc-seek`, which moves the last trusted position to the
-// target. A viewer seeking to the end is therefore never taken for an early
-// end (PLAY-END-01).
+// target. A viewer seeking to the end (RIGHT, Skip credits, seekbar) is
+// therefore never taken for an early end (PLAY-END-01).
+//
+// @bugfix @regression-proof Nadège (Badger desktop, Mint 22.3, mpv 0.41.0;
+// Bugsink 730896b8, feedback 8bcccf23): a jump to the end that started in the
+// credits marker or the last END_ZONE_SEC used to be trusted as "skip the
+// rest". A stream hiccup there is just as premature, and trusting it cut the
+// credits (tag scene). Only the announce makes a jump to the end trusted.
 //
 // A recovery arms the pending start target. When the segment fails again
 // mpv may land, play a fraction of a second and jump back to the end
@@ -37,14 +40,12 @@
 // Neither case may end silently (PLAY-END-01): each give-up logs one
 // "playback ended early" error, which is the error report when reports are on.
 
-import { EARLY_END_MIN_GAP_SEC, END_ZONE_SEC, cacheAheadBucket, isEarlyEnd } from "@space/shared/playbackEarlyEnd";
+import { EARLY_END_MIN_GAP_SEC, cacheAheadBucket, isEarlyEnd } from "@space/shared/playbackEarlyEnd";
 
 /** Last trusted position further than this from the end ⇒ the EOF is premature. */
 export const PREMATURE_EOF_MIN_GAP_SEC = EARLY_END_MIN_GAP_SEC;
 /** Recoveries at one position before the EOF is accepted as the end. */
 export const PREMATURE_EOF_MAX_RECOVERIES = 2;
-/** Without a credits marker, the end zone is the OSC's next-episode window. */
-export { END_ZONE_SEC };
 /** A recovery still pending at EOF after this long failed again. */
 export const PREMATURE_EOF_RECOVERY_WAIT_MS = 5_000;
 
@@ -68,18 +69,16 @@ export class PrematureEofRecovery {
 
   /**
    * Classify one polled sample. `lastTrustedTime` is the last position the
-   * poll accepted as the playhead (display clock, like `time` / `duration`
-   * / `creditsStart`).
+   * poll accepted as the playhead (display clock, like `time` / `duration`).
    */
   observe(sample: {
     eof: boolean | null;
     time: number;
     duration: number | null;
     lastTrustedTime: number | null;
-    creditsStart: number | null;
     now: number;
   }): PrematureEofVerdict {
-    const { eof, time, duration, lastTrustedTime, creditsStart } = sample;
+    const { eof, time, duration, lastTrustedTime } = sample;
     if (eof !== true) {
       this.armed = null;
       return { kind: "none" };
@@ -87,8 +86,6 @@ export class PrematureEofRecovery {
     if (duration === null || !Number.isFinite(duration) || duration <= 0) return { kind: "none" };
     if (lastTrustedTime === null || !Number.isFinite(lastTrustedTime)) return { kind: "none" };
     if (duration - lastTrustedTime <= PREMATURE_EOF_MIN_GAP_SEC) return { kind: "none" };
-    const endZoneStart = Math.min(creditsStart ?? Number.POSITIVE_INFINITY, duration - END_ZONE_SEC);
-    if (lastTrustedTime >= endZoneStart) return { kind: "none" };
     // EOF reported while the sample itself sits well before the end: mpv kept
     // the real position (no last-frame jump), so there is nothing to undo.
     if (duration - time > PREMATURE_EOF_MIN_GAP_SEC) return { kind: "none" };
