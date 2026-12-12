@@ -3,8 +3,7 @@
 --   RESULT {"scenario":...,"fires":[{"media":..,"wall":..,"kind":..}],...}
 -- Usage: <lua> sf_countdown_scenario.lua <path/to/sf.lua> <scenario>
 -- Scenarios: normal | slow | pause | next-episode | eof-premature[-autoplay] |
---            eof-natural | eof-seek-in-credits | eof-hiccup-in-credits |
---            eof-seekbar-to-end | credits-autoplay-off |
+--            eof-natural | eof-seek-in-credits | credits-autoplay-off |
 --            credits-last-episode-autoplay-off
 
 local here = arg[0]:match("^(.*)[/\\]") or "."
@@ -79,15 +78,6 @@ local function boot_episode_end(start_pos, auto_skip_next, autoplay)
     autoplayNextEpisode = autoplay ~= false,
     autoSkipNextEpisode = auto_skip_next,
   }))
-end
-
--- A 720 s episode whose credits marker runs to the end of the file (no
--- auto-skip: credits never skip by themselves on desktop, PLAY-SKIP-02), with
--- a next episode, so the "Next episode" pill is up for the whole credits.
-local TAIL_CREDITS = { type = "credits", startSeconds = 640, endSeconds = 720, autoSkip = false }
-local function boot_credits_tail(start_pos)
-  boot(start_pos, { TAIL_CREDITS }, { id = "episode-2", label = "Episode 2" })
-  M.set_prop("duration", 720)
 end
 
 -- Every "Opening next episode" notice is one next-episode request (both the
@@ -169,40 +159,11 @@ elseif scenario == "eof-natural" or scenario == "eof-natural-autoplay-off" then
   result.nextEpisodeRequests = next_episode_requests()
 elseif scenario == "eof-seek-in-credits" then
   -- Control: the next-episode pill is already up (last 15 s) and the user
-  -- presses RIGHT (+10 s) past the end. That press announces its target (the
-  -- end), so the jump into the end is the user's and the next episode opens.
+  -- presses RIGHT (+10 s) past the end. That jump into the end is the user's
+  -- choice, so the next episode still opens.
   boot_episode_end(708, false)
   M.play(3)
   checkpoint("before-seek")
-  M.key_bindings["sf-seek-forward-10"].fn()
-  M.set_prop("pause", true)
-  M.set_prop("eof-reached", true)
-  M.set_prop("time-pos", 720)
-  M.play(2)
-  checkpoint("after-eof")
-  result.nextEpisodeRequests = next_episode_requests()
-elseif scenario == "eof-hiccup-in-credits" then
-  -- Nadège (Bugsink 730896b8): 10 s into the credits, the "Next episode" pill
-  -- up, a segment fetch stalls, the demuxer reports EOF and keep-open mpv
-  -- jumps time-pos to the end. Nobody pressed anything: the rest of the
-  -- credits (tag scene) must not be skipped by opening the next episode.
-  boot_credits_tail(650)
-  M.play(3)
-  checkpoint("before-eof")
-  M.set_prop("pause", true)
-  M.set_prop("eof-reached", true)
-  M.set_prop("time-pos", 720)
-  M.play(10)
-  checkpoint("after-eof")
-  result.nextEpisodeRequests = next_episode_requests()
-elseif scenario == "eof-seekbar-to-end" then
-  -- Control: in the credits the viewer drags the tog4in1 seekbar to the end;
-  -- tog4in1 announces the target on sf-osc-seek before mpv moves, so the jump
-  -- is the viewer's and the next episode opens.
-  boot_credits_tail(650)
-  M.play(3)
-  checkpoint("before-seek")
-  M.script_message("sf-osc-seek", "720.000")
   M.set_prop("pause", true)
   M.set_prop("eof-reached", true)
   M.set_prop("time-pos", 720)

@@ -3849,14 +3849,13 @@ export const useMpvPlaybackEngine = ({
             }
             // @bugfix @regression-proof issue #25 P6: a premature EOF jumps
             // time-pos to the end. Do not trust it (no UI jump, no 100 %
-            // save); seek back to the last trusted position instead. A jump
-            // from the credits is no exception (Bugsink 730896b8): only an
-            // announced seek moved the trusted position to the end.
+            // save); seek back to the last trusted position instead.
             const eofVerdict = prematureEof.observe({
               eof: eof ?? null,
               time,
               duration: typeof total === "number" ? total : null,
               lastTrustedTime: lastKnownTimeRef.current,
+              creditsStart: creditsStartRef.current,
               now: sampledAt,
             });
             const totalSeconds = typeof total === "number" ? total : null;
