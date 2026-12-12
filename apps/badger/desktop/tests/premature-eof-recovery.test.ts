@@ -10,19 +10,20 @@
 // at the end, progress saved at 100 %, no resume offered on the next open.
 //
 // Fix: PrematureEofRecovery flags an EOF sample whose last trusted position
-// is far from the end; the poll ignores it and seeks back to that position.
-// Bounded, and a recovery that never lands still ends in a decision. A seek
-// the viewer or the app made (RIGHT, Skip credits, seekbar) is trusted because
-// it moved the trusted position to its target before mpv got there.
+// is far from the end (and outside the user's end zone); the poll ignores it
+// and seeks back to that position. Bounded, and a recovery that never lands
+// still ends in a decision.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  END_ZONE_SEC,
   PREMATURE_EOF_MAX_RECOVERIES,
   PREMATURE_EOF_RECOVERY_WAIT_MS,
   PrematureEofRecovery,
   earlyEndDiagnostics,
 } from "../src/renderer/src/lib/prematureEofRecovery";
+import { EARLY_END_MIN_GAP_SEC, END_ZONE_SEC as SHARED_END_ZONE_SEC } from "@space/shared/playbackEarlyEnd";
 
 const LOG = "[premature-eof-recovery]";
 const DURATION = 720;
@@ -33,6 +34,7 @@ const sample = (overrides: Partial<Parameters<PrematureEofRecovery["observe"]>[0
   time: DURATION,
   duration: DURATION,
   lastTrustedTime: 145.93,
+  creditsStart: null,
   now: NOW,
   ...overrides,
 });
@@ -58,33 +60,20 @@ describe("premature EOF recovery (@bugfix @regression-proof issue #25 P6)", () =
     expect(verdicts.every((verdict) => verdict.kind === "none")).toBe(true);
   });
 
-  // @bugfix @regression-proof Nadège (Badger desktop, Mint 22.3, mpv 0.41.0;
-  // Bugsink 730896b8, feedback 8bcccf23): B99 S4 episodes cut in the credits.
-  // A stream hiccup inside the credits marker / last END_ZONE_SEC made mpv
-  // jump to the end, and that jump was trusted as "the viewer skipped the
-  // rest", so the tag scene was lost. Only an announced seek is trusted now.
-  it("an unannounced jump to the end from the credits or the end zone recovers @req PLAY-END-01[badger-desktop]", () => {
+  it("a jump to the end from the user's end zone (RIGHT, Skip credits) is trusted", () => {
     const recovery = new PrematureEofRecovery();
     const verdicts = {
-      // 10 s before the end of a 1320 s episode, credits marker running.
-      inCredits: recovery.observe(sample({ duration: 1320, time: 1320, lastTrustedTime: 1310 })),
-      // 8 s before the end, no credits marker (the fallback end zone).
-      inEndZone: recovery.observe(sample({ lastTrustedTime: DURATION - 8 })),
+      // RIGHT (+10 s) from 8 s before the end, no credits marker.
+      rightInFallbackZone: recovery.observe(sample({ lastTrustedTime: DURATION - 8 })),
+      // Skip credits from the start of a 90 s credits marker.
+      skipCredits: recovery.observe(sample({ lastTrustedTime: 631, creditsStart: 630 })),
+      // Just before the zone is still premature.
+      beforeZone: recovery.observe(sample({ lastTrustedTime: DURATION - END_ZONE_SEC - 1 })),
     };
-    console.info(`${LOG} phase=credits-hiccup ${JSON.stringify(verdicts)}`);
-    expect(verdicts.inCredits).toEqual({ kind: "recover", position: 1310, attempt: 1 });
-    expect(verdicts.inEndZone).toEqual({ kind: "recover", position: DURATION - 8, attempt: 1 });
-  });
-
-  it("an announced seek to the end (RIGHT, Skip credits, seekbar) is trusted @req PLAY-END-01[badger-desktop]", () => {
-    const recovery = new PrematureEofRecovery();
-    // The announce (sf-osc-seek) or requestSeek moved the trusted position to
-    // the target, the end, before mpv landed there.
-    const verdict = recovery.observe(sample({ lastTrustedTime: DURATION }));
-    const announcedNearEnd = recovery.observe(sample({ lastTrustedTime: DURATION - 1 }));
-    console.info(`${LOG} phase=announced-end verdict=${JSON.stringify(verdict)} nearEnd=${JSON.stringify(announcedNearEnd)}`);
-    expect(verdict).toEqual({ kind: "none" });
-    expect(announcedNearEnd).toEqual({ kind: "none" });
+    console.info(`${LOG} phase=end-zone ${JSON.stringify(verdicts)}`);
+    expect(verdicts.rightInFallbackZone).toEqual({ kind: "none" });
+    expect(verdicts.skipCredits).toEqual({ kind: "none" });
+    expect(verdicts.beforeZone.kind).toBe("recover");
   });
 
   it("missing data never triggers a recovery", () => {
@@ -164,6 +153,7 @@ describe("premature EOF recovery (@bugfix @regression-proof issue #25 P6)", () =
     const src = readFileSync(resolve(__dirname, "../src/renderer/src/lib/useMpvPlaybackEngine.ts"), "utf8");
     const wiring = {
       observe: /prematureEof\.observe\(/.test(src),
+      creditsZone: /creditsStart: creditsStartRef\.current/.test(src),
       stallDisarms: /prematureEof\.recoveryStalled\([\s\S]{0,300}pendingStart\.arm\(null\)/.test(src),
       distrusts: /if \(recovery\) \{[\s\S]{0,40}timeTrusted = false/.test(src),
       armsTarget: /pendingStart\.arm\(recovery\.position\)/.test(src),
@@ -172,6 +162,7 @@ describe("premature EOF recovery (@bugfix @regression-proof issue #25 P6)", () =
     console.info(`${LOG} phase=source-wiring ${JSON.stringify(wiring)}`);
     expect(wiring).toEqual({
       observe: true,
+      creditsZone: true,
       stallDisarms: true,
       distrusts: true,
       armsTarget: true,
@@ -212,6 +203,11 @@ describe("playback that stops before the end (PLAY-END-01)", () => {
     creditsStart: null,
     now: NOW,
     ...overrides,
+  });
+
+  it("the desktop and the shared rule use the same gap and end zone", () => {
+    expect(END_ZONE_SEC).toBe(SHARED_END_ZONE_SEC);
+    expect(EARLY_END_MIN_GAP_SEC).toBe(5);
   });
 
   it("mpv held at EOF mid-file for the wait is a stop before the end: seek back there first", () => {

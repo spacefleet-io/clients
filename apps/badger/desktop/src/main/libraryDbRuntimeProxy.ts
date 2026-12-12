@@ -618,18 +618,6 @@ const sendSurvivingRestart = async <T>(method: string, send: () => Promise<T>): 
 };
 
 /**
- * Runtime open commands in flight, and how many have started. A re-open closes the runtime's library before it
- * opens it again, so a snapshot fetch answered in that gap fails ("Library DB is not open"); the open then fetches
- * the new library's snapshot itself, so that failure is not a fault (Bugsink BADGER-DESKTOP-35, BADGER-DESKTOP-11).
- */
-let libraryOpensInFlight = 0;
-let libraryOpensStarted = 0;
-
-/** True when a fetch that began with `opensStartedAtFetch` opens started may have lost a race with a library re-open. */
-const lostToLibraryReopen = (opensStartedAtFetch: number): boolean =>
-  libraryOpensInFlight > 0 || libraryOpensStarted !== opensStartedAtFetch;
-
-/**
  * Send badger.db.open / badger.db.open-local. A failure because the runtime is
  * down (F5: app relaunched while the previous runtime was dying) keeps the payload
  * in `lastOpen`, so the guardian's next "ready" re-opens the library without the
@@ -640,8 +628,6 @@ const sendOpenCommand = async (
   mode: OpenMode,
   payload: OpenPayload,
 ): Promise<void> => {
-  libraryOpensStarted += 1;
-  libraryOpensInFlight += 1;
   try {
     await c.sendCommand(mode === "open-local" ? badgerDbOpenLocal : badgerDbOpen, openPayloadOf(payload));
   } catch (error) {
@@ -666,8 +652,6 @@ const sendOpenCommand = async (
       );
     }
     throw error;
-  } finally {
-    libraryOpensInFlight -= 1;
   }
 };
 
@@ -774,7 +758,6 @@ const runSnapshotFetch = async (reason: string): Promise<void> => {
     return;
   }
   const epoch = snapshotEpoch;
-  const opensStarted = libraryOpensStarted;
   snapshotFetchCount += 1;
   const startedAt = Date.now();
   logger.info({ event: "snapshot_fetch_start", reason, fetchCount: snapshotFetchCount });
@@ -788,9 +771,11 @@ const runSnapshotFetch = async (reason: string): Promise<void> => {
     applySnapshot(snapshot, version, { source: `fetch:${reason}` });
     logger.info({ event: "snapshot_fetch_done", reason, version: version ?? null, ms: Date.now() - startedAt });
   } catch (error) {
-    const fields = { event: "snapshot_fetch_failed", reason, message: error instanceof Error ? error.message : String(error) };
-    if (lostToLibraryReopen(opensStarted)) logger.info({ ...fields, libraryReopening: true });
-    else logCallFailure(fields);
+    logCallFailure({
+      event: "snapshot_fetch_failed",
+      reason,
+      message: error instanceof Error ? error.message : String(error),
+    });
   }
 };
 
@@ -801,8 +786,6 @@ const runSnapshotFetch = async (reason: string): Promise<void> => {
  * newer than `tip` may have changed other media, and the delta carries no
  * details for those. Returns false when the caller must fetch the full
  * snapshot instead (no cache to merge into, a media without details, failure).
- * A failure while the library re-opens returns true: the open fetches the new
- * library's full snapshot itself, and a fallback fetch now would fail the same way.
  */
 const runDeltaFetch = async (mediaIds: string[], tip: number | undefined, source: string): Promise<boolean> => {
   const c = client;
@@ -811,7 +794,6 @@ const runDeltaFetch = async (mediaIds: string[], tip: number | undefined, source
     return true;
   }
   const epoch = snapshotEpoch;
-  const opensStarted = libraryOpensStarted;
   snapshotFetchCount += 1;
   const startedAt = Date.now();
   logger.info({ event: "snapshot_delta_start", source, mediaCount: mediaIds.length, fetchCount: snapshotFetchCount });
@@ -844,12 +826,11 @@ const runDeltaFetch = async (mediaIds: string[], tip: number | undefined, source
     });
     return true;
   } catch (error) {
-    const fields = { event: "snapshot_delta_failed", source, message: error instanceof Error ? error.message : String(error) };
-    if (lostToLibraryReopen(opensStarted)) {
-      logger.info({ ...fields, libraryReopening: true });
-      return true;
-    }
-    logCallFailure(fields);
+    logCallFailure({
+      event: "snapshot_delta_failed",
+      source,
+      message: error instanceof Error ? error.message : String(error),
+    });
     return false;
   }
 };
@@ -1358,8 +1339,6 @@ export const resetLibraryDbRuntimeProxyForTests = async () => {
   reopenGeneration += 1;
   runtimeLost = false;
   appQuitting = false;
-  libraryOpensInFlight = 0;
-  libraryOpensStarted = 0;
   releaseRestartGate("test-reset");
   getWindow = null;
   unsubscribeVisibility?.();
