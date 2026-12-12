@@ -48,9 +48,7 @@ const storageTunnelClient = createUserStorageTunnelClient({
     const fallbackCount = Number(payload.fallbackCount ?? 0);
     const mode = String(payload.mode ?? "");
     if (fallbackCount > 0 || mode !== "ws-stream") {
-      // `code`/`errorCode` are the fields an error report keeps (REL-LOG-06): the mode and the fallback reason (STOR-GATEWAY-22).
-      const errorCode = payload.fallbackReason == null ? undefined : String(payload.fallbackReason);
-      tunnelLogger.warn({ event, ...payload, code: mode, errorCode }, "download completed with fallback or non-ws mode");
+      tunnelLogger.warn({ event, ...payload }, "download completed with fallback or non-ws mode");
       return;
     }
     tunnelLogger.debug({ event, ...payload }, "download completed");
