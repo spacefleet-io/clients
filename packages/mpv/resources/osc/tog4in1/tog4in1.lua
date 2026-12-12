@@ -1097,19 +1097,6 @@ local function announce_osc_seek(percent)
 	mp.commandv("script-message", "sf-osc-seek", string.format("%.3f", seconds))
 end
 
--- Same, for a relative seek of `delta` seconds (the title's mouse wheel), so
--- sf.lua and the app take a wheel seek to the end as the viewer's
--- (PLAY-END-01, Bugsink 730896b8).
-local function announce_relative_seek(delta)
-	local duration = mp.get_property_number("duration")
-	if not duration or duration <= 0 then
-		return
-	end
-	local base = mp.get_property_number("time-pos", 0)
-	local seconds = math.max(0, math.min(duration, base + delta))
-	mp.commandv("script-message", "sf-osc-seek", string.format("%.3f", seconds))
-end
-
 -- multiplies two alpha values, formular can probably be improved
 function mult_alpha(alphaA, alphaB)
 	return 255 - (((1-(alphaA/255)) * (1-(alphaB/255))) * 255)
@@ -2453,12 +2440,10 @@ function osc_init()
 	end
 	-- (SpaceBadger) no click toggles on tc_left: the title is always shown.
 	ne.eventresponder["wheel_down_press"] = function ()
-		announce_relative_seek(-user_opts.jumpValue)
 		mp.commandv("seek", -user_opts.jumpValue)
 	end
 	ne.eventresponder["wheel_up_press"] = function ()
-		announce_relative_seek(user_opts.jumpValue)
-		mp.commandv("seek", user_opts.jumpValue)
+		mp.commandv("seek", user_opts.jumpValue) 
 	end
 		
 	-- separator /
