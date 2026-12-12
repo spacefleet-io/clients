@@ -54,7 +54,7 @@ import {
   buildPlaybackSkipMarkers,
   hasPlayableAudioTrack,
   hlsAudioTrackFor,
-  waitForSafeTrackSwitch,
+  enforceAppAudioTrack,
   resolveNextEpisodeFormatId,
   resolvePlaybackAudioState,
   resolvePlaybackSubtitleState,
@@ -1061,6 +1061,18 @@ export const useMpvPlaybackEngine = ({
   useEffect(() => {
     appAudioTrackRef.current = hlsAudioTrackFor(audioOptions, selectedAudioId);
   }, [audioOptions, selectedAudioId]);
+  // Counts mpv's file-loaded events so the audio apply below runs again once mpv has chosen the tracks of a newly
+  // loaded file (a reload is revealed before that). @bugfix @regression-proof next-episode-audio-ignored-on-reload
+  const [mpvFileLoads, setMpvFileLoads] = useState(0);
+  useEffect(() => {
+    if (!open || !mpvFlagsRef.current.externalPlayer) return;
+    const unsubscribe = window.sf?.onMpvExternalMessage?.((msg) => {
+      if (msg.type === "file_loaded") setMpvFileLoads((n) => n + 1);
+    });
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, [open]);
 
   const effectiveFormatMapRef = useRef<ChunkMap | null>(null);
   const audioMapRef = useRef<ChunkMap | null>(null);
@@ -3569,6 +3581,8 @@ export const useMpvPlaybackEngine = ({
   // set `aid` when mpv plays another rendition. An OSC pick of this file wins (it is carried as its own `aid`).
   // The set waits until time-pos is past the stream start: mpv's refresh seek for the new track (time-pos - 1 s)
   // fails before it and the replay stalls or jumps ahead. @bugfix @regression-proof #2762
+  // Runs again on every mpv file-loaded: a reload (next episode) is revealed before mpv loads the new file, when
+  // `aid` still reads the per-load value. @bugfix @regression-proof next-episode-audio-ignored-on-reload
   useEffect(() => {
     if (!open || !mpvFlagsRef.current.externalPlayer || !isExternalActive(lifecycle) || !isReadyToReveal) return;
     if (offlineSessionRef.current !== null) return;
@@ -3576,26 +3590,26 @@ export const useMpvPlaybackEngine = ({
     const aid = hlsAudioTrackFor(audioOptions, selectedAudioId);
     if (aid === null) return;
     let cancelled = false;
-    void (async () => {
-      const liveAid = await getProperty(sendExternalRequest, "aid");
-      if (liveAid === aid) return;
-      const waited = await waitForSafeTrackSwitch(
-        () => getProperty(sendExternalRequest, "time-pos"),
-        () => cancelled || oscTrackPicksRef.current.reloadOptions(fileIdRef.current).audioTrack !== null,
-      );
-      if (!waited) return;
-      const aidNow = await getProperty(sendExternalRequest, "aid");
-      if (cancelled || aidNow === aid) return;
-      if (oscTrackPicksRef.current.reloadOptions(fileIdRef.current).audioTrack !== null) return;
-      mpvLog.info({ selectedAudioId, aid, liveAid: aidNow, fileId: fileIdRef.current }, "audio apply: mpv plays another rendition than the app's audio choice — setting aid");
-      await sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid));
-    })().catch((error: unknown) => {
+    void enforceAppAudioTrack({
+      aid,
+      readAid: () => getProperty(sendExternalRequest, "aid"),
+      readTimePos: () => getProperty(sendExternalRequest, "time-pos"),
+      cancelled: () => cancelled,
+      oscPickHeld: () => oscTrackPicksRef.current.reloadOptions(fileIdRef.current).audioTrack !== null,
+      setAid: () => sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid)),
+    }).then(({ outcome, liveAid }) => {
+      if (outcome === "set") {
+        mpvLog.info({ selectedAudioId, aid, liveAid, mpvFileLoads, fileId: fileIdRef.current }, "audio apply: mpv plays another rendition than the app's audio choice — setting aid");
+      } else {
+        mpvLog.info({ outcome, selectedAudioId, aid, liveAid, mpvFileLoads, fileId: fileIdRef.current }, "audio apply: no aid set");
+      }
+    }).catch((error: unknown) => {
       mpvLog.warn({ selectedAudioId, aid, error: error instanceof Error ? error.message : String(error) }, "audio apply: aid read/set failed");
     });
     return () => {
       cancelled = true;
     };
-  }, [open, lifecycle, isReadyToReveal, audioOptions, selectedAudioId, sendExternalRequest, sendExternalCommandUnchecked]);
+  }, [open, lifecycle, isReadyToReveal, audioOptions, selectedAudioId, sendExternalRequest, sendExternalCommandUnchecked, mpvFileLoads]);
 
   // Tier-4 — observe_property push subscriptions for the 6 push-friendly
   // properties. Gated behind SF_MPV_OBSERVE_PROPERTY=1 so the change can

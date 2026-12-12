@@ -111,9 +111,12 @@ export class PendingStartTarget {
 
   /** Feed one polled display-time sample; returns how to treat it. */
   observe(displayTime: number, now: number): PendingStartVerdict {
+    // The old file's samples are never the playhead, even for a start-at-zero
+    // switch (no target): a next episode starts at 0, and its old file's EOF
+    // sample was taken for a premature EOF (BADGER-DESKTOP-33).
+    if (this.loadInFlight) return "pending";
     const target = this.target;
     if (target === null) return "none";
-    if (this.loadInFlight) return "pending";
     if (Math.abs(displayTime - target) <= PENDING_START_REACHED_TOLERANCE_SEC) {
       this.arm(null);
       return "reached";

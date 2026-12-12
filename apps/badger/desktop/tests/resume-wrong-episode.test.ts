@@ -25,6 +25,24 @@ describe("next-episode switch never saves to the wrong episode (@bugfix @regress
     expect(pending.isLoadInFlight()).toBe(false);
   });
 
+  // @bugfix @regression-proof BADGER-DESKTOP-33 (0.1.180, Linux Mint): the
+  // viewer reached the end of E(n) and opened E(n+1) from the OSC. The switch
+  // starts E(n+1) at 0, a start-at-zero, so armForReload(0) kept no target,
+  // and observe() trusted the OLD file's EOF sample (time-pos at its end). The
+  // poll took it for a premature EOF of the new episode (last trusted 0) and
+  // seeked the old file back to 0:00 while the loadfile was on its way.
+  it("a start-at-zero switch still distrusts the old file's samples until the new file loads", () => {
+    const pending = new PendingStartTarget();
+    pending.armForReload(0);
+    const oldEofSample = pending.observe(1_421.9, 1_000);
+    console.info(`${LOG} phase=switch-at-zero sample=1421.9 verdict=${oldEofSample} loadInFlight=${pending.isLoadInFlight()}`);
+    expect(oldEofSample).toBe("pending");
+    pending.loadLanded();
+    const newFileSample = pending.observe(0.2, 1_250);
+    console.info(`${LOG} phase=landed sample=0.2 verdict=${newFileSample}`);
+    expect(newFileSample).toBe("none");
+  });
+
   it("the poll drops a superseded tick and routes every save through decidePolledProgressSave", () => {
     const needles = [
       "if (cancelled) return;\n        const allowUiUpdates",

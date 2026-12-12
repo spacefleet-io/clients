@@ -1,5 +1,5 @@
 import { FEEDBACK_LOG_MAX_BYTES } from "@space/shared/feedback";
-import { scrubText } from "./scrub";
+import { MAX_LOG_LINE_LENGTH, scrubText } from "./scrub";
 
 /**
  * The app's log (UX-SUP-02, UX-SUP-05), shared by every SpaceFleet app that offers "Send feedback" (Badger and
@@ -23,7 +23,7 @@ export function createErrorLog(options: { maxLines?: number; now?: () => Date } 
   const lines: string[] = [];
   return {
     record(level, scope, text) {
-      lines.push(`${now().toISOString()} [${level.toUpperCase()}] [${scope}] ${scrubText(text)}`);
+      lines.push(`${now().toISOString()} [${level.toUpperCase()}] [${scope}] ${scrubText(text, MAX_LOG_LINE_LENGTH)}`);
       if (lines.length > maxLines) lines.splice(0, lines.length - maxLines);
     },
     read: () => lines.join("\n"),

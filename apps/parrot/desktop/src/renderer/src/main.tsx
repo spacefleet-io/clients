@@ -11,6 +11,11 @@ import "./styles.css";
 import { RenderBoundary } from "@space/ui/render-boundary";
 import mascotUrl from "@space/parrot-core/mascot.webp";
 import { applyStorageUnitBase } from "@space/desktop-shell/storage-units";
+import { installConsoleLines } from "@space/error-report/console-lines";
+
+// UX-SUP-05: first, so a console call's objects reach main (the feedback log, the trail) as fields, not
+// "[object Object]".
+installConsoleLines();
 
 // REL-LOG-06: this window reports errors only if the user opted in (answer kept by main). The SDK adapter is loaded
 // on demand, so nothing is fetched for a user who said no; the boot never holds up the first render.

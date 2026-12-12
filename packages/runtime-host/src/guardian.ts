@@ -145,10 +145,10 @@ const PROCESS_STATE_WORDS: Record<string, string> = {
 };
 
 /**
- * The failed probe's runtime state as a short lowercase code (`runtime_disk_wait`, `runtime_running`,
- * `runtime_not-responding`, `runtime_dead`): the one part of the platform dump an error report may keep (REL-LOG-06),
- * so a report says whether the runtime was blocked in I/O, busy on CPU, or idle while its answer did not arrive.
- * Bounded values: Bugsink groups by it.
+ * The runtime's state as a short lowercase code (`runtime_disk_wait`, `runtime_running`, `runtime_not-responding`,
+ * `runtime_dead`): the one part of the platform dump an error report may keep (REL-LOG-06). The dump is read after the
+ * probe failed, so a stall that already ended shows as `runtime_sleeping` (BADGER-DESKTOP-31); `healthProbeOutcome`
+ * says how the probe itself failed. Bounded values: Bugsink groups by it.
  */
 export const healthFailureCode = (diagnostics: Record<string, unknown> | null): string => {
   if (!diagnostics) return "runtime_pid_unknown";
@@ -159,6 +159,49 @@ export const healthFailureCode = (diagnostics: Record<string, unknown> | null): 
   const word = PROCESS_STATE_WORDS[state.charAt(0)];
   if (word) return `runtime_${word}`;
   return typeof diagnostics.error === "string" ? "runtime_dump_failed" : "runtime_state_unknown";
+};
+
+/**
+ * How a failed health probe failed, from how long it took against its timeout (bounded values, reported as
+ * `errorCode`, REL-LOG-06):
+ * - `probe_error`: it failed well before its timeout (connection refused or reset, a bad answer).
+ * - `probe_timeout`: no answer within the timeout, the abort firing on time: the runtime did not answer.
+ * - `guardian_late`: the abort fired more than a second after the timeout, so this process's own event loop was
+ *   blocked (or the host was asleep); the runtime may well have answered in time.
+ * BADGER-DESKTOP-31 (`code=runtime_sleeping`, a single miss three minutes after a 23 h system sleep) could not tell
+ * these apart.
+ */
+export const healthProbeOutcome = (probeMs: number, timeoutMs: number): string => {
+  if (probeMs < timeoutMs - 250) return "probe_error";
+  if (probeMs > timeoutMs + 1000) return "guardian_late";
+  return "probe_timeout";
+};
+
+/** A kernel symbol or syscall name as Linux prints it: the only shape `healthFailureCall` lets into a report. */
+const KERNEL_WORD = /^[a-z_][a-z0-9_]{0,63}$/;
+const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/** The scrubber redacts a word with a digit in it (an id, a host), so `ext4_sync_file` travels as `extfour_sync_file`. */
+const reportableKernelWord = (raw: string | undefined): string | undefined =>
+  raw && raw !== "0" && KERNEL_WORD.test(raw) ? raw.replace(/\d/g, (d) => DIGIT_WORDS[Number(d)]!) : undefined;
+
+/**
+ * The call the runtime's main thread sat in when the dump was read (Linux): `syscall` is the syscall's name without
+ * its file (`fsync`, `openat`, `syscall_<nr>`), `wait` the kernel function it waits in (`/proc/<pid>/wchan`, e.g.
+ * `folio_wait_bit_common`). Reported as `causeName`/`causeCode` (REL-LOG-06 keeps only code fields): kernel symbols
+ * and syscall names are bounded words, never a path or a title; digits are spelled out (`jbd2_log_wait_commit` →
+ * `jbdtwo_log_wait_commit`) as the scrubber drops a word with one. BADGER-DESKTOP-32 (`code=runtime_disk_wait`) said
+ * the runtime was blocked on disk but not in which call; the dump had it and the report dropped it. Empty where the
+ * platform reads neither (Windows, macOS).
+ */
+export const healthFailureCall = (diagnostics: Record<string, unknown> | null): { syscall?: string; wait?: string } => {
+  if (!diagnostics || diagnostics.alive === false) return {};
+  const out: { syscall?: string; wait?: string } = {};
+  const syscall = reportableKernelWord(typeof diagnostics.syscall === "string" ? diagnostics.syscall.split(" ")[0] : undefined);
+  if (syscall) out.syscall = syscall;
+  const wait = reportableKernelWord(typeof diagnostics.wchan === "string" ? diagnostics.wchan.trim() : undefined);
+  if (wait) out.wait = wait;
+  return out;
 };
 
 export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
@@ -970,9 +1013,15 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     const diagnostics = runtimePid ? await this.readDiagnostics(runtimePid) : null;
     // The dump is a child process: stop() or a restart may have landed meanwhile.
     if (this.stopped || this.restartInFlight) return;
+    const call = healthFailureCall(diagnostics);
     this._log("warn", "health check failed", {
-      // REL-LOG-06: a reported line keeps only its code fields, so the runtime's state rides in `code`.
+      // REL-LOG-06: a reported line keeps only its code fields, so how the probe failed rides in `errorCode`, the
+      // runtime's state (read after the miss) in `code` and the call its main thread sat in in `causeName` (syscall)
+      // and `causeCode` (kernel wait).
+      errorCode: healthProbeOutcome(probeMs, budget.probeTimeoutMs),
       code: healthFailureCode(diagnostics),
+      causeName: call.syscall,
+      causeCode: call.wait,
       consecutiveFailures: this.consecutiveFailures,
       maxFailures: this.maxFailures,
       streakMs,

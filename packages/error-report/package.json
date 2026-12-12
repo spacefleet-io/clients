@@ -20,6 +20,7 @@
     "./consent-file": "./src/consentFile.ts",
     "./caught": "./src/caught.ts",
     "./log-reports": "./src/logReports.ts",
+    "./console-lines": "./src/consoleLines.ts",
     "./scrub": "./src/scrub.ts",
     "./error-log": "./src/errorLog.ts",
     "./report-details": "./src/reportDetails.ts",

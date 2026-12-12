@@ -6,7 +6,7 @@
  */
 import { setDesktopReportDetails, type DesktopFactsDeps } from "@space/error-report/desktop-facts";
 import type { ErrorLog } from "@space/error-report/error-log";
-import { logReportErrorOf, logReportLineOf, reportLogLine } from "@space/error-report/log-reports";
+import { logFieldsLineOf, logReportErrorOf, logReportLineOf, reportLogLine } from "@space/error-report/log-reports";
 import { setReportDetail, type ReportTrail, type ReportTrailLevel } from "@space/error-report/report-details";
 
 /**
@@ -19,6 +19,21 @@ export const trailLineOf = (args: readonly unknown[]): string | undefined => {
   const text = typeof second === "string" ? second : "";
   if (first instanceof Error) return logReportLineOf(text, { errorName: first.name });
   return logReportLineOf(text, first && typeof first === "object" ? first : {});
+};
+
+/**
+ * The feedback log's line of one pino call (UX-SUP-05): its message plus every field, as the feedback log scrubs each
+ * value as it records it (a path, a title or an id goes, `audioSource=prefs` stays). The trail and reports keep only
+ * the code-like fields ({@link trailLineOf}).
+ */
+export const feedbackLineOf = (args: readonly unknown[]): string | undefined => {
+  const [first, second] = args;
+  if (typeof first === "string") return first || undefined;
+  const text = typeof second === "string" ? second : "";
+  const line = first instanceof Error
+    ? logFieldsLineOf(text, { errorName: first.name, errorMessage: first.message })
+    : logFieldsLineOf(text, first && typeof first === "object" ? first : {});
+  return line || undefined;
 };
 
 const TRAILED: Readonly<Record<string, ReportTrailLevel>> = { info: "info", warn: "warn", error: "error", fatal: "error" };
@@ -57,8 +72,11 @@ export const teeLoggerToTrail = <L extends object>(
         const line = trailLineOf(args);
         if (line) {
           trail.record(level, scope, line);
-          errorLog?.record(level, scope, line);
           if (reports && level !== "info") reportLogLine(level, scope, line, errorOfLogCall(args));
+        }
+        if (errorLog) {
+          const feedbackLine = feedbackLineOf(args);
+          if (feedbackLine) errorLog.record(level, scope, feedbackLine);
         }
         return (value as (...a: unknown[]) => unknown).apply(target, args);
       };

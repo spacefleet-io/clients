@@ -13,15 +13,22 @@
 
 /** Longest exception message we keep, in characters. */
 export const MAX_MESSAGE_LENGTH = 300;
+/**
+ * Longest line the feedback log keeps (UX-SUP-05), in characters: a structured line holds its decision fields after
+ * ids and preferences (`[track-prefs] play-start selection` runs past 500), and the 300 of a report cut them off.
+ */
+export const MAX_LOG_LINE_LENGTH = 2000;
 
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`)\]]*/gi;
 const QUOTED_PATTERN = /(["'`])(?:(?!\1)[^\n])*\1/g;
-const WINDOWS_PATH_PATTERN = /(?:\b[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/])[^\n]*/g;
+// A path runs to the end of the line, as it may hold spaces ("/media/Blade Runner (1982).mkv"), or to the next log
+// field (` status=404`, the `key=value` of logFieldsLineOf), so one path field no longer takes the fields after it.
+const TO_LINE_OR_FIELD_END = String.raw`(?:(?!\s[\p{Ll}_$][\p{L}\d_$.-]*=)[^\n])*`;
+const WINDOWS_PATH_PATTERN = new RegExp(String.raw`(?:\b[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/])${TO_LINE_OR_FIELD_END}`, "gu");
 // An absolute or home-relative path after whitespace, a bracket, `=` `:` `,`, or at the start.
-// A path may hold spaces ("/media/Blade Runner (1982).mkv"), so everything to the end of the line goes.
-const POSIX_PATH_PATTERN = /(^|[\s(\[=:,])(?:~|\.{1,2})?\/[\w.@%+~-][^\n]*/g;
-// A relative path ("Movies/Dune Part Two.mkv"): a word, a slash, then to the end of the line, as spaces are allowed.
-const RELATIVE_PATH_PATTERN = /\b[\w.-]+\/[\w.@%+~-][^\n]*/g;
+const POSIX_PATH_PATTERN = new RegExp(String.raw`(^|[\s(\[=:,])(?:~|\.{1,2})?\/[\w.@%+~\-]${TO_LINE_OR_FIELD_END}`, "gu");
+// A relative path ("Movies/Dune Part Two.mkv"): a word, a slash, then as far as an absolute path goes.
+const RELATIVE_PATH_PATTERN = new RegExp(String.raw`\b[\w.\-]+\/[\w.@%+~\-]${TO_LINE_OR_FIELD_END}`, "gu");
 // A bare file name with a media or document extension ("Dune.Part.Two.2024.mkv").
 const FILE_NAME_PATTERN = /[^\s/\\'"`<>]+\.(?:mkv|mp4|m4v|avi|mov|webm|wmv|flv|mpg|mpeg|mp3|m4a|flac|ogg|opus|wav|aac|aiff|alac|wma|lrc|txt|cue|m3u|m3u8|srt|ass|ssa|vtt|sub|idx|jpg|jpeg|png|webp|gif|nfo|iso|zip|rar|7z|pdf|epub|db|sqlite)\b/gi;
 const EMAIL_PATTERN = /[^\s@<>()[\]"']+@[^\s@<>()[\]"']+\.[A-Za-z]{2,}/g;
@@ -117,8 +124,8 @@ const replacePatterns = (text: string): string =>
     .replace(HEX_ID_PATTERN, "<id>")
     .replace(LONG_NUMBER_PATTERN, "<n>");
 
-const capLength = (text: string): string =>
-  text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}...` : text;
+const capLength = (text: string, maxLength = MAX_MESSAGE_LENGTH): string =>
+  text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
 
 /** A code string (a function or class name, a release): the patterns only, as code is not English. */
 const scrubCode = (text: string): string => capLength(replacePatterns(text));
@@ -127,10 +134,11 @@ const scrubCode = (text: string): string => capLength(replacePatterns(text));
  * Removes everything from free text (an error message, a log line) that could name a file, a title, a place, an
  * address or an account. After the patterns, an unquoted title cannot be found by pattern, so only words shaped
  * like error text are kept: lowercase words, error codes, code identifiers, short numbers and the fixed words an
- * error message starts a clause with.
+ * error message starts a clause with. Cut at `maxLength` characters (a report's {@link MAX_MESSAGE_LENGTH} unless
+ * the caller keeps longer lines, as the feedback log does with {@link MAX_LOG_LINE_LENGTH}).
  */
-export function scrubText(text: string): string {
-  return capLength(redactUnknownWords(replacePatterns(text)));
+export function scrubText(text: string, maxLength = MAX_MESSAGE_LENGTH): string {
+  return capLength(redactUnknownWords(replacePatterns(text)), maxLength);
 }
 
 /**
@@ -335,7 +343,7 @@ export function scrubErrorEvent<T extends object>(event: T): T | null {
   if (message) out.message = scrubText(message);
   // A log line's report (logReports.ts) groups by its scope and scrubbed line; each part is scrubbed again here.
   if (Array.isArray(source.fingerprint)) {
-    const fingerprint = source.fingerprint.slice(0, 4).filter((part): part is string => typeof part === "string").map(scrubText);
+    const fingerprint = source.fingerprint.slice(0, 4).filter((part): part is string => typeof part === "string").map((part) => scrubText(part));
     if (fingerprint.length > 0) out.fingerprint = fingerprint;
   }
 

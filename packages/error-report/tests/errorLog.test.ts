@@ -50,3 +50,36 @@ describe("@req UX-SUP-05[badger-mobile,parrot] the shared error log is cleaned a
     expect(createErrorLog().read()).toBe("");
   });
 });
+
+/**
+ * @bugfix @regression-proof feedback-log-payloads-lost (Nadège's feedback 2026-12-11, feedback 8bcccf23): her log cut
+ * `[track-prefs] play-start selection … audioDefault=<id> audioSo...` at 300 characters, losing the decision fields,
+ * and one path-shaped field wiped every field after it.
+ */
+describe("@req UX-SUP-05[badger-desktop,badger-mobile,parrot] a feedback log line keeps its fields", () => {
+  const selection =
+    "[track-prefs] play-start selection mediaId=3f2c9a1e-7b4d-4e8f-9a0b-1c2d3e4f5a6b episodeId=9a8b7c6d-1e2f-4a3b-8c9d-0e1f2a3b4c5d prefs.audioLanguage=en prefs.subtitle.language=fr prefs.subtitle.format=srt prefs.updatedAt=2026-12-01T10:00:00.000Z defaultAudioLanguage=en originalLanguage=en defaultSubtitleLanguage=fr subtitleSetAt=null audioDefault=5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b audioSource=prefs subDefault=null subtitlesOffRemembered=false";
+
+  it("@bugfix @regression-proof keeps a long structured line whole (no 300-character cut)", () => {
+    const log = createErrorLog({ now: fixedNow });
+    log.record("info", "renderer", selection);
+    const text = log.read();
+    console.info(`${P} phase=long-line length=${selection.length} log=\n${text}`);
+    expect(selection.length).toBeGreaterThan(300);
+    expect(text).toContain("audioSource=prefs subDefault=null subtitlesOffRemembered=false");
+    expect(text).not.toContain("...");
+    expect(text).not.toContain("3f2c9a1e");
+  });
+
+  it("@bugfix @regression-proof a path field goes alone, the fields after it stay", () => {
+    const log = createErrorLog({ now: fixedNow });
+    log.record("warn", "player", "load failed file=/home/alice/Videos/Secret Film (2024).mkv status=404 audioSource=prefs");
+    log.record("warn", "player", "load failed dir=Movies/Secret Film code=E_LOAD");
+    const text = log.read();
+    console.info(`${P} phase=path-field log=\n${text}`);
+    expect(text).not.toContain("Secret");
+    expect(text).not.toContain("alice");
+    expect(text).toContain("status=404 audioSource=prefs");
+    expect(text).toContain("code=E_LOAD");
+  });
+});

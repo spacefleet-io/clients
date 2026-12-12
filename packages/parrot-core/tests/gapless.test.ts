@@ -204,6 +204,38 @@ describe("GaplessEngine (PAR-PLAY-03 item 1)", () => {
     expect(b!.at).toBeCloseTo(a!.at - a!.offset + 100, 9);
   });
 
+  // A seek that lands while the song is still decoding (an OS media control, the seek bar) is where the song starts
+  // once its samples arrive; it used to start at the load's offset, so Previous saw 0 s and played the song before.
+  // @req PAR-PLAY-09
+  it("@bugfix @regression-proof a seek made while the song decodes is where its samples start", async () => {
+    const t = setup({ a: 100 }, { slowDecode: new Set(["a"]) });
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
+    await t.flush();
+    t.engine.seek(10);
+    console.info(SUITE, "seek while decoding: position", t.engine.position());
+    expect(t.engine.position()).toBe(10);
+    t.pendingDecodes.splice(0).forEach((resolve) => resolve());
+    await t.flush();
+    await t.flush();
+    console.info(SUITE, "seek while decoding: started", t.started, "position", t.engine.position());
+    expect(t.started.map((s) => [s.url, s.offset])).toEqual([["a", 10]]);
+    expect(t.engine.position()).toBeGreaterThanOrEqual(10 - 0.1);
+  });
+
+  // @req PAR-PLAY-09
+  it("@bugfix @regression-proof a seek made before slow samples fall back to the element is where the element starts", async () => {
+    const t = setup({ a: 100 }, { slowDecode: new Set(["a"]) });
+    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
+    await t.flush();
+    t.engine.seek(10);
+    t.runTimers(1000);
+    expect(t.element.played).toEqual(["a"]);
+    t.fire("loadedmetadata");
+    console.info(SUITE, "seek before the element: element at", t.element.currentTime, "position", t.engine.position());
+    expect(t.element.currentTime).toBe(10);
+    expect(t.engine.position()).toBe(10);
+  });
+
   // @req PAR-PLAY-03
   it("repeat one joins the song to itself without decoding it again", async () => {
     const t = setup({ a: 30 });
