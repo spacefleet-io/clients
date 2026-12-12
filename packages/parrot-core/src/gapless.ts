@@ -301,25 +301,27 @@ export class GaplessEngine {
     if (track.durationMs) this.options.events.onDuration(track.durationMs / 1000);
     this.ensureTicker();
 
-    const offset = startMs / 1000;
-    slot.pendingOffset = offset;
+    slot.pendingOffset = startMs / 1000;
     if (slot.buffer) {
-      this.startBuffer(slot, offset);
+      this.startBuffer(slot, slot.pendingOffset);
       return;
     }
+    // Until the samples or the element take over, a seek only moves `pendingOffset`: start from there, not from
+    // `startMs`, or a seek made while the song decodes is lost (PAR-PLAY-09, PLAY-OSMEDIA-01 item 2).
     let settled = false;
     const fallback = this.setTimer(() => {
       if (settled || slot !== this.current) return;
       settled = true;
-      this.startElement(slot, offset);
+      this.startElement(slot, slot.pendingOffset);
     }, GAPLESS_START_WAIT_MS);
     void this.decode(slot).then((buffer) => {
       if (slot !== this.current || slot.disposed) return;
       if (!settled) {
         settled = true;
         this.clearTimer(fallback);
-        if (buffer) this.startBuffer(slot, offset);
-        else this.startElement(slot, offset);
+        if (slot.pendingOffset !== startMs / 1000) this.log(`${track.key}: starts at ${slot.pendingOffset.toFixed(3)} s, sought while it decoded`);
+        if (buffer) this.startBuffer(slot, slot.pendingOffset);
+        else this.startElement(slot, slot.pendingOffset);
         return;
       }
       // A song that could not be played stays silent until Play or the network coming back loads it again.

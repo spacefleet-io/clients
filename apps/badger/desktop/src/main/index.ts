@@ -1085,10 +1085,12 @@ app.whenReady().then(async () => {
   });
   desktopUpdater.register(() => mainWindow);
   // A health probe or a poll that spans a system sleep fails on wake; these lines put the sleep in a report's trail
-  // (BADGER-DESKTOP-19: one failed runtime probe after 1 h 47 min with no line at all).
-  powerMonitor.on("suspend", () => console.info("[power] system suspending"));
+  // (BADGER-DESKTOP-19: one failed runtime probe after 1 h 47 min with no line at all). Through the scoped logger:
+  // `console.info` never reaches the trail, so BADGER-DESKTOP-31's report (a miss 3 min after a 23 h sleep) had neither.
+  const powerLogger = scopeLogger("power");
+  powerMonitor.on("suspend", () => powerLogger.info("system suspending"));
   powerMonitor.on("resume", () => {
-    console.info("[power] system resumed");
+    powerLogger.info("system resumed");
     desktopUpdater.nudge("resume");
   });
   // REL-UPD-08: the window back in front checks only after an absence of an hour; a blur starts the absence.
