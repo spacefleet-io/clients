@@ -1,6 +1,9 @@
 // Must stay the first import: it starts the active locale fetch before the rest
 // of the entry evaluates (see i18n/boot.ts).
 import { i18nReady } from "./i18n/boot";
+// UX-SUP-05: before anything logs, so a console call's objects reach main (and the feedback log) as fields, not
+// "[object Object]".
+import { installConsoleLines } from "@space/error-report/console-lines";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -16,6 +19,8 @@ import { setUiLanguage } from "./i18n";
 import { loadClientConfig, subscribeClientConfig } from "./lib/config";
 import { rendererLogger } from "./logger";
 import { applyStorageUnitBase } from "@space/desktop-shell/storage-units";
+
+installConsoleLines();
 
 // STOR-UNIT-01: storage figures follow this computer's file manager; main worked the base out, set it before any
 // component formats a size.

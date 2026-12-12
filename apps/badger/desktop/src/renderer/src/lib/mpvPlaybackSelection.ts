@@ -251,6 +251,45 @@ export const waitForSafeTrackSwitch = async (
   return false;
 };
 
+export type AppAudioEnforcement = { outcome: "matched" | "set" | "skipped"; liveAid?: unknown };
+
+/**
+ * PLAY-TRACK-04: make mpv play the app's audio choice `aid`. Reads the live `aid`; when mpv plays another rendition
+ * it waits for a safe time-pos (#2762), reads again and sets `aid`. An OSC pick of this file or a cancelled run wins.
+ *
+ * `matched` is only as true as mpv's answer: before mpv's file-loaded on a reload `aid` still reads the per-load
+ * value, so the engine runs this again on every file-loaded.
+ * @bugfix @regression-proof next-episode-audio-ignored-on-reload (Nadège's feedback 2026-12-11)
+ */
+export const enforceAppAudioTrack = async ({
+  aid,
+  readAid,
+  readTimePos,
+  cancelled,
+  oscPickHeld,
+  setAid,
+  intervalMs,
+}: {
+  aid: number;
+  readAid: () => Promise<unknown>;
+  readTimePos: () => Promise<unknown>;
+  cancelled: () => boolean;
+  oscPickHeld: () => boolean;
+  setAid: (aid: number) => Promise<unknown>;
+  intervalMs?: number;
+}): Promise<AppAudioEnforcement> => {
+  if (cancelled() || oscPickHeld()) return { outcome: "skipped" };
+  const liveAid = await readAid();
+  if (liveAid === aid) return { outcome: "matched", liveAid };
+  const waited = await waitForSafeTrackSwitch(readTimePos, () => cancelled() || oscPickHeld(), intervalMs);
+  if (!waited) return { outcome: "skipped", liveAid };
+  const aidNow = await readAid();
+  if (cancelled() || oscPickHeld()) return { outcome: "skipped", liveAid: aidNow };
+  if (aidNow === aid) return { outcome: "matched", liveAid: aidNow };
+  await setAid(aid);
+  return { outcome: "set", liveAid: aidNow };
+};
+
 /**
  * Whether the media has at least one streamable audio track for this episode.
  * Derived straight from the library tracks (not from engine state that is

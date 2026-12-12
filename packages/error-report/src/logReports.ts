@@ -56,22 +56,47 @@ export const logReportLineOf = (text: string, fields: object): string | undefine
   return parts.length > 0 ? parts.join(" ") : undefined;
 };
 
-const isPlainObject = (value: unknown): value is object =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Error);
+// Fields are taken from plain objects only: a class instance (a DOM node, a player engine) holds internals, often
+// cyclic, so it reads as `[object Name]`; a Date as its ISO time.
+const isPlainObject = (value: unknown): value is object => {
+  if (typeof value !== "object" || value === null) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+const fieldValueOf = (value: unknown): string => {
+  if (Array.isArray(value)) {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "[unserializable]";
+    }
+  }
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  if (typeof value === "object" && value !== null) return `[object ${value.constructor?.name ?? "Object"}]`;
+  return String(value);
+};
 
 /**
  * The feedback log's line of a structured log call (UX-SUP-02): its message plus every field as `key=value`, a nested
  * object's as `key.sub=value`. Fields, not JSON: the scrubber drops quoted text whole, so a JSON payload would arrive
  * as `{<redacted>}`, while a field keeps a value shaped like a code (`audioSource=original`, `audioDefault=2`) and
- * still loses a title, a path or an id. An array goes as JSON, so its strings go.
+ * still loses a title, a path or an id. An array goes as JSON, so its strings go. A cycle reads `[circular]`.
  */
 export const logFieldsLineOf = (text: string, fields: object): string => {
   const parts: string[] = text ? [text] : [];
+  const open = new Set<object>([fields]);
   const add = (prefix: string, source: object): void => {
     for (const [key, value] of Object.entries(source)) {
       if (value === undefined || typeof value === "function") continue;
-      if (isPlainObject(value)) add(`${prefix}${key}.`, value);
-      else parts.push(`${prefix}${key}=${Array.isArray(value) ? JSON.stringify(value) : String(value)}`);
+      if (!isPlainObject(value)) parts.push(`${prefix}${key}=${fieldValueOf(value)}`);
+      else if (open.has(value)) parts.push(`${prefix}${key}=[circular]`);
+      else {
+        open.add(value);
+        add(`${prefix}${key}.`, value);
+        open.delete(value);
+      }
     }
   };
   add("", fields);

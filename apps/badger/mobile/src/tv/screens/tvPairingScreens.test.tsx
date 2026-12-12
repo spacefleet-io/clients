@@ -146,7 +146,7 @@ vi.mock("../../lib/pairing/pairingDeps", async () => {
 const { TvSignInView, TV_SIGN_IN_QR } = await import("@space/mobile-shell/tv/TvSignIn");
 const { TvSignInScreen } = await import("./TvSignInScreen");
 const noLanguage = () => undefined;
-const { TvApprovePairingScreen } = await import("./TvApprovePairingScreen");
+const { TvApprovePairingScreen, TV_APPROVE_RETRY_FOCUS_MS } = await import("./TvApprovePairingScreen");
 
 beforeAll(async () => {
   await initI18n("en");
@@ -491,14 +491,34 @@ describe("TV approver screen", () => {
     await settleTimers(150);
     console.info("[tv-screens:state]", { afterPasswordStage: [...ctl.focused] });
     expect(ctl.focused).toEqual(["tv-approve-code", "tv-approve-secret"]);
+  });
 
-    // A wrong password: the request goes back to the password step and the (re-appeared) field is focused again.
+  // FULL 2026-12-11, badger-ios 17514, run 78296 (Release, tvOS 27.2 simulator): the password field came back after a
+  // wrong password while the tvOS keyboard closed with "done" was still going away; its focus request 80 ms after it
+  // appeared did not bring a keyboard up, and Select on the focused field did not either, for 12 s: a retry was
+  // impossible. The request now waits for the closing keyboard (TV_APPROVE_RETRY_FOCUS_MS) when the field comes back with an error.
+  it("@bugfix @regression-proof @req ACCT-PAIR-02 after a wrong password, asks the field for the focus only once the closing keyboard is gone", async () => {
+    console.info("[tv-screens:phase] approver focus after a wrong password");
+    await mount(<TvApprovePairingScreen />);
+    await type("tv-approve-code", "abcd-efgh");
+    await press("tv-approve-lookup");
+    await press("tv-approve-approve");
+    await settleTimers(150);
+    expect(ctl.focused.at(-1)).toBe("tv-approve-secret");
+    const before = ctl.focused.length;
+
     await type("tv-approve-secret", "wrong");
     await press("tv-approve-secret-submit");
+    expect(allText()).toContain("That password is not right");
     await settleTimers(150);
-    console.info("[tv-screens:state]", { afterWrongPassword: [...ctl.focused] });
+    console.info("[tv-screens:state]", { wrongPasswordAfter150ms: [...ctl.focused] });
+    // Not yet: the keyboard the wrong password was submitted from is still closing.
+    expect(ctl.focused).toHaveLength(before);
+
+    await settleTimers(TV_APPROVE_RETRY_FOCUS_MS);
+    console.info("[tv-screens:state]", { wrongPasswordAfterRetryDelay: [...ctl.focused] });
+    expect(ctl.focused).toHaveLength(before + 1);
     expect(ctl.focused.at(-1)).toBe("tv-approve-secret");
-    expect(ctl.focused.length).toBeGreaterThanOrEqual(3);
   });
 
   it("@req ACCT-PAIR-02 an account without a password approves with the emailed code, not a password", async () => {
