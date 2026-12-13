@@ -70,7 +70,7 @@ export type ParrotCopyChangesArgs = {
   batchSize?: number;
 };
 
-export type HeldParrotAlbum = AlbumRow & { tracklistJson: string | null; handEdited: number; artistName: string | null };
+type HeldAlbum = AlbumRow & { tracklistJson: string | null; handEdited: number; artistName: string | null };
 
 const HELD_ALBUM_SQL = `SELECT al.id, al.title, al.album_artist_id AS albumArtistId, al.year, al.kind,
   al.music_id AS musicId, al.music_edition_id AS musicEditionId, al.cover_object_key AS coverObjectKey,
@@ -84,12 +84,12 @@ const TRACK_SQL = `SELECT id, album_id AS albumId, disc, number, title, artist_i
 /** SQLite caps bound parameters; the lists are short, but a long-missed device may hold many listed albums. */
 const CHUNK = 400;
 
-const heldAlbums = async (query: ParrotLibraryQuery, albumIds: readonly string[]): Promise<HeldParrotAlbum[]> => {
-  const rows: HeldParrotAlbum[] = [];
+const heldAlbums = async (query: ParrotLibraryQuery, albumIds: readonly string[]): Promise<HeldAlbum[]> => {
+  const rows: HeldAlbum[] = [];
   for (let i = 0; i < albumIds.length; i += CHUNK) {
     const chunk = albumIds.slice(i, i + CHUNK);
     rows.push(
-      ...(await query<HeldParrotAlbum>(
+      ...(await query<HeldAlbum>(
         `${HELD_ALBUM_SQL} WHERE lower(al.music_id) IN (${chunk.map(() => "?").join(", ")})
          ORDER BY al.title COLLATE NOCASE, al.id`,
         chunk
@@ -99,14 +99,13 @@ const heldAlbums = async (query: ParrotLibraryQuery, albumIds: readonly string[]
   return rows;
 };
 
-/** One album as the refreshes read it: its row, its stored track list, whether the user edited it, its artist's name. */
-export const heldParrotAlbum = async (query: ParrotLibraryQuery, id: string) => (await query<HeldParrotAlbum>(`${HELD_ALBUM_SQL} WHERE al.id = ?`, [id]))[0] ?? null;
+const heldAlbum = async (query: ParrotLibraryQuery, id: string) => (await query<HeldAlbum>(`${HELD_ALBUM_SQL} WHERE al.id = ?`, [id]))[0] ?? null;
 
 const albumTracks = (query: ParrotLibraryQuery, albumId: string) => query<TrackRow>(`${TRACK_SQL} WHERE album_id = ? ORDER BY disc, number`, [albumId]);
 
 const slot = (disc: number, number: number | null) => `${disc}:${number ?? 0}`;
 
-export const parrotListedFromMusic = (tracks: readonly MusicAlbumTrack[]): ParrotListedTrack[] =>
+const toListed = (tracks: readonly MusicAlbumTrack[]): ParrotListedTrack[] =>
   tracks.map(({ disc, number, title, durationMs }) => ({ disc, number, title, durationMs }));
 
 /** The album row as an op payload: only the album's own columns, its hand-edit flags left as they are. */
@@ -124,16 +123,16 @@ export const parrotAlbumPayload = (album: Omit<AlbumRow, "yearEdited" | "genreEd
   genre: album.genre ?? null,
 });
 
-export const sameParrotListed = (a: readonly ParrotListedTrack[] | null, b: readonly ParrotListedTrack[]) => JSON.stringify(a ?? []) === JSON.stringify(b);
+const sameListed = (a: readonly ParrotListedTrack[] | null, b: readonly ParrotListedTrack[]) => JSON.stringify(a ?? []) === JSON.stringify(b);
 
 /**
  * The ops that bring a held album to the copy's details: the album's title, year and track list (its cover and the
  * user's flags kept), and each song whose title still is the old track list's at its place and whose recording the
  * copy keeps there. Empty when nothing differs.
  */
-const planRefresh = async (query: ParrotLibraryQuery, album: HeldParrotAlbum, found: MusicAlbum, meta: () => { id: string; createdAt: string }) => {
+const planRefresh = async (query: ParrotLibraryQuery, album: HeldAlbum, found: MusicAlbum, meta: () => { id: string; createdAt: string }) => {
   const oldListed = parseParrotTracklist(album.tracklistJson);
-  const newListed = parrotListedFromMusic(found.tracks);
+  const newListed = toListed(found.tracks);
   const ops: ParrotLibraryOp[] = [];
   const newBySlot = new Map(found.tracks.map((t) => [slot(t.disc, t.number), t]));
   const oldBySlot = new Map((oldListed ?? []).map((t) => [slot(t.disc, t.number), t]));
@@ -144,7 +143,7 @@ const planRefresh = async (query: ParrotLibraryQuery, album: HeldParrotAlbum, fo
     if (!track.musicId || now.id !== track.musicId) continue;
     ops.push(createParrotOp("track.upsert", { ...track, title: now.title }, meta()));
   }
-  const albumChanged = found.title !== album.title || found.year !== album.year || (newListed.length > 0 && !sameParrotListed(oldListed, newListed));
+  const albumChanged = found.title !== album.title || found.year !== album.year || (newListed.length > 0 && !sameListed(oldListed, newListed));
   if (albumChanged || ops.length > 0) {
     ops.unshift(
       createParrotOp(
@@ -216,7 +215,7 @@ export const runParrotCopyChanges = async (args: ParrotCopyChangesArgs): Promise
       return report;
     }
     // Read again: an album edited or deleted since the list was read is left alone.
-    const album = await heldParrotAlbum(args.query(), listedAlbum.id);
+    const album = await heldAlbum(args.query(), listedAlbum.id);
     if (!album?.musicId) continue;
     if (album.handEdited) {
       report.edited += 1;
@@ -280,10 +279,10 @@ export const runParrotCopyChanges = async (args: ParrotCopyChangesArgs): Promise
  */
 export const rebaseParrotCopyRefreshOps = async (query: ParrotLibraryQuery, ops: readonly ParrotLibraryOp[]): Promise<ParrotLibraryOp[]> => {
   const rebased: ParrotLibraryOp[] = [];
-  const kept = new Map<string, HeldParrotAlbum>();
+  const kept = new Map<string, HeldAlbum>();
   for (const op of ops) {
     if (op.type !== "album.upsert") continue;
-    const current = await heldParrotAlbum(query, op.payload.id);
+    const current = await heldAlbum(query, op.payload.id);
     if (!current || current.handEdited) continue;
     kept.set(current.id, current);
     rebased.push({ ...op, payload: { ...parrotAlbumPayload(current), title: op.payload.title, year: op.payload.year, tracklist: op.payload.tracklist ?? null } });

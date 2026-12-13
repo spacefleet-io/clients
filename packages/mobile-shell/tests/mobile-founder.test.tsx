@@ -14,8 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FounderStatusResponse } from "@space/shared/founder";
 import { getFounderStatus, markFounderNoticeSeen } from "@space/shared/api";
 import { createFounderWatch, founderWatch } from "../src/founder";
-import { MobileFounderBadge, MobileFounderNotice } from "../src/components/mobile-founder";
-import { MobileShellNoticeHost } from "../src/components/mobile-shell-notice-host";
+import { MobileFounderBadge, MobileFounderNotice, MobileFounderNoticeHost } from "../src/components/mobile-founder";
 import { NOTICE_TIMINGS } from "@space/notify-core/kinds";
 
 const NOTICE_DURATION_MS = NOTICE_TIMINGS.headsUpMs;
@@ -27,9 +26,6 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: "Text",
   View: "View",
-  Platform: { OS: "ios", isTV: false },
-  NativeModules: {},
-  Linking: { openURL: async () => undefined },
 }));
 vi.mock("@space/shared/api", () => ({
   getFounderStatus: vi.fn(),
@@ -134,10 +130,7 @@ describe("MobileFounderNotice", () => {
   });
 });
 
-describe("MobileShellNoticeHost: the founder notice (Parrot's phone)", () => {
-  // The "now on the App Store" notice in the same host is MOBILE-SHELL-APP-STORE-MOVE-001's; here it is never due.
-  const notDue = () => false;
-  const storage = { getItem: async () => null, setItem: async () => undefined };
+describe("MobileFounderNoticeHost (Parrot's phone)", () => {
   /** A host over its own watch whose API answers `answers` in turn; returns what the API was told. */
   const mountHost = async (answers: FounderStatusResponse[], props: { held?: boolean } = {}) => {
     const queue = [...answers];
@@ -153,7 +146,7 @@ describe("MobileShellNoticeHost: the founder notice (Parrot's phone)", () => {
     });
     const onOpen = vi.fn();
     await act(async () => {
-      renderer = create(<MobileShellNoticeHost app="parrot" token="tok-p" watch={watch} onOpenFounder={onOpen} storage={storage} appStoreMoveDue={notDue} {...props} />);
+      renderer = create(<MobileFounderNoticeHost token="tok-p" watch={watch} onOpen={onOpen} {...props} />);
     });
     return { seen, onOpen, watch };
   };
@@ -189,7 +182,7 @@ describe("MobileShellNoticeHost: the founder notice (Parrot's phone)", () => {
     expect(seen).toEqual([]);
     // Back from the player: the notice shows then.
     await act(async () => {
-      renderer!.update(<MobileShellNoticeHost app="parrot" token="tok-p" watch={watch} onOpenFounder={onOpen} storage={storage} appStoreMoveDue={notDue} held={false} />);
+      renderer!.update(<MobileFounderNoticeHost token="tok-p" watch={watch} onOpen={onOpen} held={false} />);
     });
     log("released: toasts", toastIn(renderer!).length);
     expect(toastIn(renderer!)).toHaveLength(1);

@@ -102,7 +102,7 @@ describe("REL-CD-29: where this install's update comes from", () => {
     expect(badgerSelf.url).toBe("https://spacefleet.io/en/downloads?app=badger#android-repo");
   });
 
-  it("Apple: the App Store on iPhone (TestFlight installs too), TestFlight or the App Store by the receipt on the TV with no button, nothing known without the module", () => {
+  it("Apple: App Store or TestFlight by the receipt, no button on the TV, nothing known without the module", () => {
     const ios = (appleDistribution: "appstore" | "testflight" | undefined, isTV = false, app: "badger" | "parrot" = "badger") =>
       updateSourceFor({ app, platform: { OS: "ios", isTV }, build: { version: "0.3.1", installer: null, appleDistribution }, androidBuild: "play", language: "en" });
     const cases = {
@@ -112,21 +112,17 @@ describe("REL-CD-29: where this install's update comes from", () => {
       parrotTestflight: ios("testflight", false, "parrot"),
       tvAppstore: ios("appstore", true),
       tvTestflight: ios("testflight", true),
-      parrotTvTestflight: ios("testflight", true, "parrot"),
       oldNative: ios(undefined),
       web: updateSourceFor({ app: "parrot", platform: { OS: "web" }, build: { version: null, installer: null }, androidBuild: "play", language: "en" }),
     };
     say("apple", cases);
-    // Since 2026-12-13 public TestFlight testers get no new iPhone builds (REL-MOB-05/06): an iPhone TestFlight install
-    // updates from the App Store, like an App Store install. Apple TV has no App Store version on sale yet: TestFlight.
     expect(cases).toEqual({
       appstore: { kind: "appstore", url: "itms-apps://apps.apple.com/app/id6834213191", viaInstaller: false },
-      testflight: { kind: "appstore", url: "itms-apps://apps.apple.com/app/id6834213191", viaInstaller: false },
+      testflight: { kind: "testflight", url: "https://testflight.apple.com/join/YmGWM7jf", viaInstaller: false },
       parrotAppstore: { kind: "appstore", url: "itms-apps://apps.apple.com/app/id6834212693", viaInstaller: false },
-      parrotTestflight: { kind: "appstore", url: "itms-apps://apps.apple.com/app/id6834212693", viaInstaller: false },
+      parrotTestflight: { kind: "testflight", url: "https://testflight.apple.com/join/gVnGuwSY", viaInstaller: false },
       tvAppstore: { kind: "appstore", url: null, viaInstaller: false },
       tvTestflight: { kind: "testflight", url: null, viaInstaller: false },
-      parrotTvTestflight: { kind: "testflight", url: null, viaInstaller: false },
       oldNative: { kind: "unknown", url: null, viaInstaller: false },
       web: { kind: "unknown", url: null, viaInstaller: false },
     });
@@ -179,20 +175,18 @@ describe("REL-CD-29: where this install's update comes from", () => {
     expect([none, failed]).toEqual([false, false]);
   });
 
-  it("every source has its sentence and (but unknown and TestFlight, only ever on a TV) its button in every app language", () => {
+  it("every source has its sentence and (but unknown) its button in every app language", () => {
     for (const language of ["en", "fr", "de", "es", "nl"]) {
       const json = JSON.parse(readFileSync(resolve(__dirname, `../src/i18n/${language}.json`), "utf8")) as {
         appUpdate: { tooOld: string; how: Record<string, string>; open: Record<string, string> };
         libraryFormat: Record<string, string>;
       };
-      const buttonKinds = UPDATE_SOURCE_KINDS.filter((kind) => kind !== "unknown" && kind !== "testflight");
       const how = UPDATE_SOURCE_KINDS.map((kind) => json.appUpdate.how[kind]);
-      const open = buttonKinds.map((kind) => json.appUpdate.open[kind]);
+      const open = UPDATE_SOURCE_KINDS.filter((kind) => kind !== "unknown").map((kind) => json.appUpdate.open[kind]);
       say(`copy ${language}`, { tooOld: json.appUpdate.tooOld, how, open });
       expect(json.appUpdate.tooOld).toContain("{{app}}");
       for (const line of how) expect(line).toContain("{{app}}");
       for (const label of open) expect(label?.length).toBeGreaterThan(0);
-      expect(Object.keys(json.appUpdate.open).sort()).toEqual([...buttonKinds].sort());
       expect(Object.keys(json.appUpdate.how).sort()).toEqual([...UPDATE_SOURCE_KINDS].sort());
       expect(Object.keys(json.libraryFormat).sort()).toEqual(["body", "title"]);
       // Product names are never translated.

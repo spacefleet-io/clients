@@ -93,7 +93,6 @@ const WRITE_METHODS = new Set([
   "addToPlaylist",
   "removeFromPlaylist",
   "deleteMedia",
-  "deleteSeason",
   "wipeProfileViewing",
   "promoteProfileToMain",
   "healMainPromotion",

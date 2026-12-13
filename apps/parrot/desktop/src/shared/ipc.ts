@@ -9,7 +9,7 @@ import type { SignInFailure } from "@space/shared/signInError";
 import type { KeyStepMetaErrorClass } from "@space/shared/keyStepMetaRead";
 import type { StorageUnitBase } from "@space/shared/format";
 import type { ProviderReturnBridge, ProviderSignInErrorCode } from "@space/shared/providerSignIn";
-import type { AccountNoticesList, AccountStorageSummary, SignInProvider } from "@space/shared/api";
+import type { AccountNoticesList, SignInProvider } from "@space/shared/api";
 import type { AccountAccess } from "@space/shared/accountAccess";
 import type { ResendVerificationFailure, SignUpFailure, VerifyEmailFailure } from "@space/shared/signUp";
 import type { ProfileAvatarId } from "@space/shared/profileAvatars";
@@ -18,7 +18,6 @@ import type { ProfileFeatures } from "@space/shared/appFeatures";
 import type { ParrotImportEdit, ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
 import type { KeepCopyChoice, KeptKind, KeptStatus, ListeningHistory, ParrotEditTarget, ParrotHome, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotSongExtras, ParrotSongFieldDef, ParrotTag, SavedQueue } from "@space/parrot-core";
 import type { ParrotPhotoCredit } from "@space/parrot-library-db-definition";
-import type { ParrotAlbumRefreshResult } from "@space/parrot-core";
 import type { ParrotCoverCrop, ParrotImportPlacedFile, ParrotImportUnidentifiedFile } from "@space/parrot-core";
 import type { ParrotLibraryPatch } from "./libraryPatch";
 import type { KeyChangeFailure } from "@space/shared/keyChangeFailure";
@@ -388,12 +387,6 @@ export type ParrotBillingResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: string; excessBytes?: number; unreachable?: true };
 
-/**
- * The figures the import's confirm checks the import against (PAR-QUOTA-01), read when it is clicked: the account's
- * storage, and the bytes this computer still has to upload from earlier imports (the server does not count them yet).
- */
-export type ParrotImportQuotaFigures = { storage: AccountStorageSummary; pendingLocalBytes: number };
-
 /** The account's plan, as `GET /account/subscription` gives it, with a booked change and a held renewal (ACCT-PLAN-07/11). */
 export type ParrotSubscription = {
   plan: string;
@@ -525,11 +518,6 @@ export type ParrotBridge = {
    * review placed them (PAR-LYR-09); files not in that scan are ignored.
    */
   confirmImport(selection: ParrotImportSelection, lyrics: ParrotImportLyricsChoice[]): Promise<ParrotImportStatus>;
-  /**
-   * The account's storage, read again now (once more when the first read fails), and the bytes still to upload from
-   * earlier imports (PAR-QUOTA-01). `auth_required` when signed out; any failure means the import cannot be checked.
-   */
-  importQuotaFigures(): Promise<ParrotBillingResult<ParrotImportQuotaFigures>>;
   /** Drops the waiting scan (nothing is uploaded), or stops the running import: the songs already published stay. */
   cancelImport(): Promise<ParrotImportStatus>;
   getImportStatus(): Promise<ParrotImportStatus>;
@@ -595,8 +583,6 @@ export type ParrotBridge = {
   previewDelete(target: ParrotManageTarget): Promise<ParrotDeletePreview>;
   /** PAR-LIB-03: deletes the stored files first, then the rows, and publishes; the result is the library after it. */
   deleteFromLibrary(target: ParrotManageTarget): Promise<ParrotLibraryResult>;
-  /** PAR-LIB-12: looks the album up in our music library and stores its song list; the window reloads on the change event. */
-  refreshAlbumSongs(albumId: string): Promise<ParrotAlbumRefreshResult>;
   /** A song's or an album's current details, for the edit dialog. */
   getEditValues(target: ParrotManageTarget): Promise<ParrotEditValues>;
   /** PAR-META-31: an artist's name and the photo it shows now (custom or automatic), for the artist edit dialog. */
@@ -789,7 +775,6 @@ export const PARROT_IPC = {
   importArtistPhoto: "parrot:import:artist-photo",
   importCover: "parrot:import:cover",
   confirmImport: "parrot:import:confirm",
-  importQuotaFigures: "parrot:import:quota-figures",
   cancelImport: "parrot:import:cancel",
   getImportStatus: "parrot:import:status",
   importStatusEvent: "parrot:import:status-event",
@@ -822,7 +807,6 @@ export const PARROT_IPC = {
   saveHome: "parrot:library:home",
   previewDelete: "parrot:library:delete-preview",
   deleteFromLibrary: "parrot:library:delete",
-  refreshAlbumSongs: "parrot:library:refresh-album-songs",
   getEditValues: "parrot:library:edit-values",
   getArtistEditValues: "parrot:library:artist-edit-values",
   editDetails: "parrot:library:edit",
