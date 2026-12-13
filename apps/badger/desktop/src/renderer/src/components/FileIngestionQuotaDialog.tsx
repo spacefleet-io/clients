@@ -4,7 +4,7 @@ import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFoote
 import { HardDrive } from "lucide-react";
 import type { AccountStorageSummary } from "@space/shared/api";
 import { formatLocalizedStorage, formatLocalizedStorageUsage, storageUsedPercent } from "@space/shared/format";
-import { evaluateImportQuota, type ImportQuotaInput } from "@/lib/importQuota";
+import { evaluateImportQuota, type ImportQuotaInput } from "@space/shared/importQuota";
 import { usePlanOfferText, useQuotaUpgrade } from "@/lib/quotaUpgrade";
 import { rendererLogger } from "@/logger";
 

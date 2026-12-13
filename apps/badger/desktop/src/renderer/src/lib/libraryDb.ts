@@ -626,6 +626,11 @@ export class LibraryDb {
     return call<{ deletedKeys: number; reclaimedBytes: number }>(this.handle, "deleteMedia", [mediaId]);
   }
 
+  /** LIB-OPS-05: delete the files of every episode of one season. */
+  deleteSeason(mediaId: string, seasonNumber: number) {
+    return call<{ deletedFiles: number; deletedKeys: number; reclaimedBytes: number }>(this.handle, "deleteSeason", [mediaId, seasonNumber]);
+  }
+
   getDebugSnapshot() {
     return call<Record<string, unknown> | null>(this.handle, "getDebugSnapshot");
   }

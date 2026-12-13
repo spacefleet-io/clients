@@ -51,11 +51,13 @@ import {
 import { rendererLogger } from "@/logger";
 import { notify, notifyError, notifySuccess } from "@/lib/notify";
 import type { AccountStorageSummary } from "@space/shared/api";
-import { estimateImportItemBytes, estimatePendingLocalBytes, evaluateImportQuota, storageWarningLevel } from "@/lib/importQuota";
+import { estimateImportItemBytes, estimatePendingLocalBytes } from "@/lib/importQuota";
+import { evaluateImportQuota, storageWarningLevel } from "@space/shared/importQuota";
 import { loadBillingPeriod } from "@space/shared/storagePlans";
 import { sidecarSubtitleFileId } from "@space/shared/libraryTypes";
 import { fileUriPath } from "@space/desktop-shell/window-drop";
-import { getSnapshot as getRuntimeJobsSnapshot } from "@/lib/runtimeJobsStore";
+import { fetchJobsSnapshot, getSnapshot as getRuntimeJobsSnapshot } from "@/lib/runtimeJobsStore";
+import type { IngestJobRecord } from "@/lib/runtimeIngestJobs";
 import type { QuotaDialogItem } from "@/components/FileIngestionQuotaDialog";
 import type { BrokenTimestampsItem } from "@/components/FileIngestionBrokenTimestampsDialog";
 
@@ -300,8 +302,17 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   const [storageWarning, setStorageWarning] = useState<"ok" | "warning" | "blocked">("ok");
   // INGS-QUOTA-01/02: the whole summary, so Add can check the import fits before submitting.
   const [storageSummary, setStorageSummary] = useState<AccountStorageSummary | null>(null);
-  // The upsell window raised by Add; null when no gate is open.
-  const [quotaGate, setQuotaGate] = useState<{ items: QuotaDialogItem[]; pendingLocalBytes: number } | null>(null);
+  // The upsell window raised by Add, with the figures it was judged on; null when no gate is open.
+  const [quotaGate, setQuotaGate] = useState<{
+    items: QuotaDialogItem[];
+    pendingLocalBytes: number;
+    storage: AccountStorageSummary;
+  } | null>(null);
+  // INGS-QUOTA-01: Add is reading fresh storage figures and the runtime's queue.
+  const [quotaChecking, setQuotaChecking] = useState(false);
+  const quotaCheckingRef = useRef(false);
+  // INGS-QUOTA-01: the storage figures could not be read at the last Add click; the import waits.
+  const [quotaCheckFailed, setQuotaCheckFailed] = useState(false);
   // INGS-SOURCE-04: the damaged-timestamps window raised by Add (after the quota window); null when not open.
   const [timestampGate, setTimestampGate] = useState<{
     items: BrokenTimestampsItem[];
@@ -2388,7 +2399,11 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           if (!sample || sample.kind !== "image") break;
         }
       }
-      const next = sample ?? { kind: "message", value: t("ingestion.samples.noSubtitleSample") };
+      // The preload explains a missing sample in English (logged above); the person reads the translated line.
+      const next =
+        sample && sample.kind !== "message"
+          ? sample
+          : { kind: "message" as const, value: t("ingestion.samples.noSubtitleSample") };
       setSubtitleSampleCache((prev) => ({
         ...prev,
         [row.id]: next,
@@ -2611,14 +2626,46 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     ) return;
     const readyCandidates = candidates.filter((c) => c.status === "ready" && c.match);
 
-    // INGS-QUOTA-01/02: check the import fits before anything is submitted. Without a
-    // storage summary (offline, fetch failed) the server's own refusal stays the backstop.
-    if (!bypassQuota && storageSummary) {
+    // INGS-QUOTA-01/02: check the import fits before anything is submitted, on figures read at
+    // this click: the ones from when the window opened go stale while earlier imports upload,
+    // and may never have arrived. Figures that cannot be read hold the import for a retry.
+    if (!bypassQuota) {
+      if (quotaCheckingRef.current) return;
+      quotaCheckingRef.current = true;
+      setQuotaChecking(true);
+      setQuotaCheckFailed(false);
+      const fetchStorage = async (attempt: number): Promise<AccountStorageSummary | null> => {
+        if (!token) return null;
+        try {
+          return await getAccountStorage(token);
+        } catch (err) {
+          ingestLog.warn(
+            { attempt, error: err instanceof Error ? err.message : String(err) },
+            "import-quota.storage-fetch-failed",
+          );
+          return attempt < 2 ? fetchStorage(attempt + 1) : null;
+        }
+      };
+      let fresh: AccountStorageSummary | null;
+      let freshJobs: IngestJobRecord[] | null;
+      try {
+        [fresh, freshJobs] = await Promise.all([fetchStorage(1), fetchJobsSnapshot()]);
+      } finally {
+        quotaCheckingRef.current = false;
+        setQuotaChecking(false);
+      }
+      if (!fresh) {
+        ingestLog.warn({ hasToken: Boolean(token) }, "import-quota.check-failed");
+        setQuotaCheckFailed(true);
+        return;
+      }
+      setStorageSummary(fresh);
+      setStorageWarning(storageWarningLevel(fresh));
       const items = buildQuotaItems(new Set(readyCandidates.map((candidate) => candidate.id)));
-      const pendingLocalBytes = estimatePendingLocalBytes(getRuntimeJobsSnapshot().byId.values());
+      const pendingLocalBytes = estimatePendingLocalBytes(freshJobs ?? getRuntimeJobsSnapshot().byId.values());
       const verdict = evaluateImportQuota({
         items,
-        storage: storageSummary,
+        storage: fresh,
         pendingLocalBytes,
         billingPeriod: loadBillingPeriod(),
       });
@@ -2628,9 +2675,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           items: items.length,
           neededBytes: verdict.neededBytes,
           spaceLeftBytes: verdict.spaceLeftBytes,
+          usedBytes: fresh.usedBytes,
+          limitBytes: fresh.limitBytes,
           pendingLocalBytes,
+          pendingLocalSource: freshJobs ? "runtime" : "store",
           usageRatioAfter: verdict.usageRatioAfter,
-          plan: storageSummary.plan,
+          plan: fresh.plan,
           smallestFittingPlan: verdict.smallestFittingPlan,
           nextPlan: verdict.nextPlan,
         },
@@ -2638,7 +2688,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       );
       if (verdict.verdict !== "fits" && items.length > 0) {
         ingestLog.info({ verdict: verdict.verdict, items: items.length }, "import-quota.shown");
-        setQuotaGate({ items, pendingLocalBytes });
+        setQuotaGate({ items, pendingLocalBytes, storage: fresh });
         return;
       }
     }
@@ -4289,6 +4339,15 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                       <span>{t("ingestion.ui.storageWarning")}</span>
                     </div>
                   )}
+                  {quotaCheckFailed && (
+                    <div
+                      data-testid="import-quota-check-failed"
+                      className="flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                    >
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{t("ingestion.ui.storageCheckFailed")}</span>
+                    </div>
+                  )}
                   <ImportReviewActions>
                     {showDummyIngest && (
                       <Button variant="outline" onClick={() => setDummyIngestOpen(true)}>
@@ -4318,6 +4377,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                         onClick={() => void handleAdd()}
                         disabled={
                           adding ||
+                          quotaChecking ||
                           readyCount === 0 ||
                           unmatchedCandidates.length > 0 ||
                           searchingCandidates.length > 0 ||
@@ -4362,7 +4422,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                               <li>• {t("ingestion.ui.blockerClickInput", { count: unresolvedInputCount })}</li>
                             )}
                             {pendingSkipDataCount > 0 && (
-                              <li>• {t("ingestion.ui.blockerSkipDataLoading", { count: pendingSkipDataCount, defaultValue: "Waiting for skip-marker fetch ({{count}})" })}</li>
+                              <li>• {t("ingestion.ui.blockerSkipDataLoading", { count: pendingSkipDataCount })}</li>
                             )}
                           </ul>
                         </div>
@@ -4714,11 +4774,11 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         />
       </Suspense>
 
-      {open && quotaGate && storageSummary ? (
+      {open && quotaGate ? (
         <Suspense fallback={null}>
           <FileIngestionQuotaDialog
             items={quotaGate.items}
-            storage={storageSummary}
+            storage={quotaGate.storage}
             pendingLocalBytes={quotaGate.pendingLocalBytes}
             billingPeriod={loadBillingPeriod()}
             onContinue={(itemIds, reason, storage) => {

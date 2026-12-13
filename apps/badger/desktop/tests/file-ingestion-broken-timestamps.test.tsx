@@ -246,8 +246,18 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  // No storage summary: the quota window stays out of these tests.
-  getAccountStorage.mockReset().mockRejectedValue(new Error("offline"));
+  // Unlimited storage: the quota window stays out of these tests (INGS-QUOTA-01 checks at every Add).
+  getAccountStorage.mockReset().mockResolvedValue({
+    plan: "unlimited",
+    storageAddonCount: 0,
+    limitBytes: null,
+    usedBytes: 0,
+    reservedBytes: 0,
+    usageRatio: 0,
+    warningLevel: "ok",
+    apps: [],
+    lastReconciledAt: null,
+  });
   updateSubscription.mockReset();
   getMe.mockReset().mockResolvedValue({ user: { id: "user-1", access: null }, access: null });
   getBillingStatus

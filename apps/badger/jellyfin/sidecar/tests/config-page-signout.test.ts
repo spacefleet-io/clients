@@ -134,7 +134,7 @@ describe("Jellyfin configuration page: saved-key question at Sign out (ACCT-DEV-
   });
 
   it.each([
-    ["fr-FR", "Avez-vous enregistré votre clé de médiathèque ?", "Annuler"],
+    ["fr-FR", "Avez-vous enregistré votre clé de médiathèque\u202f?", "Annuler"],
     ["nl", "Heb je je mediatheeksleutel bewaard?", "Annuleren"],
     ["de", "Hast du deinen Mediathek-Schlüssel gespeichert?", "Abbrechen"],
     ["es-MX", "¿Guardaste la clave de tu mediateca?", "Cancelar"],

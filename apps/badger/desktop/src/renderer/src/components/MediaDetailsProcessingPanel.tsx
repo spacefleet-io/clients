@@ -94,12 +94,12 @@ export default function MediaDetailsProcessingPanel({
 
   const handleCancel = (jobId: string) => {
     void cancelJob(jobId).catch(() =>
-      notifyError(t("library.processingStatus.remoteActionFailed", "Could not send command.")),
+      notifyError(t("library.processingStatus.remoteActionFailed")),
     );
   };
   const handleDismiss = (jobId: string) => {
     void dismissJob(jobId).catch(() =>
-      notifyError(t("library.processingStatus.remoteActionFailed", "Could not send command.")),
+      notifyError(t("library.processingStatus.remoteActionFailed")),
     );
   };
 
@@ -208,7 +208,7 @@ function ActiveJobRow({
           <DesktopJobProgress percent={job.progress} speedLabel={speedLabel} />
         ) : null
       }
-      action={<DesktopJobActionButton kind="cancel" label={t("lab.queue.cancel", "Cancel")} onClick={() => onCancel(job.id)} />}
+      action={<DesktopJobActionButton kind="cancel" label={t("lab.queue.cancel")} onClick={() => onCancel(job.id)} />}
     />
   );
 }
@@ -238,7 +238,7 @@ function CompletedJobRow({
       action={
         <DesktopJobActionButton
           kind="remove"
-          label={t("lab.queue.removeFromHistory", "Remove from history")}
+          label={t("lab.queue.removeFromHistory")}
           onClick={() => onDismiss(job.id)}
         />
       }
@@ -253,8 +253,8 @@ function ProcessingPanelEmptyState() {
   const { t } = useTranslation();
   return (
     <DesktopJobsTabEmpty
-      title={t("library.jobs.emptyTitle", "All caught up")}
-      subtitle={t("library.jobs.emptySubtitle", "No active or recent jobs for this media.")}
+      title={t("library.jobs.emptyTitle")}
+      subtitle={t("library.jobs.emptySubtitle")}
       testId="processing-panel-empty-state"
     />
   );

@@ -120,7 +120,7 @@
   "authApiHost": {
     "button": "Hôte API",
     "title": "Hôtes de connexion",
-    "subtitle": "Définissez des hôtes API et runtime personnalisés. Ces valeurs sont stockées localement et conservées après déconnexion.",
+    "subtitle": "Définissez des adresses personnalisées pour l'API et le moteur. Ces valeurs sont stockées localement et conservées après déconnexion.",
     "apiLabel": "API",
     "label": "Hôte personnalisé",
     "placeholder": "api.spacefleet.io",
@@ -412,7 +412,7 @@
       "uploadSpeed": "{{speed}} Mio/s"
     },
     "processingStatus": {
-      "sharedJobsTitle": "Jobs de traitement partagés",
+      "sharedJobsTitle": "Tâches de traitement partagées",
       "queued": "En attente",
       "processing": "Traitement",
       "uploading": "Transfert",
@@ -442,27 +442,27 @@
       "deletedToast": "Version {{quality}} supprimée.",
       "addChipAria": "Ajouter une autre qualité",
       "addModalTitle": "Ajouter une qualité",
-      "addModalDescription": "Choisissez une ou plusieurs qualités à transcoder à partir de la source existante. Les nouvelles tâches apparaissent dans la barre latérale Tâches.",
+      "addModalDescription": "Choisissez une ou plusieurs qualités à créer à partir de la source existante. Les nouvelles tâches apparaissent dans la barre latérale Tâches.",
       "addModalEmpty": "Aucune qualité supplémentaire ne peut être ajoutée — tous les préréglages jusqu'à la source actuelle sont déjà présents.",
       "addModalSource": "Source\u202f: {{quality}}",
       "addModalSize": "~{{size}}",
       "addModalSizeUnknown": "Taille inconnue",
-      "addModalConfirm_one": "Lancer {{count}} transcodage",
-      "addModalConfirm_other": "Lancer {{count}} transcodages",
-      "addModalConfirm_many": "Lancer {{count}} transcodages",
+      "addModalConfirm_one": "Lancer {{count}} conversion",
+      "addModalConfirm_other": "Lancer {{count}} conversions",
+      "addModalConfirm_many": "Lancer {{count}} conversions",
       "addModalCancel": "Annuler",
-      "addModalSubmittedToast_one": "{{count}} transcodage en file d'attente — suivez-le dans Tâches.",
-      "addModalSubmittedToast_other": "{{count}} transcodages en file d'attente — suivez-les dans Tâches.",
-      "addModalSubmittedToast_many": "{{count}} transcodages en file d'attente — suivez-les dans Tâches.",
+      "addModalSubmittedToast_one": "{{count}} conversion en file d'attente — suivez-la dans Tâches.",
+      "addModalSubmittedToast_other": "{{count}} conversions en file d'attente — suivez-les dans Tâches.",
+      "addModalSubmittedToast_many": "{{count}} conversions en file d'attente — suivez-les dans Tâches.",
       "addModalFailedToast": "Impossible d'ajouter les nouvelles qualités\u202f: {{reason}}",
       "errors": {
         "source-protected": "Vous ne pouvez pas supprimer la qualité source.",
         "quality-exists": "Cette qualité est déjà présente sur ce fichier.",
-        "cannot-transcode-up": "Impossible de transcoder vers une résolution supérieure à celle stockée.",
+        "cannot-transcode-up": "Impossible de convertir vers une résolution supérieure à celle stockée.",
         "media-not-found": "Ce fichier média n'existe plus."
       },
-      "addModalConfirm": "Lancer {{count}} transcodage(s)",
-      "addModalSubmittedToast": "{{count}} transcodage(s) en file d'attente — suivez-les dans Tâches."
+      "addModalConfirm": "Lancer {{count}} conversion(s)",
+      "addModalSubmittedToast": "{{count}} conversion(s) en file d'attente — suivez-les dans Tâches."
     },
     "hideMissing": {
       "title": "Masquer les fichiers manquants",
@@ -533,7 +533,7 @@
         "complete": "Compléter le téléchargement ({{local}}/{{total}})",
         "delete": "Supprimer de l'appareil",
         "deleteConfirmTitle": "Supprimer de l'appareil\u202f?",
-        "deleteConfirmDescription": "Les fichiers enregistrés seront retirés de cet appareil. Le visionnage en streaming reste disponible.",
+        "deleteConfirmDescription": "Les fichiers enregistrés seront retirés de cet appareil. La lecture en ligne reste disponible.",
         "deleteConfirm": "Supprimer",
         "deleteCancel": "Annuler",
         "deletedToast_one": "{{count}} fichier hors ligne supprimé.",
@@ -549,7 +549,7 @@
       },
       "tooltipSeasonHover": "Conserver cette saison hors ligne",
       "toast": {
-        "fileMissingFellBackToStream": "Le fichier enregistré a été déplacé ou supprimé — passage au streaming. Téléchargez à nouveau depuis la fiche pour le récupérer hors ligne.",
+        "fileMissingFellBackToStream": "Le fichier enregistré a été déplacé ou supprimé — passage à la lecture en ligne. Téléchargez-le à nouveau depuis la fiche pour le retrouver hors ligne.",
         "fileMissingDroppedFromOffline": "Fichier hors ligne manquant retiré de votre bibliothèque locale."
       }
     },
@@ -581,14 +581,14 @@
     "progress": "Progression {{value}}\u202f%",
     "watched": "Vu",
     "play": "Lire",
-    "playDisabled": "Uploadez un fichier d'abord",
+    "playDisabled": "Envoyez d'abord un fichier",
     "favorites": {
       "add": "Ajouter aux favoris",
       "remove": "Retirer des favoris"
     },
     "watchlist": {
-      "add": "Ajouter à la watchlist",
-      "remove": "Retirer de la watchlist"
+      "add": "Ajouter à «\u202fÀ regarder\u202f»",
+      "remove": "Retirer de «\u202fÀ regarder\u202f»"
     },
     "playlists": {
       "add": "Ajouter à une playlist",
@@ -725,6 +725,11 @@
     "deleteTitle": "Supprimer de la bibliothèque\u202f?",
     "deleteConfirm": "Supprimer \"{{title}}\" de votre bibliothèque\u202f? Cela retire aussi les fichiers envoyés, s'il y en a.",
     "deleteCancel": "Annuler",
+    "deleteSeason": "Supprimer la saison",
+    "deleteSeasonTitle": "Supprimer cette saison\u202f?",
+    "deleteSeasonConfirm": "Supprimer tous les fichiers d’épisodes de {{season}} de \"{{title}}\"\u202f? Les épisodes restent dans votre bibliothèque, sans fichier. Cette action est définitive.",
+    "deleteSeasonDone": "{{season}} supprimée",
+    "deleteSeasonFailed": "Impossible de supprimer {{season}}\u202f: {{reason}}",
     "detail": {
       "back": "Bibliothèque",
       "playsThisVersion": "La lecture démarre sur cette version",
@@ -745,7 +750,34 @@
       "leftOut": "Mis de côté",
       "tryAgain": "Réessayer",
       "tryAgainAll": "Réessayer pour tous les épisodes mis de côté"
-    }
+    },
+    "loadError": {
+      "syncFallback": "La synchronisation est momentanément indisponible. Vous utilisez les données de cet ordinateur en attendant.",
+      "syncBlocking": "La synchronisation est momentanément indisponible. Réessayez dans quelques instants.",
+      "offline": "Vous êtes hors ligne. Seuls vos titres téléchargés sont affichés.",
+      "loadFailed": "Impossible de charger votre médiathèque.",
+      "missingKey": "La clé de votre médiathèque est introuvable. Saisissez-la à nouveau.",
+      "formatTooNew": "Cette médiathèque a été créée par une version plus récente de Badger.",
+      "decryptFailed": "Impossible d'ouvrir votre médiathèque. Vérifiez la clé de votre médiathèque."
+    },
+    "writeReverted": {
+      "progressNotSaved": "Impossible d'enregistrer où vous vous êtes arrêté",
+      "progress": "Impossible d'enregistrer où vous vous êtes arrêté — modification annulée",
+      "removeSubtitle": "Impossible de supprimer les sous-titres — modification annulée",
+      "removeAudio": "Impossible de supprimer la piste audio — modification annulée",
+      "saveAudio": "Impossible d'enregistrer la piste audio — modification annulée",
+      "saveSubtitle": "Impossible d'enregistrer les sous-titres — modification annulée",
+      "defaultAudio": "Impossible de changer l'audio par défaut — modification annulée",
+      "defaultSubtitle": "Impossible de changer les sous-titres par défaut — modification annulée",
+      "trackChoice": "Impossible d'enregistrer votre choix d'audio et de sous-titres — modification annulée"
+    },
+    "writeBlocked": {
+      "maintenance": "Votre médiathèque ne peut pas être modifiée pendant la maintenance. Vous pouvez toujours regarder vos vidéos.",
+      "migration": "Votre médiathèque ne peut pas être modifiée tant qu'une mise à jour est en cours. Vous pouvez toujours regarder vos vidéos.",
+      "unsupportedApp": "Cette version de Badger est trop ancienne. Mettez Badger à jour pour faire des modifications.",
+      "other": "Votre médiathèque ne peut pas être modifiée pour le moment. Vous pouvez toujours regarder vos vidéos."
+    },
+    "storageCleanupFailed": "Retiré de votre médiathèque, mais ses fichiers n'ont pas encore pu être supprimés. L'espace sera libéré plus tard."
   },
   "playlists": {
     "manageTitle": "Vos playlists",
@@ -754,7 +786,7 @@
     "create": "Créer",
     "empty": "Aucune playlist.",
     "systemFavorites": "Favoris",
-    "systemWatchlist": "Watchlist",
+    "systemWatchlist": "À regarder",
     "system": "Playlist système",
     "delete": "Supprimer",
     "selectTitle": "Sélectionnez une playlist",
@@ -906,20 +938,20 @@
     "video": {
       "title": "Traitement vidéo",
       "subtitle": "Réglages par défaut pour préparer vos vidéos après l’envoi.",
-      "codecSelection": "Sélection du codec pour les sorties de transcodage",
+      "codecSelection": "Choix du codec pour les vidéos converties",
       "codecSelectionHint": "Quand c’est activé, vous pouvez choisir H.264 ou HEVC par qualité. Cela affecte la gestion des fichiers et les sorties par défaut.",
       "maxParallelTranscodes": {
-        "title": "Transcodages en parallèle",
-        "subtitle": "Limite le nombre de transcodages gourmands en CPU lancés en même temps. Les envois sont planifiés séparément.",
+        "title": "Conversions en parallèle",
+        "subtitle": "Limite le nombre de conversions gourmandes en processeur lancées en même temps. Les envois sont planifiés séparément.",
         "options": {
-          "1": "1 transcodage",
-          "2": "2 transcodages",
-          "3": "3 transcodages"
+          "1": "1 conversion",
+          "2": "2 conversions",
+          "3": "3 conversions"
         }
       },
       "maxParallelExtractions": {
         "title": "Extractions en parallèle",
-        "subtitle": "Limite le nombre de sources analysées et extraites en même temps. Les transcodages et les envois sont planifiés séparément.",
+        "subtitle": "Limite le nombre de sources analysées et extraites en même temps. Les conversions et les envois sont planifiés séparément.",
         "options": {
           "1": "1 extraction",
           "2": "2 extractions",
@@ -944,7 +976,7 @@
         "movies": "Films",
         "tv": "Séries"
       },
-      "outputsTitle": "Sorties de transcodage",
+      "outputsTitle": "Vidéos converties",
       "outputsSubtitle": "Choisissez les qualités vidéo que vous voulez conserver.",
       "outputsEnabled": "Activé",
       "outputsDisabled": "Désactivé",
@@ -1059,7 +1091,7 @@
       "trailers": "Bandes-annonces",
       "downloads": "Téléchargements",
       "offlineContent": "Gérer le contenu hors ligne",
-      "transcoding": "Transcodage",
+      "transcoding": "Conversion",
       "metadata": "Métadonnées",
       "performance": "Performances",
       "account": "Compte et abonnement",
@@ -1133,7 +1165,7 @@
     "finish": "Terminer",
     "saving": "Enregistrement…",
     "saveError": "Vos choix n’ont pas pu être enregistrés. Veuillez réessayer.",
-    "settingsLater": "Vous pourrez changer ce choix plus tard dans Réglages → Transcodage. Il ne concerne que cet ordinateur.",
+    "settingsLater": "Vous pourrez changer ce choix plus tard dans Réglages → Conversion. Il ne concerne que cet ordinateur.",
     "settingsLaterErrorReports": "Vous pourrez changer ce choix à tout moment dans Réglages → Système. Il ne concerne que cet ordinateur.",
     "steps": {
       "transcode": {
@@ -1244,7 +1276,8 @@
       "errorCreate": "Impossible de créer la bibliothèque initiale. Réessayez.",
       "errorCreateAuth": "Votre session a expiré. Veuillez vous reconnecter.",
       "errorCreateConflict": "Une bibliothèque existe déjà pour ce compte. Entrez la clé existante.",
-      "reasonMissing": "Cet appareil n'a pas encore de clé. Entrez votre clé existante pour continuer."
+      "reasonMissing": "Cet appareil n'a pas encore de clé. Entrez votre clé existante pour continuer.",
+      "errorNativeMismatch": "Badger n'a pas pu ouvrir sa base de données sur cet ordinateur. Réinstallez Badger, puis réessayez."
     },
     "recovery": {
       "button": "Récupération",
@@ -1308,7 +1341,7 @@
     "tipPause": "Mettez en pause et reprenez plus tard.",
     "episode": "Saison {{season}}, Épisode {{episode}}",
     "noFile": "Aucun fichier lisible pour le moment.",
-    "buffering": "Préparation du stream… {{progress}}\u202f%",
+    "buffering": "Préparation de la lecture… {{progress}}\u202f%",
     "volume": "Volume",
     "mute": "Couper le son",
     "unmute": "Rétablir le son",
@@ -1472,9 +1505,9 @@
       "empty": "Pas encore de suggestions."
     },
     "watchlist": {
-      "title": "Watchlist",
+      "title": "À regarder",
       "subtitle": "Tout ce que vous avez mis de côté.",
-      "empty": "Votre watchlist est vide."
+      "empty": "Votre liste «\u202fÀ regarder\u202f» est vide."
     },
     "favorites": {
       "title": "Favoris",
@@ -1492,7 +1525,7 @@
     },
     "drop": {
       "title": "Déposez des fichiers vidéo ici",
-      "subtitle": "Nous identifierons le fichier et le préparerons pour le streaming.",
+      "subtitle": "Nous identifierons le fichier et le préparerons pour la lecture en ligne.",
       "cta": "Parcourir les fichiers"
     },
     "libraryPrompt": {
@@ -1540,10 +1573,10 @@
       "applyDescription": "Les formats décochés seront supprimés et les nouveaux formats seront mis en file.",
       "applyConfirm": "Appliquer",
       "deleteTitle": "Supprimer le fichier\u202f?",
-      "deleteDescription": "Supprimer {{label}} et tous les transcodes\u202f? Cela supprime aussi les pistes audio et sous-titres.",
+      "deleteDescription": "Supprimer {{label}} et toutes ses versions converties\u202f? Cela supprime aussi les pistes audio et sous-titres.",
       "deleteConfirm": "Supprimer le fichier",
       "cancel": "Annuler",
-      "queued": "Mises à jour de transcodage en file pour {{label}}.",
+      "queued": "Conversions mises en file pour {{label}}.",
       "cleanupMessage": "{{removed}} fichiers orphelins supprimés. {{missing}} références manquantes nettoyées.",
       "cleanupFailed": "Le nettoyage a échoué. Réessayez.",
       "fileCount": "{{count}} fichier",
@@ -1556,7 +1589,7 @@
       "identifying": "Identification",
       "needsMatch": "Correspondance requise",
       "ready": "Prêt",
-      "transcoding": "Transcodage",
+      "transcoding": "Conversion",
       "uploading": "Transfert",
       "done": "Terminé",
       "failed": "Échec",
@@ -1589,21 +1622,21 @@
       "jobCount_one": "{{count}} tâche",
       "jobCount_other": "{{count}} tâches",
       "jobCount_many": "{{count}} tâches",
-      "sourceIngest": "Ingestion source",
-      "transcode": "Transcodage",
+      "sourceIngest": "Préparation du fichier original",
+      "transcode": "Conversion",
       "tracks": "Pistes",
       "job": "Tâche",
       "uploadSpeed": "{{speed}} Mio/s",
       "splitSource": "Séparer la source",
       "chapters": "Chapitres",
-      "ffmpegLogs": "Logs FFmpeg",
+      "ffmpegLogs": "Journaux FFmpeg",
       "offlineDownloading": "Téléchargement hors ligne",
       "offlineSavedOffline": "Disponible hors ligne",
       "exportDownloading": "Téléchargement du fichier",
       "exportSaved": "Enregistré dans le dossier",
       "help": {
-        "sourceIngest": "On découpe le fichier original en morceaux prêts pour le streaming afin de démarrer la lecture rapidement.",
-        "transcode": "On crée des qualités supplémentaires pour garder une lecture fluide sur les connexions lentes.",
+        "sourceIngest": "Nous découpons le fichier original en petits morceaux pour que la lecture démarre vite.",
+        "transcode": "Nous créons d'autres qualités pour que la lecture reste fluide sur les connexions lentes.",
         "tracks": "On prépare les pistes audio et sous-titres pour pouvoir changer la langue et les sous-titres.",
         "exportDownloading": "On récupère la meilleure qualité disponible, on la déchiffre, puis on écrit un seul fichier vidéo avec toutes les pistes dans le dossier choisi.",
         "offlineDownloading": "On télécharge chaque morceau, on le déchiffre, puis on assemble toutes les pistes dans un seul fichier lisible hors ligne.",
@@ -1615,7 +1648,7 @@
       "skipDetect": "Recherche des génériques",
       "skipPreviews": "Création des aperçus de la barre de lecture"
     },
-    "transcodePlan": "Plan de transcodage",
+    "transcodePlan": "Plan de conversion",
     "audio": "Audio",
     "subtitles": "Sous-titres",
     "estimatedStorage": "Stockage estimé",
@@ -1635,16 +1668,16 @@
     "errors": {
       "selectFormat": "Sélectionnez au moins un format de sortie.",
       "selectEpisode": "Sélectionnez une saison et un épisode.",
-      "authRequired": "Reconnectez-vous pour reprendre les uploads.",
+      "authRequired": "Reconnectez-vous pour reprendre les envois.",
       "cancelled": "Annulé par l'utilisateur.",
       "audioRequiredMissing": "Le traitement audio a échoué et aucune piste audio lisible n'a été produite.",
       "subtitleRequiredMissing": "Le traitement des sous-titres a échoué et aucune piste de sous-titres lisible n'a été produite.",
       "storageQuotaBlocked": "Le stockage est plein. Libérez de l'espace ou passez à un forfait supérieur pour continuer.",
-      "uploadQuotaExceeded": "L'upload a échoué car votre quota de stockage est plein. Passez à un forfait supérieur pour continuer.",
-      "uploadQuotaUnavailable": "L'upload n'a pas pu démarrer car le quota de stockage est temporairement indisponible.",
+      "uploadQuotaExceeded": "L'envoi a échoué car votre espace de stockage est plein. Passez à un forfait supérieur pour continuer.",
+      "uploadQuotaUnavailable": "L'envoi n'a pas pu démarrer car votre espace de stockage est temporairement indisponible.",
       "upgradePlan": "Changer de forfait",
       "linkFailed": "Impossible d’associer le fichier à un contenu.",
-      "formatFailed": "Impossible d’enregistrer les formats de transcodage.",
+      "formatFailed": "Impossible d’enregistrer les formats de conversion.",
       "tracksFailed": "Impossible d’enregistrer les pistes audio ou sous-titres.",
       "processingFailed": "Le traitement a échoué. Veuillez réessayer."
     }
@@ -1661,7 +1694,7 @@
     }
   },
   "debug": {
-    "title": "Debug base locale",
+    "title": "Débogage de la base locale",
     "subtitle": "Instantané en direct de la bibliothèque locale.",
     "empty": "Aucune base chargée.",
     "refresh": "Rafraîchir",
@@ -1722,7 +1755,7 @@
     },
     "plans": {
       "free": {
-        "title": "Free"
+        "title": "Gratuit"
       },
       "tier1": {
         "title": "Starter"
@@ -2098,7 +2131,7 @@
     },
     "errors": {
       "desktopOnly": "L'import de fichiers est disponible uniquement dans l'app desktop.",
-      "ffprobeMissing": "FFprobe est absent de cette build.",
+      "ffprobeMissing": "FFprobe est absent de cette version.",
       "probeFailed": "Analyse échouée",
       "noExistingMatch": "Aucune correspondance existante trouvée",
       "noMatch": "Aucune correspondance trouvée",
@@ -2117,11 +2150,11 @@
       "viewTv": "Voir les séries TV",
       "viewMovies": "Voir les films",
       "pickExistingTitle": "Choisissez un titre déjà dans votre bibliothèque ou dans cet import.",
-      "signInAddDummy": "Connectez-vous pour ajouter un média dummy.",
-      "missingLibraryKey": "Clé de médiathèque manquante. Terminez d'abord l'onboarding.",
-      "dummyUnavailable": "L'ingestion dummy est indisponible.",
-      "dummyAdded": "Ajouté avec des données dummy.",
-      "dummyStartFailed": "Impossible de démarrer l'ingestion dummy.",
+      "signInAddDummy": "Connectez-vous pour ajouter un média de test.",
+      "missingLibraryKey": "Clé de médiathèque manquante. Terminez d'abord la configuration.",
+      "dummyUnavailable": "L'import de test est indisponible.",
+      "dummyAdded": "Ajouté avec des données de test.",
+      "dummyStartFailed": "Impossible de démarrer l'import de test.",
       "audioSampleFailed": "Impossible de générer un extrait audio.",
       "setTrackLanguages": "Définissez une langue pour chaque piste, ou utilisez \"Ignorer et garder les pistes indéfinies\".",
       "removedDuplicates_one": "{{count}} fichier en doublon supprimé.",
@@ -2130,9 +2163,9 @@
       "addMetadataFailedSingle": "1 titre n'a pas pu être ajouté\u202f: le service de métadonnées n'a pas répondu. Il est toujours là, réessayez dans un instant.",
       "addMetadataFailedMany": "{{count}} titres n'ont pas pu être ajoutés\u202f: le service de métadonnées n'a pas répondu. Ils sont toujours là, réessayez dans un instant.",
       "mediaNotInLibrary": "\"{{title}}\" n'est pas encore dans votre bibliothèque. Ajoutez d'abord un fichier vidéo.",
-      "subtitleUploadsUnavailable": "L'upload des sous-titres est indisponible dans cette session.",
+      "subtitleUploadsUnavailable": "L'envoi des sous-titres est indisponible dans cette session.",
       "pickEpisodeForSubtitles": "Choisissez un épisode précis pour le(s) sous-titre(s) dans \"{{title}}\".",
-      "subtitleUploadFailed": "Échec de l'upload du sous-titre \"{{name}}\".",
+      "subtitleUploadFailed": "Échec de l'envoi du sous-titre «\u202f{{name}}\u202f».",
       "skippedDuplicateSingle": "1 vidéo de qualité dupliquée déjà dans votre bibliothèque a été ignorée.",
       "skippedDuplicateMany": "{{count}} vidéos de qualité dupliquée déjà dans votre bibliothèque ont été ignorées.",
       "subtitleTrackAddedSingle": "Piste de sous-titres ajoutée.",
@@ -2172,12 +2205,12 @@
       "unavailableCode": "code\u202f: {{code}}",
       "unavailableDismiss": "Masquer",
       "noVideoDecisions": "Aucune décision vidéo en attente.",
-      "dummyTitle": "Ajouter avec données dummy",
+      "dummyTitle": "Ajouter avec des données de test",
       "movie": "Film",
       "tv": "TV",
       "searchTitlesPlaceholder": "Rechercher des films et séries…",
       "search": "Rechercher",
-      "searchDummyHint": "Recherchez un titre pour ajouter les données dummy.",
+      "searchDummyHint": "Recherchez un titre pour ajouter les données de test.",
       "trailer": "Bande-annonce",
       "chooseTrailer": "Choisir une bande-annonce",
       "loadingTrailers": "Chargement des bandes-annonces…",
@@ -2245,7 +2278,7 @@
       "readyToImportCount_many": "{{count}} prêts à importer",
       "sameQualityOverlapIgnoredSingle": "{{count}} doublon vidéo de même qualité ignoré",
       "sameQualityOverlapIgnoredMany": "{{count}} doublons vidéo de même qualité ignorés",
-      "addWithDummyData": "Ajouter avec des données dummy",
+      "addWithDummyData": "Ajouter avec des données de test",
       "resolveVideoChoices": "Résoudre les choix vidéo ({{count}})",
       "cancel": "Annuler",
       "yourInputNeeded": "Votre saisie est requise ({{count}})",
@@ -2253,6 +2286,7 @@
       "addToLibrary": "Ajouter à la bibliothèque",
       "storageBlocked": "Votre stockage est plein. Passez à un forfait supérieur pour ajouter plus de médias.",
       "storageWarning": "Vous utilisez plus de 90\u202f% de votre stockage. Pensez à passer à un forfait supérieur.",
+      "storageCheckFailed": "Impossible de vérifier votre espace de stockage. Vérifiez votre connexion et réessayez.",
       "resolveBeforeAddingTitle": "Résoudre avant d'ajouter",
       "blockerMatchOrRemove_one": "Associez ou retirez {{count}} fichier non associé.",
       "blockerMatchOrRemove_other": "Associez ou retirez {{count}} fichiers non associés.",
@@ -2313,7 +2347,8 @@
       "blockerSkipDataLoading": "Récupération des données de saut pour {{count}} épisode(s) — un instant.",
       "videoDecision": "décision vidéo",
       "videoDecisions": "décisions vidéo",
-      "videoDecisionsPending": "{{count}} {{decisionLabel}} en attente"
+      "videoDecisionsPending": "{{count}} {{decisionLabel}} en attente",
+      "unavailableBody": "L'import est indisponible pour le moment. Redémarrez Badger pour réessayer."
     }
   },
   "pairApprove": {

@@ -11,6 +11,8 @@ import {
   isReconnectProbeStillDown,
   isRemoteUnreachableError,
   isSyncUnavailableFallbackMessage,
+  LIBRARY_LOAD_FAILED_MESSAGE,
+  MISSING_LIBRARY_KEY_MESSAGE,
   OFFLINE_MODE_FALLBACK_MESSAGE,
   RECONNECT_PROBE_INTERVAL_MS,
   RECONNECT_PROBE_TIMEOUT_MESSAGE,
@@ -73,13 +75,13 @@ describe("library context error normalization", () => {
   it("classifies local fallback sync warnings as non-fatal", () => {
     const results = {
       fallbackMsg: isSyncUnavailableFallbackMessage(SYNC_UNAVAILABLE_FALLBACK_MESSAGE),
-      genericLoadFail: isSyncUnavailableFallbackMessage("Could not load your library database."),
+      genericLoadFail: isSyncUnavailableFallbackMessage(LIBRARY_LOAD_FAILED_MESSAGE),
       nullInput: isSyncUnavailableFallbackMessage(null),
     };
     console.info(`[library-context-errors:fallback-classify] results=${JSON.stringify(results)}`);
     try {
       expect(isSyncUnavailableFallbackMessage(SYNC_UNAVAILABLE_FALLBACK_MESSAGE)).toBe(true);
-      expect(isSyncUnavailableFallbackMessage("Could not load your library database.")).toBe(false);
+      expect(isSyncUnavailableFallbackMessage(LIBRARY_LOAD_FAILED_MESSAGE)).toBe(false);
       expect(isSyncUnavailableFallbackMessage(null)).toBe(false);
     } catch (err) {
       dumpLibraryErrorSnapshot("fallback-classify", results);
@@ -91,7 +93,7 @@ describe("library context error normalization", () => {
     const results = {
       blocking: clearStaleLibraryErrorAfterSnapshot(SYNC_UNAVAILABLE_BLOCKING_MESSAGE),
       fallback: clearStaleLibraryErrorAfterSnapshot(SYNC_UNAVAILABLE_FALLBACK_MESSAGE),
-      generic: clearStaleLibraryErrorAfterSnapshot("Could not load your library database."),
+      generic: clearStaleLibraryErrorAfterSnapshot(LIBRARY_LOAD_FAILED_MESSAGE),
     };
     console.info(`[library-context-errors:clear-stale] results=${JSON.stringify(results)}`);
     try {
@@ -99,8 +101,8 @@ describe("library context error normalization", () => {
       expect(clearStaleLibraryErrorAfterSnapshot(SYNC_UNAVAILABLE_FALLBACK_MESSAGE)).toBe(
         SYNC_UNAVAILABLE_FALLBACK_MESSAGE
       );
-      expect(clearStaleLibraryErrorAfterSnapshot("Could not load your library database.")).toBe(
-        "Could not load your library database."
+      expect(clearStaleLibraryErrorAfterSnapshot(LIBRARY_LOAD_FAILED_MESSAGE)).toBe(
+        LIBRARY_LOAD_FAILED_MESSAGE
       );
     } catch (err) {
       dumpLibraryErrorSnapshot("clear-stale", results);
@@ -188,7 +190,7 @@ describe("offline-mode classification", () => {
       "DECRYPT_FAILED",
       "MANIFEST_DECRYPT_FAILED while fetching",
       "LIBRARY_FORMAT_TOO_NEW: schema observed=999 supported=12",
-      "Could not load your library database.",
+      LIBRARY_LOAD_FAILED_MESSAGE,
       "some unrelated error",
       "",
     ];
@@ -210,7 +212,7 @@ describe("offline-mode classification", () => {
     expect(isOfflineModeFallbackMessage(SYNC_UNAVAILABLE_FALLBACK_MESSAGE)).toBe(false);
     expect(isSyncUnavailableFallbackMessage(OFFLINE_MODE_FALLBACK_MESSAGE)).toBe(false);
     expect(isOfflineModeFallbackMessage(null)).toBe(false);
-    expect(isOfflineModeFallbackMessage("Could not load your library database.")).toBe(false);
+    expect(isOfflineModeFallbackMessage(LIBRARY_LOAD_FAILED_MESSAGE)).toBe(false);
   });
 
   it("@bugfix @regression-proof treats an IPC-wrapped SYNC_UNAVAILABLE open failure as the sync-unavailable fallback", () => {
@@ -281,7 +283,7 @@ describe("offline -> online recovery classification", () => {
       { error: null, token: "tok", want: false }, // online / not offline
       { error: SYNC_UNAVAILABLE_FALLBACK_MESSAGE, token: "tok", want: false }, // transient surface, not offline mode
       { error: SYNC_UNAVAILABLE_BLOCKING_MESSAGE, token: "tok", want: false },
-      { error: "Could not load your library database.", token: "tok", want: false }, // hard fail
+      { error: LIBRARY_LOAD_FAILED_MESSAGE, token: "tok", want: false }, // hard fail
     ];
     for (const c of cases) {
       try {
@@ -439,8 +441,8 @@ describe("online -> offline outage confirmation classification", () => {
       ` ${OFFLINE_MODE_FALLBACK_MESSAGE} `,
       SYNC_UNAVAILABLE_FALLBACK_MESSAGE,
       SYNC_UNAVAILABLE_BLOCKING_MESSAGE,
-      "Could not load your library database.",
-      "Missing encryption key. Please set it again.",
+      LIBRARY_LOAD_FAILED_MESSAGE,
+      MISSING_LIBRARY_KEY_MESSAGE,
     ];
     for (const error of errors) {
       const confirm = shouldConfirmBackendOutage(error, "tok");

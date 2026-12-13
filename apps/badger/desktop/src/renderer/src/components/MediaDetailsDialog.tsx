@@ -106,6 +106,7 @@ import { useTrailerParamSync } from "@/lib/useTrailerParamSync";
 import { rendererLogger } from "@/logger";
 
 const playbackDiagLog = rendererLogger.child({ scope: "playback-diag" });
+const seasonDeleteLog = rendererLogger.child({ scope: "season-delete" });
 
 const MediaDetailsActionDialogs = lazy(() => import("@/components/MediaDetailsActionDialogs"));
 const MediaDetailsProcessingPanel = lazy(() => import("@/components/MediaDetailsProcessingPanel"));
@@ -232,6 +233,7 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
     removeFromPlaylist,
     getSystemPlaylistId,
     deleteMedia,
+    deleteSeason,
     replaceMediaTrailers,
     updateMediaMetadata,
     restoreMediaFromCatalog,
@@ -282,6 +284,14 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
   }, [selectedId]);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [deletingMedia, setDeletingMedia] = useState(false);
+  // LIB-OPS-05: the season whose files the confirm dialog is about to delete.
+  const [deleteSeasonTarget, setDeleteSeasonTarget] = useState<{
+    mediaId: string;
+    seasonNumber: number;
+    seasonName: string;
+    showTitle: string;
+  } | null>(null);
+  const [deletingSeason, setDeletingSeason] = useState(false);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const { jobs, activeJobs, libraryVersionAtDoneByMediaId } = useLabJobsData();
   const currentLibraryVersion = useCurrentLibraryVersion();
@@ -894,6 +904,27 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
       setDeleteTarget(null);
     } finally {
       setDeletingMedia(false);
+    }
+  };
+
+  const confirmDeleteSeason = async () => {
+    if (!deleteSeasonTarget || deletingSeason) return;
+    const target = deleteSeasonTarget;
+    setDeletingSeason(true);
+    seasonDeleteLog.info({ mediaId: target.mediaId, seasonNumber: target.seasonNumber }, "library.deleteSeason.confirmed");
+    try {
+      const result = await deleteSeason(target.mediaId, target.seasonNumber);
+      seasonDeleteLog.info({ mediaId: target.mediaId, seasonNumber: target.seasonNumber, ...result }, "library.deleteSeason.done");
+      const details = await fetchMediaDetails(target.mediaId);
+      if (details) setSelectedDetails((current) => (current?.id === target.mediaId ? details : current));
+      toast(t("library.deleteSeasonDone", { season: target.seasonName }));
+      setDeleteSeasonTarget(null);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      seasonDeleteLog.warn({ mediaId: target.mediaId, seasonNumber: target.seasonNumber, reason }, "library.deleteSeason.failed");
+      toast(t("library.deleteSeasonFailed", { season: target.seasonName, reason }));
+    } finally {
+      setDeletingSeason(false);
     }
   };
 
@@ -2521,17 +2552,42 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
                           </MediaDetailSeasonList>
                         ) : (
                           <MediaDetailEpisodeList
-                            crumb={
-                              <MediaDetailSeasonCrumb
-                                seasons={t("library.seasons.title")}
-                                current={seasonDisplayName(
-                                  selectedSeason,
-                                  selectedDetails.seasons.find((entry) => entry.seasonNumber === selectedSeason)?.name,
-                                  { specials: t("library.seasons.specials"), season: t("library.episodes.breadcrumb", { season: selectedSeason }) }
-                                )}
-                                onSeasons={() => setSelectedSeason(null)}
-                              />
-                            }
+                            crumb={(() => {
+                              const seasonName = seasonDisplayName(
+                                selectedSeason,
+                                selectedDetails.seasons.find((entry) => entry.seasonNumber === selectedSeason)?.name,
+                                { specials: t("library.seasons.specials"), season: t("library.episodes.breadcrumb", { season: selectedSeason }) }
+                              );
+                              return (
+                                <div className="flex items-center justify-between gap-3">
+                                  <MediaDetailSeasonCrumb
+                                    seasons={t("library.seasons.title")}
+                                    current={seasonName}
+                                    onSeasons={() => setSelectedSeason(null)}
+                                  />
+                                  {filePresence.seasonHasFiles.get(selectedSeason) ? (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      data-testid="delete-season-button"
+                                      className="text-destructive hover:text-destructive"
+                                      onClick={() =>
+                                        setDeleteSeasonTarget({
+                                          mediaId: selectedDetails.id,
+                                          seasonNumber: selectedSeason,
+                                          seasonName,
+                                          showTitle: selectedDetails.title,
+                                        })
+                                      }
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                      {t("library.deleteSeason")}
+                                    </Button>
+                                  ) : null}
+                                </div>
+                              );
+                            })()}
                             empty={
                               selectedDetails.episodes.some((ep) => ep.seasonNumber === selectedSeason)
                                 ? null
@@ -3065,6 +3121,44 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
           t={t}
         />
       </Suspense>
+
+      {/* LIB-OPS-05: the same confirm as the show delete, for the files of one season. */}
+      <Dialog
+        open={Boolean(deleteSeasonTarget)}
+        onOpenChange={(open) => !open && !deletingSeason && setDeleteSeasonTarget(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t("library.deleteSeasonTitle")}</DialogTitle>
+            <DialogDescription>
+              {deleteSeasonTarget
+                ? t("library.deleteSeasonConfirm", { season: deleteSeasonTarget.seasonName, title: deleteSeasonTarget.showTitle })
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="ghost" onClick={() => setDeleteSeasonTarget(null)} disabled={deletingSeason}>
+              {t("library.deleteCancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              data-testid="delete-season-confirm"
+              onClick={() => void confirmDeleteSeason()}
+              disabled={deletingSeason}
+            >
+              {deletingSeason ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {t("library.deleting")}
+                </span>
+              ) : (
+                t("library.deleteSeason")
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(deleteFormatTarget)}

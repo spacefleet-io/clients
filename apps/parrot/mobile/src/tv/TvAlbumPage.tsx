@@ -116,7 +116,7 @@ export const TvAlbumPage = ({ source }: { source: TvAlbumSource }) => {
             {...skyScroll}
             renderItem={({ item, index }) =>
               item.kind === "missing" ? (
-                <TvSongRow lead={item.number} title={item.title} subtitle={t("shell.library.missingTrack")} durationMs={item.durationMs} playing={null} height={ROW} onPress={() => undefined} focusable={false} />
+                <TvSongRow lead={item.number} title={item.title} durationMs={item.durationMs} playing={null} height={ROW} onPress={() => undefined} focusable={false} />
               ) : (
                 <TvSongRow
                   testID={`tv-album-song-${item.index}`}

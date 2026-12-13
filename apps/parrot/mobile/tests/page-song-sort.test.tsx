@@ -122,6 +122,7 @@ vi.mock("lucide-react-native", () => {
     MicVocal: icon,
     Pencil: icon,
     Play: icon,
+    RefreshCw: icon,
     Shuffle: icon,
     Trash2: icon,
   };

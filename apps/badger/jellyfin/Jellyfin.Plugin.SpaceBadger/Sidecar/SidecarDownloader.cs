@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Jellyfin.Plugin.SpaceBadger.Localization;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.SpaceBadger.Sidecar;
@@ -20,8 +21,8 @@ public sealed class SidecarDownloader
         _logger = logger;
     }
 
-    /// <summary>Gets a plain-English line about what the downloader is doing, for the settings page.</summary>
-    public string Status { get; private set; } = "Waiting to download the Badger service.";
+    /// <summary>Gets a plain line about what the downloader is doing, for the settings page, in the server's display language.</summary>
+    public string Status { get; private set; } = PluginText.Server("downloadWaiting");
 
     /// <summary>Gets the last download failure, or null.</summary>
     public string? LastError { get; private set; }
@@ -77,7 +78,7 @@ public sealed class SidecarDownloader
             _logger.LogInformation("SpaceBadger service binary check: {Check} in {Ms} ms", check, watch.ElapsedMilliseconds);
             if (check != BinaryCheck.Mismatch)
             {
-                Status = $"Badger service {version} ({platform}) is installed and checked.";
+                Status = PluginText.Server("downloadInstalled", version, platform);
                 return target;
             }
 
@@ -87,7 +88,7 @@ public sealed class SidecarDownloader
         var baseUrl = BaseUrl(plugin, version);
         try
         {
-            Status = $"Downloading the Badger service {version} ({platform}) from {baseUrl} ...";
+            Status = PluginText.Server("downloading", version, platform, baseUrl);
             _logger.LogInformation("SpaceBadger service download: {Status}", Status);
             var manifestText = await _http.GetStringAsync($"{baseUrl}/manifest.json", ct).ConfigureAwait(false);
             using var manifest = JsonDocument.Parse(manifestText);
@@ -126,7 +127,7 @@ public sealed class SidecarDownloader
 
             RemoveOtherVersions(plugin, version);
             LastError = null;
-            Status = $"Badger service {version} ({platform}) downloaded and checked (sha256 {actual[..12]}...).";
+            Status = PluginText.Server("downloaded", version, platform, actual[..12]);
             _logger.LogInformation("SpaceBadger service downloaded to {Path} (sha256 {Sha})", target, actual);
             return target;
         }
@@ -138,7 +139,7 @@ public sealed class SidecarDownloader
             }
 
             LastError = ex.Message;
-            Status = "The Badger service could not be downloaded.";
+            Status = PluginText.Server("downloadFailed");
             _logger.LogError(ex, "SpaceBadger service download from {Url} failed", baseUrl);
             throw;
         }

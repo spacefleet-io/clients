@@ -3,8 +3,10 @@
  * Badger and Parrot on phones and TVs (`MobileUpdateRequiredScreen`, Badger's `LibraryFormatTooNewScreen`). A store
  * app cannot replace itself, so the screen names the one place the update comes from and its one button opens it:
  *
- * - Apple: the App Store, or TestFlight for a TestFlight build (`appleDistribution`, a sandbox receipt). No button on
- *   the Apple TV (no store page opens from an app there); the sentence names where to go.
+ * - Apple: on the iPhone, the App Store, for a TestFlight build too (since 2026-12-12 only "Internal testers" get new
+ *   iPhone TestFlight builds, REL-MOB-05/06/10, so a public tester's TestFlight has nothing newer). On the Apple TV
+ *   (no tvOS version on sale yet), the App Store or TestFlight for a TestFlight build (`appleDistribution`, a sandbox
+ *   receipt), with no button (no store page opens from an app there); the sentence names where to go.
  * - Android, from the installer package (`SpaceAppInfo.installer`, never sent raw): Google Play, the Amazon Appstore,
  *   an F-Droid client (our repository, REL-DIST-21), Obtainium, any other store ("the store you installed it from"),
  *   or nobody / the system package installer / this app's own self-update: a hand-installed APK, whose download page
@@ -39,14 +41,8 @@ export type UpdateSource = {
 
 /** App Store Connect app ids: the ones the release workflow uploads to (`ascAppId`; a test keeps the two equal). */
 export const APPLE_APP_IDS: Readonly<Record<SpaceAppId, string>> = { badger: "6834213191", parrot: "6834212693" };
-/**
- * Each app's TestFlight "Public beta" link. Not on the App Store yet, so a TestFlight install updates here; the public
- * link opens the TestFlight app on the device and still works in a browser when TestFlight is missing.
- */
-export const TESTFLIGHT_PUBLIC_LINKS: Readonly<Record<SpaceAppId, string>> = {
-  badger: "https://testflight.apple.com/join/YmGWM7jf",
-  parrot: "https://testflight.apple.com/join/gVnGuwSY",
-};
+/** The app's App Store page, opened in the App Store app (the update screen, REL-MOB-10's "now on the App Store"). */
+export const appStoreUrl = (app: SpaceAppId): string => `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
 
 /** Installer names that mean "installed by hand": the shell, OnePlus's `pc`, `adb` (none at all counts too). */
 const HAND_INSTALLERS: Readonly<Record<string, true>> = { "com.android.shell": true, pc: true, adb: true };
@@ -64,13 +60,9 @@ export type UpdateSourceInput = {
 export const updateSourceFor = ({ app, platform, build, androidBuild, language }: UpdateSourceInput): UpdateSource => {
   if (platform.OS === "ios") {
     if (!build.appleDistribution) return { kind: "unknown", url: null, viaInstaller: false };
-    const testflight = build.appleDistribution === "testflight";
-    const url = platform.isTV
-      ? null
-      : testflight
-        ? TESTFLIGHT_PUBLIC_LINKS[app]
-        : `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
-    return { kind: testflight ? "testflight" : "appstore", url, viaInstaller: false };
+    // The iPhone always updates from the App Store; only the Apple TV still gets new builds through TestFlight.
+    if (!platform.isTV) return { kind: "appstore", url: appStoreUrl(app), viaInstaller: false };
+    return { kind: build.appleDistribution === "testflight" ? "testflight" : "appstore", url: null, viaInstaller: false };
   }
   if (platform.OS !== "android") return { kind: "unknown", url: null, viaInstaller: false };
   const pkg = ANDROID_PACKAGE_NAMES[app];

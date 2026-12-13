@@ -236,7 +236,7 @@ describe("[@bugfix][@regression-proof] B4 cancel vs dismiss icons", () => {
         "../src/renderer/src/components/MediaDetailsProcessingPanel"
       );
       await render(<Panel mediaId="media-1" />);
-      const cancelBtn = container!.querySelector('button[aria-label="Cancel"]');
+      const cancelBtn = container!.querySelector('button[aria-label="lab.queue.cancel"]');
       if (
         !cancelBtn ||
         cancelBtn.querySelector('[data-testid="icon-x"]') === null ||
@@ -257,7 +257,7 @@ describe("[@bugfix][@regression-proof] B4 cancel vs dismiss icons", () => {
       );
       await render(<Panel mediaId="media-1" />);
       const dismissBtn = container!.querySelector(
-        'button[aria-label="Remove from history"]',
+        'button[aria-label="lab.queue.removeFromHistory"]',
       );
       if (
         !dismissBtn ||
