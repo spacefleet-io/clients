@@ -5,7 +5,7 @@
  *
  * Plan reference: video-ingestion-is-buggy-effervescent-teapot.md Round 3.
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DesktopCompletedJobRow,
@@ -46,13 +46,7 @@ import { formatLocalizedStorage } from "@space/shared/format";
 import { useFailedJobActions } from "@/lib/failedJobActions";
 import FailedImportDetail from "@/components/FailedImportDetail";
 import { retrySkipCatchUp, setSkipCatchUpVideo, useSkipCatchUpStatus } from "@/lib/skipCatchUp";
-import {
-  buildSkipDetectGroups,
-  formatRetryTime,
-  isSkipDetectJob,
-  mergeSkipDetectIntoImports,
-  skipDetectFormatId,
-} from "@/lib/skipDetectJobs";
+import { buildSkipDetectGroups, formatRetryTime, isSkipDetectJob, skipDetectFormatId } from "@/lib/skipDetectJobs";
 
 type JobFilter = DesktopJobFilter;
 
@@ -96,8 +90,18 @@ export default function TopNavJobsSidebarContent() {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   // Nested per-episode collapse state, keyed `${group.id}::${bucketId}`.
   // Kept separate from `expandedGroups` so an explicit episode toggle never
-  // collides with a same-named group key.
+  // collides with a same-named group key. Absent keys fall back to the
+  // active/failed-aware default in `bucketDefaultExpanded`.
   const [expandedBuckets, setExpandedBuckets] = useState<Record<string, boolean>>({});
+  // A card or an episode opens or folds as it first appears; a later status change (running to done, a failure) leaves
+  // it as it is, and only a click or a cancel changes it (Chris 2026-11-24). Keyed `group:<id>` / `bucket:<key>`.
+  const firstLook = useRef(new Map<string, boolean>());
+  const settledDefault = (key: string, open: boolean): boolean => {
+    const first = firstLook.current.get(key);
+    if (first !== undefined) return first;
+    firstLook.current.set(key, open);
+    return open;
+  };
   /**
    * A cancelled job's card folds, open or not before (Chris 2026-11-24): its episode, and its title card once nothing
    * in it runs or waits any more.
@@ -112,10 +116,9 @@ export default function TopNavJobsSidebarContent() {
     if (!stillOpen) setExpandedGroups((prev) => ({ ...prev, [group.id]: false }));
   };
   const foldCancelledGroup = (groupId: string) => setExpandedGroups((prev) => ({ ...prev, [groupId]: false }));
-  // Every card and every episode starts closed, running or failed alike (Chris 2026-12-12, UX-JOBS-02): only a click
-  // opens one, and a cancel closes it again. A failed one still flags itself with the pill on its closed header.
-  const groupExpanded = (id: string) => expandedGroups[id] ?? false;
-  const bucketExpanded = (bucketKey: string) => expandedBuckets[bucketKey] ?? false;
+  const groupExpanded = (id: string, jobs: LabJob[]) => expandedGroups[id] ?? settledDefault(`group:${id}`, groupDefaultExpanded(jobs));
+  const bucketExpanded = (bucketKey: string, jobs: LabJob[]) =>
+    expandedBuckets[bucketKey] ?? settledDefault(`bucket:${bucketKey}`, bucketDefaultExpanded(jobs));
   const [filter, setFilter] = useState<JobFilter>("all");
   const [planHasRoom, setPlanHasRoom] = useState(false);
   const failedJobIds = useMemo(
@@ -192,20 +195,18 @@ export default function TopNavJobsSidebarContent() {
     );
   };
 
-  // One card per title (Chris 2026-12-12): a title's skip-detection jobs join its import card when it has one.
-  const cards = useMemo(() => mergeSkipDetectIntoImports(allGroups, skip.groups), [allGroups, skip.groups]);
   const filterGroups = (list: LabJobGroup[]) =>
     filter === "all"
       ? list
       : list
           .map((g) => ({ ...g, jobs: g.jobs.filter((j) => classifyJob(j.status, isSkipDetectJob(j)) === filter) }))
           .filter((g) => g.jobs.length > 0);
-  const filteredGroups = useMemo(() => filterGroups(cards.imports), [cards.imports, filter]);
-  const filteredSkipGroups = useMemo(() => filterGroups(cards.standalone), [cards.standalone, filter]);
+  const filteredGroups = useMemo(() => filterGroups(allGroups), [allGroups, filter]);
+  const filteredSkipGroups = useMemo(() => filterGroups(skip.groups), [skip.groups, filter]);
 
   // `filteredGroups` arrives already sorted most-recent-first by
-  // buildIngestJobGroups; we just slice for display. The titles with only skip-detection jobs follow the imports, in
-  // their own order (running, failed, the queue, the done ones, the cancelled ones last).
+  // buildIngestJobGroups; we just slice for display. The skip-detection titles follow the imports, in their own
+  // order (running, failed, the queue, the done ones, the cancelled ones last).
   const groups = useMemo(
     () => [...filteredGroups.slice(0, GROUP_LIMIT), ...filteredSkipGroups.slice(0, GROUP_LIMIT)],
     [filteredGroups, filteredSkipGroups],
@@ -215,63 +216,51 @@ export default function TopNavJobsSidebarContent() {
       ? skipStatus.state
       : null;
 
-  // A skip job's buttons (MPV-PREV-07) go to the catch-up, not the ingest store, wherever its row sits. A cancelled one
-  // stays, with "Try again", so nothing animates out on its Cancel.
-  const cancelRow = (id: string) => {
-    const formatId = skipDetectFormatId(id);
-    if (formatId) {
+  // A skip job's buttons (MPV-PREV-07) go to the catch-up, not the ingest store. A cancelled one stays, with "Try
+  // again", so nothing animates out on Cancel.
+  const skipHandlers = {
+    onCancel: (id: string) => {
       foldCancelled(id);
-      void setSkipCatchUpVideo(formatId, "cancel");
+      void setSkipCatchUpVideo(skipDetectFormatId(id)!, "cancel");
+    },
+    onDismiss: (id: string) =>
+      scheduleDismiss(id, () => {
+        void setSkipCatchUpVideo(skipDetectFormatId(id)!, "dismiss");
+      }),
+    onBulkCancel: (groupId: string) => cancelSkipGroup(groupId),
+  };
+  const cancelSkipGroup = (groupId: string) => {
+    const group = skip.groups.find((g) => g.id === groupId);
+    if (!group) return;
+    const open = group.jobs.filter((j) => j.status === "waiting" || j.status === "transcoding");
+    if (open.length > 0) {
+      foldCancelledGroup(groupId);
+      for (const job of open) void setSkipCatchUpVideo(skipDetectFormatId(job.id)!, "cancel");
       return;
     }
-    scheduleDismiss(id, () => {
-      void cancelJob(id);
+    // Nothing runs or waits: "Remove all from history" removes every episode, the failed and cancelled ones too (they
+    // stay left out, with their "Try again" on the title's details, PLAY-SKIP-09).
+    scheduleDismiss(groupId, () => {
+      for (const job of group.jobs) void setSkipCatchUpVideo(skipDetectFormatId(job.id)!, "dismiss");
     });
-    foldCancelled(id);
-  };
-  const removeJob = (job: LabJob) => {
-    const formatId = skipDetectFormatId(job.id);
-    if (formatId) void setSkipCatchUpVideo(formatId, "dismiss");
-    else void dismissJob(job.id);
-  };
-  /**
-   * A card's "Cancel all" / "Remove all from history". An import-only card goes to the ingest store as one group. A
-   * card holding skip jobs cancels what still runs or waits on both sides; with nothing left open, it removes every
-   * job, the failed and cancelled skip ones too (they stay left out, with their "Try again" on the title's details,
-   * PLAY-SKIP-09).
-   */
-  const bulkAction = (group: LabJobGroup) => {
-    const openSkip = group.jobs.filter((j) => isSkipDetectJob(j) && (j.status === "waiting" || j.status === "transcoding"));
-    const importActive = group.jobs.some((j) => !isSkipDetectJob(j) && isActiveJobStatus(j.status));
-    if (!group.jobs.some(isSkipDetectJob)) {
-      scheduleDismiss(group.id, () => {
-        void cancelByGroup(group.id, "group-bulk-action");
-      });
-      if (importActive) foldCancelledGroup(group.id);
-      return;
-    }
-    if (openSkip.length > 0 || importActive) {
-      foldCancelledGroup(group.id);
-      for (const job of openSkip) void setSkipCatchUpVideo(skipDetectFormatId(job.id)!, "cancel");
-      if (importActive) void cancelByGroup(group.id, "group-bulk-action");
-      return;
-    }
-    scheduleDismiss(group.id, () => group.jobs.forEach(removeJob));
   };
 
   // "Clear finished" (MPV-PREV-07, Chris 2026-11-24): removes every finished job from the history in one go, the
   // imports' and the skip detection's (done, failed, cancelled); what runs or waits stays. A card goes as one when all
   // of it is finished, else its finished rows go one by one.
   const isFinishedJob = (job: LabJob) => job.status === "done" || job.status === "failed" || job.status === "cancelled";
-  const finishedGroups = [...cards.imports, ...cards.standalone].filter((g) => g.jobs.some(isFinishedJob));
+  const finishedGroups = [...allGroups, ...skip.groups].filter((g) => g.jobs.some(isFinishedJob));
   const clearFinished = () => {
     for (const group of finishedGroups) {
+      const isSkip = skipDetectFormatId(group.id) !== null;
+      const remove = (job: LabJob) =>
+        isSkip ? void setSkipCatchUpVideo(skipDetectFormatId(job.id)!, "dismiss") : void dismissJob(job.id);
       const finished = group.jobs.filter(isFinishedJob);
       if (finished.length === group.jobs.length) {
-        scheduleDismiss(group.id, () => finished.forEach(removeJob));
+        scheduleDismiss(group.id, () => finished.forEach(remove));
         continue;
       }
-      for (const job of finished) scheduleDismiss(job.id, () => removeJob(job));
+      for (const job of finished) scheduleDismiss(job.id, () => remove(job));
     }
   };
 
@@ -284,8 +273,20 @@ export default function TopNavJobsSidebarContent() {
     [allJobs, media],
   );
 
-  const toggleGroup = (id: string) => setExpandedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
-  const toggleBucket = (bucketKey: string) => setExpandedBuckets((prev) => ({ ...prev, [bucketKey]: !prev[bucketKey] }));
+  // A group holding a failed job opens by default, so its "what happened / what it means / one action" lines show
+  // without a click (UX-JOBS-03); flip relative to that default, as the bucket toggle does.
+  const toggleGroup = (id: string, jobs: LabJob[]) =>
+    setExpandedGroups((prev) => ({ ...prev, [id]: !(prev[id] ?? settledDefault(`group:${id}`, groupDefaultExpanded(jobs))) }));
+
+  // Episode bucket toggle. The default (when a key is absent) is not always
+  // `false`, so flip relative to the active/failed-aware default rather than
+  // relative to `prev[key]` — otherwise a default-expanded bucket would need
+  // two clicks to collapse.
+  const toggleBucket = (bucketKey: string, jobs: LabJob[]) =>
+    setExpandedBuckets((prev) => ({
+      ...prev,
+      [bucketKey]: !(prev[bucketKey] ?? settledDefault(`bucket:${bucketKey}`, bucketDefaultExpanded(jobs))),
+    }));
 
   const handleDismissStaleJobs = () => {
     for (const groupId of staleOrphanGroupIds) {
@@ -359,20 +360,32 @@ export default function TopNavJobsSidebarContent() {
             <GroupCard
               key={group.id}
               group={group}
-              expanded={groupExpanded(group.id)}
-              onToggle={() => toggleGroup(group.id)}
+              expanded={groupExpanded(group.id, group.jobs)}
+              onToggle={() => toggleGroup(group.id, group.jobs)}
               isBucketExpanded={bucketExpanded}
               onToggleBucket={toggleBucket}
               enableCodecSelection={clientConfig.enableCodecSelection}
               renderFailedDetail={renderFailedDetail}
               describeSkipResult={describeSkipResult}
               dismissing={dismissing}
-              onCancel={cancelRow}
-              onDismiss={(id) => {
-                const job = group.jobs.find((j) => j.id === id);
-                if (job) scheduleDismiss(id, () => removeJob(job));
+              onCancel={(id) => {
+                scheduleDismiss(id, () => {
+                  void cancelJob(id);
+                });
+                foldCancelled(id);
               }}
-              onBulkCancel={() => bulkAction(group)}
+              onDismiss={(id) => {
+                scheduleDismiss(id, () => {
+                  void dismissJob(id);
+                });
+              }}
+              onBulkCancel={(id) => {
+                scheduleDismiss(id, () => {
+                  void cancelByGroup(id, "group-bulk-action");
+                });
+                if (group.jobs.some((j) => isActiveJobStatus(j.status))) foldCancelledGroup(id);
+              }}
+              {...(skipDetectFormatId(group.id) ? skipHandlers : {})}
             />
           ))}
         </div>
@@ -384,6 +397,23 @@ export default function TopNavJobsSidebarContent() {
     </div>
   );
 }
+
+// An episode bucket is collapsed by default only when every job in it is
+// terminal-and-quiet (done / cancelled). Buckets with an active or failed job
+// default to expanded so the user lands on the work that still needs them.
+// A skip-detection episode (MPV-PREV-07) opens only while it runs or needs the user: a show's queued and done
+// episodes stay one line each.
+const bucketDefaultExpanded = (jobs: LabJob[]): boolean =>
+  jobs.some((j) =>
+    isSkipDetectJob(j)
+      ? j.status === "transcoding" || j.status === "failed" || j.status === "cancelled"
+      : j.status !== "done" && j.status !== "cancelled",
+  );
+
+// A job group starts open when one of its jobs failed: the failed job's action must be in sight (UX-JOBS-03). So does
+// a cancelled skip job, whose "Try again" must be in sight too; otherwise a title's hundreds of episodes stay folded.
+const groupDefaultExpanded = (jobs: LabJob[]): boolean =>
+  jobs.some((j) => j.status === "failed" || (isSkipDetectJob(j) && j.status === "cancelled"));
 
 function GroupCard({
   group,
@@ -402,9 +432,9 @@ function GroupCard({
   group: LabJobGroup;
   expanded: boolean;
   onToggle: () => void;
-  /** Whether an episode is open: closed until the user opens it. */
-  isBucketExpanded: (bucketKey: string) => boolean;
-  onToggleBucket: (bucketKey: string) => void;
+  /** Whether an episode is open: the user's toggle, else its default, which a status change never opens. */
+  isBucketExpanded: (bucketKey: string, jobs: LabJob[]) => boolean;
+  onToggleBucket: (bucketKey: string, jobs: LabJob[]) => void;
   enableCodecSelection: boolean;
   /** The failed job's three lines and its one action (UX-JOBS-03); null for any other job. */
   renderFailedDetail: (job: LabJob) => ReactNode;
@@ -416,23 +446,19 @@ function GroupCard({
   onBulkCancel: (groupId: string) => void;
 }) {
   const { t } = useTranslation();
-  // A card holding skip jobs (MPV-PREV-07) is "completed" only when every skip job is done (a cancelled one keeps its
-  // "Try again") and every import job ended.
-  const hasSkip = group.jobs.some(isSkipDetectJob);
-  const importsEnded = group.jobs.every((j) => isSkipDetectJob(j) || j.status === "done" || j.status === "cancelled");
-  const isCompleted = hasSkip
-    ? importsEnded && group.jobs.every((j) => !isSkipDetectJob(j) || j.status === "done")
+  const isSkip = group.jobs.some(isSkipDetectJob);
+  // A skip title is "completed" only when every episode is done: a cancelled one keeps its "Try again".
+  const isCompleted = isSkip
+    ? group.jobs.every((j) => j.status === "done")
     : group.status === "done" || group.status === "cancelled";
   const isRemoving = dismissing.has(group.id);
   const bulkLabel = isCompleted
     ? t("lab.queue.removeAllFromHistory", "Remove all from history")
     : t("lab.queue.cancelAll", "Cancel all");
-  // A card with skip jobs and nothing left to cancel removes all its jobs from the history.
-  const skipBulkKind = !hasSkip
+  // A skip title with nothing left to cancel removes all its episodes from the history.
+  const skipBulkKind = !isSkip
     ? null
-    : group.jobs.some((j) =>
-          isSkipDetectJob(j) ? j.status === "waiting" || j.status === "transcoding" : isActiveJobStatus(j.status),
-        )
+    : group.jobs.some((j) => j.status === "waiting" || j.status === "transcoding")
       ? "cancel"
       : "remove";
 
@@ -448,7 +474,7 @@ function GroupCard({
     <SidebarJobRow
       key={job.id}
       job={job}
-      isCompleted={isCompleted || (isSkipDetectJob(job) ? job.status === "done" : hasSkip && importsEnded)}
+      isCompleted={isCompleted || (isSkipDetectJob(job) && job.status === "done")}
       completedMeta={isSkipDetectJob(job) ? describeSkipResult(job) : undefined}
       enableCodecSelection={enableCodecSelection}
       failedDetail={renderFailedDetail(job)}
@@ -474,7 +500,7 @@ function GroupCard({
           status={group.status}
           stageLabel={group.stageLabel}
           queuePosition={group.queuePosition}
-          waitingLabel={hasSkip ? group.stageLabel : undefined}
+          waitingLabel={isSkip ? group.stageLabel : undefined}
         />
       }
       action={
@@ -496,13 +522,13 @@ function GroupCard({
         <div>
           {fileBuckets.map((bucket, index) => {
             const bucketKey = `${group.id}::${bucket.id}`;
-            const bucketExpanded = isBucketExpanded(bucketKey);
+            const bucketExpanded = isBucketExpanded(bucketKey, bucket.jobs);
             const badgeJob = pickMostActiveJob(bucket.jobs);
             return (
               <div key={bucket.id} className={index > 0 ? "border-t border-border/50" : undefined}>
                 <DesktopJobBucketHeader
                   expanded={bucketExpanded}
-                  onToggle={() => onToggleBucket(bucketKey)}
+                  onToggle={() => onToggleBucket(bucketKey, bucket.jobs)}
                   title={bucket.title}
                   countLabel={t("lab.queue.jobCount", { count: bucket.jobs.length })}
                   badge={

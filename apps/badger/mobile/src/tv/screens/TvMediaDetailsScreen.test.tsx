@@ -12,7 +12,6 @@
  * @req PLAY-RESUME-01[badger-tv]
  * @req PLAT-TV-02[badger-tv]
  * @req UX-TV-06[badger-tv]
- * @req LIB-OPS-05[badger-tv]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -60,10 +59,6 @@ const ctl = vi.hoisted(() => ({
   sections: [] as string[],
   /** The `file://` URL the image hook answers for a backdrop path (null: not on disk). */
   backdropUrl: null as string | null,
-  /** Every `deleteSeason(mediaId, seasonNumber)` the screen asked the library for (LIB-OPS-05). */
-  seasonDeletes: [] as Array<{ mediaId: string; seasonNumber: number }>,
-  seasonDeleteError: null as Error | null,
-  detailsReads: 0,
 }));
 
 vi.mock("react-native", async () => {
@@ -394,18 +389,11 @@ beforeAll(async () => {
   console.info("[TvMediaDetailsScreen] storage unit base", getStorageUnitBase());
   ctl.details = { "show-1": show, "show-2": partialShow, "movie-1": movie };
   ctl.library = {
+    getMediaDetails: async (id: string) => ctl.details[id] ?? null,
     getEpisodeResumeMap: async () => ctl.resume,
     awaitDatasetReady: async () => undefined,
     datasetStatus: { metadata: true },
-    getMediaDetails: async (id: string) => {
-      ctl.detailsReads += 1;
-      return ctl.details[id] ?? null;
-    },
     deleteMedia: async () => undefined,
-    deleteSeason: async (mediaId: string, seasonNumber: number) => {
-      ctl.seasonDeletes.push({ mediaId, seasonNumber });
-      if (ctl.seasonDeleteError) throw ctl.seasonDeleteError;
-    },
   };
 });
 
@@ -426,8 +414,6 @@ beforeEach(() => {
   ctl.contains = {};
   ctl.toggled.length = 0;
   ctl.sections.length = 0;
-  ctl.seasonDeletes.length = 0;
-  ctl.seasonDeleteError = null;
 });
 
 describe("TV details Play button after the player (TV-DETAILS-RESUME-001)", () => {
@@ -1295,107 +1281,5 @@ describe("TV title page backdrop (TV-DETAILS-BACKDROP-001)", () => {
   it("draws no backdrop while the title has none", async () => {
     const renderer = await render("movie-1");
     expect(renderer.root.findAll((node) => node.props.testID === "tv-details-backdrop")).toHaveLength(0);
-  });
-});
-
-describe("TV Delete season (LIB-OPS-05)", () => {
-  const dialog = (renderer: ReactTestRenderer, testID: string) =>
-    renderer.root.findAll((node) => (node.type as unknown) === "TvListDialog" && node.props.testID === testID);
-  const moreItemIds = async (renderer: ReactTestRenderer) => {
-    await act(async () => {
-      one(renderer, "tv-details-more").props.onPress();
-    });
-    const [more] = dialog(renderer, "tv-details-more-dialog");
-    return (more!.props.items as Array<{ testID: string; label: string }>).map((item) => ({ testID: item.testID, label: item.label }));
-  };
-  const openConfirm = async (renderer: ReactTestRenderer) => {
-    await moreItemIds(renderer);
-    const [more] = dialog(renderer, "tv-details-more-dialog");
-    const item = (more!.props.items as Array<{ testID: string; onPress: () => void }>).find((entry) => entry.testID === "tv-details-delete-season");
-    await act(async () => {
-      item!.onPress();
-    });
-    const [confirm] = dialog(renderer, "tv-details-delete-season-dialog");
-    return confirm!;
-  };
-  const press = async (confirm: ReactTestInstance, key: string) => {
-    const item = (confirm.props.items as Array<{ key: string; onPress: () => void }>).find((entry) => entry.key === key);
-    await act(async () => {
-      item!.onPress();
-    });
-    await settle();
-  };
-
-  // @req LIB-OPS-05[badger-tv]
-  it("offers Delete season in the … menu for the open season when it has episode files, naming the season", async () => {
-    const renderer = await render("show-1");
-    const items = await moreItemIds(renderer);
-    console.info("[LIB-OPS-05] more items on show-1 season 1", JSON.stringify(items));
-    expect(items).toEqual([
-      { testID: "tv-details-delete-season", label: "Delete Season 1" },
-      { testID: "tv-details-delete", label: "Delete" },
-    ]);
-  });
-
-  // @req LIB-OPS-05[badger-tv]
-  it("does not offer Delete season for a season without any episode file, nor on a movie", async () => {
-    const renderer = await render("show-2");
-    await act(async () => {
-      one(renderer, "tv-details-season-2").props.onFocus();
-    });
-    const items = await moreItemIds(renderer);
-    console.info("[LIB-OPS-05] more items on show-2 season 2 (no file)", JSON.stringify(items));
-    expect(items.map((item) => item.testID)).toEqual(["tv-details-delete"]);
-    const movieItems = await moreItemIds(await render("movie-1"));
-    expect(movieItems.map((item) => item.testID)).toEqual(["tv-details-delete"]);
-  });
-
-  // @req LIB-OPS-05[badger-tv]
-  it("asks first, like Delete for the title: names the season and the show, says it is permanent, focus on Cancel", async () => {
-    const renderer = await render("show-1");
-    const confirm = await openConfirm(renderer);
-    const items = (confirm.props.items as Array<{ key: string; testID: string; danger?: boolean }>).map(({ key, testID, danger }) => ({ key, testID, danger }));
-    console.info("[LIB-OPS-05] confirm", JSON.stringify({ title: confirm.props.title, message: confirm.props.message, items }));
-    expect(confirm.props.title).toBe("Delete Season 1 of Game of Thrones?");
-    expect(confirm.props.message).toContain("Season 1");
-    expect(confirm.props.message).toContain("Game of Thrones");
-    expect(confirm.props.message).toContain("This cannot be undone.");
-    expect(confirm.props.initialFocusKey).toBe("cancel");
-    expect(items).toEqual([
-      { key: "cancel", testID: "tv-details-delete-season-cancel", danger: undefined },
-      { key: "confirm", testID: "tv-details-delete-season-confirm", danger: true },
-    ]);
-    expect(dialog(renderer, "tv-details-more-dialog")).toHaveLength(0);
-
-    await press(confirm, "cancel");
-    expect(dialog(renderer, "tv-details-delete-season-dialog")).toHaveLength(0);
-    expect(ctl.seasonDeletes).toEqual([]);
-  });
-
-  // @req LIB-OPS-05[badger-tv]
-  it("confirming deletes the open season's files, stays on the show and reads it again", async () => {
-    const renderer = await render("show-1");
-    const confirm = await openConfirm(renderer);
-    const readsBefore = ctl.detailsReads;
-    await press(confirm, "confirm");
-    console.info("[LIB-OPS-05] after confirm", JSON.stringify({ deletes: ctl.seasonDeletes, reads: ctl.detailsReads - readsBefore, wentBack: ctl.wentBack }));
-    expect(ctl.seasonDeletes).toEqual([{ mediaId: "show-1", seasonNumber: 1 }]);
-    expect(dialog(renderer, "tv-details-delete-season-dialog")).toHaveLength(0);
-    expect(ctl.navigated).toEqual([]);
-    expect(ctl.detailsReads).toBeGreaterThan(readsBefore);
-    expect(allText(renderer)).not.toContain("Could not delete this season.");
-  });
-
-  // @req LIB-OPS-05[badger-tv]
-  it("a failed delete (storage unreachable) closes the confirm and says so on the page", async () => {
-    ctl.seasonDeleteError = new Error("storage down");
-    const renderer = await render("show-1");
-    const wentBack = ctl.wentBack;
-    await press(await openConfirm(renderer), "confirm");
-    console.info("[LIB-OPS-05] failed delete", JSON.stringify({ deletes: ctl.seasonDeletes }));
-    expect(ctl.seasonDeletes).toEqual([{ mediaId: "show-1", seasonNumber: 1 }]);
-    expect(dialog(renderer, "tv-details-delete-season-dialog")).toHaveLength(0);
-    expect(allText(renderer)).toContain("Could not delete this season.");
-    expect(ctl.wentBack).toBe(wentBack);
   });
 });

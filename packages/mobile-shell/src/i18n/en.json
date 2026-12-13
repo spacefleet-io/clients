@@ -517,10 +517,6 @@
       "delete": "Delete",
       "deleteConfirmTitle": "Delete {{title}}?",
       "deleteConfirmBody": "It is removed from your media library on every device. This cannot be undone.",
-      "deleteSeason": "Delete {{season}}",
-      "deleteSeasonConfirmTitle": "Delete {{season}} of {{title}}?",
-      "deleteSeasonConfirmBody": "The episode files of {{season}} of {{title}} are removed from every device. The episodes stay listed. This cannot be undone.",
-      "deleteSeasonFailed": "Could not delete this season.",
       "deleteConfirm": "Delete for good",
       "cancel": "Cancel",
       "more": "More",
@@ -1392,6 +1388,7 @@
     },
     "open": {
       "appstore": "Open the App Store",
+      "testflight": "Open TestFlight",
       "play": "Open Google Play",
       "amazon": "Open the Amazon Appstore",
       "fdroid": "Open F-Droid",
@@ -1399,12 +1396,6 @@
       "apk": "Download the new version",
       "store": "Open the store"
     }
-  },
-  "appStoreMove": {
-    "title": "{{app}} is now on the App Store",
-    "hint": "This TestFlight version gets no more updates. Tap to get {{app}} from the App Store; your account comes with you.",
-    "opens": "Opens the App Store.",
-    "close": "Close"
   },
   "sibling": {
     "title": "Continue with your {{other}} account",

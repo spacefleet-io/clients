@@ -468,7 +468,7 @@ export default function Library() {
           try {
             await deleteStorageObjects(token, objectKeys);
           } catch {
-            notifyWarning(t("library.storageCleanupFailed"));
+            notifyWarning(t("library.storageCleanupFailed", { defaultValue: "Media removed from library, but storage cleanup failed. Space will be reclaimed later." }));
           }
         }
       }
@@ -916,7 +916,7 @@ export default function Library() {
         {error && !syncUnavailableWarning && !offlineMode ? (
           <ShellErrorCard
             title={t("library.errorTitle")}
-            message={t(error)}
+            message={error}
             actions={
               <>
                 <Button type="button" onClick={() => void syncFromRemote()} className="bg-[#ffaa54] text-[#0d1117] hover:bg-[#ff9b30]">

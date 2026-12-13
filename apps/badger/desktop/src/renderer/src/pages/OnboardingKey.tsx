@@ -431,8 +431,7 @@ export default function OnboardingKey() {
         }
         const actionableMessage = getActionableDesktopErrorMessage(err);
         if (actionableMessage) {
-          // The raw text is developer guidance (already in the log above); the person reads it in their language.
-          setGenerateError(t("onboarding.key.errorNativeMismatch"));
+          setGenerateError(actionableMessage);
           return;
         }
         if (err instanceof ApiError) {
@@ -593,8 +592,7 @@ export default function OnboardingKey() {
     } catch (err) {
       const actionableMessage = getActionableDesktopErrorMessage(err);
       if (actionableMessage) {
-        log.error({ err }, "recover failed: native database binding");
-        setRecoverError(t("onboarding.key.errorNativeMismatch"));
+        setRecoverError(actionableMessage);
         return;
       }
       const refusal = keyChangeRefusalText(pairLanguage, err, SPACE_APP_NAMES.parrot);

@@ -162,36 +162,3 @@ export const buildSkipDetectGroups = (
   groups.sort((a, b) => groupRank(a.status) - groupRank(b.status));
   return { groups, videos };
 };
-
-/** Header rank of a merged card's status: what runs first, then what failed, waits, was cancelled, and done last. */
-const headerRank = (status: LabJob["status"]): number =>
-  status === "transcoding" || status === "uploading" ? 0 : status === "failed" ? 1 : status === "done" ? 4 : status === "cancelled" ? 3 : 2;
-
-/**
- * One card per title (Chris 2026-12-12, jobs panel): a title's skip-detection and preview jobs (MPV-PREV-07) join its
- * import card when it has one, matched through the import jobs' media (the import card's id is the runtime's group id);
- * a title with no import card keeps its own. The merged card's header shows whichever side is busier, the import's on a tie.
- */
-export const mergeSkipDetectIntoImports = (
-  imports: LabJobGroup[],
-  skipGroups: LabJobGroup[],
-): { imports: LabJobGroup[]; standalone: LabJobGroup[] } => {
-  const skipByMedia = new Map(skipGroups.map((g) => [g.id.slice(SKIP_DETECT_JOB_PREFIX.length), g]));
-  const merged = imports.map((group) => {
-    const mediaId = group.jobs.find((j) => j.matchedMediaId)?.matchedMediaId;
-    const skip = mediaId ? skipByMedia.get(mediaId) : undefined;
-    if (!mediaId || !skip) return group;
-    skipByMedia.delete(mediaId);
-    const jobs = [...group.jobs, ...skip.jobs];
-    const header = headerRank(skip.status) < headerRank(group.status) ? skip : group;
-    return {
-      ...group,
-      jobs,
-      progress: Math.round((group.progress * group.jobs.length + skip.progress * skip.jobs.length) / jobs.length),
-      status: header.status,
-      stageLabel: header.stageLabel,
-      queuePosition: header.queuePosition,
-    };
-  });
-  return { imports: merged, standalone: skipGroups.filter((g) => skipByMedia.has(g.id.slice(SKIP_DETECT_JOB_PREFIX.length))) };
-};

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Jellyfin.Plugin.SpaceBadger.Localization;
 using Jellyfin.Plugin.SpaceBadger.Sidecar;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Session;
@@ -53,8 +52,8 @@ public sealed class UnpaidNotifier
 
         _lastNotified[userId] = DateTime.UtcNow;
         var text = status.WipeAt is { Length: > 0 } wipe
-            ? PluginText.Server("unpaidMessageDate", PluginText.Date(wipe, PluginText.ServerCulture()))
-            : PluginText.Server("unpaidMessage");
+            ? $"Your Badger subscription is unpaid, so playback is paused. Your media will be removed on {WipeDate.Format(wipe)} unless you pay."
+            : "Your Badger subscription is unpaid, so playback is paused.";
         foreach (var session in _sessions.Sessions.Where(s => s.UserId == userId))
         {
             try
@@ -62,7 +61,7 @@ public sealed class UnpaidNotifier
                 await _sessions.SendMessageCommand(
                     session.Id,
                     session.Id,
-                    new MessageCommand { Header = PluginText.Server("unpaidTitle"), Text = text, TimeoutMs = 15000 },
+                    new MessageCommand { Header = "Badger subscription unpaid", Text = text, TimeoutMs = 15000 },
                     ct).ConfigureAwait(false);
                 _logger.LogInformation("SpaceBadger unpaid message sent to session {Session} ({Device}) of user {User}", session.Id, session.DeviceName, userId);
             }

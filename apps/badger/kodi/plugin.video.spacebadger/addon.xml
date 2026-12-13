@@ -20,18 +20,6 @@
     <summary lang="en_GB">Your encrypted Badger library in Kodi</summary>
     <description lang="en_GB">Browse and play your end-to-end encrypted Badger library in Kodi. Streams every stored quality with audio and subtitle tracks, remembers where you stopped and syncs it back.</description>
     <disclaimer lang="en_GB">Your media library key is stored in a private file in this addon's data folder; anyone with access to the device can read it.</disclaimer>
-    <summary lang="fr_FR">Votre médiathèque Badger chiffrée dans Kodi</summary>
-    <description lang="fr_FR">Parcourez et regardez dans Kodi votre médiathèque Badger chiffrée de bout en bout. Lit toutes les qualités enregistrées avec leurs pistes audio et de sous-titres, se souvient de l’endroit où vous vous êtes arrêté et le synchronise.</description>
-    <disclaimer lang="fr_FR">Votre clé de médiathèque est gardée dans un fichier privé, dans le dossier de données de cette extension ; toute personne ayant accès à l’appareil peut la lire.</disclaimer>
-    <summary lang="nl_NL">Je versleutelde Badger-mediatheek in Kodi</summary>
-    <description lang="nl_NL">Blader door je end-to-end versleutelde Badger-mediatheek en speel hem af in Kodi. Speelt elke opgeslagen kwaliteit af met audio- en ondertitelsporen, onthoudt waar je gestopt bent en synchroniseert dat terug.</description>
-    <disclaimer lang="nl_NL">Je mediatheeksleutel staat in een privébestand in de gegevensmap van deze add-on; iedereen met toegang tot het apparaat kan hem lezen.</disclaimer>
-    <summary lang="de_DE">Deine verschlüsselte Badger-Mediathek in Kodi</summary>
-    <description lang="de_DE">Durchsuche und spiele deine Ende-zu-Ende-verschlüsselte Badger-Mediathek in Kodi ab. Streamt jede gespeicherte Qualität mit Ton- und Untertitelspuren, merkt sich, wo du aufgehört hast, und synchronisiert das zurück.</description>
-    <disclaimer lang="de_DE">Dein Mediathek-Schlüssel liegt in einer privaten Datei im Datenordner dieses Add-ons; jeder mit Zugriff auf das Gerät kann ihn lesen.</disclaimer>
-    <summary lang="es_ES">Tu mediateca cifrada de Badger en Kodi</summary>
-    <description lang="es_ES">Explora y reproduce en Kodi tu mediateca de Badger cifrada de extremo a extremo. Reproduce todas las calidades guardadas con sus pistas de audio y subtítulos, recuerda dónde lo dejaste y lo sincroniza.</description>
-    <disclaimer lang="es_ES">La clave de tu mediateca se guarda en un archivo privado en la carpeta de datos de este complemento; cualquiera con acceso al dispositivo puede leerla.</disclaimer>
     <platform>all</platform>
     <license>GPL-3.0-only</license>
     <website>https://spacebadger.io</website>

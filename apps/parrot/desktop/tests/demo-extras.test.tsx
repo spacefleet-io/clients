@@ -5,7 +5,7 @@
  * @why The approved demo (PAR-LOOK-01) shows three library pieces the desktop lacked: the Sort button at the end of the
  *   library's row, whose panel starts on "Recently added" (PAR-LIB-06), the album page's "…" after Play and Shuffle, and the "Also by <artist>" row of the
  *   artist's other albums under the songs. The "…" holds the album's actions (Play next, Add to queue, Go to artist,
- *   Add to playlist, Edit details (whose panel holds the lookups), Refresh song list (PAR-LIB-12), Save offline, Delete), each wired to the
+ *   Add to playlist, Edit details (whose panel holds the lookups), Save offline, Delete), each wired to the
  *   app's existing handler.
  */
 import React, { act } from "react";
@@ -136,7 +136,6 @@ describe("Parrot desktop: the demo's sort button, album menu and Also by row", (
         keepChoices: vi.fn(async () => []),
         keep: vi.fn(async (kind: string, id: string) => ({ entries: [{ kind, id, choice: null, keptAt: 1, bytes: 1, done: 0, total: 1 }], songs: [], downloading: true })),
         previewDelete: vi.fn(async () => ({ ok: true, trackCount: 1 })),
-        refreshAlbumSongs: vi.fn(async () => ({ outcome: "refreshed", songs: 13 })),
         playbackUrl: vi.fn(async () => "blob:none"),
         editPlaylists: vi.fn(async () => ({ ok: true, library })),
       },
@@ -201,7 +200,6 @@ describe("Parrot desktop: the demo's sort button, album menu and Also by row", (
 
   // @req PAR-LOOK-01[parrot]
   // @req PAR-LOOK-05[parrot]
-  // @req PAR-LIB-12[parrot]
   it("the album page shows Play, Shuffle, the heart and the …, whose actions queue, open the artist, add to a playlist, keep, edit and delete", async () => {
     await mount();
     await openAlbum("Zephyr");
@@ -227,7 +225,6 @@ describe("Parrot desktop: the demo's sort button, album menu and Also by row", (
       "Go to artist",
       "Add to playlist",
       "Edit details",
-      "Refresh song list",
       "Save offline",
       "Delete",
     ]);
@@ -249,13 +246,6 @@ describe("Parrot desktop: the demo's sort button, album menu and Also by row", (
     expect(window.parrot.keep).toHaveBeenCalledWith("album", "alb-z", null);
     console.log(SUITE, "kept line", q("kept-line")[0]?.textContent);
     expect(q("kept-line")[0]?.textContent).toBe("Downloading 0 of 1");
-
-    // Refresh song list asks the main process for this album and says how it went.
-    await click(q("album-menu")[0]);
-    await click(q("album-menu-refresh-songs")[0]);
-    expect(window.parrot.refreshAlbumSongs).toHaveBeenCalledWith("alb-z");
-    console.log(SUITE, "refresh notice", document.body.textContent?.includes("Song list refreshed: 13 songs"));
-    expect(document.body.textContent).toContain("Song list refreshed: 13 songs");
 
     await click(q("album-menu")[0]);
     await click(q("album-menu-delete")[0]);

@@ -623,7 +623,7 @@ export type RuntimeIngestError = {
 // Engine-down error codes from the runtime jobs v2 503 envelope (see
 // runtime-eng: apps/runtime/src/core/jobs/engineV2BootStatus.ts), plus
 // renderer-side codes for IPC/SSE unavailability. All map to the same
-// translated "Import unavailable, restart Badger" line (ingestion.ui.unavailableBody).
+// "Ingest unavailable — restart the desktop / run dev:core:full" copy.
 const ENGINE_DOWN_CODES = new Set([
   "engine_v2_disabled",
   "engine_v2_boot_failed",

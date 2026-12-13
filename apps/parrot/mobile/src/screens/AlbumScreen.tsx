@@ -24,7 +24,6 @@ import {
   MicVocal,
   Pencil,
   Play,
-  RefreshCw,
   Shuffle,
   Trash2,
 } from "lucide-react-native";
@@ -72,7 +71,6 @@ const ACTION_ICONS: Record<ParrotCardActionId, SheetAction["icon"]> = {
   "go-to-artist": MicVocal,
   "add-to-playlist": ListPlus,
   edit: Pencil,
-  "refresh-songs": RefreshCw,
 };
 
 export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album">) => {
@@ -120,7 +118,6 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
         onGoToArtist: openArtist,
         onAddToPlaylist: (list) => editor.addToPlaylist({ id: albumId, title, trackIds: list.map((track) => track.id) }),
         onEdit: () => manage.edit({ kind: "album", id: albumId, title, coverKey: cover?.coverObjectKey ?? null }),
-        onRefreshSongs: () => manage.refreshSongs(albumId),
       })
     );
     const keptNow = kept.entry("album", albumId);
@@ -211,7 +208,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
       ListEmptyComponent={tracks.loading ? <ActivityIndicator color={colors.accent} /> : <Body muted>{t("parrot.album.noSongs")}</Body>}
       renderItem={guardRenderItem("song-row", ({ item: row }) => {
         if (row.kind === "missing") {
-          return <MissingSongRow number={row.listed.number} title={row.listed.title} durationMs={row.listed.durationMs} />;
+          return <MissingSongRow number={row.listed.number} title={row.listed.title} note={t("shell.library.missingTrack")} durationMs={row.listed.durationMs} />;
         }
         const { track: item, index } = row;
         return (

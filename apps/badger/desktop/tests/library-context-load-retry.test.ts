@@ -19,7 +19,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as libraryContext from "../src/renderer/src/lib/libraryContext";
 
-const LOAD_FAILED = libraryContext.LIBRARY_LOAD_FAILED_MESSAGE;
+const LOAD_FAILED = "Could not load your library database.";
 
 const dump = (label: string, value: unknown) => {
   try {
@@ -58,10 +58,10 @@ describe("[@bugfix][@regression-proof] a library open that failed on a flaky net
     expect(shouldRetry({ ...base, error: libraryContext.SYNC_UNAVAILABLE_BLOCKING_MESSAGE, loading: true })).toBe(false);
     expect(shouldRetry({ ...base, userId: null })).toBe(false);
     expect(shouldRetry({ ...base, error: null })).toBe(false);
-    expect(shouldRetry({ ...base, error: libraryContext.LIBRARY_DECRYPT_FAILED_MESSAGE })).toBe(
+    expect(shouldRetry({ ...base, error: "Could not decrypt your library. Double-check your encryption key." })).toBe(
       false,
     );
-    expect(shouldRetry({ ...base, error: libraryContext.LIBRARY_FORMAT_TOO_NEW_MESSAGE })).toBe(
+    expect(shouldRetry({ ...base, error: "This library was created by a newer version of Badger Desktop." })).toBe(
       false,
     );
     expect(shouldRetry({ ...base, error: libraryContext.OFFLINE_MODE_FALLBACK_MESSAGE })).toBe(false);

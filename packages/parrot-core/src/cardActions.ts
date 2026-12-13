@@ -12,8 +12,7 @@ export type ParrotCardActionId =
   | "go-to-album"
   | "go-to-artist"
   | "add-to-playlist"
-  | "edit"
-  | "refresh-songs";
+  | "edit";
 
 export type ParrotCardAction = {
   id: ParrotCardActionId;
@@ -32,7 +31,6 @@ export type ParrotPlayActionLabels = {
   goToArtist: string;
   addToPlaylist: string;
   edit: string;
-  refreshSongs: string;
 };
 
 export type ParrotPlayActionHandlers = {
@@ -53,13 +51,11 @@ export type ParrotPlayActionHandlers = {
    * user types and holds the lyrics section (PAR-META-18, PAR-LYR-05), so the card has no lookup entry.
    */
   onEdit?: () => void;
-  /** Refresh song list (PAR-LIB-12): only on the album page, where the app can look the album up and keep the result. */
-  onRefreshSongs?: () => void;
 };
 
 /**
  * A card's "..." list, in the order every Parrot card uses: Play, Shuffle, Play next, Add to queue, then the go-to and
- * playlist entries, then Edit details and Refresh song list where the app offers them.
+ * playlist entries, then Edit details where the app offers it.
  */
 export function parrotPlayActionList(labels: ParrotPlayActionLabels, handlers: ParrotPlayActionHandlers): ParrotCardAction[] {
   const items: ParrotCardAction[] = [
@@ -72,12 +68,11 @@ export function parrotPlayActionList(labels: ParrotPlayActionLabels, handlers: P
   if (handlers.onGoToArtist) items.push({ id: "go-to-artist", label: labels.goToArtist, onSelect: handlers.onGoToArtist, separatorBefore: !handlers.onGoToAlbum });
   if (handlers.onAddToPlaylist) items.push({ id: "add-to-playlist", label: labels.addToPlaylist, onSelect: handlers.onAddToPlaylist });
   if (handlers.onEdit) items.push({ id: "edit", label: labels.edit, onSelect: handlers.onEdit, separatorBefore: true });
-  if (handlers.onRefreshSongs) items.push({ id: "refresh-songs", label: labels.refreshSongs, onSelect: handlers.onRefreshSongs, separatorBefore: !handlers.onEdit });
   return items;
 }
 
-/** The card texts of the shared shell strings (`card.*`, plus Edit details' `manage.edit` and `manage.refreshSongs`). */
-export type ParrotCardStringKey = Extract<keyof typeof SHELL_EN, `card.${string}` | "manage.edit" | "manage.refreshSongs">;
+/** The card texts of the shared shell strings (`card.*`, plus Edit details' `manage.edit`). */
+export type ParrotCardStringKey = Extract<keyof typeof SHELL_EN, `card.${string}` | "manage.edit">;
 
 /** What a card asks of the app's player; each app maps these onto its queue (startQueue, shuffleQueue, playNext, addToQueue). */
 export type ParrotCardPlayer<T> = {
@@ -92,7 +87,6 @@ export type ParrotCardLinks<T> = {
   onGoToArtist?: () => void;
   onAddToPlaylist?: (songs: T[]) => void;
   onEdit?: () => void;
-  onRefreshSongs?: () => void;
 };
 
 /**
@@ -111,7 +105,6 @@ export function parrotCardActionList<T>(t: (key: ParrotCardStringKey) => string,
       goToArtist: t("card.goToArtist"),
       addToPlaylist: t("card.addToPlaylist"),
       edit: t("manage.edit"),
-      refreshSongs: t("manage.refreshSongs"),
     },
     {
       onPlay: () => player.play(songs()),
@@ -122,7 +115,6 @@ export function parrotCardActionList<T>(t: (key: ParrotCardStringKey) => string,
       onGoToArtist: links.onGoToArtist,
       onAddToPlaylist: onAddToPlaylist && (() => onAddToPlaylist(songs())),
       onEdit: links.onEdit,
-      onRefreshSongs: links.onRefreshSongs,
     }
   );
 }

@@ -413,10 +413,10 @@ function ImportJobItem({
   const line = ended ? null : importLine(t, language, status);
   const retryable = importJobRetryable(job);
   const retry = useImportRetry(job);
-  // UX-JOBS-02 (Chris 2026-12-12): every card starts closed, running or stopped alike, as Badger's do; its pill and its
-  // "Try again" stay on the closed header. Only the chevron opens it.
+  // UX-JOBS-03: a card with something to do is open without a click, as a Badger title with a failed job is; so is a
+  // running one, whose progress is the point. The chevron still closes it.
   const [open, setOpen] = useState<boolean | null>(null);
-  const expanded = open ?? false;
+  const expanded = open ?? (retryable || !ended);
   const action = ended ? (
     <DesktopJobActionButton kind="remove" label={t("jobs.remove")} onClick={onDismiss} disabled={removing} testId="import-job-remove" />
   ) : (
@@ -529,8 +529,8 @@ const songRows = (song: ParrotImportSong): { kind: "source" | "light"; row: Parr
 
 /**
  * UX-JOBS-02 / PAR-UP-13: a running import's songs, one bucket each (Badger's episode sub-group) holding the song's
- * own job and its light copy, each with its pill, progress, X and "Try again". Every song starts closed, its pill on
- * the bucket (Chris 2026-12-12). "Try again" and the X act only while the import runs.
+ * own job and its light copy, each with its pill, progress, X and "Try again". A song at work or that failed is open;
+ * one done or still waiting stays closed, its pill on the bucket. "Try again" and the X act only while the import runs.
  */
 function ImportSongBuckets({ t, language, songs, running }: { t: Translate; language: ParrotLanguage; songs: ParrotImportSong[]; running: boolean }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -540,7 +540,7 @@ function ImportSongBuckets({ t, language, songs, running }: { t: Translate; lang
         const rows = songRows(song);
         const lead = rows.reduce((best, entry) => (SONG_ROW_WEIGHT[entry.row.status] > SONG_ROW_WEIGHT[best.row.status] ? entry : best));
         const leadPill = songRowPill(t, lead.row);
-        const expanded = open[song.file] ?? false;
+        const expanded = open[song.file] ?? rows.some(({ row }) => row.status === "running" || row.status === "failed");
         return (
           <div key={song.file} className={index > 0 ? "border-t border-border/50" : undefined} data-testid="import-song">
             <DesktopJobBucketHeader

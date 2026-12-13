@@ -167,12 +167,10 @@ class YesNoFocus(unittest.TestCase):
         gui, seen = self.fake_gui(False)
         with mock.patch.object(compat, "HAVE_KODI", True), mock.patch.object(compat, "xbmcgui", gui), mock.patch.object(
             compat, "log"
-        ), mock.patch.object(compat, "localized", lambda sid, default: "#%d" % sid):
+        ):
             compat.yes_no("T", "M", default_no=True)
         self.assertEqual(len(seen), 2)
         self.assertNotIn("defaultbutton", seen[1])
-        # With no labels given, the buttons use the add-on's own translated Yes (30201) and No (30202).
-        self.assertEqual((seen[1]["yeslabel"], seen[1]["nolabel"]), ("#30201", "#30202"))
 
 
 class Strings(unittest.TestCase):

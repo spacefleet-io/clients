@@ -29,7 +29,7 @@ declare module "i18next" {
 // titles (`notify`, UX-NOTICE-13) from `@space/notify-core/texts`, all shared by every app.
 type Translation = Record<string, unknown>;
 
-export const withSharedTexts = (translation: Translation, language: ClientUiLanguage): Translation =>
+const withSharedTexts = (translation: Translation, language: ClientUiLanguage): Translation =>
   withNotifyTexts(
     withAccountDeletionLabels(
       withProfilesTexts(

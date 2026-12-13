@@ -117,7 +117,7 @@ const { MobileHomeRail } = vi.hoisted(() => ({
     },
   }),
 }));
-vi.mock("@space/mobile-shell/components", () => ({ SkyCover: "SkyCover", useSkyScroll: () => ({}), MobileHomeRail, MobileTabPager: "MobileTabPager", MobileShellNoticeHost: "MobileShellNoticeHost", MobileLibraryLoading: "MobileLibraryLoading" }));
+vi.mock("@space/mobile-shell/components", () => ({ SkyCover: "SkyCover", useSkyScroll: () => ({}), MobileHomeRail, MobileTabPager: "MobileTabPager", MobileFounderNoticeHost: "MobileFounderNoticeHost", MobileLibraryLoading: "MobileLibraryLoading" }));
 vi.mock("../src/screens/EmptyLibrary", () => ({ EmptyLibrary: "EmptyLibrary" }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ guardRenderItem: (_name: string, render: unknown) => render }));
 vi.mock("@space/mobile-shell/i18n", () => ({

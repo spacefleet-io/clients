@@ -62,6 +62,9 @@ export const HEALTH_PROBE_INTERVAL_MS = 5000;
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const STALE_EVENT_THRESHOLD_MS = 60_000;
 
+const RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE =
+  "Ingest unavailable — runtime engine v2 not ready. Restart the desktop, or run 'bun run dev:core:full' to bring up a fresh stack.";
+
 const isRuntimeJobsErrorEnvelope = (
   v: unknown,
 ): v is { __runtimeJobsError: true; status: number; errorCode: string | null; message: string | null } =>
@@ -73,7 +76,7 @@ const toRuntimeIngestError = (err: unknown): RuntimeIngestError => {
   if (isRuntimeJobsErrorEnvelope(err)) {
     return {
       errorCode: err.errorCode ?? "runtime_jobs_unreachable",
-      message: err.message ?? "",
+      message: err.message ?? RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE,
       status: err.status,
     };
   }
@@ -320,7 +323,7 @@ const bootstrap = async () => {
       error: new Error("runtime_jobs_ipc_unavailable"),
       runtimeError: {
         errorCode: "runtime_jobs_ipc_unavailable",
-        message: "",
+        message: RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE,
         status: 0,
       },
     });
@@ -389,7 +392,7 @@ const bootstrap = async () => {
             error: new Error("runtime_jobs_ws_closed"),
             runtimeError: {
               errorCode: "runtime_jobs_ws_closed",
-              message: "",
+              message: RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE,
               status: 0,
             },
           });
@@ -468,22 +471,6 @@ export const release = (): void => {
 };
 
 /**
- * The runtime's whole job list as it stands now, straight from `/v2/list`, whether or not this
- * store is acquired; null when the runtime cannot answer.
- */
-export const fetchJobsSnapshot = async (): Promise<IngestJobRecord[] | null> => {
-  const api = (globalThis as { window?: Window }).window?.sf?.runtimeJobs;
-  if (!api?.list) return null;
-  try {
-    const snap = await api.list({});
-    if (isRuntimeJobsErrorEnvelope(snap)) return null;
-    return (snap?.jobs ?? []) as IngestJobRecord[];
-  } catch {
-    return null;
-  }
-};
-
-/**
  * Fetch a fresh `/v2/list` snapshot and merge it into `byId`. The snapshot is
  * authoritative — overwrite by `jobId`. New jobs added; existing entries
  * replaced; removed-from-snapshot rows are NOT pruned (a job present in
@@ -491,16 +478,24 @@ export const fetchJobsSnapshot = async (): Promise<IngestJobRecord[] | null> => 
  * could be a race; pruning would drop it before the next event arrives).
  *
  * Used by visibility/heartbeat reconcile and exposed for callers that want
- * to refresh manually. Silent on failure — heartbeat will retry; a hard error
- * path goes through the stream's onConnectionStateChange/onError instead.
+ * to refresh manually.
  */
 export const forceRefreshSnapshot = async (): Promise<void> => {
-  const jobs = await fetchJobsSnapshot();
-  if (!jobs) return;
-  const next = new Map(state.byId);
-  for (const job of jobs) next.set(job.jobId, job);
-  setState({ byId: next, error: null, runtimeError: null });
-  lastEventAt = Date.now();
+  const api = (globalThis as { window?: Window }).window?.sf?.runtimeJobs;
+  if (!api?.list) return;
+  try {
+    const snap = await api.list({});
+    if (isRuntimeJobsErrorEnvelope(snap)) return;
+    const next = new Map(state.byId);
+    for (const job of (snap?.jobs ?? []) as IngestJobRecord[]) {
+      next.set(job.jobId, job);
+    }
+    setState({ byId: next, error: null, runtimeError: null });
+    lastEventAt = Date.now();
+  } catch {
+    // Silent — heartbeat will retry; a hard error path goes through the
+    // stream's onConnectionStateChange/onError instead.
+  }
 };
 
 /**

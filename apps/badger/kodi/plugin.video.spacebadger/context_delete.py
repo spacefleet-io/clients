@@ -11,7 +11,7 @@ import xbmc  # noqa: E402
 import core  # noqa: E402
 import export  # noqa: E402
 import playback  # noqa: E402
-from compat import ADDON_ID, localized, log, ok_dialog  # noqa: E402
+from compat import ADDON_ID, log, ok_dialog  # noqa: E402
 
 
 def resolve_target():
@@ -45,18 +45,18 @@ def resolve_target():
 
 media_id, episode_id = resolve_target()
 if not media_id:
-    ok_dialog("Badger", localized(30203, "Could not tell which Badger item this is."))
+    ok_dialog("Badger", "Could not tell which Badger item this is.")
 elif episode_id:
     ctx = core.Context()
     if ctx.ready:
         if playback.delete_episode(ctx, media_id, episode_id):
             xbmc.executebuiltin("Container.Refresh")
     else:
-        ok_dialog("Badger", localized(30204, "Sign in and sync first."))
+        ok_dialog("Badger", "Sign in and sync first.")
 else:
     ctx = core.Context()
     if ctx.ready:
         if playback.delete_media(ctx, media_id):
             xbmc.executebuiltin("Container.Refresh")
     else:
-        ok_dialog("Badger", localized(30204, "Sign in and sync first."))
+        ok_dialog("Badger", "Sign in and sync first.")

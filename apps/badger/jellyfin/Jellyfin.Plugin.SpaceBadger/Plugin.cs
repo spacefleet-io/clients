@@ -1,5 +1,4 @@
 using Jellyfin.Plugin.SpaceBadger.Configuration;
-using Jellyfin.Plugin.SpaceBadger.Localization;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
@@ -26,7 +25,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override Guid Id => Guid.Parse("5d6b2f6e-3a5c-4b8e-9d71-0c7a1f4e9b21");
 
     /// <inheritdoc />
-    public override string Description => PluginText.Server("pluginDescription");
+    public override string Description => "Plays your encrypted Badger library in Jellyfin.";
 
     public static Plugin? Instance { get; private set; }
 

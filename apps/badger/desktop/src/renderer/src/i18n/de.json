@@ -745,39 +745,7 @@
       "leftOut": "Ausgelassen",
       "tryAgain": "Erneut versuchen",
       "tryAgainAll": "Für alle ausgelassenen Folgen erneut versuchen"
-    },
-    "loadError": {
-      "syncFallback": "Die Synchronisierung ist vorübergehend nicht verfügbar. Bis sie wieder läuft, nutzt du die Daten auf diesem Computer.",
-      "syncBlocking": "Die Synchronisierung ist vorübergehend nicht verfügbar. Versuch es in ein paar Augenblicken noch einmal.",
-      "offline": "Du bist offline. Es werden nur deine heruntergeladenen Titel angezeigt.",
-      "loadFailed": "Deine Mediathek konnte nicht geladen werden.",
-      "missingKey": "Dein Mediathek-Schlüssel fehlt. Bitte gib ihn noch einmal ein.",
-      "formatTooNew": "Diese Mediathek wurde mit einer neueren Version von Badger erstellt.",
-      "decryptFailed": "Deine Mediathek konnte nicht geöffnet werden. Prüf deinen Mediathek-Schlüssel."
-    },
-    "writeReverted": {
-      "progressNotSaved": "Deine Wiedergabeposition konnte nicht gespeichert werden",
-      "progress": "Deine Wiedergabeposition konnte nicht gespeichert werden — Änderung rückgängig gemacht",
-      "removeSubtitle": "Die Untertitel konnten nicht entfernt werden — Änderung rückgängig gemacht",
-      "removeAudio": "Die Tonspur konnte nicht entfernt werden — Änderung rückgängig gemacht",
-      "saveAudio": "Die Tonspur konnte nicht gespeichert werden — Änderung rückgängig gemacht",
-      "saveSubtitle": "Die Untertitel konnten nicht gespeichert werden — Änderung rückgängig gemacht",
-      "defaultAudio": "Die Standard-Tonspur konnte nicht geändert werden — Änderung rückgängig gemacht",
-      "defaultSubtitle": "Die Standard-Untertitel konnten nicht geändert werden — Änderung rückgängig gemacht",
-      "trackChoice": "Deine Auswahl für Ton und Untertitel konnte nicht gespeichert werden — Änderung rückgängig gemacht"
-    },
-    "writeBlocked": {
-      "maintenance": "Deine Mediathek kann während der Wartung nicht geändert werden. Ansehen kannst du weiterhin.",
-      "migration": "Deine Mediathek kann erst nach Abschluss eines Updates geändert werden. Ansehen kannst du weiterhin.",
-      "unsupportedApp": "Diese Version von Badger ist zu alt. Aktualisiere Badger, um Änderungen vorzunehmen.",
-      "other": "Deine Mediathek kann im Moment nicht geändert werden. Ansehen kannst du weiterhin."
-    },
-    "storageCleanupFailed": "Aus deiner Mediathek entfernt, aber die Dateien konnten noch nicht gelöscht werden. Der Speicherplatz wird später freigegeben.",
-    "deleteSeason": "Staffel löschen",
-    "deleteSeasonTitle": "Diese Staffel löschen?",
-    "deleteSeasonConfirm": "Alle Episodendateien von {{season}} aus „{{title}}“ löschen? Die Episoden bleiben ohne Datei in deiner Mediathek. Das kann nicht rückgängig gemacht werden.",
-    "deleteSeasonDone": "{{season}} gelöscht",
-    "deleteSeasonFailed": "{{season}} konnte nicht gelöscht werden: {{reason}}"
+    }
   },
   "playlists": {
     "manageTitle": "Deine Playlists",
@@ -1276,8 +1244,7 @@
       "errorCreate": "Die erste Mediathek konnte nicht erstellt werden. Bitte versuch es erneut.",
       "errorCreateAuth": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
       "errorCreateConflict": "Für dieses Konto gibt es bereits eine Mediathek. Gib stattdessen deinen vorhandenen Schlüssel ein.",
-      "reasonMissing": "Dieses Gerät hat noch keinen Schlüssel. Gib deinen vorhandenen Schlüssel ein, um fortzufahren.",
-      "errorNativeMismatch": "Badger konnte seine Datenbank auf diesem Computer nicht öffnen. Installiere Badger neu und versuch es dann noch einmal."
+      "reasonMissing": "Dieses Gerät hat noch keinen Schlüssel. Gib deinen vorhandenen Schlüssel ein, um fortzufahren."
     },
     "recovery": {
       "button": "Wiederherstellung",
@@ -1622,8 +1589,8 @@
       "jobCount_one": "{{count}} Auftrag",
       "jobCount_other": "{{count}} Aufträge",
       "jobCount_many": "{{count}} Aufträge",
-      "sourceIngest": "Originaldatei vorbereiten",
-      "transcode": "Umwandeln",
+      "sourceIngest": "Quelle einlesen",
+      "transcode": "Transkodieren",
       "tracks": "Spuren",
       "job": "Auftrag",
       "uploadSpeed": "{{speed}} MiB/s",
@@ -1635,7 +1602,7 @@
       "exportDownloading": "Datei wird heruntergeladen",
       "exportSaved": "Im Ordner gespeichert",
       "help": {
-        "sourceIngest": "Wir teilen die Originaldatei in kleine Stücke auf, damit die Wiedergabe schnell startet.",
+        "sourceIngest": "Wir teilen die Originaldatei in streamingfertige Blöcke auf, damit die Wiedergabe schnell startet.",
         "transcode": "Wir erstellen zusätzliche Qualitätsstufen, damit die Wiedergabe auch bei langsameren Verbindungen flüssig bleibt.",
         "tracks": "Wir bereiten Audio- und Untertitelspuren vor, damit Zuschauer Sprache und Untertitel wechseln können.",
         "job": "Dieser Schritt bereitet Mediendateien für Wiedergabe und Synchronisierung vor.",
@@ -1675,7 +1642,7 @@
       "storageQuotaBlocked": "Der Speicher ist voll. Gib Platz frei oder upgrade deinen Tarif, um fortzufahren.",
       "uploadQuotaExceeded": "Upload fehlgeschlagen, weil dein Speicherkontingent voll ist. Upgrade deinen Tarif, um fortzufahren.",
       "uploadQuotaUnavailable": "Der Upload konnte nicht starten, weil das Speicherkontingent vorübergehend nicht verfügbar ist.",
-      "upgradePlan": "Größeren Tarif wählen",
+      "upgradePlan": "Tarif upgraden",
       "linkFailed": "Die Datei konnte keinem Eintrag der Mediathek zugeordnet werden.",
       "formatFailed": "Die Transcode-Formate konnten nicht gespeichert werden.",
       "tracksFailed": "Audio- oder Untertitelspuren konnten nicht gespeichert werden.",
@@ -2286,7 +2253,6 @@
       "addToLibrary": "Zur Mediathek hinzufügen",
       "storageBlocked": "Dein Speicher ist voll. Upgrade deinen Tarif, um mehr Medien hinzuzufügen.",
       "storageWarning": "Du nutzt über 90 % deines Speichers. Überleg dir ein Tarif-Upgrade.",
-      "storageCheckFailed": "Dein Speicherplatz konnte nicht geprüft werden. Prüf deine Verbindung und versuch es noch einmal.",
       "resolveBeforeAddingTitle": "Vor dem Hinzufügen klären",
       "blockerMatchOrRemove_one": "Ordne {{count}} nicht zugeordnete Datei zu oder entferne sie.",
       "blockerMatchOrRemove_other": "Ordne {{count}} nicht zugeordnete Dateien zu oder entferne sie.",
@@ -2347,8 +2313,7 @@
       "blockerSkipDataLoading": "Überspring-Daten für {{count}} Folge(n) werden geladen – einen Moment.",
       "videoDecision": "Videoentscheidung",
       "videoDecisions": "Videoentscheidungen",
-      "videoDecisionsPending": "{{count}} {{decisionLabel}} offen",
-      "unavailableBody": "Importieren ist gerade nicht verfügbar. Starte Badger neu, um es noch einmal zu versuchen."
+      "videoDecisionsPending": "{{count}} {{decisionLabel}} offen"
     }
   },
   "pairApprove": {

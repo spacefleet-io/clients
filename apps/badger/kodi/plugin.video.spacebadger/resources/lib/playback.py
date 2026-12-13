@@ -12,7 +12,7 @@ import progress as prog
 import profiles
 import stream_slot
 from api import ApiError, AppUpdateRequiredError, PlaybackStoppedError, PlaybackUnavailableError, UnauthorizedError, UnpaidError
-from compat import ADDON_ID, RENEW_URL, HAVE_KODI, UPDATE_REQUIRED_MESSAGE, get_prop, localized, log, notify, ok_dialog, set_prop, yes_no
+from compat import ADDON_ID, RENEW_URL, HAVE_KODI, UPDATE_REQUIRED_MESSAGE, get_prop, log, notify, ok_dialog, set_prop, yes_no
 from ops_sql import write_op_stream_version
 import core
 
@@ -32,37 +32,33 @@ def fmt_clock(seconds):
 
 
 def human_date(iso):
-    """'2026-11-30T00:00:00.000Z' -> '30 November 2026' in Kodi's language (the unpaid notice); unparsable input is returned as is."""
-    months = (
-        localized(30237, "January"), localized(30238, "February"), localized(30239, "March"), localized(30240, "April"),
-        localized(30241, "May"), localized(30242, "June"), localized(30243, "July"), localized(30244, "August"),
-        localized(30245, "September"), localized(30246, "October"), localized(30247, "November"), localized(30248, "December"),
-    )
+    """'2026-11-30T00:00:00.000Z' -> '30 November 2026' (plain English for the unpaid notice); unparsable input is returned as is."""
+    months = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
     try:
         year, month, day = (int(p) for p in str(iso)[:10].split("-"))
-        return localized(30249, "%(day)d %(month)s %(year)d") % {"day": day, "month": months[month - 1], "year": year}
+        return "%d %s %d" % (day, months[month - 1], year)
     except (ValueError, IndexError):
         return str(iso)
 
 
 def unpaid_message(wipe_at):
-    text = localized(30250, "Your Badger subscription is unpaid, so playback is paused.")
+    text = "Your Badger subscription is unpaid, so playback is paused."
     if wipe_at:
-        text += " " + localized(30251, "Your library data will be removed on %s unless you renew.") % human_date(wipe_at)
-    return text + "\n" + localized(30252, "Renew at %s") % RENEW_URL
+        text += " Your library data will be removed on %s unless you renew." % human_date(wipe_at)
+    return text + "\nRenew at %s" % RENEW_URL
 
 
 def show_unpaid(wipe_at):
-    ok_dialog(localized(30253, "Badger: subscription unpaid"), unpaid_message(wipe_at))
+    ok_dialog("Badger: subscription unpaid", unpaid_message(wipe_at))
 
 
 def unavailable_message(error):
     """STOR-BW-07 / STOR-BW-08: a saturated silo refused or stopped a free viewer's playback. Nothing resumes by itself."""
     if isinstance(error, PlaybackStoppedError):
-        text = localized(30254, "Playback was stopped: the Badger server holding this title is saturated. Press play again once traffic has eased.")
+        text = "Playback was stopped: the Badger server holding this title is saturated. Press play again once traffic has eased."
     else:
-        text = localized(30255, "Playback is unavailable right now: the Badger server holding this title is saturated and new playback is paused for free accounts. Try again in a few minutes.")
-    return text + "\n" + localized(30256, "Paid plans keep playing: %s") % RENEW_URL
+        text = "Playback is unavailable right now: the Badger server holding this title is saturated and new playback is paused for free accounts. Try again in a few minutes."
+    return text + "\nPaid plans keep playing: %s" % RENEW_URL
 
 
 def next_episode(lib, media_id, episode_id):
@@ -177,17 +173,17 @@ def play(ctx, handle, media_id, episode_id=None, from_library=False):
     """Resolve a plugin://.../play URL. Always calls setResolvedUrl exactly once."""
     base = get_prop("server")
     if not ctx.ready:
-        ok_dialog("Badger", localized(30257, "Not set up yet: sign in and enter your media library key in the addon settings."))
+        ok_dialog("Badger", "Not set up yet: sign in and enter your media library key in the addon settings.")
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         return
     if not base:
-        ok_dialog("Badger", localized(30258, "The Badger background service is not running. Restart Kodi or re-enable the addon."))
+        ok_dialog("Badger", "The Badger background service is not running. Restart Kodi or re-enable the addon.")
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         return
     unit = ctx.lib.playable_unit(media_id, episode_id)
     if not unit:
         log("play: nothing playable for media=%s episode=%s" % (media_id, episode_id), "warning")
-        ok_dialog("Badger", localized(30259, "This item has no playable file in your library."))
+        ok_dialog("Badger", "This item has no playable file in your library.")
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         return
     try:
@@ -199,12 +195,12 @@ def play(ctx, handle, media_id, episode_id=None, from_library=False):
         return
     except PlaybackUnavailableError as exc:
         log("play blocked: silo saturated (%s)" % exc.code, "warning")
-        ok_dialog(localized(30260, "Badger: playback unavailable"), unavailable_message(exc))
+        ok_dialog("Badger: playback unavailable", unavailable_message(exc))
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         return
     except UnauthorizedError:
         core.wipe_everything("401 during play preflight")
-        ok_dialog("Badger", localized(30261, "This device was signed out. Sign in again in the addon settings."))
+        ok_dialog("Badger", "This device was signed out. Sign in again in the addon settings.")
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         return
     except Exception as exc:  # noqa: BLE001
@@ -213,7 +209,7 @@ def play(ctx, handle, media_id, episode_id=None, from_library=False):
             xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
             return
         log("play preflight failed: %s" % exc, "error")
-        ok_dialog("Badger", localized(30262, "Could not reach Badger storage: %s") % exc)
+        ok_dialog("Badger", "Could not reach Badger storage: %s" % exc)
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         return
 
@@ -226,7 +222,7 @@ def play(ctx, handle, media_id, episode_id=None, from_library=False):
     elif resume:
         # A plugin launch (Kodi has no prompt of its own for these): ask exactly like Kodi's resume prompt does.
         choice = xbmcgui.Dialog().select(
-            unit["media"]["title"], [localized(30263, "Resume from %s") % fmt_clock(resume), localized(30264, "Play from beginning")]
+            unit["media"]["title"], ["Resume from %s" % fmt_clock(resume), "Play from beginning"]
         )
         if choice < 0:
             xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
@@ -256,14 +252,13 @@ def delete_media(ctx, media_id):
     title only (no full re-export)."""
     media = ctx.lib.get_media(media_id)
     if not media:
-        notify("Badger", localized(30265, "Item not found in your library"))
+        notify("Badger", "Item not found in your library")
         return False
-    msg = localized(
-        30266,
+    msg = (
         "Delete [B]%s[/B] permanently?\n\n"
-        "This removes it from Badger everywhere: all your devices and your cloud storage. It cannot be undone.",
+        "This removes it from Badger everywhere: all your devices and your cloud storage. It cannot be undone."
     ) % media["title"]
-    if not yes_no(localized(30267, "Delete from Badger"), msg, yes=localized(30268, "Delete permanently"), no=localized(30110, "Cancel")):
+    if not yes_no("Delete from Badger", msg, yes="Delete permanently", no="Cancel"):
         log("delete cancelled by user: %s" % media_id)
         return False
     keys = ctx.lib.collect_storage_keys(media_id)
@@ -278,14 +273,14 @@ def delete_media(ctx, media_id):
         return False
     except Exception as exc:  # noqa: BLE001
         log("delete failed: %s" % exc, "error")
-        ok_dialog("Badger", localized(30269, "Delete failed: %s") % exc)
+        ok_dialog("Badger", "Delete failed: %s" % exc)
         return False
     export.remove_from_kodi(media_id)
     if media["type"] == "tv":
         export.remove_tvshow_from_kodi(media_id, media["title"])
     export.remove_exported(media_id)
     export.remove_export_files_for(media)  # its title's folder, should the index not list it (index wiped)
-    notify("Badger", localized(30270, "Deleted %s") % media["title"])
+    notify("Badger", "Deleted %s" % media["title"])
     return True
 
 
@@ -298,19 +293,18 @@ def delete_episode(ctx, media_id, episode_id):
     details = ctx.lib.media_details(media_id)
     episode = next((e for e in (details or {}).get("episodes") or [] if e["id"] == episode_id), None)
     if not media or not episode:
-        notify("Badger", localized(30271, "Episode not found in your library"))
+        notify("Badger", "Episode not found in your library")
         return False
     keys = details_mod.episode_storage_keys(details, episode_id)
     if not keys:
-        notify("Badger", localized(30272, "This episode has no stored file to delete"))
+        notify("Badger", "This episode has no stored file to delete")
         return False
     label = "%s S%02dE%02d" % (media["title"], int(episode["seasonNumber"]), int(episode["episodeNumber"]))
-    msg = localized(
-        30273,
+    msg = (
         "Delete [B]%s[/B] permanently?\n\n"
-        "This removes the episode from Badger everywhere: all your devices and your cloud storage. It cannot be undone.",
+        "This removes the episode from Badger everywhere: all your devices and your cloud storage. It cannot be undone."
     ) % label
-    if not yes_no(localized(30267, "Delete from Badger"), msg, yes=localized(30268, "Delete permanently"), no=localized(30110, "Cancel")):
+    if not yes_no("Delete from Badger", msg, yes="Delete permanently", no="Cancel"):
         log("delete cancelled by user: %s episode %s" % (media_id, episode_id))
         return False
     log("delete episode %s %s: %d storage keys" % (media_id, label, len(keys)))
@@ -335,9 +329,9 @@ def delete_episode(ctx, media_id, episode_id):
         return False
     except Exception as exc:  # noqa: BLE001
         log("delete episode failed: %s" % exc, "error")
-        ok_dialog("Badger", localized(30269, "Delete failed: %s") % exc)
+        ok_dialog("Badger", "Delete failed: %s" % exc)
         return False
     export.remove_from_kodi(media_id, episode_id)
     export.remove_exported(media_id, episode_id)
-    notify("Badger", localized(30270, "Deleted %s") % label)
+    notify("Badger", "Deleted %s" % label)
     return True

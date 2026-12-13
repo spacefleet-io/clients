@@ -7,7 +7,7 @@
   },
   "nav": {
     "dashboard": "Inicio",
-    "library": "Biblioteca",
+    "library": "Mediateca",
     "playlists": "Listas de reproducción",
     "lab": "Gestión de archivos",
     "subscription": "Suscripción",
@@ -289,7 +289,7 @@
       "moveFailed": "No se pudo mover el episodio. Vuelve a intentarlo más tarde.",
       "special": "Especial {{number}}"
     },
-    "title": "Biblioteca",
+    "title": "Mediateca",
     "subtitle": "Tu catálogo personal de películas y series. Añade títulos, edita sus detalles y sube archivos para verlos.",
     "addMedia": "Añadir contenido a la mediateca",
     "errorTitle": "Mediateca no disponible",
@@ -745,39 +745,7 @@
       "leftOut": "Apartado",
       "tryAgain": "Reintentar",
       "tryAgainAll": "Reintentar todos los episodios apartados"
-    },
-    "loadError": {
-      "syncFallback": "La sincronización no está disponible por ahora. Usas los datos de este ordenador hasta que vuelva a funcionar.",
-      "syncBlocking": "La sincronización no está disponible por ahora. Vuelve a intentarlo en unos momentos.",
-      "offline": "No tienes conexión. Se muestran tus títulos descargados.",
-      "loadFailed": "No se pudo cargar tu mediateca.",
-      "missingKey": "Falta la clave de tu mediateca. Vuelve a introducirla.",
-      "formatTooNew": "Esta mediateca se creó con una versión más reciente de Badger.",
-      "decryptFailed": "No se pudo abrir tu mediateca. Comprueba la clave de tu mediateca."
-    },
-    "writeReverted": {
-      "progressNotSaved": "No se pudo guardar dónde te quedaste",
-      "progress": "No se pudo guardar dónde te quedaste: cambio deshecho",
-      "removeSubtitle": "No se pudieron quitar los subtítulos: cambio deshecho",
-      "removeAudio": "No se pudo quitar la pista de audio: cambio deshecho",
-      "saveAudio": "No se pudo guardar la pista de audio: cambio deshecho",
-      "saveSubtitle": "No se pudieron guardar los subtítulos: cambio deshecho",
-      "defaultAudio": "No se pudo cambiar el audio predeterminado: cambio deshecho",
-      "defaultSubtitle": "No se pudieron cambiar los subtítulos predeterminados: cambio deshecho",
-      "trackChoice": "No se pudo guardar tu elección de audio y subtítulos: cambio deshecho"
-    },
-    "writeBlocked": {
-      "maintenance": "Tu mediateca no se puede modificar durante el mantenimiento. Puedes seguir viendo tus vídeos.",
-      "migration": "Tu mediateca no se puede modificar hasta que termine una actualización. Puedes seguir viendo tus vídeos.",
-      "unsupportedApp": "Esta versión de Badger es demasiado antigua. Actualiza Badger para hacer cambios.",
-      "other": "Tu mediateca no se puede modificar por ahora. Puedes seguir viendo tus vídeos."
-    },
-    "storageCleanupFailed": "Se quitó de tu mediateca, pero sus archivos aún no se pudieron borrar. El espacio se liberará más tarde.",
-    "deleteSeason": "Eliminar temporada",
-    "deleteSeasonTitle": "¿Eliminar esta temporada?",
-    "deleteSeasonConfirm": "¿Eliminar todos los archivos de episodios de {{season}} de «{{title}}»? Los episodios siguen en tu mediateca sin archivo. Esto no se puede deshacer.",
-    "deleteSeasonDone": "{{season}} eliminada",
-    "deleteSeasonFailed": "No se pudo eliminar {{season}}: {{reason}}"
+    }
   },
   "playlists": {
     "manageTitle": "Tus listas",
@@ -1276,8 +1244,7 @@
       "errorCreate": "No se pudo crear la mediateca inicial. Vuelve a intentarlo.",
       "errorCreateAuth": "Tu sesión caducó. Vuelve a iniciar sesión.",
       "errorCreateConflict": "Ya existe una mediateca para esta cuenta. Introduce tu clave existente.",
-      "reasonMissing": "Este dispositivo aún no tiene clave. Introduce tu clave existente para continuar.",
-      "errorNativeMismatch": "Badger no pudo abrir su base de datos en este ordenador. Vuelve a instalar Badger y vuelve a intentarlo."
+      "reasonMissing": "Este dispositivo aún no tiene clave. Introduce tu clave existente para continuar."
     },
     "recovery": {
       "button": "Recuperación",
@@ -1622,8 +1589,8 @@
       "jobCount_one": "{{count}} tarea",
       "jobCount_other": "{{count}} tareas",
       "jobCount_many": "{{count}} tareas",
-      "sourceIngest": "Preparando el archivo original",
-      "transcode": "Conversión",
+      "sourceIngest": "Importación de la fuente",
+      "transcode": "Transcodificación",
       "tracks": "Pistas",
       "job": "Tarea",
       "uploadSpeed": "{{speed}} MiB/s",
@@ -1635,7 +1602,7 @@
       "exportDownloading": "Descargando archivo",
       "exportSaved": "Guardado en la carpeta",
       "help": {
-        "sourceIngest": "Dividimos el archivo original en trozos pequeños para que la reproducción empiece rápido.",
+        "sourceIngest": "Dividimos el archivo original en fragmentos listos para streaming para que la reproducción empiece rápido.",
         "transcode": "Creamos versiones adicionales en otras calidades para que la reproducción siga fluida con conexiones más lentas.",
         "tracks": "Preparamos las pistas de audio y de subtítulos para que se pueda cambiar de idioma y de subtítulos.",
         "job": "Este paso prepara los archivos multimedia para la reproducción y la sincronización.",
@@ -2286,7 +2253,6 @@
       "addToLibrary": "Añadir a la mediateca",
       "storageBlocked": "Tu almacenamiento está lleno. Mejora tu plan para añadir más contenido.",
       "storageWarning": "Estás usando más del 90 % de tu almacenamiento. Considera mejorar tu plan.",
-      "storageCheckFailed": "No se pudo comprobar tu espacio de almacenamiento. Revisa tu conexión e inténtalo de nuevo.",
       "resolveBeforeAddingTitle": "Resuelve esto antes de añadir",
       "blockerMatchOrRemove_one": "Asocia o quita {{count}} archivo sin coincidencia.",
       "blockerMatchOrRemove_other": "Asocia o quita {{count}} archivos sin coincidencia.",
@@ -2347,8 +2313,7 @@
       "blockerSkipDataLoading": "Obteniendo los datos de salto de {{count}} episodio(s): espera un momento.",
       "videoDecision": "decisión de video",
       "videoDecisions": "decisiones de video",
-      "videoDecisionsPending": "{{count}} {{decisionLabel}} pendiente(s)",
-      "unavailableBody": "La importación no está disponible ahora mismo. Reinicia Badger para volver a intentarlo."
+      "videoDecisionsPending": "{{count}} {{decisionLabel}} pendiente(s)"
     }
   },
   "pairApprove": {

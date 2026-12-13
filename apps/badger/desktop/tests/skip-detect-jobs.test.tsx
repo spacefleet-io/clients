@@ -249,9 +249,7 @@ describe("skip detection in the Jobs queue (MPV-PREV-07)", () => {
   it("@req MPV-PREV-07 Cancel keeps the video with what happened and Try again; Try again asks the runtime again", async () => {
     await render("en");
     await click(card("Parks and Recreation"));
-    // Every episode starts closed (Chris 2026-12-12); opened, the running one shows its label, its step once (in its
-    // badge, not again in the label), and its Cancel.
-    await click(heading("S01E03"));
+    // The running episode is open: its label, its step once (in its badge, not again in the label), and its Cancel.
     expect(container?.textContent).toContain("Finding intro and creditsS01E03Downloading 12 of 48 MB23%");
     expect(container?.textContent).not.toContain("Finding intro and credits · ");
     const cancel = container?.querySelector('button[aria-label="Cancel"]');
@@ -279,12 +277,9 @@ describe("skip detection in the Jobs queue (MPV-PREV-07)", () => {
     expect(setVideo).toHaveBeenCalledWith("pr3", "dismiss");
   });
 
-  it("@req MPV-PREV-07 a failed video shows what happened and Try again once its title and episode are opened (EN + FR)", async () => {
+  it("@req MPV-PREV-07 a failed video opens its title with what happened and Try again (EN + FR)", async () => {
     current = library({ videos: [video("pr3", "pr", 3, "failed"), ...library().videos.filter((v) => v.formatId !== "pr3")], current: null, state: "running" });
     await render("fr");
-    expect(byTestId("failed-job-detail-skip-detect:pr3")).toBeNull();
-    await click(card("Parks and Recreation"));
-    await click(heading("S01E03"));
     const detail = byTestId("failed-job-detail-skip-detect:pr3");
     console.info(`[${SUITE}:failed] ${detail?.textContent}`);
     expect(detail?.textContent).toContain("Impossible de télécharger la copie stockée");

@@ -11,7 +11,7 @@ import { PARROT_LIKED_PLAYLIST_ID, type ParrotAlbumRow, type ParrotListedTrack }
 const TAG = "[parrot-song-list-window]";
 type Song = { id: string; title: string; artistName: string; albumTitle: string; durationMs: number };
 const songs = (n: number): Song[] => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, title: `Song ${i}`, artistName: "Artist", albumTitle: "Album", durationMs: 1000 }));
-const labels = { song: "Song", artist: "Artist", album: "Album", time: "Time", unknownArtist: "?", play: (title: string) => `Play ${title}`, pause: (title: string) => `Pause ${title}` };
+const labels = { song: "Song", artist: "Artist", album: "Album", time: "Time", unknownArtist: "?", play: (title: string) => `Play ${title}`, pause: (title: string) => `Pause ${title}`, missing: "Missing" };
 
 /**
  * A pretend layout, as jsdom draws none: a page that scrolls (`page`) `view` px tall, the list `HEADER` px below the

@@ -32,15 +32,11 @@ vi.mock("lucide-react", () => ({
   X: () => <span data-testid="x" />,
 }));
 
-// Words come from the English locale, so a missing key would show up as the raw key.
-vi.mock("react-i18next", async () => {
-  const en = (await import("../src/renderer/src/i18n/en.json")).default as Record<string, unknown>;
-  const lookup = (key: string): string => {
-    const value = key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], en);
-    return typeof value === "string" ? value : key;
-  };
-  return { useTranslation: () => ({ t: (key: string) => lookup(key) }) };
-});
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, second?: unknown) => (typeof second === "string" ? second : key),
+  }),
+}));
 
 vi.mock("../src/renderer/src/components/LabStatusBadge", () => ({
   LabStatusBadge: ({ status }: { status: string }) => (
@@ -220,7 +216,7 @@ describe("MediaDetailsProcessingPanel", () => {
     );
     console.info(`[media-details-processing-panel:i18n-keys] cancelButton-present=${Boolean(cancelButton)}`);
     try {
-      // The polished panel uses an icon button with a title; the title resolves via the English locale.
+      // The polished panel uses an icon button with a title; the title resolves via t(key, fallback).
       expect(container?.textContent).not.toContain("library.processingStatus.cancel");
       expect(container?.textContent).not.toContain("library.processingStatus.dismiss");
       expect(cancelButton).toBeTruthy();
@@ -304,7 +300,10 @@ describe("MediaDetailsProcessingPanel", () => {
     console.info(`[media-details-processing-panel:empty-state] empty-state-present=${Boolean(empty)}`);
     try {
       expect(empty).toBeTruthy();
-      // The mock t() reads the English locale: library.jobs.emptyTitle is "All caught up".
+      // The mock t() returns fallback when given as second arg; the panel
+      // calls t("library.jobs.emptyTitle", "All caught up") so the DOM
+      // shows "All caught up". Either fallback or i18n-key match is valid
+      // evidence the empty-state rendered.
       expect(container?.textContent ?? "").toContain("All caught up");
     } catch (err) {
       dumpProcessingPanelSnapshot("empty-state");

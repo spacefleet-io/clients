@@ -23,7 +23,7 @@ import crypto
 import profiles
 import x25519
 from api import ApiError, ApiClient
-from compat import localized, log
+from compat import log
 
 HKDF_INFO = b"sf-pair-v1"
 AAD_PREFIX = b"sf-pair-v1|"
@@ -85,19 +85,19 @@ def open_sealed_key(device_private, request_id, sealed):
     """Unseal the library key (32 bytes). Raises PairingError on any malformed or forged blob."""
     try:
         if int(sealed.get("v", 0)) != 1:
-            raise PairingError(localized(30216, "This pairing message uses a newer format. Update the Badger add-on and try again."))
+            raise PairingError("This pairing message uses a newer format. Update the Badger add-on and try again.")
         epk, iv, ct = _b64d(sealed["epk"]), _b64d(sealed["iv"]), _b64d(sealed["ct"])
         if len(epk) != 32 or len(iv) != 12:
-            raise PairingError(localized(30217, "The pairing message is malformed. Try pairing again."))
+            raise PairingError("The pairing message is malformed. Try pairing again.")
         key = derive_pair_key(x25519.shared_secret(device_private, epk), request_id)
         plain = crypto.aes_gcm_decrypt(key, iv, ct, AAD_PREFIX + request_id.encode("utf-8"))
     except PairingError:
         raise
     except (KeyError, ValueError, TypeError, AttributeError, crypto.CryptoError, x25519.X25519Error) as exc:
         log("pairing: could not open sealed key: %s" % exc, "error")
-        raise PairingError(localized(30218, "Could not unlock the media library key sent by your phone. Try pairing again."))
+        raise PairingError("Could not unlock the media library key sent by your phone. Try pairing again.")
     if len(plain) != 32:
-        raise PairingError(localized(30219, "The media library key sent by your phone has the wrong size. Try pairing again."))
+        raise PairingError("The media library key sent by your phone has the wrong size. Try pairing again.")
     return plain
 
 
@@ -124,7 +124,7 @@ def verify_key_against_probe(library_key, meta):
         crypto.envelope_decrypt_b64(library_key, probe)
         return True
     except crypto.CryptoError:
-        raise PairingError(localized(30220, "The media library key from your phone does not match this account's library. Nothing was saved."))
+        raise PairingError("The media library key from your phone does not match this account's library. Nothing was saved.")
 
 
 # ------------------------------------------------------------------ check code (PRIV-PAIR-01, same as @space/pairing-crypto)
@@ -247,7 +247,7 @@ class PairingSession(object):
         the keyProbe first. Pairing is not finished yet: `finish_pairing` picks the profile (INTG-PROF-01)."""
         token = approved.get("token")
         if not token or not approved.get("sealedKey"):
-            raise PairingError(localized(30221, "Pairing finished without a key. Try again."))
+            raise PairingError("Pairing finished without a key. Try again.")
         key = open_sealed_key(self.private, self.request_id, approved["sealedKey"])
         authed = ApiClient(self.api.base_url, token)
         meta = authed.library_meta()

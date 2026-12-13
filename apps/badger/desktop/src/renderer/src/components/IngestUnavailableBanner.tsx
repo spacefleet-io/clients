@@ -6,9 +6,6 @@
  * caller's runtimeError clears (the hook's 5s health probe will clear
  * runtimeError automatically once /runtime/jobs/v2/list returns 200).
  *
- * The words are always the translated "restart Badger" line; for a code the banner does not know, the small code
- * line underneath adds the code, the HTTP status and the runtime's own detail for support.
- *
  * Plan reference: video-ingestion-is-buggy-effervescent-teapot.md task #7
  * (loud-fail rule).
  */
@@ -16,6 +13,9 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, X } from "lucide-react";
 import type { RuntimeIngestError } from "@/lib/runtimeIngestJobs";
+
+const FALLBACK_MESSAGE =
+  "Ingest unavailable — runtime engine v2 not ready. Restart the desktop, or run 'bun run dev:core:full' to bring up a fresh stack.";
 
 const ENGINE_DOWN_CODES = new Set([
   "engine_v2_disabled",
@@ -26,6 +26,12 @@ const ENGINE_DOWN_CODES = new Set([
   "runtime_jobs_unreachable",
   "runtime_jobs_ws_closed",
 ]);
+
+const formatMessage = (err: RuntimeIngestError): string => {
+  if (ENGINE_DOWN_CODES.has(err.errorCode)) return FALLBACK_MESSAGE;
+  if (err.message && err.message.length > 0) return err.message;
+  return FALLBACK_MESSAGE;
+};
 
 export type IngestUnavailableBannerProps = {
   runtimeError: RuntimeIngestError | null;
@@ -73,13 +79,12 @@ export default function IngestUnavailableBanner({
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="flex-1 leading-snug">
         <div className="font-medium">{t("ingestion.ui.unavailableTitle")}</div>
-        <div className="text-xs opacity-90">{t("ingestion.ui.unavailableBody")}</div>
+        <div className="text-xs opacity-90">{formatMessage(runtimeError)}</div>
         {runtimeError.errorCode &&
           !ENGINE_DOWN_CODES.has(runtimeError.errorCode) && (
             <div className="mt-1 font-mono text-[10px] opacity-70">
               {t("ingestion.ui.unavailableCode", { code: runtimeError.errorCode })}
               {runtimeError.status ? ` (HTTP ${runtimeError.status})` : ""}
-              {runtimeError.message ? ` · ${runtimeError.message}` : ""}
             </div>
           )}
       </div>

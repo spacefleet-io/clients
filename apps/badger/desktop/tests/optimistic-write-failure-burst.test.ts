@@ -24,7 +24,7 @@ import {
 } from "../src/renderer/src/lib/optimisticWriteFailures";
 
 const TAG = "[optimistic-failure-burst]";
-const MESSAGE = "library.writeReverted.progress";
+const MESSAGE = "Couldn't save playback progress — change reverted";
 
 const createHarness = () => {
   let clock = 1_000_000;
@@ -76,7 +76,7 @@ describe("[@bugfix][@regression-proof] optimistic write failure burst (#25 P5)",
     const newer = h.tracker.begin("default-audio:m1:");
     const olderRollback = vi.fn();
     h.tracker.succeeded(newer);
-    h.tracker.failed(older, olderRollback, "library.writeReverted.defaultAudio", new Error("boom"));
+    h.tracker.failed(older, olderRollback, "Couldn't update default audio — change reverted", new Error("boom"));
     expect(olderRollback).not.toHaveBeenCalled();
   });
 
@@ -107,7 +107,7 @@ describe("[@bugfix][@regression-proof] optimistic write failure burst (#25 P5)",
   it("distinct messages each get their own toast", () => {
     const h = createHarness();
     h.tracker.failed(h.tracker.begin(null), () => {}, MESSAGE, new Error("x"));
-    h.tracker.failed(h.tracker.begin(null), () => {}, "library.writeReverted.saveAudio", new Error("x"));
+    h.tracker.failed(h.tracker.begin(null), () => {}, "Couldn't save audio track — change reverted", new Error("x"));
     expect(h.toasts).toHaveLength(2);
   });
 

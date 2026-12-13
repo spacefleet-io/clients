@@ -156,17 +156,20 @@ export const SongListRow = ({
 );
 
 /**
- * A song of the album the user does not have (PAR-LIB-05): greyed like Badger's missing episodes, its number, title
- * and length; nothing to press, it never plays.
+ * A song of the album the user does not have (PAR-LIB-05): greyed like Badger's missing episodes, its number, title,
+ * a short note and its length; nothing to press, it never plays.
  */
-export const MissingSongRow = ({ number, title, durationMs }: { number: number; title: string; durationMs: number | null }) => (
-  <View testID="song-row-missing" accessibilityState={{ disabled: true }} accessibilityLabel={title} style={[styles.row, styles.missing]}>
+export const MissingSongRow = ({ number, title, note, durationMs }: { number: number; title: string; note: string; durationMs: number | null }) => (
+  <View testID="song-row-missing" accessibilityState={{ disabled: true }} accessibilityLabel={`${title}, ${note}`} style={[styles.row, styles.missing]}>
     <View style={styles.lead}>
       <Text style={styles.number}>{number}</Text>
     </View>
     <View style={{ flex: 1 }}>
       <Text style={styles.title} numberOfLines={1}>
         {title}
+      </Text>
+      <Text style={styles.meta} numberOfLines={1}>
+        {note}
       </Text>
     </View>
     <Text style={styles.meta}>{formatDuration(durationMs)}</Text>

@@ -31,8 +31,7 @@ export default function AddMusic({ t, open, onOpenChange, onScanned }: Props) {
       onScanned(status);
       onOpenChange(false);
     } catch (err) {
-      console.error("[parrot:add-music] scan failed", err);
-      setError(t("addMusic.scanFailed"));
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }

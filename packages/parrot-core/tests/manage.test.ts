@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import {
   buildParrotOpStatements,
   createParrotOp,
-  parseParrotTracklist,
   parrotLibraryMigrationStatements,
   type ParrotLibraryOp,
 } from "@space/parrot-library-db-definition";
@@ -188,38 +187,6 @@ describe("planParrotDelete", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM track_files WHERE id = 'tf-paperboat'").get()).toEqual({ n: 0 });
     expect(db.prepare("SELECT COUNT(*) AS n FROM track_file_chunks WHERE track_file_id = 'tf-paperboat'").get()).toEqual({ n: 0 });
   });
-
-  it("@req PAR-LIB-05 @bugfix @regression-proof deleting songs of an album with no stored song list keeps them on its page, greyed out", async () => {
-    const db = seed();
-    const q = queryOf(db);
-    for (const id of ["nook", "guest"]) {
-      const plan = await planParrotDelete(q, { kind: "track", id }, ctx);
-      console.log(T, `delete ${id}`, plan.ops.map((o) => `${o.type}:${JSON.stringify(o.payload)}`));
-      apply(db, plan.ops);
-    }
-    const owned = db.query<{ id: string; disc: number; number: number }, []>("SELECT id, disc, number FROM tracks WHERE album_id = 'al-meltway' ORDER BY disc, number").all();
-    const stored = db.query<{ tracklist: string | null }, []>("SELECT tracklist FROM albums WHERE id = 'al-meltway'").get()?.tracklist ?? null;
-    console.log(T, "meltway after", owned, stored);
-    const rows = albumPageRows(owned, parseParrotTracklist(stored)).map((r) => (r.kind === "owned" ? `owned:${r.track.id}` : `missing:${r.listed.number}:${r.listed.title}`));
-    expect(rows).toEqual(["missing:1:nook", "owned:fable", "missing:3:guest"]);
-    expect(snapshot(db).tracks).not.toContain("nook");
-  });
-
-  it("@req PAR-LIB-05 @bugfix deleting a song missing from the album's stored song list adds it, keeping the listed ones", async () => {
-    const db = seed();
-    const listed = [
-      { disc: 1, number: 1, title: "Nook", durationMs: 1000 },
-      { disc: 1, number: 2, title: "Fable", durationMs: 1000 },
-    ];
-    apply(db, [createParrotOp("album.upsert", { ...album("al-meltway", "Meltway", "ar-linnet park", "cover/meltway").payload, tracklist: listed }, meta)]);
-    const plan = await planParrotDelete(queryOf(db), { kind: "track", id: "guest" }, ctx);
-    apply(db, plan.ops);
-    const stored = parseParrotTracklist(db.query<{ tracklist: string | null }, []>("SELECT tracklist FROM albums WHERE id = 'al-meltway'").get()?.tracklist ?? null);
-    console.log(T, "meltway list after deleting the unlisted song", stored);
-    expect(stored).toEqual([...listed, { disc: 1, number: 3, title: "guest", durationMs: 1000 }]);
-    const again = await planParrotDelete(queryOf(db), { kind: "track", id: "fable" }, ctx);
-    expect(again.ops.map((o) => o.type)).toEqual(["track.delete"]);
-  });
 });
 
 describe("planParrotEdit", () => {
@@ -312,7 +279,7 @@ describe("planParrotEdit", () => {
 
   /**
    * @bugfix @regression-proof issue #2507: a user's Fable was imported onto the live "Meltway Hamburg" (track 8 there);
-   * moving it to Meltway kept number 8, so Meltway's page showed a greyed Fable at 7 and theirs at the end.
+   * moving it to Meltway kept number 8, so Meltway's page showed a "Not in your library" Fable at 7 and theirs at the end.
    */
   it("@req PAR-LIB-05 a song moved to an album with a tracklist takes its own slot; a number the user typed is kept", async () => {
     const listed = ["Forecast", "Don't Linger", "Somewhere I Wander", "Hiding From You", "Hit the Gravel", "Easier to Swim", "Fable", "Figure.17"].map((title, i) => ({

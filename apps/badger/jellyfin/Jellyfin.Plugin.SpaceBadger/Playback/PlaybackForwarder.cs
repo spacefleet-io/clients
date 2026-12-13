@@ -1,7 +1,6 @@
 using MediaBrowser.Controller.Entities.TV;
 using System.Collections.Concurrent;
 using Jellyfin.Data.Enums;
-using Jellyfin.Plugin.SpaceBadger.Localization;
 using Jellyfin.Plugin.SpaceBadger.Sidecar;
 using Jellyfin.Plugin.SpaceBadger.Sync;
 using MediaBrowser.Controller.Configuration;
@@ -394,7 +393,7 @@ public sealed class PlaybackForwarder : IHostedService
         {
             await _client.DeleteMediaAsync(mediaId, CancellationToken.None).ConfigureAwait(false);
             _logger.LogInformation("SpaceBadger deleted {Name} ({Media}) from SpaceBadger after a Jellyfin delete (INTG-DEL-01)", name, mediaId);
-            await LogActivityAsync(PluginText.Get("mediaDeletedTitle", Language), PluginText.Get("deletedOverview", Language, name), LogLevel.Information).ConfigureAwait(false);
+            await LogActivityAsync("Badger media deleted", $"'{name}' was deleted in Jellyfin and permanently removed from Badger.", LogLevel.Information).ConfigureAwait(false);
         }
         catch (SbSidecarException ex) when (ex.StatusCode == 404)
         {
@@ -408,7 +407,7 @@ public sealed class PlaybackForwarder : IHostedService
         {
             var result = await _client.DeleteEpisodeAsync(mediaId, episodeId, CancellationToken.None).ConfigureAwait(false);
             _logger.LogInformation("SpaceBadger deleted episode {Name} ({Media}/{Episode}) from SpaceBadger after a Jellyfin delete (INTG-DEL-01), file removed={Deleted}", name, mediaId, episodeId, result.DeletedFile);
-            await LogActivityAsync(PluginText.Get("episodeDeletedTitle", Language), PluginText.Get("deletedOverview", Language, name), LogLevel.Information).ConfigureAwait(false);
+            await LogActivityAsync("Badger episode deleted", $"'{name}' was deleted in Jellyfin and permanently removed from Badger.", LogLevel.Information).ConfigureAwait(false);
         }
         catch (SbSidecarException ex) when (ex.StatusCode == 404)
         {

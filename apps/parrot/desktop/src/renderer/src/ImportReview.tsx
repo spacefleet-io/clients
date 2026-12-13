@@ -26,9 +26,6 @@ import { ParrotCoverFrameDialog, ParrotFramedCover as FramedCover, type ParrotCo
 import { ParrotPhotoCreditLine } from "@space/ui/parrot/library";
 import { ParrotEditSuggestList, suggestionName, type ParrotEditSuggest } from "@space/ui/parrot/manage";
 import { formatLocalizedStorage } from "@space/shared/format";
-import { evaluateImportQuota } from "@space/shared/importQuota";
-import { loadBillingPeriod, type BillingPeriod } from "@space/shared/storagePlans";
-import type { AccountStorageSummary } from "@space/shared/api";
 import {
   cleanParrotTitles,
   isParrotCopyId,
@@ -53,12 +50,10 @@ import type {
   ParrotLanguage,
   ParrotScanEntry,
 } from "../../shared/ipc";
-import { parrotLightCopyBytes } from "../../shared/importQuota";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import { editSuggestLabels } from "./editSuggest";
 import { ImportLyricsLine, ImportLyricsList, useImportLyrics } from "./ImportReviewLyrics";
 import { countText, pluralForm, type Translate } from "./i18n";
-import ImportQuotaWindow, { type ImportQuotaItem } from "./ImportQuotaWindow";
 
 /** "Frame the cover" (PAR-META-22) in the window's language, for the import dialog and Edit details. */
 export const coverFrameLabels = (t: Translate): ParrotCoverFrameLabels => ({
@@ -453,15 +448,6 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  /** PAR-QUOTA-01: the account's storage could not be read at the last click: nothing went in; the button retries. */
-  const [quotaCheckFailed, setQuotaCheckFailed] = useState(false);
-  /** PAR-QUOTA-01: the import does not fit, or fills the account: the quota window asks what to do. */
-  const [quotaAsk, setQuotaAsk] = useState<{
-    items: ImportQuotaItem[];
-    storage: AccountStorageSummary;
-    pendingLocalBytes: number;
-    billingPeriod: BillingPeriod;
-  } | null>(null);
   /** The matched artists' photos (PAR-UP-06), by their id in the metadata; an artist not in it yet is still being asked. */
   const [photos, setPhotos] = useState<Record<string, ParrotImportArtistPhoto>>({});
   const askedPhotos = useRef(new Set<string>());
@@ -874,65 +860,21 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
     await window.parrot.cancelImport();
     onDone();
   };
-  /** Sends the import to main: every ticked song, or only those of the albums in `only` (PAR-QUOTA-01 "import only these"). */
-  const submit = async (only?: ReadonlySet<string>) => {
+  const confirm = async () => {
+    if (busy || looking > 0 || pending.length > 0) return;
     setBusy(true);
-    const kept = only ? importing.filter((entry) => only.has(cardOf.get(entry.file)?.key ?? "")) : importing;
-    const selection = kept.flatMap((entry) => {
+    const selection = importing.flatMap((entry) => {
       const card = cardOf.get(entry.file);
       return card ? [{ file: entry.file, ...named(entry, card) }] : [];
     });
-    const lyricsKept = only ? lyrics.choices(new Set(kept.map((entry) => entry.file))) : keptLyrics;
     const asIs = selection.filter((item) => item.unidentified).length;
     const framed = Object.values(covers).filter((choice) => choice.crop).length;
     console.info(
       `[import-review] confirm: ${selection.length} of ${scan.entries.length} song(s) on ${cards.length} album(s), ${asIs} to identify later, ${Object.keys(typed).length + Object.keys(albumTyped).length} edited, ${framed} cover(s) framed`,
     );
-    console.info(`[import-review] confirm: ${lyricsKept.length} of ${scan.lyrics.length} lyrics file(s) go on a song`);
-    await window.parrot.confirmImport(selection, lyricsKept);
+    console.info(`[import-review] confirm: ${keptLyrics.length} of ${scan.lyrics.length} lyrics file(s) go on a song`);
+    await window.parrot.confirmImport(selection, keptLyrics);
     onDone();
-  };
-  /**
-   * PAR-QUOTA-01: before anything is uploaded, the import is checked against the account's space, read fresh at this
-   * click together with what this computer still has to upload from earlier imports. It goes ahead only when it fits;
-   * otherwise the quota window asks; storage that cannot be read blocks it, and the button stays there for a retry.
-   */
-  const confirm = async () => {
-    if (busy || looking > 0 || pending.length > 0) return;
-    // Lyrics only: nothing new takes space worth checking.
-    if (importing.length === 0) return submit();
-    setBusy(true);
-    setQuotaCheckFailed(false);
-    console.info(`[import-quota] check-started: ${importing.length} song(s)`);
-    const figures = await window.parrot.importQuotaFigures().catch((error: unknown) => {
-      console.info(`[import-quota] check-failed: ${error instanceof Error ? error.message : String(error)}`);
-      return null;
-    });
-    if (!figures?.ok) {
-      if (figures) console.info(`[import-quota] check-failed: ${figures.code}`);
-      setQuotaCheckFailed(true);
-      setBusy(false);
-      return;
-    }
-    const { storage, pendingLocalBytes } = figures.value;
-    // Each song adds its file and its light copy (PAR-FMT-02: every song gets one), counted per album.
-    const bytesOf = new Map<string, number>();
-    for (const entry of importing) {
-      const key = cardOf.get(entry.file)?.key;
-      if (key) bytesOf.set(key, (bytesOf.get(key) ?? 0) + entry.size + parrotLightCopyBytes(entry.durationMs));
-    }
-    const items = cards.flatMap((card) => {
-      const bytes = bytesOf.get(card.key);
-      return bytes === undefined ? [] : [{ id: card.key, label: `${cardTitle(card)} – ${cardArtist(card)}`, bytes }];
-    });
-    const billingPeriod = loadBillingPeriod();
-    const verdict = evaluateImportQuota({ items, storage, pendingLocalBytes, billingPeriod });
-    console.info(
-      `[import-quota] checked: verdict=${verdict.verdict} neededBytes=${verdict.neededBytes} spaceLeftBytes=${verdict.spaceLeftBytes} pendingLocalBytes=${pendingLocalBytes} plan=${storage.plan} limitBytes=${storage.limitBytes ?? "unlimited"}`,
-    );
-    if (verdict.verdict === "fits") return submit();
-    setQuotaAsk({ items, storage, pendingLocalBytes, billingPeriod });
-    setBusy(false);
   };
 
   const cardTitle = (card: Card) => albumTyped[card.key]?.album ?? (card.kind === "file" ? card.source.title : card.found.album.title);
@@ -1600,12 +1542,6 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
             </div>
           ) : null}
         </ImportReviewSummary>
-        {quotaCheckFailed ? (
-          <p className="flex items-center gap-2 text-xs text-destructive" role="alert" data-testid="import-quota-check-failed">
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
-            {t("import.quota.checkFailed")}
-          </p>
-        ) : null}
         <ImportReviewActions>
           <Button variant="ghost" disabled={busy} onClick={() => void cancel()} data-testid="import-review-cancel">
             {t("import.review.cancel")}
@@ -1637,21 +1573,6 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
             setCovers((previous) => ({ ...previous, [framingCard.key]: { picture: previous[framingCard.key]?.picture ?? null, crop } }));
             setFraming(null);
           }}
-        />
-      ) : null}
-      {quotaAsk ? (
-        <ImportQuotaWindow
-          t={t}
-          language={language}
-          items={quotaAsk.items}
-          storage={quotaAsk.storage}
-          pendingLocalBytes={quotaAsk.pendingLocalBytes}
-          billingPeriod={quotaAsk.billingPeriod}
-          onContinue={(ids, choice) => {
-            setQuotaAsk(null);
-            void submit(choice === "selection" ? new Set(ids) : undefined);
-          }}
-          onCancel={() => setQuotaAsk(null)}
         />
       ) : null}
     </ImportReviewDialog>

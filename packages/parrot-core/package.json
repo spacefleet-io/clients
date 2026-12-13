@@ -13,7 +13,6 @@
     "./networkReturn": "./src/networkReturn.ts",
     "./limiter": "./src/limiter.ts",
     "./shell-strings": "./src/shellStrings.ts",
-    "./wording-rules": "./src/wordingRules.ts",
     "./mascot.webp": "./assets/mascot.webp",
     "./importMatch": "./src/importMatch.ts"
   },

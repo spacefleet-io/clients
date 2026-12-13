@@ -18,7 +18,6 @@ import { withSignInErrorTexts } from "@space/shared/signInError";
 const h = vi.hoisted(() => ({ i18n: null as I18n | null, login: vi.fn() }));
 
 vi.mock("react-native", () => ({
-  Platform: { OS: "android", isTV: false },
   Pressable: "Pressable",
   Text: "Text",
   View: "View",

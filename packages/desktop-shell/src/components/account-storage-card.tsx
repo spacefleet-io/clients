@@ -139,7 +139,7 @@ export const AccountStorageCard = ({ data, locale, onUpgrade, upgradeLabel, unli
                 {text.used(size(data.usedBytes))}
               </div>
               <div className="text-xs text-muted-foreground" data-testid="account-storage-unlimited">
-                {unlimitedLabel ?? text.unlimited}
+                {unlimitedLabel ?? "Admin: unlimited storage"}
               </div>
             </>
           ) : (
@@ -173,7 +173,7 @@ export const AccountStorageCard = ({ data, locale, onUpgrade, upgradeLabel, unli
               onClick={onUpgrade}
               className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90"
             >
-              {upgradeLabel ?? text.upgrade}
+              {upgradeLabel ?? "Upgrade Plan"}
             </button>
           )}
         </div>

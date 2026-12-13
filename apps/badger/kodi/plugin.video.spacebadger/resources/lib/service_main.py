@@ -149,8 +149,8 @@ class Service(object):
                 self.server.reset()
                 if get_setting("auto_export") == "true":
                     self.pool.submit(self.push_watch_state)
-            elif ctx.signed_in and ctx.key and not profiles.paused(core.load_state()):
-                notify("Badger", localized(30236, "Sync problem: %s") % message)  # a paused profile was announced once by follow_profile
+            elif message not in ("not signed in", "no library key") and not profiles.paused(core.load_state()):
+                notify("Badger", "Sync problem: %s" % message)  # a paused profile was announced once by follow_profile
 
         self.sync_thread = threading.Thread(target=work, name="sb-sync", daemon=True)
         self.sync_thread.start()

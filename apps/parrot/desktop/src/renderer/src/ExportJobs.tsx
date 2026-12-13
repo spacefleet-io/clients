@@ -151,7 +151,7 @@ export function ExportJobList({ t, language, jobs }: { t: Translate; language: P
 function ExportJobItem({ t, language, job, removing, onDismiss }: { t: Translate; language: ParrotLanguage; job: ParrotExportJob; removing: boolean; onDismiss: () => void }) {
   const pill = exportPill(job);
   const title = t("export.job.title", { name: t("export.job.all") });
-  const meta = `${new Date(job.startedAt).toLocaleString(language)} · ${folderName(job.dest)}`;
+  const meta = `${new Date(job.startedAt).toLocaleString()} · ${folderName(job.dest)}`;
   const badge = (
     <DesktopJobStatusPill tone={pill.tone} testId="export-job-status">
       {t(pill.key)}

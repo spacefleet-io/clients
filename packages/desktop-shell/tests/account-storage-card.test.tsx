@@ -515,25 +515,3 @@ describe("AccountStorageCard for an unlimited (admin) account (ACCT-PLAN-14)", (
     }
   });
 });
-
-// @req UX-I18N-02[badger-desktop] @regression-proof
-describe("AccountStorageCard fallback labels follow the card's language (UX-I18N-02)", () => {
-  it("[ACCOUNT-STORAGE-CARD-I18N-01] shows the French unlimited and upgrade labels when the caller passes none", () => {
-    const unlimited = render(
-      <AccountStorageCard locale="fr" data={makeData({ limitBytes: null, usageRatio: 0 })} />,
-    );
-    const limited = render(
-      <AccountStorageCard
-        locale="fr"
-        data={makeData({ usageRatio: 0.97, warningLevel: "blocked" })}
-        onUpgrade={() => undefined}
-      />,
-    );
-    const seen = {
-      unlimited: unlimited.queryByTestId("account-storage-unlimited")?.textContent,
-      upgrade: limited.container.querySelector("button")?.textContent,
-    };
-    console.info("[ACCOUNT-STORAGE-CARD-I18N-01] fr fallbacks", JSON.stringify(seen));
-    expect(seen).toEqual({ unlimited: "Admin\u202f: stockage illimité", upgrade: "Changer de forfait" });
-  });
-});

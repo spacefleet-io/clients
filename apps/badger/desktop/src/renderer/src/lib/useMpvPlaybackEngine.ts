@@ -14,7 +14,6 @@ import {
   isUserPause,
   markSentPauseSeen,
   shouldForceResumeExternalPlayback,
-  startPlayAfterStreamSlot,
   type SentPause,
 } from "@/lib/mpvPlaybackResilience";
 import { usePlaybackSaturation } from "@/lib/usePlaybackSaturation";
@@ -76,7 +75,6 @@ import {
   shouldPersistPlaybackProgress,
   shouldTeardownExternalPlayback,
   shouldTreatRecoveredExternalStateAsReady,
-  createLatestMetadataPayload,
   fillLateSidecars,
   resolveSubtitlePick,
   splitLaunchSidecars,
@@ -156,13 +154,10 @@ import {
   decideIntentConsume,
   PendingFormatSwitch,
   type FormatSwitchSettleReason,
-  reloadPlayerClosed,
   shouldRetryDeferredSwitch,
 } from "@/lib/formatSwitchReload";
 import {
-  PLAYBACK_LOAD_PLAYER_CLOSED,
   PLAYBACK_LOAD_STOPPED,
-  isPlaybackLoadPlayerClosed,
   isPlaybackLoadStopped,
   playbackLoadFailureKey,
   runReportingLoadFailure,
@@ -393,9 +388,6 @@ export const useMpvPlaybackEngine = ({
   );
   // MPV-PAUSE-01: mpv's pause reports, per mpv process (forgotten when the lifecycle goes idle below).
   const [mpvPauseReports] = useState(createMpvPauseReports);
-  // PLAY-ABR-06: how many mpv processes went away (lifecycle back to idle). A reload reads it when it starts; a
-  // different count later means the player it was reloading closed, even if a newer mpv is alive by then.
-  const mpvPlayersGoneRef = useRef(0);
 
   // Synchronous lifecycle mirror — subscribe directly to the shared mpv
   // client so `lifecycleRef.current` reflects the latest cached state
@@ -420,7 +412,6 @@ export const useMpvPlaybackEngine = ({
         // `phase.lastLaunchedKey` in addition to resetting kind→idle.
         if (state.kind === "idle") {
           dispatchPhase({ type: "process_gone" });
-          mpvPlayersGoneRef.current += 1;
           // MPV-PAUSE-01: the next mpv starts with no pause report; its paused launch is not a user pause.
           mpvPauseReports.processGone();
         }
@@ -817,9 +808,6 @@ export const useMpvPlaybackEngine = ({
   // pending list, and a later launch send would overwrite a list the fill already re-sent.
   const lateSidecarsRef = useRef<LateSubtitleSidecars | null>(null);
   const launchMetadataSentRef = useRef<{ payload: ExternalPlaybackMetadataPayload; resolve: () => void } | null>(null);
-  // The newest payload built: a send of an older one carries it instead, so a payload built before a newer one never
-  // lands last and wipes its subtitles (the launch's pre-spawn payload after the skip-marker re-send's; desktop-e2e 0.1.182).
-  const latestMetadataPayloadRef = useRef(createLatestMetadataPayload<ExternalPlaybackMetadataPayload>());
   // The sidecar paths of the latest list handed to sf.lua: it adds them in this order, so the subtitle apply waits
   // for them instead of `sub-add`ing the pick ahead of them (PLAY-SUBORDER-01).
   const luaSubtitleUrlsRef = useRef<ReadonlySet<string>>(new Set());
@@ -1137,7 +1125,6 @@ export const useMpvPlaybackEngine = ({
         autoSkipCredits,
       });
     }
-    const payloadTicket = latestMetadataPayloadRef.current.begin();
     // OCR twins (PLAY-TRACK-05) only stand in for picture tracks on the Android TV's direct rendering; mpv here
     // draws the pictures, so twins never reach its track list.
     const subtitleTracks = media.subtitleTracks.filter((track) =>
@@ -1279,7 +1266,6 @@ export const useMpvPlaybackEngine = ({
         log: subPipelineLog,
       });
     }
-    latestMetadataPayloadRef.current.built(payloadTicket, payload);
     return payload;
   }, [
     audioOptions,
@@ -1308,32 +1294,18 @@ export const useMpvPlaybackEngine = ({
     pending.resolve();
   }, []);
 
-  // The payload a send carries: the one it was handed, unless a newer one was built since (see latestMetadataPayloadRef).
-  const newestMetadataPayload = useCallback((payload: ExternalPlaybackMetadataPayload) => {
-    const newest = latestMetadataPayloadRef.current.resolve(payload);
-    if (newest !== payload) {
-      subPipelineLog.info({
-        staleSubtitleCount: payload.subtitles.length,
-        newestSubtitleCount: newest.subtitles.length,
-        staleChapters: payload.chapters.length,
-        newestChapters: newest.chapters.length,
-      }, "sendMetadata: a newer payload was built since, sending it instead of the stale one");
-    }
-    return newest;
-  }, []);
-
   const sendExternalMetadata = useCallback(
     async (payload?: ExternalPlaybackMetadataPayload) => {
       if (!mpvFlagsRef.current.externalPlayer || !isExternalActive(lifecycleRef.current)) {
         return;
       }
-      const resolved = newestMetadataPayload(payload ?? (await buildExternalMetadataPayload()));
+      const resolved = payload ?? (await buildExternalMetadataPayload());
       for (const command of buildExternalMetadataCommands(resolved)) {
         await sendExternalCommand(command);
       }
       markLaunchMetadataSent(resolved);
     },
-    [buildExternalMetadataPayload, markLaunchMetadataSent, newestMetadataPayload, sendExternalCommand]
+    [buildExternalMetadataPayload, markLaunchMetadataSent, sendExternalCommand]
   );
 
   // PR 4.1b: sendExternalCommandUnchecked moved to useExternalMpvCommands.
@@ -1348,7 +1320,7 @@ export const useMpvPlaybackEngine = ({
         subPipelineLog.debug({}, "sendMetadata: skip (no active session)");
         return { sent: 0, failed: 0, socketMissing: true };
       }
-      const resolved = newestMetadataPayload(payload ?? (await buildExternalMetadataPayload()));
+      const resolved = payload ?? (await buildExternalMetadataPayload());
       // Not a script-message: the main process keeps the record, answers the OSC's hover requests and tells it
       // whether this video has pictures (MPV-PREV-01), or that they are being prepared (MPV-PREV-06).
       previewSheetsHandoff.send({ record: previewSheets, missing: missingPreviews });
@@ -1371,7 +1343,7 @@ export const useMpvPlaybackEngine = ({
       markLaunchMetadataSent(resolved);
       return outcome;
     },
-    [buildExternalMetadataPayload, markLaunchMetadataSent, missingPreviews, newestMetadataPayload, previewSheets, previewSheetsHandoff, sendExternalCommandUnchecked]
+    [buildExternalMetadataPayload, markLaunchMetadataSent, missingPreviews, previewSheets, previewSheetsHandoff, sendExternalCommandUnchecked]
   );
 
   // Skip markers can land post-launch via MediaPlaybackController's lazy fetch
@@ -1442,11 +1414,6 @@ export const useMpvPlaybackEngine = ({
   // the user sees why (playbackLoadFailure.ts). `surface=false` when the init
   // effect was cancelled by a re-render.
   const reportLoadFailure = useCallback((error: unknown, source: string, surface = true) => {
-    if (isPlaybackLoadPlayerClosed(error)) {
-      // PLAY-ABR-06: nothing to tell the user, and the phase and pending switch are a newer player's now.
-      mpvLog.info({ error: String(error), source }, "load ended: the player it was loading into has closed");
-      return;
-    }
     // A load ended by a stop is not a failure: log it quietly, no message.
     const stopped = isPlaybackLoadStopped(error);
     const log = stopped ? mpvLog.info.bind(mpvLog) : mpvLog.warn.bind(mpvLog);
@@ -1816,11 +1783,6 @@ export const useMpvPlaybackEngine = ({
       // PLAY-ABR-06: a reload of the playing player (a quality switch) may only replace the file in that mpv. Read
       // before any await: the phase leaves `reloading` once the load settles or fails.
       const reloadOfPlayingPlayer = phaseRef.current.kind === "reloading";
-      // PLAY-ABR-06 (desktop-e2e run 79737): that playing player is the mpv alive now. If it goes away while this
-      // reload loads, the reload ends (PLAYBACK_LOAD_PLAYER_CLOSED) instead of loading into a player opened since.
-      const playersGoneAtStart = mpvPlayersGoneRef.current;
-      const playerClosed = () =>
-        reloadPlayerClosed({ reloadOfPlayingPlayer, playersGoneAtStart, playersGoneNow: mpvPlayersGoneRef.current });
       mpvLog.info({
         phaseKind: phaseRef.current.kind,
         lifecycleKind: lifecycleRef.current.kind,
@@ -1881,12 +1843,6 @@ export const useMpvPlaybackEngine = ({
         noteHelloPlay();
       }
       let session: HlsSession;
-      if (playerClosed()) {
-        // Before this load swaps in its own session and releases the current one (a newer player's).
-        mpvLog.info({ isOfflineSource }, "loadStream: the player this reload was loading into has closed — not taking over the session");
-        if (offlineSource) await releaseOfflineSession(offlineSource.id);
-        throw new Error(PLAYBACK_LOAD_STOPPED);
-      }
       if (offlineSource) {
         session = offlineSource;
         // Release prior sessions of BOTH kinds so switching between a streamed
@@ -1900,11 +1856,6 @@ export const useMpvPlaybackEngine = ({
           throw new Error("playback_stream_format_missing");
         }
         session = await createHlsSession();
-        if (playerClosed()) {
-          mpvLog.info({ sessionId: session.id }, "loadStream: the player this reload was loading into closed while its session was created — releasing it");
-          await releaseHlsSession(session);
-          throw new Error(PLAYBACK_LOAD_STOPPED);
-        }
         if (debugTiming) {
           mpvLog.debug({ elapsedMs: Math.round(performance.now() - startMark) }, "load timing hls");
         }
@@ -1932,14 +1883,11 @@ export const useMpvPlaybackEngine = ({
             processActive = false;
           }
         }
-        const branch = decideLoadBranch({ reloadOfPlayingPlayer, mpvAlive: processActive, playerClosed: playerClosed() });
+        const branch = decideLoadBranch({ reloadOfPlayingPlayer, mpvAlive: processActive });
         mpvLog.info({
           lifecycleKindAtBranch,
           processActive,
           path: branch,
-          reloadOfPlayingPlayer,
-          playersGoneAtStart,
-          playersGoneNow: mpvPlayersGoneRef.current,
           aliveProbeMs: Date.now() - aliveProbeStartedAt,
         }, "loadStream: branch chosen");
         if (branch === "abandon") {
@@ -2725,7 +2673,7 @@ export const useMpvPlaybackEngine = ({
         if ("failed" in reloadPhase1) return await failOnHlsMasterFallback(reloadPhase1, "reload", session.url);
         const { ready } = reloadPhase1;
         const recoveredReady = await confirmExternalPlaybackReady();
-        if (!isExternalActive(lifecycleRef.current) || playerClosed()) {
+        if (!isExternalActive(lifecycleRef.current)) {
           // mpv was stopped (user stop, dialog close) while this reload was
           // in flight: the readiness gates below would all bail on the dead
           // player and warn as if the stream were broken.
@@ -2866,34 +2814,19 @@ export const useMpvPlaybackEngine = ({
         noteSwitchSettled(abrCtrl, Date.now());
         return;
       }
-      } catch (error) {
-        if (playerClosed()) {
-          mpvLog.info({
-            error: String(error),
-            playersGoneAtStart,
-            playersGoneNow: mpvPlayersGoneRef.current,
-          }, "loadStream: the player this reload was loading into has closed — ending it");
-          throw new Error(PLAYBACK_LOAD_PLAYER_CLOSED);
-        }
-        throw error;
       } finally {
         fallbackWatch?.stop();
         stopWatchingReloadFileLoaded?.();
-        if (playerClosed()) {
-          // The pending start and the phase now belong to the player opened since (or to none): leave them.
-          mpvLog.info({ lifecycleKind: lifecycleRef.current.kind }, "loadStream: closed player's reload — newer load state left alone");
-        } else {
-          // Backstop: a failed or abandoned load must not leave the poll
-          // ignoring every sample.
-          pendingStart.loadLanded();
-          pendingStart.reloadSettled();
-          // PR 3.2c-3: launchInProgressRef cleanup is gone — load_settled
-          // advances the phase out of `launching` / `reloading{streamLoaded:true}`
-          // → `playing`, which `isLoadInFlight(phase)` reads as not-in-flight.
-          // Direct/backdrop paths: this is a no-op (already playing).
-          // Reload path: slight-early release per plan W3.
-          dispatchPhase({ type: "load_settled" });
-        }
+        // Backstop: a failed or abandoned load must not leave the poll
+        // ignoring every sample.
+        pendingStart.loadLanded();
+        pendingStart.reloadSettled();
+        // PR 3.2c-3: launchInProgressRef cleanup is gone — load_settled
+        // advances the phase out of `launching` / `reloading{streamLoaded:true}`
+        // → `playing`, which `isLoadInFlight(phase)` reads as not-in-flight.
+        // Direct/backdrop paths: this is a no-op (already playing).
+        // Reload path: slight-early release per plan W3.
+        dispatchPhase({ type: "load_settled" });
         mpvLog.info({
           lifecycleKind: lifecycleRef.current.kind,
         }, "loadStream: exit (latch released)");
@@ -3361,13 +3294,7 @@ export const useMpvPlaybackEngine = ({
         startTime,
         shouldAutoPlay,
       }, "init: about to call loadStream");
-      try {
-        await loadStreamRef.current({ startTime, paused: !shouldAutoPlay });
-      } catch (error) {
-        // PLAY-ABR-06: the closed player's reload settles only its own switch; a newer one belongs to the new player.
-        if (pendingSwitch && isPlaybackLoadPlayerClosed(error)) formatSwitch.settle(pendingSwitch.id);
-        throw error;
-      }
+      await loadStreamRef.current({ startTime, paused: !shouldAutoPlay });
       if (pendingSwitch) {
         const settled = formatSwitch.settle(pendingSwitch.id);
         mpvLog.info({
@@ -4647,17 +4574,6 @@ export const useMpvPlaybackEngine = ({
     }, (error) => reportLoadFailure(error, "start-relaunch"));
   }, [dispatchPhase, ensureExternalSeek, loadStream, reportLoadFailure]);
 
-  // MPV-PAUSE-01 + ACCT-STREAM-08: a start on the live mpv asks for the stream place a user pause gave back before it
-  // plays, as the play button does (otherwise the poll takes the app's play for play pressed in mpv and pauses to ask).
-  const playStartOnAliveMpv = useCallback(async (autoplay: boolean) => {
-    const outcome = await startPlayAfterStreamSlot({
-      autoplay,
-      resumeStreamSlot: resumeDesktopStreamSlot,
-      sendPause: sendPauseCommand,
-    });
-    mpvLog.info({ autoplay, outcome }, "startFrom: play on the live mpv after the stream place");
-  }, [sendPauseCommand]);
-
   const startFrom = useCallback((time: number, autoplay: boolean) => {
     mpvLog.info({
       time,
@@ -4674,7 +4590,7 @@ export const useMpvPlaybackEngine = ({
     if (time <= ZERO_SEEK_EPS && isExternalActive(lifecycleRef.current)) {
       mpvLog.info({ time }, "startFrom: zero-seek on alive mpv → seek to 0 (relaunch if mpv is gone) + unpause");
       void seekStartOrRelaunch(0, autoplay);
-      void playStartOnAliveMpv(autoplay);
+      void sendPauseCommand(!autoplay);
       setCurrentTime(0);
       return;
     }
@@ -4735,9 +4651,8 @@ export const useMpvPlaybackEngine = ({
       lifecycleKind: lifecycleRef.current.kind,
     }, "startFrom: non-zero path on alive mpv → seek (relaunch if mpv is gone) + sendPauseCommand");
     void seekStartOrRelaunch(time, autoplay);
-    void playStartOnAliveMpv(autoplay);
+    void sendPauseCommand(!autoplay);
   }, [
-    playStartOnAliveMpv,
     seekStartOrRelaunch,
     holdManualState,
     isExternalZeroSeek,

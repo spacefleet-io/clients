@@ -9,126 +9,129 @@
     <div data-role="content">
         <div class="content-primary">
             <h1>Badger</h1>
-            <!-- UX-I18N-02: every text below is filled from TEXT in the script, in the language jellyfin-web set on <html lang>. -->
 
             <div class="infoBanner" style="margin-bottom:1.5em;">
-                <strong data-sb-t="keyStoredTitle"></strong>
-                <span id="sbKeyStoredBody"><code id="sbKeyPath"></code></span>
-                <a is="emby-linkbutton" class="button-link" href="https://spacebadger.io/docs/privacy/key-storage" target="_blank" rel="noopener" data-sb-t="keyStoredLink"></a>
+                <strong>Your media library key is stored on this server.</strong>
+                It is kept in a private file (<code id="sbKeyPath">…/spacebadger/library.key</code>, owner-read only where the operating system supports it).
+                Anyone with access to this server can read it. Only install this plugin on a server you trust.
+                <a is="emby-linkbutton" class="button-link" href="https://spacebadger.io/docs/privacy/key-storage" target="_blank" rel="noopener">How key storage works</a>
             </div>
 
             <div id="sbSignedOut" class="infoBanner" style="display:none;margin-bottom:1.5em;border-left:4px solid #cc3333;">
-                <strong data-sb-t="signedOutTitle"></strong>
+                <strong>Signed out of Badger.</strong>
                 <span id="sbSignedOutWhy"></span>
-                <span data-sb-t="signedOutBody"></span>
+                The Badger libraries were removed from this server. Pair again below to bring them back.
             </div>
             <div id="sbUnpaid" class="infoBanner" style="display:none;margin-bottom:1.5em;border-left:4px solid #e0a000;">
-                <strong data-sb-t="unpaidTitle"></strong>
-                <span id="sbUnpaidText"></span>
+                <strong>Your Badger subscription is not paid.</strong>
+                Playback is paused for everyone on this server<span id="sbUnpaidWipe"></span>. Renew in the Badger app and playback resumes by itself.
             </div>
             <div id="sbUpdateRequired" class="infoBanner" style="display:none;margin-bottom:1.5em;border-left:4px solid #cc3333;">
-                <strong data-sb-t="updateTitle"></strong>
-                <span data-sb-t="updateBody"></span>
+                <strong>Badger plugin update required.</strong>
+                <span id="sbUpdateRequiredText"></span>
+                Nothing syncs until then.
             </div>
 
-            <h2 data-sb-t="statusTitle"></h2>
-            <div id="sbStatus" class="fieldDescription" data-sb-t="statusLoading"></div>
+            <h2>Status</h2>
+            <div id="sbStatus" class="fieldDescription">Loading…</div>
             <div style="margin:1em 0;">
-                <button is="emby-button" type="button" class="raised" id="sbSyncNow"><span data-sb-t="syncNow"></span></button>
-                <button is="emby-button" type="button" class="raised" id="sbSignOut"><span data-sb-t="signOut"></span></button>
+                <button is="emby-button" type="button" class="raised" id="sbSyncNow"><span>Sync now</span></button>
+                <button is="emby-button" type="button" class="raised" id="sbSignOut"><span>Sign out and remove key</span></button>
             </div>
-            <!-- ACCT-DEV-03: asked before Sign out while this server holds the library key; text from TEXT (signOutKey*) below. -->
+            <!-- ACCT-DEV-03: asked before Sign out while this server holds the library key; text from SIGN_OUT_KEY_TEXT below. -->
             <div id="sbSignOutConfirm" role="alertdialog" aria-modal="true" aria-labelledby="sbSignOutConfirmTitle" aria-describedby="sbSignOutConfirmBody" style="display:none;margin:1em 0;padding:1em;border-left:4px solid #cc3333;" class="infoBanner">
-                <strong id="sbSignOutConfirmTitle" data-sb-t="signOutKeyTitle"></strong>
-                <p id="sbSignOutConfirmBody" data-sb-t="signOutKeyBody"></p>
-                <button is="emby-button" type="button" class="raised" id="sbSignOutCancel"><span data-sb-t="signOutKeyCancel"></span></button>
-                <button is="emby-button" type="button" class="raised" id="sbSignOutConfirmYes"><span data-sb-t="signOutKeyConfirm"></span></button>
+                <strong id="sbSignOutConfirmTitle"></strong>
+                <p id="sbSignOutConfirmBody"></p>
+                <button is="emby-button" type="button" class="raised" id="sbSignOutCancel"><span></span></button>
+                <button is="emby-button" type="button" class="raised" id="sbSignOutConfirmYes"><span></span></button>
             </div>
 
-            <h2 data-sb-t="pairTitle"></h2>
+            <h2>1. Pair with your phone</h2>
             <div id="sbPaired" class="fieldDescription" style="display:none;"></div>
             <div id="sbPairIdle">
-                <div id="sbPairHelp" class="fieldDescription"></div>
-                <button is="emby-button" type="button" class="raised button-submit block" id="sbPairStart"><span data-sb-t="pairStart"></span></button>
+                <div class="fieldDescription">Open the Badger app on your phone, choose <em>Add a device</em>, then scan the code or type the short code. You approve on your phone; this server never asks for your email or password.</div>
+                <button is="emby-button" type="button" class="raised button-submit block" id="sbPairStart"><span>Pair with your phone</span></button>
             </div>
             <div id="sbPairActive" style="display:none;">
                 <div id="sbPairQr" style="width:240px;height:240px;background:#fff;padding:8px;border-radius:6px;margin:1em 0;"></div>
-                <div><span data-sb-t="shortCode"></span> <strong id="sbPairCode" style="font-size:2em;letter-spacing:0.1em;"><span id="sbPairCodeStart"></span><span id="sbPairCodeEnd" style="margin-left:0.6em;"></span></strong></div>
+                <div>Short code: <strong id="sbPairCode" style="font-size:2em;letter-spacing:0.1em;"><span id="sbPairCodeStart"></span><span id="sbPairCodeEnd" style="margin-left:0.6em;"></span></strong></div>
                 <!-- PRIV-PAIR-01: the six digits the approving app shows too, once it connected. -->
-                <div id="sbPairCheck" style="display:none;margin-top:0.6em;"><span data-sb-t="checkCode"></span> <strong id="sbPairCheckCode" style="font-size:2em;letter-spacing:0.1em;"></strong>
-                    <div class="fieldDescription" data-sb-t="checkHelp"></div>
+                <div id="sbPairCheck" style="display:none;margin-top:0.6em;">Code to check: <strong id="sbPairCheckCode" style="font-size:2em;letter-spacing:0.1em;"></strong>
+                    <div class="fieldDescription">Compare it with your other device. Approve only if both show the same six digits.</div>
                 </div>
                 <div id="sbPairCountdown" class="fieldDescription"></div>
                 <div id="sbPairMessage" class="fieldDescription"></div>
-                <button is="emby-button" type="button" class="raised" id="sbPairNew"><span data-sb-t="pairNew"></span></button>
-                <button is="emby-button" type="button" class="raised" id="sbPairCancel"><span data-sb-t="pairCancel"></span></button>
+                <button is="emby-button" type="button" class="raised" id="sbPairNew"><span>Get a new code</span></button>
+                <button is="emby-button" type="button" class="raised" id="sbPairCancel"><span>Cancel</span></button>
             </div>
             <div id="sbPairProfile" style="display:none;">
-                <div class="fieldDescription" data-sb-t="pairProfileHelp"></div>
+                <div class="fieldDescription">Your Badger account has several profiles. Pick the one this server follows: its resume positions, watched marks and audio/subtitle choices are the ones Jellyfin shows. Nothing syncs until you pick.</div>
                 <div class="selectContainer">
-                    <select is="emby-select" id="sbPairProfileSelect" data-sb-label="profileLabel"></select>
+                    <select is="emby-select" id="sbPairProfileSelect" label="Badger profile"></select>
                 </div>
-                <button is="emby-button" type="button" class="raised button-submit block" id="sbPairProfileUse"><span data-sb-t="profileUse"></span></button>
-                <button is="emby-button" type="button" class="raised" id="sbPairProfileCancel"><span data-sb-t="pairProfileCancel"></span></button>
+                <button is="emby-button" type="button" class="raised button-submit block" id="sbPairProfileUse"><span>Use this profile</span></button>
+                <button is="emby-button" type="button" class="raised" id="sbPairProfileCancel"><span>Cancel pairing</span></button>
             </div>
 
-            <h2 style="margin-top:2em;" data-sb-t="settingsTitle"></h2>
+            <h2 style="margin-top:2em;">2. Settings</h2>
             <form id="sbConfigForm">
                 <div class="selectContainer">
-                    <select is="emby-select" id="sbOwner" data-sb-label="ownerLabel"></select>
-                    <div class="fieldDescription" data-sb-t="ownerHelp"></div>
+                    <select is="emby-select" id="sbOwner" label="Jellyfin user whose watch progress syncs with Badger"></select>
+                    <div class="fieldDescription">Resume positions, watched flags and deletes made by this user are written back to Badger, to the profile below.</div>
                 </div>
                 <div id="sbProfileBox" style="display:none;">
                     <div id="sbProfileNeeded" class="fieldDescription" style="display:none;font-weight:bold;"></div>
                     <div class="selectContainer">
-                        <select is="emby-select" id="sbProfile" data-sb-label="followedProfileLabel"></select>
-                        <div class="fieldDescription" data-sb-t="profileChangeHelp"></div>
+                        <select is="emby-select" id="sbProfile" label="Badger profile this server follows"></select>
+                        <div class="fieldDescription">Changing it keeps the synced movies and shows; only resume positions, watched marks and audio/subtitle choices are synced again from the new profile.</div>
                     </div>
-                    <button is="emby-button" type="button" class="raised" id="sbProfileChange"><span data-sb-t="profileChange"></span></button>
+                    <button is="emby-button" type="button" class="raised" id="sbProfileChange"><span>Change profile</span></button>
                 </div>
                 <div class="inputContainer">
-                    <input is="emby-input" type="text" id="sbMoviesName" data-sb-label="moviesName" />
+                    <input is="emby-input" type="text" id="sbMoviesName" label="Movies library name" />
                 </div>
                 <div class="inputContainer">
-                    <input is="emby-input" type="text" id="sbShowsName" data-sb-label="showsName" />
+                    <input is="emby-input" type="text" id="sbShowsName" label="Shows library name" />
                 </div>
                 <label class="checkboxContainer">
                     <input is="emby-checkbox" type="checkbox" id="sbEnabled" />
-                    <span data-sb-t="enabled"></span>
+                    <span>Enable Badger sync</span>
                 </label>
-                <div class="fieldDescription" style="margin-top:1em;" data-sb-t="deleteWarning"></div>
-                <button is="emby-button" type="submit" class="raised button-submit block"><span data-sb-t="save"></span></button>
+                <div class="fieldDescription" style="margin-top:1em;">
+                    Deleting a Badger item in Jellyfin permanently removes it from Badger everywhere.
+                </div>
+                <button is="emby-button" type="submit" class="raised button-submit block"><span>Save settings</span></button>
             </form>
 
             <details id="sbAdvanced" style="margin-top:2em;">
-                <summary data-sb-t="advancedSummary"></summary>
-                <div class="fieldDescription" style="margin:1em 0;" data-sb-t="advancedHelp"></div>
-                <h3 data-sb-t="signIn"></h3>
+                <summary><strong>Advanced</strong>: sign in with email and type the key by hand</summary>
+                <div class="fieldDescription" style="margin:1em 0;">Use this only if you cannot pair with your phone.</div>
+                <h3>Sign in</h3>
                 <form id="sbLoginForm">
                     <div class="inputContainer">
-                        <input is="emby-input" type="email" id="sbEmail" data-sb-label="emailLabel" autocomplete="off" />
+                        <input is="emby-input" type="email" id="sbEmail" label="Badger email" autocomplete="off" />
                     </div>
                     <div class="inputContainer">
-                        <input is="emby-input" type="password" id="sbPassword" data-sb-label="passwordLabel" autocomplete="off" />
-                        <div class="fieldDescription" data-sb-t="passwordHelp"></div>
+                        <input is="emby-input" type="password" id="sbPassword" label="Password" autocomplete="off" />
+                        <div class="fieldDescription">Sent once to the local service on this server. The password is never stored; only a revocable device session is.</div>
                     </div>
                     <div class="inputContainer">
-                        <input is="emby-input" type="text" id="sbTwoFactor" data-sb-label="twoFactorLabel" autocomplete="off" />
+                        <input is="emby-input" type="text" id="sbTwoFactor" label="Two-factor code (if enabled)" autocomplete="off" />
                     </div>
                     <!-- Dev mode only (HEADLESS_DEV_TICKET_KEY=1, ACCT-AUTH-09): any other run talks to the production API. -->
                     <div class="inputContainer" id="sbApiUrlField" style="display:none">
-                        <input is="emby-input" type="text" id="sbApiUrl" data-sb-label="apiUrlLabel" />
+                        <input is="emby-input" type="text" id="sbApiUrl" label="Badger server URL (dev mode)" />
                     </div>
-                    <button is="emby-button" type="submit" class="raised button-submit block"><span data-sb-t="signIn"></span></button>
+                    <button is="emby-button" type="submit" class="raised button-submit block"><span>Sign in</span></button>
                 </form>
 
-                <h3 style="margin-top:2em;" data-sb-t="keyTitle"></h3>
+                <h3 style="margin-top:2em;">Media library key</h3>
                 <form id="sbKeyForm">
                     <div class="inputContainer">
-                        <input is="emby-input" type="password" id="sbKey" data-sb-label="keyLabel" autocomplete="off" />
-                        <div class="fieldDescription" data-sb-t="keyHelp"></div>
+                        <input is="emby-input" type="password" id="sbKey" label="Media library key (base64)" autocomplete="off" />
+                        <div class="fieldDescription">Paste your media library key. It is checked against your library before it is used.</div>
                     </div>
-                    <button is="emby-button" type="submit" class="raised button-submit block"><span data-sb-t="keySave"></span></button>
+                    <button is="emby-button" type="submit" class="raised button-submit block"><span>Save key</span></button>
                 </form>
             </details>
         </div>
@@ -136,614 +139,6 @@
 
     <script type="text/javascript">
         (function () {
-            // UX-I18N-02: every text on this page, in the five app languages. Placeholders are {name}; brands stay as they are.
-            var TEXT = {
-                en: {
-                    keyStoredTitle: 'Your media library key is stored on this server.',
-                    keyStoredBody: 'It is kept in a private file ({path}, owner-read only where the operating system supports it). Anyone with access to this server can read it. Only install this plugin on a server you trust.',
-                    keyStoredLink: 'How key storage works',
-                    signedOutTitle: 'Signed out of Badger.',
-                    signedOutBody: 'The Badger libraries were removed from this server. Pair again below to bring them back.',
-                    unpaidTitle: 'Your Badger subscription is not paid.',
-                    unpaidBody: 'Playback is paused for everyone on this server. Renew in the Badger app and playback resumes by itself.',
-                    unpaidBodyDate: 'Playback is paused for everyone on this server (your media on this server is removed on {date} if it stays unpaid). Renew in the Badger app and playback resumes by itself.',
-                    updateTitle: 'Badger plugin update required.',
-                    updateBody: 'SpaceFleet has been updated. Update the Badger plugin in Jellyfin (Dashboard > Plugins) to keep watching your library. Nothing syncs until then.',
-                    statusTitle: 'Status',
-                    statusLoading: 'Loading…',
-                    syncNow: 'Sync now',
-                    signOut: 'Sign out and remove key',
-                    pairTitle: '1. Pair with your phone',
-                    pairHelp: 'Open the Badger app on your phone, choose {menu}, then scan the code or type the short code. You approve on your phone; this server never asks for your email or password.',
-                    pairMenu: 'Pair a device',
-                    pairStart: 'Pair with your phone',
-                    shortCode: 'Short code:',
-                    checkCode: 'Code to check:',
-                    checkHelp: 'Compare it with your other device. Approve only if both show the same six digits.',
-                    pairNew: 'Get a new code',
-                    pairCancel: 'Cancel',
-                    pairProfileHelp: 'Your Badger account has several profiles. Pick the one this server follows: its resume positions, watched marks and audio/subtitle choices are the ones Jellyfin shows. Nothing syncs until you pick.',
-                    profileLabel: 'Badger profile',
-                    profileUse: 'Use this profile',
-                    pairProfileCancel: 'Cancel pairing',
-                    settingsTitle: '2. Settings',
-                    ownerLabel: 'Jellyfin user whose watch progress syncs with Badger',
-                    ownerHelp: 'Resume positions, watched flags and deletes made by this user are written back to Badger, to the profile below.',
-                    followedProfileLabel: 'Badger profile this server follows',
-                    profileChangeHelp: 'Changing it keeps the synced movies and shows; only resume positions, watched marks and audio/subtitle choices are synced again from the new profile.',
-                    profileChange: 'Change profile',
-                    moviesName: 'Movies library name',
-                    showsName: 'Shows library name',
-                    enabled: 'Enable Badger sync',
-                    deleteWarning: 'Deleting a Badger item in Jellyfin permanently removes it from Badger everywhere.',
-                    save: 'Save settings',
-                    advancedSummary: 'Advanced: sign in with email and type the key by hand',
-                    advancedHelp: 'Use this only if you cannot pair with your phone.',
-                    signIn: 'Sign in',
-                    emailLabel: 'Badger email',
-                    passwordLabel: 'Password',
-                    passwordHelp: 'Sent once to the local service on this server. The password is never stored; only a revocable device session is.',
-                    twoFactorLabel: 'Two-factor code (if enabled)',
-                    apiUrlLabel: 'Badger server URL (dev mode)',
-                    keyTitle: 'Media library key',
-                    keyLabel: 'Media library key (base64)',
-                    keyHelp: 'Paste your media library key. It is checked against your library before it is used.',
-                    keySave: 'Save key',
-                    serviceRunning: 'Service: running',
-                    serviceStopped: 'Service: not running',
-                    serviceError: 'Service error: {error}',
-                    download: 'Download: {status}',
-                    stateSignedIn: 'State: {state}, signed in as {email}',
-                    stateSignedOut: 'State: {state}, not signed in',
-                    state_ok: 'ready',
-                    state_starting: 'starting',
-                    state_needs_login: 'waiting for sign-in',
-                    state_needs_key: 'waiting for the media library key',
-                    state_needs_profile: 'waiting for a profile',
-                    state_signed_out: 'signed out',
-                    state_update_required: 'update required, sync stopped',
-                    state_error: 'error',
-                    subscription: 'Subscription: {state}',
-                    subscriptionDate: 'Subscription: {state} (media removed on {date})',
-                    access_free: 'free',
-                    access_paid: 'paid',
-                    access_unpaid: 'unpaid',
-                    access_unknown: 'unknown',
-                    library: 'Library: version {version}, {count} titles',
-                    profileDeletedNamed: 'Profile: {name} was deleted in Badger. Nothing syncs until you pick a profile below.',
-                    profileDeleted: 'Profile: the followed profile was deleted in Badger. Nothing syncs until you pick a profile below.',
-                    profileChooseBelow: 'Profile: not picked yet, nothing syncs until you pick one below',
-                    profileChoose: 'Profile: not picked yet, nothing syncs until you pick one',
-                    profileName: 'Profile: {name}',
-                    keyRejected: 'The stored media library key does not match your library. Pair again.',
-                    keyFilePresent: 'Key file: present',
-                    keyFileMissing: 'Key file: missing',
-                    owner: 'Owner: {name}',
-                    ownerNone: 'Owner: none',
-                    lastSync: 'Last sync: {date}, {count} files changed',
-                    lastSyncNever: 'Last sync: never',
-                    lastSyncError: 'Last sync error: {error}',
-                    qrFailed: 'The QR code could not be drawn. Type the short code instead.',
-                    countdown: 'This code works for {time} more.',
-                    codeExpired: 'This code has expired.',
-                    profileListFailed: '(The profile list could not be loaded; reopen this page to try again.)',
-                    profileNeededDeleted: 'The Badger profile this server followed was deleted. Pick the profile it follows now: resume positions, watched marks and audio/subtitle choices stay paused until you do. The synced movies and shows stay.',
-                    profileNeededChoose: 'Your Badger account has several profiles. Pick the one this server follows: nothing syncs until you do.',
-                    pairedWith: 'This server is paired with {email}. To pair it with another account, use “{signOut}” first.',
-                    pairPending: 'Waiting for you to approve on your phone.',
-                    pairExpired: 'The code expired. Get a new one.',
-                    pairDenied: 'The pairing was declined on the phone. Get a new code to try again.',
-                    pairFailed: 'Pairing failed. Get a new code to try again.',
-                    pairFailedError: 'Pairing failed ({error}). Get a new code to try again.',
-                    reasonApi401: 'Badger no longer accepts this server (the device was removed from your account).',
-                    reasonUserSignout: 'You signed out.',
-                    reasonOther: 'Reason: {reason}.',
-                    statusUnavailable: 'Status unavailable.',
-                    pairStartFailed: 'Pairing could not start. Check the Jellyfin log for the Badger service.',
-                    profilePickFailed: 'The profile could not be picked. Check the Jellyfin log for the Badger service.',
-                    profilePicked: 'Profile picked. Badger starts syncing.',
-                    profileChanged: 'Profile changed. Resume positions, watched marks and track choices sync again from it.',
-                    firstAdmin: 'First administrator',
-                    signedIn: 'Signed in to Badger.',
-                    signInFailed: 'Badger sign-in failed. Check the email, password, two-factor code and server URL.',
-                    keySaved: 'Media library key saved.',
-                    keyInvalid: 'That is not a valid media library key (32 bytes, base64).',
-                    syncFailed: 'Sync failed. See the Jellyfin log.',
-                    signOutKeyTitle: 'Have you saved your media library key?',
-                    signOutKeyBody: 'Signing out removes your media library key and the Badger libraries from this server. To sign back in you will have to type the key, because pairing with a QR code only works while another of your devices still has it. Without the key, your media library can’t be opened.',
-                    signOutKeyCancel: 'Cancel',
-                    signOutKeyConfirm: 'I saved it, sign out'
-                },
-                fr: {
-                    keyStoredTitle: 'Votre clé de médiathèque est enregistrée sur ce serveur.',
-                    keyStoredBody: 'Elle est conservée dans un fichier privé ({path}, lisible seulement par son propriétaire quand le système le permet). Toute personne qui a accès à ce serveur peut la lire. N’installez cette extension que sur un serveur de confiance.',
-                    keyStoredLink: 'Comment la clé est conservée',
-                    signedOutTitle: 'Déconnecté de Badger.',
-                    signedOutBody: 'Les bibliothèques Badger ont été retirées de ce serveur. Associez-le de nouveau ci-dessous pour les retrouver.',
-                    unpaidTitle: 'Votre abonnement Badger n’est pas payé.',
-                    unpaidBody: 'La lecture est suspendue pour tout le monde sur ce serveur. Renouvelez votre abonnement dans l’app Badger et la lecture reprendra d’elle-même.',
-                    unpaidBodyDate: 'La lecture est suspendue pour tout le monde sur ce serveur (vos médias sur ce serveur seront supprimés le {date} si l’abonnement reste impayé). Renouvelez votre abonnement dans l’app Badger et la lecture reprendra d’elle-même.',
-                    updateTitle: 'Mise à jour de l’extension Badger nécessaire.',
-                    updateBody: 'SpaceFleet a été mis à jour. Mettez à jour l’extension Badger dans Jellyfin (Tableau de bord > Extensions) pour continuer à regarder votre médiathèque. Rien ne se synchronise d’ici là.',
-                    statusTitle: 'État',
-                    statusLoading: 'Chargement…',
-                    syncNow: 'Synchroniser maintenant',
-                    signOut: 'Se déconnecter et retirer la clé',
-                    pairTitle: '1. Associer à votre téléphone',
-                    pairHelp: 'Ouvrez l’app Badger sur votre téléphone, choisissez {menu}, puis scannez le code ou tapez le code court. Vous validez sur votre téléphone\u202f; ce serveur ne vous demande jamais votre e-mail ni votre mot de passe.',
-                    pairMenu: 'Associer un appareil',
-                    pairStart: 'Associer à votre téléphone',
-                    shortCode: 'Code court\u202f:',
-                    checkCode: 'Code à vérifier\u202f:',
-                    checkHelp: 'Comparez-le avec votre autre appareil. Validez seulement si les deux affichent les mêmes six chiffres.',
-                    pairNew: 'Obtenir un nouveau code',
-                    pairCancel: 'Annuler',
-                    pairProfileHelp: 'Votre compte Badger a plusieurs profils. Choisissez celui que ce serveur suit\u202f: ses reprises de lecture, ses marques «\u202fvu\u202f» et ses choix audio et sous-titres sont ceux que Jellyfin affiche. Rien ne se synchronise tant que vous n’avez pas choisi.',
-                    profileLabel: 'Profil Badger',
-                    profileUse: 'Utiliser ce profil',
-                    pairProfileCancel: 'Annuler l’association',
-                    settingsTitle: '2. Réglages',
-                    ownerLabel: 'Utilisateur Jellyfin dont la progression de visionnage se synchronise avec Badger',
-                    ownerHelp: 'Les reprises de lecture, les marques «\u202fvu\u202f» et les suppressions faites par cet utilisateur sont renvoyées à Badger, dans le profil ci-dessous.',
-                    followedProfileLabel: 'Profil Badger suivi par ce serveur',
-                    profileChangeHelp: 'Le changer garde les films et séries synchronisés\u202f; seuls les reprises de lecture, les marques «\u202fvu\u202f» et les choix audio et sous-titres sont repris depuis le nouveau profil.',
-                    profileChange: 'Changer de profil',
-                    moviesName: 'Nom de la bibliothèque de films',
-                    showsName: 'Nom de la bibliothèque de séries',
-                    enabled: 'Activer la synchronisation Badger',
-                    deleteWarning: 'Supprimer un élément Badger dans Jellyfin le supprime définitivement de Badger, partout.',
-                    save: 'Enregistrer les réglages',
-                    advancedSummary: 'Avancé\u202f: se connecter avec l’e-mail et saisir la clé à la main',
-                    advancedHelp: 'N’utilisez ceci que si vous ne pouvez pas associer votre téléphone.',
-                    signIn: 'Se connecter',
-                    emailLabel: 'E-mail Badger',
-                    passwordLabel: 'Mot de passe',
-                    passwordHelp: 'Envoyé une seule fois au service local de ce serveur. Le mot de passe n’est jamais enregistré\u202f; seule une session d’appareil révocable l’est.',
-                    twoFactorLabel: 'Code de double authentification (si activée)',
-                    apiUrlLabel: 'Adresse du serveur Badger (mode développeur)',
-                    keyTitle: 'Clé de médiathèque',
-                    keyLabel: 'Clé de médiathèque (base64)',
-                    keyHelp: 'Collez votre clé de médiathèque. Elle est vérifiée avec votre médiathèque avant d’être utilisée.',
-                    keySave: 'Enregistrer la clé',
-                    serviceRunning: 'Service\u202f: en marche',
-                    serviceStopped: 'Service\u202f: arrêté',
-                    serviceError: 'Erreur du service\u202f: {error}',
-                    download: 'Téléchargement\u202f: {status}',
-                    stateSignedIn: 'État\u202f: {state}, connecté en tant que {email}',
-                    stateSignedOut: 'État\u202f: {state}, non connecté',
-                    state_ok: 'prêt',
-                    state_starting: 'démarrage',
-                    state_needs_login: 'en attente de connexion',
-                    state_needs_key: 'en attente de la clé de médiathèque',
-                    state_needs_profile: 'en attente d’un profil',
-                    state_signed_out: 'déconnecté',
-                    state_update_required: 'mise à jour nécessaire, synchronisation arrêtée',
-                    state_error: 'erreur',
-                    subscription: 'Abonnement\u202f: {state}',
-                    subscriptionDate: 'Abonnement\u202f: {state} (médias supprimés le {date})',
-                    access_free: 'gratuit',
-                    access_paid: 'payé',
-                    access_unpaid: 'impayé',
-                    access_unknown: 'inconnu',
-                    library: 'Médiathèque\u202f: version {version}, {count} titres',
-                    profileDeletedNamed: 'Profil\u202f: {name} a été supprimé dans Badger. Rien ne se synchronise tant que vous n’avez pas choisi un profil ci-dessous.',
-                    profileDeleted: 'Profil\u202f: le profil suivi a été supprimé dans Badger. Rien ne se synchronise tant que vous n’avez pas choisi un profil ci-dessous.',
-                    profileChooseBelow: 'Profil\u202f: pas encore choisi, rien ne se synchronise tant que vous n’en choisissez pas un ci-dessous',
-                    profileChoose: 'Profil\u202f: pas encore choisi, rien ne se synchronise tant que vous n’en choisissez pas un',
-                    profileName: 'Profil\u202f: {name}',
-                    keyRejected: 'La clé de médiathèque enregistrée ne correspond pas à votre médiathèque. Associez de nouveau ce serveur.',
-                    keyFilePresent: 'Fichier de clé\u202f: présent',
-                    keyFileMissing: 'Fichier de clé\u202f: absent',
-                    owner: 'Propriétaire\u202f: {name}',
-                    ownerNone: 'Propriétaire\u202f: aucun',
-                    lastSync: 'Dernière synchronisation\u202f: {date}, {count} fichiers modifiés',
-                    lastSyncNever: 'Dernière synchronisation\u202f: jamais',
-                    lastSyncError: 'Erreur de la dernière synchronisation\u202f: {error}',
-                    qrFailed: 'Le QR code n’a pas pu s’afficher. Tapez plutôt le code court.',
-                    countdown: 'Ce code reste valable encore {time}.',
-                    codeExpired: 'Ce code a expiré.',
-                    profileListFailed: '(La liste des profils n’a pas pu se charger\u202f; rouvrez cette page pour réessayer.)',
-                    profileNeededDeleted: 'Le profil Badger que suivait ce serveur a été supprimé. Choisissez le profil qu’il suit désormais\u202f: les reprises de lecture, les marques «\u202fvu\u202f» et les choix audio et sous-titres restent en pause d’ici là. Les films et séries synchronisés restent.',
-                    profileNeededChoose: 'Votre compte Badger a plusieurs profils. Choisissez celui que ce serveur suit\u202f: rien ne se synchronise d’ici là.',
-                    pairedWith: 'Ce serveur est associé à {email}. Pour l’associer à un autre compte, utilisez d’abord «\u202f{signOut}\u202f».',
-                    pairPending: 'En attente de votre validation sur le téléphone.',
-                    pairExpired: 'Le code a expiré. Demandez-en un nouveau.',
-                    pairDenied: 'L’association a été refusée sur le téléphone. Demandez un nouveau code pour réessayer.',
-                    pairFailed: 'L’association a échoué. Demandez un nouveau code pour réessayer.',
-                    pairFailedError: 'L’association a échoué ({error}). Demandez un nouveau code pour réessayer.',
-                    reasonApi401: 'Badger n’accepte plus ce serveur (l’appareil a été retiré de votre compte).',
-                    reasonUserSignout: 'Vous vous êtes déconnecté.',
-                    reasonOther: 'Raison\u202f: {reason}.',
-                    statusUnavailable: 'État indisponible.',
-                    pairStartFailed: 'L’association n’a pas pu démarrer. Consultez le journal Jellyfin pour le service Badger.',
-                    profilePickFailed: 'Le profil n’a pas pu être choisi. Consultez le journal Jellyfin pour le service Badger.',
-                    profilePicked: 'Profil choisi. Badger commence la synchronisation.',
-                    profileChanged: 'Profil changé. Les reprises de lecture, les marques «\u202fvu\u202f» et les choix de pistes sont repris depuis ce profil.',
-                    firstAdmin: 'Premier administrateur',
-                    signedIn: 'Connecté à Badger.',
-                    signInFailed: 'La connexion à Badger a échoué. Vérifiez l’e-mail, le mot de passe, le code de double authentification et l’adresse du serveur.',
-                    keySaved: 'Clé de médiathèque enregistrée.',
-                    keyInvalid: 'Ce n’est pas une clé de médiathèque valide (32 octets, base64).',
-                    syncFailed: 'La synchronisation a échoué. Consultez le journal Jellyfin.',
-                    signOutKeyTitle: 'Avez-vous enregistré votre clé de médiathèque\u202f?',
-                    signOutKeyBody: 'Se déconnecter retire de ce serveur votre clé de médiathèque et les bibliothèques Badger. Pour vous reconnecter, il faudra saisir la clé\u202f: l’association par QR code ne marche que si un autre de vos appareils l’a encore. Sans elle, impossible d’ouvrir votre médiathèque.',
-                    signOutKeyCancel: 'Annuler',
-                    signOutKeyConfirm: 'Je l’ai enregistrée, me déconnecter'
-                },
-                nl: {
-                    keyStoredTitle: 'Je mediatheeksleutel staat op deze server.',
-                    keyStoredBody: 'Hij staat in een privébestand ({path}, alleen leesbaar voor de eigenaar waar het besturingssysteem dat ondersteunt). Iedereen met toegang tot deze server kan hem lezen. Installeer deze plug-in alleen op een server die je vertrouwt.',
-                    keyStoredLink: 'Zo wordt de sleutel bewaard',
-                    signedOutTitle: 'Uitgelogd bij Badger.',
-                    signedOutBody: 'De Badger-bibliotheken zijn van deze server verwijderd. Koppel hieronder opnieuw om ze terug te krijgen.',
-                    unpaidTitle: 'Je Badger-abonnement is niet betaald.',
-                    unpaidBody: 'Afspelen is gepauzeerd voor iedereen op deze server. Verleng in de Badger-app en het afspelen gaat vanzelf weer verder.',
-                    unpaidBodyDate: 'Afspelen is gepauzeerd voor iedereen op deze server (je media op deze server worden op {date} verwijderd als het onbetaald blijft). Verleng in de Badger-app en het afspelen gaat vanzelf weer verder.',
-                    updateTitle: 'Update van de Badger-plug-in nodig.',
-                    updateBody: 'SpaceFleet is bijgewerkt. Werk de Badger-plug-in bij in Jellyfin (Dashboard > Plug-ins) om je mediatheek te blijven bekijken. Tot dan wordt er niets gesynchroniseerd.',
-                    statusTitle: 'Toestand',
-                    statusLoading: 'Laden…',
-                    syncNow: 'Nu synchroniseren',
-                    signOut: 'Uitloggen en sleutel verwijderen',
-                    pairTitle: '1. Koppelen met je telefoon',
-                    pairHelp: 'Open de Badger-app op je telefoon, kies {menu} en scan de code of typ de korte code. Je keurt goed op je telefoon; deze server vraagt nooit om je e-mailadres of wachtwoord.',
-                    pairMenu: 'Apparaat koppelen',
-                    pairStart: 'Koppelen met je telefoon',
-                    shortCode: 'Korte code:',
-                    checkCode: 'Code om te controleren:',
-                    checkHelp: 'Vergelijk hem met je andere apparaat. Keur alleen goed als beide dezelfde zes cijfers tonen.',
-                    pairNew: 'Nieuwe code ophalen',
-                    pairCancel: 'Annuleren',
-                    pairProfileHelp: 'Je Badger-account heeft meerdere profielen. Kies het profiel dat deze server volgt: de hervatposities, bekeken-markeringen en audio- en ondertitelkeuzes daarvan zijn wat Jellyfin toont. Er wordt niets gesynchroniseerd tot je kiest.',
-                    profileLabel: 'Badger-profiel',
-                    profileUse: 'Dit profiel gebruiken',
-                    pairProfileCancel: 'Koppelen annuleren',
-                    settingsTitle: '2. Instellingen',
-                    ownerLabel: 'Jellyfin-gebruiker van wie de kijkvoortgang met Badger synchroniseert',
-                    ownerHelp: 'Hervatposities, bekeken-markeringen en verwijderingen van deze gebruiker gaan terug naar Badger, naar het profiel hieronder.',
-                    followedProfileLabel: 'Badger-profiel dat deze server volgt',
-                    profileChangeHelp: 'Wisselen houdt de gesynchroniseerde films en series; alleen hervatposities, bekeken-markeringen en audio- en ondertitelkeuzes worden opnieuw uit het nieuwe profiel gehaald.',
-                    profileChange: 'Profiel wisselen',
-                    moviesName: 'Naam van de filmbibliotheek',
-                    showsName: 'Naam van de seriebibliotheek',
-                    enabled: 'Badger-synchronisatie aanzetten',
-                    deleteWarning: 'Een Badger-item verwijderen in Jellyfin haalt het overal definitief uit Badger.',
-                    save: 'Instellingen opslaan',
-                    advancedSummary: 'Geavanceerd: inloggen met e-mail en de sleutel zelf intypen',
-                    advancedHelp: 'Gebruik dit alleen als koppelen met je telefoon niet lukt.',
-                    signIn: 'Inloggen',
-                    emailLabel: 'Badger-e-mailadres',
-                    passwordLabel: 'Wachtwoord',
-                    passwordHelp: 'Wordt één keer naar de lokale dienst op deze server gestuurd. Het wachtwoord wordt nooit bewaard; alleen een intrekbare apparaatsessie.',
-                    twoFactorLabel: 'Code voor tweestapsverificatie (als die aanstaat)',
-                    apiUrlLabel: 'URL van de Badger-server (ontwikkelmodus)',
-                    keyTitle: 'Mediatheeksleutel',
-                    keyLabel: 'Mediatheeksleutel (base64)',
-                    keyHelp: 'Plak je mediatheeksleutel. Hij wordt eerst met je mediatheek gecontroleerd voordat hij wordt gebruikt.',
-                    keySave: 'Sleutel opslaan',
-                    serviceRunning: 'Dienst: actief',
-                    serviceStopped: 'Dienst: niet actief',
-                    serviceError: 'Fout in de dienst: {error}',
-                    download: 'Downloaden: {status}',
-                    stateSignedIn: 'Toestand: {state}, ingelogd als {email}',
-                    stateSignedOut: 'Toestand: {state}, niet ingelogd',
-                    state_ok: 'klaar',
-                    state_starting: 'opstarten',
-                    state_needs_login: 'wacht op inloggen',
-                    state_needs_key: 'wacht op de mediatheeksleutel',
-                    state_needs_profile: 'wacht op een profiel',
-                    state_signed_out: 'uitgelogd',
-                    state_update_required: 'update nodig, synchronisatie gestopt',
-                    state_error: 'fout',
-                    subscription: 'Abonnement: {state}',
-                    subscriptionDate: 'Abonnement: {state} (media verwijderd op {date})',
-                    access_free: 'gratis',
-                    access_paid: 'betaald',
-                    access_unpaid: 'onbetaald',
-                    access_unknown: 'onbekend',
-                    library: 'Mediatheek: versie {version}, {count} titels',
-                    profileDeletedNamed: 'Profiel: {name} is verwijderd in Badger. Er wordt niets gesynchroniseerd tot je hieronder een profiel kiest.',
-                    profileDeleted: 'Profiel: het gevolgde profiel is verwijderd in Badger. Er wordt niets gesynchroniseerd tot je hieronder een profiel kiest.',
-                    profileChooseBelow: 'Profiel: nog niet gekozen, er wordt niets gesynchroniseerd tot je er hieronder een kiest',
-                    profileChoose: 'Profiel: nog niet gekozen, er wordt niets gesynchroniseerd tot je er een kiest',
-                    profileName: 'Profiel: {name}',
-                    keyRejected: 'De bewaarde mediatheeksleutel past niet bij je mediatheek. Koppel opnieuw.',
-                    keyFilePresent: 'Sleutelbestand: aanwezig',
-                    keyFileMissing: 'Sleutelbestand: ontbreekt',
-                    owner: 'Eigenaar: {name}',
-                    ownerNone: 'Eigenaar: geen',
-                    lastSync: 'Laatste synchronisatie: {date}, {count} bestanden gewijzigd',
-                    lastSyncNever: 'Laatste synchronisatie: nooit',
-                    lastSyncError: 'Fout bij laatste synchronisatie: {error}',
-                    qrFailed: 'De QR-code kon niet worden getekend. Typ in plaats daarvan de korte code.',
-                    countdown: 'Deze code werkt nog {time}.',
-                    codeExpired: 'Deze code is verlopen.',
-                    profileListFailed: '(De profiellijst kon niet worden geladen; open deze pagina opnieuw om het nog eens te proberen.)',
-                    profileNeededDeleted: 'Het Badger-profiel dat deze server volgde is verwijderd. Kies het profiel dat hij nu volgt: hervatposities, bekeken-markeringen en audio- en ondertitelkeuzes blijven gepauzeerd tot je dat doet. De gesynchroniseerde films en series blijven staan.',
-                    profileNeededChoose: 'Je Badger-account heeft meerdere profielen. Kies het profiel dat deze server volgt: tot dan wordt er niets gesynchroniseerd.',
-                    pairedWith: 'Deze server is gekoppeld aan {email}. Om hem aan een ander account te koppelen, gebruik je eerst ‘{signOut}’.',
-                    pairPending: 'Wacht tot je goedkeurt op je telefoon.',
-                    pairExpired: 'De code is verlopen. Haal een nieuwe op.',
-                    pairDenied: 'Het koppelen is op de telefoon geweigerd. Haal een nieuwe code op om het opnieuw te proberen.',
-                    pairFailed: 'Koppelen is mislukt. Haal een nieuwe code op om het opnieuw te proberen.',
-                    pairFailedError: 'Koppelen is mislukt ({error}). Haal een nieuwe code op om het opnieuw te proberen.',
-                    reasonApi401: 'Badger accepteert deze server niet meer (het apparaat is uit je account verwijderd).',
-                    reasonUserSignout: 'Je bent uitgelogd.',
-                    reasonOther: 'Reden: {reason}.',
-                    statusUnavailable: 'Toestand niet beschikbaar.',
-                    pairStartFailed: 'Koppelen kon niet starten. Kijk in het Jellyfin-logboek bij de Badger-dienst.',
-                    profilePickFailed: 'Het profiel kon niet worden gekozen. Kijk in het Jellyfin-logboek bij de Badger-dienst.',
-                    profilePicked: 'Profiel gekozen. Badger begint met synchroniseren.',
-                    profileChanged: 'Profiel gewisseld. Hervatposities, bekeken-markeringen en spoorkeuzes worden er opnieuw uit gehaald.',
-                    firstAdmin: 'Eerste beheerder',
-                    signedIn: 'Ingelogd bij Badger.',
-                    signInFailed: 'Inloggen bij Badger is mislukt. Controleer het e-mailadres, het wachtwoord, de tweestapscode en de server-URL.',
-                    keySaved: 'Mediatheeksleutel opgeslagen.',
-                    keyInvalid: 'Dat is geen geldige mediatheeksleutel (32 bytes, base64).',
-                    syncFailed: 'Synchroniseren is mislukt. Zie het Jellyfin-logboek.',
-                    signOutKeyTitle: 'Heb je je mediatheeksleutel bewaard?',
-                    signOutKeyBody: 'Als je uitlogt, verdwijnen je mediatheeksleutel en de Badger-bibliotheken van deze server. Om weer in te loggen moet je de sleutel intypen, want koppelen met een QR-code werkt alleen zolang een ander apparaat van je hem nog heeft. Zonder de sleutel gaat je mediatheek niet open.',
-                    signOutKeyCancel: 'Annuleren',
-                    signOutKeyConfirm: 'Bewaard, uitloggen'
-                },
-                de: {
-                    keyStoredTitle: 'Dein Mediathek-Schlüssel ist auf diesem Server gespeichert.',
-                    keyStoredBody: 'Er liegt in einer privaten Datei ({path}, nur für den Eigentümer lesbar, wo das Betriebssystem das unterstützt). Wer Zugriff auf diesen Server hat, kann ihn lesen. Installiere dieses Plugin nur auf einem Server, dem du vertraust.',
-                    keyStoredLink: 'So wird der Schlüssel gespeichert',
-                    signedOutTitle: 'Von Badger abgemeldet.',
-                    signedOutBody: 'Die Badger-Mediatheken wurden von diesem Server entfernt. Kopple ihn unten erneut, um sie zurückzuholen.',
-                    unpaidTitle: 'Dein Badger-Abo ist nicht bezahlt.',
-                    unpaidBody: 'Die Wiedergabe ist für alle auf diesem Server pausiert. Verlängere in der Badger-App, dann geht die Wiedergabe von selbst weiter.',
-                    unpaidBodyDate: 'Die Wiedergabe ist für alle auf diesem Server pausiert (deine Medien auf diesem Server werden am {date} entfernt, wenn es unbezahlt bleibt). Verlängere in der Badger-App, dann geht die Wiedergabe von selbst weiter.',
-                    updateTitle: 'Update des Badger-Plugins erforderlich.',
-                    updateBody: 'SpaceFleet wurde aktualisiert. Aktualisiere das Badger-Plugin in Jellyfin (Dashboard > Plugins), um deine Mediathek weiter anzusehen. Bis dahin wird nichts synchronisiert.',
-                    statusTitle: 'Zustand',
-                    statusLoading: 'Wird geladen…',
-                    syncNow: 'Jetzt synchronisieren',
-                    signOut: 'Abmelden und Schlüssel entfernen',
-                    pairTitle: '1. Mit deinem Handy koppeln',
-                    pairHelp: 'Öffne die Badger-App auf deinem Handy, wähle {menu} und scanne dann den Code oder tippe den Kurzcode ein. Du bestätigst auf deinem Handy; dieser Server fragt nie nach deiner E-Mail-Adresse oder deinem Passwort.',
-                    pairMenu: 'Gerät koppeln',
-                    pairStart: 'Mit deinem Handy koppeln',
-                    shortCode: 'Kurzcode:',
-                    checkCode: 'Zu prüfender Code:',
-                    checkHelp: 'Vergleiche ihn mit deinem anderen Gerät. Bestätige nur, wenn beide dieselben sechs Ziffern zeigen.',
-                    pairNew: 'Neuen Code holen',
-                    pairCancel: 'Abbrechen',
-                    pairProfileHelp: 'Dein Badger-Konto hat mehrere Profile. Wähle das Profil, dem dieser Server folgt: Seine Fortsetzungspunkte, Gesehen-Markierungen und Audio- und Untertitelwahl zeigt Jellyfin an. Bis du wählst, wird nichts synchronisiert.',
-                    profileLabel: 'Badger-Profil',
-                    profileUse: 'Dieses Profil verwenden',
-                    pairProfileCancel: 'Koppeln abbrechen',
-                    settingsTitle: '2. Einstellungen',
-                    ownerLabel: 'Jellyfin-Nutzer, dessen Wiedergabefortschritt mit Badger synchronisiert wird',
-                    ownerHelp: 'Fortsetzungspunkte, Gesehen-Markierungen und Löschungen dieses Nutzers werden an Badger zurückgeschrieben, in das Profil unten.',
-                    followedProfileLabel: 'Badger-Profil, dem dieser Server folgt',
-                    profileChangeHelp: 'Beim Wechsel bleiben die synchronisierten Filme und Serien erhalten; nur Fortsetzungspunkte, Gesehen-Markierungen und Audio- und Untertitelwahl werden aus dem neuen Profil neu übernommen.',
-                    profileChange: 'Profil wechseln',
-                    moviesName: 'Name der Film-Mediathek',
-                    showsName: 'Name der Serien-Mediathek',
-                    enabled: 'Badger-Synchronisierung aktivieren',
-                    deleteWarning: 'Wenn du einen Badger-Eintrag in Jellyfin löschst, wird er überall endgültig aus Badger entfernt.',
-                    save: 'Einstellungen speichern',
-                    advancedSummary: 'Erweitert: mit E-Mail anmelden und den Schlüssel von Hand eingeben',
-                    advancedHelp: 'Nutze das nur, wenn du nicht mit deinem Handy koppeln kannst.',
-                    signIn: 'Anmelden',
-                    emailLabel: 'Badger-E-Mail',
-                    passwordLabel: 'Passwort',
-                    passwordHelp: 'Wird einmal an den lokalen Dienst auf diesem Server gesendet. Das Passwort wird nie gespeichert, nur eine widerrufbare Gerätesitzung.',
-                    twoFactorLabel: 'Zwei-Faktor-Code (falls aktiviert)',
-                    apiUrlLabel: 'URL des Badger-Servers (Entwicklermodus)',
-                    keyTitle: 'Mediathek-Schlüssel',
-                    keyLabel: 'Mediathek-Schlüssel (Base64)',
-                    keyHelp: 'Füge deinen Mediathek-Schlüssel ein. Er wird mit deiner Mediathek abgeglichen, bevor er verwendet wird.',
-                    keySave: 'Schlüssel speichern',
-                    serviceRunning: 'Dienst: läuft',
-                    serviceStopped: 'Dienst: läuft nicht',
-                    serviceError: 'Dienstfehler: {error}',
-                    download: 'Herunterladen: {status}',
-                    stateSignedIn: 'Zustand: {state}, angemeldet als {email}',
-                    stateSignedOut: 'Zustand: {state}, nicht angemeldet',
-                    state_ok: 'bereit',
-                    state_starting: 'startet',
-                    state_needs_login: 'wartet auf Anmeldung',
-                    state_needs_key: 'wartet auf den Mediathek-Schlüssel',
-                    state_needs_profile: 'wartet auf ein Profil',
-                    state_signed_out: 'abgemeldet',
-                    state_update_required: 'Update erforderlich, Synchronisierung gestoppt',
-                    state_error: 'Fehler',
-                    subscription: 'Abo: {state}',
-                    subscriptionDate: 'Abo: {state} (Medien werden am {date} entfernt)',
-                    access_free: 'kostenlos',
-                    access_paid: 'bezahlt',
-                    access_unpaid: 'unbezahlt',
-                    access_unknown: 'unbekannt',
-                    library: 'Mediathek: Version {version}, {count} Titel',
-                    profileDeletedNamed: 'Profil: {name} wurde in Badger gelöscht. Bis du unten ein Profil wählst, wird nichts synchronisiert.',
-                    profileDeleted: 'Profil: Das gefolgte Profil wurde in Badger gelöscht. Bis du unten ein Profil wählst, wird nichts synchronisiert.',
-                    profileChooseBelow: 'Profil: noch nicht gewählt, bis du unten eines wählst, wird nichts synchronisiert',
-                    profileChoose: 'Profil: noch nicht gewählt, bis du eines wählst, wird nichts synchronisiert',
-                    profileName: 'Profil: {name}',
-                    keyRejected: 'Der gespeicherte Mediathek-Schlüssel passt nicht zu deiner Mediathek. Kopple erneut.',
-                    keyFilePresent: 'Schlüsseldatei: vorhanden',
-                    keyFileMissing: 'Schlüsseldatei: fehlt',
-                    owner: 'Eigentümer: {name}',
-                    ownerNone: 'Eigentümer: keiner',
-                    lastSync: 'Letzte Synchronisierung: {date}, {count} Dateien geändert',
-                    lastSyncNever: 'Letzte Synchronisierung: nie',
-                    lastSyncError: 'Fehler bei der letzten Synchronisierung: {error}',
-                    qrFailed: 'Der QR-Code konnte nicht gezeichnet werden. Tippe stattdessen den Kurzcode ein.',
-                    countdown: 'Dieser Code gilt noch {time}.',
-                    codeExpired: 'Dieser Code ist abgelaufen.',
-                    profileListFailed: '(Die Profilliste konnte nicht geladen werden; öffne diese Seite erneut, um es noch einmal zu versuchen.)',
-                    profileNeededDeleted: 'Das Badger-Profil, dem dieser Server gefolgt ist, wurde gelöscht. Wähle das Profil, dem er jetzt folgt: Fortsetzungspunkte, Gesehen-Markierungen und Audio- und Untertitelwahl bleiben bis dahin pausiert. Die synchronisierten Filme und Serien bleiben.',
-                    profileNeededChoose: 'Dein Badger-Konto hat mehrere Profile. Wähle das Profil, dem dieser Server folgt: Bis dahin wird nichts synchronisiert.',
-                    pairedWith: 'Dieser Server ist mit {email} gekoppelt. Um ihn mit einem anderen Konto zu koppeln, nutze zuerst „{signOut}“.',
-                    pairPending: 'Wartet darauf, dass du auf deinem Handy bestätigst.',
-                    pairExpired: 'Der Code ist abgelaufen. Hol dir einen neuen.',
-                    pairDenied: 'Das Koppeln wurde auf dem Handy abgelehnt. Hol dir einen neuen Code, um es noch einmal zu versuchen.',
-                    pairFailed: 'Das Koppeln ist fehlgeschlagen. Hol dir einen neuen Code, um es noch einmal zu versuchen.',
-                    pairFailedError: 'Das Koppeln ist fehlgeschlagen ({error}). Hol dir einen neuen Code, um es noch einmal zu versuchen.',
-                    reasonApi401: 'Badger akzeptiert diesen Server nicht mehr (das Gerät wurde aus deinem Konto entfernt).',
-                    reasonUserSignout: 'Du hast dich abgemeldet.',
-                    reasonOther: 'Grund: {reason}.',
-                    statusUnavailable: 'Zustand nicht verfügbar.',
-                    pairStartFailed: 'Das Koppeln konnte nicht starten. Sieh im Jellyfin-Protokoll beim Badger-Dienst nach.',
-                    profilePickFailed: 'Das Profil konnte nicht gewählt werden. Sieh im Jellyfin-Protokoll beim Badger-Dienst nach.',
-                    profilePicked: 'Profil gewählt. Badger beginnt mit der Synchronisierung.',
-                    profileChanged: 'Profil gewechselt. Fortsetzungspunkte, Gesehen-Markierungen und Spurwahl werden daraus neu übernommen.',
-                    firstAdmin: 'Erster Administrator',
-                    signedIn: 'Bei Badger angemeldet.',
-                    signInFailed: 'Die Anmeldung bei Badger ist fehlgeschlagen. Prüfe E-Mail, Passwort, Zwei-Faktor-Code und Server-URL.',
-                    keySaved: 'Mediathek-Schlüssel gespeichert.',
-                    keyInvalid: 'Das ist kein gültiger Mediathek-Schlüssel (32 Byte, Base64).',
-                    syncFailed: 'Die Synchronisierung ist fehlgeschlagen. Sieh im Jellyfin-Protokoll nach.',
-                    signOutKeyTitle: 'Hast du deinen Mediathek-Schlüssel gespeichert?',
-                    signOutKeyBody: 'Beim Abmelden werden dein Mediathek-Schlüssel und die Badger-Mediatheken von diesem Server entfernt. Um dich wieder anzumelden, musst du den Schlüssel eintippen, denn das Koppeln per QR-Code klappt nur, solange eines deiner anderen Geräte ihn noch hat. Ohne den Schlüssel lässt sich deine Mediathek nicht öffnen.',
-                    signOutKeyCancel: 'Abbrechen',
-                    signOutKeyConfirm: 'Gespeichert, abmelden'
-                },
-                es: {
-                    keyStoredTitle: 'La clave de tu mediateca está guardada en este servidor.',
-                    keyStoredBody: 'Se guarda en un archivo privado ({path}, que solo puede leer su propietario cuando el sistema operativo lo permite). Cualquiera con acceso a este servidor puede leerla. Instala este complemento solo en un servidor de confianza.',
-                    keyStoredLink: 'Cómo se guarda la clave',
-                    signedOutTitle: 'Sesión de Badger cerrada.',
-                    signedOutBody: 'Las bibliotecas de Badger se eliminaron de este servidor. Vuelve a vincularlo abajo para recuperarlas.',
-                    unpaidTitle: 'Tu suscripción a Badger no está pagada.',
-                    unpaidBody: 'La reproducción está en pausa para todos en este servidor. Renueva en la app de Badger y la reproducción se reanudará sola.',
-                    unpaidBodyDate: 'La reproducción está en pausa para todos en este servidor (tus contenidos en este servidor se eliminarán el {date} si sigue sin pagarse). Renueva en la app de Badger y la reproducción se reanudará sola.',
-                    updateTitle: 'Hay que actualizar el complemento de Badger.',
-                    updateBody: 'SpaceFleet se ha actualizado. Actualiza el complemento de Badger en Jellyfin (Panel de control > Complementos) para seguir viendo tu mediateca. Hasta entonces no se sincroniza nada.',
-                    statusTitle: 'Estado',
-                    statusLoading: 'Cargando…',
-                    syncNow: 'Sincronizar ahora',
-                    signOut: 'Cerrar sesión y quitar la clave',
-                    pairTitle: '1. Vincular con tu teléfono',
-                    pairHelp: 'Abre la app de Badger en tu teléfono, elige {menu} y luego escanea el código o escribe el código corto. Lo apruebas en tu teléfono; este servidor nunca te pide tu correo ni tu contraseña.',
-                    pairMenu: 'Vincular un dispositivo',
-                    pairStart: 'Vincular con tu teléfono',
-                    shortCode: 'Código corto:',
-                    checkCode: 'Código para comprobar:',
-                    checkHelp: 'Compáralo con tu otro dispositivo. Apruébalo solo si ambos muestran los mismos seis dígitos.',
-                    pairNew: 'Obtener un código nuevo',
-                    pairCancel: 'Cancelar',
-                    pairProfileHelp: 'Tu cuenta de Badger tiene varios perfiles. Elige el que sigue este servidor: sus puntos de reanudación, marcas de visto y elecciones de audio y subtítulos son los que muestra Jellyfin. No se sincroniza nada hasta que elijas.',
-                    profileLabel: 'Perfil de Badger',
-                    profileUse: 'Usar este perfil',
-                    pairProfileCancel: 'Cancelar la vinculación',
-                    settingsTitle: '2. Ajustes',
-                    ownerLabel: 'Usuario de Jellyfin cuyo progreso se sincroniza con Badger',
-                    ownerHelp: 'Los puntos de reanudación, las marcas de visto y los borrados de este usuario se envían a Badger, al perfil de abajo.',
-                    followedProfileLabel: 'Perfil de Badger que sigue este servidor',
-                    profileChangeHelp: 'Al cambiarlo se conservan las películas y series sincronizadas; solo los puntos de reanudación, las marcas de visto y las elecciones de audio y subtítulos se vuelven a tomar del nuevo perfil.',
-                    profileChange: 'Cambiar de perfil',
-                    moviesName: 'Nombre de la biblioteca de películas',
-                    showsName: 'Nombre de la biblioteca de series',
-                    enabled: 'Activar la sincronización de Badger',
-                    deleteWarning: 'Borrar un elemento de Badger en Jellyfin lo elimina para siempre de Badger en todas partes.',
-                    save: 'Guardar los ajustes',
-                    advancedSummary: 'Avanzado: iniciar sesión con correo y escribir la clave a mano',
-                    advancedHelp: 'Usa esto solo si no puedes vincular con tu teléfono.',
-                    signIn: 'Iniciar sesión',
-                    emailLabel: 'Correo de Badger',
-                    passwordLabel: 'Contraseña',
-                    passwordHelp: 'Se envía una sola vez al servicio local de este servidor. La contraseña nunca se guarda; solo una sesión de dispositivo revocable.',
-                    twoFactorLabel: 'Código de verificación en dos pasos (si está activada)',
-                    apiUrlLabel: 'URL del servidor de Badger (modo desarrollador)',
-                    keyTitle: 'Clave de la mediateca',
-                    keyLabel: 'Clave de la mediateca (base64)',
-                    keyHelp: 'Pega la clave de tu mediateca. Se comprueba con tu mediateca antes de usarla.',
-                    keySave: 'Guardar la clave',
-                    serviceRunning: 'Servicio: en marcha',
-                    serviceStopped: 'Servicio: detenido',
-                    serviceError: 'Error del servicio: {error}',
-                    download: 'Descarga: {status}',
-                    stateSignedIn: 'Estado: {state}, sesión iniciada como {email}',
-                    stateSignedOut: 'Estado: {state}, sin sesión iniciada',
-                    state_ok: 'listo',
-                    state_starting: 'iniciando',
-                    state_needs_login: 'esperando el inicio de sesión',
-                    state_needs_key: 'esperando la clave de la mediateca',
-                    state_needs_profile: 'esperando un perfil',
-                    state_signed_out: 'sesión cerrada',
-                    state_update_required: 'hay que actualizar, sincronización detenida',
-                    state_error: 'fallo',
-                    subscription: 'Suscripción: {state}',
-                    subscriptionDate: 'Suscripción: {state} (contenidos eliminados el {date})',
-                    access_free: 'gratis',
-                    access_paid: 'pagada',
-                    access_unpaid: 'sin pagar',
-                    access_unknown: 'desconocida',
-                    library: 'Mediateca: versión {version}, {count} títulos',
-                    profileDeletedNamed: 'Perfil: {name} se eliminó en Badger. No se sincroniza nada hasta que elijas un perfil abajo.',
-                    profileDeleted: 'Perfil: el perfil seguido se eliminó en Badger. No se sincroniza nada hasta que elijas un perfil abajo.',
-                    profileChooseBelow: 'Perfil: aún sin elegir, no se sincroniza nada hasta que elijas uno abajo',
-                    profileChoose: 'Perfil: aún sin elegir, no se sincroniza nada hasta que elijas uno',
-                    profileName: 'Perfil: {name}',
-                    keyRejected: 'La clave de la mediateca guardada no coincide con tu mediateca. Vuelve a vincular.',
-                    keyFilePresent: 'Archivo de clave: presente',
-                    keyFileMissing: 'Archivo de clave: no está',
-                    owner: 'Propietario: {name}',
-                    ownerNone: 'Propietario: ninguno',
-                    lastSync: 'Última sincronización: {date}, {count} archivos cambiados',
-                    lastSyncNever: 'Última sincronización: nunca',
-                    lastSyncError: 'Error en la última sincronización: {error}',
-                    qrFailed: 'No se pudo dibujar el código QR. Escribe el código corto en su lugar.',
-                    countdown: 'Este código sirve durante {time} más.',
-                    codeExpired: 'Este código ha caducado.',
-                    profileListFailed: '(No se pudo cargar la lista de perfiles; vuelve a abrir esta página para intentarlo de nuevo.)',
-                    profileNeededDeleted: 'El perfil de Badger que seguía este servidor se eliminó. Elige el perfil que sigue ahora: los puntos de reanudación, las marcas de visto y las elecciones de audio y subtítulos quedan en pausa hasta que lo hagas. Las películas y series sincronizadas se quedan.',
-                    profileNeededChoose: 'Tu cuenta de Badger tiene varios perfiles. Elige el que sigue este servidor: no se sincroniza nada hasta entonces.',
-                    pairedWith: 'Este servidor está vinculado a {email}. Para vincularlo a otra cuenta, usa primero “{signOut}”.',
-                    pairPending: 'Esperando a que lo apruebes en tu teléfono.',
-                    pairExpired: 'El código caducó. Obtén uno nuevo.',
-                    pairDenied: 'La vinculación se rechazó en el teléfono. Obtén un código nuevo para intentarlo otra vez.',
-                    pairFailed: 'La vinculación falló. Obtén un código nuevo para intentarlo otra vez.',
-                    pairFailedError: 'La vinculación falló ({error}). Obtén un código nuevo para intentarlo otra vez.',
-                    reasonApi401: 'Badger ya no acepta este servidor (el dispositivo se quitó de tu cuenta).',
-                    reasonUserSignout: 'Cerraste sesión.',
-                    reasonOther: 'Motivo: {reason}.',
-                    statusUnavailable: 'Estado no disponible.',
-                    pairStartFailed: 'La vinculación no pudo empezar. Revisa el registro de Jellyfin del servicio de Badger.',
-                    profilePickFailed: 'No se pudo elegir el perfil. Revisa el registro de Jellyfin del servicio de Badger.',
-                    profilePicked: 'Perfil elegido. Badger empieza a sincronizar.',
-                    profileChanged: 'Perfil cambiado. Los puntos de reanudación, las marcas de visto y las elecciones de pistas se vuelven a tomar de él.',
-                    firstAdmin: 'Primer administrador',
-                    signedIn: 'Sesión iniciada en Badger.',
-                    signInFailed: 'No se pudo iniciar sesión en Badger. Revisa el correo, la contraseña, el código de verificación y la URL del servidor.',
-                    keySaved: 'Clave de la mediateca guardada.',
-                    keyInvalid: 'Esa no es una clave de la mediateca válida (32 bytes, base64).',
-                    syncFailed: 'La sincronización falló. Mira el registro de Jellyfin.',
-                    signOutKeyTitle: '¿Guardaste la clave de tu mediateca?',
-                    signOutKeyBody: 'Al cerrar sesión se eliminan de este servidor la clave de tu mediateca y las bibliotecas de Badger. Para volver a iniciar sesión tendrás que escribir la clave, porque la vinculación con un código QR solo funciona mientras otro de tus dispositivos todavía la tenga. Sin la clave, tu mediateca no se puede abrir.',
-                    signOutKeyCancel: 'Cancelar',
-                    signOutKeyConfirm: 'Ya la guardé, cerrar sesión'
-                }
-            };
-
-            // ACCT-DEV-03 / UX-I18N-02: the language jellyfin-web set on <html lang> (the user's culture); English otherwise.
-            var LANG = (document.documentElement.getAttribute('lang') || 'en').slice(0, 2).toLowerCase();
-            if (!TEXT[LANG]) { LANG = 'en'; }
-            var LOCALE = LANG === 'en' ? 'en-GB' : LANG;
-
-            function t(key, vars) {
-                var text = TEXT[LANG][key] || TEXT.en[key];
-                return vars ? text.replace(/\{(\w+)\}/g, function (all, name) { return name in vars ? String(vars[name]) : all; }) : text;
-            }
-
-            /** A server value (state, access) shown in words when the table knows it, as is otherwise. */
-            function named(prefix, value) {
-                return TEXT.en[prefix + value] ? t(prefix + value) : String(value);
-            }
-
-            /** Fills node with text, putting the given nodes where {slot} placeholders are. */
-            function fillParts(node, text, slots) {
-                node.textContent = '';
-                text.split(/(\{\w+\})/).forEach(function (part) {
-                    var slot = /^\{(\w+)\}$/.exec(part);
-                    node.appendChild(slot && slots[slot[1]] ? slots[slot[1]] : document.createTextNode(part));
-                });
-            }
-
             var pluginId = '5d6b2f6e-3a5c-4b8e-9d71-0c7a1f4e9b21';
             var page = document.querySelector('#SpaceBadgerConfigPage');
 
@@ -762,43 +157,37 @@
 
             function wipeDate(iso) {
                 var date = new Date(iso);
-                return isNaN(date.getTime()) ? iso : date.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+                return isNaN(date.getTime()) ? iso : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
             }
 
             function describe(status) {
                 var lines = [];
                 var service = status.service;
-                lines.push(t(status.serviceRunning ? 'serviceRunning' : 'serviceStopped'));
-                if (status.serviceError) {
-                    lines.push(t('serviceError', { error: status.serviceError }));
-                }
+                lines.push('Service: ' + (status.serviceRunning ? 'running' : 'not running') + (status.serviceError ? ' (' + status.serviceError + ')' : ''));
                 if (status.downloadStatus) {
-                    lines.push(t('download', { status: status.downloadStatus }));
+                    lines.push('Download: ' + status.downloadStatus);
                 }
                 if (service) {
-                    lines.push(t(service.signedIn ? 'stateSignedIn' : 'stateSignedOut', { state: named('state_', service.state), email: service.email }));
-                    lines.push(t(service.wipeAt ? 'subscriptionDate' : 'subscription', { state: named('access_', service.accessState), date: service.wipeAt ? wipeDate(service.wipeAt) : '' }));
-                    lines.push(t('library', { version: service.libraryVersion == null ? '–' : service.libraryVersion, count: service.mediaCount }));
+                    var who = service.signedIn ? ', signed in as ' + service.email : ', not signed in';
+                    lines.push('State: ' + (service.state === 'signed_out' ? 'signed out' : service.state === 'update_required' ? 'update required, sync stopped' : service.state) + who);
+                    lines.push('Subscription: ' + service.accessState + (service.wipeAt ? ' (media removed on ' + wipeDate(service.wipeAt) + ')' : ''));
+                    lines.push('Library: version ' + service.libraryVersion + ', ' + service.mediaCount + ' titles');
                     if (service.profileNeeded === 'deleted') {
-                        lines.push(service.profile ? t('profileDeletedNamed', { name: service.profile.name }) : t('profileDeleted'));
+                        lines.push('Profile: ' + (service.profile ? service.profile.name + ' was' : 'the followed profile was') + ' deleted in Badger. Nothing syncs until you pick a profile below.');
                     } else if (service.profileNeeded === 'choose') {
-                        lines.push(t('profileChooseBelow'));
+                        lines.push('Profile: not picked yet, nothing syncs until you pick one below');
                     } else if (service.profile) {
-                        lines.push(t('profileName', { name: service.profile.name }));
+                        lines.push('Profile: ' + service.profile.name);
                     } else if (service.state === 'needs_profile') {
-                        lines.push(t('profileChoose'));
+                        lines.push('Profile: not picked yet, nothing syncs until you pick one');
                     }
                     if (service.keyRejected) {
-                        lines.push(t('keyRejected'));
+                        lines.push('The stored media library key does not match your library. Pair again.');
                     }
                 }
-                lines.push(t(status.keyFilePresent ? 'keyFilePresent' : 'keyFileMissing'));
-                lines.push(status.owner ? t('owner', { name: status.owner }) : t('ownerNone'));
-                var lastSync = status.lastSyncAt ? new Date(status.lastSyncAt) : null;
-                lines.push(lastSync ? t('lastSync', { date: isNaN(lastSync.getTime()) ? status.lastSyncAt : lastSync.toLocaleString(LOCALE), count: status.lastChangedFiles }) : t('lastSyncNever'));
-                if (status.lastSyncError) {
-                    lines.push(t('lastSyncError', { error: status.lastSyncError }));
-                }
+                lines.push('Key file: ' + (status.keyFilePresent ? 'present' : 'missing'));
+                lines.push('Owner: ' + (status.owner || 'none'));
+                lines.push('Last sync: ' + (status.lastSyncAt || 'never') + (status.lastSyncError ? ' (error: ' + status.lastSyncError + ')' : '') + ', ' + status.lastChangedFiles + ' files changed');
                 return lines.join('\n');
             }
 
@@ -812,7 +201,7 @@
                         var tag = document.createElement('script');
                         tag.src = ApiClient.getUrl('web/ConfigurationPage', { name: 'spacebadger-qrcode.js' });
                         tag.onload = resolve;
-                        tag.onerror = function () { qrLoading = null; reject(new Error('spacebadger-qrcode.js')); };
+                        tag.onerror = function () { qrLoading = null; reject(new Error('qr library')); };
                         document.head.appendChild(tag);
                     });
                 }
@@ -826,14 +215,14 @@
                     qr.make();
                     el('sbPairQr').innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
                 }).catch(function () {
-                    el('sbPairQr').textContent = t('qrFailed');
+                    el('sbPairQr').textContent = 'The QR code could not be drawn. Type the short code instead.';
                 });
             }
 
             function renderCountdown() {
                 if (!pairingExpiresAt) { return; }
                 var left = Math.max(0, Math.round((pairingExpiresAt - Date.now()) / 1000));
-                var text = left > 0 ? t('countdown', { time: Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2) }) : t('codeExpired');
+                var text = left > 0 ? 'This code works for ' + Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2) + ' more.' : 'This code has expired.';
                 el('sbPairCountdown').textContent = text;
             }
 
@@ -864,7 +253,7 @@
                     pausedProfiles = (result && result.profiles) || [];
                     fillProfiles(el('sbProfile'), pausedProfiles, null);
                 }).catch(function () {
-                    if (pausedFor === reason) { el('sbProfileNeeded').textContent += ' ' + t('profileListFailed'); }
+                    if (pausedFor === reason) { el('sbProfileNeeded').textContent += ' (The profile list could not be loaded; reopen this page to try again.)'; }
                 });
             }
 
@@ -877,7 +266,9 @@
                 if (needed && pausedFor !== service.profileNeeded) {
                     pausedFor = service.profileNeeded;
                     pausedProfiles = null;
-                    el('sbProfileNeeded').textContent = t(service.profileNeeded === 'deleted' ? 'profileNeededDeleted' : 'profileNeededChoose');
+                    el('sbProfileNeeded').textContent = service.profileNeeded === 'deleted'
+                        ? 'The Badger profile this server followed was deleted. Pick the profile it follows now: resume positions, watched marks and audio/subtitle choices stay paused until you do. The synced movies and shows stay.'
+                        : 'Your Badger account has several profiles. Pick the one this server follows: nothing syncs until you do.';
                     fillProfiles(el('sbProfile'), [], null);
                     loadPausedProfiles(pausedFor);
                 } else if (!needed) {
@@ -899,7 +290,7 @@
                     refreshStatus();
                 }).catch(function () {
                     Dashboard.hideLoadingMsg();
-                    toast(t('profilePickFailed'));
+                    toast('The profile could not be picked. Check the Jellyfin log for the Badger service.');
                     refreshStatus();
                 });
             }
@@ -913,7 +304,7 @@
                 var paired = service && service.signedIn && service.state !== 'signed_out';
                 el('sbPaired').style.display = paired ? '' : 'none';
                 if (paired) {
-                    el('sbPaired').textContent = t('pairedWith', { email: service.email, signOut: t('signOut') });
+                    el('sbPaired').textContent = 'This server is paired with ' + service.email + '. To pair it with another account, use "Sign out and remove key" first.';
                     el('sbPairIdle').style.display = 'none';
                     el('sbPairActive').style.display = 'none';
                     pairingExpiresAt = null;
@@ -938,12 +329,12 @@
                 el('sbPairCheckCode').textContent = check ? check.slice(0, 3) + ' ' + check.slice(3) : '';
                 pairingExpiresAt = Date.parse(pairing.expiresAt);
                 var messages = {
-                    pending: 'pairPending',
-                    expired: 'pairExpired',
-                    denied: 'pairDenied',
-                    failed: pairing.error ? 'pairFailedError' : 'pairFailed'
+                    pending: 'Waiting for you to approve on your phone.',
+                    expired: 'The code expired. Get a new one.',
+                    denied: 'The pairing was declined on the phone. Get a new code to try again.',
+                    failed: 'Pairing failed' + (pairing.error ? ': ' + pairing.error : '') + '. Get a new code to try again.'
                 };
-                el('sbPairMessage').textContent = t(messages[pairing.state], { error: pairing.error });
+                el('sbPairMessage').textContent = messages[pairing.state];
                 renderCountdown();
             }
 
@@ -952,18 +343,16 @@
                 var signedOut = service && service.state === 'signed_out';
                 el('sbSignedOut').style.display = signedOut ? '' : 'none';
                 if (signedOut) {
-                    var reason = service.signedOutReason;
-                    el('sbSignedOutWhy').textContent = reason === 'api_401' ? t('reasonApi401')
-                        : reason === 'user_signout' ? t('reasonUserSignout')
-                        : t('reasonOther', { reason: reason });
+                    var reasons = { api_401: 'Badger no longer accepts this server (the device was removed from your account).', user_signout: 'You signed out.' };
+                    el('sbSignedOutWhy').textContent = reasons[service.signedOutReason] || ('Reason: ' + service.signedOutReason + '.');
                 }
                 var unpaid = service && service.accessState === 'unpaid';
                 el('sbUnpaid').style.display = unpaid ? '' : 'none';
-                el('sbUnpaidText').textContent = unpaid && service.wipeAt ? t('unpaidBodyDate', { date: wipeDate(service.wipeAt) }) : t('unpaidBody');
-                // REL-CD-29 / LIB-FMT-13: the page says the update sentence itself, in the user's language (the activity log
-                // says it in the server's language).
+                el('sbUnpaidWipe').textContent = unpaid && service.wipeAt ? ' (your media on this server is removed on ' + wipeDate(service.wipeAt) + ' if it stays unpaid)' : '';
+                // REL-CD-29 / LIB-FMT-13: the sentence comes from the service, so the activity log and this page say the same.
                 var update = service && service.updateRequired;
                 el('sbUpdateRequired').style.display = update ? '' : 'none';
+                el('sbUpdateRequiredText').textContent = update ? update.message : '';
             }
 
             // From the last Status: true/false, or null while unknown (never loaded, or the call failed).
@@ -981,14 +370,14 @@
                     renderProfileSettings(status.service);
                 }).catch(function () {
                     lastKeyFilePresent = null;
-                    el('sbStatus').textContent = t('statusUnavailable');
+                    el('sbStatus').textContent = 'Status unavailable.';
                 });
             }
 
             function startPairing() {
                 el('sbPairQr').removeAttribute('data-code');
                 call('POST', 'Pair/Start', {}).then(refreshStatus).catch(function () {
-                    toast(t('pairStartFailed'));
+                    toast('Pairing could not start. Check the Jellyfin log for the Badger service.');
                 });
             }
 
@@ -1001,10 +390,10 @@
                 call('POST', 'Pair/Cancel').then(refreshStatus);
             });
             el('sbPairProfileUse').addEventListener('click', function () {
-                chooseProfile(el('sbPairProfileSelect').value, t('profilePicked'));
+                chooseProfile(el('sbPairProfileSelect').value, 'Profile picked. Badger starts syncing.');
             });
             el('sbProfileChange').addEventListener('click', function () {
-                chooseProfile(el('sbProfile').value, t('profileChanged'));
+                chooseProfile(el('sbProfile').value, 'Profile changed. Resume positions, watched marks and track choices sync again from it.');
             });
 
             function loadConfig() {
@@ -1012,16 +401,9 @@
                 return Promise.all([ApiClient.getPluginConfiguration(pluginId), ApiClient.getUsers()]).then(function (results) {
                     var config = results[0];
                     var owner = el('sbOwner');
-                    var first = document.createElement('option');
-                    first.value = '';
-                    first.textContent = t('firstAdmin');
-                    owner.replaceChildren(first);
-                    results[1].forEach(function (user) {
-                        var option = document.createElement('option');
-                        option.value = user.Id;
-                        option.textContent = user.Name;
-                        owner.appendChild(option);
-                    });
+                    owner.innerHTML = '<option value="">First administrator</option>' + results[1].map(function (user) {
+                        return '<option value="' + user.Id + '">' + user.Name + '</option>';
+                    }).join('');
                     owner.value = (config.OwnerUserId && config.OwnerUserId !== '00000000-0000-0000-0000-000000000000') ? config.OwnerUserId : '';
                     el('sbMoviesName').value = config.MoviesLibraryName;
                     el('sbShowsName').value = config.ShowsLibraryName;
@@ -1057,11 +439,11 @@
                 }).then(function () {
                     el('sbPassword').value = '';
                     Dashboard.hideLoadingMsg();
-                    toast(t('signedIn'));
+                    toast('Signed in to Badger.');
                     refreshStatus();
                 }).catch(function () {
                     Dashboard.hideLoadingMsg();
-                    toast(t('signInFailed'));
+                    toast('Badger sign-in failed. Check the email, password, two-factor code and server URL.');
                 });
             });
 
@@ -1071,11 +453,11 @@
                 call('POST', 'Key', { key: el('sbKey').value }).then(function () {
                     el('sbKey').value = '';
                     Dashboard.hideLoadingMsg();
-                    toast(t('keySaved'));
+                    toast('Media library key saved.');
                     refreshStatus();
                 }).catch(function () {
                     Dashboard.hideLoadingMsg();
-                    toast(t('keyInvalid'));
+                    toast('That is not a valid media library key (32 bytes, base64).');
                 });
             });
 
@@ -1086,29 +468,48 @@
                     refreshStatus();
                 }).catch(function () {
                     Dashboard.hideLoadingMsg();
-                    toast(t('syncFailed'));
+                    toast('Sync failed. See the Jellyfin log.');
                 });
             });
 
-            /** Puts every visible text in the user's language (jellyfin-web sets <html lang> to the user's culture). */
-            function applyText() {
-                Array.prototype.forEach.call(page.querySelectorAll('[data-sb-t]'), function (node) {
-                    node.textContent = t(node.getAttribute('data-sb-t'));
-                });
-                Array.prototype.forEach.call(page.querySelectorAll('[data-sb-label]'), function (node) {
-                    var label = t(node.getAttribute('data-sb-label'));
-                    node.setAttribute('label', label);
-                    // emby-input/emby-select build their <label> when upgraded; keep it in step if it already exists.
-                    var built = node.parentNode && node.parentNode.querySelector('label.inputLabel, label.selectLabel');
-                    if (built) { built.textContent = label; }
-                });
-                fillParts(el('sbKeyStoredBody'), t('keyStoredBody'), { path: el('sbKeyPath') });
-                var menu = document.createElement('em');
-                menu.textContent = t('pairMenu');
-                fillParts(el('sbPairHelp'), t('pairHelp'), { menu: menu });
-            }
+            // ACCT-DEV-03: the saved-key question, in the language jellyfin-web set on <html lang> (the user's culture).
+            var SIGN_OUT_KEY_TEXT = {
+                en: {
+                    title: 'Have you saved your media library key?',
+                    body: 'Signing out removes your media library key and the Badger libraries from this server. To sign back in you will have to type the key, because pairing with a QR code only works while another of your devices still has it. Without the key, your media library can\'t be opened.',
+                    cancel: 'Cancel',
+                    confirm: 'I saved it, sign out'
+                },
+                fr: {
+                    title: 'Avez-vous enregistré votre clé de médiathèque ?',
+                    body: 'Se déconnecter retire de ce serveur votre clé de médiathèque et les bibliothèques Badger. Pour vous reconnecter, il faudra saisir la clé : l\'association par QR code ne marche que si un autre de vos appareils l\'a encore. Sans elle, impossible d\'ouvrir votre médiathèque.',
+                    cancel: 'Annuler',
+                    confirm: 'Je l\'ai enregistrée, me déconnecter'
+                },
+                nl: {
+                    title: 'Heb je je mediatheeksleutel bewaard?',
+                    body: 'Als je uitlogt, verdwijnen je mediatheeksleutel en de Badger-bibliotheken van deze server. Om weer in te loggen moet je de sleutel intypen, want koppelen met een QR-code werkt alleen zolang een ander apparaat van je hem nog heeft. Zonder de sleutel gaat je mediatheek niet open.',
+                    cancel: 'Annuleren',
+                    confirm: 'Bewaard, uitloggen'
+                },
+                de: {
+                    title: 'Hast du deinen Mediathek-Schlüssel gespeichert?',
+                    body: 'Beim Abmelden werden dein Mediathek-Schlüssel und die Badger-Mediatheken von diesem Server entfernt. Um dich wieder anzumelden, musst du den Schlüssel eintippen, denn das Koppeln per QR-Code klappt nur, solange eines deiner anderen Geräte ihn noch hat. Ohne den Schlüssel lässt sich deine Mediathek nicht öffnen.',
+                    cancel: 'Abbrechen',
+                    confirm: 'Gespeichert, abmelden'
+                },
+                es: {
+                    title: '¿Guardaste la clave de tu mediateca?',
+                    body: 'Al cerrar sesión se eliminan de este servidor la clave de tu mediateca y las bibliotecas de Badger. Para volver a iniciar sesión tendrás que escribir la clave, porque la vinculación con un código QR solo funciona mientras otro de tus dispositivos todavía la tenga. Sin la clave, tu mediateca no se puede abrir.',
+                    cancel: 'Cancelar',
+                    confirm: 'Ya la guardé, cerrar sesión'
+                }
+            };
 
-            applyText();
+            function signOutKeyText() {
+                var lang = (document.documentElement.getAttribute('lang') || 'en').slice(0, 2).toLowerCase();
+                return SIGN_OUT_KEY_TEXT[lang] || SIGN_OUT_KEY_TEXT.en;
+            }
 
             function signOutNow() {
                 console.info('[Badger] sign-out: calling SignOut');
@@ -1129,7 +530,11 @@
                     signOutNow();
                     return;
                 }
-                // ACCT-DEV-03: the saved-key question is already in the user's language (applyText).
+                var text = signOutKeyText();
+                el('sbSignOutConfirmTitle').textContent = text.title;
+                el('sbSignOutConfirmBody').textContent = text.body;
+                el('sbSignOutCancel').querySelector('span').textContent = text.cancel;
+                el('sbSignOutConfirmYes').querySelector('span').textContent = text.confirm;
                 el('sbSignOutConfirm').style.display = '';
                 el('sbSignOutCancel').focus();
             });

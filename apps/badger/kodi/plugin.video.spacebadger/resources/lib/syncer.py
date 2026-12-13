@@ -5,10 +5,9 @@ import time
 import core
 import export
 import localized_texts
-import playback
 import profiles
 from api import ApiError, AppUpdateRequiredError, UnauthorizedError, UnpaidError
-from compat import CLIENT_VERSION, HAVE_KODI, UPDATE_REQUIRED_MESSAGE, get_prop, get_setting, localized, log, notify, ok_dialog, set_prop
+from compat import CLIENT_VERSION, HAVE_KODI, UPDATE_REQUIRED_MESSAGE, get_prop, get_setting, log, notify, ok_dialog, set_prop
 from library import KeyMismatchError
 from ops_sql import UnknownOpTypeError
 
@@ -62,7 +61,7 @@ def follow_profile(ctx):
     paused = profiles.paused(state)
     if state.get("profileId") != followed:
         ok = bool(state.get("profileId")) and not paused
-        message = localized(30228, "Another profile was picked in the meantime.")
+        message = "profile %s picked meanwhile" % state.get("profileId")
     ctx.lib.viewing_paused = paused or not state.get("profileId")
     if ok:
         ctx.lib.prefix = state.get("profilePrefix") or ""
@@ -95,12 +94,12 @@ def change_profile(ctx, choose, push=None):
 def run_sync(ctx, interactive=False):
     """Returns (ok, message). Never raises."""
     if not ctx.signed_in:
-        return False, localized(30229, "Not signed in.")
+        return False, "not signed in"
     if not ctx.key:
-        return False, localized(30230, "No media library key yet.")
+        return False, "no library key"
     refresh_access(ctx)
     if get_prop("access") == "signedout":
-        return False, localized(30231, "This device was signed out of Badger (its access was removed from another device or the account). Your library has been removed from Kodi. Open the Badger add-on to pair this device again.")
+        return False, "This device was signed out of Badger (its access was removed from another device or the account). Your library has been removed from Kodi. Open the Badger add-on to pair this device again."
     ok, message = follow_profile(ctx)
     if not ok:
         return False, message
@@ -109,23 +108,23 @@ def run_sync(ctx, interactive=False):
         ctx.lib.sync(ctx.api, ctx.key)
     except KeyMismatchError:
         log("sync: library key does not match this account's library", "error")
-        return False, localized(30232, "The media library key does not match this library.")
+        return False, "the media library key does not match this library"
     except UnauthorizedError:
         core.wipe_everything("sync 401")
         set_prop("access", "signedout")
-        return False, localized(30231, "This device was signed out of Badger (its access was removed from another device or the account). Your library has been removed from Kodi. Open the Badger add-on to pair this device again.")
+        return False, "This device was signed out of Badger (its access was removed from another device or the account). Your library has been removed from Kodi. Open the Badger add-on to pair this device again."
     except UnpaidError as exc:
-        return False, playback.unpaid_message(exc.wipe_at)
+        return False, "subscription unpaid (wipe %s)" % exc.wipe_at
     except AppUpdateRequiredError as exc:
         return False, show_update_required("API 426 %s (reason %s)" % (exc.code, exc.reason), interactive)
     except UnknownOpTypeError as exc:
         return False, show_update_required("unknown library op type %s" % exc, interactive)
     except ApiError as exc:
         log("sync failed: %s" % exc, "error")
-        return False, localized(30233, "Server error: %s") % exc
+        return False, "server error: %s" % exc
     except Exception as exc:  # noqa: BLE001
         log("sync failed: %s" % exc, "error")
-        return False, localized(30234, "Sync failed: %s") % exc
+        return False, "sync failed: %s" % exc
     log("sync ok in %.1fs, library version %s" % (time.time() - started, ctx.lib.version()))
     texts_written = 0
     if not interactive:
@@ -139,7 +138,7 @@ def run_sync(ctx, interactive=False):
             export_after_sync(ctx, force=interactive or bool(texts_written))
         except Exception as exc:  # noqa: BLE001
             log("export after sync failed: %s" % exc, "error")
-    return True, localized(30235, "Synced to version %s") % ctx.lib.version()
+    return True, "synced to version %s" % ctx.lib.version()
 
 
 def export_after_sync(ctx, force=False, scan=None, language=None):

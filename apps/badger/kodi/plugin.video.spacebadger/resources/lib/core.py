@@ -16,7 +16,7 @@ import privacypass
 import profiles
 import tickets
 from api import ApiClient, UnauthorizedError
-from compat import DEFAULT_SETTINGS, HAVE_KODI, data_dir, get_setting, localized, log, set_setting
+from compat import DEFAULT_SETTINGS, HAVE_KODI, data_dir, get_setting, log, set_setting
 from library import LibraryStore
 
 STATE_FILE = "state.json"
@@ -284,10 +284,10 @@ def apply_settings_credentials(choose=None):
     if key_text and key_text.strip():
         try:
             save_key(key_text)
-            messages.append(localized(30205, "key stored"))
+            messages.append("key stored")
         except crypto.CryptoError as exc:
             log("library key in settings is invalid: %s" % exc, "error")
-            messages.append(localized(30206, "invalid key"))
+            messages.append("invalid key")
         set_setting("library_key", "")  # only when non-empty: every set_setting fires onSettingsChanged
     password = get_setting("password")
     email = get_setting("email")
@@ -303,15 +303,15 @@ def apply_settings_credentials(choose=None):
                 raise
             if chosen is None:
                 api.logout()
-                messages.append(localized(30207, "sign-in not finished: choose who uses this Kodi"))
+                messages.append("sign-in not finished: choose who uses this Kodi")
             else:
                 save_session_state(api.token, email=email.strip(), apiUrl=api_url,
                                    **profiles.state_for(chosen))
-                messages.append(localized(30208, "signed in"))
+                messages.append("signed in")
         except UnauthorizedError:
-            messages.append(localized(30209, "login failed"))
+            messages.append("login failed")
         except Exception as exc:  # noqa: BLE001
             log("login failed: %s" % exc, "error")
-            messages.append(localized(30210, "login failed: %s") % exc)
+            messages.append("login failed: %s" % exc)
         set_setting("password", "")  # only inside `if password and email`: no settings-changed feedback loop
     return ", ".join(messages)

@@ -16,9 +16,9 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LIBRARY_LOAD_FAILED_MESSAGE, shouldReloadLibraryAfterRuntimeReady } from "../src/renderer/src/lib/libraryContext";
+import { shouldReloadLibraryAfterRuntimeReady } from "../src/renderer/src/lib/libraryContext";
 
-const LOAD_FAILED = LIBRARY_LOAD_FAILED_MESSAGE;
+const LOAD_FAILED = "Could not load your library database.";
 
 const dump = (label: string, value: unknown) => {
   try {

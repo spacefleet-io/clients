@@ -145,8 +145,7 @@ describe("Parrot desktop album page: missing songs", () => {
       expect(row.className).toContain("grayscale");
       expect(row.getAttribute("aria-disabled")).toBe("true");
       expect(row.querySelector("button")).toBeNull();
-      // Chris 2026-12-12: greyed is enough, no "Not in your library" note under the title.
-      expect(row.textContent).not.toContain("Not in your library");
+      expect(row.textContent).toContain("Not in your library");
     }
     // The header counts the songs the user has.
     expect(q("library-album-page")[0]?.textContent).toContain("2 songs");

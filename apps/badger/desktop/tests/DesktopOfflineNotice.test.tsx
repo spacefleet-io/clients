@@ -20,8 +20,8 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 
 const h = vi.hoisted(() => ({
   libraryError: null as string | null,
-  OFFLINE_MSG: "library.loadError.offline",
-  SYNC_MSG: "library.loadError.syncFallback",
+  OFFLINE_MSG: "You're offline. Showing your downloaded titles.",
+  SYNC_MSG: "Sync is temporarily unavailable. You're using local data until it recovers.",
   toast: Object.assign(vi.fn(), { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() }),
 }));
 vi.mock("@/lib/libraryContext", () => ({

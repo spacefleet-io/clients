@@ -6,7 +6,6 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Home, LibraryBig, ListVideo, Search, Settings } from "lucide-react-native";
 import {
   MobileShellFrame,
-  MobileAppStoreMoveNotice,
   MobileFounderNotice,
   MobileNoticeToast,
   MobileOfflineIndicator,
@@ -25,7 +24,6 @@ import { historyStorageKey } from "@space/notify-core/history";
 import { getUnpaidAccessInfo } from "@space/mobile-shell/unpaid-access";
 import { UnpaidAccessSign } from "@space/mobile-shell/unpaid-access-sign";
 import { founderWatch, useFounderWatch } from "@space/mobile-shell/founder";
-import { openAppStore, recordAppStoreMoveDismissal, useAppStoreMoveNotice } from "@space/mobile-shell/app-store-move";
 import { offlineNoticeEdge } from "@space/shared/offlineNotice";
 import { phoneSearchStrings } from "@space/shared/searchPaletteStrings";
 import { useAuth } from "../store/auth";
@@ -70,17 +68,14 @@ const NONE: string[] = [];
 
 /**
  * The shell's one notice slot (UX-NOTICE-01): a new device, the passing "you're offline" notice (UX-NOTICE-02), or the
- * one-time "Founder ticket recognised" notice (WAIT-FOUND-04), or "Badger is now on the App Store" on an iPhone
- * TestFlight build (REL-MOB-10).
+ * one-time "Founder ticket recognised" notice (WAIT-FOUND-04).
  */
 type ShellNotice =
   | { kind: "device"; info: NewDeviceInfo }
   | { kind: "offline"; variant: MobileOfflineVariant }
-  | { kind: "founder" }
-  | { kind: "appstore" };
+  | { kind: "founder" };
 const OFFLINE_NOTICE_KEY = "offline";
 const FOUNDER_NOTICE_KEY = "founder";
-const APP_STORE_MOVE_NOTICE_KEY = "appstore";
 
 export const MainShellScreen = () => {
   const { t, i18n } = useTranslation();
@@ -134,21 +129,10 @@ export const MainShellScreen = () => {
   // this shell, so while another screen (the player) covers the shell it waits, unseen and without a timer.
   const notices = useNoticeQueue<ShellNotice>({
     keyOf: (notice) =>
-      notice.kind === "device"
-        ? newDeviceKey(notice.info)
-        : notice.kind === "offline"
-          ? OFFLINE_NOTICE_KEY
-          : notice.kind === "appstore"
-            ? APP_STORE_MOVE_NOTICE_KEY
-            : FOUNDER_NOTICE_KEY,
+      notice.kind === "device" ? newDeviceKey(notice.info) : notice.kind === "offline" ? OFFLINE_NOTICE_KEY : FOUNDER_NOTICE_KEY,
     onDismiss: (notice, reason) => {
       if (notice.kind === "offline") {
         console.info("offline.notice.dismissed", JSON.stringify({ reason, variant: notice.variant }));
-        return;
-      }
-      if (notice.kind === "appstore") {
-        // REL-MOB-10: only a tap on it or its cross ends it for good on this install.
-        void recordAppStoreMoveDismissal(AsyncStorage, reason);
         return;
       }
       if (notice.kind === "founder") {
@@ -197,9 +181,6 @@ export const MainShellScreen = () => {
   }, [token]);
   // WAIT-FOUND-04: founder status at start, sign-in and each return to the foreground; the notice once after a claim.
   useFounderWatch(token, () => showNotice({ kind: "founder" }));
-  // REL-MOB-10: an iPhone TestFlight build gets no more updates; say once per start that Badger is on the App Store.
-  const showAppStoreMove = useCallback(() => showNotice({ kind: "appstore" }), [showNotice]);
-  useAppStoreMoveNotice({ signedIn: Boolean(token), storage: AsyncStorage, show: showAppStoreMove });
 
   const libraryBadge =
     loadStatus.kind === "offline" ? (
@@ -274,14 +255,6 @@ export const MainShellScreen = () => {
             onOpen={() => {
               notices.dismiss("opened");
               showSettings();
-            }}
-            onClose={() => notices.dismiss("closed")}
-          />
-        ) : current?.kind === "appstore" ? (
-          <MobileAppStoreMoveNotice
-            onOpen={() => {
-              notices.dismiss("opened");
-              void openAppStore("badger");
             }}
             onClose={() => notices.dismiss("closed")}
           />

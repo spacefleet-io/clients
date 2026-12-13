@@ -1,4 +1,3 @@
-using Jellyfin.Plugin.SpaceBadger.Localization;
 using Jellyfin.Plugin.SpaceBadger.Playback;
 using Jellyfin.Plugin.SpaceBadger.Sidecar;
 using Jellyfin.Database.Implementations.Entities;
@@ -191,14 +190,12 @@ public sealed class LibrarySynchronizer : IHostedService, IDisposable
         {
             _logger.LogWarning("SpaceBadger subscription is unpaid; playback is blocked and media will be wiped on {WipeAt}", status.WipeAt);
             await _activity.CreateAsync(new ActivityLog(
-                PluginText.Server("unpaidTitle"),
+                "Badger subscription unpaid",
                 "SpaceBadgerSubscription",
                 Guid.Empty)
             {
                 LogSeverity = LogLevel.Warning,
-                ShortOverview = status.WipeAt is { Length: > 0 } wipe
-                    ? PluginText.Server("unpaidOverviewDate", PluginText.Date(wipe, PluginText.ServerCulture()))
-                    : PluginText.Server("unpaidOverview"),
+                ShortOverview = $"Playback is paused. Media is removed on {(status.WipeAt is null ? "the wipe date" : WipeDate.Format(status.WipeAt))} unless the subscription is paid.",
             }).ConfigureAwait(false);
         }
         else if (status.AccessState != "unpaid" && _lastAccessState == "unpaid")
@@ -214,16 +211,14 @@ public sealed class LibrarySynchronizer : IHostedService, IDisposable
             var deleted = status.ProfileNeeded == "deleted";
             _logger.LogWarning("SpaceBadger follows no profile ({Reason}, was {ProfileId}); viewing state is paused until one is picked in the plugin settings", status.ProfileNeeded, status.Profile?.Id);
             await _activity.CreateAsync(new ActivityLog(
-                PluginText.Server(deleted ? "profileDeletedTitle" : "profileNotPickedTitle"),
+                deleted ? "Badger profile deleted" : "Badger profile not picked",
                 "SpaceBadgerProfile",
                 Guid.Empty)
             {
                 LogSeverity = LogLevel.Warning,
-                ShortOverview = !deleted
-                    ? PluginText.Server("profileNotPicked")
-                    : status.Profile?.Name is { Length: > 0 } profileName
-                        ? PluginText.Server("profileDeletedNamed", profileName)
-                        : PluginText.Server("profileDeleted"),
+                ShortOverview = deleted
+                    ? $"The Badger profile {status.Profile?.Name ?? "this server followed"} was deleted. Resume positions and watched marks stop syncing until you pick a profile in the Badger plugin settings."
+                    : "This Badger account has several profiles. Pick the one this server follows in the Badger plugin settings; nothing syncs until then.",
             }).ConfigureAwait(false);
         }
 
@@ -235,12 +230,12 @@ public sealed class LibrarySynchronizer : IHostedService, IDisposable
         {
             _logger.LogWarning("SpaceBadger update required ({Reason}, minimum {MinVersion}): {Message}", update.Reason, update.MinVersion ?? "unknown", update.Message);
             await _activity.CreateAsync(new ActivityLog(
-                PluginText.Server("updateTitle"),
+                "Badger plugin update required",
                 "SpaceBadgerUpdate",
                 Guid.Empty)
             {
                 LogSeverity = LogLevel.Warning,
-                ShortOverview = PluginText.Server("updateBody"),
+                ShortOverview = update.Message,
             }).ConfigureAwait(false);
         }
 
@@ -265,10 +260,10 @@ public sealed class LibrarySynchronizer : IHostedService, IDisposable
                 }
             }
 
-            await _activity.CreateAsync(new ActivityLog(PluginText.Server("signedOutTitle"), "SpaceBadgerSignedOut", Guid.Empty)
+            await _activity.CreateAsync(new ActivityLog("Badger signed out", "SpaceBadgerSignedOut", Guid.Empty)
             {
                 LogSeverity = LogLevel.Warning,
-                ShortOverview = PluginText.Server("signedOutOverview", SignOutReason(reason)),
+                ShortOverview = "This server was signed out of Badger (" + (reason ?? "unknown") + "). The library was removed. Pair again from the Badger settings page to bring it back.",
             }).ConfigureAwait(false);
             LastSyncError = null;
             LastChangedFiles = 0;
@@ -278,14 +273,6 @@ public sealed class LibrarySynchronizer : IHostedService, IDisposable
             _gate.Release();
         }
     }
-
-    private static string SignOutReason(string? reason) => reason switch
-    {
-        "api_401" => PluginText.Server("reasonApi401"),
-        "user_signout" => PluginText.Server("reasonUserSignout"),
-        null or "" => PluginText.Server("reasonUnknown"),
-        _ => reason,
-    };
 
     private async Task SyncOnceAsync(CancellationToken ct)
     {

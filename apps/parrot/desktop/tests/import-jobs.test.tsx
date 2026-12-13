@@ -154,18 +154,6 @@ describe("Parrot desktop Jobs panel", () => {
     await flush();
     dump();
   };
-  // Every card and song starts closed (Chris 2026-12-12); a test that reads what is inside opens it first.
-  const openCards = async () => {
-    for (const el of cards()) {
-      const head = header(el);
-      if (head?.getAttribute("aria-expanded") === "false") await act(async () => head.click());
-    }
-    console.info(SUITE, "opened cards", cards().map((el) => header(el)?.getAttribute("aria-expanded")));
-  };
-  const openSong = async (name: string) => {
-    const bucket = (all("import-song") as HTMLElement[]).find((el) => el.textContent?.includes(name));
-    await act(async () => (bucket?.querySelector('[role="button"]') as HTMLElement).click());
-  };
 
   // @req UX-JOBS-01[parrot]
   // @req PAR-UP-04
@@ -176,7 +164,6 @@ describe("Parrot desktop Jobs panel", () => {
     expect(container.querySelector('[data-testid="nav-jobs-running"]')).not.toBeNull();
     expect(trigger?.textContent).toBe("1");
     await openPanel();
-    await openCards();
     expect(cards()).toHaveLength(6);
     expect(card("Running Album")?.querySelector('[data-testid="import-job-progress"]')?.textContent).toContain("Uploading 2 of 5");
     expect(header(card("Finished Album"))?.textContent).toContain("3 added · 1 already there · 0 failed");
@@ -192,7 +179,6 @@ describe("Parrot desktop Jobs panel", () => {
   // @req UX-JOBS-02[parrot]
   it("the cards read like Badger's: the same pills and words, a progress bar, no visible panel title", async () => {
     await openPanel();
-    await openCards();
     const pills = Object.fromEntries(names.map((name) => [name, pill(name)]));
     console.info(SUITE, "pills", pills);
     expect(pills).toEqual({
@@ -212,13 +198,11 @@ describe("Parrot desktop Jobs panel", () => {
   it("the running import's sizes are written in the interface language: 2 Mo sur 5 Mo in French", async () => {
     setStorageUnitBase(1000);
     await openPanel();
-    await openCards();
     const english = card("Running Album")?.querySelector('[data-testid="import-job-progress"]')?.textContent;
     act(() => root.unmount());
     container.remove();
     await mount(Promise.resolve(current), "fr");
     await openPanel();
-    await openCards();
     const french = card("Running Album")?.querySelector('[data-testid="import-job-progress"]')?.textContent;
     console.info(SUITE, "progress", { english, french });
     expect(english).toContain("Uploading 2 of 5 · 2 MB of 5 MB");
@@ -319,7 +303,6 @@ describe("Parrot desktop Jobs panel", () => {
   // @req UX-JOBS-03[parrot]
   it("a stopped import and one that left files out say what happened, what it means, and offer Import again", async () => {
     await openPanel();
-    await openCards();
     const cut = card("Cut Album")?.querySelector('[data-testid="import-job-failed"]');
     const broken = card("Broken Album")?.querySelector('[data-testid="import-job-failed"]');
     console.info(SUITE, "failed details", { cut: cut?.textContent, broken: broken?.textContent });
@@ -345,7 +328,6 @@ describe("Parrot desktop Jobs panel", () => {
   it("when the folder is gone the card offers Find the folder, and turns to it when Import again finds nothing", async () => {
     vi.mocked(window.parrot.retryImportJob).mockResolvedValueOnce({ started: false, reason: "missing" });
     await openPanel();
-    await openCards();
     const button = () => card("Cut Album")?.querySelector('[data-testid="import-job-retry"]') as HTMLButtonElement;
     await act(async () => button().click());
     await flush();
@@ -365,7 +347,6 @@ describe("Parrot desktop Jobs panel", () => {
   it("another import under way: the card says to try again once it ends; French reads in French", async () => {
     vi.mocked(window.parrot.retryImportJob).mockResolvedValueOnce({ started: false, reason: "busy" });
     await openPanel();
-    await openCards();
     await act(async () => (card("Cut Album")?.querySelector('[data-testid="import-job-retry"]') as HTMLButtonElement).click());
     await flush();
     expect(card("Cut Album")?.querySelector('[data-testid="import-job-failed"]')?.textContent).toContain("Another import is under way. Try again once it ends.");
@@ -373,7 +354,6 @@ describe("Parrot desktop Jobs panel", () => {
     container.remove();
     await mount(Promise.resolve(current), "fr");
     await openPanel();
-    await openCards();
     const french = card("Cut Album")?.querySelector('[data-testid="import-job-failed"]')?.textContent;
     console.info(SUITE, "french detail", french);
     expect(french).toContain("Parrot s’est fermé avant la fin de cet import.");
@@ -422,7 +402,7 @@ describe("Parrot desktop Jobs panel", () => {
 
   // @req UX-JOBS-02[parrot]
   // @req UX-JOBS-03[parrot]
-  it("@bugfix @regression-proof an import is Badger's group card: cover, album title, counts, pill and bin; every card starts closed, one that left files out too", async () => {
+  it("an import is Badger's group card: cover, album title, counts, pill and bin; one that left files out opens on its own", async () => {
     act(() => root.unmount());
     container.remove();
     current = [blackMarket, finished];
@@ -435,13 +415,13 @@ describe("Parrot desktop Jobs panel", () => {
     expect(head?.querySelector("img")?.getAttribute("src")).toBe("parrot-cover://alb-bm");
     expect(head?.querySelector('[data-testid="import-job-status"]')?.textContent).toBe("Done");
     expect(head?.querySelector('[data-testid="import-job-remove"]')).not.toBeNull();
-    // Closed like every card (Chris 2026-12-12): the Done pill and the counts on the header still say files were left out.
-    expect(head?.getAttribute("aria-expanded")).toBe("false");
-    expect(card("Black Market Stuff")?.querySelector('[data-testid="import-job-retry"]')).toBeNull();
-    await act(async () => head?.click());
-    expect(header(card("Black Market Stuff"))?.getAttribute("aria-expanded")).toBe("true");
+    expect(head?.getAttribute("aria-expanded")).toBe("true");
     expect(card("Black Market Stuff")?.querySelector('[data-testid="import-job-retry"]')?.textContent).toBe("Import again");
-    expect(header(card("Finished Album"))?.getAttribute("aria-expanded")).toBe("false");
+    // A finished import with nothing to do stays closed until its chevron opens it.
+    const done = header(card("Finished Album"));
+    expect(done?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => done?.click());
+    expect(header(card("Finished Album"))?.getAttribute("aria-expanded")).toBe("true");
   });
 
   // @req UX-JOBS-03[parrot]
@@ -452,7 +432,6 @@ describe("Parrot desktop Jobs panel", () => {
       current = [blackMarket];
       await mount(Promise.resolve(current), language, albums);
       await openPanel();
-      await openCards();
       return card("Black Market Stuff");
     };
     const en = await read("en");
@@ -508,7 +487,6 @@ describe("Parrot desktop Jobs panel", () => {
     current = [album];
     await mount(Promise.resolve(current));
     await openPanel();
-    await openCards();
     const songs = all("import-song") as HTMLElement[];
     const song = (name: string) => songs.find((el) => el.textContent?.includes(name));
     const songRow = (name: string, kind: "source" | "light") => song(name)?.querySelector(`[data-testid="import-song-row"][data-kind="${kind}"]`);
@@ -516,15 +494,11 @@ describe("Parrot desktop Jobs panel", () => {
     console.info(SUITE, "songs", songs.map((el) => el.textContent));
     expect(songs).toHaveLength(4);
     expect(card("Song Album")?.outerHTML).not.toContain("/home/me/");
-    // Every song starts closed, a running or failed one too, its pill on the bucket's own badge; a click opens it.
-    expect(songRow("02 Second.m4a", "source")).toBeNull();
-    expect(songRow("04 Fourth.m4a", "source")).toBeNull();
-    for (const name of ["01 Begin.m4a", "02 Second.m4a", "04 Fourth.m4a"]) await openSong(name);
-    console.info(SUITE, "songs opened", songs.map((el) => el.querySelector('[role="button"]')?.getAttribute("aria-expanded")));
     expect(rowPill("01 Begin.m4a", "source")).toBe("Done");
     expect(rowPill("01 Begin.m4a", "light")).toBe("Making the light copy");
     expect(rowPill("02 Second.m4a", "source")).toBe("Uploading");
     expect(songRow("02 Second.m4a", "source")?.querySelector('[data-testid="import-song-bar"]')?.textContent).toContain("60%");
+    // A song still waiting stays closed, its place in line on the bucket's own pill; a click opens it.
     expect(songRow("03 Third.m4a", "source")).toBeNull();
     expect(song("03 Third.m4a")?.querySelector('[data-testid="import-song-badge"]')?.textContent).toBe("Waiting · #2 in line");
     await act(async () => (song("03 Third.m4a")?.querySelector('[role="button"]') as HTMLElement).click());
@@ -543,8 +517,6 @@ describe("Parrot desktop Jobs panel", () => {
     container.remove();
     await mount(Promise.resolve(current), "fr");
     await openPanel();
-    await openCards();
-    await openSong("01 Begin.m4a");
     const fr = all("import-song") as HTMLElement[];
     expect(fr.find((el) => el.textContent?.includes("03 Third.m4a"))?.querySelector('[data-testid="import-song-badge"]')?.textContent).toBe("En attente · n° 2 dans la file");
     expect(fr.find((el) => el.textContent?.includes("01 Begin.m4a"))?.querySelector('[data-kind="light"] [data-testid="import-song-status"]')?.textContent).toBe("Création de la copie légère");
@@ -558,7 +530,6 @@ describe("Parrot desktop Jobs panel", () => {
     current = [lost];
     await mount(Promise.resolve(current));
     await openPanel();
-    await openCards();
     const text = card("Lost Album")?.querySelector('[data-testid="import-job-error"]')?.textContent;
     console.info(SUITE, "stopped reason", text);
     expect(text).toBe("This import stopped: its folder or files were moved or deleted after you chose them.");

@@ -56,7 +56,7 @@ import {
 } from "@/lib/librarySnapshotPersister";
 import { buildLibraryShellValue } from "@/lib/libraryShellData";
 import { mergeTrackPrefs, parseTrackPrefs, serializeTrackPrefs, trackPrefsKey, type TrackPrefsPatch } from "@space/shared/trackPrefs";
-import { notifyError, translate } from "@/lib/notify";
+import { notifyError } from "@/lib/notify";
 import { createOptimisticWriteTracker } from "@/lib/optimisticWriteFailures";
 import { rendererLogger } from "@/logger";
 import { attachProfileLibrary, useProfiles, type ProfileLibraryMoves } from "@/lib/profileStore";
@@ -126,8 +126,6 @@ type LibraryContextValue = {
   getSystemPlaylistId: (slug: "favorites") => string | null;
   getPlaylistIdBySlug: (slug: string) => string | null;
   deleteMedia: (mediaId: string) => Promise<{ keys: string[] }>;
-  /** LIB-OPS-05: delete the files of every episode of one season; the show and its episode rows stay. */
-  deleteSeason: (mediaId: string, seasonNumber: number) => Promise<{ deletedFiles: number; reclaimedBytes: number }>;
   deleteMediaFile: (fileId: string) => Promise<void>;
   replaceMediaTrailers: (mediaId: string, trailers: TitleDetails["trailers"]) => Promise<void>;
   updateMediaMetadata: (payload: {
@@ -433,18 +431,10 @@ export const createInFlightOnce = <T,>(factory: () => Promise<T>) => {
   };
 };
 
-/*
- * The library's `error` holds one of these i18n keys, never English: the screens that show it pass it through `t()`
- * (UX-I18N-02), and the flows that react to it compare it with the constant.
- */
-export const SYNC_UNAVAILABLE_FALLBACK_MESSAGE = "library.loadError.syncFallback";
-export const SYNC_UNAVAILABLE_BLOCKING_MESSAGE = "library.loadError.syncBlocking";
-/** The library key is not on this computer; the key screen takes over. */
-export const MISSING_LIBRARY_KEY_MESSAGE = "library.loadError.missingKey";
-/** The library was written by a newer Badger; the update dialog takes over. */
-export const LIBRARY_FORMAT_TOO_NEW_MESSAGE = "library.loadError.formatTooNew";
-/** The library key on this computer does not open the library; the key screen takes over. */
-export const LIBRARY_DECRYPT_FAILED_MESSAGE = "library.loadError.decryptFailed";
+export const SYNC_UNAVAILABLE_FALLBACK_MESSAGE =
+  "Sync is temporarily unavailable. You're using local data until it recovers.";
+export const SYNC_UNAVAILABLE_BLOCKING_MESSAGE =
+  "Sync is temporarily unavailable. Please try again in a few moments.";
 
 export const isSyncUnavailableFallbackMessage = (message: string | null | undefined) =>
   typeof message === "string" && message.trim() === SYNC_UNAVAILABLE_FALLBACK_MESSAGE;
@@ -455,7 +445,8 @@ export const isSyncUnavailableFallbackMessage = (message: string | null | undefi
  * Distinct from the transient SYNC_UNAVAILABLE copy ("until it recovers"): this
  * is the user's "I'm offline" state, surfaced with a permanent banner.
  */
-export const OFFLINE_MODE_FALLBACK_MESSAGE = "library.loadError.offline";
+export const OFFLINE_MODE_FALLBACK_MESSAGE =
+  "You're offline. Showing your downloaded titles.";
 
 export const isOfflineModeFallbackMessage = (message: string | null | undefined) =>
   typeof message === "string" && message.trim() === OFFLINE_MODE_FALLBACK_MESSAGE;
@@ -571,7 +562,7 @@ export const shouldReloadLibraryAfterRuntimeReady = (input: {
   Boolean(input.userId);
 
 /** The hard-fail copy for a library open that failed for no reason we can name (often a flaky network). */
-export const LIBRARY_LOAD_FAILED_MESSAGE = "library.loadError.loadFailed";
+export const LIBRARY_LOAD_FAILED_MESSAGE = "Could not load your library database.";
 
 /**
  * Should the provider try the library open again (UX-WAIT-06)? Only while the library is not open, no open is
@@ -1469,7 +1460,7 @@ export const LibraryProvider = ({
           setSettingsMap,
           setDatasetStatus,
           setError,
-          error: MISSING_LIBRARY_KEY_MESSAGE,
+          error: "Missing encryption key. Please set it again.",
         });
         logLibraryStartup(traceId, "load.failed.missing_key", { elapsedMs: stageSince() });
         return;
@@ -1583,7 +1574,7 @@ export const LibraryProvider = ({
             setSettingsMap,
             setDatasetStatus,
             setError,
-            error: MISSING_LIBRARY_KEY_MESSAGE,
+            error: "Missing encryption key. Please set it again.",
             setLoading,
             loading: false,
           });
@@ -1692,7 +1683,7 @@ export const LibraryProvider = ({
                 setSettingsMap,
                 setDatasetStatus,
                 setError,
-                error: LIBRARY_FORMAT_TOO_NEW_MESSAGE,
+                error: "This library was created by a newer version of Badger Desktop.",
               });
               return;
             }
@@ -1721,9 +1712,9 @@ export const LibraryProvider = ({
           setFormatTooNew(tooNew);
         }
         const message = tooNew
-          ? LIBRARY_FORMAT_TOO_NEW_MESSAGE
+          ? "This library was created by a newer version of Badger Desktop."
           : isDecryptFailureMessage(err)
-            ? LIBRARY_DECRYPT_FAILED_MESSAGE
+            ? "Could not decrypt your library. Double-check your encryption key."
             : LIBRARY_LOAD_FAILED_MESSAGE;
         resetLibraryState({
           closeDb: () =>
@@ -2296,7 +2287,7 @@ export const LibraryProvider = ({
   // window instead of one re-render + one toast per failed write.
   const [optimisticWrites] = useState(() =>
     createOptimisticWriteTracker({
-      notifyError: (messageKey) => notifyError(translate(messageKey)),
+      notifyError: (message) => notifyError(message),
       log: (fields, message) => libraryContextLog.warn(fields, message),
     }),
   );
@@ -2305,7 +2296,6 @@ export const LibraryProvider = ({
       key: string | null,
       rollback: () => void,
       write: () => Promise<unknown>,
-      /** i18n key of the toast shown when the write fails and is undone. */
       revertErrorMessage: string,
     ): Promise<void> => {
       const ticket = optimisticWrites.begin(key);
@@ -2353,7 +2343,7 @@ export const LibraryProvider = ({
           episodeId ? `progress:episode:${episodeId}` : `progress:media:${mediaId}`,
           () => {},
           () => db.setProgress(mediaId, pct, episodeId ?? null, timing ?? null),
-          "library.writeReverted.progressNotSaved",
+          "Couldn't save playback progress",
         );
       }
       const timestamp = new Date().toISOString();
@@ -2456,7 +2446,7 @@ export const LibraryProvider = ({
         episodeId ? `progress:episode:${episodeId}` : `progress:media:${mediaId}`,
         rollback,
         () => db.setProgress(mediaId, pct, episodeId ?? null, timing ?? null),
-        "library.writeReverted.progress",
+        "Couldn't save playback progress — change reverted",
       );
     },
     [db, runOptimisticWrite]
@@ -2629,18 +2619,6 @@ export const LibraryProvider = ({
       return { keys };
     },
     [db, requestSnapshotRefresh, token, user?.id]
-  );
-
-  const deleteSeason = useCallback(
-    async (mediaId: string, seasonNumber: number) => {
-      if (!db) throw new Error("LIBRARY_NOT_READY");
-      libraryContextLog.info({ mediaId, seasonNumber }, "deleteSeason requested");
-      const result = await db.deleteSeason(mediaId, seasonNumber);
-      libraryContextLog.info({ mediaId, seasonNumber, ...result }, "deleteSeason done");
-      await requestSnapshotRefresh(db);
-      return { deletedFiles: result.deletedFiles, reclaimedBytes: result.reclaimedBytes };
-    },
-    [db, requestSnapshotRefresh]
   );
 
   const deleteMediaFile = useCallback(
@@ -3138,7 +3116,7 @@ export const LibraryProvider = ({
         `subtitle-track:${trackId}`,
         rollback,
         () => db.removeSubtitleTrack(trackId),
-        "library.writeReverted.removeSubtitle",
+        "Couldn't remove subtitle track — change reverted",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3186,7 +3164,7 @@ export const LibraryProvider = ({
         `audio-track:${trackId}`,
         rollback,
         () => db.removeAudioTrack(trackId),
-        "library.writeReverted.removeAudio",
+        "Couldn't remove audio track — change reverted",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3208,7 +3186,7 @@ export const LibraryProvider = ({
         `audio-track:${trackId}`,
         rollback,
         () => db.updateAudioTrack(trackId, language, label),
-        "library.writeReverted.saveAudio",
+        "Couldn't save audio track — change reverted",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3230,7 +3208,7 @@ export const LibraryProvider = ({
         `subtitle-track:${trackId}`,
         rollback,
         () => db.updateSubtitleTrack(trackId, language, label),
-        "library.writeReverted.saveSubtitle",
+        "Couldn't save subtitle track — change reverted",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3251,7 +3229,7 @@ export const LibraryProvider = ({
         `default-audio:${mediaId}:${episodeId ?? ""}`,
         rollback,
         () => db.setDefaultAudioTrack(mediaId, episodeId, trackId),
-        "library.writeReverted.defaultAudio",
+        "Couldn't update default audio — change reverted",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, runOptimisticWrite]
@@ -3272,7 +3250,7 @@ export const LibraryProvider = ({
         `default-subtitle:${mediaId}:${episodeId ?? ""}`,
         rollback,
         () => db.setDefaultSubtitleTrack(mediaId, episodeId, trackId),
-        "library.writeReverted.defaultSubtitle",
+        "Couldn't update default subtitle — change reverted",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, runOptimisticWrite]
@@ -3299,7 +3277,7 @@ export const LibraryProvider = ({
           });
         },
         () => db.setTrackPrefs(mediaId, patch),
-        "library.writeReverted.trackChoice",
+        "Couldn't save track choice — change reverted",
       );
     },
     [db, runOptimisticWrite]
@@ -3504,7 +3482,6 @@ export const LibraryProvider = ({
       getSystemPlaylistId,
       getPlaylistIdBySlug,
       deleteMedia: guardWriteAction(deleteMedia),
-      deleteSeason: guardWriteAction(deleteSeason),
       deleteMediaFile: guardWriteAction(deleteMediaFile),
       replaceMediaTrailers: guardWriteAction(replaceMediaTrailers),
       updateMediaMetadata: guardWriteAction(updateMediaMetadata),
@@ -3567,7 +3544,6 @@ export const LibraryProvider = ({
       getSystemPlaylistId,
       getPlaylistIdBySlug,
       deleteMedia,
-      deleteSeason,
       deleteMediaFile,
       replaceMediaTrailers,
       updateMediaMetadata,
