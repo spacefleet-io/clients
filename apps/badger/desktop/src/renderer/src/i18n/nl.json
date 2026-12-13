@@ -772,12 +772,7 @@
       "unsupportedApp": "Deze versie van Badger is te oud. Werk Badger bij om wijzigingen te maken.",
       "other": "Je mediatheek kan op dit moment niet worden gewijzigd. Kijken kan nog steeds."
     },
-    "storageCleanupFailed": "Uit je mediatheek verwijderd, maar de bestanden konden nog niet worden gewist. De ruimte komt later vrij.",
-    "deleteSeason": "Seizoen verwijderen",
-    "deleteSeasonTitle": "Dit seizoen verwijderen?",
-    "deleteSeasonConfirm": "Alle afleveringsbestanden van {{season}} van \"{{title}}\" verwijderen? De afleveringen blijven zonder bestand in je mediatheek. Dit kan niet ongedaan worden gemaakt.",
-    "deleteSeasonDone": "{{season}} verwijderd",
-    "deleteSeasonFailed": "{{season}} kon niet worden verwijderd: {{reason}}"
+    "storageCleanupFailed": "Uit je mediatheek verwijderd, maar de bestanden konden nog niet worden gewist. De ruimte komt later vrij."
   },
   "playlists": {
     "manageTitle": "Je afspeellijsten",
@@ -2286,7 +2281,6 @@
       "addToLibrary": "Toevoegen aan mediatheek",
       "storageBlocked": "Je opslag is vol. Upgrade je abonnement om meer media toe te voegen.",
       "storageWarning": "Je gebruikt meer dan 90% van je opslag. Overweeg je abonnement te upgraden.",
-      "storageCheckFailed": "Je opslagruimte kon niet worden gecontroleerd. Controleer je verbinding en probeer het opnieuw.",
       "resolveBeforeAddingTitle": "Eerst afhandelen",
       "blockerMatchOrRemove_one": "Koppel of verwijder {{count}} niet-herkend bestand.",
       "blockerMatchOrRemove_other": "Koppel of verwijder {{count}} niet-herkende bestanden.",

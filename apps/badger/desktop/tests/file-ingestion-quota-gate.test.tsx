@@ -369,11 +369,7 @@ describe("FileIngestionDialog — storage check on Add", () => {
   });
 
   it("@req INGS-QUOTA-01 upgrading from the window carries the whole import on by itself", async () => {
-    // Free at open and at the Add click; the 100 GB plan once the upgrade went through.
-    getAccountStorage
-      .mockResolvedValueOnce(storage("free", 20, 10))
-      .mockResolvedValueOnce(storage("free", 20, 10))
-      .mockResolvedValue(storage("tier1", 100, 10));
+    getAccountStorage.mockResolvedValueOnce(storage("free", 20, 10)).mockResolvedValue(storage("tier1", 100, 10));
     updateSubscription.mockResolvedValue({ user: { id: "user-1", access: null }, access: null, outcome: "applied" });
     fileSize = 8 * GIB;
     await dropAndWaitForAdd([LANTERN, ORCHARD]);
@@ -413,65 +409,5 @@ describe("FileIngestionDialog — storage check on Add", () => {
     expect(quotaDialog()).toBeNull();
     expect(getTitleDetailsForLibrary).toHaveBeenCalledTimes(1);
     expect(updateSubscription).not.toHaveBeenCalled();
-  });
-
-  // Chris 2026-12-13: a Free 20 GB account imported more than 20 GB and Add let it through.
-  it("@req INGS-QUOTA-01 the figures are read again at the Add click: space used up while the window was open still stops the import", async () => {
-    // Open: 5 of 20 GB used. By the click, earlier imports have landed: 15 of 20 GB.
-    getAccountStorage.mockResolvedValueOnce(storage("free", 20, 5)).mockResolvedValue(storage("free", 20, 15));
-    fileSize = 8 * GIB;
-    await dropAndWaitForAdd([LANTERN]);
-    await click(addButton(), "add");
-    await waitForQuotaWindow("stale-figures");
-    console.info(`${P}:stale-figures storage calls=${getAccountStorage.mock.calls.length}`);
-    expect(quotaDialog()?.getAttribute("data-mode")).toBe("single");
-    expect(getTitleDetailsForLibrary).not.toHaveBeenCalled();
-  });
-
-  it("@req INGS-QUOTA-01 storage figures missing at open are fetched at the click, never skipped", async () => {
-    getAccountStorage.mockRejectedValueOnce(new Error("network down")).mockResolvedValue(storage("free", 20, 15));
-    fileSize = 8 * GIB;
-    await dropAndWaitForAdd([LANTERN]);
-    await click(addButton(), "add");
-    await waitForQuotaWindow("missing-at-open");
-    expect(quotaDialog()?.getAttribute("data-mode")).toBe("single");
-    expect(getTitleDetailsForLibrary).not.toHaveBeenCalled();
-  });
-
-  it("@req INGS-QUOTA-01 storage that cannot be checked at all holds the import with a retry, it never goes ahead blind", async () => {
-    getAccountStorage.mockRejectedValue(new Error("network down"));
-    fileSize = 8 * GIB;
-    await dropAndWaitForAdd([LANTERN]);
-    await click(addButton(), "add");
-    await flush();
-    if (getTitleDetailsForLibrary.mock.calls.length > 0 || !byTestId("import-quota-check-failed")) dump("unchecked");
-    expect(getTitleDetailsForLibrary).not.toHaveBeenCalled();
-    expect(byTestId("import-quota-check-failed")).not.toBeNull();
-    // The connection is back: the next click checks and the import that fits goes ahead.
-    getAccountStorage.mockReset().mockResolvedValue(storage("free", 20, 1));
-    await click(addButton(), "add again");
-    await vi.waitFor(() => expect(getTitleDetailsForLibrary).toHaveBeenCalledTimes(1), { timeout: 5_000 }).catch((err) => {
-      dump("unchecked-retry");
-      throw err;
-    });
-    expect(byTestId("import-quota-check-failed")).toBeNull();
-  });
-
-  it("@req INGS-QUOTA-01 work this computer still has to upload counts, read fresh from the runtime at the click", async () => {
-    // 8 GB of an earlier import is still queued here, so 10 used + 8 queued leaves 2 GB: a 4 GB movie does not fit.
-    getAccountStorage.mockResolvedValue(storage("free", 20, 10));
-    const list = vi.fn(async () => ({
-      jobs: [{ jobId: "earlier-1", kind: "source", status: "queued", payload: { sizeMb: 8 * 1024 } }],
-      maxEventId: 1,
-    }));
-    Object.assign(window, { sf: { ...window.sf, runtimeJobs: { list } } });
-    fileSize = 4 * GIB;
-    await dropAndWaitForAdd([LANTERN]);
-    await click(addButton(), "add");
-    await waitForQuotaWindow("pending-local");
-    console.info(`${P}:pending-local list calls=${list.mock.calls.length}`);
-    expect(list).toHaveBeenCalled();
-    expect(quotaDialog()?.getAttribute("data-mode")).toBe("single");
-    expect(getTitleDetailsForLibrary).not.toHaveBeenCalled();
   });
 });

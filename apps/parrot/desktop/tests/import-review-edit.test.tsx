@@ -17,14 +17,6 @@ import type { ParrotImportAlbumMatch, ParrotImportMatchedAlbum, ParrotImportPict
 import type { ParrotImportUnidentifiedFile } from "@space/parrot-core";
 
 const SUITE = "[parrot-import-edit]";
-/** PAR-QUOTA-01: an unlimited account, so the storage check lets every import through and these tests see what it stores. */
-const UNLIMITED_STORAGE = {
-  ok: true,
-  value: {
-    storage: { plan: "free", storageAddonCount: 0, limitBytes: null, usedBytes: 0, reservedBytes: 0, usageRatio: 0, warningLevel: "ok", apps: [], lastReconciledAt: null },
-    pendingLocalBytes: 0,
-  },
-} as const;
 const LINNET_PARK = { id: "5e1c0a2d-4b7f-4c3a-9d21-7a6b3c9e0f15", name: "Linnet Park" };
 const VARIOUS = { id: "89ad4ac3-39f7-470e-963a-56509c546377", name: "Various Artists" };
 const COVER = "data:image/jpeg;base64,/9j/";
@@ -119,7 +111,6 @@ describe("Parrot desktop import review: what the import stores", () => {
         importArtistPhoto: vi.fn(async () => ({ photo: null, credit: null })),
         searchImportAlbums: vi.fn(async () => ({ kind: "found", results: [] })),
         cancelImport: vi.fn(async () => undefined),
-        importQuotaFigures: vi.fn(async () => UNLIMITED_STORAGE),
         confirmImport: vi.fn(async (selection: ParrotImportSelection) => {
           confirmed = selection;
           return undefined;

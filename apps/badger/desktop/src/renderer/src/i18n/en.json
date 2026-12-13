@@ -772,12 +772,7 @@
       "unsupportedApp": "This version of Badger is too old. Update Badger to make changes.",
       "other": "Your media library can't be changed for the moment. You can still watch."
     },
-    "storageCleanupFailed": "Removed from your media library, but its files could not be deleted yet. The space will be freed later.",
-    "deleteSeason": "Delete season",
-    "deleteSeasonTitle": "Delete this season?",
-    "deleteSeasonConfirm": "Delete every episode file of {{season}} of \"{{title}}\"? The episodes stay in your library without a file. This cannot be undone.",
-    "deleteSeasonDone": "{{season}} deleted",
-    "deleteSeasonFailed": "Could not delete {{season}}: {{reason}}"
+    "storageCleanupFailed": "Removed from your media library, but its files could not be deleted yet. The space will be freed later."
   },
   "playlists": {
     "manageTitle": "Your playlists",
@@ -2286,7 +2281,6 @@
       "addToLibrary": "Add to library",
       "storageBlocked": "Your storage is full. Upgrade your plan to add more media.",
       "storageWarning": "You're using over 90% of your storage. Consider upgrading your plan.",
-      "storageCheckFailed": "Couldn't check your storage space. Check your connection and try again.",
       "resolveBeforeAddingTitle": "Resolve before adding",
       "blockerMatchOrRemove_one": "Match or remove {{count}} unmatched file.",
       "blockerMatchOrRemove_other": "Match or remove {{count}} unmatched files.",

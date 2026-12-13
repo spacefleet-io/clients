@@ -24,7 +24,6 @@ import {
   MicVocal,
   Pencil,
   Play,
-  RefreshCw,
   Shuffle,
   Trash2,
 } from "lucide-react-native";
@@ -72,7 +71,6 @@ const ACTION_ICONS: Record<ParrotCardActionId, SheetAction["icon"]> = {
   "go-to-artist": MicVocal,
   "add-to-playlist": ListPlus,
   edit: Pencil,
-  "refresh-songs": RefreshCw,
 };
 
 export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album">) => {
@@ -120,7 +118,6 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
         onGoToArtist: openArtist,
         onAddToPlaylist: (list) => editor.addToPlaylist({ id: albumId, title, trackIds: list.map((track) => track.id) }),
         onEdit: () => manage.edit({ kind: "album", id: albumId, title, coverKey: cover?.coverObjectKey ?? null }),
-        onRefreshSongs: () => manage.refreshSongs(albumId),
       })
     );
     const keptNow = kept.entry("album", albumId);

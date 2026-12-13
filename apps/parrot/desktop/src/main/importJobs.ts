@@ -147,10 +147,6 @@ export const readImportResume = (stored: unknown): ParrotImportResume | null => 
 
 const parrotPayload = (job: IngestJobRecord) => job.payload as { userId?: unknown; importId?: unknown; file?: unknown; index?: unknown };
 
-/** A Parrot import job of this account (RT-JOBS-07: only those run while it is signed in). */
-export const isImportJobOf = (job: IngestJobRecord, userId: string): boolean =>
-  job.app === "parrot" && parrotPayload(job).userId === userId;
-
 /**
  * PAR-UP-13: which import resumes at start. Only this account's Parrot imports with a job not ended count; the newest
  * of them whose resume record is still there resumes (all its jobs, so the ended songs count too); every other one
@@ -166,7 +162,7 @@ export const resumePlan = (
 ): { resume: { importId: string; jobs: IngestJobRecord[] } | null; drop: IngestJobRecord[] } => {
   const groups = new Map<string, IngestJobRecord[]>();
   for (const job of jobs) {
-    if (!isImportJobOf(job, userId) || startedHere(job.groupId)) continue;
+    if (job.app !== "parrot" || parrotPayload(job).userId !== userId || startedHere(job.groupId)) continue;
     const group = groups.get(job.groupId) ?? [];
     group.push(job);
     groups.set(job.groupId, group);

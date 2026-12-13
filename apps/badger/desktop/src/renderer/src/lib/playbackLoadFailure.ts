@@ -29,17 +29,6 @@ export const PLAYBACK_LOAD_STOPPED = "playback_load_stopped";
 export const isPlaybackLoadStopped = (error: unknown): boolean =>
   error instanceof Error && error.message === PLAYBACK_LOAD_STOPPED;
 
-/**
- * PLAY-ABR-06: thrown by loadStream for a reload whose player (the mpv it was replacing the file of) went away
- * while it loaded. desktop-e2e run 79737: the player was quit during a next-episode reload and a new one opened;
- * the stale reload sent the new player its file and stamped its launch key. Such a load reports nothing and leaves
- * the phase and pending switch of whatever load runs now alone: they belong to the newer player.
- */
-export const PLAYBACK_LOAD_PLAYER_CLOSED = "playback_load_player_closed";
-
-export const isPlaybackLoadPlayerClosed = (error: unknown): boolean =>
-  error instanceof Error && error.message === PLAYBACK_LOAD_PLAYER_CLOSED;
-
 /** The user-facing message for a failed load; null when the load ended because mpv was stopped. */
 export const playbackLoadFailureKey = (error: unknown): PlaybackLoadFailureKey | null => {
   if (isPlaybackLoadStopped(error)) return null;

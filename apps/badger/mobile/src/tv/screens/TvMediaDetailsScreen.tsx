@@ -121,7 +121,7 @@ export const TvMediaDetailsScreen = () => {
   const [{ showPlayRule }] = useAppSettings();
   const navigation = useNavigation<Nav>();
   const { mediaId } = useRoute().params as { mediaId: string };
-  const { deleteMedia, deleteSeason } = useLibraryActions();
+  const { deleteMedia } = useLibraryActions();
   const { media } = useLibraryData();
   const { playlists, contains: playlistContains, toggle: togglePlaylist } = usePlaylistMembership(mediaId);
   const scale = useTvScale();
@@ -129,7 +129,7 @@ export const TvMediaDetailsScreen = () => {
   // The section this page was opened from, read once: its Back button names it and returns to it.
   const [backSection] = useState(currentTvSection);
 
-  const { details, overview, loading, failed, retry, refresh, episodeResume, activeSeason, setActiveSeason } = useMediaDetailsState(
+  const { details, overview, loading, failed, retry, episodeResume, activeSeason, setActiveSeason } = useMediaDetailsState(
     mediaId,
     navigation,
     "tv",
@@ -142,8 +142,6 @@ export const TvMediaDetailsScreen = () => {
   const [playlistFocusKey, setPlaylistFocusKey] = useState<string | undefined>(undefined);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
-  const [confirmingSeasonDelete, setConfirmingSeasonDelete] = useState(false);
-  const [seasonDeleteFailed, setSeasonDeleteFailed] = useState(false);
   const [trailerKey, setTrailerKey] = useState<string | null>(null);
   const [trailerFailed, setTrailerFailed] = useState(false);
   const trailerButton = useRef<TvViewInstance | null>(null);
@@ -325,41 +323,8 @@ export const TvMediaDetailsScreen = () => {
     }
   }, [deleteMedia, mediaId, navigation]);
 
-  // LIB-OPS-05: deletes the files of the open season; the show and its episodes stay, so the page stays and reads again.
-  const seasonName = details?.seasons.find((season) => season.seasonNumber === activeSeason)?.name ?? "";
-  const canDeleteSeason = details?.type === "tv" && seasonsWithFiles.has(activeSeason);
-  const confirmSeasonDelete = useCallback(async () => {
-    console.info("tv.details.deleteSeason.start", JSON.stringify({ mediaId, seasonNumber: activeSeason }));
-    try {
-      await deleteSeason(mediaId, activeSeason);
-      console.info("tv.details.deleteSeason", JSON.stringify({ mediaId, seasonNumber: activeSeason }));
-      setConfirmingSeasonDelete(false);
-      refresh();
-    } catch (error) {
-      console.warn("tv.details.deleteSeason.failed", JSON.stringify({ mediaId, seasonNumber: activeSeason, error: String(error) }));
-      setConfirmingSeasonDelete(false);
-      setSeasonDeleteFailed(true);
-    }
-  }, [activeSeason, deleteSeason, mediaId, refresh]);
-
   const moreItems = useMemo<TvListDialogItem[]>(
     () => [
-      ...(canDeleteSeason
-        ? [
-            {
-              key: "deleteSeason",
-              label: t("tvShell.details.deleteSeason", { season: seasonName }),
-              danger: true,
-              testID: "tv-details-delete-season",
-              onPress: () => {
-                console.info("tv.details.deleteSeason.ask", JSON.stringify({ mediaId, seasonNumber: activeSeason }));
-                setMoreOpen(false);
-                setSeasonDeleteFailed(false);
-                setConfirmingSeasonDelete(true);
-              },
-            },
-          ]
-        : []),
       {
         key: "delete",
         label: t("tvShell.details.delete"),
@@ -372,7 +337,7 @@ export const TvMediaDetailsScreen = () => {
         },
       },
     ],
-    [activeSeason, canDeleteSeason, mediaId, seasonName, t],
+    [t],
   );
   const confirmItems = useMemo<TvListDialogItem[]>(
     () => [
@@ -386,24 +351,6 @@ export const TvMediaDetailsScreen = () => {
       },
     ],
     [confirmDelete, t],
-  );
-  const seasonConfirmItems = useMemo<TvListDialogItem[]>(
-    () => [
-      {
-        key: "cancel",
-        label: t("tvShell.details.cancel"),
-        testID: "tv-details-delete-season-cancel",
-        onPress: () => setConfirmingSeasonDelete(false),
-      },
-      {
-        key: "confirm",
-        label: t("tvShell.details.deleteConfirm"),
-        danger: true,
-        testID: "tv-details-delete-season-confirm",
-        onPress: () => void confirmSeasonDelete(),
-      },
-    ],
-    [confirmSeasonDelete, t],
   );
 
   // UX-TV-41: Playlist lists every playlist of the profile, Favorites and Watchlist included; OK adds the title to one or
@@ -581,7 +528,6 @@ export const TvMediaDetailsScreen = () => {
               </View>
             ) : null}
             {deleteFailed ? <Text style={styles.error}>{t("tvShell.details.deleteFailed")}</Text> : null}
-            {seasonDeleteFailed ? <Text style={styles.error}>{t("tvShell.details.deleteSeasonFailed")}</Text> : null}
             {trailerFailed ? <Text style={styles.error}>{t("tvShell.details.trailerFailed")}</Text> : null}
             <View style={styles.actions}>
               {canPlay ? (
@@ -732,16 +678,6 @@ export const TvMediaDetailsScreen = () => {
           initialFocusKey="cancel"
           onClose={() => setConfirmingDelete(false)}
           testID="tv-details-delete-dialog"
-        />
-      ) : null}
-      {confirmingSeasonDelete ? (
-        <TvListDialog
-          title={t("tvShell.details.deleteSeasonConfirmTitle", { season: seasonName, title: details.title })}
-          message={t("tvShell.details.deleteSeasonConfirmBody", { season: seasonName, title: details.title })}
-          items={seasonConfirmItems}
-          initialFocusKey="cancel"
-          onClose={() => setConfirmingSeasonDelete(false)}
-          testID="tv-details-delete-season-dialog"
         />
       ) : null}
     </View>

@@ -12,7 +12,7 @@ import type { AccountStorageSummary } from "@space/shared/api";
 import { getAccountStorage } from "@/api";
 import { useAuth } from "@/auth";
 import AmberNotice from "@/components/AmberNotice";
-import { evaluateImportQuota } from "@space/shared/importQuota";
+import { evaluateImportQuota } from "@/lib/importQuota";
 import { loadBillingPeriod } from "@space/shared/storagePlans";
 import { usePlanOfferText, useQuotaUpgrade } from "@/lib/quotaUpgrade";
 import { rendererLogger } from "@/logger";

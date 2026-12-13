@@ -127,7 +127,7 @@ export const planResultText = (t: Translate, result: PlanChangeResult, language:
  * A plan catalogue size ("100 GB" in a plan name), not a measured figure (STOR-UNIT-01 leaves the number alone),
  * written with the interface language's separator and unit name ("100 Go", "1,5 To" in French, STOR-UNIT-02).
  */
-export const formatStorage = (gb: number, language: ParrotLanguage) => {
+const formatStorage = (gb: number, language: ParrotLanguage) => {
   const [value, unit] = gb >= 1000 ? [gb / 1000, "TB" as const] : [gb, "GB" as const];
   return `${value.toLocaleString(language, { useGrouping: false })} ${storageUnitName(unit, language)}`;
 };

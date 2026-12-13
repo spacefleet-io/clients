@@ -171,11 +171,6 @@ type LibraryActionsValue = {
   removeFromPlaylist: (playlistId: string, mediaId: string) => Promise<void>;
   /** Deletes a title with everything attached to it (files, progress, playlist entries) and syncs the deletion. */
   deleteMedia: (mediaId: string) => Promise<void>;
-  /**
-   * Deletes the files of every episode of one season of a show, their stored objects first (LIB-OPS-05). The show, its
-   * seasons and episodes stay. Throws, deleting nothing, when the stored objects could not be removed.
-   */
-  deleteSeason: (mediaId: string, seasonNumber: number) => Promise<void>;
   getSystemPlaylistId: (slug: "favorites" | "watchlist") => Promise<string | null>;
   /** A library-wide setting (never a profile's `p:` key), e.g. the Home layout the computer saves (UX-HOME-06); null when none. */
   readSetting: (key: string) => Promise<string | null>;
@@ -1921,16 +1916,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     [db, ensureRemoteFresh, syncLists]
   );
 
-  const deleteSeason = useCallback(
-    async (mediaId: string, seasonNumber: number) => {
-      if (!db) return;
-      await ensureRemoteFresh();
-      await db.deleteSeason(mediaId, seasonNumber);
-      await syncLists();
-    },
-    [db, ensureRemoteFresh, syncLists]
-  );
-
   const getSystemPlaylistId = useCallback(
     async (slug: "favorites" | "watchlist") => {
       if (!db) return null;
@@ -2141,7 +2126,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       addToPlaylist,
       removeFromPlaylist,
       deleteMedia,
-      deleteSeason,
       getSystemPlaylistId,
       readSetting,
       writeSetting,
@@ -2171,7 +2155,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       deletePlaylist,
       addToPlaylist,
       deleteMedia,
-      deleteSeason,
       removeFromPlaylist,
       getSystemPlaylistId,
       readSetting,

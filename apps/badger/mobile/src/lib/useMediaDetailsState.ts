@@ -29,8 +29,6 @@ export type MediaDetailsState = {
   /** The read threw or found nothing: the page shows "could not load" with Retry, never a blank sheet. */
   failed: boolean;
   retry: () => void;
-  /** Reads the title again quietly (no "loading", the season tab stays), e.g. after the page deleted a season's files. */
-  refresh: () => void;
   /** Per-episode progress (synced `episode_resume_v1`, from any device), refreshed when the player hands the page back.
    * Play's target on a show comes from it (`playEpisode`). */
   episodeResume: Record<string, EpisodeResume>;
@@ -56,8 +54,6 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  // Bumped by `refresh`: a quiet re-read after a change made on this page (same attempt, so the season tab stays).
-  const [reads, setReads] = useState(0);
   const [episodeResume, setEpisodeResume] = useState<Record<string, EpisodeResume>>({});
   const [activeSeason, setActiveSeason] = useState(1);
 
@@ -147,7 +143,7 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
     return () => {
       mounted = false;
     };
-  }, [attempt, awaitDatasetReady, datasetStatus.metadata, getEpisodeResumeMap, getMediaDetails, getTrackPrefs, mediaId, reads, surface, token]);
+  }, [attempt, awaitDatasetReady, datasetStatus.metadata, getEpisodeResumeMap, getMediaDetails, getTrackPrefs, mediaId, surface, token]);
 
   const isShow = details?.type === "tv";
   const isMovie = details?.type === "movie";
@@ -186,10 +182,5 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
     setAttempt((n) => n + 1);
   }, [mediaId, surface]);
 
-  const refresh = useCallback(() => {
-    log.info("refresh", { surface, mediaId });
-    setReads((n) => n + 1);
-  }, [mediaId, surface]);
-
-  return { details: shownDetails, overview, loading, failed, retry, refresh, episodeResume, activeSeason, setActiveSeason };
+  return { details: shownDetails, overview, loading, failed, retry, episodeResume, activeSeason, setActiveSeason };
 };

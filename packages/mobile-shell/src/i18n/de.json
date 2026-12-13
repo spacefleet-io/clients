@@ -517,10 +517,6 @@
       "delete": "Löschen",
       "deleteConfirmTitle": "{{title}} löschen?",
       "deleteConfirmBody": "Der Titel wird auf allen Geräten aus deiner Mediathek entfernt. Das kann nicht rückgängig gemacht werden.",
-      "deleteSeason": "{{season}} löschen",
-      "deleteSeasonConfirmTitle": "{{season}} von {{title}} löschen?",
-      "deleteSeasonConfirmBody": "Die Episodendateien von {{season}} von {{title}} werden auf allen Geräten entfernt. Die Episoden bleiben aufgelistet. Das kann nicht rückgängig gemacht werden.",
-      "deleteSeasonFailed": "Diese Staffel konnte nicht gelöscht werden.",
       "deleteConfirm": "Endgültig löschen",
       "cancel": "Abbrechen",
       "more": "Mehr",
@@ -1392,6 +1388,7 @@
     },
     "open": {
       "appstore": "App Store öffnen",
+      "testflight": "TestFlight öffnen",
       "play": "Google Play öffnen",
       "amazon": "Amazon Appstore öffnen",
       "fdroid": "F-Droid öffnen",

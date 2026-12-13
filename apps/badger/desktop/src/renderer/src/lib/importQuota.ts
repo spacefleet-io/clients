@@ -1,12 +1,30 @@
 /**
- * How many bytes a Badger import adds, and how many this computer still has to upload
- * (spec INGS-QUOTA-01, INGS-QUOTA-02). The verdict itself (does it fit, which plan to offer)
- * is the shared `@space/shared/importQuota`. Pure: nothing here talks to the server.
+ * Will this import fit in the account's storage? (spec INGS-QUOTA-01, INGS-QUOTA-02)
+ *
+ * Pure: the import dialog collects what it is about to add, this module answers how much
+ * space it needs, how much is left, whether it fits, how full the account would be
+ * afterwards, and which plan to offer. Nothing here talks to the server.
+ *
+ * Auto-scale (ACCT-SCALE-01) would exempt an account from the gate; it does not exist yet,
+ * so every account is checked.
  */
+import type { AccountStorageSummary } from "@space/shared/api";
 import type { IngestJobRecord } from "@/lib/runtimeIngestJobs";
 import { estimateFromFile, estimateFromSourceFormat } from "../../../shared/labQueueShared";
+import {
+  isPlanId,
+  nextPlanUp,
+  planLimitBytes,
+  planMonthlyPrice,
+  smallestPlanFitting,
+  type BillingPeriod,
+  type PlanChoice,
+} from "@space/shared/storagePlans";
 
 const MIB = 1024 * 1024;
+
+/** INGS-QUOTA-02: the offer shows once the account would be MORE than 90% full. */
+export const QUOTA_HIGH_USAGE_RATIO = 0.9;
 
 export type ImportQuotaSource = {
   /** File size in bytes, as the scan reported it. */
@@ -124,4 +142,92 @@ export const estimatePendingLocalBytes = (jobs: Iterable<IngestJobRecord>): numb
     }
   }
   return Math.round(total);
+};
+
+export type PlanOffer = PlanChoice & {
+  limitBytes: number;
+  /** Per month in `billingPeriod` (annual = yearly price / 12), in EUR. */
+  monthlyPrice: number;
+  billingPeriod: BillingPeriod;
+};
+
+export type ImportQuotaInput = {
+  /** Bytes each item would add, in the order the user sees them. */
+  items: Array<{ id: string; bytes: number }>;
+  storage: Pick<AccountStorageSummary, "plan" | "storageAddonCount" | "limitBytes" | "usedBytes" | "reservedBytes">;
+  /** `estimatePendingLocalBytes` of this computer's unfinished jobs. */
+  pendingLocalBytes: number;
+  billingPeriod: BillingPeriod;
+};
+
+export type ImportQuotaVerdict = "fits" | "high-usage" | "does-not-fit";
+
+export type ImportQuotaResult = {
+  verdict: ImportQuotaVerdict;
+  neededBytes: number;
+  /** limit − stored − being uploaded − still to upload from this computer; never below 0. `Infinity` when unlimited. */
+  spaceLeftBytes: number;
+  /** Space left once this import is stored (negative when it does not fit). */
+  spaceLeftAfterBytes: number;
+  /** How full the account would be after this import (1 = full). */
+  usageRatioAfter: number;
+  /** INGS-QUOTA-01: the smallest plan holding the library plus this import. */
+  smallestFittingPlan: PlanOffer | null;
+  /** INGS-QUOTA-02: the next plan up from the current one. */
+  nextPlan: PlanOffer | null;
+};
+
+const toOffer = (choice: PlanChoice | null, billingPeriod: BillingPeriod): PlanOffer | null =>
+  choice
+    ? {
+        ...choice,
+        limitBytes: planLimitBytes(choice),
+        monthlyPrice: planMonthlyPrice(choice, billingPeriod),
+        billingPeriod,
+      }
+    : null;
+
+/** The storage warning to show: never one for an unlimited (admin) account (ACCT-PLAN-14). */
+export const storageWarningLevel = (
+  storage: Pick<AccountStorageSummary, "limitBytes" | "warningLevel">,
+): AccountStorageSummary["warningLevel"] => (storage.limitBytes === null ? "ok" : storage.warningLevel);
+
+export const evaluateImportQuota = ({ items, storage, pendingLocalBytes, billingPeriod }: ImportQuotaInput): ImportQuotaResult => {
+  // ACCT-PLAN-14: an admin account (no limit) fits any import and is never offered a plan.
+  if (storage.limitBytes === null) {
+    return {
+      verdict: "fits",
+      neededBytes: items.reduce((sum, item) => sum + Math.max(0, item.bytes), 0),
+      spaceLeftBytes: Number.POSITIVE_INFINITY,
+      spaceLeftAfterBytes: Number.POSITIVE_INFINITY,
+      usageRatioAfter: 0,
+      smallestFittingPlan: null,
+      nextPlan: null,
+    };
+  }
+  const limitBytes = storage.limitBytes;
+  const neededBytes = items.reduce((sum, item) => sum + Math.max(0, item.bytes), 0);
+  const committedBytes = storage.usedBytes + storage.reservedBytes + Math.max(0, pendingLocalBytes);
+  const spaceLeftBytes = Math.max(0, limitBytes - committedBytes);
+  const spaceLeftAfterBytes = limitBytes - committedBytes - neededBytes;
+  const usageRatioAfter = limitBytes > 0 ? (committedBytes + neededBytes) / limitBytes : 1;
+  const fits = neededBytes <= limitBytes - committedBytes;
+  const verdict: ImportQuotaVerdict = !fits
+    ? "does-not-fit"
+    : usageRatioAfter > QUOTA_HIGH_USAGE_RATIO
+      ? "high-usage"
+      : "fits";
+  const current: PlanChoice = {
+    plan: isPlanId(storage.plan) ? storage.plan : "free",
+    addonCount: storage.plan === "tier3" ? Math.max(0, storage.storageAddonCount ?? 0) : 0,
+  };
+  return {
+    verdict,
+    neededBytes,
+    spaceLeftBytes,
+    spaceLeftAfterBytes,
+    usageRatioAfter,
+    smallestFittingPlan: toOffer(smallestPlanFitting(committedBytes + neededBytes, current), billingPeriod),
+    nextPlan: toOffer(nextPlanUp(current), billingPeriod),
+  };
 };

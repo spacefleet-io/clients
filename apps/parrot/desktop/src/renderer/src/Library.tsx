@@ -1109,22 +1109,7 @@ export default function Library({ t, state, onState }: Props) {
     playNext: (songs) => enqueue(songs, "next"),
     addToQueue: (songs) => enqueue(songs, "end"),
   };
-  /** PAR-LIB-12: the album's song list from our music library; the page reloads on the library change event. */
-  const refreshAlbumSongs = async (albumId: string) => {
-    const { outcome, songs } = await window.parrot.refreshAlbumSongs(albumId).catch((error: unknown) => {
-      console.error("[album-refresh] refresh failed", albumId, error);
-      return { outcome: "failed" as const, songs: 0 };
-    });
-    const key = `album-refresh:${albumId}`;
-    if (outcome === "refreshed") {
-      const plural = new Intl.PluralRules(language).select(songs) === "one" ? "one" : "other";
-      notices.notify({ key, level: "success", message: { key: `manage.refreshDone.${plural}`, vars: { count: songs } } });
-    } else if (outcome === "unchanged") notices.notify({ key, level: "info", message: { key: "manage.refreshUnchanged" } });
-    else if (outcome === "not-found") notices.notify({ key, level: "info", message: { key: "manage.refreshNotFound" } });
-    else notices.notify({ key, level: "error", message: { key: "manage.refreshFailed" } });
-  };
-  /** `onRefreshSongs` only on the album page (PAR-LIB-12), never on the cards. */
-  const albumControls = (album: { id: string; artistId: string; title?: string; coverUrl?: string | null }, more: ParrotMenuItem[] = [], onRefreshSongs?: () => void) =>
+  const albumControls = (album: { id: string; artistId: string; title?: string; coverUrl?: string | null }, more: ParrotMenuItem[] = []) =>
     parrotCardControls(
       t,
       () => tracks.filter((track) => track.albumId === album.id),
@@ -1133,7 +1118,6 @@ export default function Library({ t, state, onState }: Props) {
         onGoToArtist: album.artistId ? () => open({ kind: "artist", id: album.artistId }) : undefined,
         onAddToPlaylist: playlistEditor.addTo,
         onEdit: () => void askEdit({ kind: "album", id: album.id }, album.coverUrl ?? null),
-        onRefreshSongs,
       },
       more
     );
@@ -1578,7 +1562,7 @@ export default function Library({ t, state, onState }: Props) {
                   controls={albumControls(album ?? { id: route.id, artistId: "" }, [
                     { id: "keep", label: keptEntry("album", route.id) ? t("kept.remove") : t("kept.keep"), icon: <Download className="h-4 w-4" />, onSelect: () => void toggleKeep("album", route.id), separatorBefore: true },
                     { id: "delete", label: t("manage.delete"), icon: <Trash2 className="h-4 w-4" />, destructive: true, onSelect: () => void askDelete({ kind: "album", id: route.id }, album?.title ?? "") },
-                  ], () => void refreshAlbumSongs(route.id))}
+                  ])}
                 />
               </div>
             }

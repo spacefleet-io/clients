@@ -17,14 +17,6 @@ import { translator } from "../src/renderer/src/i18n";
 import type { ParrotImportAlbumMatch, ParrotImportLyricsChoice, ParrotImportScan, ParrotScanEntry } from "../src/shared/ipc";
 
 const SUITE = "[parrot-import-lyrics]";
-/** PAR-QUOTA-01: an unlimited account, so the storage check lets every import through and these tests see what it stores. */
-const UNLIMITED_STORAGE = {
-  ok: true,
-  value: {
-    storage: { plan: "free", storageAddonCount: 0, limitBytes: null, usedBytes: 0, reservedBytes: 0, usageRatio: 0, warningLevel: "ok", apps: [], lastReconciledAt: null },
-    pendingLocalBytes: 0,
-  },
-} as const;
 const LINNET_PARK = { id: "5e1c0a2d-4b7f-4c3a-9d21-7a6b3c9e0f15", name: "Linnet Park" };
 const hollowSignal: MusicAlbum = {
   id: "2a0981fb-9593-3019-864b-ce934d97a16e",
@@ -122,7 +114,6 @@ describe("Parrot desktop import review: the drop's lyrics files", () => {
         importArtistPhoto: vi.fn(async () => ({ photo: null, credit: null })),
         searchImportAlbums: vi.fn(async () => ({ kind: "found", results: [] })),
         cancelImport: vi.fn(async () => undefined),
-        importQuotaFigures: vi.fn(async () => UNLIMITED_STORAGE),
         confirmImport: vi.fn(async (selection: Array<{ file: string }>, lyrics: ParrotImportLyricsChoice[]) => {
           confirmed = { files: selection.map((item) => item.file), lyrics };
           return undefined;

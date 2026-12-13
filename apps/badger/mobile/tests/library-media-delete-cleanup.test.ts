@@ -15,7 +15,7 @@
  *
  * Drives the real LibraryDb over real in-memory SQLite dbs (node:sqlite) and a fake native download queue.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import type * as SharedApi from "@space/shared/api";
 import type { LibraryOp } from "@space/shared/libraryOps";
@@ -83,8 +83,7 @@ vi.mock("../src/lib/library/snapshot", async () => {
   };
 });
 vi.mock("../src/lib/crypto", async () => (await import("./library-db-fixture")).cryptoMock());
-// Opening the playback db (a remote file delete touches it) runs the packed conversion, which plays no part here.
-vi.mock("../src/lib/librarySchema", () => ({ convertPlaybackToPacked: async () => undefined }));
+vi.mock("../src/lib/librarySchema", () => ({}));
 vi.mock("@space/mobile-media-proxy/downloads", () => ({
   nativeGetState: async () => ({ items: native.items, networkAllowed: true, wifiOnly: true }),
   nativeRemove: async (ids: string[]) => {
@@ -142,13 +141,8 @@ const queueSnapshot = (mediaIds: string[]) => {
   fx.snapshots.push(snapshot);
 };
 
-// Every library a test opens is closed after it: a left-open one kept flushing its queued ops into the next test's
-// fake server and pending_ops.json on a loaded CI host.
-const opened: LibraryDbSeam[] = [];
-
 const openAndSync = async () => {
   const db = (await LibraryDb.open("token", "key")) as unknown as LibraryDbSeam;
-  opened.push(db);
   await db.syncFromRemoteIfNewer(fx.meta ?? undefined);
   await settle(db);
   return db;
@@ -165,10 +159,6 @@ const syncDelete = async (mediaId: string) => {
 };
 
 const libraryIds = () => sqliteRows(CORE, "SELECT id FROM media_items ORDER BY id;").map((row) => row.id);
-
-afterEach(async () => {
-  await Promise.all(opened.splice(0).map((db) => db.close()));
-});
 
 beforeEach(() => {
   resetFixture();
@@ -427,38 +417,5 @@ describe("a snapshot that replaces the library removes the downloads of titles i
 
     log("after catching up", { library: libraryIds(), removed: native.removed, cache: readCacheJson() });
     expect(native.removed, "the library is current: titles missing from it are gone").toEqual([["file-a"]]);
-  });
-});
-
-describe("a remote file delete removes that file's download while the title stays", () => {
-  // @req LIB-OPS-05[badger-tv]
-  it("a season deleted on another device drops this device's downloads of its files, and only those", async () => {
-    seedPhone(["media-1", "media-2"]);
-    native.items = [
-      { id: "file-a", mediaId: "media-1" },
-      { id: "file-b", mediaId: "media-1" },
-    ];
-    setServer({
-      version: 4,
-      snapshotVersion: 3,
-      ops: [
-        {
-          opId: "op-4",
-          version: 4,
-          op: {
-            id: "op-4",
-            type: "media.file.playback.delete",
-            createdAt: "2026-10-15T00:00:00.000Z",
-            payload: { mediaId: "media-1", fileId: "file-a" },
-          },
-        },
-      ],
-    });
-
-    await openAndSync();
-
-    log("after remote file delete", { library: libraryIds(), removed: native.removed });
-    expect(libraryIds(), "the title stays").toEqual(["media-1", "media-2"]);
-    expect(native.removed, "only the deleted file's download goes").toEqual([["file-a"]]);
   });
 });
