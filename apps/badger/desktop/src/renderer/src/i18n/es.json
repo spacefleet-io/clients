@@ -772,12 +772,7 @@
       "unsupportedApp": "Esta versión de Badger es demasiado antigua. Actualiza Badger para hacer cambios.",
       "other": "Tu mediateca no se puede modificar por ahora. Puedes seguir viendo tus vídeos."
     },
-    "storageCleanupFailed": "Se quitó de tu mediateca, pero sus archivos aún no se pudieron borrar. El espacio se liberará más tarde.",
-    "deleteSeason": "Eliminar temporada",
-    "deleteSeasonTitle": "¿Eliminar esta temporada?",
-    "deleteSeasonConfirm": "¿Eliminar todos los archivos de episodios de {{season}} de «{{title}}»? Los episodios siguen en tu mediateca sin archivo. Esto no se puede deshacer.",
-    "deleteSeasonDone": "{{season}} eliminada",
-    "deleteSeasonFailed": "No se pudo eliminar {{season}}: {{reason}}"
+    "storageCleanupFailed": "Se quitó de tu mediateca, pero sus archivos aún no se pudieron borrar. El espacio se liberará más tarde."
   },
   "playlists": {
     "manageTitle": "Tus listas",
@@ -2286,7 +2281,6 @@
       "addToLibrary": "Añadir a la mediateca",
       "storageBlocked": "Tu almacenamiento está lleno. Mejora tu plan para añadir más contenido.",
       "storageWarning": "Estás usando más del 90 % de tu almacenamiento. Considera mejorar tu plan.",
-      "storageCheckFailed": "No se pudo comprobar tu espacio de almacenamiento. Revisa tu conexión e inténtalo de nuevo.",
       "resolveBeforeAddingTitle": "Resuelve esto antes de añadir",
       "blockerMatchOrRemove_one": "Asocia o quita {{count}} archivo sin coincidencia.",
       "blockerMatchOrRemove_other": "Asocia o quita {{count}} archivos sin coincidencia.",

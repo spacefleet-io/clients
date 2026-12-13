@@ -62,7 +62,7 @@ vi.mock("@space/mobile-shell/components", async () => ({
   MobileTabPager: (await vi.importActual<typeof import("@space/mobile-shell/tab-pager")>(
     "../../../../packages/mobile-shell/src/components/mobile-tab-pager"
   )).MobileTabPager,
-  MobileShellNoticeHost: () => null,
+  MobileFounderNoticeHost: () => null,
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: ({ children }: { children?: unknown }) => createElement("ParrotSky", null, children as never) }));

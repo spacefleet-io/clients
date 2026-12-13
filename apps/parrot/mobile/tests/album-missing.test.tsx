@@ -47,7 +47,6 @@ vi.mock("lucide-react-native", () => ({
   MicVocal: "Icon:MicVocal",
   Pencil: "Icon:Pencil",
   Play: "Icon:Play",
-  RefreshCw: "Icon:RefreshCw",
   Shuffle: "Icon:Shuffle",
   Sparkles: "Icon:Sparkles",
   Trash2: "Icon:Trash2",

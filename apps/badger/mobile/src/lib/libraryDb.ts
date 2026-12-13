@@ -113,7 +113,7 @@ import {
   snapshotTailOps,
   snapshotTailOpsCapReached,
 } from "@space/library-db-definition/opClass";
-import { collectMediaStorageKeys, readMediaDetails } from "@space/library-db-definition/mediaDetails";
+import { readMediaDetails } from "@space/library-db-definition/mediaDetails";
 import { mediaFilesAndEditionsStatements } from "@space/library-db-definition/editionDdl";
 import type { SearchEpisode } from "./phoneSearch";
 import type { LibrarySyncProgressEvent } from "./librarySyncStatus";
@@ -124,7 +124,7 @@ import {
   type LibrarySupport,
 } from "@space/library-db-definition/compatibility";
 import type { LibraryDbGroup } from "@space/library-db-definition/manifest";
-import { removeDownloadsOfDeletedFiles, removeDownloadsOfDeletedMedia, removeDownloadsOutsideLibrary } from "./downloads/mediaDeleted";
+import { removeDownloadsOfDeletedMedia, removeDownloadsOutsideLibrary } from "./downloads/mediaDeleted";
 import { encryptOpPayload } from "./library/opPayload";
 import { SEASON_COUNT_SQL, buildLibraryExtras, type LibraryExtras } from "./libraryExtras";
 import type { LibraryOp, MediaFilePlaybackDeleteOp, MediaFilePlaybackSetOp, MediaUpsertV4Op } from "@space/shared/libraryOps";
@@ -2432,17 +2432,6 @@ export class LibraryDb {
       debugLog("library.ops.apply.media_deleted", { origin, mediaIds: [...deletedMediaIds] });
       await removeDownloadsOfDeletedMedia(deletedMediaIds);
     }
-    // A file deleted on another device while its title stays (a deleted season, LIB-OPS-05) takes its download too.
-    // This device's own deletes already removed theirs.
-    const deletedFileIds = new Set(
-      origin === "remote"
-        ? opsWithStatements.flatMap(({ op }) => (op.type === "media.file.playback.delete" && op.payload.fileId ? [op.payload.fileId] : []))
-        : []
-    );
-    if (deletedFileIds.size) {
-      debugLog("library.ops.apply.files_deleted", { origin, fileIds: [...deletedFileIds] });
-      await removeDownloadsOfDeletedFiles(deletedFileIds);
-    }
   }
 
   /**
@@ -3757,72 +3746,6 @@ export class LibraryDb {
     for (const { key, value } of writes) await this.writeScopedSetting(key, value, now);
     console.info("library.deleteMedia.profiles", JSON.stringify({ mediaId, episodes: episodeRows.length, keys: writes.length }));
     if (writes.length > 0) this.emitDataChanged("ops");
-  }
-
-  /**
-   * LIB-OPS-05: deletes the files of every episode of one season that has a file, as the runtime's episode delete does
-   * per episode (`deleteMediaFile`): the file, its formats (chunk lists, chunks, chapters), the episode's audio and
-   * subtitle tracks and this device's offline download of it. The show, its seasons, its episode rows and their resume
-   * spots stay. Every stored piece of those files goes to `/storage/delete` first, in one call: when that fails this
-   * throws and nothing is removed. The other devices get the title without those files (`media.upsert`) and one
-   * `media.file.playback.delete` per removed file, from `queueMediaUpsert` scoped to those files.
-   */
-  async deleteSeason(mediaId: string, seasonNumber: number): Promise<{ deletedFiles: number }> {
-    const details = await this.getMediaDetails(mediaId, { ownStorage: true });
-    // Every file of the season (an episode may hold several), with its episode's tracks.
-    const targets = details
-      ? details.files.flatMap((file) => {
-          if (file.season !== seasonNumber) return [];
-          const episode = details.episodes.find((entry) => entry.seasonNumber === seasonNumber && entry.episodeNumber === file.episode);
-          return [{ fileId: file.id, episodeId: episode?.id ?? null }];
-        })
-      : [];
-    if (!details || targets.length === 0) {
-      console.info("library.deleteSeason.nothing", JSON.stringify({ mediaId, seasonNumber, found: details !== null }));
-      return { deletedFiles: 0 };
-    }
-    const keys = [...new Set(targets.flatMap((target) => collectMediaStorageKeys(details, target)))];
-    console.info(
-      "library.deleteSeason.start",
-      JSON.stringify({ mediaId, seasonNumber, files: targets.map((target) => target.fileId), keys: keys.length })
-    );
-    try {
-      await this.deleteStoredObjects(keys);
-    } catch (error) {
-      console.warn("library.deleteSeason.storage_failed", JSON.stringify({ mediaId, seasonNumber, keys: keys.length, error: errorMessage(error) }));
-      throw error;
-    }
-    const playbackDb = await this.getPlaybackDb();
-    const playback = new SqlBatcher();
-    const metadata = new SqlBatcher();
-    for (const { fileId, episodeId } of targets) {
-      const formats = "SELECT id FROM media_formats WHERE file_id = ?";
-      const tracks = "SELECT id FROM media_audio_tracks WHERE media_id = ? AND episode_id = ?";
-      if (this.packedPlayback) {
-        playback.add(`DELETE FROM media_chunk_lists WHERE owner_id IN (${formats});`, [fileId]);
-        playback.add(`DELETE FROM media_chunk_lists WHERE owner_id IN (${tracks});`, [mediaId, episodeId]);
-      }
-      playback.add(`DELETE FROM media_format_chunks WHERE format_id IN (${formats});`, [fileId]);
-      playback.add(`DELETE FROM media_chapters WHERE format_id IN (${formats});`, [fileId]);
-      playback.add("DELETE FROM media_formats WHERE file_id = ?;", [fileId]);
-      playback.add(`DELETE FROM media_audio_chunks WHERE track_id IN (${tracks});`, [mediaId, episodeId]);
-      playback.add("DELETE FROM media_audio_tracks WHERE media_id = ? AND (episode_id = ? OR file_id = ?);", [mediaId, episodeId, fileId]);
-      playback.add("DELETE FROM media_subtitles WHERE media_id = ? AND (episode_id = ? OR file_id = ?);", [mediaId, episodeId, fileId]);
-      playback.add("DELETE FROM media_local_downloads WHERE file_id = ?;", [fileId]);
-      metadata.add("DELETE FROM media_file_desired_formats WHERE file_id = ?;", [fileId]);
-      metadata.add("DELETE FROM media_files WHERE id = ?;", [fileId]);
-    }
-    await playback.flush(playbackDb);
-    await metadata.flush(await this.getMetadataDb());
-    const fileIds = targets.map((target) => target.fileId);
-    const hasFiles = details.files.length > fileIds.length ? 1 : 0;
-    // A new clock on the title, so the upsert below wins over any older copy on the other devices.
-    await this.coreDb.executeSql("UPDATE media_items SET has_files = ?, updated_at = ? WHERE id = ?;", [hasFiles, nowIso(), mediaId]);
-    await removeDownloadsOfDeletedFiles(new Set(fileIds));
-    await this.queueMediaUpsert(mediaId, [...fileIds.map(playbackFileKey), playbackFileKey(null)]);
-    console.info("library.deleteSeason", JSON.stringify({ mediaId, seasonNumber, files: fileIds.length, keys: keys.length, hasFiles }));
-    this.emitDataChanged("ops");
-    return { deletedFiles: fileIds.length };
   }
 
   getSystemPlaylistId = async (slug: "favorites" | "watchlist") => {

@@ -468,22 +468,6 @@ export const release = (): void => {
 };
 
 /**
- * The runtime's whole job list as it stands now, straight from `/v2/list`, whether or not this
- * store is acquired; null when the runtime cannot answer.
- */
-export const fetchJobsSnapshot = async (): Promise<IngestJobRecord[] | null> => {
-  const api = (globalThis as { window?: Window }).window?.sf?.runtimeJobs;
-  if (!api?.list) return null;
-  try {
-    const snap = await api.list({});
-    if (isRuntimeJobsErrorEnvelope(snap)) return null;
-    return (snap?.jobs ?? []) as IngestJobRecord[];
-  } catch {
-    return null;
-  }
-};
-
-/**
  * Fetch a fresh `/v2/list` snapshot and merge it into `byId`. The snapshot is
  * authoritative — overwrite by `jobId`. New jobs added; existing entries
  * replaced; removed-from-snapshot rows are NOT pruned (a job present in
@@ -491,16 +475,24 @@ export const fetchJobsSnapshot = async (): Promise<IngestJobRecord[] | null> => 
  * could be a race; pruning would drop it before the next event arrives).
  *
  * Used by visibility/heartbeat reconcile and exposed for callers that want
- * to refresh manually. Silent on failure — heartbeat will retry; a hard error
- * path goes through the stream's onConnectionStateChange/onError instead.
+ * to refresh manually.
  */
 export const forceRefreshSnapshot = async (): Promise<void> => {
-  const jobs = await fetchJobsSnapshot();
-  if (!jobs) return;
-  const next = new Map(state.byId);
-  for (const job of jobs) next.set(job.jobId, job);
-  setState({ byId: next, error: null, runtimeError: null });
-  lastEventAt = Date.now();
+  const api = (globalThis as { window?: Window }).window?.sf?.runtimeJobs;
+  if (!api?.list) return;
+  try {
+    const snap = await api.list({});
+    if (isRuntimeJobsErrorEnvelope(snap)) return;
+    const next = new Map(state.byId);
+    for (const job of (snap?.jobs ?? []) as IngestJobRecord[]) {
+      next.set(job.jobId, job);
+    }
+    setState({ byId: next, error: null, runtimeError: null });
+    lastEventAt = Date.now();
+  } catch {
+    // Silent — heartbeat will retry; a hard error path goes through the
+    // stream's onConnectionStateChange/onError instead.
+  }
 };
 
 /**

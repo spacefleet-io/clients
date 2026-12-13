@@ -517,10 +517,6 @@
       "delete": "Supprimer",
       "deleteConfirmTitle": "Supprimer {{title}} ?",
       "deleteConfirmBody": "Il est retiré de votre médiathèque sur tous vos appareils. Cette action est irréversible.",
-      "deleteSeason": "Supprimer {{season}}",
-      "deleteSeasonConfirmTitle": "Supprimer {{season}} de {{title}} ?",
-      "deleteSeasonConfirmBody": "Les fichiers des épisodes de {{season}} de {{title}} sont retirés de tous vos appareils. Les épisodes restent listés. Cette action est irréversible.",
-      "deleteSeasonFailed": "Impossible de supprimer cette saison.",
       "deleteConfirm": "Supprimer définitivement",
       "cancel": "Annuler",
       "more": "Plus",
@@ -1395,6 +1391,7 @@
     },
     "open": {
       "appstore": "Ouvrir l'App Store",
+      "testflight": "Ouvrir TestFlight",
       "play": "Ouvrir Google Play",
       "amazon": "Ouvrir l'Amazon Appstore",
       "fdroid": "Ouvrir F-Droid",
@@ -1402,12 +1399,6 @@
       "apk": "Télécharger la nouvelle version",
       "store": "Ouvrir la boutique"
     }
-  },
-  "appStoreMove": {
-    "title": "{{app}} est maintenant sur l'App Store",
-    "hint": "Cette version TestFlight ne reçoit plus de mises à jour. Touchez pour installer {{app}} depuis l'App Store ; votre compte vous suit.",
-    "opens": "Ouvre l'App Store.",
-    "close": "Fermer"
   },
   "sibling": {
     "title": "Continuer avec votre compte {{other}}",

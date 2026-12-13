@@ -55,12 +55,11 @@ import {
   type ParrotUserFieldKind,
 } from "@space/parrot-core";
 import { shellPluralForm } from "@space/parrot-core/shell-strings";
-import { deleteFromLibrary, editDetails, refreshAlbumSongs, getArtistEditValues, getEditValues, listSongFields, previewDelete } from "../lib/library";
+import { deleteFromLibrary, editDetails, getArtistEditValues, getEditValues, listSongFields, previewDelete } from "../lib/library";
 import { ParrotArt } from "../screens/art";
 import { colors, spacing } from "../theme";
 import { useEditLookups, type EditLookups } from "./editLookups";
 import { useSession } from "./session";
-import { lookupClient } from "../lib/lookup";
 import { reportShownError } from "@space/error-report/caught";
 
 /** A song or an album the form edits; `coverKey` shows an album's current cover beside the picker. */
@@ -90,8 +89,6 @@ export type Manage = {
   editArtist: (artistId: string) => void;
   /** Counts what would go, asks, then deletes; `onDeleted` runs once the library is saved without it. */
   remove: (target: ParrotManageTarget, title: string, onDeleted?: () => void) => void;
-  /** PAR-LIB-12: the album's song list from our music library, then a notice saying how it went. */
-  refreshSongs: (albumId: string) => void;
   /** A short notice under the screens. */
   notify: (message: string, tone: "info" | "error") => void;
 };
@@ -185,17 +182,6 @@ export const ManageProvider = ({ children }: { children: React.ReactNode }) => {
             ])
           )
           .catch((error: unknown) => notify(t("shell.manage.deleteFailed", { reason: errorText(error) }), "error"));
-      },
-      refreshSongs: (albumId) => {
-        void refreshAlbumSongs(albumId, async (question) => (await lookupClient()).musicAlbums(question))
-          .then(async ({ result, version }) => {
-            if (version !== null) await changeLibrary("album-refresh", async () => version);
-            if (result.outcome === "refreshed") notify(t(`shell.manage.refreshDone.${shellPluralForm(i18n.language, result.songs)}`, { count: result.songs }), "info");
-            else if (result.outcome === "unchanged") notify(t("shell.manage.refreshUnchanged"), "info");
-            else if (result.outcome === "not-found") notify(t("shell.manage.refreshNotFound"), "info");
-            else notify(t("shell.manage.refreshFailed"), "error");
-          })
-          .catch(() => notify(t("shell.manage.refreshFailed"), "error"));
       },
       notify,
     }),

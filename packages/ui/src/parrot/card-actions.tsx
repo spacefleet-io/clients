@@ -4,7 +4,7 @@
  * the other ways to play the item. Texts come in already translated; what each action does stays with the app.
  */
 import { useState, type ReactNode } from "react";
-import { CircleCheck, Disc3, Download, ListEnd, ListPlus, ListStart, ListX, MicVocal, Pencil, Play, RefreshCw, Shuffle, Trash2 } from "lucide-react";
+import { CircleCheck, Disc3, Download, ListEnd, ListPlus, ListStart, ListX, MicVocal, Pencil, Play, Shuffle, Trash2 } from "lucide-react";
 import {
   parrotAlbumPageActions,
   parrotCardActionList,
@@ -75,7 +75,6 @@ const ICONS: Record<ParrotCardActionId, ReactNode> = {
   "go-to-artist": <MicVocal className="h-4 w-4" />,
   "add-to-playlist": <ListPlus className="h-4 w-4" />,
   edit: <Pencil className="h-4 w-4" />,
-  "refresh-songs": <RefreshCw className="h-4 w-4" />,
 };
 
 /** The shared card list (`parrotCardActionList` in @space/parrot-core) as menu items, each with its icon. */

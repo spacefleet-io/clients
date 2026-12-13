@@ -55,7 +55,7 @@ const WRITE_METHODS = new Set([
   "setTrackPrefs", "addAudioTrackWithChunks", "addSubtitleTrackWithObject",
   "addChaptersForFormat", "replaceSkipMarkers", "mergeSkipMarkers", "upsertSkipAnalysis",
   "purgeMissingObjects", "createPlaylist", "deletePlaylist", "addToPlaylist",
-  "removeFromPlaylist", "deleteMedia", "deleteSeason", "wipeProfileViewing", "promoteProfileToMain", "healMainPromotion",
+  "removeFromPlaylist", "deleteMedia", "wipeProfileViewing", "promoteProfileToMain", "healMainPromotion",
 ]);
 
 // Methods whose snapshot push the user is waiting on synchronously and

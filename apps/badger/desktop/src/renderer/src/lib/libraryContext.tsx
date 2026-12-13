@@ -126,8 +126,6 @@ type LibraryContextValue = {
   getSystemPlaylistId: (slug: "favorites") => string | null;
   getPlaylistIdBySlug: (slug: string) => string | null;
   deleteMedia: (mediaId: string) => Promise<{ keys: string[] }>;
-  /** LIB-OPS-05: delete the files of every episode of one season; the show and its episode rows stay. */
-  deleteSeason: (mediaId: string, seasonNumber: number) => Promise<{ deletedFiles: number; reclaimedBytes: number }>;
   deleteMediaFile: (fileId: string) => Promise<void>;
   replaceMediaTrailers: (mediaId: string, trailers: TitleDetails["trailers"]) => Promise<void>;
   updateMediaMetadata: (payload: {
@@ -2631,18 +2629,6 @@ export const LibraryProvider = ({
     [db, requestSnapshotRefresh, token, user?.id]
   );
 
-  const deleteSeason = useCallback(
-    async (mediaId: string, seasonNumber: number) => {
-      if (!db) throw new Error("LIBRARY_NOT_READY");
-      libraryContextLog.info({ mediaId, seasonNumber }, "deleteSeason requested");
-      const result = await db.deleteSeason(mediaId, seasonNumber);
-      libraryContextLog.info({ mediaId, seasonNumber, ...result }, "deleteSeason done");
-      await requestSnapshotRefresh(db);
-      return { deletedFiles: result.deletedFiles, reclaimedBytes: result.reclaimedBytes };
-    },
-    [db, requestSnapshotRefresh]
-  );
-
   const deleteMediaFile = useCallback(
     async (fileId: string) => {
       if (!db) throw new Error("LIBRARY_NOT_READY");
@@ -3504,7 +3490,6 @@ export const LibraryProvider = ({
       getSystemPlaylistId,
       getPlaylistIdBySlug,
       deleteMedia: guardWriteAction(deleteMedia),
-      deleteSeason: guardWriteAction(deleteSeason),
       deleteMediaFile: guardWriteAction(deleteMediaFile),
       replaceMediaTrailers: guardWriteAction(replaceMediaTrailers),
       updateMediaMetadata: guardWriteAction(updateMediaMetadata),
@@ -3567,7 +3552,6 @@ export const LibraryProvider = ({
       getSystemPlaylistId,
       getPlaylistIdBySlug,
       deleteMedia,
-      deleteSeason,
       deleteMediaFile,
       replaceMediaTrailers,
       updateMediaMetadata,
