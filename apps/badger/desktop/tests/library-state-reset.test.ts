@@ -46,7 +46,7 @@ describe("library state reset", () => {
       setSettingsMap,
       setDatasetStatus,
       setError,
-      error: "Missing encryption key. Please set it again.",
+      error: "library.loadError.missingKey",
       setLoading,
       loading: false,
     });
@@ -77,7 +77,7 @@ describe("library state reset", () => {
     expect(setIngestJobs).toHaveBeenCalledWith([]);
     expect(setSettingsMap).toHaveBeenCalledWith({});
     expect(setDatasetStatus).toHaveBeenCalledWith(EMPTY_LIBRARY_DATASET_STATUS);
-    expect(setError).toHaveBeenCalledWith("Missing encryption key. Please set it again.");
+    expect(setError).toHaveBeenCalledWith("library.loadError.missingKey");
     expect(setLoading).toHaveBeenCalledWith(false);
   });
 

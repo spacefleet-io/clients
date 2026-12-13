@@ -208,7 +208,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
       ListEmptyComponent={tracks.loading ? <ActivityIndicator color={colors.accent} /> : <Body muted>{t("parrot.album.noSongs")}</Body>}
       renderItem={guardRenderItem("song-row", ({ item: row }) => {
         if (row.kind === "missing") {
-          return <MissingSongRow number={row.listed.number} title={row.listed.title} note={t("shell.library.missingTrack")} durationMs={row.listed.durationMs} />;
+          return <MissingSongRow number={row.listed.number} title={row.listed.title} durationMs={row.listed.durationMs} />;
         }
         const { track: item, index } = row;
         return (

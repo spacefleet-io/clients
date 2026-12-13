@@ -79,7 +79,7 @@ export const LabStatusBadge = memo(
       uploading: t("lab.status.uploading"),
       done: t("lab.status.done"),
       failed: t("lab.status.failed"),
-      cancelled: t("lab.status.cancelled", "Cancelled"),
+      cancelled: t("lab.status.cancelled"),
     };
     // For active phases, prefer the runtime-emitted stageLabel ("Extracting",
     // "Uploading", "Transcoding 360p") over the coarse status word — it

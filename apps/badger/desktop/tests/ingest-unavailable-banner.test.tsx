@@ -72,6 +72,8 @@ beforeAll(async () => {
   await initI18n("en");
 });
 
+const RESTART_LINE = "Importing is unavailable right now. Restart Badger to try again.";
+
 beforeEach(() => {
   console.info(`[ingest-unavailable-banner:setup] mounting root + enabling fake timers`);
   container = document.createElement("div");
@@ -102,7 +104,7 @@ describe("IngestUnavailableBanner", () => {
     ).toBeNull();
   });
 
-  it("renders the canonical fallback message for engine_v2_disabled", () => {
+  it("renders the translated restart line for engine_v2_disabled", () => {
     render(
       <IngestUnavailableBanner
         runtimeError={{
@@ -118,14 +120,11 @@ describe("IngestUnavailableBanner", () => {
     if (banner === null) dumpBannerSnapshot("canonical-fallback:no-banner");
     expect(banner).not.toBeNull();
     if (!banner!.textContent?.includes("Ingest unavailable") ||
-        !banner!.textContent?.includes("runtime engine v2 not ready") ||
-        !banner!.textContent?.includes("dev:core:full"))
+        !banner!.textContent?.includes(RESTART_LINE))
       dumpBannerSnapshot("canonical-fallback:copy-mismatch");
     expect(banner!.textContent).toContain("Ingest unavailable");
-    expect(banner!.textContent).toContain(
-      "runtime engine v2 not ready",
-    );
-    expect(banner!.textContent).toContain("dev:core:full");
+    expect(banner!.textContent).toContain(RESTART_LINE);
+    expect(banner!.textContent).not.toContain("ignored");
   });
 
   it.each([
@@ -133,7 +132,7 @@ describe("IngestUnavailableBanner", () => {
     "not_enabled",
     "engine_v2_boot_failed",
     "runtime_jobs_ws_closed",
-  ])("treats %s as engine-down and shows the fallback copy", (errorCode) => {
+  ])("treats %s as engine-down and shows only the translated restart line", (errorCode) => {
     console.info(`[ingest-unavailable-banner:engine-down-each] rendering errorCode=${errorCode}`);
     render(
       <IngestUnavailableBanner
@@ -149,18 +148,17 @@ describe("IngestUnavailableBanner", () => {
     );
     if (banner === null) dumpBannerSnapshot(`engine-down-each:${errorCode}:no-banner`);
     expect(banner).not.toBeNull();
-    if (!banner!.textContent?.includes("runtime engine v2 not ready") ||
-        !banner!.textContent?.includes("dev:core:full") ||
+    if (!banner!.textContent?.includes(RESTART_LINE) ||
         banner!.textContent?.includes(errorCode))
       dumpBannerSnapshot(`engine-down-each:${errorCode}:copy-mismatch`);
-    expect(banner!.textContent).toContain("runtime engine v2 not ready");
-    expect(banner!.textContent).toContain("dev:core:full");
+    expect(banner!.textContent).toContain(RESTART_LINE);
+    expect(banner!.textContent).not.toContain("engine-supplied message");
     // Engine-down codes show the fallback copy and HIDE the technical
     // detail row (`code:` line is reserved for unknown errors).
     expect(banner!.textContent).not.toContain(errorCode);
   });
 
-  it("renders the runtime-supplied message verbatim for unknown error codes", () => {
+  it("shows the translated line and, for an unknown code, the code, HTTP status and runtime detail", () => {
     render(
       <IngestUnavailableBanner
         runtimeError={{
@@ -175,10 +173,12 @@ describe("IngestUnavailableBanner", () => {
     );
     if (banner === null) dumpBannerSnapshot("unknown-code:no-banner");
     expect(banner).not.toBeNull();
-    if (!banner!.textContent?.includes("Custom failure detail") ||
+    if (!banner!.textContent?.includes(RESTART_LINE) ||
+        !banner!.textContent?.includes("Custom failure detail") ||
         !banner!.textContent?.includes("some_other_runtime_error") ||
         !banner!.textContent?.includes("HTTP 500"))
       dumpBannerSnapshot("unknown-code:copy-mismatch");
+    expect(banner!.textContent).toContain(RESTART_LINE);
     expect(banner!.textContent).toContain("Custom failure detail");
     expect(banner!.textContent).toContain("some_other_runtime_error");
     expect(banner!.textContent).toContain("HTTP 500");

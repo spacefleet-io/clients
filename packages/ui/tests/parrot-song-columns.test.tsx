@@ -44,7 +44,7 @@ const songs = [
 const history = parseHistory(null);
 const t = (key: ParrotShellKey, vars?: Record<string, string | number>) => SHELL_EN[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name] ?? ""));
 const labels = parrotLibraryToolbarLabels(t);
-const songLabels = { song: "Song", artist: "Artist", album: "Album", time: "Time", unknownArtist: "?", play: (title: string) => `Play ${title}`, pause: (title: string) => `Pause ${title}`, missing: "Missing" };
+const songLabels = { song: "Song", artist: "Artist", album: "Album", time: "Time", unknownArtist: "?", play: (title: string) => `Play ${title}`, pause: (title: string) => `Pause ${title}` };
 
 /** The Library page as the desktop and the web player draw its Songs tab: the row, then the list with its columns. */
 function Page() {

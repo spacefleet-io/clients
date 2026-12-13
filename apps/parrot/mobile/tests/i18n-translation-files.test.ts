@@ -6,6 +6,9 @@
  *   library, player, Settings and navigation titles) were written in English in the code, so a French phone showed
  *   them in English. Every word now comes from the translation files, and this guard fails on a key the code asks
  *   for that a file lacks, or on text written straight into a screen.
+ *   Chris (2026-12-12, chat, jobs panel): "make sure all text in all apps is translated". French still showed
+ *   "Aucun titre liké" (an anglicism), so the guard now also checks the wording rules of UX-I18N-02 over Parrot's
+ *   files and the shared Parrot shell texts: French accents and plain words, German "du", Dutch "je", Spanish "tú".
  *
  * Parrot's words are the shared phone texts (packages/mobile-shell/src/i18n) plus its own `parrot.*` texts
  * (src/i18n), in English, French, Dutch, German and Spanish (UX-I18N-01, UX-I18N-02):
@@ -13,13 +16,16 @@
  *    and no French, Dutch, German or Spanish value is empty or left in English,
  *  - every key the code asks for (`t("a.b")`, `translate("a.b")`, and the prefix of a `t(\`a.${x}\`)` template) exists
  *    in English, so in all five,
- *  - no screen, setup step or App.tsx writes user-facing text directly in the code (JSX text, text props).
+ *  - no screen, setup step or App.tsx writes user-facing text directly in the code (JSX text, text props),
+ *  - every value follows the wording rules of `@space/parrot-core/wording-rules`.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import sharedEn from "@space/mobile-shell/i18n/en.json";
-import { SHELL_EN } from "@space/parrot-core/shell-strings";
+import { SHELL_DE, SHELL_EN, SHELL_ES, SHELL_FR, SHELL_NL } from "@space/parrot-core/shell-strings";
+import { wordingProblems, type WordingLanguage } from "@space/parrot-core/wording-rules";
+import { frenchTypographyProblems } from "@space/shared/frenchTypography";
 import { profilesTexts } from "@space/shared/profileTexts";
 import { withAccountDeletionLabels } from "@space/shared/accountDeletionLabels";
 import de from "../src/i18n/de.json";
@@ -162,5 +168,29 @@ describe("Parrot phone translation files", () => {
     }
     console.info(`[PARROT-I18N] ui files scanned=${UI_SOURCES.length} offenders=${JSON.stringify(offenders, null, 1)}`);
     expect(offenders).toEqual([]);
+  });
+
+  /** @req UX-I18N-02[parrot] */
+  it("every Parrot phone text follows the wording rules: accents and plain words in French, du, je and tú", () => {
+    const files: [WordingLanguage, Tree, Record<string, string>][] = [
+      ["en", en as Tree, SHELL_EN],
+      ["fr", fr as Tree, SHELL_FR],
+      ["nl", nl as Tree, SHELL_NL],
+      ["de", de as Tree, SHELL_DE],
+      ["es", es as Tree, SHELL_ES],
+    ];
+    const problems = files.flatMap(([language, file, shell]) => [
+      ...wordingProblems(language, flatten(file), language),
+      ...wordingProblems(language, shell, `shell.${language}`),
+    ]);
+    console.info(`[PARROT-MOBILE-I18N-FILES-001] wording problems=${JSON.stringify(problems, null, 1)}`);
+    expect(problems).toEqual([]);
+  });
+
+  /** @req UX-I18N-15[parrot] */
+  it("French phone text puts a narrow no-break space before : ; ? ! % and inside « »", () => {
+    const problems = [...frenchTypographyProblems(flatten(fr as Tree), "fr"), ...frenchTypographyProblems(SHELL_FR, "shell.fr")];
+    console.info(`[PARROT-MOBILE-I18N-FILES-001] french typography problems=${JSON.stringify(problems, null, 1)}`);
+    expect(problems).toEqual([]);
   });
 });

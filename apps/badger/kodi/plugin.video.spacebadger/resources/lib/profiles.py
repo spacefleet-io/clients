@@ -15,7 +15,7 @@ keys in `app_settings`, its progress as `p:<pid>:media_progress_v1:<mediaId>` {p
 import json
 import math
 
-from compat import log
+from compat import localized, log
 
 MEDIA_PROGRESS_KEY_PREFIX = "media_progress_v1:"
 STATE_KEYS = ("profileId", "profileName", "profilePrefix")
@@ -30,7 +30,7 @@ def key_prefix(profile):
     if profile.get("isMain"):
         return ""
     if not profile.get("id"):
-        raise ProfileError("A profile without an id came back from Badger.")
+        raise ProfileError(localized(30222, "A profile without an id came back from Badger."))
     return "p:%s:" % profile["id"]
 
 
@@ -43,12 +43,14 @@ def ordered(profiles):
 # (resume, watched, track choices); the synced media stays. Set when the followed profile is deleted elsewhere, or for a
 # session from before profiles on an account with several. Cleared by picking a profile ("Change profile").
 NEEDS_KEY = "profileNeeded"
-CHOOSE_MESSAGE = "Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'."
+CHOOSE_MESSAGE = localized(30224, "Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'.")
 GONE_ERRORS = ("profile_not_owned", "profile_required")
 
 
 def gone_message(name):
-    return "The Badger profile %s was deleted. Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'." % (name or "you followed")
+    if name:
+        return localized(30225, "The Badger profile %s was deleted. Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'.") % name
+    return localized(30226, "The Badger profile you followed was deleted. Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'.")
 
 
 def paused(state):
@@ -65,7 +67,7 @@ def pick(profiles, choose, current_id=None, always_ask=False):
     preselect)` returns an index, or -1 when cancelled; `choose=None` (no screen to ask on) picks nothing."""
     listed = ordered(profiles or [])
     if not listed:
-        raise ProfileError("This Badger account has no profile. Open Badger on your phone and try again.")
+        raise ProfileError(localized(30223, "This Badger account has no profile. Open Badger on your phone and try again."))
     if len(listed) == 1 and not always_ask:
         return listed[0]
     if choose is None:
@@ -92,7 +94,7 @@ def ensure(api, state, save):
             log("profile: list unavailable (%s); keeping %s" % (exc, stored), "warning")
             return True, "profile kept"
         log("profile: list unavailable (%s) and none chosen yet" % exc, "warning")
-        return False, "Could not load this account's profiles (%s)." % exc
+        return False, localized(30227, "Could not load this account's profiles (%s).") % exc
     if stored:
         current = next((p for p in listed if p.get("id") == stored), None)
         if current is None:
@@ -107,7 +109,7 @@ def ensure(api, state, save):
         return True, "profile %s" % stored
     listed = ordered(listed or [])
     if not listed:
-        return False, "This Badger account has no profile. Open Badger on your phone and try again."
+        return False, localized(30223, "This Badger account has no profile. Open Badger on your phone and try again.")
     if len(listed) > 1:
         log("profile: session from before profiles, %d profiles on the account: waiting for a pick" % len(listed), "warning")
         save(**{NEEDS_KEY: CHOOSE_MESSAGE})

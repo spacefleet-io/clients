@@ -56,7 +56,7 @@ import {
 } from "@/lib/librarySnapshotPersister";
 import { buildLibraryShellValue } from "@/lib/libraryShellData";
 import { mergeTrackPrefs, parseTrackPrefs, serializeTrackPrefs, trackPrefsKey, type TrackPrefsPatch } from "@space/shared/trackPrefs";
-import { notifyError } from "@/lib/notify";
+import { notifyError, translate } from "@/lib/notify";
 import { createOptimisticWriteTracker } from "@/lib/optimisticWriteFailures";
 import { rendererLogger } from "@/logger";
 import { attachProfileLibrary, useProfiles, type ProfileLibraryMoves } from "@/lib/profileStore";
@@ -431,10 +431,18 @@ export const createInFlightOnce = <T,>(factory: () => Promise<T>) => {
   };
 };
 
-export const SYNC_UNAVAILABLE_FALLBACK_MESSAGE =
-  "Sync is temporarily unavailable. You're using local data until it recovers.";
-export const SYNC_UNAVAILABLE_BLOCKING_MESSAGE =
-  "Sync is temporarily unavailable. Please try again in a few moments.";
+/*
+ * The library's `error` holds one of these i18n keys, never English: the screens that show it pass it through `t()`
+ * (UX-I18N-02), and the flows that react to it compare it with the constant.
+ */
+export const SYNC_UNAVAILABLE_FALLBACK_MESSAGE = "library.loadError.syncFallback";
+export const SYNC_UNAVAILABLE_BLOCKING_MESSAGE = "library.loadError.syncBlocking";
+/** The library key is not on this computer; the key screen takes over. */
+export const MISSING_LIBRARY_KEY_MESSAGE = "library.loadError.missingKey";
+/** The library was written by a newer Badger; the update dialog takes over. */
+export const LIBRARY_FORMAT_TOO_NEW_MESSAGE = "library.loadError.formatTooNew";
+/** The library key on this computer does not open the library; the key screen takes over. */
+export const LIBRARY_DECRYPT_FAILED_MESSAGE = "library.loadError.decryptFailed";
 
 export const isSyncUnavailableFallbackMessage = (message: string | null | undefined) =>
   typeof message === "string" && message.trim() === SYNC_UNAVAILABLE_FALLBACK_MESSAGE;
@@ -445,8 +453,7 @@ export const isSyncUnavailableFallbackMessage = (message: string | null | undefi
  * Distinct from the transient SYNC_UNAVAILABLE copy ("until it recovers"): this
  * is the user's "I'm offline" state, surfaced with a permanent banner.
  */
-export const OFFLINE_MODE_FALLBACK_MESSAGE =
-  "You're offline. Showing your downloaded titles.";
+export const OFFLINE_MODE_FALLBACK_MESSAGE = "library.loadError.offline";
 
 export const isOfflineModeFallbackMessage = (message: string | null | undefined) =>
   typeof message === "string" && message.trim() === OFFLINE_MODE_FALLBACK_MESSAGE;
@@ -562,7 +569,7 @@ export const shouldReloadLibraryAfterRuntimeReady = (input: {
   Boolean(input.userId);
 
 /** The hard-fail copy for a library open that failed for no reason we can name (often a flaky network). */
-export const LIBRARY_LOAD_FAILED_MESSAGE = "Could not load your library database.";
+export const LIBRARY_LOAD_FAILED_MESSAGE = "library.loadError.loadFailed";
 
 /**
  * Should the provider try the library open again (UX-WAIT-06)? Only while the library is not open, no open is
@@ -1460,7 +1467,7 @@ export const LibraryProvider = ({
           setSettingsMap,
           setDatasetStatus,
           setError,
-          error: "Missing encryption key. Please set it again.",
+          error: MISSING_LIBRARY_KEY_MESSAGE,
         });
         logLibraryStartup(traceId, "load.failed.missing_key", { elapsedMs: stageSince() });
         return;
@@ -1574,7 +1581,7 @@ export const LibraryProvider = ({
             setSettingsMap,
             setDatasetStatus,
             setError,
-            error: "Missing encryption key. Please set it again.",
+            error: MISSING_LIBRARY_KEY_MESSAGE,
             setLoading,
             loading: false,
           });
@@ -1683,7 +1690,7 @@ export const LibraryProvider = ({
                 setSettingsMap,
                 setDatasetStatus,
                 setError,
-                error: "This library was created by a newer version of Badger Desktop.",
+                error: LIBRARY_FORMAT_TOO_NEW_MESSAGE,
               });
               return;
             }
@@ -1712,9 +1719,9 @@ export const LibraryProvider = ({
           setFormatTooNew(tooNew);
         }
         const message = tooNew
-          ? "This library was created by a newer version of Badger Desktop."
+          ? LIBRARY_FORMAT_TOO_NEW_MESSAGE
           : isDecryptFailureMessage(err)
-            ? "Could not decrypt your library. Double-check your encryption key."
+            ? LIBRARY_DECRYPT_FAILED_MESSAGE
             : LIBRARY_LOAD_FAILED_MESSAGE;
         resetLibraryState({
           closeDb: () =>
@@ -2287,7 +2294,7 @@ export const LibraryProvider = ({
   // window instead of one re-render + one toast per failed write.
   const [optimisticWrites] = useState(() =>
     createOptimisticWriteTracker({
-      notifyError: (message) => notifyError(message),
+      notifyError: (messageKey) => notifyError(translate(messageKey)),
       log: (fields, message) => libraryContextLog.warn(fields, message),
     }),
   );
@@ -2296,6 +2303,7 @@ export const LibraryProvider = ({
       key: string | null,
       rollback: () => void,
       write: () => Promise<unknown>,
+      /** i18n key of the toast shown when the write fails and is undone. */
       revertErrorMessage: string,
     ): Promise<void> => {
       const ticket = optimisticWrites.begin(key);
@@ -2343,7 +2351,7 @@ export const LibraryProvider = ({
           episodeId ? `progress:episode:${episodeId}` : `progress:media:${mediaId}`,
           () => {},
           () => db.setProgress(mediaId, pct, episodeId ?? null, timing ?? null),
-          "Couldn't save playback progress",
+          "library.writeReverted.progressNotSaved",
         );
       }
       const timestamp = new Date().toISOString();
@@ -2446,7 +2454,7 @@ export const LibraryProvider = ({
         episodeId ? `progress:episode:${episodeId}` : `progress:media:${mediaId}`,
         rollback,
         () => db.setProgress(mediaId, pct, episodeId ?? null, timing ?? null),
-        "Couldn't save playback progress — change reverted",
+        "library.writeReverted.progress",
       );
     },
     [db, runOptimisticWrite]
@@ -3116,7 +3124,7 @@ export const LibraryProvider = ({
         `subtitle-track:${trackId}`,
         rollback,
         () => db.removeSubtitleTrack(trackId),
-        "Couldn't remove subtitle track — change reverted",
+        "library.writeReverted.removeSubtitle",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3164,7 +3172,7 @@ export const LibraryProvider = ({
         `audio-track:${trackId}`,
         rollback,
         () => db.removeAudioTrack(trackId),
-        "Couldn't remove audio track — change reverted",
+        "library.writeReverted.removeAudio",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3186,7 +3194,7 @@ export const LibraryProvider = ({
         `audio-track:${trackId}`,
         rollback,
         () => db.updateAudioTrack(trackId, language, label),
-        "Couldn't save audio track — change reverted",
+        "library.writeReverted.saveAudio",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3208,7 +3216,7 @@ export const LibraryProvider = ({
         `subtitle-track:${trackId}`,
         rollback,
         () => db.updateSubtitleTrack(trackId, language, label),
-        "Couldn't save subtitle track — change reverted",
+        "library.writeReverted.saveSubtitle",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
@@ -3229,7 +3237,7 @@ export const LibraryProvider = ({
         `default-audio:${mediaId}:${episodeId ?? ""}`,
         rollback,
         () => db.setDefaultAudioTrack(mediaId, episodeId, trackId),
-        "Couldn't update default audio — change reverted",
+        "library.writeReverted.defaultAudio",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, runOptimisticWrite]
@@ -3250,7 +3258,7 @@ export const LibraryProvider = ({
         `default-subtitle:${mediaId}:${episodeId ?? ""}`,
         rollback,
         () => db.setDefaultSubtitleTrack(mediaId, episodeId, trackId),
-        "Couldn't update default subtitle — change reverted",
+        "library.writeReverted.defaultSubtitle",
       );
     },
     [applyOptimisticMediaDetailsUpdate, db, runOptimisticWrite]
@@ -3277,7 +3285,7 @@ export const LibraryProvider = ({
           });
         },
         () => db.setTrackPrefs(mediaId, patch),
-        "Couldn't save track choice — change reverted",
+        "library.writeReverted.trackChoice",
       );
     },
     [db, runOptimisticWrite]
