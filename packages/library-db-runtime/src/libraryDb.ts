@@ -9634,6 +9634,45 @@ export class LibraryDb {
   }
 
   /**
+   * LIB-OPS-05: delete the files of every episode of one season, as `deleteEpisode` does for one episode. Every key
+   * of the season's files goes to /storage/delete in one call first (a failure is logged and the local delete goes
+   * on, GC reclaims), then each file is dropped with `deleteMediaFile`. The show, its seasons and episode rows stay.
+   */
+  async deleteSeason(mediaId: string, seasonNumber: number): Promise<{ deletedFiles: number; deletedKeys: number; reclaimedBytes: number }> {
+    const details = this.getMediaDetails(mediaId);
+    // Every file of the season (an episode may hold several), with its episode's tracks.
+    const targets = details
+      ? details.files.flatMap((file) => {
+          if (file.season !== seasonNumber) return [];
+          const episode = details.episodes.find((entry) => entry.seasonNumber === seasonNumber && entry.episodeNumber === file.episode);
+          return [{ fileId: file.id, episodeId: episode?.id ?? null }];
+        })
+      : [];
+    if (!details || targets.length === 0) {
+      logger.info({ mediaId, seasonNumber, found: Boolean(details) }, "library.deleteSeason.nothing");
+      return { deletedFiles: 0, deletedKeys: 0, reclaimedBytes: 0 };
+    }
+    const keys = [...new Set(targets.flatMap((target) => collectMediaStorageKeys(details, target)))];
+    let deletedKeys = 0;
+    let reclaimedBytes = 0;
+    if (keys.length > 0 && this.token) {
+      try {
+        const result = await deleteStorageObjects(this.token, keys);
+        deletedKeys = result.deleted ?? 0;
+        reclaimedBytes = result.reclaimedBytes ?? 0;
+      } catch (error) {
+        logger.warn(
+          { mediaId, seasonNumber, keys: keys.length, error: String(error) },
+          "library.deleteSeason.storageFailed (local delete goes on, GC will reclaim)"
+        );
+      }
+    }
+    for (const target of targets) this.deleteMediaFile(target.fileId);
+    logger.info({ mediaId, seasonNumber, files: targets.length, keys: keys.length, deletedKeys, reclaimedBytes }, "library.deleteSeason");
+    return { deletedFiles: targets.length, deletedKeys, reclaimedBytes };
+  }
+
+  /**
    * Gather every chunk-and-object key owned by a media item — formats[].initKey,
    * formats[].chunks[].key, formats[].previewSheets sheet keys, audioTracks[].initKey,
    * audioTracks[].chunks[].key, subtitleTracks[].objectKey. Returned keys are deduplicated. If the media

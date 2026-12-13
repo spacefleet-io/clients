@@ -51,7 +51,7 @@ const ferry = [
 const tide = [song("s-5", "Shore", "al-2", 2021, 100, {}), song("s-6", "Reef", "al-2", 2021, 80, {})];
 const t = (key: ParrotShellKey, vars?: Record<string, string | number>) => SHELL_EN[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name] ?? ""));
 const labels = parrotLibraryToolbarLabels(t);
-const songLabels = { song: "Song", artist: "Artist", album: "Album", time: "Time", unknownArtist: "?", play: (title: string) => `Play ${title}`, pause: (title: string) => `Pause ${title}`, missing: "Missing" };
+const songLabels = { song: "Song", artist: "Artist", album: "Album", time: "Time", unknownArtist: "?", play: (title: string) => `Play ${title}`, pause: (title: string) => `Pause ${title}` };
 
 /** A page as the desktop and the web player draw it: the kind of page, the page's key and its songs in its own order. */
 function Page({ list, pageKey, songs }: { list: ParrotPageSongList; pageKey: string; songs: typeof ferry }) {

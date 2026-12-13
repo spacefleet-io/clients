@@ -21,6 +21,7 @@ const ctl = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "android", isTV: false },
   Pressable: "Pressable",
   Text: "Text",
   View: "View",

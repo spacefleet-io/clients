@@ -176,6 +176,7 @@ export function DesktopJobBucketHeader({
     <div
       role="button"
       tabIndex={0}
+      aria-expanded={expanded}
       className="flex w-full items-center gap-2 py-2 text-left cursor-pointer"
       onClick={onToggle}
       onKeyDown={onEnterOrSpace(onToggle)}

@@ -745,7 +745,39 @@
       "leftOut": "Overgeslagen",
       "tryAgain": "Opnieuw proberen",
       "tryAgainAll": "Opnieuw proberen voor alle overgeslagen afleveringen"
-    }
+    },
+    "loadError": {
+      "syncFallback": "Synchroniseren is tijdelijk niet beschikbaar. Je gebruikt de gegevens op deze computer tot het weer werkt.",
+      "syncBlocking": "Synchroniseren is tijdelijk niet beschikbaar. Probeer het over een paar momenten opnieuw.",
+      "offline": "Je bent offline. Alleen je gedownloade titels worden getoond.",
+      "loadFailed": "Kan je mediatheek niet laden.",
+      "missingKey": "Je mediatheeksleutel ontbreekt. Voer hem opnieuw in.",
+      "formatTooNew": "Deze mediatheek is gemaakt met een nieuwere versie van Badger.",
+      "decryptFailed": "Kan je mediatheek niet openen. Controleer je mediatheeksleutel."
+    },
+    "writeReverted": {
+      "progressNotSaved": "Kan niet opslaan waar je gebleven was",
+      "progress": "Kan niet opslaan waar je gebleven was — wijziging ongedaan gemaakt",
+      "removeSubtitle": "Kan de ondertitels niet verwijderen — wijziging ongedaan gemaakt",
+      "removeAudio": "Kan het audiospoor niet verwijderen — wijziging ongedaan gemaakt",
+      "saveAudio": "Kan het audiospoor niet opslaan — wijziging ongedaan gemaakt",
+      "saveSubtitle": "Kan de ondertitels niet opslaan — wijziging ongedaan gemaakt",
+      "defaultAudio": "Kan de standaardaudio niet wijzigen — wijziging ongedaan gemaakt",
+      "defaultSubtitle": "Kan de standaardondertitels niet wijzigen — wijziging ongedaan gemaakt",
+      "trackChoice": "Kan je keuze voor audio en ondertitels niet opslaan — wijziging ongedaan gemaakt"
+    },
+    "writeBlocked": {
+      "maintenance": "Je mediatheek kan tijdens onderhoud niet worden gewijzigd. Kijken kan nog steeds.",
+      "migration": "Je mediatheek kan pas worden gewijzigd als een update klaar is. Kijken kan nog steeds.",
+      "unsupportedApp": "Deze versie van Badger is te oud. Werk Badger bij om wijzigingen te maken.",
+      "other": "Je mediatheek kan op dit moment niet worden gewijzigd. Kijken kan nog steeds."
+    },
+    "storageCleanupFailed": "Uit je mediatheek verwijderd, maar de bestanden konden nog niet worden gewist. De ruimte komt later vrij.",
+    "deleteSeason": "Seizoen verwijderen",
+    "deleteSeasonTitle": "Dit seizoen verwijderen?",
+    "deleteSeasonConfirm": "Alle afleveringsbestanden van {{season}} van \"{{title}}\" verwijderen? De afleveringen blijven zonder bestand in je mediatheek. Dit kan niet ongedaan worden gemaakt.",
+    "deleteSeasonDone": "{{season}} verwijderd",
+    "deleteSeasonFailed": "{{season}} kon niet worden verwijderd: {{reason}}"
   },
   "playlists": {
     "manageTitle": "Je afspeellijsten",
@@ -1244,7 +1276,8 @@
       "errorCreate": "Kan de eerste mediatheek niet aanmaken. Probeer het opnieuw.",
       "errorCreateAuth": "Je sessie is verlopen. Log opnieuw in.",
       "errorCreateConflict": "Er bestaat al een mediatheek voor dit account. Voer in plaats daarvan je bestaande sleutel in.",
-      "reasonMissing": "Dit apparaat heeft nog geen sleutel. Voer je bestaande sleutel in om door te gaan."
+      "reasonMissing": "Dit apparaat heeft nog geen sleutel. Voer je bestaande sleutel in om door te gaan.",
+      "errorNativeMismatch": "Badger kan zijn database op deze computer niet openen. Installeer Badger opnieuw en probeer het dan nog eens."
     },
     "recovery": {
       "button": "Herstel",
@@ -1589,8 +1622,8 @@
       "jobCount_one": "{{count}} taak",
       "jobCount_other": "{{count}} taken",
       "jobCount_many": "{{count}} taken",
-      "sourceIngest": "Bron inlezen",
-      "transcode": "Transcoderen",
+      "sourceIngest": "Origineel bestand voorbereiden",
+      "transcode": "Omzetten",
       "tracks": "Sporen",
       "job": "Taak",
       "uploadSpeed": "{{speed}} MiB/s",
@@ -1602,7 +1635,7 @@
       "exportDownloading": "Bestand downloaden",
       "exportSaved": "Opgeslagen in map",
       "help": {
-        "sourceIngest": "We splitsen het originele bestand op in streamklare blokken, zodat het afspelen snel start.",
+        "sourceIngest": "We knippen het originele bestand in kleine stukjes, zodat het afspelen snel start.",
         "transcode": "We maken extra kwaliteitsversies, zodat het afspelen soepel blijft op tragere verbindingen.",
         "tracks": "We maken audio- en ondertitelsporen klaar, zodat kijkers van taal en ondertiteling kunnen wisselen.",
         "job": "Deze stap maakt mediabestanden klaar voor afspelen en synchronisatie.",
@@ -1642,7 +1675,7 @@
       "storageQuotaBlocked": "Je opslag is vol. Maak ruimte vrij of upgrade je abonnement om verder te gaan.",
       "uploadQuotaExceeded": "Uploaden mislukt omdat je opslag vol is. Upgrade je abonnement om verder te gaan.",
       "uploadQuotaUnavailable": "Uploaden kon niet starten omdat je opslaglimiet tijdelijk niet beschikbaar is.",
-      "upgradePlan": "Abonnement upgraden",
+      "upgradePlan": "Groter abonnement kiezen",
       "linkFailed": "Het bestand kon niet aan een item in de mediatheek worden gekoppeld.",
       "formatFailed": "De transcodeformaten konden niet worden opgeslagen.",
       "tracksFailed": "De audio- of ondertitelsporen konden niet worden opgeslagen.",
@@ -2253,6 +2286,7 @@
       "addToLibrary": "Toevoegen aan mediatheek",
       "storageBlocked": "Je opslag is vol. Upgrade je abonnement om meer media toe te voegen.",
       "storageWarning": "Je gebruikt meer dan 90% van je opslag. Overweeg je abonnement te upgraden.",
+      "storageCheckFailed": "Je opslagruimte kon niet worden gecontroleerd. Controleer je verbinding en probeer het opnieuw.",
       "resolveBeforeAddingTitle": "Eerst afhandelen",
       "blockerMatchOrRemove_one": "Koppel of verwijder {{count}} niet-herkend bestand.",
       "blockerMatchOrRemove_other": "Koppel of verwijder {{count}} niet-herkende bestanden.",
@@ -2313,7 +2347,8 @@
       "blockerSkipDataLoading": "Overslaggegevens ophalen voor {{count}} aflevering(en) — even geduld.",
       "videoDecision": "videokeuze",
       "videoDecisions": "videokeuzes",
-      "videoDecisionsPending": "{{count}} {{decisionLabel}} open"
+      "videoDecisionsPending": "{{count}} {{decisionLabel}} open",
+      "unavailableBody": "Importeren is nu niet beschikbaar. Start Badger opnieuw om het nog eens te proberen."
     }
   },
   "pairApprove": {

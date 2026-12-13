@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using Jellyfin.Plugin.SpaceBadger.Localization;
 using Jellyfin.Plugin.SpaceBadger.Playback;
 using System.Text;
 using System.Text.Json;
@@ -16,7 +17,8 @@ namespace Jellyfin.Plugin.SpaceBadger.Sync;
 /// </summary>
 public sealed class LibraryWriter
 {
-    public const string DeleteTagline = "Deleting this permanently removes it from Badger everywhere.";
+    /// <summary>Gets the NFO tagline, in the server's display language (UX-I18N-02).</summary>
+    public static string DeleteTagline => PluginText.Server("deleteTagline");
 
     private static readonly char[] InvalidNameChars = "<>:\"/\\|?*".ToCharArray();
     private static readonly HashSet<string> SubtitleExtensions = new(StringComparer.OrdinalIgnoreCase) { "srt", "vtt", "ass", "ssa", "sup" };

@@ -8,10 +8,11 @@
  * @req PAR-LIB-03[parrot]
  * @req PAR-NAV-05[parrot]
  * @req PAR-LIB-08[parrot]
+ * @req PAR-LIB-12[parrot]
  * @why The phone's album page shows the design's Play, Shuffle, heart and "…" under the title. The "…" lists the
  *   album card's shared actions (parrot-core's `parrotCardActionList`) without Play and Shuffle, in the same order as
  *   the desktop and the web player (Edit among them, PAR-META-16; no separate fetch action any more, the edit dialog
- *   looks the album up itself, PAR-META-18), then Sort (PAR-LIB-08: it opens the album's Sort sheet), Save offline and
+ *   looks the album up itself, PAR-META-18; "Refresh song list" right after it, PAR-LIB-12), then Sort (PAR-LIB-08: it opens the album's Sort sheet), Save offline and
  *   last Delete (PAR-LIB-03); no keep button is
  *   left beside the title. Play next
  *   and Add to queue reach the phone player's queue without starting the album over. The screen is called as a function against a mocked React Native; the native queue is tried on a
@@ -61,6 +62,7 @@ vi.mock("lucide-react-native", () => ({
   MicVocal: "Icon:MicVocal",
   Pencil: "Icon:Pencil",
   Play: "Icon:Play",
+  RefreshCw: "Icon:RefreshCw",
   Shuffle: "Icon:Shuffle",
   Sparkles: "Icon:Sparkles",
   Trash2: "Icon:Trash2",
@@ -121,6 +123,7 @@ vi.mock("../src/state/manage", () => ({
   useManage: () => ({
     edit: (item: { kind: string; id: string; title: string }) => void fake.calls.push(`edit:${item.kind}:${item.id}:${item.title}`),
     remove: (target: { kind: string; id: string }, title: string) => void fake.calls.push(`delete:${target.kind}:${target.id}:${title}`),
+    refreshSongs: (albumId: string) => void fake.calls.push(`refresh-songs:${albumId}`),
   }),
 }));
 vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: "MobileIconButton" }));
@@ -184,13 +187,14 @@ describe("PARROT-MOBILE-ALBUM-ACTIONS-001 album page action row", () => {
     const sheet = fake.sheet!;
     expect(sheet.testID).toBe("album-menu");
     expect(sheet.title).toBe("Low Orbit");
-    expect(sheet.actions.map((action) => action.id)).toEqual(["play-next", "add-to-queue", "go-to-artist", "add-to-playlist", "edit", "sort", "keep", "delete"]);
+    expect(sheet.actions.map((action) => action.id)).toEqual(["play-next", "add-to-queue", "go-to-artist", "add-to-playlist", "edit", "refresh-songs", "sort", "keep", "delete"]);
     expect(sheet.actions.map((action) => action.label)).toEqual([
       SHELL_FR["card.playNext"],
       SHELL_FR["card.addToQueue"],
       SHELL_FR["card.goToArtist"],
       SHELL_FR["card.addToPlaylist"],
       SHELL_FR["manage.edit"],
+      SHELL_FR["manage.refreshSongs"],
       SHELL_FR["library.sort"],
       "parrot.kept.keep",
       SHELL_FR["manage.delete"],
@@ -201,11 +205,13 @@ describe("PARROT-MOBILE-ALBUM-ACTIONS-001 album page action row", () => {
       "queue-end:t1,t2",
       "add-to-playlist:al-lo:t1,t2",
       "edit:album:al-lo:Low Orbit",
+      "refresh-songs:al-lo",
       "state:true",
       "keep:album:al-lo",
       "delete:album:al-lo:Low Orbit",
     ]);
     expect(fake.navigated).toEqual([["Artist", { artistId: "ar-n", name: "Nova" }]]);
+    expect(sheet.actions.find((action) => action.id === "refresh-songs")).toMatchObject({ testID: "album-menu-refresh-songs", icon: "Icon:RefreshCw" });
     fake.kept = true;
     (byTestId(render(), "album-more")!.props.onPress as () => void)();
     expect(fake.sheet!.actions.at(-2)).toMatchObject({ label: "parrot.kept.remove", testID: "album-menu-unkeep" });

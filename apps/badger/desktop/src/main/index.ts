@@ -1,6 +1,19 @@
 import "./packagedNodeEnv";
 import "./devBuildEnv";
-import { app, BrowserWindow, shell, ipcMain, screen, dialog, Menu, Notification, Tray, powerMonitor, session as electronSession } from "electron";
+import {
+  app,
+  BrowserWindow,
+  shell,
+  ipcMain,
+  screen,
+  dialog,
+  Menu,
+  Notification,
+  Tray,
+  powerMonitor,
+  powerSaveBlocker,
+  session as electronSession,
+} from "electron";
 import { NEUTRAL_USER_AGENT } from "@space/metadata-client";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -86,6 +99,8 @@ import {
   createOpenJobsRequest,
   HIDDEN_JOB_NOTICE_CHANNELS,
   registerHiddenJobNoticesIpc,
+  createKeepAwake,
+  watchJobsForKeepAwake,
   systemNoticeShower,
   MAIN_SHELL_STRINGS,
   describeAppLink,
@@ -697,6 +712,16 @@ const hiddenRuntimeJobs = watchHiddenRuntimeJobs({
 onAppWindowVisibilityChange((_win, next) => {
   if (next.hidden) void hiddenRuntimeJobs.check();
 });
+// INGS-AWAKE-01: while the runtime still processes or uploads an import (a job queued or running), the computer does
+// not go to sleep; it may once every job ended. Main asks the runtime itself: the window may be hidden or destroyed.
+// runtimeJobsIpc loads lazily, as for the hidden-window watch above.
+const keepAwake = createKeepAwake({ blocker: powerSaveBlocker, log: (line) => logger.info(line) });
+const runtimeWorkWatch = watchJobsForKeepAwake({
+  keepAwake,
+  source: "runtime-jobs",
+  list: async () => (await import("./runtimeJobsIpc")).listRuntimeJobsForMain(),
+  log: (line) => logger.info(line),
+});
 
 // PLAT-DESK-11: macOS gets the minimal app / Edit / Window menu bar with "Quit Badger"; Linux and Windows have
 // no menu bar, in dev builds too.
@@ -1002,6 +1027,8 @@ app.whenReady().then(async () => {
     const active = Boolean(payload?.active);
     const senderId = event.sender.id;
     windowProcessingState.set(senderId, active);
+    // INGS-AWAKE-01: the window's jobs changed (an import was added or ended): look at the runtime now.
+    void runtimeWorkWatch.check();
   });
   ipcMain.handle("sf-api-base-url-get", () => ({
     apiBaseUrl: getApiBaseUrl(),
@@ -1183,6 +1210,8 @@ app.on("before-quit", (event) => {
     return;
   }
   isQuitting = true;
+  runtimeWorkWatch.stop();
+  keepAwake.release("quit");
   stopExternalMpvProcess();
   disposeMpvPreviewPictures();
   try {

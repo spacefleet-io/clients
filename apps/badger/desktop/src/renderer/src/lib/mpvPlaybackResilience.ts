@@ -72,6 +72,34 @@ export const autoPlayAllowed = ({
   userPausedAt: number | null;
 }) => userPausedAt === null || userPausedAt < playRequestedAt;
 
+/**
+ * MPV-PAUSE-01 + ACCT-STREAM-08: the app's own start on a live mpv (`startFrom`: detail page Play, Start over) is a
+ * play request like the player's play button. After a user pause gave the stream place back, it asks for the place
+ * first and only then sends play; Cancel at the limit keeps mpv paused. Sending play first (desktop-e2e run 79737) let
+ * the status poll read the app's play as play pressed in mpv itself: it paused mpv to ask, and its play after the
+ * answer undid the user's click on the picture made meanwhile.
+ */
+export const startPlayAfterStreamSlot = async ({
+  autoplay,
+  resumeStreamSlot,
+  sendPause,
+}: {
+  autoplay: boolean;
+  resumeStreamSlot: () => Promise<"play" | "cancel">;
+  sendPause: (paused: boolean) => Promise<unknown>;
+}): Promise<"play" | "paused" | "cancel"> => {
+  if (!autoplay) {
+    await sendPause(true);
+    return "paused";
+  }
+  if ((await resumeStreamSlot()) === "cancel") {
+    await sendPause(true);
+    return "cancel";
+  }
+  await sendPause(false);
+  return "play";
+};
+
 export const shouldForceResumeExternalPlayback = ({
   paused,
   pausedForCache,

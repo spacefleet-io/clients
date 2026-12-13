@@ -517,6 +517,10 @@
       "delete": "Verwijderen",
       "deleteConfirmTitle": "{{title}} verwijderen?",
       "deleteConfirmBody": "De titel wordt op al je apparaten uit je mediatheek verwijderd. Dit kan niet ongedaan worden gemaakt.",
+      "deleteSeason": "{{season}} verwijderen",
+      "deleteSeasonConfirmTitle": "{{season}} van {{title}} verwijderen?",
+      "deleteSeasonConfirmBody": "De afleveringsbestanden van {{season}} van {{title}} worden op al je apparaten verwijderd. De afleveringen blijven in de lijst staan. Dit kan niet ongedaan worden gemaakt.",
+      "deleteSeasonFailed": "Dit seizoen kon niet worden verwijderd.",
       "deleteConfirm": "Definitief verwijderen",
       "cancel": "Annuleren",
       "more": "Meer",
@@ -1388,7 +1392,6 @@
     },
     "open": {
       "appstore": "App Store openen",
-      "testflight": "TestFlight openen",
       "play": "Google Play openen",
       "amazon": "Amazon Appstore openen",
       "fdroid": "F-Droid openen",
@@ -1396,6 +1399,12 @@
       "apk": "Nieuwe versie downloaden",
       "store": "Winkel openen"
     }
+  },
+  "appStoreMove": {
+    "title": "{{app}} staat nu in de App Store",
+    "hint": "Deze TestFlight-versie krijgt geen updates meer. Tik om {{app}} uit de App Store te halen; je account gaat mee.",
+    "opens": "Opent de App Store.",
+    "close": "Sluiten"
   },
   "sibling": {
     "title": "Doorgaan met je {{other}}-account",

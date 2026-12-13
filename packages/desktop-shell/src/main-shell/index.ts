@@ -5,6 +5,7 @@ import type { TrayLabels } from "./tray";
 export * from "./appIdentity";
 export * from "./appLinks";
 export * from "./hiddenJobNotices";
+export * from "./keepAwake";
 export * from "./menu";
 export * from "./protocolClient";
 export * from "./providerReturnDrop";

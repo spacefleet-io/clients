@@ -160,12 +160,30 @@ export const shouldRetryDeferredSwitch = (input: {
 
 /**
  * PLAY-ABR-06: which path a load takes once mpv's liveness is known. A reload of the playing player (a quality
- * switch) whose mpv is gone abandons: the player was closed (quit or crash) and must not reopen. A fresh play over
- * a stale lifecycle (mpv's exit IPC can land after the user clicks play) still launches.
+ * switch, a next episode) whose mpv is gone abandons: the player was closed (quit or crash) and must not reopen. It
+ * also abandons when its mpv went away and another one is alive now (a player the user opened since): the reload
+ * must not replace that player's file. A fresh play over a stale lifecycle (mpv's exit IPC can land after the user
+ * clicks play) still launches.
  */
 export type LoadBranch = "loadfile" | "launch" | "abandon";
 
-export const decideLoadBranch = (input: { reloadOfPlayingPlayer: boolean; mpvAlive: boolean }): LoadBranch => {
+export const decideLoadBranch = (input: {
+  reloadOfPlayingPlayer: boolean;
+  mpvAlive: boolean;
+  playerClosed: boolean;
+}): LoadBranch => {
+  if (input.playerClosed) return "abandon";
   if (input.mpvAlive) return "loadfile";
   return input.reloadOfPlayingPlayer ? "abandon" : "launch";
 };
+
+/**
+ * PLAY-ABR-06: the player a reload was replacing the file of has closed since the reload began. `playersGone*`
+ * count the mpv processes that went away (the lifecycle back to idle), read when the reload began and now. Only a
+ * reload of the playing player has a player of its own; a fresh play has none, so it is never "closed".
+ */
+export const reloadPlayerClosed = (input: {
+  reloadOfPlayingPlayer: boolean;
+  playersGoneAtStart: number;
+  playersGoneNow: number;
+}): boolean => input.reloadOfPlayingPlayer && input.playersGoneNow !== input.playersGoneAtStart;

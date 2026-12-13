@@ -47,6 +47,7 @@ vi.mock("lucide-react-native", () => ({
   MicVocal: "Icon:MicVocal",
   Pencil: "Icon:Pencil",
   Play: "Icon:Play",
+  RefreshCw: "Icon:RefreshCw",
   Shuffle: "Icon:Shuffle",
   Sparkles: "Icon:Sparkles",
   Trash2: "Icon:Trash2",
@@ -152,7 +153,8 @@ describe("PARROT-MOBILE-ALBUM-MISSING-001 album page missing songs", () => {
     expect(shown).toEqual(["MissingSongRow:Liftoff", "SongListRow:Apogee", "SongListRow:Perigee", "MissingSongRow:Splashdown"]);
     const missing = rows.filter((row) => row.type === "MissingSongRow");
     for (const row of missing) {
-      expect(row.props.note).toBe(SHELL_FR["library.missingTrack"]);
+      // Chris 2026-12-12: greyed is enough, no "Not in your library" note under the title.
+      expect(row.props).not.toHaveProperty("note");
       expect(row.props.onPress).toBeUndefined();
     }
     expect(missing[0]!.props).toMatchObject({ number: 1, durationMs: 180_000 });

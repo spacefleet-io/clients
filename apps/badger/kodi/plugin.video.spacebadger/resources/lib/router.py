@@ -48,10 +48,10 @@ def _progress_tags(tag, pct, position=None, duration=None):
 
 def _unpaid_item(handle):
     wipe = get_prop("wipe_at")
-    label = "[COLOR red]Subscription unpaid[/COLOR] - playback paused"
     if wipe:
-        label += ", data removed %s" % playback.human_date(wipe)
-    label += " (press for details)"
+        label = localized(30275, "[COLOR red]Subscription unpaid[/COLOR] - playback paused, data removed %s (press for details)") % playback.human_date(wipe)
+    else:
+        label = localized(30274, "[COLOR red]Subscription unpaid[/COLOR] - playback paused (press for details)")
     li = xbmcgui.ListItem(label)
     li.setArt({"icon": "DefaultIconWarning.png"})
     return (url_for(action="unpaid_notice"), li, False)
@@ -62,17 +62,17 @@ def _setup_needed(ctx, handle):
         return False
     items = []
     if not ctx.signed_in or not ctx.key:
-        li = xbmcgui.ListItem("[B]Pair with your phone[/B]")
+        li = xbmcgui.ListItem("[B]%s[/B]" % localized(30100, "Pair with your phone"))
         li.setArt({"icon": "DefaultAddonService.png"})
         items.append((url_for(action="pair"), li, False))
-        adv = xbmcgui.ListItem("[COLOR gray]Advanced: sign in with email and password, or type the media library key[/COLOR]")
+        adv = xbmcgui.ListItem("[COLOR gray]%s[/COLOR]" % localized(30276, "Advanced: sign in with email and password, or type the media library key"))
         items.append((url_for(action="advanced"), adv, False))
         if not core.load_state().get("pairPrompted"):
             # first run: open the pairing dialog once on its own
             core.save_state(pairPrompted=True)
             xbmc.executebuiltin("RunPlugin(%s)" % url_for(action="pair"))
     else:
-        li = xbmcgui.ListItem("Library not synced yet: select to sync now")
+        li = xbmcgui.ListItem(localized(30277, "Library not synced yet: select to sync now"))
         items.append((url_for(action="sync"), li, False))
     xbmcplugin.addDirectoryItems(handle, items)
     xbmcplugin.endOfDirectory(handle)
@@ -87,13 +87,17 @@ def root(handle):
     if get_prop("access") == "unpaid":
         items.append(_unpaid_item(handle))
     if library_setup.needs_setup():
-        li = xbmcgui.ListItem("[B]Add your library to Kodi[/B] (one time)")
+        li = xbmcgui.ListItem(localized(30279, "[B]Add your library to Kodi[/B] (one time)"))
         li.setArt({"icon": "DefaultAddSource.png"})
         items.append((url_for(action="setup"), li, False))
-    for label, kwargs in (("Movies", {"action": "movies"}), ("TV shows", {"action": "shows"})):
+    for label, kwargs in ((localized(30280, "Movies"), {"action": "movies"}), (localized(30281, "TV shows"), {"action": "shows"})):
         li = xbmcgui.ListItem(label)
         items.append((url_for(**kwargs), li, True))
-    for label, kwargs in (("Sync now", {"action": "sync"}), ("Export to Kodi library", {"action": "export"}), ("Settings", {"action": "settings"})):
+    for label, kwargs in (
+        (localized(30024, "Sync now"), {"action": "sync"}),
+        (localized(30282, "Export to Kodi library"), {"action": "export"}),
+        (localized(30283, "Settings"), {"action": "settings"}),
+    ):
         li = xbmcgui.ListItem("[COLOR gray]%s[/COLOR]" % label)
         items.append((url_for(**kwargs), li, False))
     xbmcplugin.addDirectoryItems(handle, items)
@@ -161,7 +165,7 @@ def list_seasons(handle, media_id):
     items = []
     for number in seasons_with_files:
         row = seasons.get(number) or {}
-        name = "Specials" if number == 0 else (row.get("title") or "Season %d" % number)
+        name = localized(30284, "Specials") if number == 0 else (row.get("title") or localized(30285, "Season %d") % number)
         li = xbmcgui.ListItem(name)
         tag = li.getVideoInfoTag()
         tag.setTitle(name)
@@ -187,7 +191,7 @@ def list_episodes(handle, media_id, season):
     texts = localized_texts.Localizer(ctx.lib, localized_texts.kodi_language())
     for ep in episodes:
         ep = texts.episode(show, ep)
-        name = "%dx%02d. %s" % (ep["season_number"], ep["episode_number"], ep.get("title") or "Episode %d" % ep["episode_number"])
+        name = "%dx%02d. %s" % (ep["season_number"], ep["episode_number"], ep.get("title") or localized(30286, "Episode %d") % ep["episode_number"])
         li = xbmcgui.ListItem(name)
         tag = li.getVideoInfoTag()
         tag.setTitle(ep.get("title") or name)
@@ -234,10 +238,10 @@ def action_signin():
     log("signin action: %s" % status)
     ctx = core.Context()
     if not ctx.signed_in:
-        ok_dialog("Badger", "Not signed in (%s). Enter email and password in the settings first." % (status or "no credentials"))
+        ok_dialog("Badger", localized(30287, "Not signed in (%s). Enter email and password in the settings first.") % (status or localized(30288, "no credentials")))
         return
     if not ctx.key:
-        ok_dialog("Badger", "Signed in. Now enter your media library key in the settings (see %s)." % KEY_DOCS_URL)
+        ok_dialog("Badger", localized(30289, "Signed in. Now enter your media library key in the settings (see %s).") % KEY_DOCS_URL)
         return
     action_sync(ctx)
 
@@ -246,7 +250,7 @@ def action_sync(ctx=None):
     ctx = ctx or core.Context()
     dialog = xbmcgui.DialogProgressBG() if HAVE_KODI else None
     if dialog:
-        dialog.create("Badger", "Syncing your library...")
+        dialog.create("Badger", localized(30290, "Syncing your library..."))
     ok, message = syncer.run_sync(ctx, interactive=True)
     if dialog:
         dialog.close()
@@ -259,7 +263,7 @@ def action_sync(ctx=None):
             core.save_state(setupAsked=True)
             action_library_setup()
     else:
-        ok_dialog("Badger sync", message)
+        ok_dialog(localized(30291, "Badger sync"), message)
 
 
 def action_profile():
@@ -267,17 +271,17 @@ def action_profile():
     import pair_ui
     ctx = core.Context()
     if not ctx.ready:
-        ok_dialog("Badger", "Pair this Kodi with your phone first.")
+        ok_dialog("Badger", localized(30292, "Pair this Kodi with your phone first."))
         return
     try:
         chosen = syncer.change_profile(ctx, pair_ui.choose_profile)
     except Exception as exc:  # noqa: BLE001
         log("profile change failed: %s" % exc, "error")
-        ok_dialog("Badger", "Could not change profile (%s)." % exc)
+        ok_dialog("Badger", localized(30293, "Could not change profile (%s).") % exc)
         return
     set_prop("server_reset", str(time.time()))
     if chosen:
-        notify("Badger", "Now following %s" % (chosen.get("name") or chosen["id"]))
+        notify("Badger", localized(30294, "Now following %s") % (chosen.get("name") or chosen["id"]))
         if HAVE_KODI:
             xbmc.executebuiltin("Container.Refresh")
 
@@ -287,25 +291,25 @@ def action_export():
     only when a file was written or removed, like the export after a sync: an unchanged library costs no rescan."""
     ctx = core.Context()
     if not ctx.ready:
-        ok_dialog("Badger", "Sync your library first.")
+        ok_dialog("Badger", localized(30295, "Sync your library first."))
         return
     needs_setup = library_setup.needs_setup()
     stats = syncer.export_after_sync(ctx, force=True, scan=(lambda: None) if needs_setup else None)
-    done = "Exported %(movies)d movies, %(episodes)d episodes" % stats
     if needs_setup:
-        notify("Badger", done)
+        notify("Badger", localized(30296, "Exported %(movies)d movies, %(episodes)d episodes") % stats)
         action_library_setup()
     elif stats.get("written") or stats.get("removed"):
-        notify("Badger", done + "; Kodi is scanning")
+        notify("Badger", localized(30297, "Exported %(movies)d movies, %(episodes)d episodes; Kodi is scanning") % stats)
     else:
-        notify("Badger", done + "; nothing changed")
+        notify("Badger", localized(30298, "Exported %(movies)d movies, %(episodes)d episodes; nothing changed") % stats)
 
 
 MANUAL_SETUP_HELP = (
+    30299,
     "Kodi needs to be told once that these folders hold your movies and TV shows:\n"
     "Videos > Files > browse to the Badger library folder, open the menu on 'movies' > Set content > Movies, "
     "information provider 'Local information only', switch on 'Scan recursively'. Do the same for 'tvshows' with TV shows.\n"
-    "Folder: %s"
+    "Folder: %s",
 )
 
 
@@ -315,14 +319,17 @@ def action_library_setup():
     root = movies_path.rsplit("movies/", 1)[0]
     if not library_setup.needs_setup():
         export.scan_into_kodi()
-        notify("Badger", "Your library is already in Kodi")
+        notify("Badger", localized(30300, "Your library is already in Kodi"))
         return
     if not yes_no(
-        "Add your library to Kodi",
-        "Kodi must be told once where your Badger movies and shows are. "
-        "I can fill in Kodi's own screens for you; it takes about 30 seconds. "
-        "Please don't press any button meanwhile.",
-        yes="Set it up now", no="Not now",
+        localized(30278, "Add your library to Kodi"),
+        localized(
+            30301,
+            "Kodi must be told once where your Badger movies and shows are. "
+            "I can fill in Kodi's own screens for you; it takes about 30 seconds. "
+            "Please don't press any button meanwhile.",
+        ),
+        yes=localized(30302, "Set it up now"), no=localized(30303, "Not now"),
     ):
         log("library setup: user chose not now")
         return
@@ -330,10 +337,13 @@ def action_library_setup():
     status = library_setup.library_status()
     log("library setup result: %s status: %s" % (result, status))
     if result["failed"] or library_setup.needs_setup():
-        ok_dialog("Badger: finish the Kodi setup", "Kodi did not let Badger finish.\n" + MANUAL_SETUP_HELP % root)
+        ok_dialog(
+            localized(30304, "Badger: finish the Kodi setup"),
+            localized(30305, "Kodi did not let Badger finish.") + "\n" + localized(*MANUAL_SETUP_HELP) % root,
+        )
         return
     set_prop("library_setup_done", "1")
-    notify("Badger", "Your library is now in Kodi")
+    notify("Badger", localized(30306, "Your library is now in Kodi"))
     if HAVE_KODI:
         xbmc.executebuiltin("ActivateWindow(Videos,plugin://%s/,return)" % ADDON_ID)
 
@@ -396,9 +406,12 @@ def dispatch(argv):
         xbmcaddon.Addon(ADDON_ID).openSettings()
     elif action == "keywarning":
         ok_dialog(
-            "Badger: media library key storage",
-            "Your media library key is stored in a private file (owner-only permissions) in this addon's data folder. "
-            "Anyone who can read this device's files can decrypt your library. Only enter it on devices you trust.\n%s" % KEY_DOCS_URL,
+            localized(30309, "Badger: media library key storage"),
+            localized(
+                30310,
+                "Your media library key is stored in a private file (owner-only permissions) in this addon's data folder. "
+                "Anyone who can read this device's files can decrypt your library. Only enter it on devices you trust.\n%s",
+            ) % KEY_DOCS_URL,
         )
     elif action == "delete":
         action_delete(q["media"])
@@ -431,7 +444,7 @@ def confirm_signout():
         )
         log("signout: saved-key question answered %s" % ("sign out" if ok else "cancel"))
         return bool(ok)
-    ok = yes_no("Badger", "Sign out and remove the cached library and the exported folder from this device?")
+    ok = yes_no("Badger", localized(30307, "Sign out and remove the cached library and the exported folder from this device?"))
     log("signout: no key held; plain question answered %s" % ("yes" if ok else "no"))
     return bool(ok)
 
@@ -447,4 +460,4 @@ def action_signout():
     core.wipe_everything("user sign-out")
     set_prop("access", "signedout")
     set_prop("server_reset", str(time.time()))
-    notify("Badger", "Signed out; local data removed")
+    notify("Badger", localized(30308, "Signed out; local data removed"))
