@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.SpaceBadger.Localization;
 using MediaBrowser.Model.Tasks;
 
 namespace Jellyfin.Plugin.SpaceBadger.Sync;
@@ -12,11 +13,11 @@ public sealed class SyncScheduledTask : IScheduledTask
         _synchronizer = synchronizer;
     }
 
-    public string Name => "Sync Badger library";
+    public string Name => PluginText.Server("taskName");
 
     public string Key => "SpaceBadgerSync";
 
-    public string Description => "Regenerates the Badger shortcut library and pulls resume positions from Badger.";
+    public string Description => PluginText.Server("taskDescription");
 
     public string Category => "Badger";
 

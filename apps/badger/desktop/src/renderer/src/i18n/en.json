@@ -745,7 +745,34 @@
       "leftOut": "Left out",
       "tryAgain": "Try again",
       "tryAgainAll": "Try again for all left-out episodes"
-    }
+    },
+    "loadError": {
+      "syncFallback": "Sync is temporarily unavailable. You're using the data on this computer until it recovers.",
+      "syncBlocking": "Sync is temporarily unavailable. Please try again in a few moments.",
+      "offline": "You're offline. Showing your downloaded titles.",
+      "loadFailed": "Could not load your media library.",
+      "missingKey": "Your media library key is missing. Please enter it again.",
+      "formatTooNew": "This media library was created by a newer version of Badger.",
+      "decryptFailed": "Could not open your media library. Check your media library key."
+    },
+    "writeReverted": {
+      "progressNotSaved": "Couldn't save where you stopped watching",
+      "progress": "Couldn't save where you stopped watching — change undone",
+      "removeSubtitle": "Couldn't remove the subtitles — change undone",
+      "removeAudio": "Couldn't remove the audio track — change undone",
+      "saveAudio": "Couldn't save the audio track — change undone",
+      "saveSubtitle": "Couldn't save the subtitles — change undone",
+      "defaultAudio": "Couldn't change the default audio — change undone",
+      "defaultSubtitle": "Couldn't change the default subtitles — change undone",
+      "trackChoice": "Couldn't save your audio and subtitle choice — change undone"
+    },
+    "writeBlocked": {
+      "maintenance": "Your media library can't be changed during maintenance. You can still watch.",
+      "migration": "Your media library can't be changed until an update finishes. You can still watch.",
+      "unsupportedApp": "This version of Badger is too old. Update Badger to make changes.",
+      "other": "Your media library can't be changed for the moment. You can still watch."
+    },
+    "storageCleanupFailed": "Removed from your media library, but its files could not be deleted yet. The space will be freed later."
   },
   "playlists": {
     "manageTitle": "Your playlists",
@@ -1244,7 +1271,8 @@
       "errorCreate": "Could not create the initial library. Please try again.",
       "errorCreateAuth": "Your session expired. Please sign in again.",
       "errorCreateConflict": "A library already exists for this account. Enter your existing key instead.",
-      "reasonMissing": "This device does not have a key yet. Enter your existing key to continue."
+      "reasonMissing": "This device does not have a key yet. Enter your existing key to continue.",
+      "errorNativeMismatch": "Badger could not open its database on this computer. Reinstall Badger, then try again."
     },
     "recovery": {
       "button": "Recovery",
@@ -1589,8 +1617,8 @@
       "jobCount_one": "{{count}} job",
       "jobCount_other": "{{count}} jobs",
       "jobCount_many": "{{count}} jobs",
-      "sourceIngest": "Source ingest",
-      "transcode": "Transcode",
+      "sourceIngest": "Preparing the original file",
+      "transcode": "Converting",
       "tracks": "Tracks",
       "job": "Job",
       "uploadSpeed": "{{speed}} MiB/s",
@@ -1602,8 +1630,8 @@
       "exportDownloading": "Downloading file",
       "exportSaved": "Saved to folder",
       "help": {
-        "sourceIngest": "We split the original file into stream-ready chunks for fast playback startup.",
-        "transcode": "We create extra quality versions so playback stays smooth on slower connections.",
+        "sourceIngest": "We cut the original file into small pieces so playback starts fast.",
+        "transcode": "We make extra quality versions so playback stays smooth on slower connections.",
         "tracks": "We prepare audio and subtitle tracks so viewers can switch language and captions.",
         "job": "This step prepares media files for playback and sync.",
         "offlineDownloading": "We fetch every chunk, decrypt it, and mux all tracks into a single file you can play offline.",
@@ -2313,7 +2341,8 @@
       "blockerSkipDataLoading": "Fetching skip data for {{count}} episode(s) — hold on a moment.",
       "videoDecision": "video decision",
       "videoDecisions": "video decisions",
-      "videoDecisionsPending": "{{count}} {{decisionLabel}} pending"
+      "videoDecisionsPending": "{{count}} {{decisionLabel}} pending",
+      "unavailableBody": "Importing is unavailable right now. Restart Badger to try again."
     }
   },
   "pairApprove": {

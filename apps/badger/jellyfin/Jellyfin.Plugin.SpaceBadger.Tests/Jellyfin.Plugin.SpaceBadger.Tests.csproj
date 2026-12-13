@@ -21,6 +21,8 @@
     <Compile Include="../Jellyfin.Plugin.SpaceBadger/Playback/StrmRef.cs" Link="Playback/StrmRef.cs" />
     <!-- ACCT-STREAM-01..04: the stream-place decisions, with the sidecar and the Jellyfin sessions faked. -->
     <Compile Include="../Jellyfin.Plugin.SpaceBadger/Playback/StreamLimitGuard.cs" Link="Playback/StreamLimitGuard.cs" />
+    <!-- UX-I18N-02: the plugin texts in en, fr, nl, de and es (the library writer's NFO tagline reads them). -->
+    <Compile Include="../Jellyfin.Plugin.SpaceBadger/Localization/PluginText.cs" Link="Localization/PluginText.cs" />
   </ItemGroup>
 
   <ItemGroup>

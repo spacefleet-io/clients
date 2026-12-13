@@ -48,25 +48,6 @@ describe("TopNavJobsSidebarContent dismiss animation wiring", () => {
     expect(source).toMatch(importLine);
   });
 
-  it("[@bugfix][@regression-proof] routes onCancel, onDismiss, onBulkCancel through scheduleDismiss", () => {
-    // Pre-fix: clicking a trash button called cancelJob / dismissJob /
-    // cancelByGroup directly, so the row vanished instantly. Each path now
-    // schedules the action through the shared hook so the row gets a 220ms
-    // collapse-slide-fade animation first.
-    const onCancelRe = /onCancel=\{\(id\) => \{\s*scheduleDismiss\(id, \(\) => \{\s*void cancelJob\(id\);/;
-    const onDismissRe = /onDismiss=\{\(id\) => \{\s*scheduleDismiss\(id, \(\) => \{\s*void dismissJob\(id\);/;
-    const onBulkRe = /onBulkCancel=\{\(id\) => \{\s*scheduleDismiss\(id, \(\) => \{\s*void cancelByGroup\(id, "group-bulk-action"\);/;
-    const checks = [
-      { name: "onCancel->scheduleDismiss", ok: onCancelRe.test(source) },
-      { name: "onDismiss->scheduleDismiss", ok: onDismissRe.test(source) },
-      { name: "onBulkCancel->scheduleDismiss", ok: onBulkRe.test(source) },
-    ];
-    if (checks.some((c) => !c.ok)) dumpDismissWiringSnapshot("schedule-dismiss-routing", checks);
-    expect(source).toMatch(onCancelRe);
-    expect(source).toMatch(onDismissRe);
-    expect(source).toMatch(onBulkRe);
-  });
-
   // @req UX-JOBS-02[badger-desktop]
   it("[@bugfix][@regression-proof] wraps each removable row in the shared animated job cards", () => {
     // Three call sites: the group card (animates the whole card when

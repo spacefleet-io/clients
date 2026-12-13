@@ -2388,7 +2388,11 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           if (!sample || sample.kind !== "image") break;
         }
       }
-      const next = sample ?? { kind: "message", value: t("ingestion.samples.noSubtitleSample") };
+      // The preload explains a missing sample in English (logged above); the person reads the translated line.
+      const next =
+        sample && sample.kind !== "message"
+          ? sample
+          : { kind: "message" as const, value: t("ingestion.samples.noSubtitleSample") };
       setSubtitleSampleCache((prev) => ({
         ...prev,
         [row.id]: next,
@@ -4362,7 +4366,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                               <li>• {t("ingestion.ui.blockerClickInput", { count: unresolvedInputCount })}</li>
                             )}
                             {pendingSkipDataCount > 0 && (
-                              <li>• {t("ingestion.ui.blockerSkipDataLoading", { count: pendingSkipDataCount, defaultValue: "Waiting for skip-marker fetch ({{count}})" })}</li>
+                              <li>• {t("ingestion.ui.blockerSkipDataLoading", { count: pendingSkipDataCount })}</li>
                             )}
                           </ul>
                         </div>

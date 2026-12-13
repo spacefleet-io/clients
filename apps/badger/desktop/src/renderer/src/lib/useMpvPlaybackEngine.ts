@@ -75,6 +75,7 @@ import {
   shouldPersistPlaybackProgress,
   shouldTeardownExternalPlayback,
   shouldTreatRecoveredExternalStateAsReady,
+  createLatestMetadataPayload,
   fillLateSidecars,
   resolveSubtitlePick,
   splitLaunchSidecars,
@@ -808,6 +809,9 @@ export const useMpvPlaybackEngine = ({
   // pending list, and a later launch send would overwrite a list the fill already re-sent.
   const lateSidecarsRef = useRef<LateSubtitleSidecars | null>(null);
   const launchMetadataSentRef = useRef<{ payload: ExternalPlaybackMetadataPayload; resolve: () => void } | null>(null);
+  // The newest payload built: a send of an older one carries it instead, so a payload built before a newer one never
+  // lands last and wipes its subtitles (the launch's pre-spawn payload after the skip-marker re-send's; desktop-e2e 0.1.182).
+  const latestMetadataPayloadRef = useRef(createLatestMetadataPayload<ExternalPlaybackMetadataPayload>());
   // The sidecar paths of the latest list handed to sf.lua: it adds them in this order, so the subtitle apply waits
   // for them instead of `sub-add`ing the pick ahead of them (PLAY-SUBORDER-01).
   const luaSubtitleUrlsRef = useRef<ReadonlySet<string>>(new Set());
@@ -1125,6 +1129,7 @@ export const useMpvPlaybackEngine = ({
         autoSkipCredits,
       });
     }
+    const payloadTicket = latestMetadataPayloadRef.current.begin();
     // OCR twins (PLAY-TRACK-05) only stand in for picture tracks on the Android TV's direct rendering; mpv here
     // draws the pictures, so twins never reach its track list.
     const subtitleTracks = media.subtitleTracks.filter((track) =>
@@ -1266,6 +1271,7 @@ export const useMpvPlaybackEngine = ({
         log: subPipelineLog,
       });
     }
+    latestMetadataPayloadRef.current.built(payloadTicket, payload);
     return payload;
   }, [
     audioOptions,
@@ -1294,18 +1300,32 @@ export const useMpvPlaybackEngine = ({
     pending.resolve();
   }, []);
 
+  // The payload a send carries: the one it was handed, unless a newer one was built since (see latestMetadataPayloadRef).
+  const newestMetadataPayload = useCallback((payload: ExternalPlaybackMetadataPayload) => {
+    const newest = latestMetadataPayloadRef.current.resolve(payload);
+    if (newest !== payload) {
+      subPipelineLog.info({
+        staleSubtitleCount: payload.subtitles.length,
+        newestSubtitleCount: newest.subtitles.length,
+        staleChapters: payload.chapters.length,
+        newestChapters: newest.chapters.length,
+      }, "sendMetadata: a newer payload was built since, sending it instead of the stale one");
+    }
+    return newest;
+  }, []);
+
   const sendExternalMetadata = useCallback(
     async (payload?: ExternalPlaybackMetadataPayload) => {
       if (!mpvFlagsRef.current.externalPlayer || !isExternalActive(lifecycleRef.current)) {
         return;
       }
-      const resolved = payload ?? (await buildExternalMetadataPayload());
+      const resolved = newestMetadataPayload(payload ?? (await buildExternalMetadataPayload()));
       for (const command of buildExternalMetadataCommands(resolved)) {
         await sendExternalCommand(command);
       }
       markLaunchMetadataSent(resolved);
     },
-    [buildExternalMetadataPayload, markLaunchMetadataSent, sendExternalCommand]
+    [buildExternalMetadataPayload, markLaunchMetadataSent, newestMetadataPayload, sendExternalCommand]
   );
 
   // PR 4.1b: sendExternalCommandUnchecked moved to useExternalMpvCommands.
@@ -1320,7 +1340,7 @@ export const useMpvPlaybackEngine = ({
         subPipelineLog.debug({}, "sendMetadata: skip (no active session)");
         return { sent: 0, failed: 0, socketMissing: true };
       }
-      const resolved = payload ?? (await buildExternalMetadataPayload());
+      const resolved = newestMetadataPayload(payload ?? (await buildExternalMetadataPayload()));
       // Not a script-message: the main process keeps the record, answers the OSC's hover requests and tells it
       // whether this video has pictures (MPV-PREV-01), or that they are being prepared (MPV-PREV-06).
       previewSheetsHandoff.send({ record: previewSheets, missing: missingPreviews });
@@ -1343,7 +1363,7 @@ export const useMpvPlaybackEngine = ({
       markLaunchMetadataSent(resolved);
       return outcome;
     },
-    [buildExternalMetadataPayload, markLaunchMetadataSent, missingPreviews, previewSheets, previewSheetsHandoff, sendExternalCommandUnchecked]
+    [buildExternalMetadataPayload, markLaunchMetadataSent, missingPreviews, newestMetadataPayload, previewSheets, previewSheetsHandoff, sendExternalCommandUnchecked]
   );
 
   // Skip markers can land post-launch via MediaPlaybackController's lazy fetch

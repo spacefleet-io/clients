@@ -1400,6 +1400,12 @@
       "store": "Abrir la tienda"
     }
   },
+  "appStoreMove": {
+    "title": "{{app}} ya está en la App Store",
+    "hint": "Esta versión de TestFlight ya no recibe actualizaciones. Toca para descargar {{app}} de la App Store; tu cuenta te acompaña.",
+    "opens": "Abre la App Store.",
+    "close": "Cerrar"
+  },
   "sibling": {
     "title": "Continuar con tu cuenta de {{other}}",
     "body": "{{other}} tiene la sesión iniciada en este teléfono. No hay nada que escribir.",

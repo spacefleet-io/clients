@@ -62,9 +62,6 @@ export const HEALTH_PROBE_INTERVAL_MS = 5000;
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const STALE_EVENT_THRESHOLD_MS = 60_000;
 
-const RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE =
-  "Ingest unavailable — runtime engine v2 not ready. Restart the desktop, or run 'bun run dev:core:full' to bring up a fresh stack.";
-
 const isRuntimeJobsErrorEnvelope = (
   v: unknown,
 ): v is { __runtimeJobsError: true; status: number; errorCode: string | null; message: string | null } =>
@@ -76,7 +73,7 @@ const toRuntimeIngestError = (err: unknown): RuntimeIngestError => {
   if (isRuntimeJobsErrorEnvelope(err)) {
     return {
       errorCode: err.errorCode ?? "runtime_jobs_unreachable",
-      message: err.message ?? RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE,
+      message: err.message ?? "",
       status: err.status,
     };
   }
@@ -323,7 +320,7 @@ const bootstrap = async () => {
       error: new Error("runtime_jobs_ipc_unavailable"),
       runtimeError: {
         errorCode: "runtime_jobs_ipc_unavailable",
-        message: RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE,
+        message: "",
         status: 0,
       },
     });
@@ -392,7 +389,7 @@ const bootstrap = async () => {
             error: new Error("runtime_jobs_ws_closed"),
             runtimeError: {
               errorCode: "runtime_jobs_ws_closed",
-              message: RUNTIME_UNAVAILABLE_FALLBACK_MESSAGE,
+              message: "",
               status: 0,
             },
           });

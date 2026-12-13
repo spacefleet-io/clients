@@ -14,6 +14,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type * as SignInForm from "@space/mobile-shell/password-sign-in-form";
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "android", isTV: false },
   Pressable: "Pressable",
   Text: "Text",
   View: "View",

@@ -352,6 +352,7 @@ import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } f
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
 import { createLibraryDbs } from "./libraryDbs";
+import { DIALOG_STRINGS } from "./dialogStrings";
 import { createLoudnessGate } from "./loudnessGate";
 import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "./saveChain";
 
@@ -572,6 +573,7 @@ const requestExplicitQuit = () => {
 };
 // `store` opens once the app is ready; a second-instance wake before that shows English.
 const shellStrings = () => MAIN_SHELL_STRINGS[store?.setup.language ?? "en"];
+const dialogStrings = () => DIALOG_STRINGS[store?.setup.language ?? "en"];
 const showMainWindow = () => {
   if (!mainWindow) return createWindow();
   revealWindow(mainWindow);
@@ -2654,7 +2656,7 @@ const pickImportCoverImage = async (): Promise<ParrotImportPicture | null> => {
   if (!pendingScan || !mainWindow) return null;
   const picked = await dialog.showOpenDialog(mainWindow, {
     properties: ["openFile"],
-    filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] }],
+    filters: [{ name: dialogStrings().imageFiles, extensions: ["jpg", "jpeg", "png", "webp", "gif"] }],
   });
   const file = picked.canceled ? undefined : picked.filePaths[0];
   if (!file) return null;
@@ -3959,7 +3961,7 @@ const registerIpc = () => {
   // UX-ADD-01: the "+" can also take single song files; the scan reads them like a folder's songs (PAR-UP-05).
   ipcMain.handle(PARROT_IPC.pickFiles, async () => {
     const extensions = Object.keys(PARROT_AUDIO_FORMATS).map((ext) => ext.slice(1));
-    const picked = await dialog.showOpenDialog(mainWindow!, { properties: ["openFile", "multiSelections"], filters: [{ name: "Audio", extensions }] });
+    const picked = await dialog.showOpenDialog(mainWindow!, { properties: ["openFile", "multiSelections"], filters: [{ name: dialogStrings().audioFiles, extensions }] });
     return picked.canceled ? [] : picked.filePaths;
   });
   ipcMain.handle(PARROT_IPC.scanImport, (_event, folders: string[]) => scanImport(folders.map(String)));

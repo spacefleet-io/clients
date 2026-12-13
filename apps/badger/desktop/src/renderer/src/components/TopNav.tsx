@@ -58,7 +58,8 @@ function TopNav() {
         requirePlayback: true,
       })
   );
-  const writeBlockedMessage = getSystemIssueMessage(writeBlockedReason);
+  const writeBlockedKey = getSystemIssueMessage(writeBlockedReason);
+  const writeBlockedMessage = writeBlockedKey ? t(writeBlockedKey) : null;
   const iconSrc = iconPng;
   // UX-TOP-01: one set of avatar-menu entries for the wide bar's popover and the narrow window's sheet.
   const profileMenu: ProfileMenuProps = {

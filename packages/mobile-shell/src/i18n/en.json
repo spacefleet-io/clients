@@ -1397,6 +1397,12 @@
       "store": "Open the store"
     }
   },
+  "appStoreMove": {
+    "title": "{{app}} is now on the App Store",
+    "hint": "This TestFlight version gets no more updates. Tap to get {{app}} from the App Store; your account comes with you.",
+    "opens": "Opens the App Store.",
+    "close": "Close"
+  },
   "sibling": {
     "title": "Continue with your {{other}} account",
     "body": "{{other}} is signed in on this phone. Nothing to type.",

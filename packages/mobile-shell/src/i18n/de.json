@@ -1397,6 +1397,12 @@
       "store": "Store öffnen"
     }
   },
+  "appStoreMove": {
+    "title": "{{app}} ist jetzt im App Store",
+    "hint": "Diese TestFlight-Version bekommt keine Updates mehr. Tippe, um {{app}} aus dem App Store zu laden; dein Konto kommt mit.",
+    "opens": "Öffnet den App Store.",
+    "close": "Schließen"
+  },
   "sibling": {
     "title": "Weiter mit deinem {{other}}-Konto",
     "body": "{{other}} ist auf diesem Handy angemeldet. Du musst nichts eingeben.",

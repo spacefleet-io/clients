@@ -1397,6 +1397,12 @@
       "store": "Winkel openen"
     }
   },
+  "appStoreMove": {
+    "title": "{{app}} staat nu in de App Store",
+    "hint": "Deze TestFlight-versie krijgt geen updates meer. Tik om {{app}} uit de App Store te halen; je account gaat mee.",
+    "opens": "Opent de App Store.",
+    "close": "Sluiten"
+  },
   "sibling": {
     "title": "Doorgaan met je {{other}}-account",
     "body": "{{other}} is ingelogd op deze telefoon. Je hoeft niets in te typen.",

@@ -39,6 +39,8 @@ export type UpdateSource = {
 
 /** App Store Connect app ids: the ones the release workflow uploads to (`ascAppId`; a test keeps the two equal). */
 export const APPLE_APP_IDS: Readonly<Record<SpaceAppId, string>> = { badger: "6834213191", parrot: "6834212693" };
+/** The app's App Store page, opened in the App Store app (the update screen, REL-MOB-10's "now on the App Store"). */
+export const appStoreUrl = (app: SpaceAppId): string => `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
 /**
  * Each app's TestFlight "Public beta" link. Not on the App Store yet, so a TestFlight install updates here; the public
  * link opens the TestFlight app on the device and still works in a browser when TestFlight is missing.
@@ -65,11 +67,7 @@ export const updateSourceFor = ({ app, platform, build, androidBuild, language }
   if (platform.OS === "ios") {
     if (!build.appleDistribution) return { kind: "unknown", url: null, viaInstaller: false };
     const testflight = build.appleDistribution === "testflight";
-    const url = platform.isTV
-      ? null
-      : testflight
-        ? TESTFLIGHT_PUBLIC_LINKS[app]
-        : `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
+    const url = platform.isTV ? null : testflight ? TESTFLIGHT_PUBLIC_LINKS[app] : appStoreUrl(app);
     return { kind: testflight ? "testflight" : "appstore", url, viaInstaller: false };
   }
   if (platform.OS !== "android") return { kind: "unknown", url: null, viaInstaller: false };

@@ -7,7 +7,151 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
-# Strings not listed here fall back to resource.language.en_gb.
+msgctxt "#30000"
+msgid "Account"
+msgstr "Konto"
+
+msgctxt "#30001"
+msgid "Sign in"
+msgstr "Anmelden"
+
+msgctxt "#30002"
+msgid "Server URL"
+msgstr "Serveradresse"
+
+msgctxt "#30003"
+msgid "Email"
+msgstr "E-Mail"
+
+msgctxt "#30004"
+msgid "Password (cleared after sign-in)"
+msgstr "Passwort (wird nach der Anmeldung gelöscht)"
+
+msgctxt "#30005"
+msgid "Media library key (cleared after saving)"
+msgstr "Mediathek-Schlüssel (wird nach dem Speichern gelöscht)"
+
+msgctxt "#30006"
+msgid "Paste the media library key from your Badger app. It is stored in a private file in this addon's data folder."
+msgstr "Füge den Mediathek-Schlüssel aus deiner Badger-App ein. Er wird in einer privaten Datei im Datenordner dieses Add-ons gespeichert."
+
+msgctxt "#30007"
+msgid "Warning: the media library key is stored in a private file on this device"
+msgstr "Achtung: Der Mediathek-Schlüssel wird in einer privaten Datei auf diesem Gerät gespeichert"
+
+msgctxt "#30010"
+msgid "Actions"
+msgstr "Aktionen"
+
+msgctxt "#30011"
+msgid "Sign in and sync now"
+msgstr "Anmelden und jetzt synchronisieren"
+
+msgctxt "#30012"
+msgid "Sign out and remove local data"
+msgstr "Abmelden und lokale Daten löschen"
+
+msgctxt "#30020"
+msgid "Library"
+msgstr "Mediathek"
+
+msgctxt "#30021"
+msgid "Sync"
+msgstr "Synchronisierung"
+
+msgctxt "#30022"
+msgid "Sync interval (minutes)"
+msgstr "Synchronisierungsintervall (Minuten)"
+
+msgctxt "#30023"
+msgid "Keep the Kodi library export up to date after each sync"
+msgstr "Den Export in die Kodi-Medienbibliothek nach jeder Synchronisierung aktuell halten"
+
+msgctxt "#30024"
+msgid "Sync now"
+msgstr "Jetzt synchronisieren"
+
+msgctxt "#30025"
+msgid "Export to Kodi library now"
+msgstr "Jetzt in die Kodi-Medienbibliothek exportieren"
+
+msgctxt "#30060"
+msgid "Delete from Badger…"
+msgstr "Aus Badger löschen…"
+
+msgctxt "#30100"
+msgid "Pair with your phone"
+msgstr "Mit deinem Handy koppeln"
+
+msgctxt "#30101"
+msgid "Open Badger on your phone, go to Settings, then Pair a device, and scan this code."
+msgstr "Öffne Badger auf deinem Handy, geh zu Einstellungen, dann Gerät koppeln, und scanne diesen Code."
+
+msgctxt "#30107"
+msgid "Only scan codes shown on a screen in front of you. Whoever gets a code can reach your whole library."
+msgstr "Scanne nur Codes, die auf einem Bildschirm vor dir angezeigt werden. Wer einen Code bekommt, kommt an deine ganze Mediathek."
+
+msgctxt "#30108"
+msgid "Get a new code"
+msgstr "Neuen Code holen"
+
+msgctxt "#30109"
+msgid "Use email and password"
+msgstr "E-Mail und Passwort verwenden"
+
+msgctxt "#30110"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "#30111"
+msgid "This code expired. Choose 'Get a new code'."
+msgstr "Dieser Code ist abgelaufen. Wähle „Neuen Code holen“."
+
+msgctxt "#30112"
+msgid "Code expires in %s"
+msgstr "Code läuft in %s ab"
+
+# PRIV-PAIR-01: the check code while pairing
+msgctxt "#30113"
+msgid "Code to check"
+msgstr "Prüfcode"
+
+msgctxt "#30114"
+msgid "Compare it with your other device. Approve only if both show the same six digits."
+msgstr "Vergleiche ihn mit deinem anderen Gerät. Bestätige nur, wenn beide dieselben sechs Ziffern zeigen."
+
+msgctxt "#30120"
+msgid "Advanced"
+msgstr "Erweitert"
+
+msgctxt "#30130"
+msgid "Skip intro"
+msgstr "Intro überspringen"
+
+msgctxt "#30131"
+msgid "Skip credits"
+msgstr "Abspann überspringen"
+
+msgctxt "#30140"
+msgid "Metadata service URL (leave empty for the default)"
+msgstr "Adresse des Metadatendienstes (leer lassen für den Standard)"
+
+msgctxt "#30141"
+msgid "Where pictures are looked up, anonymously with a ticket and never through the API. Empty: https://metadata.spacefleet.io, or http://localhost:3002 when the server URL is local."
+msgstr "Wo Bilder nachgeschlagen werden, anonym mit einem Ticket und nie über die API. Leer: https://metadata.spacefleet.io, oder http://localhost:3002, wenn die Serveradresse lokal ist."
+
+msgctxt "#30150"
+msgid "Change profile"
+msgstr "Profil wechseln"
+
+msgctxt "#30151"
+msgid "Which Badger profile this Kodi follows: its resume points, watched marks and audio and subtitle choices. Your library stays."
+msgstr "Welchem Badger-Profil dieses Kodi folgt: Fortsetzungspunkte, gesehene Titel und die Wahl von Tonspur und Untertiteln. Deine Mediathek bleibt erhalten."
+
+msgctxt "#30152"
+msgid "Who uses this Kodi?"
+msgstr "Wer nutzt dieses Kodi?"
+
 # ACCT-DEV-03: the saved-key question at sign-out
 msgctxt "#30160"
 msgid "Have you saved your media library key?"
@@ -25,11 +169,450 @@ msgctxt "#30163"
 msgid "I saved it, sign out"
 msgstr "Gespeichert, abmelden"
 
-# PRIV-PAIR-01: the check code while pairing
-msgctxt "#30113"
-msgid "Code to check"
-msgstr "Prüfcode"
+msgctxt "#30200"
+msgid "SpaceFleet has been updated. Update the add-on to keep watching your library."
+msgstr "SpaceFleet wurde aktualisiert. Aktualisiere das Add-on, um deine Mediathek weiter anzusehen."
 
-msgctxt "#30114"
-msgid "Compare it with your other device. Approve only if both show the same six digits."
-msgstr "Vergleiche ihn mit deinem anderen Gerät. Bestätige nur, wenn beide dieselben sechs Ziffern zeigen."
+msgctxt "#30201"
+msgid "Yes"
+msgstr "Ja"
+
+msgctxt "#30202"
+msgid "No"
+msgstr "Nein"
+
+msgctxt "#30203"
+msgid "Could not tell which Badger item this is."
+msgstr "Konnte nicht erkennen, welcher Badger-Eintrag das ist."
+
+msgctxt "#30204"
+msgid "Sign in and sync first."
+msgstr "Melde dich vorher an und synchronisiere."
+
+msgctxt "#30205"
+msgid "key stored"
+msgstr "Schlüssel gespeichert"
+
+msgctxt "#30206"
+msgid "invalid key"
+msgstr "ungültiger Schlüssel"
+
+msgctxt "#30207"
+msgid "sign-in not finished: choose who uses this Kodi"
+msgstr "Anmeldung nicht abgeschlossen: Wähle, wer dieses Kodi nutzt"
+
+msgctxt "#30208"
+msgid "signed in"
+msgstr "angemeldet"
+
+msgctxt "#30209"
+msgid "login failed"
+msgstr "Anmeldung fehlgeschlagen"
+
+msgctxt "#30210"
+msgid "login failed: %s"
+msgstr "Anmeldung fehlgeschlagen: %s"
+
+msgctxt "#30211"
+msgid "Could not reach Badger (%s). Check the server address under Advanced and your network."
+msgstr "Badger ist nicht erreichbar (%s). Prüfe die Serveradresse unter Erweitert und dein Netzwerk."
+
+msgctxt "#30212"
+msgid "Pairing failed: %s"
+msgstr "Koppeln fehlgeschlagen: %s"
+
+msgctxt "#30213"
+msgid "Your phone declined this device."
+msgstr "Dein Handy hat dieses Gerät abgelehnt."
+
+msgctxt "#30214"
+msgid "Pairing was not finished: choose who uses this Kodi to pair it. Nothing was saved."
+msgstr "Das Koppeln wurde nicht abgeschlossen: Wähle, wer dieses Kodi nutzt, um es zu koppeln. Es wurde nichts gespeichert."
+
+msgctxt "#30215"
+msgid "Paired with your phone as %s. Syncing your library..."
+msgstr "Mit deinem Handy als %s gekoppelt. Deine Mediathek wird synchronisiert…"
+
+msgctxt "#30216"
+msgid "This pairing message uses a newer format. Update the Badger add-on and try again."
+msgstr "Diese Kopplungsnachricht nutzt ein neueres Format. Aktualisiere das Badger-Add-on und versuch es noch einmal."
+
+msgctxt "#30217"
+msgid "The pairing message is malformed. Try pairing again."
+msgstr "Die Kopplungsnachricht ist fehlerhaft. Versuche noch einmal zu koppeln."
+
+msgctxt "#30218"
+msgid "Could not unlock the media library key sent by your phone. Try pairing again."
+msgstr "Der Mediathek-Schlüssel von deinem Handy ließ sich nicht entsperren. Versuche noch einmal zu koppeln."
+
+msgctxt "#30219"
+msgid "The media library key sent by your phone has the wrong size. Try pairing again."
+msgstr "Der Mediathek-Schlüssel von deinem Handy hat die falsche Größe. Versuche noch einmal zu koppeln."
+
+msgctxt "#30220"
+msgid "The media library key from your phone does not match this account's library. Nothing was saved."
+msgstr "Der Mediathek-Schlüssel von deinem Handy passt nicht zur Mediathek dieses Kontos. Es wurde nichts gespeichert."
+
+msgctxt "#30221"
+msgid "Pairing finished without a key. Try again."
+msgstr "Das Koppeln endete ohne Schlüssel. Versuch es noch einmal."
+
+msgctxt "#30222"
+msgid "A profile without an id came back from Badger."
+msgstr "Badger hat ein Profil ohne ID zurückgegeben."
+
+msgctxt "#30223"
+msgid "This Badger account has no profile. Open Badger on your phone and try again."
+msgstr "Dieses Badger-Konto hat kein Profil. Öffne Badger auf deinem Handy und versuch es noch einmal."
+
+msgctxt "#30224"
+msgid "Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'."
+msgstr "Wähle, wer dieses Kodi nutzt: Öffne die Einstellungen des Badger-Add-ons und wähle „Profil wechseln“."
+
+msgctxt "#30225"
+msgid "The Badger profile %s was deleted. Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'."
+msgstr "Das Badger-Profil %s wurde gelöscht. Wähle, wer dieses Kodi nutzt: Öffne die Einstellungen des Badger-Add-ons und wähle „Profil wechseln“."
+
+msgctxt "#30226"
+msgid "The Badger profile you followed was deleted. Choose who uses this Kodi: open the Badger add-on settings and choose 'Change profile'."
+msgstr "Das Badger-Profil, dem du gefolgt bist, wurde gelöscht. Wähle, wer dieses Kodi nutzt: Öffne die Einstellungen des Badger-Add-ons und wähle „Profil wechseln“."
+
+msgctxt "#30227"
+msgid "Could not load this account's profiles (%s)."
+msgstr "Die Profile dieses Kontos konnten nicht geladen werden (%s)."
+
+msgctxt "#30228"
+msgid "Another profile was picked in the meantime."
+msgstr "In der Zwischenzeit wurde ein anderes Profil gewählt."
+
+msgctxt "#30229"
+msgid "Not signed in."
+msgstr "Nicht angemeldet."
+
+msgctxt "#30230"
+msgid "No media library key yet."
+msgstr "Noch kein Mediathek-Schlüssel."
+
+msgctxt "#30231"
+msgid "This device was signed out of Badger (its access was removed from another device or the account). Your library has been removed from Kodi. Open the Badger add-on to pair this device again."
+msgstr "Dieses Gerät wurde von Badger abgemeldet (sein Zugang wurde von einem anderen Gerät oder im Konto entfernt). Deine Mediathek wurde aus Kodi entfernt. Öffne das Badger-Add-on, um dieses Gerät wieder zu koppeln."
+
+msgctxt "#30232"
+msgid "The media library key does not match this library."
+msgstr "Der Mediathek-Schlüssel passt nicht zu dieser Mediathek."
+
+msgctxt "#30233"
+msgid "Server error: %s"
+msgstr "Serverfehler: %s"
+
+msgctxt "#30234"
+msgid "Sync failed: %s"
+msgstr "Synchronisierung fehlgeschlagen: %s"
+
+msgctxt "#30235"
+msgid "Synced to version %s"
+msgstr "Auf Version %s synchronisiert"
+
+msgctxt "#30236"
+msgid "Sync problem: %s"
+msgstr "Problem bei der Synchronisierung: %s"
+
+msgctxt "#30237"
+msgid "January"
+msgstr "Januar"
+
+msgctxt "#30238"
+msgid "February"
+msgstr "Februar"
+
+msgctxt "#30239"
+msgid "March"
+msgstr "März"
+
+msgctxt "#30240"
+msgid "April"
+msgstr "April"
+
+msgctxt "#30241"
+msgid "May"
+msgstr "Mai"
+
+msgctxt "#30242"
+msgid "June"
+msgstr "Juni"
+
+msgctxt "#30243"
+msgid "July"
+msgstr "Juli"
+
+msgctxt "#30244"
+msgid "August"
+msgstr "August"
+
+msgctxt "#30245"
+msgid "September"
+msgstr "September"
+
+msgctxt "#30246"
+msgid "October"
+msgstr "Oktober"
+
+msgctxt "#30247"
+msgid "November"
+msgstr "November"
+
+msgctxt "#30248"
+msgid "December"
+msgstr "Dezember"
+
+msgctxt "#30249"
+msgid "%(day)d %(month)s %(year)d"
+msgstr "%(day)d. %(month)s %(year)d"
+
+msgctxt "#30250"
+msgid "Your Badger subscription is unpaid, so playback is paused."
+msgstr "Dein Badger-Abo ist nicht bezahlt, deshalb ist die Wiedergabe pausiert."
+
+msgctxt "#30251"
+msgid "Your library data will be removed on %s unless you renew."
+msgstr "Die Daten deiner Mediathek werden am %s entfernt, wenn du nicht verlängerst."
+
+msgctxt "#30252"
+msgid "Renew at %s"
+msgstr "Verlängere unter %s"
+
+msgctxt "#30253"
+msgid "Badger: subscription unpaid"
+msgstr "Badger: Abo nicht bezahlt"
+
+msgctxt "#30254"
+msgid "Playback was stopped: the Badger server holding this title is saturated. Press play again once traffic has eased."
+msgstr "Die Wiedergabe wurde gestoppt: Der Badger-Server mit diesem Titel ist überlastet. Drück noch einmal auf Wiedergabe, sobald weniger los ist."
+
+msgctxt "#30255"
+msgid "Playback is unavailable right now: the Badger server holding this title is saturated and new playback is paused for free accounts. Try again in a few minutes."
+msgstr "Die Wiedergabe ist gerade nicht möglich: Der Badger-Server mit diesem Titel ist überlastet, und neue Wiedergaben sind für kostenlose Konten pausiert. Versuch es in ein paar Minuten noch einmal."
+
+msgctxt "#30256"
+msgid "Paid plans keep playing: %s"
+msgstr "Bezahlte Tarife spielen weiter: %s"
+
+msgctxt "#30257"
+msgid "Not set up yet: sign in and enter your media library key in the addon settings."
+msgstr "Noch nicht eingerichtet: Melde dich an und gib deinen Mediathek-Schlüssel in den Add-on-Einstellungen ein."
+
+msgctxt "#30258"
+msgid "The Badger background service is not running. Restart Kodi or re-enable the addon."
+msgstr "Der Badger-Hintergrunddienst läuft nicht. Starte Kodi neu oder aktiviere das Add-on erneut."
+
+msgctxt "#30259"
+msgid "This item has no playable file in your library."
+msgstr "Dieser Eintrag hat keine abspielbare Datei in deiner Mediathek."
+
+msgctxt "#30260"
+msgid "Badger: playback unavailable"
+msgstr "Badger: Wiedergabe nicht verfügbar"
+
+msgctxt "#30261"
+msgid "This device was signed out. Sign in again in the addon settings."
+msgstr "Dieses Gerät wurde abgemeldet. Melde dich in den Add-on-Einstellungen wieder an."
+
+msgctxt "#30262"
+msgid "Could not reach Badger storage: %s"
+msgstr "Badger-Speicher nicht erreichbar: %s"
+
+msgctxt "#30263"
+msgid "Resume from %s"
+msgstr "Fortsetzen ab %s"
+
+msgctxt "#30264"
+msgid "Play from beginning"
+msgstr "Von Anfang an abspielen"
+
+msgctxt "#30265"
+msgid "Item not found in your library"
+msgstr "Eintrag nicht in deiner Mediathek gefunden"
+
+msgctxt "#30266"
+msgid "Delete [B]%s[/B] permanently?\n\nThis removes it from Badger everywhere: all your devices and your cloud storage. It cannot be undone."
+msgstr "[B]%s[/B] endgültig löschen?\n\nDas entfernt es überall aus Badger: von all deinen Geräten und aus deinem Cloud-Speicher. Das lässt sich nicht rückgängig machen."
+
+msgctxt "#30267"
+msgid "Delete from Badger"
+msgstr "Aus Badger löschen"
+
+msgctxt "#30268"
+msgid "Delete permanently"
+msgstr "Endgültig löschen"
+
+msgctxt "#30269"
+msgid "Delete failed: %s"
+msgstr "Löschen fehlgeschlagen: %s"
+
+msgctxt "#30270"
+msgid "Deleted %s"
+msgstr "%s gelöscht"
+
+msgctxt "#30271"
+msgid "Episode not found in your library"
+msgstr "Folge nicht in deiner Mediathek gefunden"
+
+msgctxt "#30272"
+msgid "This episode has no stored file to delete"
+msgstr "Diese Folge hat keine gespeicherte Datei zum Löschen"
+
+msgctxt "#30273"
+msgid "Delete [B]%s[/B] permanently?\n\nThis removes the episode from Badger everywhere: all your devices and your cloud storage. It cannot be undone."
+msgstr "[B]%s[/B] endgültig löschen?\n\nDas entfernt die Folge überall aus Badger: von all deinen Geräten und aus deinem Cloud-Speicher. Das lässt sich nicht rückgängig machen."
+
+msgctxt "#30274"
+msgid "[COLOR red]Subscription unpaid[/COLOR] - playback paused (press for details)"
+msgstr "[COLOR red]Abo nicht bezahlt[/COLOR] - Wiedergabe pausiert (drücken für Details)"
+
+msgctxt "#30275"
+msgid "[COLOR red]Subscription unpaid[/COLOR] - playback paused, data removed %s (press for details)"
+msgstr "[COLOR red]Abo nicht bezahlt[/COLOR] - Wiedergabe pausiert, Daten werden am %s entfernt (drücken für Details)"
+
+msgctxt "#30276"
+msgid "Advanced: sign in with email and password, or type the media library key"
+msgstr "Erweitert: mit E-Mail und Passwort anmelden oder den Mediathek-Schlüssel eingeben"
+
+msgctxt "#30277"
+msgid "Library not synced yet: select to sync now"
+msgstr "Mediathek noch nicht synchronisiert: auswählen, um jetzt zu synchronisieren"
+
+msgctxt "#30278"
+msgid "Add your library to Kodi"
+msgstr "Deine Mediathek zu Kodi hinzufügen"
+
+msgctxt "#30279"
+msgid "[B]Add your library to Kodi[/B] (one time)"
+msgstr "[B]Deine Mediathek zu Kodi hinzufügen[/B] (einmalig)"
+
+msgctxt "#30280"
+msgid "Movies"
+msgstr "Filme"
+
+msgctxt "#30281"
+msgid "TV shows"
+msgstr "Serien"
+
+msgctxt "#30282"
+msgid "Export to Kodi library"
+msgstr "In die Kodi-Medienbibliothek exportieren"
+
+msgctxt "#30283"
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgctxt "#30284"
+msgid "Specials"
+msgstr "Sonderfolgen"
+
+msgctxt "#30285"
+msgid "Season %d"
+msgstr "Staffel %d"
+
+msgctxt "#30286"
+msgid "Episode %d"
+msgstr "Folge %d"
+
+msgctxt "#30287"
+msgid "Not signed in (%s). Enter email and password in the settings first."
+msgstr "Nicht angemeldet (%s). Gib vorher E-Mail und Passwort in den Einstellungen ein."
+
+msgctxt "#30288"
+msgid "no credentials"
+msgstr "keine Zugangsdaten"
+
+msgctxt "#30289"
+msgid "Signed in. Now enter your media library key in the settings (see %s)."
+msgstr "Angemeldet. Gib jetzt deinen Mediathek-Schlüssel in den Einstellungen ein (siehe %s)."
+
+msgctxt "#30290"
+msgid "Syncing your library..."
+msgstr "Deine Mediathek wird synchronisiert…"
+
+msgctxt "#30291"
+msgid "Badger sync"
+msgstr "Badger-Synchronisierung"
+
+msgctxt "#30292"
+msgid "Pair this Kodi with your phone first."
+msgstr "Kopple dieses Kodi vorher mit deinem Handy."
+
+msgctxt "#30293"
+msgid "Could not change profile (%s)."
+msgstr "Profil konnte nicht gewechselt werden (%s)."
+
+msgctxt "#30294"
+msgid "Now following %s"
+msgstr "Folgt jetzt %s"
+
+msgctxt "#30295"
+msgid "Sync your library first."
+msgstr "Synchronisiere vorher deine Mediathek."
+
+msgctxt "#30296"
+msgid "Exported %(movies)d movies, %(episodes)d episodes"
+msgstr "%(movies)d Filme und %(episodes)d Folgen exportiert"
+
+msgctxt "#30297"
+msgid "Exported %(movies)d movies, %(episodes)d episodes; Kodi is scanning"
+msgstr "%(movies)d Filme und %(episodes)d Folgen exportiert; Kodi durchsucht sie"
+
+msgctxt "#30298"
+msgid "Exported %(movies)d movies, %(episodes)d episodes; nothing changed"
+msgstr "%(movies)d Filme und %(episodes)d Folgen exportiert; nichts hat sich geändert"
+
+msgctxt "#30299"
+msgid "Kodi needs to be told once that these folders hold your movies and TV shows:\nVideos > Files > browse to the Badger library folder, open the menu on 'movies' > Set content > Movies, information provider 'Local information only', switch on 'Scan recursively'. Do the same for 'tvshows' with TV shows.\nFolder: %s"
+msgstr "Kodi muss einmal erfahren, dass diese Ordner deine Filme und Serien enthalten:\nVideos > Dateien > zum Ordner der Badger-Mediathek gehen, das Menü auf „movies“ öffnen > Inhalt festlegen > Filme, Informationsanbieter „Nur lokale Informationen“, „Rekursiv scannen“ einschalten. Mach dasselbe für „tvshows“ mit Serien.\nOrdner: %s"
+
+msgctxt "#30300"
+msgid "Your library is already in Kodi"
+msgstr "Deine Mediathek ist schon in Kodi"
+
+msgctxt "#30301"
+msgid "Kodi must be told once where your Badger movies and shows are. I can fill in Kodi's own screens for you; it takes about 30 seconds. Please don't press any button meanwhile."
+msgstr "Kodi muss einmal erfahren, wo deine Badger-Filme und -Serien liegen. Ich kann die Kodi-Bildschirme für dich ausfüllen; das braucht etwa 30 Sekunden. Bitte drück währenddessen keine Taste."
+
+msgctxt "#30302"
+msgid "Set it up now"
+msgstr "Jetzt einrichten"
+
+msgctxt "#30303"
+msgid "Not now"
+msgstr "Nicht jetzt"
+
+msgctxt "#30304"
+msgid "Badger: finish the Kodi setup"
+msgstr "Badger: Kodi-Einrichtung abschließen"
+
+msgctxt "#30305"
+msgid "Kodi did not let Badger finish."
+msgstr "Kodi hat Badger nicht fertig werden lassen."
+
+msgctxt "#30306"
+msgid "Your library is now in Kodi"
+msgstr "Deine Mediathek ist jetzt in Kodi"
+
+msgctxt "#30307"
+msgid "Sign out and remove the cached library and the exported folder from this device?"
+msgstr "Abmelden und die zwischengespeicherte Mediathek und den exportierten Ordner von diesem Gerät entfernen?"
+
+msgctxt "#30308"
+msgid "Signed out; local data removed"
+msgstr "Abgemeldet; lokale Daten entfernt"
+
+msgctxt "#30309"
+msgid "Badger: media library key storage"
+msgstr "Badger: Speicherort des Mediathek-Schlüssels"
+
+msgctxt "#30310"
+msgid "Your media library key is stored in a private file (owner-only permissions) in this addon's data folder. Anyone who can read this device's files can decrypt your library. Only enter it on devices you trust.\n%s"
+msgstr "Dein Mediathek-Schlüssel liegt in einer privaten Datei (nur für den Besitzer lesbar) im Datenordner dieses Add-ons. Wer die Dateien dieses Geräts lesen kann, kann deine Mediathek entschlüsseln. Gib ihn nur auf Geräten ein, denen du vertraust.\n%s"
+
+msgctxt "#30311"
+msgid "Audio"
+msgstr "Audio"

@@ -4,10 +4,13 @@
 // "Sign in with another device" card under it swaps the form for the pairing code any signed-in Badger or Parrot app
 // approves (ACCT-PAIR-01), and "Sign in with email and password" comes back. "Don't have an account? Create account"
 // opens the shared sign-up (a free account, then the emailed code; no price, no payment: ACCT-AUTH-10, ACCT-PAY-02).
-// The Google, Apple and Microsoft rows the server offers sit above an "or" line over the form (ACCT-SIGNIN-05).
+// The Google, Apple and Microsoft rows the server offers sit under the form, after an "or" line (ACCT-SIGNIN-05).
+// The TV (TvGates' "use password" path renders this screen) only signs in: the email form and "Forgot password?", with
+// no provider rows, no create-account link, no "Sign in with another device" card and no sister-app offer, as Badger TV
+// (ACCT-AUTH-10, ACCT-SIGNIN-05 platform-only); its session carries the TV's type and name (ACCT-PAIR-05).
 // A session the server rejected comes back here with a short explanation.
 import React, { useCallback, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   MobileAuthBrand,
@@ -39,7 +42,8 @@ import { PARROT_MASCOT } from "../brand";
 import { createParrotCompletionDeps, createParrotPairingClient, PARROT_PAIRING_LOG_TAG } from "../setup/pairing";
 import { completePairing } from "@space/mobile-shell/pairing";
 import { SiblingOffer } from "./SiblingOffer";
-import { currentPhoneDeviceName } from "@space/mobile-shell/pairing-device";
+import { currentPhoneDeviceName, currentTvDeviceName } from "@space/mobile-shell/pairing-device";
+import { TV_PAIRING_DEVICE_TYPE } from "@space/mobile-shell/tv/pairingClient";
 import { MobilePairSignIn } from "@space/mobile-shell/pair-sign-in";
 
 const PROVIDER_NAMES: Record<MobileSignInProviderId, string> = { google: "Google", apple: "Apple", microsoft: "Microsoft" };
@@ -58,6 +62,7 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
   const { signIn } = useSession();
+  const isTV = Platform.isTV;
   const [mode, setMode] = useState<"password" | "phone" | "signup" | "verify">("password");
   const showForm = useCallback(() => setMode("password"), []);
   const [resetOpen, setResetOpen] = useState(false);
@@ -77,18 +82,22 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
   }, []);
   const providerSignIn = useMobileProviderSignIn({
     scheme: PARROT_LINK_SCHEME,
-    enabled: true,
+    enabled: !isTV,
     storage: AsyncStorage,
-    device: { deviceType: "mobile", deviceName: currentPhoneDeviceName("Parrot") },
+    device: { deviceType: "mobile", deviceName: isTV ? undefined : currentPhoneDeviceName("Parrot") },
     uiLanguage: isMobileUiLanguage(lang) ? lang : undefined,
     setSession: startProviderSession,
     onNotice: showProviderNotice,
   });
-  // Email and password: the shared form. "Parrot (Pixel 8)": the name this phone's session carries in the account's
-  // device list (ACCT-PAIR-05). After a provider return that asks for the second step, the code field alone finishes it.
+  // Email and password: the shared form. "Parrot (Pixel 8)" or the TV's model: the name this device's session carries in
+  // the account's device list, as its QR sign-in gives (ACCT-PAIR-05). After a provider return that asks for the second
+  // step, the code field alone finishes it.
   const form = useMobilePasswordSignIn({
     login: async (email, password, code) => {
-      const result = await login(email, password, code, undefined, { deviceType: "mobile", deviceName: currentPhoneDeviceName("Parrot") });
+      const device = isTV
+        ? { deviceType: TV_PAIRING_DEVICE_TYPE, deviceName: currentTvDeviceName() }
+        : { deviceType: "mobile", deviceName: currentPhoneDeviceName("Parrot") };
+      const result = await login(email, password, code, undefined, device);
       await startProviderSession(result.token, result.user);
     },
     providerStep: {
@@ -96,8 +105,8 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
       finishing: providerSignIn.finishing,
       submit: providerSignIn.submitSecondStep,
     },
-    // ACCT-AUTH-10: the account's email was never verified: the sign-up's code step, as on the desktop.
-    onUnverified: () => setMode("verify"),
+    // ACCT-AUTH-10: the account's email was never verified: the sign-up's code step, as on the desktop. The TV has none.
+    onUnverified: isTV ? undefined : () => setMode("verify"),
     notice,
     setNotice,
   });
@@ -141,7 +150,7 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
   }
 
   const providerRows = (labelKey: "login.provider.signInWith" | "login.provider.signUpWith") =>
-    providerSignIn.providers.length > 0 ? (
+    !isTV && providerSignIn.providers.length > 0 ? (
       <>
         <MobileOrDivider label={t("login.provider.or")} testID="provider-sign-in-divider" />
         <MobileProviderSignInRows
@@ -153,7 +162,7 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
       </>
     ) : null;
 
-  if (mode === "signup" || mode === "verify") {
+  if (!isTV && (mode === "signup" || mode === "verify")) {
     return (
       <View style={{ flex: 1 }} testID="sign-in">
         <MobileStartupPage controls={controls} footer={onBack ? <MobileSetupBackFooter onBack={onBack} /> : undefined}>
@@ -184,22 +193,26 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
         <MobileAuthBrand iconSource={PARROT_MASCOT} subtitle={t("login.withAccount").toUpperCase()} />
         <SignInNoticeText />
         {/* ACCT-PAIR-07: Badger signed in on this phone offers its account above the form; nothing when it is not. */}
-        <SiblingOffer onPaired={onPaired ?? (async () => undefined)} />
+        {isTV ? null : <SiblingOffer onPaired={onPaired ?? (async () => undefined)} />}
         <MobilePasswordSignInForm form={form} onForgot={() => setResetOpen(true)} />
         {providerRows("login.provider.signInWith")}
         {/* A new email gets a free account through these rows, so the sign-up line sits under them (ACCT-AUTH-10). */}
-        {providerSignIn.providers.length > 0 ? <MobileSignUpTermsNotice language={lang} testID="provider-terms-notice" /> : null}
-        <MobileAuthLink
-          label={`${t("login.noAccountPrompt")} ${t("login.createAccount")}`.toUpperCase()}
-          color={theme.colors.accent}
-          style={styles.link}
-          onPress={() => {
-            setNotice(null);
-            setMode("signup");
-          }}
-          testID="login-create-account"
-        />
-        <MobilePhoneSignInCard onPress={() => setMode("phone")} />
+        {!isTV && providerSignIn.providers.length > 0 ? <MobileSignUpTermsNotice language={lang} testID="provider-terms-notice" /> : null}
+        {/* Phone only (ACCT-AUTH-10): the TV signs in, it never creates an account. */}
+        {isTV ? null : (
+          <MobileAuthLink
+            label={`${t("login.noAccountPrompt")} ${t("login.createAccount")}`.toUpperCase()}
+            color={theme.colors.accent}
+            style={styles.link}
+            onPress={() => {
+              setNotice(null);
+              setMode("signup");
+            }}
+            testID="login-create-account"
+          />
+        )}
+        {/* Phone only: the TV's sign-in already opens on its own pairing code (ACCT-SIGNIN-04). */}
+        {isTV ? null : <MobilePhoneSignInCard onPress={() => setMode("phone")} />}
       </MobileStartupPage>
       {resetOpen ? (
         <MobilePasswordReset

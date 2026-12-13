@@ -15,7 +15,8 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { House, LibraryBig, ListMusic, Search, Settings } from "lucide-react-native";
 import { MobileTabBar, type MobileTabBarAction, type MobileTabDefinition } from "@space/mobile-shell/tab-bar";
-import { MobileFounderNoticeHost, MobileTabPager } from "@space/mobile-shell/components";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { MobileShellNoticeHost, MobileTabPager } from "@space/mobile-shell/components";
 import { getUnpaidAccessInfo } from "@space/mobile-shell/unpaid-access";
 import { UnpaidAccessSign } from "@space/mobile-shell/unpaid-access-sign";
 import { useTranslation } from "@space/mobile-shell/i18n";
@@ -125,8 +126,16 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
       <ParrotNoticeBell onOpenSettings={openSettings} />
       <PhoneSearch visible={searchOpen} onClose={closeSearch} onOpenPlaylists={openPlaylists} />
       {/* WAIT-FOUND-04 / UX-NOTICE-01: the one-time "Founder ticket recognised" notice floats over the page, as on
-          Badger's phone; tapping it opens Settings, where the badge is. While the player covers this screen it waits. */}
-      <MobileFounderNoticeHost token={session?.token} held={!isFocused} onOpen={() => setTab("settings")} />
+          Badger's phone; tapping it opens Settings, where the badge is. REL-MOB-10: on an iPhone TestFlight build the
+          "Parrot is now on the App Store" notice takes its turn in the same line. While the player covers this screen
+          both wait. */}
+      <MobileShellNoticeHost
+        app="parrot"
+        token={session?.token}
+        held={!isFocused}
+        storage={AsyncStorage}
+        onOpenFounder={() => setTab("settings")}
+      />
     </ParrotSky>
   );
 };
