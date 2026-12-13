@@ -1,15 +1,15 @@
+/** The i18n key of the banner shown while the backend blocks library writes, or null when writes are open. */
 export const getSystemIssueMessage = (issue: string | null) => {
   if (!issue) return null;
   switch (issue) {
     case "maintenance_window":
-      return "Library is temporarily read-only during maintenance.";
+      return "library.writeBlocked.maintenance";
     case "schema_upgrade_required":
     case "migration_required":
-      return "Library is read-only until the migration completes.";
+      return "library.writeBlocked.migration";
     case "unsupported_app":
-      return "This app version is not supported by the backend.";
+      return "library.writeBlocked.unsupportedApp";
     default:
-      return "Library writes are temporarily blocked due to backend compatibility.";
+      return "library.writeBlocked.other";
   }
 };
-

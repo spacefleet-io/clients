@@ -454,7 +454,7 @@ export default function Library({ t, state, onState }: Props) {
       scanned(await window.parrot.scanImport(paths));
     } catch (error) {
       console.error("[parrot:empty-library] scan failed", error);
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(t("addMusic.scanFailed"));
     }
     return true;
   };
@@ -1140,7 +1140,6 @@ export default function Library({ t, state, onState }: Props) {
     unknownArtist: t("library.unknownArtist"),
     play: (title: string) => t("library.playSong", { title }),
     pause: (title: string) => t("library.pauseSong", { title }),
-    missing: t("library.missingTrack"),
     unidentified: t("library.unidentified"),
     more: (title: string) => t("song.more", { title }),
   };

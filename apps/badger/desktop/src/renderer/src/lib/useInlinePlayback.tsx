@@ -165,9 +165,8 @@ export function useInlinePlayback(): InlinePlayback {
             "inlinePlayback.playAction:waitForDataset:result",
           );
           if (result === "timeout") {
-            throw new Error(
-              `Library ${which} data did not load in 30s. Check your connection and try again.`,
-            );
+            // A log code, not words: the person reads the translated player.abrLaunchFailed toast below.
+            throw new Error(`library_dataset_timeout:${which}`);
           }
         };
         if (!datasetStatus.playback) {

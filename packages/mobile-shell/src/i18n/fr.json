@@ -1179,7 +1179,7 @@
     "rowLabel": "Playlist {{name}}",
     "system": {
       "favorites": "Favoris",
-      "watchlist": "Watchlist"
+      "watchlist": "À regarder"
     },
     "empty": {
       "title": "Aucune playlist pour l'instant",

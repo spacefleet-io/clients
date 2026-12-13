@@ -42,9 +42,6 @@ def _addon_version():
 CLIENT_VERSION = _addon_version()
 # REL-CD-29 platform id of the Kodi add-on in `x-space-client: badger/kodi/<version>`.
 CLIENT_PLATFORM = "kodi"
-# LIB-FMT-13: the one string the add-on shows when the API refuses it (426 app_update_required) or the library holds
-# an op it does not know. Kodi has no in-app updater: the user updates from the add-on repository.
-UPDATE_REQUIRED_MESSAGE = "SpaceFleet has been updated. Update the add-on to keep watching your library."
 RENEW_URL = "https://spacebadger.io/"
 KEY_DOCS_URL = "https://spacebadger.io/docs/privacy/key-storage"
 
@@ -137,6 +134,11 @@ def localized(string_id, default=""):
     return default
 
 
+# LIB-FMT-13: the one string the add-on shows when the API refuses it (426 app_update_required) or the library holds
+# an op it does not know. Kodi has no in-app updater: the user updates from the add-on repository.
+UPDATE_REQUIRED_MESSAGE = localized(30200, "SpaceFleet has been updated. Update the add-on to keep watching your library.")
+
+
 # ------------------------------------------------------------------ UI helpers (no-ops outside Kodi)
 
 
@@ -152,8 +154,10 @@ def ok_dialog(title, message):
         xbmcgui.Dialog().ok(title, message)
 
 
-def yes_no(title, message, yes="Yes", no="No", default_no=False):
+def yes_no(title, message, yes=None, no=None, default_no=False):
     """Kodi's yes/no dialog: True for `yes`. `default_no` puts the focus on `no` (Kodi 20+; older Kodi ignores it)."""
+    yes = yes or localized(30201, "Yes")
+    no = no or localized(30202, "No")
     log("yes_no: %s: %s [%s / %s, default %s]" % (title, message, no, yes, "no" if default_no else "yes"))
     if HAVE_KODI:
         dialog = xbmcgui.Dialog()

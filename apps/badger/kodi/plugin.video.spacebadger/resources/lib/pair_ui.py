@@ -122,7 +122,7 @@ class PairDialog(xbmcgui.WindowXMLDialog):
             self._new_session()
         except Exception as exc:  # noqa: BLE001
             log("pairing: could not start: %s" % exc, "error")
-            self.error = "Could not reach Badger (%s). Check the server address under Advanced and your network." % exc
+            self.error = localized(30211, "Could not reach Badger (%s). Check the server address under Advanced and your network.") % exc
             self._close()
             return
         last_poll = 0.0
@@ -165,14 +165,14 @@ class PairDialog(xbmcgui.WindowXMLDialog):
                         self.error = str(exc)
                     except Exception as exc:  # noqa: BLE001
                         log("pairing: completing failed: %s" % exc, "error")
-                        self.error = "Pairing failed: %s" % exc
+                        self.error = localized(30212, "Pairing failed: %s") % exc
                     self._close()
                     return
                 if state == "pending" and status.get("checkCode") and not shown_check:
                     shown_check = True
                     self._show_check(status["checkCode"])
                 if state == "denied":
-                    self.error = "Your phone declined this device."
+                    self.error = localized(30213, "Your phone declined this device.")
                     self._close()
                     return
                 if state in ("expired", "consumed"):
@@ -218,9 +218,9 @@ def run():
             ok_dialog("Badger", str(exc))
             return RESULT_CANCELLED
         if chosen is None:
-            ok_dialog("Badger", "Pairing was not finished: choose who uses this Kodi to pair it. Nothing was saved.")
+            ok_dialog("Badger", localized(30214, "Pairing was not finished: choose who uses this Kodi to pair it. Nothing was saved."))
             return RESULT_CANCELLED
-        notify("Badger", "Paired with your phone as %s. Syncing your library..." % (chosen.get("name") or chosen["id"]))
+        notify("Badger", localized(30215, "Paired with your phone as %s. Syncing your library...") % (chosen.get("name") or chosen["id"]))
         return RESULT_PAIRED
     if error:
         ok_dialog("Badger", error)

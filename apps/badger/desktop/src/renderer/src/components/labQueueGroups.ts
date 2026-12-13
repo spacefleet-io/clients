@@ -75,9 +75,17 @@ const cleanBasename = (filename: string): string => {
 //
 // Bucket title: prefer the source job's zero-padded `S01E01` code; fall back
 // to a cleaned basename of the filename when no episode metadata is present.
+//
+// A title's skip-detection jobs (MPV-PREV-07) share its card (Chris 2026-12-12): each joins the episode whose source
+// job has its season and episode; one with no imported episode gets its own bucket, titled by its "S01E03" code.
 export const buildFileBuckets = (jobs: LabJob[]): FileBucket[] => {
   const buckets = new Map<string, FileBucket>();
+  const skipJobs: LabJob[] = [];
   jobs.forEach((job) => {
+    if (job.jobType === "skip-detect") {
+      skipJobs.push(job);
+      return;
+    }
     const key = job.filename;
     const existing = buckets.get(key);
     if (existing) {
@@ -89,6 +97,7 @@ export const buildFileBuckets = (jobs: LabJob[]): FileBucket[] => {
   // Title pass: a bucket's title comes from its source job's season/episode
   // when available. Done after grouping so the source job is found regardless
   // of job order within the bucket.
+  const byEpisode = new Map<string, FileBucket>();
   for (const bucket of buckets.values()) {
     const sourceJob = bucket.jobs.find((j) => j.jobType === "source");
     if (!sourceJob) continue;
@@ -96,7 +105,13 @@ export const buildFileBuckets = (jobs: LabJob[]): FileBucket[] => {
     const episode = sourceJob.detectedEpisode ?? sourceJob.manualEpisode;
     if (typeof season === "number" && typeof episode === "number") {
       bucket.title = `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
+      byEpisode.set(`${season}x${episode}`, bucket);
     }
+  }
+  for (const job of skipJobs) {
+    const bucket = byEpisode.get(`${job.detectedSeason}x${job.detectedEpisode}`) ?? buckets.get(job.filename);
+    if (bucket) bucket.jobs.push(job);
+    else buckets.set(job.filename, { id: job.filename, title: job.filename, jobs: [job] });
   }
   return Array.from(buckets.values()).sort((a, b) => a.title.localeCompare(b.title));
 };
