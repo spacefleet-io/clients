@@ -1,7 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { LibraryProvider, useLibraryActions, useLibraryShell } from "@/lib/libraryContext";
+import {
+  LIBRARY_DECRYPT_FAILED_MESSAGE,
+  LibraryProvider,
+  MISSING_LIBRARY_KEY_MESSAGE,
+  useLibraryActions,
+  useLibraryShell,
+} from "@/lib/libraryContext";
 import { LabJobsProvider } from "@/lib/labJobs";
 import { LoadingModalProvider } from "@/components/LoadingModalProvider";
 import { LoadingScreen } from "@/components/LoadingScreen";
@@ -81,9 +87,7 @@ const RequireClientReady = ({ children }: { children: ReactNode }) => {
   const [status, setStatus] = useState<"checking" | "needs_login" | "needs_key" | "ready">("checking");
 
   const isKeyError =
-    typeof libraryError === "string" &&
-    (libraryError.toLowerCase().includes("decrypt") ||
-      libraryError.toLowerCase().includes("missing encryption key"));
+    libraryError === LIBRARY_DECRYPT_FAILED_MESSAGE || libraryError === MISSING_LIBRARY_KEY_MESSAGE;
 
   useEffect(() => {
     if (loading) return;

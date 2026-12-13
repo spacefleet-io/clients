@@ -59,7 +59,7 @@ vi.mock("@space/mobile-shell/components", async () => ({
   MobileTabPager: (await vi.importActual<typeof import("@space/mobile-shell/tab-pager")>(
     "../../../../packages/mobile-shell/src/components/mobile-tab-pager"
   )).MobileTabPager,
-  MobileFounderNoticeHost: () => null,
+  MobileShellNoticeHost: () => null,
 }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ guardRenderItem: (_id: string, fn: unknown) => fn }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => undefined }), useIsFocused: () => true }));

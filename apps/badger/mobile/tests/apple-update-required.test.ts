@@ -4,9 +4,11 @@
  * @req REL-CD-29[badger-mobile,badger-tv]
  * @why REL-CD-29: Badger iOS/tvOS 0.1.2 met the vault v4 refusal with a text-only "Update Required … app_update_required"
  *   (the raw code, no button). The current iPhone and Apple TV builds must show the per-channel screen instead: a
- *   refused call latches, the navigator's gate puts the shared screen first, and the screen names TestFlight or the
- *   App Store (from the build's receipt) with one button to the right link on the iPhone, none on the Apple TV, and
- *   never the raw code. React Native is stubbed as host elements; the real API client, i18n and screen run.
+ *   refused call latches, the navigator's gate puts the shared screen first, and the screen names where the update
+ *   comes from with one button on the iPhone, none on the Apple TV, and never the raw code. Since 2026-12-13 an iPhone
+ *   TestFlight install is sent to the App Store (public TestFlight testers get no new iPhone builds, REL-MOB-05/06):
+ *   before, Badger iPhone below the 0.1.144 floor from TestFlight was sent to a TestFlight link with nothing newer.
+ *   React Native is stubbed as host elements; the real API client, i18n and screen run.
  * @covers apps/badger/mobile/src/navigation/AppNavigator.tsx apps/badger/mobile/src/navigation/resolveScreen.ts packages/mobile-shell/src/components/mobile-update-required-screen.tsx packages/mobile-shell/src/updateSource.ts
  */
 import { readFileSync } from "node:fs";
@@ -106,20 +108,20 @@ describe("Badger iPhone and Apple TV: the per-channel update screen, never the r
     expect(shared).toBeLessThan(rawText);
   });
 
-  it("iPhone from TestFlight: names TestFlight, one button to Badger's public TestFlight link", async () => {
+  it("iPhone from TestFlight: names the App Store, one button to Badger's App Store page (no new TestFlight builds)", async () => {
     const { texts, buttons } = await render(false, "testflight");
     say("iphone testflight", { texts, buttons: buttons.map((b) => b.props.testID) });
     expect(texts).toEqual([
       "Update Badger to keep using it",
-      "This version of Badger is too old to connect. Install the new version of Badger from TestFlight, then open it again.",
-      "Open TestFlight",
+      "This version of Badger is too old to connect. Update Badger in the App Store, then open it again.",
+      "Open the App Store",
     ]);
-    expect(buttons.map((b) => b.props.testID)).toEqual(["update-source-open-testflight"]);
+    expect(buttons.map((b) => b.props.testID)).toEqual(["update-source-open-appstore"]);
     await act(async () => {
       buttons[0]!.props.onPress();
     });
     say("opened", native.openURL.mock.calls);
-    expect(native.openURL).toHaveBeenLastCalledWith("https://testflight.apple.com/join/YmGWM7jf");
+    expect(native.openURL).toHaveBeenLastCalledWith("itms-apps://apps.apple.com/app/id6834213191");
   });
 
   it("iPhone from the App Store: names the App Store, one button to Badger's App Store page", async () => {

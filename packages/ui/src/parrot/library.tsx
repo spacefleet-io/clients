@@ -479,8 +479,6 @@ type ParrotSongListProps<T extends ParrotSongListTrack> = {
     play: (title: string) => string;
     /** The name of the playing song's button and row, which pause it. */
     pause: (title: string) => string;
-    /** The note on a song of the album the user does not have (PAR-LIB-05); needed with `rows`. */
-    missing?: string;
     /** The mark on a song kept as is at import (PAR-UP-05). */
     unidentified?: string;
     /** The name of a row's "…" ("More actions for {title}"); needed with `menu`. */
@@ -731,7 +729,6 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                     <span className="block truncate font-medium" title={listed.title}>
                       {listed.title}
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">{labels.missing}</span>
                   </span>
                   {visible.map((column) =>
                     column === "duration" ? (

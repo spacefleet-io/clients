@@ -97,7 +97,7 @@ const entry = (jobId: string, over: Partial<FailedJobAvailability>): FailedJobAv
   ...over,
 });
 
-const setup = async (jobId: string, answer: FailedJobAvailability, errorMessage = "handler-error") => {
+const setup = async (jobId: string, answer: FailedJobAvailability, errorMessage = "handler-error", open = true) => {
   mockJobs = [{ jobId, status: "failed", errorMessage, errorCode: "handler-error" }];
   mockGroups = [
     {
@@ -117,8 +117,9 @@ const setup = async (jobId: string, answer: FailedJobAvailability, errorMessage 
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => root?.render(<View />));
-  // No click: a group holding a failed job is open already, so its detail is in sight.
-  console.info(`[${SUITE}:setup] ${jobId} detail shown without a click=${byTestId(`failed-job-detail-${jobId}`) !== null}`);
+  // Every card starts closed, a failed one too (Chris 2026-12-12); its toggle opens it so the detail is in sight.
+  console.info(`[${SUITE}:setup] ${jobId} detail shown before a click=${byTestId(`failed-job-detail-${jobId}`) !== null}`);
+  if (open) await click(groupToggle());
 };
 
 const groupToggle = () => container?.querySelector<HTMLElement>('[role="button"].flex.w-full.items-center') ?? null;
@@ -163,14 +164,14 @@ describe("Badger Jobs panel, failed imports (UX-JOBS-03)", () => {
     expect(container?.querySelector('button[aria-label="Remove from history"]')).not.toBeNull();
   });
 
-  it("@req UX-JOBS-03[badger-desktop] a group with a failed job is open without a click, and its toggle still closes it", async () => {
-    await setup("job-open", entry("job-open", { action: "process_again", reason: "source_unchanged" }));
+  it("@req UX-JOBS-03[badger-desktop] @bugfix @regression-proof a group with a failed job starts closed, and its toggle opens and closes it", async () => {
+    await setup("job-open", entry("job-open", { action: "process_again", reason: "source_unchanged" }), "handler-error", false);
+    expect(byTestId("failed-job-detail-job-open")).toBeNull();
+    await click(groupToggle());
     expect(byTestId("failed-job-detail-job-open")).not.toBeNull();
     await click(groupToggle());
     console.info(`[${SUITE}:open] after one toggle click detail shown=${byTestId("failed-job-detail-job-open") !== null}`);
     expect(byTestId("failed-job-detail-job-open")).toBeNull();
-    await click(groupToggle());
-    expect(byTestId("failed-job-detail-job-open")).not.toBeNull();
   });
 
   it("@req UX-JOBS-03[badger-desktop] a moved file offers Find the file; a picked file that is another video says so", async () => {

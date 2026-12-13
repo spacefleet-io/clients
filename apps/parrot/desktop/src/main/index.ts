@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, shell, Tray } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, release } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -21,6 +21,7 @@ import {
   getKeyRotationReadiness,
   getLibraryMetaForKeyStep,
   getSubscription,
+  getAccountStorage,
   listAccountNotices,
   listProfiles,
   createProfile,
@@ -63,6 +64,9 @@ import {
   buildTrayActions,
   createAppTray,
   createHiddenJobNotices,
+  createKeepAwake,
+  watchJobsForKeepAwake,
+  type JobWorkWatch,
   createOpenJobsRequest,
   describeAppLink,
   HIDDEN_JOB_NOTICE_CHANNELS,
@@ -117,6 +121,7 @@ import { serveStorageUnitBase } from "@space/desktop-shell/storage-units";
 import { createPasswordResetActions } from "@space/desktop-shell/password-reset";
 import { eraseAccountLibrary } from "./libraryErase";
 import { billingFailure } from "./billingFailure";
+import { pendingImportBytes, readImportStorage } from "./importQuota";
 import { parseParrotTracklist, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_OP_STREAM_VERSION } from "@space/parrot-library-db-definition/ops";
 import {
@@ -175,6 +180,9 @@ import {
   runParrotAutoAlbumCovers,
   type ParrotAlbumCoversAsked,
   rebaseParrotCopyRefreshOps,
+  rebaseParrotAlbumSongListOps,
+  refreshParrotAlbumSongList,
+  type ParrotAlbumRefreshResult,
   runParrotCopyChanges,
   type ParrotCopyCheck,
   rebaseParrotGenreBackfillOps,
@@ -273,6 +281,7 @@ import {
   type ParrotImportRetry,
   type ParrotUploadsWhilePlaying,
   type ParrotBillingResult,
+  type ParrotImportQuotaFigures,
   type ParrotCheckoutInput,
   type ParrotCreateKeyResult,
   type ParrotCoverCutRequest,
@@ -327,6 +336,7 @@ import {
   nextImportSources,
   readImportResume,
   restoreImportJobs,
+  isImportJobOf,
   resumePlan,
   retrySources,
   withSourcesMissing,
@@ -352,6 +362,7 @@ import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } f
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
 import { createLibraryDbs } from "./libraryDbs";
+import { DIALOG_STRINGS } from "./dialogStrings";
 import { createLoudnessGate } from "./loudnessGate";
 import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "./saveChain";
 
@@ -572,6 +583,7 @@ const requestExplicitQuit = () => {
 };
 // `store` opens once the app is ready; a second-instance wake before that shows English.
 const shellStrings = () => MAIN_SHELL_STRINGS[store?.setup.language ?? "en"];
+const dialogStrings = () => DIALOG_STRINGS[store?.setup.language ?? "en"];
 const showMainWindow = () => {
   if (!mainWindow) return createWindow();
   revealWindow(mainWindow);
@@ -856,6 +868,31 @@ const parrotJobs = createEngineV2({
   session: { activeUserId: () => store.user?.id ?? null, apiOrigin: () => new URL(apiBaseUrl).origin },
 });
 let parrotJobsStarted: Promise<void> | null = null;
+/**
+ * PAR-QUOTA-01: the length of each song confirmed for import in this run, for the size of its light copy still to upload
+ * when a later import's confirm checks the account's space (`importQuotaFigures`).
+ */
+const importDurations = new Map<string, number>();
+/**
+ * INGS-AWAKE-01: while this account's import still has a song to process or upload (a job queued or running), the
+ * computer does not go to sleep; it may once every job ended. Watched from the engine's own store once it started.
+ */
+const keepAwake = createKeepAwake({ blocker: powerSaveBlocker, log });
+let importWorkWatch: JobWorkWatch | null = null;
+const watchImportWork = () => {
+  importWorkWatch ??= watchJobsForKeepAwake({
+    keepAwake,
+    source: "import",
+    list: async () => {
+      const userId = store.user?.id;
+      if (!userId) return [];
+      const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
+      return jobs.filter((job) => isImportJobOf(job, userId));
+    },
+    log,
+    intervalMs: 5_000,
+  });
+};
 const importLightDir = join(userDataDir, "import-light");
 const importResumeDir = join(userDataDir, "import-resume");
 const importResumeFile = (importId: string) => join(importResumeDir, `${importId}.json`);
@@ -1526,6 +1563,49 @@ const deleteFromLibrary = (target: unknown): Promise<ParrotLibraryResult> => {
     });
   };
   return librarySaves.run(run);
+};
+
+/**
+ * PAR-LIB-12: looks the album up in our music library and stores the found song list as its track list, so the songs
+ * the user deleted show greyed. Shares the save chain; a publish that meets a newer library replans on it.
+ */
+const refreshAlbumSongs = async (albumId: unknown): Promise<ParrotAlbumRefreshResult> => {
+  if (typeof albumId !== "string" || albumId.length === 0) return { outcome: "failed", songs: 0 };
+  const token = store.token();
+  const key = store.libraryKey();
+  if (!token || !key) {
+    fail(`[album-refresh] ${albumId}: not signed in`);
+    return { outcome: "failed", songs: 0 };
+  }
+  if (!library) await librarySaves.run(loadLibrary);
+  if (!library) {
+    fail(`[album-refresh] ${albumId}: library not loaded`);
+    return { outcome: "failed", songs: 0 };
+  }
+  const publish = (ops: ParrotLibraryOp[]) =>
+    librarySaves.run(async (): Promise<boolean> => {
+      if (!library) return false;
+      const opened = library.db;
+      return libraryDbs.hold(opened, async () => {
+        const kept = await rebaseParrotAlbumSongListOps(libraryQuery(opened), ops);
+        if (kept.length === 0) return true;
+        const result = await publishLibraryChange("album-refresh", `album ${albumId} song list`, opened, kept, (db) => rebaseParrotAlbumSongListOps(libraryQuery(db), ops), token, key);
+        if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
+        else fail(`[album-refresh] ${albumId}: publish failed: ${result.error}`);
+        return result.ok;
+      });
+    });
+  const result = await refreshParrotAlbumSongList({
+    query: currentLibraryQuery,
+    albumId,
+    albums: async (question) => (await lookupClient()).musicAlbums(question),
+    publish,
+    now: Date.now,
+    newId: randomUUID,
+    log: (message, detail) => log(`[album-refresh] ${message}${detail ? ` ${JSON.stringify(detail)}` : ""}`),
+  });
+  log(`[album-refresh] ${albumId}: ${result.outcome}, ${result.songs} song(s) on the found list`);
+  return result;
 };
 
 /**
@@ -2654,7 +2734,7 @@ const pickImportCoverImage = async (): Promise<ParrotImportPicture | null> => {
   if (!pendingScan || !mainWindow) return null;
   const picked = await dialog.showOpenDialog(mainWindow, {
     properties: ["openFile"],
-    filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] }],
+    filters: [{ name: dialogStrings().imageFiles, extensions: ["jpg", "jpeg", "png", "webp", "gif"] }],
   });
   const file = picked.canceled ? undefined : picked.filePaths[0];
   if (!file) return null;
@@ -2937,6 +3017,10 @@ const confirmImport = (selection: ParrotImportSelection, lyricsChoices: ParrotIm
     }
   }
   const files = [...edits.keys()];
+  for (const file of files) {
+    const durationMs = scanned.get(file)?.durationMs;
+    if (durationMs) importDurations.set(file, durationMs);
+  }
   log(`[import] confirmed: ${files.length} of ${scan.entries.length} song(s); lyrics files kept on ${importLyrics.size} of them and on ${libraryLyrics.length} song(s) of the library`);
   if (libraryLyrics.length > 0) void keepImportedLyrics(libraryLyrics);
   if (files.length === 0) {
@@ -3384,6 +3468,49 @@ const billingCall = async <T>(name: string, call: (token: string) => Promise<T>)
     else log(failure.line);
     return failure.result;
   }
+};
+
+/**
+ * PAR-QUOTA-01: the figures the import's confirm checks the import against, read now: the account's storage (once more
+ * when the first read fails) and what this computer still has to upload from earlier imports (`pendingImportBytes`).
+ */
+const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuotaFigures>> => {
+  const token = store.token();
+  const user = store.user;
+  if (!token || !user) {
+    log("[import-quota] check-failed: not signed in");
+    return { ok: false, code: "auth_required" };
+  }
+  const pendingRead = (async () => {
+    if (parrotJobsStarted) await parrotJobsStarted;
+    const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
+    return pendingImportBytes(jobs, {
+      userId: user.id,
+      sizeOf: (file) => stat(file).then((found) => found.size, () => null),
+      durationOf: (file) => importDurations.get(file) ?? null,
+    });
+  })();
+  const [read, pending] = await Promise.all([
+    readImportStorage(
+      () => getAccountStorage(token),
+      (attempt, error) => log(`[import-quota] storage-fetch-failed attempt=${attempt}: ${errorText(error)}`),
+    ),
+    pendingRead.catch((error: unknown) => {
+      log(`[import-quota] check-failed: the unfinished imports could not be read: ${errorText(error)}`);
+      return null;
+    }),
+  ]);
+  if (!read.ok) {
+    const failure = billingFailure("import quota storage", read.error);
+    log(`[import-quota] check-failed: ${failure.line}`);
+    return failure.result;
+  }
+  if (!pending) return { ok: false, code: "request_failed" };
+  const { storage } = read;
+  log(
+    `[import-quota] figures pendingBytes=${pending.bytes} pendingSongs=${pending.songs} pendingLightCopies=${pending.lightCopies} unknownDurations=${pending.unknownDurations} plan=${storage.plan} usedBytes=${storage.usedBytes} reservedBytes=${storage.reservedBytes} limitBytes=${storage.limitBytes ?? "unlimited"}`,
+  );
+  return { ok: true, value: { storage, pendingLocalBytes: pending.bytes } };
 };
 
 const billingPeriodOf = (value: unknown): BillingPeriod => (value === "monthly" ? "monthly" : "annual");
@@ -3959,7 +4086,7 @@ const registerIpc = () => {
   // UX-ADD-01: the "+" can also take single song files; the scan reads them like a folder's songs (PAR-UP-05).
   ipcMain.handle(PARROT_IPC.pickFiles, async () => {
     const extensions = Object.keys(PARROT_AUDIO_FORMATS).map((ext) => ext.slice(1));
-    const picked = await dialog.showOpenDialog(mainWindow!, { properties: ["openFile", "multiSelections"], filters: [{ name: "Audio", extensions }] });
+    const picked = await dialog.showOpenDialog(mainWindow!, { properties: ["openFile", "multiSelections"], filters: [{ name: dialogStrings().audioFiles, extensions }] });
     return picked.canceled ? [] : picked.filePaths;
   });
   ipcMain.handle(PARROT_IPC.scanImport, (_event, folders: string[]) => scanImport(folders.map(String)));
@@ -3977,6 +4104,7 @@ const registerIpc = () => {
   ipcMain.handle(PARROT_IPC.confirmImport, (_event, selection: ParrotImportSelection, lyrics: ParrotImportLyricsChoice[]) =>
     confirmImport(Array.isArray(selection) ? selection : [], Array.isArray(lyrics) ? lyrics : [])
   );
+  ipcMain.handle(PARROT_IPC.importQuotaFigures, () => importQuotaFigures());
   ipcMain.handle(PARROT_IPC.cancelImport, () => cancelImport());
   ipcMain.handle(PARROT_IPC.getImportStatus, () => importStatus);
   ipcMain.handle(PARROT_IPC.getImportJobs, () => accountImportJobs());
@@ -4015,6 +4143,7 @@ const registerIpc = () => {
   ipcMain.handle(PARROT_IPC.saveHome, (_event, home: unknown) => saveHome(home));
   ipcMain.handle(PARROT_IPC.previewDelete, (_event, target: unknown) => previewDelete(target));
   ipcMain.handle(PARROT_IPC.deleteFromLibrary, (_event, target: unknown) => deleteFromLibrary(target));
+  ipcMain.handle(PARROT_IPC.refreshAlbumSongs, (_event, albumId: unknown) => refreshAlbumSongs(albumId));
   ipcMain.handle(PARROT_IPC.getEditValues, (_event, target: unknown) => getEditValues(target));
   ipcMain.handle(PARROT_IPC.getArtistEditValues, (_event, artistId: unknown) => getArtistEditValues(artistId));
   ipcMain.handle(PARROT_IPC.editDetails, (_event, target: unknown, cover: unknown) => editDetails(target, cover));
@@ -4227,6 +4356,8 @@ const quitGuard = createQuitGuard({
     // PAR-UP-13: the engine stops first, so the import's running steps are requeued (resumed at the next start)
     // rather than failed by the abort below.
     void parrotJobs.stop().catch((error: unknown) => fail(`[import] job engine did not stop cleanly: ${errorText(error)}`));
+    importWorkWatch?.stop();
+    keepAwake.release("quit");
     importAbort.abort();
     exportJobs.pause();
     lightCopyAbort.abort();
@@ -4264,6 +4395,7 @@ void app.whenReady().then(async () => {
   publishSiblingAccount();
   mkdirSync(importLightDir, { recursive: true });
   parrotJobsStarted = parrotJobs.start().catch((error: unknown) => fail(`[import] job engine did not start: ${errorText(error)}`));
+  void parrotJobsStarted.then(watchImportWork);
   applyUploadGate();
   reapplyStartAtLoginAtLaunch({ platform: process.platform, setup: store.setup, applyStartAtLogin, fail });
   // OPS-BIZ-20: the daily hello (once per local day, a few seconds after start, silent on failure); its date and

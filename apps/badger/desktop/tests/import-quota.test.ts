@@ -7,13 +7,12 @@
 import { describe, expect, it } from "vitest";
 import {
   QUOTA_HIGH_USAGE_RATIO,
-  estimateImportItemBytes,
-  estimatePendingLocalBytes,
   evaluateImportQuota,
   type ImportQuotaInput,
   type ImportQuotaResult,
   storageWarningLevel,
-} from "../src/renderer/src/lib/importQuota";
+} from "@space/shared/importQuota";
+import { estimateImportItemBytes, estimatePendingLocalBytes } from "../src/renderer/src/lib/importQuota";
 import type { IngestJobRecord } from "../src/renderer/src/lib/runtimeIngestJobs";
 import { planMonthlyPrice, smallestPlanFitting } from "@space/shared/storagePlans";
 import { estimateFromFile, estimateFromSourceFormat } from "../src/shared/labQueueShared";

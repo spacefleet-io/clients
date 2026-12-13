@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./i18n": "./src/i18n.ts",
+    "./importQuota": "./src/importQuota.ts",
     "./founder": "./src/founder.ts",
     "./brandNames": "./src/brandNames.ts",
     "./languageFlags": "./src/languageFlags.ts",

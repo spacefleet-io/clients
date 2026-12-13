@@ -37,8 +37,8 @@ vi.mock("react-i18next", () => ({
 const h = vi.hoisted(() => ({
   libraryError: null as string | null,
   // Must match OFFLINE_MODE_FALLBACK_MESSAGE and SYNC_UNAVAILABLE_FALLBACK_MESSAGE in libraryContext.tsx.
-  OFFLINE_MSG: "You're offline. Showing your downloaded titles.",
-  SYNC_MSG: "Sync is temporarily unavailable. You're using local data until it recovers.",
+  OFFLINE_MSG: "library.loadError.offline",
+  SYNC_MSG: "library.loadError.syncFallback",
   reload: vi.fn(),
 }));
 vi.mock("@/lib/libraryContext", () => ({

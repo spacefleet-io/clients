@@ -79,6 +79,9 @@ import {
   type ParrotAlbumCoversAsked,
   type ParrotAutoAlbumCoversReport,
   rebaseParrotCopyRefreshOps,
+  rebaseParrotAlbumSongListOps,
+  refreshParrotAlbumSongList,
+  type ParrotAlbumRefreshResult,
   runParrotCopyChanges,
   type ParrotCopyChangesArgs,
   type ParrotCopyChangesReport,
@@ -736,6 +739,39 @@ export const deleteFromLibrary = (target: ParrotManageTarget): Promise<number> =
       coverKeys = null;
     }
   });
+
+/**
+ * PAR-LIB-12: looks the album up in our music library and stores the found song list as its track list, so the songs
+ * the user deleted show greyed. Saved through the same queue as any edit (planned again on a library another device
+ * published); `version` is the library's after the save, null when nothing was saved.
+ */
+export const refreshAlbumSongs = async (
+  albumId: string,
+  albums: (question: MusicAlbumsQuery) => Promise<{ results: MusicAlbum[] }>
+): Promise<{ result: ParrotAlbumRefreshResult; version: number | null }> => {
+  let version: number | null = null;
+  const result = await refreshParrotAlbumSongList({
+    query: libraryQuery,
+    albumId,
+    albums,
+    publish: async (ops) => {
+      const kept = () => rebaseParrotAlbumSongListOps(libraryQuery, ops);
+      if ((await kept()).length === 0) return true;
+      try {
+        version = await saver.save(`album ${albumId} song list`, kept);
+        return true;
+      } catch (error) {
+        log("parrot.album_refresh.save_failed", { albumId, message: error instanceof Error ? error.message : String(error) });
+        return false;
+      }
+    },
+    now: Date.now,
+    newId: () => crypto.randomUUID(),
+    log: (message, detail) => log("parrot.album_refresh", { message, ...detail }),
+  });
+  log("parrot.album_refresh.done", { albumId, ...result, saved: version !== null });
+  return { result, version };
+};
 
 /**
  * The library as the edit dialog's autocomplete ranks it (PAR-META-18): every artist, album and song with the names it

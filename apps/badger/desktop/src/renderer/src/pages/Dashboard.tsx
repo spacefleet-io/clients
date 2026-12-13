@@ -824,7 +824,7 @@ export default function Dashboard() {
         {showErrorCard ? (
           <ShellErrorCard
             title={t("dashboard.errors.title")}
-            message={error}
+            message={t(error!)}
             actions={
               <Button asChild variant="secondary" className="border border-[#30363d] bg-[#0f141b] text-white">
                 <Link to="/media-library">{t("dashboard.errors.cta")}</Link>

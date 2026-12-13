@@ -141,8 +141,40 @@ const orphanedArtists = async (
 };
 
 /**
+ * The `album.upsert` ops that keep the deleted songs on the song list of each album that stays, so its page shows them
+ * greyed out (PAR-LIB-05). An album with no stored list gets one made of all its numbered songs; a listed album gains
+ * only the slots it lacks. A song with no number has no slot and is left off.
+ */
+const keptTracklistOps = async (query: ParrotLibraryQuery, tracks: readonly TrackRow[], goneAlbums: ReadonlySet<string>, meta: () => { id: string; createdAt: string }) => {
+  const ops: ParrotLibraryOp[] = [];
+  for (const albumId of new Set(tracks.map((t) => t.albumId))) {
+    if (goneAlbums.has(albumId)) continue;
+    const album = await albumRow(query, albumId);
+    if (!album) continue;
+    const stored = parseParrotTracklist((await first(query<{ tracklist: string | null }>(ALBUM_TRACKLIST_SQL, [albumId])))?.tracklist ?? null);
+    const source = stored ? tracks.filter((t) => t.albumId === albumId) : await albumTracks(query, albumId);
+    const listed = new Set((stored ?? []).map((l) => `${l.disc}:${l.number}`));
+    const added = source
+      .filter((t): t is TrackRow & { number: number } => t.number != null)
+      .sort((a, b) => a.disc - b.disc || a.number - b.number)
+      .filter((t) => {
+        const slot = `${t.disc}:${t.number}`;
+        if (listed.has(slot)) return false;
+        listed.add(slot);
+        return true;
+      })
+      .map((t) => ({ disc: t.disc, number: t.number, title: t.title, durationMs: t.durationMs }));
+    if (added.length === 0) continue;
+    const tracklist = [...(stored ?? []), ...added];
+    ops.push(createParrotOp("album.upsert", { ...album, yearEdited: !!album.yearEdited, genreEdited: !!album.genreEdited, tracklist }, meta()));
+  }
+  return ops;
+};
+
+/**
  * What deleting a song, an album or an artist removes. An album takes its songs; an artist takes the albums it is
  * the album artist of and its songs on other albums. Albums left empty and artists nothing points at any more go too.
+ * An album that stays keeps its deleted songs on its song list, shown greyed out (PAR-LIB-05).
  */
 export const planParrotDelete = async (
   query: ParrotLibraryQuery,
@@ -180,6 +212,7 @@ export const planParrotDelete = async (
   const goneArtists = await orphanedArtists(query, artistCandidates, goneTracks, goneAlbumSet);
   const ops: ParrotLibraryOp[] = [
     ...tracks.filter((t) => !goneAlbumSet.has(t.albumId)).map((t) => createParrotOp("track.delete", { id: t.id }, meta())),
+    ...(await keptTracklistOps(query, tracks, goneAlbumSet, meta)),
     ...goneAlbums.map((a) => createParrotOp("album.delete", { id: a.id }, meta())),
     ...goneArtists.map((id) => createParrotOp("artist.delete", { id }, meta())),
   ];
@@ -425,7 +458,7 @@ export const planParrotEdit = async (query: ParrotLibraryQuery, target: ParrotEd
   const genre = cleanOrNull(e.genre);
   const title = clean(e.title) || track.title;
   // PAR-LIB-05 (issue #2507): a song whose number the user left as it was takes its own title's track on the album's
-  // tracklist, so a song moved from another edition fills its slot instead of sitting beside a "Not in your library" copy.
+  // tracklist, so a song moved from another edition fills its slot instead of sitting beside a greyed copy.
   const typedPlace = e.number !== (opened?.number ?? null) || e.disc !== (opened?.disc ?? 1);
   const place = typedPlace ? null : await tracklistSlot(query, albumId, track.id, title, { disc: e.disc > 0 ? e.disc : 1, number: e.number });
   ops.push(

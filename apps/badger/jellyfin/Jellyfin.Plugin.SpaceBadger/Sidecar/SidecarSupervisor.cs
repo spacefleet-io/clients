@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.SpaceBadger.Localization;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Model.Plugins;
 using System.Diagnostics;
@@ -28,6 +29,7 @@ public sealed class SidecarSupervisor : IHostedService, IDisposable
         _logger = logger;
         _downloader = downloader;
         _serverConfig = serverConfig;
+        PluginText.ServerCulture = () => _serverConfig.Configuration.UICulture;
     }
 
     /// <summary>Gets a plain-English line about the service download for the settings page.</summary>
@@ -140,7 +142,7 @@ public sealed class SidecarSupervisor : IHostedService, IDisposable
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    LastStartError = $"The Badger service is not available: {ex.Message}";
+                    LastStartError = PluginText.Server("serviceUnavailable", ex.Message);
                     _logger.LogError("SpaceBadger service binary not available ({Reason}); retrying in {Backoff}s", ex.Message, backoff.TotalSeconds);
                     await _wake.WaitAsync(backoff, ct).ConfigureAwait(false);
                     backoff = TimeSpan.FromSeconds(Math.Min(300, backoff.TotalSeconds * 2));

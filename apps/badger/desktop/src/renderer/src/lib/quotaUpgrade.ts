@@ -13,7 +13,7 @@ import { paymentPageLang, resolvePlanAction, type PlanChangeResult } from "@spac
 import { getAccountStorage, getMe } from "@/api";
 import { useAuth } from "@/auth";
 import { rendererLogger } from "@/logger";
-import type { PlanOffer } from "@/lib/importQuota";
+import type { PlanOffer } from "@space/shared/importQuota";
 import { planSizeLabel } from "@/lib/sizeLabel";
 import {
   planChangeResultMessage,

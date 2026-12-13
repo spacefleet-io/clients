@@ -22,7 +22,7 @@ from socketserver import ThreadingMixIn
 
 import crypto
 from api import ApiError, PlaybackUnavailableError, PlaybackStoppedError, UnpaidError, _json_or_empty, _raise_for, http_request
-from compat import log
+from compat import localized, log
 
 PREFETCH_SEGMENTS = 3
 CACHE_MIN_BYTES = 32 * 1024 * 1024
@@ -167,7 +167,7 @@ def build_master(base, unit):
         label_counts[k] = label_counts.get(k, 0) + 1
     seen = {}
     for t in audio:
-        base_label = (t.get("label") or "").strip() or (t.get("language") or "Audio")
+        base_label = (t.get("label") or "").strip() or (t.get("language") or localized(30311, "Audio"))
         k = base_label.lower()
         seen[k] = seen.get(k, 0) + 1
         name = "%s %d" % (base_label, seen[k]) if label_counts.get((t.get("label") or "").strip().lower(), 0) > 1 else base_label

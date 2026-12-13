@@ -86,8 +86,8 @@
       "signOut": "Se déconnecter",
       "language": "Langue",
       "signOutKey": {
-        "title": "Avez-vous enregistré votre clé de médiathèque ?",
-        "body": "Se déconnecter retire votre clé de médiathèque de ce téléphone. Pour vous reconnecter, il faudra la saisir : la connexion par QR code ne marche que si un autre de vos appareils a encore la clé. Sans elle, impossible d'ouvrir votre bibliothèque.",
+        "title": "Avez-vous enregistré votre clé de médiathèque\u202f?",
+        "body": "Se déconnecter retire votre clé de médiathèque de ce téléphone. Pour vous reconnecter, il faudra la saisir\u202f: la connexion par QR code ne marche que si un autre de vos appareils a encore la clé. Sans elle, impossible d'ouvrir votre bibliothèque.",
         "cancel": "Annuler",
         "confirm": "Je l'ai enregistrée, me déconnecter"
       },
@@ -106,7 +106,7 @@
       "delete": "Effacer"
     },
     "playlists": {
-      "likedEmpty": "Aucun titre liké pour l'instant"
+      "likedEmpty": "Aucun titre aimé pour l'instant"
     },
     "kept": {
       "keep": "Conserver hors ligne",

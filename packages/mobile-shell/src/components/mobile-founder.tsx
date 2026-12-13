@@ -1,9 +1,8 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { founderCopy } from "@space/shared/founder";
-import { founderBadgeText, founderNoticeText, founderWatch, useFounderStatus, useFounderWatch, type FounderWatch } from "../founder";
+import { founderBadgeText, founderNoticeText, useFounderStatus } from "../founder";
 import { useTranslation } from "../i18n";
-import { useNoticeQueue } from "../notice-queue";
 import { useMobileShellTheme } from "../theme";
 import { MobileNoticeToast } from "./mobile-notice-toast";
 
@@ -29,46 +28,6 @@ export const MobileFounderNotice = ({ language, onOpen, onClose }: MobileFounder
       closeLabel={text.dismiss}
       onOpen={onOpen}
       onClose={onClose}
-    />
-  );
-};
-
-type MobileFounderNoticeHostProps = {
-  /** The signed-in session's token; null when signed out. */
-  token: string | null | undefined;
-  /** True while another screen covers the shell (the player): the notice waits, unseen and without a timer. */
-  held?: boolean;
-  /** The card was tapped: the shell opens Settings, where the badge is. */
-  onOpen: () => void;
-  watch?: FounderWatch;
-};
-
-/**
- * The founder notice for a shell with no other notices (Parrot's phone), in the app's language: keeps the founder watch
- * current for `token`, shows the notice once in its own queue (UX-NOTICE-01: it leaves after the fixed time, on tap or
- * on the cross), and however it leaves marks it seen on the API, so no device shows it again (WAIT-FOUND-04).
- */
-export const MobileFounderNoticeHost = ({ token, held = false, onOpen, watch = founderWatch }: MobileFounderNoticeHostProps) => {
-  const { i18n } = useTranslation();
-  const notices = useNoticeQueue<"founder">({
-    keyOf: (kind) => kind,
-    onDismiss: (_kind, reason) => {
-      console.info("[founder] notice dismissed", JSON.stringify({ reason }));
-      if (token) void watch.noticeSeen(token);
-    },
-  });
-  const { show, setHeld } = notices;
-  useEffect(() => setHeld(held), [setHeld, held]);
-  useFounderWatch(token, () => show("founder"), watch);
-  if (!notices.current) return null;
-  return (
-    <MobileFounderNotice
-      language={i18n.language}
-      onOpen={() => {
-        notices.dismiss("opened");
-        onOpen();
-      }}
-      onClose={() => notices.dismiss("closed")}
     />
   );
 };
