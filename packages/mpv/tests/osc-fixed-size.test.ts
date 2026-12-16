@@ -37,6 +37,7 @@ import { join } from "node:path";
 import { REAL_MEDIA_TESTS_ENV, realMediaTestsRequested, requireMediaBinary } from "@space/media-deps";
 import { buildExternalMpvArgs, resolveExternalMpvTarget } from "../src/external";
 import { resolveMpvOscScript, resolveMpvOscSelectScript } from "../src/index";
+import { decodePngRgb, readCompletePng } from "./png-rgb";
 
 const TAG = "[osc-fixed-size]";
 
@@ -215,11 +216,9 @@ const grab = async (h: Harness, ipc: Ipc, name: string): Promise<Shot> => {
   await ipc(["screenshot-to-file", file, "window"]);
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline && !existsSync(file)) await sleep(50);
-  await sleep(100);
-  const probe = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file]);
-  const [w, hh] = probe.stdout.toString().trim().split(",").map(Number);
-  const raw = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 64 << 20 }).stdout;
-  return { w: w!, h: hh!, raw, file };
+  const { w, h: hh, data: raw } = decodePngRgb(await readCompletePng(file), `${h.label} ${name}`);
+  console.info(`${TAG} ${h.label}: screenshot ${name} ${w}x${hh} ${file}`);
+  return { w, h: hh, raw, file };
 };
 
 const isRgb = (s: Shot, x: number, y: number, rgb: readonly [number, number, number], tol: number): boolean => {
@@ -351,10 +350,11 @@ describe.skipIf(!runnable)("MPV-OSC-05: the desktop player's controls keep one o
     const one = await launch({ window: "1280x720", dpi: 96 });
     const at1 = await playButton(one, one.ipc);
     const two = await launch({ window: "1280x720", dpi: 192 });
+    // display-hidpi-scale only exists once the VO is up: read it after the OSC laid out (the socket comes first).
+    const at2 = await playButton(two, two.ipc);
     const hidpi = (await two.ipc(["get_property", "display-hidpi-scale"])).data;
     console.info(`${TAG} display-hidpi-scale at Xft.dpi 192: ${JSON.stringify(hidpi)}`);
     expect(hidpi, "Xvfb with Xft.dpi 192 gives mpv a HiDPI scale of 2").toBe(2);
-    const at2 = await playButton(two, two.ipc);
     expect(Math.abs(at2.height - 2 * at1.height), `play button ${at2.height} px at scale 2 vs ${at1.height} px at scale 1`).toBeLessThanOrEqual(2);
   }, 120_000);
 

@@ -171,6 +171,36 @@ const closeDb = async () => {
   if (open) await open.close().catch(() => undefined);
 };
 
+/**
+ * The open library being replaced in place (a newer snapshot, a save undone, PAR-SYNC-01): it is closed while the new
+ * file is written and opened, so a read meanwhile (a song tapped, a page reading again) waits for the new one instead
+ * of failing with LIBRARY_NOT_OPEN.
+ */
+let replacing: Promise<void> | null = null;
+const replaceDb = async <T>(work: () => Promise<T>): Promise<T> => {
+  const run = work();
+  const settled = run.then(
+    () => undefined,
+    () => undefined
+  );
+  replacing = settled;
+  try {
+    return await run;
+  } finally {
+    if (replacing === settled) replacing = null;
+  }
+};
+
+/** The open library; one being replaced is waited for. */
+const openDb = async (): Promise<SQLite.SQLiteDatabase> => {
+  if (!db && replacing) {
+    log("parrot.library.read_waits_for_reopen", {});
+    await replacing;
+  }
+  if (!db) throw new Error("LIBRARY_NOT_OPEN");
+  return db;
+};
+
 const log = (event: string, payload: Record<string, unknown>) => console.log(event, JSON.stringify(payload));
 
 /** The session the open library came with: covers are downloaded and opened with it. */
@@ -241,29 +271,31 @@ export const openLibrary = async (token: string, libraryKey: string): Promise<{ 
     libraryMissing = error instanceof Error && error.message === "LIBRARY_MISSING";
     throw error;
   });
-  await closeDb();
-  coverKeys = null;
-  const path = dbPath();
-  await RNFS.mkdir(path.slice(0, path.lastIndexOf("/")));
-  // Written beside the copy, then moved over it: a write cut short (the app killed, the disk full) never leaves a
-  // broken file where the offline copy was.
-  const pending = `${path}.download`;
-  await RNFS.writeFile(pending, Buffer.from(dbBytes).toString("base64"), "base64");
-  await RNFS.unlink(path).catch(() => undefined);
-  await RNFS.moveFile(pending, path);
-  const opened = await openLibraryFile();
-  // A snapshot published by an older build is brought to schema 10 in the phone's own copy (e.g. the small cover
-  // column, PAR-META-04); a file at 11 stays there (API-VER-01). The next playlist save publishes it at that schema.
-  const [version] = await opened.executeSql("PRAGMA user_version");
-  const fileVersion = Number(version.rows.item(0)?.user_version ?? 0);
-  const statements = parrotLibraryUpgradeStatements(fileVersion);
-  if (statements.length) {
-    await opened.sqlBatch(statements);
-    log("parrot.library.migrated", { from: fileVersion, statements: statements.length });
-  }
-  db = opened;
-  openedVersion = snapshotVersion;
-  session = { token, libraryKey };
+  await replaceDb(async () => {
+    await closeDb();
+    coverKeys = null;
+    const path = dbPath();
+    await RNFS.mkdir(path.slice(0, path.lastIndexOf("/")));
+    // Written beside the copy, then moved over it: a write cut short (the app killed, the disk full) never leaves a
+    // broken file where the offline copy was.
+    const pending = `${path}.download`;
+    await RNFS.writeFile(pending, Buffer.from(dbBytes).toString("base64"), "base64");
+    await RNFS.unlink(path).catch(() => undefined);
+    await RNFS.moveFile(pending, path);
+    const opened = await openLibraryFile();
+    // A snapshot published by an older build is brought to schema 10 in the phone's own copy (e.g. the small cover
+    // column, PAR-META-04); a file at 11 stays there (API-VER-01). The next playlist save publishes it at that schema.
+    const [version] = await opened.executeSql("PRAGMA user_version");
+    const fileVersion = Number(version.rows.item(0)?.user_version ?? 0);
+    const statements = parrotLibraryUpgradeStatements(fileVersion);
+    if (statements.length) {
+      await opened.sqlBatch(statements);
+      log("parrot.library.migrated", { from: fileVersion, statements: statements.length });
+    }
+    db = opened;
+    openedVersion = snapshotVersion;
+    session = { token, libraryKey };
+  });
   await recordLibraryCopy();
   return { snapshotVersion };
 };
@@ -289,9 +321,11 @@ export const openLibraryCopy = async (token: string, libraryKey: string): Promis
     log("parrot.library.no_copy", { marker });
     return null;
   }
-  await closeDb();
-  coverKeys = null;
-  db = await openLibraryFile();
+  await replaceDb(async () => {
+    await closeDb();
+    coverKeys = null;
+    db = await openLibraryFile();
+  });
   // A copy from a build that only marked it while something was kept has no marker: version 0 still opens it, and
   // the server's version replaces it as soon as it answers.
   openedVersion = Number(marker) || 0;
@@ -317,8 +351,7 @@ export const removeLibrary = async () => {
 };
 
 const query = async <T>(sql: string, params: unknown[] = []): Promise<T[]> => {
-  if (!db) throw new Error("LIBRARY_NOT_OPEN");
-  const [result] = await db.executeSql(sql, params);
+  const [result] = await (await openDb()).executeSql(sql, params);
   const rows: T[] = [];
   for (let i = 0; i < result.rows.length; i += 1) rows.push(result.rows.item(i) as T);
   return rows;
@@ -471,14 +504,15 @@ const keepOpenCopy = async (): Promise<() => Promise<void>> => {
   await db.executeSql("PRAGMA wal_checkpoint(TRUNCATE)");
   await RNFS.unlink(backupPath()).catch(() => undefined);
   await RNFS.copyFile(dbPath(), backupPath());
-  return async () => {
-    await closeDb();
-    coverKeys = null;
-    for (const leftover of [dbPath(), `${dbPath()}-wal`, `${dbPath()}-shm`]) await RNFS.unlink(leftover).catch(() => undefined);
-    await RNFS.copyFile(backupPath(), dbPath());
-    db = await openLibraryFile();
-    log("parrot.library.change_undone", { version: openedVersion });
-  };
+  return () =>
+    replaceDb(async () => {
+      await closeDb();
+      coverKeys = null;
+      for (const leftover of [dbPath(), `${dbPath()}-wal`, `${dbPath()}-shm`]) await RNFS.unlink(leftover).catch(() => undefined);
+      await RNFS.copyFile(backupPath(), dbPath());
+      db = await openLibraryFile();
+      log("parrot.library.change_undone", { version: openedVersion });
+    });
 };
 
 /** Publishing a snapshot from this phone (`@space/library-db-definition/snapshotPublish`) under `current()`'s session. */

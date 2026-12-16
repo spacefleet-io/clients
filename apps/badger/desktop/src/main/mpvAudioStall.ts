@@ -25,6 +25,15 @@
  * itself (SF_SILENT, `--ao=null`), the watcher shows the notice at once (reason `no-output`) and logs it; the notice's
  * retry or a change in the outputs runs `ao-reload`, which reopens the real output once it answers. A retry on an
  * output that still cannot open shows the notice again after the same threshold.
+ *
+ * Report evidence. A still clock alone cannot tell a dead output from a player starved by a slow network or a loaded
+ * computer, and an error report keeps only the warning's words (REL-LOG-06 scrubs the quoted output and device and
+ * every number). The warning therefore ends in three anonymous words: `picture=` whether `time-pos` still moved in the
+ * window (a dead output freezes the picture with the clock), `cacheAhead=` whether the demuxer held stream ahead
+ * (`demuxer-cache-duration` at least {@link AUDIO_STALL_CACHE_FILLED_S}: a dead output stops consuming, so the cache
+ * fills; a starved network leaves it empty) and `driver=` the sound driver (pipewire, pulse, alsa, wasapi…).
+ * BADGER-DESKTOP-37 (2026-12-15, 0.1.185, Linux Mint) fired 25 s after a rebuffer and a seek back with none of this
+ * in its report.
  */
 
 import type { AudioStallPayload, MpvProperty, MpvTrackId } from "@space/mpv-protocol";
@@ -34,6 +43,8 @@ export const AUDIO_STALL_MS = 3_000;
 export const AUDIO_STALL_TICK_MS = 500;
 /** Throttle on the `audio-pts` / `time-pos` observers: mpv pushes them per frame. */
 export const AUDIO_STALL_PTS_THROTTLE_MS = 250;
+/** mpv's own `--cache-pause-wait`: less stream than this ahead is a starved cache. */
+export const AUDIO_STALL_CACHE_FILLED_S = 1;
 
 export const AUDIO_STALL_PROPERTIES = [
   "pause",
@@ -45,6 +56,7 @@ export const AUDIO_STALL_PROPERTIES = [
   "audio-device",
   "audio-device-list",
   "aid",
+  "demuxer-cache-duration",
 ] as const satisfies readonly MpvProperty[];
 
 export type AudioStallProperty = (typeof AUDIO_STALL_PROPERTIES)[number];
@@ -106,12 +118,17 @@ const describeDevice = (device: unknown, list: unknown): string => {
   return typeof entry?.description === "string" && entry.description !== "" ? `${entry.description} (${name})` : name;
 };
 
+/** A driver name mpv reports ("pipewire", "pulse", "wasapi"), or "other": the word must survive the report scrubber. */
+const driverWord = (output: string): string => (/^[a-z][a-z0-9_-]{0,15}$/.test(output) ? output : "other");
+
 export const createMpvAudioStallWatch = (deps: MpvAudioStallWatchDeps): MpvAudioStallWatch => {
   const stallMs = deps.stallMs ?? AUDIO_STALL_MS;
   const props: Partial<Record<AudioStallProperty, unknown>> = {};
   let mode: AudioStallMode = "watching";
   let reason: AudioFallbackReason | null = null;
   let lastProgressAt: number | null = null;
+  // When `time-pos` last moved: the picture's own clock, read only to word the warning.
+  let lastPictureAt: number | null = null;
   let savedAid: MpvTrackId | null = null;
   // Set by a retry until the clock has moved for a full threshold: then "sound back" is logged once.
   let recovering = false;
@@ -142,6 +159,9 @@ export const createMpvAudioStallWatch = (deps: MpvAudioStallWatchDeps): MpvAudio
     savedAid = isTrackId(props.aid) ? props.aid : "auto";
     const output = String(props["current-ao"]);
     const device = describeDevice(props["audio-device"], props["audio-device-list"]);
+    const picture = lastPictureAt !== null && deps.now() - lastPictureAt < stallMs ? "moving" : "frozen";
+    const cacheAheadS = typeof props["demuxer-cache-duration"] === "number" ? props["demuxer-cache-duration"] : null;
+    const cacheAhead = cacheAheadS === null ? "unknown" : cacheAheadS >= AUDIO_STALL_CACHE_FILLED_S ? "filled" : "empty";
     deps.log.warn(
       {
         output,
@@ -154,8 +174,10 @@ export const createMpvAudioStallWatch = (deps: MpvAudioStallWatchDeps): MpvAudio
         pause: props.pause,
         pausedForCache: props["paused-for-cache"],
         seeking: props.seeking,
+        cacheAheadS,
+        picture,
       },
-      `[sf-audio-stall] audio clock frozen for ${stalledMs} ms while playing (not paused, not buffering, not seeking): audio output "${output}" device "${device}" is not taking sound; continuing without sound`,
+      `[sf-audio-stall] audio clock frozen for ${stalledMs} ms while playing (not paused, not buffering, not seeking): audio output "${output}" device "${device}" is not taking sound; continuing without sound picture=${picture} cacheAhead=${cacheAhead} driver=${driverWord(output)}`,
     );
     setAid("no", "fallback");
     deps.notify({ state: "stalled", output, device });
@@ -191,6 +213,9 @@ export const createMpvAudioStallWatch = (deps: MpvAudioStallWatchDeps): MpvAudio
       switch (name) {
         case "audio-pts":
           if (typeof value === "number" && value !== previous) lastProgressAt = deps.now();
+          return;
+        case "time-pos":
+          if (typeof value === "number" && value !== previous) lastPictureAt = deps.now();
           return;
         case "pause":
         case "paused-for-cache":

@@ -966,7 +966,7 @@ export const registerExternalMpv = (
           // does not take). audio-pts and time-pos move per frame: throttled.
           for (const property of AUDIO_STALL_PROPERTIES) {
             client.observe(property, (value) => audioStall.onProperty(property, value), {
-              throttleMs: property === "audio-pts" || property === "time-pos" ? AUDIO_STALL_PTS_THROTTLE_MS : 0,
+              throttleMs: property === "audio-pts" || property === "time-pos" || property === "demuxer-cache-duration" ? AUDIO_STALL_PTS_THROTTLE_MS : 0,
             });
           }
           audioStallTimer = setInterval(() => {

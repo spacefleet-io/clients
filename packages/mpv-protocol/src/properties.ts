@@ -53,6 +53,7 @@ export type MpvProperty =
   | "volume"
   | "duration"
   | "demuxer-cache-time"
+  | "demuxer-cache-duration"
   | "demuxer-cache-state"
   | "paused-for-cache"
   | "eof-reached"
@@ -94,6 +95,8 @@ export type MpvPropertyTypes = {
   mute: boolean;
   volume: number;
   "demuxer-cache-time": number;
+  /** Seconds of stream the demuxer holds ahead of the playing position. */
+  "demuxer-cache-duration": number;
   "paused-for-cache": boolean;
   "eof-reached": boolean;
   sid: MpvTrackId;

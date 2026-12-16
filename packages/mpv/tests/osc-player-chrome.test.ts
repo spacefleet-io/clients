@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { REAL_MEDIA_TESTS_ENV, realMediaTestsRequested, requireMediaBinary, writeToneWav } from "@space/media-deps";
 import { buildExternalMpvArgs, resolveExternalMpvTarget } from "../src/external";
 import { resolveMpvOscScript, resolveMpvOscSelectScript } from "../src/index";
+import { decodePngRgb, readCompletePng } from "./png-rgb";
 
 const TAG = "[osc-player-chrome]";
 
@@ -158,11 +159,24 @@ const ASS_FIXTURE = [
   "Dialogue: 0,0:00:00.00,0:02:00.00,Default,,0,0,0,,Subtitle line", "",
 ].join("\n");
 
+/** One EBML element: ID bytes, size as a minimal-length vint, then the data. */
+const ebml = (id: number[], data: number[] | Buffer): Buffer => {
+  const n = data.length;
+  let len = 1;
+  while (n >= 2 ** (7 * len) - 1) len += 1;
+  const size = Array.from({ length: len }, (_, i) => Math.floor(n / 2 ** (8 * (len - 1 - i))) & 0xff);
+  size[0]! |= 1 << (8 - len);
+  return Buffer.concat([Buffer.from(id), Buffer.from(size), Buffer.from(data)]);
+};
+const ebmlUint = (id: number[], v: number): Buffer => ebml(id, v < 256 ? [v] : [v >> 24, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff]);
+
 /**
  * One VobSub (dvd_subtitle) picture subtitle, written byte by byte (ffmpeg cannot turn text into
  * a picture subtitle): a solid green bar at the bottom of a 720x480 frame (rows 455-474), from 0 s
- * to the end. `<base>.sub` holds one 2048-byte MPEG-PS sector (pack header, private stream 1 PES
- * with substream 0x20 carrying the SPU, padding); `<base>.idx` the palette (entry 2 green) and index.
+ * to the end. Written as a one-track Matroska file (`S_VOBSUB`, CodecPrivate = the `.idx` header with
+ * size and palette, entry 2 green; one SimpleBlock carrying the SPU at 0 s), the form the library
+ * stores VobSub in. A `.sub`/`.idx` pair would need ffmpeg's vobsub demuxer, which the shipped
+ * media-deps ffmpeg does not have; its matroska demuxer stream-copies this track into the fixture.
  */
 const writeVobSub = (base: string): string => {
   const W = 120, H = 20, X = 300, Y = 455;
@@ -178,13 +192,22 @@ const writeVobSub = (base: string): string => {
   const body = [...field, ...field, ...show, ...hide];
   const size = 4 + body.length;
   const spu = [size >> 8, size & 0xff, ctrl >> 8, ctrl & 0xff, ...body];
-  const pes = [0x81, 0x80, 5, 0x21, 0x00, 0x01, 0x00, 0x01, 0x20, ...spu]; // PTS 0, substream 0x20
-  const packet = [0, 0, 1, 0xba, 0x44, 0, 4, 0, 4, 1, 0x01, 0x89, 0xc3, 0xf8, 0, 0, 1, 0xbd, pes.length >> 8, pes.length & 0xff, ...pes];
-  const pad = 2048 - packet.length - 6;
-  writeFileSync(`${base}.sub`, Buffer.from([...packet, 0, 0, 1, 0xbe, pad >> 8, pad & 0xff, ...Array<number>(pad).fill(0xff)]));
   const palette = ["000000", "ffffff", "00ff00", ...Array<string>(13).fill("808080")].join(", ");
-  writeFileSync(`${base}.idx`, `# VobSub index file, v7 (do not modify this line!)\nsize: 720x480\npalette: ${palette}\n\nid: en, index: 0\ntimestamp: 00:00:00:000, filepos: 000000000\n`);
-  return `${base}.idx`;
+  const header = ebml([0x1a, 0x45, 0xdf, 0xa3], Buffer.concat([
+    ebmlUint([0x42, 0x86], 1), ebmlUint([0x42, 0xf7], 1), ebmlUint([0x42, 0xf2], 4), ebmlUint([0x42, 0xf3], 8),
+    ebml([0x42, 0x82], Buffer.from("matroska")), ebmlUint([0x42, 0x87], 4), ebmlUint([0x42, 0x85], 2),
+  ]));
+  const info = ebml([0x15, 0x49, 0xa9, 0x66], Buffer.concat([ebmlUint([0x2a, 0xd7, 0xb1], 1_000_000), ebml([0x4d, 0x80], Buffer.from("sf-test")), ebml([0x57, 0x41], Buffer.from("sf-test"))]));
+  const track = ebml([0xae], Buffer.concat([
+    ebmlUint([0xd7], 1), ebmlUint([0x73, 0xc5], 1), ebmlUint([0x83], 0x11), ebml([0x22, 0xb5, 0x9c], Buffer.from("eng")),
+    ebml([0x86], Buffer.from("S_VOBSUB")), ebml([0x63, 0xa2], Buffer.from(`size: 720x480\npalette: ${palette}\n`)),
+  ]));
+  const tracks = ebml([0x16, 0x54, 0xae, 0x6b], track);
+  // SimpleBlock: track 1, timecode 0, keyframe; the SPU as-is
+  const cluster = ebml([0x1f, 0x43, 0xb6, 0x75], Buffer.concat([ebmlUint([0xe7], 0), ebml([0xa3], [0x81, 0x00, 0x00, 0x80, ...spu])]));
+  const file = `${base}-vobsub.mkv`;
+  writeFileSync(file, Buffer.concat([header, ebml([0x18, 0x53, 0x80, 0x67], Buffer.concat([info, tracks, cluster]))]));
+  return file;
 };
 
 /**
@@ -213,9 +236,10 @@ const launch = async (opts: { fullscreen?: boolean; tracks?: boolean; subFormat?
     writeToneWav(toneFile, { hz: 440, seconds: 1 });
   }
   if (!opts.source) {
+    // The shipped ffmpeg has no `ass` encoder: an ASS (or VobSub) track is stream-copied, which keeps its styling as written.
     const enc = spawnSync("ffmpeg", [
       "-v", "error", "-y", "-f", "lavfi", "-i", `color=c=gray:s=${opts.videoSize ?? "64x36"}:r=24:d=120`,
-      ...(opts.tracks ? ["-stream_loop", "-1", "-i", toneFile, "-i", subFile, "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:a", "aac", "-c:s", subFormat === "vobsub" ? "copy" : subFormat, "-t", "120"] : []),
+      ...(opts.tracks ? ["-stream_loop", "-1", "-i", toneFile, "-i", subFile, "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:a", "aac", "-c:s", subFormat === "srt" ? "srt" : "copy", "-t", "120"] : []),
       "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", fixture,
     ]);
     if (enc.status !== 0) throw new Error(`${TAG} fixture encode failed: ${enc.stderr?.toString()}`);
@@ -433,14 +457,11 @@ const grab = async (h: Harness, ipc: Ipc, name: string): Promise<Shot> => {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline && !existsSync(file)) await sleep(50);
   if (!existsSync(file)) throw new Error(`${TAG} screenshot ${name} never written: ${JSON.stringify(reply)}\n${dumpLog(h)}`);
-  await sleep(100);
-  const probe = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file]);
-  const [w, hh] = probe.stdout.toString().trim().split(",").map(Number);
-  const raw = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 64 << 20 });
+  const { w, h: hh, data } = decodePngRgb(await readCompletePng(file), name);
   const keep = process.env.SF_CHROME_SHOTS_DIR;
   if (keep) copyFileSync(file, join(keep, `${name}.png`));
   console.info(`${TAG} screenshot ${name}: ${w}x${hh} ${file}${keep ? ` (copied to ${keep})` : ""}`);
-  return { w: w!, h: hh!, data: raw.stdout };
+  return { w, h: hh, data };
 };
 
 type Rgb = [number, number, number];

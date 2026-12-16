@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { REAL_MEDIA_TESTS_ENV, realMediaTestsRequested, requireMediaBinary } from "@space/media-deps";
 import { resolveExternalMpvTarget } from "../src/external";
 import { resolveMpvOscScript, resolveMpvOscSelectScript } from "../src/index";
+import { decodePngRgb, readCompletePng } from "./png-rgb";
 
 const TAG = "[osc-seek-preview]";
 
@@ -230,14 +231,11 @@ const grab = async (h: Harness, ipc: Ipc, name: string): Promise<Shot> => {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline && !existsSync(file)) await sleep(50);
   if (!existsSync(file)) throw new Error(`${TAG} screenshot ${name} never written: ${JSON.stringify(reply)}\n${dumpLog(h)}`);
-  await sleep(100); // the file appears before mpv finishes writing it
-  const probe = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file]);
-  const [w, hh] = probe.stdout.toString().trim().split(",").map(Number);
-  const raw = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 64 << 20 });
+  const { w, h: hh, data } = decodePngRgb(await readCompletePng(file), name);
   const keep = process.env.SF_PREVIEW_SHOTS_DIR;
   if (keep) copyFileSync(file, join(keep, `${name}.png`));
   console.info(`${TAG} screenshot ${name}: ${w}x${hh}${keep ? ` (copied to ${keep})` : ""}`);
-  return { w: w!, h: hh!, data: raw.stdout };
+  return { w, h: hh, data };
 };
 
 type Box = { count: number; x1: number; y1: number; x2: number; y2: number };
@@ -245,10 +243,11 @@ type Box = { count: number; x1: number; y1: number; x2: number; y2: number };
 /**
  * Pixels within `tol` of `rgb` in the band above the seekbar (where the picture goes), with their bounding box.
  * The window screenshot passes the overlay through mpv's colour pipeline (pure magenta reads back as 255,40,255).
+ * `top`: the band's first row (default 400 px above the seekbar).
  */
-const find = (s: Shot, seekbar: LayoutElement, rgb: [number, number, number], tol = 48): Box => {
+const find = (s: Shot, seekbar: LayoutElement, rgb: [number, number, number], tol = 48, top = Math.round(seekbar.y1) - 400): Box => {
   const box: Box = { count: 0, x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
-  for (let y = Math.max(0, Math.round(seekbar.y1) - 400); y < Math.round(seekbar.y1); y++) {
+  for (let y = Math.max(0, top); y < Math.round(seekbar.y1); y++) {
     for (let x = 0; x < s.w; x++) {
       const i = (y * s.w + x) * 3;
       if (Math.abs(s.data[i]! - rgb[0]) <= tol && Math.abs(s.data[i + 1]! - rgb[1]) <= tol && Math.abs(s.data[i + 2]! - rgb[2]) <= tol) {
@@ -323,7 +322,8 @@ describe.skipIf(!runnable)("desktop seek-bar hover previews (MPV-PREV-01)", () =
     // Centred on the pointer, above the seekbar, leaving room for the hover time below it.
     expect(Math.abs((pic.x1 + pic.x2) / 2 - x)).toBeLessThanOrEqual(2);
     expect(pic.y2).toBeLessThan(seekbar.y1 - 10);
-    const white = find(shot, { ...seekbar, y1: seekbar.y1 }, [255, 255, 255], 40);
+    // From the picture's top down: the paused player's big white play icon sits mid-window, inside the default band.
+    const white = find(shot, seekbar, [255, 255, 255], 40, pic.y1);
     console.info(`${TAG} white (hover time) ${JSON.stringify(white)}`);
     expect(white.count).toBeGreaterThan(0);
     expect(white.y1).toBeGreaterThan(pic.y2);

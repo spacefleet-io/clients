@@ -12,6 +12,7 @@
  * audio-pts frozen; `aid=no` restarts the picture, `aid=1` re-opens the output).
  */
 import { describe, expect, it } from "vitest";
+import { scrubLogLine } from "@space/error-report/report-details";
 import { buildExternalMpvArgs } from "@space/mpv";
 import type { AudioStallPayload } from "@space/mpv-protocol";
 import {
@@ -102,7 +103,7 @@ const harness = (options: { intentionalNullAo?: boolean } = {}) => {
 describe("mpv audio stall watch (MPV-AUDIO-01)", () => {
   it("watches the properties it needs", () => {
     expect([...AUDIO_STALL_PROPERTIES].sort()).toEqual(
-      ["aid", "audio-device", "audio-device-list", "audio-pts", "current-ao", "pause", "paused-for-cache", "seeking", "time-pos"].sort(),
+      ["aid", "audio-device", "audio-device-list", "audio-pts", "current-ao", "demuxer-cache-duration", "pause", "paused-for-cache", "seeking", "time-pos"].sort(),
     );
     expect(AUDIO_STALL_MS).toBe(3_000);
   });
@@ -136,6 +137,41 @@ describe("mpv audio stall watch (MPV-AUDIO-01)", () => {
     h.advance(10_000);
     expect(h.aidSets).toEqual(["no"]);
     expect(h.notices).toHaveLength(1);
+  });
+
+  // BADGER-DESKTOP-37 (2026-12-15, 0.1.185, Linux Mint): the report kept "audio output <redacted> device <redacted>"
+  // and "<n> ms" only, so it could not say whether the output died or the player starved (it fired 25 s after a
+  // rebuffer and a seek back). The scrubbed report line must keep the words that tell them apart.
+  it.each([
+    { name: "a dead output: picture frozen, cache filled", cache: 14.2, pictureMoves: false, words: "picture=frozen cacheAhead=filled driver=pipewire" },
+    { name: "a starved stream: picture frozen, cache empty", cache: 0.2, pictureMoves: false, words: "picture=frozen cacheAhead=empty driver=pipewire" },
+    { name: "a still audio clock under a moving picture", cache: 9, pictureMoves: true, words: "picture=moving cacheAhead=filled driver=pipewire" },
+  ])("the warning's report line says whether the output died or the player starved: $name", ({ cache, pictureMoves, words }) => {
+    const h = harness();
+    h.playing();
+    h.set("demuxer-cache-duration", cache);
+    let picture = 10;
+    for (let step = 0; step < 6; step += 1) {
+      if (pictureMoves) h.set("time-pos", (picture += 0.5));
+      h.advance(500);
+    }
+    h.dump(`stall words ${words}`);
+    const warn = h.logs.find((line) => line.level === "warn");
+    expect(warn, "the stall fired").toBeDefined();
+    expect(warn!.obj).toMatchObject({ cacheAheadS: cache, picture: pictureMoves ? "moving" : "frozen" });
+    const reported = scrubLogLine(warn!.msg);
+    console.info(`${TAG} reported line: ${reported}`);
+    expect(reported).not.toContain("WH-1000XM4");
+    expect(reported.endsWith(words)).toBe(true);
+  });
+
+  it("a driver name the scrubber could not keep is reported as other, and no cache reading as unknown", () => {
+    const h = harness();
+    h.playing();
+    h.set("current-ao", "Some Driver/1");
+    h.advance(3_000);
+    const warn = h.logs.find((line) => line.level === "warn");
+    expect(warn?.msg.endsWith("picture=frozen cacheAhead=unknown driver=other")).toBe(true);
   });
 
   it("@bugfix @regression-proof a still clock on the null output a silent launch asked for (--ao=null) is no stall", () => {
