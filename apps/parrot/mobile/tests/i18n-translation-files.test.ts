@@ -68,7 +68,8 @@ const walk = (dir: string): string[] =>
   });
 
 const SOURCES = [join(APP, "App.tsx"), ...walk(join(APP, "src"))];
-const UI_SOURCES = SOURCES.filter((f) => f.endsWith(".tsx"));
+// Test files (src/tv/*.test.tsx) hold fixtures, not text a user sees: skipped as in Badger's scan (UX-I18N-02).
+const UI_SOURCES = SOURCES.filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"));
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
 describe("Parrot phone translation files", () => {

@@ -7,7 +7,8 @@
  * any submitted job will progress through the scheduler and the cancellation
  * cascade and only fail at step dispatch with a deterministic error code.
  */
-import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
+import type { EngineV2, StepHandler } from "@space/runtime-jobs-engine/engineV2";
+import { runtimeEventLoopMonitor } from "../../../core/eventLoopMonitor";
 import { probeStepHandler } from "./probe";
 import { identifyStepHandler } from "./identify";
 import { extractStepHandler } from "./extract";
@@ -34,25 +35,38 @@ export {
 };
 export { NotImplementedError } from "./notImplemented";
 
+/** A step's run is tracked work (RT-LOG-01): an event-loop stall names the steps that were running across it. */
+const tracked =
+  (kind: string, handler: StepHandler): StepHandler =>
+  async (ctx) => {
+    const settle = runtimeEventLoopMonitor.track(`step:${kind}`);
+    try {
+      await handler(ctx);
+    } finally {
+      settle();
+    }
+  };
+
 export const registerBadgerStepHandlers = (engine: EngineV2): void => {
-  engine.registerHandler("probe", probeStepHandler);
-  engine.registerHandler("identify", identifyStepHandler);
-  engine.registerHandler("extract", extractStepHandler);
-  engine.registerHandler("transcode", transcodeStepHandler);
+  const register = (kind: string, handler: StepHandler) => engine.registerHandler(kind, tracked(kind, handler));
+  register("probe", probeStepHandler);
+  register("identify", identifyStepHandler);
+  register("extract", extractStepHandler);
+  register("transcode", transcodeStepHandler);
   // Phase 7 — post-ingest re-transcode jobs (replan_qualities adds) use a
   // dedicated step that stages encrypted DASH chunks from storage instead
   // of consuming a local input file. The `retranscode → upload → commit`
   // chain is seeded by `seedStepsForJob` when payload.retranscode === true.
-  engine.registerHandler("retranscode", retranscodeStepHandler);
-  engine.registerHandler("upload", uploadStepHandler);
-  engine.registerHandler("commit", commitStepHandler);
+  register("retranscode", retranscodeStepHandler);
+  register("upload", uploadStepHandler);
+  register("commit", commitStepHandler);
   // Phase 2 — offline downloads. `kind: "download"` jobs run a single
   // `offline_download` step that fetches chunks, decrypts, concatenates per
   // track, muxes into MKV/MP4, atomic-renames the muxed file under the
   // user's offline dir, and registers a `media_local_downloads` row.
-  engine.registerHandler("offline_download", offlineDownloadStepHandler);
+  register("offline_download", offlineDownloadStepHandler);
   // Exports (OFFL-FILE-01 / ACCT-EXPORT-01): `kind: "export"` jobs write a plain file to a folder the user picked.
-  engine.registerHandler("export_file", exportFileStepHandler);
+  register("export_file", exportFileStepHandler);
   // #25: a format job can now be cancelled (source failed/cancelled) after
   // its transcode finished but before its upload ran — drop those local
   // encode outputs. Running steps clean up in their own handlers.

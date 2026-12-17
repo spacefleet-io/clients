@@ -68,6 +68,9 @@ export class EventLoopMonitor {
   private lastStall: EventLoopStall | null = null;
   private nextId = 1;
   private readonly inflight = new Map<number, InflightWork>();
+  /** Work of at least one tick that settled since the last tick. A synchronous call that blocks the loop settles
+   *  before the late tick runs, so without these the stall could not name it (BADGER-DESKTOP-38). */
+  private readonly settledSinceTick: Array<InflightWork & { endedAt: number }> = [];
 
   constructor(options: EventLoopMonitorOptions = {}) {
     this.intervalMs = Math.max(10, options.intervalMs ?? 500);
@@ -91,13 +94,16 @@ export class EventLoopMonitor {
     this.timer = null;
   }
 
-  /** Track one unit of work (a module command, a DB call). Call the returned
+  /** Track one unit of work (a module command, a job step, a DB call). Call the returned
    *  function when it settles. */
   track(label: string): () => void {
     const id = this.nextId++;
-    this.inflight.set(id, { label, startedAt: this.now() });
+    const work = { label, startedAt: this.now() };
+    this.inflight.set(id, work);
     return () => {
-      this.inflight.delete(id);
+      if (!this.inflight.delete(id)) return;
+      const endedAt = this.now();
+      if (endedAt - work.startedAt >= this.intervalMs) this.settledSinceTick.push({ ...work, endedAt });
     };
   }
 
@@ -124,14 +130,21 @@ export class EventLoopMonitor {
       this.windowStartedAt = now;
     }
     if (lag > this.windowMax) this.windowMax = lag;
-    if (lag < this.stallLogMs) return;
+    if (lag < this.stallLogMs) {
+      this.settledSinceTick.length = 0;
+      return;
+    }
     this.stalls += 1;
     const stallStartedAt = now - lag;
-    const inflight = [...this.inflight.values()]
+    const settled = this.settledSinceTick.filter((w) => w.endedAt > stallStartedAt);
+    this.settledSinceTick.length = 0;
+    const inflight = [...this.inflight.values(), ...settled]
       // Work that started after the loop stopped could not have blocked it.
       .filter((w) => w.startedAt <= stallStartedAt + this.intervalMs)
       .sort((a, b) => a.startedAt - b.startedAt)
-      .slice(0, 20)
+      // The newest 20: the work that started last before the loop stopped is the likeliest blocker; older work
+      // (a long upload step) was in flight but waiting. The guardian reports the newest (stallWorkCode).
+      .slice(-20)
       .map((w) => ({ label: w.label, ageMs: now - w.startedAt }));
     this.lastStall = { at: new Date(now).toISOString(), lagMs: lag, inflight };
     this.log("event-loop stall", {

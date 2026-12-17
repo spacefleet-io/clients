@@ -49,6 +49,8 @@ export type ArtistPage = {
   counts: string;
   loading: boolean;
   error: string | null;
+  /** UX-CRASH-02: the library answered "no such artist" and has none of their albums (deleted here or elsewhere). */
+  gone: boolean;
   photo: { pictureObjectKey: string; pictureThumbObjectKey: string | null; credit: ParrotPhotoCredit | null } | null;
   /** No photo yet but one may still come: a shimmer, never "no photo" (PAR-META-20). */
   photoWaiting: boolean;
@@ -167,6 +169,10 @@ export const useArtistPage = (artistId: string, openedName: string): ArtistPage 
     counts,
     loading: albumsQuery.loading,
     error: error ?? albumsQuery.error ?? null,
+    // A failed read is not "gone": it keeps its error and Retry; nor is a library still opening or syncing.
+    gone:
+      library.status === "ready" &&
+      storedName.answered && !storedName.error && storedName.data === null && albumsQuery.answered && !albumsQuery.error && albums.length === 0,
     photo,
     photoWaiting: !photo && (pictureFirstRead || passWaiting),
     now,

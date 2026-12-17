@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
+import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
 import { theme } from "../theme/theme";
 import { LaunchingMascot } from "./LaunchingMascot";
 
@@ -51,6 +52,8 @@ export const LoadingModalProvider = ({ children }: { children: React.ReactNode }
   }, []);
 
   const value = useMemo(() => ({ showLoading, hideLoading }), [showLoading, hideLoading]);
+  // UX-CRASH-03: the loading card is a dialog; the screen under it is not judged while it is up.
+  useScreenDialog(state.visible);
 
   return (
     <LoadingModalContext.Provider value={value}>

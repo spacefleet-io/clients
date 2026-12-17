@@ -140,6 +140,8 @@ interface Window {
      * `requestIds` (the window's last failed API calls, UX-SUP-07) merged with main's.
      */
     sendFeedback?: (input: { message: string; requestIds?: string[] }) => Promise<{ ok: boolean; error?: string }>;
+    /** UX-SUP-08: opens `<userData>/logs` in the system file manager. */
+    openLogFolder?: () => Promise<{ ok: boolean; path: string; error?: string }>;
     createPlaybackStream?: (payload: {
       initKey: string;
       initSize: number;

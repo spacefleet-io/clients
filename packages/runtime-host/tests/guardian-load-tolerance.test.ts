@@ -101,6 +101,7 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       load: () => HostLoad;
       healthy: () => boolean;
       diagnostics?: RuntimeHostDeps["processDiagnostics"];
+      readStall?: RuntimeHostDeps["readStall"];
       processKill?: RuntimeHostDeps["processKill"];
     },
   ) => {
@@ -134,6 +135,7 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
         requestStop: stopVia(opts.processKill),
         hostLoad: opts.load,
         processDiagnostics: opts.diagnostics ?? (async () => ({ fake: true })),
+        readStall: opts.readStall,
       },
     );
     for (const e of ["ready", "restarting", "lost"] as const) guardian.on(e, () => events.push(e));
@@ -162,6 +164,49 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       expect(s.logs.some((l) => l.message === "runtime recovered")).toBe(true);
     } catch (err) {
       dump(label, { events: s.events, spawns: s.spawn.mock.calls.length, logs: s.logs.slice(-30) });
+      throw err;
+    } finally {
+      await drive(s.guardian.stop());
+    }
+  });
+
+  /**
+   * @bugfix @regression-proof BADGER-DESKTOP-38: a failed probe is reported while the runtime is stuck and cannot say
+   * in which work. Once it answers again the guardian reads the runtime's last event-loop stall and logs the work
+   * that was in flight across it, but only for a stall that ended after the streak began (an older one did not make
+   * these probes miss).
+   */
+  it.each([
+    ["a stall that ended during the streak", 0, ["step_commit"]],
+    ["a stall from before the streak", -60_000, []],
+  ])("on recovery logs the runtime's last stall: %s", async (label, stallOffsetMs, expectedCodes) => {
+    let healthy = true;
+    const readStall = vi.fn(async () => ({
+      at: new Date(Date.now() + stallOffsetMs).toISOString(),
+      lagMs: 2_400,
+      inflight: [
+        { label: "step:upload", ageMs: 40_000 },
+        { label: "step:commit", ageMs: 2_300 },
+      ],
+    }));
+    const s = healthScenario(label, { load: () => loadOf(1), healthy: () => healthy, readStall });
+    try {
+      await drive(s.guardian.start(), 0);
+      expect(readStall).not.toHaveBeenCalled();
+      healthy = false;
+      await advance(40);
+      healthy = true;
+      await advance(60);
+      const stallLines = s.logs.filter((l) => l.message === "runtime stall ended");
+      console.info(`[${SUITE}:${label}] readStall calls=${readStall.mock.calls.length} stall lines=${JSON.stringify(stallLines)}`);
+      expect(s.logs.some((l) => l.message === "health check failed")).toBe(true);
+      expect(s.logs.some((l) => l.message === "runtime recovered")).toBe(true);
+      expect(readStall).toHaveBeenCalledTimes(1);
+      expect(stallLines.map((l) => l.meta?.code)).toEqual(expectedCodes);
+      expect(stallLines.every((l) => l.level === "warn")).toBe(true);
+      expect(s.spawn).not.toHaveBeenCalled();
+    } catch (err) {
+      dump(label, { events: s.events, logs: s.logs.slice(-30) });
       throw err;
     } finally {
       await drive(s.guardian.stop());

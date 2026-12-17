@@ -932,7 +932,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.185",
+  version: "0.1.186",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {
@@ -954,6 +954,8 @@ contextBridge.exposeInMainWorld("sf", {
   setPlaybackToken: (token: string | null) => ipcRenderer.invoke("sf-playback-set-token", token),
   setAuthToken: (token: string | null) => ipcRenderer.invoke("sf-auth-set-token", token),
   sendFeedback: (input: { message: string; requestIds?: string[] }) => ipcRenderer.invoke("sf-feedback-send", input),
+  // UX-SUP-08: Settings > Help & feedback "Open log folder" (main's LOG_FOLDER_OPEN_CHANNEL).
+  openLogFolder: () => ipcRenderer.invoke("sf-log-folder-open"),
   setMediaKey: (key: string | null) => ipcRenderer.invoke("sf-media-set-key", key),
   forwardKeyToRuntime: (userId: string, keyBase64: string) =>
     ipcRenderer.invoke("sf-media-forward-key-to-runtime", { userId, keyBase64 }),

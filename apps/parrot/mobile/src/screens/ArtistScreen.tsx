@@ -26,6 +26,7 @@ import { PAGE_BACK_ROW, PageBackButton } from "./pageBack";
 import type { RootStack } from "./routes";
 import { ParrotSky } from "./sky";
 import { ErrorText } from "./ui";
+import { SubjectGoneBack } from "./subjectGone";
 
 /** The page's tabs, in order; the first is open when the page opens. No Overview: it only repeated these two. */
 export const ARTIST_TABS = ["albums", "songs"] as const;
@@ -72,6 +73,7 @@ export const ArtistScreen = ({ route, navigation }: NativeStackScreenProps<RootS
   ];
   return (
     <ParrotSky>
+      <SubjectGoneBack gone={page.gone} kind="artist" textKey="notify.screen.artistGone" />
       <FlatList
         ref={scroll}
         data={tab === "songs" ? songs.list : []}

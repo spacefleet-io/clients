@@ -4,7 +4,7 @@ import { mkdirSync, openSync, closeSync, unlinkSync } from "node:fs";
 import { basename, join as joinPath } from "node:path";
 import { getDesktopPlatform } from "@space/desktop-platform";
 import { rotateLogIfLarge } from "./logRotation.ts";
-import { httpHealthProbe, tcpProbe, tcpRefused, waitForHealth } from "./probe.ts";
+import { httpHealthProbe, httpReadStall, type RuntimeStall, tcpProbe, tcpRefused, waitForHealth } from "./probe.ts";
 import { acquireSpawnLock, forceReleaseSpawnLock, isSpawnLockStale } from "./lock.ts";
 import { getLivePids, readRuntimePid, registerPid, unregisterPid, writeRuntimePid } from "./refs.ts";
 import { createHostLoadSampler, type HostLoad, type HostLoadSampler } from "./load.ts";
@@ -122,6 +122,9 @@ export type RuntimeHostDeps = {
    *  timeout must not count. Defaults to `tcpRefused`, or to the inverse of an
    *  injected `portProbe`. */
   portReleased?: (host: string, port: number, timeoutMs?: number) => Promise<boolean>;
+  /** The runtime's last event-loop stall as `/runtime/health` reports it, read once a failed health streak ends.
+   *  Defaults to `httpReadStall`, or to "none" when `healthProbe` is injected (a test without a real runtime). */
+  readStall?: (baseUrl: string, timeoutMs: number) => Promise<RuntimeStall | null>;
 };
 
 /**
@@ -204,6 +207,32 @@ export const healthFailureCall = (diagnostics: Record<string, unknown> | null): 
   return out;
 };
 
+/** A tracked work label as a report keeps it: lowercase words joined by `_` (`step:commit` → `step_commit`). */
+const reportableWorkLabel = (label: string): string | undefined => {
+  const word = label
+    .replace(/([a-z])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .replace(/\d/g, (d) => `_${DIGIT_WORDS[Number(d)]!}_`)
+    .replace(/[^a-z]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 64)
+    .replace(/_+$/, "");
+  return word || undefined;
+};
+
+/**
+ * The work a runtime event-loop stall most likely sat in, as a report code (REL-LOG-06 keeps only code fields): the
+ * newest piece of tracked work that was already running when the loop stopped (the runtime lists them oldest first
+ * and only those that started before the stall). An older one (a long upload step) was in flight too but was
+ * waiting, not blocking. `no_tracked_work` when the runtime tracked nothing: the blocker is untracked code.
+ * BADGER-DESKTOP-38 (`errorCode=probe_timeout causeName=running code=runtime_running`): the runtime's main thread
+ * ran on the CPU for seconds right as an import finished uploading, and nothing said in which work.
+ */
+export const stallWorkCode = (stall: RuntimeStall): string => {
+  const newest = stall.inflight.at(-1);
+  return (newest && reportableWorkLabel(newest.label)) ?? "no_tracked_work";
+};
+
 export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
   private readonly dataDir: string;
   /** No `runtimeDataDir` option: the dir comes from the platform, which prepares it (owner-only, legacy migration). */
@@ -237,6 +266,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
   private readonly _waitForReady: (baseUrl: string, deadlineMs: number, intervalMs: number) => Promise<boolean>;
   private readonly _portProbe: (host: string, port: number, timeoutMs?: number) => Promise<boolean>;
   private readonly _portReleased: (host: string, port: number, timeoutMs?: number) => Promise<boolean>;
+  private readonly _readStall: (baseUrl: string, timeoutMs: number) => Promise<RuntimeStall | null>;
   private readonly _pid: number;
   private readonly _kill: (pid: number, signal?: string | number) => boolean;
   private readonly _requestStop: (pid: number) => boolean;
@@ -322,6 +352,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     this._portReleased =
       deps?.portReleased ??
       (injectedPortProbe ? async (host, port, timeoutMs) => !(await injectedPortProbe(host, port, timeoutMs)) : tcpRefused);
+    this._readStall = deps?.readStall ?? (deps?.healthProbe ? async () => null : httpReadStall);
     this._pid = deps?.processPid ?? process.pid;
     this._kill = deps?.processKill ?? ((pid, sig) => process.kill(pid, sig));
     this._requestStop = deps?.requestStop ?? ((pid) => getDesktopPlatform().processes.gracefulStop.request(pid));
@@ -978,6 +1009,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     const probeMs = Date.now() - probeStartedAt;
     if (this.stopped || this.restartInFlight) return;
     if (ok) {
+      const streakStartedAt = this.consecutiveFailures > 0 ? this.failureStreakStartedAt : null;
       if (!this.healthy || this.consecutiveFailures > 0) {
         this._log("info", "runtime recovered", {
           consecutiveFailures: this.consecutiveFailures,
@@ -1000,6 +1032,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
         });
         this.healthKillStreak = 0;
       }
+      if (streakStartedAt !== null) await this.logStallBehindStreak(streakStartedAt, budget.probeTimeoutMs);
       return;
     }
     const now = Date.now();
@@ -1079,6 +1112,24 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     this.healthy = false;
     this.emit("restarting");
     await this.attemptRestart();
+  }
+
+  /**
+   * A failed probe is reported while the runtime is still stuck, so it cannot say which work blocked it; the
+   * runtime's own event-loop monitor can, once the loop turns again. Read its last stall and, when that stall ended
+   * after the failed streak began (it is the one that made the probes miss), log what was in flight, the newest
+   * piece as `code` (`stallWorkCode`).
+   */
+  private async logStallBehindStreak(streakStartedAt: number, timeoutMs: number) {
+    const stall = await this._readStall(this.baseUrl, timeoutMs).catch(() => null);
+    if (!stall || this.stopped || this.restartInFlight) return;
+    const endedAt = Date.parse(stall.at);
+    if (!Number.isFinite(endedAt) || endedAt < streakStartedAt) return;
+    this._log("warn", "runtime stall ended", {
+      code: stallWorkCode(stall),
+      lagMs: stall.lagMs,
+      inflight: stall.inflight,
+    });
   }
 
   private async attemptRestart() {

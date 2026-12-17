@@ -9,6 +9,12 @@ export type CreateLoggerOptions = {
   base?: Record<string, unknown>;
   destination?: DestinationStream;
   redactPaths?: string[];
+  /**
+   * A second stream that also gets every line at `level` (default info) or above, as the same redacted JSON line, next
+   * to the usual output (stdout, pretty or not, or `destination`), which stays as it is. UX-SUP-08: the desktop apps'
+   * local log file.
+   */
+  tee?: { stream: DestinationStream; level?: string };
 };
 
 const DEFAULT_REDACT_PATHS = [
@@ -223,19 +229,30 @@ export const createLogger = (options: CreateLoggerOptions): Logger => {
     },
   };
 
-  if (options.destination) {
-    return pino(loggerOptions, options.destination);
+  const output = outputStream(options.destination, pretty);
+  if (options.tee) {
+    // Multistream writes a line only to the streams whose level it reaches, so the logger itself must let through the
+    // lower of the two levels; stdout keeps the logger's level as before.
+    const teeLevel = options.tee.level ?? "info";
+    const lowest = pino.levels.values[teeLevel]! < (pino.levels.values[level] ?? Infinity) ? teeLevel : level;
+    return pino(
+      { ...loggerOptions, level: lowest },
+      pino.multistream([
+        { level, stream: output ?? pino.destination({ dest: process.stdout.fd || 1, sync: true }) },
+        { level: teeLevel, stream: options.tee.stream },
+      ]),
+    );
   }
+  return output ? pino(loggerOptions, output) : pino(loggerOptions);
+};
 
-  if (!pretty) {
-    return pino(loggerOptions);
-  }
-
+/** The usual output: `destination`, or pino-pretty when pretty printing (null: pino's own stdout). */
+const outputStream = (destination: DestinationStream | undefined, pretty: boolean): DestinationStream | null => {
+  if (destination) return destination;
+  if (!pretty) return null;
   const prettyFactory = resolvePrettyFactory();
-  if (!prettyFactory) {
-    return pino(loggerOptions);
-  }
-  const stream = prettyFactory({
+  if (!prettyFactory) return null;
+  return prettyFactory({
     colorize: true,
     translateTime: "SYS:standard",
     ignore: "pid,hostname",
@@ -244,7 +261,6 @@ export const createLogger = (options: CreateLoggerOptions): Logger => {
     // line of a process that exits right after it (`shutdown_forced` before process.exit(1), REL-CD-06).
     sync: true,
   });
-  return pino(loggerOptions, stream);
 };
 
 export const childLogger = (logger: Logger, bindings: Record<string, unknown>) => logger.child(bindings);

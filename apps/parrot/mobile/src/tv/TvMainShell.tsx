@@ -3,12 +3,15 @@
 // over it (`tvPages`): the album, playlist and artist pages keep the bar, Now playing, the lyrics, Up next and the
 // profiles fill the screen. Back closes the topmost page, then returns a section other than Home to Home; on Home it
 // leaves the app as usual. The remote's play and pause, next and previous keys work from every screen. The TV stays
-// awake only while Now playing or the lyrics are on top.
+// awake only while Now playing or the lyrics are on top. Every section and page draws into a screen root the shared
+// watchdog checks once it settles (UX-CRASH-03): a blank one is reported by its shape and left for the screen before it.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
 import { ListMusic } from "lucide-react-native";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
+import { leaveBlankScreen, reportBlankScreen, ScreenContentRoot, useMobileScreenWatchdog } from "@space/mobile-shell/screen-watchdog";
+import type { ScreenFallback } from "@space/shared/screenFallback";
 import { TvProfilesView } from "@space/mobile-shell/tv/TvProfiles";
 import { TvTopBar } from "@space/mobile-shell/tv/TvTopBar";
 import { setCurrentTvSection, subscribeTvSectionRequest, type TvSectionId } from "@space/mobile-shell/tv/tvSection";
@@ -35,7 +38,17 @@ import { TvPlayerSky } from "./TvPlayerSky";
 import { TvQueuePage } from "./TvQueuePage";
 import { TvSearchSection } from "./TvSearchSection";
 import { TvSettingsSection } from "./TvSettingsSection";
-import { pushTvPage, tvPageHasTopBar, tvPageKeepsAwake, tvPageKey, type TvPage } from "./tvModel";
+import {
+  pushTvPage,
+  TV_HOME_PATH,
+  tvPageHasTopBar,
+  tvPageKeepsAwake,
+  tvPageKey,
+  tvScreenParent,
+  tvScreenPath,
+  tvScreenShape,
+  type TvPage,
+} from "./tvModel";
 import { TvPagesContext, type TvPages } from "./tvPages";
 import { useTvKeepAwake } from "./useTvKeepAwake";
 import { useTvRemoteKeys } from "./useTvRemoteKeys";
@@ -68,14 +81,16 @@ const Section = ({ id, onSeeAll, librarySort, history }: SectionProps) => {
   }
 };
 
+const TV_SECTIONS: readonly TvSectionId[] = ["home", "library", "playlists", "search", "settings"];
+
 const Page = ({ page, pop, shown }: { page: TvPage; pop: () => void; shown: boolean }) => {
   switch (page.kind) {
     case "album":
-      return <TvAlbumPage source={{ kind: "album", albumId: page.albumId }} />;
+      return <TvAlbumPage source={{ kind: "album", albumId: page.albumId }} shown={shown} />;
     case "playlist":
-      return <TvAlbumPage source={{ kind: "playlist", playlistId: page.playlistId, name: page.name }} />;
+      return <TvAlbumPage source={{ kind: "playlist", playlistId: page.playlistId, name: page.name }} shown={shown} />;
     case "artist":
-      return <TvArtistPage artistId={page.artistId} name={page.name} />;
+      return <TvArtistPage artistId={page.artistId} name={page.name} shown={shown} />;
     case "nowPlaying":
       return <TvNowPlayingPage shown={shown} />;
     case "lyrics":
@@ -171,6 +186,37 @@ export const TvMainShell = () => {
 
   const top = stack.length > 0 ? stack[stack.length - 1]! : null;
   const fullScreen = top !== null && !tvPageHasTopBar(top);
+
+  // UX-CRASH-03: the screen on top (a page, else the section) is checked once it settles. Its fallback is a page still
+  // in the stack (closed back to, as Back does) or a section (opened, closing every page).
+  const current = useRef({ active, stack });
+  current.current = { active, stack };
+  const goToFallback = useCallback(
+    (to: ScreenFallback) => {
+      const { active: section, stack: open } = current.current;
+      const at = open.findIndex((page) => tvScreenPath(section, page) === to.path);
+      if (at >= 0) {
+        log.info("screen_fallback_pop", { kind: to.kind, closed: open.length - 1 - at });
+        refocus.current = "pop";
+        setStack(open.slice(0, at + 1));
+        return;
+      }
+      const wanted = to.path.slice(1).split("/")[0] as TvSectionId;
+      const next = TV_SECTIONS.includes(wanted) ? wanted : "home";
+      log.info("screen_fallback_section", { kind: to.kind, section: next, closed: open.length });
+      select(next);
+    },
+    [select],
+  );
+  useMobileScreenWatchdog({
+    path: tvScreenPath(active, top),
+    rootKey: top ? `page:${tvPageKey(top)}` : `section:${active}`,
+    shapeOf: tvScreenShape,
+    parentOf: tvScreenParent,
+    home: TV_HOME_PATH,
+    onBlank: reportBlankScreen,
+    onLeave: (fallback, blank) => leaveBlankScreen(fallback, blank, goToFallback),
+  });
   useTvKeepAwake(tvPageKeepsAwake(top));
   // Under the bar: the section, then every page in the stack that keeps the bar; the topmost of them shows.
   const layers: Array<{ key: string; page: TvPage | null }> = [
@@ -219,11 +265,13 @@ export const TvMainShell = () => {
                 testID={layer.page ? `parrot-tv-page-${layer.page.kind}` : `parrot-tv-section-${active}`}
               >
                 <MobileRenderBoundary name={layer.page ? `tv-page:${tvPageKey(layer.page)}` : `tv-section:${active}`} resetKey={layer.key}>
-                  {layer.page ? (
-                    <Page page={layer.page} pop={pages.pop} shown={layer === shown} />
-                  ) : (
-                    <Section id={active} onSeeAll={seeAll} librarySort={librarySort} history={history} />
-                  )}
+                  <ScreenContentRoot screenKey={layer.key}>
+                    {layer.page ? (
+                      <Page page={layer.page} pop={pages.pop} shown={layer === shown && !fullScreen} />
+                    ) : (
+                      <Section id={active} onSeeAll={seeAll} librarySort={librarySort} history={history} />
+                    )}
+                  </ScreenContentRoot>
                 </MobileRenderBoundary>
               </TvFocusGuide>
             ))}
@@ -237,7 +285,9 @@ export const TvMainShell = () => {
           <View key={tvPageKey(page)} style={[StyleSheet.absoluteFill, page !== top && styles.hidden]} testID={`parrot-tv-page-${page.kind}`}>
             <View style={styles.content}>
               <MobileRenderBoundary name={`tv-page:${tvPageKey(page)}`} resetKey={tvPageKey(page)}>
-                <Page page={page} pop={pages.pop} shown={page === top} />
+                <ScreenContentRoot screenKey={`page:${tvPageKey(page)}`}>
+                  <Page page={page} pop={pages.pop} shown={page === top} />
+                </ScreenContentRoot>
               </MobileRenderBoundary>
             </View>
             {/* ACCT-UNPAID-05: Who's listening? fills the screen, so it carries the sign itself; Now playing, its

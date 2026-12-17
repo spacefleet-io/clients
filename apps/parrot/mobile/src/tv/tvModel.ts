@@ -42,6 +42,27 @@ export const tvPageKey = (page: TvPage): string => {
 };
 
 /**
+ * UX-CRASH-03: the TV's screens as paths for the shared watchdog (`@space/shared/screenFallback`), Parrot TV having no
+ * navigator: a section is `/<section>`, a page `/<section>/<page key>` (`/home/album:<id>`). Ids stay in the path; the
+ * reports name the shape only (`page/album`, `section/library`).
+ */
+export const TV_HOME_PATH = "/home";
+
+export const tvScreenPath = (section: string, top: TvPage | null): string => (top ? `/${section}/${tvPageKey(top)}` : `/${section}`);
+
+export const tvScreenShape = (path: string): string => {
+  const [section = "", page] = path.slice(1).split("/");
+  return page === undefined ? `section/${section}` : `page/${page.split(":")[0]}`;
+};
+
+/** A page's way up is its section; a section other than Home goes up to Home; Home is the top. */
+export const tvScreenParent = (path: string): string | null => {
+  const [section = "", page] = path.slice(1).split("/");
+  if (page !== undefined) return `/${section}`;
+  return path === TV_HOME_PATH ? null : TV_HOME_PATH;
+};
+
+/**
  * The stack after opening `page`: a page already open is gone back to rather than stacked again (a song played from Up
  * next returns to Now playing under it, so Back from there still lands where the user was).
  */

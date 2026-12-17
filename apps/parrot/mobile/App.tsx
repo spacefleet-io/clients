@@ -13,6 +13,9 @@ import { keyValueHelloStore, noteHelloScreen, startDailyHello } from "@space/sha
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { createNavigationContainerRef, DarkTheme, NavigationContainer } from "@react-navigation/native";
 import { followReportScreen } from "@space/mobile-shell/report-screen";
+import { useNavigatorScreenWatchdog, type ScreenNavigator } from "@space/mobile-shell/navigator-screen-watchdog";
+import { MobileScreenNoticeHost } from "@space/mobile-shell/screen-notice";
+import { PARROT_SCREEN_SUBJECTS } from "./src/navigation/screenSubjects";
 import { createNativeStackNavigator, type NativeStackScreenProps } from "@react-navigation/native-stack";
 import { MobileProfilesScreen } from "@space/mobile-shell/profiles-screen";
 import type { ApiProfile } from "@space/shared/profiles";
@@ -94,6 +97,9 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
   // ACCT-PAIR-06: a pairing link held before this navigator existed, or one arriving now, opens the approve screen.
   const [navReady, setNavReady] = useState(false);
   useHeldPairLink(pairLinks, navReady, (code) => navigationRef.navigate("PairDevice", { code }));
+  // UX-CRASH-03: every page of the stack is checked once it settles; a blank or stuck one is reported by its route
+  // shape, says so and goes back to the page below (or Home). Each page's view is ScreenLayout's ScreenContentRoot.
+  const syncScreenWatchdog = useNavigatorScreenWatchdog(navigationRef as ScreenNavigator, PARROT_SCREEN_SUBJECTS);
   return (
     <HistoryProvider owner={owner}>
     <ManageProvider>
@@ -103,8 +109,12 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
       <NavigationContainer
         ref={navigationRef}
         theme={theme}
-        onReady={() => setNavReady(true)}
+        onReady={() => {
+          setNavReady(true);
+          syncScreenWatchdog();
+        }}
         onStateChange={() => {
+          syncScreenWatchdog();
           setRoute((navigationRef.getCurrentRoute()?.name as keyof RootStack) ?? "Main");
           // OPS-BIZ-20: each screen the navigator opens adds one to the daily hello's screen tally.
           noteHelloScreen();
@@ -313,6 +323,8 @@ const App = () => (
           <SelfUpdateDialog />
           {/* ACCT-STREAM-02: at the stream limit, which device to stop; drawn like the desktop update modal. */}
           <MobileStreamSlotPrompt gate={streamSlots} />
+          {/* UX-CRASH-02/03, phone and TV: "no longer in your library", "this page couldn't be shown". */}
+          <MobileScreenNoticeHost />
         </MobileSkyLayer>
       </SafeAreaView>
     </SafeAreaProvider>

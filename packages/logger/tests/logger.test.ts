@@ -128,3 +128,21 @@ describe("createLogger", () => {
     expect(line).not.toContain("pilot@spacefleet.io");
   });
 });
+
+describe("createLogger tee (UX-SUP-08: the desktop apps' local log file)", () => {
+  // @req UX-SUP-08
+  it("@req UX-SUP-08 copies each line at the tee's level to the tee, redacted, and leaves the usual output as it was", () => {
+    const output = new CaptureStream();
+    const tee = new CaptureStream();
+    const logger = createLogger({ service: "tee-test", pretty: false, level: "warn", destination: output, tee: { stream: tee } });
+    logger.debug("too quiet for both");
+    logger.info({ token: "secret-token", scope: "s" }, "info line");
+    logger.warn("warn line");
+    console.info(`[logger:tee] output=${JSON.stringify(output.lines())} tee=${JSON.stringify(tee.lines())}`);
+    expect(output.lines().map((line) => JSON.parse(line).msg)).toEqual(["warn line"]);
+    const teeLines = tee.lines().map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(teeLines.map((line) => line.msg)).toEqual(["info line", "warn line"]);
+    expect(teeLines[0]).toMatchObject({ service: "tee-test", scope: "s", level: 30 });
+    expect(teeLines[0]).not.toHaveProperty("token");
+  });
+});

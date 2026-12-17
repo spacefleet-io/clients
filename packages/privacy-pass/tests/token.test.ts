@@ -10,9 +10,11 @@ import {
   keyIdOfModulus,
   keyIdOfSpki,
   parsePrivateTokenAuthorization,
+  parsePrivateTokenChallenges,
   parseToken,
   privateTokenAuthorization,
   rsaPssSpki,
+  tokenMatchesChallenge,
 } from "../src/token";
 
 describe("token codec", () => {
@@ -76,5 +78,36 @@ describe("token codec", () => {
     expect(spki.length).toBe(342);
     expect(bytesToHex(keyIdOfSpki(spki))).toBe(bytesToHex(keyIdOfModulus(new Uint8Array(256).fill(0xab))));
     expect(keyIdOfSpki(spki).length).toBe(32);
+  });
+
+  /** @req META-ANON-17 */
+  it("reads the WWW-Authenticate challenges and matches a token only to its own key and challenge", () => {
+    console.log("[token] phase: challenges");
+    const spkiA = rsaPssSpki(new Uint8Array(256).fill(0xab));
+    const spkiB = rsaPssSpki(new Uint8Array(256).fill(0xcd));
+    const entry = (spki: Uint8Array, challenge = TOKEN_CHALLENGE) =>
+      `PrivateToken challenge="${bytesToBase64Url(challenge)}", token-key="${bytesToBase64Url(spki)}"`;
+    // The metadata service's format: one entry per key, joined by ", ".
+    const header = `${entry(spkiB)}, ${entry(spkiA)}`;
+    const parsed = parsePrivateTokenChallenges(header);
+    console.log("[token] challenges", parsed.length);
+    expect(parsed).toEqual([
+      { challenge: TOKEN_CHALLENGE, tokenKey: spkiB },
+      { challenge: TOKEN_CHALLENGE, tokenKey: spkiA },
+    ]);
+    // Parameter order, padding and scheme case do not matter; an entry missing a parameter is left out.
+    const reordered = `privatetoken token-key="${bytesToBase64Url(spkiA)}=", challenge="${bytesToBase64Url(TOKEN_CHALLENGE)}", max-age="10", PrivateToken challenge="abc"`;
+    expect(parsePrivateTokenChallenges(reordered)).toEqual([{ challenge: TOKEN_CHALLENGE, tokenKey: spkiA }]);
+    expect(parsePrivateTokenChallenges(null)).toEqual([]);
+    expect(parsePrivateTokenChallenges('Bearer realm="x"')).toEqual([]);
+
+    const tokenA = buildToken(new Uint8Array(32).fill(1), keyIdOfSpki(spkiA), new Uint8Array(256).fill(2));
+    expect(tokenMatchesChallenge(header, tokenA)).toBe(true);
+    expect(tokenMatchesChallenge(header, bytesToBase64Url(tokenA))).toBe(true);
+    expect(tokenMatchesChallenge(entry(spkiB), tokenA)).toBe(false);
+    expect(tokenMatchesChallenge(entry(spkiA, new Uint8Array([0, 2, 0, 1, 0x78, 0, 0, 0])), tokenA)).toBe(false);
+    expect(tokenMatchesChallenge(undefined, tokenA)).toBe(false);
+    expect(tokenMatchesChallenge(header, tokenA.subarray(1))).toBe(false);
+    expect(tokenMatchesChallenge(header, "not base64url!")).toBe(false);
   });
 });

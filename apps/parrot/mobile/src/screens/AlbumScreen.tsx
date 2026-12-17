@@ -59,6 +59,7 @@ import type { RootStack } from "./routes";
 import { ParrotSky } from "./sky";
 import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
 import { LONG_LIST_WINDOW } from "./listLayout";
+import { SubjectGoneBack } from "./subjectGone";
 
 const COVER = 220;
 
@@ -87,6 +88,10 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
   const title = header.data?.title ?? route.params.title;
   const artistName = header.data?.artistName ?? route.params.artistName;
   const cover = header.data ?? route.params.cover ?? null;
+  // UX-CRASH-02: the library answered "no such album" and has none of its songs (deleted here or on another device).
+  // A failed read is not "gone": it keeps its error and Retry; nor is a library still opening or syncing.
+  const gone =
+    library.status === "ready" && header.answered && !header.error && header.data === null && tracks.answered && !tracks.error && (tracks.data ?? []).length === 0;
   const manage = useManage();
   const { play, queue, starting, error } = usePlay();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
@@ -151,6 +156,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
 
   return (
     <ParrotSky>
+    <SubjectGoneBack gone={gone} kind="album" textKey="notify.screen.albumGone" />
     <FlatList
       contentContainerStyle={{ padding: spacing.lg, paddingTop: top, gap: spacing.xs }}
       data={rows}

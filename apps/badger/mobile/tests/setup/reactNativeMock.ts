@@ -31,6 +31,10 @@ class AnimatedValue {
   setValue(value: number) {
     this.value = value;
   }
+  /** A tween's first output: what the frame shows at rest (the mascot loader's poses). */
+  interpolate(config: { outputRange: Array<number | string> }) {
+    return config.outputRange[0];
+  }
 }
 /** An animation that lands on its end value at once when started. */
 const animation = (target: AnimatedValue, toValue: number) => ({
@@ -91,10 +95,13 @@ export function reactNativeBase(): Record<string, unknown> {
     Animated: {
       Value: AnimatedValue,
       timing: (target: AnimatedValue, config: { toValue: number }) => animation(target, config.toValue),
+      /** A loop never ends: started, it stays where it is. */
+      loop: () => ({ start: () => undefined, stop: () => undefined }),
       View: host("Animated.View"),
       Image: host("Animated.Image"),
       Text: host("Animated.Text"),
     },
+    Easing: { linear: (t: number) => t },
     AccessibilityInfo: {
       isScreenReaderEnabled: async () => false,
       isReduceMotionEnabled: async () => false,

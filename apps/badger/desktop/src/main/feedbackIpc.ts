@@ -1,11 +1,14 @@
 import type { IpcMain } from "electron";
 import { createDesktopFeedbackSender, type DesktopFeedbackBody } from "@space/error-report/desktop-feedback";
 import type { ErrorLog } from "@space/error-report/error-log";
+import type { LogFile } from "@space/error-report/log-file";
 import type { ReportTrail } from "@space/error-report/report-details";
 import { RECENT_FAILED_REQUEST_IDS_MAX, recentFailedRequestIds } from "@space/shared/apiFailure";
 import { sendFeedback } from "./api";
 
 export const FEEDBACK_SEND_CHANNEL = "sf-feedback-send";
+/** UX-SUP-08: Settings > Help & feedback "Open log folder"; main answers `registerLogFolderIpc`'s result. */
+export const LOG_FOLDER_OPEN_CHANNEL = "sf-log-folder-open";
 
 /**
  * What Settings > Help & feedback asks main to send: the form's message, plus the request ids of the
@@ -27,13 +30,20 @@ export const mergeRequestIds = (windowIds: readonly string[], mainIds: readonly 
 /**
  * A line the window printed. Info, warning and error lines go into the log a feedback message carries (UX-SUP-05) and
  * into main's report trail (REL-LOG-06), which an opted-in error report carries. Both scrub the line as they record
- * it. Debug lines are not kept.
+ * it. They also go to the local log file as `window` lines, scrubbed the same way (UX-SUP-08). Debug lines are not kept.
  */
-export const recordRendererConsole = (errorLog: ErrorLog, trail: ReportTrail, level: string, message: string): void => {
+export const recordRendererConsole = (
+  errorLog: ErrorLog,
+  trail: ReportTrail,
+  level: string,
+  message: string,
+  logFile?: Pick<LogFile, "write">,
+): void => {
   const kept = level === "error" ? "error" : level === "warning" ? "warn" : level === "info" ? "info" : null;
   if (!kept) return;
   trail.record(kept, "renderer", message);
   errorLog.record(kept, "renderer", message);
+  logFile?.write("window", kept, message);
 };
 
 /**

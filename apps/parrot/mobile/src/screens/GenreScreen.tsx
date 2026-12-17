@@ -2,7 +2,7 @@
 // breadcrumb rooted at "Genres" (each step but the last opens its page), the collage, the GENRE kicker, the name and
 // its counts, Play and Shuffle, its direct subgenres the library holds as chips (A–Z), then its albums in a row and
 // its songs. The page holds everything under it: a genre with several parents sits under each. Names stay in English.
-import React, { useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { ChevronRight, Play, Shuffle } from "lucide-react-native";
@@ -28,6 +28,7 @@ import { PageBackButton, usePageTop } from "./pageBack";
 import { fixedRowHeight, useFixedRowLayout } from "./listLayout";
 import { ParrotSky } from "./sky";
 import type { RootStack } from "./routes";
+import { SubjectGoneBack } from "./subjectGone";
 
 const COLLAGE_SIZE = 168;
 const ALBUM_SIZE = 140;
@@ -45,13 +46,10 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
     () => (albums.data && songs.data ? buildParrotGenreLibrary(albums.data, songs.data, index).page(path) : null),
     [albums.data, songs.data, index, path]
   );
+  // UX-CRASH-02: a path that no longer leads anywhere (its music deleted, its tags edited) says so and goes back to
+  // where it was opened from. Only once the library is read: not while it loads, nor after a failed read.
   const read = albums.answered && songs.answered;
-  // A path that no longer leads anywhere (its music deleted, its tags edited): back to where it was opened from.
-  useEffect(() => {
-    if (!read || page) return;
-    console.log(`[parrot-genres] page ${path.join(" › ")} gone, going back`);
-    navigation.goBack();
-  }, [read, page, path, navigation]);
+  const gone = !!albums.data && !!songs.data && !page;
   const songById = useMemo(() => new Map((songs.data ?? []).map((song) => [song.id, song])), [songs.data]);
   const albumById = useMemo(() => new Map((albums.data ?? []).map((album) => [album.id, album])), [albums.data]);
   const covers = useMemo(() => genreCoverKeys(albums.data ?? []), [albums.data]);
@@ -76,6 +74,7 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
   const shuffle = () => list.length > 0 && void play(list, Math.floor(Math.random() * list.length), undefined, { shuffle: true });
   return (
     <ParrotSky>
+      <SubjectGoneBack gone={gone} kind="genre" textKey="notify.screen.genreGone" />
       <FlatList
         testID="genre-page"
         contentContainerStyle={[styles.list, { paddingTop: top }]}

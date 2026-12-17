@@ -133,6 +133,56 @@ export function privateTokenAuthorization(token: Uint8Array | string): string {
   return `${AUTHORIZATION_SCHEME} token="${encoded}"`;
 }
 
+export interface PrivateTokenChallenge {
+  /** The TokenChallenge bytes the server asks a token for. */
+  challenge: Uint8Array;
+  /** DER SubjectPublicKeyInfo of a key the server accepts; `keyIdOfSpki` gives its token_key_id. */
+  tokenKey: Uint8Array;
+}
+
+const CHALLENGE_PARAM_RE = /(?:^|[\s,])challenge="([A-Za-z0-9_-]+)={0,2}"/iu;
+const TOKEN_KEY_PARAM_RE = /(?:^|[\s,])token-key="([A-Za-z0-9_-]+)={0,2}"/iu;
+
+/**
+ * Reads every `PrivateToken challenge="...", token-key="..."` of a `WWW-Authenticate` value (RFC 9577 section 2.1),
+ * one per key the server accepts, in any parameter order. Entries missing either parameter or not base64url are left out.
+ */
+export function parsePrivateTokenChallenges(header: string | null | undefined): PrivateTokenChallenge[] {
+  if (!header) return [];
+  const challenges: PrivateTokenChallenge[] = [];
+  for (const entry of header.split(/(?:^|,)\s*PrivateToken\s+/iu).slice(1)) {
+    const challenge = CHALLENGE_PARAM_RE.exec(entry)?.[1];
+    const tokenKey = TOKEN_KEY_PARAM_RE.exec(entry)?.[1];
+    if (!challenge || !tokenKey) continue;
+    try {
+      challenges.push({ challenge: base64UrlToBytes(challenge), tokenKey: base64UrlToBytes(tokenKey) });
+    } catch {
+      // Not base64url: not a challenge this client can answer.
+    }
+  }
+  return challenges;
+}
+
+/**
+ * True when the 401 that carried `header` asked for exactly this token: one challenge whose SHA-256 is the token's
+ * challenge digest, for the key the token was signed with. Such a refusal can only mean the token itself is no good
+ * (already spent, or a bad signature): the next token of the same reserve is worth trying. False for a server that
+ * wants another key or another challenge (another environment, a rotated key), where every token would be refused.
+ */
+export function tokenMatchesChallenge(header: string | null | undefined, token: Uint8Array | string): boolean {
+  let bytes: Uint8Array;
+  try {
+    bytes = typeof token === "string" ? base64UrlToBytes(token) : token;
+  } catch {
+    return false;
+  }
+  const parsed = parseToken(bytes);
+  if (!parsed) return false;
+  return parsePrivateTokenChallenges(header).some(
+    (entry) => bytesEqual(sha256(entry.challenge), parsed.challengeDigest) && bytesEqual(keyIdOfSpki(entry.tokenKey), parsed.keyId),
+  );
+}
+
 const AUTHORIZATION_RE = /^PrivateToken\s+token="([A-Za-z0-9_-]+)={0,2}"\s*$/iu;
 
 /** Reads the token bytes out of an Authorization header value; null when it is not a well formed PrivateToken. */

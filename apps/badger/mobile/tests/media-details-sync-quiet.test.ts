@@ -77,7 +77,7 @@ const libraryValue = (poster: string, metadata = true): FakeLibrary => ({
   awaitDatasetReady: async () => undefined,
 });
 
-const navigation = { addListener: () => () => undefined };
+const navigation = { addListener: () => () => undefined, canGoBack: () => true, goBack: () => undefined, reset: () => undefined };
 
 describe("useMediaDetailsState during a background sync", () => {
   let renderer: ReactTestRenderer | null = null;

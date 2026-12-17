@@ -1,9 +1,16 @@
 import { useState } from "react";
-import { CreditCard, HardDrive, Info, LifeBuoy, LogOut, MessageSquare, RefreshCw, SlidersHorizontal, Smartphone, User } from "lucide-react";
+import { CreditCard, FolderOpen, HardDrive, Info, LifeBuoy, LogOut, MessageSquare, RefreshCw, SlidersHorizontal, Smartphone, User } from "lucide-react";
 import { Button, LanguageSelect, Switch } from "@space/ui";
 import { CLIENT_UI_LANGUAGES } from "@space/shared/i18n";
 import { useErrorReportsSetting } from "@space/error-report/react";
-import { CreditsPanel, DesktopSettingsShell, ErrorReportsLink, OpenSourceNotice, type DesktopSettingsGroup } from "@space/desktop-shell/components";
+import {
+  CreditsPanel,
+  DesktopSettingsShell,
+  ErrorReportsLink,
+  OpenSourceNotice,
+  desktopFeedbackStrings,
+  type DesktopSettingsGroup,
+} from "@space/desktop-shell/components";
 import { ParrotSettingsRow as Row } from "@space/ui/parrot/screens";
 import { PARROT_EVEN_VOLUME_LEVELS, type ParrotEvenVolumeLevel } from "@space/parrot-core";
 import type { ProfileStore } from "@space/shared/profileStore";
@@ -68,7 +75,7 @@ type SettingsPageProps = {
  * (ACCT-PROF-01, ACCT-PROF-02; there is no separate
  * account button or page any more); General holds the language (UX-I18N-01), Even out volume (PAR-PLAY-03), Refresh and
  * Send error reports (REL-LOG-06); Manage offline content lists what is kept on this computer, with sizes and remove
- * (OFFL-MANAGE-01); Help & feedback holds Send feedback (PAR-SUP-01); About & updates holds the version,
+ * (OFFL-MANAGE-01); Help & feedback holds Send feedback (PAR-SUP-01) and Open log folder (UX-SUP-08); About & updates holds the version,
  * the updater's state and button and the automatic-updates switch (REL-UPD-05, REL-UPD-01; the section Badger shows
  * too), then "Show the tour again", the open-source line and the credits. Sign out sits under the rail, as in Badger.
  */
@@ -289,12 +296,31 @@ export function SettingsPage({
           ) : section === "offline" ? (
             <OfflineContent t={t} language={language} describe={describeKept} />
           ) : section === "support" ? (
-            <Row title={t("library.feedback")} body={t("settings.feedbackBody")}>
-              <Button variant="outline" onClick={onFeedback} data-testid="library-feedback">
-                <MessageSquare className="mr-2 size-4" aria-hidden />
-                {t("library.feedback")}
-              </Button>
-            </Row>
+            <>
+              <Row title={t("library.feedback")} body={t("settings.feedbackBody")}>
+                <Button variant="outline" onClick={onFeedback} data-testid="library-feedback">
+                  <MessageSquare className="mr-2 size-4" aria-hidden />
+                  {t("library.feedback")}
+                </Button>
+              </Row>
+              <Row title={desktopFeedbackStrings[language].logFolder} body={desktopFeedbackStrings[language].logFolderBody}>
+                <Button
+                  variant="outline"
+                  disabled={!window.parrot?.openLogFolder}
+                  onClick={() => {
+                    const open = window.parrot?.openLogFolder;
+                    if (!open) return;
+                    void open().then((result) => {
+                      if (!result.ok) console.warn(`[settings] could not open the log folder ${result.path}: ${result.error ?? ""}`);
+                    });
+                  }}
+                  data-testid="settings-open-log-folder"
+                >
+                  <FolderOpen className="mr-2 size-4" aria-hidden />
+                  {desktopFeedbackStrings[language].logFolder}
+                </Button>
+              </Row>
+            </>
           ) : (
             <>
               <ParrotUpdateSection language={language} />

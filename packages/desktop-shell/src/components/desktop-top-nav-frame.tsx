@@ -104,7 +104,8 @@ export const DesktopTopNavFrame = ({
   const slot = (classes: string) => (menu ? "hidden" : classes);
   return (
     <DesktopTopNavFitContext.Provider value={fit}>
-      <header className="fixed inset-x-0 top-0 z-40 w-full border-b border-[#30363d] bg-[#0d1117]/85" data-top-nav-fit={fit}>
+      {/* data-screen-chrome: the top bar every page draws is not the page's content (UX-CRASH-03, a blank screen). */}
+      <header className="fixed inset-x-0 top-0 z-40 w-full border-b border-[#30363d] bg-[#0d1117]/85" data-top-nav-fit={fit} data-screen-chrome>
         <div
           ref={rowRef}
           className={

@@ -14,6 +14,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { shouldPreloadPrimaryRoutes } from "@/lib/routePreload";
 import { IngestionProvider, useIngestion } from "@/lib/ingestionContext";
 import {
+  clearLastAuthenticatedRoute,
   isInitialRestorePending,
   persistLastAuthenticatedRoute,
   readLastAuthenticatedRoute,
@@ -25,6 +26,8 @@ import { useWindowFileDrop, WindowDropOverlay } from "@space/desktop-shell/windo
 import { isImportableMediaFile } from "../../shared/importableMedia";
 import AppBackdrop from "@space/ui/app-backdrop";
 import { RenderBoundary } from "@space/ui/render-boundary";
+import { useScreenWatchdog } from "@space/ui/screen-watchdog";
+import { screenOf } from "@/lib/reportScreen";
 import { useAuth } from "./auth";
 import { isLibraryKeyAcknowledged } from "@/lib/onboarding";
 import { rendererLogger } from "@/logger";
@@ -32,6 +35,15 @@ import { useProfileSession } from "@/lib/useProfileSession";
 import { RequireLibraryMedia } from "@/components/RequireLibraryMedia";
 
 const authenticatedAppLog = rendererLogger.child({ scope: "authenticated-app" });
+const screenLog = rendererLogger.child({ scope: "screen" });
+
+/** UX-CRASH-03: the screen above each one on the way Home: a title's is the Library, every other screen's Home. */
+const parentScreenOf = (path: string): string | null => {
+  if (path === "/home") return null;
+  if (path.startsWith("/media/") || path === "/media-library/add") return "/media-library";
+  return "/home";
+};
+const shapeOfScreen = (path: string) => screenOf({ protocol: window.location.protocol, pathname: path });
 
 const DebugSidebar = import.meta.env.DEV ? lazy(() => import("./components/DebugSidebar")) : null;
 // Sonner is ~122 KiB and only needed visually after the first toast — lazy-load
@@ -213,6 +225,9 @@ function AuthenticatedRoutes() {
   const hasHandledInitialRouteRef = useRef(false);
   const initialRestoreFromRef = useRef<string | null>(null);
   const initialRestoreToRef = useRef<string | null>(null);
+  // UX-CRASH-03: the path the app reopened at launch, so a blank-screen report says whether it was a restored one.
+  const restoredPathRef = useRef<string | null>(null);
+  const screenRootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!shouldPreloadPrimaryRoutes(Boolean(user))) return;
@@ -317,6 +332,37 @@ function AuthenticatedRoutes() {
     restorePending: initialRestorePending,
   });
 
+  // UX-CRASH-03: no screen is left blank. Once a screen settled, an empty content area under the top bar, or a spinner
+  // alone on it for 60 s, is reported (ERROR, route shape only: an error report when the user opted in) and left for
+  // the previous screen, its parent or Home. A screen whose content is gone handles itself first (UX-CRASH-02); this is
+  // the net under every other case.
+  // The render that lands on the reopened screen still has the restore target in hand; later renders have the ref.
+  const restoredScreen =
+    (initialRestoreToRef.current !== null && initialRestoreToRef.current.split("?")[0] === location.pathname) ||
+    (restoredPathRef.current !== null && restoredPathRef.current === location.pathname);
+  useScreenWatchdog({
+    rootRef: screenRootRef,
+    path: location.pathname,
+    restored: restoredScreen,
+    shapeOf: shapeOfScreen,
+    parentOf: parentScreenOf,
+    home: "/home",
+    onBlank: (blank) => {
+      screenLog.error({ shape: blank.shape, restored: blank.restored, reason: blank.reason }, blank.line);
+    },
+    onLeave: (fallback, blank) => {
+      if (blank.restored || readLastAuthenticatedRoute() === `${location.pathname}${location.search}`) clearLastAuthenticatedRoute();
+      if (!fallback) {
+        screenLog.info({ shape: blank.shape, reason: blank.reason }, "screen cannot be shown and nowhere left to go; staying");
+        return;
+      }
+      screenLog.info({ shape: blank.shape, reason: blank.reason, to: shapeOfScreen(fallback.path), kind: fallback.kind }, "leaving a screen that cannot be shown");
+      // Sonner stays lazy (see Notifications above): it loads with the first toast.
+      void import("@space/ui").then(({ toast }) => toast.info(t("notify.screen.screenEmpty")));
+      navigate(fallback.path, { replace: true });
+    },
+  });
+
   if (!hasHandledInitialRouteRef.current && !loading) {
     hasHandledInitialRouteRef.current = true;
     initialRestoreToRef.current = initialRestoreRoute;
@@ -329,7 +375,11 @@ function AuthenticatedRoutes() {
       authenticatedAppLog.info({ from: location.pathname, to: initialRestoreToRef.current }, "restoring the last route");
       return <Navigate to={initialRestoreToRef.current} replace />;
     }
+    restoredPathRef.current = location.pathname;
     initialRestoreToRef.current = null;
+  } else if (restoredPathRef.current !== null && restoredPathRef.current !== location.pathname) {
+    // Left the reopened screen: a later visit to the same path is an ordinary one.
+    restoredPathRef.current = null;
   }
 
   const content = (
@@ -370,6 +420,7 @@ function AuthenticatedRoutes() {
               return reloadLibrary();
             }}
           >
+          <div ref={screenRootRef} data-screen-root>
           <Suspense fallback={<LoadingScreen label={t("app.loading")} />}>
             <Routes>
               <Route path="/onboarding/key" element={<OnboardingKey />} />
@@ -442,6 +493,7 @@ function AuthenticatedRoutes() {
               <Route path="*" element={<Navigate to="/home" replace />} />
             </Routes>
           </Suspense>
+          </div>
           </RenderBoundary>
         </div>
       </div>

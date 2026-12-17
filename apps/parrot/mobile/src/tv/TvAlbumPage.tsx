@@ -1,26 +1,28 @@
 // TV album page (PAR-TV-04, draft `2-album`), under the top bar: the cover at the left with "ALBUM", the title,
 // "artist · year · songs", Play and Shuffle; at the right the songs on one card, the playing one in green with its bars.
 // OK on a song plays the album from it and opens Now playing. A playlist opens the same page, each song with its own
-// cover (PAR-TV-13).
+// cover (PAR-TV-13). An album or a playlist the library no longer has (deleted here or on another device) says so and
+// closes the page (UX-CRASH-02) rather than leaving an untitled page with "No songs" or an "empty" playlist.
 import React from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { Play, Shuffle } from "lucide-react-native";
 import { useSkyScroll } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
+import { useSubjectGone } from "@space/mobile-shell/screen-watchdog";
 import { TvPillButton } from "@space/mobile-shell/tv/TvPillButton";
 import { TvBody, TvEyebrow, TvTitle } from "@space/mobile-shell/tv/TvText";
 import { TV_SPACE, TV_TYPE } from "@space/mobile-shell/tv/tokens";
 import { useTvScale, useTvStyles } from "@space/mobile-shell/tv/tvScale";
 import { albumPageRows, parrotCoverThumbKey, type ParrotCoverKeys, type TrackRow } from "@space/parrot-core";
-import { albumHeader, listAlbumTracklist, listAlbumTracks, listPlaylistSongs } from "../lib/library";
+import { albumHeader, listAlbumTracklist, listAlbumTracks, listPlaylistSongs, playlistExists } from "../lib/library";
 import { isLikedPlaylist } from "../lib/playlists";
 import { ParrotArt } from "../screens/art";
 import { useSession } from "../state/session";
 import { useNowPlaying } from "../state/usePlayerState";
 import { useQuery } from "../state/useQuery";
 import { TvListCard, TvPlaylistFace, TvSongRow } from "./TvMusicParts";
-import { useTvPlay } from "./tvPages";
+import { useTvPages, useTvPlay } from "./tvPages";
 
 const log = scopeLogger("parrot.tv.album");
 
@@ -34,17 +36,33 @@ const ROW_COVER = 26;
 type Song = TrackRow & { albumTitle?: string } & Partial<ParrotCoverKeys>;
 type Row = { kind: "owned"; track: Song; index: number } | { kind: "missing"; key: string; number: number | null; title: string; durationMs: number | null };
 
-export const TvAlbumPage = ({ source }: { source: TvAlbumSource }) => {
+/** `shown`: the page is the one on top; one hidden under another never acts on its own. */
+export const TvAlbumPage = ({ source, shown }: { source: TvAlbumSource; shown: boolean }) => {
   const { t } = useTranslation();
   const { library, localChanges } = useSession();
   const version = library.status === "ready" ? library.version : -1;
   const id = source.kind === "album" ? source.albumId : source.playlistId;
   const data = useQuery(async () => {
-    if (source.kind === "playlist") return { header: null, songs: (await listPlaylistSongs(source.playlistId).catch(() => [])) as Song[], tracklist: null };
+    if (source.kind === "playlist") {
+      // Both reads keep the page drawn on a failure; a failed existence read is no answer (null), never "gone".
+      const [songs, exists] = await Promise.all([
+        listPlaylistSongs(source.playlistId).catch(() => []),
+        isLikedPlaylist(source.playlistId)
+          ? true
+          : playlistExists(source.playlistId).catch((error: unknown) => {
+              log.warn("playlist.exists_failed", { error: error instanceof Error ? error.message : String(error) });
+              return null;
+            }),
+      ]);
+      if (exists === false) log.info("playlist.not_found", { songs: songs.length });
+      return { header: null, songs: songs as Song[], tracklist: null, exists };
+    }
     const [header, songs, tracklist] = await Promise.all([albumHeader(source.albumId), listAlbumTracks(source.albumId), listAlbumTracklist(source.albumId)]);
-    return { header, songs: songs as Song[], tracklist };
+    // No header and no song: the open library has no such album.
+    return { header, songs: songs as Song[], tracklist, exists: header !== null || songs.length > 0 };
   }, [source.kind, id, version, localChanges]);
   const { play, starting } = useTvPlay();
+  const { pop } = useTvPages();
   const now = useNowPlaying();
   const scale = useTvScale();
   const styles = useTvStyles(baseStyles);
@@ -53,6 +71,16 @@ export const TvAlbumPage = ({ source }: { source: TvAlbumSource }) => {
   const header = data.data?.header ?? null;
   const songs = data.data?.songs ?? [];
   const playlist = source.kind === "playlist";
+  // Gone: the open library answered "no such album" (no header, no song) or "no such playlist" (not in its playlists,
+  // however empty the songs list reads; "Liked songs" always is). A failed read or a library still opening is not an
+  // answer.
+  const gone = library.status === "ready" && data.answered && !data.error && data.data?.exists === false;
+  useSubjectGone({
+    gone: gone && shown,
+    kind: playlist ? "playlist" : "album",
+    textKey: playlist ? "notify.screen.playlistGone" : "notify.screen.albumGone",
+    leave: pop,
+  });
   const rows: Row[] = playlist
     ? songs.map((track, index) => ({ kind: "owned", track, index }))
     : albumPageRows(songs, data.data?.tracklist).map((row) =>

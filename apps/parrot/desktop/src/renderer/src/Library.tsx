@@ -87,6 +87,16 @@ import {
   type ParrotEditFields,
 } from "@space/ui/parrot/manage";
 import { ParrotNowPlaying, type ParrotLyricsFetchControl, type ParrotNowPlayingTab } from "@space/ui/parrot/screens";
+import { showScreenNotice, useLeaveGoneScreen, useScreenFallback, type ScreenNoticeKey } from "@space/ui/screen-watchdog";
+import {
+  PARROT_HOME_SCREEN,
+  parrotParentScreen,
+  parrotScreenOfPath,
+  parrotScreenPath,
+  parrotScreenShape,
+  type ParrotLibraryList,
+  type ParrotScreen,
+} from "@space/ui/parrot/screen-routes";
 import { ParrotCentralSearchPalette } from "@space/ui/parrot/central-search";
 import { useParrotPlaylistTags } from "@space/ui/parrot/playlist-tags";
 import { UnpaidAccessSign } from "./UnpaidAccessSign";
@@ -221,6 +231,18 @@ type Route =
    * `addProfile` straight on a new one. `visit` makes each menu pick open the page afresh.
    */
   | { kind: "settings"; section?: ParrotSettingsSection; addProfile?: boolean; visit?: number };
+
+/** The route as the screen watchdog's path (UX-CRASH-03): the library's open list is state beside the route. */
+const parrotScreenOf = (route: Route, list: ParrotLibraryList): ParrotScreen => {
+  switch (route.kind) {
+    case "library":
+      return { kind: "library", list };
+    case "settings":
+      return { kind: "settings", section: route.section, addProfile: route.addProfile };
+    default:
+      return route;
+  }
+};
 
 /** The pages an empty library cannot show (UX-LIBTAB-01): the library, its playlists, and what opens from them. */
 const isLibraryRoute = (route: Route): boolean =>
@@ -1070,6 +1092,57 @@ export default function Library({ t, state, onState }: Props) {
     setPrevious([]);
     setRoute(next);
   };
+  // UX-CRASH-02: an album, artist or playlist deleted elsewhere (phone, web player, another computer) while its page is
+  // open says so and goes back, instead of an empty page shell. Only once the library is read: before that, the page
+  // is waiting, not gone. A genre that is gone already shows the Genres gallery (PAR-LIB-07).
+  const goneNotice: ScreenNoticeKey | null =
+    library === null
+      ? null
+      : route.kind === "album" && !albums.some((row) => row.id === route.id)
+        ? "albumGone"
+        : route.kind === "artist" && !artists.some((row) => row.id === route.id)
+          ? "artistGone"
+          : route.kind === "playlist" && !playlists.some((row) => row.id === route.id)
+            ? "playlistGone"
+            : null;
+  const screenPath = parrotScreenPath(parrotScreenOf(route, genresTab ? "genres" : view));
+  useLeaveGoneScreen({
+    gone: goneNotice !== null,
+    path: screenPath,
+    shape: parrotScreenShape(screenPath),
+    notice: () => {
+      if (goneNotice) showScreenNotice(language, goneNotice);
+    },
+    leave: back,
+  });
+  // UX-CRASH-03: the page area (not the top bar, the founder banner or the player) is watched once it settles; blank,
+  // or only its wait for 60 s, is logged at ERROR and left for the screen before it, the one above it, or Home.
+  const screenRootRef = useRef<HTMLDivElement>(null);
+  const goToScreen = (path: string) => {
+    const before = previous.at(-1);
+    if (before && parrotScreenPath(parrotScreenOf(before, genresTab ? "genres" : view)) === path) {
+      console.info("[screen] fallback: back to the previous screen", { shape: parrotScreenShape(path) });
+      back();
+      return;
+    }
+    const screen = parrotScreenOfPath(path) ?? { kind: "home" };
+    console.info("[screen] fallback: going to", { shape: parrotScreenShape(path) });
+    if (screen.kind === "library") {
+      setGenresTab(screen.list === "genres");
+      if (screen.list !== "genres") setView(screen.list);
+      go({ kind: "library" });
+    } else if (screen.kind === "settings") go({ kind: "settings" });
+    else go(screen);
+  };
+  useScreenFallback({
+    rootRef: screenRootRef,
+    path: screenPath,
+    shapeOf: parrotScreenShape,
+    parentOf: parrotParentScreen,
+    home: PARROT_HOME_SCREEN,
+    notice: () => showScreenNotice(language, "screenEmpty"),
+    go: goToScreen,
+  });
   const play = (list: ParrotLibraryTrack[], index: number, shuffle = queue.shuffle) => {
     setStartAt(null);
     setQueue((current) => startQueue(list, index, { ...current, shuffle }));
@@ -1973,13 +2046,16 @@ export default function Library({ t, state, onState }: Props) {
       {/* PAR-LOOK-07: on now-playing the page fills main's height (a flex column), so only the tab content scrolls. */}
       <main className={cn("min-h-0 flex-1 overflow-y-auto px-10 py-8", route.kind === "nowPlaying" && "flex flex-col")}>
         <FounderBanner language={language} status={founder.status} onDismiss={founder.dismiss} className="mb-6" />
-        {loadError && <p className="text-sm text-destructive">{t("library.loadError", { error: loadError })}</p>}
-        {content === "loading" && !loadError && route.kind !== "settings" && <LibraryLoading label={t("library.loading")} />}
-        {/* UX-CRASH-01: a crashing screen blanks only itself; the top bar and player keep working, leaving clears it;
-            "Try again" reads the library afresh first. */}
-        <RenderBoundary name={`route:${route.kind}`} resetKey={route} onRetry={() => load(true)}>
-          {() => page()}
-        </RenderBoundary>
+        {/* UX-CRASH-03: what the watchdog reads as the screen; `contents` keeps main's layout (now-playing's column). */}
+        <div ref={screenRootRef} className="contents">
+          {loadError && <p className="text-sm text-destructive">{t("library.loadError", { error: loadError })}</p>}
+          {content === "loading" && !loadError && route.kind !== "settings" && <LibraryLoading label={t("library.loading")} />}
+          {/* UX-CRASH-01: a crashing screen blanks only itself; the top bar and player keep working, leaving clears it;
+              "Try again" reads the library afresh first. */}
+          <RenderBoundary name={`route:${route.kind}`} resetKey={route} onRetry={() => load(true)}>
+            {() => page()}
+          </RenderBoundary>
+        </div>
       </main>
       <AddMusic t={t} open={addOpen} onOpenChange={setAddOpen} onScanned={scanned} />
       <Notifications />

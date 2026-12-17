@@ -3,7 +3,7 @@
 // fetch honours it (META-ANON-14), and no credentials, so the service can learn nothing about who asked
 // (META-RELAY-01, META-RELAY-02). Nothing here logs.
 
-import { privateTokenAuthorization } from "@space/privacy-pass";
+import { privateTokenAuthorization, tokenMatchesChallenge } from "@space/privacy-pass";
 import type {
   MetadataSkipMarkersResult,
   MusicAlbum,
@@ -63,9 +63,15 @@ export class MetadataUnavailableError extends Error {
 
 /** Every ticket tried was refused with 401 (invalid or already spent); the retry budget is used up. */
 export class TicketRejectedError extends Error {
-  constructor() {
-    super("metadata service refused the tickets");
+  /** Tickets this lookup tried, all refused. */
+  readonly refused: number;
+  /** Of those, the ones the 401 proved spent (the challenge asked for that very ticket's key, META-ANON-17). */
+  readonly provenSpent: number;
+  constructor(refused = 0, provenSpent = 0) {
+    super(`metadata service refused the tickets (refused=${refused} provenSpent=${provenSpent})`);
     this.name = "TicketRejectedError";
+    this.refused = refused;
+    this.provenSpent = provenSpent;
   }
 }
 
@@ -199,6 +205,14 @@ const CONTRACT_2_OPS: Partial<Record<LookupBody["op"], true>> = {
 /** One ticket is spent per attempt; a 401 drops it and the next ticket is tried, at most this many more times. */
 export const MAX_TICKET_RETRIES = 2;
 
+/**
+ * META-ANON-17: a 401 whose challenge asks for exactly the refused ticket's key proves that one ticket is no good (a
+ * reserve copied to another profile and spent there, a restored backup): such refusals do not count against
+ * `MAX_TICKET_RETRIES`, up to this many per lookup, so a reserve with spent tickets drains them instead of failing
+ * every lookup. Far below the service's per-connection limit (600 a minute).
+ */
+export const MAX_SPENT_TICKET_SKIPS = 50;
+
 export interface MetadataClient {
   /** POST /lookup with one ticket. Throws NoTicketError, MetadataUnavailableError, TicketRejectedError, MediaDeletedError, MetadataRequestError, or the transport's own error. */
   lookup<T = unknown>(body: LookupBody): Promise<T>;
@@ -241,7 +255,9 @@ export function createMetadataClient(config: MetadataClientConfig): MetadataClie
 
   const lookup = async <T>(body: LookupBody): Promise<T> => {
     const payload = JSON.stringify(CONTRACT_2_OPS[body.op] ? { ...body, contract: 2 } : body);
-    for (let attempt = 0; attempt <= MAX_TICKET_RETRIES; attempt += 1) {
+    let refused = 0;
+    let provenSpent = 0;
+    while (refused - Math.min(provenSpent, MAX_SPENT_TICKET_SKIPS) <= MAX_TICKET_RETRIES) {
       // The ticket is already gone from the store when it resolves: a crash from here on can never reuse it. An empty
       // reserve right after sign-in waits for the running refill's first batch rather than failing the lookup.
       const ticket = config.tickets === false ? null : await (config.reserve.takeWhenReady?.() ?? config.reserve.take());
@@ -256,7 +272,11 @@ export function createMetadataClient(config: MetadataClientConfig): MetadataClie
         body: payload,
         credentials: "omit",
       });
-      if (response.status === 401 && ticket !== null) continue;
+      if (response.status === 401 && ticket !== null) {
+        refused += 1;
+        if (tokenMatchesChallenge(response.headers.get("www-authenticate"), ticket)) provenSpent += 1;
+        continue;
+      }
       if (response.status === 429 || response.status === 503) {
         const code = await refusalCode(response);
         // Unknown or unreadable means spent: a spent ticket put back would only be refused later.
@@ -276,7 +296,7 @@ export function createMetadataClient(config: MetadataClientConfig): MetadataClie
       if (response.status < 200 || response.status >= 300) throw new MetadataRequestError(response.status);
       return (await response.json()) as T;
     }
-    throw new TicketRejectedError();
+    throw new TicketRejectedError(refused, provenSpent);
   };
 
   return {

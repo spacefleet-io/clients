@@ -31,6 +31,7 @@
     "./signUp": "./src/signUp.ts",
     "./publicClientRepo": "./src/publicClientRepo.ts",
     "./renderError": "./src/renderError.ts",
+    "./screenFallback": "./src/screenFallback.ts",
     "./webUpdate": "./src/webUpdate.ts",
     "./productionApi": "./src/productionApi.ts",
     "./laneCaps": "./src/laneCaps.ts",

@@ -107,6 +107,7 @@ import { rendererLogger } from "@/logger";
 
 const playbackDiagLog = rendererLogger.child({ scope: "playback-diag" });
 const seasonDeleteLog = rendererLogger.child({ scope: "season-delete" });
+const mediaDetailLog = rendererLogger.child({ scope: "media-detail" });
 
 const MediaDetailsActionDialogs = lazy(() => import("@/components/MediaDetailsActionDialogs"));
 const MediaDetailsProcessingPanel = lazy(() => import("@/components/MediaDetailsProcessingPanel"));
@@ -210,9 +211,15 @@ type MediaEditDraft = {
 type MediaDetailsDialogProps = {
   selectedId: string | null;
   onClose: () => void;
+  /** The title is not in the library (deleted, here or on another device): the page tells the user and leaves (UX-CRASH-02). */
+  onMissing?: () => void;
 };
 
-export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetailsDialogProps) {
+export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: MediaDetailsDialogProps) {
+  const onMissingRef = useRef(onMissing);
+  onMissingRef.current = onMissing;
+  // The id last found missing: until then an empty page is still loading (UX-CRASH-03 never counts it blank).
+  const [missingId, setMissingId] = useState<string | null>(null);
   const { t, i18n } = useTranslation();
   const clientConfig = useClientConfig();
   const { searchParams, setTrailerParam } = useMediaDetailHistory();
@@ -480,6 +487,13 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
       const details = await resolveSelectedMediaDetails(selectedId, getMediaDetails, fetchMediaDetails);
       if (!active) return;
       setSelectedDetails(details);
+      if (!details) {
+        // UX-CRASH-02: the library is loaded and the title is not in it. Info only: a deleted title is legitimate.
+        mediaDetailLog.info({ hasHandler: Boolean(onMissingRef.current) }, "title not in the library after the metadata loaded");
+        setMissingId(selectedId);
+        onMissingRef.current?.();
+        return;
+      }
       // META-ART-01: artwork a previous copy could not move yet is retried when the title is viewed.
       copyMediaArtwork(selectedId);
     };
@@ -3095,6 +3109,9 @@ export default function MediaDetailsDialog({ selectedId, onClose }: MediaDetails
                 </div>
               ) : null}
         </MediaDetailPage>
+      ) : selectedId && missingId !== selectedId ? (
+        // Still looking the title up: marked busy so the blank-screen watchdog waits (UX-CRASH-03).
+        <div aria-busy="true" data-loading="media-detail" data-testid="media-detail-loading" />
       ) : null}
 
       <Suspense fallback={null}>

@@ -12,6 +12,7 @@ import { MobileButton, MobileIconButton } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { KeyboardAvoidingForm, useKeyboardOpen } from "@space/mobile-shell/keyboard";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
+import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
 import {
   clearParrotEditorTimes,
   nudgeParrotEditorLine,
@@ -57,6 +58,8 @@ export const LyricsEditor = ({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const keyboardOpen = useKeyboardOpen();
+  // UX-CRASH-03: the page under the open lyrics editor is never judged blank.
+  useScreenDialog(open);
   // While the keyboard is up the form pads by everything it covers, navigation bar included (and the insets measured
   // inside the lyrics sheet then count the keyboard too), so the page keeps only its own margin.
   const pageBottom = { paddingBottom: (keyboardOpen ? 0 : insets.bottom) + spacing.sm };

@@ -3,6 +3,7 @@ import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { MobileSkyScreenLayout, type MobileSkyScreenNavigation } from "@space/mobile-shell/components";
 import { UnpaidScreenLayout } from "@space/mobile-shell/unpaid-access-sign";
 import { useTvScale } from "@space/mobile-shell/tv/tvScale";
+import { ScreenContentRoot } from "@space/mobile-shell/screen-watchdog";
 import { useAuth } from "../store/auth";
 import { IS_TV } from "../tv/lib/tvRuntime";
 
@@ -14,6 +15,7 @@ import { IS_TV } from "../tv/lib/tvRuntime";
  *   a playlist, pairing), floating at the bottom on the phone and under the top bar on the TV, so no screen moves.
  *   The phone's tab pages ("Main") carry it on their tab bar instead (MainShellScreen); the player shows none.
  * - UX-CRASH-01: a screen that throws shows Retry in its place; the rest of the app keeps running.
+ * - UX-CRASH-03: the screen's content root, which the blank-screen watchdog (AppNavigator) reads once it settles.
  */
 export const ScreenLayout = ({
   route,
@@ -37,7 +39,7 @@ export const ScreenLayout = ({
         scale={IS_TV ? scale : 1}
       >
         <MobileRenderBoundary name={`screen:${route.name}`} resetKey={route.key}>
-          {children}
+          <ScreenContentRoot screenKey={route.key}>{children}</ScreenContentRoot>
         </MobileRenderBoundary>
       </UnpaidScreenLayout>
     </MobileSkyScreenLayout>
