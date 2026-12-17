@@ -2,8 +2,8 @@
  * REL-CD-29: the screen Badger and Parrot show on the phone (and Badger on the TV) once the API refused this build as
  * too old (426 `app_update_required`, from any call, sign-in included). The phone counterpart of the desktop's
  * `DesktopUpdateRequiredScreen`: the same title, the app's mascot over the app's sky, and how to update. A store app
- * cannot replace itself, so the screen names where this install's new version comes from (Play, the App Store, on
- * the Apple TV TestFlight, the Amazon Appstore, F-Droid, Obtainium or our APK download, `../updateSource.ts`) and its
+ * cannot replace itself, so the screen names where this install's new version comes from (Play, the App Store, the
+ * Amazon Appstore, F-Droid, Obtainium or our APK download, `../updateSource.ts`) and its
  * one button opens it. Nothing closes it; `useAppUpdateRequired` never clears.
  */
 import React, { useCallback, useMemo, useSyncExternalStore } from "react";

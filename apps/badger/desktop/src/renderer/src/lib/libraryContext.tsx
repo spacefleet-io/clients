@@ -249,7 +249,7 @@ type LibraryContextValue = {
   removeSubtitleTrack: (trackId: string) => Promise<void>;
   /**
    * Deletes a subtitle track and resolves only once the library has (the view rolls back and it throws otherwise), so
-   * "Try another version" can then delete the old stored file (PLAY-SUBGET-07).
+   * replacing a fetched subtitle can then delete the old stored file (PLAY-SUBGET-18, -07).
    */
   removeSubtitleTrackNow: (trackId: string) => Promise<void>;
   /** Every stored file the library names for this media (posters, formats, subtitles…). */

@@ -1,6 +1,7 @@
-import React, { memo, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   Linking,
   Pressable,
   ScrollView,
@@ -21,8 +22,12 @@ import {
   type SubtitleTitleMatch,
 } from "@space/shared/subtitleFetch";
 import {
-  subtitleFetchEntryPickable,
+  subtitleFetchEntryAction,
+  subtitleFetchEntryLabel,
+  subtitleFetchEntryNote,
   subtitleFetchProgressLine,
+  subtitleReplaceConfirmCopy,
+  subtitleReplaceLine,
   useSubtitleFetchFlow,
   type SubtitleFetchFlowInput,
 } from "@space/shared/subtitleFetchFlow";
@@ -59,12 +64,39 @@ export const SubtitlePanelButton = ({
  * "Get subtitles" on the phone and the TV (PLAY-SUBGET-01, -02, -05): the steps of the shared flow
  * (`useSubtitleFetchFlow`, also behind the computer app's and the web page's dialog) drawn with React Native views.
  * Shown in a sheet from the details page and over the paused video from the player's subtitle menu.
+ * A fetched language is listed as "♻ French · Try another version": picking it asks first, then puts the next version
+ * in place of the old one, which ends like "added" (PLAY-SUBGET-18).
  */
 export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, autoCloseAfterAddedMs }: SubtitleFetchPanelProps) => {
-  const { view, copy, pick, findTitle, pickTitle, done, credit } = useSubtitleFetchFlow({ ...input, offline, onAdded, onClose, autoCloseAfterAddedMs });
+  const { view, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done, credit } = useSubtitleFetchFlow({
+    ...input,
+    offline,
+    onAdded,
+    onClose,
+    autoCloseAfterAddedMs,
+  });
   // The title last looked up, so "Search another title" after a pick reopens the title step with it (PLAY-SUBGET-24).
   const lastTitle = useRef(input.findTitle?.query ?? "");
   if (view.step === "title") lastTitle.current = view.query;
+
+  // Android Back on the confirmation keeps the current subtitle and returns to the list (PLAY-SUBGET-18). Registered
+  // after the sheet's and the player's own listeners, so it runs first and neither closes.
+  const confirming = view.step === "confirm-replace";
+  useEffect(() => {
+    if (!confirming) return undefined;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      console.info("subtitle_fetch.replace.back", "{}");
+      cancelReplace();
+      return true;
+    });
+    return () => sub.remove();
+  }, [cancelReplace, confirming]);
+
+  // How a replacement ended (PLAY-SUBGET-18), for the device logs.
+  const replaceEnd = view.step === "replaced" || view.step === "none-left" || view.step === "replace-failed" ? view : null;
+  useEffect(() => {
+    if (replaceEnd) console.info(`subtitle_fetch.replace.${replaceEnd.step}`, JSON.stringify({ language: replaceEnd.entry.language }));
+  }, [replaceEnd?.step]);
 
   const back = (preferFocus: boolean) => (
     <SubtitlePanelButton
@@ -121,39 +153,48 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
         {back(!otherTitle)}
       </>
     );
-  } else if (view.step === "list" || view.step === "failed") {
+  } else if (view.step === "list" || view.step === "failed" || view.step === "none-left" || view.step === "replace-failed") {
     const entries = view.entries;
-    // The TV remote lands on the first subtitle it can fetch, else on Back.
-    const firstPickable = entries.find(subtitleFetchEntryPickable)?.key ?? null;
+    // The TV remote lands on the first subtitle it can fetch or replace, else on Back.
+    const firstPickable = entries.find((entry) => subtitleFetchEntryAction(entry) !== null)?.key ?? null;
     body = (
       <>
         {view.step === "failed" ? (
           <Text testID="subtitle-fetch-failed" style={styles.error} accessibilityRole="alert">
             {fillSubtitleFetchCopy(copy.failed, { name: view.entry.name })}
           </Text>
+        ) : view.step === "none-left" || view.step === "replace-failed" ? (
+          <Text testID={`subtitle-fetch-${view.step}`} style={styles.error} accessibilityRole="alert">
+            {subtitleReplaceLine(copy, view.step, view.entry)}
+          </Text>
         ) : null}
         <Text style={styles.muted}>{copy.pick}</Text>
         <ScrollView testID="subtitle-fetch-list" style={styles.listScroll} contentContainerStyle={styles.list}>
           {entries.map((entry) => {
-            // A subtitle fetched before is never fetched a second time (PLAY-SUBGET-18).
-            const pickable = subtitleFetchEntryPickable(entry);
+            // A fetched language is offered again as another version; one the file came with is greyed (PLAY-SUBGET-18).
+            const action = subtitleFetchEntryAction(entry);
+            const label = subtitleFetchEntryLabel(copy, entry);
+            const note = subtitleFetchEntryNote(copy, entry);
             return (
               <SubtitlePanelButton
                 key={entry.key}
                 testID="subtitle-fetch-entry"
                 accessibilityRole="button"
-                accessibilityLabel={entry.already ? `${entry.name}, ${copy.already}` : entry.name}
-                accessibilityState={{ disabled: !pickable }}
-                disabled={!pickable}
-                focusable={pickable}
+                accessibilityLabel={note ? `${label}, ${note}` : label}
+                accessibilityState={{ disabled: action === null }}
+                disabled={action === null}
+                focusable={action !== null}
                 preferFocus={entry.key === firstPickable}
-                onPress={() => pick(entry, entries)}
-                style={[styles.row, !pickable && styles.rowDisabled]}
+                onPress={() => {
+                  console.info("subtitle_fetch.pick", JSON.stringify({ language: entry.language, action }));
+                  pick(entry, entries);
+                }}
+                style={[styles.row, action === null && styles.rowDisabled]}
               >
-                <Text style={styles.rowName}>{entry.name}</Text>
-                {entry.already ? (
+                <Text style={styles.rowName}>{label}</Text>
+                {note ? (
                   <Text testID="subtitle-fetch-already" style={styles.note}>
-                    {copy.already}
+                    {note}
                   </Text>
                 ) : null}
               </SubtitlePanelButton>
@@ -176,6 +217,43 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
         {back(firstPickable === null)}
       </>
     );
+  } else if (view.step === "confirm-replace") {
+    const confirm = subtitleReplaceConfirmCopy(copy, view.entry);
+    const language = view.entry.language;
+    // Keep comes first and takes the TV focus: replacing is never one press away (PLAY-SUBGET-18).
+    body = (
+      <View testID="subtitle-fetch-replace" style={styles.panel}>
+        <Text style={styles.rowName} accessibilityRole="header">
+          {confirm.title}
+        </Text>
+        <Text style={styles.text}>{confirm.body}</Text>
+        <View style={styles.choices}>
+          <SubtitlePanelButton
+            testID="subtitle-fetch-replace-keep"
+            style={styles.secondary}
+            onPress={() => {
+              console.info("subtitle_fetch.replace.kept", JSON.stringify({ language }));
+              cancelReplace();
+            }}
+            accessibilityRole="button"
+            preferFocus
+          >
+            <Text style={styles.secondaryText}>{confirm.keep}</Text>
+          </SubtitlePanelButton>
+          <SubtitlePanelButton
+            testID="subtitle-fetch-replace-confirm"
+            style={styles.primary}
+            onPress={() => {
+              console.info("subtitle_fetch.replace.confirmed", JSON.stringify({ language }));
+              confirmReplace();
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={styles.primaryText}>{confirm.confirm}</Text>
+          </SubtitlePanelButton>
+        </View>
+      </View>
+    );
   } else if (view.step === "progress") {
     const line = subtitleFetchProgressLine(copy, view.entry, view.stage);
     body = (
@@ -187,9 +265,13 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
   } else {
     body = (
       <>
-        <View testID="subtitle-fetch-added" style={styles.busy} accessibilityLiveRegion="polite">
+        <View testID={`subtitle-fetch-${view.step}`} style={styles.busy} accessibilityLiveRegion="polite">
           <Check size={20} color={theme.colors.accent} />
-          <Text style={styles.text}>{fillSubtitleFetchCopy(copy.added, { name: view.entry.trackName })}</Text>
+          <Text style={styles.text}>
+            {view.step === "replaced"
+              ? subtitleReplaceLine(copy, "replaced", view.entry)
+              : fillSubtitleFetchCopy(copy.added, { name: view.entry.trackName })}
+          </Text>
         </View>
         {autoCloseAfterAddedMs === undefined ? (
           <SubtitlePanelButton testID="subtitle-fetch-done" style={styles.primary} onPress={done} accessibilityRole="button" preferFocus>
@@ -304,7 +386,7 @@ const SubtitleTitleStep = ({
   );
 };
 
-/** The look of the subtitle panels, shared with the player's "Try another version" panel (PLAY-SUBGET-07). */
+/** The look of the subtitle panels, shared with the player's "Add a subtitle file…" panel (PLAY-SUBGET-23). */
 export const subtitlePanelStyles = StyleSheet.create({
   panel: { gap: 10 },
   title: { color: theme.colors.text, fontSize: 16, fontWeight: "800", fontFamily: theme.font.family.display },
@@ -349,6 +431,7 @@ export const subtitlePanelStyles = StyleSheet.create({
   },
   primaryText: { color: theme.colors.bg, fontSize: 14, fontWeight: "800" },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  choices: { flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: 8 },
   field: {
     flex: 1,
     minHeight: 44,

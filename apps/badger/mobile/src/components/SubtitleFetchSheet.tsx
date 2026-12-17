@@ -28,7 +28,16 @@ export const SubtitleFetchSheet = memo(({ request, onClosed }: { request: Subtit
   const online = useNetworkOnline();
   const { i18n } = useTranslation();
   const language = i18n.language;
-  const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, setTrackPrefs, writeSetting } = useLibraryActions();
+  const {
+    getMediaDetails,
+    uploadSubtitleContent,
+    addSubtitleTrack,
+    setTrackPrefs,
+    writeSetting,
+    removeSubtitleTrack,
+    subtitleObjectInUse,
+    deleteStoredObjects,
+  } = useLibraryActions();
   const [media, setMedia] = useState<MediaDetails | null>(null);
 
   useEffect(() => {
@@ -56,10 +65,29 @@ export const SubtitleFetchSheet = memo(({ request, onClosed }: { request: Subtit
             episodeId: request.episodeId,
             uiLanguage: language,
             client: metadataClient,
-            actions: { uploadSubtitleContent, addSubtitleTrack, setTrackPrefs, writeSetting },
+            actions: {
+              uploadSubtitleContent,
+              addSubtitleTrack,
+              setTrackPrefs,
+              writeSetting,
+              removeSubtitleTrack,
+              subtitleObjectInUse,
+              deleteStoredObjects,
+            },
           })
         : null,
-    [addSubtitleTrack, language, media, request, setTrackPrefs, uploadSubtitleContent, writeSetting],
+    [
+      addSubtitleTrack,
+      deleteStoredObjects,
+      language,
+      media,
+      removeSubtitleTrack,
+      request,
+      setTrackPrefs,
+      subtitleObjectInUse,
+      uploadSubtitleContent,
+      writeSetting,
+    ],
   );
 
   // Closed by the backdrop, the handle, Android Back or the flow itself, once slid out: the flow unmounts and a running

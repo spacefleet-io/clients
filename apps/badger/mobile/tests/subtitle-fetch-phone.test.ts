@@ -4,26 +4,33 @@
  * @why "Get subtitles" on the phone: the search goes through the metadata service by catalog id only, the picked file is
  *   downloaded there, stored in the vault, added as a fetched track naming its file ("fetched:<fileId>") and
  *   remembered as the title's subtitle; the player then lists the new track after the session's own ones and loads it
- *   like any library subtitle. "Try another version" (PLAY-SUBGET-07, #2502) runs the same search again, stores the
- *   next file of the same entry under the same name, drops the old track, and the player puts it in the old row.
+ *   like any library subtitle. A fetched language is listed as "♻ … · Try another version" (PLAY-SUBGET-18): after a
+ *   confirmation it stores the next file of the same entry under the same name, drops the old track and its file, and
+ *   the player puts it in the old row.
  */
 import { describe, expect, it } from "vitest";
 import type { MediaDetails } from "@space/shared/libraryTypes";
 import {
   ADDED_SUBTITLE_FILE_SOURCE,
   fetchedSubtitleSource,
+  subtitleFetchCopy,
   UnreadableSubtitleFileError,
   type SubtitleFetchCandidate,
   type SubtitleFetchEntry,
 } from "@space/shared/subtitleFetch";
-import { createSubtitleFetchFlow, tryAnotherSubtitleVersion, type SubtitleFetchFlowState, type SubtitleVersionStep } from "@space/shared/subtitleFetchFlow";
+import {
+  createSubtitleFetchFlow,
+  subtitleFetchEntryAction,
+  subtitleFetchEntryLabel,
+  subtitleFetchEntryNote,
+  type SubtitleFetchFlowState,
+} from "@space/shared/subtitleFetchFlow";
 import { subtitlePickPatch } from "@space/shared/trackPrefs";
 import type { SubtitleTrack } from "@space/mobile-mpv-playback";
 import {
   checkSubtitleTimingPhone,
   storeSubtitleFilePhone,
   subtitleFetchPhoneInput,
-  subtitleTryAnotherPhoneInput,
   type FetchedSubtitleTrack,
 } from "../src/lib/subtitleFetchStore";
 import { fetchedSubtitleToPlayerTrack, replacePlayerSubtitle, withFetchedSubtitles } from "../src/lib/playback/fetchedSubtitles";
@@ -57,10 +64,22 @@ const setup = () => {
       addSubtitleTrack: async (track) => (calls.push(["addTrack", track]), "sub-new"),
       writeSetting: async (key, value) => void calls.push(["setting", key, value]),
       setTrackPrefs: async (mediaId, patch) => void calls.push(["prefs", mediaId, patch]),
+      removeSubtitleTrack: async (trackId) => void calls.push(["removeTrack", trackId]),
+      subtitleObjectInUse: async () => true,
+      deleteStoredObjects: async (keys) => void calls.push(["delete", keys]),
     },
     onTrackAdded: (track) => added.push(track),
   });
   return { input, calls, added };
+};
+const noActions = {
+  uploadSubtitleContent: async () => "",
+  addSubtitleTrack: async () => "",
+  writeSetting: async () => {},
+  setTrackPrefs: async () => {},
+  removeSubtitleTrack: async () => {},
+  subtitleObjectInUse: async () => true,
+  deleteStoredObjects: async () => {},
 };
 
 describe("subtitleFetchPhoneInput", () => {
@@ -79,7 +98,7 @@ describe("subtitleFetchPhoneInput", () => {
       episodeId: null,
       uiLanguage: "en",
       client: { subtitles: async () => ({}) as never, subtitleFile: async () => ({}) as never, search: async () => ({}) as never },
-      actions: { uploadSubtitleContent: async () => "", addSubtitleTrack: async () => "", writeSetting: async () => {}, setTrackPrefs: async () => {} },
+      actions: noActions,
     });
     expect(input).toBeNull();
   });
@@ -120,7 +139,7 @@ describe("Get more subtitles for a title without a catalog id (PLAY-SUBGET-24)",
         subtitleFile: async () => ({}) as never,
         search: async (type, query) => (calls.push(["titleSearch", type, query]), { results, page: 1, totalPages: 1 }) as never,
       },
-      actions: { uploadSubtitleContent: async () => "", addSubtitleTrack: async () => "", writeSetting: async () => {}, setTrackPrefs: async () => {} },
+      actions: noActions,
     });
     const states: SubtitleFetchFlowState[] = [];
     const flow = createSubtitleFetchFlow(() => input!, (state) => states.push(state));
@@ -269,7 +288,7 @@ describe("fetched subtitles in the player menu", () => {
   });
 });
 
-describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
+describe("Replacing a fetched subtitle from Get more subtitles… on the phone (PLAY-SUBGET-18, -07)", () => {
   const candidate = (fileId: number, over: Partial<SubtitleFetchCandidate> = {}): SubtitleFetchCandidate => ({
     fileId,
     language: "es",
@@ -281,25 +300,27 @@ describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
     ready: true,
     ...over,
   });
-  const spanish = { id: "sub-es", language: "es", label: "Spanish", source: "fetched:11" };
 
-  // The library lists the fetched Spanish track with its stored file; the player only passes the track's id.
+  // The library lists the fetched Spanish track with its stored file, next to the English one the copy came with.
   const withSpanish = {
     ...sintel,
-    subtitleTracks: [...sintel.subtitleTracks, { id: "sub-es", episodeId: null, language: "es", label: "Spanish", source: "fetched:11", objectKey: "obj/es-1.srt" }],
+    subtitleTracks: [
+      { id: "sub-en", episodeId: null, language: "en", label: "English", source: "srt", objectKey: "obj/en.srt" },
+      { id: "sub-es", episodeId: null, language: "es", label: "Spanish", source: "fetched:11", objectKey: "obj/es-1.srt" },
+    ],
   } as unknown as MediaDetails;
 
-  const run = async (subtitles: SubtitleFetchCandidate[], abortAfter?: SubtitleVersionStep, inUse: string[] = []) => {
+  const setupReplace = (subtitles: SubtitleFetchCandidate[], inUse: string[] = []) => {
     const calls: unknown[] = [];
-    const added: FetchedSubtitleTrack[] = [];
-    const input = subtitleTryAnotherPhoneInput({
+    const added: Array<[FetchedSubtitleTrack, string | null]> = [];
+    const input = subtitleFetchPhoneInput({
       media: withSpanish,
       episodeId: null,
       uiLanguage: "en",
-      track: spanish,
       client: {
         subtitles: async (request) => (calls.push(["search", request]), { reachable: true, subtitles }) as never,
         subtitleFile: async (fileId) => (calls.push(["download", fileId]), { format: "srt", content: `v${fileId}\n` }) as never,
+        search: async () => ({ results: [], page: 1, totalPages: 0 }),
       },
       actions: {
         uploadSubtitleContent: async (mediaId, episodeId, content, format) => (calls.push(["upload", mediaId, episodeId, content, format]), "obj/es-2.srt"),
@@ -310,98 +331,122 @@ describe("Try another version on the phone (PLAY-SUBGET-07)", () => {
         deleteStoredObjects: async (keys) => void calls.push(["delete", keys]),
         setTrackPrefs: async (mediaId, patch) => void calls.push(["prefs", mediaId, patch]),
       },
-      onTrackAdded: (track) => added.push(track),
+      onTrackAdded: (track, replacesId) => added.push([track, replacesId]),
     });
     expect(input).not.toBeNull();
-    const steps: SubtitleVersionStep[] = [];
-    const abort = new AbortController();
-    const outcome = await tryAnotherSubtitleVersion(
-      input!,
-      (step) => {
-        steps.push(step);
-        if (step === abortAfter) abort.abort();
-      },
-      abort.signal,
-    );
-    log(`run (abortAfter ${abortAfter ?? "-"})`, { outcome, steps, calls, added });
-    return { outcome, steps, calls, added };
+    const states: SubtitleFetchFlowState[] = [];
+    const flow = createSubtitleFetchFlow(() => input!, (state) => states.push(state));
+    return { input: input!, calls, added, states, flow };
+  };
+  const listed = async (subtitles: SubtitleFetchCandidate[], inUse: string[] = []) => {
+    const setup = setupReplace(subtitles, inUse);
+    await setup.flow.search();
+    const list = setup.states.at(-1);
+    if (list?.step !== "list") throw new Error(`expected the list, got ${list?.step}`);
+    const spanish = list.entries.find((entry) => entry.language === "es")!;
+    const english = list.entries.find((entry) => entry.language === "en")!;
+    return { ...setup, entries: list.entries, spanish, english };
   };
 
-  /** @req PLAY-SUBGET-07[badger-mobile] */
-  it("stores the next file of the same entry under the same name, drops the old track, and the player shows it in its row", async () => {
-    const { outcome, steps, calls, added } = await run([candidate(12), candidate(11), candidate(31, { language: "fr" })]);
-    expect(outcome).toBe("replaced");
-    expect(steps).toEqual(["looking", "downloading", "saving", "replaced"]);
-    expect(calls.slice(0, 6)).toEqual([
-      ["search", { type: "movie", id: 45745 }],
+  /** @req PLAY-SUBGET-18[badger-mobile,badger-tv] */
+  it("@req PLAY-SUBGET-18 lists the fetched language as ♻ … · Try another version, and a subtitle the copy came with greyed", async () => {
+    const { input, entries, spanish, english, calls } = await listed([candidate(12), candidate(11), candidate(21, { language: "en" })]);
+    const copy = subtitleFetchCopy("en");
+    log("replace entries", entries.map((e) => ({ label: subtitleFetchEntryLabel(copy, e), note: subtitleFetchEntryNote(copy, e), action: subtitleFetchEntryAction(e) })));
+    // The library's id and stored file reach the list, so the fetched one can be replaced from it.
+    expect(input.existingTracks).toEqual([
+      { id: "sub-en", language: "en", label: "English", source: "srt", objectKey: "obj/en.srt" },
+      { id: "sub-es", language: "es", label: "Spanish", source: "fetched:11", objectKey: "obj/es-1.srt" },
+    ]);
+    expect(subtitleFetchEntryLabel(copy, spanish)).toBe("♻ Spanish · Try another version");
+    expect(subtitleFetchEntryAction(spanish)).toBe("replace");
+    expect(subtitleFetchEntryNote(copy, spanish)).toBeNull();
+    expect(spanish.replaces).toEqual({ id: "sub-es", language: "es", label: "Spanish", source: "fetched:11", objectKey: "obj/es-1.srt" });
+    expect(subtitleFetchEntryLabel(copy, english)).toBe("English");
+    expect(subtitleFetchEntryAction(english)).toBeNull();
+    expect(subtitleFetchEntryNote(copy, english)).toBe("Already in your media library");
+    expect(calls).toEqual([["search", { type: "movie", id: 45745 }]]);
+  });
+
+  /** @req PLAY-SUBGET-18[badger-mobile,badger-tv] @req PLAY-SUBGET-07[badger-mobile,badger-tv] */
+  it("@req PLAY-SUBGET-18 Replace it stores the next file under the same name, drops the old track and file, and the player shows it in its row", async () => {
+    const { flow, states, spanish, entries, calls, added } = await listed([candidate(12), candidate(11), candidate(31, { language: "fr" })]);
+    expect(await flow.pick(spanish, entries)).toBe(false);
+    expect(states.at(-1)).toEqual({ step: "confirm-replace", entry: spanish, entries });
+    // Nothing is downloaded before the confirmation.
+    expect(calls).toHaveLength(1);
+
+    expect(await flow.confirmReplace()).toBe(true);
+    log("replace calls", calls);
+    expect(states.slice(-3).map((s) => (s.step === "progress" ? `progress:${s.stage}` : s.step))).toEqual(["progress:downloading", "progress:saving", "replaced"]);
+    expect(states.at(-1)).toEqual({ step: "replaced", entry: { ...spanish, trackName: "Spanish", best: candidate(12) } });
+    expect(calls.slice(1, 7)).toEqual([
       ["download", 12],
       ["upload", "media-sintel", null, "v12\n", "srt"],
       ["setting", "subtitle_timing_v1:obj/es-2.srt", "unknown"],
       ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }],
       ["removeTrack", "sub-es"],
-    ]);
-    // The old file is deleted once no track names it (#2502 follow-up: no leak like #2449).
-    expect(calls.slice(6, 8)).toEqual([
       ["inUse", "obj/es-1.srt"],
-      ["delete", ["obj/es-1.srt"]],
     ]);
+    // The old file is deleted once no track names it (no leak like #2449).
+    expect(calls[7]).toEqual(["delete", ["obj/es-1.srt"]]);
     expect(calls[8]).toEqual(["prefs", "media-sintel", subtitlePickPatch({ language: "es", format: "srt", source: "fetched:12" })]);
-    expect(added).toEqual([{ id: "sub-es-2", language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }]);
+    // The player is told which track the new one replaces.
+    expect(added).toEqual([[{ id: "sub-es-2", language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }, "sub-es"]]);
 
     // What PlayerScreen does with it on close: the old row now holds the new track, nothing else changes.
     const base = [
       { id: "sub-en", language: "en", label: "English", source: "srt" },
       { id: "sub-es", language: "es", label: "Spanish", source: "fetched:11" },
     ] as unknown as SubtitleTrack[];
-    const state = replacePlayerSubtitle({ fetched: [], replaced: {} }, "sub-es", fetchedSubtitleToPlayerTrack(added[0]!));
-    const menu = withFetchedSubtitles(base, state.fetched, state.replaced);
-    expect(menu.map((t) => [t.id, t.label, t.source])).toEqual([
+    const state = replacePlayerSubtitle({ fetched: [], replaced: {} }, added[0]![1]!, fetchedSubtitleToPlayerTrack(added[0]![0]));
+    expect(withFetchedSubtitles(base, state.fetched, state.replaced).map((t) => [t.id, t.label, t.source])).toEqual([
       ["sub-en", "English", "srt"],
       ["sub-es-2", "Spanish", "fetched:12"],
     ]);
   });
 
-  /** @req PLAY-SUBGET-07[badger-mobile] */
-  it("says none is left when the track holds the last file, and changes nothing", async () => {
-    const { outcome, steps, calls, added } = await run([candidate(11), candidate(31, { language: "fr" })]);
-    expect(outcome).toBe("none-left");
-    expect(steps).toEqual(["looking", "none-left"]);
+  /** @req PLAY-SUBGET-18[badger-mobile,badger-tv] */
+  it("@req PLAY-SUBGET-18 Keep the current one goes back to the list with nothing downloaded or changed", async () => {
+    const { flow, states, spanish, entries, calls, added } = await listed([candidate(12), candidate(11)]);
+    await flow.pick(spanish, entries);
+    flow.cancelReplace();
+    expect(states.at(-1)).toEqual({ step: "list", entries });
+    expect(await flow.confirmReplace()).toBe(false);
     expect(calls).toEqual([["search", { type: "movie", id: 45745 }]]);
     expect(added).toEqual([]);
   });
 
-  /** @req PLAY-SUBGET-07[badger-mobile] */
-  it("Back while it looks cancels with nothing changed", async () => {
-    const { outcome, calls, added } = await run([candidate(12), candidate(11)], "looking");
-    expect(outcome).toBeNull();
-    expect(calls.filter((call) => (call as string[])[0] !== "search")).toEqual([]);
+  /** @req PLAY-SUBGET-18[badger-mobile,badger-tv] */
+  it("@req PLAY-SUBGET-18 says none is left when the track holds the last file, and changes nothing", async () => {
+    const { flow, states, spanish, entries, calls, added } = await listed([candidate(11), candidate(31, { language: "fr" })]);
+    expect(await flow.pick(spanish, entries)).toBe(false);
+    expect(states.at(-1)).toEqual({ step: "none-left", entry: spanish, entries });
+    expect(calls).toEqual([["search", { type: "movie", id: 45745 }]]);
     expect(added).toEqual([]);
   });
 
-  it("is null for a title without a catalog id", () => {
-    const input = subtitleTryAnotherPhoneInput({
-      media: { ...sintel, catalogId: null } as MediaDetails,
-      episodeId: null,
-      uiLanguage: "en",
-      track: spanish,
-      client: { subtitles: async () => ({}) as never, subtitleFile: async () => ({}) as never },
-      actions: {
-        uploadSubtitleContent: async () => "",
-        addSubtitleTrack: async () => "",
-        writeSetting: async () => {},
-        removeSubtitleTrack: async () => {},
-        subtitleObjectInUse: async () => true,
-        deleteStoredObjects: async () => {},
-        setTrackPrefs: async () => {},
-      },
-    });
-    expect(input).toBeNull();
+  /** @req PLAY-SUBGET-18[badger-mobile,badger-tv] */
+  it("@req PLAY-SUBGET-18 a failed download says so above the list and keeps the old track and file", async () => {
+    const setup = setupReplace([candidate(12), candidate(11)]);
+    const input = { ...setup.input, replace: async () => Promise.reject(new Error("download_failed")) };
+    const states: SubtitleFetchFlowState[] = [];
+    const flow = createSubtitleFetchFlow(() => input, (state) => states.push(state));
+    await flow.search();
+    const list = states.at(-1) as Extract<SubtitleFetchFlowState, { step: "list" }>;
+    const spanish = list.entries.find((entry) => entry.language === "es")!;
+    await flow.pick(spanish, list.entries);
+    expect(await flow.confirmReplace()).toBe(false);
+    expect(states.at(-1)).toEqual({ step: "replace-failed", entry: spanish, entries: list.entries });
+    expect(setup.calls.filter((call) => ["removeTrack", "delete"].includes((call as string[])[0]!))).toEqual([]);
   });
 
-  /** @req PLAY-SUBGET-07[badger-mobile] */
-  it("keeps the old file while another track still names it", async () => {
-    const { outcome, calls } = await run([candidate(12), candidate(11)], undefined, ["obj/es-1.srt"]);
-    expect(outcome).toBe("replaced");
+  /** @req PLAY-SUBGET-18[badger-mobile,badger-tv] @req PLAY-SUBGET-07[badger-mobile,badger-tv] */
+  it("@req PLAY-SUBGET-18 keeps the old file while another track still names it", async () => {
+    const { flow, spanish, entries, calls } = await listed([candidate(12), candidate(11)], ["obj/es-1.srt"]);
+    await flow.pick(spanish, entries);
+    expect(await flow.confirmReplace()).toBe(true);
+    expect(calls).toContainEqual(["removeTrack", "sub-es"]);
     expect(calls).toContainEqual(["inUse", "obj/es-1.srt"]);
     expect(calls.filter((call) => (call as string[])[0] === "delete")).toEqual([]);
   });

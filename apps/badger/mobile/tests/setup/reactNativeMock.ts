@@ -125,7 +125,7 @@ export function reactNativeSvgBase(): Record<string, unknown> {
 /**
  * lucide-react-native is outside the vite graph: node loads it natively, it imports the real react-native-svg and that
  * the real react-native (Flow: `SyntaxError: Unexpected token 'typeof'`). Every icon name resolves to a host named after
- * it, so a screen that adds an icon (PlayerSubtitleVersion's `Check`, under PlayerScreen) never breaks a file that
+ * it, so a screen that adds an icon (SubtitleFetchPanel's `Check`, under PlayerScreen) never breaks a file that
  * renders it. `then` stays absent so the module is not mistaken for a promise.
  */
 export function lucideBase(): Record<string, unknown> {

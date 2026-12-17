@@ -31,6 +31,7 @@ import { activeProfileId } from "./activeProfile";
 import { acquireStream, releaseStream } from "./streamSlot";
 import { noteHelloPlay } from "@space/shared/dailyHello";
 import { getEvenVolume, subscribeEvenVolume } from "./evenVolume";
+import { noteSongSource } from "./songStart";
 
 let profileIdCache: { token: string; profileId: string } | null = null;
 
@@ -304,6 +305,8 @@ const queueItems = async (input: {
     // Each queue entry has its own key, so its copy can be settled before it plays without touching the others.
     const key = `${track.id}~${++queueKeyCounter}`;
     const url = await withStep("register", MediaProxy.registerChunkedFile({ ...(await withStep("chunked_file", chunkedFile(file))), id: key }));
+    // Where it plays from, for the lag report (PLAY-LAG-01): the copy kept on the phone, or the account's storage.
+    noteSongSource(key, keptFileId ? "local" : "stream");
     if (!kept && mode === "online" && !(input.playsNow && index === input.startIndex)) {
       openCopies.set(key, { files, durationMs: track.durationMs, fileId: file.id });
     }

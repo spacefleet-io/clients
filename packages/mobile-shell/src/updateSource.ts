@@ -3,10 +3,9 @@
  * Badger and Parrot on phones and TVs (`MobileUpdateRequiredScreen`, Badger's `LibraryFormatTooNewScreen`). A store
  * app cannot replace itself, so the screen names the one place the update comes from and its one button opens it:
  *
- * - Apple: on the iPhone, the App Store, for a TestFlight build too (since 2026-12-12 only "Internal testers" get new
- *   iPhone TestFlight builds, REL-MOB-05/06/10, so a public tester's TestFlight has nothing newer). On the Apple TV
- *   (no tvOS version on sale yet), the App Store or TestFlight for a TestFlight build (`appleDistribution`, a sandbox
- *   receipt), with no button (no store page opens from an app there); the sentence names where to go.
+ * - Apple: the App Store, for a TestFlight build too: only "Internal testers" get new TestFlight builds (REL-MOB-05/06/10;
+ *   the iPhone since 2026-12-12, the Apple TV since Chris 2026-12-17), so a public tester's TestFlight has nothing
+ *   newer. The Apple TV gets no button (no store page opens from an app there); the sentence names where to go.
  * - Android, from the installer package (`SpaceAppInfo.installer`, never sent raw): Google Play, the Amazon Appstore,
  *   an F-Droid client (our repository, REL-DIST-21), Obtainium, any other store ("the store you installed it from"),
  *   or nobody / the system package installer / this app's own self-update: a hand-installed APK, whose download page
@@ -28,7 +27,7 @@ import { scopeLogger } from "./logger";
 
 const log = scopeLogger("update-source");
 
-export const UPDATE_SOURCE_KINDS = ["appstore", "testflight", "play", "amazon", "fdroid", "obtainium", "apk", "store", "unknown"] as const;
+export const UPDATE_SOURCE_KINDS = ["appstore", "play", "amazon", "fdroid", "obtainium", "apk", "store", "unknown"] as const;
 export type UpdateSourceKind = (typeof UPDATE_SOURCE_KINDS)[number];
 
 export type UpdateSource = {
@@ -60,9 +59,8 @@ export type UpdateSourceInput = {
 export const updateSourceFor = ({ app, platform, build, androidBuild, language }: UpdateSourceInput): UpdateSource => {
   if (platform.OS === "ios") {
     if (!build.appleDistribution) return { kind: "unknown", url: null, viaInstaller: false };
-    // The iPhone always updates from the App Store; only the Apple TV still gets new builds through TestFlight.
-    if (!platform.isTV) return { kind: "appstore", url: appStoreUrl(app), viaInstaller: false };
-    return { kind: build.appleDistribution === "testflight" ? "testflight" : "appstore", url: null, viaInstaller: false };
+    // iPhone and Apple TV always update from the App Store; only the iPhone can open the store page.
+    return { kind: "appstore", url: platform.isTV ? null : appStoreUrl(app), viaInstaller: false };
   }
   if (platform.OS !== "android") return { kind: "unknown", url: null, viaInstaller: false };
   const pkg = ANDROID_PACKAGE_NAMES[app];

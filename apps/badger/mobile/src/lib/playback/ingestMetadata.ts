@@ -122,7 +122,7 @@ export const buildIngestMetadata = (input: {
         encrypted: false,
         url: s.objectKey ?? "",
         ...(twin?.objectKey ? { ocrTwin: { id: twin.id, url: twin.objectKey } } : {}),
-        // A fetched subtitle's source lets the menu offer "Try another version" (PLAY-SUBGET-07).
+        // Where the track came from ("fetched:<fileId>" for a fetched one, PLAY-SUBGET-07).
         ...(s.source ? { source: s.source } : {}),
       };
     });

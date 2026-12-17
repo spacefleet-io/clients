@@ -1384,7 +1384,6 @@
     "tooOld": "Esta versión de {{app}} es demasiado antigua para conectarse.",
     "how": {
       "appstore": "Actualiza {{app}} en la App Store y vuelve a abrir la app.",
-      "testflight": "Instala la nueva versión de {{app}} desde TestFlight y vuelve a abrir la app.",
       "play": "Actualiza {{app}} en Google Play y vuelve a abrir la app.",
       "amazon": "Actualiza {{app}} en la Amazon Appstore y vuelve a abrir la app.",
       "fdroid": "Actualiza {{app}} en F-Droid y vuelve a abrir la app.",

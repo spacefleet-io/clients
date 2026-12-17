@@ -33,7 +33,7 @@ const movie = {
   episodes: [] as Array<{ id: string; seasonNumber: number; episodeNumber: number }>,
   files: [{ id: "f1", filename: "fellowship (2001).mkv", season: null, episode: null }],
   formats: [] as Array<{ fileId: string; durationSeconds: number | null }>,
-  subtitleTracks: [] as Array<{ episodeId: string | null; language: string; label: string; source: string }>,
+  subtitleTracks: [] as Array<{ id: string; episodeId: string | null; language: string; label: string; source: string }>,
 };
 
 const show = {
@@ -89,6 +89,7 @@ describe("a title with no catalog id is searched by the film or show the user pi
         return { reachable: true, subtitles: [candidate] };
       },
       store: async () => {},
+      replace: async () => {},
     };
     const flow = createSubtitleFetchFlow(() => input, (state) => states.push(state));
     return { flow, states, searched };

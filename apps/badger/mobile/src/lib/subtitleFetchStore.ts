@@ -8,21 +8,20 @@ import {
   subtitleFetchTarget,
   subtitleFetchVideo,
   subtitleTitleMatches,
-  type FetchedSubtitleTrack as LibraryFetchedSubtitleTrack,
   type StoreFetchedSubtitleDeps,
   type StoredSubtitleFile,
   type SubtitleFetchEntry,
 } from "@space/shared/subtitleFetch";
 import { subtitleTimingKey } from "@space/shared/subtitleRetime";
 import { checkStoredSubtitleTiming, subtitleSearchFps } from "@space/shared/subtitleTiming";
-import type { SubtitleFetchFlowInput, TryAnotherSubtitleVersionInput } from "@space/shared/subtitleFetchFlow";
+import type { SubtitleFetchFlowInput } from "@space/shared/subtitleFetchFlow";
 import { subtitlePickPatch, type TrackPrefsPatch } from "@space/shared/trackPrefs";
 import type { MetadataClient } from "@space/metadata-client";
 import { detectSubtitleFileLanguage } from "@space/ingest-core/subtitleLanguageDetection";
 
 /**
- * A subtitle "Get subtitles" (PLAY-SUBGET-02) or "Try another version" (PLAY-SUBGET-07) just added, so the player can
- * turn it on. `source` is the fetched track's (`fetchedSubtitleSource(fileId)`), so the player can offer another version.
+ * A subtitle "Get subtitles" (PLAY-SUBGET-02) just added, or put in place of a fetched one (PLAY-SUBGET-18), so the
+ * player can turn it on. `source` is the fetched track's (`fetchedSubtitleSource(fileId)`).
  */
 export type FetchedSubtitleTrack = {
   id: string;
@@ -53,8 +52,8 @@ export type SubtitleFetchPhoneActions = {
 type SubtitleStorePhoneActions = Omit<SubtitleFetchPhoneActions, "writeSetting">;
 
 /**
- * The library writes "Try another version" needs on top of storing (PLAY-SUBGET-07): dropping the replaced track, then
- * deleting its stored file once no track names it.
+ * The library writes replacing a fetched subtitle needs on top of storing (PLAY-SUBGET-18): dropping the replaced
+ * track, then deleting its stored file once no track names it.
  */
 export type SubtitleReplacePhoneActions = SubtitleFetchPhoneActions & {
   removeSubtitleTrack: (trackId: string) => Promise<void>;
@@ -112,14 +111,16 @@ export const subtitleFetchPhoneDeps = (params: {
  * subtitles it already has, and the phone's storage. A title without a catalog id starts with the title step
  * (PLAY-SUBGET-24): the metadata service's title search, then the subtitle search by the picked match's ID, for this
  * search only. Null when there is nothing to search by.
+ * Replacing a fetched subtitle (PLAY-SUBGET-18) stores the new file under the old name, drops the old track and deletes
+ * its stored file once nothing names it; `onTrackAdded` then gets the old track's id as `replacesId` (null when added).
  */
 export const subtitleFetchPhoneInput = (params: {
   media: MediaDetails;
   episodeId: string | null;
   uiLanguage: string;
   client: Pick<MetadataClient, "subtitles" | "subtitleFile" | "search">;
-  actions: SubtitleFetchPhoneActions;
-  onTrackAdded?: (track: FetchedSubtitleTrack) => void;
+  actions: SubtitleReplacePhoneActions;
+  onTrackAdded?: (track: FetchedSubtitleTrack, replacesId: string | null) => void;
 }): SubtitleFetchFlowInput | null => {
   const { media, episodeId, client } = params;
   const target = subtitleFetchTarget(media, episodeId);
@@ -127,7 +128,8 @@ export const subtitleFetchPhoneInput = (params: {
   // The file name and the existing tracks don't depend on the ID: without one, read them for any.
   const shape = target ?? (titleSearch ? subtitleFetchTarget(media, episodeId, 0) : null);
   if (!shape) return null;
-  const deps = subtitleFetchPhoneDeps(params);
+  const { onTrackAdded } = params;
+  const deps = subtitleFetchPhoneDeps({ ...params, onTrackAdded: (track) => onTrackAdded?.(track, null) });
   return {
     uiLanguage: params.uiLanguage,
     libraryFileName: shape.libraryFileName,
@@ -147,6 +149,17 @@ export const subtitleFetchPhoneInput = (params: {
         }
       : {}),
     store: (entry: SubtitleFetchEntry, report, signal) => storeFetchedSubtitle(entry, report, deps, signal),
+    replace: (track, file, report, signal) =>
+      replaceFetchedSubtitle(
+        track,
+        file,
+        report,
+        {
+          ...subtitleFetchPhoneDeps({ ...params, onTrackAdded: (added) => onTrackAdded?.(added, track.id) }),
+          ...subtitleReplacePhoneDeps(media, params.actions, "subtitle_replace"),
+        },
+        signal,
+      ),
   };
 };
 
@@ -172,39 +185,6 @@ export const storeSubtitleFilePhone = (
     detectLanguage: async (text) => (await detectSubtitleFileLanguage(text))?.language ?? null,
   });
 
-/**
- * The inputs of the shared "Try another version" (`tryAnotherSubtitleVersion`, PLAY-SUBGET-07) for one fetched track of
- * a film or episode: the same search as "Get subtitles", and the phone's storage plus
- * dropping the old track (`replaceFetchedSubtitle`), so the title keeps one track of that name, and deleting the old
- * track's stored file once nothing names it. Null when the title has no catalog id (nothing to search by).
- */
-export const subtitleTryAnotherPhoneInput = (params: {
-  media: MediaDetails;
-  episodeId: string | null;
-  uiLanguage: string;
-  track: LibraryFetchedSubtitleTrack;
-  client: Pick<MetadataClient, "subtitles" | "subtitleFile">;
-  actions: SubtitleReplacePhoneActions;
-  onTrackAdded?: (track: FetchedSubtitleTrack) => void;
-}): TryAnotherSubtitleVersionInput | null => {
-  const target = subtitleFetchTarget(params.media, params.episodeId);
-  if (!target) return null;
-  // The player knows the track by id; its stored file is the library's.
-  const track = {
-    ...params.track,
-    objectKey: params.track.objectKey ?? params.media.subtitleTracks.find((item) => item.id === params.track.id)?.objectKey ?? null,
-  };
-  const deps = { ...subtitleFetchPhoneDeps(params), ...subtitleReplacePhoneDeps(params.media, params.actions, "subtitle_version") };
-  return {
-    uiLanguage: params.uiLanguage,
-    libraryFileName: target.libraryFileName,
-    libraryFrameRate: target.libraryFrameRate,
-    track,
-    search: () => params.client.subtitles(target.request),
-    replace: (file, report, signal) => replaceFetchedSubtitle(track, file, report, deps, signal),
-  };
-};
-
 const subtitleReplacePhoneDeps = (media: MediaDetails, actions: SubtitleReplacePhoneActions, what: string) => ({
   removeTrack: actions.removeSubtitleTrack,
   objectInUse: actions.subtitleObjectInUse,
@@ -215,7 +195,7 @@ const subtitleReplacePhoneDeps = (media: MediaDetails, actions: SubtitleReplaceP
 
 /**
  * A fetched subtitle about to play, checked against the film's or episode's speed (PLAY-SUBGET-26): one made for
- * another speed is retimed and stored in its place like "Try another version" (`checkStoredSubtitleTiming`). Resolves
+ * another speed is retimed and stored in its place like a replaced fetched subtitle (`checkStoredSubtitleTiming`). Resolves
  * to the copy that replaced it once stored, else null (a subtitle not fetched online, already at the video's speed,
  * or a failed step: it plays as stored). `readContent` reads the stored text through the playback proxy.
  */

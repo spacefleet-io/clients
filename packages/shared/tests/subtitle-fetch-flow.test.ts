@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import type { SubtitleFetchCandidate } from "../src/subtitleFetch";
 import {
   createSubtitleFetchFlow,
-  subtitleFetchEntryPickable,
+  subtitleFetchEntryAction,
   subtitleFetchProgressLine,
   type SubtitleFetchFlowInput,
   type SubtitleFetchFlowState,
@@ -39,6 +39,7 @@ const flowWith = (over: Partial<SubtitleFetchFlowInput>) => {
     existingTracks: [],
     search: async () => ({ reachable: true, subtitles: [candidate({}), candidate({ fileId: 2, language: "de" })] }),
     store: async () => {},
+    replace: async () => {},
     ...over,
   };
   const flow = createSubtitleFetchFlow(() => input, (state) => {
@@ -78,7 +79,7 @@ describe("createSubtitleFetchFlow", () => {
     const credit = { text: "Subtitles provided by", name: "Example Subtitles", url: "https://subtitles.example" };
     const run = async (search: SubtitleFetchFlowInput["search"]) => {
       const credits: unknown[] = [];
-      const input: SubtitleFetchFlowInput = { uiLanguage: "en", libraryFileName: "Sintel (2010) [1080p].mkv", existingTracks: [], search, store: async () => {} };
+      const input: SubtitleFetchFlowInput = { uiLanguage: "en", libraryFileName: "Sintel (2010) [1080p].mkv", existingTracks: [], search, store: async () => {}, replace: async () => {} };
       await createSubtitleFetchFlow(() => input, () => {}, (c) => credits.push(c)).search();
       return credits;
     };
@@ -119,10 +120,11 @@ describe("createSubtitleFetchFlow", () => {
     expect(steps().at(-1)).toBe("failed");
   });
 
-  it("@req PLAY-SUBGET-18 never fetches a subtitle a second time", async () => {
+  it("@req PLAY-SUBGET-18 never fetches a subtitle a second time: a fetched one asks to replace it instead", async () => {
     let stored = 0;
     const { flow, states } = flowWith({
-      existingTracks: [{ language: "fr", label: "French", source: "fetched" }],
+      existingTracks: [{ id: "fr-1", language: "fr", label: "French", source: "fetched" }],
+      search: async () => ({ reachable: true, subtitles: [candidate({}), candidate({ fileId: 3, downloadCount: 5 }), candidate({ fileId: 2, language: "de" })] }),
       store: async () => {
         stored += 1;
       },
@@ -131,10 +133,11 @@ describe("createSubtitleFetchFlow", () => {
     const list = states[1];
     if (list?.step !== "list") throw new Error("no list");
     const french = list.entries.find((e) => e.languageTag === "fr")!;
-    console.log("[PLAY-SUBGET-18] french", JSON.stringify({ already: french.already, pickable: subtitleFetchEntryPickable(french) }));
+    console.log("[PLAY-SUBGET-18] french", JSON.stringify({ already: french.already, action: subtitleFetchEntryAction(french) }));
     expect(french.already).toBe("fetched");
-    expect(subtitleFetchEntryPickable(french)).toBe(false);
+    expect(subtitleFetchEntryAction(french)).toBe("replace");
     expect(await flow.pick(french, list.entries)).toBe(false);
+    expect(states.at(-1)?.step).toBe("confirm-replace");
     expect(stored).toBe(0);
   });
 
@@ -151,9 +154,9 @@ describe("createSubtitleFetchFlow", () => {
     if (list?.step !== "list") throw new Error("no list");
     const french = list.entries.find((e) => e.languageTag === "fr")!;
     const german = list.entries.find((e) => e.languageTag === "de")!;
-    console.log("[PLAY-SUBGET-24] french", JSON.stringify({ already: french.already, pickable: subtitleFetchEntryPickable(french) }));
+    console.log("[PLAY-SUBGET-24] french", JSON.stringify({ already: french.already, action: subtitleFetchEntryAction(french) }));
     expect(french.already).toBe("file");
-    expect(subtitleFetchEntryPickable(french)).toBe(false);
+    expect(subtitleFetchEntryAction(french)).toBeNull();
     expect(await flow.pick(french, list.entries)).toBe(false);
     expect(stored).toBe(0);
     // A subtitle the title doesn't have yet still downloads.

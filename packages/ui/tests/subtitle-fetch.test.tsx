@@ -8,7 +8,7 @@
  *
  * The shared "Get subtitles" flow: looks first, lists only the languages that exist (names only, nothing
  * preselected), says what is happening while storing, then says it was added; the unavailable, empty and offline
- * cases show a message with Back.
+ * cases show a message with Back. A fetched subtitle's row replaces it with another version once confirmed.
  */
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -38,6 +38,7 @@ const renderFlow = (props: Partial<SubtitleFetchFlowProps>) =>
       existingTracks={[]}
       search={async () => ({ reachable: true, subtitles: [] })}
       store={async () => {}}
+      replace={async () => {}}
       onClose={() => {}}
       {...props}
     />
@@ -81,6 +82,7 @@ describe("SubtitleFetchFlow", () => {
           existingTracks={[]}
           search={async () => ({ reachable: true, subtitles: [candidate("fr")] })}
           store={async (_entry, report) => report("saving")}
+          replace={async () => {}}
           onClose={() => {}}
         />
       </React.StrictMode>
@@ -137,27 +139,35 @@ describe("SubtitleFetchFlow", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("marks languages already present and never downloads them again (PLAY-SUBGET-18, PLAY-SUBGET-24)", async () => {
+  it("greys a subtitle the copy came with, offers another version of a fetched one, never downloads either again @req PLAY-SUBGET-18", async () => {
     const store = vi.fn(async () => {});
+    const replace = vi.fn(async () => {});
     renderFlow({
-      search: async () => ({ reachable: true, subtitles: [candidate("es"), candidate("fr"), candidate("de")] }),
+      search: async () => ({ reachable: true, subtitles: [candidate("es"), candidate("fr"), candidate("it"), candidate("de")] }),
       existingTracks: [
         { language: "es", label: "Spanish", source: "upload" },
+        // Fetched, but with no library id to replace it by: greyed like a file's.
         { language: "fr", label: "French", source: "fetched" },
+        { id: "t-it", language: "it", label: "Italian", source: "fetched", objectKey: "k-it" },
       ],
       store,
+      replace,
     });
     const entries = await screen.findAllByTestId("subtitle-fetch-entry");
     expect(screen.getAllByTestId("subtitle-fetch-already")).toHaveLength(2);
-    const french = entries.find((entry) => entry.dataset.language === "fr")!;
-    expect((french as HTMLButtonElement).disabled).toBe(true);
-    const spanish = entries.find((entry) => entry.dataset.language === "es")!;
-    expect((spanish as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => fireEvent.click(spanish));
+    const byLanguage = (tag: string) => entries.find((entry) => entry.dataset.language === tag) as HTMLButtonElement;
+    expect(byLanguage("fr").disabled).toBe(true);
+    expect(byLanguage("es").disabled).toBe(true);
+    expect(byLanguage("es").dataset.action).toBe("none");
+    expect(byLanguage("it").disabled).toBe(false);
+    expect(byLanguage("it").dataset.action).toBe("replace");
+    expect(byLanguage("it").textContent).toBe("♻ Italian · Try another version");
+    expect(byLanguage("de").textContent).toBe("German");
+    await act(async () => fireEvent.click(byLanguage("es")));
     expect(store).not.toHaveBeenCalled();
-    const german = entries.find((entry) => entry.dataset.language === "de")!;
-    await act(async () => fireEvent.click(german));
+    await act(async () => fireEvent.click(byLanguage("de")));
     expect(store).toHaveBeenCalledWith(expect.objectContaining({ trackName: "German" }), expect.any(Function), expect.any(AbortSignal));
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("shows the failure and the list again when storing fails", async () => {
@@ -211,5 +221,119 @@ describe("SubtitleFetchFlow", () => {
     await act(async () => fireEvent.click(screen.getByTestId("subtitle-fetch-other-title")));
     expect(find).toHaveBeenCalledTimes(2);
     expect(await screen.findByTestId("subtitle-fetch-title-match")).toBeTruthy();
+  });
+});
+
+describe("SubtitleFetchFlow replacing a fetched subtitle from the list", () => {
+  // Two French files: the fetched track holds the first (most downloaded), so the second is next.
+  const held = () => candidate("fr", { downloadCount: 900 });
+  const setup = (props: Partial<SubtitleFetchFlowProps> = {}) => {
+    const current = held();
+    const next = candidate("fr", { downloadCount: 5 });
+    const track = { id: "t-fr", language: "fr", label: "French", source: `fetched:${current.fileId}`, objectKey: "k-fr" };
+    renderFlow({
+      search: async () => ({ reachable: true, subtitles: [current, next, candidate("de")] }),
+      existingTracks: [track],
+      ...props,
+    });
+    return { next, track };
+  };
+  const french = async () =>
+    (await screen.findAllByTestId("subtitle-fetch-entry")).find((entry) => entry.dataset.language === "fr")!;
+
+  it("asks to confirm before replacing, naming the subtitle @req PLAY-SUBGET-18", async () => {
+    const replace = vi.fn(async () => {});
+    setup({ replace });
+    const row = await french();
+    await act(async () => fireEvent.click(row));
+    expect(screen.getByTestId("subtitle-fetch-confirm-title").textContent).toBe("Replace your French subtitle?");
+    expect(screen.getByTestId("subtitle-fetch-confirm-body").textContent).toContain("doesn't match the video");
+    expect(screen.getByTestId("subtitle-fetch-replace-keep").textContent).toBe("Keep the current one");
+    expect(screen.getByTestId("subtitle-fetch-replace-confirm").textContent).toBe("Replace it");
+    expect(screen.queryByTestId("subtitle-fetch-list")).toBeNull();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("Replace it swaps in the next file under the old name and switches it on @req PLAY-SUBGET-18", async () => {
+    const replaced = Promise.withResolvers<void>();
+    const replace = vi.fn((_track: unknown, _file: unknown, _report: unknown, _signal: AbortSignal) => replaced.promise);
+    const store = vi.fn(async () => {});
+    const onAdded = vi.fn();
+    const onClose = vi.fn();
+    const { next, track } = setup({ replace, store, onAdded, onClose });
+    const row = await french();
+    await act(async () => fireEvent.click(row));
+    await act(async () => fireEvent.click(screen.getByTestId("subtitle-fetch-replace-confirm")));
+    expect(replace).toHaveBeenCalledWith(track, next, expect.any(Function), expect.any(AbortSignal));
+    expect(screen.getByTestId("subtitle-fetch-progress").textContent).toBe("Downloading");
+    await act(async () => replaced.resolve());
+    expect(screen.getByTestId("subtitle-fetch-replaced").textContent).toBe("French replaced with another version");
+    fireEvent.click(screen.getByTestId("subtitle-fetch-done"));
+    expect(onAdded).toHaveBeenCalledWith(expect.objectContaining({ trackName: "French", replaces: track, best: next }));
+    expect(onClose).toHaveBeenCalled();
+    expect(store).not.toHaveBeenCalled();
+  });
+
+  it("Keep the current one goes back to the list without replacing @req PLAY-SUBGET-18", async () => {
+    const replace = vi.fn(async () => {});
+    const onClose = vi.fn();
+    setup({ replace, onClose });
+    const row = await french();
+    await act(async () => fireEvent.click(row));
+    fireEvent.click(screen.getByTestId("subtitle-fetch-replace-keep"));
+    expect(screen.queryByTestId("subtitle-fetch-confirm-replace")).toBeNull();
+    expect(screen.getAllByTestId("subtitle-fetch-entry")).toHaveLength(2);
+    expect(replace).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("Escape on the confirmation goes back to the list, and nothing behind it sees the key @req PLAY-SUBGET-18", async () => {
+    const replace = vi.fn(async () => {});
+    const onClose = vi.fn();
+    const behind = vi.fn();
+    document.addEventListener("keydown", behind);
+    try {
+      setup({ replace, onClose });
+      const row = await french();
+    await act(async () => fireEvent.click(row));
+      fireEvent.keyDown(screen.getByTestId("subtitle-fetch-replace-confirm"), { key: "Escape" });
+      expect(screen.queryByTestId("subtitle-fetch-confirm-replace")).toBeNull();
+      expect(screen.getByTestId("subtitle-fetch-list")).toBeTruthy();
+      expect(behind).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      // Back on the list still leaves.
+      fireEvent.click(screen.getByTestId("subtitle-fetch-back"));
+      expect(onClose).toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", behind);
+    }
+  });
+
+  it("says no other version is left, without asking, when the subtitle holds the last file @req PLAY-SUBGET-18", async () => {
+    const replace = vi.fn(async () => {});
+    const only = held();
+    renderFlow({
+      search: async () => ({ reachable: true, subtitles: [only] }),
+      existingTracks: [{ id: "t-fr", language: "fr", label: "French", source: `fetched:${only.fileId}`, objectKey: "k-fr" }],
+      replace,
+    });
+    const row = await french();
+    await act(async () => fireEvent.click(row));
+    expect(screen.queryByTestId("subtitle-fetch-confirm-replace")).toBeNull();
+    expect(screen.getByTestId("subtitle-fetch-none-left").textContent).toBe("No other version of French left");
+    expect(screen.getAllByTestId("subtitle-fetch-entry")).toHaveLength(1);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("shows the failure over the list when replacing fails @req PLAY-SUBGET-18", async () => {
+    const onAdded = vi.fn();
+    setup({ replace: async () => Promise.reject(new Error("upload")), onAdded });
+    const row = await french();
+    await act(async () => fireEvent.click(row));
+    await act(async () => fireEvent.click(screen.getByTestId("subtitle-fetch-replace-confirm")));
+    expect(screen.getByTestId("subtitle-fetch-replace-failed").textContent).toBe("Couldn't replace French. Try again.");
+    expect(screen.getAllByTestId("subtitle-fetch-entry")).toHaveLength(2);
+    expect(onAdded).not.toHaveBeenCalled();
   });
 });

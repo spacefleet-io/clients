@@ -97,7 +97,7 @@ export type UsePlaybackEngineParams = {
   addSubtitleTrack?: AddSubtitleTrack;
   /**
    * Deletes a subtitle track, resolving once the library has (library action `removeSubtitleTrackNow`); with
-   * addSubtitleTrack, enables "Try another version" (PLAY-SUBGET-07).
+   * addSubtitleTrack, lets a fetched subtitle be replaced from "Get more subtitles…" (PLAY-SUBGET-18, -07).
    */
   removeSubtitleTrack?: (trackId: string) => Promise<void>;
   /** The stored files the library names for a media: the replaced subtitle's file is deleted once it is not among them. */

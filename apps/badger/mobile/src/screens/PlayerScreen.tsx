@@ -50,13 +50,7 @@ import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
 import { streamUserPause } from "../lib/playback/streamSlot";
 import { useMediaImage } from "../lib/useMediaImage";
 import { formatNowPlaying } from "@space/shared/nowPlaying";
-import {
-  isFetchedSubtitleSource,
-  subtitleFetchCopy,
-  subtitleFetchNeedsTitle,
-  subtitleFetchTarget,
-  type FetchedSubtitleTrack as LibraryFetchedSubtitleTrack,
-} from "@space/shared/subtitleFetch";
+import { subtitleFetchCopy, subtitleFetchNeedsTitle, subtitleFetchTarget } from "@space/shared/subtitleFetch";
 import { useNetworkOnline } from "../lib/networkListener";
 import { checkSubtitleTimingPhone, type FetchedSubtitleTrack } from "../lib/subtitleFetchStore";
 import { metadataClient } from "../lib/metadata/runtime";
@@ -67,7 +61,6 @@ import {
   type ReplacedSubtitles,
 } from "../lib/playback/fetchedSubtitles";
 import { PlayerSubtitleFetch } from "./player/PlayerSubtitleFetch";
-import { PlayerSubtitleVersion } from "./player/PlayerSubtitleVersion";
 import { PlayerSubtitleFile } from "./player/PlayerSubtitleFile";
 import { attachRemotePlayer, publishRemoteState, remoteStateWanted, type RemotePlayer } from "../lib/playOnTv/playerLink";
 import type { RemoteStart } from "../lib/playOnTv/protocol";
@@ -245,8 +238,8 @@ const PlayerScreenInner = ({
   );
 
   /**
-   * Subtitles fetched during this playback (PLAY-SUBGET-02) and the session's ones "Try another version" replaced
-   * (PLAY-SUBGET-07): the menu lists them, and a quality switch reloads them.
+   * Subtitles fetched during this playback (PLAY-SUBGET-02) and the session's ones replaced by another version
+   * (PLAY-SUBGET-18): the menu lists them, and a quality switch reloads them.
    */
   const [addedSubtitles, setAddedSubtitles] = useState<{ fetched: SubtitleTrack[]; replaced: ReplacedSubtitles }>({ fetched: [], replaced: {} });
   const addedSubtitlesRef = useRef(addedSubtitles);
@@ -856,20 +849,21 @@ const PlayerScreenInner = ({
     setSubtitleFetchOpen(true);
   }, [mediaId]);
   // A stored subtitle (fetched or added from a file) goes into this playback's menu and is switched on like a pick in
-  // the menu; null resumes as it was.
-  const switchOnAddedSubtitle = useCallback((added: FetchedSubtitleTrack | null) => {
+  // the menu; one that replaced a fetched subtitle (PLAY-SUBGET-18) takes the old one's row. Null resumes as it was.
+  const switchOnAddedSubtitle = useCallback((added: FetchedSubtitleTrack | null, replacesId: string | null = null) => {
     if (!added) {
       resumePlayback();
       return;
     }
-    setAddedSubtitles((prev) => ({ ...prev, fetched: [...prev.fetched, fetchedSubtitleToPlayerTrack(added)] }));
+    const track = fetchedSubtitleToPlayerTrack(added);
+    setAddedSubtitles((prev) => (replacesId ? replacePlayerSubtitle(prev, replacesId, track) : { ...prev, fetched: [...prev.fetched, track] }));
     setSwitchOnSubtitleId(added.id);
   }, [resumePlayback]);
   const closeSubtitleFetch = useCallback(
-    (added: FetchedSubtitleTrack | null) => {
+    (added: FetchedSubtitleTrack | null, replacesId: string | null = null) => {
       setSubtitleFetchOpen(false);
-      console.info("subtitle_fetch.player.close", JSON.stringify({ addedId: added?.id ?? null }));
-      switchOnAddedSubtitle(added);
+      console.info("subtitle_fetch.player.close", JSON.stringify({ addedId: added?.id ?? null, replacesId }));
+      switchOnAddedSubtitle(added, replacesId);
     },
     [switchOnAddedSubtitle],
   );
@@ -923,46 +917,6 @@ const PlayerScreenInner = ({
     return { title: subtitleFetchCopy(language).addFile, unavailableReason: subtitleUnavailableReason, onPress: openSubtitleFile };
   }, [session.details, language, subtitleUnavailableReason, openSubtitleFile]);
 
-  // --- "Try another version" (PLAY-SUBGET-07, phone and TV) ---------------------------------------------------------
-  // In the subtitle menu after "Get more subtitles…" while the subtitle on is a fetched one. Picking it pauses and shows
-  // the steps over the video; the new version takes the old one's row and is switched on, then playback resumes. Back,
-  // or any outcome but "replaced", leaves the subtitle as it was and resumes.
-  const [versionTrack, setVersionTrack] = useState<LibraryFetchedSubtitleTrack | null>(null);
-  const openSubtitleVersion = useCallback(
-    (track: SubtitleTrack) => {
-      console.info(
-        "subtitle_version.player.pause",
-        JSON.stringify({ mediaId, episodeId: sessionRef.current.episode?.id ?? null, trackId: track.id, source: track.source ?? null }),
-      );
-      if (!track.source) return;
-      void MpvControl.setPaused(true).catch(() => undefined);
-      setVersionTrack({ id: track.id, language: track.language, label: track.label, source: track.source });
-    },
-    [mediaId],
-  );
-  const closeSubtitleVersion = useCallback(
-    (replacement: FetchedSubtitleTrack | null) => {
-      const old = versionTrack;
-      setVersionTrack(null);
-      console.info("subtitle_version.player.close", JSON.stringify({ oldId: old?.id ?? null, newId: replacement?.id ?? null }));
-      if (!replacement || !old) {
-        resumePlayback();
-        return;
-      }
-      setAddedSubtitles((prev) => replacePlayerSubtitle(prev, old.id, fetchedSubtitleToPlayerTrack(replacement)));
-      setSwitchOnSubtitleId(replacement.id);
-    },
-    [versionTrack, resumePlayback],
-  );
-  const tryAnotherSubtitle = useMemo(() => {
-    if (!canSearchSubtitlesById) return null;
-    return {
-      title: subtitleFetchCopy(language).tryAnother,
-      isFetched: (track: SubtitleTrack) => isFetchedSubtitleSource(track.source),
-      unavailableReason: subtitleUnavailableReason,
-      onPress: openSubtitleVersion,
-    };
-  }, [canSearchSubtitlesById, language, subtitleUnavailableReason, openSubtitleVersion]);
   const castTo = useCallback(
     (target: CastTarget) => {
       console.info("playback.cast.handover", JSON.stringify({ mediaId, episodeId: sessionRef.current.episode?.id ?? episodeId }));
@@ -1531,7 +1485,7 @@ const PlayerScreenInner = ({
             overlayVisible: controlsVisible,
             sheetOpen,
             // The subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
-            promptOpen: Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen || versionTrack),
+            promptOpen: Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen),
             nextCardOpen: nextCard !== null && !failure,
             noticeOpen: Boolean(tooWeak || capNotice) && !nextCard && !failure,
             pillVisible: pill !== null && !nextCard && !pillDismissed && !sheetOpen,
@@ -1561,7 +1515,6 @@ const PlayerScreenInner = ({
         resolveAudioId={resolveAudioId}
         onSubtitlePick={onSubtitlePick}
         getMoreSubtitles={getMoreSubtitles}
-        tryAnotherSubtitle={tryAnotherSubtitle}
         addSubtitleFile={addSubtitleFile}
         snapshot={snapshot}
         qualityMode={quality?.mode ?? "auto"}
@@ -1595,14 +1548,6 @@ const PlayerScreenInner = ({
       {!IS_TV && castPickerOpen ? <PlayerCastPicker onClose={closeCastPicker} onTarget={castTo} /> : null}
       {subtitleFetchOpen ? (
         <PlayerSubtitleFetch mediaId={mediaId} episodeId={session.episode?.id ?? null} onClose={closeSubtitleFetch} />
-      ) : null}
-      {versionTrack ? (
-        <PlayerSubtitleVersion
-          mediaId={mediaId}
-          episodeId={session.episode?.id ?? null}
-          track={versionTrack}
-          onClose={closeSubtitleVersion}
-        />
       ) : null}
       {subtitleFileOpen ? (
         <PlayerSubtitleFile mediaId={mediaId} episodeId={session.episode?.id ?? null} onClose={closeSubtitleFile} />

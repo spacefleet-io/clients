@@ -10,6 +10,7 @@
     "./seekScrub": "./src/seekScrub.ts",
     "./gapless": "./src/gapless.ts",
     "./songLag": "./src/songLag.ts",
+    "./songStartHold": "./src/songStartHold.ts",
     "./networkReturn": "./src/networkReturn.ts",
     "./limiter": "./src/limiter.ts",
     "./shell-strings": "./src/shellStrings.ts",

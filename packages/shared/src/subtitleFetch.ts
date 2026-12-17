@@ -73,6 +73,10 @@ export type SubtitleFetchExistingTrack = {
   language: string | null | undefined;
   label: string | null | undefined;
   source?: string | null;
+  /** The library's track id; a fetched track without one cannot be replaced from the list (PLAY-SUBGET-18). */
+  id?: string | null;
+  /** Its stored file in the vault, so a replacement can delete it (PLAY-SUBGET-07). */
+  objectKey?: string | null;
 };
 
 export type SubtitleFetchLabels = {
@@ -113,6 +117,11 @@ export type SubtitleFetchEntry = {
   files: SubtitleFetchCandidate[];
   /** The copy already has a subtitle of this language and kind: one it came with ("file") or one fetched before. */
   already: "file" | "fetched" | null;
+  /**
+   * The fetched subtitle picking this entry replaces with another version (PLAY-SUBGET-18, -07), the first one when the
+   * copy has several; null when `already` is not "fetched" or the track has no library id.
+   */
+  replaces: FetchedSubtitleTrack | null;
 };
 
 export type BuildSubtitleEntriesInput = {
@@ -279,6 +288,7 @@ export const buildSubtitleEntries = ({
     language: subtitleLibraryLanguage(track.language ?? ""),
     kind: existingTrackKind(track.label ?? "", labels),
     fetched: isFetchedSubtitleSource(track.source),
+    track,
   }));
   const takenLabels = existingTracks.map((track) => track.label);
 
@@ -291,6 +301,7 @@ export const buildSubtitleEntries = ({
     const files = rankSubtitleCandidates(group.files, libraryFileName, libraryFrameRate);
     const matches = existing.filter((track) => track.language === language && track.kind === group.kind);
     const already = matches.some((track) => track.fetched) ? "fetched" : matches.length > 0 ? "file" : null;
+    const fetched = matches.find((match) => match.fetched && match.track.id)?.track;
     return {
       key,
       language,
@@ -302,6 +313,15 @@ export const buildSubtitleEntries = ({
       best: files[0]!,
       files,
       already,
+      replaces: fetched
+        ? {
+            id: fetched.id!,
+            language: fetched.language ?? language,
+            label: fetched.label ?? name,
+            source: fetched.source ?? "",
+            objectKey: fetched.objectKey ?? null,
+          }
+        : null,
     };
   });
 
@@ -324,6 +344,8 @@ type SubtitleFetchMedia = {
   files: ReadonlyArray<{ id: string; filename: string; season: number | null; episode: number | null; frameRate?: number | null }>;
   formats: ReadonlyArray<{ fileId: string; durationSeconds: number | null; isSource?: boolean }>;
   subtitleTracks: ReadonlyArray<{
+    id: string;
+    objectKey?: string | null;
     episodeId: string | null;
     language: string;
     label: string;
@@ -360,7 +382,8 @@ export const subtitleFetchTarget = (
   if (catalogId == null) return null;
   const existingTracks = media.subtitleTracks
     .filter((track) => (track.episodeId ?? null) === episodeId && !track.derivedFromSubtitleId)
-    .map(({ language, label, source }) => ({ language, label, source }));
+    // The id and stored file let a fetched one be replaced from the list (PLAY-SUBGET-18).
+    .map(({ id, language, label, source, objectKey }) => ({ id, language, label, source, objectKey }));
   let request: SubtitleFetchRequest;
   let file: SubtitleFetchMedia["files"][number] | undefined;
   if (!episodeId) {

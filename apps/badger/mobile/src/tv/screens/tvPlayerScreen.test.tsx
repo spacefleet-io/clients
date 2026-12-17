@@ -72,7 +72,6 @@ const fake = vi.hoisted(
 vi.mock("../../components/PlayerCastPicker", () => ({ PlayerCastPicker: "PlayerCastPicker" }));
 // "Get subtitles" (PLAY-SUBGET) loads the metadata client and lucide icons (native modules, Flow sources): a stand-in.
 vi.mock("../../screens/player/PlayerSubtitleFetch", () => ({ PlayerSubtitleFetch: "PlayerSubtitleFetch" }));
-vi.mock("../../screens/player/PlayerSubtitleVersion", () => ({ PlayerSubtitleVersion: "PlayerSubtitleVersion" }));
 vi.mock("../../screens/player/PlayerSubtitleFile", () => ({ PlayerSubtitleFile: "PlayerSubtitleFile" }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../tests/setup/reactNativeMock")).reactNativeBase(),
@@ -760,7 +759,7 @@ describe("TV player: Home's Continue watching Resume (UX-TV-05)", () => {
   });
 });
 
-describe("TV player: Get subtitles and Try another version in the player (PLAY-SUBGET-02, -07, #2500)", () => {
+describe("TV player: Get subtitles and replacing a fetched one in the player (PLAY-SUBGET-02, -18, #2500)", () => {
   const sintel = {
     id: "media-1",
     type: "movie",
@@ -800,8 +799,8 @@ describe("TV player: Get subtitles and Try another version in the player (PLAY-S
     }
   });
 
-  /** @req PLAY-SUBGET-07[badger-tv] */
-  it("Try another version puts the new subtitle in the old one's row, switches it on and resumes; Back resumes unchanged", async () => {
+  /** @req PLAY-SUBGET-18[badger-tv] @req PLAY-SUBGET-07[badger-tv] */
+  it("@req PLAY-SUBGET-18 no Try another version in the menu: another version from Get more takes the old one's row, is switched on and resumes; Back resumes unchanged", async () => {
     const session = fake.session as unknown as { details: unknown; metadata: { subtitleTracks: SubtitleTrack[] } };
     session.details = sintel;
     session.metadata = { ...session.metadata, subtitleTracks: [subtitle("sub-en", "en"), fetchedEs] };
@@ -815,30 +814,33 @@ describe("TV player: Get subtitles and Try another version in the player (PLAY-S
         selectSubtitle: async (idx: number, options?: { reload?: boolean }) => void picks.push([idx, options ?? null]),
         trackState: () => ({ audioIdx: 0, subtitleIdx: 1 }),
       };
-      const tryAnother = controls(tree).tryAnotherSubtitle as { isFetched: (t: SubtitleTrack) => boolean; onPress: (t: SubtitleTrack) => void };
-      expect(tryAnother.isFetched(fetchedEs)).toBe(true);
-      expect(tryAnother.isFetched(subtitle("sub-en", "en"))).toBe(false);
+      // The controls get no "another version" entry: only Get more and Add a subtitle file (PLAY-SUBGET-18).
+      expect(Object.keys(controls(tree)).filter((key) => /another/i.test(key))).toEqual([]);
+      const getMore = controls(tree).getMoreSubtitles as { onPress: () => void };
 
-      console.info(`${LOG} SUBGET-07 phase=back: open, then Back with nothing saved`);
+      console.info(`${LOG} SUBGET-18 phase=back: open Get more, then Back with nothing saved`);
       let pausedAt = fake.paused.length;
-      await act(async () => tryAnother.onPress(fetchedEs));
-      expect(hosts(tree, "PlayerSubtitleVersion")[0]!.props.track).toEqual({ id: "sub-es", language: "es", label: "Spanish", source: "fetched:11" });
-      await act(async () => (hosts(tree, "PlayerSubtitleVersion")[0]!.props.onClose as (r: null) => void)(null));
-      console.info(`${LOG} SUBGET-07 back: paused=${JSON.stringify(fake.paused.slice(pausedAt))} picks=${JSON.stringify(picks)}`);
+      await act(async () => getMore.onPress());
+      await advance(250);
+      await act(async () => (hosts(tree, "PlayerSubtitleFetch")[0]!.props.onClose as (r: null) => void)(null));
+      console.info(`${LOG} SUBGET-18 back: paused=${JSON.stringify(fake.paused.slice(pausedAt))} picks=${JSON.stringify(picks)}`);
       expect(fake.paused.slice(pausedAt)).toEqual([true, false]);
-      expect(hosts(tree, "PlayerSubtitleVersion")).toHaveLength(0);
+      expect(hosts(tree, "PlayerSubtitleFetch")).toHaveLength(0);
       expect((controls(tree).subtitleTracks as SubtitleTrack[]).map((t) => t.id)).toEqual(["sub-en", "sub-es"]);
       expect(picks).toEqual([]);
 
-      console.info(`${LOG} SUBGET-07 phase=replaced`);
+      console.info(`${LOG} SUBGET-18 phase=replaced`);
       pausedAt = fake.paused.length;
-      await act(async () => tryAnother.onPress(fetchedEs));
+      await act(async () => getMore.onPress());
+      await advance(250);
       const replacement = { id: "sub-es-2", language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" };
-      await act(async () => (hosts(tree, "PlayerSubtitleVersion")[0]!.props.onClose as (r: typeof replacement) => void)(replacement));
+      await act(async () =>
+        (hosts(tree, "PlayerSubtitleFetch")[0]!.props.onClose as (r: typeof replacement, replacesId: string) => void)(replacement, "sub-es"),
+      );
       await advance(250);
       const tracks = controls(tree).subtitleTracks as SubtitleTrack[];
       console.info(
-        `${LOG} SUBGET-07 replaced: tracks=${JSON.stringify(tracks.map((t) => [t.id, t.label, t.source ?? null]))} picks=${JSON.stringify(picks)} paused=${JSON.stringify(fake.paused.slice(pausedAt))}`,
+        `${LOG} SUBGET-18 replaced: tracks=${JSON.stringify(tracks.map((t) => [t.id, t.label, t.source ?? null]))} picks=${JSON.stringify(picks)} paused=${JSON.stringify(fake.paused.slice(pausedAt))}`,
       );
       expect(tracks.map((t) => [t.id, t.label, t.source ?? null])).toEqual([
         ["sub-en", "en", null],
@@ -852,7 +854,7 @@ describe("TV player: Get subtitles and Try another version in the player (PLAY-S
   });
 
   /** @req PLAY-SUBGET-24[badger-tv] @req PLAY-SUBGET-23[badger-tv] */
-  it("with no subtitle track and no catalog id, the TV menu still offers Get more (title step), no Add a subtitle file and no Try another", async () => {
+  it("with no subtitle track and no catalog id, the TV menu still offers Get more (title step), and no Add a subtitle file", async () => {
     const session = fake.session as unknown as { details: unknown };
     session.details = { ...sintel, catalogId: null };
     try {
@@ -862,13 +864,12 @@ describe("TV player: Get subtitles and Try another version in the player (PLAY-S
       const props = controls(tree);
       const getMore = props.getMoreSubtitles as { title: string; unavailableReason: string | null } | null;
       console.info(
-        `${LOG} SUBGET-24 tv no-catalog-id: tracks=${(props.subtitleTracks as SubtitleTrack[]).length} getMore=${JSON.stringify(getMore && getMore.title)} addFile=${JSON.stringify(props.addSubtitleFile ?? null)} tryAnother=${props.tryAnotherSubtitle === null}`,
+        `${LOG} SUBGET-24 tv no-catalog-id: tracks=${(props.subtitleTracks as SubtitleTrack[]).length} getMore=${JSON.stringify(getMore && getMore.title)} addFile=${JSON.stringify(props.addSubtitleFile ?? null)}`,
       );
       expect(props.subtitleTracks).toEqual([]);
       expect(getMore).not.toBeNull();
       expect(getMore!.unavailableReason).toBeNull();
       expect(props.addSubtitleFile ?? null).toBeNull();
-      expect(props.tryAnotherSubtitle).toBeNull();
     } finally {
       session.details = null;
     }

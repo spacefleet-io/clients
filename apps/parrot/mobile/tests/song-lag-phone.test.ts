@@ -10,6 +10,8 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { PlaybackLagReport } from "@space/shared/playbackLag";
+import type { SongLagSource } from "@space/parrot-core/songLag";
+import { createSongStartHold } from "@space/parrot-core/songStartHold";
 import { createPhoneSongLag, type PhoneLagState } from "../src/lib/songLagPhone";
 
 vi.mock("react-native", () => ({ NativeModules: {}, DeviceEventEmitter: { addListener: () => ({ remove: () => undefined }) } }));
@@ -96,5 +98,64 @@ describe("Parrot phone song lag (PLAY-LAG-01)", () => {
     }
     expect(t.reports).toEqual([]);
     expect(t.lag.wantsClock).toBe(false);
+  });
+});
+
+// Incident #6902 (2026-12-17): every phone lag report said `source=unknown`, and the library save upload ran while a
+// restored song waited for its first sound. The phone passes the copy the player chose, and holds its background
+// transfers until the song sounds.
+/**
+ * @test-id PARROT-MOBILE-SONG-LAG-002
+ * @level unit
+ * @req PLAY-LAG-01[parrot]
+ * @req PAR-PLAY-17
+ */
+describe("Parrot phone song lag: source and song start hold (PLAY-LAG-01, PAR-PLAY-17)", () => {
+  const sources: Record<string, SongLagSource> = { a: "stream", b: "local" };
+
+  const withHold = () => {
+    const lines: string[] = [];
+    const log = (line: string) => {
+      lines.push(line);
+      console.info(SUITE, line);
+    };
+    const hold = createSongStartHold({ log });
+    const lag = createPhoneSongLag({ info: log, report: () => undefined }, { sourceOf: (key) => sources[key], hold });
+    return { lag, hold, lines };
+  };
+
+  it("names where each song plays from: the stream or a copy on the phone", () => {
+    const t = withHold();
+    t.lag.state(at({}), 0);
+    t.lag.state(at({ key: "b", index: 1 }), 5_000);
+    t.lag.state(at({ key: "c", index: 2 }), 9_000);
+    expect(t.lines.filter((line) => line.startsWith("playback lag: new song"))).toEqual([
+      "playback lag: new song source=stream playing=true",
+      "playback lag: new song source=local playing=true",
+      "playback lag: new song source=unknown playing=true",
+    ]);
+  });
+
+  it("a song start with a concurrent library save does not wait on it: the save waits for the first sound", async () => {
+    const t = withHold();
+    const went: string[] = [];
+    t.lag.state(at({ state: "buffering", playing: false }), 0);
+    expect(t.lag.waitingForFirstSound).toBe(true);
+    const save = t.hold.whenFree("library_chunk").then(() => void went.push("library_chunk"));
+    t.lag.state(at({ state: "buffering", playing: false, positionMs: 0 }), 3_000);
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    expect(went).toEqual([]);
+    t.lag.state(at({ playing: true }), 6_000);
+    expect(t.lag.waitingForFirstSound).toBe(false);
+    await save;
+    expect(went).toEqual(["library_chunk"]);
+    // A wait for data later in the same song is not a start: nothing is held.
+    t.lag.state(at({ state: "buffering", playing: false, positionMs: 30_000 }), 36_000);
+    expect(t.hold.holding).toBe(false);
+    // The next song holds again until it sounds; pausing it before that lets the save go.
+    t.lag.state(at({ key: "b", index: 1, state: "buffering", playing: false }), 40_000);
+    expect(t.hold.holding).toBe(true);
+    t.lag.state(at({ key: "b", index: 1, state: "buffering", playing: false, playWhenReady: false }), 41_000);
+    expect(t.hold.holding).toBe(false);
   });
 });

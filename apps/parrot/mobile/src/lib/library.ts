@@ -32,6 +32,7 @@ import * as sdk from "@space/sdk";
 import { API_BASE_URL } from "../config";
 import { SPACE_APP_HEADER } from "@space/shared/appScope";
 import { createPhoneCovers, setPhoneCoverSource } from "./covers";
+import { phoneSongStartHold } from "./songStart";
 import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicCoverSize, MusicImage, MusicLyrics, MusicLyricsQuery, MusicRecording, MusicRecordingsQuery } from "@space/shared/api";
 import type { MetadataClient } from "@space/metadata-client";
 import {
@@ -530,6 +531,8 @@ const phoneSnapshotDeps = (current: () => { token: string; libraryKey: string })
   sha256Hex: async (bytes) => crypto.createHash("sha256").update(Buffer.from(bytes)).digest("hex") as string,
   randomId: () => crypto.randomUUID(),
   uploadChunk: async (objectKey, bytes) => {
+    // Each part waits while a song waits for its first sound (PAR-PLAY-17), so a save in progress yields too.
+    await phoneSongStartHold.whenFree("library_chunk");
     await uploadStorageObjectViaTunnel(current().token, objectKey, bytes, {
       clientType: "mobile",
       clientVersion: "parrot-mobile",
@@ -875,14 +878,17 @@ export const editDetails = (target: ParrotEditTarget, cover: ParrotEditCover | n
         scope: activeViewingScope(),
         query: () => libraryQuery,
         makeCoverCopies: phoneCoverCopies,
-        storeCover: async (bytes) =>
-          uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, await encryptBytesToBytes(libraryKey, bytes), {
+        storeCover: async (bytes) => {
+          const sealed = await encryptBytesToBytes(libraryKey, bytes);
+          await phoneSongStartHold.whenFree("edited_cover");
+          return uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, sealed, {
             objectNamespace: "library",
             contentType: "application/octet-stream",
             clientType: "mobile",
             clientVersion: "parrot-mobile",
             counting: { role: "artwork" },
-          }),
+          });
+        },
         publish: async (ops, build) => {
           version = await saver.publish(`edit ${target.kind} ${target.id}`, ops, () => build(null));
           return { ok: true };
@@ -996,7 +1002,9 @@ export const autoFetchLyrics = (args: {
 /** Seals one picture copy (cover or artist photo) with the library key and stores it; resolves to its object key. */
 const storeSealedCopy = async (bytes: Uint8Array): Promise<string> => {
   const { token, libraryKey } = openSession();
-  return uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, await encryptBytesToBytes(libraryKey, bytes), {
+  const sealed = await encryptBytesToBytes(libraryKey, bytes);
+  await phoneSongStartHold.whenFree("picture_copy");
+  return uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, sealed, {
     objectNamespace: "library",
     contentType: "application/octet-stream",
     clientType: "mobile",

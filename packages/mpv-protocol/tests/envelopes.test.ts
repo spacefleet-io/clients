@@ -12,6 +12,7 @@ import {
   type SubtitlesPayload,
   labelsPayloadSchema,
   oscActionFileSchema,
+  subtitleFetchViewSchema,
 } from "../src/envelopes";
 
 // Per-suite dump helper: runs safeParse so the FULL Zod issue list is visible
@@ -206,6 +207,19 @@ describe("labelsPayloadSchema", () => {
 
   it("rejects a payload without the label", () => {
     expect(() => labelsPayloadSchema.parse({})).toThrow();
+  });
+});
+
+describe("subtitleFetchViewSchema", () => {
+  it("@req PLAY-SUBGET-18 accepts the replace confirm panel and rejects one missing a choice", () => {
+    const confirm = {
+      title: "Replace your French subtitle?",
+      body: "We'll download another version of French and remove the one you have now.",
+      confirm: "Replace it",
+      keep: "Keep the current one",
+    };
+    expect(subtitleFetchViewSchema.parse({ confirm })).toEqual({ confirm });
+    expect(() => subtitleFetchViewSchema.parse({ confirm: { title: confirm.title, body: confirm.body, confirm: confirm.confirm } })).toThrow();
   });
 });
 

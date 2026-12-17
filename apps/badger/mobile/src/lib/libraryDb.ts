@@ -3289,8 +3289,8 @@ export class LibraryDb {
   }
 
   /**
-   * Removes a subtitle track and syncs the title (`media.upsert`), as `addSubtitleTrack` adds one: "Try another version"
-   * drops the track it replaced (PLAY-SUBGET-07). The vault object stays (see `subtitleObjectInUse`). A track already
+   * Removes a subtitle track and syncs the title (`media.upsert`), as `addSubtitleTrack` adds one: replacing a fetched
+   * subtitle drops the track it replaced (PLAY-SUBGET-18). The vault object stays (see `subtitleObjectInUse`). A track already
    * gone is a no-op.
    */
   async removeSubtitleTrack(trackId: string): Promise<void> {
@@ -3312,7 +3312,7 @@ export class LibraryDb {
     await this.queueMediaUpsert(mediaId, [playbackFileKey(rows[0]?.file_id ?? null)]);
   }
 
-  /** Whether a subtitle track still names this stored file: "Try another version" deletes the old one when none does. */
+  /** Whether a subtitle track still names this stored file: replacing a fetched subtitle deletes the old one when none does. */
   async subtitleObjectInUse(objectKey: string): Promise<boolean> {
     if (this.closed) throw new Error("library_closed");
     const db = await this.getPlaybackDb();

@@ -27,7 +27,7 @@ import { formatClock } from "@space/shared/format";
 import { cn } from "../utils";
 
 /**
- * One row of a chip's menu. `action` makes it a command ("Get more subtitles…", "Try another version") rather than a
+ * One row of a chip's menu. `action` makes it a command ("Get more subtitles…", "Add a subtitle file…") rather than a
  * choice: no check mark, never selected. `detail` is a second, smaller line (why a row is unavailable: "Needs an
  * internet connection").
  */

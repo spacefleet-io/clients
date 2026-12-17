@@ -376,7 +376,7 @@ describe("mpv external metadata helpers", () => {
     console.info("[mpv-external-metadata:labels] labels command:", JSON.stringify(labels ?? null));
     try {
       expect(labels).toBeDefined();
-      expect(JSON.parse(labels!.command[2] as string)).toEqual({ subtitlesOff: "Aucun", getMoreSubtitles: "", tryAnotherVersion: "", addSubtitleFile: "" });
+      expect(JSON.parse(labels!.command[2] as string)).toEqual({ subtitlesOff: "Aucun", getMoreSubtitles: "", addSubtitleFile: "" });
     } catch (err) {
       dumpMetadataSnapshot("labels-subtitles-off", { commands });
       throw err;
@@ -406,19 +406,18 @@ describe("mpv external metadata helpers", () => {
     expect(JSON.parse(labels!.command[2] as string)).toEqual({
       subtitlesOff: "Off",
       getMoreSubtitles: "Get more subtitles…",
-      tryAnotherVersion: "",
       addSubtitleFile: "",
     });
   });
 
-  // @req PLAY-SUBGET-07[badger-desktop]
-  it("sends the Try another version label while a fetched subtitle is on (PLAY-SUBGET-07)", () => {
+  // @req PLAY-SUBGET-18[badger-desktop]
+  it("@req PLAY-SUBGET-18 the subtitle menu gets no replace row label, even with a fetched subtitle on", () => {
     const commands = buildExternalMetadataCommands(
       buildExternalPlaybackMetadataPayload({
         subtitlesOffLabel: "Off",
         getMoreSubtitlesLabel: "Get more subtitles…",
-        tryAnotherVersionLabel: "Try another version",
-        subtitles: [],
+        addSubtitleFileLabel: "Add a subtitle file…",
+        subtitles: [{ url: "file:///fr.srt", title: "French", lang: "fr", format: "srt", selected: true }],
         chapters: [],
         audioOptions: [],
         skipMarkers: [],
@@ -432,13 +431,8 @@ describe("mpv external metadata helpers", () => {
       })
     );
     const labels = commands.find((entry) => entry.command[1] === "sf-labels-json");
-    console.info("[mpv-external-metadata:version-label]", labels?.command[2]);
-    expect(JSON.parse(labels!.command[2] as string)).toEqual({
-      subtitlesOff: "Off",
-      getMoreSubtitles: "Get more subtitles…",
-      tryAnotherVersion: "Try another version",
-      addSubtitleFile: "",
-    });
+    console.info("[mpv-external-metadata:labels-18]", labels?.command[2]);
+    expect(Object.keys(JSON.parse(labels!.command[2] as string)).sort()).toEqual(["addSubtitleFile", "getMoreSubtitles", "subtitlesOff"]);
   });
 
   // @req PLAY-SUBGET-23[badger-desktop]
@@ -465,7 +459,6 @@ describe("mpv external metadata helpers", () => {
     expect(JSON.parse(labels!.command[2] as string)).toEqual({
       subtitlesOff: "Off",
       getMoreSubtitles: "Get more subtitles…",
-      tryAnotherVersion: "",
       addSubtitleFile: "Add a subtitle file…",
     });
   });

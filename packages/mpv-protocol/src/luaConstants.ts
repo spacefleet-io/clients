@@ -80,8 +80,9 @@ export const LUA_CHANNEL_REGISTRATIONS: ReadonlyArray<{
  * flow drawn over the paused video. Args: `["open"]` (the subtitle menu's row
  * was picked), `["pick", key]` (a row of the list was picked), `["title", text]`
  * (the title field was submitted, PLAY-SUBGET-24), `["add-file"]` (the menu's
- * "Add a subtitle file…" row, PLAY-SUBGET-23) or `["cancel"]` (Escape on the
- * list, the field or a panel). The renderer answers on
+ * "Add a subtitle file…" row, PLAY-SUBGET-23), `["replace"]` / `["keep"]` (the
+ * "Replace your French subtitle?" panel's two choices, PLAY-SUBGET-18) or
+ * `["cancel"]` (Escape on the list, the field or a panel). The renderer answers on
  * `sf-subtitle-fetch-json`.
  *
  * SKIP_EDIT (sf.lua, PLAY-SKIP-03/05): the "Was it right?" line and the Change

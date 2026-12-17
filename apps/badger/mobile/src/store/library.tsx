@@ -154,7 +154,7 @@ type LibraryActionsValue = {
     format: string | null;
     source: string;
   }) => Promise<string>;
-  /** Removes a subtitle track and syncs the title; the replaced track of "Try another version" (PLAY-SUBGET-07). */
+  /** Removes a subtitle track and syncs the title; the track another version replaced (PLAY-SUBGET-18). */
   removeSubtitleTrack: (trackId: string) => Promise<void>;
   /** Whether a subtitle track still names this stored file (the replaced one's file is deleted when none does). */
   subtitleObjectInUse: (objectKey: string) => Promise<boolean>;

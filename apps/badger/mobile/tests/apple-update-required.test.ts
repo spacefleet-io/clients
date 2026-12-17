@@ -135,11 +135,11 @@ describe("Badger iPhone and Apple TV: the per-channel update screen, never the r
     expect(native.openURL).toHaveBeenLastCalledWith("itms-apps://apps.apple.com/app/id6834213191");
   });
 
-  it("Apple TV: names where the update comes from, no button (a TV opens no links), never the raw code", async () => {
+  it("Apple TV: names the App Store whether installed from TestFlight or the App Store, no button (a TV opens no links), never the raw code", async () => {
     for (const distribution of ["testflight", "appstore"] as const) {
       const { texts, buttons } = await render(true, distribution);
       say(`apple tv ${distribution}`, { texts });
-      expect(texts[1]).toContain(distribution === "testflight" ? "TestFlight" : "App Store");
+      expect(texts[1]).toBe("This version of Badger is too old to connect. Update Badger in the App Store, then open it again.");
       expect(buttons).toHaveLength(0);
       expect(texts.join(" ")).not.toMatch(/app_update_required|appUpdate\.|Update Required/);
     }

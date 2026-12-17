@@ -8,8 +8,10 @@
  * language list on `sf-subtitle-fetch-json`; picks and Escape come back on
  * `sf-subtitle-fetch`.
  *
- * PLAY-SUBGET-07: "Try another version" follows it while the app's label says
- * the subtitle that is on was fetched; picking it sends `version`.
+ * PLAY-SUBGET-18: a fetched subtitle is replaced from the language list (the
+ * app labels its row); the menu has no row of its own for it. The app then
+ * sends a `confirm` view drawn over the video: Enter or a click on "Replace it"
+ * sends `replace`, Escape or a click on "Keep the current one" sends `keep`.
  *
  * PLAY-SUBGET-23: "Add a subtitle file…" is the menu's last row while the app
  * sends its label; picking it sends `add-file`. PLAY-SUBGET-24: a media with no
@@ -34,6 +36,9 @@ if (!lua) console.warn(`${TAG} SKIP: no Lua interpreter on PATH (tried ${LUA_CAN
 
 type Result = {
   items?: string[];
+  menu?: string[];
+  enter?: string;
+  dismiss_bound?: boolean;
   prompt?: string;
   fetch?: string[][];
   fetch_on_open?: string[][];
@@ -109,10 +114,10 @@ describe.skipIf(!lua)("sf-select.lua: Get more subtitles… (PLAY-SUBGET-02)", (
   });
 
   // @req PLAY-SUBGET-23[badger-desktop]
-  it("Add a subtitle file… is the last row, after Try another version; picking it sends add-file and changes no track", () => {
+  it("Add a subtitle file… is the last row; picking it sends add-file and changes no track", () => {
     const r = runScenario("add-file-row");
     console.info(`${TAG} add-file-row ${JSON.stringify(r)}`);
-    expect(r.items).toEqual(["○ Off", "● French", "+ Get more subtitles…", "+ Try another version", "+ Add a subtitle file…"]);
+    expect(r.items).toEqual(["○ Off", "● French", "+ Get more subtitles…", "+ Add a subtitle file…"]);
     expect(r.fetch).toEqual([["add-file"]]);
     expect(list(r.picks)).toEqual([]);
     expect(r.sid).toBe(1);
@@ -143,20 +148,54 @@ describe.skipIf(!lua)("sf-select.lua: Get more subtitles… (PLAY-SUBGET-02)", (
     expect(r.fetch).toEqual([["cancel"]]);
   });
 
-  // @req PLAY-SUBGET-07[badger-desktop]
-  it("Try another version follows Get more while a fetched subtitle is on; picking it sends version, no track pick", () => {
-    const r = runScenario("version-row");
-    console.info(`${TAG} version-row ${JSON.stringify(r)}`);
-    expect(r.items).toEqual(["○ Off", "● French", "+ Get more subtitles…", "+ Try another version"]);
-    expect(r.fetch).toEqual([["version"]]);
-    expect(list(r.picks)).toEqual([]);
-    expect(r.sid).toBe(1);
+  // @req PLAY-SUBGET-18[badger-desktop]
+  it("@req PLAY-SUBGET-18 the subtitle menu has no replace row; the language list carries it and a pick sends its key", () => {
+    const r = runScenario("replace-list");
+    console.info(`${TAG} replace-list ${JSON.stringify(r)}`);
+    expect(r.menu).toEqual(["○ Off", "● French", "+ Get more subtitles…", "+ Add a subtitle file…"]);
+    expect(r.items).toEqual(["♻ French · Try another version", "English"]);
+    expect(r.fetch).toEqual([["pick", "fr|plain|"]]);
   });
 
-  // @req PLAY-SUBGET-07[badger-desktop]
-  it("no Try another version while subtitles are off, or once the app clears its label", () => {
-    expect(runScenario("version-row-off").items).toEqual(["● Off", "○ French", "+ Get more subtitles…"]);
-    expect(runScenario("version-row-cleared").items).toEqual(["○ Off", "● French", "+ Get more subtitles…"]);
+  // @req PLAY-SUBGET-18[badger-desktop]
+  it("@req PLAY-SUBGET-18 the confirm panel draws its title and both buttons; Enter replaces and hides it", () => {
+    const r = runScenario("confirm-enter");
+    console.info(`${TAG} confirm-enter ${JSON.stringify(r)}`);
+    expect(r.shown).toContain("Replace your French subtitle?");
+    expect(r.shown).toContain("Replace it");
+    expect(r.shown).toContain("Keep the current one");
+    expect(r.shown).toContain("\\1c&H57B3FF&");
+    expect(r.enter).toBe("ENTER");
+    expect(r.escape).toBe("ESC");
+    expect(r.dismiss_bound, "the panel's own Escape is replaced by the confirm's").toBe(false);
+    expect(r.after).toBe("");
+    expect(r.fetch).toEqual([["replace"]]);
+    expect(r.bound).toBe(false);
+  });
+
+  // @req PLAY-SUBGET-18[badger-desktop]
+  it("@req PLAY-SUBGET-18 Escape on the confirm keeps the current subtitle", () => {
+    const r = runScenario("confirm-escape");
+    expect(r.after).toBe("");
+    expect(r.fetch).toEqual([["keep"]]);
+    expect(r.bound).toBe(false);
+  });
+
+  // @req PLAY-SUBGET-18[badger-desktop]
+  it("@req PLAY-SUBGET-18 a click on Replace it replaces; a click on Keep the current one keeps", () => {
+    const replace = runScenario("confirm-click-replace");
+    expect(replace.fetch).toEqual([["replace"]]);
+    expect(replace.bound).toBe(false);
+    const keep = runScenario("confirm-click-keep");
+    expect(keep.fetch).toEqual([["keep"]]);
+    expect(keep.bound).toBe(false);
+  });
+
+  // @req PLAY-SUBGET-18[badger-desktop]
+  it("@req PLAY-SUBGET-18 a click outside both buttons does nothing and the confirm stays", () => {
+    const r = runScenario("confirm-outside-click");
+    expect(list(r.fetch)).toEqual([]);
+    expect(r.bound).toBe(true);
   });
 
   it("the language list is mpv's menu; a pick sends its key, and closing after it is not a cancel", () => {

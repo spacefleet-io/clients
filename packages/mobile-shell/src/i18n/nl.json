@@ -1381,7 +1381,6 @@
     "tooOld": "Deze versie van {{app}} is te oud om verbinding te maken.",
     "how": {
       "appstore": "Werk {{app}} bij in de App Store en open de app daarna opnieuw.",
-      "testflight": "Installeer de nieuwe versie van {{app}} via TestFlight en open de app daarna opnieuw.",
       "play": "Werk {{app}} bij via Google Play en open de app daarna opnieuw.",
       "amazon": "Werk {{app}} bij in de Amazon Appstore en open de app daarna opnieuw.",
       "fdroid": "Werk {{app}} bij in F-Droid en open de app daarna opnieuw.",

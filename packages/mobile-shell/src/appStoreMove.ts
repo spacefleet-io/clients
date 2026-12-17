@@ -7,7 +7,8 @@
  * It is a passing notice in the shell's queue (UX-NOTICE-01/03): tapping it opens the app's App Store page, the cross
  * closes it, and either one ends it for good on this install (`APP_STORE_MOVE_DISMISSED_KEY` in the app's own
  * storage). Leaving on its own (the timer), by back or withdrawn does not, so it comes back at the next start.
- * Only an iPhone (not an Apple TV: no App Store version there yet) running a TestFlight build sees it.
+ * Only an iPhone running a TestFlight build sees it: an Apple TV app cannot open a store page on a tap, so a TestFlight
+ * Apple TV build is not told (its update-required screen names the App Store, `updateSource.ts`).
  */
 import { useEffect } from "react";
 import { Linking, Platform } from "react-native";
