@@ -46,6 +46,29 @@ export const httpHealthProbe = async (baseUrl: string, timeoutMs = 2000): Promis
   }
 };
 
+/** The runtime's last event-loop stall (`/runtime/health` → `eventLoop.lastStall`, apps/runtime eventLoopMonitor). */
+export type RuntimeStall = { at: string; lagMs: number; inflight: Array<{ label: string; ageMs: number }> };
+
+/** Reads the runtime's last event-loop stall; null when it reports none or cannot be read. */
+export const httpReadStall = async (baseUrl: string, timeoutMs = 2000): Promise<RuntimeStall | null> => {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const res = await fetch(`${baseUrl}/runtime/health`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const body = (await res.json()) as { eventLoop?: { lastStall?: Partial<RuntimeStall> | null } };
+    const stall = body.eventLoop?.lastStall;
+    if (!stall || typeof stall.at !== "string" || typeof stall.lagMs !== "number") return null;
+    const inflight = Array.isArray(stall.inflight)
+      ? stall.inflight.filter((w) => typeof w?.label === "string" && typeof w.ageMs === "number")
+      : [];
+    return { at: stall.at, lagMs: stall.lagMs, inflight };
+  } catch {
+    return null;
+  }
+};
+
 export const waitForHealth = async (
   baseUrl: string,
   deadlineMs = 15_000,

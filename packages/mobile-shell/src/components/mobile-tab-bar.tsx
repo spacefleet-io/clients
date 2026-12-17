@@ -261,6 +261,8 @@ export const MobileTabBar = ({ tabs, activeTab, onTabChange, disabledTabs = [], 
         style,
       ]}
       onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
+      // The app's chrome: a screen showing only the tab bar is blank (UX-CRASH-03, ./screenProbe).
+      nativeID="screen-chrome"
     >
       <Animated.View
         testID="mobile-tab-dot"

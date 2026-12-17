@@ -90,8 +90,10 @@ function TopNav() {
       </div>
     );
 
+  // data-screen-chrome: the top bar and the notices under it are on every page, never the page's own content, so a
+  // page showing only them is still blank (UX-CRASH-03). `contents`: the wrapper draws no box.
   return (
-    <>
+    <div className="contents" data-screen-chrome>
       <DesktopAppTopNav
         logoSrc={iconSrc}
         logoAlt={t("brand.app")}
@@ -194,7 +196,7 @@ function TopNav() {
         visible={Boolean(user && writeBlockedMessage)}
         message={writeBlockedMessage}
       />
-    </>
+    </div>
   );
 }
 

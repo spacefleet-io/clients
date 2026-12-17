@@ -11,7 +11,7 @@ export type ReportNavState = { index?: number; routes: ReadonlyArray<{ name: str
 const MAX_SEGMENTS = 6;
 
 /** `PairDevice` → `pair-device`, `TVHome` → `tv-home`. */
-const segment = (name: string): string =>
+export const routeSegment = (name: string): string =>
   name
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
@@ -26,7 +26,7 @@ export const reportScreenShape = (state: ReportNavState | undefined): string | u
   while (current && parts.length < MAX_SEGMENTS) {
     const route = current.routes[current.index ?? 0];
     if (!route) break;
-    const part = segment(route.name);
+    const part = routeSegment(route.name);
     if (part) parts.push(part);
     current = route.state;
   }

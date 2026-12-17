@@ -2,10 +2,15 @@
  * @test-id PARROT-MOBILE-ALBUM-MISSING-001
  * @level unit
  * @req PAR-LIB-05[parrot]
+ * @req UX-CRASH-02[parrot]
+ * @bugfix @regression-proof
  * @why Chris, 2026-11-11: the phone's album page lists the album's songs the user does not have, greyed and not
  *   playable, in tracklist order between the owned ones (like Badger's missing episodes); Play, Shuffle, the heart and a
  *   tapped song's queue hold only the owned songs. An album whose tracklist is unknown lists only its songs. The
  *   screen is called as a function against a mocked React Native; the greyed look is tried on a device.
+ *   #6909 (UX-CRASH-02): an album deleted here or on another device left its page open with nothing under the title;
+ *   the page now hands "gone" to SubjectGoneBack (notice + back, PARROT-MOBILE-NO-BLANK-SCREEN-001) when the library
+ *   answers no album and none of its songs, and never for a failed read (that keeps its error and Retry).
  */
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +21,8 @@ const log = (phase: string, detail: unknown = {}) => console.info(`[PARROT-MOBIL
 const fake = vi.hoisted(() => ({
   calls: [] as string[],
   tracklist: null as null | Array<{ disc: number; number: number; title: string; durationMs: number | null }>,
+  // A read's answer replaced by the test (the album gone, a failed read); empty = the album with its two songs.
+  answers: {} as Record<string, { data: unknown; error: string | null }>,
 }));
 
 vi.mock("react", async () => {
@@ -69,8 +76,11 @@ vi.mock("../src/state/useQuery", () => ({
       { id: "t2", title: "Apogee", albumId: "al-lo", artistId: "ar-n", artistName: "Nova", disc: 1, number: 2, durationMs: 200_000 },
       { id: "t3", title: "Perigee", albumId: "al-lo", artistId: "ar-n", artistName: "Nova", disc: 1, number: 3, durationMs: 210_000 },
     ];
-    const data = { tracks: songs, tracklist: fake.tracklist, header: null }[read()];
-    return { loading: false, error: null, data };
+    const tag = read();
+    const answer = fake.answers[tag];
+    if (answer) return { loading: false, answered: true, ...answer };
+    const data = { tracks: songs, tracklist: fake.tracklist, header: null }[tag];
+    return { loading: false, answered: true, error: null, data };
   },
 }));
 vi.mock("../src/state/usePlay", () => ({
@@ -113,6 +123,7 @@ vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: "MobileIcon
 vi.mock("@space/mobile-shell/render-boundary", () => ({ guardRenderItem: (_name: string, render: unknown) => render }));
 
 import { AlbumScreen } from "../src/screens/AlbumScreen";
+import { SubjectGoneBack } from "../src/screens/subjectGone";
 
 type Element = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
 const all = (node: unknown, match: (el: Element) => boolean, out: Element[] = []): Element[] => {
@@ -172,6 +183,26 @@ describe("PARROT-MOBILE-ALBUM-MISSING-001 album page missing songs", () => {
     expect(fake.calls[1]).toMatch(/^play:t2,t3@[01]:shuffle$/);
     expect(fake.calls[2]).toBe("like-all:t2,t3");
     expect(fake.calls[3]).toBe("play:t2,t3@1");
+  });
+
+  it("says the album is gone when the library has neither it nor any of its songs, never for a failed read", () => {
+    fake.tracklist = null;
+    const goneProps = () => {
+      const { tree } = renderRows();
+      const handlers = all(tree, (el) => el.type === SubjectGoneBack);
+      expect(handlers).toHaveLength(1);
+      return handlers[0]!.props;
+    };
+    fake.answers = {};
+    log("album present (no stored header, two songs)");
+    expect(goneProps()).toMatchObject({ gone: false, kind: "album", textKey: "notify.screen.albumGone" });
+    fake.answers = { header: { data: null, error: null }, tracks: { data: [], error: null } };
+    log("album deleted: no header, no songs");
+    expect(goneProps()).toMatchObject({ gone: true, kind: "album", textKey: "notify.screen.albumGone" });
+    fake.answers = { header: { data: null, error: null }, tracks: { data: null, error: "database is locked" } };
+    log("songs read failed: not gone");
+    expect(goneProps()).toMatchObject({ gone: false });
+    fake.answers = {};
   });
 
   it("lists only the owned songs when the tracklist is unknown", () => {

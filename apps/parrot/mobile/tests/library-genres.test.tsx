@@ -86,6 +86,7 @@ import { fixedRowHeight, LONG_LIST_WINDOW } from "../src/screens/listLayout";
 import { spacing } from "../src/theme";
 import { GenreCollage, GenresView } from "../src/screens/genres";
 import { GenreScreen } from "../src/screens/GenreScreen";
+import { SubjectGoneBack } from "../src/screens/subjectGone";
 import { buildParrotSearchGroups } from "../src/lib/phoneSearch";
 
 type Element = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
@@ -264,10 +265,21 @@ describe("a genre's page", () => {
     }
   });
 
-  it("@req PAR-LIB-07[parrot] a path that leads nowhere any more goes back", () => {
-    open(["electronic", "jazz"]);
-    log("gone", state.navigations);
-    expect(state.navigations).toEqual([["goBack"]]);
+  // #6909: the page went back without a word (a silent goBack). Now it says the genre is gone and goes back through the
+  // shared UX-CRASH-02 handler (PARROT-MOBILE-NO-BLANK-SCREEN-001), and never while the library is unread or failed.
+  it("@req PAR-LIB-07[parrot] @req UX-CRASH-02[parrot] @bugfix @regression-proof a path that leads nowhere any more says so and goes back", () => {
+    const gone = (page: Element) => all(page, (el) => el.type === SubjectGoneBack).map((el) => el.props);
+    const nowhere = gone(open(["electronic", "jazz"]));
+    log("gone", { nowhere, navigations: state.navigations });
+    expect(nowhere).toEqual([{ gone: true, kind: "genre", textKey: "notify.screen.genreGone" }]);
+    expect(state.navigations).toEqual([]);
+    state.asked = 0;
+    expect(gone(open(["electronic", "breakbeat"]))).toEqual([{ gone: false, kind: "genre", textKey: "notify.screen.genreGone" }]);
+    state.asked = 0;
+    state.answers = [{ data: null, error: "database is locked", loading: false, answered: true } as never, answer(SONGS)];
+    const failed = gone(open(["electronic", "jazz"]));
+    log("failed read", failed);
+    expect(failed).toEqual([{ gone: false, kind: "genre", textKey: "notify.screen.genreGone" }]);
   });
 });
 

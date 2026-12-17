@@ -15,6 +15,7 @@ import { KeyboardAvoidingForm } from "@space/mobile-shell/keyboard";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileNoticeBanner, MobileSkeletonPulse } from "@space/mobile-shell/components";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
+import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
 import {
   applyParrotEditSuggestion,
   isParrotSongFieldTyped,
@@ -114,6 +115,8 @@ export const ManageProvider = ({ children }: { children: React.ReactNode }) => {
   const [busy, setBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editingArtist, setEditingArtist] = useState<EditingArtist | null>(null);
+  // UX-CRASH-03: the page under an open edit window is never judged blank.
+  useScreenDialog(editing !== null || editingArtist !== null);
   const [notice, setNotice] = useState<{ message: string; tone: "info" | "error" } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);

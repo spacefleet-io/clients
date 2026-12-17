@@ -23,6 +23,7 @@
     "./console-lines": "./src/consoleLines.ts",
     "./scrub": "./src/scrub.ts",
     "./error-log": "./src/errorLog.ts",
+    "./log-file": "./src/logFile.ts",
     "./report-details": "./src/reportDetails.ts",
     "./desktop-facts": "./src/desktopFacts.ts",
     "./build-config": "./src/buildConfig.ts",

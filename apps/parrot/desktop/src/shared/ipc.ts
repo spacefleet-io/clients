@@ -666,6 +666,8 @@ export type ParrotBridge = {
   onStreamState(listener: (state: StreamSlotGateState) => void): () => void;
   /** UX-SUP-05: main always sends the error log along (UX-SUP-02). */
   sendFeedback(input: DesktopFeedbackInput): Promise<{ ok: boolean; error?: string }>;
+  /** UX-SUP-08: Settings > Help & feedback "Open log folder": main opens `<userData>/logs` in the file manager. */
+  openLogFolder(): Promise<{ ok: boolean; path: string; error?: string }>;
   /** REL-LOG-06: the user's answer about error reports (kept by main in `<userData>/error-reports.json`). */
   errorReports: ErrorReportsBridge;
   /** REL-UPD-01: the in-app updater (`@space/desktop-shell/updater`). */
@@ -849,6 +851,7 @@ export const PARROT_IPC = {
   getStreamState: "parrot:stream:state",
   streamStateEvent: "parrot:stream:state-event",
   sendFeedback: "parrot:feedback:send",
+  openLogFolder: "parrot:log-folder:open",
   lookupPairing: "parrot:pairing:lookup",
   approvePairing: "parrot:pairing:approve",
   denyPairing: "parrot:pairing:deny",

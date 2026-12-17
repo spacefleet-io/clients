@@ -458,6 +458,14 @@ const playlistsOf = async (scope: ViewingScope): Promise<ParrotPlaylist[]> => {
  */
 export const listPlaylists = (): Promise<ParrotPlaylist[]> => playlistsOf(activeViewingScope());
 
+/**
+ * Whether the active profile still has the stored playlist `playlistId` (UX-CRASH-02: a page tells a deleted playlist
+ * from an empty one). Only for stored playlists: "Liked songs" is never stored as a row, the caller never asks for it.
+ * A failed read throws (it is not an answer), so it is never taken for "gone".
+ */
+export const playlistExists = async (playlistId: string): Promise<boolean> =>
+  (await scopedPlaylists(activeViewingScope())).some((playlist) => playlist.id === playlistId);
+
 const openSession = () => {
   if (!session) throw new Error("LIBRARY_NOT_OPEN");
   return session;

@@ -118,3 +118,19 @@ describe("DesktopFeedbackDialog", () => {
     if (language !== "en") expect(strings.logNote).not.toBe(desktopFeedbackStrings.en.logNote);
   });
 });
+
+describe("Open log folder strings (UX-SUP-08)", () => {
+  it.each(CLIENT_UI_LANGUAGES.map((option) => option.code))(
+    "@req UX-SUP-08[badger-desktop,parrot] @req UX-I18N-01 has the Open log folder row in %s",
+    (language) => {
+      const strings = desktopFeedbackStrings[language];
+      log(`${language}: ${strings.logFolder} / ${strings.logFolderBody}`);
+      expect(strings.logFolder.trim().length).toBeGreaterThan(0);
+      expect(strings.logFolderBody.trim().length).toBeGreaterThan(0);
+      if (language !== "en") {
+        expect(strings.logFolder).not.toBe(desktopFeedbackStrings.en.logFolder);
+        expect(strings.logFolderBody).not.toBe(desktopFeedbackStrings.en.logFolderBody);
+      }
+    },
+  );
+});

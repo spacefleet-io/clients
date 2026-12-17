@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, shell, Tray } from "electron";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, release } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { notifyLanguage } from "@space/notify-core/texts";
@@ -56,6 +56,7 @@ import { generateLibraryKeyWords } from "@space/shared/libraryKeyWords";
 import { keyStepMetaReadLine, type KeyStepMetaRead } from "@space/shared/keyStepMetaRead";
 import { isPlanId, type BillingPeriod } from "@space/shared/storagePlans";
 import { isAllowedExternalUrl } from "@space/desktop-shell/externalUrl";
+import { registerLogFolderIpc } from "@space/desktop-shell/log-folder";
 import {
   applyApplicationMenu,
   applySilentAudio,
@@ -356,6 +357,7 @@ import { createDesktopFeedbackSender, type DesktopFeedbackInput } from "@space/e
 import { registerErrorReportsIpc } from "@space/error-report/desktop-main";
 import { createDesktopErrorReports } from "@space/error-report/desktop-main-reports";
 import { createErrorLog } from "@space/error-report/error-log";
+import { createLogFile } from "@space/error-report/log-file";
 import { reportLogLine } from "@space/error-report/log-reports";
 import { setReportDetail } from "@space/error-report/report-details";
 import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } from "./reportContext";
@@ -402,11 +404,13 @@ const appIdentity = resolveAppIdentity({
 });
 app.setPath("userData", appIdentity.userDataDir);
 const userDataDir = app.getPath("userData");
-mkdirSync(join(userDataDir, "logs"), { recursive: true });
-const logFile = join(userDataDir, "logs", "parrot-main.log");
-// The main log, cut back to nothing at start when it passed 5 MB: it holds no token, key or file content, only what
-// happened; the window's warnings and errors go in scrubbed (REL-LOG-06).
-if (existsSync(logFile) && statSync(logFile).size > 5 * 1024 * 1024) rmSync(logFile, { force: true });
+// UX-SUP-08: the main log, `<userData>/logs/parrot-main.log`, rotated at 5 MB with 3 older files kept, written in the
+// background so a line never blocks main; a failing disk is said once on stderr and the app goes on. It holds no
+// token, key or file content, only what happened; the window's warnings and errors go in scrubbed (REL-LOG-06).
+const logsDir = join(userDataDir, "logs");
+const mainLogFile = createLogFile({ fileName: "parrot-main.log" });
+mainLogFile.open(logsDir);
+process.on("exit", () => mainLogFile.flushSync());
 
 // REL-LOG-06: the last log lines an opted-in error report carries (scrubbed as recorded), with this computer's facts.
 const reportTrail = plugReportContext({
@@ -426,12 +430,9 @@ const reportTrail = plugReportContext({
 const log = (line: string) => {
   const stamped = `${new Date().toISOString()} ${line}`;
   console.log(stamped);
-  try {
-    appendFileSync(logFile, `${stamped}\n`);
-  } catch {
-    // The console line is enough when the log file cannot be written.
-  }
+  mainLogFile.writeLine(stamped);
 };
+log(`[log-file] main and window lines are kept in ${mainLogFile.path}`);
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 // REL-LOG-31: one line per failed API call of this process (the window reaches the API only through it), with the
 // server's request id so the server's line about it is found by one search. The main log only, never a report.
@@ -4218,6 +4219,8 @@ const registerIpc = () => {
     fail,
   });
   ipcMain.handle(PARROT_IPC.sendFeedback, (_event, input: DesktopFeedbackInput) => sendFeedbackNow(input));
+  // UX-SUP-08: Settings > Help & feedback "Open log folder".
+  registerLogFolderIpc(ipcMain, PARROT_IPC.openLogFolder, { dir: logsDir, openPath: (path) => shell.openPath(path), log });
   // ACCT-PAIR-01/02: approve another device in main, where the token and the library key live.
   const pairing = createParrotPairingApprover({
     token: () => store.token(),

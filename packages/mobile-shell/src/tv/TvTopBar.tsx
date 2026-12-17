@@ -57,7 +57,8 @@ export const TvTopBar = memo(({ brandIcon, playlistsIcon, active, onSelect, befo
     onSelect(id);
   };
   return (
-    <TVFocusGuideView autoFocus style={styles.bar} accessibilityRole="tablist" accessibilityLabel={t("tvShell.navLabel")}>
+    // nativeID: the app's chrome, never a screen's content (UX-CRASH-03, ../screenProbe).
+    <TVFocusGuideView autoFocus style={styles.bar} accessibilityRole="tablist" accessibilityLabel={t("tvShell.navLabel")} nativeID="screen-chrome">
       <View style={styles.side}>
         <View style={styles.brand} testID="tv-nav-brand" accessible={false}>
           <Image source={brandIcon} style={styles.brandIcon} resizeMode="contain" />

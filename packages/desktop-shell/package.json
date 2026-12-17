@@ -26,6 +26,7 @@
     "./guards": "./src/guards.ts",
     "./hooks": "./src/hooks/index.ts",
     "./externalUrl": "./src/externalUrl.ts",
+    "./log-folder": "./src/logFolder.ts",
     "./pairing": "./src/pairing/types.ts",
     "./pairing-main": "./src/pairing/main.ts",
     "./main-shell": "./src/main-shell/index.ts",

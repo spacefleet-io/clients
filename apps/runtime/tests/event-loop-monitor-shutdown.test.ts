@@ -54,6 +54,52 @@ describe("@bugfix @regression-proof runtime event-loop stall log (#25 P1)", () =
     expect(snap.inflight).toBe(0);
   });
 
+  /**
+   * @bugfix @regression-proof BADGER-DESKTOP-38: the runtime stopped answering for over 2 s on the CPU as an import
+   * moved from upload to commit. A synchronous library call that blocks the loop settles before the late tick runs,
+   * so the stall listed only the job steps around it. It now lists work that settled during the stall too, newest
+   * last (the guardian reports the last one).
+   */
+  it("names a synchronous call that settled before the late tick, newest last", () => {
+    let now = 900;
+    const logs: Logged[] = [];
+    const monitor = new EventLoopMonitor({
+      intervalMs: 500,
+      stallLogMs: 1_000,
+      now: () => now,
+      log: (message, data) => {
+        logs.push({ message, data });
+        console.info(`[${SUITE}:sync-blocker] ${message} ${JSON.stringify(data)}`);
+      },
+    });
+    // A long call that settled before an on-time tick did not block the next stall.
+    const settleOld = monitor.track("library:getSetting");
+    now = 1_000;
+    monitor.start();
+    monitor.stop();
+    now = 1_200;
+    const settleUpload = monitor.track("step:upload");
+    now = 1_450;
+    const settleCommit = monitor.track("step:commit");
+    now = 1_490;
+    settleOld();
+    settleUpload();
+    monitor.tick(); // on time
+    now = 1_500;
+    const settleBlocker = monitor.track("library:addAudioTrackWithChunks");
+    now = 4_000; // blocked 2.5 s inside the synchronous call
+    settleBlocker();
+    monitor.tick();
+    settleCommit();
+    console.info(`[${SUITE}:sync-blocker] snapshot=${JSON.stringify(monitor.snapshot())}`);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.data.inflight).toEqual([
+      { label: "step:commit", ageMs: 2_550 },
+      { label: "library:addAudioTrackWithChunks", ageMs: 2_500 },
+    ]);
+    expect(monitor.snapshot().lastStall?.inflight.at(-1)?.label).toBe("library:addAudioTrackWithChunks");
+  });
+
   it("stays quiet when the loop runs on time", () => {
     let now = 0;
     const log = vi.fn();

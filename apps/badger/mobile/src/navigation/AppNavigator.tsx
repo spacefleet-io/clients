@@ -8,6 +8,9 @@ import { useLibraryStatus } from "../store/library";
 import { MobileUpdateRequiredScreen, useAppUpdateRequired } from "@space/mobile-shell/update-required";
 import { translate, useTranslation } from "@space/mobile-shell/i18n";
 import { followReportScreen } from "@space/mobile-shell/report-screen";
+import { useNavigatorScreenWatchdog, type ScreenNavigator } from "@space/mobile-shell/navigator-screen-watchdog";
+import { MobileScreenNoticeHost } from "@space/mobile-shell/screen-notice";
+import { BADGER_SCREEN_SUBJECTS } from "./screenSubjects";
 import { LoginScreen } from "../screens/LoginScreen";
 import { OnboardingKeyScreen } from "../screens/OnboardingKeyScreen";
 import { ErrorReportsScreen } from "../screens/ErrorReportsScreen";
@@ -262,6 +265,9 @@ export const AppNavigator = () => {
   // spacebadger://auth/provider?... (the browser back from Google, Apple or Microsoft, ACCT-SIGNIN-05) goes to the
   // sign-in screen, which may mount after a cold start through that link.
   const [navReady, setNavReady] = useState(false);
+  // UX-CRASH-03: every screen of the stack is checked once it settles; a blank or stuck one is reported by its route
+  // name, says "this page couldn't be shown" and goes back to the screen below (else Main).
+  const syncScreenWatchdog = useNavigatorScreenWatchdog(navigationRef as ScreenNavigator, BADGER_SCREEN_SUBJECTS);
   usePairLinkIntake(BADGER_LINK_SCHEME, pairLinks);
   useHeldPairLink(pairLinks, screen === "main" && navReady && navigationRef.isReady(), (code) => navigationRef.navigate("PairDevice", { code }));
 
@@ -319,10 +325,12 @@ export const AppNavigator = () => {
         setNavReady(true);
         syncTvStackMenuKey();
         noteOpenedScreen();
+        syncScreenWatchdog();
       }}
       onStateChange={() => {
         syncTvStackMenuKey();
         noteOpenedScreen();
+        syncScreenWatchdog();
       }}
     >
       <Stack.Navigator
@@ -390,6 +398,8 @@ export const AppNavigator = () => {
       {screen === "whats-new" && updates.current && updates.profile ? (
         <UpdateWindow feature={updates.current} profileName={updates.profile.name} onChoose={updates.setUp} onLater={updates.later} />
       ) : null}
+      {/* UX-CRASH-02/03: "no longer in your library", "this page couldn't be shown". */}
+      <MobileScreenNoticeHost />
     </NavigationContainer>
   );
 };

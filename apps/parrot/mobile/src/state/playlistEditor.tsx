@@ -15,6 +15,7 @@ import { KeyboardAvoidingForm } from "@space/mobile-shell/keyboard";
 import { MobileBottomSheet, MobileSheetScrollView, useMobileSheetClose } from "@space/mobile-shell/bottom-sheet";
 import { MobileNoticeBanner } from "@space/mobile-shell/components";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
+import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
 import { formatLocalizedStorage } from "@space/shared/format";
 import {
   areAllLiked,
@@ -129,6 +130,8 @@ export const PlaylistEditorProvider = ({ children }: { children: React.ReactNode
   const playlists = useMemo(() => loaded.data ?? [], [loaded.data]);
   const [likes, setLikes] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // UX-CRASH-03: the page under an open playlist dialog is never judged blank.
+  useScreenDialog(dialog !== null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 

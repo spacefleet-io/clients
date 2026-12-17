@@ -2,6 +2,7 @@ import React from "react";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { MobileSkyScreenLayout, type MobileSkyScreenNavigation } from "@space/mobile-shell/components";
 import { UnpaidScreenLayout } from "@space/mobile-shell/unpaid-access-sign";
+import { ScreenContentRoot } from "@space/mobile-shell/screen-watchdog";
 import { useSession } from "../state/session";
 
 /**
@@ -12,6 +13,7 @@ import { useSession } from "../state/session";
  *   an artist, a playlist, pairing), floating at the bottom so no screen moves. The tab pages ("Main") carry it on
  *   their tab bar instead (MainScreen); the player shows none.
  * - UX-CRASH-01: a screen that throws shows Retry in its place; the rest of the app keeps running.
+ * - UX-CRASH-03: the view the blank-screen watchdog reads, keyed by the route (App's `useNavigatorScreenWatchdog`).
  */
 export const ScreenLayout = ({
   route,
@@ -28,7 +30,7 @@ export const ScreenLayout = ({
     <MobileSkyScreenLayout navigation={navigation} sky={!playing}>
       <UnpaidScreenLayout access={access} playing={playing} onTabBar={route.name === "Main"}>
         <MobileRenderBoundary name={`screen:${route.name}`} resetKey={route.key}>
-          {children}
+          <ScreenContentRoot screenKey={route.key}>{children}</ScreenContentRoot>
         </MobileRenderBoundary>
       </UnpaidScreenLayout>
     </MobileSkyScreenLayout>

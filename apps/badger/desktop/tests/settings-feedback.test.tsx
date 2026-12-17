@@ -4,6 +4,7 @@
  * @req UX-SUP-02[badger-desktop]
  * @req UX-SUP-07[badger-desktop]
  * @req REL-FAM-05[ci]
+ * @req UX-SUP-08[badger-desktop]
  * @why #3830 review (Q-shared-desktop-feedback-form): Badger desktop had no way to send feedback. Settings > Help &
  *   feedback now opens the desktop form Parrot uses too (`@space/desktop-shell`), and main sends it to `POST /feedback`
  *   through the shared sender (`@space/error-report`), with the window's session, the error log (always, UX-SUP-02) and
@@ -226,5 +227,81 @@ describe("Badger desktop main: the feedback sender", () => {
     expect(result).toEqual({ ok: false, error: "offline" });
     expect(lines).toContain("[feedback] not sent: offline");
     expect(errorLog.read()).toContain("[feedback] not sent: offline");
+  });
+});
+
+describe("Badger desktop: the local log file and Open log folder (UX-SUP-08)", () => {
+  it("@req UX-SUP-08[badger-desktop] shows Open log folder under Help & feedback and asks main to open the folder", async () => {
+    const openLogFolder = vi.fn(async () => ({ ok: true, path: "/home/u/.config/spacebadger/logs" }));
+    Object.defineProperty(window, "sf", { configurable: true, value: { sendFeedback: vi.fn(), openLogFolder } });
+    await mount();
+    const button = q("settings-open-log-folder") as HTMLButtonElement;
+    console.info(P, "log folder row", container!.textContent);
+    expect(button.textContent).toBe(desktopFeedbackStrings.en.logFolder);
+    expect(container!.textContent).toContain(desktopFeedbackStrings.en.logFolderBody);
+    expect(button.disabled).toBe(false);
+    await act(async () => button.click());
+    expect(openLogFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it("@req UX-SUP-08[badger-desktop] says it in the app's language, and is off without the bridge", async () => {
+    i18nState.language = "fr";
+    await mount();
+    const button = q("settings-open-log-folder") as HTMLButtonElement;
+    console.info(P, "fr log folder", button.textContent, "disabled", button.disabled);
+    expect(button.textContent).toBe(desktopFeedbackStrings.fr.logFolder);
+    expect(container!.textContent).toContain(desktopFeedbackStrings.fr.logFolderBody);
+    expect(button.disabled).toBe(true);
+  });
+
+  it("@req UX-SUP-08[badger-desktop] writes the window's info, warning and error lines to the log file, not its debug lines", () => {
+    const writes: [string, string, string][] = [];
+    const logFile = { write: (source: string, level: string, text: string) => void writes.push([source, level, text]) };
+    for (const level of ["debug", "info", "warning", "error"]) {
+      recordRendererConsole(createErrorLog(), createReportTrail(), level, `${level} line`, logFile);
+    }
+    console.info(P, "window lines", JSON.stringify(writes));
+    expect(writes).toEqual([
+      ["window", "info", "info line"],
+      ["window", "warn", "warning line"],
+      ["window", "error", "error line"],
+    ]);
+  });
+
+  it("@req UX-SUP-08[badger-desktop] turns main's pino lines into file text: scope, message, fields, an error without its stack", async () => {
+    const { logFileTextFromPino, logFileStream } = await import("../src/main/logger");
+    const line = JSON.stringify({
+      level: 50,
+      time: 1,
+      pid: 2,
+      hostname: "h",
+      service: "desktop-main",
+      scope: "runtime",
+      msg: "runtime failed",
+      code: 3,
+      detail: { a: 1 },
+      err: { type: "Error", message: "boom", stack: "Error: boom\n    at x" },
+    });
+    const text = logFileTextFromPino(line);
+    console.info(P, "pino → file", JSON.stringify(text));
+    expect(text).toEqual({ level: "error", text: '[runtime] runtime failed code=3 detail={"a":1} err=Error: boom' });
+    const writes: string[][] = [];
+    logFileStream({ write: (...args: string[]) => void writes.push(args) }).write(`${JSON.stringify({ level: 30, msg: "hi" })}\n`);
+    expect(writes).toEqual([["main", "info", "hi"]]);
+  });
+
+  it("@req UX-SUP-08[badger-desktop] main answers Open log folder on its channel with the folder it opened", async () => {
+    const { registerLogFolderIpc } = await import("@space/desktop-shell/log-folder");
+    const { LOG_FOLDER_OPEN_CHANNEL } = await import("../src/main/feedbackIpc");
+    const handlers = new Map<string, () => Promise<unknown>>();
+    const openPath = vi.fn(async () => "");
+    registerLogFolderIpc({ handle: (channel, listener) => void handlers.set(channel, listener) }, LOG_FOLDER_OPEN_CHANNEL, {
+      dir: "/tmp/sf-badger-logs-test",
+      openPath,
+      log: () => {},
+      makeDir: async () => undefined,
+    });
+    expect(await handlers.get(LOG_FOLDER_OPEN_CHANNEL)!()).toEqual({ ok: true, path: "/tmp/sf-badger-logs-test" });
+    expect(openPath).toHaveBeenCalledWith("/tmp/sf-badger-logs-test");
   });
 });

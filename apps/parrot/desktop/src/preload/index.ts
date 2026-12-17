@@ -189,6 +189,7 @@ const bridge: ParrotBridge = {
     return () => ipcRenderer.off(PARROT_IPC.streamStateEvent, handler);
   },
   sendFeedback: (input) => ipcRenderer.invoke(PARROT_IPC.sendFeedback, input),
+  openLogFolder: () => ipcRenderer.invoke(PARROT_IPC.openLogFolder),
   lookupPairing: (code) => ipcRenderer.invoke(PARROT_IPC.lookupPairing, code),
   approvePairing: (requestId, proof) => ipcRenderer.invoke(PARROT_IPC.approvePairing, requestId, proof),
   denyPairing: (requestId) => ipcRenderer.invoke(PARROT_IPC.denyPairing, requestId),

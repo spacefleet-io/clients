@@ -22,10 +22,11 @@ const MascotAboveLabel = ({ app, src, label }: { app: MascotLoaderApp; src: stri
 /**
  * The web and desktop apps' wait (UX-WAIT-02): the app's animated mascot, in the spinner's place, above the loading
  * text when there is one. The text is the accessible status (`role="status"`); the mascot is decorative, so a wait
- * without text (the app's start) carries no role.
+ * without text (the app's start) carries no role. Both waits are busy (`aria-busy`): a screen showing nothing else
+ * for 60 s is stuck (UX-CRASH-03), and its "Loading…" is not the screen's content.
  */
 export const MascotLoading = ({ app, src, label, className }: MascotLoadingProps) => (
-  <div className={cn("flex flex-col items-center gap-4", className)} role={label ? "status" : undefined}>
+  <div className={cn("flex flex-col items-center gap-4", className)} role={label ? "status" : undefined} aria-busy="true">
     <MascotAboveLabel app={app} src={src} label={label} />
   </div>
 );
@@ -37,7 +38,7 @@ export const MascotLoading = ({ app, src, label, className }: MascotLoadingProps
  * middle of the area the library will take.
  */
 export const LibraryLoading = ({ app, src, label, className }: MascotLoadingProps & { label: string }) => (
-  <div className={className} role="status" data-testid="library-loading">
+  <div className={className} role="status" aria-busy="true" data-testid="library-loading">
     <div className="flex flex-col items-center gap-4">
       <MascotAboveLabel app={app} src={src} label={label} />
     </div>

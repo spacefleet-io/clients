@@ -5,6 +5,7 @@ import type { MediaDetails } from "@space/shared/libraryTypes";
 import { defaultSeason } from "./defaultSeason";
 import { libraryRevision } from "./libraryRevision";
 import { scopeLogger } from "@space/mobile-shell/logger";
+import { useSubjectGone } from "@space/mobile-shell/screen-watchdog";
 import { playEpisode, uploadedEpisodeKeys, uploadedSeasonNumbers } from "./playback/episodeSelection";
 import { getAppSettings } from "./appSettings";
 import { warmPlayStart } from "./playback/playStartWarm";
@@ -16,8 +17,14 @@ import { useLibraryActions, useLibraryStatus } from "../store/library";
 
 const log = scopeLogger("details");
 
-/** The screen's navigation, reduced to what the hook listens to: the page regaining focus (the player popped). */
-type FocusSource = { addListener: (event: "focus", listener: () => void) => () => void };
+/** The screen's navigation, reduced to what the hook uses: the page regaining focus (the player popped), and the way
+ * back when the title is gone (UX-CRASH-02). */
+type DetailsNavigation = {
+  addListener: (event: "focus" | "blur", listener: () => void) => () => void;
+  canGoBack: () => boolean;
+  goBack: () => void;
+  reset: (state: { index: number; routes: Array<{ name: "Main" }> }) => void;
+};
 
 export type MediaDetailsState = {
   /** The title as stored, except a show's episode names and synopses: in the interface language, else English, else
@@ -28,6 +35,9 @@ export type MediaDetailsState = {
   loading: boolean;
   /** The read threw or found nothing: the page shows "could not load" with Retry, never a blank sheet. */
   failed: boolean;
+  /** The read answered and the title is not in the library (deleted, or removed by a sync while open): the page says
+   * so and goes back (UX-CRASH-02). A read that threw is `failed` only. */
+  missing: boolean;
   retry: () => void;
   /** Reads the title again quietly (no "loading", the season tab stays), e.g. after the page deleted a season's files. */
   refresh: () => void;
@@ -43,8 +53,10 @@ export type MediaDetailsState = {
  * Read once on open (the progress starts with the details read, #934), and again each time
  * the page regains focus after the library changed (#957): coming back from the player, Play must offer the episode
  * just watched and the progress must be the new one (TV-DETAILS-RESUME-001). A failed read is `failed`, with `retry`.
+ * A title that is not there (any read, quiet ones included) shows "no longer in your library" and leaves the page:
+ * back to the previous screen, else Home (UX-CRASH-02).
  */
-export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, surface: "phone" | "tv"): MediaDetailsState => {
+export const useMediaDetailsState = (mediaId: string, navigation: DetailsNavigation, surface: "phone" | "tv"): MediaDetailsState => {
   const { token } = useAuth();
   const { getMediaDetails, getEpisodeResumeMap, getTrackPrefs } = useLibraryActions();
   const { awaitDatasetReady, datasetStatus } = useLibraryStatus();
@@ -55,6 +67,10 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
   const shownDetails = useLocalizedShowDetails(details);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [missing, setMissing] = useState(false);
+  // UX-CRASH-02 is judged only while this page is the one on screen: after the viewer's own delete the page pops, and a
+  // re-read landing during that pop must not show "gone" and pop a second time.
+  const [focused, setFocused] = useState(true);
   const [attempt, setAttempt] = useState(0);
   // Bumped by `refresh`: a quiet re-read after a change made on this page (same attempt, so the season tab stays).
   const [reads, setReads] = useState(0);
@@ -87,6 +103,7 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
       if (!quiet) {
         setLoading(true);
         setFailed(false);
+        setMissing(false);
       }
       try {
         if (!datasetStatus.metadata) await awaitDatasetReady("metadata");
@@ -98,6 +115,8 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
         if (!mounted) return;
         setDetails(data);
         setFailed(data === null);
+        setMissing(data === null);
+        if (data === null) log.info("title.missing", { surface, quiet });
         settled.current = { mediaId, attempt, shown: data !== null };
         if (data?.type === "tv") {
           if (resumeMap) setEpisodeResume(resumeMap);
@@ -169,7 +188,13 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
       // A movie's progress lives on the title itself: read it again.
       void getMediaDetails(mediaId, { chunks: false })
         .then((data) => {
-          if (cancelled || !data) return;
+          if (cancelled) return;
+          if (!data) {
+            // Deleted while the player or another page was on top: not a failed read, the title is gone (UX-CRASH-02).
+            log.info("title.missing", { surface, quiet: true, on: "focus" });
+            setMissing(true);
+            return;
+          }
           log.info("refreshed", { surface, mediaId, type: "movie", progressPct: data.progressPct });
           setDetails(data);
         })
@@ -191,5 +216,29 @@ export const useMediaDetailsState = (mediaId: string, navigation: FocusSource, s
     setReads((n) => n + 1);
   }, [mediaId, surface]);
 
-  return { details: shownDetails, overview, loading, failed, retry, refresh, episodeResume, activeSeason, setActiveSeason };
+  useEffect(() => {
+    const offFocus = navigation.addListener("focus", () => setFocused(true));
+    const offBlur = navigation.addListener("blur", () => {
+      log.debug("blur", { surface, mediaId });
+      setFocused(false);
+    });
+    return () => {
+      offFocus();
+      offBlur();
+    };
+  }, [mediaId, navigation, surface]);
+
+  useSubjectGone({
+    gone: missing && focused,
+    kind: "title",
+    textKey: "notify.screen.titleGone",
+    leave: () => {
+      const back = navigation.canGoBack();
+      log.info("title.missing_leave", { surface, to: back ? "previous" : "home" });
+      if (back) navigation.goBack();
+      else navigation.reset({ index: 0, routes: [{ name: "Main" }] });
+    },
+  });
+
+  return { details: shownDetails, overview, loading, failed, missing, retry, refresh, episodeResume, activeSeason, setActiveSeason };
 };

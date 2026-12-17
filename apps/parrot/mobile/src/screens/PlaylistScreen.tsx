@@ -27,7 +27,7 @@ import { usePlay } from "../state/usePlay";
 import { useNowPlaying } from "../state/usePlayerState";
 import { usePlaylistEditor } from "../state/playlistEditor";
 import { PlaylistTagChips } from "../state/playlistTags";
-import { listPlaylistSongs, listSongFields, listSongs } from "../lib/library";
+import { listPlaylistSongs, listSongFields, listSongs, playlistExists } from "../lib/library";
 import { useGenreIndex } from "../lib/genres";
 import { isLikedPlaylist } from "../lib/playlists";
 import { colors, spacing } from "../theme";
@@ -41,6 +41,7 @@ import { ParrotSky } from "./sky";
 import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
 import { fixedRowHeight, useFixedRowLayout } from "./listLayout";
 import type { RootStack } from "./routes";
+import { PlaylistGoneBack } from "./subjectGone";
 
 export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<RootStack, "Playlist">) => {
   const { playlistId } = route.params;
@@ -67,6 +68,12 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
   const rowHeight = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });
   const { list: rows, onHeaderLayout } = useFixedRowLayout({ rowHeight, paddingTop: top });
   const liked = isLikedPlaylist(playlistId);
+  // UX-CRASH-02: whether the open library still stores this playlist ("Liked songs" is never asked). A failed read
+  // leaves `data` null: no answer, never "gone".
+  const stored = useQuery(
+    () => (liked || library.status !== "ready" ? Promise.resolve(null) : playlistExists(playlistId)),
+    [playlistId, liked, version, localChanges]
+  );
   // PAR-LIB-08: a playlist's own songs in the order picked in its Sort sheet; each keeps its place in the playlist, which
   // a song's Remove names. A playlist that keeps filters is sorted as its songs are worked out.
   const pageSort = usePageSongSort(sorted, !filters && (sheet === "sort" || sorted !== null));
@@ -105,6 +112,8 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
     );
   return (
     <ParrotSky>
+      {/* UX-CRASH-02: deleted on another device, it leaves the playlists the editor lists; "Liked songs" never does. */}
+      {liked ? null : <PlaylistGoneBack listed={saved !== undefined} stored={stored.error ? null : (stored.data ?? null)} />}
       <FlatList
         contentContainerStyle={[styles.list, { paddingTop: top }]}
         data={list}

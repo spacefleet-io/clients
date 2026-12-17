@@ -51,7 +51,8 @@ import { registerFfmpegIpc } from "./ffmpegIpc";
 import { FfmpegRuntimeBridge } from "./ffmpegRuntimeBridge";
 import { registerToolAccessIpc } from "./toolAccessIpc";
 import { registerPairingIpc } from "./pairingIpc";
-import { recordRendererConsole, registerFeedbackIpc } from "./feedbackIpc";
+import { LOG_FOLDER_OPEN_CHANNEL, recordRendererConsole, registerFeedbackIpc } from "./feedbackIpc";
+import { registerLogFolderIpc } from "@space/desktop-shell/log-folder";
 import {
   getApiBaseUrl,
   getCustomApiBaseUrl,
@@ -65,7 +66,7 @@ import {
   shouldDisableHardwareAcceleration,
   shouldDisableSpellcheck,
 } from "./electronPerformance";
-import { mainErrorLog, mainReportTrail, scopeLogger } from "./logger";
+import { mainErrorLog, mainLogFile, mainReportTrail, scopeLogger } from "./logger";
 import { setMainReportDetails } from "./reportContext";
 import { runExecInWorker } from "./mpvExecWarmup";
 import { isAllowedExternalUrl } from "@space/desktop-shell/externalUrl";
@@ -160,6 +161,11 @@ getDesktopPlatform().shell.prepareApp(app, { appUserModelId: "io.spacefleet.badg
 // lane or e2e run with its own SF_USER_DATA_PATH gets its own lock instead of
 // handing over to the user's Badger (PLAT-DESK-12).
 app.setPath("userData", appIdentity.userDataDir);
+// UX-SUP-08: the local log file, `<userData>/logs/main.log` (rotated at 5 MB, 3 kept); the lines logged so far waited
+// in memory for userData to be known.
+const logsDir = join(app.getPath("userData"), "logs");
+mainLogFile.open(logsDir);
+logger.info({ logFile: mainLogFile.path }, "log file: main and window lines are kept in this file");
 
 /** ACCT-PAIR-07: started by Parrot (`--sibling-sign-in`) only to sign it in: no window, quits soon after. */
 const siblingHiddenStart = isSiblingSignInLaunch(process.argv);
@@ -376,6 +382,11 @@ const feedbackIpc = registerFeedbackIpc(ipcMain, {
   errorLog: mainErrorLog,
   appVersion: app.getVersion(),
   platform: `${getDesktopPlatform().id} ${release()}`,
+  log: (line) => feedbackLogger.info(line),
+});
+registerLogFolderIpc(ipcMain, LOG_FOLDER_OPEN_CHANNEL, {
+  dir: logsDir,
+  openPath: (path) => shell.openPath(path),
   log: (line) => feedbackLogger.info(line),
 });
 ipcMain.on(CLIENT_IDENTITY_CHANNEL, (event) => {
@@ -832,7 +843,7 @@ const createWindow = (options: { show?: boolean } = {}) => {
   });
   mainWindow = win;
   win.webContents.on("console-message", (details) =>
-    recordRendererConsole(mainErrorLog, mainReportTrail, details.level, details.message));
+    recordRendererConsole(mainErrorLog, mainReportTrail, details.level, details.message, mainLogFile));
   trackAppWindowVisibility(win);
   forwardEscapeKey(win.webContents);
   if (!show) markAppWindowVisibility(win, true, "handoff-background-start");
@@ -1240,4 +1251,6 @@ process.on("exit", () => {
   killAllMpvProcessGroupsSync();
   // MPV-PREV-01: the decrypted preview pictures' private temp dir never outlives the app.
   disposeMpvPreviewPictures();
+  // UX-SUP-08: the log lines still queued reach the file; no async write finishes past this point.
+  mainLogFile.flushSync();
 });

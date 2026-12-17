@@ -10,7 +10,8 @@ export default defineConfig({
     __DEV__: "true",
   },
   test: {
-    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
+    // src/tv/: Parrot TV's own tests sit next to its screens, the path that credits the parrot-tv app in the spec.
+    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx", "src/tv/**/*.test.ts", "src/tv/**/*.test.tsx"],
     environment: "node",
     // import-match-bundle transforms the source with the phone's babel config: over the 5 s default on a loaded
     // CI runner (run 34610). Same budget as desktop.

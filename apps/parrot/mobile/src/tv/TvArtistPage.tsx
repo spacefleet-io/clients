@@ -1,12 +1,14 @@
 // TV artist page (PAR-TV-05, draft `4-artist`), under the top bar: the artist's round photo (the library's own, as on the
 // phone), "ARTIST", the name, the album count, Play and Shuffle (every song of the artist's albums), then the "Albums"
 // row of album cards; OK on an album opens its page. No playing strip (agent reading, approved by Main 2026-11-20).
+// An artist the library no longer has says so and closes the page (UX-CRASH-02) rather than an empty "No albums" page.
 import React from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { Play, Shuffle } from "lucide-react-native";
 import { useSkyScroll } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
+import { useSubjectGone } from "@space/mobile-shell/screen-watchdog";
 import { TvPillButton } from "@space/mobile-shell/tv/TvPillButton";
 import { TvBody, TvEyebrow, TvTitle } from "@space/mobile-shell/tv/TvText";
 import { TV_SPACE, TV_TYPE } from "@space/mobile-shell/tv/tokens";
@@ -28,15 +30,17 @@ const PHOTO = 130;
 const CARD = 118;
 const CARD_GAP = 19;
 
-export const TvArtistPage = ({ artistId, name: openedName }: { artistId: string; name: string }) => {
+/** `shown`: the page is the one on top; one hidden under another never acts on its own. */
+export const TvArtistPage = ({ artistId, name: openedName, shown }: { artistId: string; name: string; shown: boolean }) => {
   const { t } = useTranslation();
   const { library } = useSession();
   const version = library.status === "ready" ? library.version : -1;
   const albums = useQuery(() => listArtistAlbums(artistId), [artistId, version]);
   const picture = useQuery(() => readArtistPicture(artistId), [artistId, version]);
   // A rename saved on another device shows while the page is open (PAR-SYNC-01).
-  const name = useQuery(() => readArtistName(artistId), [artistId, version]).data ?? openedName;
-  const { push } = useTvPages();
+  const nameQuery = useQuery(() => readArtistName(artistId), [artistId, version]);
+  const name = nameQuery.data ?? openedName;
+  const { push, pop } = useTvPages();
   const { play, starting } = useTvPlay();
   const now = useNowPlaying();
   const scale = useTvScale();
@@ -44,6 +48,17 @@ export const TvArtistPage = ({ artistId, name: openedName }: { artistId: string;
   const skyScroll = useSkyScroll();
   const rows = albums.data ?? [];
   const photo = picture.data ?? null;
+  // Gone: the open library answered "no such artist" (no name, no album). An artist with no album of their own but still
+  // in the library stays; a failed read or a library still opening is not an answer.
+  const gone =
+    library.status === "ready" &&
+    albums.answered &&
+    !albums.error &&
+    rows.length === 0 &&
+    nameQuery.answered &&
+    !nameQuery.error &&
+    nameQuery.data === null;
+  useSubjectGone({ gone: gone && shown, kind: "artist", textKey: "notify.screen.artistGone", leave: pop });
 
   const playAll = async (shuffle: boolean) => {
     const lists = await Promise.all(rows.map(async (album) => [album.id, await listAlbumTracks(album.id)] as const));

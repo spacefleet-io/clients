@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useLibraryActions, useLibraryShell } from "@/lib/libraryContext";
+import { useLibraryActions, useLibraryData, useLibraryShell } from "@/lib/libraryContext";
+import { plainDataEqual } from "@/lib/plainDataEqual";
 import { useAsyncAction } from "@space/desktop-shell/hooks";
 import { RenderBoundary } from "@space/ui";
 import { useLoadingModal } from "@/components/LoadingModalProvider";
@@ -75,6 +76,7 @@ export type InlinePlaybackControls = Omit<InlinePlayback, "playbackMount">;
 export function useInlinePlayback(): InlinePlayback {
   const { t } = useTranslation();
   const { datasetStatus } = useLibraryShell();
+  const { media: libraryMedia, playlists } = useLibraryData();
   const { awaitDatasetReady, getMediaDetails, fetchMediaDetails, getSharedSetting } =
     useLibraryActions();
   const loadingModal = useLoadingModal();
@@ -110,6 +112,30 @@ export function useInlinePlayback(): InlinePlayback {
   }, []);
 
   useStopPlaybackOnUnmount(playbackState !== null);
+
+  // The player follows library changes while it plays, as it does from the details page (MediaDetailsDialog): a
+  // subtitle stored from the mpv menu is switched on only once the player's media lists it (PLAY-SUBGET-02), and the
+  // next fetch names itself against the tracks listed there (PLAY-SUBGET-18). An unchanged push keeps the same object,
+  // so a no-op library refresh does not re-render the player.
+  // @bugfix fetched-sub-stale-media @regression-proof
+  const playingMediaId = playbackState?.media.id ?? null;
+  useEffect(() => {
+    if (!playingMediaId) return;
+    const latest = getMediaDetails(playingMediaId);
+    if (!latest) return;
+    setPlaybackState((prev) => {
+      if (!prev || prev.media.id !== playingMediaId || plainDataEqual(prev.media, latest)) return prev;
+      playTraceLog.info(
+        {
+          id: playingMediaId,
+          subtitleTracks: latest.subtitleTracks.length,
+          previousSubtitleTracks: prev.media.subtitleTracks.length,
+        },
+        "inlinePlayback: library changed while playing; player media refreshed",
+      );
+      return { ...prev, media: latest };
+    });
+  }, [playingMediaId, libraryMedia, playlists, getMediaDetails]);
 
   // Warm up the playback chunk after the host page mounts so the first Play
   // click doesn't serialize lazy-load + parse + render before the launch UI

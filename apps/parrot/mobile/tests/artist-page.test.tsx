@@ -7,6 +7,7 @@
  * @req PAR-SYNC-01[parrot]
  * @req PAR-META-31[parrot]
  * @req PAR-PERF-01[parrot]
+ * @req UX-CRASH-02[parrot]
  * @why Chris, 2026-11-21 (chat, morning review): of the three artist page drafts he picked A (the photo edge to edge, the
  *   ARTIST chip, the name and counts over the fade, a big Play, round Shuffle / Save offline / Play next / More),
  *   with no Overview tab ("no point next to Albums and Songs"): two tabs, Albums first and open, and the Albums tab is
@@ -28,6 +29,8 @@ const fake = vi.hoisted(() => ({
   picture: null as null | Record<string, unknown>,
   /** The artist's name in the open library now (`readArtistName`); null: not read yet. */
   storedName: null as null | string,
+  /** Every read fails with this (UX-CRASH-02: a failed read is not "gone"). */
+  readError: null as null | string,
   /** The tab the page's state holds; the mocked useState hands it out in place of the first tab. */
   tab: null as null | string,
   calls: [] as string[],
@@ -97,7 +100,7 @@ vi.mock("../src/state/useQuery", () => ({
         : source.includes("readArtistName")
           ? fake.storedName
           : fake.songs;
-    return { data, loading: false, error: null };
+    return { data, loading: false, error: fake.readError, answered: true };
   },
 }));
 vi.mock("../src/lib/library", () => ({ listArtistAlbums: async () => [], listSongs: async () => [], readArtistPicture: async () => null, readArtistName: async () => null }));
@@ -142,6 +145,7 @@ vi.mock("../src/screens/SongSortSheet", () => ({
 }));
 
 import { ARTIST_TABS, ArtistScreen } from "../src/screens/ArtistScreen";
+import { SubjectGoneBack } from "../src/screens/subjectGone";
 import { fixedRowHeight, LONG_LIST_WINDOW } from "../src/screens/listLayout";
 import { spacing } from "../src/theme";
 import { YEAR_JUMP_FROM } from "../src/screens/artist/Discography";
@@ -322,6 +326,28 @@ describe("PARROT-MOBILE-ARTIST-PAGE-001 a rename saved on another device shows o
   it("keeps the name it was opened with until the library has been read", () => {
     library(1);
     expect(title(render("NULLREDUX_EXE"))).toBe("NULLREDUX_EXE");
+  });
+});
+
+// #6909: an artist deleted here or on another device left the page open on an empty hero with "0 albums".
+describe("PARROT-MOBILE-ARTIST-PAGE-001 an artist no longer in the library (UX-CRASH-02) @bugfix @regression-proof", () => {
+  const gone = (page: unknown) => all(page, (el) => el.type === SubjectGoneBack).map((el) => el.props);
+
+  it("hands 'gone' to the shared handler only when the library has neither the artist nor any album of theirs", () => {
+    library(1);
+    fake.storedName = "King Gizzard";
+    fake.readError = null;
+    log("present");
+    expect(gone(render())).toEqual([{ gone: false, kind: "artist", textKey: "notify.screen.artistGone" }]);
+    fake.albums = [];
+    fake.songs = [];
+    fake.storedName = null;
+    log("deleted");
+    expect(gone(render())).toEqual([{ gone: true, kind: "artist", textKey: "notify.screen.artistGone" }]);
+    fake.readError = "database is locked";
+    log("failed read");
+    expect(gone(render())).toEqual([{ gone: false, kind: "artist", textKey: "notify.screen.artistGone" }]);
+    fake.readError = null;
   });
 });
 

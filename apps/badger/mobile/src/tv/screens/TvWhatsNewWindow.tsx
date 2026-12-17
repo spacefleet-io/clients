@@ -8,6 +8,7 @@ import type { AppFeatureId } from "@space/shared/appFeatures";
 import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
 import { useTvScale, useTvStyles } from "@space/mobile-shell/tv/tvScale";
 import { useTvMenuKeyHold } from "@space/mobile-shell/tv/useTvMenuKey";
+import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
 import type { TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
 import { TV_COLOR, TV_FONT, TV_RADII } from "../ui/tokens";
 
@@ -46,6 +47,8 @@ export const TvWhatsNewWindow = ({ feature, profileName, onChoose, onLater }: Tv
   const scale = useTvScale();
   const styles = useTvStyles(baseStyles);
   const copy = UPDATE_FEATURES[feature];
+  // UX-CRASH-03: an open dialog is never judged blank (the window is drawn over the app, outside the screens).
+  useScreenDialog(true);
   const onLaterRef = useRef(onLater);
   onLaterRef.current = onLater;
   // While the window is up the focus is in its card: the arrows are trapped, and focus held or taken by the home under

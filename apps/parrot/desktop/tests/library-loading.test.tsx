@@ -155,7 +155,9 @@ describe("Parrot desktop while the library opens (UX-WAIT-04)", () => {
     const loader = q("library-loading")[0];
     console.info(`${LOG} loading classes ${loader?.className} in <${loader?.parentElement?.tagName.toLowerCase()}>`);
     expect(loader?.className.split(" ")).toEqual(expect.arrayContaining(["flex", "min-h-full", "flex-col", "items-center", "justify-center"]));
-    expect(loader?.parentElement?.tagName).toBe("MAIN");
+    // The screen watchdog's root (UX-CRASH-03) sits between them as `display: contents`, so main is still its box.
+    expect(loader?.parentElement?.className).toBe("contents");
+    expect(loader?.parentElement?.parentElement?.tagName).toBe("MAIN");
   });
 
   it("says 'Loading library…' in the app's language (French)", async () => {

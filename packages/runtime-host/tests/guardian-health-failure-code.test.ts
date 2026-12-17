@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { logReportLineOf } from "@space/error-report/log-reports";
 import { scrubLogLine } from "@space/error-report/report-details";
-import { healthFailureCall, healthFailureCode, healthProbeOutcome } from "../src/guardian";
+import { healthFailureCall, healthFailureCode, healthProbeOutcome, stallWorkCode } from "../src/guardian";
 
 const reported = (diagnostics: Record<string, unknown> | null): string =>
   scrubLogLine(logReportLineOf("health check failed", { code: healthFailureCode(diagnostics), runtimePid: 4242 })!);
@@ -112,5 +112,27 @@ describe("@bugfix @regression-proof guardian health-failure call survives the re
     );
     console.info(`[runtime-host-health-failure-call] ${JSON.stringify(diagnostics)} -> ${line}`);
     expect(line).toBe(expected);
+  });
+});
+
+/**
+ * @bugfix @regression-proof BADGER-DESKTOP-38: one probe missed with `code=runtime_running`: the runtime's main thread
+ * ran on the CPU for over 2 s as an import finished uploading, and no report said in which work (the runtime's own
+ * stall line stays in its local log). Once the streak ends the guardian logs `runtime stall ended` with the newest
+ * work the runtime tracked across the stall as `code`; the report keeps it.
+ */
+describe("@bugfix @regression-proof recovered stall names its work in the report (BADGER-DESKTOP-38)", () => {
+  it.each([
+    ["commit step, upload still settling", [{ label: "step:upload", ageMs: 40_000 }, { label: "step:commit", ageMs: 2_300 }], "step_commit"],
+    ["a synchronous library call", [{ label: "step:commit", ageMs: 2_600 }, { label: "library:addAudioTrackWithChunks", ageMs: 2_400 }], "library_add_audio_track_with_chunks"],
+    ["a module command", [{ label: "badger:badger.db.snapshot", ageMs: 3_000 }], "badger_badger_db_snapshot"],
+    ["a label with digits", [{ label: "library:migrateV2", ageMs: 3_000 }], "library_migrate_v_two"],
+    ["nothing tracked", [], "no_tracked_work"],
+  ])("%s → %s", (_label, inflight, code) => {
+    const line = scrubLogLine(
+      logReportLineOf("runtime stall ended", { code: stallWorkCode({ at: "2026-12-17T16:26:54.100Z", lagMs: 2_400, inflight }), lagMs: 2_400, inflight })!,
+    );
+    console.info(`[runtime-host-stall-work-code] ${JSON.stringify(inflight)} -> ${line}`);
+    expect(line).toBe(`runtime stall ended code=${code}`);
   });
 });

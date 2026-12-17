@@ -31,6 +31,8 @@ vi.mock("@space/mobile-shell/unpaid-access-sign", () => ({
   UnpaidScreenLayout: ({ children, ...props }: { children?: ReactNode }) => createElement("UnpaidScreenLayout", props, children),
 }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ access: session.access }) }));
+// The page's view the blank-screen watchdog reads (UX-CRASH-03) is a plain View.
+vi.mock("react-native", () => ({ Platform: { OS: "android", isTV: false }, StyleSheet: { create: <T,>(styles: T) => styles }, View: "View" }));
 
 import { ScreenLayout } from "../src/navigation/ScreenLayout";
 

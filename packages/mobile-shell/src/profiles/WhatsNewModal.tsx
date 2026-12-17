@@ -10,6 +10,7 @@ import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import { ProfileAvatarImage } from "./ProfileAvatarImage";
 import { UPDATE_FEATURES } from "./profileSetup";
+import { useScreenDialog } from "../screenWatchdog";
 
 const ART_SIZE = 60;
 /** The window's card, the setup card's colour: the art's rim matches it so the overlapping avatars read as cut out. */
@@ -41,6 +42,8 @@ export const WhatsNewModal = ({ feature, profileName, onChoose, onLater }: Whats
   const theme = useMobileShellTheme();
   const { t } = useTranslation();
   const entry = UPDATE_FEATURES[feature];
+  // Drawn outside every screen root: holds the blank-screen watchdog while open (UX-CRASH-03).
+  useScreenDialog(true);
   return (
     <Modal transparent visible animationType="fade" statusBarTranslucent onRequestClose={onLater}>
       <View style={styles.scrim} testID={`whats-new-${feature}`}>

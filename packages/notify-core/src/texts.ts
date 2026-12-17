@@ -60,6 +60,8 @@ export type NotifyTexts = {
     openStorage: string;
   };
   system: { hiddenJobsSetting: string; hiddenJobsHint: string };
+  /** UX-CRASH-02, UX-CRASH-03: a screen that cannot be shown says why as the app takes the user elsewhere. */
+  screen: { titleGone: string; albumGone: string; artistGone: string; playlistGone: string; genreGone: string; screenEmpty: string };
 };
 
 const en: NotifyTexts = {
@@ -108,6 +110,14 @@ const en: NotifyTexts = {
   system: {
     hiddenJobsSetting: "Notify me when a job ends while the app is hidden",
     hiddenJobsHint: "Shows a system notification when an import or download finishes or fails while the window is minimised or in the tray.",
+  },
+  screen: {
+    titleGone: "This title is no longer in your library.",
+    albumGone: "This album is no longer in your library.",
+    artistGone: "This artist is no longer in your library.",
+    playlistGone: "This playlist no longer exists.",
+    genreGone: "This genre is no longer in your library.",
+    screenEmpty: "This page couldn’t be shown.",
   },
 };
 
@@ -159,6 +169,14 @@ const fr: NotifyTexts = {
     hiddenJobsHint:
       "Affiche une notification du système quand un import ou un téléchargement se termine ou échoue alors que la fenêtre est réduite ou dans la barre des tâches.",
   },
+  screen: {
+    titleGone: "Ce titre ne fait plus partie de votre bibliothèque.",
+    albumGone: "Cet album ne fait plus partie de votre bibliothèque.",
+    artistGone: "Cet artiste ne fait plus partie de votre bibliothèque.",
+    playlistGone: "Cette playlist n’existe plus.",
+    genreGone: "Ce genre ne fait plus partie de votre bibliothèque.",
+    screenEmpty: "Cette page n’a pas pu s’afficher.",
+  },
 };
 
 const nl: NotifyTexts = {
@@ -207,6 +225,14 @@ const nl: NotifyTexts = {
   system: {
     hiddenJobsSetting: "Meld het als een taak klaar is terwijl de app verborgen is",
     hiddenJobsHint: "Toont een systeemmelding als een import of download klaar is of mislukt terwijl het venster geminimaliseerd of in het systeemvak staat.",
+  },
+  screen: {
+    titleGone: "Deze titel staat niet meer in je bibliotheek.",
+    albumGone: "Dit album staat niet meer in je bibliotheek.",
+    artistGone: "Deze artiest staat niet meer in je bibliotheek.",
+    playlistGone: "Deze afspeellijst bestaat niet meer.",
+    genreGone: "Dit genre staat niet meer in je bibliotheek.",
+    screenEmpty: "Deze pagina kon niet worden getoond.",
   },
 };
 
@@ -258,6 +284,14 @@ const de: NotifyTexts = {
     hiddenJobsHint:
       "Zeigt eine Systembenachrichtigung, wenn ein Import oder Download fertig ist oder fehlschlägt, während das Fenster minimiert oder im Infobereich ist.",
   },
+  screen: {
+    titleGone: "Dieser Titel ist nicht mehr in deiner Mediathek.",
+    albumGone: "Dieses Album ist nicht mehr in deiner Mediathek.",
+    artistGone: "Dieser Künstler ist nicht mehr in deiner Mediathek.",
+    playlistGone: "Diese Playlist gibt es nicht mehr.",
+    genreGone: "Dieses Genre ist nicht mehr in deiner Mediathek.",
+    screenEmpty: "Diese Seite konnte nicht angezeigt werden.",
+  },
 };
 
 const es: NotifyTexts = {
@@ -306,6 +340,14 @@ const es: NotifyTexts = {
   system: {
     hiddenJobsSetting: "Avisarme cuando una tarea termine con la app oculta",
     hiddenJobsHint: "Muestra una notificación del sistema cuando una importación o descarga termina o falla con la ventana minimizada o en la bandeja.",
+  },
+  screen: {
+    titleGone: "Este título ya no está en tu biblioteca.",
+    albumGone: "Este álbum ya no está en tu biblioteca.",
+    artistGone: "Este artista ya no está en tu biblioteca.",
+    playlistGone: "Esta lista de reproducción ya no existe.",
+    genreGone: "Este género ya no está en tu biblioteca.",
+    screenEmpty: "No se ha podido mostrar esta página.",
   },
 };
 

@@ -127,7 +127,7 @@ vi.mock("lucide-react-native", () => {
     Trash2: icon,
   };
 });
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => undefined, goBack: () => undefined }) }));
+vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => undefined, goBack: () => undefined }), useIsFocused: () => true }));
 vi.mock("@space/mobile-shell/i18n", () => ({
   useTranslation: () => ({
     i18n: { language: "en" },

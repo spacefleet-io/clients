@@ -954,6 +954,8 @@ contextBridge.exposeInMainWorld("sf", {
   setPlaybackToken: (token: string | null) => ipcRenderer.invoke("sf-playback-set-token", token),
   setAuthToken: (token: string | null) => ipcRenderer.invoke("sf-auth-set-token", token),
   sendFeedback: (input: { message: string; requestIds?: string[] }) => ipcRenderer.invoke("sf-feedback-send", input),
+  // UX-SUP-08: Settings > Help & feedback "Open log folder" (main's LOG_FOLDER_OPEN_CHANNEL).
+  openLogFolder: () => ipcRenderer.invoke("sf-log-folder-open"),
   setMediaKey: (key: string | null) => ipcRenderer.invoke("sf-media-set-key", key),
   forwardKeyToRuntime: (userId: string, keyBase64: string) =>
     ipcRenderer.invoke("sf-media-forward-key-to-runtime", { userId, keyBase64 }),

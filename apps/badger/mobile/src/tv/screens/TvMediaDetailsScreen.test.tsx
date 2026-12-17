@@ -143,6 +143,8 @@ vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({
     navigate: (name: string, params: unknown) => ctl.navigated.push({ name, params }),
+    canGoBack: () => true,
+    reset: () => undefined,
     push: (name: string, params: unknown) => ctl.navigated.push({ name: `push:${name}`, params }),
     goBack: () => {
       ctl.wentBack += 1;
@@ -1397,5 +1399,46 @@ describe("TV Delete season (LIB-OPS-05)", () => {
     expect(dialog(renderer, "tv-details-delete-season-dialog")).toHaveLength(0);
     expect(allText(renderer)).toContain("Could not delete this season.");
     expect(ctl.wentBack).toBe(wentBack);
+  });
+});
+
+/**
+ * TV-DETAILS-GONE-001 (UX-CRASH-02): a title that is not in the library (deleted on another device, or removed by a
+ * sync while its page is open) left the TV page on "Could not load this title." with a Retry that could never work.
+ * The read answered "no such title", which is not a failure: the page now says it is no longer in the library and
+ * goes back (the remote's Back target), logged at INFO.
+ *
+ * @bugfix @regression-proof
+ * @req UX-CRASH-02[badger-tv]
+ */
+describe("TV details when the title is gone (TV-DETAILS-GONE-001)", () => {
+  it("goes back instead of offering Retry for a title the library no longer has", async () => {
+    const wentBack = ctl.wentBack;
+    console.info("[TV-DETAILS-GONE-001] phase: open a title the library does not have");
+    const renderer = await render("gone-1");
+    await settle();
+    console.info("[TV-DETAILS-GONE-001] state", JSON.stringify({ wentBack: ctl.wentBack - wentBack, reads: ctl.detailsReads }));
+    expect(ctl.wentBack - wentBack).toBe(1);
+    renderer.unmount();
+  });
+
+  it("goes back when a sync removes the title while its page is open", async () => {
+    const wentBack = ctl.wentBack;
+    console.info("[TV-DETAILS-GONE-001] phase: the title is on screen");
+    ctl.details["vanishing-1"] = movie;
+    const renderer = await render("vanishing-1");
+    await settle();
+    expect(byId(renderer, "tv-details-play")).toHaveLength(1);
+    expect(ctl.wentBack - wentBack).toBe(0);
+    console.info("[TV-DETAILS-GONE-001] phase: a sync removes it, the page regains focus");
+    delete ctl.details["vanishing-1"];
+    bumpLibraryRevision();
+    await act(async () => {
+      ctl.focusListeners.slice().forEach((listener) => listener());
+    });
+    await settle();
+    console.info("[TV-DETAILS-GONE-001] state", JSON.stringify({ wentBack: ctl.wentBack - wentBack }));
+    expect(ctl.wentBack - wentBack).toBe(1);
+    renderer.unmount();
   });
 });

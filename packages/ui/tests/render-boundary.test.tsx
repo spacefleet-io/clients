@@ -9,6 +9,9 @@ import { ParrotMenu } from "../src/parrot/menu";
 import { SearchPalette } from "../src/search-palette";
 import { RENDER_ERROR_COPY, popupCrashNotice } from "@space/shared/renderError";
 import { RenderBoundary, renderErrorCopy } from "../src/render-boundary";
+// The whole-window guard loads the sky module lazily on a crash. Loaded here, before any test, so a wait for the sky is
+// on React drawing it, not on vite transforming the module: on a loaded runner that took past findBy's 1 s (ci run 34169).
+import "../src/app-backdrop";
 
 const log = (message: string, extra?: unknown) => console.info(`[render-boundary.test] ${message}`, extra ?? "");
 

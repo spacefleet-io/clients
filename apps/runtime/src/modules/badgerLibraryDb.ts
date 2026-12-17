@@ -7,6 +7,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { retry } from "@space/shared/retry";
+import { runtimeEventLoopMonitor } from "../core/eventLoopMonitor";
 import type {
   BadgerIngestSkipMarker,
   BadgerIngestShowSkipCache,
@@ -440,7 +441,19 @@ export class BadgerLibraryDbService {
     if (typeof fn !== "function") {
       throw new Error(`LIBRARY_DB_UNKNOWN_METHOD:${method}`);
     }
-    return (fn as Function).apply(this.db, args);
+    // Tracked work: a library call that blocks the event loop (they are synchronous SQLite) is named by the
+    // runtime's stall report (BADGER-DESKTOP-38).
+    const settle = runtimeEventLoopMonitor.track(`library:${method}`);
+    let result: unknown;
+    try {
+      result = (fn as Function).apply(this.db, args);
+    } catch (err) {
+      settle();
+      throw err;
+    }
+    if (result instanceof Promise) result.then(settle, settle);
+    else settle();
+    return result;
   }
 
   private async executeCallBody(

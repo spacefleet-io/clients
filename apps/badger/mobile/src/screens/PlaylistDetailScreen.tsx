@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -6,6 +6,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft } from "lucide-react-native";
 import { MobileEmptyState, MobileIconButton } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
+import { scopeLogger } from "@space/mobile-shell/logger";
+import { useSubjectGone } from "@space/mobile-shell/screen-watchdog";
 import { useLibraryActions, useLibraryData, useLibraryStatus } from "../store/library";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { PosterGrid } from "../components/PosterGrid";
@@ -16,20 +18,52 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 const EMPTY_STATE_IMAGE = require("../assets/empty-state.webp");
 
+const log = scopeLogger("playlist");
+
 export const PlaylistDetailScreen = () => {
   const { t } = useTranslation();
   const navigation = useNavigation<Nav>();
   const route = useRoute();
   const { playlistId, title } = route.params as { playlistId: string; title: string };
-  const { media } = useLibraryData();
+  const { media, playlists } = useLibraryData();
   const { refresh } = useLibraryStatus();
   const { listPlaylistItems } = useLibraryActions();
   const [itemIds, setItemIds] = useState<ReadonlySet<string> | null>(null);
   const pull = usePullToRefresh(refresh);
 
   useEffect(() => {
-    void listPlaylistItems(playlistId).then((ids) => setItemIds(new Set(ids)));
+    let current = true;
+    listPlaylistItems(playlistId).then(
+      (ids) => {
+        if (current) setItemIds(new Set(ids));
+      },
+      (error: unknown) => {
+        // A failed read used to leave the spinner up forever: show the playlist as empty (pull to refresh retries).
+        log.error("playlist.items_failed", { error: error instanceof Error ? error.message : String(error) });
+        if (current) setItemIds(new Set());
+      },
+    );
+    return () => {
+      current = false;
+    };
   }, [listPlaylistItems, playlistId, media]);
+
+  // UX-CRASH-02: a playlist deleted on another device (a sync drops it from the list) leaves the page with a notice
+  // instead of showing it as an empty playlist. Gone means it was listed and no longer is: before the first list load
+  // (or for a playlist opened from a link while the list is still empty) nothing is judged.
+  const seen = useRef(false);
+  const listed = playlists.some((playlist) => playlist.id === playlistId);
+  if (listed) seen.current = true;
+  const gone = seen.current && !listed;
+  useSubjectGone({
+    gone,
+    kind: "playlist",
+    textKey: "notify.screen.playlistGone",
+    leave: () => {
+      if (navigation.canGoBack()) navigation.goBack();
+      else navigation.reset({ index: 0, routes: [{ name: "Main" }] });
+    },
+  });
 
   const visible = useMemo(
     () => (itemIds ? media.filter((item) => itemIds.has(item.id)) : []),

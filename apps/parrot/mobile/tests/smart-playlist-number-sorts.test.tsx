@@ -117,6 +117,8 @@ vi.mock("../src/state/useQuery", async () => {
 vi.mock("../src/lib/library", () => ({ listPlaylistSongs: async () => [], listSongFields: async () => ({ defs: [], songs: new Map() }), listSongs: async () => [] }));
 vi.mock("../src/lib/genres", () => ({ useGenreIndex: () => null }));
 vi.mock("../src/lib/playlists", () => ({ isLikedPlaylist: () => false }));
+// The page's "playlist gone" handler (UX-CRASH-02) asks where it is; it stays put here.
+vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ canGoBack: () => true, goBack: () => undefined }), useIsFocused: () => true }));
 vi.mock("../src/state/usePlay", () => ({ usePlay: () => ({ play: async () => undefined, queue: () => undefined, starting: null, error: null }) }));
 vi.mock("../src/state/usePlayerState", () => ({ useNowPlaying: () => null }));
 vi.mock("../src/state/playlistEditor", () => ({

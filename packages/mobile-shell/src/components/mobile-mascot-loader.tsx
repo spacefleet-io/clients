@@ -78,6 +78,8 @@ export const MobileMascotLoader = ({ app, source, size = 120 }: MobileMascotLoad
   return (
     <View
       testID={`mascot-loader-${app}`}
+      // A wait, not content: a screen showing only the mascot is loading (UX-CRASH-03 stuck-loading, ../screenProbe).
+      nativeID="screen-busy"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
