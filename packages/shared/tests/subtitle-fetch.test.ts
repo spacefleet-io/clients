@@ -222,9 +222,9 @@ describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
       { fileId: "f4", durationSeconds: 1306.5, isSource: true },
     ],
     subtitleTracks: [
-      { id: "s-es", episodeId: "ep-s3e4", language: "es", label: "Spanish", source: "srt" },
-      { id: "s-es-ocr", episodeId: "ep-s3e4", language: "es", label: "Spanish (OCR)", source: "ocr", derivedFromSubtitleId: "x" },
-      { id: "s-fr", episodeId: "ep-other", language: "fr", label: "French", source: "srt" },
+      { episodeId: "ep-s3e4", language: "es", label: "Spanish", source: "srt" },
+      { episodeId: "ep-s3e4", language: "es", label: "Spanish (OCR)", source: "ocr", derivedFromSubtitleId: "x" },
+      { episodeId: "ep-other", language: "fr", label: "French", source: "srt" },
     ],
   };
 
@@ -234,16 +234,8 @@ describe("subtitleFetchTarget (PLAY-SUBGET-14)", () => {
       libraryFileName: "The Brigade - S03E04 - 1080p WEB.mkv",
       libraryFrameRate: 23.976,
       libraryDurationSeconds: 1306.5,
-      existingTracks: [{ id: "s-es", language: "es", label: "Spanish", source: "srt" }],
+      existingTracks: [{ language: "es", label: "Spanish", source: "srt" }],
     });
-  });
-
-  it("carries each subtitle's library id and stored file, so a fetched one can be replaced from the list @req PLAY-SUBGET-18", () => {
-    const fetched = { id: "s-fr-fetched", objectKey: "vault/subtitles/fr.enc", episodeId: "ep-s3e4", language: "fr", label: "French", source: "fetched:41" };
-    expect(subtitleFetchTarget({ ...show, subtitleTracks: [...show.subtitleTracks, fetched] }, "ep-s3e4")?.existingTracks).toEqual([
-      { id: "s-es", language: "es", label: "Spanish", source: "srt" },
-      { id: "s-fr-fetched", language: "fr", label: "French", source: "fetched:41", objectKey: "vault/subtitles/fr.enc" },
-    ]);
   });
 
   it("searches a movie by catalog ID; nothing without one", () => {

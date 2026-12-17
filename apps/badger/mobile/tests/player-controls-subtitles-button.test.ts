@@ -4,9 +4,8 @@
  * @why Issue #2500 (Chris 2026-11-15): on a video without subtitles the subtitles button looked dead. Chris 2026-11-18
  *   (Black Hawk Down on phone): it then searched for subtitles online instead of showing the subtitles the film already had.
  *   The button (and the TV remote's subtitles key) now always opens the menu, with nothing searched: Off, every
- *   subtitle the title has, then "Get more subtitles…" (greyed offline with why) and "Add a subtitle file…". Another
- *   version of a fetched subtitle is picked in Get more subtitles…'s list, never in the menu (PLAY-SUBGET-18).
- *   Picking a stored subtitle downloads nothing (PLAY-SUBGET-24).
+ *   subtitle the title has, then "Get more subtitles…" (greyed offline with why) and, while a fetched subtitle is on,
+ *   "Try another version" (#2502). Picking a stored subtitle downloads nothing (PLAY-SUBGET-24).
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -125,6 +124,7 @@ type Options = {
   initialSubtitleIdx?: number;
   unavailableReason?: string | null;
   getMore?: () => void;
+  tryAnother?: (track: SubtitleTrack) => void;
   addFile?: () => void;
 };
 
@@ -147,6 +147,14 @@ const mount = async (options: Options) => {
         onBackPress: () => undefined,
         getMoreSubtitles: options.getMore
           ? { title: "Get more subtitles…", unavailableReason: options.unavailableReason ?? null, onPress: options.getMore }
+          : null,
+        tryAnotherSubtitle: options.tryAnother
+          ? {
+              title: "Try another version",
+              isFetched: (track: SubtitleTrack) => (track.source ?? "").startsWith("fetched"),
+              unavailableReason: options.unavailableReason ?? null,
+              onPress: options.tryAnother,
+            }
           : null,
         addSubtitleFile: options.addFile
           ? { title: "Add a subtitle file…", unavailableReason: options.unavailableReason ?? null, onPress: options.addFile }
@@ -255,7 +263,8 @@ describe("a subtitle the title already has (PLAY-SUBGET-24)", () => {
   /** @req PLAY-SUBGET-24[badger-mobile] */
   it("phone: is listed in the menu and picking it switches it on, with no search or download", async () => {
     const getMore = vi.fn();
-    await mount({ tv: false, subtitleTracks: [english], getMore });
+    const tryAnother = vi.fn();
+    await mount({ tv: false, subtitleTracks: [english], getMore, tryAnother });
     await pressSubtitlesButton();
     expect(sheetOpen()).toBe(true);
     const [row] = byTestId("player-subtitle-option-0");
@@ -268,51 +277,44 @@ describe("a subtitle the title already has (PLAY-SUBGET-24)", () => {
       await vi.advanceTimersByTimeAsync(300);
     });
     expect(getMore).not.toHaveBeenCalled();
+    expect(tryAnother).not.toHaveBeenCalled();
   });
 });
 
 describe("the subtitles button with subtitles", () => {
-  const menuRowIds = () =>
-    renderer!.root
-      .findAll((node) => typeof node.type === "string" && String(node.props.testID ?? "").startsWith("player-subtitle-option-"))
-      .map((node) => node.props.testID as string)
-      .filter((id, index, all) => all.indexOf(id) === index);
-
-  /** @req PLAY-SUBGET-02[badger-mobile] @req PLAY-SUBGET-18[badger-mobile] */
-  it("@req PLAY-SUBGET-18 phone: with a fetched subtitle on, the menu ends with Get more and Add a file, no Try another version row", async () => {
+  /** @req PLAY-SUBGET-02[badger-mobile] @req PLAY-SUBGET-07[badger-mobile] */
+  it("phone: opens the menu ending with Get more, then Try another version for the fetched subtitle on", async () => {
     const getMore = vi.fn();
-    await mount({ tv: false, subtitleTracks: [spanish], initialSubtitleIdx: 0, getMore, addFile: vi.fn() });
+    const tryAnother = vi.fn();
+    await mount({ tv: false, subtitleTracks: [spanish], initialSubtitleIdx: 0, getMore, tryAnother });
     await pressSubtitlesButton();
     expect(sheetOpen()).toBe(true);
-    log("phone, fetched on: rows", menuRowIds());
-    expect(menuRowIds()).toEqual([
-      "player-subtitle-option-off",
-      "player-subtitle-option-0",
-      "player-subtitle-option-get-more",
-      "player-subtitle-option-add-file",
-    ]);
-    expect(texts()).not.toContain("Try another version");
-    const [getMoreRow] = byTestId("player-subtitle-option-get-more");
+    expect(getMore).not.toHaveBeenCalled();
+    const getMoreRow = byTestId("player-subtitle-option-get-more");
+    const tryRow = byTestId("player-subtitle-option-try-another");
+    log("menu rows", { getMore: getMoreRow.length, tryAnother: tryRow.length });
+    expect(getMoreRow).toHaveLength(1);
+    expect(tryRow).toHaveLength(1);
     await act(async () => {
-      getMoreRow!.props.onPress();
+      tryRow[0]!.props.onPress();
     });
     // The menu slides away (the mocked animation ends on the fake clock).
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
-    expect(getMore).toHaveBeenCalledTimes(1);
+    log("after Try another", { calls: tryAnother.mock.calls.map(([track]) => (track as SubtitleTrack).id), sheetOpen: sheetOpen() });
+    expect(tryAnother).toHaveBeenCalledWith(spanish);
     expect(sheetOpen()).toBe(false);
   });
 
-  /** @req PLAY-SUBGET-18[badger-tv] */
-  it("@req PLAY-SUBGET-18 TV: the subtitles key opens the menu with Get more and no Try another version row", async () => {
-    const handle = await mount({ tv: true, subtitleTracks: [spanish], initialSubtitleIdx: 0, getMore: vi.fn() });
+  /** @req PLAY-SUBGET-07[badger-tv] */
+  it("TV: the subtitles key opens the menu with Try another version", async () => {
+    const tryAnother = vi.fn();
+    const handle = await mount({ tv: true, subtitleTracks: [spanish], initialSubtitleIdx: 0, getMore: vi.fn(), tryAnother });
     await act(async () => {
       handle.current!.openSheet("subtitles");
     });
     expect(sheetOpen()).toBe(true);
-    log("tv, fetched on: rows", menuRowIds());
-    expect(byTestId("player-subtitle-option-get-more").length).toBeGreaterThan(0);
-    expect(byTestId("player-subtitle-option-try-another")).toHaveLength(0);
+    expect(byTestId("player-subtitle-option-try-another").length).toBeGreaterThan(0);
   });
 });

@@ -19,7 +19,7 @@ export const fetchedSubtitleToPlayerTrack = (track: FetchedSubtitleTrack): Subti
 });
 
 /**
- * Subtitles put in place of the session's own fetched ones during this playback (PLAY-SUBGET-18): the
+ * Subtitles "Try another version" put in place of the session's own during this playback (PLAY-SUBGET-07): the
  * session's track id → the track now standing in its row.
  */
 export type ReplacedSubtitles = Readonly<Record<string, SubtitleTrack>>;
@@ -40,7 +40,7 @@ export const withFetchedSubtitles = (
 };
 
 /**
- * Another version replaced `oldId` with `next` (PLAY-SUBGET-18): the new track takes the old one's row, so the
+ * "Try another version" replaced `oldId` with `next` (PLAY-SUBGET-07): the new track takes the old one's row, so the
  * menu keeps one track of that name and the subtitle on stays at the same index. The old track may be one fetched in
  * this playback, a session track, or one an earlier replacement already put in a session track's row.
  */
