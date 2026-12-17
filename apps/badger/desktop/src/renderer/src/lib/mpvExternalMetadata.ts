@@ -99,6 +99,7 @@ export type ExternalPlaybackMetadataPayload = {
   labels: {
     subtitlesOff: string;
     getMoreSubtitles: string;
+    tryAnotherVersion?: string;
     addSubtitleFile?: string;
     /** sf.lua's skip texts (pill, asked line, bar menu, Change times panel); omitted, sf.lua keeps its English ones. */
     skip?: OscSkipLabels;
@@ -146,6 +147,8 @@ export const buildExternalPlaybackMetadataPayload = (params: {
    * the row (no catalog id and no title to search by, an offline copy playing).
    */
   getMoreSubtitlesLabel?: string;
+  /** The subtitle menu's "Try another version" row (PLAY-SUBGET-07); non-empty only while a fetched subtitle is on. */
+  tryAnotherVersionLabel?: string;
   /** The subtitle menu's last row, "Add a subtitle file…" (PLAY-SUBGET-23); empty or omitted hides it. */
   addSubtitleFileLabel?: string;
   /** Track-menu prompts in the UI language (`oscMenuPrompts(t)`); omitted, the OSC keeps its English ones. */
@@ -183,6 +186,7 @@ export const buildExternalPlaybackMetadataPayload = (params: {
     labels: {
       subtitlesOff: params.subtitlesOffLabel,
       getMoreSubtitles: params.getMoreSubtitlesLabel ?? "",
+      tryAnotherVersion: params.tryAnotherVersionLabel ?? "",
       addSubtitleFile: params.addSubtitleFileLabel ?? "",
       ...params.menuPrompts,
       ...(params.skipLabels ? { skip: params.skipLabels } : {}),

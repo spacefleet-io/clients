@@ -37,6 +37,7 @@ import {
   pickerRowAccessibilityLabel,
   selectedRowScrollY,
   type SubtitleGetMoreRow,
+  type SubtitleTryAnotherRow,
 } from "../trackRows";
 import { scaleStyle, scaleStyleSheet } from "@space/shared/uiScale";
 import type { AudioTrack, Chapter, MpvTrack, PlaybackSnapshot, PlaybackState, SubtitleTrack, VideoFormat } from "../types";
@@ -167,6 +168,11 @@ export type PlayerControlsProps = {
    */
   getMoreSubtitles?: SubtitleGetMoreRow | null;
   /**
+   * "Try another version" after "Get more subtitles…" while the subtitle on is a fetched one (PLAY-SUBGET-07). Picking
+   * it closes the menu, then calls `onPress` with that track; the owner pauses, replaces it and resumes.
+   */
+  tryAnotherSubtitle?: SubtitleTryAnotherRow | null;
+  /**
    * "Add a subtitle file…" right after "Get more subtitles…" (PLAY-SUBGET-23), shown only when provided (the phone, never
    * the TV). Picking it closes the menu, then calls `onPress`; the owner opens the file picker and stores the file.
    */
@@ -215,7 +221,7 @@ export type PlayerControlsHandle = {
   selectAudio: (idx: number) => Promise<void>;
   /**
    * Pick a subtitle by its index in `subtitleTracks`, -1 = off, exactly as a pick in the menu (PLAY-TRACK-06 on failure).
-   * `reload` loads it again even when that row is already on: another version put a new track in it (PLAY-SUBGET-18).
+   * `reload` loads it again even when that row is already on: "Try another version" put a new track in it (PLAY-SUBGET-07).
    */
   selectSubtitle: (idx: number, options?: { reload?: boolean }) => Promise<void>;
   /** The audio / subtitle rows the menus show as picked (-1 = off / mpv default). */
@@ -348,6 +354,7 @@ export const PlayerControls = (
     handleRef,
     seekPreview,
     getMoreSubtitles,
+    tryAnotherSubtitle,
     addSubtitleFile,
     uiScale = 1,
     onTogglePause,
@@ -1104,6 +1111,15 @@ export const PlayerControls = (
           onPress: () => {
             setSheet("none");
             getMoreSubtitles.onPress();
+          },
+        }
+      : null,
+    tryAnotherSubtitle
+      ? {
+          ...tryAnotherSubtitle,
+          onPress: (track) => {
+            setSheet("none");
+            tryAnotherSubtitle.onPress(track);
           },
         }
       : null,

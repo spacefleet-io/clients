@@ -13,7 +13,6 @@ import type { SubtitleFetchView } from "@space/mpv-protocol";
 import {
   createMpvSubtitleFetch,
   parseSubtitleFetchMessage,
-  type MpvSubtitleFetch,
   type MpvSubtitleFetchDeps,
 } from "../src/renderer/src/lib/mpvSubtitleFetch";
 
@@ -40,8 +39,6 @@ const flush = async () => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
 
-type Replace = MpvSubtitleFetchDeps["replace"];
-
 const setup = (overrides: Partial<MpvSubtitleFetchDeps> = {}) => {
   const views: SubtitleFetchView[] = [];
   const deps: MpvSubtitleFetchDeps = {
@@ -54,11 +51,6 @@ const setup = (overrides: Partial<MpvSubtitleFetchDeps> = {}) => {
     }),
     show: (view) => views.push(view),
     onAdded: vi.fn(),
-    replace: vi.fn<Replace>(async (_track, _file, report) => {
-      report("downloading");
-      report("saving");
-    }),
-    onReplaced: vi.fn(),
     onCancelled: vi.fn(),
     wait: async () => {},
     ...overrides,
@@ -73,20 +65,14 @@ const lastList = (views: SubtitleFetchView[]) => {
 };
 
 describe("parseSubtitleFetchMessage", () => {
-  it("reads open, cancel and pick from sf-subtitle-fetch only", () => {
+  it("reads open, version, cancel and pick from sf-subtitle-fetch only", () => {
     expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["open"] })).toEqual({ action: "open" });
+    expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["version"] })).toEqual({ action: "version" });
     expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["cancel"] })).toEqual({ action: "cancel" });
     expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["pick", "k1"] })).toEqual({ action: "pick", key: "k1" });
     expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["pick"] })).toBeNull();
     expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-select-pick", args: ["open"] })).toBeNull();
     expect(parseSubtitleFetchMessage(null)).toBeNull();
-  });
-
-  // @req PLAY-SUBGET-18[badger-desktop]
-  it("@req PLAY-SUBGET-18 reads the confirm's replace and keep; the old version action is gone", () => {
-    expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["replace"] })).toEqual({ action: "replace" });
-    expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["keep"] })).toEqual({ action: "keep" });
-    expect(parseSubtitleFetchMessage({ type: "script_message", name: "sf-subtitle-fetch", args: ["version"] })).toBeNull();
   });
 
   it("reads title <text> and add-file", () => {
@@ -225,115 +211,88 @@ describe("createMpvSubtitleFetch", () => {
   });
 });
 
-// @req PLAY-SUBGET-18[badger-desktop] @req PLAY-SUBGET-07[badger-desktop]
-describe("createMpvSubtitleFetch: replacing a fetched subtitle from the list", () => {
-  const frenchTrack = { id: "track-fr", language: "fr", label: "French", source: "fetched:1", objectKey: "vault/fr.srt" };
-  // French was fetched as file 1; file 3 is the next French version. German is new.
-  const withFetchedFrench = (overrides: Partial<MpvSubtitleFetchDeps> = {}, files = [candidate(1, "fr"), candidate(3, "fr"), candidate(2, "de")]) =>
-    setup({
-      target: { ...target, existingTracks: [frenchTrack] },
-      search: vi.fn(async () => ({ reachable: true, subtitles: files })),
-      ...overrides,
+// @req PLAY-SUBGET-07[badger-desktop]
+describe("createMpvSubtitleFetch: Try another version", () => {
+  type Outcome = "replaced" | "none-left" | "unavailable" | "failed";
+  const runner = (outcome: Outcome, steps: ("looking" | "downloading" | "saving")[] = ["looking"]) =>
+    vi.fn(async (report: (step: Outcome | "looking" | "downloading" | "saving") => void, _signal: AbortSignal) => {
+      for (const step of steps) report(step);
+      report(outcome);
+      return outcome;
     });
-  const openList = async (flow: MpvSubtitleFetch, views: SubtitleFetchView[]) => {
-    flow.handle({ action: "open" });
-    await flush();
-    const list = lastList(views);
-    return { list, french: list.items.find((item) => item.label.includes("French"))! };
-  };
 
-  it("@req PLAY-SUBGET-18 the fetched language reads ♻ French · Try another version and picking it asks first", async () => {
-    const { deps, views, flow } = withFetchedFrench();
-    const { list, french } = await openList(flow, views);
-    console.info("[PLAY-SUBGET-18] desktop list", JSON.stringify(list.items));
-    expect(list.items.map((item) => item.label)).toEqual(expect.arrayContaining(["♻ French · Try another version", "German"]));
-    flow.handle({ action: "pick", key: french.key });
+  it("replaced: looking, downloading, saving, replaced; then closes and the player switches it on", async () => {
+    const run = runner("replaced", ["looking", "downloading", "saving"]);
+    const onReplaced = vi.fn();
+    const { deps, views, flow } = setup({ tryAnother: { name: "Spanish", run }, onReplaced });
+    flow.handle({ action: "version" });
     await flush();
-    expect(views[views.length - 1]).toEqual({
-      confirm: {
-        title: "Replace your French subtitle?",
-        body: expect.any(String),
-        confirm: "Replace it",
-        keep: "Keep the current one",
-      },
-    });
-    expect(deps.replace).not.toHaveBeenCalled();
-    expect(deps.store).not.toHaveBeenCalled();
-  });
-
-  it("@req PLAY-SUBGET-18 Replace it puts the next version in place under the same name, then switches it on", async () => {
-    const { deps, views, flow } = withFetchedFrench();
-    const { french } = await openList(flow, views);
-    flow.handle({ action: "pick", key: french.key });
-    await flush();
-    flow.handle({ action: "replace" });
-    await flush();
-    expect(deps.replace).toHaveBeenCalledTimes(1);
-    const [track, file] = vi.mocked(deps.replace).mock.calls[0];
-    expect(track).toEqual(expect.objectContaining({ id: "track-fr", label: "French" }));
-    expect(file.fileId).toBe(3);
-    expect(panels(views).slice(-3)).toEqual(["Downloading", "Saving to your media library", "French replaced with another version"]);
+    console.info("[mpv-subtitle-fetch:version] views", JSON.stringify(views));
+    expect(panels(views)).toEqual([
+      "Looking for another version…",
+      "Downloading",
+      "Saving to your media library",
+      "Spanish replaced with another version",
+    ]);
     expect(views[views.length - 1]).toEqual({ close: true });
-    expect(deps.onReplaced).toHaveBeenCalledWith(
-      expect.objectContaining({ trackName: "French", replaces: expect.objectContaining({ id: "track-fr" }), best: file })
-    );
-    expect(deps.store).not.toHaveBeenCalled();
-    expect(deps.onAdded).not.toHaveBeenCalled();
+    expect(onReplaced).toHaveBeenCalledTimes(1);
     expect(deps.onCancelled).not.toHaveBeenCalled();
+    expect(deps.search).not.toHaveBeenCalled();
   });
 
-  it("@req PLAY-SUBGET-18 Keep the current one, or Escape on the confirm, goes back to the list and changes nothing", async () => {
-    for (const answer of ["keep", "cancel"] as const) {
-      const { deps, views, flow } = withFetchedFrench();
-      const { list, french } = await openList(flow, views);
-      flow.handle({ action: "pick", key: french.key });
-      await flush();
-      flow.handle({ action: answer });
-      await flush();
-      expect(lastList(views)).toEqual(list);
-      expect(views[views.length - 1]).toEqual({ list });
-      // A late replace for the answered confirm does nothing.
-      flow.handle({ action: "replace" });
-      await flush();
-      expect(deps.replace).not.toHaveBeenCalled();
-      expect(deps.onCancelled).not.toHaveBeenCalled();
-    }
-  });
-
-  it("@req PLAY-SUBGET-18 with no other version left the line says so at once; Escape goes back to the list", async () => {
-    const { deps, views, flow } = withFetchedFrench({}, [candidate(1, "fr"), candidate(2, "de")]);
-    const { list, french } = await openList(flow, views);
-    flow.handle({ action: "pick", key: french.key });
+  it("none left: the line stays until Escape, which closes and resumes", async () => {
+    const onReplaced = vi.fn();
+    const { deps, views, flow } = setup({ tryAnother: { name: "Spanish", run: runner("none-left") }, onReplaced });
+    flow.handle({ action: "version" });
     await flush();
-    expect(views[views.length - 1]).toEqual({ panel: "No other version of French left", dismissable: true });
-    flow.handle({ action: "cancel" });
-    expect(views[views.length - 1]).toEqual({ list });
-    expect(deps.replace).not.toHaveBeenCalled();
+    expect(views[views.length - 1]).toEqual({ panel: "No other version of Spanish left", dismissable: true });
     expect(deps.onCancelled).not.toHaveBeenCalled();
-  });
-
-  it("@req PLAY-SUBGET-18 a failed replace says so, keeps the old subtitle and Escape goes back to the list", async () => {
-    const { deps, views, flow } = withFetchedFrench({ replace: vi.fn<Replace>(async () => Promise.reject(new Error("upload"))) });
-    const { list, french } = await openList(flow, views);
-    flow.handle({ action: "pick", key: french.key });
-    await flush();
-    flow.handle({ action: "replace" });
-    await flush();
-    expect(views[views.length - 1]).toEqual({ panel: "Couldn't replace French. Try again.", dismissable: true });
-    expect(deps.onReplaced).not.toHaveBeenCalled();
     flow.handle({ action: "cancel" });
-    expect(views[views.length - 1]).toEqual({ list });
+    expect(views[views.length - 1]).toEqual({ close: true });
+    expect(deps.onCancelled).toHaveBeenCalledTimes(1);
+    expect(onReplaced).not.toHaveBeenCalled();
   });
 
-  it("@req PLAY-SUBGET-18 a subtitle the file came with reads Already in your media library, and picking it shows the list again", async () => {
-    const { deps, views, flow } = setup({ target: { ...target, existingTracks: [{ language: "fr", label: "French", source: "file" }] } });
-    const { list, french } = await openList(flow, views);
-    expect(french.label).toBe("French · Already in your media library");
-    flow.handle({ action: "pick", key: french.key });
+  it("a failed replace says so and keeps the old subtitle", async () => {
+    const onReplaced = vi.fn();
+    const { views, flow } = setup({ tryAnother: { name: "Spanish", run: runner("failed") }, onReplaced });
+    flow.handle({ action: "version" });
     await flush();
-    expect(views[views.length - 1]).toEqual({ list });
-    expect(deps.store).not.toHaveBeenCalled();
-    expect(deps.replace).not.toHaveBeenCalled();
+    expect(views[views.length - 1]).toEqual({ panel: "Couldn't replace Spanish. Try again.", dismissable: true });
+    expect(onReplaced).not.toHaveBeenCalled();
+  });
+
+  it("Escape while it runs aborts it: nothing replaced, playback resumes", async () => {
+    let signal: AbortSignal | undefined;
+    const pending = Promise.withResolvers<null>();
+    const onReplaced = vi.fn();
+    const { deps, views, flow } = setup({
+      tryAnother: {
+        name: "Spanish",
+        run: (report, abort) => {
+          signal = abort;
+          report("looking");
+          return pending.promise;
+        },
+      },
+      onReplaced,
+    });
+    flow.handle({ action: "version" });
+    flow.handle({ action: "cancel" });
+    expect(signal?.aborted).toBe(true);
+    pending.resolve(null);
+    await flush();
+    expect(views).toEqual([{ panel: "Looking for another version…", dismissable: true }, { close: true }]);
+    expect(deps.onCancelled).toHaveBeenCalledTimes(1);
+    expect(onReplaced).not.toHaveBeenCalled();
+  });
+
+  it("without a fetched subtitle on, version does nothing", async () => {
+    const { deps, views, flow } = setup();
+    flow.handle({ action: "version" });
+    await flush();
+    expect(views).toEqual([]);
+    expect(deps.onCancelled).not.toHaveBeenCalled();
   });
 });
 

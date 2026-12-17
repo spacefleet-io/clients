@@ -17,41 +17,18 @@ export const PLAYER_SUBTITLE_ADDED_MS = 1500;
  * is read again on open, so a subtitle fetched earlier in this playback is listed as already there (PLAY-SUBGET-18).
  * `onClose` gets the stored track, or null when the user left (Back, or the panel's Back) before the track reached the
  * library: nothing is switched on then. Back on the "added" panel skips the wait, like Escape on the computer.
- * A fetched subtitle replaced by another version (PLAY-SUBGET-18) comes with `replacesId`, the old track's id, so the
- * player puts the new one in its place.
  */
 export const PlayerSubtitleFetch = memo(
-  ({
-    mediaId,
-    episodeId,
-    onClose,
-  }: {
-    mediaId: string;
-    episodeId: string | null;
-    onClose: (added: FetchedSubtitleTrack | null, replacesId?: string | null) => void;
-  }) => {
+  ({ mediaId, episodeId, onClose }: { mediaId: string; episodeId: string | null; onClose: (added: FetchedSubtitleTrack | null) => void }) => {
     const online = useNetworkOnline();
     const { i18n } = useTranslation();
     const language = i18n.language;
-    const {
-      getMediaDetails,
-      uploadSubtitleContent,
-      addSubtitleTrack,
-      setTrackPrefs,
-      writeSetting,
-      removeSubtitleTrack,
-      subtitleObjectInUse,
-      deleteStoredObjects,
-    } = useLibraryActions();
+    const { getMediaDetails, uploadSubtitleContent, addSubtitleTrack, setTrackPrefs, writeSetting } = useLibraryActions();
     const [media, setMedia] = useState<MediaDetails | null>(null);
-    /**
-     * Set once the track is in the library (the save can no longer be abandoned); switched on when the panel closes,
-     * in place of `replacesId` when it replaced a fetched one.
-     */
-    const stored = useRef<{ track: FetchedSubtitleTrack; replacesId: string | null } | null>(null);
+    /** Set once the track is in the library (the save can no longer be abandoned); switched on when the panel closes. */
+    const stored = useRef<FetchedSubtitleTrack | null>(null);
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
-    const close = () => onCloseRef.current(stored.current?.track ?? null, stored.current?.replacesId ?? null);
 
     useEffect(() => {
       let cancelled = false;
@@ -70,8 +47,8 @@ export const PlayerSubtitleFetch = memo(
     // Android Back closes the panel (and resumes) before it can close the player: the later listener runs first.
     useEffect(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        console.info("subtitle_fetch.player.back", JSON.stringify({ added: Boolean(stored.current), replaces: stored.current?.replacesId ?? null }));
-        close();
+        console.info("subtitle_fetch.player.back", JSON.stringify({ added: Boolean(stored.current) }));
+        onCloseRef.current(stored.current);
         return true;
       });
       return () => sub.remove();
@@ -85,32 +62,13 @@ export const PlayerSubtitleFetch = memo(
               episodeId,
               uiLanguage: language,
               client: metadataClient,
-              actions: {
-                uploadSubtitleContent,
-                addSubtitleTrack,
-                setTrackPrefs,
-                writeSetting,
-                removeSubtitleTrack,
-                subtitleObjectInUse,
-                deleteStoredObjects,
-              },
-              onTrackAdded: (track, replacesId) => {
-                stored.current = { track, replacesId };
+              actions: { uploadSubtitleContent, addSubtitleTrack, setTrackPrefs, writeSetting },
+              onTrackAdded: (track) => {
+                stored.current = track;
               },
             })
           : null,
-      [
-        addSubtitleTrack,
-        deleteStoredObjects,
-        episodeId,
-        language,
-        media,
-        removeSubtitleTrack,
-        setTrackPrefs,
-        subtitleObjectInUse,
-        uploadSubtitleContent,
-        writeSetting,
-      ],
+      [addSubtitleTrack, episodeId, language, media, setTrackPrefs, uploadSubtitleContent, writeSetting],
     );
 
     return (
@@ -121,7 +79,7 @@ export const PlayerSubtitleFetch = memo(
               input={input}
               offline={!online}
               autoCloseAfterAddedMs={PLAYER_SUBTITLE_ADDED_MS}
-              onClose={close}
+              onClose={() => onCloseRef.current(stored.current)}
             />
           ) : (
             <ActivityIndicator color={theme.colors.text} />

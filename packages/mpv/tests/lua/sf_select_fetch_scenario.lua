@@ -13,12 +13,13 @@ assert(select_path and scenario, "usage: sf_select_fetch_scenario.lua <sf-select
 local result = { scenario = scenario }
 local FRENCH = { id = 1, type = "sub", external = true, title = "French", lang = "fr", selected = true }
 
-local function boot(tracks, sid, label, add_file, off)
+local function boot(tracks, sid, label, version, add_file, off)
   M.load(select_path, { ["track-list"] = tracks, sid = sid, ["secondary-sid"] = false })
   if label or add_file then
     M.script_message("sf-labels-json", M.json.encode({
       subtitlesOff = off or "Off",
       getMoreSubtitles = label,
+      tryAnotherVersion = version,
       addSubtitleFile = add_file,
     }))
   end
@@ -91,20 +92,20 @@ elseif scenario == "no-tracks-no-label" then
   result.picks = sent("sf-track-picked")
 elseif scenario == "no-tracks-both-rows" then
   -- PLAY-SUBGET-24/-23 (Chris 2026-11-18): no track, the menu offers Off, Get more, then Add a subtitle file.
-  boot({}, false, "Get more subtitles…", "Add a subtitle file…")
+  boot({}, false, "Get more subtitles…", nil, "Add a subtitle file…")
   M.props["vo-configured"] = true
   local menu = open_menu()
   result.items = menu and menu.items or nil
   result.warned = #M.osd_messages
   result.fetch_on_open = sent("sf-subtitle-fetch")
 elseif scenario == "no-tracks-both-rows-fr" then
-  boot({}, false, "Chercher d'autres sous-titres…", "Ajouter un fichier de sous-titres…", "Désactivés")
+  boot({}, false, "Chercher d'autres sous-titres…", nil, "Ajouter un fichier de sous-titres…", "Désactivés")
   M.props["vo-configured"] = true
   local menu = open_menu()
   result.items = menu and menu.items or nil
 elseif scenario == "add-file-row" then
   -- PLAY-SUBGET-23: the last row asks the app for the file picker and changes no track.
-  boot({ FRENCH }, 1, "Get more subtitles…", "Add a subtitle file…")
+  boot({ FRENCH }, 1, "Get more subtitles…", "Try another version", "Add a subtitle file…")
   local menu = open_menu()
   result.items = menu.items
   menu.submit(#menu.items)
@@ -113,7 +114,7 @@ elseif scenario == "add-file-row" then
   result.sid = M.props.sid
 elseif scenario == "add-file-alone" then
   -- No catalog id and no title search possible: Add a subtitle file still shows, Get more does not.
-  boot({}, false, nil, "Add a subtitle file…")
+  boot({}, false, nil, nil, "Add a subtitle file…")
   M.props["vo-configured"] = true
   local menu = open_menu()
   result.items = menu and menu.items or nil
@@ -138,57 +139,22 @@ elseif scenario == "title-cancel" then
   result.after = panel()
   M.inputs[#M.inputs].closed()
   result.fetch = sent("sf-subtitle-fetch")
-elseif scenario == "replace-list" then
-  -- PLAY-SUBGET-18: a fetched subtitle's language is a row of the list, not of the subtitle menu.
-  boot({ FRENCH }, 1, "Get more subtitles…", "Add a subtitle file…")
-  result.menu = open_menu().items
-  view({ list = { prompt = "Pick a language", items = {
-    { key = "fr|plain|", label = "♻ French · Try another version" },
-    { key = "en|plain|", label = "English" },
-  } } })
-  local menu = M.menus[#M.menus]
+elseif scenario == "version-row" then
+  boot({ FRENCH }, 1, "Get more subtitles…", "Try another version")
+  local menu = open_menu()
   result.items = menu.items
-  menu.submit(1)
-  menu.closed()
+  menu.submit(#menu.items)
   result.fetch = sent("sf-subtitle-fetch")
-elseif scenario == "confirm-enter" or scenario == "confirm-escape" or scenario == "confirm-click-keep"
-    or scenario == "confirm-click-replace" then
-  -- PLAY-SUBGET-18: "Replace your French subtitle?" over the paused video.
-  boot({ FRENCH }, 1, "Get more subtitles…")
-  view({ panel = "Looking for subtitles…", dismissable = true })
-  view({ confirm = {
-    title = "Replace your French subtitle?",
-    body = "The one you have now is removed and another version takes its place.",
-    confirm = "Replace it",
-    keep = "Keep the current one",
-  } })
-  result.shown = panel()
-  result.enter = M.key_bindings["sf-subtitle-fetch-confirm-enter"] and M.key_bindings["sf-subtitle-fetch-confirm-enter"].key or nil
-  result.escape = M.key_bindings["sf-subtitle-fetch-confirm-esc"] and M.key_bindings["sf-subtitle-fetch-confirm-esc"].key or nil
-  result.dismiss_bound = M.key_bindings["sf-subtitle-fetch-dismiss"] ~= nil
-  if scenario == "confirm-enter" then
-    M.key_bindings["sf-subtitle-fetch-confirm-enter"].fn()
-  elseif scenario == "confirm-escape" then
-    M.key_bindings["sf-subtitle-fetch-confirm-esc"].fn()
-  else
-    -- Click inside the button drawn in that colour: amber "Replace it", dark "Keep the current one".
-    local colour = scenario == "confirm-click-replace" and "57B3FF" or "30241F"
-    local x, y = result.shown:match("\\an7\\pos%((%d+),(%d+)%)\\bord0\\shad0\\1c&H" .. colour .. "&")
-    mp.get_mouse_pos = function () return tonumber(x) + 5, tonumber(y) + 5 end
-    M.key_bindings["sf-subtitle-fetch-confirm-click"].fn()
-  end
-  result.after = panel()
-  result.fetch = sent("sf-subtitle-fetch")
-  result.bound = M.key_bindings["sf-subtitle-fetch-confirm-enter"] ~= nil
-    or M.key_bindings["sf-subtitle-fetch-confirm-esc"] ~= nil
-    or M.key_bindings["sf-subtitle-fetch-confirm-click"] ~= nil
-elseif scenario == "confirm-outside-click" then
-  boot({ FRENCH }, 1, "Get more subtitles…")
-  view({ confirm = { title = "Replace your French subtitle?", body = "", confirm = "Replace it", keep = "Keep the current one" } })
-  mp.get_mouse_pos = function () return 5, 5 end
-  M.key_bindings["sf-subtitle-fetch-confirm-click"].fn()
-  result.fetch = sent("sf-subtitle-fetch")
-  result.bound = M.key_bindings["sf-subtitle-fetch-confirm-enter"] ~= nil
+  result.picks = sent("sf-track-picked")
+  result.sid = M.props.sid
+elseif scenario == "version-row-off" then
+  local french = { id = 1, type = "sub", external = true, title = "French", lang = "fr", selected = false }
+  boot({ french }, false, "Get more subtitles…", "Try another version")
+  result.items = open_menu().items
+elseif scenario == "version-row-cleared" then
+  boot({ FRENCH }, 1, "Get more subtitles…", "Try another version")
+  M.script_message("sf-labels-json", M.json.encode({ subtitlesOff = "Off", tryAnotherVersion = "" }))
+  result.items = open_menu().items
 elseif scenario == "list-pick" then
   boot({ FRENCH }, 1, "Get more subtitles…")
   view({ list = { prompt = "Pick a language", items = { { key = "en|plain|", label = "English" }, { key = "es|plain|", label = "Spanish" } } } })

@@ -14,6 +14,7 @@ import {
   type SubtitleFetchEntry,
   type SubtitleFetchTarget,
 } from "@space/shared/subtitleFetch";
+import { tryAnotherSubtitleVersion } from "@space/shared/subtitleFetchFlow";
 import { isKnownFrameRate, subtitleTimingKey } from "@space/shared/subtitleRetime";
 import { checkStoredSubtitleTiming, subtitleSearchFps } from "@space/shared/subtitleTiming";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
@@ -36,16 +37,16 @@ const log = rendererLogger.child({ scope: "mpv-subtitle-fetch" });
  * and picking it only shows that line over the video (PLAY-SUBGET-12). A media with no catalog id gets the row too when
  * a title search can stand in: the flow then starts with mpv's title field (PLAY-SUBGET-24).
  *
- * A language whose subtitle was fetched is listed as "♻ French · Try another version" (PLAY-SUBGET-18, -07): after
- * "Replace it", the next-best file of that entry replaces it (same name and language, one track), and `onReplaced`
- * switches it on like an added one. The old subtitle's stored file is then deleted unless the library still names it.
+ * While a fetched subtitle is on, the menu also offers "Try another version" (PLAY-SUBGET-07): the next-best file of
+ * that subtitle's entry replaces it (same name and language, one track), shown through the same panels. The old
+ * subtitle's stored file is then deleted unless the library still names it.
  *
  * "Add a subtitle file…" (PLAY-SUBGET-23), the menu's last row whenever the host can store: pauses, opens the OS file
  * picker (.srt/.ass/.ssa/.vtt), stores the file encrypted like a fetched subtitle (source "added-file"), then
  * `onFileAdded` switches it on and playback resumes. Offline it is marked and only says so, like "Get more".
  *
  * A fetched subtitle that is on is checked against the video's speed (PLAY-SUBGET-26): one made for another speed is
- * retimed, stored in place of the old one like a replaced version, and `onReplaced` switches mpv to it.
+ * retimed, stored in place of the old one like "Try another version", and `onReplaced` switches mpv to it.
  */
 export const useMpvSubtitleFetch = (params: {
   open: boolean;
@@ -56,7 +57,7 @@ export const useMpvSubtitleFetch = (params: {
   token: string | null;
   /** Absent: the host cannot store a subtitle, so the row is not offered. */
   addSubtitleTrack?: AddSubtitleTrack;
-  /** Absent: the host cannot delete a track, so a fetched subtitle cannot be replaced. Resolves once the library has. */
+  /** Absent: the host cannot delete a track, so "Try another version" is not offered. Resolves once the library has. */
   removeSubtitleTrack?: (trackId: string) => Promise<void>;
   /** The stored files the library names for a media; absent, a replaced subtitle's file is kept. */
   getMediaObjectKeys?: (mediaId: string) => Promise<string[]>;
@@ -86,8 +87,8 @@ export const useMpvSubtitleFetch = (params: {
    * Another version replaced `track` (deleted from the library by now): the player drops it from mpv and switches
    * the new one (same language and name) on; playback resumes once this settles.
    */
-  onReplaced: (track: Pick<SubtitleTrack, "id" | "language" | "label">, episodeId: string | null) => Promise<void>;
-}): { getMoreSubtitlesLabel: string; addSubtitleFileLabel: string } => {
+  onReplaced: (track: SubtitleTrack, episodeId: string | null) => Promise<void>;
+}): { getMoreSubtitlesLabel: string; tryAnotherVersionLabel: string; addSubtitleFileLabel: string } => {
   const online = useOnline();
   const uiLanguage = i18n.language || "en";
   const target = useMemo(() => subtitleFetchTarget(params.media, params.episodeId), [params.media, params.episodeId]);
@@ -190,27 +191,21 @@ export const useMpvSubtitleFetch = (params: {
   useEffect(() => {
     if (!params.open) return;
     let flow: MpvSubtitleFetch | null = null;
-    // Offline, "Get subtitles" only says why it cannot (#2500); Escape closes that line.
+    // Offline, "Get subtitles" / "Try another version" only says why it cannot (#2500); Escape closes that line.
     let offlineNotice = false;
     const send = (view: SubtitleFetchView) =>
       void latest.current.sendExternalCommand(buildScriptMessageCommand(LUA_CHANNELS.SUBTITLE_FETCH_JSON, view));
     const unsubscribe = window.sf?.onMpvExternalMessage?.((msg) => {
       const message = parseSubtitleFetchMessage(msg);
       if (!message || !latest.current.isExternalPlayer()) return;
-      if (message.action === "pick" || message.action === "replace" || message.action === "keep") {
-        log.info(
-          { mediaId: latest.current.media.id, episodeId: latest.current.episodeId, action: message.action, key: message.action === "pick" ? message.key : undefined },
-          message.action === "pick" ? "get more subtitles: picked" : message.action === "replace" ? "replace from list: confirmed" : "replace from list: kept"
-        );
-      }
       if (message.action === "cancel" && offlineNotice) {
         offlineNotice = false;
         send({ close: true });
         return;
       }
-      if (message.action === "open" || message.action === "add-file") {
+      if (message.action === "open" || message.action === "version" || message.action === "add-file") {
         const now = latest.current;
-        const { media, episodeId, token, addSubtitleTrack, removeSubtitleTrack, setTrackPrefs } = now;
+        const { media, episodeId, token, addSubtitleTrack, removeSubtitleTrack, getMediaObjectKeys, setTrackPrefs, selectedSubtitle } = now;
         if (!addSubtitleTrack) return;
         if (!now.online) {
           log.info({ mediaId: media.id, episodeId, action: message.action }, "get more subtitles: offline, saying so");
@@ -221,6 +216,14 @@ export const useMpvSubtitleFetch = (params: {
           return;
         }
         offlineNotice = false;
+        const replacing =
+          message.action === "version" && removeSubtitleTrack && selectedSubtitle && isFetchedSubtitleSource(selectedSubtitle.source)
+            ? selectedSubtitle
+            : null;
+        if (message.action === "version" && !replacing) {
+          log.warn({ mediaId: media.id, episodeId, selected: selectedSubtitle?.id ?? null }, "try another version: no fetched subtitle on");
+          return;
+        }
         flow?.dispose();
         log.info(
           {
@@ -229,6 +232,7 @@ export const useMpvSubtitleFetch = (params: {
             action: message.action,
             searchable: now.target !== null,
             byTitle: now.needsTitle !== null,
+            trackId: replacing?.id,
           },
           "get more subtitles: opened, pausing"
         );
@@ -284,34 +288,46 @@ export const useMpvSubtitleFetch = (params: {
             latest.current.onFileAdded(stored, episodeId);
             resume();
           },
-          // "Replace it" on a "♻ French · Try another version" row (PLAY-SUBGET-18): the entry's next-best file takes
-          // the fetched subtitle's place under its name.
-          replace: async (track, file, report, signal) => {
-            if (!removeSubtitleTrack) {
-              log.warn({ mediaId: media.id, episodeId, trackId: track.id }, "replace from list: failed, the host cannot remove a track");
-              throw new Error("NO_REMOVE_TRACK");
-            }
-            try {
-              await replaceFetchedSubtitle(
-                track,
-                file,
-                report,
-                { ...storeDeps, ...replaceDeps(now, track.id, "replace from list"), removeTrack: removeSubtitleTrack },
-                signal
-              );
-            } catch (error) {
-              log.warn({ err: error, mediaId: media.id, episodeId, trackId: track.id, fileId: file.fileId }, "replace from list: failed");
-              throw error;
-            }
-            log.info({ mediaId: media.id, episodeId, trackId: track.id, fileId: file.fileId }, "replace from list: replaced");
-          },
-          onReplaced: (entry) => {
-            const replaced = entry.replaces;
-            log.info({ mediaId: media.id, episodeId, trackId: replaced?.id, trackName: entry.trackName }, "replace from list: switching on, resuming");
-            if (!replaced) return resume();
+          tryAnother:
+            replacing && removeSubtitleTrack
+              ? {
+                  name: replacing.label,
+                  run: (report, signal) =>
+                    tryAnotherSubtitleVersion(
+                      {
+                        uiLanguage: now.uiLanguage,
+                        libraryFileName: target?.libraryFileName,
+                        libraryFrameRate: target?.libraryFrameRate,
+                        track: replacing,
+                        search: () =>
+                          target ? metadataClient.subtitles(target.request) : Promise.resolve({ reachable: false, subtitles: [] }),
+                        replace: (file, stage, replaceSignal) =>
+                          replaceFetchedSubtitle(
+                            replacing,
+                            file,
+                            stage,
+                            {
+                              ...storeDeps,
+                              ...replaceDeps(now, replacing.id, "try another version"),
+                              removeTrack: removeSubtitleTrack,
+                            },
+                            replaceSignal
+                          ),
+                      },
+                      (step) => {
+                        log.info({ mediaId: media.id, episodeId, trackId: replacing.id, step }, "try another version: step");
+                        report(step);
+                      },
+                      signal
+                    ),
+                }
+              : undefined,
+          onReplaced: () => {
+            log.info({ mediaId: media.id, episodeId, trackId: replacing?.id }, "try another version: replaced, resuming");
+            if (!replacing) return resume();
             void latest.current
-              .onReplaced({ id: replaced.id, language: replaced.language, label: replaced.label }, episodeId)
-              .catch((error: unknown) => log.warn({ err: error, trackId: replaced.id }, "replace from list: player swap failed"))
+              .onReplaced(replacing, episodeId)
+              .catch((error: unknown) => log.warn({ err: error, trackId: replacing.id }, "try another version: player swap failed"))
               .finally(resume);
           },
           show: send,
@@ -337,11 +353,16 @@ export const useMpvSubtitleFetch = (params: {
   const copy = subtitleFetchCopy(uiLanguage);
   const withOffline = (label: string) => (online ? label : `${label} · ${copy.offline}`);
   const getMoreSubtitlesLabel = params.addSubtitleTrack && (target || needsTitle) ? withOffline(copy.getMore) : "";
+  const tryAnotherVersionLabel =
+    getMoreSubtitlesLabel && params.removeSubtitleTrack && isFetchedSubtitleSource(params.selectedSubtitle?.source)
+      ? withOffline(copy.tryAnother)
+      : "";
   // PLAY-SUBGET-23: whenever the host can store a subtitle, catalog id or not.
   const addSubtitleFileLabel = params.addSubtitleTrack ? withOffline(copy.addFile) : "";
 
-  // The launch payload carries the labels; a change while playing (going on- or offline) is re-sent on its own.
-  const labelsKey = `${getMoreSubtitlesLabel}\n${addSubtitleFileLabel}`;
+  // The launch payload carries the labels; a change while playing (going on- or offline, another subtitle switched
+  // on) is re-sent on its own.
+  const labelsKey = `${getMoreSubtitlesLabel}\n${tryAnotherVersionLabel}\n${addSubtitleFileLabel}`;
   const sentLabels = useRef(labelsKey);
   useEffect(() => {
     if (!params.open || sentLabels.current === labelsKey) return;
@@ -350,11 +371,12 @@ export const useMpvSubtitleFetch = (params: {
     const labels = {
       subtitlesOff: latest.current.subtitlesOffLabel,
       getMoreSubtitles: getMoreSubtitlesLabel,
+      tryAnotherVersion: tryAnotherVersionLabel,
       addSubtitleFile: addSubtitleFileLabel,
     };
     log.info(labels, "menu labels re-sent");
     void latest.current.sendExternalCommand(buildScriptMessageCommand(LUA_CHANNELS.LABELS_JSON, labels));
   }, [params.open, labelsKey]);
 
-  return { getMoreSubtitlesLabel, addSubtitleFileLabel };
+  return { getMoreSubtitlesLabel, tryAnotherVersionLabel, addSubtitleFileLabel };
 };
