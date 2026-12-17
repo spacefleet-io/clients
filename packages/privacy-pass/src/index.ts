@@ -25,11 +25,9 @@ export {
   keyIdOfModulus,
   keyIdOfSpki,
   parsePrivateTokenAuthorization,
-  parsePrivateTokenChallenges,
   parseToken,
   privateTokenAuthorization,
   rsaPssSpki,
   tokenAuthenticatorInput,
-  tokenMatchesChallenge,
 } from "./token";
-export type { ParsedToken, PrivateTokenChallenge } from "./token";
+export type { ParsedToken } from "./token";
