@@ -864,8 +864,8 @@ export const useMpvPlaybackEngine = ({
   }, [episode, media.subtitleTracks, selectedSubtitleId, subtitlesOffPicked, t]);
 
   // PLAY-SUBGET-02: a subtitle stored from the mpv menu's "Get more subtitles…" row, switched on once the
-  // refreshed media lists it (the effect next to setSelectedSubtitle below). PLAY-SUBGET-18, -07: after "Replace it"
-  // on a "♻ French · Try another version" row the same, skipping the replaced track should the media still list it.
+  // refreshed media lists it (the effect next to setSelectedSubtitle below). PLAY-SUBGET-07: after "Try another
+  // version" the same, skipping the replaced track should the media still list it.
   const fetchedSubtitleRef = useRef<{ episodeId: string | null; language: string; label: string; replacedId?: string } | null>(null);
   const [fetchedSubtitleTick, setFetchedSubtitleTick] = useState(0);
   const selectedLibrarySubtitle = useMemo(
@@ -880,7 +880,7 @@ export const useMpvPlaybackEngine = ({
     library: skipEditLibrary,
     sendExternalCommand,
   });
-  const { getMoreSubtitlesLabel, addSubtitleFileLabel } = useMpvSubtitleFetch({
+  const { getMoreSubtitlesLabel, tryAnotherVersionLabel, addSubtitleFileLabel } = useMpvSubtitleFetch({
     open,
     isExternalPlayer: () => mpvFlagsRef.current.externalPlayer,
     media,
@@ -926,7 +926,7 @@ export const useMpvPlaybackEngine = ({
       for (const track of stale) {
         if (typeof track.id === "number") await sendExternalCommand(buildSubRemoveCommand(track.id));
       }
-      mpvSubtitleLog.info({ trackId: replaced.id, removedSids: stale.map((track) => track.id) }, "replace from list: old file dropped from mpv");
+      mpvSubtitleLog.info({ trackId: replaced.id, removedSids: stale.map((track) => track.id) }, "try another version: old file dropped from mpv");
       fetchedSubtitleRef.current = {
         episodeId: replacedEpisodeId,
         language: replaced.language,
@@ -938,10 +938,12 @@ export const useMpvPlaybackEngine = ({
   });
   // Read by the launch payload without being one of its deps: switching subtitles must not rebuild loadStream (whose
   // identity change reloads the stream); a change mid-playback is re-sent by useMpvSubtitleFetch.
+  const tryAnotherVersionLabelRef = useRef(tryAnotherVersionLabel);
   const addSubtitleFileLabelRef = useRef(addSubtitleFileLabel);
   useEffect(() => {
+    tryAnotherVersionLabelRef.current = tryAnotherVersionLabel;
     addSubtitleFileLabelRef.current = addSubtitleFileLabel;
-  }, [addSubtitleFileLabel]);
+  }, [tryAnotherVersionLabel, addSubtitleFileLabel]);
 
   // The rungs the HLS master lists, in its order (createHlsSession drops a
   // format without a chunk map): the vid ↔ format mapping ranks ties here.
@@ -1241,6 +1243,7 @@ export const useMpvPlaybackEngine = ({
       audioOptions,
       subtitlesOffLabel: t("player.subtitlesOff"),
       getMoreSubtitlesLabel,
+      tryAnotherVersionLabel: tryAnotherVersionLabelRef.current,
       addSubtitleFileLabel: addSubtitleFileLabelRef.current,
       menuPrompts: oscMenuPrompts(t),
       skipLabels: oscSkipLabels(t),

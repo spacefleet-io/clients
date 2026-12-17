@@ -317,6 +317,10 @@ local subtitles_off_label = "Off"
 -- it when this film or episode can be searched, by catalog id or by title
 -- (PLAY-SUBGET-24).
 local get_more_subtitles_label = ""
+-- Label of the "Try another version" row after it (PLAY-SUBGET-07), pushed on
+-- `sf-labels-json` non-empty only while the subtitle that is on was fetched; the
+-- row shows only while a subtitle is on.
+local try_another_version_label = ""
 -- Label of the menu's last row, "Add a subtitle file…" (PLAY-SUBGET-23), pushed
 -- on `sf-labels-json` when the app can store a subtitle; empty hides it.
 local add_subtitle_file_label = ""
@@ -344,6 +348,9 @@ local function apply_labels_json(payload)
     if type(parsed.getMoreSubtitles) == "string" then
         get_more_subtitles_label = parsed.getMoreSubtitles
     end
+    if type(parsed.tryAnotherVersion) == "string" then
+        try_another_version_label = parsed.tryAnotherVersion
+    end
     if type(parsed.addSubtitleFile) == "string" then
         add_subtitle_file_label = parsed.addSubtitleFile
     end
@@ -366,6 +373,8 @@ end
 local OFF_ROW = { off = true, id = 0 }
 -- Marks the subtitle menu's last row, "Get more subtitles…" (PLAY-SUBGET-02).
 local FETCH_ROW = { fetch = true, id = -1 }
+-- Marks "Try another version" (PLAY-SUBGET-07), after "Get more subtitles…".
+local VERSION_ROW = { version = true, id = -2 }
 -- Marks "Add a subtitle file…" (PLAY-SUBGET-23), the menu's last row.
 local ADD_FILE_ROW = { add_file = true, id = -3 }
 -- Channel name: LUA_OUTBOUND_CHANNELS.SUBTITLE_FETCH in @space/mpv-protocol.
@@ -423,6 +432,10 @@ local function open_track_menu(property, type, prompt, warning)
         rows[#rows + 1] = FETCH_ROW
         items[#items + 1] = "+ " .. get_more_subtitles_label
     end
+    if with_off and try_another_version_label ~= "" and not track_property_is_off(track_id) then
+        rows[#rows + 1] = VERSION_ROW
+        items[#items + 1] = "+ " .. try_another_version_label
+    end
     if with_off and add_subtitle_file_label ~= "" then
         rows[#rows + 1] = ADD_FILE_ROW
         items[#items + 1] = "+ " .. add_subtitle_file_label
@@ -430,8 +443,9 @@ local function open_track_menu(property, type, prompt, warning)
 
     -- Test-only introspection for the e2e-ultimate OSC checks (issue #25):
     -- the menu's exact entries, their track ids (0 = the Off row, -1 = "Get
-    -- more subtitles…", -3 = "Add a subtitle file…") and the cursor's start
-    -- row. Published only under SF_E2E=1; no behaviour change.
+    -- more subtitles…", -2 = "Try another version", -3 = "Add a subtitle
+    -- file…") and the cursor's start row. Published only under SF_E2E=1; no
+    -- behaviour change.
     local e2e = os.getenv("SF_E2E") == "1"
     if e2e then
         local ids = {}
@@ -456,6 +470,10 @@ local function open_track_menu(property, type, prompt, warning)
             end
             if row == FETCH_ROW then
                 emit_subtitle_fetch("open")
+                return
+            end
+            if row == VERSION_ROW then
+                emit_subtitle_fetch("version")
                 return
             end
             if row == ADD_FILE_ROW then
@@ -540,28 +558,14 @@ end)
 --   { title = { prompt, field, query } }  the title field (PLAY-SUBGET-24): a media
 --                                         with no catalog id is searched by the film or
 --                                         show the user names
---   { confirm = { title, body, confirm, keep } }  "Replace your French subtitle?"
---                                         (PLAY-SUBGET-18): a fetched subtitle's row
---                                         ("♻ French · Try another version") was picked
 --   { close = true }                      nothing
--- Answers go back on `sf-subtitle-fetch`: "pick" <key>, "title" <text>,
--- "replace" / "keep" (the confirmation's two buttons; Enter replaces, Escape
--- keeps), or "cancel" when the list, the field or a dismissable panel is left.
+-- Answers go back on `sf-subtitle-fetch`: "pick" <key>, "title" <text>, or
+-- "cancel" when the list, the field or a dismissable panel is left.
 -- MPV-OSC-05: drawn in logical pixels (OSD pixels / display-hidpi-scale), so the
 -- panel keeps one on-screen size whatever the window size; re-laid out on resize.
 local fetch_panel = mp.create_osd_overlay("ass-events")
 local fetch_panel_shown = nil
 local FETCH_DISMISS_BINDING = "sf-subtitle-fetch-dismiss"
--- The confirmation's keys and click (PLAY-SUBGET-18).
-local CONFIRM_BINDINGS = {
-    "sf-subtitle-fetch-confirm-enter",
-    "sf-subtitle-fetch-confirm-kp-enter",
-    "sf-subtitle-fetch-confirm-esc",
-    "sf-subtitle-fetch-confirm-click",
-}
--- The confirmation shown (its view), and its two buttons' rects in logical px.
-local fetch_confirm_shown = nil
-local fetch_confirm_buttons = {}
 local FETCH_PANEL_WIDTH = 640
 -- Logical px kept clear on each side of a panel narrowed to fit a small window.
 local FETCH_PANEL_SIDE_MARGIN = 16
@@ -596,12 +600,7 @@ end
 
 local function hide_fetch_panel()
     mp.remove_key_binding(FETCH_DISMISS_BINDING)
-    for _, name in ipairs(CONFIRM_BINDINGS) do
-        mp.remove_key_binding(name)
-    end
     fetch_panel_shown = nil
-    fetch_confirm_shown = nil
-    fetch_confirm_buttons = {}
     fetch_panel.data = ""
     fetch_panel:update()
 end
@@ -631,74 +630,12 @@ local function draw_fetch_panel(text)
     fetch_panel:update()
 end
 
--- A filled rectangle at (l, t), w x h, colour `bgr` (ASS BGR hex).
-local function ass_box(l, t, w, h, bgr)
-    return string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}",
-        l, t, bgr, w, w, h, h)
-end
-
--- The confirmation before a fetched subtitle is replaced (PLAY-SUBGET-18): the
--- same sheet as the panel, a bold title, the explanation, then "Keep the current
--- one" and the primary "Replace it" (amber, dark text, like sf.lua's Save).
-local function draw_fetch_confirm(confirm)
-    local osd_w, osd_h = mp.get_osd_size()
-    local hidpi = mp.get_property_number("display-hidpi-scale", 1)
-    if not hidpi or hidpi <= 0 then hidpi = 1 end
-    if not osd_w or osd_w <= 0 or not osd_h or osd_h <= 0 then osd_w, osd_h = 1280, 720 end
-    fetch_panel.res_x, fetch_panel.res_y = osd_w / hidpi, osd_h / hidpi
-    local w = math.floor(math.min(FETCH_PANEL_WIDTH, fetch_panel.res_x - 2 * FETCH_PANEL_SIDE_MARGIN))
-    local chars = math.max(8, math.floor(FETCH_PANEL_CHARS_PER_LINE * w / FETCH_PANEL_WIDTH))
-    local title_lines, body_lines = {}, {}
-    for i, line in ipairs(wrap_panel_text(confirm.title, chars)) do title_lines[i] = ass_escape(line) end
-    -- The body is smaller (24 vs 28): a few more characters fit a line.
-    for i, line in ipairs(wrap_panel_text(confirm.body, math.floor(chars * 28 / 24))) do body_lines[i] = ass_escape(line) end
-    local pad, button_h, gap = 32, 52, 16
-    local title_h = 36 * math.max(#title_lines, 1)
-    local body_h = #body_lines > 0 and (12 + 32 * #body_lines) or 0
-    local h = pad + title_h + body_h + 28 + button_h + pad
-    local left, top = math.floor((fetch_panel.res_x - w) / 2), math.floor((fetch_panel.res_y - h) / 2)
-    -- Buttons sized to their labels (Inter at 24 is ~0.55 em a character), right-aligned, primary last.
-    local function button_w(label)
-        local _, count = label:gsub("[^\128-\191]", "")
-        return math.min(math.floor(count * 24 * 0.55) + 48, math.floor((w - 2 * pad - gap) / 2))
-    end
-    local confirm_w, keep_w = button_w(confirm.confirm), button_w(confirm.keep)
-    local by = top + h - pad - button_h
-    local confirm_l = left + w - pad - confirm_w
-    local keep_l = confirm_l - gap - keep_w
-    fetch_confirm_buttons = {
-        replace = { left = confirm_l, top = by, right = confirm_l + confirm_w, bottom = by + button_h },
-        keep = { left = keep_l, top = by, right = keep_l + keep_w, bottom = by + button_h },
-    }
-    local parts = {
-        ass_box(left, top, w, h, "221F1F"),
-        string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\fnInter\\b1\\fs28\\1c&HFFFFFF&\\q2}%s",
-            left + pad, top + pad, table.concat(title_lines, "\\N")),
-    }
-    if #body_lines > 0 then
-        parts[#parts + 1] = string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\fnInter\\fs24\\1c&HC8CCD4&\\q2}%s",
-            left + pad, top + pad + title_h + 12, table.concat(body_lines, "\\N"))
-    end
-    parts[#parts + 1] = ass_box(keep_l, by, keep_w, button_h, "30241F")
-    parts[#parts + 1] = string.format("{\\an5\\pos(%d,%d)\\bord0\\shad0\\fnInter\\fs24\\1c&HF2F4F8&}%s",
-        keep_l + math.floor(keep_w / 2), by + button_h / 2, ass_escape(confirm.keep))
-    parts[#parts + 1] = ass_box(confirm_l, by, confirm_w, button_h, "57B3FF")
-    parts[#parts + 1] = string.format("{\\an5\\pos(%d,%d)\\bord0\\shad0\\fnInter\\b1\\fs24\\1c&H1A1A1A&}%s",
-        confirm_l + math.floor(confirm_w / 2), by + button_h / 2, ass_escape(confirm.confirm))
-    fetch_panel.data = table.concat(parts, "\n")
-    fetch_panel:update()
-end
-
-local function redraw_fetch_panel()
-    if fetch_confirm_shown then
-        draw_fetch_confirm(fetch_confirm_shown)
-    elseif fetch_panel_shown then
-        draw_fetch_panel(fetch_panel_shown)
-    end
-end
-
-mp.observe_property("osd-dimensions", "native", redraw_fetch_panel)
-mp.observe_property("display-hidpi-scale", "number", redraw_fetch_panel)
+mp.observe_property("osd-dimensions", "native", function()
+    if fetch_panel_shown then draw_fetch_panel(fetch_panel_shown) end
+end)
+mp.observe_property("display-hidpi-scale", "number", function()
+    if fetch_panel_shown then draw_fetch_panel(fetch_panel_shown) end
+end)
 
 -- The same opaque #1F1F22 sheet and Inter text as the track menus (MPV-OSC-03).
 local function show_fetch_panel(text, dismissable)
@@ -713,43 +650,6 @@ local function show_fetch_panel(text, dismissable)
         end)
     end
     publish_fetch_e2e({ panel = text, dismissable = dismissable == true })
-end
-
--- "Replace it" (Enter, a click) or "Keep the current one" (Escape, a click).
-local function answer_fetch_confirm(action)
-    if not fetch_confirm_shown then return end
-    mp.msg.info("[sf-subtitle-fetch] confirmation answered: " .. action)
-    hide_fetch_panel()
-    publish_fetch_e2e(action == "replace" and { confirmed = true } or { kept = true })
-    emit_subtitle_fetch(action)
-end
-
-local function show_fetch_confirm(view)
-    hide_fetch_panel()
-    local confirm = {
-        title = tostring(view.title or ""),
-        body = tostring(view.body or ""),
-        confirm = tostring(view.confirm or ""),
-        keep = tostring(view.keep or ""),
-    }
-    fetch_confirm_shown = confirm
-    draw_fetch_confirm(confirm)
-    mp.add_forced_key_binding("ENTER", CONFIRM_BINDINGS[1], function () answer_fetch_confirm("replace") end)
-    mp.add_forced_key_binding("KP_ENTER", CONFIRM_BINDINGS[2], function () answer_fetch_confirm("replace") end)
-    mp.add_forced_key_binding("ESC", CONFIRM_BINDINGS[3], function () answer_fetch_confirm("keep") end)
-    mp.add_forced_key_binding("MBTN_LEFT", CONFIRM_BINDINGS[4], function ()
-        local mx, my = mp.get_mouse_pos()
-        local hidpi = mp.get_property_number("display-hidpi-scale", 1)
-        if not hidpi or hidpi <= 0 then hidpi = 1 end
-        local x, y = (mx or -1) / hidpi, (my or -1) / hidpi
-        for action, r in pairs(fetch_confirm_buttons) do
-            if x >= r.left and x <= r.right and y >= r.top and y <= r.bottom then
-                answer_fetch_confirm(action)
-                return
-            end
-        end
-    end)
-    publish_fetch_e2e({ confirm = confirm })
 end
 
 local function show_fetch_list(list)
@@ -822,8 +722,6 @@ mp.register_script_message("sf-subtitle-fetch-json", function (payload)
         show_fetch_list(view.list)
     elseif type(view.title) == "table" then
         show_fetch_title(view.title)
-    elseif type(view.confirm) == "table" then
-        show_fetch_confirm(view.confirm)
     elseif view.close then
         hide_fetch_panel()
         publish_fetch_e2e({ closed = true })

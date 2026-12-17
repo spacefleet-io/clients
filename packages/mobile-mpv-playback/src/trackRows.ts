@@ -90,10 +90,23 @@ export type SubtitleGetMoreRow = {
 };
 
 /**
+ * "Try another version" (PLAY-SUBGET-07): after "Get more subtitles…" while the subtitle on is one the app fetched
+ * (the owner says which, `isFetched`, from the track's `source`). Offline it stays, greyed out, with the reason.
+ */
+export type SubtitleTryAnotherRow = {
+  title: string;
+  /** The track was fetched by the app (`isFetchedSubtitleSource(track.source)`), so another version of it exists. */
+  isFetched: (track: SubtitleTrack) => boolean;
+  /** Why it can't be picked right now ("Needs an internet connection"), or null when it can. */
+  unavailableReason: string | null;
+  onPress: (track: SubtitleTrack) => void;
+};
+
+/**
  * The subtitle menu: the translated "Off" row first (selecting index -1 removes the subtitles), then one row per track,
  * then "Get more subtitles…" when the owner passes it (PLAY-SUBGET-02, -24), then "Add a subtitle file…" when the owner
- * passes it (PLAY-SUBGET-23, phone only). Another version of a fetched subtitle is picked in "Get more subtitles…"'s
- * list, never from a row of this menu (PLAY-SUBGET-18).
+ * passes it (PLAY-SUBGET-23, phone only), then "Try another version" when the subtitle on is a fetched one
+ * (PLAY-SUBGET-07).
  * `unplayable` tracks stay listed but disabled (PLAY-TRACK-05: picture tracks without an OCR twin under direct rendering).
  */
 export const buildSubtitleRows = (
@@ -104,8 +117,10 @@ export const buildSubtitleRows = (
   select: (idx: number) => void,
   unplayable: (track: SubtitleTrack) => boolean,
   getMore?: SubtitleGetMoreRow | null,
+  tryAnother?: SubtitleTryAnotherRow | null,
   addFile?: SubtitleGetMoreRow | null,
 ): TrackRow[] => {
+  const active = activeIdx >= 0 ? tracks[activeIdx] : undefined;
   return [
     { key: "__off__", testID: "player-subtitle-option-off", title: offLabel, subtitle: undefined, selected: activeIdx === -1, onPress: () => select(-1) },
     ...tracks.map((s, i) => ({ ...trackRow("player-subtitle-option", s, i, activeIdx, trackFallback, select), disabled: unplayable(s) })),
@@ -132,6 +147,19 @@ export const buildSubtitleRows = (
             selected: false,
             disabled: addFile.unavailableReason !== null,
             onPress: addFile.onPress,
+          },
+        ]
+      : []),
+    ...(tryAnother && active && tryAnother.isFetched(active)
+      ? [
+          {
+            key: "__try_another__",
+            testID: "player-subtitle-option-try-another",
+            title: tryAnother.title,
+            subtitle: tryAnother.unavailableReason ?? undefined,
+            selected: false,
+            disabled: tryAnother.unavailableReason !== null,
+            onPress: () => tryAnother.onPress(active),
           },
         ]
       : []),

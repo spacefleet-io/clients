@@ -22,19 +22,8 @@ import {
   subtitleFetchLabels,
   type FetchedSubtitleTrack,
   type SubtitleFetchCandidate,
-  type SubtitleFetchExistingTrack,
 } from "../src/subtitleFetch";
-import {
-  createSubtitleFetchFlow,
-  subtitleEntryNextVersion,
-  subtitleFetchEntryAction,
-  subtitleFetchEntryLabel,
-  subtitleFetchEntryNote,
-  subtitleReplaceConfirmCopy,
-  subtitleReplaceLine,
-  type SubtitleFetchFlowInput,
-  type SubtitleFetchFlowState,
-} from "../src/subtitleFetchFlow";
+import { subtitleVersionLine, tryAnotherSubtitleVersion, type SubtitleVersionStep } from "../src/subtitleFetchFlow";
 
 const labels = subtitleFetchLabels(subtitleFetchCopy("en"));
 
@@ -196,144 +185,57 @@ describe("replaceFetchedSubtitle", () => {
   });
 });
 
-describe("@req PLAY-SUBGET-18 a fetched subtitle is replaced from the list, after a confirmation", () => {
-  const french = (source: string): SubtitleFetchExistingTrack => ({ id: "fr-1", language: "fr", label: "French", source, objectKey: "obj-fr" });
-  // French files ranked by download count: 41, 42, 43.
-  const FRENCH = [candidate(42, { language: "fr" }), candidate(41, { language: "fr" }), candidate(43, { language: "fr" })];
-
-  const flowWith = (over: Partial<SubtitleFetchFlowInput> = {}) => {
-    const states: SubtitleFetchFlowState[] = [];
-    const replaced: { track: FetchedSubtitleTrack; fileId: number }[] = [];
-    let stored = 0;
-    const input: SubtitleFetchFlowInput = {
-      uiLanguage: "en",
-      existingTracks: [french("fetched:41"), { language: "es", label: "Spanish", source: "embedded" }],
-      search: async () => ({ reachable: true, subtitles: [...FRENCH, ...CANDIDATES] }),
-      store: async () => {
-        stored += 1;
+describe("tryAnotherSubtitleVersion", () => {
+  const run = async (over: Partial<Parameters<typeof tryAnotherSubtitleVersion>[0]> = {}, signal = new AbortController().signal) => {
+    const steps: SubtitleVersionStep[] = [];
+    const replaced: number[] = [];
+    const outcome = await tryAnotherSubtitleVersion(
+      {
+        uiLanguage: "en",
+        track: spanish("fetched:11"),
+        search: async () => ({ reachable: true, subtitles: CANDIDATES }),
+        replace: async (file, report) => {
+          report("downloading");
+          report("saving");
+          replaced.push(file.fileId);
+        },
+        ...over,
       },
-      replace: async (track, file, report) => {
-        report("downloading");
-        report("saving");
-        replaced.push({ track, fileId: file.fileId });
-      },
-      ...over,
-    };
-    const flow = createSubtitleFetchFlow(() => input, (state) => {
-      states.push(state);
-      console.info("[PLAY-SUBGET-18] state", JSON.stringify({ step: state.step, ...("stage" in state ? { stage: state.stage } : {}) }));
-    });
-    const list = async () => {
-      await flow.search();
-      const last = states.at(-1);
-      if (last?.step !== "list") throw new Error(`no list: ${last?.step}`);
-      return last.entries;
-    };
-    return { flow, states, replaced, stored: () => stored, list, steps: () => states.map((s) => ("stage" in s ? `${s.step}:${s.stage}` : s.step)) };
+      (step) => steps.push(step),
+      signal
+    );
+    console.info("[subtitle-version]", JSON.stringify({ outcome, steps, replaced }));
+    return { outcome, steps, replaced };
   };
-  const en = subtitleFetchCopy("en");
 
-  it("lists a fetched language as '♻ French · Try another version', pickable; a file's own subtitle stays greyed", async () => {
-    const { list } = flowWith();
-    const entries = await list();
-    const fr = entries.find((e) => e.languageTag === "fr")!;
-    const es = entries.find((e) => e.languageTag === "es" && e.kind === "plain")!;
-    console.info("[PLAY-SUBGET-18] rows", JSON.stringify(entries.map((e) => [subtitleFetchEntryLabel(en, e), subtitleFetchEntryNote(en, e), subtitleFetchEntryAction(e)])));
-    expect(subtitleFetchEntryAction(fr)).toBe("replace");
-    expect(subtitleFetchEntryLabel(en, fr)).toBe("♻ French · Try another version");
-    expect(subtitleFetchEntryNote(en, fr)).toBeNull();
-    expect(fr.replaces).toEqual({ id: "fr-1", language: "fr", label: "French", source: "fetched:41", objectKey: "obj-fr" });
-    expect(subtitleFetchEntryAction(es)).toBeNull();
-    expect(subtitleFetchEntryLabel(en, es)).toBe("Spanish");
-    expect(subtitleFetchEntryNote(en, es)).toBe("Already in your media library");
-    expect(es.replaces).toBeNull();
-    expect(subtitleFetchEntryLabel(subtitleFetchCopy("fr"), fr)).toBe("♻ French · Essayer une autre version");
+  it("looks, then replaces the track with the next file of its entry", async () => {
+    expect(await run()).toEqual({ outcome: "replaced", steps: ["looking", "downloading", "saving", "replaced"], replaced: [12] });
   });
 
-  it("picking it asks first; confirming replaces the track in place with the next-best file and switches it on", async () => {
-    const { flow, list, replaced, stored, steps, states } = flowWith();
-    const entries = await list();
-    const fr = entries.find((e) => e.languageTag === "fr")!;
-    expect(await flow.pick(fr, entries)).toBe(false);
-    const confirm = states.at(-1);
-    if (confirm?.step !== "confirm-replace") throw new Error("no confirmation");
-    expect(subtitleReplaceConfirmCopy(en, confirm.entry)).toEqual({
-      title: "Replace your French subtitle?",
-      body: "This swaps your current French subtitle for a different version. Only do this if the one you have doesn't match the video.",
-      confirm: "Replace it",
-      keep: "Keep the current one",
-    });
-    expect(replaced).toEqual([]);
-    expect(await flow.confirmReplace()).toBe(true);
-    expect(steps().slice(-4)).toEqual(["confirm-replace", "progress:downloading", "progress:saving", "replaced"]);
-    expect(replaced).toEqual([{ track: fr.replaces, fileId: 42 }]);
-    expect(stored()).toBe(0);
-    const done = states.at(-1);
-    if (done?.step !== "replaced") throw new Error("not replaced");
-    // The track keeps its name: that is the one a client switches on.
-    expect(done.entry.trackName).toBe("French");
-    expect(subtitleReplaceLine(en, "replaced", done.entry)).toBe("French replaced with another version");
+  it("says none is left at the end of the list", async () => {
+    expect(await run({ track: spanish("fetched:13") })).toEqual({ outcome: "none-left", steps: ["looking", "none-left"], replaced: [] });
   });
 
-  it("'Keep the current one' goes back to the list with nothing changed", async () => {
-    const { flow, list, replaced, states } = flowWith();
-    const entries = await list();
-    await flow.pick(entries.find((e) => e.languageTag === "fr")!, entries);
-    flow.cancelReplace();
-    expect(states.at(-1)).toEqual({ step: "list", entries });
-    expect(await flow.confirmReplace()).toBe(false);
-    expect(replaced).toEqual([]);
+  it("an unreachable site with nothing cached reads as unavailable, not as none left", async () => {
+    expect((await run({ search: async () => ({ reachable: false, subtitles: [] }) })).outcome).toBe("unavailable");
+    expect((await run({ search: async () => Promise.reject(new Error("down")) })).outcome).toBe("unavailable");
   });
 
-  it("says none is left at the end of the list without asking", async () => {
-    const { flow, list, replaced, steps, states } = flowWith({ existingTracks: [french("fetched:43")] });
-    const entries = await list();
-    const fr = entries.find((e) => e.languageTag === "fr")!;
-    expect(subtitleFetchEntryAction(fr)).toBe("replace");
-    await flow.pick(fr, entries);
-    expect(steps().at(-1)).toBe("none-left");
-    const last = states.at(-1);
-    if (last?.step !== "none-left") throw new Error("not none-left");
-    expect(subtitleReplaceLine(en, "none-left", last.entry)).toBe("No other version of French left");
-    expect(replaced).toEqual([]);
+  it("a failed download reads as failed", async () => {
+    expect((await run({ replace: async () => Promise.reject(new Error("boom")) })).outcome).toBe("failed");
   });
 
-  it("a failed replacement keeps the old subtitle and goes back to the list with a message", async () => {
-    const { flow, list, states } = flowWith({ replace: async () => Promise.reject(new Error("boom")) });
-    const entries = await list();
-    await flow.pick(entries.find((e) => e.languageTag === "fr")!, entries);
-    expect(await flow.confirmReplace()).toBe(false);
-    const last = states.at(-1);
-    if (last?.step !== "replace-failed") throw new Error(`not failed: ${last?.step}`);
-    expect(last.entries).toBe(entries);
-    expect(subtitleReplaceLine(en, "replace-failed", last.entry)).toBe("Couldn't replace French. Try again.");
+  it("aborted (Back) ends with null and reports no outcome", async () => {
+    const controller = new AbortController();
+    const result = await run({ search: async () => (controller.abort(), { reachable: true, subtitles: CANDIDATES }) }, controller.signal);
+    expect(result).toEqual({ outcome: null, steps: ["looking"], replaced: [] });
   });
 
-  it("leaving mid-way (Back) reports nothing more", async () => {
-    let release = () => {};
-    const { flow, list, states } = flowWith({ replace: (_t, _f, _r, signal) => new Promise((resolve, reject) => {
-      release = () => (signal.aborted ? reject(new Error("aborted")) : resolve());
-    }) });
-    const entries = await list();
-    await flow.pick(entries.find((e) => e.languageTag === "fr")!, entries);
-    const running = flow.confirmReplace();
-    flow.dispose();
-    release();
-    expect(await running).toBe(false);
-    expect(states.at(-1)?.step).toBe("progress");
-  });
-
-  it("a fetched track the library has no id for stays greyed, never fetched twice", async () => {
-    const { flow, list, replaced, stored } = flowWith({ existingTracks: [{ language: "fr", label: "French", source: "fetched:41" }] });
-    const entries = await list();
-    const fr = entries.find((e) => e.languageTag === "fr")!;
-    expect(subtitleFetchEntryAction(fr)).toBeNull();
-    expect(await flow.pick(fr, entries)).toBe(false);
-    expect([replaced, stored()]).toEqual([[], 0]);
-  });
-
-  it("the next file is the one after the track's in the entry's ranked list", async () => {
-    const entries = buildSubtitleEntries({ candidates: FRENCH, uiLanguage: "en", labels, existingTracks: [french("fetched:42")] });
-    expect(subtitleEntryNextVersion(entries[0]!, "en")?.fileId).toBe(43);
+  it("each step has a line naming the subtitle, in the UI language", () => {
+    const en = subtitleFetchCopy("en");
+    expect(subtitleVersionLine(en, "looking", "Spanish")).toBe("Looking for another version…");
+    expect(subtitleVersionLine(en, "replaced", "Spanish")).toBe("Spanish replaced with another version");
+    expect(subtitleVersionLine(en, "none-left", "Spanish")).toBe("No other version of Spanish left");
+    expect(subtitleVersionLine(subtitleFetchCopy("fr"), "none-left", "Espagnol")).toBe("Plus d'autre version pour Espagnol");
   });
 });

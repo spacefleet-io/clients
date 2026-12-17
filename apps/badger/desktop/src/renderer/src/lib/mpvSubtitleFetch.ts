@@ -5,7 +5,6 @@ import {
   subtitleFetchLabels,
   subtitleTitleMatchLabel,
   UnreadableSubtitleFileError,
-  type FetchedSubtitleTrack,
   type StoredSubtitleFile,
   type SubtitleFetchCandidate,
   type SubtitleFetchEntry,
@@ -13,25 +12,14 @@ import {
   type SubtitleFetchTarget,
   type SubtitleTitleMatch,
 } from "@space/shared/subtitleFetch";
-import {
-  subtitleEntryNextVersion,
-  subtitleFetchEntryAction,
-  subtitleFetchEntryLabel,
-  subtitleFetchEntryNote,
-  subtitleReplaceConfirmCopy,
-  subtitleReplaceLine,
-} from "@space/shared/subtitleFetchFlow";
+import { subtitleFetchEntryPickable, subtitleVersionLine, type SubtitleVersionStep } from "@space/shared/subtitleFetchFlow";
 import { LUA_OUTBOUND_CHANNELS, type SubtitleFetchView } from "@space/mpv-protocol";
 
 /**
  * "Get more subtitles…" in the mpv player (PLAY-SUBGET-02): the shared "Get subtitles" flow drawn by sf-select.lua
  * over the paused video. The app does the search, download and storage; mpv only shows what this sends on
- * `sf-subtitle-fetch-json` and answers on `sf-subtitle-fetch` (`open`, `pick <key>`, `title <text>`, `cancel`).
- *
- * A language whose subtitle was fetched is listed as "♻ French · Try another version" (PLAY-SUBGET-18): picking it
- * shows the "Replace your French subtitle?" panel, answered `replace` ("Replace it") or `keep` ("Keep the current
- * one", Escape: back to the list). Replaced, the subtitle keeps its name and is switched on like an added one. With no
- * other version left the line says so right away; that line and a failed replacement go back to the list on Escape.
+ * `sf-subtitle-fetch-json` and answers on `sf-subtitle-fetch` (`open`, `pick <key>`, `title <text>`, `cancel`). The
+ * menu's "Try another version" row (PLAY-SUBGET-07) answers `version` and runs through the same panels.
  *
  * A media with no catalog id starts with the title field (PLAY-SUBGET-24): the typed title is looked up, the user picks
  * the film or show, then its catalog id is searched (never the file name, PLAY-SUBGET-14); the media's identification is
@@ -41,9 +29,8 @@ import { LUA_OUTBOUND_CHANNELS, type SubtitleFetchView } from "@space/mpv-protoc
 
 export type MpvSubtitleFetchMessage =
   | { action: "open" }
+  | { action: "version" }
   | { action: "add-file" }
-  | { action: "replace" }
-  | { action: "keep" }
   | { action: "pick"; key: string }
   | { action: "title"; text: string }
   | { action: "cancel" };
@@ -54,7 +41,7 @@ export const parseSubtitleFetchMessage = (msg: unknown): MpvSubtitleFetchMessage
   const { type, name, args } = msg as { type?: unknown; name?: unknown; args?: unknown };
   if (type !== "script_message" || name !== LUA_OUTBOUND_CHANNELS.SUBTITLE_FETCH || !Array.isArray(args)) return null;
   const [action, key] = args;
-  if (action === "open" || action === "add-file" || action === "replace" || action === "keep" || action === "cancel") return { action };
+  if (action === "open" || action === "version" || action === "add-file" || action === "cancel") return { action };
   if (action === "pick" && typeof key === "string" && key.length > 0) return { action, key };
   // An emptied field still answers: the field shows again.
   if (action === "title") return { action, text: typeof key === "string" ? key : "" };
@@ -94,20 +81,18 @@ export type MpvSubtitleFetchDeps = {
   /** Left without adding anything (Escape on the list, a message or the download): the player resumes. */
   onCancelled: () => void;
   /**
-   * "Replace it" (PLAY-SUBGET-18, -07): `file` downloaded and stored in place of the fetched `track`, keeping its
-   * name (`replaceFetchedSubtitle`); stops before changing anything once `signal` aborts.
+   * "Try another version" of the subtitle that is on (PLAY-SUBGET-07): its name, and the shared
+   * `tryAnotherSubtitleVersion` bound to it. Absent: the row's `version` does nothing.
    */
-  replace: (
-    track: FetchedSubtitleTrack,
-    file: SubtitleFetchCandidate,
-    report: (stage: "downloading" | "saving") => void,
-    signal: AbortSignal
-  ) => Promise<void>;
-  /**
-   * Replaced and the panel shown: the player switches the subtitle on (`entry.trackName`, the name it kept; the old
-   * file is `entry.replaces`) and resumes, like after an add.
-   */
-  onReplaced: (entry: SubtitleFetchEntry) => void;
+  tryAnother?: {
+    name: string;
+    run: (
+      report: (step: SubtitleVersionStep) => void,
+      signal: AbortSignal
+    ) => Promise<"replaced" | "none-left" | "unavailable" | "failed" | null>;
+  };
+  /** Replaced and the panel shown: the player switches the new file on and resumes. */
+  onReplaced?: () => void;
   /** How long the "added" panel stays before playback resumes. */
   addedHoldMs?: number;
   wait?: (ms: number) => Promise<void>;
@@ -120,21 +105,8 @@ export type MpvSubtitleFetch = {
 };
 
 // title: the title field; finding: looking the title up; titles: the matches; other-title: nothing found for the
-// picked title, "Search another title" offered; confirm: "Replace your French subtitle?"; replace-line: no other
-// version left, or the replacement failed (Escape goes back to the list).
-type Step =
-  | "idle"
-  | "title"
-  | "finding"
-  | "titles"
-  | "looking"
-  | "list"
-  | "other-title"
-  | "message"
-  | "busy"
-  | "added"
-  | "confirm"
-  | "replace-line";
+// picked title, "Search another title" offered.
+type Step = "idle" | "title" | "finding" | "titles" | "looking" | "list" | "other-title" | "message" | "busy" | "added";
 
 export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleFetch => {
   const copy = subtitleFetchCopy(deps.uiLanguage);
@@ -152,8 +124,6 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
   let storing: AbortController | null = null;
   let finishAdded: (() => void) | null = null;
   let matches: SubtitleTitleMatch[] = [];
-  // The fetched subtitle's entry the confirmation asks about.
-  let confirming: SubtitleFetchEntry | null = null;
   let lastQuery = deps.findTitle?.query ?? "";
 
   const message = (text: string) => {
@@ -241,12 +211,10 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
     deps.show({
       list: {
         prompt: copy.pick,
-        items: entries.map((entry) => {
-          // mpv's list cannot grey a row: a subtitle the copy came with carries its note instead (PLAY-SUBGET-18).
-          const label = subtitleFetchEntryLabel(copy, entry);
-          const note = subtitleFetchEntryNote(copy, entry);
-          return { key: entry.key, label: note ? `${label} · ${note}` : label };
-        }),
+        items: entries.map((entry) => ({
+          key: entry.key,
+          label: entry.already ? `${entry.name} · ${copy.already}` : entry.name,
+        })),
       },
     });
   };
@@ -256,18 +224,9 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
     if (step === "other-title") return key === OTHER_TITLE_KEY ? askTitle(lastQuery, copy.titlePrompt) : undefined;
     const entry = step === "list" ? entries.find((item) => item.key === key) : undefined;
     if (!entry) return;
-    const action = subtitleFetchEntryAction(entry);
-    // A subtitle the copy came with stays listed, marked, and is never downloaded again (PLAY-SUBGET-18, -24): mpv
+    // A subtitle the title already has stays listed, marked, and is never downloaded again (PLAY-SUBGET-24): mpv
     // closed the list on the pick, so it shows again.
-    if (action === null) return showList();
-    // A fetched one asks first; with no other version left, the line says so right away (PLAY-SUBGET-18).
-    if (action === "replace") {
-      if (!subtitleEntryNextVersion(entry, deps.uiLanguage)) return replaceLine("none-left", entry);
-      step = "confirm";
-      confirming = entry;
-      deps.show({ confirm: subtitleReplaceConfirmCopy(copy, entry) });
-      return;
-    }
+    if (!subtitleFetchEntryPickable(entry)) return showList();
     const mine = run;
     step = "busy";
     const controller = new AbortController();
@@ -306,51 +265,28 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
     return true;
   };
 
-  // No other version left, or the replacement failed: the line stays until Escape, which goes back to the list.
-  const replaceLine = (outcome: "none-left" | "replace-failed", entry: SubtitleFetchEntry) => {
-    step = "replace-line";
-    deps.show({ panel: subtitleReplaceLine(copy, outcome, entry), dismissable: true });
-  };
-
-  // "Keep the current one" (or Escape): nothing changed, back to the list.
-  const keep = () => {
-    if (step !== "confirm") return;
-    confirming = null;
-    showList();
-  };
-
-  // "Replace it": the next-best file of the entry's own list takes the fetched subtitle's place, under its name.
-  const confirmReplace = async () => {
-    const entry = confirming;
-    if (step !== "confirm" || !entry) return;
-    confirming = null;
-    const track = entry.replaces;
-    const file = subtitleEntryNextVersion(entry, deps.uiLanguage);
-    if (!track || !file) return replaceLine("none-left", entry);
-    const mine = run;
+  const version = async () => {
+    const tryAnother = deps.tryAnother;
+    if (!tryAnother) return;
+    const mine = ++run;
     step = "busy";
     const controller = new AbortController();
     storing = controller;
-    deps.show({ panel: copy.downloading, dismissable: true });
+    let outcome: Awaited<ReturnType<typeof tryAnother.run>>;
     try {
-      await deps.replace(
-        track,
-        file,
-        (stage) => {
-          if (mine === run) deps.show({ panel: stage === "downloading" ? copy.downloading : copy.saving, dismissable: true });
-        },
-        controller.signal
-      );
-    } catch {
-      if (mine === run) replaceLine("replace-failed", entry);
-      return;
+      outcome = await tryAnother.run((next) => {
+        if (mine === run) deps.show({ panel: subtitleVersionLine(copy, next, tryAnother.name), dismissable: true });
+      }, controller.signal);
     } finally {
       if (storing === controller) storing = null;
     }
-    if (mine !== run) return;
-    const replaced: SubtitleFetchEntry = { ...entry, trackName: track.label, best: file };
-    deps.show({ panel: subtitleReplaceLine(copy, "replaced", replaced), dismissable: true });
-    if (await holdThenClose(mine)) deps.onReplaced(replaced);
+    if (mine !== run || outcome === null) return;
+    // None left, unavailable or failed: the line stays until Escape, which resumes.
+    if (outcome !== "replaced") {
+      step = "message";
+      return;
+    }
+    if (await holdThenClose(mine)) deps.onReplaced?.();
   };
 
   const addFile = async () => {
@@ -387,8 +323,6 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
   const cancel = () => {
     if (step === "idle") return;
     if (step === "added") return finishAdded?.();
-    if (step === "confirm") return keep();
-    if (step === "replace-line") return showList();
     // Leaving while downloading or saving aborts the store: nothing is added (PLAY-SUBGET-02).
     storing?.abort();
     storing = null;
@@ -401,9 +335,8 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
   return {
     handle: (msg) => {
       if (msg.action === "open") void open();
+      else if (msg.action === "version") void version();
       else if (msg.action === "add-file") void addFile();
-      else if (msg.action === "replace") void confirmReplace();
-      else if (msg.action === "keep") keep();
       else if (msg.action === "pick") void pick(msg.key);
       else if (msg.action === "title") void findTitle(msg.text);
       else cancel();
@@ -411,7 +344,6 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
     dispose: () => {
       storing?.abort();
       storing = null;
-      confirming = null;
       run += 1;
       step = "idle";
     },
