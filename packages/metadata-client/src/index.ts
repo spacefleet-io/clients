@@ -7,7 +7,6 @@ export { describeRefill, refillLogLine } from "./refillLog";
 export type { RefillLogEntry } from "./refillLog";
 export {
   createMetadataClient,
-  MAX_SPENT_TICKET_SKIPS,
   MAX_TICKET_RETRIES,
   MediaDeletedError,
   MetadataRequestError,
