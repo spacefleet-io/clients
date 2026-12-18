@@ -221,7 +221,14 @@ import {
   loadParrotGenreCatalog,
   type ParrotGenreIndex,
 } from "@space/parrot-core";
-import { createSessionMetadata, metadataTicketsForBuild, NEUTRAL_USER_AGENT, refillLogLine, resolveMetadataUrl } from "@space/metadata-client";
+import {
+  createSessionMetadata,
+  describeTicketDiagnostic,
+  metadataTicketsForBuild,
+  NEUTRAL_USER_AGENT,
+  refillLogLine,
+  resolveMetadataUrl,
+} from "@space/metadata-client";
 import { createFileKeyValueStorage } from "@space/metadata-client/fileStorage";
 import { fetchSourceCredits } from "@space/metadata-client/credits";
 import { ticketKeysForBuild } from "@space/privacy-pass";
@@ -359,7 +366,7 @@ import { createDesktopErrorReports } from "@space/error-report/desktop-main-repo
 import { createErrorLog } from "@space/error-report/error-log";
 import { createLogFile } from "@space/error-report/log-file";
 import { reportLogLine } from "@space/error-report/log-reports";
-import { setReportDetail } from "@space/error-report/report-details";
+import { setReportDetail, setReportDetails } from "@space/error-report/report-details";
 import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
@@ -1752,6 +1759,14 @@ const metadata = createSessionMetadata({
   pinnedKeys: ticketKeysForBuild(isDevBuild),
   // Counts and public key ids only, never a ticket or a title. A key_mismatch names both keys (META-ANON-07).
   onRefill: (result) => log(`[lookup] ticket ${refillLogLine(result, ticketKeysForBuild(isDevBuild)).line}`),
+  // META-ANON-18: the reserve at load and each refused lookup, counts only, so they join the report trail and facts.
+  onDiagnostic: (event) => {
+    const { level, line, details } = describeTicketDiagnostic(event);
+    log(`[lookup] ${line}`);
+    reportTrail.record(level, "main", `[lookup] ${line}`);
+    errorLog.record(level, "main", `[lookup] ${line}`);
+    setReportDetails(details);
+  },
 });
 let metadataStarted: Promise<unknown> | null = null;
 /** META-ANON-02: starts the reserve's refill schedule once per signed-in session (sign-out resets it). */

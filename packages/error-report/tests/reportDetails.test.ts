@@ -75,6 +75,76 @@ describe(`@req REL-LOG-06${APPS} an opted-in report carries the last log lines`,
     expect(crumbs.at(-1)?.message).toBe(`[loop] step ${REPORT_TRAIL_LINES + 7}`);
   });
 
+  it(`keeps ${REPORT_TRAIL_LINES} lines, enough for an app's start and the lines before an error`, () => {
+    expect(REPORT_TRAIL_LINES).toBe(100);
+  });
+
+  /** @bugfix @regression-proof (#6999: the META-ANON-17 report's warnings had been pushed out by repeated lines) */
+  it("keeps a repeated line once with its count, at its latest time", () => {
+    let t = Date.parse("2026-12-18T10:00:00.000Z");
+    const trail = createReportTrail({ now: () => new Date(t) });
+    trail.record("info", "renderer", "show refresh tick");
+    t += 1000;
+    trail.record("info", "renderer", "library opened");
+    for (let i = 0; i < 3; i += 1) {
+      t += 1000;
+      trail.record("info", "renderer", "show refresh tick");
+    }
+    setReportTrail(trail);
+    const crumbs = (scrubErrorEvent(withReportDetails(sdkEvent())) as Sent).breadcrumbs?.values ?? [];
+    console.info(`${P} phase=fold crumbs=${JSON.stringify(crumbs)}`);
+    expect(crumbs.map((c) => [c.message, c.timestamp])).toEqual([
+      ["[renderer] library opened", 1797588001],
+      ["[renderer] show refresh tick (4 times)", 1797588004],
+    ]);
+  });
+
+  it("drops the logger's level and service fields and the [object …] a logged object leaves, so equal lines fold", () => {
+    const trail = createReportTrail();
+    trail.record("info", "renderer", "[badger-desktop-renderer] skip markers checked level=info service=badger-desktop-renderer scope=skip");
+    trail.record("info", "renderer", "[badger-desktop-renderer] skip markers checked level=info service=badger-desktop-renderer scope=skip");
+    trail.record("info", "preload", "[object Object] preload ready");
+    trail.record("info", "preload", "[object Object]");
+    setReportTrail(trail);
+    const crumbs = (scrubErrorEvent(withReportDetails(sdkEvent())) as Sent).breadcrumbs?.values ?? [];
+    console.info(`${P} phase=normalize crumbs=${JSON.stringify(crumbs)}`);
+    expect(crumbs.map((c) => c.message)).toEqual([
+      "[renderer] [badger-desktop-renderer] skip markers checked scope=skip (2 times)",
+      "[preload] preload ready",
+    ]);
+  });
+
+  /** @bugfix @regression-proof (#6999) */
+  it("keeps the warnings and errors apart, so a burst of info lines cannot push them out", () => {
+    const trail = createReportTrail();
+    trail.record("info", "main", "app started version=0.1.185");
+    trail.record("warn", "renderer", "tickets lookup refused=53 provenSpent=50 recovered=no");
+    for (let i = 1; i <= 150; i += 1) trail.record("info", "loop", `step ${i}`);
+    for (let i = 1; i <= 60; i += 1) trail.record("error", "loop", `failure ${i}`);
+    setReportTrail(trail);
+    const crumbs = (scrubErrorEvent(withReportDetails(sdkEvent())) as Sent).breadcrumbs?.values ?? [];
+    const warnings = crumbs.filter((c) => c.level !== "info");
+    console.info(`${P} phase=buckets total=${crumbs.length} warnings=${warnings.length} first=${crumbs[0]?.message}`);
+    expect(crumbs).toHaveLength(REPORT_TRAIL_LINES);
+    expect(warnings).toHaveLength(40);
+    expect(warnings[0]?.message).toBe("[loop] failure 21");
+    expect(crumbs.filter((c) => c.level === "info").at(-1)?.message).toBe("[loop] step 150");
+    // Oldest first across both kinds: the info lines kept come before the errors logged after them.
+    expect(crumbs.at(-1)?.message).toBe("[loop] failure 60");
+    expect(crumbs[0]?.message).toBe("[loop] step 91");
+  });
+
+  it("keeps a lone early warning even after many info lines", () => {
+    const trail = createReportTrail();
+    trail.record("warn", "renderer", "tickets lookup refused=53 provenSpent=50 recovered=no");
+    for (let i = 1; i <= 300; i += 1) trail.record("info", "loop", `step ${i}`);
+    setReportTrail(trail);
+    const crumbs = (scrubErrorEvent(withReportDetails(sdkEvent())) as Sent).breadcrumbs?.values ?? [];
+    expect(crumbs).toHaveLength(REPORT_TRAIL_LINES);
+    expect(crumbs[0]?.message).toBe("[renderer] tickets lookup refused=53 provenSpent=50 recovered=no");
+    expect(crumbs[1]?.message).toBe("[loop] step 202");
+  });
+
   it("never carries a request id, a title, a path, an address or an account", () => {
     const trail = createReportTrail();
     trail.record("warn", "api", "call failed status=503 code=UNAVAILABLE requestId=req_7Hq2LmZpX9");
