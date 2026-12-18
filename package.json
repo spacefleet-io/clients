@@ -101,7 +101,10 @@
     "@xmldom/xmldom": "^0.8.15",
     "fast-copy": "^4.3.4",
     "regenerate": "^1.5.0",
-    "@grpc/grpc-js": "^1.14.7"
+    "@grpc/grpc-js": "^1.14.7",
+    "cross-spawn": "^7.1.1",
+    "websocket-driver": "^0.8.3",
+    "engine.io": "^6.6.13"
   },
   "patchedDependencies": {
     "react-native-tvos@0.88.1-0": "patches/react-native-tvos@0.88.1-0.patch",
