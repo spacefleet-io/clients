@@ -788,6 +788,7 @@ check("shell", "shell hooks configure the app and report display availability", 
   if (platform.id === "windows") assert(calls.includes("aumid:io.example.app"), "Windows sets the AppUserModelId", calls);
   if (platform.id === "linux") assert(calls.includes("switch:class=ExampleClass"), "Linux sets the WM class", calls);
   assert(typeof platform.shell.quitWhenAllWindowsClosed === "boolean", "quitWhenAllWindowsClosed");
+  assert(typeof platform.shell.appLinksBySecondLaunch === "boolean", "appLinksBySecondLaunch", platform.shell.appLinksBySecondLaunch);
   const appName = platform.shell.appName({ productName: "ExampleProduct", legacyName: "ExampleLegacy" });
   assert(appName === "ExampleProduct" || appName === "ExampleLegacy", "appName is the product or the legacy name", appName);
   assert(typeof platform.shell.applicationMenu === "boolean", "applicationMenu", platform.shell.applicationMenu);

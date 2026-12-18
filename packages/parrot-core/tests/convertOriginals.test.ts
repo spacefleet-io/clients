@@ -1,0 +1,542 @@
+/**
+ * @test-id PARROT-CORE-CONVERT-ORIGINALS-001
+ * @level unit (real SQLite library, real fixture song, fake storage, seal, publish and device memory)
+ * @why PAR-FMT-01: a library stored whole before split originals were on is converted on the device that opens it. The
+ *   converted file must play the very same frames, the original's chunks must stay until the new row is published and
+ *   nothing reads them, a pass stopped anywhere must carry on without leaving objects behind, and a library another
+ *   device changed meanwhile must never lose what that device stored.
+ * @req PAR-FMT-01[parrot]
+ */
+import { Database } from "bun:sqlite";
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  buildParrotOpStatements,
+  createParrotOp,
+  parrotLibraryMigrationStatements,
+  type ParrotLibraryOp,
+} from "@space/parrot-library-db-definition";
+import { buildMediaObjectKey } from "@space/shared/storagePlacement";
+import { createParrotChunkReads } from "../src/chunkReads";
+import {
+  parrotSplitPlaysTheSame,
+  runParrotOriginalConversion,
+  type ParrotOriginalConversionArgs,
+  type ParrotOriginalConversionMemory,
+} from "../src/convertOriginals";
+import { parrotLibraryStatementsForOps } from "../src/librarySchema";
+import type { ParrotOriginalTags } from "../src/splitOriginal";
+import type { ParrotLibraryQuery } from "../src/manage";
+
+const T = "[PARROT-CORE-CONVERT-ORIGINALS]";
+const phase = (name: string) => console.info(`${T} phase: ${name}`);
+const meta = { id: "seed", createdAt: "2026-12-18T00:00:00.000Z" };
+const PLACEMENT = "plc-test-01";
+const NOW = 1_766_016_000_000;
+const PNG = new Uint8Array([
+  0x89,
+  0x50,
+  0x4e,
+  0x47,
+  0x0d,
+  0x0a,
+  0x1a,
+  0x0a,
+  ...Array.from({ length: 300 }, (_, i) => i & 0xff),
+]);
+
+const latin1 = (text: string) => new Uint8Array([...text].map((c) => c.charCodeAt(0)));
+const concat = (...parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+};
+const frame = (id: string, body: Uint8Array) => {
+  const head = concat(latin1(id), new Uint8Array(6));
+  new DataView(head.buffer).setUint32(4, body.length);
+  return concat(head, body);
+};
+/** An ID3v2.3 tag with a title and a PNG front cover, put before the fixture's own ID3v2.4 tag. */
+const id3 = () => {
+  const body = concat(
+    frame("TIT2", concat(new Uint8Array([0]), latin1("Calm Song"))),
+    frame("APIC", concat(new Uint8Array([0]), latin1("image/png\0"), new Uint8Array([3]), latin1("\0"), PNG))
+  );
+  const size = body.length;
+  return concat(
+    latin1("ID3"),
+    new Uint8Array([3, 0, 0, (size >> 21) & 0x7f, (size >> 14) & 0x7f, (size >> 7) & 0x7f, size & 0x7f]),
+    body
+  );
+};
+const SONG = concat(id3(), new Uint8Array(readFileSync(path.join(import.meta.dir, "fixtures/stream/tone.mp3"))));
+
+const apply = (db: Database, ops: readonly ParrotLibraryOp[]) =>
+  db.transaction(() => {
+    for (const op of ops)
+      for (const statements of Object.values(buildParrotOpStatements(op)))
+        for (const { sql, params } of statements ?? []) db.prepare(sql).run(...(params as never[]));
+  })();
+
+const queryOf =
+  (db: Database): ParrotLibraryQuery =>
+  <Row>(sql: string, params: readonly (string | number | null)[] = []) =>
+    db.prepare(sql).all(...(params as never[])) as Row[];
+
+const version = (db: Database) =>
+  db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
+const keysOf = (db: Database, sql: string) =>
+  db
+    .query<{ k: string }, []>(sql)
+    .all()
+    .map((row) => row.k);
+
+const oldKey = (fileId: string, idx: number) =>
+  buildMediaObjectKey(PLACEMENT, `${fileId}/chunk-${String(idx).padStart(5, "0")}`);
+
+const seal = (plain: Uint8Array) => concat(new Uint8Array([0xee]), plain);
+const open = (sealed: Uint8Array) => {
+  if (sealed[0] !== 0xee) throw new Error("not sealed");
+  return sealed.slice(1);
+};
+
+/** A schema 10 library holding one song stored whole in two chunks, its storage, and the pass's arguments. */
+const world = (
+  song: Uint8Array = SONG,
+  album: { cover?: string } = {},
+  format = { codec: "mp3", container: "mp3", mime: "audio/mpeg" }
+) => {
+  const db = new Database(":memory:");
+  db.transaction(() => {
+    for (const sql of parrotLibraryMigrationStatements(0)) db.run(sql);
+  })();
+  const store = new Map<string, Uint8Array>();
+  const cut = 8000;
+  const parts = [song.subarray(0, cut), song.subarray(cut)];
+  parts.forEach((part, idx) => store.set(oldKey("tf-1", idx), seal(part)));
+  if (album.cover) store.set(album.cover, new Uint8Array([1]));
+  apply(db, [
+    createParrotOp(
+      "artist.upsert",
+      {
+        id: "ar-1",
+        musicId: null,
+        name: "Linnet Park",
+        sortName: "Linnet Park",
+      },
+      meta
+    ),
+    createParrotOp(
+      "album.upsert",
+      {
+        id: "al-1",
+        title: "Quiet Room",
+        albumArtistId: "ar-1",
+        year: 2020,
+        kind: "studio",
+        musicId: null,
+        musicEditionId: null,
+        coverObjectKey: album.cover ?? null,
+        coverThumbObjectKey: null,
+        createdAt: 1,
+      },
+      meta
+    ),
+    createParrotOp(
+      "track.upsert",
+      {
+        id: "tr-1",
+        albumId: "al-1",
+        disc: 1,
+        number: 1,
+        title: "Calm Song",
+        artistId: "ar-1",
+        durationMs: 1000,
+        musicId: null,
+      },
+      meta
+    ),
+    createParrotOp(
+      "track_file.upsert",
+      {
+        file: {
+          id: "tf-1",
+          trackId: "tr-1",
+          ...format,
+          lossless: false,
+          bitrateKbps: 64,
+          sampleRate: 44100,
+          sizeBytes: song.length,
+          lightCopy: false,
+          createdAt: 1,
+        },
+        chunks: parts.map((part, idx) => ({
+          idx,
+          objectKey: oldKey("tf-1", idx),
+          plainOffset: idx * cut,
+          plainSize: part.length,
+        })),
+      },
+      meta
+    ),
+  ]);
+  let clock = NOW;
+  let ids = 0;
+  let memory: ParrotOriginalConversionMemory | null = null;
+  const downloads: string[] = [];
+  const covers: Uint8Array[] = [];
+  const reads = createParrotChunkReads();
+  const lines: string[] = [];
+  const args = (over: Partial<ParrotOriginalConversionArgs> = {}): ParrotOriginalConversionArgs => ({
+    query: () => queryOf(db),
+    download: async (key) => {
+      downloads.push(key);
+      const sealed = store.get(key);
+      if (!sealed) throw new Error(`no object ${key}`);
+      return sealed;
+    },
+    open,
+    seal,
+    upload: async (raw, sealed, { placementId }) => {
+      const key = buildMediaObjectKey(placementId, raw);
+      store.set(key, sealed);
+      return key;
+    },
+    deleteObjects: async (keys) => {
+      for (const key of keys) store.delete(key);
+    },
+    reads,
+    whenFree: async () => {},
+    publish: async (rebase) => {
+      const ops = await rebase(queryOf(db));
+      db.transaction(() => {
+        for (const sql of parrotLibraryStatementsForOps(version(db), ops)) db.run(sql);
+      })();
+      apply(db, ops);
+    },
+    storeCover: async (picture) => {
+      covers.push(picture.bytes);
+      const coverObjectKey = buildMediaObjectKey(PLACEMENT, `covers/c-${covers.length}`);
+      store.set(coverObjectKey, picture.bytes);
+      return { coverObjectKey, coverThumbObjectKey: null };
+    },
+    memory: {
+      read: () => memory,
+      write: (next) => void (memory = structuredClone(next)),
+    },
+    newId: () => `id${++ids}`,
+    now: () => clock,
+    sleep: async (ms) => void (clock += ms),
+    log: (line) => {
+      lines.push(line);
+      console.info(T, line);
+    },
+    ...over,
+  });
+  const chunks = () =>
+    db
+      .query<{ objectKey: string }, []>(
+        "SELECT object_key AS objectKey FROM track_file_chunks WHERE track_file_id = 'tf-1' ORDER BY idx"
+      )
+      .all();
+  const row = () =>
+    db
+      .query<
+        {
+          size_bytes: number;
+          header_bytes: number | null;
+          source_size_bytes: number | null;
+          tags_object_key: string | null;
+        },
+        []
+      >("SELECT * FROM track_files WHERE id = 'tf-1'")
+      .get();
+  /** Every stored object the library names, and none it does not (besides `allowed`). */
+  const orphans = (allowed: string[] = []) => {
+    const named = new Set([
+      ...keysOf(db, "SELECT object_key AS k FROM track_file_chunks"),
+      ...keysOf(db, "SELECT cover_object_key AS k FROM albums WHERE cover_object_key IS NOT NULL"),
+      ...(version(db) >= 11
+        ? keysOf(db, "SELECT tags_object_key AS k FROM track_files WHERE tags_object_key IS NOT NULL")
+        : []),
+    ]);
+    return [...store.keys()].filter((key) => !named.has(key) && !allowed.includes(key));
+  };
+  return {
+    db,
+    store,
+    downloads,
+    covers,
+    reads,
+    lines,
+    args,
+    chunks,
+    row,
+    orphans,
+    memory: () => memory,
+    tick: (ms: number) => void (clock += ms),
+  };
+};
+
+describe("runParrotOriginalConversion", () => {
+  it("@req PAR-FMT-01 converts a song stored whole: same frames, tags aside, the picture as the album's cover, old chunks gone after the grace", async () => {
+    const w = world();
+    phase("pass");
+    const report = await runParrotOriginalConversion(w.args());
+    console.info(T, "report", report, "schema", version(w.db), "row", w.row(), "chunks", w.chunks());
+    expect(report).toEqual({
+      candidates: 1,
+      converted: 1,
+      skipped: 0,
+      failed: 0,
+      removed: 2,
+      stopped: false,
+    });
+    expect(version(w.db)).toBe(11);
+    const row = w.row()!;
+    expect(row.source_size_bytes).toBe(SONG.length);
+    expect(row.size_bytes).toBeLessThan(SONG.length);
+    expect(row.tags_object_key).toBeString();
+
+    phase("the published pieces play as the original did");
+    const pieces = w.chunks().map(({ objectKey }) => open(w.store.get(objectKey)!));
+    expect(pieces.reduce((sum, piece) => sum + piece.length, 0)).toBe(row.size_bytes);
+    // MP3 frames need no header: the file's sound starts the first piece.
+    expect(row.header_bytes).toBe(0);
+    expect(await parrotSplitPlaysTheSame([SONG], pieces, "mp3", "mp3")).toBeNull();
+    const tags = JSON.parse(new TextDecoder().decode(open(w.store.get(row.tags_object_key!)!))) as ParrotOriginalTags;
+    const frames = tags.groups
+      .flatMap((group) => ("frames" in group ? group.frames : []))
+      .map((frame) => Buffer.from(frame, "base64").toString("latin1"));
+    expect(frames.join("\n")).toContain("Calm Song");
+    expect(Buffer.from(concat(...pieces)).indexOf(PNG)).toBe(-1);
+
+    phase("cover and cleanup");
+    expect(w.covers).toEqual([PNG]);
+    const [album] = keysOf(w.db, "SELECT cover_object_key AS k FROM albums WHERE id = 'al-1'");
+    expect(w.store.get(album!)).toEqual(PNG);
+    expect(w.store.has(oldKey("tf-1", 0)) || w.store.has(oldKey("tf-1", 1))).toBe(false);
+    expect(w.orphans()).toEqual([]);
+    expect(w.memory()).toEqual({ pending: {}, skipped: {} });
+
+    phase("a second pass has nothing to do");
+    w.downloads.length = 0;
+    expect(await runParrotOriginalConversion(w.args())).toMatchObject({
+      candidates: 0,
+      converted: 0,
+    });
+    expect(w.downloads).toEqual([]);
+  });
+
+  for (const [name, format] of [
+    ["tone.m4a", { codec: "aac", container: "mp4", mime: "audio/mp4" }],
+    ["tone.flac", { codec: "flac", container: "flac", mime: "audio/flac" }],
+    ["tone.ogg", { codec: "vorbis", container: "ogg", mime: "audio/ogg" }],
+  ] as const) {
+    it(`@req PAR-FMT-01 ${name}: the header piece and the sound pieces play as the file did`, async () => {
+      const song = new Uint8Array(readFileSync(path.join(import.meta.dir, "fixtures/stream", name)));
+      const w = world(song, {}, format);
+      const report = await runParrotOriginalConversion(w.args());
+      const row = w.row()!;
+      console.info(T, name, report, row);
+      expect(report).toMatchObject({ converted: 1, removed: 2 });
+      const pieces = w.chunks().map(({ objectKey }) => open(w.store.get(objectKey)!));
+      expect(row.header_bytes).toBe(pieces[0]!.length);
+      expect(await parrotSplitPlaysTheSame([song], pieces, format.container, format.codec)).toBeNull();
+      expect(w.orphans()).toEqual([]);
+    });
+  }
+
+  it("@req PAR-FMT-01 keeps the old chunks while this device still reads them, and removes them in a later pass", async () => {
+    const w = world();
+    const release = w.reads.hold([oldKey("tf-1", 0)]);
+    const report = await runParrotOriginalConversion(w.args({ readsTimeoutMs: 1 }));
+    console.info(T, "held", report, w.memory());
+    expect(report).toMatchObject({ converted: 1, removed: 0, stopped: false });
+    expect(w.store.has(oldKey("tf-1", 0))).toBe(true);
+    expect(w.memory()!.pending["tf-1"]!.publishedAt).toBe(NOW);
+    release();
+    const later = await runParrotOriginalConversion(w.args());
+    console.info(T, "released", later);
+    expect(later).toMatchObject({ candidates: 0, converted: 0, removed: 2 });
+    expect(w.orphans()).toEqual([]);
+    expect(w.memory()!.pending).toEqual({});
+  });
+
+  it("@req PAR-FMT-01 a pass stopped mid-upload carries on with the same keys and leaves nothing behind", async () => {
+    const w = world();
+    const stop = new AbortController();
+    let uploads = 0;
+    const first = w.args({ signal: stop.signal });
+    const upload = first.upload;
+    phase("stopped after the first piece");
+    const report = await runParrotOriginalConversion({
+      ...first,
+      upload: async (raw, sealed, options) => {
+        if (++uploads === 2) stop.abort();
+        return upload(raw, sealed, options);
+      },
+    });
+    const pending = w.memory()!.pending["tf-1"]!;
+    console.info(T, "stopped", report, pending);
+    expect(report.stopped).toBe(true);
+    expect(version(w.db)).toBe(10);
+    expect(pending.publishedAt).toBeNull();
+    const firstKeys = [...pending.newKeys];
+    expect(firstKeys.length).toBeGreaterThanOrEqual(1);
+
+    phase("the next pass reuses the attempt");
+    const again = await runParrotOriginalConversion(w.args());
+    console.info(T, "again", again, w.chunks());
+    expect(again).toMatchObject({ converted: 1, removed: 2, stopped: false });
+    const published = w.chunks().map((c) => c.objectKey);
+    for (const key of firstKeys) expect([...published, w.row()!.tags_object_key]).toContain(key);
+    expect(w.orphans()).toEqual([]);
+  });
+
+  it("@req PAR-FMT-01 a song another device stored again meanwhile keeps that device's chunks; only this device's pieces go", async () => {
+    const w = world();
+    const other = buildMediaObjectKey(PLACEMENT, "tf-1/chunk-other");
+    const args = w.args();
+    const report = await runParrotOriginalConversion({
+      ...args,
+      publish: async (rebase) => {
+        // The other device's save lands first: the file now names a chunk of its own.
+        w.store.set(other, seal(SONG));
+        apply(w.db, [
+          createParrotOp(
+            "track_file.upsert",
+            {
+              file: {
+                id: "tf-1",
+                trackId: "tr-1",
+                codec: "mp3",
+                container: "mp3",
+                mime: "audio/mpeg",
+                lossless: false,
+                bitrateKbps: 64,
+                sampleRate: 44100,
+                sizeBytes: SONG.length,
+                lightCopy: false,
+                createdAt: 1,
+              },
+              chunks: [
+                {
+                  idx: 0,
+                  objectKey: other,
+                  plainOffset: 0,
+                  plainSize: SONG.length,
+                },
+              ],
+            },
+            meta
+          ),
+        ]);
+        return args.publish(rebase);
+      },
+    });
+    console.info(T, "lost race", report, w.chunks(), [...w.store.keys()]);
+    expect(report).toMatchObject({ converted: 0, removed: 0 });
+    expect(version(w.db)).toBe(10);
+    expect(w.chunks()).toEqual([{ objectKey: other }]);
+    expect(w.store.has(other)).toBe(true);
+    // The pass's own pieces are gone; the first device's old chunks are not this pass's to remove.
+    expect(w.orphans([oldKey("tf-1", 0), oldKey("tf-1", 1)]).filter((key) => key.includes("/covers/"))).toEqual([]);
+    expect([...w.store.keys()].filter((key) => key.includes("/split-"))).toEqual([]);
+    expect(w.memory()!.pending).toEqual({});
+  });
+
+  it("@req PAR-FMT-01 a file that cannot be cut stays whole, remembered, and is not downloaded again", async () => {
+    const junk = new Uint8Array(20_000).fill(7);
+    const w = world(junk);
+    const report = await runParrotOriginalConversion(w.args());
+    console.info(T, "junk", report, w.memory());
+    expect(report).toMatchObject({ candidates: 1, converted: 0, skipped: 1 });
+    expect(w.memory()!.skipped["tf-1"]).toBeString();
+    expect(w.store.has(oldKey("tf-1", 0)) && w.store.has(oldKey("tf-1", 1))).toBe(true);
+    expect(w.orphans()).toEqual([]);
+    w.downloads.length = 0;
+    expect(await runParrotOriginalConversion(w.args())).toMatchObject({
+      candidates: 0,
+    });
+    expect(w.downloads).toEqual([]);
+  });
+
+  it("@req PAR-FMT-01 a publish that fails keeps everything; the next pass publishes with the same pieces", async () => {
+    const w = world();
+    const report = await runParrotOriginalConversion(
+      w.args({
+        publish: async () => {
+          throw new Error("offline");
+        },
+      })
+    );
+    const pending = w.memory()!.pending["tf-1"]!;
+    console.info(T, "offline", report, pending);
+    expect(report).toMatchObject({ converted: 0, failed: 1, removed: 0 });
+    expect(w.store.has(oldKey("tf-1", 0))).toBe(true);
+    for (const key of pending.newKeys) expect(w.store.has(key)).toBe(true);
+    const again = await runParrotOriginalConversion(w.args());
+    console.info(T, "online", again);
+    expect(again).toMatchObject({ converted: 1, removed: 2 });
+    for (const key of pending.newKeys) expect(w.store.has(key)).toBe(true);
+    expect(w.covers).toHaveLength(1);
+    expect(w.orphans()).toEqual([]);
+  });
+
+  it("@req PAR-FMT-01 a picture that would be its album's only cover is never dropped: no cover copies, or a failed one, keep the file whole", async () => {
+    phase("a device that stores no covers leaves the file whole for one that does");
+    const web = world();
+    const report = await runParrotOriginalConversion(web.args({ storeCover: undefined }));
+    console.info(T, "no storeCover", report, web.memory());
+    expect(report).toMatchObject({ candidates: 1, converted: 0, skipped: 1 });
+    expect(web.chunks().map((chunk) => chunk.objectKey)).toEqual([oldKey("tf-1", 0), oldKey("tf-1", 1)]);
+    expect(web.store.has(oldKey("tf-1", 0)) && web.store.has(oldKey("tf-1", 1))).toBe(true);
+    expect(web.orphans()).toEqual([]);
+    // Skipped is this device's own memory: a desktop, with its own, converts the file and stores the cover.
+    let desktop: ParrotOriginalConversionMemory | null = null;
+    const memory = { read: () => desktop, write: (next: ParrotOriginalConversionMemory) => void (desktop = next) };
+    expect(await runParrotOriginalConversion(web.args({ memory }))).toMatchObject({ converted: 1 });
+    expect(web.covers).toEqual([PNG]);
+
+    phase("a cover copy that fails to store fails the file; the next pass publishes it with its cover");
+    const w = world();
+    const failed = await runParrotOriginalConversion(
+      w.args({
+        storeCover: async () => {
+          throw new Error("offline");
+        },
+      })
+    );
+    console.info(T, "storeCover failed", failed);
+    expect(failed).toMatchObject({ converted: 0, failed: 1 });
+    expect(w.chunks().map((chunk) => chunk.objectKey)).toEqual([oldKey("tf-1", 0), oldKey("tf-1", 1)]);
+    expect(w.store.has(oldKey("tf-1", 0))).toBe(true);
+    expect(await runParrotOriginalConversion(w.args())).toMatchObject({ converted: 1 });
+    expect(keysOf(w.db, "SELECT cover_object_key AS k FROM albums WHERE id = 'al-1'")).toHaveLength(1);
+    expect(w.orphans()).toEqual([]);
+  });
+
+  it("@req PAR-FMT-01 an album with a cover keeps it; a file larger than the device converts stays untouched", async () => {
+    const cover = buildMediaObjectKey(PLACEMENT, "covers/mine");
+    const w = world(SONG, { cover });
+    expect(await runParrotOriginalConversion(w.args())).toMatchObject({
+      converted: 1,
+    });
+    expect(w.covers).toEqual([]);
+    expect(keysOf(w.db, "SELECT cover_object_key AS k FROM albums")).toEqual([cover]);
+    expect(w.orphans()).toEqual([]);
+
+    const small = world();
+    const report = await runParrotOriginalConversion(small.args({ maxBytes: 1000 }));
+    console.info(T, "too large", report);
+    expect(report).toMatchObject({ candidates: 1, converted: 0, skipped: 0 });
+    expect(small.downloads).toEqual([]);
+    expect(small.memory()).toBeNull();
+  });
+});

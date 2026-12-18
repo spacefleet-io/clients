@@ -15,12 +15,12 @@ import {
   type KeptLibraryKeyVerdict,
 } from "@space/mobile-shell/kept-library-key";
 import { keptKeyOwnerStore, libraryKeyStore, sessionStore, setupStore } from "../lib/stores";
-import { autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, profileLibraryMoves, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
+import { autoConvertOriginals, autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, profileLibraryMoves, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
 import { followLibrarySnapshots } from "../lib/libraryStream";
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { aboveTicketFloor, lookupClient, startLookup, stopLookup } from "../lib/lookup";
 import { loadPhoneGenreCatalog, resetPhoneGenreIndex } from "../lib/genres";
-import { clearKeeping, keptLibraryLoaded, startKeeping } from "../lib/kept";
+import { clearKeeping, keptFilesConverted, keptLibraryLoaded, startKeeping } from "../lib/kept";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import type { ParrotPlaylistEdit } from "@space/parrot-core";
 import { libraryOpenOutcome } from "../lib/libraryOpen";
@@ -31,6 +31,9 @@ import { scopeLogger } from "@space/mobile-shell/logger";
 import { profileStore } from "../lib/profiles";
 import { applyAccountLanguage, forgetAccountLanguage, reconcileAfterSignIn, setupSettlesLanguage } from "../lib/accountLanguage";
 import { publishSiblingStatus } from "@space/mobile-shell/sibling";
+import { AppRefreshProvider } from "@space/mobile-shell/pull-to-refresh";
+import { runAppRefresh, type AppRefreshPart } from "../lib/appRefresh";
+import { colors } from "../theme";
 
 const log = scopeLogger("session");
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -112,7 +115,20 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
   const [signInNotice, setSignInNotice] = useState<SignInNotice>(null);
   const [access, setAccess] = useState<AccountAccess | null>(null);
   const [localChanges, setLocalChanges] = useState(0);
-  useEffect(() => onLibraryChanged(() => setLocalChanges((count) => count + 1)), []);
+  // The open library's version is the one the screens read by: a save of this phone's that landed on another device's
+  // newer library moves it too, or Home and Library keep the old one until a restart (PAR-SYNC-01).
+  useEffect(
+    () =>
+      onLibraryChanged((openedVersion) => {
+        setLocalChanges((count) => count + 1);
+        setLibrary((prev) => {
+          if (prev.status !== "ready" || prev.version === openedVersion) return prev;
+          log.info("library.version_followed", { from: prev.version, to: openedVersion });
+          return { ...prev, version: openedVersion };
+        });
+      }),
+    []
+  );
   // The library load (OFFL-NET-01): one at a time, whether a library (the copy or the server's) is open, and a count
   // that sign-out and a forgotten key move on, so a load still running for the old session stops.
   const loadRun = useRef<LoadRun | null>(null);
@@ -268,6 +284,38 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     copyChanges.current = null;
   };
 
+  // The split-originals conversion (PAR-FMT-01): once the library is loaded, the songs stored whole are cut into the
+  // split format in the background; a pass cut short carries on at the next load.
+  const convertOriginals = useRef<AbortController | null>(null);
+  const startConvertOriginals = useCallback(() => {
+    if (convertOriginals.current) return;
+    const stop = new AbortController();
+    convertOriginals.current = stop;
+    log.info("convert_originals.start", {});
+    autoConvertOriginals({
+      signal: stop.signal,
+      saved: (version) => {
+        if (!stop.signal.aborted) setLibrary({ status: "ready", error: null, version });
+      },
+      converted: (fileIds) => {
+        void keptFilesConverted(fileIds).catch((error: unknown) =>
+          log.warn("convert_originals.kept_refresh_failed", { message: error instanceof Error ? error.message : String(error) })
+        );
+      },
+    })
+      .then(
+        (report) => log.info("convert_originals", report),
+        (error: unknown) => log.warn("convert_originals.failed", { message: error instanceof Error ? error.message : String(error) })
+      )
+      .finally(() => {
+        if (convertOriginals.current === stop) convertOriginals.current = null;
+      });
+  }, []);
+  const stopConvertOriginals = () => {
+    convertOriginals.current?.abort();
+    convertOriginals.current = null;
+  };
+
   useEffect(() => {
     void (async () => {
       try {
@@ -301,6 +349,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     stopAutoPictures();
     stopAutoCovers();
     stopCopyChanges();
+    stopConvertOriginals();
     // The anonymous tickets go with the session (META-ANON-02).
     stopLookup();
     resetPhoneGenreIndex();
@@ -344,6 +393,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     stopAutoLyrics();
     stopAutoPictures();
     stopAutoCovers();
+    stopConvertOriginals();
     await clearKeeping().catch((error: unknown) =>
       log.warn("kept.clear_failed", { message: error instanceof Error ? error.message : String(error) })
     );
@@ -467,10 +517,13 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       startAutoPictures();
       startAutoCovers();
       startCopyChanges();
+      // PAR-FMT-01: only a library in the split format gets its songs stored whole converted.
+      log.info("convert_originals.gate", { splitOriginals: meta.splitOriginals ?? null });
+      if (meta.splitOriginals === true) startConvertOriginals();
       // The catalog's genre list (PAR-GENRE-01, PAR-LIB-07): tidies the genres and builds the Genres tab once in.
       void loadPhoneGenreCatalog().catch((error: unknown) => log.warn("genres.load_failed", { message: errorMessage(error) }));
     },
-    [clearLocal, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers, startCopyChanges]
+    [clearLocal, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers, startCopyChanges, startConvertOriginals]
   );
 
   /**
@@ -595,6 +648,8 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
   //   reconciled it, and while the first setup still has to ask (UX-SETUP-08) it is not shown over the one picked there.
   const sessionToken = session?.token ?? null;
   const reconciledToken = useRef<string | null>(null);
+  /** The account read of the signed-in session, for the manual refresh (PAR-REFRESH-01); null signed out. */
+  const refreshAccount = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     setAccess(null);
     if (!sessionToken) return;
@@ -617,14 +672,28 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     };
     void refresh(reconciledToken.current !== sessionToken);
     reconciledToken.current = null;
+    refreshAccount.current = () => refresh(true);
     const subscription = AppState.addEventListener("change", (status) => {
       if (status === "active") void refresh(true);
     });
     return () => {
       live = false;
+      refreshAccount.current = null;
       subscription.remove();
     };
   }, [sessionToken]);
+
+  // The one manual refresh (PAR-REFRESH-01): pulling down any page, or Settings' Refresh, reads again everything the
+  // app shows from the server: the library (the copy left open catches up in place, UX-REFRESH-01; one that could not
+  // open opens; the other devices' session and plays come with it, PAR-HOME-02), the profiles and the account.
+  const refreshApp = useCallback(async () => {
+    const parts: AppRefreshPart[] = [];
+    if (session && libraryKey) parts.push({ name: "library", run: () => load(session.token, libraryKey) });
+    if (session) parts.push({ name: "profiles", run: () => profileStore.refresh() });
+    const account = refreshAccount.current;
+    if (account) parts.push({ name: "account", run: account });
+    await runAppRefresh(parts, (event, details) => log.info(event, details));
+  }, [session, libraryKey, load]);
 
   // Even out volume (PAR-PLAY-03): kept on this phone per account; signed out it is off.
   const userId = session?.user.id ?? null;
@@ -690,5 +759,11 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     [booting, session, libraryKey, library, access, localChanges, signInNotice, load, clearLocal, changeLibrary, wantLyrics]
   );
 
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider value={value}>
+      <AppRefreshProvider refresh={refreshApp} tint={colors.accent}>
+        {children}
+      </AppRefreshProvider>
+    </SessionContext.Provider>
+  );
 };

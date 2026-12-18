@@ -22,6 +22,8 @@ const ctl = vi.hoisted(() => ({
   appState: [] as Array<(status: string) => void>,
 }));
 
+// The app-wide pull to refresh (PAR-REFRESH-01) has its own test (mobile-shell app-pull-refresh).
+vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ AppRefreshProvider: ({ children }: { children: unknown }) => children, useAppRefresh: () => null, useAppRefreshScroll: () => ({}) }));
 vi.mock("react-native", () => ({
   AppState: {
     addEventListener: (_event: string, listener: (status: string) => void) => {

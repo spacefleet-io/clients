@@ -14,6 +14,8 @@ export const macosShell: ShellLayer = {
   // Every explicit quit (Cmd+Q, app menu, menu-bar Quit) calls app.quit() itself, so the
   // window-all-closed handler never has to.
   quitWhenAllWindowsClosed: false,
+  // A link opened by the browser reaches the running app by `open-url`: no second launch, no drop file (ACCT-SIGNIN-05).
+  appLinksBySecondLaunch: false,
   hasDisplay: () => true,
   // REL-MAC-05: the Dock, the app menu and "Quit Badger" carry the product name.
   appName: ({ productName }) => productName,

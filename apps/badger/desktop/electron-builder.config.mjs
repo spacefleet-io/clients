@@ -79,7 +79,7 @@ export const createBuilderConfig = ({ targetId, updateFeedUrl = DEFAULT_UPDATE_F
     },
     // Per target (scripts/package-targets.mjs): "Badger" everywhere, Badger.app on macOS (REL-MAC-05).
     productName: target.productName,
-    electronVersion: "45.3.2",
+    electronVersion: "45.8.2",
     npmRebuild: false,
     asarUnpack: ["**/*.node"],
     // Only the locales the UI supports (en, fr, nl, de); see packages/desktop-platform/packaging/packaged-locales-lib.mjs.

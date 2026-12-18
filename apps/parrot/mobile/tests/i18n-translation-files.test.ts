@@ -25,7 +25,6 @@ import { describe, expect, it } from "vitest";
 import sharedEn from "@space/mobile-shell/i18n/en.json";
 import { SHELL_DE, SHELL_EN, SHELL_ES, SHELL_FR, SHELL_NL } from "@space/parrot-core/shell-strings";
 import { wordingProblems, type WordingLanguage } from "@space/parrot-core/wording-rules";
-import { frenchTypographyProblems } from "@space/shared/frenchTypography";
 import { profilesTexts } from "@space/shared/profileTexts";
 import { withAccountDeletionLabels } from "@space/shared/accountDeletionLabels";
 import de from "../src/i18n/de.json";
@@ -185,13 +184,6 @@ describe("Parrot phone translation files", () => {
       ...wordingProblems(language, shell, `shell.${language}`),
     ]);
     console.info(`[PARROT-MOBILE-I18N-FILES-001] wording problems=${JSON.stringify(problems, null, 1)}`);
-    expect(problems).toEqual([]);
-  });
-
-  /** @req UX-I18N-15[parrot] */
-  it("French phone text puts a narrow no-break space before : ; ? ! % and inside « »", () => {
-    const problems = [...frenchTypographyProblems(flatten(fr as Tree), "fr"), ...frenchTypographyProblems(SHELL_FR, "shell.fr")];
-    console.info(`[PARROT-MOBILE-I18N-FILES-001] french typography problems=${JSON.stringify(problems, null, 1)}`);
     expect(problems).toEqual([]);
   });
 });

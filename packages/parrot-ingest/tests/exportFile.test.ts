@@ -9,10 +9,10 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { ParrotCopyTags } from "@space/parrot-core";
-import { concat, latin1, readOggPage, toSyncsafe, u32be, u32le } from "../src/containerBytes";
+import { concat, latin1, readOggPage, toSyncsafe, u32be, u32le } from "@space/parrot-core/containerBytes";
 import { type ParrotExportInput, parrotExportExtension, rebuildParrotTrackFile } from "../src/exportFile";
 import type { ParrotLibraryFile } from "../src/library";
-import { parrotSplitPieces, splitParrotOriginal } from "../src/splitOriginal";
+import { parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-EXPORT-FILE-001");

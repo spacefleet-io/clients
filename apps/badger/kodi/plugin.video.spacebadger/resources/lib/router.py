@@ -250,7 +250,7 @@ def action_sync(ctx=None):
     ctx = ctx or core.Context()
     dialog = xbmcgui.DialogProgressBG() if HAVE_KODI else None
     if dialog:
-        dialog.create("Badger", localized(30290, "Syncing your library..."))
+        dialog.create("Badger", localized(30290, "Syncing your library…"))
     ok, message = syncer.run_sync(ctx, interactive=True)
     if dialog:
         dialog.close()

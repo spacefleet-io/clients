@@ -470,6 +470,13 @@ export type ShellLayer = {
    * calls `app.quit()` itself).
    */
   quitWhenAllWindowsClosed: boolean;
+  /**
+   * Whether an app link (`<scheme>://...`) opened by the browser reaches the running app through a second launch of
+   * the binary (Electron's `second-instance`), so a provider return link may wait in its drop file
+   * (ACCT-SIGNIN-05, `providerReturnDrop.ts`). Linux / Windows: true; macOS: false (the link arrives by `open-url`
+   * in the running app, no second launch and no drop).
+   */
+  appLinksBySecondLaunch: boolean;
   /** Whether a display is available (headless Linux CI has none; Windows/macOS always do). */
   hasDisplay: (env?: Env) => boolean;
   /**

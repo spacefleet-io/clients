@@ -48,7 +48,7 @@ export const createBuilderConfig = ({ targetId, linuxFormats, updateFeedUrl = DE
     // Bundle id never changes once shipped: macOS ties settings and Keychain entries to it.
     appId: "io.spacefleet.parrot-desktop",
     productName: PRODUCT_NAME,
-    electronVersion: "45.3.2",
+    electronVersion: "45.8.2",
     // PLAT-DESK-10: the window / tray icon (Linux, Windows) and the macOS menu-bar template image (16 pt, @2x 32 px),
     // read from process.resourcesPath by src/main/index.ts.
     extraResources: [

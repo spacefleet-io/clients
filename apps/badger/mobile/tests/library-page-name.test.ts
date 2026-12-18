@@ -102,7 +102,7 @@ vi.mock("../src/components/PlaylistsPanel", () => ({ PlaylistsPanel: () => null 
 vi.mock("../src/components/PhoneSearch", () => ({ PhoneSearch: () => null }));
 vi.mock("../src/components/PosterCard", () => ({ RIPPLE: {} }));
 vi.mock("../src/components/usePickerSheet", () => ({ usePickerSheet: () => ({ visible: false }) }));
-vi.mock("../src/lib/usePullToRefresh", () => ({ usePullToRefresh: () => ({}) }));
+vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ usePullToRefresh: () => ({}) }));
 vi.mock("../src/lib/downloads/downloadsStore", () => ({ useDownloadedMediaIds: () => new Set<string>() }));
 vi.mock("../src/lib/appSettings", () => ({
   useAppSettings: () => [{ libraryView: { movie: { view: "posters" }, tv: { view: "posters" } } }],

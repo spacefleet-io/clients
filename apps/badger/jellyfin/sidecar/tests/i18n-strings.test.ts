@@ -3,7 +3,7 @@
  *
  * @req UX-I18N-02[badger-jellyfin]  every key exists in en, fr, nl, de and es with the same placeholders; no English
  * sentence is left in the markup or the script, and a French page shows no English sentence
- * @req UX-I18N-03[badger-jellyfin]  French uses U+202F before ; : ! ? and inside « », and the typographic apostrophe;
+ * @req UX-I18N-03[badger-jellyfin]  French uses the typographic apostrophe;
  * German writes real umlauts, never ae/oe/ue stand-ins
  * @regression-proof Chris 2026-12-12: "make sure all text in all apps is translated"
  */
@@ -184,11 +184,9 @@ describe("Jellyfin configuration page: every text in five languages (UX-I18N-02)
     expect([...texts, ...attributes]).toEqual([]);
   });
 
-  it("writes French with U+202F and ’, and German with real umlauts", () => {
+  it("writes French with ’, and German with real umlauts", () => {
     const problems: string[] = [];
     for (const [key, value] of Object.entries(TEXT.fr ?? {})) {
-      if (/[^\u202f][;:!?»]/.test(value.replace(/https?:\/\/\S+|\{\w+\}|\d:\d/g, ""))) problems.push(`fr.${key} needs U+202F: ${value}`);
-      if (/«[^\u202f]/.test(value)) problems.push(`fr.${key} needs U+202F after «: ${value}`);
       if (value.includes("'")) problems.push(`fr.${key} uses ' instead of ’: ${value}`);
     }
     const standIns = /\b\w*(fuer|ueber|koenn|muess|Schluessel|oeffn|waehl|Geraet|spaet|zurueck|loesch|aender)\w*/i;

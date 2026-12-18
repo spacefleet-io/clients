@@ -44,7 +44,7 @@
   "devDependencies": {
     "@react-native/typescript-config": "0.88.1",
     "@space/media-deps": "workspace:*",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "react": "19.3.1",
     "react-native": "npm:react-native-tvos@0.88.1-0",
     "typescript": "^6.0.3",

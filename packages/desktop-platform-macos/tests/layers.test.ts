@@ -190,6 +190,7 @@ describe("ps and process groups", () => {
 describe("shell", () => {
   it("is a Dock app: stays open with no windows, shows the app menu, a template tray icon and download updates", () => {
     expect(macosShell.quitWhenAllWindowsClosed).toBe(false);
+    expect(macosShell.appLinksBySecondLaunch).toBe(false);
     expect(macosShell.applicationMenu).toBe(true);
     expect(macosShell.trayIcon).toBe("template");
     expect(macosShell.appName({ productName: "SpaceBadger", legacyName: "@space/badger" })).toBe("SpaceBadger");

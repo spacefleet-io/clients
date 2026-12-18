@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, Text } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileDeleteAccount } from "@space/mobile-shell/delete-account";
+import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { useSession } from "../state/session";
 import { colors, spacing } from "../theme";
 import { PageBackButton, usePageTop } from "./pageBack";
@@ -15,9 +16,11 @@ export const DeleteAccountScreen = ({ navigation }: NativeStackScreenProps<RootS
   const { t } = useTranslation();
   const { session, signOut } = useSession();
   const top = usePageTop();
+  // Pulling down refreshes the app, as on every page (PAR-REFRESH-01).
+  const appRefreshScroll = useAppRefreshScroll();
   return (
     <>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.scroll, { paddingTop: top }]} keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.scroll, { paddingTop: top }]} keyboardShouldPersistTaps="handled" {...appRefreshScroll}>
         <Text style={styles.title} accessibilityRole="header">
           {t("deleteAccount.title")}
         </Text>

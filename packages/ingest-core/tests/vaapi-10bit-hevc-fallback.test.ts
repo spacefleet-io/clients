@@ -159,21 +159,21 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — VAAPI 10-bit HEVC 
     expect(preArgs).toEqual([]);
   });
 
-  it("keeps the speed-tuned VAAPI rate-control flags unchanged", () => {
+  it("keeps the VAAPI CQP rate-control flags (size-tuned -quality 4 for the 360p copy)", () => {
     console.info(`[${SUITE}:guard-A:rate-control] verifying CQP/-qp/-quality tuning`);
     const { encoderArgs } = buildVideoEncoderArgs("vaapi", "/dev/dri/renderD128");
     // Spot-check the CQP recipe so the hardening edit didn't drop tuning.
     expect(encoderArgs).toEqual(
-      expect.arrayContaining(["-rc_mode", "CQP", "-qp", "30", "-quality", "7"])
+      expect.arrayContaining(["-rc_mode", "CQP", "-qp", "30", "-quality", "4"])
     );
   });
 
-  it("cpu encoder uses libx264 -preset veryfast (the universal fallback)", () => {
+  it("cpu encoder uses libx264 -preset medium for the 360p copy (the universal fallback)", () => {
     console.info(`[${SUITE}:guard-A:cpu-fallback] verifying universal CPU recipe`);
     const { preArgs, encoderArgs } = buildVideoEncoderArgs("cpu", null);
     expect(preArgs).toEqual([]);
     expect(encoderArgs).toEqual(
-      expect.arrayContaining(["-c:v", "libx264", "-preset", "veryfast"])
+      expect.arrayContaining(["-c:v", "libx264", "-preset", "medium"])
     );
   });
 });

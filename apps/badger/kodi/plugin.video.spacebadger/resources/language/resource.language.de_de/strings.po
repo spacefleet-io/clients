@@ -230,7 +230,7 @@ msgid "Pairing was not finished: choose who uses this Kodi to pair it. Nothing w
 msgstr "Das Koppeln wurde nicht abgeschlossen: Wähle, wer dieses Kodi nutzt, um es zu koppeln. Es wurde nichts gespeichert."
 
 msgctxt "#30215"
-msgid "Paired with your phone as %s. Syncing your library..."
+msgid "Paired with your phone as %s. Syncing your library…"
 msgstr "Mit deinem Handy als %s gekoppelt. Deine Mediathek wird synchronisiert…"
 
 msgctxt "#30216"
@@ -530,7 +530,7 @@ msgid "Signed in. Now enter your media library key in the settings (see %s)."
 msgstr "Angemeldet. Gib jetzt deinen Mediathek-Schlüssel in den Einstellungen ein (siehe %s)."
 
 msgctxt "#30290"
-msgid "Syncing your library..."
+msgid "Syncing your library…"
 msgstr "Deine Mediathek wird synchronisiert…"
 
 msgctxt "#30291"

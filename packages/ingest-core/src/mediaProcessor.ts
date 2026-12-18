@@ -20,6 +20,7 @@ import {
 import { encodePlaybackGate } from "@space/ffmpeg/playbackGate";
 
 import { estimateBitrateKbps, guessQualityLabel } from "./labQueueShared";
+import { FALLBACK_360P_BITRATE_KBPS } from "./fallbackCopy";
 import { parseFfprobeFrameRate } from "@space/library-db-definition/frameRate";
 import { ResumableJobStateStore, type JobState, type OutputState, type SegmentEntry, type SubtitleState } from "@space/content-core";
 import { finalizeMediaJob, sourceFrameRateOf, type ProducedMedia, type ProducedAudioTrack, type ProducedSubtitle, type ProducedVideoFormat } from "./mediaFinalize";
@@ -580,11 +581,13 @@ const NVENC_DEVICE_ARGS = ["-init_hw_device", `cuda=${NVENC_DEVICE_NAME}`, "-fil
  *
  * `quality` drives the scale height, target bitrate (`estimateBitrateKbps`),
  * and the codec selection (`defaultCodecForQuality`: h264 for ≤1080p, hevc for
- * 2160p). The 360p path is the speed-tuned variant that the original encoder
- * recipe was tuned for; higher resolutions reuse the same hardware-specific
- * rate-control flags but bump the bitrate ceiling. The CPU recipe uses
- * `libx264 -preset veryfast` for ≤1080p and `libx265 -preset veryfast` for
- * 2160p (the only quality that selects HEVC by default).
+ * 2160p). The 360p path is the fallback copy kept next to every original
+ * (INGS-FALLBK-01); it is encoded for size, not speed (INGS-FALLBK-02): NVENC
+ * `p5`, CPU `libx264 -preset medium -crf 31`, and each other hardware encoder's
+ * balanced preset. Higher resolutions reuse the same hardware-specific
+ * rate-control flags with their speed presets and a bigger bitrate ceiling. The
+ * CPU recipe for them is `libx264 -preset veryfast` for ≤1080p and
+ * `libx265 -preset veryfast` for 2160p (the only quality that selects HEVC by default).
  *
  * Extracted as an exported pure function so the per-encoder recipes (especially
  * the fragile VAAPI one) can be unit-tested without invoking ffmpeg.
@@ -615,9 +618,7 @@ const NVENC_DEVICE_ARGS = ["-init_hw_device", `cuda=${NVENC_DEVICE_NAME}`, "-fil
  * 'auto_scale'", ultimate-stress #25). The probe (`buildEncoderProbeArgs`)
  * reuses these `encoderArgs` verbatim.
  *
- * Backwards-compat: the third arg defaults to "360p" so existing callers /
- * tests that pass only `(encoder, vaapiDevice)` keep producing byte-identical
- * args to the pre-Phase-3 360p recipe.
+ * The third arg defaults to "360p", the fallback copy.
  */
 export const buildVideoEncoderArgs = (
   encoder: VideoEncoder,
@@ -627,14 +628,13 @@ export const buildVideoEncoderArgs = (
   const height = qualityHeight(quality);
   const codec = defaultCodecForQuality(quality);
   const codecLib = codecLibForEncoder(codec, encoder);
-  // The 360p fallback recipe predates this generalisation; its hand-tuned
-  // bitrate ladder (400k average / 800k peak / 1600k buffer) is preserved
-  // byte-identically so the existing ingest path keeps producing the exact
-  // same ffmpeg args. Other variants derive their ladder from
-  // `estimateBitrateKbps` with a 2x maxrate / 4x bufsize ratio, which matches
-  // the 360p ratio (400 → 800 → 1600) and keeps the speed-tuned shape.
-  const bitrateKbps =
-    quality === "360p" ? 400 : estimateBitrateKbps(quality, codec);
+  // INGS-FALLBK-02: the 360p fallback copy trades encode speed for size.
+  const fallbackCopy = quality === "360p";
+  // The 360p ladder (400k average / 800k peak / 1600k buffer) is kept: lowering
+  // it measured no saving, the quality target (-cq / -crf / -qp) decides the
+  // size. Other variants derive their ladder from `estimateBitrateKbps` with the
+  // same 2x maxrate / 4x bufsize ratio.
+  const bitrateKbps = fallbackCopy ? FALLBACK_360P_BITRATE_KBPS : estimateBitrateKbps(quality, codec);
   const maxrateKbps = bitrateKbps * 2;
   const bufsizeKbps = bitrateKbps * 4;
   const bitrate = `${bitrateKbps}k`;
@@ -664,16 +664,13 @@ export const buildVideoEncoderArgs = (
           // with "Impossible to convert between the formats supported by the
           // filter 'scale_cuda' and the filter 'auto_scale'" (#25, NVIDIA test machine).
           `hwupload,scale_cuda=-2:${height}:format=nv12`,
-          // 360p fallback is the speed-tuned lowest-quality variant:
-          // p1 is NVENC's fastest preset (the scale runs p1 fast … p7
-          // slow), matching the max-speed intent of the VAAPI
-          // (-quality 7), AMF (-quality speed) and VideoToolbox
-          // (-realtime 1) paths. Higher variants keep the same preset:
-          // we still want fast encodes (this is a re-transcode, not a
-          // mastering pipeline) and the per-variant bitrate ladder
-          // controls quality.
+          // Presets run p1 fast … p7 slow. The 360p fallback copy uses p5:
+          // measured 19.5% smaller than p1 at the same VMAF for ~10% more
+          // encode time (decode dominates); p7 gained nothing more
+          // (INGS-FALLBK-02). Higher variants keep p1: fast re-transcodes,
+          // the per-variant bitrate ladder controls quality.
           "-preset",
-          "p1",
+          fallbackCopy ? "p5" : "p1",
           "-rc",
           "vbr",
           "-cq",
@@ -699,10 +696,11 @@ export const buildVideoEncoderArgs = (
           codecLib,
           "-vf",
           `scale=-2:${height}`,
-          // QSV falls back to its `medium` preset when unset; the 360p
-          // fallback is the speed-tuned variant, so pin the fastest.
+          // QSV falls back to its `medium` preset when unset. The 360p
+          // fallback copy keeps `medium` for size (INGS-FALLBK-02, agent
+          // reading, unmeasured: no Intel GPU here); higher variants pin the fastest.
           "-preset",
-          "veryfast",
+          fallbackCopy ? "medium" : "veryfast",
           "-global_quality",
           "32",
           "-look_ahead",
@@ -734,20 +732,19 @@ export const buildVideoEncoderArgs = (
           `format=nv12,hwupload,scale_vaapi=w=-2:h=${height}`,
           "-c:v",
           codecLib,
-          // 360p fallback is the lowest-quality variant — tuned for
-          // raw speed, not compression efficiency. CQP @ qp30 avoids
-          // VBR's rate-distortion search; -bf 0 + -refs 1 collapse
-          // frame dependencies so the GPU pipeline stays full;
-          // -quality 7 selects the driver's max-speed preset
-          // (typically clamped on AMD/Intel VAAPI). -maxrate caps the
-          // worst-case burst so adaptive-streaming clients still see a
-          // bounded ceiling.
+          // CQP @ qp30 avoids VBR's rate-distortion search; -bf 0 + -refs 1
+          // collapse frame dependencies (and keep old decoders happy).
+          // -quality runs 1 best … 7 fastest (driver-clamped on AMD/Intel):
+          // the 360p fallback copy uses the middle setting 4 for size
+          // (INGS-FALLBK-02, agent reading, unmeasured: no VAAPI GPU here);
+          // higher variants keep 7. -maxrate caps the worst-case burst so
+          // adaptive-streaming clients still see a bounded ceiling.
           "-rc_mode",
           "CQP",
           "-qp",
           "30",
           "-quality",
-          "7",
+          fallbackCopy ? "4" : "7",
           "-bf",
           "0",
           "-refs",
@@ -787,8 +784,9 @@ export const buildVideoEncoderArgs = (
           maxrate,
           "-bufsize",
           bufsize,
+          // INGS-FALLBK-02: `balanced` for the 360p fallback copy (agent reading, unmeasured: no AMD GPU here).
           "-quality",
-          "speed",
+          fallbackCopy ? "balanced" : "speed",
           "-g",
           "96",
           "-keyint_min",
@@ -806,8 +804,9 @@ export const buildVideoEncoderArgs = (
           codecLib,
           "-vf",
           `scale=-2:${height}`,
+          // INGS-FALLBK-02: the 360p fallback copy is not rushed (agent reading, unmeasured: no Mac here).
           "-realtime",
-          "1",
+          fallbackCopy ? "0" : "1",
           "-b:v",
           bitrate,
           "-maxrate",
@@ -827,19 +826,20 @@ export const buildVideoEncoderArgs = (
           "-pix_fmt",
           "yuv420p",
         ]
-      // CPU path. The 360p recipe predates the generalisation and used a
-      // hand-tuned `-maxrate 700k -bufsize 1400k` pair (slightly tighter than
-      // the 800k/1600k ceiling the hardware encoders use). We preserve those
-      // exact values for 360p so the legacy CPU recipe stays byte-identical,
-      // and use the standard 2x/4x ladder for every other variant.
-      : quality === "360p"
+      // CPU path. The 360p fallback copy keeps its hand-tuned
+      // `-maxrate 700k -bufsize 1400k` pair (slightly tighter than the
+      // 800k/1600k hardware ceiling) and is encoded for size: `medium` +
+      // crf 31 measured 12% smaller than `veryfast` + crf 28 at the same VMAF
+      // for ~1.3x the encode time (INGS-FALLBK-02). Every other variant uses
+      // the standard 2x/4x ladder and `veryfast`.
+      : fallbackCopy
       ? [
           "-c:v",
           codecLib,
           "-preset",
-          "veryfast",
+          "medium",
           "-crf",
-          "28",
+          "31",
           "-maxrate",
           "700k",
           "-bufsize",
@@ -1155,6 +1155,21 @@ type DashAudioTrack = {
   outputDir: string;
   codec: string;
   channelLayout: string | null;
+  /** ffprobe `channels`; null when the probe gave none. */
+  channels: number | null;
+};
+
+/**
+ * INGS-AUDIO-02: bitrate args of a sound track converted to AAC. A track with more than 2 full-range channels gets
+ * 48 kbps per full-range channel plus 16 kbps for its LFE (5.1 → 256 kbps, 7.1 → 352 kbps) instead of ffmpeg's
+ * default (5.1 → 341 kbps, 7.1 → 469 kbps); mono and stereo (with or without LFE) keep ffmpeg's default.
+ */
+const aacBitrateArgs = (channels: number | null, channelLayout: string | null): string[] => {
+  if (!channels) return [];
+  const lfe = channelLayout !== null && /\.1\b/.test(channelLayout) ? 1 : 0;
+  const fullRange = channels - lfe;
+  if (fullRange <= 2) return [];
+  return ["-b:a", `${fullRange * 48 + lfe * 16}k`];
 };
 
 /** Per-output ffmpeg args of one DASH audio track. */
@@ -1202,9 +1217,18 @@ const encodeDashAudioTracks = async (
     // re-encode of a layout that relabels losslessly (5.1(side) → 5.1) is forced
     // to that standard layout; any other layout is left as it is.
     const standardLayout = standardAacLayoutFor(track.channelLayout);
-    const encodeArgs = ["-c:a", "aac", ...(standardLayout ? ["-af", `aformat=channel_layouts=${standardLayout}`] : [])];
+    const bitrateArgs = aacBitrateArgs(track.channels, standardLayout ?? track.channelLayout);
+    const encodeArgs = ["-c:a", "aac", ...(standardLayout ? ["-af", `aformat=channel_layouts=${standardLayout}`] : []), ...bitrateArgs];
     const copy = track.codec.toLowerCase() === "aac";
-    return { track, mpdPath, mpdUrl: toFfmpegOutputUrl(mpdPath), standardLayout, codecArgs: copy ? ["-c:a", "copy"] : encodeArgs, copy };
+    return {
+      track,
+      mpdPath,
+      mpdUrl: toFfmpegOutputUrl(mpdPath),
+      standardLayout,
+      codecArgs: copy ? ["-c:a", "copy"] : encodeArgs,
+      copy,
+      bitrate: copy ? null : (bitrateArgs[1] ?? null),
+    };
   });
   const runAudio = async (batch: ReadonlyArray<(typeof planned)[number]>) => {
     for (const item of batch) await ensureDir(item.track.outputDir);
@@ -1240,7 +1264,7 @@ const encodeDashAudioTracks = async (
     );
   };
   onLog?.(
-    `[ingest] audio: encoding ${planned.length} track(s) in one pass (${planned.map((item) => `0:a:${item.track.streamIndex}→${item.copy ? "copy" : "aac"}${item.standardLayout ? `/${item.standardLayout}` : ""}`).join(", ")})`
+    `[ingest] audio: encoding ${planned.length} track(s) in one pass (${planned.map((item) => `0:a:${item.track.streamIndex}→${item.copy ? "copy" : "aac"}${item.standardLayout ? `/${item.standardLayout}` : ""}${item.bitrate ? `@${item.bitrate}` : ""}`).join(", ")})`
   );
   await runAudio(planned);
   // A copied AAC keeps the source's channel configuration; configuration 0
@@ -1263,7 +1287,10 @@ const encodeDashAudioTracks = async (
     );
     console.warn("[mediaProcessor] removing outputs dir", { reason: "aac-channel-configuration", outputDir, config, channelLayout, pceLayout });
     await fs.rm(outputDir, { recursive: true, force: true });
-    reencode.push({ ...item, codecArgs: ["-c:a", "aac", "-af", `aformat=channel_layouts=${reencodeLayout}`] });
+    reencode.push({
+      ...item,
+      codecArgs: ["-c:a", "aac", "-af", `aformat=channel_layouts=${reencodeLayout}`, ...aacBitrateArgs(item.track.channels, reencodeLayout)],
+    });
   }
   if (reencode.length > 0) await runAudio(reencode);
   return planned.map((item) => item.mpdPath);
@@ -1992,6 +2019,7 @@ export const produceMediaOutputs = async (
             outputDir: audioOutput.outputDir,
             codec: streamCodec,
             channelLayout: typeof stream.channel_layout === "string" ? stream.channel_layout : null,
+            channels: typeof stream.channels === "number" ? stream.channels : null,
           },
         });
       }

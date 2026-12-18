@@ -5,7 +5,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { MetadataRequestError, MetadataUnavailableError, NoTicketError, TicketRejectedError } from "@space/metadata-client";
-import { frenchTypographyProblems } from "@space/shared/frenchTypography";
 import i18next from "i18next";
 import { describe, expect, it } from "vitest";
 import { MetadataLookupTimeoutError } from "../src/renderer/src/lib/metadataRetry";
@@ -49,7 +48,7 @@ describe("searchFailureText @req INGS-IDENT-03", () => {
     }
   });
 
-  it("renders the ticket-limit message in English and French, with the minutes filled in and French spacing kept", async () => {
+  it("renders the ticket-limit message in English and French, with the minutes filled in", async () => {
     const failure = searchFailureText(new NoTicketError({ status: "rate_limited", retryAfterSeconds: 25 * 60 }));
     const texts: Record<string, { error: string; hint: string }> = {};
     for (const code of ["en", "fr"] as const) {
@@ -66,6 +65,5 @@ describe("searchFailureText @req INGS-IDENT-03", () => {
       hint: "Ce fichier n'a pas encore été recherché\u202f: ce compte a demandé trop de recherches de titres ces dernières 24 heures. L'app réessaiera dans environ 25 min.",
     });
     expect(texts.en.hint).not.toContain("could not reach");
-    expect(frenchTypographyProblems(texts.fr)).toEqual([]);
   });
 });

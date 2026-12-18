@@ -38,7 +38,7 @@ import { useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions, useLibraryData, useLibraryStatus } from "../store/library";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { PosterGrid } from "../components/PosterGrid";
-import { usePullToRefresh } from "../lib/usePullToRefresh";
+import { usePullToRefresh } from "@space/mobile-shell/pull-to-refresh";
 import { useDownloadedMediaIds } from "../lib/downloads/downloadsStore";
 import { useAppSettings } from "../lib/appSettings";
 import { genreLabelKey } from "../lib/genreLabels";

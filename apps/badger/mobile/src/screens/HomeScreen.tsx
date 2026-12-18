@@ -16,7 +16,7 @@ import type { HomeSectionConfig } from "@space/shared/homeLayout";
 import { phoneHomeLayout, seeAllTarget, type SeeAllTarget } from "../lib/phoneHome";
 import { websiteUrl } from "@space/shared/websiteLinks";
 import { useHomeRails } from "../lib/useHomeRails";
-import { usePullRefreshScroll, usePullToRefresh } from "../lib/usePullToRefresh";
+import { usePullRefreshScroll, usePullToRefresh } from "@space/mobile-shell/pull-to-refresh";
 import { theme } from "../theme/theme";
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
