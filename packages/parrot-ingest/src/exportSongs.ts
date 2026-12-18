@@ -13,7 +13,7 @@ import { placeExportFile } from "@space/shared/exportPlacement";
 import { parrotExportExtension, rebuildParrotTrackFile, type ParrotExportCover } from "./exportFile";
 import { openParrotCover } from "./covers";
 import { getParrotFile, getParrotLyrics, type ParrotLibraryDb } from "./library";
-import type { ParrotOriginalTags } from "./splitOriginal";
+import type { ParrotOriginalTags } from "@space/parrot-core";
 
 /** The hidden folder in the picked folder where songs are written before their move (OFFL-SAFE-01). */
 export const PARROT_EXPORT_PARTIAL_DIR = ".parrot-export-partial";

@@ -25,6 +25,8 @@ export interface SessionMetadataDeps {
   metadataUrl: () => string;
   pinnedKeys?: TicketReserveConfig["pinnedKeys"];
   onRefill?: TicketReserveConfig["onRefill"];
+  /** META-ANON-18: the reserve's load and the client's refused lookups, counts only. */
+  onDiagnostic?: TicketReserveConfig["onDiagnostic"];
   /** Where tickets are blinded and unblinded (META-ANON-12): a browser host passes its worker. Default: in-thread. */
   ticketCrypto?: TicketReserveConfig["ticketCrypto"];
   /** Reserve size, schedule and clock overrides. The app leaves this out (defaults: 600 tickets, refill below 300). */
@@ -98,6 +100,7 @@ export const createSessionMetadata = (deps: SessionMetadataDeps): SessionMetadat
     apiBaseUrl: deps.apiBaseUrl,
     ...(deps.pinnedKeys ? { pinnedKeys: deps.pinnedKeys } : {}),
     ...(deps.onRefill ? { onRefill: deps.onRefill } : {}),
+    ...(deps.onDiagnostic ? { onDiagnostic: deps.onDiagnostic } : {}),
     ...(deps.ticketCrypto ? { ticketCrypto: deps.ticketCrypto } : {}),
     ...deps.tuning,
   });
@@ -107,6 +110,7 @@ export const createSessionMetadata = (deps: SessionMetadataDeps): SessionMetadat
     metadataUrl: deps.metadataUrl,
     ...(deps.tickets === false ? { tickets: false } : {}),
     ...(deps.userAgent ? { userAgent: deps.userAgent } : {}),
+    ...(deps.onDiagnostic ? { onDiagnostic: deps.onDiagnostic } : {}),
   });
   let running: Promise<void> = Promise.resolve();
   const timers = deps.tuning?.timers ?? defaultTimers;

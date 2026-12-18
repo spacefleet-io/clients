@@ -33,7 +33,7 @@ import {
 } from "../src/exportSongs";
 import { parrotExportExtension } from "../src/exportFile";
 import { openParrotLibrary, type ParrotLibraryDb } from "../src/library";
-import { parrotSplitPieces, splitParrotOriginal } from "../src/splitOriginal";
+import { parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-EXPORT-001");

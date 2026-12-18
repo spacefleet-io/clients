@@ -118,7 +118,12 @@ import {
   parrotProfileLibraryMoves,
   parrotScopedId,
   parrotScopesOfIds,
+  runParrotOriginalConversion,
+  type ParrotOriginalConversionMemory,
+  type ParrotOriginalConversionReport,
 } from "@space/parrot-core";
+import { openSfv1, sealSfv1 } from "./sfv1";
+import { phoneChunkReads } from "./chunkReads";
 import { NO_LIBRARY_MOVES, type ProfileLibraryMoves } from "@space/shared/profileStore";
 import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { isLikedPlaylist, PLAYLIST_SONGS_SQL, PLAYLIST_TABLE_SQL } from "./playlists";
@@ -307,6 +312,8 @@ const COPY_KEY = "parrot.library.offlineCopy";
 const ALBUM_COVERS_ASKED_KEY = "parrot.albumCovers.asked";
 /** Device-local memory of the last music-copy check (PAR-COPY-01): `{checkedAt, version}`. */
 const COPY_CHANGES_CHECK_KEY = "parrot.copyChanges.check";
+/** Device-local memory of the split-originals conversion (PAR-FMT-01): a `ParrotOriginalConversionMemory`. */
+export const CONVERT_ORIGINALS_KEY = "parrot.originals.convert";
 const recordLibraryCopy = async () => {
   if (db) await AsyncStorage.setItem(COPY_KEY, String(openedVersion));
 };
@@ -348,6 +355,7 @@ export const removeLibrary = async () => {
   await AsyncStorage.removeItem(COPY_KEY).catch(() => undefined);
   await AsyncStorage.removeItem(ALBUM_COVERS_ASKED_KEY).catch(() => undefined);
   await AsyncStorage.removeItem(COPY_CHANGES_CHECK_KEY).catch(() => undefined);
+  await AsyncStorage.removeItem(CONVERT_ORIGINALS_KEY).catch(() => undefined);
   await covers.clear();
 };
 
@@ -1193,6 +1201,123 @@ export const autoRefreshCopyChanges = async (args: {
   });
 };
 
+/** Files larger than this stay whole on the phone (peak memory is about three times the file); a computer converts them. */
+const CONVERT_MAX_BYTES = 128 * 1024 * 1024;
+
+/** The conversion memory on the phone; null for none or anything unreadable (the pass then starts over, idempotently). */
+const readConversionMemory = async (): Promise<ParrotOriginalConversionMemory | null> => {
+  try {
+    const raw = await AsyncStorage.getItem(CONVERT_ORIGINALS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ParrotOriginalConversionMemory> | null;
+    if (!parsed || typeof parsed.pending !== "object" || !parsed.pending || typeof parsed.skipped !== "object" || !parsed.skipped) {
+      log("convert_originals.memory_invalid", {});
+      return null;
+    }
+    return { pending: parsed.pending, skipped: parsed.skipped };
+  } catch (error) {
+    log("convert_originals.memory_read_failed", { message: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
+};
+
+/** Waits `ms`, or less when `signal` aborts. */
+const sleepUnless = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+  });
+
+/**
+ * PAR-FMT-01: the phone's pass converting the songs stored whole into the split format, the same pass every Parrot
+ * client runs (`runParrotOriginalConversion`). It runs once the library is loaded and the account's library is in the
+ * split format (`LibraryMeta.splitOriginals`); each converted song is saved like any edit, through the same queue
+ * (planned again on a library another device published). What it has stored and not yet settled is remembered on the
+ * phone (removed at sign-out), so a pass cut short (app killed, sign-out) carries on at the next one. `saved` gets each
+ * published version; `converted` the files whose new row was just published (a kept copy of them is fetched again).
+ */
+export const autoConvertOriginals = async (args: {
+  signal: AbortSignal;
+  saved: (version: number) => void;
+  converted?: (fileIds: string[]) => void;
+}): Promise<ParrotOriginalConversionReport> => {
+  const remembered = await readConversionMemory();
+  // The pass changes its remembered entries in place, so which files were already published is kept apart.
+  const published = new Set(
+    Object.entries(remembered?.pending ?? {})
+      .filter(([, entry]) => entry.publishedAt != null)
+      .map(([fileId]) => fileId)
+  );
+  return runParrotOriginalConversion({
+    query: () => libraryQuery,
+    download: (objectKey) =>
+      downloadStorageObjectViaTunnel(openSession().token, objectKey, { clientType: "mobile", clientVersion: "parrot-mobile", purpose: "export" }),
+    open: (sealed) => openSfv1(openSession().libraryKey, sealed),
+    seal: (plain) => sealSfv1(openSession().libraryKey, plain),
+    upload: (rawKey, sealed, { placementId, declaredBytes }) =>
+      uploadStorageObjectViaTunnel(openSession().token, rawKey, sealed, {
+        objectNamespace: "media",
+        contentType: "application/octet-stream",
+        clientType: "mobile",
+        clientVersion: "parrot-mobile",
+        placementId,
+        counting: { role: "source", declaredBytes },
+      }),
+    deleteObjects: async (keys) => {
+      await deleteObjects(keys);
+    },
+    reads: phoneChunkReads,
+    whenFree: () => phoneSongStartHold.whenFree("convert_originals"),
+    publish: (rebase) =>
+      saver.serial(async () => {
+        if (args.signal.aborted || !db) throw new Error("CONVERT_STOPPED");
+        const plan = () => rebase(libraryQuery);
+        const ops = await plan();
+        if (ops.length === 0) return;
+        const version = await saver.publish(`${ops.length} op(s) converting a song stored whole`, ops, plan);
+        coverKeys = null;
+        args.saved(version);
+      }),
+    storeCover: async (picture) => {
+      const copies = await phoneCoverCopies(picture.bytes);
+      if (!copies) return null;
+      return {
+        coverObjectKey: await storeSealedCopy(copies.large),
+        coverThumbObjectKey: copies.thumb ? await storeSealedCopy(copies.thumb) : null,
+      };
+    },
+    memory: {
+      read: () => remembered,
+      write: async (next) => {
+        // Aborted at sign-out (or the key forgotten): the memory was removed with the library; writing it back would
+        // hand this account's pass to the next one on the phone.
+        if (args.signal.aborted) {
+          log("convert_originals.memory_not_written", {});
+          return;
+        }
+        const fresh = Object.entries(next.pending)
+          .filter(([fileId, entry]) => entry.publishedAt != null && !published.has(fileId))
+          .map(([fileId]) => fileId);
+        for (const fileId of fresh) published.add(fileId);
+        await AsyncStorage.setItem(CONVERT_ORIGINALS_KEY, JSON.stringify(next));
+        if (fresh.length > 0) args.converted?.(fresh);
+      },
+    },
+    newId: () => crypto.randomUUID(),
+    now: Date.now,
+    sleep: sleepUnless,
+    signal: args.signal,
+    log: (line) => console.log(line),
+    maxBytes: CONVERT_MAX_BYTES,
+  });
+};
+
 /** The filters `scope`'s playlist keeps itself up to date with (PAR-PL-07); null for any other playlist. */
 const playlistFilters = async (scope: ViewingScope, playlistId: string): Promise<ParrotLibraryFilters | null> => {
   if ((await query<{ name: string }>(PLAYLIST_FILTER_TABLES_SQL)).length === 0) return null;
@@ -1247,6 +1372,20 @@ export const readKeepLibrary = async (): Promise<KeepLibrary> => {
     query<RawTrackFileRow>(ALL_TRACK_FILES_SQL),
   ]);
   return keepLibraryFromRows({ tracks, playlists, files: files.map(toTrackFileRow) });
+};
+
+/**
+ * Each stored file's first chunk object, and whether the file is stored whole (not split, PAR-FMT-01): what a copy kept
+ * on the phone is checked against, since a file converted to the split format names new objects. A schema 10 library
+ * holds only files stored whole.
+ */
+export const fileLayouts = async (): Promise<Map<string, { firstObjectKey: string; whole: boolean }>> => {
+  const split = (await query<{ name: string }>("SELECT name FROM pragma_table_info('track_files')")).some((column) => column.name === "header_bytes");
+  const whole = split ? "(f.header_bytes IS NULL AND f.source_size_bytes IS NULL AND f.tags_object_key IS NULL)" : "1";
+  const rows = await query<{ id: string; firstObjectKey: string; whole: number }>(
+    `SELECT f.id AS id, c.object_key AS firstObjectKey, ${whole} AS whole FROM track_files f JOIN track_file_chunks c ON c.track_file_id = f.id AND c.idx = 0`
+  );
+  return new Map(rows.map((row) => [row.id, { firstObjectKey: row.firstObjectKey, whole: !!row.whole }]));
 };
 
 /** One stored file's chunk objects and its song's title and artist, for the download queue and its notification. */
