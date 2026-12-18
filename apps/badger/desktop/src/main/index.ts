@@ -232,8 +232,8 @@ if (launchLink?.kind === "provider-return") {
   // This launch's own drop: the outcome is already in the mailbox. A launch handing over leaves it for the running one.
   if (gotSingleInstanceLock) takeDroppedProviderReturn(providerReturnDrop);
 }
-// While a provider sign-in may be open in the browser, on an OS whose links come by a second launch (Windows / Linux;
-// macOS gets the link by `open-url`), a return link the single-instance message lost is picked up from its drop.
+// While a provider sign-in may be open in the browser (Windows / Linux; macOS gets the link by `open-url`), a return
+// link the single-instance message lost is picked up from its drop.
 const providerReturnDropWatch = watchDroppedProviderReturn({
   path: providerReturnDrop,
   onLink: (dropped) => onBadgerLink(dropped, "drop"),
@@ -838,7 +838,7 @@ const createWindow = (options: { show?: boolean } = {}) => {
     // A dev stack's API (loopback http) may also send the sign-in stand-in's loopback page (REL-ENV-39).
     if (isAllowedExternalUrl(url, getApiBaseUrl())) {
       // A provider sign-in opens here (ACCT-SIGNIN-05): look for a dropped return link for the mailbox TTL.
-      if (getDesktopPlatform().shell.appLinksBySecondLaunch) providerReturnDropWatch.arm();
+      if (process.platform !== "darwin") providerReturnDropWatch.arm();
       void shell.openExternal(url);
     } else logger.warn({ url }, "window.open refused: only https and mailto open outside the app");
     return { action: "deny" };
