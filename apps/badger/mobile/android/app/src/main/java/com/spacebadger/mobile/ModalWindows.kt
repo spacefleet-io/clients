@@ -14,7 +14,7 @@ import com.facebook.react.interfaces.ExtraWindowEventListener
 
 /**
  * UX-SHEET-01: every React Native Modal window (the bottom sheets, the dialogs) is drawn edge to edge, under the status
- * and navigation bars, on every Android version, as Android 15 and later already enforce. react-native-tvos 0.88.1-0
+ * and navigation bars, on every Android version, as Android 15 and later already enforce. react-native-tvos 0.89.0-0
  * drops the Modal's `navigationBarTranslucent` (its prop setter is commented out), so on Android 14 and older a sheet's
  * window stopped above the navigation bar and the page's tab bar showed under the sheet. The Modal re-applies
  * `disableEdgeToEdge()` on every prop update, so the window is put back edge to edge before each frame it draws, not

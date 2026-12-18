@@ -279,18 +279,38 @@ export const isSidecarSubtitleFileId = (fileId: string | null | undefined): bool
   fileId?.startsWith(SIDECAR_SUBTITLE_FILE_ID_PREFIX) ?? false;
 
 /**
- * Whether an audio or subtitle track plays with the library file `fileId` (of episode `episodeId`, null for a film):
- * an episode's tracks by their episode, then the file's own tracks; unscoped tracks and sidecar subtitles (scoped to
- * no library file) belong to every file of the title, so the player lists them (PLAY-SUBGET-24).
+ * PLAY-TRACK-09 / LIB-EDIT-01: audio and subtitle tracks belong to the edition; a track's row names the version (file)
+ * that brought it. True when the track named `trackFileId` plays with the file `fileId`: it is that file's own, or
+ * another version of the same edition brought it (`files`: the title's files). Files with no edition share nothing.
+ */
+export const trackOfFileEdition = (
+  trackFileId: string | null | undefined,
+  fileId: string,
+  files: ReadonlyArray<{ id: string; editionId?: string | null }>
+): boolean => {
+  if (!trackFileId) return false;
+  if (trackFileId === fileId) return true;
+  const edition = files.find((file) => file.id === fileId)?.editionId;
+  return Boolean(edition) && files.some((file) => file.id === trackFileId && file.editionId === edition);
+};
+
+/**
+ * Whether an audio or subtitle track plays with the library file `fileId` (of episode `episodeId`, null for a film).
+ * An episode's tracks first by their episode. PLAY-TRACK-09 / LIB-EDIT-01: tracks belong to the edition, so a track
+ * brought by any version (`files`: the title's files) of the playing file's edition plays with it; a track naming a
+ * file the title no longer lists stays with its episode only. Unscoped tracks and sidecar subtitles (scoped to no
+ * library file) belong to every file of the title, so the player lists them (PLAY-SUBGET-24).
  */
 export const trackBelongsToPlayingFile = (
   track: { fileId?: string | null; episodeId?: string | null },
   fileId: string,
-  episodeId: string | null
+  episodeId: string | null,
+  files: ReadonlyArray<{ id: string; editionId?: string | null }>
 ): boolean => {
-  if (episodeId && track.episodeId) return track.episodeId === episodeId;
-  if (track.fileId && !isSidecarSubtitleFileId(track.fileId)) return track.fileId === fileId;
-  return true;
+  if (episodeId && track.episodeId && track.episodeId !== episodeId) return false;
+  if (!track.fileId || isSidecarSubtitleFileId(track.fileId) || track.fileId === fileId) return true;
+  if (!files.some((file) => file.id === track.fileId)) return Boolean(episodeId && track.episodeId);
+  return trackOfFileEdition(track.fileId, fileId, files);
 };
 
 /**

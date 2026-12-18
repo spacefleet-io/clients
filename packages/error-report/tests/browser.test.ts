@@ -6,6 +6,7 @@
  * app and platform `web`, the crash guards' caught errors and the logged warning and error lines plugged in only while
  * reporting is on, nothing passed on once the user turns it off.
  */
+import type * as SentryBrowser from "@sentry/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const sdk = vi.hoisted(() => ({
@@ -62,6 +63,7 @@ describe("browser reporting", () => {
     expect(options.release).toBe("2026.1208.1200");
     expect(options.initialScope.tags).toEqual({ app: "parrot", platform: "web" });
     expect(options.sendDefaultPii).toBe(false);
+    expect(options.dataCollection.userInfo).toBe(false);
     expect(options.maxBreadcrumbs).toBe(0);
   });
 
@@ -69,10 +71,13 @@ describe("browser reporting", () => {
   it("@req REL-LOG-06[badger-web-player,parrot-web-player] keeps only the error-catching integrations (no breadcrumbs, no page address)", async () => {
     await started();
     const keep = sdk.init.mock.calls[0][0].integrations;
-    const defaults = ["Breadcrumbs", "HttpContext", "BrowserSession", "GlobalHandlers", "LinkedErrors", "Dedupe", "BrowserApiErrors"].map((name) => ({ name }));
+    // SDK 11's defaults: console breadcrumbs moved from Breadcrumbs to their own Console integration.
+    const actual = await vi.importActual<typeof SentryBrowser>("@sentry/browser");
+    const defaults = actual.getDefaultIntegrations({});
     const kept = keep(defaults).map((i: { name: string }) => i.name);
-    console.info(P, "phase=integrations kept", kept);
-    expect(kept).toEqual(["GlobalHandlers", "LinkedErrors", "Dedupe", "BrowserApiErrors"]);
+    console.info(P, "phase=integrations", defaults.map((i) => i.name), "kept", kept);
+    expect(defaults.map((i) => i.name)).toContain("Console");
+    expect(kept).toEqual(["EventFilters", "FunctionToString", "BrowserApiErrors", "GlobalHandlers", "LinkedErrors", "Dedupe"]);
     expect([...BROWSER_INTEGRATIONS]).not.toContain("Breadcrumbs");
   });
 

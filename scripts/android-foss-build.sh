@@ -7,7 +7,7 @@
 # The version defaults to apps/<app>/mobile/android/version.properties, which every public release tag carries
 # (REL-DIST-22); without that file both variables are required.
 #
-# Needs bun, a JDK 21 and an Android SDK with NDK 27.1.12297006 (ANDROID_HOME). Run it after any Play build
+# Needs bun, a JDK 21 and an Android SDK with NDK 28.2.13676358 (ANDROID_HOME). Run it after any Play build
 # in a separate invocation: it cleans the app first. The build leaves out Firebase, Google Cast and the ML Kit QR
 # scanner (packages/mobile-shell/foss.cjs). It can send error reports, off until the user turns them on (REL-LOG-06):
 # the reporting addresses come from the committed scripts/android-foss-error-report.env, never from the calling

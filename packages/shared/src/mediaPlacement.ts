@@ -5,7 +5,7 @@
  * keys names the silo. Used by clients that add objects to an existing media
  * (desktop add-subtitle) or read it back (mobile playback gateway pick).
  */
-import type { MediaDetails } from "./libraryTypes";
+import { trackOfFileEdition, type MediaDetails } from "./libraryTypes";
 import { parseMediaPlacementIdFromObjectKey } from "./storagePlacement";
 
 type ScopedTrack = { episodeId: string | null; fileId: string | null };
@@ -32,7 +32,7 @@ export const findMediaPlacementId = (
       : (details.files[0] ?? null);
   const inUnit = (track: ScopedTrack): boolean => {
     if (episode && track.episodeId) return track.episodeId === episode.id;
-    return file !== null && track.fileId === file.id;
+    return file !== null && trackOfFileEdition(track.fileId, file.id, details.files);
   };
 
   const keys: Array<string | null> = [];

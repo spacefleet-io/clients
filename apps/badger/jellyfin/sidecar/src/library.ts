@@ -1,5 +1,6 @@
 import {
   isSidecarSubtitleFileId,
+  trackOfFileEdition,
   type AudioTrack,
   type MediaDetails,
   type MediaFormat,
@@ -78,7 +79,8 @@ export const resolvePlayableUnit = (details: MediaDetails, episodeId: string | n
     fileId = details.files[0]?.id ?? null;
   }
   const inScope = <T extends { fileId: string | null; episodeId?: string | null }>(track: T) => {
-    if (fileId && track.fileId === fileId) return true;
+    // PLAY-TRACK-09: any version of the playing file's edition may have brought the track.
+    if (fileId && trackOfFileEdition(track.fileId, fileId, details.files)) return true;
     if (episodeId && track.episodeId === episodeId) return true;
     // A sidecar subtitle names its import candidate, not a library file: it belongs to the title (PLAY-SUBGET-24).
     return (!track.fileId || isSidecarSubtitleFileId(track.fileId)) && !(track.episodeId ?? null);

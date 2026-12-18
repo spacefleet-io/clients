@@ -13,9 +13,9 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@noble/ciphers": "^2.0.0",
-    "@noble/curves": "^2.0.0",
-    "@noble/hashes": "^2.4.0",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.1",
+    "@noble/hashes": "^2.5.1",
     "@space/sdk": "workspace:*",
     "@space/shared": "workspace:*"
   },

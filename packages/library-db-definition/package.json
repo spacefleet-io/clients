@@ -35,7 +35,7 @@
     "./packedPlayback": "./src/packedPlayback.ts"
   },
   "dependencies": {
-    "@noble/hashes": "^2.4.0",
+    "@noble/hashes": "^2.5.1",
     "@space/shared": "workspace:*",
     "drizzle-orm": "^0.45.3"
   },

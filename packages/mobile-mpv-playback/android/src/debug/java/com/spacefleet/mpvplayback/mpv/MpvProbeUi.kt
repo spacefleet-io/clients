@@ -118,16 +118,29 @@ object MpvProbeUi {
     return if (decor in roots) roots else listOf(decor) + roots
   }
 
+  /**
+   * The text a view shows: a TextView's, or RN's `<Text>`. Since RN 0.89 (`enablePreparedTextLayout` on by default) a
+   * `<Text>` is `PreparedLayoutTextView`, an internal ViewGroup whose full text RN keeps readable by reflection
+   * (`getText`, unmangled and @DoNotStrip for black-box E2E tests).
+   */
+  private fun textOf(v: View): String? {
+    val t = if (v is TextView) v.text else if (v.javaClass.simpleName == "PreparedLayoutTextView") preparedText(v) else null
+    return t?.toString()?.takeIf { it.isNotBlank() }
+  }
+
+  private fun preparedText(v: View): CharSequence? =
+    runCatching { v.javaClass.getMethod("getText").invoke(v) as? CharSequence }.getOrNull()
+
   private fun collectLabels(v: View, out: JSONArray) {
     if (v.visibility != View.VISIBLE) return
-    (v as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.put(it.take(200)) }
+    textOf(v)?.let { out.put(it.take(200)) }
     v.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.put(it.take(200)) }
     if (v is ViewGroup) for (i in 0 until v.childCount) collectLabels(v.getChildAt(i), out)
   }
 
   private fun walk(v: View, out: JSONArray, ox: Int, oy: Int) {
     if (v.visibility != View.VISIBLE || v.alpha == 0f) return
-    val text = (v as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() }
+    val text = textOf(v)
     val hint = (v as? TextView)?.takeIf { text == null }?.hint?.toString()?.takeIf { it.isNotBlank() }
     val desc = v.contentDescription?.toString()?.takeIf { it.isNotBlank() }
     val testId = runCatching { v.getTag(com.facebook.react.R.id.react_test_id) as? String }.getOrNull()

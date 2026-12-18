@@ -82,13 +82,13 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "bun-types": "1.4.5",
     "tsx": "^4.23.16",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.17",
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "react-native": "npm:react-native-tvos@0.88.1-0",
+    "react-native": "npm:react-native-tvos@0.89.0-0",
     "@types/node": "^24.19.1",
-    "rollup": "^4.71.1",
+    "rollup": "^5.0.4",
     "yaml": "^2.9.1",
     "fast-uri": "^3.1.9",
     "form-data": "^4.0.7",
@@ -97,7 +97,8 @@
     "postcss": "^8.5.35",
     "shell-quote": "^1.12.0",
     "tmp": "^0.2.7",
-    "tar": "^7.5.24",
+    "tar": "^8.1.10",
+    "node-gyp": "^13.2.0",
     "@xmldom/xmldom": "^0.8.15",
     "fast-copy": "^4.3.6",
     "regenerate": "^1.5.0",
@@ -107,13 +108,16 @@
     "engine.io": "^6.6.13"
   },
   "patchedDependencies": {
-    "react-native-tvos@0.88.1-0": "patches/react-native-tvos@0.88.1-0.patch",
+    "react-native-tvos@0.89.0-0": "patches/react-native-tvos@0.89.0-0.patch",
     "app-builder-lib@26.18.1": "patches/app-builder-lib@26.18.1.patch",
     "react-native-sqlite-storage@6.0.1": "patches/react-native-sqlite-storage@6.0.1.patch",
     "react-native-fs@2.20.0": "patches/react-native-fs@2.20.0.patch",
-    "@sentry/react-native@8.36.0": "patches/@sentry%2Freact-native@8.36.0.patch",
+    "@sentry/react-native@8.40.1": "patches/@sentry%2Freact-native@8.40.1.patch",
     "react-native-keychain@11.0.0": "patches/react-native-keychain@11.0.0.patch",
-    "react-native-quick-base64@3.0.1": "patches/react-native-quick-base64@3.0.1.patch"
+    "react-native-quick-base64@3.0.3": "patches/react-native-quick-base64@3.0.3.patch",
+    "@react-native-firebase/app@26.4.1": "patches/@react-native-firebase%2Fapp@26.4.1.patch",
+    "@react-native-firebase/messaging@26.4.1": "patches/@react-native-firebase%2Fmessaging@26.4.1.patch",
+    "react-native-camera-kit@18.0.1": "patches/react-native-camera-kit@18.0.1.patch"
   },
   "trustedDependencies": [
     "bun",

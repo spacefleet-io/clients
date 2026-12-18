@@ -48,6 +48,7 @@ import {
   type OfflineQualityChoice,
   type OfflineQualityFile,
 } from "@space/shared/offlineQualityChoice";
+import { trackOfFileEdition } from "@space/shared/libraryTypes";
 import {
   buildOfflineFilename,
   sanitizeOfflineFilename,
@@ -289,8 +290,9 @@ const buildEstimate = async (
       // all subtitle tracks bound to this file. NULL `sizeBytes` defaults to
       // 0 — the estimate is a hint, not a contract.
       let audioBytes = 0;
+      // PLAY-TRACK-09: the tracks of the file's edition, whichever of its versions brought them.
       const audioTracks = details.audioTracks.filter(
-        (t) => t.fileId === file.id
+        (t) => trackOfFileEdition(t.fileId, file.id, details.files)
       );
       for (const t of audioTracks) {
         audioBytes += Number(t.initSize ?? 0);
@@ -304,7 +306,7 @@ const buildEstimate = async (
       // referenced from `includedSubs`'s annotation).
       type SubtitleTrackRow = (typeof details.subtitleTracks)[number];
       const subtitleTracks: SubtitleTrackRow[] = details.subtitleTracks.filter(
-        (t) => t.fileId === file.id
+        (t) => trackOfFileEdition(t.fileId, file.id, details.files)
       );
       // Pieces keep every subtitle as stored (OFFL-FILE-03): nothing is refused for a container. A track without an
       // object key cannot be fetched and is listed as skipped.

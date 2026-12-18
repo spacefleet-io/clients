@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   played: [] as unknown[][],
   toggles: [] as string[],
   pushed: [] as unknown[],
+  player: null as unknown,
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-TV-HOME-001] ${step}`, JSON.stringify(detail));
 
@@ -61,7 +62,7 @@ vi.mock("../src/tv/tvPages", () => ({
 }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", error: null, version: 1 } }) }));
 vi.mock("../src/state/useQuery", () => ({ useQuery: () => ({ data: state.data, error: null, loading: false, answered: true }) }));
-vi.mock("../src/state/usePlayerState", () => ({ usePlayerState: () => null }));
+vi.mock("../src/state/usePlayerState", () => ({ usePlayerState: () => state.player }));
 vi.mock("../src/state/history", () => ({ useListeningHistory: () => state.history, useSavedQueue: () => state.savedQueue }));
 vi.mock("../src/lib/library", () => ({ listAlbums: async () => [], listArtists: async () => [], listSongs: async () => [] }));
 vi.mock("@space/mobile-audio-playback", () => ({
@@ -70,10 +71,11 @@ vi.mock("@space/mobile-audio-playback", () => ({
     pause: async () => void state.toggles.push("pause"),
     setRepeatMode: async (mode: string) => void state.toggles.push(`repeat:${mode}`),
   },
-  showsPause: () => false,
+  showsPause: (s: { playWhenReady: boolean; suppressed: boolean; state: string }) => s.playWhenReady && !s.suppressed && s.state !== "ended",
 }));
 
 import { TvHomeSection } from "../src/tv/TvHomeSection";
+import { nowPlayingTitles } from "../src/lib/nowPlaying";
 
 type Element = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
 const all = (node: unknown, match: (el: Element) => boolean, out: Element[] = []): Element[] => {
@@ -150,6 +152,23 @@ describe("the TV's Jump back in card", () => {
     expect(options).toEqual({ shuffle: true, order: [1, 2, 0], startPositionMs: 61_000 });
     expect(state.toggles).toEqual(["repeat:all"]);
     log("phase", "session:end");
+  });
+
+  // @req PAR-HOME-01
+  // @bugfix @regression-proof Chris 2026-12-18: during playback the card was still called "Jump back in".
+  it("is headed Now playing while its song plays, Jump back in once paused", () => {
+    state.data = { albums, artists, songs };
+    state.savedQueue = null;
+    nowPlayingTitles.set("t-nook", { title: "Nook", artist: "Linnet Park", album: "Meltway", albumId: "alb-me" });
+    const base = { mediaId: "t-nook", positionMs: 92_500, durationMs: 185_000, suppressed: false, state: "ready", index: 0, count: 2 };
+    state.player = { ...base, playing: true, playWhenReady: true };
+    const playing = textOf(all(byTestId(render(), "tv-home-jump")!, (el) => el.type === "TvEyebrow")[0]);
+    state.player = { ...base, playing: false, playWhenReady: false };
+    const paused = textOf(all(byTestId(render(), "tv-home-jump")!, (el) => el.type === "TvEyebrow")[0]);
+    log("headings", { playing, paused });
+    state.player = null;
+    nowPlayingTitles.clear();
+    expect([playing, paused]).toEqual(["shell.home.nowPlaying", "shell.home.jumpBackIn"]);
   });
 
   it("shuffle off: the list with the songs before the restored one, no order", async () => {

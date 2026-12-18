@@ -1,0 +1,13 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index 145733b842a2f755b8d4b547c29d91e4fbd9bf51..b3d2724d9922dc372fc8759d00c6cea418ded319 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -18,7 +18,7 @@ android {
+     if (agpVersion.tokenize('.')[0].toInteger() >= 7) {
+       namespace "com.rncamerakit"
+     }
+-    compileSdkVersion = 34
++    compileSdkVersion = 36
+     defaultConfig {
+         minSdkVersion = 24
+         // noinspection ExpiredTargetSdkVersion

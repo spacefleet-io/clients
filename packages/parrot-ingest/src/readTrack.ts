@@ -82,8 +82,8 @@ export const ARTIST_ID_FILE_TAGS = { artist: "MUSICBRAINZ_ARTISTID", albumArtist
 
 /** The artist ids the file's tags hold (see the exception above). */
 const artistTagIds = (common: ICommonTagsResult) => ({
-  artistMusicId: singleTagId(common.musicbrainz_artistid),
-  albumArtistMusicId: singleTagId(common.musicbrainz_albumartistid),
+  artistMusicId: singleTagId(common.mbArtistId),
+  albumArtistMusicId: singleTagId(common.mbAlbumArtistId),
 });
 
 /** The names a file name gives (PAR-META-02); null for each name it does not carry. */
@@ -205,18 +205,18 @@ const folderNameInside = (folder: string, root: string | undefined): string | nu
   return inside ? path.basename(folder) : null;
 };
 
-type GainTags = Partial<Record<"replaygain_track_gain" | "replaygain_track_peak" | "replaygain_album_gain" | "replaygain_album_peak", { dB?: number; ratio?: number }>>;
+type GainTags = Partial<Record<"replayGainTrackGain" | "replayGainTrackPeak" | "replayGainAlbumGain" | "replayGainAlbumPeak", { dB?: number; ratio?: number }>>;
 const finite = (value: number | undefined): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
 /** The file's ReplayGain tags (PAR-PLAY-03): the song's gain is needed; peaks and the album's values when present. */
 const replayGain = (tags: GainTags): ParrotTrackInfo["loudness"] => {
-  const gainDb = finite(tags.replaygain_track_gain?.dB);
+  const gainDb = finite(tags.replayGainTrackGain?.dB);
   if (gainDb === null) return null;
   return {
     gainDb,
-    peak: finite(tags.replaygain_track_peak?.ratio),
-    albumGainDb: finite(tags.replaygain_album_gain?.dB),
-    albumPeak: finite(tags.replaygain_album_peak?.ratio),
+    peak: finite(tags.replayGainTrackPeak?.ratio),
+    albumGainDb: finite(tags.replayGainAlbumGain?.dB),
+    albumPeak: finite(tags.replayGainAlbumPeak?.ratio),
   };
 };
 
@@ -244,26 +244,26 @@ export const readParrotTrackInfo = async (file: string, root?: string): Promise<
   const fromGrandParent = grandParentFolder ? parseAlbumFolderName(grandParentFolder) : null;
   const artist =
     clean(common.artist) ??
-    clean(common.albumartist) ??
+    clean(common.albumArtist) ??
     clean(fromName.artist) ??
     clean(fromFolder?.artist) ??
     clean(fromGrandParent?.artist ?? fromGrandParent?.album) ??
     UNKNOWN_ARTIST;
   const tagTitle = clean(common.title);
   // A title tag's leading track number fills a missing track-number tag; the file name's comes after (PAR-META-21).
-  const titled = tagTitle ? splitTitleTrackNumber(tagTitle, common.track?.no) : { title: fromName.title, number: common.track?.no && common.track.no > 0 ? common.track.no : null };
+  const titled = tagTitle ? splitTitleTrackNumber(tagTitle, common.trackNumber) : { title: fromName.title, number: common.trackNumber && common.trackNumber > 0 ? common.trackNumber : null };
   const seconds = stream.duration;
   return {
     file,
     artist,
-    albumArtist: clean(common.albumartist) ?? artist,
+    albumArtist: clean(common.albumArtist) ?? artist,
     compilation,
     album: clean(common.album) ?? clean(fromName.album) ?? clean(fromFolder?.album) ?? UNKNOWN_ALBUM,
     title: titled.title,
-    disc: common.disk?.no && common.disk.no > 0 ? common.disk.no : 1,
+    disc: common.discNumber && common.discNumber > 0 ? common.discNumber : 1,
     number: titled.number ?? fromName.number ?? 0,
     year: common.year && common.year > 0 ? common.year : (fromFolder?.year ?? null),
-    genre: clean((common.genre ?? []).map((genre) => clean(genre)).filter(Boolean).join("; ")),
+    genre: clean((common.genres ?? []).map((genre) => clean(genre)).filter(Boolean).join("; ")),
     durationMs: typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds * 1000) : null,
     bitrateKbps: typeof stream.bitrate === "number" && Number.isFinite(stream.bitrate) ? Math.round(stream.bitrate / 1000) : null,
     sampleRate: typeof stream.sampleRate === "number" ? stream.sampleRate : null,

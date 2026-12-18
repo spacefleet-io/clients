@@ -433,7 +433,7 @@ export default function MediaPlaybackController({
       const refreshed = getMediaDetails(media.id);
       const nextMedia = getPlaybackLaunchMedia(media, refreshed);
       // PLAY-OPEN-02: a film or episode with two or more editions asks "Which edition?" at every Play, editions in
-      // progress first with their spot (PLAY-RESUME-05). Read after awaitDatasetReady, like the resume spot below.
+      // progress first (PLAY-RESUME-05); resuming is asked after the pick. Read after awaitDatasetReady, like below.
       const editionEpisodeId = episodeId ?? null;
       const editionSlot = editionSlotOf(nextMedia, editionEpisodeId);
       const editions = listEditions(nextMedia, editionSlot);
@@ -1332,13 +1332,8 @@ export default function MediaPlaybackController({
           <div className="text-base font-semibold">{t("player.editionChooserTitle")}</div>
           <div className="mt-4 flex flex-col gap-2">
             {editionChooser?.editions.map((edition) => {
-              const spot = editionChooser.resume[edition.id];
-              const label = [
-                edition.name || t("player.editionUnnamed"),
-                spot ? t("player.editionResumeFrom", { time: formatEditionLength(spot.positionSeconds) }) : null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
+              // PLAY-OPEN-02: the entry only names the edition; resume or start over is the next step's question.
+              const label = edition.name || t("player.editionUnnamed");
               return (
                 <Button
                   key={edition.id}

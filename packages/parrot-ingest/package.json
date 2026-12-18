@@ -21,7 +21,7 @@
     "@space/runtime-jobs-engine": "workspace:*",
     "@space/shared": "workspace:*",
     "jpeg-js": "^0.4.4",
-    "music-metadata": "^12.5.0",
+    "music-metadata": "^13.6.1",
     "pngjs": "^7.0.0"
   },
   "devDependencies": {

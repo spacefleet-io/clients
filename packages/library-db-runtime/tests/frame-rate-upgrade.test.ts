@@ -68,9 +68,11 @@ describe("media_files.frame_rate round trip", () => {
     log("phase.read", { fileId, files });
     expect(files.map((f) => ({ id: f.id, frameRate: f.frameRate }))).toEqual([{ id: fileId, frameRate: 23.976 }]);
 
-    await db.linkFileToMedia(movie, "Sintel-reencode.mkv", null, null);
+    // A second file is one more version (INGS-EDIT-02): the first keeps its rate, the new one has none known.
+    const unknownId = await db.linkFileToMedia(movie, "Sintel-reencode.mkv", null, null);
     const after = db.getMediaDetails(movie)!.files;
     log("phase.unknown", { after });
-    expect(after.map((f) => f.frameRate)).toEqual([null]);
+    expect(after.find((f) => f.id === unknownId)?.frameRate).toBeNull();
+    expect(after.find((f) => f.id === fileId)?.frameRate).toBe(23.976);
   });
 });

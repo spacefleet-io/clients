@@ -23,8 +23,8 @@ gradle.beforeProject { project ->
     project.ext.minSdkVersion = 26
     project.ext.compileSdkVersion = 36
     project.ext.targetSdkVersion = 36
-    project.ext.ndkVersion = "27.1.12297006"
-    project.ext.kotlinVersion = "2.2.0"
+    project.ext.ndkVersion = "28.2.13676358"
+    project.ext.kotlinVersion = "2.3.21"
     project.ext.REACT_NATIVE_NODE_MODULES_DIR =
         new File(settings.rootDir, "../node_modules/react-native").canonicalPath
 }

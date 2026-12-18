@@ -207,6 +207,14 @@ export const badgerIngestSubmitSourceItemSchema = z.object({
       season: z.number().int().positive().optional(),
       episode: z.number().int().positive().optional(),
       matchedTitle: z.string().optional(),
+      /** INGS-EDIT-08: the edition (cut) the file joins; the title's unnamed edition when absent. */
+      editionId: z.string().optional(),
+      /** INGS-EDIT-08: `editionId` is a new edition the import names; made with this name and length on commit. */
+      newEdition: z
+        .object({ name: z.string().min(1), durationSeconds: z.number().nonnegative().nullable() })
+        .optional(),
+      /** INGS-EDIT-04 Replace: the stored version (format row) removed once this file is committed. */
+      replaceFormatId: z.string().optional(),
     })
     .optional(),
   /**

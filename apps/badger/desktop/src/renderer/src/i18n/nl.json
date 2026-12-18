@@ -1355,7 +1355,6 @@
     "resumeSubtitleEpisode": "Kijk {{episode}} verder vanaf {{time}} of begin opnieuw.",
     "editionChooserTitle": "Welke editie?",
     "editionChooserDescription": "Kies de editie die je wilt afspelen.",
-    "editionResumeFrom": "Verder vanaf {{time}}",
     "editionUnnamed": "Origineel",
     "launching": "Speler starten…",
     "networkSlowSwitching": "{{quality}} proberen voor een snellere start…",

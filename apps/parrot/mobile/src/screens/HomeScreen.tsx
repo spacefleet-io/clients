@@ -19,6 +19,7 @@ import {
   homeAlbumDetail,
   homeAlbumStart,
   homeJump,
+  homeJumpHeading,
   homeRecentlyAdded,
   homeView,
   parrotArtistPictureThumbKey,
@@ -202,7 +203,7 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
               playing={now !== null && now.trackId === session?.track.id}
             />
             <View style={styles.jumpText}>
-              <Text style={styles.kicker}>{(session ? t("shell.home.jumpBackIn") : t("shell.home.startListening")).toUpperCase()}</Text>
+              <Text style={styles.kicker}>{t(`shell.home.${homeJumpHeading(jump)}`).toUpperCase()}</Text>
               <Text style={styles.jumpTitle} numberOfLines={2} testID="home-jump-title">
                 {session ? session.track.title : jump.kind === "start" ? jump.album.title : ""}
               </Text>

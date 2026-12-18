@@ -39,8 +39,8 @@
     "@space/shared": "workspace:*"
   },
   "peerDependencies": {
-    "@sentry/browser": "^10.78.0",
-    "@sentry/react-native": "^8.36.0",
+    "@sentry/browser": "^11.28.0",
+    "@sentry/react-native": "^8.40.1",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
@@ -55,9 +55,9 @@
     }
   },
   "devDependencies": {
-    "@sentry/browser": "10.78.0",
-    "@sentry/node": "^11.20.0",
-    "@sentry/react-native": "^8.36.0",
+    "@sentry/browser": "11.28.0",
+    "@sentry/node": "^11.28.0",
+    "@sentry/react-native": "^8.40.1",
     "@sentry/electron": "^8.5.0",
     "vitest": "^5.1.2",
     "react": "^19.3.1"

@@ -109,6 +109,7 @@ export default function Home({
       onResumeQueue={onResumeQueue}
       labels={{
         jumpBackIn: t("home.jumpBackIn"),
+        nowPlaying: t("home.nowPlaying"),
         startListening: t("home.startListening"),
         resume: (time) => t("home.resume", { time }),
         play: t("player.play"),

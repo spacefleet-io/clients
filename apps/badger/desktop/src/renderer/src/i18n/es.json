@@ -1355,7 +1355,6 @@
     "resumeSubtitleEpisode": "Continúa {{episode}} desde {{time}} o empieza desde el principio.",
     "editionChooserTitle": "¿Qué edición?",
     "editionChooserDescription": "Elige la edición que quieres reproducir.",
-    "editionResumeFrom": "Reanudar desde {{time}}",
     "editionUnnamed": "Original",
     "launching": "Iniciando el reproductor…",
     "networkSlowSwitching": "Probando {{quality}} para empezar más rápido…",

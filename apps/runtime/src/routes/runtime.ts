@@ -221,7 +221,7 @@ export const registerRuntimeRoutes = (app: Hono) => {
     if (!session) return c.json({ error: "unauthorized" }, 401);
     const userId = session.userId;
     if (!userId) return c.json({ error: "missing_user_id", message: "Session has no userId. Pass userId during login." }, 400);
-    const body = await c.req.json().catch(() => null);
+    const body = await c.req.json<{ masterKeyBase64?: unknown }>().catch(() => null);
     if (!body || typeof body.masterKeyBase64 !== "string" || !body.masterKeyBase64.trim()) {
       return c.json({ error: "invalid_payload" }, 400);
     }

@@ -1458,7 +1458,16 @@ export function buildBadgerStepDeps(
         input.episode ?? null,
         // STOR-USE-02: the size the user's computer showed for the file (source jobs only); PLAY-SUBGET-14: the source
         // video's fps. From the resolved `produced`: `input.produced` is unset when the engine runs commit.
-        { originalSizeBytes: produced.originalSizeBytes ?? null, frameRate: produced.frameRate ?? null },
+        // INGS-EDIT-02: the file joins the title's other versions; its id is the source job's, so a commit run again
+        // after a restart replaces only its own earlier row.
+        // INGS-EDIT-08: the edition the import named, made here when it is new.
+        {
+          originalSizeBytes: produced.originalSizeBytes ?? null,
+          frameRate: produced.frameRate ?? null,
+          fileId: input.jobId,
+          editionId: input.editionId ?? null,
+          newEdition: input.newEdition ?? null,
+        },
       ])) as string;
 
       // Phase 2: identify the source-extracted row inside this source-job's
@@ -1745,6 +1754,10 @@ export function buildBadgerStepDeps(
     await libraryDb.call("markMediaPlayable", [mediaId]);
   };
 
+  const replaceStoredVersion: BadgerStepDeps["replaceStoredVersion"] = async (formatId: string) => {
+    await libraryDb.call("replaceStoredVersion", [formatId]);
+  };
+
   const lookupParentSourceFileId: BadgerStepDeps["lookupParentSourceFileId"] =
     engine
       ? async (parentSourceJobId: string): Promise<string | null> => {
@@ -1999,6 +2012,7 @@ export function buildBadgerStepDeps(
     uploadOutputs,
     commit,
     markMediaPlayable,
+    replaceStoredVersion,
     runLibraryBatch,
     getLibraryVersion,
     lookupParentSourceFileId,

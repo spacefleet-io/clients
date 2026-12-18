@@ -5287,8 +5287,8 @@ export class LibraryDb {
 
   /**
    * LIB-EDIT-01: adds a named edition (cut) to a film (`season`/`episode` null) or an episode, with its length; files
-   * join it through `linkFileToMedia(..., { editionId })`. The import does not name editions yet (INGS-EDIT-01): the
-   * dev seed and tests make them. Returns the edition id.
+   * join it through `linkFileToMedia(..., { editionId })`. The import makes its new editions through
+   * `linkFileToMedia(..., { newEdition })` instead (INGS-EDIT-08). Returns the edition id.
    */
   addMediaEdition(
     mediaId: string,
@@ -5317,31 +5317,47 @@ export class LibraryDb {
     filename: string,
     season?: number | null,
     episode?: number | null,
-    options?: { editionId?: string | null; originalSizeBytes?: number | null; frameRate?: number | null }
+    options?: {
+      /** The edition the file joins; it must be one of this film's or episode's. */
+      editionId?: string | null;
+      /**
+       * INGS-EDIT-08: `editionId` is a new edition the import names; it is made with this name and length unless an
+       * earlier file of the same drop made it already.
+       */
+      newEdition?: { name: string; durationSeconds: number | null } | null;
+      originalSizeBytes?: number | null;
+      frameRate?: number | null;
+      /** The file row's id. A row already stored under it (a commit run again after a restart) is replaced. */
+      fileId?: string;
+    }
   ) {
-    const fileId = randomUUID();
+    const fileId = options?.fileId ?? randomUUID();
     const timestamp = nowIso();
     const seasonValue = normalizeOptionalNumber(season ?? null);
     const episodeValue = normalizeOptionalNumber(episode ?? null);
 
-    // A file linked into a named edition replaces only that edition's files; otherwise every file of the slot.
+    // INGS-EDIT-02 / LIB-EDIT-01: a new file is one more version beside the slot's others, never their replacement.
+    // Only the same file committed again replaces its own earlier row, with its formats and tracks.
     const targetEdition = options?.editionId ?? null;
-    const existingFiles = this.metadata
-      .select({ id: mediaFiles.id })
-      .from(mediaFiles)
-      .where(
-        and(
-          seasonValue === null || episodeValue === null
-            ? and(eq(mediaFiles.mediaId, mediaId), isNull(mediaFiles.season), isNull(mediaFiles.episode))
-            : and(
-                eq(mediaFiles.mediaId, mediaId),
-                eq(mediaFiles.season, seasonValue),
-                eq(mediaFiles.episode, episodeValue)
-              ),
-          targetEdition ? eq(mediaFiles.editionId, targetEdition) : undefined
-        )
-      )
-      .all();
+    const existingFiles = options?.fileId
+      ? this.metadata.select({ id: mediaFiles.id }).from(mediaFiles).where(eq(mediaFiles.id, options.fileId)).all()
+      : [];
+
+    if (targetEdition) {
+      const edition = this.metadata
+        .select({ mediaId: mediaEditions.mediaId, season: mediaEditions.season, episode: mediaEditions.episode })
+        .from(mediaEditions)
+        .where(eq(mediaEditions.id, targetEdition))
+        .get();
+      const sameUnit =
+        edition &&
+        String(edition.mediaId) === mediaId &&
+        (edition.season ?? null) === seasonValue &&
+        (edition.episode ?? null) === episodeValue;
+      if (edition ? !sameUnit : !options?.newEdition) {
+        throw new Error(`LIBRARY_EDITION_NOT_OF_UNIT:${targetEdition} — not an edition of ${mediaId} (${seasonValue}, ${episodeValue})`);
+      }
+    }
 
     existingFiles.forEach((row) => {
       const existingId = String(row.id);
@@ -5357,13 +5373,21 @@ export class LibraryDb {
       this.metadata.delete(mediaFiles).where(eq(mediaFiles.id, existingId)).run();
     });
 
-    // LIB-EDIT-01: a linked file belongs to its unit's unnamed edition until the import names editions (INGS-EDIT),
-    // unless the caller names an edition made by addMediaEdition.
+    // LIB-EDIT-01: a linked file joins the edition the import names (INGS-EDIT-08), or its unit's unnamed edition.
     const editionId = targetEdition ?? defaultEditionId(mediaId, seasonValue, episodeValue);
-    if (!targetEdition) {
+    if (!targetEdition || options?.newEdition) {
       this.metadata
         .insert(mediaEditions)
-        .values({ id: editionId, mediaId, season: seasonValue, episode: episodeValue, name: "", nameUserSet: false, createdAt: timestamp })
+        .values({
+          id: editionId,
+          mediaId,
+          season: seasonValue,
+          episode: episodeValue,
+          name: options?.newEdition?.name ?? "",
+          nameUserSet: false,
+          durationSeconds: options?.newEdition?.durationSeconds ?? null,
+          createdAt: timestamp,
+        })
         .onConflictDoNothing()
         .run();
     }
@@ -5388,6 +5412,25 @@ export class LibraryDb {
     this.core.update(mediaItems).set({ updatedAt: timestamp }).where(eq(mediaItems.id, mediaId)).run();
     this.queueMediaUpsert(mediaId);
     return this.persist().then(() => fileId);
+  }
+
+  /**
+   * INGS-EDIT-04 Replace, run once the dropped file is committed: removes the stored version of the replaced quality,
+   * one format row whether uploaded or made by the app (INGS-EDIT-07). A file left with no format goes too, handing its
+   * tracks to its edition's next version (`deleteMediaFile`). A version already gone is left alone.
+   */
+  replaceStoredVersion(formatId: string) {
+    const format = this.playback
+      .select({ fileId: mediaFormats.fileId })
+      .from(mediaFormats)
+      .where(eq(mediaFormats.id, formatId))
+      .get();
+    if (!format) return this.persist();
+    this.removeMediaFormat(formatId);
+    const fileId = String(format.fileId);
+    const left = this.playback.select({ id: mediaFormats.id }).from(mediaFormats).where(eq(mediaFormats.fileId, fileId)).limit(1).all();
+    if (left.length === 0) return this.deleteMediaFile(fileId);
+    return this.persist();
   }
 
   /**
@@ -5468,9 +5511,19 @@ export class LibraryDb {
     }
   }
 
+  /**
+   * Deletes one version (file) of a film or episode with its formats. LIB-EDIT-01 / PLAY-TRACK-09: audio and subtitle
+   * tracks belong to the edition, and a track's row names the version that brought it; while the edition keeps another
+   * version, the tracks move to the earliest one left, and only the edition's last version takes them along.
+   */
   deleteMediaFile(fileId: string) {
     const row = this.metadata
-      .select({ mediaId: mediaFiles.mediaId, season: mediaFiles.season, episode: mediaFiles.episode })
+      .select({
+        mediaId: mediaFiles.mediaId,
+        season: mediaFiles.season,
+        episode: mediaFiles.episode,
+        editionId: mediaFiles.editionId,
+      })
       .from(mediaFiles)
       .where(eq(mediaFiles.id, fileId))
       .get();
@@ -5480,28 +5533,47 @@ export class LibraryDb {
     const season = row.season === null ? null : Number(row.season);
     const episode = row.episode === null ? null : Number(row.episode);
     const episodeId = this.resolveEpisodeId(mediaId, season, episode);
-    const scopeFilter = episodeId ? eq(mediaAudioTracks.episodeId, episodeId) : isNull(mediaAudioTracks.episodeId);
-    const subtitleScopeFilter = episodeId ? eq(mediaSubtitles.episodeId, episodeId) : isNull(mediaSubtitles.episodeId);
+    const slotFiles = this.metadata
+      .select({ id: mediaFiles.id, editionId: mediaFiles.editionId })
+      .from(mediaFiles)
+      .where(
+        season === null || episode === null
+          ? and(eq(mediaFiles.mediaId, mediaId), isNull(mediaFiles.season), isNull(mediaFiles.episode))
+          : and(eq(mediaFiles.mediaId, mediaId), eq(mediaFiles.season, season), eq(mediaFiles.episode, episode))
+      )
+      .orderBy(asc(mediaFiles.addedAt), asc(mediaFiles.id))
+      .all()
+      .filter((file) => file.id !== fileId);
+    const heir = slotFiles.find((file) => (file.editionId ?? null) === (row.editionId ?? null))?.id ?? null;
 
     if (this.packedPlayback) {
       const sqlite = this.playbackSqlite;
       sqlite.prepare("DELETE FROM media_chunk_lists WHERE owner_id IN (SELECT id FROM media_formats WHERE file_id = ?)").run(fileId);
-      sqlite
-        .prepare(
-          `DELETE FROM media_chunk_lists WHERE owner_id IN (SELECT id FROM media_audio_tracks WHERE media_id = ? AND ${episodeId ? "episode_id = ?" : "episode_id IS NULL"})`
-        )
-        .run(...(episodeId ? [mediaId, episodeId] : [mediaId]));
+      if (!slotFiles.length) {
+        // The slot's last version: every track of the film or episode goes, whichever version it names (or none).
+        sqlite
+          .prepare(
+            `DELETE FROM media_chunk_lists WHERE owner_id IN (SELECT id FROM media_audio_tracks WHERE media_id = ? AND ${episodeId ? "episode_id = ?" : "episode_id IS NULL"})`
+          )
+          .run(...(episodeId ? [mediaId, episodeId] : [mediaId]));
+      } else if (!heir) {
+        sqlite.prepare("DELETE FROM media_chunk_lists WHERE owner_id IN (SELECT id FROM media_audio_tracks WHERE file_id = ?)").run(fileId);
+      }
       this.notePlaybackFileRemoved(mediaId, fileId);
     }
     this.playback.delete(mediaFormats).where(eq(mediaFormats.fileId, fileId)).run();
-    this.playback
-      .delete(mediaAudioTracks)
-      .where(and(eq(mediaAudioTracks.mediaId, mediaId), scopeFilter))
-      .run();
-    this.playback
-      .delete(mediaSubtitles)
-      .where(and(eq(mediaSubtitles.mediaId, mediaId), subtitleScopeFilter))
-      .run();
+    if (!slotFiles.length) {
+      const audioScope = episodeId ? eq(mediaAudioTracks.episodeId, episodeId) : isNull(mediaAudioTracks.episodeId);
+      const subtitleScope = episodeId ? eq(mediaSubtitles.episodeId, episodeId) : isNull(mediaSubtitles.episodeId);
+      this.playback.delete(mediaAudioTracks).where(and(eq(mediaAudioTracks.mediaId, mediaId), audioScope)).run();
+      this.playback.delete(mediaSubtitles).where(and(eq(mediaSubtitles.mediaId, mediaId), subtitleScope)).run();
+    } else if (heir) {
+      this.playback.update(mediaAudioTracks).set({ fileId: heir }).where(eq(mediaAudioTracks.fileId, fileId)).run();
+      this.playback.update(mediaSubtitles).set({ fileId: heir }).where(eq(mediaSubtitles.fileId, fileId)).run();
+    } else {
+      this.playback.delete(mediaAudioTracks).where(eq(mediaAudioTracks.fileId, fileId)).run();
+      this.playback.delete(mediaSubtitles).where(eq(mediaSubtitles.fileId, fileId)).run();
+    }
     this.metadata.delete(mediaFiles).where(eq(mediaFiles.id, fileId)).run();
 
     // Phase 3.6: was a single SQL with cross-group EXISTS — media_items lives
@@ -9604,17 +9676,20 @@ export class LibraryDb {
 
   /**
    * Delete ONE episode of a show (INTG-DEL-01: Kodi / Jellyfin "delete this episode"). Same semantics as
-   * `deleteMedia`, scoped to the episode's file: its chunk/object keys are forwarded to /storage/delete first,
-   * then `deleteMediaFile` drops the file, formats and the episode's audio/subtitle tracks and queues the media
-   * upsert. The show and the episode's metadata row stay (the episode simply has no file any more).
-   * Returns zero keys when the episode has no file (already deleted).
+   * `deleteMedia`, scoped to the episode's files (every version, LIB-EDIT-01): their chunk/object keys are forwarded
+   * to /storage/delete first, then `deleteMediaFile` drops each file, its formats and the episode's audio/subtitle
+   * tracks and queues the media upsert. The show and the episode's metadata row stay (the episode simply has no file
+   * any more). Returns zero keys when the episode has no file (already deleted).
    */
   async deleteEpisode(mediaId: string, episodeId: string): Promise<{ deletedKeys: number; reclaimedBytes: number; deletedFile: boolean }> {
     const details = this.getMediaDetails(mediaId);
     const episode = details?.episodes.find((entry) => entry.id === episodeId);
-    const file = details && episode ? details.files.find((entry) => entry.season === episode.seasonNumber && entry.episode === episode.episodeNumber) : null;
-    if (!details || !episode || !file) return { deletedKeys: 0, reclaimedBytes: 0, deletedFile: false };
-    const keys = collectMediaStorageKeys(details, { fileId: file.id, episodeId });
+    const files =
+      details && episode
+        ? details.files.filter((entry) => entry.season === episode.seasonNumber && entry.episode === episode.episodeNumber)
+        : [];
+    if (!details || !episode || files.length === 0) return { deletedKeys: 0, reclaimedBytes: 0, deletedFile: false };
+    const keys = [...new Set(files.flatMap((file) => collectMediaStorageKeys(details, { fileId: file.id, episodeId })))];
     let deletedKeys = 0;
     let reclaimedBytes = 0;
     if (keys.length > 0 && this.token) {
@@ -9629,7 +9704,7 @@ export class LibraryDb {
         );
       }
     }
-    this.deleteMediaFile(file.id);
+    for (const file of files) this.deleteMediaFile(file.id);
     return { deletedKeys, reclaimedBytes, deletedFile: true };
   }
 

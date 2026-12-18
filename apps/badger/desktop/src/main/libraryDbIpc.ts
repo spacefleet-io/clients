@@ -70,6 +70,7 @@ const WRITE_METHODS = new Set([
   "addMediaFormat",
   "setMediaFormatChunks",
   "removeMediaFormat",
+  "replaceStoredVersion",
   "setMediaFileDesiredFormats",
   "addAudioTracksForFile",
   "addSubtitleTracksForFile",

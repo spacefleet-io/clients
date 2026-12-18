@@ -78,11 +78,11 @@
     "./drag-scroll": "./src/drag-scroll.ts"
   },
   "dependencies": {
-    "@radix-ui/react-dialog": "^1.3.1",
-    "@radix-ui/react-label": "^2.1.17",
-    "@radix-ui/react-radio-group": "^1.5.1",
-    "@radix-ui/react-slot": "^1.5.0",
-    "@radix-ui/react-switch": "^1.4.1",
+    "@radix-ui/react-dialog": "^1.3.6",
+    "@radix-ui/react-label": "^2.1.21",
+    "@radix-ui/react-radio-group": "^1.5.6",
+    "@radix-ui/react-slot": "^1.5.4",
+    "@radix-ui/react-switch": "^1.4.6",
     "@space/error-report": "workspace:*",
     "@space/notify-core": "workspace:*",
     "@space/parrot-core": "workspace:*",
@@ -91,10 +91,10 @@
     "@space/stream-slots": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.84.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "sonner": "2.0.8",
-    "tailwind-merge": "^3.7.1"
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

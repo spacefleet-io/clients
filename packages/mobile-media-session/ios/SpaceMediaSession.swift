@@ -28,7 +28,7 @@ final class SpaceMediaSession: RCTEventEmitter {
 
   override static func requiresMainQueueSetup() -> Bool { true }
   // MPRemoteCommandCenter and the audio session are driven from the main queue.
-  override var methodQueue: DispatchQueue! { DispatchQueue.main }
+  override var methodQueue: DispatchQueue { DispatchQueue.main }
   override func supportedEvents() -> [String]! { [Self.actionEvent] }
   override func startObserving() { hasListeners = true }
   override func stopObserving() { hasListeners = false }

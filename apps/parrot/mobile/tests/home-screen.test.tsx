@@ -319,6 +319,9 @@ describe("the phone's Home", () => {
     let jump = byTestId(HomeScreen({ onSeeAll: () => undefined }), "home-jump")!;
     log("playing", { texts: texts(byTestId(jump, "home-resume")), wave: all(jump, (el) => el.type === "HomeWave")[0]?.props });
     expect(texts(byTestId(jump, "home-resume"))).toEqual(["player.controls.pause"]);
+    // Chris 2026-12-18: while it plays the card is headed Now playing, not Jump back in.
+    expect(texts(jump)).toContain("SHELL.HOME.NOWPLAYING");
+    expect(texts(jump)).not.toContain("SHELL.HOME.JUMPBACKIN");
     expect(all(jump, (el) => el.type === "HomeWave")[0]!.props.progress).toBeCloseTo(0.5);
     (byTestId(jump, "home-resume")!.props.onPress as () => void)();
 
@@ -326,6 +329,7 @@ describe("the phone's Home", () => {
     jump = byTestId(HomeScreen({ onSeeAll: () => undefined }), "home-jump")!;
     log("paused", { texts: texts(byTestId(jump, "home-resume")), toggles: state.toggles });
     expect(texts(byTestId(jump, "home-resume"))).toEqual(["shell.home.resume@1:32"]);
+    expect(texts(jump)).toContain("SHELL.HOME.JUMPBACKIN");
     (byTestId(jump, "home-resume")!.props.onPress as () => void)();
 
     log("presses", { toggles: state.toggles, played: state.played.length });

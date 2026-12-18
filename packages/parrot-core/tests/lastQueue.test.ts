@@ -14,6 +14,7 @@ import {
   emptyHistory,
   emptyQueue,
   homeJump,
+  homeJumpHeading,
   playerQueueOf,
   homeView,
   parseSavedQueue,
@@ -213,6 +214,26 @@ describe("Home's Jump back in card", () => {
     expect(playing).toMatchObject({ kind: "session", track: { id: "b1" }, button: { kind: "pause", live: true, positionMs: 42_000 } });
     const paused = homeJump(view, null, library, { albumId: "alb-b", trackId: "b1", positionMs: 42_000, playing: false });
     expect(paused).toMatchObject({ button: { kind: "resume", live: true } });
+  });
+
+  // @req PAR-HOME-01
+  // @bugfix @regression-proof Chris 2026-12-18: during playback the card was still called "Jump back in" on his phone.
+  it("is headed Now playing while its song plays, Jump back in once paused or with nothing loaded, Start listening before any play", () => {
+    const view = homeView(emptyHistory(), albums, [], library);
+    const saved = rememberPosition(rememberQueue(null, threeSongs(), idOf, 1), "b1", 78_000, 2);
+    const heading = (now: Parameters<typeof homeJump>[3], queue = saved) => {
+      const jump = homeJump(view, queue, library, now);
+      return jump ? homeJumpHeading(jump) : null;
+    };
+    const headings = {
+      playing: heading({ albumId: "alb-b", trackId: "b1", positionMs: 42_000, playing: true }),
+      paused: heading({ albumId: "alb-b", trackId: "b1", positionMs: 80_000, playing: false }),
+      pausedAtStart: heading({ albumId: "alb-b", trackId: "b1", positionMs: 0, playing: false }, null),
+      saved: heading(null),
+      start: heading(null, null),
+    };
+    console.info("[PARROT-CORE-LASTQUEUE-001] headings", headings);
+    expect(headings).toEqual({ playing: "nowPlaying", paused: "jumpBackIn", pausedAtStart: "jumpBackIn", saved: "jumpBackIn", start: "startListening" });
   });
 
   // @req PAR-HOME-01

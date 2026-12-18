@@ -28,6 +28,21 @@ interface NamedIntegration {
   name: string;
 }
 
+const DENIED_KEYS = { deny: ["forwarded", "-ip", "remote-", "via", "-user"] };
+
+/** SDK 11 `dataCollection` that keeps what SDK 10 collected with `sendDefaultPii: false` (its migration guide). */
+export const REPORTER_DATA_COLLECTION = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: { request: DENIED_KEYS, response: DENIED_KEYS },
+  httpBodies: [],
+  urlQueryParams: DENIED_KEYS,
+  genAI: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  graphQL: { document: false, variables: false },
+};
+
 /**
  * Options every SpaceFleet SDK instance starts with. They only restate what the
  * scrubber enforces anyway: no personal data, no breadcrumbs, no performance
@@ -40,7 +55,13 @@ export function createReporterOptions(config: ReporterConfig) {
     release: config.release,
     environment: config.environment ?? "production",
     ...(tags ? { initialScope: { tags } } : {}),
+    // SDK 10 (phone, through @sentry/react-native 8) reads `sendDefaultPii`; SDK 11 (desktop through @sentry/electron
+    // 8, web players, servers) reads `dataCollection`, whose unset default collects user info, cookies and bodies and
+    // sets `sdk.settings.infer_ip: "auto"` (a request that Sentry servers infer the sender's IP). This is the migration
+    // guide's SDK 10 baseline (`infer_ip: "never"`), so both SDK lines send the same. Our ingest server, Bugsink,
+    // ignores `infer_ip`: it records the request's remote address whatever the flag says.
     sendDefaultPii: false,
+    dataCollection: REPORTER_DATA_COLLECTION,
     maxBreadcrumbs: 0,
     // No trace is sampled, so no transaction or span is ever made. No `beforeSendTransaction` hook either: the SDK
     // warns at every start that it is ignored (spans stream by default), and that warning would be its own report.

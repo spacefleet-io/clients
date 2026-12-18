@@ -56,7 +56,7 @@ end
 # resizer). Both targets share one codegen output, which the "[CP-User] Generate Specs" build phase regenerates from
 # build/generated/autolinking/autolinking.json. use_native_modules! rewrites that file, so the phone's (full) module
 # list is put back after the TV's: the phone keeps every component, and the TV skips the classes it does not link
-# (patched RCTThirdPartyComponentsProvider template, patches/react-native-tvos@0.88.1-0.patch).
+# (React Native's RCTThirdPartyComponentsProvider template skips a class missing at runtime since 0.89).
 autolinking_json = File.join(__dir__, 'build/generated/autolinking/autolinking.json')
 target 'ParrotTV' do
   platform :tvos, min_supported_versions[:tvos]

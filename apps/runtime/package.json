@@ -21,7 +21,7 @@
     "@space/shared": "workspace:*",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "hono": "^4.13.27",
+    "hono": "^5.0.3",
     "pngjs": "^7.0.0",
     "@space/content-core": "workspace:*",
     "@space/library-db-definition": "workspace:*",

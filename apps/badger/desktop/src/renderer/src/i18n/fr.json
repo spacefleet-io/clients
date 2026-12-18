@@ -1355,7 +1355,6 @@
     "resumeSubtitleEpisode": "Continuer {{episode}} à {{time}} ou repartir du début.",
     "editionChooserTitle": "Quelle édition\u202f?",
     "editionChooserDescription": "Choisissez l'édition à lire.",
-    "editionResumeFrom": "Reprendre à {{time}}",
     "editionUnnamed": "Originale",
     "launching": "Ouverture du lecteur…",
     "networkSlowSwitching": "On essaie {{quality}} pour démarrer plus vite…",

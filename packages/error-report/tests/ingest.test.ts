@@ -108,6 +108,25 @@ describe("opt-in gates the ingest host", () => {
   });
 });
 
+describe("SDK 11 collects what SDK 10 did", () => {
+  // SDK 11 replaced `sendDefaultPii` with `dataCollection`, whose unset default sends user info (the ingest server
+  // then infers the sender's IP address), cookies and request bodies.
+  it(`@req REL-LOG-06${APPS} our options resolve to no user info, cookies or bodies`, async () => {
+    sdk.start();
+    try {
+      const collected = Sentry.getClient()!.getDataCollectionOptions();
+      console.info("[ingest-test] phase=data-collection", JSON.stringify(collected));
+      expect(collected.userInfo).toBe(false);
+      expect(collected.cookies).toBe(false);
+      expect(collected.httpBodies).toEqual([]);
+      expect(collected.genAI).toEqual({ inputs: false, outputs: false });
+      expect(collected.databaseQueryData).toBe(false);
+    } finally {
+      await sdk.stop();
+    }
+  });
+});
+
 describe("the SDK starts quietly", () => {
   // REL-LOG-06 (2026-12-09): with error reports on, a window's console warning is its own report (Parrot desktop), so
   // the SDK's own start-up warning about our options would be reported on every launch.

@@ -1,0 +1,36 @@
+diff --git a/android/generated/jni/QuickBase64Spec-generated.cpp b/android/generated/jni/QuickBase64Spec-generated.cpp
+index fe14eca..9f22a04 100644
+--- a/android/generated/jni/QuickBase64Spec-generated.cpp
++++ b/android/generated/jni/QuickBase64Spec-generated.cpp
+@@ -13,13 +13,11 @@
+ namespace facebook::react {
+ 
+ static facebook::jsi::Value __hostFunction_NativeQuickBase64SpecJSI_base64FromArrayBuffer(facebook::jsi::Runtime& rt, TurboModule &turboModule, const facebook::jsi::Value* args, size_t count) {
+-  static jmethodID cachedMethodId = nullptr;
+-  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, StringKind, "base64FromArrayBuffer", "(Lcom/facebook/react/bridge/ReadableMap;Z)Ljava/lang/String;", args, count, cachedMethodId);
++  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, StringKind, "base64FromArrayBuffer", "(Lcom/facebook/react/bridge/ReadableMap;Z)Ljava/lang/String;", args, count);
+ }
+ 
+ static facebook::jsi::Value __hostFunction_NativeQuickBase64SpecJSI_base64ToArrayBuffer(facebook::jsi::Runtime& rt, TurboModule &turboModule, const facebook::jsi::Value* args, size_t count) {
+-  static jmethodID cachedMethodId = nullptr;
+-  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, ObjectKind, "base64ToArrayBuffer", "(Ljava/lang/String;Z)Lcom/facebook/react/bridge/WritableMap;", args, count, cachedMethodId);
++  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, ObjectKind, "base64ToArrayBuffer", "(Ljava/lang/String;Z)Lcom/facebook/react/bridge/WritableMap;", args, count);
+ }
+ 
+ NativeQuickBase64SpecJSI::NativeQuickBase64SpecJSI(const JavaTurboModule::InitParams &params)
+diff --git a/react-native-quick-base64.podspec b/react-native-quick-base64.podspec
+index eb43697..4029a75 100644
+--- a/react-native-quick-base64.podspec
++++ b/react-native-quick-base64.podspec
+@@ -10,7 +10,10 @@ Pod::Spec.new do |s|
+   s.license      = package["license"]
+   s.authors      = package["author"]
+ 
+-  s.platforms    = { :ios => min_ios_version_supported }
++  # SpaceFleet patch: react-native-quick-crypto needs this module, and the Apple TV app (react-native-tvos) runs
++  # quick-crypto too. Without a tvOS platform, autolinking leaves the pod out of the tvOS target and the TV app
++  # stops at launch on "TurboModuleRegistry.getEnforcing(...): 'QuickBase64' could not be found".
++  s.platforms    = { :ios => min_ios_version_supported, :tvos => min_supported_versions[:tvos] }
+   s.source       = { :git => "https://github.com/craftzdog/react-native-quick-base64.git", :tag => "#{s.version}" }
+ 
+   s.source_files = "ios/**/*.{h,m,mm}", "cpp/**/*.{hpp,cpp,c,h}", "ios/generated/*.{h,cpp,mm}"

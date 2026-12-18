@@ -119,7 +119,8 @@ export const asksWhichEdition = (editions: readonly unknown[]): boolean => editi
 export const editionResumeKey = (editionId: string): string => `${EDITION_RESUME_KEY_PREFIX}${editionId}`;
 
 /**
- * The resume spots "Which edition?" shows (PLAY-OPEN-02, PLAY-RESUME-05), keyed by edition id: only spots past the
+ * The resume spots that order "Which edition?" and that the resume prompt offers once an edition is picked
+ * (PLAY-OPEN-02, PLAY-RESUME-05), keyed by edition id: only spots past the
  * PLAY-RESUME-01 thresholds and not finished. `getSetting` reads the active profile's settings at the plain key.
  */
 export const readEditionResume = (
@@ -144,7 +145,7 @@ export const readEditionResume = (
 
 /**
  * What a progress save stores at an edition's resume key: the spot, or "" once the edition is finished
- * (PLAY-RESUME-02), so it loses its resume label and goes back to its usual place in the chooser (PLAY-OPEN-02).
+ * (PLAY-RESUME-02), so it goes back to its usual place in the chooser (PLAY-OPEN-02).
  */
 export const editionResumeValue = (input: {
   progressPct: number;

@@ -1355,7 +1355,6 @@
     "resumeSubtitleEpisode": "{{episode}} ab {{time}} fortsetzen oder von vorn beginnen.",
     "editionChooserTitle": "Welche Edition?",
     "editionChooserDescription": "Wähle die Edition, die abgespielt werden soll.",
-    "editionResumeFrom": "Ab {{time}} fortsetzen",
     "editionUnnamed": "Original",
     "launching": "Player wird gestartet…",
     "networkSlowSwitching": "{{quality}} wird für einen schnelleren Start versucht…",
