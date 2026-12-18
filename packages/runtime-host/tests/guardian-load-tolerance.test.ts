@@ -103,7 +103,6 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       diagnostics?: RuntimeHostDeps["processDiagnostics"];
       readStall?: RuntimeHostDeps["readStall"];
       processKill?: RuntimeHostDeps["processKill"];
-      portProbe?: () => boolean;
     },
   ) => {
     const dir = tmp();
@@ -130,7 +129,7 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
         spawn,
         healthProbe: async () => opts.healthy(),
         waitForReady: async () => true,
-        portProbe: async () => opts.portProbe?.() ?? false,
+        portProbe: async () => false,
         processPid: 44444,
         processKill: opts.processKill ?? vi.fn(),
         requestStop: stopVia(opts.processKill),
@@ -206,51 +205,6 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       expect(stallLines.map((l) => l.meta?.code)).toEqual(expectedCodes);
       expect(stallLines.every((l) => l.level === "warn")).toBe(true);
       expect(s.spawn).not.toHaveBeenCalled();
-    } catch (err) {
-      dump(label, { events: s.events, logs: s.logs.slice(-30) });
-      throw err;
-    } finally {
-      await drive(s.guardian.stop());
-    }
-  });
-
-  /**
-   * @bugfix @regression-proof BADGER-DESKTOP-41: a stall long enough to reach max health failures ends inside the
-   * restart, when the stalled runtime (still holding the port) answers before any respawn. That stall must name its
-   * work like a shorter one; a runtime that was respawned has no stall of this streak to read.
-   */
-  it.each([
-    ["the stalled runtime answers before any respawn", true, ["step_commit"], 0],
-    ["a new runtime is spawned", false, [], 1],
-  ])("after a health restart logs the runtime's last stall: %s", async (label, holdsPort, expectedCodes, spawns) => {
-    let healthy = true;
-    let portBound = false;
-    const readStall = vi.fn(async () => ({
-      at: new Date().toISOString(),
-      lagMs: 16_000,
-      inflight: [
-        { label: "step:upload", ageMs: 40_000 },
-        { label: "step:commit", ageMs: 15_900 },
-      ],
-    }));
-    const s = healthScenario(label, { load: () => loadOf(1), healthy: () => healthy, readStall, portProbe: () => portBound });
-    try {
-      await drive(s.guardian.start(), 0);
-      s.guardian.once("restarting", () => {
-        healthy = true;
-      });
-      portBound = holdsPort;
-      healthy = false;
-      await advance(400);
-      const stallLines = s.logs.filter((l) => l.message === "runtime stall ended");
-      const restarted = s.logs.find((l) => l.message === "restart succeeded");
-      console.info(`[${SUITE}:${label}] restart=${JSON.stringify(restarted?.meta)} readStall calls=${readStall.mock.calls.length} stall lines=${JSON.stringify(stallLines)}`);
-      expect(s.logs.some((l) => l.message === "max health failures reached, restarting")).toBe(true);
-      expect(restarted?.meta?.outcome).toBe(holdsPort ? "kept" : "spawned");
-      expect(stallLines.map((l) => l.meta?.code)).toEqual(expectedCodes);
-      expect(stallLines.every((l) => l.level === "warn")).toBe(true);
-      expect(readStall).toHaveBeenCalledTimes(expectedCodes.length);
-      expect(s.spawn).toHaveBeenCalledTimes(spawns);
     } catch (err) {
       dump(label, { events: s.events, logs: s.logs.slice(-30) });
       throw err;

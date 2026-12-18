@@ -499,25 +499,18 @@ const reopen = async () => {
   await openLibrary(token, libraryKey);
 };
 
-/**
- * Screens that read the open library again when it changes: before the server has the change (PAR-PL-03), and at the
- * version a save of this phone's landed at, which may be another device's newer library it opened (PAR-SYNC-01).
- */
-const changeListeners = new Set<(openedVersion: number) => void>();
-/**
- * Runs `listener` with the server version the open library is, whenever a change is written into it or undone, or a
- * save lands; returns the unsubscribe.
- */
-export const onLibraryChanged = (listener: (openedVersion: number) => void) => {
+/** Screens that read the open library again when it changes before the server has the change (PAR-PL-03). */
+const changeListeners = new Set<() => void>();
+/** Runs `listener` whenever a change is written into the open library or undone; returns the unsubscribe. */
+export const onLibraryChanged = (listener: () => void) => {
   changeListeners.add(listener);
   return () => void changeListeners.delete(listener);
 };
-const libraryChanged = () => {
-  for (const listener of changeListeners) listener(openedVersion);
-};
 
 // Another profile became the active one: every screen reads its playlists, fields and tags again (ACCT-SQUAD-02).
-onActiveScopeChanged(libraryChanged);
+onActiveScopeChanged(() => {
+  for (const listener of changeListeners) listener();
+});
 
 /** The open library's file as it was before the save under way changed it. */
 const backupPath = () => `${dbPath()}.before-save`;
@@ -674,7 +667,9 @@ const saver = createPhoneOpsSaver({
   },
   reload: reopen,
   keep: keepOpenCopy,
-  changed: libraryChanged,
+  changed: () => {
+    for (const listener of changeListeners) listener();
+  },
   snapshot: keyCheckedSnapshotDeps(phoneSnapshotDeps(openSession)),
   now: Date.now,
   newId: () => crypto.randomUUID(),
@@ -698,7 +693,7 @@ export const catchUpLibrary = (snapshotVersion: number): Promise<number | null> 
     const from = openedVersion;
     await reopen();
     log("parrot.library.caught_up", { from, to: openedVersion });
-    libraryChanged();
+    for (const listener of changeListeners) listener();
     return openedVersion;
   });
 

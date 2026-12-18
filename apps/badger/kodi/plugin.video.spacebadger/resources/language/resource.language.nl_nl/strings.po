@@ -230,7 +230,7 @@ msgid "Pairing was not finished: choose who uses this Kodi to pair it. Nothing w
 msgstr "Koppelen is niet afgerond: kies wie deze Kodi gebruikt om hem te koppelen. Er is niets opgeslagen."
 
 msgctxt "#30215"
-msgid "Paired with your phone as %s. Syncing your library…"
+msgid "Paired with your phone as %s. Syncing your library..."
 msgstr "Gekoppeld met je telefoon als %s. Je mediatheek wordt gesynchroniseerd…"
 
 msgctxt "#30216"
@@ -530,7 +530,7 @@ msgid "Signed in. Now enter your media library key in the settings (see %s)."
 msgstr "Ingelogd. Vul nu je mediatheeksleutel in bij de instellingen (zie %s)."
 
 msgctxt "#30290"
-msgid "Syncing your library…"
+msgid "Syncing your library..."
 msgstr "Je mediatheek wordt gesynchroniseerd…"
 
 msgctxt "#30291"

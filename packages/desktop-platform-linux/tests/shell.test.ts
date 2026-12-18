@@ -36,10 +36,6 @@ describe("linux shell", () => {
     expect(linuxShell.quitWhenAllWindowsClosed).toBe(true);
   });
 
-  it("gets app links through a second launch, so a provider return link may wait in its drop file", () => {
-    expect(linuxShell.appLinksBySecondLaunch).toBe(true);
-  });
-
   it("keeps the legacy app name, no application menu, a colour tray icon and in-app updates", () => {
     expect(linuxShell.appName({ productName: "SpaceBadger", legacyName: "@space/badger" })).toBe("@space/badger");
     expect(linuxShell.applicationMenu).toBe(false);

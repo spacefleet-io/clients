@@ -175,8 +175,7 @@ describe("rankSubtitleCandidates (PLAY-SUBGET-14)", () => {
   });
 
   it("then the same frame rate, before resolution and downloads", () => {
-    // A version tag (`-final`) no candidate shares, so only format, frame rate and resolution decide (REL-LIC-05: no scene names).
-    const brigade = "The Brigade - S03E04 - 1080p WEB-final.mkv";
+    const brigade = "The.Brigade.S03E04.1080p.WEB.h264-ROWAN.mkv";
     const popular25 = candidate({ release: "The.Brigade.S03E04.720p.WEB", fps: 25, downloadCount: 9000 });
     const film = candidate({ release: "The.Brigade.S03E04.720p.WEB", fps: 23.976, downloadCount: 40 });
     const ranked = rankSubtitleCandidates([popular25, film], brigade, 23.976);

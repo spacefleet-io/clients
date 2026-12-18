@@ -13,8 +13,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Heart, ListMusic, Pencil, Play, Plus, Tag, Tags, Trash2 } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { SkyCover } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
+import { SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import { useSession } from "../state/session";
@@ -42,12 +41,12 @@ type Row = { kind: "playlist"; playlist: ParrotPlaylist } | { kind: "tag"; tag: 
 export const PlaylistsView = () => {
   const { t, i18n } = useTranslation();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
-  const { library, localChanges } = useSession();
+  const { library, localChanges, reloadLibrary } = useSession();
   const version = library.status === "ready" ? library.version : -1;
   // A change shows at once: written into the open library, read again here before the server has it (PAR-PL-03).
   const playlists = useQuery(() => (library.status === "ready" ? listPlaylists() : Promise.resolve([])), [version, localChanges]);
   const nameOf = usePlaylistName();
-  const skyScroll = useAppRefreshScroll();
+  const skyScroll = useSkyScroll();
   const editor = usePlaylistEditor();
   const tags = usePlaylistTags();
   const { play } = usePlay();
@@ -85,6 +84,8 @@ export const PlaylistsView = () => {
       contentContainerStyle={styles.list}
       data={rows}
       keyExtractor={(row) => (row.kind === "tag" ? `tag:${row.tag.id}` : row.playlist.id)}
+      onRefresh={() => void reloadLibrary()}
+      refreshing={false}
       {...skyScroll}
       ListHeaderComponent={
         <View>

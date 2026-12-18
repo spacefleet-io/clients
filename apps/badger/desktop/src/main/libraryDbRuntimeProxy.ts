@@ -443,12 +443,11 @@ const isGuardianGate = (reason: string): boolean => reason.startsWith("guardian-
 const openRestartGate = (reason: string): void => {
   if (restartGate) {
     if (isGuardianGate(reason) && restartGate.reason !== reason) {
-      // The guardian already reports the fault behind a takeover (a launch spawn failing over to the restart loop
-      // logs "initial runtime start failed" as an error), so this echo of it stays info (REL-LOG-06).
-      logger.info(
-        { event: "runtime_restart_gate_taken_over", from: restartGate.reason, to: reason },
-        "guardian reports " + reason.slice("guardian-".length),
-      );
+      // A launch spawn failing over to the restart loop is a fault (REL-LOG-06 reports it); other takeovers are not.
+      const fields = { event: "runtime_restart_gate_taken_over", from: restartGate.reason, to: reason };
+      const line = "guardian reports " + reason.slice("guardian-".length);
+      if (reason === "guardian-restarting") logger.warn(fields, line);
+      else logger.info(fields, line);
       restartGate.reason = reason;
     }
     return;
@@ -459,13 +458,10 @@ const openRestartGate = (reason: string): void => {
   });
   const gate: RestartGate = { promise, resolve, reason, openedAt: Date.now() };
   restartGate = gate;
-  // A guardian gate is info: the launch spawn is normal startup, and a restart is a fault the guardian itself
-  // reports ("max health failures reached, restarting" and the like), so warning here again would open a second
-  // Bugsink issue and alert for the same fault (REL-LOG-06, BADGER-DESKTOP-43). A failed call is the proxy's own
-  // finding and warns.
+  // The runtime spawning at launch is normal startup: info, so it is not a warning reported on every launch
+  // (REL-LOG-06). A restart or a failed call is a fault and warns.
   const fields = { event: "runtime_restart_gate_opened", reason };
   if (reason === "guardian-starting") logger.info(fields, "library calls will wait for the runtime to start");
-  else if (isGuardianGate(reason)) logger.info(fields, "library calls will wait for the runtime to come back");
   else logger.warn(fields, "library calls will wait for the runtime to come back");
   if (reason.startsWith("call-failed")) void probeWhileGated(gate);
 };

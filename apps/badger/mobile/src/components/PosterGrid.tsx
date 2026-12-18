@@ -6,7 +6,7 @@ import type { MediaRow } from "@space/shared/libraryTypes";
 import { PosterCard, posterCardHeight } from "./PosterCard";
 import { PosterGridSkeleton } from "./Skeleton";
 import { theme } from "../theme/theme";
-import { usePullRefreshScroll, type PullToRefresh } from "@space/mobile-shell/pull-to-refresh";
+import { usePullRefreshScroll, type PullToRefresh } from "../lib/usePullToRefresh";
 
 const COLUMNS = 3;
 const GAP = 12;
