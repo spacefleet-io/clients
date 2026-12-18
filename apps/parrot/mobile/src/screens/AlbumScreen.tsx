@@ -53,7 +53,6 @@ import { useManage } from "../state/manage";
 import { useSession } from "../state/session";
 import { colors, spacing } from "../theme";
 import { MobileIconButton } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { Body, ErrorText, Title } from "./ui";
 import { PageBackButton, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
@@ -97,7 +96,6 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
   const { play, queue, starting, error } = usePlay();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   const top = usePageTop();
-  const appRefreshScroll = useAppRefreshScroll();
   const now = useNowPlaying();
   const albumPlays = now?.albumId === albumId;
   const editor = usePlaylistEditor();
@@ -162,8 +160,6 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
     <FlatList
       contentContainerStyle={{ padding: spacing.lg, paddingTop: top, gap: spacing.xs }}
       data={rows}
-      // Pulling down refreshes the app, as on every page (PAR-REFRESH-01).
-      {...appRefreshScroll}
       // The long lists' drawing limits (PAR-PERF-01). Rows here differ in height (a song by the album's artist takes one
       // line, a missing song its own look) and albums are short, so the rows keep their own heights.
       {...LONG_LIST_WINDOW}

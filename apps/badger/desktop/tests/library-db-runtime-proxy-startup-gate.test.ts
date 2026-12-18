@@ -162,11 +162,9 @@ describe("library DB runtime proxy: startup gate while the runtime spawns (#928)
     await expect(waiting).resolves.toBeUndefined();
   });
 
-  // REL-LOG-06: with error reports on, each warning line is its own report. The runtime spawning at launch is normal
-  // startup (2026-12-09), and a restart is a fault the guardian itself reports as an error (BADGER-DESKTOP-43,
-  // 2026-12-18), so the proxy's gate lines for either stay info instead of opening a second issue for the same fault.
-  // @bugfix @regression-proof BADGER-DESKTOP-43: fails on the pre-fix proxy, which warned for a guardian restart.
-  it("@req REL-LOG-06[badger-desktop] the gate opened for the launch spawn or a guardian restart logs at info", async () => {
+  // REL-LOG-06 (2026-12-09): with error reports on, each warning line is its own report; the runtime spawning at
+  // launch is normal startup, so it must not warn on every launch, while a restart is a real fault and still warns.
+  it("@req REL-LOG-06[badger-desktop] the gate opened for the launch spawn logs at info; a restart still warns", async () => {
     noteRuntimeStarting();
     noteRuntimeRestarting();
     await reopenAfterRuntimeReady();
@@ -177,8 +175,8 @@ describe("library DB runtime proxy: startup gate while the runtime spawns (#928)
     console.info("[proxy-startup-gate] phase=levels", JSON.stringify(levels));
     expect(levels).toEqual([
       ["runtime_restart_gate_opened", "guardian-starting", "info"],
-      ["runtime_restart_gate_taken_over", "guardian-restarting", "info"],
-      ["runtime_restart_gate_opened", "guardian-restarting", "info"],
+      ["runtime_restart_gate_taken_over", "guardian-restarting", "warn"],
+      ["runtime_restart_gate_opened", "guardian-restarting", "warn"],
     ]);
   });
 

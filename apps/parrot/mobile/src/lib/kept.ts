@@ -38,7 +38,7 @@ import {
 import { translate } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { followReportJob } from "@space/mobile-shell/report-job";
-import { fileForDownload, fileLayouts, readKeepLibrary } from "./library";
+import { fileForDownload, readKeepLibrary } from "./library";
 import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { parrotOfflineTrackIds, type OfflineManageRow } from "@space/shared/offlineManage";
 
@@ -78,31 +78,6 @@ onActiveScopeChanged(() => publish(kept));
 /** A kept playlist is kept under its stored id, the active profile's own one under its prefix. */
 const keptId = (kind: KeptKind, id: string) => (kind === "playlist" ? parrotScopedId(activeViewingScope(), id) : id);
 
-/**
- * The copy of a kept file the engine holds, as its `formatId`: the file id and its first chunk object. A file converted
- * to the split format since (PAR-FMT-01, by this phone or another device) names new objects, and the proxy reads the
- * phone's disk by object, so a copy of the old layout would no longer play offline. A copy handed over before this
- * carries the bare file id.
- */
-const copyKey = (fileId: string, firstObjectKey: string) => `${fileId}#${firstObjectKey}`;
-
-/**
- * The engine's song copies whose file now has other objects than the ones fetched: converted to the split format since.
- * A copy handed over before copy keys only counts when its file is no longer stored whole.
- */
-const staleCopies = async (): Promise<string[]> => {
-  const items = songItems().filter((item) => item.status !== "failed");
-  if (!items.length) return [];
-  const layouts = await fileLayouts();
-  return items
-    .filter((item) => {
-      const layout = layouts.get(item.id);
-      if (!layout) return false;
-      return item.formatId === item.id ? !layout.whole : item.formatId !== copyKey(item.id, layout.firstObjectKey);
-    })
-    .map((item) => item.id);
-};
-
 /** Hands one song file to the native download queue, titled with the song for its notification. */
 const enqueueSong = async (file: TrackFileRow) => {
   if (!token) throw new Error("NOT_SIGNED_IN");
@@ -118,7 +93,7 @@ const enqueueSong = async (file: TrackFileRow) => {
     seasonNumber: null,
     episodeNumber: null,
     quality: file.lossless ? "lossless" : `${file.bitrateKbps ?? 0}k`,
-    formatId: copyKey(file.id, chunks[0]!.objectKey),
+    formatId: file.id,
     codec: file.mime,
     estimatedBytes: file.sizeBytes,
     objects: [...new Set(chunks.map((chunk) => chunk.objectKey))].map((key): [string, number] => [key, 0]),
@@ -187,31 +162,17 @@ export const startKeeping = async (authToken: string): Promise<void> => {
 };
 
 /**
- * A library was opened (or saved): keeping reads it again and makes the phone match the kept list. A copy of a file
- * converted to the split format since it was fetched leaves first, so the loop fetches the new pieces like any kept song
- * (on Wi-Fi; until then the song streams). Checked at every load, it holds whoever converted the file and however the
- * app was stopped in between. Failed downloads no kept item holds any more are dropped from the engine too.
+ * A library was opened (or saved): keeping reads it again and makes the phone match the kept list. Failed downloads no
+ * kept item holds any more are dropped from the engine too.
  */
 export const keptLibraryLoaded = async (): Promise<void> => {
   const created = await ready();
   library = await readKeepLibrary();
-  const converted = await staleCopies();
-  if (converted.length) {
-    log(`[kept] ${converted.length} kept file(s) converted to the split format since they were fetched, fetched again: ${converted.join(", ")}`);
-    await nativeRemove(converted);
-    native = await nativeGetState();
-  }
   await created.reconcile();
   const held = new Set(created.status().songs.map((song) => song.fileId));
   const stale = songItems().filter((item) => item.status === "failed" && !held.has(item.id)).map((item) => item.id);
   if (stale.length) await nativeRemove(stale);
   publish(created.status());
-};
-
-/** This phone converted files to the split format (PAR-FMT-01): their kept copies are checked at once. */
-export const keptFilesConverted = async (fileIds: string[]): Promise<void> => {
-  log(`[kept] ${fileIds.length} file(s) converted to the split format: ${fileIds.join(", ")}`);
-  await keptLibraryLoaded();
 };
 
 export const keepItem = async (kind: KeptKind, id: string, choice: string | null) => publish(await (await ready()).keep(kind, keptId(kind, id), choice));

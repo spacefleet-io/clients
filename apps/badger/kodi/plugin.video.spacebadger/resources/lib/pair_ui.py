@@ -220,7 +220,7 @@ def run():
         if chosen is None:
             ok_dialog("Badger", localized(30214, "Pairing was not finished: choose who uses this Kodi to pair it. Nothing was saved."))
             return RESULT_CANCELLED
-        notify("Badger", localized(30215, "Paired with your phone as %s. Syncing your library…") % (chosen.get("name") or chosen["id"]))
+        notify("Badger", localized(30215, "Paired with your phone as %s. Syncing your library...") % (chosen.get("name") or chosen["id"]))
         return RESULT_PAIRED
     if error:
         ok_dialog("Badger", error)

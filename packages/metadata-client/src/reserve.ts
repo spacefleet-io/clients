@@ -37,12 +37,6 @@ const HOUR_MS = 3_600_000;
 export const RATE_LIMITED_MIN_RETRY_MS = 60_000;
 /** META-ANON-15: the most random spread added after a 429's Retry-After, so many apps refused together do not all come back in the same second. */
 export const RATE_LIMITED_MAX_SPREAD_MS = 5 * 60_000;
-/**
- * META-ANON-19: after a lookup proves tickets spent elsewhere, the reserve refills at a random moment in this window,
- * never at once, so the refill at the API cannot be lined up with that lookup at the metadata service.
- */
-export const SPENT_ELSEWHERE_REFILL_MIN_MS = 60_000;
-export const SPENT_ELSEWHERE_REFILL_MAX_MS = 5 * 60_000;
 
 export interface TicketReserveOptions {
   /** Refill up to this many tickets. Default 600. */
@@ -198,13 +192,6 @@ export interface TicketReserve {
   start(): Promise<RefillResult>;
   /** Stops the schedule. An already running batch finishes, the loop then ends. */
   stop(): void;
-  /**
-   * META-ANON-19: a lookup proved tickets of this reserve spent elsewhere. While the schedule runs, brings the next
-   * refill forward to a random moment `SPENT_ELSEWHERE_REFILL_MIN_MS`..`SPENT_ELSEWHERE_REFILL_MAX_MS` later and makes
-   * it fill to the target even above the low-water mark. Keeps a refill already due sooner, a pending early refill and
-   * a 429's wait. Never refills at once.
-   */
-  spentElsewhere(): void;
   /**
    * Why the last refill came back without filling the reserve (META-ANON-15), or null when it did not fail. For a 429,
    * `retryAfterSeconds` counts down to the moment the reserve asks again.
@@ -499,9 +486,6 @@ export function createTicketReserve(config: TicketReserveConfig): TicketReserve 
   let running = false;
   let generation = 0;
   let timer: unknown = null;
-  /** When `timer` fires (by `now()`), and whether it is the forced early refill of META-ANON-19. */
-  let timerDueAt = 0;
-  let earlyArmed = false;
   let initial: Promise<RefillResult> = Promise.resolve({ status: "skipped", added: 0, dropped: 0, count: 0 });
 
   const jittered = (): number => Math.max(1, Math.round(intervalMs * (1 + jitter * (2 * random() - 1))));
@@ -546,23 +530,13 @@ export function createTicketReserve(config: TicketReserveConfig): TicketReserve 
   const clearTimer = () => {
     if (timer !== null) timers.clearTimeout(timer);
     timer = null;
-    earlyArmed = false;
   };
 
-  const arm = (delay: number, run: () => void) => {
-    timerDueAt = now() + delay;
-    timer = timers.setTimeout(() => {
-      timer = null;
-      earlyArmed = false;
-      run();
-    }, delay);
-  };
-
-  const tick = async (gen: number, force = false): Promise<RefillResult> => {
+  const tick = async (gen: number): Promise<RefillResult> => {
     const active = () => running && gen === generation;
     let result: RefillResult;
     try {
-      result = await refill({ force }, active);
+      result = await refill({}, active);
     } catch {
       result = { status: "error", added: 0, dropped: 0, count: 0 };
     }
@@ -576,25 +550,15 @@ export function createTicketReserve(config: TicketReserveConfig): TicketReserve 
       running = false;
       return result;
     }
-    const delay = nextDelayMs(result);
-    // An early refill armed while this tick ran (META-ANON-19) stays when it comes first.
-    if (earlyArmed && timer !== null && timerDueAt <= now() + delay) return result;
     clearTimer();
+    const delay = nextDelayMs(result);
     // A 429's shortage counts down to the tick that asks again, which may come later than the server's Retry-After.
     if (result.status === "rate_limited" && lastShortage?.status === "rate_limited") lastShortage.retryAt = now() + delay;
-    arm(delay, () => void tick(gen));
+    timer = timers.setTimeout(() => {
+      timer = null;
+      void tick(gen);
+    }, delay);
     return result;
-  };
-
-  const spentElsewhere = (): void => {
-    if (!running || earlyArmed) return;
-    if (lastShortage?.status === "rate_limited" && lastShortage.retryAt !== undefined && lastShortage.retryAt > now()) return;
-    const delay = SPENT_ELSEWHERE_REFILL_MIN_MS + Math.round(random() * (SPENT_ELSEWHERE_REFILL_MAX_MS - SPENT_ELSEWHERE_REFILL_MIN_MS));
-    if (timer !== null && timerDueAt <= now() + delay) return;
-    clearTimer();
-    const gen = generation;
-    earlyArmed = true;
-    arm(delay, () => void tick(gen, true));
   };
 
   const start = (): Promise<RefillResult> => {
@@ -612,5 +576,5 @@ export function createTicketReserve(config: TicketReserveConfig): TicketReserve 
     clearTimer();
   };
 
-  return { count, take, put, takeWhenReady, onTickets, refill: (options) => refill(options), start, stop, spentElsewhere, shortage };
+  return { count, take, put, takeWhenReady, onTickets, refill: (options) => refill(options), start, stop, shortage };
 }

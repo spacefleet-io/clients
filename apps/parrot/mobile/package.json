@@ -24,7 +24,6 @@
     "@sentry/react-native": "^8.36.0",
     "@space/error-report": "workspace:*",
     "@space/library-db-definition": "workspace:*",
-    "@space/media-crypto": "workspace:*",
     "@space/metadata-client": "workspace:*",
     "@space/mobile-audio-playback": "workspace:*",
     "@space/mobile-media-proxy": "workspace:*",
