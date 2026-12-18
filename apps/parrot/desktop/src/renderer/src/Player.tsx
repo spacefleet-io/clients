@@ -162,6 +162,7 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
         },
         onEnd: () => next("ended"),
         onError: () => {
+          window.parrot.songStartWaiting?.(false, "failed");
           setError(true);
           networkReturnRef.current?.songFailed();
         },
@@ -170,7 +171,11 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
           const decodedTrack = latest.current.queue.entries.find((queued) => queued.key === key)?.track;
           if (decodedTrack && withMeasuredLoudness(decodedTrack).gainDb === null) measureDecodedLoudness(decodedTrack.id, buffer as unknown as AudioBuffer);
         },
-        onStarted: () => lag.started(Date.now()),
+        onStarted: () => {
+          lag.started(Date.now());
+          // PAR-PLAY-17: the song sounds, the background transfers held for its start go.
+          window.parrot.songStartWaiting?.(false, "sounded");
+        },
         onBuffering: (waiting) => lag.buffering(waiting, Date.now()),
         onSeek: () => lag.seeked(Date.now()),
         log: (line) => console.info(line),
@@ -356,6 +361,8 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
       return;
     }
     let cancelled = false;
+    // PAR-PLAY-17: from here to its first sound, the background transfers wait (main caps it at 15 s).
+    window.parrot.songStartWaiting?.(true);
     setError(false);
     setPosition(0);
     lastSaved.current = 0;
@@ -370,6 +377,8 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
     })();
     return () => {
       cancelled = true;
+      // Another song, or the player closed: this start no longer holds anything (no-op once it sounded).
+      window.parrot.songStartWaiting?.(false, "abandoned");
     };
   }, [entry?.key, track?.id]);
 

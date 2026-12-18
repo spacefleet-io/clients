@@ -29,6 +29,7 @@ import {
   createMetadataClient,
   createTicketReserve,
   describeRefill,
+  describeTicketDiagnostic,
   MetadataRequestError,
   MetadataUnavailableError,
   NEUTRAL_USER_AGENT,
@@ -178,6 +179,8 @@ export class IntegrationRuntime {
     this.tickets = createTicketReserve({
       storage: this.ticketStorage,
       fetch: fetchFn,
+      // META-ANON-18: the reserve's size at load, counts only (the sidecar has no error reports: its log line only).
+      onDiagnostic: (event) => this.log(`metadata ${describeTicketDiagnostic(event).line}`),
       // The same session credential the sidecar uses for every other API call; issuance refuses personal tokens.
       getAuth: () => (this.auth ? { token: this.auth.token, headers: { "x-space-app": "badger", ...clientIdentityHeaders() } } : null),
       apiBaseUrl: () => this.apiUrl,
@@ -200,6 +203,8 @@ export class IntegrationRuntime {
       metadataUrl: () => resolveMetadataUrl({ override: config.metadataUrlOverride, apiBaseUrl: this.apiUrl }),
       // META-ANON-14: Node's fetch would otherwise send its own User-Agent.
       userAgent: NEUTRAL_USER_AGENT,
+      // META-ANON-18: each refused lookup, counts only, as a log line.
+      onDiagnostic: (event) => this.log(`metadata ${describeTicketDiagnostic(event).line}`),
     });
     this.pairing = new PairingFlow({
       log,

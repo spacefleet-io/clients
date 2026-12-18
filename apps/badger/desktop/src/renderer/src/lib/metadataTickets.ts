@@ -15,6 +15,7 @@ import {
   createMetadataImageResolver,
   createSessionMetadata,
   createSkipContributionQueue,
+  describeTicketDiagnostic,
   installSkipContributionQueue,
   refillLogLine,
   metadataTicketsForBuild,
@@ -29,6 +30,7 @@ import {
   type MetadataImageResolver,
   type RefillResult,
   type SessionMetadata,
+  type TicketDiagnostic,
 } from "@space/metadata-client";
 import { localStorageCreditsStore, metadataCreditsLoader, type CreditsSource } from "@space/metadata-client/credits";
 import { createWorkerTicketCrypto, ticketKeysForBuild, type PinnedTicketKey } from "@space/privacy-pass";
@@ -61,6 +63,17 @@ export const desktopTicketKeys = (env: DesktopBuildEnv): readonly PinnedTicketKe
 export const logRefillResult = (result: RefillResult, trustedKeys: readonly PinnedTicketKey[], log: Pick<Console, "info" | "warn"> = console): void => {
   const { level, line } = refillLogLine(result, trustedKeys);
   log[level](`[metadata-tickets] ${line}`);
+};
+
+/**
+ * META-ANON-18: the reserve's size at load and every refused lookup, as one log line (in the report's trail, REL-LOG-06)
+ * and as report facts, so an opted-in report of "title search is unavailable" says whether the tickets were spent
+ * elsewhere. Counts only. The report module is loaded on the first diagnostic, out of the entry chunk.
+ */
+export const logTicketDiagnostic = (event: TicketDiagnostic, log: Pick<Console, "info" | "warn"> = console): void => {
+  const { level, line, details } = describeTicketDiagnostic(event);
+  log[level](`[metadata-tickets] ${line}`);
+  void import("@space/error-report/report-details").then(({ setReportDetails }) => setReportDetails(details));
 };
 
 let instance: SessionMetadata | null = null;
@@ -102,6 +115,7 @@ export const getDesktopMetadata = (): SessionMetadata => {
     ticketCrypto: createWorkerTicketCrypto(new Worker(new URL("./ticketCrypto.worker.ts", import.meta.url), { type: "module", name: "sf-ticket-crypto" })),
     pinnedKeys,
     onRefill: (result) => logRefillResult(result, pinnedKeys),
+    onDiagnostic: (event) => logTicketDiagnostic(event),
     tickets,
     metadataUrl,
   });

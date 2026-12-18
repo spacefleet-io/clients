@@ -33,19 +33,55 @@ const LEVELS: Record<ReportTrailLevel, ReportBreadcrumb["level"]> = { info: "inf
 /** Cuts request ids out of a log line, then scrubs it like an error message. */
 export const scrubLogLine = (text: string): string => scrubText(text.replace(REQUEST_ID, "").replace(/\s{2,}/g, " ").trim());
 
+// What a line repeats from its breadcrumb or its prefix: the logger's `level=` (the breadcrumb has its level) and
+// `service=` (the `[service]` prefix names it), and the `[object Object]` a logged object leaves where no console
+// formatter turned it into fields.
+const NOISE = /(?:^|\s)(?:level=(?:trace|debug|info|warn|error|fatal)|service=\S+)(?=\s|$)|\[object \w+\]/g;
+/** REL-LOG-06 (2026-12-18): how many of a kind's newest lines a repeat is folded into. */
+const FOLD_WINDOW = 8;
+/** REL-LOG-06 (2026-12-18): warnings and errors kept apart from the info lines. */
+const TRAIL_WARNINGS = 40;
+
+type TrailEntry = { seq: number; timestamp: number; level: ReportBreadcrumb["level"]; message: string; count: number };
+
+/**
+ * REL-LOG-06: the newest `maxLines` lines. A line equal to one of the last few of its kind is kept once with its count
+ * (`(N times)`), at its latest time, so a line logged in a loop takes one place; up to 40 warnings and errors are kept apart
+ * and the newest info lines fill the rest, so a burst of info cannot push out the warning that explains a report.
+ */
 export function createReportTrail(options: { maxLines?: number; now?: () => Date } = {}): ReportTrail {
   const maxLines = options.maxLines ?? REPORT_TRAIL_LINES;
+  const maxWarnings = Math.min(TRAIL_WARNINGS, maxLines);
   const now = options.now ?? (() => new Date());
-  const lines: ReportBreadcrumb[] = [];
+  const infos: TrailEntry[] = [];
+  const warnings: TrailEntry[] = [];
+  let seq = 0;
   return {
     record(level, scope, text) {
       const where = SCOPE.test(scope) ? scope : "app";
-      const line = scrubLogLine(text);
+      const line = scrubLogLine(text.replace(NOISE, " "));
+      if (line === "") return;
       const message = line.startsWith(`[${where}] `) ? line : `[${where}] ${line}`;
-      lines.push({ timestamp: now().getTime() / 1000, level: LEVELS[level], category: "log", message });
-      if (lines.length > maxLines) lines.splice(0, lines.length - maxLines);
+      const kept = level === "info" ? infos : warnings;
+      const cap = level === "info" ? maxLines : maxWarnings;
+      let count = 1;
+      for (let i = kept.length - 1; i >= Math.max(0, kept.length - FOLD_WINDOW); i -= 1) {
+        const entry = kept[i]!;
+        if (entry.message === message && entry.level === LEVELS[level]) {
+          count += entry.count;
+          kept.splice(i, 1);
+          break;
+        }
+      }
+      kept.push({ seq: seq++, timestamp: now().getTime() / 1000, level: LEVELS[level], message, count });
+      if (kept.length > cap) kept.splice(0, kept.length - cap);
     },
-    breadcrumbs: () => lines.slice(),
+    breadcrumbs() {
+      const shownInfos = infos.slice(Math.max(0, infos.length - (maxLines - warnings.length)));
+      return [...warnings, ...shownInfos]
+        .sort((a, b) => a.seq - b.seq)
+        .map(({ timestamp, level, message, count }) => ({ timestamp, level, category: "log", message: count > 1 ? `${message} (${count} times)` : message }));
+    },
   };
 }
 
@@ -59,6 +95,11 @@ let trail: ReportTrail | undefined;
 export const setReportDetail = (key: ReportDetailKey, value: ReportDetailValue): void => {
   if (value === undefined) details.delete(key);
   else details.set(key, value);
+};
+
+/** Sets several fixed facts at once (META-ANON-18's ticket facts); a key left out keeps its value. */
+export const setReportDetails = (facts: Partial<Record<ReportDetailKey, string>>): void => {
+  for (const [key, value] of Object.entries(facts) as [ReportDetailKey, string][]) setReportDetail(key, value);
 };
 
 /** Plugs in (or, with `undefined`, unplugs) the process's log trail. */

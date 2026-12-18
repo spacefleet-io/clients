@@ -395,7 +395,7 @@ msgstr "La lecture est indisponible pour le moment : le serveur Badger qui con
 
 msgctxt "#30256"
 msgid "Paid plans keep playing: %s"
-msgstr "Les formules payantes continuent la lecture : %s"
+msgstr "Les offres payantes continuent la lecture : %s"
 
 msgctxt "#30257"
 msgid "Not set up yet: sign in and enter your media library key in the addon settings."

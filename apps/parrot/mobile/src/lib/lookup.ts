@@ -6,7 +6,17 @@
  * a lookup carries one ticket and the song's names, never the account or a file.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createSessionMetadata, describeRefill, metadataTicketsForBuild, NEUTRAL_USER_AGENT, resolveMetadataUrl, type MetadataClient } from "@space/metadata-client";
+import {
+  createSessionMetadata,
+  describeRefill,
+  describeTicketDiagnostic,
+  metadataTicketsForBuild,
+  NEUTRAL_USER_AGENT,
+  resolveMetadataUrl,
+  type MetadataClient,
+} from "@space/metadata-client";
+import { setReportDetails } from "@space/error-report/report-details";
+import { scopeLogger } from "@space/mobile-shell/logger";
 import { metadataCreditsLoader, type CreditsSource } from "@space/metadata-client/credits";
 import { ticketKeysForBuild } from "@space/privacy-pass";
 import { getApiBaseUrl } from "@space/shared/api";
@@ -27,6 +37,11 @@ const pinnedKeys = ticketKeysForBuild(devBuild);
 const tickets = metadataTicketsForBuild({ devBuild: __DEV__, flag: process.env.PARROT_METADATA_TICKETS });
 
 const log = (event: string, payload: Record<string, unknown>) => console.log(`parrot.lookup ${event} ${JSON.stringify(payload)}`);
+/**
+ * META-ANON-18: ticket diagnostics go through the shared logger, so they join the report trail (REL-LOG-06); never
+ * reported on their own: the failed lookup they explain is.
+ */
+const ticketLog = scopeLogger("parrot.lookup", { reported: false });
 
 // The service of the API the tickets come from (META-ANON-08), never chosen by the build flavour; a Metro dev build
 // with tickets off (META-ANON-06, PARROT_METADATA_TICKETS unless `on`) must set EXPO_PUBLIC_METADATA_URL.
@@ -54,6 +69,12 @@ const metadata = createSessionMetadata({
   userAgent: NEUTRAL_USER_AGENT,
   // Counts and the outcome class only, never a ticket or a title.
   onRefill: (result) => log("tickets.refill", { detail: describeRefill(result, pinnedKeys).detail }),
+  // META-ANON-18: the reserve at load and each refused lookup, counts only: a trail line and the report's ticket facts.
+  onDiagnostic: (event) => {
+    const { level, line, details } = describeTicketDiagnostic(event);
+    ticketLog[level](line);
+    setReportDetails(details);
+  },
 });
 
 let started: Promise<unknown> | null = null;

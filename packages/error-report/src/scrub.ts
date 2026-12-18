@@ -42,6 +42,8 @@ const LONG_NUMBER_PATTERN = /\b\d{4,}\b/g;
 // unquoted title ("Cannot open Blade Runner 2049 (2017) 2160p"), so it goes.
 const PLACEHOLDER_WORD = /^<[a-z]+>$/;
 const SHORT_NUMBER_WORD = /^\d{1,3}$/;
+// A count range ("10-99", "600+", META-ANON-18's ticket reserve size): short numbers only, so no more than they say.
+const COUNT_RANGE_WORD = /^\d{1,3}(?:-\d{1,3}|\+)$/;
 // A version ("v0.1.131", "45.2.3"): digits and dots only, so it cannot hold a title's words.
 const VERSION_WORD = /^v?\d{1,3}(?:\.\d{1,4}){1,3}$/;
 // Lowercase words and identifiers: "properties", "undefined", "process.env", "is_ready". No digits: a host name
@@ -74,6 +76,7 @@ const keptWord = (core: string, clauseStart: boolean): boolean =>
   core === "" ||
   PLACEHOLDER_WORD.test(core) ||
   SHORT_NUMBER_WORD.test(core) ||
+  COUNT_RANGE_WORD.test(core) ||
   VERSION_WORD.test(core) ||
   LOWERCASE_WORD.test(core) ||
   PLATFORM_WORD.test(core) ||
@@ -241,6 +244,9 @@ export const REPORT_DETAIL_KEYS = [
   "ffmpeg",
   "memory_free",
   "disk_free",
+  // META-ANON-18: the anonymous lookup tickets held at load, as a range, and the last refusal's kind.
+  "tickets_held",
+  "ticket_refusal",
 ] as const;
 export type ReportDetailKey = (typeof REPORT_DETAIL_KEYS)[number];
 
@@ -278,8 +284,8 @@ function scrubContexts(contexts: unknown): Json | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** How many log lines a report carries, newest kept. */
-export const REPORT_TRAIL_LINES = 50;
+/** How many log lines a report carries, newest kept (REL-LOG-06, 100 since 2026-12-18). */
+export const REPORT_TRAIL_LINES = 100;
 const BREADCRUMB_LEVELS: Record<string, string> = { info: "info", warn: "warning", warning: "warning", error: "error" };
 
 /**

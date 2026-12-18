@@ -92,7 +92,8 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
 
   const view = homeView(history, albums, artists, songs);
   const added = homeRecentlyAdded(albums);
-  // The last session: the song playing or paused now, else the last queue saved here, else the history's last album.
+  // The last session: the song playing or paused now (a paused one yields to a session saved later on another device),
+  // else the last queue saved, else the history's last album.
   const jump = homeJump(view, savedQueue, songs, now && player ? { ...now, positionMs: player.positionMs, playing: showsPause(player) } : null);
   const session = jump?.kind === "session" ? jump : null;
   const button = session?.button ?? null;

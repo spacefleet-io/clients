@@ -21,6 +21,7 @@ import {
   parrotQueueGainsDb,
   notYetQueued,
   pickPlayableFile,
+  type ChunkedFile,
   type ParrotCoverKeys,
   type TrackFileRow,
   type TrackRow,
@@ -32,6 +33,7 @@ import { acquireStream, releaseStream } from "./streamSlot";
 import { noteHelloPlay } from "@space/shared/dailyHello";
 import { getEvenVolume, subscribeEvenVolume } from "./evenVolume";
 import { noteSongSource } from "./songStart";
+import { phoneChunkReads } from "./chunkReads";
 
 let profileIdCache: { token: string; profileId: string } | null = null;
 
@@ -43,12 +45,33 @@ const openCopies = new Map<string, { files: TrackFileRow[]; durationMs: number |
 let queueKeyCounter = 0;
 let stopWatchingCopies: (() => void) | null = null;
 
+/**
+ * The chunks each queue entry was registered with, held while the player may read them (PAR-FMT-01): converting a song
+ * stored whole waits for them before removing its old chunks.
+ */
+const queueReads = new Map<string, () => void>();
+const holdEntry = (key: string, layout: ChunkedFile) => {
+  queueReads.get(key)?.();
+  queueReads.set(key, phoneChunkReads.hold(layout.chunks.map((chunk) => chunk.objectKey)));
+};
+/** The entries no longer in the player's queue (replaced, cancelled, stopped) give their chunks back. */
+const releaseEntries = (keys: Iterable<string>) => {
+  for (const key of keys) {
+    queueReads.get(key)?.();
+    queueReads.delete(key);
+  }
+};
+
 /** Puts `file` behind queue entry `key`; the proxy refuses once the player has started reading that entry. Settles when done. */
 const swapCopy = (key: string, open: { fileId: string }, file: TrackFileRow, step: "next" | "ahead"): Promise<void> => {
   const previous = open.fileId;
   open.fileId = file.id;
   return chunkedFile(file)
-    .then((layout) => MediaProxy.swapChunkedFile({ ...layout, id: key }))
+    .then(async (layout) => {
+      const swapped = await MediaProxy.swapChunkedFile({ ...layout, id: key });
+      if (swapped) holdEntry(key, layout);
+      return swapped;
+    })
     .then((swapped) => {
       if (!swapped) open.fileId = previous;
       console.log(`parrot.copy.${step}`, JSON.stringify({ key, fileId: file.id, lightCopy: file.lightCopy, swapped }));
@@ -221,6 +244,7 @@ const recoverFailedSong = (state: AudioPlaybackState) => {
   const positionMs = Math.max(0, state.positionMs ?? 0);
   const tracks = queuedTracks;
   const previousKeys = [...openCopies.keys()];
+  const previousReads = [...queueReads.keys()];
   recovering = seen;
   void (async () => {
     try {
@@ -237,10 +261,12 @@ const recoverFailedSong = (state: AudioPlaybackState) => {
       // The queue was replaced (a new play, sign out) while the proxy was checked: that one stands.
       if (lastPlay !== play || queuedTracks !== tracks) {
         for (const item of items) if (item.key) openCopies.delete(item.key);
+        releaseEntries(items.flatMap((item) => (item.key ? [item.key] : [])));
         return console.log("parrot.playback.recover_dropped", JSON.stringify({ trackId, reason: "queue_replaced" }));
       }
       for (const key of previousKeys) openCopies.delete(key);
       await withStep("set_queue", AudioPlayback.setQueue(items, start, positionMs));
+      releaseEntries(previousReads);
       await AudioPlayback.setShuffle(queueShuffled).catch(() => undefined);
       console.log("parrot.playback.recovered", JSON.stringify({ trackId, error: state.error, positionMs, items: items.length }));
     } catch (error) {
@@ -304,7 +330,9 @@ const queueItems = async (input: {
     if (mode === "online" && !keptFileId) streamed = true;
     // Each queue entry has its own key, so its copy can be settled before it plays without touching the others.
     const key = `${track.id}~${++queueKeyCounter}`;
-    const url = await withStep("register", MediaProxy.registerChunkedFile({ ...(await withStep("chunked_file", chunkedFile(file))), id: key }));
+    const layout = await withStep("chunked_file", chunkedFile(file));
+    const url = await withStep("register", MediaProxy.registerChunkedFile({ ...layout, id: key }));
+    holdEntry(key, layout);
     // Where it plays from, for the lag report (PLAY-LAG-01): the copy kept on the phone, or the account's storage.
     noteSongSource(key, keptFileId ? "local" : "stream");
     if (!kept && mode === "online" && !(input.playsNow && index === input.startIndex)) {
@@ -341,6 +369,7 @@ const ensureStream = async (token: string, streamed: boolean, items: AudioQueueI
     return;
   }
   for (const item of items) if (item.key) openCopies.delete(item.key);
+  releaseEntries(items.flatMap((item) => (item.key ? [item.key] : [])));
   throw new Error("STREAM_CANCELLED");
 };
 
@@ -374,6 +403,7 @@ export const playTracks = async (input: {
 }) => {
   const shuffled = Boolean(input.shuffle);
   const previousKeys = [...openCopies.keys()];
+  const previousReads = [...queueReads.keys()];
   const gains = parrotQueueGainsDb(input.tracks, shuffled, getEvenVolume());
   const { items, start, streamed, itemAt } = await queueItems({ ...input, playsNow: true, gains });
   await ensureStream(input.token, streamed, items, false);
@@ -391,6 +421,7 @@ export const playTracks = async (input: {
     console.log("parrot.playback.saved_order", JSON.stringify({ asked: input.order.length, items: items.length, start, kept: Boolean(order), shuffle: shuffled }));
   }
   const state = await withStep("set_queue", AudioPlayback.setQueue(items, start, input.startPositionMs ?? 0, order));
+  releaseEntries(previousReads);
   return AudioPlayback.setShuffle(shuffled).catch(() => state);
 };
 
@@ -434,6 +465,7 @@ export const stopPlayback = async () => {
   stopWatchingCopies?.();
   stopWatchingCopies = null;
   openCopies.clear();
+  releaseEntries([...queueReads.keys()]);
   copyPicker.reset();
   profileIdCache = null;
   queuedTracks = [];
