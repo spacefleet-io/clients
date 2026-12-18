@@ -34,6 +34,7 @@ export type SelfUpdateStringKey =
   | "consentYes"
   | "consentNo";
 
+/** French puts U+202F before `: ; ? ! %` and inside `« »` (WEB-LANG-04), written `\u202f` so it stays visible here. */
 export const selfUpdateStrings: Record<ClientUiLanguage, Record<SelfUpdateStringKey, string>> = {
   en: {
     promptTitle: "Update {app}",
