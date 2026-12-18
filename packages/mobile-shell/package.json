@@ -40,7 +40,6 @@
     "./mascot-loader": "./src/components/mobile-mascot-loader.tsx",
     "./artwork-image": "./src/components/mobile-artwork-image.tsx",
     "./tab-bar": "./src/components/mobile-tab-bar.tsx",
-    "./pull-to-refresh": "./src/pull-to-refresh.tsx",
     "./unpaid-access": "./src/unpaidAccess.ts",
     "./unpaid-access-sign": "./src/components/mobile-unpaid-access-sign.tsx",
     "./unpaid-setup-step": "./src/components/mobile-unpaid-setup-step.tsx",

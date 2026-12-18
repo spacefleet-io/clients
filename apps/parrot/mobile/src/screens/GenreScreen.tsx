@@ -7,8 +7,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDime
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { ChevronRight, Play, Shuffle } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { MobileIconButton, MobileRailScroll } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
+import { MobileIconButton, MobileRailScroll, useSkyScroll } from "@space/mobile-shell/components";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import { buildParrotGenreLibrary, parrotCoverThumbKey, PARROT_GENRE_COLLAGE } from "@space/parrot-core";
 import { useSession } from "../state/session";
@@ -61,7 +60,7 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
   const editor = usePlaylistEditor();
   const kept = useKept();
   const reach = useOfflineReach();
-  const skyScroll = useAppRefreshScroll();
+  const skyScroll = useSkyScroll();
   const top = usePageTop();
   const { fontScale } = useWindowDimensions();
   const rowHeight = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });

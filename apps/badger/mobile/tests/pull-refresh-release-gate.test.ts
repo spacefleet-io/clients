@@ -11,10 +11,10 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("react-native", () => ({ Platform: { OS: "ios" }, View: "View", RefreshControl: "RefreshControl" }));
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 // Dynamic import: the module must load after the react-native mock above is registered.
-const { createPullReleaseGate } = await import("../src/pull-to-refresh");
+const { createPullReleaseGate } = await import("../src/lib/usePullToRefresh");
 
 describe("pull to refresh waits for the finger to lift", () => {
   it("@bugfix @regression-proof a trigger during the drag fires only on release, once", () => {

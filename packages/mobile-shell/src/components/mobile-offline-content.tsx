@@ -14,7 +14,6 @@ import { ArrowLeft, ChevronDown, ChevronRight, Trash2 } from "lucide-react-nativ
 import type { OfflineManageList, OfflineManageRow } from "@space/shared/offlineManage";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { useTranslation } from "../i18n";
-import { useAppRefreshScroll } from "../pull-to-refresh";
 import { scopeLogger } from "../logger";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 
@@ -58,7 +57,6 @@ const NESTED_ART = 36;
 
 export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack, renderArtwork, header }: MobileOfflineContentProps) => {
   const { t, i18n } = useTranslation();
-  const appRefreshScroll = useAppRefreshScroll();
   const language = i18n.language;
   const theme = useMobileShellTheme();
   const styles = useMemo(() => stylesFor(theme), [theme]);
@@ -219,8 +217,6 @@ export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack,
       <FlatList
         data={rows}
         keyExtractor={(item) => item.row.key}
-        // Under Parrot's app refresh, pulling down refreshes the app as on every page (PAR-REFRESH-01).
-        {...appRefreshScroll}
         renderItem={renderItem}
         contentContainerStyle={styles.list}
         ListHeaderComponent={

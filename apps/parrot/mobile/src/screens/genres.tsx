@@ -7,8 +7,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { SkyCover } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
+import { SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import { parrotCoverThumbKey, PARROT_GENRE_COLLAGE, type ParrotCoverKeys, type ParrotGenreLibrary } from "@space/parrot-core";
 import { shellCountKey } from "@space/parrot-core/shell-strings";
@@ -64,7 +63,7 @@ export const GenresView = ({ genres, albums, loading }: { genres: ParrotGenreLib
   const { t } = useTranslation();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   const countText = useCountText();
-  const skyScroll = useAppRefreshScroll();
+  const skyScroll = useSkyScroll();
   const [width, setWidth] = useState(0);
   const tile = Math.max(0, Math.floor((width - spacing.lg * 3) / 2));
   const covers = useMemo(() => genreCoverKeys(albums), [albums]);

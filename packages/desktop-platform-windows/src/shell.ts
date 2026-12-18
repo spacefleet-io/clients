@@ -13,8 +13,6 @@ export const windowsShell: ShellLayer = {
   // there is no separate CPU vo to launch straight on.
   mpvWindow: () => ({ defaultVo: "gpu", cpuVo: null, args: [], unsetEnv: [], noWindow: null }),
   quitWhenAllWindowsClosed: true,
-  // A link opened by the browser starts a second Badger, which hands it over by `second-instance` (ACCT-SIGNIN-05).
-  appLinksBySecondLaunch: true,
   hasDisplay: () => true,
   // Same name as Linux and every existing install (the AppUserModelId carries the product identity).
   appName: ({ legacyName }) => legacyName,

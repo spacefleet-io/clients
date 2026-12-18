@@ -69,7 +69,7 @@ vi.mock("../src/store/library", () => ({
 }));
 vi.mock("../src/navigation/AppNavigator", () => ({}));
 vi.mock("../src/components/PosterGrid", () => ({ PosterGrid: "PosterGrid" }));
-vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ usePullToRefresh: () => null }));
+vi.mock("../src/lib/usePullToRefresh", () => ({ usePullToRefresh: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "SafeAreaView" }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ctl.navigation,

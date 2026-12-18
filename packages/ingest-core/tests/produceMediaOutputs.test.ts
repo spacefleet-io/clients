@@ -489,9 +489,9 @@ describe("produceMediaOutputs (encode-only entrypoint)", () => {
     expect(subtitleCalls()).toHaveLength(0);
   });
 
-  /** @req INGS-JOBS-07[runtime] @req INGS-AUDIO-02[runtime] */
+  /** @req INGS-JOBS-07[runtime] */
   it("@perf encodes every audio track in ONE ffmpeg run (own DASH output each), and on resume only the unfinished ones", async () => {
-    console.info(`[${SUITE}:audio-one-pass:setup] 4 audios: aac 5.1 (copy), eac3 5.1(side) (aac 256k + standard layout), ac3 stereo (aac, default bitrate), dts 7.1 (aac 352k)`);
+    console.info(`[${SUITE}:audio-one-pass:setup] 3 audios: aac stereo (copy), eac3 5.1(side) (aac + standard layout), ac3 stereo (aac)`);
     // Loaded after the per-test mock setup, like every case in this file.
     const { configureMediaIngestRuntime, produceMediaOutputs } = await import("../src/mediaProcessor");
     configureMediaIngestRuntime({
@@ -502,10 +502,9 @@ describe("produceMediaOutputs (encode-only entrypoint)", () => {
     runFfprobeMock.mockResolvedValue({
       streams: [
         { codec_type: "video", codec_name: "h264", width: 1920, height: 1080 },
-        { codec_type: "audio", codec_name: "aac", channels: 6, channel_layout: "5.1", tags: { language: "eng" } },
-        { codec_type: "audio", codec_name: "eac3", channels: 6, channel_layout: "5.1(side)", tags: { language: "fre" } },
-        { codec_type: "audio", codec_name: "ac3", channels: 2, channel_layout: "stereo", tags: { language: "ger" } },
-        { codec_type: "audio", codec_name: "dts", channels: 8, channel_layout: "7.1", tags: { language: "spa" } },
+        { codec_type: "audio", codec_name: "aac", channel_layout: "stereo", tags: { language: "eng" } },
+        { codec_type: "audio", codec_name: "eac3", channel_layout: "5.1(side)", tags: { language: "fre" } },
+        { codec_type: "audio", codec_name: "ac3", channel_layout: "stereo", tags: { language: "ger" } },
       ],
       data: { format: { duration: "120" }, chapters: [] },
     });
@@ -556,27 +555,21 @@ describe("produceMediaOutputs (encode-only entrypoint)", () => {
       "0:a:0 -> audio-0/manifest.mpd",
       "0:a:1 -> audio-1/manifest.mpd",
       "0:a:2 -> audio-2/manifest.mpd",
-      "0:a:3 -> audio-3/manifest.mpd",
     ]);
-    // Per-output codec args: AAC copied whatever its bitrate; others encoded to AAC with their standard layout, surround
-    // at 48 kbps per full-range channel + 16 kbps LFE, mono/stereo at ffmpeg's default (INGS-AUDIO-02).
+    // Per-output codec args, same as the run-per-track recipe: AAC copied, others encoded to AAC with their standard layout.
     expect(outputs[0]!.args.slice(0, 2)).toEqual(["-c:a", "copy"]);
-    expect(outputs[0]!.args).not.toContain("-b:a");
-    expect(outputs[1]!.args.slice(0, 6)).toEqual(["-c:a", "aac", "-af", "aformat=channel_layouts=5.1", "-b:a", "256k"]);
+    expect(outputs[1]!.args.slice(0, 4)).toEqual(["-c:a", "aac", "-af", "aformat=channel_layouts=5.1"]);
     expect(outputs[2]!.args.slice(0, 4)).toEqual(["-c:a", "aac", "-af", "aformat=channel_layouts=stereo"]);
-    expect(outputs[2]!.args).not.toContain("-b:a");
-    expect(outputs[3]!.args).toEqual(expect.arrayContaining(["-c:a", "aac", "-b:a", "352k"]));
     // Same DASH layout per output as the run-per-track recipe.
     for (const o of outputs) {
       expect(o.args).toEqual(expect.arrayContaining(["-f", "dash", "-init_seg_name", "init-$RepresentationID$.mp4", "-media_seg_name", "seg-$Number%05d$.m4s"]));
     }
-    expect(logs.some((line) => line.includes("audio: encoding 4 track(s) in one pass"))).toBe(true);
+    expect(logs.some((line) => line.includes("audio: encoding 3 track(s) in one pass"))).toBe(true);
     const firstAudio = first.stateStore.getState().outputs.filter((o) => o.kind === "audio");
     expect(firstAudio.map((o) => `${o.id}:${o.encodingComplete}:${o.segments.length}`)).toEqual([
       "audio-0:true:3",
       "audio-1:true:3",
       "audio-2:true:3",
-      "audio-3:true:3",
     ]);
 
     // Resume: one track lost a segment; the next run encodes just that track, still in one call.

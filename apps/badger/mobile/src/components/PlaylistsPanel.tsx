@@ -11,7 +11,7 @@ import { useLibraryActions, useLibraryData, useLibraryStatus } from "../store/li
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { MobileIconButton } from "@space/mobile-shell/components";
 import { RIPPLE } from "./PosterCard";
-import { usePullRefreshScroll, usePullToRefresh } from "@space/mobile-shell/pull-to-refresh";
+import { usePullRefreshScroll, usePullToRefresh } from "../lib/usePullToRefresh";
 import { theme } from "../theme/theme";
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
