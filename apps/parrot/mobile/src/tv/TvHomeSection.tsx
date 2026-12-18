@@ -26,6 +26,7 @@ import {
   homeAlbumDetail,
   homeAlbumStart,
   homeJump,
+  homeJumpHeading,
   homeRecentlyAdded,
   homeView,
   parrotCoverThumbKey,
@@ -137,7 +138,7 @@ export const TvHomeSection = ({ onSeeAll }: { onSeeAll: (albumSort?: ParrotAlbum
             playing={now !== null && now.trackId === session?.track.id}
           />
           <View style={styles.heroText}>
-            <TvEyebrow>{session ? t("shell.home.jumpBackIn") : t("shell.home.startListening")}</TvEyebrow>
+            <TvEyebrow>{t(`shell.home.${homeJumpHeading(jump)}`)}</TvEyebrow>
             <TvTitle size="hero" numberOfLines={1} style={styles.heroTitle} testID="tv-home-jump-title">
               {session ? session.track.title : jump.kind === "start" ? jump.album.title : ""}
             </TvTitle>

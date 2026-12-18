@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ListMusic, Loader2, Mic2, Pause, PenLine, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from "lucide-react";
-import { activeLyricIndex, formatDuration, homeJump, homeRecentlyAdded, homeView } from "@space/parrot-core";
+import { activeLyricIndex, formatDuration, homeJump, homeJumpHeading, homeRecentlyAdded, homeView } from "@space/parrot-core";
 import type { HistoryAlbum, HomeNowPlaying, ListeningHistory, ParrotAlbumSort, ParrotLyrics, RepeatMode, RestoredQueue, SavedQueue } from "@space/parrot-core";
 import { Button } from "../button";
 import { GuardedItems, RenderBoundary } from "../render-boundary";
@@ -739,6 +739,8 @@ export function ParrotNowPlaying(props: ParrotNowPlayingProps) {
 
 export type ParrotHomeLabels = {
   jumpBackIn: string;
+  /** The card's heading while its song plays (PAR-HOME-01). */
+  nowPlaying: string;
   startListening: string;
   resume: (time: string) => string;
   play: string;
@@ -826,7 +828,7 @@ export function ParrotHome<A extends ParrotHomeAlbum, R extends { id: string; na
               cover={{ id: session.track.albumId, title: coverAlbum?.title ?? session.track.title }}
               src={jumpCover}
               fetching={jumpCover === undefined}
-              kicker={labels.jumpBackIn}
+              kicker={homeJumpHeading(session) === "nowPlaying" ? labels.nowPlaying : labels.jumpBackIn}
               title={session.track.title}
               detail={
                 <>

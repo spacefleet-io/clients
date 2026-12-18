@@ -65,7 +65,7 @@ const collectTrackObjects = (track: Chunky, into: Map<string, number>): void => 
  * Audio/subtitle tracks that belong to one playable file, scoped like the player (`trackBelongsToPlayingFile`).
  */
 export const selectFileTracks = (details: MediaDetails, fileId: string, episodeId: string | null) => {
-  const scoped = (track: { episodeId: string | null; fileId: string | null }): boolean => trackBelongsToPlayingFile(track, fileId, episodeId);
+  const scoped = (track: { episodeId: string | null; fileId: string | null }): boolean => trackBelongsToPlayingFile(track, fileId, episodeId, details.files);
   return {
     audioTracks: details.audioTracks.filter(scoped),
     subtitleTracks: details.subtitleTracks.filter(scoped),

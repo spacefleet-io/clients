@@ -195,6 +195,10 @@ export interface CommitInput {
    */
   season?: number | null;
   episode?: number | null;
+  /** Source-job commit only (INGS-EDIT-08): the edition the file joins, from `payload.hints.editionId`. */
+  editionId?: string | null;
+  /** Source-job commit only (INGS-EDIT-08): `editionId` is new; made with this name and length. */
+  newEdition?: { name: string; durationSeconds: number | null } | null;
   /**
    * Optional — when provided, the commit deps can use it directly. When
    * absent, the deps adapter is expected to recover the `ProducedMedia` shape
@@ -285,6 +289,11 @@ export interface BadgerStepDeps {
   commit(input: CommitInput): Promise<CommitResult>;
   /** Best-effort: flips `mediaItems.hasFiles = true`. May be undefined while wiring is incomplete. */
   markMediaPlayable?(mediaId: string): Promise<void> | void;
+  /**
+   * INGS-EDIT-04 Replace: removes the stored version (format row) the dropped file replaces, after the source commit.
+   * A version already gone is left alone, so a commit run again after a restart is harmless.
+   */
+  replaceStoredVersion?(formatId: string): Promise<void> | void;
   /**
    * Coalesce all library-DB writes inside `fn` into a single snapshot
    * publish (`reason = label`). Used by the commit step to merge its

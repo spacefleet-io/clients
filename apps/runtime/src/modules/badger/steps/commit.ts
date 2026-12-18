@@ -123,6 +123,22 @@ export const commitStepHandler: StepHandler = async (ctx) => {
     typeof hints.episode === "number" && Number.isFinite(hints.episode) && hints.episode > 0
       ? hints.episode
       : null;
+  // INGS-EDIT-04/08: the edition the file joins and the stored version it replaces. Source jobs only: a format job adds
+  // a quality to its parent's file, which is already in its edition.
+  const hintEditionId =
+    !isFormatJob && typeof hints.editionId === "string" && hints.editionId.length > 0 ? hints.editionId : null;
+  const rawNewEdition = hints.newEdition as { name?: unknown; durationSeconds?: unknown } | undefined;
+  const hintNewEdition =
+    hintEditionId && rawNewEdition && typeof rawNewEdition.name === "string" && rawNewEdition.name.length > 0
+      ? {
+          name: rawNewEdition.name,
+          durationSeconds: typeof rawNewEdition.durationSeconds === "number" ? rawNewEdition.durationSeconds : null,
+        }
+      : null;
+  const replaceFormatId =
+    !isFormatJob && typeof hints.replaceFormatId === "string" && hints.replaceFormatId.length > 0
+      ? hints.replaceFormatId
+      : null;
 
   // Source-job payloads carry `sourceQuality` from the probe step (set on
   // the payload by `ingestSubmit.ts`). Format-job payloads do not — they
@@ -149,6 +165,8 @@ export const commitStepHandler: StepHandler = async (ctx) => {
     variant,
     season: hintSeason,
     episode: hintEpisode,
+    editionId: hintEditionId,
+    newEdition: hintNewEdition,
     produced: readProducedFromStepOutputs(ctx.step.outputs),
     sourceFileId,
     sourceQuality: sourceQualityFromPayload,
@@ -190,6 +208,13 @@ export const commitStepHandler: StepHandler = async (ctx) => {
     // Source jobs flip playability. Format jobs add an alternate quality only.
     if (!isFormatJob && deps.markMediaPlayable) {
       await deps.markMediaPlayable(mediaId);
+    }
+    // INGS-EDIT-04: the stored version goes only once the dropped file is in.
+    if (replaceFormatId) {
+      if (!deps.replaceStoredVersion) {
+        throw new Error("STEP_COMMIT_REPLACE_DEP_MISSING — replaceStoredVersion is not wired");
+      }
+      await deps.replaceStoredVersion(replaceFormatId);
     }
 
     // Persist skip-marker data fetched at import-modal identify time. Runs

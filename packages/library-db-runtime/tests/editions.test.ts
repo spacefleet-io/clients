@@ -281,7 +281,7 @@ describe("desktop LibraryDb", () => {
       totalEpisodes: 0,
     } as unknown as Parameters<LibraryDb["addMediaFromCatalog"]>[0]);
 
-  it("named editions hold their own files; linking into one leaves the other alone", async () => {
+  it("named editions hold their own files; a second file of one is one more version of it", async () => {
     const db = await LibraryDb.openLocal("token", "key");
     db.setSyncEnabled(false);
     const mediaId = await sintel(db);
@@ -298,6 +298,7 @@ describe("desktop LibraryDb", () => {
       ["Theatrical", 888, true],
     ]);
     expect(byEdition).toEqual([
+      ["Sintel.ext.mkv", extended],
       ["Sintel.ext.v2.mkv", extended],
       ["Sintel.th.mkv", theatrical],
     ]);

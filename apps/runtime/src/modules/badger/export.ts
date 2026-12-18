@@ -19,6 +19,7 @@ import type {
   ExportContainer,
 } from "@space/runtime-contracts/badger/export";
 import { offlineQualityHeight } from "@space/shared/offlineQualityChoice";
+import { trackOfFileEdition } from "@space/shared/libraryTypes";
 import { buildOfflineFilename } from "@space/shared/offlineFilename";
 import type { IngestJobRecord } from "@space/runtime-jobs";
 import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
@@ -163,10 +164,11 @@ const collectItems = async (
         skipped.push({ mediaId, reason: "no-quality-available" });
         continue;
       }
-      const audio = details.audioTracks.filter((t) => t.fileId === file.id);
+      // PLAY-TRACK-09: the tracks of the file's edition, whichever of its versions brought them.
+      const audio = details.audioTracks.filter((t) => trackOfFileEdition(t.fileId, file.id, details.files));
       const skippedSubsForContainer: string[] = [];
       const subs = details.subtitleTracks.filter((s) => {
-        if (s.fileId !== file.id) return false;
+        if (!trackOfFileEdition(s.fileId, file.id, details.files)) return false;
         if (s.objectKey && (container === "mkv" || isMp4CompatibleSub(s.format))) return true;
         skippedSubsForContainer.push(s.language || s.label || s.id);
         return false;

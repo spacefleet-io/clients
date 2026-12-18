@@ -430,11 +430,15 @@ describe("Parrot desktop shell", () => {
     console.info(SUITE, "after resume: bar", toggle(), "card", q("home-resume")[0]?.textContent, "at", audio.currentTime);
     expect(toggle()).toBe("Pause");
     expect(q("home-resume")[0]?.textContent).toBe("Pause");
+    // Chris 2026-12-18: while it plays the card is headed Now playing; paused, Jump back in again.
+    const heading = () => q("home-jump-back-in")[0]?.querySelector("p")?.textContent;
+    expect(heading()).toBe("Now playing");
     // The card's Pause pauses the song in place; it never restarts it.
     await click("home-resume");
-    console.info(SUITE, "after card pause: bar", toggle(), "card", q("home-resume")[0]?.textContent, "at", audio.currentTime);
+    console.info(SUITE, "after card pause: bar", toggle(), "card", q("home-resume")[0]?.textContent, "at", audio.currentTime, "heading", heading());
     expect(toggle()).toBe("Play");
     expect(q("home-resume")[0]?.textContent).toMatch(/^Resume 1:1[89]$/);
+    expect(heading()).toBe("Jump back in");
     // Resume continues the same song; the card turns back to Pause.
     await click("home-resume");
     console.info(SUITE, "after card resume: bar", toggle(), "card", q("home-resume")[0]?.textContent, "title", q("player-title")[0]?.textContent);

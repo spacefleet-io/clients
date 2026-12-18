@@ -57,7 +57,7 @@ export const loadCastSource = async (
   const offlineFormats = offline ? filterToDownloadedFormat(fileFormats, offline) : [];
   const useOffline = offlineFormats.length > 0;
   const formatsWithoutChunks = useOffline ? offlineFormats : fileFormats;
-  const belongsToFile = (track: { episodeId?: string | null; fileId?: string | null }) => trackBelongsToPlayingFile(track, file.id, episode?.id ?? null);
+  const belongsToFile = (track: { episodeId?: string | null; fileId?: string | null }) => trackBelongsToPlayingFile(track, file.id, episode?.id ?? null, details.files);
   const audioTracksWithoutChunks = details.audioTracks.filter(belongsToFile);
   const subtitleTracks = details.subtitleTracks.filter(belongsToFile);
   const chunks = await lib.getPlaybackChunks(

@@ -111,7 +111,7 @@ describe("commit records the source frame rate on the library file", () => {
     );
 
     expect(recovered?.frameRate).toBe(23.976);
-    expect(linkOptions(calls)).toEqual({ originalSizeBytes: null, frameRate: 23.976 });
+    expect(linkOptions(calls)).toEqual({ originalSizeBytes: null, frameRate: 23.976, fileId: "j1" });
   });
 
   it("cached produced media from extract carries fps and original size into linkFileToMedia", async () => {
@@ -153,6 +153,6 @@ describe("commit records the source frame rate on the library file", () => {
     await deps.commit({ userId: "u1", jobId: "j1", mediaId: "media-1", filename: "movie.mkv", scope: "source", signal });
     console.info("[commit-frame-rate] phase.cache", JSON.stringify({ linkOptions: linkOptions(calls) }));
 
-    expect(linkOptions(calls)).toEqual({ originalSizeBytes: 7_000_000, frameRate: 25 });
+    expect(linkOptions(calls)).toEqual({ originalSizeBytes: 7_000_000, frameRate: 25, fileId: "j1" });
   });
 });

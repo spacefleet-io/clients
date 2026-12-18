@@ -48,7 +48,7 @@ export const setLibraryDbAccessorToken = (token: string | null) => {
 const WRITE_METHODS = new Set([
   "setSyncEnabled", "clearPendingSync", "addMediaFromCatalog", "refreshShowEpisodes", "removeEpisodesNotInCatalog", "moveEpisodeToSlot", "updateMediaMetadata", "applyArtworkCopies",
   "replaceMediaTrailers", "setSetting", "addMediaEdition", "linkFileToMedia", "markMediaPlayable", "deleteMediaFile",
-  "setProgress", "addMediaFormat", "setMediaFormatChunks", "removeMediaFormat",
+  "setProgress", "addMediaFormat", "setMediaFormatChunks", "removeMediaFormat", "replaceStoredVersion",
   "setMediaFileDesiredFormats", "addAudioTracksForFile", "addSubtitleTracksForFile",
   "addSubtitleTrack", "removeSubtitleTrack", "removeAudioTrack", "updateAudioTrack",
   "updateSubtitleTrack", "setDefaultAudioTrack", "setDefaultSubtitleTrack",

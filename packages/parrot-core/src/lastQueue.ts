@@ -241,6 +241,15 @@ export type HomeJump<T, A> =
   | { kind: "start"; album: A };
 
 /**
+ * The card's heading (PAR-HOME-01), on every device: "Now playing" while its song plays (its button is Pause), "Jump
+ * back in" once paused or with nothing loaded (its button is Resume or Play), "Start listening" before anything played.
+ */
+export type HomeJumpHeading = "nowPlaying" | "jumpBackIn" | "startListening";
+
+export const homeJumpHeading = (jump: HomeJump<unknown, unknown>): HomeJumpHeading =>
+  jump.kind === "start" ? "startListening" : jump.button.kind === "pause" ? "nowPlaying" : "jumpBackIn";
+
+/**
  * How far a paused player may stand from the saved place and still be the device that saved it: the desktop and the
  * browser save the place every `HISTORY_POSITION_EVERY_MS` while it moves, so a short seek while paused is not saved.
  */
