@@ -31,9 +31,6 @@ import { scopeLogger } from "@space/mobile-shell/logger";
 import { profileStore } from "../lib/profiles";
 import { applyAccountLanguage, forgetAccountLanguage, reconcileAfterSignIn, setupSettlesLanguage } from "../lib/accountLanguage";
 import { publishSiblingStatus } from "@space/mobile-shell/sibling";
-import { AppRefreshProvider } from "@space/mobile-shell/pull-to-refresh";
-import { runAppRefresh, type AppRefreshPart } from "../lib/appRefresh";
-import { colors } from "../theme";
 
 const log = scopeLogger("session");
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -648,8 +645,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
   //   reconciled it, and while the first setup still has to ask (UX-SETUP-08) it is not shown over the one picked there.
   const sessionToken = session?.token ?? null;
   const reconciledToken = useRef<string | null>(null);
-  /** The account read of the signed-in session, for the manual refresh (PAR-REFRESH-01); null signed out. */
-  const refreshAccount = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     setAccess(null);
     if (!sessionToken) return;
@@ -672,28 +667,14 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     };
     void refresh(reconciledToken.current !== sessionToken);
     reconciledToken.current = null;
-    refreshAccount.current = () => refresh(true);
     const subscription = AppState.addEventListener("change", (status) => {
       if (status === "active") void refresh(true);
     });
     return () => {
       live = false;
-      refreshAccount.current = null;
       subscription.remove();
     };
   }, [sessionToken]);
-
-  // The one manual refresh (PAR-REFRESH-01): pulling down any page, or Settings' Refresh, reads again everything the
-  // app shows from the server: the library (the copy left open catches up in place, UX-REFRESH-01; one that could not
-  // open opens; the other devices' session and plays come with it, PAR-HOME-02), the profiles and the account.
-  const refreshApp = useCallback(async () => {
-    const parts: AppRefreshPart[] = [];
-    if (session && libraryKey) parts.push({ name: "library", run: () => load(session.token, libraryKey) });
-    if (session) parts.push({ name: "profiles", run: () => profileStore.refresh() });
-    const account = refreshAccount.current;
-    if (account) parts.push({ name: "account", run: account });
-    await runAppRefresh(parts, (event, details) => log.info(event, details));
-  }, [session, libraryKey, load]);
 
   // Even out volume (PAR-PLAY-03): kept on this phone per account; signed out it is off.
   const userId = session?.user.id ?? null;
@@ -759,11 +740,5 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     [booting, session, libraryKey, library, access, localChanges, signInNotice, load, clearLocal, changeLibrary, wantLyrics]
   );
 
-  return (
-    <SessionContext.Provider value={value}>
-      <AppRefreshProvider refresh={refreshApp} tint={colors.accent}>
-        {children}
-      </AppRefreshProvider>
-    </SessionContext.Provider>
-  );
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 };

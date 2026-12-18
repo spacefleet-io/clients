@@ -15,8 +15,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-TAB-NO-TITLE-001] ${step}`, JSON.stringify(detail));
 
-// The app-wide pull to refresh (PAR-REFRESH-01) has its own test (mobile-shell app-pull-refresh).
-vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ AppRefreshProvider: ({ children }: { children: unknown }) => children, useAppRefresh: () => null, useAppRefreshScroll: () => ({}) }));
 vi.mock("react-native", () => {
   class Value {
     constructor(public value: number) {}

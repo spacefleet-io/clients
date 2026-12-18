@@ -1,22 +1,37 @@
 // The empty library on the phone (PAR-EMPTY-01, UX-EMPTY-01): the computer's screen (the shared `MobileEmptyLibrary`,
 // the same one Badger's phone and TV draw) with Parrot's accent and words. A phone adds no music, so its one button
-// opens the download page of Parrot for computer; pulling the page down refreshes the app, as on every page
-// (PAR-REFRESH-01).
-import React from "react";
-import { Linking, ScrollView, StyleSheet } from "react-native";
+// opens the download page of Parrot for computer; pulling the page down reads the library again.
+import React, { useState } from "react";
+import { Linking, RefreshControl, ScrollView, StyleSheet } from "react-native";
 import { Download } from "lucide-react-native";
-import { MobileEmptyLibrary, MobileEmptyLibraryAction } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
+import { MobileEmptyLibrary, MobileEmptyLibraryAction, useSkyScroll } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { websiteUrl } from "@space/shared/websiteLinks";
+import { useSession } from "../state/session";
 import { PARROT_MASCOT } from "../brand";
 import { colors, spacing } from "../theme";
 
 export const EmptyLibrary = () => {
   const { t, i18n } = useTranslation();
-  const skyScroll = useAppRefreshScroll();
+  const { reloadLibrary } = useSession();
+  const skyScroll = useSkyScroll();
+  const [refreshing, setRefreshing] = useState(false);
   return (
-    <ScrollView contentContainerStyle={styles.scroll} {...skyScroll}>
+    <ScrollView
+      contentContainerStyle={styles.scroll}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          tintColor={colors.accent}
+          colors={[colors.accent]}
+          onRefresh={() => {
+            setRefreshing(true);
+            void reloadLibrary().finally(() => setRefreshing(false));
+          }}
+        />
+      }
+      {...skyScroll}
+    >
       <MobileEmptyLibrary
         kind="music"
         mascotSource={PARROT_MASCOT}

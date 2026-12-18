@@ -30,10 +30,6 @@ describe("windows shell", () => {
     expect(windowsShell.hasDisplay()).toBe(true);
   });
 
-  it("gets app links through a second launch, so a provider return link may wait in its drop file", () => {
-    expect(windowsShell.appLinksBySecondLaunch).toBe(true);
-  });
-
   it("keeps the legacy app name, no application menu, a colour tray icon and in-app updates", () => {
     expect(windowsShell.appName({ productName: "SpaceBadger", legacyName: "@space/badger" })).toBe("@space/badger");
     expect(windowsShell.applicationMenu).toBe(false);

@@ -11,8 +11,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Pause, Play } from "lucide-react-native";
 import { showsPause } from "@space/mobile-audio-playback";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { MobileHomeRail, MobileLibraryLoading, SkyCover } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
+import { MobileHomeRail, MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { libraryContent } from "@space/shared/libraryContent";
 import {
   formatDuration,
@@ -69,7 +68,7 @@ export const HomeScreen = ({ onSeeAll }: { onSeeAll: (view: HomeSeeAll, sort?: P
   // Polled each second: Home's card names where the song stands while it plays or sits paused (PAR-HOME-01).
   const player = usePlayerState(1000);
   const now = nowPlayingOf(player);
-  const skyScroll = useAppRefreshScroll();
+  const skyScroll = useSkyScroll();
   // Home's rows come from the library and the history only: worked out again when those change, never on the player's
   // poll each second (a 100,000-song library would sort its artists and albums every second and freeze, PAR-PERF-01).
   const rows = library.status === "ready" ? data.data : null;

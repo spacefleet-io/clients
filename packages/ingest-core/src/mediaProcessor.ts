@@ -1155,21 +1155,6 @@ type DashAudioTrack = {
   outputDir: string;
   codec: string;
   channelLayout: string | null;
-  /** ffprobe `channels`; null when the probe gave none. */
-  channels: number | null;
-};
-
-/**
- * INGS-AUDIO-02: bitrate args of a sound track converted to AAC. A track with more than 2 full-range channels gets
- * 48 kbps per full-range channel plus 16 kbps for its LFE (5.1 → 256 kbps, 7.1 → 352 kbps) instead of ffmpeg's
- * default (5.1 → 341 kbps, 7.1 → 469 kbps); mono and stereo (with or without LFE) keep ffmpeg's default.
- */
-const aacBitrateArgs = (channels: number | null, channelLayout: string | null): string[] => {
-  if (!channels) return [];
-  const lfe = channelLayout !== null && /\.1\b/.test(channelLayout) ? 1 : 0;
-  const fullRange = channels - lfe;
-  if (fullRange <= 2) return [];
-  return ["-b:a", `${fullRange * 48 + lfe * 16}k`];
 };
 
 /** Per-output ffmpeg args of one DASH audio track. */
@@ -1217,18 +1202,9 @@ const encodeDashAudioTracks = async (
     // re-encode of a layout that relabels losslessly (5.1(side) → 5.1) is forced
     // to that standard layout; any other layout is left as it is.
     const standardLayout = standardAacLayoutFor(track.channelLayout);
-    const bitrateArgs = aacBitrateArgs(track.channels, standardLayout ?? track.channelLayout);
-    const encodeArgs = ["-c:a", "aac", ...(standardLayout ? ["-af", `aformat=channel_layouts=${standardLayout}`] : []), ...bitrateArgs];
+    const encodeArgs = ["-c:a", "aac", ...(standardLayout ? ["-af", `aformat=channel_layouts=${standardLayout}`] : [])];
     const copy = track.codec.toLowerCase() === "aac";
-    return {
-      track,
-      mpdPath,
-      mpdUrl: toFfmpegOutputUrl(mpdPath),
-      standardLayout,
-      codecArgs: copy ? ["-c:a", "copy"] : encodeArgs,
-      copy,
-      bitrate: copy ? null : (bitrateArgs[1] ?? null),
-    };
+    return { track, mpdPath, mpdUrl: toFfmpegOutputUrl(mpdPath), standardLayout, codecArgs: copy ? ["-c:a", "copy"] : encodeArgs, copy };
   });
   const runAudio = async (batch: ReadonlyArray<(typeof planned)[number]>) => {
     for (const item of batch) await ensureDir(item.track.outputDir);
@@ -1264,7 +1240,7 @@ const encodeDashAudioTracks = async (
     );
   };
   onLog?.(
-    `[ingest] audio: encoding ${planned.length} track(s) in one pass (${planned.map((item) => `0:a:${item.track.streamIndex}→${item.copy ? "copy" : "aac"}${item.standardLayout ? `/${item.standardLayout}` : ""}${item.bitrate ? `@${item.bitrate}` : ""}`).join(", ")})`
+    `[ingest] audio: encoding ${planned.length} track(s) in one pass (${planned.map((item) => `0:a:${item.track.streamIndex}→${item.copy ? "copy" : "aac"}${item.standardLayout ? `/${item.standardLayout}` : ""}`).join(", ")})`
   );
   await runAudio(planned);
   // A copied AAC keeps the source's channel configuration; configuration 0
@@ -1287,10 +1263,7 @@ const encodeDashAudioTracks = async (
     );
     console.warn("[mediaProcessor] removing outputs dir", { reason: "aac-channel-configuration", outputDir, config, channelLayout, pceLayout });
     await fs.rm(outputDir, { recursive: true, force: true });
-    reencode.push({
-      ...item,
-      codecArgs: ["-c:a", "aac", "-af", `aformat=channel_layouts=${reencodeLayout}`, ...aacBitrateArgs(item.track.channels, reencodeLayout)],
-    });
+    reencode.push({ ...item, codecArgs: ["-c:a", "aac", "-af", `aformat=channel_layouts=${reencodeLayout}`] });
   }
   if (reencode.length > 0) await runAudio(reencode);
   return planned.map((item) => item.mpdPath);
@@ -2019,7 +1992,6 @@ export const produceMediaOutputs = async (
             outputDir: audioOutput.outputDir,
             codec: streamCodec,
             channelLayout: typeof stream.channel_layout === "string" ? stream.channel_layout : null,
-            channels: typeof stream.channels === "number" ? stream.channels : null,
           },
         });
       }
