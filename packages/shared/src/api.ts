@@ -844,9 +844,8 @@ export type LibraryMeta = {
    */
   targetOpStreamVersion?: number;
   /**
-   * Parrot only: whether this account's imports store each song in parts and its apps convert the songs stored whole
-   * (PAR-FMT-01, `PARROT_SPLIT_ORIGINALS` on the API, on unless set to `off`). Absent from older servers and for
-   * Badger: store whole, convert nothing.
+   * Parrot only: whether this account's imports store each song in parts (PAR-FMT-01, `PARROT_SPLIT_ORIGINALS` on the
+   * API). Absent from older servers and for Badger: store whole.
    */
   splitOriginals?: boolean;
 };

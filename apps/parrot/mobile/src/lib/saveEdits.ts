@@ -48,10 +48,7 @@ export type PhoneSaveDeps = {
    * server's library cannot be opened after a failed save (no connection), so the change is still undone (PAR-PL-03).
    */
   keep: () => Promise<() => Promise<void>>;
-  /**
-   * The open library changed (a change was written into it or undone, or a save landed at a new version): the screens
-   * read it again at once.
-   */
+  /** The open library changed (a change was written into it, or undone): the screens read it again at once. */
   changed: () => void;
   snapshot: LibrarySnapshotPublishDeps;
   now: () => number;
@@ -97,9 +94,6 @@ export const createPhoneOpsSaver = (deps: PhoneSaveDeps) => {
         log: deps.log,
       });
       deps.published(version);
-      // The publish may have landed on another device's newer library (opened by `loadLatest`): the screens that read
-      // by version read that one now, not at the next restart (PAR-SYNC-01).
-      deps.changed();
       return version;
     } catch (error) {
       deps.log?.(`[parrot-save] ${label} not saved (${error instanceof Error ? error.message : String(error)})`);

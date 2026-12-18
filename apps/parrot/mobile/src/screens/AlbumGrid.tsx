@@ -5,8 +5,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { parrotCoverThumbKey, type AlbumRow, type ParrotCoverKeys } from "@space/parrot-core";
-import { SkyCover } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
+import { SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import { useNowPlaying } from "../state/usePlayerState";
@@ -29,6 +28,7 @@ export const AlbumGrid = ({
   loading,
   empty,
   header,
+  onRefresh,
   unavailable,
   top = spacing.lg,
 }: {
@@ -36,6 +36,7 @@ export const AlbumGrid = ({
   loading: boolean;
   empty: string;
   header?: React.ReactElement;
+  onRefresh?: () => void;
   /** While the phone is offline: the albums with no song on it, greyed out and not opened (PAR-OFFL-04). */
   unavailable?: (album: GridAlbum) => boolean;
   /** Where the first row starts: a pushed page leaves room for its floating back button (`usePageTop`). */
@@ -44,7 +45,7 @@ export const AlbumGrid = ({
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   const now = useNowPlaying();
   const [width, setWidth] = useState(0);
-  const skyScroll = useAppRefreshScroll();
+  const skyScroll = useSkyScroll();
   const tile = Math.max(0, Math.floor((width - spacing.lg * 3) / 2));
   return (
     // Measured on a wrapper: the list's own onLayout also fires for its header row (16 dp in, 32 dp narrower), and the
@@ -57,6 +58,8 @@ export const AlbumGrid = ({
         numColumns={2}
         data={albums}
         keyExtractor={(album) => album.id}
+        onRefresh={onRefresh}
+        refreshing={false}
         ListHeaderComponent={header}
         ListEmptyComponent={loading ? <ActivityIndicator color={colors.accent} /> : <Body muted>{empty}</Body>}
         renderItem={guardRenderItem("album-tile", ({ item }) => (

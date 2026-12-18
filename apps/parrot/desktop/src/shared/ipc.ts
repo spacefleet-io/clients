@@ -552,11 +552,6 @@ export type ParrotBridge = {
   setUploadsWhilePlaying(mode: ParrotUploadsWhilePlaying["mode"]): Promise<ParrotUploadsWhilePlaying>;
   /** PAR-UP-15: a song is playing (renewed every few seconds while it plays) or stopped. */
   playbackActive(active: boolean): void;
-  /**
-   * PAR-PLAY-17: a song starts loading and waits for its first sound (true), or no longer does (false: it sounded,
-   * its start was abandoned or failed). Main holds the background conversion's transfers meanwhile.
-   */
-  songStartWaiting(waiting: boolean, reason?: "sounded" | "abandoned" | "failed"): void;
   /** OFFL-FILE-01 / ACCT-EXPORT-01: how many songs "Download everything" would save, and their size. */
   previewExport(): Promise<ParrotExportPreview>;
   /** Asks for a folder, then saves the whole library there as plain audio files, in the background (Jobs panel). */
@@ -809,7 +804,6 @@ export const PARROT_IPC = {
   getUploadsWhilePlaying: "parrot:uploads-while-playing:get",
   setUploadsWhilePlaying: "parrot:uploads-while-playing:set",
   playbackActive: "parrot:playback-active",
-  songStartWaiting: "parrot:song-start-waiting",
   findImportJobFolder: "parrot:import:jobs-find-folder",
   previewExport: "parrot:export:preview",
   exportMusic: "parrot:export:start",

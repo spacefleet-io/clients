@@ -41,7 +41,7 @@ import {
   type ParrotLightCopyMaker,
 } from "./lightCopy";
 import { fetchParrotLibraryState, PARROT_APP_ID, publishParrotEdits, type ParrotLibraryState, type ParrotSnapshotTransport } from "./publish";
-import { parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
+import { parrotSplitPieces, splitParrotOriginal } from "./splitOriginal";
 
 export { PARROT_APP_ID };
 import { readParrotTrackInfo, type ParrotTrackInfo } from "./readTrack";
@@ -97,9 +97,9 @@ export type ParrotImportOptions = {
   /** Reads a file's tags (`root`: the picked folder it was found under); the seed script passes names given on its command line. */
   readInfo?: (file: string, root?: string) => Promise<ParrotTrackInfo>;
   /**
-   * PAR-FMT-01: stores each new song in parts (header, sound pieces, tags object). Off: each file is stored whole, as
-   * before. The desktop passes the library meta's `splitOriginals`, which the API sends on for every account unless
-   * `PARROT_SPLIT_ORIGINALS` turns it off.
+   * PAR-FMT-01: stores each new song in parts (header, sound pieces, tags object). Off (the default): each file is
+   * stored whole, as before. The desktop passes the library meta's `splitOriginals`, which the API turns on only once
+   * every Parrot channel carries the build that reads songs stored in parts (`PARROT_SPLIT_ORIGINALS`).
    */
   splitOriginals?: boolean;
   /** PAR-UP-14: publishes once this many songs wait (PARROT_PUBLISH_BATCH_SONGS by default)... */

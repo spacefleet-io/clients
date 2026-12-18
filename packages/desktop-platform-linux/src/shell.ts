@@ -68,8 +68,6 @@ export const linuxShell: ShellLayer = {
     return { defaultVo: "gpu,x11", cpuVo: null, args: [], unsetEnv: [], noWindow: "mpv_no_display" };
   },
   quitWhenAllWindowsClosed: true,
-  // A link opened by the browser starts a second Badger, which hands it over by `second-instance` (ACCT-SIGNIN-05).
-  appLinksBySecondLaunch: true,
   hasDisplay: (env = process.env) => Boolean(env.DISPLAY || env.WAYLAND_DISPLAY),
   // safeStorage's keyring entry is "<name> Safe Storage": renaming the app would lose the sign-in.
   appName: ({ legacyName }) => legacyName,

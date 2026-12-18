@@ -8,8 +8,8 @@ import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { concat, latin1, toSyncsafe, u32be, u32le } from "@space/parrot-core/containerBytes";
-import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, PARROT_PAYLOAD_PIECE_BYTES, parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
+import { concat, latin1, toSyncsafe, u32be, u32le } from "../src/containerBytes";
+import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, PARROT_PAYLOAD_PIECE_BYTES, parrotSplitPieces, splitParrotOriginal } from "../src/splitOriginal";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-SPLIT-ORIGINAL-001");
@@ -46,13 +46,6 @@ const samplesOf = (file: string) => {
 
 const videoStreams = (file: string) =>
   execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=index", "-of", "csv=p=0", file]).toString().trim();
-
-/**
- * The attached picture's bytes as ffmpeg reads them from `file`. `rawvideo` writes each copied packet as it is, and the
- * shipped ffmpeg has it (it has no `image2pipe`, packages/media-deps/src/features.ts).
- */
-const attachedPicture = (file: string) =>
-  new Uint8Array(execFileSync("ffmpeg", ["-v", "error", "-i", file, "-map", "0:v:0", "-c", "copy", "-f", "rawvideo", "-"]));
 
 /** A FLAC picture block body (as METADATA_BLOCK_PICTURE carries it, base64) around `image`. */
 const flacPicture = (image: Uint8Array) => {
@@ -208,12 +201,6 @@ describe("a song's file split into header, sound and tags", () => {
       if (samples) expect(samplesOf(stored)).toBe(samples);
       // No picture anywhere in what is stored.
       expect(split.picturesDropped).toBeGreaterThanOrEqual(1);
-      // The front cover is handed back whole, for an album without one (PAR-META-04).
-      const embedded = ["mp3", "flac", "mp4"].includes(fixture.container) ? attachedPicture(file) : big;
-      const found = split.picture;
-      log(`${fixture.name} picture`, { found: found?.bytes.length, mime: found?.mime, front: found?.front, embedded: embedded.length });
-      expect(split.picture?.bytes).toEqual(embedded);
-      expect(split.picture?.front).toBe(true);
       expect(Buffer.from(storedBytes).indexOf(picture.subarray(0, 64))).toBe(-1);
       expect(videoStreams(stored)).toBe("");
       // Nor in any stored piece (the header, then each sound piece), each looked at on its own.

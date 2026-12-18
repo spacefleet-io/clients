@@ -25,8 +25,6 @@ import {
 import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
 import { readJobPlacementId } from "./steps/placement";
 import { fingerprintSourceFile } from "./failedJobs";
-import { fallbackCopyAddsNothing } from "@space/ingest-core/fallbackCopy";
-import { probeMediaFile } from "@space/ingest-core/mediaProcessor";
 import type {
   IngestJobRecord,
   IngestJobStatus,
@@ -120,54 +118,14 @@ const baseRecord = (now: string): Pick<
   uploadSpeedBytesPerSec: null,
 });
 
-type SourceProbe = Parameters<typeof fallbackCopyAddsNothing>[0];
-
 export interface IngestSubmitDeps {
   engine: EngineV2;
-  /** ffprobe of the original, for the INGS-FALLBK-03 skip. Defaults to the bundled ffprobe; tests inject one. */
-  probeSource?: (filename: string) => Promise<SourceProbe>;
 }
-
-const probeWithFfprobe = async (filename: string): Promise<SourceProbe> => {
-  const probed = await probeMediaFile(filename);
-  return { streams: probed.streams, format: probed.data.format };
-};
 
 export function createBadgerIngestSubmitHandler(
   deps: IngestSubmitDeps
 ): SubmitSourcesHandler {
   const { engine } = deps;
-  const probeSource = deps.probeSource ?? probeWithFfprobe;
-
-  /**
-   * INGS-FALLBK-03: is the 360p fallback copy worth making for this original? Probe failures keep the copy (the
-   * transcode step reports the real error). A re-encoded original (INGS-SOURCE-04) is not the file probed here.
-   */
-  const fallbackCopyWanted = async (filename: string, reencodeSource: boolean): Promise<boolean> => {
-    if (reencodeSource) {
-      console.info("[ingestSubmit] fallback-keep", { filename, reason: "source-reencoded" });
-      return true;
-    }
-    const startedAt = Date.now();
-    try {
-      const decision = fallbackCopyAddsNothing(await probeSource(filename));
-      console.info(`[ingestSubmit] ${decision.skip ? "fallback-skip" : "fallback-keep"}`, {
-        filename,
-        ...decision,
-        probeMs: Date.now() - startedAt,
-      });
-      return !decision.skip;
-    } catch (err) {
-      console.warn("[ingestSubmit] fallback-keep", {
-        filename,
-        reason: "probe-failed",
-        error: err instanceof Error ? err.message : String(err),
-        probeMs: Date.now() - startedAt,
-      });
-      return true;
-    }
-  };
-
   return async (payload) => {
     const validated = badgerIngestSubmitSources.payloadSchema.parse(payload);
     console.info("[ingestSubmit] entry", {
@@ -267,13 +225,6 @@ export function createBadgerIngestSubmitHandler(
       for (const variant of source.desiredFormats) {
         const fmtKey = formatDedupeKey(source.filename, variant);
         const existingFormat = await engine.getByDedupe("badger", fmtKey);
-        if (
-          !existingFormat &&
-          variant === "360p" &&
-          !(await fallbackCopyWanted(source.filename, source.reencodeSource === true))
-        ) {
-          continue;
-        }
         if (existingFormat) {
           console.info("[ingestSubmit] dedupe-hit", {
             kind: "format",

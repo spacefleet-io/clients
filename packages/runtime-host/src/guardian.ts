@@ -521,8 +521,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     }
   }
 
-  /** Resolves "kept" when the runtime already running answered (no new process), "spawned" otherwise. */
-  private async ensureRuntimeSpawned(): Promise<"kept" | "spawned"> {
+  private async ensureRuntimeSpawned() {
     // #25 (Opus review of #38): at most ONE runtime. A child we spawned that
     // is still alive — a slow boot, or a hung runtime holding the port — is
     // awaited, and if it still does not answer it is terminated AND its exit
@@ -536,7 +535,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
       });
       const outcome = await this.awaitChildReady(previous, this.spawnDeadlineMs);
       this._log("info", "previous runtime child wait finished", { pid: previous.pid ?? null, outcome });
-      if (outcome === "ready") return "kept";
+      if (outcome === "ready") return;
       if (outcome === "timeout" && !(await this.terminateChild(previous, "unresponsive_before_respawn", this.childKillGraceMs))) {
         throw new Error("runtime_previous_child_alive");
       }
@@ -560,7 +559,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
         load,
       });
       const outcome = await this.awaitPortHolder(waitMs);
-      if (outcome === "ready") return "kept";
+      if (outcome === "ready") return;
       if (outcome === "timeout") {
         // #25 P1: an orphan runtime (its app was killed) that holds the port
         // but never answers used to block every restart attempt until 'lost'.
@@ -586,7 +585,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
         const bootMs = Date.now() - bootStartedAt;
         if (outcome === "ready") {
           this._log("info", "runtime boot answered health", { pid: child.pid ?? null, bootMs, deadlineMs: this.spawnDeadlineMs });
-          return "spawned";
+          return;
         }
         if (outcome === "exited") {
           this._log("warn", "runtime exited before answering health", {
@@ -599,7 +598,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
           if (await this._portProbe(this.host, this.port, 150)) {
             this._log("info", "port bound by another runtime after our child exited — waiting for its health");
             const holder = await this.awaitPortHolder(this.waitDeadlineMs);
-            if (holder === "ready") return "spawned";
+            if (holder === "ready") return;
             // A released port is retried by the background recovery.
             throw new Error(holder === "port-released" ? "runtime_exited_before_ready" : "runtime_external_wait_timeout");
           }
@@ -625,7 +624,6 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
       const ready = await this._waitForReady(this.baseUrl, deadlineMs, 500);
       if (!ready) throw new Error("runtime_wait_timeout");
     }
-    return "spawned";
   }
 
   private isPidAlive(pid: number): boolean {
@@ -1110,15 +1108,10 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     });
     this.healthKillStreak += 1;
     this.lastHealthKillAt = now;
-    const streakStartedAt = this.failureStreakStartedAt;
     this.failureStreakStartedAt = null;
     this.healthy = false;
     this.emit("restarting");
-    // The stalled runtime may answer before any respawn (BADGER-DESKTOP-41): its stall then ended this streak, and
-    // these longest stalls must name their work too.
-    if ((await this.attemptRestart()) === "kept" && streakStartedAt !== null) {
-      await this.logStallBehindStreak(streakStartedAt, budget.probeTimeoutMs);
-    }
+    await this.attemptRestart();
   }
 
   /**
@@ -1139,23 +1132,22 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     });
   }
 
-  /** Resolves "kept" when the runtime already running answered without a respawn, else null. */
-  private async attemptRestart(): Promise<"kept" | null> {
-    if (this.restartInFlight) return null;
+  private async attemptRestart() {
+    if (this.restartInFlight) return;
     this.restartInFlight = true;
     try {
       for (let attempt = 0; attempt <= this.maxRestartRetries; attempt++) {
-        if (this.stopped) return null;
+        if (this.stopped) return;
         this._log("info", "restart attempt", { attempt: attempt + 1, maxRetries: this.maxRestartRetries + 1 });
         try {
           this.cleanStaleState();
-          const outcome = await this.ensureRuntimeSpawned();
+          await this.ensureRuntimeSpawned();
           this.healthy = true;
           this.resetHealthStreak();
           await this.httpConnect();
-          this._log("info", "restart succeeded", { attempt: attempt + 1, outcome });
+          this._log("info", "restart succeeded", { attempt: attempt + 1 });
           this.emit("ready");
-          return outcome === "kept" ? "kept" : null;
+          return;
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           this._log("warn", "restart attempt failed", { attempt: attempt + 1, error: message });
@@ -1181,7 +1173,6 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
       });
       this.armLostCooldown();
       this.emit("lost");
-      return null;
     } finally {
       this.restartInFlight = false;
       if (this.pendingExitEvent && !this.lost) {

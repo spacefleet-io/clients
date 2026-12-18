@@ -15,7 +15,6 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDownToLine, ChevronLeft, CircleCheck, Ellipsis, ListStart, Play, Shuffle } from "lucide-react-native";
 import { MobileIconButton } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { colors, parrotShellTheme, spacing } from "../theme";
 import type { ParrotSmartPlaylistSort } from "@space/parrot-core";
 import { ArtistSongsBar, ArtistSongsSort, useArtistSongs } from "./artist/ArtistSongs";
@@ -59,7 +58,6 @@ export const ArtistScreen = ({ route, navigation }: NativeStackScreenProps<RootS
   const { list, onHeaderLayout } = useFixedRowLayout({ rowHeight, paddingTop: 0, gap: 0 });
   const scroll = useRef<FlatList<ArtistSong> | null>(null);
   const discographyTop = useRef(0);
-  const appRefreshScroll = useAppRefreshScroll();
   const back = () => navigation.goBack();
   const actions = [
     { id: "shuffle", icon: Shuffle, label: t("shell.card.shuffle"), onPress: page.shuffleAll, on: false },
@@ -86,8 +84,6 @@ export const ArtistScreen = ({ route, navigation }: NativeStackScreenProps<RootS
           </View>
         )}
         {...list}
-        // Pulling down refreshes the app, as on every page (PAR-REFRESH-01).
-        {...appRefreshScroll}
         onScroll={bar.onScroll}
         scrollEventThrottle={32}
         contentContainerStyle={{ paddingBottom: spacing.xl * 2 + (tab === "songs" ? 22 : 0) }}

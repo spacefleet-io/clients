@@ -31,7 +31,5 @@ declare const process: {
     PARROT_METADATA_TICKETS?: string;
     EXPO_PUBLIC_METADATA_URL?: string;
     SF_SIMULATOR_BUILD?: string;
-    /** Read by `@space/media-crypto`'s Node sealer, which only the tests import (the reference for ./lib/sfv1). */
-    SF_MEDIA_PAD_MAX_BYTES?: string;
   };
 };

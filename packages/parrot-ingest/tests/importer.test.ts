@@ -25,7 +25,7 @@ import { importParrotFiles } from "../src/importJobs";
 import { getParrotFile, listParrotAlbums, listParrotTracks, openParrotLibrary, serializeParrotLibrary } from "../src/library";
 import { readParrotTrackInfo, type ParrotTrackInfo } from "../src/readTrack";
 import { applyParrotImportEdit, type ParrotImportEdit } from "../src/scan";
-import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, splitParrotOriginal } from "@space/parrot-core";
+import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, splitParrotOriginal } from "../src/splitOriginal";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-IMPORTER-001");
