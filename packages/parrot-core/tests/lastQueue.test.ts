@@ -216,6 +216,32 @@ describe("Home's Jump back in card", () => {
   });
 
   // @req PAR-HOME-01
+  it("gives the card to a session saved later on another device while the player here is paused", () => {
+    const view = homeView(emptyHistory(), albums, [], library);
+    // Another device played the three songs after this one paused on c2: the merged saved session is theirs.
+    const saved = rememberPosition(rememberQueue(null, threeSongs(), idOf, 1), "b1", 78_000, 2);
+    const other = homeJump(view, saved, library, { albumId: "alb-c", trackId: "c2", positionMs: 42_000, playing: false });
+    console.info("[PARROT-CORE-LASTQUEUE-001] paused vs newer", other?.kind === "session" ? [other.track.id, other.button] : other);
+    expect(other).toMatchObject({ kind: "session", track: { id: "b1" }, button: { kind: "resume", positionMs: 78_000, live: false } });
+    expect(other?.kind === "session" && other.restored ? ids(other.restored.queue) : []).toEqual(["a1", "b1", "c1"]);
+    // The same song, further on elsewhere: theirs too.
+    const further = homeJump(view, saved, library, { albumId: "alb-b", trackId: "b1", positionMs: 12_000, playing: false });
+    expect(further).toMatchObject({ track: { id: "b1" }, button: { kind: "resume", positionMs: 78_000, live: false } });
+  });
+
+  // @req PAR-HOME-01
+  it("keeps the card on the player when the saved session is its own, or while it plays", () => {
+    const view = homeView(emptyHistory(), albums, [], library);
+    const saved = rememberPosition(rememberQueue(null, threeSongs(), idOf, 1), "b1", 78_000, 2);
+    // This device's own save, behind the player by a short seek while paused (not saved on the desktop and the web).
+    const own = homeJump(view, saved, library, { albumId: "alb-b", trackId: "b1", positionMs: 82_000, playing: false });
+    expect(own).toMatchObject({ track: { id: "b1" }, button: { kind: "resume", positionMs: 82_000, live: true }, restored: null });
+    // Playing: Pause stays on the card whatever was saved elsewhere.
+    const playing = homeJump(view, saved, library, { albumId: "alb-c", trackId: "c2", positionMs: 42_000, playing: true });
+    expect(playing).toMatchObject({ track: { id: "c2" }, button: { kind: "pause", live: true } });
+  });
+
+  // @req PAR-HOME-01
   it("offers the saved session's song when nothing is loaded, Resume putting its queue back", () => {
     const saved = rememberPosition(rememberQueue(null, threeSongs(), idOf, 1), "b1", 78_000, 2);
     // The history names another album last: the saved queue wins, it is the last session.

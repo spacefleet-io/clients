@@ -16,7 +16,8 @@
     "./shell-strings": "./src/shellStrings.ts",
     "./wording-rules": "./src/wordingRules.ts",
     "./mascot.webp": "./assets/mascot.webp",
-    "./importMatch": "./src/importMatch.ts"
+    "./importMatch": "./src/importMatch.ts",
+    "./containerBytes": "./src/containerBytes.ts"
   },
   "scripts": {
     "test": "bun test"

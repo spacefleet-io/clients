@@ -99,16 +99,11 @@ export default function ShowRefresh() {
           window.setTimeout(resolve, ms);
           return promise;
         },
-        log: (message, details) => {
-          // eslint-disable-next-line no-console -- intentional [show-refresh] diagnostic (keep-diagnostic-logs)
-          console.info(message, details);
-          log.info(details, message);
-        },
+        // REL-LOG-06: once, through the logger (which prints it), so the report trail holds each line once.
+        log: (message, details) => log.info(details, message),
         isCancelled: () => unmountedRef.current,
       })
         .catch((err: unknown) => {
-          // eslint-disable-next-line no-console -- intentional [show-refresh] diagnostic (keep-diagnostic-logs)
-          console.error("[show-refresh] pass crashed", err);
           log.warn({ error: err instanceof Error ? err.message : String(err) }, "show refresh pass crashed");
         })
         .finally(() => {
@@ -159,8 +154,6 @@ export default function ShowRefresh() {
   const saveDecision = (decision: "removed" | "moved" | "kept", ids: string[]) => {
     const next = resolveShowDelisting(loadState(), offer.mediaId, ids, decision);
     window.localStorage.setItem(SHOW_REFRESH_STATE_KEY, JSON.stringify(next));
-    // eslint-disable-next-line no-console -- intentional [show-refresh] diagnostic (keep-diagnostic-logs)
-    console.info("[show-refresh] delisting answered", { mediaId: offer.mediaId, decision, episodeIds: ids });
     log.info({ mediaId: offer.mediaId, decision, episodeIds: ids }, "show delisting answered");
     setDelistings(pendingShowDelistings(next));
   };
@@ -186,8 +179,6 @@ export default function ShowRefresh() {
               else toast.error(t("library.showDelisting.moveFailed"));
             })
             .catch((err: unknown) => {
-              // eslint-disable-next-line no-console -- intentional [show-refresh] diagnostic (keep-diagnostic-logs)
-              console.error("[show-refresh] episode move failed", err);
               log.warn({ error: err instanceof Error ? err.message : String(err) }, "episode move failed");
               toast.error(t("library.showDelisting.moveFailed"));
             })
@@ -213,8 +204,6 @@ export default function ShowRefresh() {
             saveDecision("removed", removalIds);
           })
           .catch((err: unknown) => {
-            // eslint-disable-next-line no-console -- intentional [show-refresh] diagnostic (keep-diagnostic-logs)
-            console.error("[show-refresh] delisted episode removal failed", err);
             log.warn({ error: err instanceof Error ? err.message : String(err) }, "delisted episode removal failed");
             toast.error(t("library.showDelisting.removeFailed"));
           })

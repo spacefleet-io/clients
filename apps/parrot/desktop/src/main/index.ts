@@ -189,6 +189,7 @@ import {
   rebaseParrotGenreBackfillOps,
   runParrotGenreBackfill,
   type ParrotGenreBackfillMemory,
+  PARROT_ORIGINAL_OLD_KEYS_GRACE_MS,
   type ParrotLibraryQuery,
   type RawTrackFileRow,
   toTrackFileRow,
@@ -221,7 +222,14 @@ import {
   loadParrotGenreCatalog,
   type ParrotGenreIndex,
 } from "@space/parrot-core";
-import { createSessionMetadata, metadataTicketsForBuild, NEUTRAL_USER_AGENT, refillLogLine, resolveMetadataUrl } from "@space/metadata-client";
+import {
+  createSessionMetadata,
+  describeTicketDiagnostic,
+  metadataTicketsForBuild,
+  NEUTRAL_USER_AGENT,
+  refillLogLine,
+  resolveMetadataUrl,
+} from "@space/metadata-client";
 import { createFileKeyValueStorage } from "@space/metadata-client/fileStorage";
 import { fetchSourceCredits } from "@space/metadata-client/credits";
 import { ticketKeysForBuild } from "@space/privacy-pass";
@@ -322,6 +330,8 @@ import { diffParrotLibrary, parrotLibraryPatchSize } from "../shared/libraryPatc
 import { startParrotPlaybackServer, type ParrotPlaybackServer } from "./playbackServer";
 import { openParrotStore, parrotLanguageFor, type ParrotStore } from "./store";
 import { createDesktopKeeping, type DesktopKeeping } from "./kept";
+import { createOriginalConversion } from "./originalConversion";
+import { createSongStartHold } from "@space/parrot-core/songStartHold";
 import { createDesktopLightCopyEncoder } from "./lightCopy";
 import { createSetupSaver, reapplyStartAtLoginAtLaunch } from "./errorReports";
 import { requestFlatpakAutostart } from "./flatpakAutostart";
@@ -359,7 +369,7 @@ import { createDesktopErrorReports } from "@space/error-report/desktop-main-repo
 import { createErrorLog } from "@space/error-report/error-log";
 import { createLogFile } from "@space/error-report/log-file";
 import { reportLogLine } from "@space/error-report/log-reports";
-import { setReportDetail } from "@space/error-report/report-details";
+import { setReportDetail, setReportDetails } from "@space/error-report/report-details";
 import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
@@ -751,6 +761,7 @@ const resetToSignIn = (reason: SignedOutReason) => {
   // A new account starts from a first check, which only records where the copies stand (PAR-COPY-01).
   rmSync(copyChangesCheckFile, { force: true });
   rmSync(genreBackfillFile, { force: true });
+  originalConversion.forget();
   void coverLoader.clear().then(() => log("[covers] kept covers removed"), (error) => fail(`[covers] could not remove the kept covers: ${errorText(error)}`));
   void keeping?.clear().catch((error: unknown) => fail(`[kept] could not remove the kept songs: ${errorText(error)}`));
   // Sign-in is its own screen before setup now; the next sign-in resumes setup after the language (UX-SETUP-06).
@@ -934,6 +945,13 @@ const applyUploadGate = () => {
   if (line !== uploadGateLogged) log(`[upload-gate] ${line}`);
   uploadGateLogged = line;
 };
+
+/**
+ * PAR-PLAY-17: while a song waits for its first sound, the background transfers that ask (the split-originals
+ * conversion) wait, capped at 15 s. The window says when a song starts loading and when it sounds or is given up.
+ */
+const songStartHold = createSongStartHold({ log: (line) => log(`[player] ${line}`) });
+const SONG_START_REASONS: Record<string, true> = { sounded: true, abandoned: true, failed: true };
 
 const lightCopyAbort = new AbortController();
 let lightCopyBackfillFor: string | null = null;
@@ -1299,6 +1317,7 @@ const loadLibrary = async (): Promise<ParrotLibraryResult> => {
     autoAlbumCovers();
     autoCopyChanges();
     autoGenreBackfill();
+    originalConversion.start();
   }
   const result = await libraryResult();
   log(`[library] v${result.library.snapshotVersion ?? "none"}: ${result.library.tracks.length} songs in ${Date.now() - started} ms`);
@@ -1752,6 +1771,14 @@ const metadata = createSessionMetadata({
   pinnedKeys: ticketKeysForBuild(isDevBuild),
   // Counts and public key ids only, never a ticket or a title. A key_mismatch names both keys (META-ANON-07).
   onRefill: (result) => log(`[lookup] ticket ${refillLogLine(result, ticketKeysForBuild(isDevBuild)).line}`),
+  // META-ANON-18: the reserve at load and each refused lookup, counts only, so they join the report trail and facts.
+  onDiagnostic: (event) => {
+    const { level, line, details } = describeTicketDiagnostic(event);
+    log(`[lookup] ${line}`);
+    reportTrail.record(level, "main", `[lookup] ${line}`);
+    errorLog.record(level, "main", `[lookup] ${line}`);
+    setReportDetails(details);
+  },
 });
 let metadataStarted: Promise<unknown> | null = null;
 /** META-ANON-02: starts the reserve's refill schedule once per signed-in session (sign-out resets it). */
@@ -2249,6 +2276,57 @@ const autoGenreBackfill = () => {
       if (autoGenreBackfillStop === stop) autoGenreBackfillStop = null;
     });
 };
+
+/**
+ * PAR-FMT-01 (split originals): the songs stored whole are stored again in parts (`runParrotOriginalConversion`), once
+ * the library loaded and only with `splitOriginals` on in the library meta. An import starting stops it (its end starts
+ * it again), the sign-out stops it and removes `parrot-convert.json`. Each download and upload waits for a song's first
+ * sound (PAR-PLAY-17). A dev build may shorten the 30 min the old chunks stay with `SF_PARROT_CONVERT_GRACE_MS`.
+ */
+const conversionGraceMs = isDevBuild && process.env.SF_PARROT_CONVERT_GRACE_MS ? Number(process.env.SF_PARROT_CONVERT_GRACE_MS) : PARROT_ORIGINAL_OLD_KEYS_GRACE_MS;
+const originalConversion = createOriginalConversion({
+  session: () => {
+    const token = store.token();
+    const key = store.libraryKey();
+    return token && key && library ? { token, key } : null;
+  },
+  splitOriginals: async (token) => (await getLibraryMeta(token, PARROT_APP_ID)).splitOriginals === true,
+  query: () => currentLibraryQuery,
+  // `export`: the export-class read of the account's own media (no profile, allowed unpaid). A `library` session may
+  // read only library data and artwork; the gateway refuses media keys with `library_purpose_key_forbidden`.
+  download: (token, objectKey) => downloadStorageObjectViaTunnel(token, objectKey, { clientType: CLIENT_TYPE, purpose: "export" }, PARROT_APP_ID),
+  upload: (token, rawKey, sealed, options) => uploadStorageObjectViaTunnel(token, rawKey, sealed, options, PARROT_APP_ID),
+  deleteObjects: async (token, objectKeys) => {
+    await deleteStorageObjects(token, objectKeys, PARROT_APP_ID);
+  },
+  reads: chunkReads,
+  whenFree: () => songStartHold.whenFree("parrot-convert"),
+  publish: (rebase, { token, key }, signal) =>
+    librarySaves.run(async (): Promise<boolean> => {
+      if (signal.aborted || !library) return false;
+      const opened = library.db;
+      return libraryDbs.hold(opened, async () => {
+        const kept = await rebase(libraryQuery(opened));
+        if (kept.length === 0) return true;
+        const result = await publishLibraryChange("parrot-convert", `${kept.length} split original op(s)`, opened, kept, (db) => rebase(libraryQuery(db)), token, key);
+        if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
+        return result.ok;
+      });
+    }),
+  storeCover: async (picture, { token, key }) => {
+    const copies = await albumCoverCopies({ bytes: picture.bytes, mime: picture.mime ?? parrotCoverMime(picture.bytes) ?? "" }, null);
+    if (!copies) return null;
+    const storeCopy = (bytes: Uint8Array) => uploadParrotCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel });
+    return { coverObjectKey: await storeCopy(copies.large), coverThumbObjectKey: copies.thumb ? await storeCopy(copies.thumb) : null };
+  },
+  memoryFile: join(userDataDir, "parrot-convert.json"),
+  clientType: CLIENT_TYPE,
+  oldKeysGraceMs: conversionGraceMs,
+  newId: randomUUID,
+  now: Date.now,
+  log,
+  fail,
+});
 
 /**
  * PAR-UP-05 (issue #2531): after the library loads and after an import, the songs kept as is are matched again on
@@ -2894,6 +2972,7 @@ const scanImport = (dropped: string[]): ParrotImportStatus => {
   startImportJob(folders);
   setImportStatus({ ...idleImport, running: true, phase: "scanning" });
   log(`[import] scan: ${folders.length} folder(s)${dropped.length === 0 ? ", waiting since the last import" : ""}`);
+  originalConversion.stop("an import started");
   const run = new AbortController();
   importRun = run;
   void (async () => {
@@ -2917,7 +2996,13 @@ const scanImport = (dropped: string[]): ParrotImportStatus => {
         setImportStatus({ ...idleImport, phase: "failed", error: importStopError(error, importAbort.signal.aborted) });
       }
     } finally {
-      if (importRun === run) importRun = null;
+      if (importRun === run) {
+        importRun = null;
+        // The scan is over however it ended (review, stopped, failed): nothing writes the library now, so the conversion
+        // it stopped carries on. A review open does not hold it (it writes nothing; publish re-plans on a 409); the
+        // upload a confirm starts stops it again. A newer scan that took over this one keeps it stopped.
+        if (!importAbort.signal.aborted) originalConversion.start();
+      }
     }
   })();
   return importStatus;
@@ -3080,6 +3165,7 @@ const runImport = (input: ImportRun) => {
   const { importId, files, edits, folders, unreadable, pictures, reviewPhotos, token, key, user, resumed } = input;
   importsStartedHere.add(importId);
   setImportStatus({ ...idleImport, running: true, phase: "uploading", total: files.length, failed: unreadable.length }, unreadable);
+  originalConversion.stop("an import started");
   if (!resumed) writeImportResume(importResumeRecord({ importId, userId: user.id, files, edits, folders, unreadable, pictures }));
   loudnessGate.pause();
   bpmGate.pause();
@@ -3197,6 +3283,7 @@ const runImport = (input: ImportRun) => {
     autoArtistPictures();
     retryUnidentified();
     autoAlbumCovers();
+    if (!importAbort.signal.aborted) originalConversion.start();
     void loudnessGate.resume().catch((error: unknown) => fail(`[loudness] could not keep the held songs: ${errorText(error)}`));
     void bpmGate.resume().catch((error: unknown) => fail(`[bpm] could not keep the held songs: ${errorText(error)}`));
   })();
@@ -4125,6 +4212,9 @@ const registerIpc = () => {
     songPlaying = active === true;
     applyUploadGate();
   });
+  ipcMain.on(PARROT_IPC.songStartWaiting, (_event, waiting: unknown, reason: unknown) => {
+    songStartHold.waiting(waiting === true, typeof reason === "string" && Object.hasOwn(SONG_START_REASONS, reason) ? reason : undefined);
+  });
   ipcMain.handle(PARROT_IPC.findImportJobFolder, (_event, id: unknown) => findImportJobFolder(String(id)));
   ipcMain.handle(PARROT_IPC.previewExport, () => exportJobs.preview());
   ipcMain.handle(PARROT_IPC.exportMusic, () => exportJobs.start());
@@ -4362,6 +4452,7 @@ const quitGuard = createQuitGuard({
     importWorkWatch?.stop();
     keepAwake.release("quit");
     importAbort.abort();
+    originalConversion.stop("quit");
     exportJobs.pause();
     lightCopyAbort.abort();
     lightCopies.close();

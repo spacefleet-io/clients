@@ -62,8 +62,8 @@
     "@space/desktop-platform-windows": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24.19.1",
-    "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.3.3",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^31.0.1",
     "react-dom": "^19.3.1",
@@ -83,6 +83,6 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.8"
   }
 }
