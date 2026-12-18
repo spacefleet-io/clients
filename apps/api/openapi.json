@@ -19478,7 +19478,7 @@
                       "string",
                       "null"
                     ],
-                    "description": "The app's error log, only when the user chose to attach it. 200 KB at most."
+                    "description": "The app's error log, which the apps always send (UX-SUP-02). 200 KB at most."
                   },
                   "requestIds": {
                     "type": [

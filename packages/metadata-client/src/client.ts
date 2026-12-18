@@ -1,9 +1,11 @@
 // Direct lookup client: one anonymous ticket per request, straight to the metadata service. A lookup carries
 // `Authorization: PrivateToken ...` and `Content-Type`, plus the one neutral `User-Agent` every app sends where its
 // fetch honours it (META-ANON-14), and no credentials, so the service can learn nothing about who asked
-// (META-RELAY-01, META-RELAY-02). Nothing here logs.
+// (META-RELAY-01, META-RELAY-02). Nothing here logs: a refused lookup reaches the app as counts through
+// `onDiagnostic` (META-ANON-18).
 
 import { privateTokenAuthorization, tokenMatchesChallenge } from "@space/privacy-pass";
+import type { TicketDiagnostic } from "./ticketDiagnostics";
 import type {
   MetadataSkipMarkersResult,
   MusicAlbum,
@@ -126,6 +128,11 @@ export interface MetadataClientConfig {
    * it (Node, Bun, React Native); a browser page leaves it out (the service's CORS allows only the two headers above).
    */
   userAgent?: string;
+  /**
+   * META-ANON-18: called once per lookup the service refused at least one ticket for, when it ends (answered or
+   * not), with how many were refused and proven spent. Counts only; errors it throws are ignored.
+   */
+  onDiagnostic?: (event: TicketDiagnostic) => void;
 }
 
 /** META-ANON-14: the one User-Agent of every app's lookups, the same the Kodi add-on sends. */
@@ -253,11 +260,11 @@ export interface MetadataClient {
 export function createMetadataClient(config: MetadataClientConfig): MetadataClient {
   const now = config.now ?? Date.now;
 
-  const lookup = async <T>(body: LookupBody): Promise<T> => {
+  type Tally = { refused: number; provenSpent: number };
+
+  const send = async <T>(body: LookupBody, tally: Tally): Promise<T> => {
     const payload = JSON.stringify(CONTRACT_2_OPS[body.op] ? { ...body, contract: 2 } : body);
-    let refused = 0;
-    let provenSpent = 0;
-    while (refused - Math.min(provenSpent, MAX_SPENT_TICKET_SKIPS) <= MAX_TICKET_RETRIES) {
+    while (tally.refused - Math.min(tally.provenSpent, MAX_SPENT_TICKET_SKIPS) <= MAX_TICKET_RETRIES) {
       // The ticket is already gone from the store when it resolves: a crash from here on can never reuse it. An empty
       // reserve right after sign-in waits for the running refill's first batch rather than failing the lookup.
       const ticket = config.tickets === false ? null : await (config.reserve.takeWhenReady?.() ?? config.reserve.take());
@@ -273,8 +280,8 @@ export function createMetadataClient(config: MetadataClientConfig): MetadataClie
         credentials: "omit",
       });
       if (response.status === 401 && ticket !== null) {
-        refused += 1;
-        if (tokenMatchesChallenge(response.headers.get("www-authenticate"), ticket)) provenSpent += 1;
+        tally.refused += 1;
+        if (tokenMatchesChallenge(response.headers.get("www-authenticate"), ticket)) tally.provenSpent += 1;
         continue;
       }
       if (response.status === 429 || response.status === 503) {
@@ -296,7 +303,26 @@ export function createMetadataClient(config: MetadataClientConfig): MetadataClie
       if (response.status < 200 || response.status >= 300) throw new MetadataRequestError(response.status);
       return (await response.json()) as T;
     }
-    throw new TicketRejectedError(refused, provenSpent);
+    throw new TicketRejectedError(tally.refused, tally.provenSpent);
+  };
+
+  const lookup = async <T>(body: LookupBody): Promise<T> => {
+    const tally: Tally = { refused: 0, provenSpent: 0 };
+    let recovered = false;
+    try {
+      const answer = await send<T>(body, tally);
+      recovered = true;
+      return answer;
+    } finally {
+      // META-ANON-18: once per lookup that met a refusal, however it ended.
+      if (tally.refused > 0) {
+        try {
+          config.onDiagnostic?.({ kind: "lookup_refused", ...tally, recovered });
+        } catch {
+          // the observer must not break the lookup
+        }
+      }
+    }
   };
 
   return {

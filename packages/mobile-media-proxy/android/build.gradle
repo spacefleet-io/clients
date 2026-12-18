@@ -46,5 +46,5 @@ dependencies {
     // JVM unit tests of the pure-Kotlin proxy code (src/test): `./gradlew :space_mobile-media-proxy:testDebugUnitTest`.
     testImplementation("junit:junit:4.13.2")
     // android.jar's org.json is a stub on the JVM; ChunkedFile.fromJson is tested against the real one.
-    testImplementation("org.json:json:20180813")
+    testImplementation("org.json:json:20261213")
 }

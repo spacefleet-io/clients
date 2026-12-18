@@ -8,7 +8,19 @@
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Buffer } from "buffer";
-import { createMetadataClient, createTicketReserve, describeRefill, metadataTicketsForBuild, NEUTRAL_USER_AGENT, NoTicketError, resolveMetadataUrl, RESERVE_STORAGE_KEY } from "@space/metadata-client";
+import {
+  createMetadataClient,
+  createTicketReserve,
+  describeRefill,
+  describeTicketDiagnostic,
+  metadataTicketsForBuild,
+  NEUTRAL_USER_AGENT,
+  NoTicketError,
+  resolveMetadataUrl,
+  RESERVE_STORAGE_KEY,
+  type TicketDiagnostic,
+} from "@space/metadata-client";
+import { setReportDetails } from "@space/error-report/report-details";
 import { metadataCreditsLoader, type CreditsSource } from "@space/metadata-client/credits";
 import type { ArtworkFetchOutcome, ArtworkKind } from "@space/library-db-definition/artworkCopy";
 import { getApiBaseUrl } from "@space/shared/api";
@@ -32,6 +44,18 @@ const ticketStorage = createErasableStorage({
   remove: (key) => AsyncStorage.removeItem(key),
 });
 
+/**
+ * META-ANON-18: the reserve's size at load and each refused lookup, counts only: a log line (so the report trail has
+ * it, REL-LOG-06) and the report's ticket facts, so an opted-in report says whether the tickets were spent elsewhere.
+ * Never reported on its own: the failed lookup it explains is.
+ */
+const ticketLog = scopeLogger("metadata", { reported: false });
+const onDiagnostic = (event: TicketDiagnostic): void => {
+  const { level, line, details } = describeTicketDiagnostic(event);
+  ticketLog[level](line);
+  setReportDetails(details);
+};
+
 let sessionToken: string | null = null;
 const pinnedKeys = mobileTicketKeys(currentMobileBuildEnv());
 
@@ -49,6 +73,7 @@ const reserve = createTicketReserve({
   pinnedKeys,
   // Blinding a ticket is BigInt arithmetic on the JS thread (Hermes speed unmeasured): 25 per request, not 100.
   options: { batchSize: TICKET_BATCH_SIZE },
+  onDiagnostic,
   onRefill: (result) => {
     // Counts and the outcome class only (never a ticket); a key mismatch names the API's key and the trusted ones.
     const { level, detail } = describeRefill(result, pinnedKeys);
@@ -79,6 +104,7 @@ export const metadataClient = createMetadataClient({
   userAgent: NEUTRAL_USER_AGENT,
   tickets,
   metadataUrl,
+  onDiagnostic,
 });
 
 /** Settings › About's data credits (META-SRC-09), phone and TV: from the lookups' service, the last answer in AsyncStorage. */

@@ -5,6 +5,8 @@ export { createTicketReserve, RATE_LIMITED_MAX_SPREAD_MS, RATE_LIMITED_MIN_RETRY
 export type { RefillResult, RefillStatus, TicketAuth, TicketReserve, TicketReserveConfig, TicketReserveOptions, TicketShortage } from "./reserve";
 export { describeRefill, refillLogLine } from "./refillLog";
 export type { RefillLogEntry } from "./refillLog";
+export { describeTicketDiagnostic, ticketsHeldRange } from "./ticketDiagnostics";
+export type { TicketDiagnostic, TicketDiagnosticEntry } from "./ticketDiagnostics";
 export {
   createMetadataClient,
   MAX_SPENT_TICKET_SKIPS,

@@ -20,7 +20,9 @@ const log = (phase: string, detail: unknown = {}) => console.info(`[PARROT-MOBIL
 const fake = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   network: "cellular",
-  items: [] as { id: string; kind: string; status: string }[],
+  items: [] as { id: string; kind: string; status: string; formatId: string }[],
+  /** Files converted to the split format (PAR-FMT-01): their first object now, by track; the others are stored whole. */
+  split: new Map<string, string>(),
   enqueued: [] as Record<string, unknown>[],
   removed: [] as string[][],
   /** More songs of album a1, with no file: the library lists them but none can play, so keeping never holds them. */
@@ -47,7 +49,7 @@ vi.mock("@space/mobile-media-proxy/downloads", () => ({
   subscribeNativeState: () => () => undefined,
   nativeEnqueue: async (spec: Record<string, unknown>) => {
     fake.enqueued.push(spec);
-    fake.items.push({ id: spec.id as string, kind: spec.kind as string, status: "queued" });
+    fake.items.push({ id: spec.id as string, kind: spec.kind as string, status: "queued", formatId: spec.formatId as string });
   },
   nativeRemove: async (ids: string[]) => {
     fake.removed.push(ids);
@@ -79,11 +81,24 @@ vi.mock("../src/lib/library", async () => {
         playlists: [{ id: "p1", trackIds: ["t2", ...fake.unplayable] }],
         files: [file("f1", "t1"), file("f1flac", "t1", "audio/flac", true), file("f2", "t2")],
       }),
-    fileForDownload: async ({ trackId }: { trackId: string }) => ({
-      title: `Song ${trackId}`,
-      artistName: "Nova",
-      chunks: [{ objectKey: `obj-${trackId}-a` }, { objectKey: `obj-${trackId}-a` }, { objectKey: `obj-${trackId}-b` }],
-    }),
+    fileLayouts: async () =>
+      new Map(
+        [
+          ["f1", "t1"],
+          ["f1flac", "t1"],
+          ["f2", "t2"],
+        ].map(([id, trackId]) => [id!, { firstObjectKey: fake.split.get(trackId!) ?? `obj-${trackId}-a`, whole: !fake.split.has(trackId!) }])
+      ),
+    fileForDownload: async ({ trackId }: { trackId: string }) => {
+      const split = fake.split.get(trackId);
+      return {
+        title: `Song ${trackId}`,
+        artistName: "Nova",
+        chunks: split
+          ? [{ objectKey: split }, { objectKey: split.replace(/0$/, "1") }]
+          : [{ objectKey: `obj-${trackId}-a` }, { objectKey: `obj-${trackId}-a` }, { objectKey: `obj-${trackId}-b` }],
+      };
+    },
   };
 });
 
@@ -102,6 +117,7 @@ beforeEach(() => {
   fake.enqueued = [];
   fake.removed = [];
   fake.unplayable = [];
+  fake.split.clear();
 });
 
 /** The rows Manage offline content shows, built as the screen builds them; then the one row of that kind and id. */
@@ -135,7 +151,7 @@ describe("keeping songs on the phone", () => {
       title: "Song t2",
       subtitle: "Nova",
       kind: "song",
-      formatId: "f2",
+      formatId: "f2#obj-t2-a",
       codec: "audio/mpeg",
       estimatedBytes: 1000,
       objects: [
@@ -146,6 +162,60 @@ describe("keeping songs on the phone", () => {
     });
     expect(fake.storage.has("parrot.kept")).toBe(true);
     expect(kept.getKeptStatus().entries.map((entry) => [entry.kind, entry.id])).toEqual([["song", "t2"]]);
+  });
+
+  // @req PAR-FMT-01[parrot]
+  it("a kept copy of a song converted to the split format since (the app killed before it was told, or another device) is fetched again, once", async () => {
+    const SPLIT_KEY = "media/plc-phone-01/f2/split-a1-00000";
+    const kept = await load();
+    fake.network = "wifi";
+    await kept.startKeeping("token-1");
+    await kept.keptLibraryLoaded();
+    await kept.keepItem("song", "t2", null);
+    await settled(kept);
+    for (const item of fake.items) item.status = "completed";
+    await kept.keptLibraryLoaded();
+    log("kept-whole", { items: fake.items, keptFile: kept.keptFileIdFor("t2") });
+    expect(kept.keptFileIdFor("t2")).toBe("f2");
+
+    console.info("[PARROT-MOBILE-KEPT-001] phase: the row moves to split keys; the old chunks are gone, nothing told the phone");
+    fake.split.set("t2", SPLIT_KEY);
+    fake.enqueued = [];
+    await kept.keptLibraryLoaded();
+    log("after-conversion", { removed: fake.removed, enqueued: fake.enqueued, keptFile: kept.keptFileIdFor("t2") });
+    expect(fake.removed).toEqual([["f2"]]);
+    expect(fake.enqueued).toHaveLength(1);
+    expect(fake.enqueued[0]).toMatchObject({ id: "f2", formatId: `f2#${SPLIT_KEY}`, objects: [[SPLIT_KEY, 0], [SPLIT_KEY.replace(/0$/, "1"), 0]] });
+    // Not kept until the new pieces are on the phone: the song streams meanwhile instead of reading objects the disk lacks.
+    expect(kept.keptFileIdFor("t2")).toBeNull();
+
+    console.info("[PARROT-MOBILE-KEPT-001] phase: once fetched, the copy plays from the phone and later loads leave it");
+    for (const item of fake.items) item.status = "completed";
+    await kept.keptLibraryLoaded();
+    await kept.keptFilesConverted(["f2"]);
+    expect(kept.keptFileIdFor("t2")).toBe("f2");
+    expect(fake.removed).toEqual([["f2"]]);
+    expect(fake.enqueued).toHaveLength(1);
+  });
+
+  it("a copy handed over before copy keys stays while its file is stored whole, and is fetched again once it is split", async () => {
+    const kept = await load();
+    fake.network = "wifi";
+    await kept.startKeeping("token-1");
+    await kept.keptLibraryLoaded();
+    await kept.keepItem("song", "t2", null);
+    await settled(kept);
+    // The engine holds the copy an earlier version handed over, under the bare file id.
+    fake.items = [{ id: "f2", kind: "song", status: "completed", formatId: "f2" }];
+    await kept.startKeeping("token-1");
+    await kept.keptLibraryLoaded();
+    expect(fake.removed).toEqual([]);
+    expect(kept.keptFileIdFor("t2")).toBe("f2");
+    fake.split.set("t2", "media/plc-phone-01/f2/split-b2-00000");
+    await kept.keptLibraryLoaded();
+    log("legacy-split", { removed: fake.removed, items: fake.items });
+    expect(fake.removed).toEqual([["f2"]]);
+    expect(fake.items).toEqual([{ id: "f2", kind: "song", status: "queued", formatId: "f2#media/plc-phone-01/f2/split-b2-00000" }]);
   });
 
   it("asks which copy when a song has two, and keeps the one chosen", async () => {

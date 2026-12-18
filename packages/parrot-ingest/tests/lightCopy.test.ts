@@ -17,7 +17,7 @@ import {
   type ParrotLightCopyMaker,
 } from "../src/lightCopy";
 import { readParrotTrackInfo } from "../src/readTrack";
-import { splitParrotOriginal } from "../src/splitOriginal";
+import { splitParrotOriginal } from "@space/parrot-core";
 import { makeAudioFixture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-LIGHT-COPY-001");

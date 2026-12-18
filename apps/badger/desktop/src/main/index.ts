@@ -471,7 +471,9 @@ runtimeGuardian.on("ready", () => {
 });
 runtimeGuardian.on("restarting", () => {
   runtimeGuardianReported = true;
-  logger.warn("runtime status: restarting");
+  // Info: the guardian reports the restart's cause itself as a warning or error; this echo would open a second
+  // Bugsink issue for the same fault (REL-LOG-06, BADGER-DESKTOP-44).
+  logger.info("runtime status: restarting");
   broadcastRuntimeStatus("restarting");
   // #25 P2: library calls wait for the re-open instead of failing with `fetch failed`.
   noteRuntimeRestarting();

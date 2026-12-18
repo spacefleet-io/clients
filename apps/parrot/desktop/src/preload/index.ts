@@ -114,6 +114,7 @@ const bridge: ParrotBridge = {
   getUploadsWhilePlaying: () => ipcRenderer.invoke(PARROT_IPC.getUploadsWhilePlaying),
   setUploadsWhilePlaying: (mode) => ipcRenderer.invoke(PARROT_IPC.setUploadsWhilePlaying, mode),
   playbackActive: (active) => ipcRenderer.send(PARROT_IPC.playbackActive, active),
+  songStartWaiting: (waiting, reason) => ipcRenderer.send(PARROT_IPC.songStartWaiting, waiting, reason),
   findImportJobFolder: (id) => ipcRenderer.invoke(PARROT_IPC.findImportJobFolder, id),
   previewExport: () => ipcRenderer.invoke(PARROT_IPC.previewExport),
   exportMusic: () => ipcRenderer.invoke(PARROT_IPC.exportMusic),

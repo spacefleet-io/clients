@@ -5,6 +5,7 @@
  * @req OFFL-NET-01[parrot]
  * @req OFFL-NET-01[parrot-tv]
  * @req PAR-OFFL-04[parrot]
+ * @req PAR-SYNC-01[parrot]
  * @why Chris 2026-12-10 (chat, train/bad-signal report): on his Pixel with a very bad signal Parrot loaded for a long
  *   time, then showed "Couldn't open your library" with Try again, instead of the offline library (PAR-OFFL-04). The
  *   start waited with no bound on the key check and the library download before painting anything, and nothing opened
@@ -12,6 +13,12 @@
  *   library follows when it answers (in a bounded time), and every return of the connection opens the newest library
  *   by itself, as often as the connection comes and goes, with no restart, no tap, no reload storm, and without ever
  *   stopping what plays.
+ * @why Chris 2026-12-18 (chat): on his Pixel (0.1.139, open since the day before) Home and Library never showed the
+ *   album he had added on the desktop (La solitudine) nor the desktop's newer Jump back in, though the phone's open
+ *   library held both: its own Home save lost the race to the desktop's snapshot, opened that newer snapshot, replayed
+ *   onto it and published v445-447. Only the library module's version moved; the screens read again only when the
+ *   session's version changed, and the live stream's later v447 was "already open", so nothing re-read until a restart
+ *   (pull to refresh neither). Now every change of the open library's version reaches the session.
  *
  * Mounts the real SessionProvider against a simulated network: `none` (no interface: requests fail at once),
  * `unreachable` (attached, the server never answers), `slow` (answers after 3 s) and `up`. A request's fate is decided
@@ -48,6 +55,8 @@ const w = vi.hoisted(() => {
     stopPlayback: 0,
     probe: undefined as NodeJS.Timeout | undefined,
     appState: [] as Array<(status: string) => void>,
+    /** The library module's change listeners: called with the version now open (a save, its replay or publish). */
+    changeListeners: new Set<(openedVersion: number) => void>(),
     setReach: (next: Reach) => {
       const previous = world.reach;
       if (previous === next) return;
@@ -188,7 +197,10 @@ vi.mock("../src/lib/library", () => {
     autoFetchArtistPictures: async () => ({}),
     autoFetchAlbumCovers: async () => ({}),
     autoRefreshCopyChanges: async () => ({}),
-    onLibraryChanged: () => () => undefined,
+    onLibraryChanged: (listener: (openedVersion: number) => void) => {
+      w.changeListeners.add(listener);
+      return () => void w.changeListeners.delete(listener);
+    },
     openLibrary: async () => ({ snapshotVersion: await download() }),
     openLibraryCopy: async () => {
       if (w.copy === null) return null;
@@ -278,6 +290,7 @@ const dump = (step: string) =>
       reported: { ok: w.reportedOk, failed: w.reportedFailed },
       lookups: w.lookups,
       stopPlayback: w.stopPlayback,
+      localChanges: session?.localChanges,
       statuses,
     })
   );
@@ -323,6 +336,7 @@ beforeEach(() => {
   });
   w.reachListeners.clear();
   w.reachableListeners.clear();
+  w.changeListeners.clear();
   session = null;
   statuses = [];
   clock = 0;
@@ -448,5 +462,28 @@ describe("@req OFFL-NET-01[parrot] @req PAR-OFFL-04[parrot] Parrot shows its lib
     // No reload storm: one start read, then at most one load per return of the connection (one may queue behind
     // another still running).
     expect(w.metaCalls).toBeLessThanOrEqual(1 + 2 * w.reachableFires);
+  });
+});
+
+describe("@req PAR-SYNC-01[parrot] the screens follow every version the open library moves to", () => {
+  it("a phone save that opened another device's newer snapshot and published on it moves the session's version, so the screens read again", async () => {
+    w.copy = 433;
+    w.serverVersion = 433;
+    w.reach = "online";
+    await mount();
+    await advance(SHOWN_WITHIN_MS);
+    dump("open at 433");
+    expect(session?.library).toMatchObject({ status: "ready", version: 433 });
+    // The desktop published 444 (a new album); the phone's Home save lost the race, opened 444, replayed and
+    // published 445: the library module reports its open version, the live stream's 445 is "already open".
+    w.serverVersion = 445;
+    w.open = 445;
+    await act(async () => {
+      for (const listener of w.changeListeners) listener(445);
+    });
+    dump("phone published 445 over the desktop's 444");
+    expect(session?.library).toMatchObject({ status: "ready", version: 445 });
+    expect(statuses).toEqual(["idle", "loading", "ready"]);
+    expect(w.stopPlayback).toBe(0);
   });
 });

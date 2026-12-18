@@ -1,6 +1,6 @@
 // The ticket reserve: anonymous lookup tickets kept in the app's own store and refilled on a schedule that has
-// nothing to do with lookups or uploads (META-ANON-02). Nothing in this file logs; token values never leave
-// the storage blob except through take().
+// nothing to do with lookups or uploads (META-ANON-02). Nothing in this file logs (counts reach the app through
+// `onRefill` and `onDiagnostic`, META-ANON-18); token values never leave the storage blob except through take().
 
 import {
   MAX_TICKETS_PER_REQUEST,
@@ -15,6 +15,7 @@ import {
   type TicketCrypto,
 } from "@space/privacy-pass";
 import { parseRetryAfterSeconds } from "@space/shared/retryAfter";
+import type { TicketDiagnostic } from "./ticketDiagnostics";
 import {
   MAX_TIMER_MS,
   defaultRandom,
@@ -96,6 +97,11 @@ export interface TicketReserveConfig {
   options?: TicketReserveOptions;
   /** Called after every scheduled tick with the outcome (counts only). Errors it throws are ignored. */
   onRefill?: (result: RefillResult) => void;
+  /**
+   * META-ANON-18: called once, at the first read of the store, with how many tickets it held (after dropping tickets
+   * of another key). Counts only; errors it throws are ignored.
+   */
+  onDiagnostic?: (event: TicketDiagnostic) => void;
 }
 
 export type RefillStatus =
@@ -285,6 +291,11 @@ export function createTicketReserve(config: TicketReserveConfig): TicketReserve 
         await writeTokens(tokens);
       }
       keyChecked = true;
+      try {
+        config.onDiagnostic?.({ kind: "reserve_loaded", held: tokens.length });
+      } catch {
+        // the observer must not break the reserve
+      }
     }
     return tokens;
   };
