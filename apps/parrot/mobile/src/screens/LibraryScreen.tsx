@@ -9,8 +9,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { UNAVAILABLE_LOOK } from "@space/mobile-shell/theme";
-import { MobileButton, MobileLibraryLoading, SkyCover } from "@space/mobile-shell/components";
-import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
+import { MobileButton, MobileLibraryLoading, SkyCover, useSkyScroll } from "@space/mobile-shell/components";
 import {
   MobileLibraryHeader,
   MobileLibraryPills,
@@ -342,6 +341,7 @@ const withAlbumSort = (prefs: ParrotLibraryPrefs, sort: ParrotAlbumSort | undefi
   sort ? { ...prefs, albums: { ...prefs.albums, sort } } : prefs;
 
 const AlbumsView = ({ albums, loading }: { albums: AlbumWithCover[]; loading: boolean }) => {
+  const { reloadLibrary } = useSession();
   const { t } = useTranslation();
   const reach = useOfflineReach();
   return (
@@ -350,6 +350,7 @@ const AlbumsView = ({ albums, loading }: { albums: AlbumWithCover[]; loading: bo
       loading={loading}
       empty={t("parrot.library.noAlbums")}
       unavailable={reach ? (album) => !reach.album(album.id) : undefined}
+      onRefresh={() => void reloadLibrary()}
     />
   );
 };
@@ -358,7 +359,7 @@ const ArtistsView = ({ artists, loading }: { artists: ArtistRow[]; loading: bool
   const { t } = useTranslation();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   const reach = useOfflineReach();
-  const skyScroll = useAppRefreshScroll();
+  const skyScroll = useSkyScroll();
   const { fontScale } = useWindowDimensions();
   const rowHeight = fixedRowHeight({ picture: 52, padY: spacing.sm, fontSizes: [ARTIST_NAME_SIZE, COUNT_SIZE], fontScale });
   const { list } = useFixedRowLayout({ rowHeight, paddingTop: spacing.lg });
@@ -407,7 +408,7 @@ const SongsView = ({ songs, loading, error: readError }: { songs: Array<WithCove
   const { t } = useTranslation();
   const { play, queue, starting, error } = usePlay();
   const now = useNowPlaying();
-  const skyScroll = useAppRefreshScroll();
+  const skyScroll = useSkyScroll();
   const editor = usePlaylistEditor();
   const reach = useOfflineReach();
   const kept = useKept();

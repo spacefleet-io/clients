@@ -19,6 +19,7 @@ LANG = os.path.join(ROOT, "resources", "language")
 LIB = os.path.join(ROOT, "resources", "lib")
 LANGS = ("en_gb", "fr_fr", "nl_nl", "de_de", "es_es")
 ADDON_LANGS = ("en_GB", "fr_FR", "nl_NL", "de_DE", "es_ES")
+NNBSP = "\u202f"
 
 PLACEHOLDER = re.compile(r"%(?:\([a-z_]+\))?[0-9.]*[sd]|\[/?[A-Z]+[^\]]*\]|\\n")
 # A literal that reads as words: three letters then a space, or one capitalised word.
@@ -129,6 +130,15 @@ class StringsPo(unittest.TestCase):
                     if msgstr == msgid and WORDS.search(PLACEHOLDER.sub("", msgid))
                     and msgid not in same_word["*"] | same_word.get(code, set())]
         report("values identical to English", problems)
+        self.assertEqual(problems, [])
+
+    def test_french_narrow_spaces(self):
+        problems = []
+        for sid, (_, msgstr) in sorted(self.po["fr_fr"].items()):
+            for m in re.finditer(r"[;:!?](?=\s|$|\\n)", msgstr):
+                if m.start() == 0 or msgstr[m.start() - 1] != NNBSP:
+                    problems.append("#%d %r" % (sid, msgstr[max(0, m.start() - 20):m.end()]))
+        report("French punctuation without a narrow space", problems)
         self.assertEqual(problems, [])
 
     def test_german_has_no_umlaut_stand_ins(self):

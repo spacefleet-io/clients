@@ -100,10 +100,7 @@ export class MediaDeletedError extends Error {
   }
 }
 
-/**
- * What the client needs from the reserve: `take()`, and `put()` to give back a ticket the service did not spend. It never
- * asks for a refill; it only reports tickets proven spent elsewhere (META-ANON-19).
- */
+/** What the client needs from the reserve: `take()`, and `put()` to give back a ticket the service did not spend. It never asks for a refill. */
 export interface TicketSource {
   take(): Promise<string | null>;
   /** Preferred over `take()` when present: waits for a refill that is already running when the reserve is empty. */
@@ -112,8 +109,6 @@ export interface TicketSource {
   put?(ticket: string): Promise<void>;
   /** Why the last refill failed (META-ANON-15), carried by the `NoTicketError` of an empty reserve. Optional. */
   shortage?(): TicketShortage | null;
-  /** Called once per lookup that met a ticket the service proved spent elsewhere (META-ANON-19). Optional. Must not throw. */
-  spentElsewhere?(): void;
 }
 
 export interface MetadataClientConfig {
@@ -327,8 +322,6 @@ export function createMetadataClient(config: MetadataClientConfig): MetadataClie
           // the observer must not break the lookup
         }
       }
-      // META-ANON-19: the reserve brings its next refill forward to a random moment minutes from now.
-      if (tally.provenSpent > 0) config.reserve.spentElsewhere?.();
     }
   };
 
