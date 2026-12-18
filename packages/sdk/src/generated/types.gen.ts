@@ -7358,7 +7358,7 @@ export type SendFeedbackData = {
          */
         deviceModel?: string | null;
         /**
-         * The app's error log, only when the user chose to attach it. 200 KB at most.
+         * The app's error log, which the apps always send (UX-SUP-02). 200 KB at most.
          */
         log?: string | null;
         /**

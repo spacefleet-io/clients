@@ -1,3 +1,4 @@
+/** @req INGS-FALLBK-02 */
 /**
  * @bugfix @regression-proof
  *
@@ -82,8 +83,8 @@ import { buildVideoEncoderArgs } from "../src/mediaProcessor";
 // stay byte-identical so the existing ingest pipeline keeps producing the
 // same ffmpeg invocations.
 // ---------------------------------------------------------------------------
-describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivalence (Phase 3 non-regression)", () => {
-  it("default (no quality arg) yields the legacy CPU 360p recipe", () => {
+describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p fallback copy recipes (INGS-FALLBK-02)", () => {
+  it("default (no quality arg) yields the size-tuned CPU 360p recipe", () => {
     console.info(`[${SUITE}:byte-equiv:cpu-360p] probing default CPU recipe`);
     const { preArgs, encoderArgs } = buildVideoEncoderArgs("cpu", null);
     if (preArgs.length !== 0 || encoderArgs[0] !== "-c:v" || encoderArgs[1] !== "libx264") {
@@ -94,8 +95,8 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
     expect(preArgs).toEqual([]);
     expect(encoderArgs).toEqual([
       "-c:v", "libx264",
-      "-preset", "veryfast",
-      "-crf", "28",
+      "-preset", "medium",
+      "-crf", "31",
       "-maxrate", "700k",
       "-bufsize", "1400k",
       "-vf", "scale=-2:360",
@@ -107,13 +108,13 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
     ]);
   });
 
-  it("default nvenc recipe pins the legacy 360p h264_nvenc args", () => {
+  it("default nvenc recipe pins the 360p h264_nvenc args (p5)", () => {
     console.info(`[${SUITE}:byte-equiv:nvenc-360p] probing default NVENC recipe`);
     const { encoderArgs } = buildVideoEncoderArgs("nvenc", null);
     expect(encoderArgs).toEqual([
       "-c:v", "h264_nvenc",
       "-vf", "hwupload,scale_cuda=-2:360:format=nv12",
-      "-preset", "p1",
+      "-preset", "p5",
       "-rc", "vbr",
       "-cq", "32",
       "-b:v", "400k",
@@ -126,13 +127,13 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
     ]);
   });
 
-  it("default qsv recipe pins the legacy 360p h264_qsv args", () => {
+  it("default qsv recipe pins the 360p h264_qsv args (medium)", () => {
     console.info(`[${SUITE}:byte-equiv:qsv-360p] probing default QSV recipe`);
     const { encoderArgs } = buildVideoEncoderArgs("qsv", null);
     expect(encoderArgs).toEqual([
       "-c:v", "h264_qsv",
       "-vf", "scale=-2:360",
-      "-preset", "veryfast",
+      "-preset", "medium",
       "-global_quality", "32",
       "-look_ahead", "0",
       "-async_depth", "2",
@@ -146,7 +147,7 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
     ]);
   });
 
-  it("default vaapi recipe pins the legacy 360p h264_vaapi args", () => {
+  it("default vaapi recipe pins the 360p h264_vaapi args (-quality 4)", () => {
     console.info(`[${SUITE}:byte-equiv:vaapi-360p] probing default VAAPI recipe`);
     const { encoderArgs } = buildVideoEncoderArgs("vaapi", "/dev/dri/renderD128");
     expect(encoderArgs).toEqual([
@@ -154,7 +155,7 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
       "-c:v", "h264_vaapi",
       "-rc_mode", "CQP",
       "-qp", "30",
-      "-quality", "7",
+      "-quality", "4",
       "-bf", "0",
       "-refs", "1",
       "-async_depth", "4",
@@ -167,7 +168,7 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
     ]);
   });
 
-  it("default amf recipe pins the legacy 360p h264_amf args", () => {
+  it("default amf recipe pins the 360p h264_amf args (balanced)", () => {
     console.info(`[${SUITE}:byte-equiv:amf-360p] probing default AMF recipe`);
     const { encoderArgs } = buildVideoEncoderArgs("amf", null);
     expect(encoderArgs).toEqual([
@@ -180,7 +181,7 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
       "-b:v", "400k",
       "-maxrate", "800k",
       "-bufsize", "1600k",
-      "-quality", "speed",
+      "-quality", "balanced",
       "-g", "96",
       "-keyint_min", "96",
       "-sc_threshold", "0",
@@ -189,13 +190,29 @@ describe("@bugfix @regression-proof buildVideoEncoderArgs — 360p byte-equivale
     ]);
   });
 
-  it("default videotoolbox recipe pins the legacy 360p h264_videotoolbox args", () => {
+  it("only the 360p copy is size-tuned: 1080p keeps every encoder's speed preset", () => {
+    const pick = (encoder: Parameters<typeof buildVideoEncoderArgs>[0], flag: string) => {
+      const { encoderArgs } = buildVideoEncoderArgs(encoder, "/dev/dri/renderD128", "1080p");
+      const value = encoderArgs[encoderArgs.indexOf(flag) + 1];
+      console.info(`[${SUITE}:speed-presets-1080p] ${encoder} ${flag}=${value}`);
+      return value;
+    };
+    expect(pick("nvenc", "-preset")).toBe("p1");
+    expect(pick("qsv", "-preset")).toBe("veryfast");
+    expect(pick("vaapi", "-quality")).toBe("7");
+    expect(pick("amf", "-quality")).toBe("speed");
+    expect(pick("videotoolbox", "-realtime")).toBe("1");
+    expect(pick("cpu", "-preset")).toBe("veryfast");
+    expect(pick("cpu", "-crf")).toBe("28");
+  });
+
+  it("default videotoolbox recipe pins the 360p h264_videotoolbox args (not realtime)", () => {
     console.info(`[${SUITE}:byte-equiv:videotoolbox-360p] probing default videotoolbox recipe`);
     const { encoderArgs } = buildVideoEncoderArgs("videotoolbox", null);
     expect(encoderArgs).toEqual([
       "-c:v", "h264_videotoolbox",
       "-vf", "scale=-2:360",
-      "-realtime", "1",
+      "-realtime", "0",
       "-b:v", "400k",
       "-maxrate", "800k",
       "-bufsize", "1600k",

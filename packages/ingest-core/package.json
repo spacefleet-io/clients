@@ -12,6 +12,7 @@
     "./chunkKeySeeds": "./src/chunkKeySeeds.ts",
     "./labQueueShared": "./src/labQueueShared.ts",
     "./quality": "./src/quality.ts",
+    "./fallbackCopy": "./src/fallbackCopy.ts",
     "./timestampHealth": "./src/timestampHealth.ts",
     "./reencodeSchedule": "./src/reencodeSchedule.ts",
     "./mediaProcessor": "./src/mediaProcessor.ts",

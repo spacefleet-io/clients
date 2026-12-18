@@ -14,6 +14,10 @@
  *   server's library (so no screen keeps a change the server lacks), or, when that cannot be opened either (no
  *   connection), puts back the copy from before the change, and reports it. Saves go one at a time, each on the
  *   library the previous one left. A profile's hearts and playlists are stored under its own prefix (ACCT-SQUAD-02).
+ * @why Chris 2026-12-18 (chat): his Pixel's Home save lost the race to the desktop's new album, opened and published on
+ *   it (v445-447), yet Home and Library kept the old library until a restart: the screens were told of the change
+ *   before the publish only, never of the version it landed at. They are told again once it lands (PAR-SYNC-01).
+ * @req PAR-SYNC-01[parrot]
  * @covers apps/parrot/mobile/src/lib/saveEdits.ts
  */
 import { describe, expect, it } from "vitest";
@@ -45,6 +49,7 @@ const harness = (failures: unknown[] = [], { reloadFails = false } = {}) => {
     },
     readBytes: async () => new TextEncoder().encode(JSON.stringify(phone.batches)),
     published: (version) => {
+      events.push(`published:${version}`);
       phone.baseVersion = version;
       phone.published.push(version);
     },
@@ -189,9 +194,18 @@ describe("saving a phone edit", () => {
     expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
     expect(events.filter((event) => event.startsWith("put:"))).toEqual(["put:5", "put:6", "put:6"]);
     expect(events.map((event) => event.split(":")[0])).toEqual(
-      ["run", "changed", "put", "run", "changed", "put", "reload", "changed", "run", "changed", "put"]
+      ["run", "changed", "put", "published", "changed", "run", "changed", "put", "reload", "changed", "run", "changed", "put", "published", "changed"]
     );
     expect(phone.published).toEqual([6, 7]);
+  });
+
+  // @req PAR-SYNC-01[parrot]
+  it("tells the screens again once a save lands on another device's newer library, after its version is the open one", async () => {
+    const { server, events, deps } = harness([conflict()]);
+    server.version = 7;
+    await createPhoneOpsSaver(deps).savePlaylistEdits([like]);
+    log("landed", { events });
+    expect(events.slice(-2)).toEqual(["published:8", "changed"]);
   });
 
   it("tells the screens the change is there before the publish starts", async () => {
@@ -207,7 +221,7 @@ describe("saving a phone edit", () => {
     server.version = 7;
     await createPhoneOpsSaver(deps).savePlaylistEdits([like]);
     log("replay-shown", { events });
-    expect(events.map((event) => event.split(":")[0])).toEqual(["run", "changed", "put", "run", "changed", "put"]);
+    expect(events.map((event) => event.split(":")[0])).toEqual(["run", "changed", "put", "run", "changed", "put", "published", "changed"]);
   });
 
   it("puts back the copy from before the change when the server's library cannot be reopened either", async () => {

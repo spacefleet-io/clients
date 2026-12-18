@@ -168,6 +168,12 @@ describe("error report scrubber", () => {
     expect(output).toBe("[parrot] start v0.1.131 linux-x64 errorName=Error title=<redacted>");
   });
 
+  it(`@req REL-LOG-06${APPS} @req META-ANON-18 keeps a short count range, and still drops a long number range or a dated name`, () => {
+    const output = scrubText("tickets reserve loaded held=300-599 then held=600+ for 1999-2049 and Matrix-2");
+    console.info(`[scrub] phase=count-range output=${output}`);
+    expect(output).toBe("tickets reserve loaded held=300-599 then held=600+ for <redacted> and <redacted>");
+  });
+
   it(`@req REL-LOG-06${APPS} drops a lowercase word that holds digits: a host name, a release name, an id`, () => {
     const output = scrubText("cannot reach nas01.lan for the.office.s03e04.720p.web as tz4a98xxat96iws9zmbrgj3a or abc123");
     console.info(`[scrub] phase=digit-words output=${output}`);

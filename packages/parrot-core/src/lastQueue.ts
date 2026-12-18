@@ -3,7 +3,7 @@
 // listening history per profile (ACCT-SQUAD-02). On a pause it is also saved into the encrypted library and the newer
 // of the two is the one resumed (sharedSession.ts), so every device picks up where the last one stopped. Home's "Jump
 // back in" shows its song and Resume puts the same queue back. Pure, so every surface and its tests read it the same way.
-import { historyStorageKey, homeAlbumStart, profileHistoryStorageKey, type HistoryAlbum, type HomeJumpButton, type HomeNowPlaying } from "./history";
+import { HISTORY_POSITION_EVERY_MS, historyStorageKey, homeAlbumStart, profileHistoryStorageKey, type HistoryAlbum, type HomeJumpButton, type HomeNowPlaying } from "./history";
 import { currentEntry, emptyQueue, type PlayQueue, type QueueEntry, type RepeatMode } from "./queue";
 
 export type SavedQueue = {
@@ -229,13 +229,22 @@ export const restoreQueue = <T extends { id: string }>(saved: SavedQueue | null,
 /**
  * Home's "Jump back in" card (PAR-HOME-01), the same on the desktop and in the browser. `session`: the last listening
  * session's song, with its button. While the player holds a song of the library the card follows it (`button.live`:
- * Pause while it plays, else Resume where it stands, and pressing it pauses or continues). Otherwise it offers the
- * saved queue (`restored`); a device whose history predates the saved queue offers the last album's song (`entry`).
+ * Pause while it plays, else Resume where it stands, and pressing it pauses or continues), unless it is paused and the
+ * saved queue is not its own: another song, or the same song elsewhere (`OWN_PLACE_MS`). The saved queue is the newer
+ * of this device's and the library's (`newerSavedQueue`) and this device rewrites its own at each pause, so such a
+ * queue was saved later on another device and wins. Otherwise it offers the saved queue (`restored`); a device whose
+ * history predates the saved queue offers the last album's song (`entry`).
  * `start`: nothing played here, the library's first album ("Start listening").
  */
 export type HomeJump<T, A> =
   | { kind: "session"; track: T; button: HomeJumpButton; restored: RestoredQueue<T> | null; entry: HistoryAlbum | null }
   | { kind: "start"; album: A };
+
+/**
+ * How far a paused player may stand from the saved place and still be the device that saved it: the desktop and the
+ * browser save the place every `HISTORY_POSITION_EVERY_MS` while it moves, so a short seek while paused is not saved.
+ */
+const OWN_PLACE_MS = HISTORY_POSITION_EVERY_MS + 1_000;
 
 export const homeJump = <T extends { id: string; albumId: string; disc: number; number: number | null; title: string }, A extends { id: string }>(
   view: { jump: { album: A; entry: HistoryAlbum | null } | null },
@@ -244,11 +253,12 @@ export const homeJump = <T extends { id: string; albumId: string; disc: number; 
   now: HomeNowPlaying | null,
 ): HomeJump<T, A> | null => {
   const live = now ? tracks.find((track) => track.id === now.trackId) : undefined;
-  if (now && live) {
+  const restored = now?.playing && live ? null : restoreQueue(saved, tracks);
+  const elsewhere = restored !== null && (restored.track.id !== now?.trackId || Math.abs(restored.startMs - now.positionMs) > OWN_PLACE_MS);
+  if (now && live && (now.playing || !elsewhere)) {
     const kind = now.playing ? "pause" : now.positionMs >= 1000 ? "resume" : "play";
     return { kind: "session", track: live, button: { kind, trackId: live.id, positionMs: now.positionMs, live: true }, restored: null, entry: null };
   }
-  const restored = restoreQueue(saved, tracks);
   if (restored) {
     const button: HomeJumpButton = { kind: restored.startMs >= 1000 ? "resume" : "play", trackId: restored.track.id, positionMs: restored.startMs, live: false };
     return { kind: "session", track: restored.track, button, restored, entry: null };

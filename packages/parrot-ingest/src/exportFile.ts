@@ -24,9 +24,9 @@ import {
   view,
   vorbisCommentBody,
   vorbisCommentKey,
-} from "./containerBytes";
+} from "@space/parrot-core/containerBytes";
 import type { ParrotLibraryFile } from "./library";
-import { moveChunkOffsets, type ParrotOriginalTagGroup, type ParrotOriginalTags } from "./splitOriginal";
+import { moveChunkOffsets, type ParrotOriginalTagGroup, type ParrotOriginalTags } from "@space/parrot-core";
 
 export type ParrotExportCover = { bytes: Uint8Array; mime: string };
 
