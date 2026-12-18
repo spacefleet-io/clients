@@ -32,6 +32,8 @@ const fake = vi.hoisted(() => ({
   navigated: [] as unknown[],
 }));
 
+// The app-wide pull to refresh (PAR-REFRESH-01) has its own test (mobile-shell app-pull-refresh).
+vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ AppRefreshProvider: ({ children }: { children: unknown }) => children, useAppRefresh: () => null, useAppRefreshScroll: () => ({}) }));
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
   // The screen is called as a function: its state is its first value, and a change is recorded.

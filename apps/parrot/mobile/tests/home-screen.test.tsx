@@ -52,6 +52,8 @@ const state = vi.hoisted(() => ({
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-HOME-001] ${step}`, JSON.stringify(detail));
 
+// The app-wide pull to refresh (PAR-REFRESH-01) has its own test (mobile-shell app-pull-refresh).
+vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ AppRefreshProvider: ({ children }: { children: unknown }) => children, useAppRefresh: () => null, useAppRefreshScroll: () => ({}) }));
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
   const useRef = <T,>(initial: T) => ({ current: initial });

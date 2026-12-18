@@ -1,10 +1,12 @@
 // Client entry of @space/metadata-client. Portable: no node:* import and no DOM-only API in its graph (a test
 // enforces it), so it runs in the Electron renderer, React Native / Hermes, Bun and Node.
 
-export { createTicketReserve, RATE_LIMITED_MAX_SPREAD_MS, RATE_LIMITED_MIN_RETRY_MS, RESERVE_STORAGE_KEY } from "./reserve";
+export { createTicketReserve, RATE_LIMITED_MAX_SPREAD_MS, RATE_LIMITED_MIN_RETRY_MS, RESERVE_STORAGE_KEY, SPENT_ELSEWHERE_REFILL_MAX_MS, SPENT_ELSEWHERE_REFILL_MIN_MS } from "./reserve";
 export type { RefillResult, RefillStatus, TicketAuth, TicketReserve, TicketReserveConfig, TicketReserveOptions, TicketShortage } from "./reserve";
 export { describeRefill, refillLogLine } from "./refillLog";
 export type { RefillLogEntry } from "./refillLog";
+export { describeTicketDiagnostic, ticketsHeldRange } from "./ticketDiagnostics";
+export type { TicketDiagnostic, TicketDiagnosticEntry } from "./ticketDiagnostics";
 export {
   createMetadataClient,
   MAX_SPENT_TICKET_SKIPS,

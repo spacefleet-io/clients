@@ -15,8 +15,8 @@ import {
   MobileOpenSourceNotice,
   MobileButton,
   SkyCover,
-  useSkyScroll,
 } from "@space/mobile-shell/components";
+import { useAppRefresh, useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { MobileFeedbackForm } from "@space/mobile-shell/feedback-form";
 import { getCurrentLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
 import { MobileChoiceList } from "@space/mobile-shell/setup-step";
@@ -154,13 +154,13 @@ const ProfilesSection = ({ onOpen }: { onOpen: (mode: "pick" | "manage") => void
 };
 
 export const SettingsScreen = () => {
-  const { session, reloadLibrary } = useSession();
+  const { session } = useSession();
+  const appRefresh = useAppRefresh();
   const signOut = useSignOut();
   const { t } = useTranslation();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack, "Main">>();
   const [busy, setBusy] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const skyScroll = useSkyScroll();
+  const skyScroll = useAppRefreshScroll();
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" {...skyScroll}>
       {/* No page title: the tab bar names the page (PAR-NAV-04). */}
@@ -215,15 +215,8 @@ export const SettingsScreen = () => {
           testID="settings-refresh"
           label={t("parrot.settings.refresh")}
           variant="secondary"
-          loading={refreshing}
-          onPress={async () => {
-            setRefreshing(true);
-            try {
-              await reloadLibrary();
-            } finally {
-              setRefreshing(false);
-            }
-          }}
+          loading={appRefresh?.refreshing ?? false}
+          onPress={() => appRefresh?.onRefresh()}
         />
         {/* OFFL-MANAGE-01: what is kept on this phone, its size, remove one or all. */}
         <View style={{ gap: spacing.xs }}>

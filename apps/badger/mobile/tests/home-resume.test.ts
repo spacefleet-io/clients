@@ -70,7 +70,7 @@ vi.mock("../src/components/PosterRail", () => ({ PosterRail: "PosterRail" }));
 vi.mock("../src/components/ContinueHero", () => ({ ContinueHero: "ContinueHero" }));
 vi.mock("../src/lib/useHomeRails", () => ({ useHomeRails: () => [] }));
 vi.mock("../src/lib/phoneHome", () => ({ phoneHomeLayout: () => ({ hero: show, rails: [] }), seeAllTarget: () => ({ tab: "library", scope: "movies" }) }));
-vi.mock("../src/lib/usePullToRefresh", () => ({
+vi.mock("@space/mobile-shell/pull-to-refresh", () => ({
   usePullToRefresh: () => ({ refreshing: false, onRefresh: () => undefined }),
   usePullRefreshScroll: (_pull: unknown, scroll: unknown) => scroll,
 }));

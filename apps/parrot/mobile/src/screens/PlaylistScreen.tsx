@@ -12,7 +12,8 @@ import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View } fr
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { ArrowUpDown, Ellipsis, ListFilter, Pencil, Trash2 } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { MobileIconButton, useSkyScroll } from "@space/mobile-shell/components";
+import { MobileIconButton } from "@space/mobile-shell/components";
+import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import {
   isSmartPlaylist,
@@ -60,7 +61,7 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
   const songs = useQuery(() => listPlaylistSongs(playlistId, smartSort).catch(() => []), [playlistId, version, localChanges, smartSort, filters]);
   const { play, queue, starting, error } = usePlay();
   const now = useNowPlaying();
-  const skyScroll = useSkyScroll();
+  const skyScroll = useAppRefreshScroll();
   // The title row brings its own top padding.
   const top = usePageTop() - spacing.md;
   // A playlist can hold the whole library: one height for every row lets the list draw only those near the screen (PAR-PERF-01).

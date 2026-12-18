@@ -13,6 +13,7 @@ const workspacePackages = {
   '@space/shared': 'packages/shared',
   '@space/sdk': 'packages/sdk',
   '@space/library-db-definition': 'packages/library-db-definition',
+  '@space/media-crypto': 'packages/media-crypto',
   '@space/mobile-shell': 'packages/mobile-shell',
   '@space/mobile-media-proxy': 'packages/mobile-media-proxy',
   '@space/mobile-audio-playback': 'packages/mobile-audio-playback',

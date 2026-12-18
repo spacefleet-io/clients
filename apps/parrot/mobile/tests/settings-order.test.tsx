@@ -12,6 +12,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setErrorReportsOffered } from "@space/mobile-shell/error-reports-offered";
 
+// The app-wide pull to refresh (PAR-REFRESH-01) has its own test (mobile-shell app-pull-refresh).
+vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ AppRefreshProvider: ({ children }: { children: unknown }) => children, useAppRefresh: () => null, useAppRefreshScroll: () => ({}) }));
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
   const useEffect = () => undefined;

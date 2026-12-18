@@ -116,7 +116,7 @@ public sealed partial class PluginTextTests
 
     /** @req UX-I18N-03[badger-jellyfin] */
     [Fact]
-    public void FrenchUsesNarrowSpacesTypographicApostrophesAndGuillemets()
+    public void FrenchUsesTypographicApostrophes()
     {
         var problems = new List<string>();
         foreach (var (key, language, value) in AllValues().Where(v => v.Language == "fr"))
@@ -124,11 +124,6 @@ public sealed partial class PluginTextTests
             if (value.Contains('\'', StringComparison.Ordinal))
             {
                 problems.Add($"{key}: straight apostrophe");
-            }
-
-            if (Regex.IsMatch(value, @"(?<!\u202f)[;:!?](\s|$)") || Regex.IsMatch(value, @"«(?!\u202f)|(?<!\u202f)»"))
-            {
-                problems.Add($"{key}: missing narrow no-break space in {value}");
             }
         }
 

@@ -57,17 +57,12 @@ export default function SkipMarkerBackfill() {
           window.setTimeout(resolve, ms);
           return promise;
         },
-        log: (message, details) => {
-          // eslint-disable-next-line no-console -- intentional [skip-markers] diagnostic (keep-diagnostic-logs)
-          console.info(message, details);
-          log.info(details, message);
-        },
+        // REL-LOG-06: once, through the logger (which prints it), so the report trail holds each line once.
+        log: (message, details) => log.info(details, message),
         isCancelled: () => unmountedRef.current,
       })
         .then((summary) => log.info(summary, "skip marker backfill finished"))
         .catch((err: unknown) => {
-          // eslint-disable-next-line no-console -- intentional [skip-markers] diagnostic (keep-diagnostic-logs)
-          console.error("[skip-markers] backfill crashed", err);
           log.warn({ error: err instanceof Error ? err.message : String(err) }, "skip marker backfill crashed");
         });
     }, SKIP_BACKFILL_START_DELAY_MS);

@@ -13,7 +13,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { CLIENT_UI_LANGUAGES, type ClientUiLanguage } from "@space/shared/i18n";
 import { LanguageSelect } from "../src/language-select";
 import LanguageMenu from "../src/LanguageMenu";
-import { Flag } from "../src/flag";
+import { Flag, FlagSrcProvider } from "../src/flag";
 import { FLAG_SVGS, flagDataUri } from "@space/shared/languageFlags";
 
 const LOG = "[UI-LANGUAGE-PICKERS-001]";
@@ -139,5 +139,14 @@ describe("shared language pickers", () => {
       cleanup();
     }
     expect(render(<Flag code="xx" />).container.innerHTML).toBe("");
+  });
+
+  it("loads each flag from where FlagSrcProvider says, as the website does with its flag files", () => {
+    const view = render(
+      <FlagSrcProvider value={(code) => `/flags/${code}.svg`}>
+        <Flag code="es" />
+      </FlagSrcProvider>,
+    );
+    expect(view.container.querySelector("img[data-flag]")?.getAttribute("src")).toBe("/flags/es.svg");
   });
 });

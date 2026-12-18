@@ -74,7 +74,7 @@ vi.mock("../src/components/PosterGrid", () => ({
 }));
 vi.mock("../src/components/PlaylistsPanel", () => ({ PlaylistsPanel: () => null }));
 vi.mock("../src/components/usePickerSheet", () => ({ usePickerSheet: () => ({ visible: false, open: () => undefined }) }));
-vi.mock("../src/lib/usePullToRefresh", () => ({ usePullToRefresh: () => ({}) }));
+vi.mock("@space/mobile-shell/pull-to-refresh", () => ({ usePullToRefresh: () => ({}) }));
 vi.mock("../src/lib/downloads/downloadsStore", () => ({
   useDownloadedMediaIds: () => new Set<string>(),
   useIsMediaDownloaded: () => state.downloaded,

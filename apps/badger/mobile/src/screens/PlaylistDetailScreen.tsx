@@ -11,7 +11,7 @@ import { useSubjectGone } from "@space/mobile-shell/screen-watchdog";
 import { useLibraryActions, useLibraryData, useLibraryStatus } from "../store/library";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { PosterGrid } from "../components/PosterGrid";
-import { usePullToRefresh } from "../lib/usePullToRefresh";
+import { usePullToRefresh } from "@space/mobile-shell/pull-to-refresh";
 import { theme } from "../theme/theme";
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
