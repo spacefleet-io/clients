@@ -19,7 +19,6 @@
  *      copied AAC 5.1(side) sources both stored channel configuration 0.
  */
 // @req PLAT-WEB-02[badger-web-player]
-// @req INGS-AUDIO-01[runtime]
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -148,7 +147,7 @@ describe("stored AAC channel layout (real ffmpeg, #1176)", () => {
   );
 
   it.skipIf(!ffmpegAvailable)(
-    "keeps a 2.1 track's LFE: no remix into 3.0 (configuration 3), stored with every channel (INGS-AUDIO-01)",
+    "keeps a 2.1 track's LFE: no remix into 3.0 (configuration 3), stored as it is pending INGS-AUDIO-01",
     async () => {
       const source = await makeSource("pcm-2.1", "2.1", "pcm");
       const { config } = await storedChannelConfiguration(source, "j-pcm-2.1");
