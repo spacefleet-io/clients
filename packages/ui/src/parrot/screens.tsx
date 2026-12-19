@@ -10,6 +10,7 @@ import type { HistoryAlbum, HomeNowPlaying, ListeningHistory, ParrotAlbumSort, P
 import { Button } from "../button";
 import { GuardedItems, RenderBoundary } from "../render-boundary";
 import { usePlayPauseShortcut } from "../play-pause-shortcut";
+import { useScreenWakeLock } from "../screen-wake-lock";
 import { cn } from "../utils";
 import { ParrotCardOverlay, type ParrotCardControls } from "./card-actions";
 import { ParrotCover, ParrotEqualizer, ParrotNameLink, ParrotWaveSeek, useParrotSeekScrub } from "./components";
@@ -377,15 +378,6 @@ export type ParrotNowPlayingLabels = {
   /** While a lookup for the song is queued or running (PAR-LYR-06): "Looking for lyrics…", never a "No lyrics" yet. */
   searchingLyricsTitle: string;
   searchingLyricsBody: string;
-  /** The small line under the lyrics naming where they come from ("Synced lyrics from your file"). */
-  syncedLyricsSource: string;
-  plainLyricsSource: string;
-  /** The same line for lyrics fetched from our lyrics library (PAR-LYR-05). */
-  fetchedSyncedLyricsSource: string;
-  fetchedPlainLyricsSource: string;
-  /** The same line for lyrics the user gave the song themselves (PAR-LYR-08); the plain source line where left out. */
-  ownSyncedLyricsSource?: string;
-  ownPlainLyricsSource?: string;
   nothingNext: string;
   nowPlaying: string;
   /** `onOpen`: the value is an artist or album name that opens its page (PAR-NAV-05). */
@@ -455,10 +447,12 @@ type ParrotNowPlayingProps = {
 type ParrotLyricsPaneProps = Pick<ParrotNowPlayingProps, "lyrics" | "positionMs" | "onSeek" | "labels" | "fetchLyrics" | "ownLyrics">;
 
 /**
- * The Lyrics tab: the song's words, then the user's own lyrics actions (PAR-LYR-08).
+ * The Lyrics tab: the song's words, then the user's own lyrics actions (PAR-LYR-08). While it shows, the screen does
+ * not go to sleep (PAR-LYR-12).
  */
 export function ParrotLyricsPane(props: ParrotLyricsPaneProps) {
   const { lyrics, ownLyrics } = props;
+  useScreenWakeLock("parrot.lyrics");
   if (!ownLyrics) return <LyricsWords {...props} />;
   const { labels } = ownLyrics;
   const hasWords = Boolean(lyrics?.synced || lyrics?.plain);
@@ -485,7 +479,8 @@ export function ParrotLyricsPane(props: ParrotLyricsPaneProps) {
 /**
  * The Lyrics tab's words. Synced lines (PAR-LYR-01) light up as they are sung, as in the design: the line sung now big
  * and green, the ones sung dim, the next ones half bright, the list scrolling to keep the current line in view; a
- * click on a line plays from there. Plain lyrics show as written. While a lookup for the song is queued or running
+ * click on a line plays from there. Plain lyrics show as written. No line names where the words came from
+ * (UX-COPY-04). While a lookup for the song is queued or running
  * (the automatic one, `lyrics.searching`, or the app's own, state `busy`), it says "Looking for lyrics…" with a
  * spinner (PAR-LYR-06). A song with none says "No lyrics yet" (PAR-LYR-04); once the lookup came back empty it says
  * "No lyrics" with "Search again" (PAR-LYR-05), so loading never looks like nothing found (PAR-META-20).
@@ -533,9 +528,6 @@ function LyricsWords({ lyrics, positionMs, onSeek, labels, fetchLyrics }: Parrot
             );
           })}
         </div>
-        <p className="mt-4 shrink-0 text-xs text-muted-foreground">
-          {lyrics.own ? (labels.ownSyncedLyricsSource ?? labels.syncedLyricsSource) : lyrics.fetched ? labels.fetchedSyncedLyricsSource : labels.syncedLyricsSource}
-        </p>
       </div>
     );
   }
@@ -544,9 +536,6 @@ function LyricsWords({ lyrics, positionMs, onSeek, labels, fetchLyrics }: Parrot
       <div className="flex min-h-0 max-w-2xl flex-1 flex-col">
         <p className="min-h-0 flex-1 overflow-y-auto whitespace-pre-line text-xl font-semibold leading-relaxed text-foreground/80" data-testid="lyrics-plain">
           {lyrics.plain}
-        </p>
-        <p className="mt-4 shrink-0 text-xs text-muted-foreground">
-          {lyrics.own ? (labels.ownPlainLyricsSource ?? labels.plainLyricsSource) : lyrics.fetched ? labels.fetchedPlainLyricsSource : labels.plainLyricsSource}
         </p>
       </div>
     );

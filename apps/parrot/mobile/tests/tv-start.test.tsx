@@ -37,7 +37,7 @@ const h = vi.hoisted(() => ({
   languages: [] as string[],
   stops: 0,
   remoteKeys: 0,
-  /** The shell's keep-awake asks, one entry per change (`useTvKeepAwake`). */
+  /** The shell's keep-awake asks, one entry per change (`useKeepScreenOn`). */
   awake: [] as boolean[],
   owner: null as unknown,
   pages: null as TvPages | null,
@@ -81,7 +81,7 @@ vi.mock("../src/state/notices", () => ({ useParrotNoticeHistory: () => null }));
 vi.mock("../src/tv/useTvPairing", () => ({ useTvPairing: () => ({ state: { status: "idle" }, restart: () => undefined }) }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ MobileRenderBoundary: ({ children }: { children?: React.ReactNode }) => <>{children}</> }));
 vi.mock("../src/tv/useTvRemoteKeys", () => ({ useTvRemoteKeys: () => void (h.remoteKeys += 1) }));
-vi.mock("../src/tv/useTvKeepAwake", () => ({ useTvKeepAwake: (on: boolean) => void (h.awake.at(-1) === on || h.awake.push(on)) }));
+vi.mock("../src/state/useKeepScreenOn", () => ({ useKeepScreenOn: (_scope: string, on: boolean) => void (h.awake.at(-1) === on || h.awake.push(on)) }));
 vi.mock("../src/state/usePlay", () => ({ usePlayWith: () => ({}) }));
 vi.mock("../src/state/history", () => ({
   HistoryProvider: ({ owner, children }: { owner: unknown; children?: React.ReactNode }) => {

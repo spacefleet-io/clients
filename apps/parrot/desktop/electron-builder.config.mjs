@@ -138,6 +138,8 @@ export const createBuilderConfig = ({ targetId, linuxFormats, updateFeedUrl = DE
       shortcutName: PRODUCT_NAME,
       // Uninstalling must never delete the user's library / settings.
       deleteAppDataOnUninstall: false,
+      // Shared hooks: shortcuts an old uninstaller lost during an update (REL-WIN-14).
+      include: "installer/installer.nsh",
       artifactName: "Parrot-Setup-${version}.${ext}",
     },
     // In-app updater feed (REL-UPD-01): app-update.yml in the package, latest-linux.yml / latest.yml / latest-mac.yml

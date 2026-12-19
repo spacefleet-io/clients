@@ -33,7 +33,7 @@ public interface IStreamPlacePlayers
 /// ACCT-STREAM-08: a progress report of a paused player gives the place back (no notice); the first one after play
 /// asks again like a start. At the limit the viewer gets the same question and the player is paused again, never
 /// stopped; pressing play again within the sidecar's window is Play here (it stops the oldest stream).
-/// The service unreachable plays without a place (ACCT-STREAM-05 option A, as the shared gate does).
+/// The service unreachable plays without a place (ACCT-STREAM-05, as the shared gate does).
 /// </summary>
 public sealed class StreamLimitGuard
 {

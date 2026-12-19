@@ -259,7 +259,7 @@ describe("Badger TV player obeys the account's stream limit", () => {
     expect(streamCalls().at(-1)).toMatchObject({ method: "DELETE", path: expect.stringContaining("/playback/streams/tv-1") });
   });
 
-  it("@req ACCT-STREAM-02[badger-tv] at the limit the TV asks with every device playing, the oldest preselected; picking another stops that one", async () => {
+  it("@req ACCT-STREAM-02[badger-tv] @req ACCT-STREAM-06[badger-tv] at the limit the TV asks with every device playing, the oldest preselected; picking another stops that one", async () => {
     ctl.startReplies.push(atLimit(), started("tv-2"));
     await mount();
     const question = asking();

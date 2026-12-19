@@ -28,7 +28,7 @@ import { StreamSlot, type StreamSlotOptions } from "./streamSlot";
  * - Offline playback of a download never calls `acquire` (ACCT-STREAM-03).
  *
  * The API cannot be reached (network down, 5xx): the player plays without a place and asks again on the next
- * playback, never in the middle of this one (ACCT-STREAM-05, decision pending; this is option A).
+ * playback, never in the middle of this one (ACCT-STREAM-05).
  */
 
 export type StreamSlotGateState =

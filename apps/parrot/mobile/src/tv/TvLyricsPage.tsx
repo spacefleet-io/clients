@@ -1,7 +1,7 @@
 // TV full-screen lyrics (PAR-TV-08), opened by Now playing's Lyrics button and drawn in the `3a-now-lyrics` style (Chris
 // 2026-11-20: Now playing B picked, the 3a style for the lyrics view only): the cover, "PLAYING FROM ALBUM", the song and
 // artist at the left; the lyrics at the right in large type, the line sung now big and green, the ones sung dim, the
-// next ones grey, moving up in time with the song; where they came from at the top right; along the bottom previous,
+// next ones grey, moving up in time with the song, with no line naming where they came from; along the bottom previous,
 // play and pause, next, the wave between the times, shuffle, Up next and the heart. What shows ("Looking for lyrics…",
 // "No lyrics", "Search again") is `useTrackLyrics`, the phone's own hook (PAR-LYR-04/05/06); only the drawing is the TV's.
 import React, { useEffect, useRef, useState } from "react";
@@ -19,7 +19,7 @@ import { nowPlayingTitles } from "../lib/nowPlaying";
 import { setPlaybackShuffle } from "../lib/playback";
 import { ParrotArt } from "../screens/art";
 import { usePlayerState } from "../state/usePlayerState";
-import { lyricsNoneText, lyricsSourceKey, useTrackLyrics } from "../state/useTrackLyrics";
+import { lyricsNoneText, useTrackLyrics } from "../state/useTrackLyrics";
 import { TvRoundButton, TvWave } from "./TvMusicParts";
 import { TvLikeButton, TvTransport } from "./TvNowPlayingPage";
 import { lyricsEdgeOpacity } from "./tvModel";
@@ -79,12 +79,6 @@ const Lyrics = ({ state, trackId }: { state: AudioPlaybackState; trackId: string
           </Text>
         </View>
         <View style={styles.lyrics}>
-          {view.kind === "synced" || view.kind === "plain" ? (
-            <View style={styles.source}>
-              <MicVocal size={10 * scale} color={TV_COLOR.muted} />
-              <Text style={styles.sourceText}>{t(lyricsSourceKey(view))}</Text>
-            </View>
-          ) : null}
           {view.kind === "reading" ? (
             <ActivityIndicator color={TV_COLOR.muted} />
           ) : view.kind === "synced" ? (
@@ -210,10 +204,8 @@ const baseStyles = StyleSheet.create({
   from: { gap: 2, marginTop: 20 },
   title: { ...TV_TYPE.hero, fontSize: 27, lineHeight: 33, color: TV_COLOR.text, marginTop: 14 },
   artist: { fontFamily: TV_TYPE.body.fontFamily, fontSize: 13, lineHeight: 18, color: TV_COLOR.muted, marginTop: 2 },
-  // Draft `.lyr`: a 700px window centred in its column; the source line pinned to the page's top right.
+  // Draft `.lyr`: a 700px window centred in its column.
   lyrics: { flex: 1, justifyContent: "center" },
-  source: { position: "absolute", top: 0, right: 0, flexDirection: "row", alignItems: "center", gap: 5 },
-  sourceText: { fontFamily: TV_TYPE.body.fontFamily, fontSize: 9.5, color: TV_COLOR.muted },
   synced: { height: 350, flexGrow: 0 },
   scroll: { flex: 1, marginTop: 28 },
   // Draft `.line`: 50px at line-height 1.15, 32% white, past lines 20%, the current one 66px green; gap 30px.
