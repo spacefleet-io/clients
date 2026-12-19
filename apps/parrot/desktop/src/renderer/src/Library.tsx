@@ -1527,12 +1527,6 @@ export default function Library({ t, state, onState }: Props) {
             noLyricsFoundBody: t("nowPlaying.noLyricsFoundBody"),
             searchingLyricsTitle: t("nowPlaying.searchingLyricsTitle"),
             searchingLyricsBody: t("nowPlaying.searchingLyricsBody"),
-            syncedLyricsSource: t("nowPlaying.syncedLyricsSource"),
-            plainLyricsSource: t("nowPlaying.plainLyricsSource"),
-            ownSyncedLyricsSource: t("nowPlaying.ownSyncedLyricsSource"),
-            ownPlainLyricsSource: t("nowPlaying.ownPlainLyricsSource"),
-            fetchedSyncedLyricsSource: t("nowPlaying.fetchedSyncedLyricsSource"),
-            fetchedPlainLyricsSource: t("nowPlaying.fetchedPlainLyricsSource"),
             nothingNext: t("nowPlaying.nothingNext"),
             nowPlaying: t("nowPlaying.now"),
             aboutRows: [

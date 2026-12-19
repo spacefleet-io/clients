@@ -8,7 +8,7 @@
  *   a tool with no special file. On the phone the Lyrics sheet offers "Add lyrics" under "No lyrics" and "Edit lyrics"
  *   under words; the editor is two full pages (Chris 2026-11-27): the words page takes pasted words and "Save the
  *   words" keeps them plain; "Time the lyrics" opens the timing page, where Tap at the player's position times each
- *   line and Save keeps synced lyrics; Back returns to the words with the times kept. The user's own lyrics say so ("Your synced lyrics") and can be removed. The
+ *   line and Save keeps synced lyrics; Back returns to the words with the times kept. The user's own lyrics show with no line naming where they came from and can be removed. The
  *   real PlayerLyrics and LyricsEditor are mounted against a mocked React Native; the library save is faked. The
  *   editor stays on the song it was opened for when the next song starts (a phone run lost the typed words there).
  * @covers apps/parrot/mobile/src/screens/PlayerLyrics.tsx
@@ -22,6 +22,8 @@ import type * as ParrotCore from "@space/parrot-core";
 import type { ParrotLyrics, ParrotOwnLyrics } from "@space/parrot-core";
 
 const TEST_ID = "PARROT-MOBILE-OWN-LYRICS-001";
+/** Any line naming where the words came from; none shows under lyrics (UX-COPY-04, Chris 2026-12-19). */
+const SOURCE_LINE = /Your (synced )?lyrics(?! were)|from your file|found by Parrot/u;
 const log = (phase: string, detail: unknown = {}) => console.info(`[${TEST_ID}] phase=${phase}`, JSON.stringify(detail));
 
 const fake = vi.hoisted(() => ({
@@ -158,7 +160,7 @@ describe(`${TEST_ID} the user's own lyrics on the phone`, () => {
     expect(fake.saves).toEqual([{ trackId: "t-fable", lyrics: { synced: null, plain: "First line\nSecond line" } }]);
     expect(byTestId("lyrics-editor")).toBeUndefined();
     expect(byTestId("lyrics-plain")).toBeTruthy();
-    expect(texts()).toContain(SHELL_EN["nowPlaying.ownPlainLyricsSource"]);
+    expect(texts()).not.toMatch(SOURCE_LINE);
     expect(byTestId("lyrics-edit")).toBeTruthy();
     expect(byTestId("lyrics-remove")).toBeTruthy();
   });
@@ -221,13 +223,13 @@ describe(`${TEST_ID} the user's own lyrics on the phone`, () => {
         },
       },
     ]);
-    expect(texts()).toContain(SHELL_EN["nowPlaying.ownSyncedLyricsSource"]);
+    expect(texts()).not.toMatch(SOURCE_LINE);
   });
 
   it("'Remove my lyrics' takes the user's own away", async () => {
     fake.stored.set("t-fable", { synced: null, plain: "Mine", fetched: true, own: true });
     await mount("t-fable");
-    expect(texts()).toContain(SHELL_EN["nowPlaying.ownPlainLyricsSource"]);
+    expect(texts()).not.toMatch(SOURCE_LINE);
     await press("lyrics-remove");
     log("removed", { saves: fake.saves, shown: texts() });
     expect(fake.saves).toEqual([{ trackId: "t-fable", lyrics: null }]);
