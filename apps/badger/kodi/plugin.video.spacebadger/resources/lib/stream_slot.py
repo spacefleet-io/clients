@@ -4,7 +4,7 @@
 The play handler (plugin process) takes the place; at the limit it asks "Already playing on <device>. Play here
 instead?" and "Play here" starts again with `takeover`. The background service keeps the place: a heartbeat every
 20 s, "Playing on <device> now" and a stop when another device took it, and the place given back when playback stops.
-The API unreachable plays without a place (ACCT-STREAM-05, as the shared `@space/stream-slots` gate does).
+The API unreachable plays without a place (ACCT-STREAM-05 option A, as the shared `@space/stream-slots` gate does).
 
 The texts are the shared ones of packages/stream-slots/src/strings.ts (tests/test_stream_slot.py fails if they differ).
 """

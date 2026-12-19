@@ -57,7 +57,7 @@ vi.mock("../state/session", () => ({ useSession: () => ({ access: null }) }));
 vi.mock("../state/notices", () => ({ useParrotNoticeHistory: () => null }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ MobileRenderBoundary: ({ children }: { children?: React.ReactNode }) => <>{children}</> }));
 vi.mock("./useTvRemoteKeys", () => ({ useTvRemoteKeys: () => undefined }));
-vi.mock("../state/useKeepScreenOn", () => ({ useKeepScreenOn: () => undefined }));
+vi.mock("./useTvKeepAwake", () => ({ useTvKeepAwake: () => undefined }));
 vi.mock("../state/usePlay", () => ({ usePlayWith: () => ({}) }));
 // Home hands the test the shell's page stack and shows a row; the pages stand in for ones that drew nothing.
 vi.mock("./TvHomeSection", async () => {
