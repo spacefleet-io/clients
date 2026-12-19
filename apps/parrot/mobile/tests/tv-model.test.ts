@@ -119,17 +119,17 @@ describe("@req PAR-TV-07[parrot-tv] Now playing's two lines of lyrics", () => {
     { ms: 20_000, text: "Second line" },
   ];
   it("shows the line sung now and the next one, moving with the song", () => {
-    const at = (positionMs: number) => lyricsPeek({ kind: "synced", lines }, positionMs);
+    const at = (positionMs: number) => lyricsPeek({ kind: "synced", lines, fetched: false }, positionMs);
     log("peek", { at5: at(5_000), at15: at(15_000), at25: at(25_000) });
     expect(at(5_000)).toEqual({ now: "Intro", next: "First line" });
     expect(at(15_000)).toEqual({ now: "First line", next: "Second line" });
     expect(at(25_000)).toEqual({ now: "Second line", next: "" });
   });
   it("shows nothing for plain lyrics, while searching, or with none", () => {
-    expect(lyricsPeek({ kind: "plain", text: "words" }, 0)).toBeNull();
+    expect(lyricsPeek({ kind: "plain", text: "words", fetched: false }, 0)).toBeNull();
     expect(lyricsPeek({ kind: "searching" }, 0)).toBeNull();
     expect(lyricsPeek({ kind: "none", found: true, body: "notFound", searchAgain: true }, 0)).toBeNull();
-    expect(lyricsPeek({ kind: "synced", lines: [] }, 0)).toBeNull();
+    expect(lyricsPeek({ kind: "synced", lines: [], fetched: false }, 0)).toBeNull();
   });
 });
 

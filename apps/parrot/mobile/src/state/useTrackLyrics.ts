@@ -22,8 +22,8 @@ export type TrackLyricsView =
   /** The library is being read. */
   | { kind: "reading" }
   /** `own`: the user's own lyrics (PAR-LYR-08). */
-  | { kind: "synced"; lines: NonNullable<ParrotLyrics["synced"]>; own?: true }
-  | { kind: "plain"; text: string; own?: true }
+  | { kind: "synced"; lines: NonNullable<ParrotLyrics["synced"]>; fetched: boolean; own?: true }
+  | { kind: "plain"; text: string; fetched: boolean; own?: true }
   /** "Looking for lyrics…" (PAR-LYR-06). */
   | { kind: "searching" }
   /**
@@ -139,8 +139,8 @@ export const lyricsView = (input: {
   const { read, current, state, autoPending, staleRead, neverLookedUp } = input;
   if (!read) return { kind: "reading" };
   const own = current?.own ? { own: true as const } : {};
-  if (current?.synced) return { kind: "synced", lines: current.synced, ...own };
-  if (current?.plain) return { kind: "plain", text: current.plain, ...own };
+  if (current?.synced) return { kind: "synced", lines: current.synced, fetched: current.fetched, ...own };
+  if (current?.plain) return { kind: "plain", text: current.plain, fetched: current.fetched, ...own };
   if (state === "busy" || autoPending || staleRead || (neverLookedUp && state === "idle")) return { kind: "searching" };
   // A song every source was asked about: the final "No lyrics" (PAR-LYR-04). "Search again" (PAR-LYR-05) only after a
   // lookup came back empty or failed.
@@ -165,3 +165,17 @@ export const lyricsNoneText = (view: Extract<TrackLyricsView, { kind: "none" }>)
           ? "shell.nowPlaying.fetchLyricsFailed"
           : "shell.nowPlaying.fetchLyricsBody",
 });
+
+/** The i18n key of the line naming where the lyrics came from. */
+export const lyricsSourceKey = (view: Extract<TrackLyricsView, { kind: "synced" | "plain" }>): string =>
+  view.own
+    ? view.kind === "synced"
+      ? "shell.nowPlaying.ownSyncedLyricsSource"
+      : "shell.nowPlaying.ownPlainLyricsSource"
+    : view.kind === "synced"
+      ? view.fetched
+        ? "shell.nowPlaying.fetchedSyncedLyricsSource"
+        : "shell.nowPlaying.syncedLyricsSource"
+      : view.fetched
+        ? "shell.nowPlaying.fetchedPlainLyricsSource"
+        : "shell.nowPlaying.plainLyricsSource";

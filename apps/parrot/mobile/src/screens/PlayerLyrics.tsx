@@ -1,11 +1,10 @@
 // The Lyrics sheet of the phone's full player (PAR-PLAY-06, PAR-LYR-01/04/05/06/08/10), drawn like the desktop's Lyrics
 // tab (`ParrotLyricsPane`, @space/ui): synced lines light up as they are sung (the line sung now big and green, the
 // ones sung dim, the next ones half bright) and the list scrolls to keep it in view; a tap on a line plays from there.
-// Plain lyrics show as written, with no line naming where they came from (UX-COPY-04). What shows ("Looking for
-// lyrics…", "No lyrics", "Search again") is `useTrackLyrics`, shared with the TV's lyrics; the LRC reading, the "which
-// line is sung now" rule, the lookup and the saved op are the shared ones of @space/parrot-core; only the drawing is
-// the phone's. Under the words, "Add lyrics" / "Edit lyrics" opens the editor (PAR-LYR-10) and "Remove my lyrics"
-// takes the user's own away (PAR-LYR-11).
+// Plain lyrics show as written. What shows ("Looking for lyrics…", "No lyrics", "Search again") is `useTrackLyrics`,
+// shared with the TV's lyrics; the LRC reading, the "which line is sung now" rule, the lookup and the saved op are the
+// shared ones of @space/parrot-core; only the drawing is the phone's. Under the words, "Add lyrics" / "Edit lyrics"
+// opens the editor (PAR-LYR-10) and "Remove my lyrics" takes the user's own away (PAR-LYR-11).
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import { Mic, Pencil, Trash2 } from "lucide-react-native";
@@ -13,7 +12,7 @@ import { AudioPlayback } from "@space/mobile-audio-playback";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileSheetScrollView } from "@space/mobile-shell/bottom-sheet";
 import { activeLyricIndex, type ParrotLyrics, type ParrotOwnLyrics } from "@space/parrot-core";
-import { lyricsNoneText, useTrackLyrics, type TrackLyricsView } from "../state/useTrackLyrics";
+import { lyricsNoneText, lyricsSourceKey, useTrackLyrics, type TrackLyricsView } from "../state/useTrackLyrics";
 import { colors, spacing } from "../theme";
 import { LyricsEditor } from "./LyricsEditor";
 
@@ -102,6 +101,7 @@ const LyricsWords = ({
     return (
       <View style={{ gap: spacing.md }}>
         <SyncedLines lines={view.lines} positionMs={positionMs} />
+        <Text style={styles.source}>{t(lyricsSourceKey(view))}</Text>
         {own}
       </View>
     );
@@ -113,6 +113,7 @@ const LyricsWords = ({
         <MobileSheetScrollView style={styles.scroll} testID="lyrics-plain">
           <Text style={styles.plain}>{view.text}</Text>
         </MobileSheetScrollView>
+        <Text style={styles.source}>{t(lyricsSourceKey(view))}</Text>
         {own}
       </View>
     );
@@ -191,6 +192,7 @@ const styles = StyleSheet.create({
   linePast: { fontSize: 22, opacity: 0.3 },
   lineNext: { fontSize: 22, opacity: 0.55 },
   plain: { color: colors.text, opacity: 0.8, fontSize: 18, fontWeight: "600", lineHeight: 28 },
+  source: { color: colors.textMuted, fontSize: 12 },
   noneTitle: { color: colors.textMuted, fontSize: 24, fontWeight: "800" },
   searchingTitle: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   meta: { color: colors.textMuted, fontSize: 15 },
