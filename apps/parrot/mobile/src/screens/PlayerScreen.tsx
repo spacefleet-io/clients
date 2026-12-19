@@ -39,7 +39,6 @@ import { nowPlayingTitles } from "../lib/nowPlaying";
 import { musicUserPause } from "../lib/streamSlot";
 import { usePlaylistEditor } from "../state/playlistEditor";
 import { usePlayerState } from "../state/usePlayerState";
-import { useKeepScreenOn } from "../state/useKeepScreenOn";
 import { useUpNext } from "../state/useUpNext";
 import { colors, spacing } from "../theme";
 import { ParrotArt, WaveSeek, useWaveSeekScrub } from "./art";
@@ -93,8 +92,6 @@ export const PlayerScreen = () => {
   const canCast = useOutputSwitcher();
   const editor = usePlaylistEditor();
   const [sheet, setSheet] = useState<Sheet>(null);
-  // PAR-LYR-12: while the lyrics are open the screen does not go to sleep.
-  useKeepScreenOn("parrot.player.lyrics", sheet === "lyrics");
   // UX-SHEET-01: Now playing comes up as a sheet; a drag down on its header or cover sends it back down. iOS's own
   // modal sheet already follows the finger; Android's modal screen has no such drag, so it gets this one.
   const [drag] = useState(() => new Animated.Value(0));
