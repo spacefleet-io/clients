@@ -70,8 +70,6 @@ vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
   return { ...actual, useTranslation: () => ({ t: actual.translate, i18n: { language: "en" } }) };
 });
 // Settings > About credits the outside data sources (#1689) under the open-source notice (UX-SET-03).
-// Account's plan and storage panel (UX-SET-04) is covered by tvSettingsColumns; a stand-in keeps the API out.
-vi.mock("@space/mobile-shell/account-plan-panel", () => ({ MobileAccountPlanPanel: "MobileAccountPlanPanel" }));
 vi.mock("@space/mobile-shell/components", () => ({
   SkyCover: "SkyCover",
   useSkyScroll: () => ({}),

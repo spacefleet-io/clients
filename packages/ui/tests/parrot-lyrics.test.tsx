@@ -3,10 +3,8 @@
  * The Lyrics tab's words (PAR-LYR-01, PAR-LYR-04, PAR-LYR-05, PAR-LYR-06), shared by Parrot web and desktop:
  *   - synced lyrics light the line being sung, dim the sung ones, and a click on a line plays from there;
  *   - plain lyrics show as written; a song with none says "No lyrics yet";
- *   - no line under the words says where they came from (the file, the lookup or the user, UX-COPY-04, Chris 2026-12-19);
- *   - a song with none is looked up on its own, and "Search again" shows only after a lookup came back empty or failed;
- *   - while a lookup for the song is queued or running, "Looking for lyrics…", never "No lyrics yet" or "No lyrics";
- *   - while the pane shows, the screen is kept awake (PAR-LYR-12).
+ *   - fetched lyrics say Parrot found them, never where; a song with none is looked up on its own, and "Search again" shows only after a lookup came back empty or failed;
+ *   - while a lookup for the song is queued or running, "Looking for lyrics…", never "No lyrics yet" or "No lyrics".
  */
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,6 +20,10 @@ const labels = {
   noLyricsBody: "This song's file has no lyrics.",
   searchingLyricsTitle: "Looking for lyrics…",
   searchingLyricsBody: "Parrot is looking for this song's lyrics.",
+  syncedLyricsSource: "Synced lyrics from your file",
+  plainLyricsSource: "Lyrics from your file",
+  fetchedSyncedLyricsSource: "Synced lyrics found by Parrot",
+  fetchedPlainLyricsSource: "Lyrics found by Parrot",
   nothingNext: "Nothing else in the queue.",
   nowPlaying: "Now playing",
   aboutRows: [],
@@ -35,8 +37,6 @@ const synced = {
   plain: null,
   fetched: false,
 };
-/** The pane's visible text, tags stripped: only the words (and any buttons) may show. */
-const textOf = (html: string) => html.replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
 
 // @req PAR-LYR-01[parrot]
 // @req PAR-LYR-04[parrot]
@@ -46,7 +46,7 @@ describe("[parrot] lyrics pane", () => {
     const states = [...html.matchAll(/data-state="(\w+)"/g)].map((m) => m[1]);
     console.info("[parrot-lyrics] states at 6s", states);
     expect(states).toEqual(["past", "now", "next"]);
-    expect(textOf(html)).toEqual(["First line", "Second line", "Third line"]);
+    expect(html).toContain("Synced lyrics from your file");
   });
 
   it("plays from a line when it is clicked", async () => {
@@ -68,7 +68,7 @@ describe("[parrot] lyrics pane", () => {
     const plain = renderToStaticMarkup(<ParrotLyricsPane lyrics={{ synced: null, plain: "Words\nMore words", fetched: false }} positionMs={0} labels={labels} />);
     const none = renderToStaticMarkup(<ParrotLyricsPane lyrics={null} positionMs={0} labels={labels} />);
     expect(plain).toContain('data-testid="lyrics-plain"');
-    expect(textOf(plain)).toEqual(["Words\nMore words"]);
+    expect(plain).toContain("Lyrics from your file");
     expect(none).toContain('data-testid="lyrics-none"');
     expect(none).toContain("No lyrics yet");
   });
@@ -79,9 +79,10 @@ const fetchLabels = { body: "Parrot looks for them on its own.", button: "Search
 // @req PAR-LYR-05[parrot]
 // @req PAR-META-20[parrot]
 describe("[parrot] fetch lyrics", () => {
-  it("shows fetched lyrics with no line saying where they came from", () => {
+  it("says Parrot found the fetched lyrics, without naming where", () => {
     const html = renderToStaticMarkup(<ParrotLyricsPane lyrics={{ synced: null, plain: "Words", fetched: true }} positionMs={0} labels={labels} />);
-    expect(textOf(html)).toEqual(["Words"]);
+    expect(html).toContain("Lyrics found by Parrot");
+    expect(html).not.toContain("Lyrics from your file");
   });
 
   it("asks on its own (no button) while idle or searching, and offers Search again only after none or failed", async () => {
@@ -209,30 +210,32 @@ describe("[parrot] searching while a lookup runs", () => {
 describe("[parrot] the user's own lyrics on the Lyrics tab", () => {
   const T = "[parrot-lyrics:own]";
   const own = { ...synced, own: true as const };
+  const ownLabels = { ...labels, ownSyncedLyricsSource: "Your synced lyrics", ownPlainLyricsSource: "Your lyrics" };
   const control = (extra: Partial<{ onEdit: () => void; onRemove: () => void }> = {}) => ({
     onEdit: extra.onEdit ?? vi.fn(),
     onRemove: extra.onRemove,
     labels: { add: "Add lyrics", edit: "Edit lyrics", remove: "Remove my lyrics" },
   });
 
-  it("shows the user's own words with no source line, and offers Edit and Remove", () => {
-    const html = renderToStaticMarkup(<ParrotLyricsPane lyrics={own} positionMs={0} labels={labels} ownLyrics={control({ onRemove: vi.fn() })} />);
+  it("says the words are the user's own, and offers Edit and Remove", () => {
+    const html = renderToStaticMarkup(<ParrotLyricsPane lyrics={own} positionMs={0} labels={ownLabels} ownLyrics={control({ onRemove: vi.fn() })} />);
     console.info(T, "own synced", html.length);
-    expect(textOf(html)).toEqual(["First line", "Second line", "Third line", "Edit lyrics", "Remove my lyrics"]);
+    expect(html).toContain("Your synced lyrics");
+    expect(html).not.toContain("Synced lyrics from your file");
     expect(html).toContain('data-testid="lyrics-edit"');
     expect(html).toContain('data-testid="lyrics-remove"');
   });
 
   it("offers Add lyrics, not Remove, when the song has none", () => {
     const none = { synced: null, plain: null, fetched: true, notFound: true } as const;
-    const html = renderToStaticMarkup(<ParrotLyricsPane lyrics={none} positionMs={0} labels={labels} ownLyrics={control({ onRemove: vi.fn() })} />);
+    const html = renderToStaticMarkup(<ParrotLyricsPane lyrics={none} positionMs={0} labels={ownLabels} ownLyrics={control({ onRemove: vi.fn() })} />);
     console.info(T, "no lyrics", html.length);
     expect(html).toContain('data-testid="lyrics-add"');
     expect(html).not.toContain('data-testid="lyrics-remove"');
   });
 
   it("found lyrics offer Edit but no Remove: only the user's own words can be removed", () => {
-    const html = renderToStaticMarkup(<ParrotLyricsPane lyrics={{ ...synced, fetched: true }} positionMs={0} labels={labels} ownLyrics={control({ onRemove: vi.fn() })} />);
+    const html = renderToStaticMarkup(<ParrotLyricsPane lyrics={{ ...synced, fetched: true }} positionMs={0} labels={ownLabels} ownLyrics={control({ onRemove: vi.fn() })} />);
     expect(html).toContain('data-testid="lyrics-edit"');
     expect(html).not.toContain('data-testid="lyrics-remove"');
   });
@@ -243,53 +246,11 @@ describe("[parrot] the user's own lyrics on the Lyrics tab", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    await act(async () => root.render(<ParrotLyricsPane lyrics={own} positionMs={0} labels={labels} ownLyrics={control({ onEdit })} />));
+    await act(async () => root.render(<ParrotLyricsPane lyrics={own} positionMs={0} labels={ownLabels} ownLyrics={control({ onEdit })} />));
     await act(async () => host.querySelector<HTMLElement>('[data-testid="lyrics-edit"]')!.click());
     console.info(T, "edit clicks", onEdit.mock.calls.length);
     expect(onEdit).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
     host.remove();
-  });
-});
-
-// @req PAR-LYR-12[parrot]
-// @req PAR-LYR-12[parrot-web-player]
-describe("[parrot] the screen stays awake while the lyrics show", () => {
-  const T = "[parrot-lyrics:awake]";
-  it("asks for a screen wake lock on mount, asks again when the page shows again, and lets it go on unmount", async () => {
-    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-    const locks: { released: boolean; release: () => Promise<void> }[] = [];
-    const request = vi.fn(async (type: string) => {
-      const lock = {
-        type,
-        released: false,
-        release: async () => {
-          lock.released = true;
-        },
-      };
-      locks.push(lock);
-      return lock;
-    });
-    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    try {
-      await act(async () => root.render(<ParrotLyricsPane lyrics={synced} positionMs={0} labels={labels} />));
-      console.info(T, "mounted", request.mock.calls);
-      expect(request).toHaveBeenCalledWith("screen");
-      expect(locks).toHaveLength(1);
-      // The browser drops the lock while the page is hidden; showing the page again asks again.
-      locks[0]!.released = true;
-      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-      console.info(T, "visible again", request.mock.calls.length);
-      expect(locks).toHaveLength(2);
-      await act(async () => root.unmount());
-      console.info(T, "unmounted", locks.map((lock) => lock.released));
-      expect(locks[1]!.released).toBe(true);
-    } finally {
-      host.remove();
-      Reflect.deleteProperty(navigator, "wakeLock");
-    }
   });
 });

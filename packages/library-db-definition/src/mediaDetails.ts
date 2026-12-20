@@ -22,7 +22,6 @@ import type {
   SubtitleTrack,
 } from "@space/shared/libraryTypes";
 import { parsePreviewSheets, previewSheetKeys } from "@space/shared/previewSheets";
-import { parseSubtitlePieces, subtitlePieceKeys } from "@space/shared/subtitlePieces";
 import { ChunkListFormatError, type ChunkListKeyMode, type ChunkRef, unpackChunkList } from "./chunkLists";
 import { CATALOG_ID_SOURCES_SQL } from "./legacyFormat";
 import type { LibraryDbGroup } from "./manifest";
@@ -159,7 +158,7 @@ export const mediaDetailsQueries = (mediaId: string, options: { chunks?: boolean
       "playback",
       `SELECT id, media_id as mediaId, file_id as fileId, episode_id as episodeId, language, label,
         object_key as objectKey, format, is_default as isDefault, source, derived_from_subtitle_id as derivedFromSubtitleId,
-        created_at as createdAt, pieces
+        created_at as createdAt
       FROM media_subtitles WHERE media_id = ?;`
     ),
     q(
@@ -337,12 +336,7 @@ export const assembleMediaDetails = (mediaId: string, rows: MediaDetailsRows): M
     totalSize: numOrNull(row.total_size),
     chunks: packedChunks.get(String(row.id)) ?? audioChunks.get(String(row.id)) ?? [],
   }));
-  // PLAY-TRACK-10: the piece index rides only while it was cut from the row's current file; absent otherwise.
-  const subtitles = (rows.subtitles ?? []).map((row) => {
-    const { pieces: rawPieces, ...track } = row as unknown as SubtitleTrack & { pieces?: unknown };
-    const pieces = parseSubtitlePieces(rawPieces, track.objectKey);
-    return pieces ? { ...track, pieces } : track;
-  });
+  const subtitles = (rows.subtitles ?? []) as unknown as SubtitleTrack[];
   const episodes = (rows.episodes ?? []) as unknown as MediaEpisode[];
   const rating = base.rating;
   const progressPct = Number(base.progress_pct);
@@ -468,9 +462,7 @@ export const collectMediaStorageKeys = (
     for (const chunk of track.chunks ?? []) add(chunk.key);
   }
   for (const subtitle of details.subtitleTracks ?? []) {
-    if (!owns(subtitle)) continue;
-    add(subtitle.objectKey);
-    for (const key of subtitlePieceKeys(subtitle.pieces)) add(key);
+    if (owns(subtitle)) add(subtitle.objectKey);
   }
   return [...seen];
 };

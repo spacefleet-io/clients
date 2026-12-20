@@ -157,8 +157,7 @@ const ALLOWED: Array<{ file: string; lines?: [number, number]; why: string }> = 
   { file: "packages/desktop-shell/src/platform.ts", why: "\"SpaceFleet Desktop\": brand" },
   { file: "packages/desktop-shell/src/window-drop/index.tsx", lines: [170, 350], why: "drop-zone debug reasons, logged only" },
   // --- renderer: logs, diagnostics, error text that is only logged ---
-  { file: "apps/badger/desktop/src/renderer/src/components/FileIngestionDialog.tsx", lines: [460, 510], why: "candidateDebug reasons, logged only" },
-  { file: "apps/badger/desktop/src/renderer/src/components/fileIngestionEditionGuess.ts", lines: [15, 24], why: "cut names read from a file's own name; they become the edition's stored name, which the user can rename" },
+  { file: "apps/badger/desktop/src/renderer/src/components/FileIngestionDialog.tsx", lines: [460, 495], why: "candidateDebug reasons, logged only" },
   { file: "apps/badger/desktop/src/renderer/src/components/fileIngestionTracks.ts", lines: [55, 66], why: "words a file's own track names use, matched not shown" },
   { file: "apps/badger/desktop/src/renderer/src/lib/actionableErrors.ts", why: "an error pattern matched, not shown" },
   { file: "apps/badger/desktop/src/renderer/src/lib/ffmpegCapabilities.ts", why: "\"Quick Sync\": Intel product name" },
@@ -195,16 +194,16 @@ const scanAll = () => {
 /** Values that read the same in every language: brands, units, formats, codes. */
 const SAME_EVERYWHERE = new Set([
   "Badger", "Parrot", "SpaceFleet", "Kodi", "Jellyfin", "HEVC", "H.264", "MP4", "MKV", "API", "OK", "TV", "QR code", "Starter",
-  "Standard", "Scale", "DELETE", "api.spacefleet.io", "FFmpeg", "FFprobe", "mpv", "URL", "ID", "Email", "4K", "Blu-ray", "Mono",
+  "Standard", "Scale", "DELETE", "api.spacefleet.io", "FFmpeg", "FFprobe", "mpv", "URL", "ID", "Email", "4K",
 ]);
 /**
  * Words each language really uses as they are in English. French keeps "playlist" (Le Robert has it, and the phone and
  * web apps say it too); Dutch says "Home", "Cast" and "Crew" on every streaming service.
  */
 const LOANWORDS: Record<string, Set<string>> = {
-  fr: new Set(["Audio", "Volume", "Genre", "Genres", "Source", "Total", "Diagnostics", "Email", "Original", "Code", "Format", "Date", "Image", "Images", "Max", "Min", "Contact", "Message", "Description", "Animation", "Action", "Auto", "Version", "Playlist", "Playlists", "minute", "minutes", "extraction", "extractions", "question", "questions"]),
-  nl: new Set(["App", "Account", "Privacy", "Trailer", "Trailers", "Posters", "Poster", "Details", "Offline", "Online", "item", "items", "Specials", "Special", "Label", "Intro", "Downloads", "Download", "Metadata", "Computer", "Later", "Video", "Code", "code", "Genre", "Genres", "Audio", "Volume", "Auto", "Status", "Format", "Server", "Player", "Playlist", "Playlists", "Film", "Films", "Drama", "Thriller", "Horror", "Western", "Fantasy", "Romance", "Info", "Media", "Upload", "Uploads", "Cache", "Stream", "Enter", "Home", "Cast", "Crew", "Stereo"]),
-  de: new Set(["App", "Playlist", "Playlists", "Special", "Specials", "Name", "Details", "Trailer", "Offline", "Online", "Poster", "Intro", "Original", "Player", "System", "Downloads", "Download", "Genre", "Genres", "Computer", "Video", "Audio", "Auto", "Status", "Format", "Server", "Code", "Drama", "Thriller", "Horror", "Western", "Fantasy", "Romance", "Info", "Upload", "Uploads", "Cache", "Stream", "Film", "Account", "Version", "Enter", "Stereo"]),
+  fr: new Set(["Audio", "Volume", "Genre", "Genres", "Source", "Total", "Diagnostics", "Email", "Original", "Code", "Format", "Date", "Image", "Images", "Max", "Min", "Contact", "Message", "Description", "Animation", "Action", "Auto", "Version", "Playlist", "Playlists", "minute", "minutes", "extraction", "extractions"]),
+  nl: new Set(["App", "Account", "Privacy", "Trailer", "Trailers", "Posters", "Poster", "Details", "Offline", "Online", "item", "items", "Specials", "Special", "Label", "Intro", "Downloads", "Download", "Metadata", "Computer", "Later", "Video", "Code", "code", "Genre", "Genres", "Audio", "Volume", "Auto", "Status", "Format", "Server", "Player", "Playlist", "Playlists", "Film", "Films", "Drama", "Thriller", "Horror", "Western", "Fantasy", "Romance", "Info", "Media", "Upload", "Uploads", "Cache", "Stream", "Enter", "Home", "Cast", "Crew"]),
+  de: new Set(["App", "Playlist", "Playlists", "Special", "Specials", "Name", "Details", "Trailer", "Offline", "Online", "Poster", "Intro", "Original", "Player", "System", "Downloads", "Download", "Genre", "Genres", "Computer", "Video", "Audio", "Auto", "Status", "Format", "Server", "Code", "Drama", "Thriller", "Horror", "Western", "Fantasy", "Romance", "Info", "Upload", "Uploads", "Cache", "Stream", "Film", "Account", "Version", "Enter"]),
   es: new Set(["App", "No", "Director", "Audio", "Intro", "Original", "Error", "General", "Video", "Total", "Auto", "Drama", "Thriller", "Western", "Romance", "Info", "Normal", "Final"]),
 };
 /** A value that is only placeholders, numbers, units, links and punctuation reads the same everywhere. */

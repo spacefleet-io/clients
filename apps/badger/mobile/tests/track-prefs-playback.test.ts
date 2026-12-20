@@ -202,7 +202,7 @@ describe("the plan is applied to the player once (PLAY-TRACK-04)", () => {
           { id: 2, type: "audio", lang: "fre" },
         ] as MpvTrack[],
       setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
-      showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
+      addSubtitle: async (...args) => void calls.push({ call: "addSubtitle", args }),
     };
     return { player, calls };
   };
@@ -375,7 +375,7 @@ describe("the Settings default audio language is the fallback of the start plan 
           { id: 2, type: "audio", lang: "fre" },
         ] as MpvTrack[],
       setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
-      showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
+      addSubtitle: async (...args) => void calls.push({ call: "addSubtitle", args }),
     };
     return { player, calls };
   };
@@ -523,7 +523,7 @@ describe("the profile's Subtitle language is the subtitle fallback of the start 
     const player: StartTrackPlayer = {
       getTrackList: async () => [] as MpvTrack[],
       setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
-      showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
+      addSubtitle: async (...args) => void calls.push({ call: "addSubtitle", args }),
     };
     await applyStartTracks({
       plan: planStartTracks(null, audioTracks, subtitleTracks, { subtitleLanguage: "fr" }),
@@ -629,7 +629,7 @@ describe("picture subtitles on the TV's direct rendering start on their OCR twin
     const player: StartTrackPlayer = {
       getTrackList: async () => [] as MpvTrack[],
       setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
-      showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
+      addSubtitle: async (...args) => void calls.push({ call: "addSubtitle", args }),
     };
     return { player, calls };
   };

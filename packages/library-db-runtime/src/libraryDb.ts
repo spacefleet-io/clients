@@ -263,7 +263,6 @@ import type {
   PlaylistRow,
   SubtitleTrack,
   SubtitleOcrCandidate,
-  SubtitlePieceCandidate,
   PreviewSheetCandidate,
   SkipCatchUpVideo,
   AddOcrSubtitleTwinResult,
@@ -277,7 +276,6 @@ import { PICTURE_SUBTITLE_FORMATS } from "@space/shared/libraryTypes";
 import { pickLibraryCrew } from "@space/shared/libraryCrew";
 import { airDateToday, showEpisodeTotal, showWatchedPct, type EpisodeAirInfo } from "@space/shared/showProgress";
 import { parsePreviewSheets, previewSheetKeys, type MediaPreviewSheets } from "@space/shared/previewSheets";
-import { parseSubtitlePieces, subtitlePieceKeys, type SubtitlePieces } from "@space/shared/subtitlePieces";
 import { mergeSkipMarkersByPriority } from "@space/shared/skipMarkers";
 import { scopeLogger } from "./logger";
 
@@ -6759,64 +6757,6 @@ export class LibraryDb {
   }
 
   /**
-   * Subtitle rows still owed their 5-minute pieces (PLAY-TRACK-10): a stored object, and no index, or an index cut
-   * from another file than the row's current `object_key`. Every format and source, OCR twins included. Oldest
-   * first, so the backfill works through the library in a stable order.
-   */
-  listSubtitlePieceCandidates(input: { limit: number }): SubtitlePieceCandidate[] {
-    const rows = this.playback
-      .select({
-        id: mediaSubtitles.id,
-        mediaId: mediaSubtitles.mediaId,
-        language: mediaSubtitles.language,
-        objectKey: mediaSubtitles.objectKey,
-        format: mediaSubtitles.format,
-        pieces: mediaSubtitles.pieces,
-      })
-      .from(mediaSubtitles)
-      .where(and(isNotNull(mediaSubtitles.objectKey), sql`${mediaSubtitles.objectKey} <> ''`))
-      .orderBy(asc(mediaSubtitles.createdAt), asc(mediaSubtitles.id))
-      .all();
-    const out: SubtitlePieceCandidate[] = [];
-    for (const row of rows) {
-      if (out.length >= input.limit) break;
-      const objectKey = String(row.objectKey);
-      if (parseSubtitlePieces(row.pieces, objectKey)) continue;
-      out.push({
-        id: String(row.id),
-        mediaId: String(row.mediaId),
-        language: String(row.language),
-        objectKey,
-        format: row.format ? String(row.format).toLowerCase() : null,
-      });
-    }
-    return out;
-  }
-
-  /**
-   * Store the piece index of one subtitle row (PLAY-TRACK-10), only while the row still holds the file the pieces
-   * were cut from (`pieces.sourceKey`). Syncs through the usual media upsert.
-   */
-  setSubtitlePieces(input: { subtitleId: string; pieces: SubtitlePieces }): { stored: boolean; reason: "row_missing" | "object_changed" | null } {
-    const row = this.playback
-      .select({ mediaId: mediaSubtitles.mediaId, objectKey: mediaSubtitles.objectKey })
-      .from(mediaSubtitles)
-      .where(eq(mediaSubtitles.id, input.subtitleId))
-      .limit(1)
-      .all()[0];
-    if (!row) return { stored: false, reason: "row_missing" };
-    if (row.objectKey !== input.pieces.sourceKey) return { stored: false, reason: "object_changed" };
-    this.playback
-      .update(mediaSubtitles)
-      .set({ pieces: JSON.stringify(input.pieces) })
-      .where(and(eq(mediaSubtitles.id, input.subtitleId), eq(mediaSubtitles.objectKey, input.pieces.sourceKey)))
-      .run();
-    this.queueMediaUpsert(String(row.mediaId));
-    void this.persist();
-    return { stored: true, reason: null };
-  }
-
-  /**
    * Note one OCR attempt that produced no twin (local-only, never synced, no
    * library version bump): `failed` (decode / OCR / upload error) or
    * `no_text` (the track holds no readable picture). The catch-up pass waits
@@ -7625,14 +7565,12 @@ export class LibraryDb {
     });
 
     const subtitleRows = this.playback
-      .select({ objectKey: mediaSubtitles.objectKey, pieces: mediaSubtitles.pieces })
+      .select({ objectKey: mediaSubtitles.objectKey })
       .from(mediaSubtitles)
       .where(eq(mediaSubtitles.mediaId, mediaId))
       .all();
     subtitleRows.forEach((row) => {
       if (row.objectKey) keys.push(String(row.objectKey));
-      // PLAY-TRACK-10: the 5-minute pieces, whatever file they were cut from (a stale index still owns its objects).
-      keys.push(...subtitlePieceKeys(parseSubtitlePieces(row.pieces)));
     });
 
     const templateRows = this.metadata
@@ -7735,19 +7673,13 @@ export class LibraryDb {
     });
 
     const subtitleRows = this.playback
-      .select({ id: mediaSubtitles.id, objectKey: mediaSubtitles.objectKey, pieces: mediaSubtitles.pieces })
+      .select({ id: mediaSubtitles.id, objectKey: mediaSubtitles.objectKey })
       .from(mediaSubtitles)
       .all();
     subtitleRows.forEach((row) => {
       const key = row.objectKey ? String(row.objectKey) : null;
       if (key && missing.has(key)) {
         this.playback.delete(mediaSubtitles).where(eq(mediaSubtitles.id, String(row.id))).run();
-        return;
-      }
-      // Pieces are a cut of the whole file (PLAY-TRACK-10): a missing piece drops the index (the backfill cuts it
-      // again), never the track, which still plays from `object_key`.
-      if (subtitlePieceKeys(parseSubtitlePieces(row.pieces)).some((pieceKey) => missing.has(pieceKey))) {
-        this.playback.update(mediaSubtitles).set({ pieces: null }).where(eq(mediaSubtitles.id, String(row.id))).run();
       }
     });
 
@@ -8312,31 +8244,25 @@ export class LibraryDb {
         source: mediaSubtitles.source,
         createdAt: mediaSubtitles.createdAt,
         derivedFromSubtitleId: mediaSubtitles.derivedFromSubtitleId,
-        pieces: mediaSubtitles.pieces,
       })
       .from(mediaSubtitles)
       .where(eq(mediaSubtitles.mediaId, mediaId))
       .orderBy(desc(mediaSubtitles.isDefault), asc(mediaSubtitles.language))
       .all();
-    const directSubtitleTracks = subtitleRows.map((row) => {
-      // PLAY-TRACK-10: absent (never null) when there is no current index, so an upsert never clears another device's.
-      const pieces = parseSubtitlePieces(row.pieces, row.objectKey ? String(row.objectKey) : undefined);
-      return {
-        id: String(row.id),
-        mediaId: String(row.mediaId),
-        fileId: row.fileId ? String(row.fileId) : null,
-        episodeId: row.episodeId ? String(row.episodeId) : null,
-        language: String(row.language),
-        label: String(row.label),
-        objectKey: row.objectKey ? String(row.objectKey) : null,
-        format: row.format ? String(row.format) : null,
-        isDefault: Boolean(row.isDefault),
-        source: String(row.source),
-        createdAt: row.createdAt ? String(row.createdAt) : nowIso(),
-        derivedFromSubtitleId: row.derivedFromSubtitleId ? String(row.derivedFromSubtitleId) : null,
-        ...(pieces ? { pieces } : {}),
-      };
-    });
+    const directSubtitleTracks = subtitleRows.map((row) => ({
+      id: String(row.id),
+      mediaId: String(row.mediaId),
+      fileId: row.fileId ? String(row.fileId) : null,
+      episodeId: row.episodeId ? String(row.episodeId) : null,
+      language: String(row.language),
+      label: String(row.label),
+      objectKey: row.objectKey ? String(row.objectKey) : null,
+      format: row.format ? String(row.format) : null,
+      isDefault: Boolean(row.isDefault),
+      source: String(row.source),
+      createdAt: row.createdAt ? String(row.createdAt) : nowIso(),
+      derivedFromSubtitleId: row.derivedFromSubtitleId ? String(row.derivedFromSubtitleId) : null,
+    }));
     const templateSubtitleTracks = templateFileRows.flatMap((file) => {
       const templateId = String(file.templateId);
       const entries = templateSubtitlesByTemplateId.get(templateId) ?? [];

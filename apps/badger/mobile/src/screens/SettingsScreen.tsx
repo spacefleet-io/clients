@@ -6,12 +6,11 @@ import { ChevronDown, ChevronUp } from "lucide-react-native";
 import {
   MobileCreditsPanel,
   MobileErrorReportsLink,
+  MobileFounderBadge,
   MobileOpenSourceNotice,
   useSkyScroll,
 } from "@space/mobile-shell/components";
 import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
-import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
-import { orderSettings, type SettingsCategory } from "@space/shared/settingsOrder";
 import { MobileFlag } from "@space/mobile-shell/flag";
 import { formatMediaLanguageOptionLabel } from "@space/shared/media-languages";
 import { AUDIO_LANGUAGE_CHOICES } from "@space/shared/profileSettings";
@@ -145,366 +144,313 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
         {t("settings.title")}
       </Text>
 
-      {/* UX-SET-04: the groups in the common order shared by every app; Account (plan and storage) first. */}
-      {orderSettings<{ category: SettingsCategory; node: React.ReactNode }>(
-        [
-          {
-            category: "profiles",
-            node: (
-              // UX-PROF-01: switching profile takes one step and never asks to sign in again.
-              <SettingsGroup title={t("profiles.settingsGroup")}>
-                {profiles.profiles.length > 1 ? (
-                  <>
-                    <LinkRow
-                      title={t("profiles.switch")}
-                      description={activeProfile ? t("profiles.watchingAs", { name: activeProfile.name }) : undefined}
-                      onPress={() => navigation.navigate("SwitchProfile", { mode: "pick" })}
-                    />
-                    <Divider />
-                  </>
-                ) : null}
-                <LinkRow
-                  title={t("profiles.manage")}
-                  description={t("profiles.manageHint")}
-                  onPress={() => navigation.navigate("SwitchProfile", { mode: "manage" })}
-                />
-              </SettingsGroup>
-            ),
-          },
-          {
-            category: "account",
-            node: (
-              <>
-                <SettingsGroup title={t("settings.account.title")}>
-                  <View style={styles.accountRow}>
-                    <View style={styles.avatar}>
-                      <Text style={styles.avatarText}>{email.slice(0, 2).toUpperCase()}</Text>
-                    </View>
-                    <View style={styles.accountText}>
-                      <Text style={styles.accountLabel}>{t("settings.account.signedInAs")}</Text>
-                      <Text style={styles.accountEmail} numberOfLines={1}>
-                        {email}
-                      </Text>
-                    </View>
-                  </View>
-                  <Divider />
-                  <LinkRow
-                    title={t("settings.account.plan")}
-                    testID="settings-plan"
-                    description={t("settings.account.planDescription")}
-                    onPress={() => navigation.navigate("Subscription")}
-                  />
-                  <Divider />
-                  <LinkRow
-                    title={t("settings.account.pairDevice.title")}
-                    description={t("settings.account.pairDevice.description")}
-                    onPress={() => navigation.navigate("PairDevice", {})}
-                  />
-                  <Divider />
-                  {token ? (
-                    <>
-                      {/* ACCT-NEWS-01: News emails on or off, stored on the account. */}
-                      <NewsOptInRow token={token} user={user} onUser={setUser} language={language} />
-                      <Divider />
-                    </>
-                  ) : null}
-                  <LinkRow
-                    title={t("settings.account.signOut")}
-                    danger
-                    chevron={false}
-                    testID="settings-sign-out"
-                    onPress={() => void signOut()}
-                  />
-                  <Divider />
-                  <LinkRow
-                    title={t("settings.account.deleteAccount")}
-                    description={
-                      user?.deletionScheduledFor
-                        ? t("settings.account.deletionScheduled", {
-                            date: new Date(user.deletionScheduledFor).toLocaleDateString(language),
-                          })
-                        : undefined
-                    }
-                    danger
-                    onPress={() => navigation.navigate("DeleteAccount")}
-                  />
-                </SettingsGroup>
+      {/* UX-PROF-01: switching profile takes one step and never asks to sign in again. */}
+      <SettingsGroup title={t("profiles.settingsGroup")}>
+        {profiles.profiles.length > 1 ? (
+          <>
+            <LinkRow
+              title={t("profiles.switch")}
+              description={activeProfile ? t("profiles.watchingAs", { name: activeProfile.name }) : undefined}
+              onPress={() => navigation.navigate("SwitchProfile", { mode: "pick" })}
+            />
+            <Divider />
+          </>
+        ) : null}
+        <LinkRow
+          title={t("profiles.manage")}
+          description={t("profiles.manageHint")}
+          onPress={() => navigation.navigate("SwitchProfile", { mode: "manage" })}
+        />
+      </SettingsGroup>
 
-                {/* The plan with its founder badge (WAIT-FOUND-04) and the storage used, one line per app (STOR-USE-01), read
-          only (ACCT-PAY-02): the same panel as the Subscription screen and Parrot's Settings (REL-FAM-03). */}
-                {token ? <MobileAccountPlanPanel token={token} Group={SettingsGroup} /> : null}
+      <SettingsGroup title={t("settings.account.title")}>
+        <View style={styles.accountRow}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{email.slice(0, 2).toUpperCase()}</Text>
+          </View>
+          <View style={styles.accountText}>
+            <Text style={styles.accountLabel}>{t("settings.account.signedInAs")}</Text>
+            <Text style={styles.accountEmail} numberOfLines={1}>
+              {email}
+            </Text>
+            {/* WAIT-FOUND-04: a founder sees it on the account, every time Settings opens. */}
+            <MobileFounderBadge />
+          </View>
+        </View>
+        <Divider />
+        <LinkRow
+          title={t("settings.account.plan")}
+          testID="settings-plan"
+          description={t("settings.account.planDescription")}
+          onPress={() => navigation.navigate("Subscription")}
+        />
+        <Divider />
+        <LinkRow
+          title={t("settings.account.pairDevice.title")}
+          description={t("settings.account.pairDevice.description")}
+          onPress={() => navigation.navigate("PairDevice", {})}
+        />
+        <Divider />
+        {token ? (
+          <>
+            {/* ACCT-NEWS-01: News emails on or off, stored on the account. */}
+            <NewsOptInRow token={token} user={user} onUser={setUser} language={language} />
+            <Divider />
+          </>
+        ) : null}
+        <LinkRow
+          title={t("settings.account.signOut")}
+          danger
+          chevron={false}
+          testID="settings-sign-out"
+          onPress={() => void signOut()}
+        />
+        <Divider />
+        <LinkRow
+          title={t("settings.account.deleteAccount")}
+          description={
+            user?.deletionScheduledFor
+              ? t("settings.account.deletionScheduled", {
+                  date: new Date(user.deletionScheduledFor).toLocaleDateString(language),
+                })
+              : undefined
+          }
+          danger
+          onPress={() => navigation.navigate("DeleteAccount")}
+        />
+      </SettingsGroup>
 
-                {token ? (
-                  <View
-                    testID="settings-devices"
-                    onLayout={(event) => {
-                      devicesY.current = event.nativeEvent.layout.y;
-                      if (devicesScrollPending.current) scrollToDevices();
-                    }}
+      {token ? (
+        <View
+          testID="settings-devices"
+          onLayout={(event) => {
+            devicesY.current = event.nativeEvent.layout.y;
+            if (devicesScrollPending.current) scrollToDevices();
+          }}
+        >
+          <DevicesSection token={token} openRequest={devicesRequest} />
+        </View>
+      ) : null}
+
+      <SettingsGroup title={t("settings.playback.title")}>
+        <SwitchRow
+          title={t("settings.playback.autoplay.title")}
+          description={t("settings.playback.autoplay.description")}
+          value={settings.autoplayNextEpisode}
+          onValueChange={(autoplayNextEpisode) => update({ autoplayNextEpisode })}
+        />
+        <Divider />
+        <SwitchRow
+          title={t("settings.playback.intro.title")}
+          description={t("settings.playback.intro.description")}
+          value={settings.autoSkipIntro}
+          onValueChange={(autoSkipIntro) => update({ autoSkipIntro })}
+        />
+        <Divider />
+        <SwitchRow
+          title={t("settings.playback.credits.title")}
+          description={t("settings.playback.credits.description")}
+          value={settings.autoSkipCredits}
+          onValueChange={(autoSkipCredits) => update({ autoSkipCredits })}
+        />
+        <Divider />
+        <ChoiceRow
+          title={t("settings.playback.quality.title")}
+          testID="settings-default-quality"
+          description={
+            settings.forceQuality
+              ? t("settings.playback.quality.descriptionForced", { quality: settings.defaultQuality })
+              : t("settings.playback.quality.descriptionAuto", { quality: settings.defaultQuality })
+          }
+          options={QUALITY_OPTIONS}
+          value={settings.defaultQuality}
+          onChange={(defaultQuality) => update({ defaultQuality })}
+        />
+        <Divider />
+        <SwitchRow
+          title={t("settings.playback.force.title")}
+          testID="settings-force-quality"
+          description={t("settings.playback.force.description")}
+          value={settings.forceQuality}
+          onValueChange={(forceQuality) => update({ forceQuality })}
+        />
+        <Divider />
+        <ChoiceRow
+          title={t("settings.playback.audioLanguage.title")}
+          description={t("settings.playback.audioLanguage.description")}
+          options={[{ value: AUDIO_LANGUAGE_ORIGINAL, label: t("settings.playback.audioLanguage.original") }, ...AUDIO_LANGUAGE_OPTIONS]}
+          value={audioLanguageToChoice(settings.defaultAudioLanguage)}
+          onChange={(choice) => update({ defaultAudioLanguage: audioLanguageFromChoice(choice) })}
+        />
+        <Divider />
+        {/* ACCT-SQUAD-03: subtitles start in this language when the title has no remembered choice and the file has it. */}
+        <ChoiceRow
+          title={t("subtitleLanguage.title")}
+          description={t("subtitleLanguage.description")}
+          options={[{ value: AUDIO_LANGUAGE_ORIGINAL, label: t("subtitleLanguage.none") }, ...AUDIO_LANGUAGE_OPTIONS]}
+          value={audioLanguageToChoice(settings.defaultSubtitleLanguage)}
+          onChange={(choice) => update({ defaultSubtitleLanguage: audioLanguageFromChoice(choice) })}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.downloads.title")}>
+        <SwitchRow
+          title={t("settings.downloads.wifiOnly.title")}
+          description={t("settings.downloads.wifiOnly.description")}
+          value={settings.downloadsWifiOnly}
+          onValueChange={(downloadsWifiOnly) => update({ downloadsWifiOnly })}
+        />
+        <Divider />
+        <LinkRow
+          title={t("settings.downloads.manage.title")}
+          description={t("settings.downloads.manage.description")}
+          onPress={() => navigation.navigate("Downloads")}
+        />
+        <Divider />
+        {/* OFFL-MANAGE-01: what is kept on this phone, its size, remove one or all. */}
+        <LinkRow
+          testID="settings-offline-content"
+          title={t("offlineContent.entry")}
+          description={t("offlineContent.badger.entryDescription")}
+          onPress={() => navigation.navigate("OfflineContent")}
+        />
+      </SettingsGroup>
+
+      {/* REL-LOG-06: only in a build that can send reports; a build with no reporting address has no Privacy group (#2570). */}
+      {errorReportsOffered() ? (
+        <SettingsGroup title={t("settings.privacy.title")}>
+          <SwitchRow
+            title={t("settings.privacy.errorReports.title")}
+            description={t("settings.privacy.errorReports.description")}
+            extra={<MobileErrorReportsLink testID="settings-error-reports-link" />}
+            value={settings.errorReports}
+            onValueChange={(errorReports) => update({ errorReports })}
+          />
+        </SettingsGroup>
+      ) : null}
+
+      {/* UX-SUP-05: the closed test's feedback channel, landing in the admin dashboard's Feedback inbox. */}
+      <SettingsGroup title={t("feedback.settingsGroup")}>
+        <LinkRow
+          title={t("feedback.entry")}
+          description={t("feedback.entryDescription")}
+          onPress={() => navigation.navigate("Feedback")}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.language.title")}>
+        <ChoiceRow
+          title={t("settings.language.appLanguage")}
+          description={t("settings.language.accountWide")}
+          options={LANGUAGE_OPTIONS}
+          value={language}
+          onChange={(code) => void onLanguage(code)}
+        />
+        <Divider />
+        {/* ACCT-PROF-03: how the account sees titles, posters and backdrops, on every profile and device. */}
+        <ChoiceRow
+          title={t("titleLanguage.settingTitle")}
+          description={t("titleLanguage.settingDescription")}
+          testID="settings-title-language"
+          options={TITLE_LANGUAGES.map((value) => ({ value, label: t(`titleLanguage.${value}.label`) }))}
+          value={titleLanguage}
+          onChange={setAccountTitleLanguage}
+        />
+      </SettingsGroup>
+
+      <View style={styles.advanced}>
+        <Pressable
+          style={styles.advancedHeader}
+          onPress={() => setAdvancedOpen((open) => !open)}
+          android_ripple={RIPPLE}
+          accessibilityRole="button"
+          accessibilityLabel={t("settings.advanced.title")}
+          accessibilityState={{ expanded: advancedOpen }}
+        >
+          <Text style={styles.advancedTitle}>{t("settings.advanced.title")}</Text>
+          {advancedOpen ? (
+            <ChevronUp size={18} color={theme.colors.textMuted} />
+          ) : (
+            <ChevronDown size={18} color={theme.colors.textMuted} />
+          )}
+        </Pressable>
+
+        {advancedOpen ? (
+          <View style={styles.advancedBody}>
+            {serverPicker ? (
+              <SettingsGroup title={t("settings.advanced.server")}>
+                <View style={styles.hostBox}>
+                  <Text style={styles.hostLabel}>{t("settings.advanced.apiHost")}</Text>
+                  <TextInput
+                    value={host}
+                    onChangeText={setHost}
+                    placeholder={t("settings.advanced.apiHostPlaceholder")}
+                    placeholderTextColor={theme.colors.textDim}
+                    style={styles.hostInput}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    accessibilityLabel={t("settings.advanced.apiHost")}
+                  />
+                  <Pressable
+                    style={styles.hostSave}
+                    onPress={() => void onSaveHost()}
+                    android_ripple={{ color: "rgba(18,20,33,0.25)" }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("settings.advanced.saveHostLabel")}
                   >
-                    <DevicesSection token={token} openRequest={devicesRequest} />
-                  </View>
-                ) : null}
-              </>
-            ),
-          },
-          {
-            category: "playback",
-            node: (
-              <SettingsGroup title={t("settings.playback.title")}>
-                <SwitchRow
-                  title={t("settings.playback.autoplay.title")}
-                  description={t("settings.playback.autoplay.description")}
-                  value={settings.autoplayNextEpisode}
-                  onValueChange={(autoplayNextEpisode) => update({ autoplayNextEpisode })}
-                />
-                <Divider />
-                <SwitchRow
-                  title={t("settings.playback.intro.title")}
-                  description={t("settings.playback.intro.description")}
-                  value={settings.autoSkipIntro}
-                  onValueChange={(autoSkipIntro) => update({ autoSkipIntro })}
-                />
-                <Divider />
-                <SwitchRow
-                  title={t("settings.playback.credits.title")}
-                  description={t("settings.playback.credits.description")}
-                  value={settings.autoSkipCredits}
-                  onValueChange={(autoSkipCredits) => update({ autoSkipCredits })}
-                />
-                <Divider />
-                <ChoiceRow
-                  title={t("settings.playback.quality.title")}
-                  testID="settings-default-quality"
-                  description={
-                    settings.forceQuality
-                      ? t("settings.playback.quality.descriptionForced", { quality: settings.defaultQuality })
-                      : t("settings.playback.quality.descriptionAuto", { quality: settings.defaultQuality })
-                  }
-                  options={QUALITY_OPTIONS}
-                  value={settings.defaultQuality}
-                  onChange={(defaultQuality) => update({ defaultQuality })}
-                />
-                <Divider />
-                <SwitchRow
-                  title={t("settings.playback.force.title")}
-                  testID="settings-force-quality"
-                  description={t("settings.playback.force.description")}
-                  value={settings.forceQuality}
-                  onValueChange={(forceQuality) => update({ forceQuality })}
-                />
-                <Divider />
-                <ChoiceRow
-                  title={t("settings.playback.audioLanguage.title")}
-                  description={t("settings.playback.audioLanguage.description")}
-                  options={[
-                    { value: AUDIO_LANGUAGE_ORIGINAL, label: t("settings.playback.audioLanguage.original") },
-                    ...AUDIO_LANGUAGE_OPTIONS,
-                  ]}
-                  value={audioLanguageToChoice(settings.defaultAudioLanguage)}
-                  onChange={(choice) => update({ defaultAudioLanguage: audioLanguageFromChoice(choice) })}
-                />
-                <Divider />
-                {/* ACCT-SQUAD-03: subtitles start in this language when the title has no remembered choice and the file has it. */}
-                <ChoiceRow
-                  title={t("subtitleLanguage.title")}
-                  description={t("subtitleLanguage.description")}
-                  options={[
-                    { value: AUDIO_LANGUAGE_ORIGINAL, label: t("subtitleLanguage.none") },
-                    ...AUDIO_LANGUAGE_OPTIONS,
-                  ]}
-                  value={audioLanguageToChoice(settings.defaultSubtitleLanguage)}
-                  onChange={(choice) => update({ defaultSubtitleLanguage: audioLanguageFromChoice(choice) })}
-                />
+                    <Text style={styles.hostSaveText}>
+                      {hostSaved ? t("settings.advanced.hostSaved") : t("settings.advanced.saveHost")}
+                    </Text>
+                  </Pressable>
+                </View>
               </SettingsGroup>
-            ),
-          },
-          {
-            category: "downloads",
-            node: (
-              <SettingsGroup title={t("settings.downloads.title")}>
-                <SwitchRow
-                  title={t("settings.downloads.wifiOnly.title")}
-                  description={t("settings.downloads.wifiOnly.description")}
-                  value={settings.downloadsWifiOnly}
-                  onValueChange={(downloadsWifiOnly) => update({ downloadsWifiOnly })}
-                />
-                <Divider />
+            ) : null}
+            {/* PLAY-RESUME-03: the profile's "Play button on a show", with the app's other advanced choices. */}
+            <SettingsGroup>
+              <ChoiceRow
+                title={t("showPlayRule.title")}
+                description={t("showPlayRule.description")}
+                testID="settings-show-play-rule"
+                options={SHOW_PLAY_RULES.map((value) => ({ value, label: t(`showPlayRule.${value}`) }))}
+                value={settings.showPlayRule}
+                onChange={(showPlayRule) => update({ showPlayRule })}
+              />
+            </SettingsGroup>
+            <SettingsGroup>
+              <ChoiceRow
+                title={t("settings.advanced.animatedBackground.title")}
+                description={`${t("settings.advanced.animatedBackground.description")} ${t(`settings.advanced.animatedBackground.automatic.${automaticSkyMode()}`)}`}
+                options={ANIMATED_BACKGROUND_CHOICES.map((value) => ({
+                  value,
+                  label: t(`settings.advanced.animatedBackground.${value}`),
+                }))}
+                value={settings.animatedBackground}
+                onChange={(animatedBackground) => update({ animatedBackground })}
+              />
+            </SettingsGroup>
+            {/* ACCT-KEYCHG-04: no key-change entry while the account's media could not be re-sealed. */}
+            {keyChange ? (
+              <SettingsGroup title={t("settings.advanced.libraryKey")}>
                 <LinkRow
-                  title={t("settings.downloads.manage.title")}
-                  description={t("settings.downloads.manage.description")}
-                  onPress={() => navigation.navigate("Downloads")}
-                />
-                <Divider />
-                {/* OFFL-MANAGE-01: what is kept on this phone, its size, remove one or all. */}
-                <LinkRow
-                  testID="settings-offline-content"
-                  title={t("offlineContent.entry")}
-                  description={t("offlineContent.badger.entryDescription")}
-                  onPress={() => navigation.navigate("OfflineContent")}
+                  title={keyChangeEntry("entry.title")}
+                  description={keyChangeEntry("entry.body")}
+                  onPress={() => navigation.navigate("ResetKey")}
                 />
               </SettingsGroup>
-            ),
-          },
-          {
-            category: "privacy",
-            // REL-LOG-06: only in a build that can send reports; a build with no reporting address has no Privacy group (#2570).
-            node: errorReportsOffered() ? (
-              <SettingsGroup title={t("settings.privacy.title")}>
-                <SwitchRow
-                  title={t("settings.privacy.errorReports.title")}
-                  description={t("settings.privacy.errorReports.description")}
-                  extra={<MobileErrorReportsLink testID="settings-error-reports-link" />}
-                  value={settings.errorReports}
-                  onValueChange={(errorReports) => update({ errorReports })}
-                />
-              </SettingsGroup>
-            ) : null,
-          },
-          {
-            category: "help",
-            node: (
-              // UX-SUP-05: the closed test's feedback channel, landing in the admin dashboard's Feedback inbox.
-              <SettingsGroup title={t("feedback.settingsGroup")}>
-                <LinkRow
-                  title={t("feedback.entry")}
-                  description={t("feedback.entryDescription")}
-                  onPress={() => navigation.navigate("Feedback")}
-                />
-              </SettingsGroup>
-            ),
-          },
-          {
-            category: "language",
-            node: (
-              <SettingsGroup title={t("settings.language.title")}>
-                <ChoiceRow
-                  title={t("settings.language.appLanguage")}
-                  description={t("settings.language.accountWide")}
-                  options={LANGUAGE_OPTIONS}
-                  value={language}
-                  onChange={(code) => void onLanguage(code)}
-                />
-                <Divider />
-                {/* ACCT-PROF-03: how the account sees titles, posters and backdrops, on every profile and device. */}
-                <ChoiceRow
-                  title={t("titleLanguage.settingTitle")}
-                  description={t("titleLanguage.settingDescription")}
-                  testID="settings-title-language"
-                  options={TITLE_LANGUAGES.map((value) => ({ value, label: t(`titleLanguage.${value}.label`) }))}
-                  value={titleLanguage}
-                  onChange={setAccountTitleLanguage}
-                />
-              </SettingsGroup>
-            ),
-          },
-          {
-            category: "advanced",
-            node: (
-              <View style={styles.advanced}>
-                <Pressable
-                  style={styles.advancedHeader}
-                  onPress={() => setAdvancedOpen((open) => !open)}
-                  android_ripple={RIPPLE}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("settings.advanced.title")}
-                  accessibilityState={{ expanded: advancedOpen }}
-                >
-                  <Text style={styles.advancedTitle}>{t("settings.advanced.title")}</Text>
-                  {advancedOpen ? (
-                    <ChevronUp size={18} color={theme.colors.textMuted} />
-                  ) : (
-                    <ChevronDown size={18} color={theme.colors.textMuted} />
-                  )}
-                </Pressable>
+            ) : null}
+            {token ? <PasswordChangeSection token={token} hasPassword={user?.hasPassword !== false} /> : null}
+          </View>
+        ) : null}
+      </View>
 
-                {advancedOpen ? (
-                  <View style={styles.advancedBody}>
-                    {serverPicker ? (
-                      <SettingsGroup title={t("settings.advanced.server")}>
-                        <View style={styles.hostBox}>
-                          <Text style={styles.hostLabel}>{t("settings.advanced.apiHost")}</Text>
-                          <TextInput
-                            value={host}
-                            onChangeText={setHost}
-                            placeholder={t("settings.advanced.apiHostPlaceholder")}
-                            placeholderTextColor={theme.colors.textDim}
-                            style={styles.hostInput}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            accessibilityLabel={t("settings.advanced.apiHost")}
-                          />
-                          <Pressable
-                            style={styles.hostSave}
-                            onPress={() => void onSaveHost()}
-                            android_ripple={{ color: "rgba(18,20,33,0.25)" }}
-                            accessibilityRole="button"
-                            accessibilityLabel={t("settings.advanced.saveHostLabel")}
-                          >
-                            <Text style={styles.hostSaveText}>
-                              {hostSaved ? t("settings.advanced.hostSaved") : t("settings.advanced.saveHost")}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      </SettingsGroup>
-                    ) : null}
-                    {/* PLAY-RESUME-03: the profile's "Play button on a show", with the app's other advanced choices. */}
-                    <SettingsGroup>
-                      <ChoiceRow
-                        title={t("showPlayRule.title")}
-                        description={t("showPlayRule.description")}
-                        testID="settings-show-play-rule"
-                        options={SHOW_PLAY_RULES.map((value) => ({ value, label: t(`showPlayRule.${value}`) }))}
-                        value={settings.showPlayRule}
-                        onChange={(showPlayRule) => update({ showPlayRule })}
-                      />
-                    </SettingsGroup>
-                    <SettingsGroup>
-                      <ChoiceRow
-                        title={t("settings.advanced.animatedBackground.title")}
-                        description={`${t("settings.advanced.animatedBackground.description")} ${t(`settings.advanced.animatedBackground.automatic.${automaticSkyMode()}`)}`}
-                        options={ANIMATED_BACKGROUND_CHOICES.map((value) => ({
-                          value,
-                          label: t(`settings.advanced.animatedBackground.${value}`),
-                        }))}
-                        value={settings.animatedBackground}
-                        onChange={(animatedBackground) => update({ animatedBackground })}
-                      />
-                    </SettingsGroup>
-                    {/* ACCT-KEYCHG-04: no key-change entry while the account's media could not be re-sealed. */}
-                    {keyChange ? (
-                      <SettingsGroup title={t("settings.advanced.libraryKey")}>
-                        <LinkRow
-                          title={keyChangeEntry("entry.title")}
-                          description={keyChangeEntry("entry.body")}
-                          onPress={() => navigation.navigate("ResetKey")}
-                        />
-                      </SettingsGroup>
-                    ) : null}
-                    {token ? <PasswordChangeSection token={token} hasPassword={user?.hasPassword !== false} /> : null}
-                  </View>
-                ) : null}
-              </View>
-            ),
-          },
-          {
-            category: "about",
-            // UX-SET-03 then UX-SET-02: the GPL-3.0 line and the link to the source code, then the outside data sources,
-            // credited here out of the everyday screens under the panel's own About header row (closed by default), so the
-            // group carries no second "About" title. REL-UPD-06: on a hand-installed APK, the version and its updates first.
-            node: (
-              <SettingsGroup>
-                <SelfUpdateSettings language={language} />
-                <MobileOpenSourceNotice language={language} product="badger" openLinks />
-                <MobileCreditsPanel language={language} product="badger" source={mobileCreditsSource} openLinks />
-              </SettingsGroup>
-            ),
-          },
-        ],
-        (section) => section.category,
-      ).map((section) => (
-        <React.Fragment key={section.category}>{section.node}</React.Fragment>
-      ))}
+      {/* UX-SET-03 then UX-SET-02: the GPL-3.0 line and the link to the source code, then the outside data sources,
+          credited here out of the everyday screens under the panel's own About header row (closed by default), so the
+          group carries no second "About" title. REL-UPD-06: on a hand-installed APK, the version and its updates first. */}
+      <SettingsGroup>
+        <SelfUpdateSettings language={language} />
+        <MobileOpenSourceNotice language={language} product="badger" openLinks />
+        <MobileCreditsPanel language={language} product="badger" source={mobileCreditsSource} openLinks />
+      </SettingsGroup>
     </ScrollView>
   );
 });

@@ -570,87 +570,40 @@ class MpvControlModule(reactContext: ReactApplicationContext) :
   @ReactMethod
   fun addSubtitle(url: String, language: String?, title: String?, promise: Promise) {
     try {
-      val id = subAdd(url, language, title, "select", "add")
-      if (id == null) {
+      // mpv's sub-add positional args are `<flags> <title> <lang>`; a lang without a title would
+      // land in the title slot, so a title is always passed first (falling back to the language).
+      val args = mutableListOf("sub-add", url, "select")
+      val label = title?.takeIf { it.isNotBlank() } ?: language?.takeIf { it.isNotBlank() }
+      if (label != null) args.add(label)
+      if (!language.isNullOrBlank()) args.add(language)
+      val before = MpvGuard.getPropertyInt("track-list/count") ?: 0
+      val started = SystemClock.elapsedRealtime()
+      MpvGuard.command(args.toTypedArray())
+      val after = MpvGuard.getPropertyInt("track-list/count") ?: 0
+      val ms = SystemClock.elapsedRealtime() - started
+      if (after <= before) {
+        Log.w("MpvControl", "subtitle.add_failed ms=$ms tracks=$before->$after lang=$language url=$url")
         promise.reject("subtitle_load_failed", "sub-add did not add a track: $url")
         return
       }
+      Log.i("MpvControl", "subtitle.add ms=$ms tracks=$before->$after lang=$language url=$url")
       promise.resolve(true)
     } catch (e: Exception) {
       promise.reject("mpv_error", e.message)
     }
-  }
-
-  /**
-   * One piece of a subtitle track (PLAY-TRACK-07): added as its own external track, shown at once when [select], else
-   * held unshown (`auto`) until the JS follower selects it. Resolves the new track's mpv id.
-   */
-  @ReactMethod
-  fun addSubtitlePiece(url: String, language: String?, title: String?, select: Boolean, promise: Promise) {
-    try {
-      val id = subAdd(url, language, title, if (select) "select" else "auto", "piece_add")
-      if (id == null) {
-        promise.reject("subtitle_load_failed", "sub-add did not add a track: $url")
-        return
-      }
-      promise.resolve(id)
-    } catch (e: Exception) {
-      promise.reject("mpv_error", e.message)
-    }
-  }
-
-  /** Drops one external subtitle track (a piece the playback has passed, PLAY-TRACK-07). */
-  @ReactMethod
-  fun removeSubtitle(id: Int, promise: Promise) {
-    try {
-      MpvGuard.command(arrayOf("sub-remove", id.toString()))
-      Log.i("MpvControl", "subtitle.remove id=$id")
-      promise.resolve(true)
-    } catch (e: Exception) {
-      promise.reject("mpv_error", e.message)
-    }
-  }
-
-  /**
-   * `sub-add <url> <flag> <title> <lang>`; the new track's id, or null when mpv added none. mpv's positional args are
-   * `<flags> <title> <lang>`: a lang without a title would land in the title slot, so a title is always passed first
-   * (falling back to the language).
-   */
-  private fun subAdd(url: String, language: String?, title: String?, flag: String, event: String): Int? {
-    val args = mutableListOf("sub-add", url, flag)
-    val label = title?.takeIf { it.isNotBlank() } ?: language?.takeIf { it.isNotBlank() }
-    if (label != null) args.add(label)
-    if (!language.isNullOrBlank()) args.add(language)
-    val before = MpvGuard.getPropertyInt("track-list/count") ?: 0
-    val started = SystemClock.elapsedRealtime()
-    MpvGuard.command(args.toTypedArray())
-    val after = MpvGuard.getPropertyInt("track-list/count") ?: 0
-    val ms = SystemClock.elapsedRealtime() - started
-    if (after <= before) {
-      Log.w("MpvControl", "subtitle.${event}_failed ms=$ms tracks=$before->$after lang=$language url=$url")
-      return null
-    }
-    val id = MpvGuard.getPropertyInt("track-list/${after - 1}/id")
-    Log.i("MpvControl", "subtitle.$event ms=$ms tracks=$before->$after id=$id lang=$language url=$url")
-    return id ?: -1
   }
 
   @ReactMethod
   fun removeAllSubtitles(promise: Promise) {
     try {
-      // Every external subtitle track goes, shown or not: a pieced track (PLAY-TRACK-07) holds up to two at once. Walked
-      // from the end so the indexes still to read do not shift.
-      val count = MpvGuard.getPropertyInt("track-list/count") ?: 0
-      var removed = 0
-      for (i in count - 1 downTo 0) {
-        if (MpvGuard.getPropertyString("track-list/$i/type") != "sub") continue
-        if (MpvGuard.getPropertyBoolean("track-list/$i/external") != true) continue
-        val id = MpvGuard.getPropertyInt("track-list/$i/id") ?: continue
-        MpvGuard.command(arrayOf("sub-remove", id.toString()))
-        removed += 1
+      // Loop sub-remove until mpv reports no current sid. Bounded to avoid
+      // a runaway if something goes sideways with property reads.
+      repeat(8) {
+        val sid = safeGetTrackIdOrNull("sid") ?: -1
+        if (sid <= 0) return@repeat
+        MpvGuard.command(arrayOf("sub-remove"))
       }
       MpvGuard.setPropertyString("sid", "no")
-      Log.i("MpvControl", "subtitle.remove_all removed=$removed")
       promise.resolve(true)
     } catch (e: Exception) {
       promise.reject("mpv_error", e.message)

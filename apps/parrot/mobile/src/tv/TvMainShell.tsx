@@ -50,7 +50,7 @@ import {
   type TvPage,
 } from "./tvModel";
 import { TvPagesContext, type TvPages } from "./tvPages";
-import { useKeepScreenOn } from "../state/useKeepScreenOn";
+import { useTvKeepAwake } from "./useTvKeepAwake";
 import { useTvRemoteKeys } from "./useTvRemoteKeys";
 
 const log = scopeLogger("parrot.tv.shell");
@@ -217,7 +217,7 @@ export const TvMainShell = () => {
     onBlank: reportBlankScreen,
     onLeave: (fallback, blank) => leaveBlankScreen(fallback, blank, goToFallback),
   });
-  useKeepScreenOn("parrot.tv.awake", tvPageKeepsAwake(top));
+  useTvKeepAwake(tvPageKeepsAwake(top));
   // Under the bar: the section, then every page in the stack that keeps the bar; the topmost of them shows.
   const layers: Array<{ key: string; page: TvPage | null }> = [
     { key: `section:${active}`, page: null },

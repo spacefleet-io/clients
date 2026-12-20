@@ -80,32 +80,6 @@ describe("rewriteBadgerReferences (STOR-RESEAL-01)", () => {
     expect(db.prepare(`SELECT name FROM temp.sqlite_master WHERE name = 'sf_reseal_map'`).all()).toEqual([]);
   });
 
-  /** @req PLAY-TRACK-10[runtime] */
-  it("renames a subtitle's piece index with its whole file, so the index stays current", async () => {
-    const db = badger();
-    const index = (source: string, keys: string[]) =>
-      JSON.stringify({ version: 1, pieceSeconds: 300, sourceKey: source, format: "srt", pieces: keys.map((objectKey, index) => ({ index, objectKey, sizeBytes: 10 })) });
-    insert(db, "media_subtitles", { id: "s1", object_key: media(3), pieces: index(media(3), [media(30), media(31)]) });
-    insert(db, "media_subtitles", { id: "s2", object_key: media(4), pieces: index(media(4), [media(40)]) });
-    const copies = new Map([
-      [media(3), media(103)],
-      [media(30), media(130)],
-      [media(31), media(131)],
-    ]);
-    console.info("[PLAY-TRACK-10] reseal.rewrite", { copies: copies.size });
-
-    const rewrite = await rewriteBadgerReferences(preparedResealDb(db), copies);
-
-    console.info("[PLAY-TRACK-10] reseal.done", rewrite);
-    expect(one(db, "SELECT object_key, pieces FROM media_subtitles WHERE id = 's1'")).toEqual({
-      object_key: media(103),
-      pieces: index(media(103), [media(130), media(131)]),
-    });
-    // No copies (kept objects): untouched.
-    expect(one(db, "SELECT object_key, pieces FROM media_subtitles WHERE id = 's2'")).toEqual({ object_key: media(4), pieces: index(media(4), [media(40)]) });
-    expect(rewrite.byColumn).toEqual({ "media_subtitles.object_key": 1, "media_subtitles.pieces": 3 });
-  });
-
   it("repacks chunk lists: mode 1 stays mode 1, a seeded list (mode 2) becomes mode 1 with the copies", async () => {
     const db = badger();
     const byUuid = packChunkList([

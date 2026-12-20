@@ -22,10 +22,6 @@
 Var pid
 Var badgerCloseFirst
 
-; Puts back the shortcuts an old uninstaller deleted during an update when Smart
-; App Control blocked its unsigned plugins (REL-WIN-14).
-!include "${PROJECT_DIR}\..\..\..\packages\desktop-platform-windows\packaging\restore-shortcuts.nsh"
-
 ; Stops everything that runs from $INSTDIR, the app window first so its runtime
 ; guardian cannot restart the runtime, and waits until nothing runs there
 ; (500 ms steps, at most 60 s).

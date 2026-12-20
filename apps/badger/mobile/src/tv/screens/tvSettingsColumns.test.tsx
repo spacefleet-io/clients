@@ -3,18 +3,14 @@
  * @level component
  * @why TV Settings is two columns (UX-TV-42): the groups at the left, the open group's rows at the right. Focusing a
  *   group opens it, Left from a row comes back to the open group (the left focus guide's destination), Right goes into
- *   the rows (the pane's focus guide remembers the last row), the groups follow the order every app's Settings shares
- *   and the first visit opens Account (UX-SET-04), which shows the plan and the storage used read only (ACCT-PAY-02,
- *   STOR-USE-01), and the last group opened survives leaving Settings. Every setting that shipped before stays in its group,
+ *   the rows (the pane's focus guide remembers the last row), the first visit opens Playback with the focus on
+ *   Autoplay, and the last group opened survives leaving Settings. Every setting that shipped before stays in its group,
  *   and quality is one value row that opens a window (UX-TV-43). Rendered with react-test-renderer: react-native is
  *   replaced by host-element stand-ins, the stored settings by an in-memory store and the profiles by a fake snapshot.
  *
  * @req UX-TV-42[badger-tv]
  * @req UX-TV-43[badger-tv]
  * @req ACCT-SQUAD-03[badger-tv]
- * @req UX-SET-04[badger-tv]
- * @req ACCT-PAY-02[badger-tv]
- * @req STOR-USE-01[badger-tv]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -73,19 +69,6 @@ vi.mock("@space/mobile-shell/components", () => ({
   MobileOpenSourceNotice: "MobileOpenSourceNotice",
   useSkyScroll: () => ({}),
 }));
-// The shared plan and storage panel has its own tests (one total, one line per app); here it stands in as a host element
-// that draws one group through the TV's Group, so where Account puts it and how the TV frames it are what is checked.
-vi.mock("@space/mobile-shell/account-plan-panel", async () => {
-  const ReactModule = await import("react");
-  return {
-    MobileAccountPlanPanel: ({ token, Group }: { token: string; Group: React.ComponentType<{ title: string; children: React.ReactNode }> }) =>
-      ReactModule.createElement(
-        "MobileAccountPlanPanel",
-        { token },
-        ReactModule.createElement(Group, { title: "Plan", children: ReactModule.createElement("Text", null, "Free") }),
-      ),
-  };
-});
 // vi.mock factories run before the file's imports, so the shared stand-ins load inside it.
 vi.mock("lucide-react-native", async () => (await import("../../../tests/setup/lucideMock")).lucideStandIns());
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => undefined }) }));
@@ -246,7 +229,7 @@ afterEach(async () => {
 });
 
 describe("the two columns (UX-TV-42)", () => {
-  it("lists the six groups in the common order at the left and opens Account first, with the focus on Devices", async () => {
+  it("lists the six groups in order at the left and opens Playback first, with the focus on Autoplay", async () => {
     await render();
     const groups = one("tv-settings-groups")
       .findAll((node) => typeof (node.type as unknown) === "string" && String(node.props.testID).startsWith("tv-settings-group-"))
@@ -254,75 +237,58 @@ describe("the two columns (UX-TV-42)", () => {
     phase("groups", { groups, preferred: preferred(), events: settingsEvents("open") });
     expect(groups).toEqual(TV_SETTINGS_GROUPS.map(({ id }) => `tv-settings-group-${id}`));
     expect(groups).toEqual([
-      "tv-settings-group-account",
       "tv-settings-group-profiles",
+      "tv-settings-group-account",
       "tv-settings-group-playback",
-      "tv-settings-group-language",
       "tv-settings-group-privacy",
+      "tv-settings-group-language",
       "tv-settings-group-about",
     ]);
-    expect(has("tv-settings-pane-account")).toBe(true);
-    expect(one("tv-settings-group-account").props.accessibilityState).toMatchObject({ selected: true });
+    expect(has("tv-settings-pane-playback")).toBe(true);
+    expect(one("tv-settings-group-playback").props.accessibilityState).toMatchObject({ selected: true });
     expect(one("tv-settings-group-privacy").props.accessibilityState).toMatchObject({ selected: false });
-    // The email is read-only, so the first focusable row (Devices) takes the focus.
-    expect(preferred()).toEqual(["tv-settings-devices"]);
-    expect(one("tv-settings-email").props.focusable).toBe(false);
-    expect(settingsEvents("open")).toEqual([{ group: "account" }]);
-  });
-
-  it("shows the plan and the storage used under Account's rows, read only, in the TV's own frame", async () => {
-    await render();
-    const pane = one("tv-settings-pane-account");
-    const panel = pane.find((node) => (node.type as unknown) === "MobileAccountPlanPanel");
-    const heading = panel.find((node) => node.props.accessibilityRole === "header");
-    phase("plan panel", { token: panel.props.token, heading: heading.props.children, text: textOf(panel) });
-    expect(panel.props.token).toBe("tok-1");
-    expect(heading.props.children).toBe("Plan");
-    expect(textOf(panel)).toContain("Free");
-    // Below every account row: the sign-out row comes before the panel in the pane.
-    const order = pane
-      .findAll((node) => typeof (node.type as unknown) === "string" && (node.props.testID === "tv-settings-sign-out" || (node.type as unknown) === "MobileAccountPlanPanel"))
-      .map((node) => String(node.props.testID ?? node.type));
-    expect(order).toEqual(["tv-settings-sign-out", "MobileAccountPlanPanel"]);
+    expect(preferred()).toEqual(["tv-settings-autoplay"]);
+    expect(settingsEvents("open")).toEqual([{ group: "playback" }]);
   });
 
   it("focusing a group opens it at the right; Left lands on the open group and Right on the pane's rows", async () => {
     await render();
-    expect(leftDestination()).toEqual(["tv-settings-group-account"]);
-    expect(one("tv-settings-pane-account").props.autoFocus).toBe(true);
+    expect(leftDestination()).toEqual(["tv-settings-group-playback"]);
+    expect(one("tv-settings-pane-playback").props.autoFocus).toBe(true);
 
     await focusGroup("privacy");
     phase("after privacy", { pane: paneIds(), left: leftDestination(), preferred: preferred() });
     expect(has("tv-settings-pane-privacy")).toBe(true);
-    expect(has("tv-settings-pane-account")).toBe(false);
+    expect(has("tv-settings-pane-playback")).toBe(false);
     expect(paneIds()).toEqual(["tv-settings-error-reports"]);
     expect(leftDestination()).toEqual(["tv-settings-group-privacy"]);
     expect(one("tv-settings-pane-privacy").props.autoFocus).toBe(true);
     expect(one("tv-settings-group-privacy").props.accessibilityState).toMatchObject({ selected: true });
     // The remote is in the left column now: no row grabs the focus back.
     expect(preferred()).toEqual([]);
-    expect(settingsEvents("group")).toEqual([{ from: "account", to: "privacy" }]);
+    expect(settingsEvents("group")).toEqual([{ from: "playback", to: "privacy" }]);
 
     // Walking Up and Down the left column opens each group in turn; a group already open logs nothing.
     await focusGroup("privacy");
     await focusGroup("language");
     expect(settingsEvents("group")).toEqual([
-      { from: "account", to: "privacy" },
+      { from: "playback", to: "privacy" },
       { from: "privacy", to: "language" },
     ]);
   });
 
   it("remembers the group last opened when Settings is left and opened again", async () => {
     await render();
-    await focusGroup("playback");
+    await focusGroup("account");
     await unmount();
-    expect(tvSettingsOpenGroup()).toBe("playback");
+    expect(tvSettingsOpenGroup()).toBe("account");
     await render();
     phase("reopened", { pane: paneIds(), preferred: preferred() });
-    expect(has("tv-settings-pane-playback")).toBe(true);
-    expect(settingsEvents("open").at(-1)).toEqual({ group: "playback" });
-    // The first row of the reopened group starts with the focus.
-    expect(preferred()).toEqual(["tv-settings-autoplay"]);
+    expect(has("tv-settings-pane-account")).toBe(true);
+    expect(settingsEvents("open").at(-1)).toEqual({ group: "account" });
+    // The first focusable row of the reopened group starts with the focus; the email is read-only.
+    expect(preferred()).toEqual(["tv-settings-devices"]);
+    expect(one("tv-settings-email").props.focusable).toBe(false);
   });
 });
 
@@ -379,7 +345,7 @@ describe("every setting in its group (UX-TV-42)", () => {
   });
 
   it("marks the subtitle language as this profile's (ACCT-SQUAD-03)", async () => {
-    await render("playback");
+    await render();
     const text = textOf(one("tv-settings-subtitle-language"));
     phase("subtitle row", { text });
     expect(text).toContain("For this profile");
@@ -399,7 +365,7 @@ describe("every setting in its group (UX-TV-42)", () => {
   });
 
   it("flips a switch row with OK", async () => {
-    await render("playback");
+    await render();
     expect(byTestId("tv-toggle-on").length).toBeGreaterThan(0);
     const before = one("tv-settings-autoplay").props.accessibilityState?.checked;
     await press("tv-settings-autoplay");
@@ -413,7 +379,7 @@ describe("every setting in its group (UX-TV-42)", () => {
 
 describe("quality is one row with its value (UX-TV-43)", () => {
   it("reads Auto up to the quality, opens the four qualities in a window and hands the focus back to its row", async () => {
-    await render("playback");
+    await render();
     expect(textOf(one("tv-settings-quality"))).toContain("Auto, up to 1080p");
 
     await press("tv-settings-quality");
@@ -435,7 +401,7 @@ describe("quality is one row with its value (UX-TV-43)", () => {
   });
 
   it("Back closes the window without a change, onto the quality row", async () => {
-    await render("playback");
+    await render();
     await press("tv-settings-quality");
     await back();
     phase("after back", { open: has("tv-quality-dialog"), preferred: preferred(), patches: ctl.patches });

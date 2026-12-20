@@ -85,17 +85,6 @@ export const ensurePlaybackSchema = async (db: SQLiteDatabase) => {
   // LIB-FMT-11: the packed tables are in the base DDL but an install already past the baseline step never replays
   // it; create them empty on every open, without a migration step (no user_version bump before the switch).
   for (const statement of PACKED_PLAYBACK_DDL) await db.executeSql(statement);
-  // PLAY-TRACK-10: the subtitle piece index (additive JSON column), likewise on every open with no user_version bump
-  // (6 is the packed layout's version). Ops replayed here write and keep it.
-  const [subtitleColumns] = await db.executeSql("PRAGMA table_info(media_subtitles);");
-  let hasPieces = false;
-  for (let i = 0; i < (subtitleColumns?.rows.length ?? 0); i += 1) {
-    if (subtitleColumns.rows.item(i)?.name === "pieces") hasPieces = true;
-  }
-  if (!hasPieces) {
-    console.info("[subtitle-pieces] migration.add_column", JSON.stringify({ table: "media_subtitles" }));
-    await db.executeSql("ALTER TABLE media_subtitles ADD COLUMN pieces TEXT;");
-  }
 };
 
 /**

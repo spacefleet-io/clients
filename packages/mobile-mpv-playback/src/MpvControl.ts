@@ -38,13 +38,6 @@ type MpvControlNative = {
   getSubPos: () => Promise<number>;
   setSubPos: (value: number) => Promise<boolean>;
   addSubtitle: (url: string, language: string | null, title: string | null) => Promise<boolean>;
-  /**
-   * Adds one 5-minute subtitle piece as its own track (PLAY-TRACK-07) and resolves its mpv track id; `select` shows it
-   * at once, otherwise it loads without changing the shown subtitle. Rejects `subtitle_load_failed` when mpv adds no track.
-   */
-  addSubtitlePiece: (url: string, language: string | null, title: string | null, select: boolean) => Promise<number>;
-  /** Removes one external subtitle track by mpv id (a piece the player has passed, PLAY-TRACK-07). */
-  removeSubtitle: (id: number) => Promise<boolean>;
   removeAllSubtitles: () => Promise<boolean>;
   /** The phone's real decoder capabilities, plus whether it decodes each probe (size@fps, bit depth) in hardware / software. */
   getDecoderCaps: (probes: DecoderProbe[]) => Promise<DecoderCaps>;

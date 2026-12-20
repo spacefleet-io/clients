@@ -101,23 +101,6 @@ describe("Parrot desktop shell", () => {
           separator: ": ",
           entries: [{ id: "music", name: "Example Music Data", url: "https://music.example", text: "Album and artist details.", licence: null, licenceUrl: null, logo: null, notice: null }],
         })),
-        getAccountStorage: vi.fn(async () => ({
-          ok: true as const,
-          value: {
-            plan: "tier1",
-            storageAddonCount: 0,
-            usedBytes: 3 * 1024 ** 3,
-            reservedBytes: 0,
-            limitBytes: 100 * 1024 ** 3,
-            usageRatio: 0.03,
-            warningLevel: "ok" as const,
-            lastReconciledAt: null,
-            apps: [
-              { appId: "badger", label: "Badger", usedBytes: 2 * 1024 ** 3 },
-              { appId: "parrot", label: "Parrot", usedBytes: 1024 ** 3 },
-            ],
-          },
-        })),
         getLyrics: vi.fn(async () => null),
         fetchLyrics: vi.fn(async () => ({ ok: true as const, outcome: "none" as const, lyrics: { synced: null, plain: null, fetched: true, notFound: true as const } })),
         wantLyrics: vi.fn(async () => undefined),
@@ -549,23 +532,13 @@ describe("Parrot desktop shell", () => {
 
   // @req PAR-NAV-01
   // @req UX-SET-01
-  // @req UX-SET-04[parrot] the common order, opening on Account with the plan and the storage used, one line per app.
-  it("Settings has Badger's category rail in the common order: Account (Plan, storage used, Pair a device) first and open, then Manage offline content, General (language, Refresh), Help & feedback, About & updates (version, open source, credits)", async () => {
+  it("Settings has Badger's category rail: General (language, Refresh), Manage offline content, Help & feedback, About & updates (version, open source, credits), and Account (Plan, Pair a device)", async () => {
     await mount();
     expect(q("nav-account")).toHaveLength(0);
     await click("nav-settings");
     const rail = Array.from(container.querySelectorAll('[data-testid^="settings-nav-"]')).map((el) => el.getAttribute("data-testid"));
     console.info(SUITE, "settings rail", rail);
-    expect(rail).toEqual(["settings-nav-account", "settings-nav-offline", "settings-nav-general", "settings-nav-support", "settings-nav-about"]);
-    expect(q("settings-nav-account")[0]?.getAttribute("aria-current")).toBe("page");
-    expect(q("library-plan")).toHaveLength(1);
-    const storage = q("account-storage")[0];
-    console.info(SUITE, "account storage", storage?.textContent);
-    expect(window.parrot.getAccountStorage).toHaveBeenCalled();
-    expect(storage?.textContent).toContain("Badger");
-    expect(storage?.textContent).toContain("Parrot");
-    expect(storage?.textContent).toContain("2.1 GB");
-    await click("settings-nav-general");
+    expect(rail).toEqual(["settings-nav-general", "settings-nav-offline", "settings-nav-support", "settings-nav-about", "settings-nav-account"]);
     for (const id of ["library-language", "library-refresh"]) expect(q(id)).toHaveLength(1);
     await click("library-refresh");
     expect(window.parrot.getLibrary).toHaveBeenLastCalledWith(true);

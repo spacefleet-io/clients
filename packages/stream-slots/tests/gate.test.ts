@@ -376,7 +376,7 @@ describe("StreamSlotGate", () => {
     expect(gate.holding).toBe(false);
   });
 
-  it("@req ACCT-STREAM-05[badger-mobile,parrot] API unreachable: plays anyway without holding a place, and asks again on the next playback", async () => {
+  it("API unreachable: plays anyway without holding a place, and asks again on the next playback", async () => {
     const { gate, api, clock } = makeGate(null);
     api.startReplies.push(new StreamSlotsError("start", 0, null), started("s1"));
     expect(await gate.acquire()).toBe("play");

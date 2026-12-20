@@ -73,30 +73,6 @@ describe("withSidecarWarmup", () => {
     expect(native.addSubtitle).toHaveBeenCalledTimes(1);
   });
 
-  it("fetches a 5-minute piece into the proxy before mpv loads it, keeping its select flag (PLAY-TRACK-07)", async () => {
-    const order: string[] = [];
-    const warm = deferred();
-    const native = {
-      addSubtitle: vi.fn(async () => true),
-      addSubtitlePiece: vi.fn(async (url: string, _language: string | null, _title: string | null, select: boolean) => {
-        order.push(`piece ${url} ${select}`);
-        return 7;
-      }),
-    };
-    const player = withSidecarWarmup(native, (url) => {
-      order.push(`warm ${url}`);
-      return warm.promise;
-    });
-
-    const added = player.addSubtitlePiece(`${URL}%2Fpiece-0001.srt`, "fr", "fre", false);
-    await flush();
-    expect(native.addSubtitlePiece).not.toHaveBeenCalled();
-    warm.resolve();
-    await expect(added).resolves.toBe(7);
-    console.info("[subwarm:piece-order]", JSON.stringify(order));
-    expect(order).toEqual([`warm ${URL}%2Fpiece-0001.srt`, `piece ${URL}%2Fpiece-0001.srt false`]);
-  });
-
   it("leaves every other native method untouched", async () => {
     const native = { addSubtitle: vi.fn(async () => true), removeAllSubtitles: vi.fn(async () => true) };
     const player = withSidecarWarmup(native, async () => undefined);

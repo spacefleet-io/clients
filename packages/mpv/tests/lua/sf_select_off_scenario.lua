@@ -188,30 +188,6 @@ elseif scenario == "audio-during-reload" or scenario == "sub-during-reload" or s
   M.fire_event("playback-restart")
   result.menusAfterSeek = #M.menus
   result.immediate = open_menu(binding) ~= nil
-elseif scenario == "pieces" or scenario == "pieces-new-file" or scenario == "pieces-garbage" then
-  -- PLAY-TRACK-07: French is cut into pieces (PLAY-TRACK-10). sf.lua added its launch piece as id 1, English is id 2,
-  -- and the app has since added French's current piece (id 3, shown) and the one ahead (id 4); its launch piece is
-  -- kept until the app drops it.
-  local french_piece = function (id, selected)
-    return { id = id, type = "sub", external = true, title = "French", lang = "fr", selected = selected,
-             ["external-filename"] = "/cache/fr-" .. id .. ".srt" }
-  end
-  boot({ french_piece(1, false), track(ENGLISH, false), french_piece(3, true), french_piece(4, false) }, 3)
-  local view = scenario == "pieces-garbage" and "{not json" or M.json.encode({ hidden = { 1, 4 }, order = { ["3"] = 1 } })
-  M.script_message("sf-subtitle-pieces-json", view)
-  if scenario == "pieces-new-file" then
-    M.fire_event("start-file")
-    M.fire_event("file-loaded")
-    M.fire_event("playback-restart")
-  end
-  local menu = open_menu()
-  result.menu = describe_menu(menu)
-  if scenario == "pieces" then
-    menu.submit(2) -- French
-    result.sid = M.props.sid
-    result.sidSets = sid_sets()
-    result.picks = picks()
-  end
 else
   error("unknown scenario " .. scenario)
 end

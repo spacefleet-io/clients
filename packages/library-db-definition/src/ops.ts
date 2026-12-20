@@ -38,7 +38,6 @@ import type {
   IngestJobEvent,
   IngestJobStatus,
   MediaDetails,
-  SubtitleTrack,
 } from "@space/shared";
 import type {
   LibraryOp,
@@ -486,8 +485,7 @@ const appendMediaPlayback = (b: Builders, details: MediaDetails, newId: IdGenera
     [mediaId]
   );
   b.playback.add("DELETE FROM media_audio_tracks WHERE media_id = ?;", [mediaId]);
-  // media_subtitles rows are NOT deleted up front either: an insert below may keep the stored piece index of its
-  // row (PLAY-TRACK-10), so the stale rows go after the inserts.
+  b.playback.add("DELETE FROM media_subtitles WHERE media_id = ?;", [mediaId]);
 
   for (const format of formats) {
     // Seek-bar preview sheets (MPV-PREV-01, additive, no op-stream bump). A writer that does not know the field
@@ -588,12 +586,11 @@ const appendMediaPlayback = (b: Builders, details: MediaDetails, newId: IdGenera
   }
 
   for (const subtitle of subtitles) {
-    const pieces = subtitlePiecesColumn(subtitle);
     b.playback.add(
       `INSERT OR REPLACE INTO media_subtitles (
         id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, created_at,
-        derived_from_subtitle_id, pieces
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${pieces.sql});`,
+        derived_from_subtitle_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         subtitle.id,
         mediaId,
@@ -608,31 +605,10 @@ const appendMediaPlayback = (b: Builders, details: MediaDetails, newId: IdGenera
         subtitle.createdAt ?? details.updatedAt,
         // OCR twin link (PLAY-TRACK-05). Payloads from builds before the column omit it.
         subtitle.derivedFromSubtitleId ?? null,
-        ...pieces.params,
       ]
     );
   }
-  // Subtitle rows the payload no longer carries.
-  if (subtitles.length) {
-    b.playback.add(
-      `DELETE FROM media_subtitles WHERE media_id = ? AND id NOT IN (${subtitles.map(() => "?").join(", ")});`,
-      [mediaId, ...subtitles.map((subtitle) => subtitle.id)]
-    );
-  } else {
-    b.playback.add("DELETE FROM media_subtitles WHERE media_id = ?;", [mediaId]);
-  }
 };
-
-/**
- * `media_subtitles.pieces` of an upserted subtitle row (PLAY-TRACK-10, additive, no op-stream bump). A writer that
- * does not know the field (Kodi addon, older clients) omits it: keep what is stored for this row while its
- * `object_key` is unchanged (pieces are cut from that file) instead of erasing the index (GC would then delete the
- * pieces). An explicit value (object or null) wins. The subquery runs before INSERT OR REPLACE drops the row.
- */
-const subtitlePiecesColumn = (subtitle: SubtitleTrack): { sql: string; params: unknown[] } =>
-  subtitle.pieces === undefined
-    ? { sql: "(SELECT pieces FROM media_subtitles WHERE id = ? AND object_key IS ?)", params: [subtitle.id, subtitle.objectKey ?? null] }
-    : { sql: "?", params: [subtitle.pieces ? JSON.stringify(subtitle.pieces) : null] };
 
 // --- Change types 4: per-file playback with packed chunk lists (LIB-FMT-11) ------------------------------------------
 
@@ -878,13 +854,17 @@ const appendFilePlaybackSet = (b: Builders, op: MediaFilePlaybackSetOp) => {
     appendChunkListInsert(b, op.type, track.id, CHUNK_LIST_OWNER_KIND.audioTrack, track.chunkList, updatedAt, guard);
   }
 
+  b.playback.add(`DELETE FROM media_subtitles WHERE media_id = ? AND file_id IS ? AND ${guard.sql};`, [
+    mediaId,
+    fileId,
+    ...guard.params,
+  ]);
   for (const subtitle of subtitles) {
-    const pieces = subtitlePiecesColumn(subtitle);
     b.playback.add(
       `INSERT OR REPLACE INTO media_subtitles (
         id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, created_at,
-        derived_from_subtitle_id, pieces
-      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${pieces.sql} WHERE ${guard.sql};`,
+        derived_from_subtitle_id
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql};`,
       [
         subtitle.id,
         mediaId,
@@ -898,16 +878,10 @@ const appendFilePlaybackSet = (b: Builders, op: MediaFilePlaybackSetOp) => {
         subtitle.source,
         subtitle.createdAt ?? updatedAt,
         subtitle.derivedFromSubtitleId ?? null,
-        ...pieces.params,
         ...guard.params,
       ]
     );
   }
-  // Stale rows after the inserts, which may keep a stored piece index (PLAY-TRACK-10).
-  b.playback.add(
-    `DELETE FROM media_subtitles WHERE media_id = ? AND file_id IS ? AND id NOT IN (${subtitles.map(() => "?").join(", ")}) AND ${guard.sql};`,
-    [mediaId, fileId, ...subtitles.map((subtitle) => subtitle.id), ...guard.params]
-  );
 
   for (const chapter of chapters) {
     b.playback.add(

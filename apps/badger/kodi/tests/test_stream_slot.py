@@ -92,7 +92,7 @@ class StartAndKeep(unittest.TestCase):
         self.assertTrue(all("profileId" not in body for _m, _p, body in api.calls))
 
     def test_api_unreachable_plays_without_a_place(self):
-        """@req ACCT-STREAM-01[badger-kodi] @req ACCT-STREAM-05[badger-kodi] (as the shared gate)"""
+        """@req ACCT-STREAM-01[badger-kodi] (ACCT-STREAM-05 option A, as the shared gate)"""
         api = FakeApi(down=True)
         outcome = stream_slot.acquire(api, "p", "en", Asker(False))
         dump("down", api, "outcome=%s" % (outcome,))
