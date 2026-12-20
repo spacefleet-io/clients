@@ -291,21 +291,6 @@ export const subtitleFetchViewSchema = z.union([
 export type SubtitleFetchView = z.infer<typeof subtitleFetchViewSchema>;
 
 /**
- * sf-subtitle-pieces-json — PLAY-TRACK-07/10: a subtitle cut into 5-minute pieces is in mpv as one track per piece
- * it holds; this tells the subtitle menu which of those tracks to hide and where each shown one sits.
- *
- * Lua side (sf-select.lua: apply_subtitle_pieces_json): `hidden` lists track ids the menu leaves out; `order` maps a
- * shown track id (as a string key) to its sort key (the id of its subtitle's first track in the file). A malformed
- * payload, or a new file, clears both.
- */
-export const subtitlePiecesMenuSchema = z.object({
-  hidden: z.array(z.number().int()),
-  order: z.record(z.string(), z.number().int()),
-});
-
-export type SubtitlePiecesMenu = z.infer<typeof subtitlePiecesMenuSchema>;
-
-/**
  * OSC action file — written by sf.lua, read by the Electron main process
  * via a 150ms file-watch poll. This is the lone non-`script-message`
  * envelope: Lua writes the JSON to a temp file path (passed in via
@@ -355,7 +340,6 @@ export const ENVELOPE_SCHEMAS = {
   "sf-audio-stall": audioStallPayloadSchema,
   "sf-subtitle-fetch-json": subtitleFetchViewSchema,
   "sf-skip-edit-json": skipEditAnswerSchema,
-  "sf-subtitle-pieces-json": subtitlePiecesMenuSchema,
 } as const;
 
 export type EnvelopeChannel = keyof typeof ENVELOPE_SCHEMAS;
