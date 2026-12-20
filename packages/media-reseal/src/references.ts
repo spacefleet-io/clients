@@ -8,6 +8,8 @@
  *   - artwork columns, `asset:<content type>::<key>` or a bare key (`artworkStorageKey`): posters, backdrops, season
  *     posters, episode stills, cast and crew photos;
  *   - `media_formats.preview_sheets`, JSON whose `sheets[].objectKey` are the seek-bar preview sheets (MPV-PREV-01);
+ *   - `media_subtitles.pieces`, JSON whose `pieces[].objectKey` and `sourceKey` are a subtitle's 5-minute pieces and
+ *     the file they were cut from (PLAY-TRACK-10);
  *   - packed chunk lists (`media_chunk_lists`, LIB-FMT-11): unpacked, renamed and packed again. A list whose keys are
  *     all `media/<placement>/<uuid>` packs as key mode 1, so a seeded list (mode 2) becomes mode 1 (a seed cannot name
  *     a copy).
@@ -196,6 +198,51 @@ const rewritePreviewSheets = async (
   count(rewrite, "media_formats.preview_sheets", n);
 };
 
+/**
+ * `media_subtitles.pieces`, JSON whose `pieces[].objectKey` are a subtitle's 5-minute pieces and whose `sourceKey` is
+ * the whole file they were cut from (PLAY-TRACK-10). `sourceKey` follows `object_key`'s copy, so the index stays
+ * current after the rewrite.
+ */
+const rewriteSubtitlePieces = async (
+  db: ResealSqlDb,
+  copies: ReadonlyMap<string, string>,
+  cache: Map<string, Set<string>>,
+  rewrite: ReferenceRewrite
+) => {
+  if (!(await has(db, cache, { table: "media_subtitles", column: "pieces" }))) return;
+  const rows = await db.all(`SELECT id, pieces AS value FROM media_subtitles WHERE pieces IS NOT NULL AND pieces <> ''`);
+  let n = 0;
+  for (const row of rows) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(String(row.value));
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null) continue;
+    let changed = 0;
+    if ("sourceKey" in parsed && typeof parsed.sourceKey === "string") {
+      const copy = copies.get(parsed.sourceKey);
+      if (copy) {
+        parsed.sourceKey = copy;
+        changed += 1;
+      }
+    }
+    const pieces = "pieces" in parsed ? parsed.pieces : undefined;
+    for (const piece of Array.isArray(pieces) ? pieces : []) {
+      if (typeof piece !== "object" || piece === null || !("objectKey" in piece) || typeof piece.objectKey !== "string") continue;
+      const copy = copies.get(piece.objectKey);
+      if (!copy) continue;
+      piece.objectKey = copy;
+      changed += 1;
+    }
+    if (changed === 0) continue;
+    await db.run(`UPDATE media_subtitles SET pieces = ? WHERE id = ?`, [JSON.stringify(parsed), String(row.id)]);
+    n += changed;
+  }
+  count(rewrite, "media_subtitles.pieces", n);
+};
+
 const asBytes = (value: unknown): Uint8Array => (value instanceof Uint8Array ? new Uint8Array(value) : new Uint8Array(0));
 const hexBytes = (value: unknown): Uint8Array => hexToBytes(typeof value === "string" ? value : "");
 
@@ -262,6 +309,7 @@ export const rewriteBadgerReferences = async (db: ResealSqlDb, copies: ReadonlyM
     await rewriteKeyColumns(db, BADGER_KEY_COLUMNS, cache, rewrite);
     await rewriteArtwork(db, copies, cache, rewrite);
     await rewritePreviewSheets(db, copies, cache, rewrite);
+    await rewriteSubtitlePieces(db, copies, cache, rewrite);
     await rewriteChunkLists(db, copies, cache, rewrite);
   });
   return rewrite;

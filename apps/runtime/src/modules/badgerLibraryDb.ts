@@ -72,6 +72,7 @@ const READ_ONLY_METHODS: Record<string, true> = {
   listSkipAnalysis: true,
   listViewingProfileIds: true,
   listSubtitleOcrCandidates: true,
+  listSubtitlePieceCandidates: true,
   listPreviewSheetCandidates: true,
   countPreviewSheetVideos: true,
   listSkipCatchUpVideos: true,

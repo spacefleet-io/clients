@@ -3,6 +3,7 @@
 // columns, the album card's caption, how Up next jumps to a song, and the Settings groups. Pure, so the tests read
 // them without React Native.
 import { activeLyricIndex, type TrackRow } from "@space/parrot-core";
+import { orderSettings, SETTINGS_OPENS_ON, type SettingsCategory } from "@space/shared/settingsOrder";
 import type { AlbumWithCover } from "../lib/library";
 import type { TrackLyricsView } from "../state/useTrackLyrics";
 
@@ -145,9 +146,13 @@ export const skipToUpNext = async (index: number, next: () => Promise<unknown>):
   for (let step = 0; step <= index; step += 1) await next();
 };
 
-export type TvSettingsGroupId = "profiles" | "account" | "playback" | "privacy" | "language" | "about";
+export type TvSettingsGroupId = Extract<SettingsCategory, "account" | "profiles" | "playback" | "language" | "privacy" | "about">;
 
-const SETTINGS_GROUPS: readonly TvSettingsGroupId[] = ["profiles", "account", "playback", "privacy", "language", "about"];
+/** UX-SET-04: the TV's groups in the common Settings order (packages/shared settingsOrder), Account first. */
+const SETTINGS_GROUPS: readonly TvSettingsGroupId[] = orderSettings<TvSettingsGroupId>(["profiles", "account", "playback", "privacy", "language", "about"], (id) => id);
+
+/** The group Settings opens on (UX-SET-04): Account, with the plan and the storage used. */
+export const TV_SETTINGS_FIRST_GROUP: TvSettingsGroupId = SETTINGS_OPENS_ON;
 
 /** The Settings groups this TV shows: Privacy only where error reports are offered (the app was built with a reporting key). */
 export const tvSettingsGroupIds = (privacyOffered: boolean): readonly TvSettingsGroupId[] => SETTINGS_GROUPS.filter((id) => id !== "privacy" || privacyOffered);

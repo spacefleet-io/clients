@@ -140,7 +140,8 @@ type SubtitleImageCue = {
 };
 
 type MediaProbeSummary = {
-  video: { codec: string | null; width: number | null; height: number | null } | null;
+  /** `hdr` comes from the video stream's colour transfer: PQ is "HDR10", hybrid log-gamma is "HLG", anything else null. */
+  video: { codec: string | null; width: number | null; height: number | null; hdr: "HDR10" | "HLG" | null } | null;
   audio: { count: number; languages: string[] };
   subtitles: { count: number; languages: string[] };
   chapters: { count: number };
@@ -179,6 +180,12 @@ const probeMedia = async (filePath: string): Promise<MediaProbeSummary> => {
           codec: (videoStream.codec_name as string | undefined) ?? null,
           width: typeof videoStream.width === "number" ? videoStream.width : Number(videoStream.width) || null,
           height: typeof videoStream.height === "number" ? videoStream.height : Number(videoStream.height) || null,
+          hdr:
+            videoStream.color_transfer === "smpte2084"
+              ? "HDR10"
+              : videoStream.color_transfer === "arib-std-b67"
+                ? "HLG"
+                : null,
         }
       : null,
     audio: { count: audioStreams.length, languages: toLanguages(audioStreams) },
@@ -932,7 +939,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.197",
+  version: "0.1.198",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {

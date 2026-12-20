@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Settings as SettingsIcon,
   SkipForward,
-  Ticket,
   Tv,
   Type,
   UserCog,
@@ -27,8 +26,8 @@ import { MobileCreditsPanel, MobileOpenSourceNotice, useSkyScroll } from "@space
 import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
 import { MobileFlag } from "@space/mobile-shell/flag";
 import { SelfUpdateSettings } from "@space/mobile-self-update";
-import { founderBadgeText, useFounderStatus } from "@space/mobile-shell/founder";
-import { founderCopy } from "@space/shared/founder";
+import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
+import { TvPlanGroup } from "@space/mobile-shell/tv/TvPlanGroup";
 import type { Session } from "@space/shared/api";
 import { formatMediaLanguageOptionLabel } from "@space/shared/media-languages";
 import { AUDIO_LANGUAGE_CHOICES } from "@space/shared/profileSettings";
@@ -151,7 +150,6 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
     rememberTvSettingsGroup(next);
   }, []);
   const language = i18n.language;
-  const founder = useFounderStatus();
 
   const onLanguage = useCallback(
     // Picked while signed in: the account takes it too when it can hold it (UX-I18N-07; useAccountLanguageSync pushes).
@@ -408,61 +406,53 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
         );
       case "account":
         return (
-          <TvRowList>
-            {/* Read-only: the remote skips it. */}
-            <TvRow
-              testID="tv-settings-email"
-              icon={Mail}
-              title={email ?? t("settings.account.unknown")}
-              description={t("settings.account.signedInAs")}
-              end={{ kind: "none" }}
-              focusable={false}
-              accessibilityRole="text"
-            />
-            {/* WAIT-FOUND-04: "Founder 🎫 · since the waitlist, {date}" and the discount; read-only like the email. The TV
-                has no plan screen and shows no price (ACCT-PAY-02), so the founder price line lives here. */}
-            {founder?.founder ? (
+          <>
+            <TvRowList>
+              {/* Read-only: the remote skips it. */}
               <TvRow
-                testID="tv-settings-founder"
-                icon={Ticket}
-                title={founderBadgeText(language, founder.since)}
-                description={founderCopy(language).priceLabel}
+                testID="tv-settings-email"
+                icon={Mail}
+                title={email ?? t("settings.account.unknown")}
+                description={t("settings.account.signedInAs")}
                 end={{ kind: "none" }}
                 focusable={false}
                 accessibilityRole="text"
               />
-            ) : null}
-            <TvRow
-              testID="tv-settings-devices"
-              icon={MonitorSmartphone}
-              title={t("account.devices.title")}
-              description={devicesSummary}
-              hasTVPreferredFocus={first || returnFocus === "devices"}
-              onPress={() => openDialog({ kind: "devices" })}
-            />
-            {/* UX-NOTICE-04 / UX-NOTICE-12: the TV's notice history, with the unread count at the row's end. */}
-            <TvNotificationsRow
-              history={history}
-              hasTVPreferredFocus={returnFocus === "notifications"}
-              onPress={() => openDialog({ kind: "notifications" })}
-            />
-            <TvRow
-              testID="tv-settings-pair"
-              icon={Link}
-              title={t("tvPairing.approve.settingsRow")}
-              description={t("tvPairing.approve.settingsHint")}
-              onPress={() => navigation.navigate("PairDevice", {})}
-            />
-            <TvRow
-              testID="tv-settings-sign-out"
-              icon={LogOut}
-              title={t("settings.account.signOut")}
-              danger
-              end={{ kind: "none" }}
-              hasTVPreferredFocus={returnFocus === "signOut"}
-              onPress={() => void signOutFromSettings()}
-            />
-          </TvRowList>
+              <TvRow
+                testID="tv-settings-devices"
+                icon={MonitorSmartphone}
+                title={t("account.devices.title")}
+                description={devicesSummary}
+                hasTVPreferredFocus={first || returnFocus === "devices"}
+                onPress={() => openDialog({ kind: "devices" })}
+              />
+              {/* UX-NOTICE-04 / UX-NOTICE-12: the TV's notice history, with the unread count at the row's end. */}
+              <TvNotificationsRow
+                history={history}
+                hasTVPreferredFocus={returnFocus === "notifications"}
+                onPress={() => openDialog({ kind: "notifications" })}
+              />
+              <TvRow
+                testID="tv-settings-pair"
+                icon={Link}
+                title={t("tvPairing.approve.settingsRow")}
+                description={t("tvPairing.approve.settingsHint")}
+                onPress={() => navigation.navigate("PairDevice", {})}
+              />
+              <TvRow
+                testID="tv-settings-sign-out"
+                icon={LogOut}
+                title={t("settings.account.signOut")}
+                danger
+                end={{ kind: "none" }}
+                hasTVPreferredFocus={returnFocus === "signOut"}
+                onPress={() => void signOutFromSettings()}
+              />
+            </TvRowList>
+            {/* UX-SET-04, STOR-USE-01: the plan and the storage used (one total, one line per app), read only: the TV
+                has no plan screen and shows no price (ACCT-PAY-02). A founder's plan carries the badge (WAIT-FOUND-04). */}
+            <MobileAccountPlanPanel token={token} Group={TvPlanGroup} />
+          </>
         );
       case "playback":
         return (

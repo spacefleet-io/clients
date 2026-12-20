@@ -214,7 +214,31 @@ final class MpvControl: NSObject {
   /// (PLAY-TRACK-06). No live core still rejects `mpv_error`.
   @objc(addSubtitle:language:title:resolve:reject:)
   func addSubtitle(_ url: String, language: String?, title: String?, resolve: @escaping Resolve, reject: @escaping Reject) {
-    var args = ["sub-add", url, "select"]
+    subAdd(url, language: language, title: title, flag: "select", event: "add", resolve: { _ in resolve(true) }, reject: reject)
+  }
+
+  /// One piece of a subtitle track (PLAY-TRACK-07): added as its own external track, shown at once when `select`, else
+  /// held unshown (`auto`) until the JS follower selects it. Resolves the new track's mpv id.
+  @objc(addSubtitlePiece:language:title:select:resolve:reject:)
+  func addSubtitlePiece(_ url: String, language: String?, title: String?, select: Bool, resolve: @escaping Resolve, reject: @escaping Reject) {
+    subAdd(url, language: language, title: title, flag: select ? "select" : "auto", event: "piece_add", resolve: resolve, reject: reject)
+  }
+
+  /// Drops one external subtitle track (a piece the playback has passed, PLAY-TRACK-07).
+  @objc(removeSubtitle:resolve:reject:)
+  func removeSubtitle(_ id: Int, resolve: @escaping Resolve, reject: @escaping Reject) {
+    run(resolve, reject) { engine in
+      try engine.command(["sub-remove", String(id)])
+      PlaybackLog.info("subtitle.remove id=\(id)")
+      return true
+    }
+  }
+
+  /// `sub-add <url> <flag> <title> <lang>`; resolves the new track's id. mpv's positional args are `<flags> <title>
+  /// <lang>`: a lang without a title would land in the title slot, so a title is always passed first (falling back to
+  /// the language).
+  private func subAdd(_ url: String, language: String?, title: String?, flag: String, event: String, resolve: @escaping Resolve, reject: @escaping Reject) {
+    var args = ["sub-add", url, flag]
     let lang = language?.trimmingCharacters(in: .whitespaces) ?? ""
     let label = [title?.trimmingCharacters(in: .whitespaces) ?? "", lang].first { !$0.isEmpty }
     if let label { args.append(label) }
@@ -232,22 +256,30 @@ final class MpvControl: NSObject {
     let ms = Int((CACurrentMediaTime() - started) * 1000)
     if failure == nil && after <= before { failure = "sub-add did not add a track" }
     if let failure {
-      PlaybackLog.warn("subtitle.add_failed ms=\(ms) tracks=\(before)->\(after) lang=\(lang) url=\(url) error=\(failure)")
+      PlaybackLog.warn("subtitle.\(event)_failed ms=\(ms) tracks=\(before)->\(after) lang=\(lang) url=\(url) error=\(failure)")
       reject("subtitle_load_failed", "\(failure): \(url)", nil)
       return
     }
-    PlaybackLog.info("subtitle.add ms=\(ms) tracks=\(before)->\(after) lang=\(lang) url=\(url)")
-    resolve(true)
+    let id = engine.int("track-list/\(after - 1)/id") ?? -1
+    PlaybackLog.info("subtitle.\(event) ms=\(ms) tracks=\(before)->\(after) id=\(id) lang=\(lang) url=\(url)")
+    resolve(id)
   }
 
   @objc(removeAllSubtitles:reject:)
   func removeAllSubtitles(_ resolve: @escaping Resolve, reject: @escaping Reject) {
     run(resolve, reject) { engine in
-      for _ in 0..<8 {
-        guard let sid = engine.int("sid"), sid > 0 else { break }
-        try engine.command(["sub-remove"])
+      // Every external subtitle track goes, shown or not: a pieced track (PLAY-TRACK-07) holds up to two at once.
+      // Walked from the end so the indexes still to read do not shift.
+      let count = engine.int("track-list/count") ?? 0
+      var removed = 0
+      for i in stride(from: count - 1, through: 0, by: -1) {
+        guard engine.string("track-list/\(i)/type") == "sub", engine.flag("track-list/\(i)/external") == true,
+              let id = engine.int("track-list/\(i)/id") else { continue }
+        try engine.command(["sub-remove", String(id)])
+        removed += 1
       }
       try engine.setString("sid", "no")
+      PlaybackLog.info("subtitle.remove_all removed=\(removed)")
       return true
     }
   }

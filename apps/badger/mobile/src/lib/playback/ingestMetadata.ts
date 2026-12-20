@@ -5,6 +5,7 @@ import type {
   VideoFormat as PlayerVideoFormat,
 } from "@space/mobile-mpv-playback";
 import { isOcrTwin, ocrTwinsByPictureId } from "@space/shared/subtitleTwins";
+import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 
 const VOBSUB_FORMATS = ["vobsub", "dvd_subtitle", "dvb_subtitle", "matroska", "mkv"];
 const PGS_FORMATS = ["pgs", "sup", "hdmv"];
@@ -59,6 +60,8 @@ export const buildIngestMetadata = (input: {
     objectKey: string | null;
     source?: string | null;
     derivedFromSubtitleId?: string | null;
+    /** The track's 5-minute pieces (PLAY-TRACK-10); absent for a download on disk, which holds the whole file only. */
+    pieces?: SubtitlePieces | null;
   }>;
   chapters: Array<{ title: string; startSeconds: number }>;
   durationSeconds: number;
@@ -124,6 +127,8 @@ export const buildIngestMetadata = (input: {
         ...(twin?.objectKey ? { ocrTwin: { id: twin.id, url: twin.objectKey } } : {}),
         // Where the track came from ("fetched:<fileId>" for a fetched one, PLAY-SUBGET-07).
         ...(s.source ? { source: s.source } : {}),
+        // Followed piece by piece by the player (PLAY-TRACK-07).
+        ...(s.pieces ? { pieces: s.pieces } : {}),
       };
     });
   const ocrTwins = input.subtitleTracks.filter(isOcrTwin).length;

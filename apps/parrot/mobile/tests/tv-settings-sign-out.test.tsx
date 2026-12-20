@@ -82,6 +82,8 @@ vi.mock("@space/mobile-shell/tv/TvNoticeHistory", () => ({
 }));
 vi.mock("@space/mobile-shell/tv/TvText", () => ({ TvBody: h.Pass, TvTitle: h.Pass }));
 vi.mock("@space/mobile-shell/tv/tokens", () => ({ TV_COLOR: {}, TV_SPACE: {}, TV_TYPE: { body: {} }, useTvAccent: () => ({ color: "#0f0" }) }));
+vi.mock("@space/mobile-shell/account-plan-panel", () => ({ MobileAccountPlanPanel: "MobileAccountPlanPanel" }));
+vi.mock("@space/mobile-shell/tv/TvPlanGroup", () => ({ TvPlanGroup: h.Pass }));
 vi.mock("@space/mobile-shell/tv/tvViewInstance", () => ({ focusDestination: () => [] }));
 vi.mock("@space/mobile-shell/tv/tvScale", () => ({ useTvScale: () => 1, useTvStyles: <T,>(styles: T) => styles }));
 vi.mock("@space/mobile-media-proxy/app-info", () => ({ nativeAppInfo: () => ({ version: "1" }) }));
@@ -94,7 +96,8 @@ vi.mock("../src/lib/lookup", () => ({ parrotCreditsSource: {} }));
 vi.mock("../src/lib/profiles", () => ({ useProfiles: () => ({ profiles: [], activeId: null }) }));
 vi.mock("../src/lib/stores", () => ({ libraryKeyStore: { get: () => h.key() } }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ session: { token: "t", user: { email: "a@b.c" } }, signOut: () => h.signOut() }) }));
-vi.mock("../src/tv/tvModel", () => ({ tvSettingsGroupIds: () => ["profiles", "account"] }));
+// UX-SET-04: Settings opens on Account, the first group.
+vi.mock("../src/tv/tvModel", () => ({ TV_SETTINGS_FIRST_GROUP: "account", tvSettingsGroupIds: () => ["account", "profiles"] }));
 vi.mock("../src/tv/tvPages", () => ({ useTvPages: () => ({ push: () => {} }) }));
 
 import { TvSettingsSection } from "../src/tv/TvSettingsSection";

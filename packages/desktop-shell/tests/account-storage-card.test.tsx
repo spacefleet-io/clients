@@ -115,6 +115,8 @@ describe("AccountStorageCard byte-precision rendering", () => {
     }
   });
 
+  // @req STOR-USE-01[badger-desktop]: the computer's Account shows the total against the plan and one line per app,
+  // nothing per kind of file (UX-SET-04 puts that card on the page Settings opens on).
   it("renders per-app sizes in bytes", () => {
     const data = makeData({
       apps: [

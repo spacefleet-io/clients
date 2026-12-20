@@ -9,6 +9,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
+import { orderSettings, type SettingsCategory } from "@space/shared/settingsOrder";
 import {
   MobileCreditsPanel,
   MobileErrorReportsLink,
@@ -163,82 +164,127 @@ export const SettingsScreen = () => {
   const skyScroll = useAppRefreshScroll();
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" {...skyScroll}>
-      {/* No page title: the tab bar names the page (PAR-NAV-04). */}
-      <Section title={t("shell.settings.section.account")}>
-        <View style={styles.row} testID="settings-signed-in">
-          <Body muted>{t("shell.account.signedInAs", { email: "" }).trim()}</Body>
-          <Text style={styles.value} numberOfLines={1}>
-            {session?.user.email}
-          </Text>
-        </View>
-        {/* ACCT-PAIR-01: this phone approves a new device (a browser on the Parrot web player, a computer, a TV). */}
-        <View style={{ gap: spacing.xs }}>
-          <MobileButton
-            testID="settings-pair-device"
-            label={t("settings.account.pairDevice.title")}
-            variant="secondary"
-            onPress={() => navigation.navigate("PairDevice")}
-          />
-          <Body muted>{t("parrot.settings.pairDeviceDescription")}</Body>
-        </View>
-        {/* ACCT-DEL-01: Settings > Account > Delete account, the same path as on Badger's phone. */}
-        <MobileButton
-          testID="settings-delete-account"
-          label={t("settings.account.deleteAccount")}
-          variant="secondary"
-          onPress={() => navigation.navigate("DeleteAccount")}
-        />
-      </Section>
-      {/* The plan, its state and storage, as on Badger's phone (REL-FAM-03); founder badge included (WAIT-FOUND-04). */}
-      {session ? <MobileAccountPlanPanel token={session.token} Group={Section} /> : null}
-      <ProfilesSection onOpen={(mode) => navigation.navigate("Profiles", { mode })} />
-      <Section title={t("parrot.settings.language")}>
-        <LanguageChoice />
-      </Section>
-      <Section title={t("shell.settings.evenVolume")}>
-        <EvenVolumeSetting />
-      </Section>
-      {session ? (
-        <Section title={t("feedback.entry")}>
-          <Body muted>{t("shell.settings.feedbackBody")}</Body>
-          <MobileFeedbackForm
-            device={parrotFeedbackDevice()}
-            readLog={readErrorLog}
-            send={(body) => sendParrotFeedback(session.token, body)}
-            onOutcome={(outcome, details) => log.info("feedback.outcome", { outcome, ...details })}
-          />
-        </Section>
-      ) : null}
-      <Section title={t("parrot.settings.library")}>
-        <Body muted>{t("shell.settings.refreshBody")}</Body>
-        <MobileButton
-          testID="settings-refresh"
-          label={t("parrot.settings.refresh")}
-          variant="secondary"
-          loading={appRefresh?.refreshing ?? false}
-          onPress={() => appRefresh?.onRefresh()}
-        />
-        {/* OFFL-MANAGE-01: what is kept on this phone, its size, remove one or all. */}
-        <View style={{ gap: spacing.xs }}>
-          <MobileButton
-            testID="settings-offline-content"
-            label={t("offlineContent.entry")}
-            variant="secondary"
-            onPress={() => navigation.navigate("OfflineContent")}
-          />
-          <Body muted>{t("offlineContent.parrot.entryDescription")}</Body>
-        </View>
-        {errorReportsOffered() ? <ErrorReportsSwitch /> : null}
-      </Section>
-      {/* REL-UPD-06: on a hand-installed APK, the version and its updates (nothing when a store manages the app). */}
-      <SelfUpdateSettings language={getCurrentLanguage()} />
-      {/* Third-party code shipped in the app, with its licence (Apache-2.0 attribution of the ALAC decoder), then the outside
-          data sources (UX-SET-02): the app's one credits place, opened by its own GPL-3.0 line and source link (UX-SET-03). */}
-      <Section title={t("parrot.settings.openSource")}>
-        <MobileOpenSourceNotice language={getCurrentLanguage()} product="parrot" openLinks style={styles.openSource} />
-        <Body muted>{t("parrot.settings.openSourceBody")}</Body>
-        <MobileCreditsPanel language={getCurrentLanguage()} product="parrot" source={parrotCreditsSource} openLinks />
-      </Section>
+      {/* No page title: the tab bar names the page (PAR-NAV-04). UX-SET-04: the sections in the common order every app's
+          Settings shares, Account (the plan and the storage used) first; sign out stays the last button. */}
+      {orderSettings<{ category: SettingsCategory; node: React.ReactNode }>(
+        [
+          {
+            category: "account",
+            node: (
+              <>
+                <Section title={t("shell.settings.section.account")}>
+                  <View style={styles.row} testID="settings-signed-in">
+                    <Body muted>{t("shell.account.signedInAs", { email: "" }).trim()}</Body>
+                    <Text style={styles.value} numberOfLines={1}>
+                      {session?.user.email}
+                    </Text>
+                  </View>
+                  {/* ACCT-PAIR-01: this phone approves a new device (a browser on the Parrot web player, a computer, a TV). */}
+                  <View style={{ gap: spacing.xs }}>
+                    <MobileButton
+                      testID="settings-pair-device"
+                      label={t("settings.account.pairDevice.title")}
+                      variant="secondary"
+                      onPress={() => navigation.navigate("PairDevice")}
+                    />
+                    <Body muted>{t("parrot.settings.pairDeviceDescription")}</Body>
+                  </View>
+                  {/* ACCT-DEL-01: Settings > Account > Delete account, the same path as on Badger's phone. */}
+                  <MobileButton
+                    testID="settings-delete-account"
+                    label={t("settings.account.deleteAccount")}
+                    variant="secondary"
+                    onPress={() => navigation.navigate("DeleteAccount")}
+                  />
+                </Section>
+                {/* The plan, its state and storage, as on Badger's phone (REL-FAM-03); founder badge included (WAIT-FOUND-04). */}
+                {session ? <MobileAccountPlanPanel token={session.token} Group={Section} /> : null}
+              </>
+            ),
+          },
+          {
+            category: "profiles",
+            node: (
+              <ProfilesSection onOpen={(mode) => navigation.navigate("Profiles", { mode })} />
+            ),
+          },
+          {
+            category: "language",
+            node: (
+              <Section title={t("parrot.settings.language")}>
+                <LanguageChoice />
+              </Section>
+            ),
+          },
+          {
+            category: "playback",
+            node: (
+              <Section title={t("shell.settings.evenVolume")}>
+                <EvenVolumeSetting />
+              </Section>
+            ),
+          },
+          {
+            category: "help",
+            node: session ? (
+              <Section title={t("feedback.entry")}>
+                <Body muted>{t("shell.settings.feedbackBody")}</Body>
+                <MobileFeedbackForm
+                  device={parrotFeedbackDevice()}
+                  readLog={readErrorLog}
+                  send={(body) => sendParrotFeedback(session.token, body)}
+                  onOutcome={(outcome, details) => log.info("feedback.outcome", { outcome, ...details })}
+                />
+              </Section>
+            ) : null,
+          },
+          {
+            category: "library",
+            node: (
+              <Section title={t("parrot.settings.library")}>
+                <Body muted>{t("shell.settings.refreshBody")}</Body>
+                <MobileButton
+                  testID="settings-refresh"
+                  label={t("parrot.settings.refresh")}
+                  variant="secondary"
+                  loading={appRefresh?.refreshing ?? false}
+                  onPress={() => appRefresh?.onRefresh()}
+                />
+                {/* OFFL-MANAGE-01: what is kept on this phone, its size, remove one or all. */}
+                <View style={{ gap: spacing.xs }}>
+                  <MobileButton
+                    testID="settings-offline-content"
+                    label={t("offlineContent.entry")}
+                    variant="secondary"
+                    onPress={() => navigation.navigate("OfflineContent")}
+                  />
+                  <Body muted>{t("offlineContent.parrot.entryDescription")}</Body>
+                </View>
+                {errorReportsOffered() ? <ErrorReportsSwitch /> : null}
+              </Section>
+            ),
+          },
+          {
+            category: "about",
+            node: (
+              <>
+                {/* REL-UPD-06: on a hand-installed APK, the version and its updates (nothing when a store manages the app). */}
+                <SelfUpdateSettings language={getCurrentLanguage()} />
+                {/* Third-party code shipped in the app, with its licence (Apache-2.0 attribution of the ALAC decoder), then the outside
+                    data sources (UX-SET-02): the app's one credits place, opened by its own GPL-3.0 line and source link (UX-SET-03). */}
+                <Section title={t("parrot.settings.openSource")}>
+                  <MobileOpenSourceNotice language={getCurrentLanguage()} product="parrot" openLinks style={styles.openSource} />
+                  <Body muted>{t("parrot.settings.openSourceBody")}</Body>
+                  <MobileCreditsPanel language={getCurrentLanguage()} product="parrot" source={parrotCreditsSource} openLinks />
+                </Section>
+              </>
+            ),
+          },
+        ],
+        (section) => section.category,
+      ).map((section) => (
+        <React.Fragment key={section.category}>{section.node}</React.Fragment>
+      ))}
       <MobileButton
         label={t("parrot.settings.signOut")}
         variant="danger"

@@ -33,12 +33,36 @@ export type V2Quality = "144p" | "240p" | "360p" | "480p" | "720p" | "1080p";
 
 export type V2TrackOverride = { index: number; language: string; label: string };
 
+export type V2SubmitHints = {
+  mediaId?: string;
+  season?: number;
+  episode?: number;
+  editionId?: string;
+  newEdition?: { name: string; durationSeconds: number | null };
+  replaceFormatId?: string;
+};
+
+/** INGS-EDIT-08 / INGS-EDIT-04: the file's own edition and Replace choices, layered on the action's hints. */
+const withFileHints = (
+  actionHints: V2SubmitHints | undefined,
+  file: LabQueueFileInput,
+): V2SubmitHints | undefined => {
+  if (!file.editionId && !file.replaceFormatId) return actionHints;
+  return {
+    ...actionHints,
+    ...(file.editionId ? { editionId: file.editionId } : {}),
+    // A new edition always needs its name; an unnamed one would be refused by the contract.
+    ...(file.editionId && file.newEdition && file.newEdition.name.trim() ? { newEdition: file.newEdition } : {}),
+    ...(file.replaceFormatId ? { replaceFormatId: file.replaceFormatId } : {}),
+  };
+};
+
 export type V2SubmitSource = {
   filename: string;
   sizeMb: number | null;
   sourceQuality?: string;
   desiredFormats: V2Quality[];
-  hints?: { mediaId?: string; season?: number; episode?: number };
+  hints?: V2SubmitHints;
   audioOverrides?: V2TrackOverride[];
   subtitleOverrides?: V2TrackOverride[];
   /** Per-episode markers for THIS file's episode (TV only). */
@@ -111,7 +135,7 @@ export const translateActionsToV2Sources = (
         typeof a.preset?.episode === "number" && a.preset.episode > 0
           ? a.preset.episode
           : undefined;
-      const hints: { mediaId?: string; season?: number; episode?: number } = {};
+      const hints: V2SubmitHints = {};
       if (presetMediaId) hints.mediaId = presetMediaId;
       if (presetSeason !== undefined) hints.season = presetSeason;
       if (presetEpisode !== undefined) hints.episode = presetEpisode;
@@ -142,7 +166,7 @@ export const translateActionsToV2Sources = (
           sizeMb: file.sizeMb ?? null,
           sourceQuality: file.sourceQuality,
           desiredFormats,
-          hints: emittedHints,
+          hints: withFileHints(emittedHints, file),
           audioOverrides: sanitizeOverrides(file.audioTrackOverrides),
           subtitleOverrides: sanitizeOverrides(file.subtitleTrackOverrides),
           ...(isTvSource ? { skipMarkers, showSkipCache } : {}),

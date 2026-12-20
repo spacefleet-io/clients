@@ -6,11 +6,11 @@ encrypted and keeps it private; these apps are how you reach it.
 
 | App | Version |
 | --- | --- |
-| badger-desktop | 0.1.197 |
+| badger-desktop | 0.1.198 |
 | badger-mobile | 0.0.1 |
 | badger-kodi | 0.2.0 |
 | badger-jellyfin | 0.2.0.0 |
-| parrot-desktop | 0.1.172 |
+| parrot-desktop | 0.1.173 |
 | parrot-mobile | 0.0.1 |
 
 | Path | What it is |
@@ -30,7 +30,7 @@ there is synced here as one commit. The server side of SpaceFleet is not part of
 
 ## Build
 
-You need [Bun](https://bun.sh) 1.4.5.
+You need [Bun](https://bun.sh) 1.5.0.
 
 ```sh
 bun install --frozen-lockfile

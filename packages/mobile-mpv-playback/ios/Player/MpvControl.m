@@ -18,6 +18,8 @@ RCT_EXTERN_METHOD(setAudioTrack : (NSInteger)trackId resolve : (RCTPromiseResolv
 RCT_EXTERN_METHOD(setSubtitleTrack : (NSInteger)trackId resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(addSubtitle : (NSString *)url language : (NSString *)language title : (NSString *)title resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(removeAllSubtitles : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(addSubtitlePiece : (NSString *)url language : (NSString *)language title : (NSString *)title select : (BOOL)select resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(removeSubtitle : (NSInteger)id resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(setHwdec : (NSString *)value resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(setVolume : (double)volume resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(setVideoTrack : (NSInteger)trackId resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)

@@ -1,5 +1,6 @@
 import { findMediaLanguage } from "./media-languages";
 import type { MediaPreviewSheets } from "./previewSheets";
+import type { SubtitlePieces } from "./subtitlePieces";
 
 export type MediaType = "movie" | "tv";
 
@@ -264,6 +265,12 @@ export type SubtitleTrack = {
    * loads it in place of its picture row under direct rendering (PLAY-TRACK-05). Null/absent on every other row.
    */
   derivedFromSubtitleId?: string | null;
+  /**
+   * PLAY-TRACK-10: the track cut into standalone 5-minute pieces, so a player loads only the piece for the current
+   * moment and the next one. Absent until the runtime cuts it, and ignored (absent) once its `sourceKey` no longer
+   * equals `objectKey`. A writer that omits the field keeps what is stored.
+   */
+  pieces?: SubtitlePieces | null;
   createdAt: string;
 };
 
@@ -391,6 +398,16 @@ export type SubtitleOcrCandidate = {
   format: string;
   /** Earlier attempts that produced no twin (0 when never tried). */
   attempts: number;
+};
+
+/** A subtitle row the piece backfill (PLAY-TRACK-10) still owes its 5-minute pieces. */
+export type SubtitlePieceCandidate = {
+  id: string;
+  mediaId: string;
+  language: string;
+  objectKey: string;
+  /** Lower-cased stored format (null when the row has none). */
+  format: string | null;
 };
 
 /** A video the seek-bar preview catch-up pass (MPV-PREV-03) still owes its sheets: its source format and file. */

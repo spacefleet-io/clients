@@ -135,11 +135,14 @@ export const resolveMpvAudioId = (
   return sameLanguage[rank]?.id ?? audioMpvTracks[idx]?.id ?? idx + 1;
 };
 
-/** The slice of `MpvControl` the start plan needs (a fake in tests). */
+/**
+ * What the start plan needs of the player (a fake in tests): `MpvControl`'s audio calls, and `subtitleFollower.show`
+ * for the subtitle, which loads a pieced track piece by piece (PLAY-TRACK-07).
+ */
 export type StartTrackPlayer = {
   getTrackList: () => Promise<MpvTrack[]>;
   setAudioTrack: (id: number) => Promise<unknown>;
-  addSubtitle: (url: string, language: string | null, title: string | null) => Promise<unknown>;
+  showSubtitle: (sub: SubtitleTrack, url: string) => Promise<unknown>;
 };
 
 /**
@@ -165,7 +168,7 @@ export const applyStartTracks = async (input: {
   if (plan.subtitle.mode === "track") {
     const sub = subtitleTracks[plan.subtitle.idx];
     if (sub) {
-      await player.addSubtitle(sidecarSubtitleUrl(playUrl, sub, directRender, "start"), sub.language ?? null, sub.label ?? null);
+      await player.showSubtitle(sub, sidecarSubtitleUrl(playUrl, sub, directRender, "start"));
     }
   }
 };

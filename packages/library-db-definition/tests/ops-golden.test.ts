@@ -728,12 +728,6 @@ describe("buildOpStatements — golden fixtures", () => {
             },
             {
               "params": [
-                "media-1",
-              ],
-              "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
-            },
-            {
-              "params": [
                 "fmt-1",
                 "media-1",
                 "file-1",
@@ -843,11 +837,20 @@ describe("buildOpStatements — golden fixtures", () => {
                 "embedded",
                 "2024-01-02T00:00:00.000Z",
                 null,
+                "sub-1",
+                "obj-1",
               ],
               "sql": "INSERT OR REPLACE INTO media_subtitles (
                 id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, created_at,
-                derived_from_subtitle_id
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                derived_from_subtitle_id, pieces
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT pieces FROM media_subtitles WHERE id = ? AND object_key IS ?));",
+            },
+            {
+              "params": [
+                "media-1",
+                "sub-1",
+              ],
+              "sql": "DELETE FROM media_subtitles WHERE media_id = ? AND id NOT IN (?);",
             },
           ],
           "templates": [
@@ -1022,13 +1025,13 @@ describe("buildOpStatements — golden fixtures", () => {
               "params": [
                 "media-1",
               ],
-              "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+              "sql": "DELETE FROM media_formats WHERE media_id = ?;",
             },
             {
               "params": [
                 "media-1",
               ],
-              "sql": "DELETE FROM media_formats WHERE media_id = ?;",
+              "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
             },
           ],
           "templates": [

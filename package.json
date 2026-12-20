@@ -80,20 +80,20 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "babel-plugin-react-compiler": "^1.0.0",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "tsx": "^4.23.16",
     "turbo": "^2.11.17",
     "typescript": "^6.0.3"
   },
   "overrides": {
     "react-native": "npm:react-native-tvos@0.89.0-0",
-    "@types/node": "^24.19.1",
-    "rollup": "^5.0.4",
+    "@types/node": "^24.19.5",
+    "rollup": "^5.1.0",
     "yaml": "^2.9.1",
     "fast-uri": "^3.1.9",
     "form-data": "^4.0.7",
     "lodash": "^4.18.1",
-    "nanoid": "^3.3.18",
+    "nanoid": "^3.3.20",
     "postcss": "^8.5.35",
     "shell-quote": "^1.12.0",
     "tmp": "^0.2.7",
@@ -103,7 +103,7 @@
     "fast-copy": "^4.3.6",
     "regenerate": "^1.5.0",
     "@grpc/grpc-js": "^1.14.7",
-    "cross-spawn": "^7.1.1",
+    "cross-spawn": "^7.1.2",
     "websocket-driver": "^0.8.3",
     "engine.io": "^6.6.13"
   },
@@ -115,13 +115,13 @@
     "@sentry/react-native@8.40.1": "patches/@sentry%2Freact-native@8.40.1.patch",
     "react-native-keychain@11.0.0": "patches/react-native-keychain@11.0.0.patch",
     "react-native-quick-base64@3.0.3": "patches/react-native-quick-base64@3.0.3.patch",
-    "@react-native-firebase/app@26.4.1": "patches/@react-native-firebase%2Fapp@26.4.1.patch",
-    "@react-native-firebase/messaging@26.4.1": "patches/@react-native-firebase%2Fmessaging@26.4.1.patch",
+    "@react-native-firebase/app@26.4.2": "patches/@react-native-firebase%2Fapp@26.4.2.patch",
+    "@react-native-firebase/messaging@26.4.2": "patches/@react-native-firebase%2Fmessaging@26.4.2.patch",
     "react-native-camera-kit@18.0.1": "patches/react-native-camera-kit@18.0.1.patch"
   },
   "trustedDependencies": [
     "bun",
     "esbuild"
   ],
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.5.0"
 }

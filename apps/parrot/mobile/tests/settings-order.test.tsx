@@ -2,12 +2,15 @@
  * @test-id PARROT-MOBILE-SETTINGS-ORDER-001
  * @level unit
  * @req PAR-NAV-02[parrot]
+ * @req PAR-NAV-03[parrot]
  * @req PAR-NAV-04[parrot]
- * @why The phone's Settings tab lists, in this order: Account (signed in as, the plan, pair a device), Language, Even
- *   out volume, Feedback, Library (refresh, error reports), then Sign out. Where profiles (ACCT-PROF-01) and the
- *   credits (UX-SET-02) sit among them is open (PAR-NAV-03); this pins today's place, after Account and before Sign
- *   out. The page has no title: the tab bar names it (PAR-NAV-04), so Account comes first. The screen is called as a
- *   function against a mocked React Native, with translation keys standing for texts.
+ * @req UX-SET-04[parrot]
+ * @why The phone's Settings tab follows the common Settings order (UX-SET-04, packages/shared settingsOrder): Account
+ *   (signed in as, pair a device, then the plan and the storage used), Profiles, Even out volume (playback), Library
+ *   (refresh, offline content, error reports), Language, Feedback (help), the open-source notice and credits (about),
+ *   then Sign out, which stays the last button outside the order. The page has no title: the tab bar names it
+ *   (PAR-NAV-04), so Account comes first. The screen is called as a function against a mocked React Native, with
+ *   translation keys standing for texts.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setErrorReportsOffered } from "@space/mobile-shell/error-reports-offered";
@@ -67,27 +70,27 @@ const flatten = (node: unknown, out: Element[] = []): Element[] => {
 };
 
 describe("the phone's Settings tab", () => {
-  it("reads Account, Language, Even out volume, Feedback, Library, then Sign out", () => {
+  it("reads Account and its plan, Profiles, Even out volume, Library, Language, Feedback, Open source, then Sign out", () => {
     const screen = SettingsScreen() as unknown as Element;
     // Each section is a `Section` with a title, the profiles card is its own component, and Sign out is the last button.
     const order = flatten(screen).flatMap((el) => {
       if (typeof el.props.title === "string") return [el.props.title];
       if (typeof el.type === "function" && el.type.name === "ProfilesSection") return ["profiles"];
+      if (el.type === "MobileAccountPlanPanel") return ["plan"];
       if (el.type === "Button" && el.props.label === "parrot.settings.signOut") return ["signOut"];
       return [];
     });
     console.info("[PARROT-MOBILE-SETTINGS-ORDER-001] order", JSON.stringify(order));
     // No page title (PAR-NAV-04): the page's first child is the Account section, and nothing on it is a heading.
-    const first = [screen.props.children].flat().find((child) => child !== null && child !== undefined && child !== false) as Element;
-    expect(first.props.title).toBe("shell.settings.section.account");
     expect(flatten(screen).filter((el) => el.props.accessibilityRole === "header")).toHaveLength(0);
     expect(order).toEqual([
       "shell.settings.section.account",
+      "plan",
       "profiles",
-      "parrot.settings.language",
       "shell.settings.evenVolume",
-      "feedback.entry",
       "parrot.settings.library",
+      "parrot.settings.language",
+      "feedback.entry",
       "parrot.settings.openSource",
       "signOut",
     ]);

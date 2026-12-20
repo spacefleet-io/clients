@@ -76,6 +76,8 @@ import {
   uploadEncryptedBadgerFile,
 } from "./badgerIngest";
 import { createSubtitleOcrWorker, type SubtitleOcrWorker } from "./badger/subtitleOcrWorker";
+import { createSubtitlePiecesWorker, type SubtitlePiecesWorker } from "./badger/subtitlePiecesWorker";
+import { cutSubtitlePieces } from "@space/ingest-core/subtitlePieces";
 import { createPreviewSheetsCatchUp, type PreviewCatchUp } from "./badger/previewSheetsCatchUp";
 import { uploadPlaybackGate } from "@space/content-core/storageTransport";
 import { ocrPictureSubtitleFile } from "@space/ingest-core/subtitleOcr";
@@ -357,6 +359,41 @@ const startSubtitleOcrWorker = () => {
 };
 
 /**
+ * PLAY-TRACK-10: the subtitle pieces worker (every stored subtitle track cut into 5-minute pieces, so players load
+ * only the piece for the current moment and the next). Shipped on; `SF_SUBTITLE_PIECES=0` turns it off. Started
+ * with the engine wiring (its first pass is the backfill of the tracks already stored), kicked by every commit that
+ * wrote a subtitle.
+ */
+let subtitlePiecesWorker: SubtitlePiecesWorker | null = null;
+const startSubtitlePiecesWorker = () => {
+  void subtitlePiecesWorker?.stop();
+  subtitlePiecesWorker = null;
+  if (process.env.SF_SUBTITLE_PIECES?.trim() === "0") {
+    console.info(`[subtitle-pieces] worker.disabled ${JSON.stringify({ env: "SF_SUBTITLE_PIECES=0" })}`);
+    return;
+  }
+  // Same resolution as the ingest encoder: the bundled binaries the desktop passes in, else the ones on PATH.
+  const binary = (raw: string | undefined, fallback: string) => {
+    const value = raw?.trim();
+    return value && value !== "undefined" && value !== "null" ? value : fallback;
+  };
+  subtitlePiecesWorker = createSubtitlePiecesWorker({
+    libraryDb: badgerModuleState.current.libraryDbService,
+    resolveToken: () => badgerModuleState.current.getActiveIngestToken(),
+    resolveLibraryKey: () => badgerModuleState.current.getActiveLibraryKey(),
+    downloadObject: downloadAndDecryptBadgerObject,
+    uploadFile: uploadEncryptedBadgerFile,
+    cutPieces: cutSubtitlePieces,
+    countBusyIngestJobs: countUnfinishedBadgerEngineJobs,
+    workDir: joinPath(tmpdir(), "spacefleet-subtitle-pieces"),
+    ffmpegPath: binary(process.env.SF_FFMPEG_PATH, "ffmpeg"),
+    ffprobePath: binary(process.env.SF_FFPROBE_PATH, "ffprobe"),
+    log: (event, payload) => console.info(`${event} ${JSON.stringify(payload ?? {})}`),
+  });
+  subtitlePiecesWorker.start();
+};
+
+/**
  * MPV-PREV-03: the seek-bar preview catch-up pass for the videos already in the signed-in user's library. Shipped
  * on; `SF_PREVIEW_CATCH_UP=0` turns it off. Started with the engine wiring, kicked once the pending import runs of
  * a previous start were re-queued, and a few seconds after the player closes (the playback lease going inactive).
@@ -411,10 +448,13 @@ export const setEngineV2ForBadgerIngest = (engine: EngineV2 | null) => {
     __resetBadgerStepDeps();
     void subtitleOcrWorker?.stop();
     subtitleOcrWorker = null;
+    void subtitlePiecesWorker?.stop();
+    subtitlePiecesWorker = null;
     stopPreviewCatchUp();
     return;
   }
   startSubtitleOcrWorker();
+  startSubtitlePiecesWorker();
   startPreviewCatchUp();
   // Wire the BadgerStepDeps registry to the legacy ingestion helpers + the
   // active BadgerModule's libraryDb. Read through `badgerModuleState.current`
@@ -439,6 +479,7 @@ export const setEngineV2ForBadgerIngest = (engine: EngineV2 | null) => {
       resolveActiveUserId: () => badgerModuleState.current.getActiveIngestUserId(),
       deleteStorageKeys: deleteBadgerStorageKeys,
       onPictureSubtitlesCommitted: () => subtitleOcrWorker?.kick("import"),
+      onSubtitlesCommitted: () => subtitlePiecesWorker?.kick("import"),
       engine,
     })
   );
@@ -466,6 +507,7 @@ export const setEngineV2ForBadgerIngest = (engine: EngineV2 | null) => {
       resolveActiveUserId: () => badgerModuleState.current.getActiveIngestUserId(),
       deleteStorageKeys: deleteBadgerStorageKeys,
       onPictureSubtitlesCommitted: () => subtitleOcrWorker?.kick("import"),
+      onSubtitlesCommitted: () => subtitlePiecesWorker?.kick("import"),
       engine,
     })
   );

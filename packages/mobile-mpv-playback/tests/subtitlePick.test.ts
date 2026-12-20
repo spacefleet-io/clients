@@ -8,7 +8,8 @@
  *   menu, and not remember the failed pick, instead of silently leaving subtitles off.
  */
 import { describe, expect, it, vi } from "vitest";
-import { applySubtitlePick, type SubtitlePickPlayer } from "../src/subtitlePick";
+import { applySubtitlePick } from "../src/subtitlePick";
+import { SubtitlePieceFollower } from "../src/subtitlePieceFollower";
 import { sidecarObjectKey } from "../src/ocrTwin";
 import type { SubtitleTrack } from "../src/types";
 
@@ -25,11 +26,15 @@ const track = (id: string, language: string, format: SubtitleTrack["format"]): S
 const TRACKS = [track("en", "en", "vtt"), track("fr", "fr", "pgs"), track("de", "de", "vtt")];
 const urlFor = (sub: SubtitleTrack) => `http://127.0.0.1:9/playback/object/${encodeURIComponent(sub.url)}`;
 
-/** Fake player whose `addSubtitle` rejects for the URLs in `failing`, recording every call. */
+/** The follower over a fake native player whose `addSubtitle` rejects for the URLs in `failing`, recording every call. */
 const fakePlayer = (failing: string[]) => {
   const calls: string[] = [];
-  const player: SubtitlePickPlayer = {
+  const native = {
     removeAllSubtitles: vi.fn(async () => { calls.push("removeAll"); return true; }),
+    addSubtitlePiece: vi.fn(async () => 1),
+    removeSubtitle: vi.fn(async () => true),
+    setSubtitleTrack: vi.fn(async () => true),
+    getTimePos: vi.fn(async () => 0),
     addSubtitle: vi.fn(async (url: string) => {
       calls.push(`add ${url}`);
       if (failing.includes(url)) {
@@ -38,7 +43,7 @@ const fakePlayer = (failing: string[]) => {
       return true;
     }),
   };
-  return { player, calls };
+  return { player: new SubtitlePieceFollower(native), native, calls };
 };
 
 const effects = () => {

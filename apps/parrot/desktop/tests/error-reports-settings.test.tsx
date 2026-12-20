@@ -41,6 +41,7 @@ const mount = async () => {
   await act(async () => {
     root!.render(
       <SettingsPage
+        initialSection="general"
         t={t as never}
         email="parrot-test@example.test"
         userId="u-test"

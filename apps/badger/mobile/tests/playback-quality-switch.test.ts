@@ -59,8 +59,8 @@ class Harness {
   /** Runs on settle poll number `n` (1-based), before the player's state is read (the viewer acts while the switch waits). */
   onPoll: ((n: number) => void) | null = null;
   polls = 0;
-  /** The library's subtitle list the switch matches the active sidecar against. */
-  subtitleTracks: SubtitleTrack[] = [];
+  /** The sidecar subtitle showing before the switch (`subtitleFollower.active()`). */
+  activeSidecar: SubtitleTrack | null = null;
   /** Every sidecar the switch re-added after a reload. */
   restored: Array<{ url: string; id: string }> = [];
 
@@ -90,6 +90,7 @@ class Harness {
       seek: async (seconds) => {
         this.seeks.push(seconds);
       },
+      activeSidecar: () => this.activeSidecar,
       restoreSidecar: async (url, sidecar) => {
         this.restored.push({ url, id: sidecar.id });
       },
@@ -102,7 +103,7 @@ class Harness {
       alive: () => this.alive,
       log: (event, data) => console.info(`${LOG} ${event} ${JSON.stringify(data)}`),
     },
-    () => ({ playUrl: PLAY_URL, subtitleTracks: this.subtitleTracks }),
+    () => ({ playUrl: PLAY_URL }),
     {
       onSettled: (result) => {
         this.results.push(result);
@@ -425,7 +426,6 @@ describe("quality switch machine: picture subtitles and their OCR twin (PLAY-TRA
     url: "subs-fr-pgs/fre.sup",
     ocrTwin: { id: "pgs-fr-ocr", url: "subs-fr-pgs/fre.ocr.srt" },
   };
-  const activeSidecar: MpvTrack = { id: 3, type: "sub", selected: true, lang: "fr", title: "Français", external: true };
 
   // @req PLAY-TRACK-05
   it("re-adds the twin's SRT after the reload while direct rendering, the picture on the GPU path", async () => {
@@ -434,8 +434,7 @@ describe("quality switch machine: picture subtitles and their OCR twin (PLAY-TRA
       ["gpu", "subs-fr-pgs%2Ffre.sup"],
     ] as const) {
       const h = new Harness();
-      h.subtitleTracks = [pgs];
-      h.tracks = [activeSidecar];
+      h.activeSidecar = pgs;
       h.playing = snap({ position: 70, currentVo, sid: 3 });
       h.afterLoad = (_n, load) => snap({ position: load.startSeconds, currentVo });
       console.info(`${LOG} phase: switch with vo=${currentVo}`);

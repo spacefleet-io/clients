@@ -14,6 +14,7 @@ export const warmSidecar = async (url: string, fetchImpl: FetchLike = fetch): Pr
 
 type AddsSubtitles = {
   addSubtitle: (url: string, language: string | null, title: string | null) => Promise<boolean>;
+  addSubtitlePiece?: (url: string, language: string | null, title: string | null, select: boolean) => Promise<number>;
 };
 
 /**
@@ -21,7 +22,8 @@ type AddsSubtitles = {
  * video. Handing it a sidecar the proxy still has to fetch (a PGS track runs to tens of MB) froze the picture for
  * seconds and the catch-up dropped frames. Every `addSubtitle` therefore waits for [warm] first, so the video keeps
  * playing and the subtitle appears once it is ready. A failed warm-up still lets mpv try, so a dead sidecar is
- * reported as a subtitle load failure (PLAY-TRACK-06). Every other method of `native` is left as it is.
+ * reported as a subtitle load failure (PLAY-TRACK-06). A 5-minute piece (`addSubtitlePiece`, PLAY-TRACK-07) waits
+ * the same way. Every other method of `native` is left as it is.
  */
 export const withSidecarWarmup = <T extends AddsSubtitles>(
   native: T,
@@ -35,7 +37,20 @@ export const withSidecarWarmup = <T extends AddsSubtitles>(
     }
     return native.addSubtitle(url, language, title);
   };
+  const addSubtitlePiece = async (url: string, language: string | null, title: string | null, select: boolean): Promise<number> => {
+    try {
+      await warm(url);
+    } catch (e) {
+      console.warn("[subtitles] sidecar.warm_failed", JSON.stringify({ url, piece: true, error: String(e) }));
+    }
+    if (!native.addSubtitlePiece) throw new Error("addSubtitlePiece is not available on this player");
+    return native.addSubtitlePiece(url, language, title, select);
+  };
   return new Proxy(native, {
-    get: (target, prop) => (prop === "addSubtitle" ? addSubtitle : Reflect.get(target, prop)),
+    get: (target, prop) => {
+      if (prop === "addSubtitle") return addSubtitle;
+      if (prop === "addSubtitlePiece" && target.addSubtitlePiece) return addSubtitlePiece;
+      return Reflect.get(target, prop);
+    },
   });
 };

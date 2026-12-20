@@ -13,6 +13,7 @@ import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VideoFormat } from "@space/mobile-mpv-playback";
+import type * as FollowerModule from "../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower";
 import { __resetAppSettingsForTests, updateAppSettings } from "../src/lib/appSettings";
 import { PlayerScreen } from "../src/screens/PlayerScreen";
 import type { PlayerSession } from "../src/screens/player/usePlayerSession";
@@ -61,22 +62,38 @@ vi.mock("@react-navigation/native", () => ({
   useRoute: () => ({ params: screen.params }),
   useNavigation: () => navigation,
 }));
-vi.mock("@space/mobile-mpv-playback", () => ({
-  PlaybackBridge: { onTraffic: () => () => undefined, onObjectFailed: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
-  MpvControl: {
-    getDecoderCaps: async () => null,
-    setImmersiveLandscape: async () => undefined,
-    setKeepScreenOn: async () => undefined,
-  },
-  MpvPlayer: (props: { source: string | null }) => {
-    screen.playerSource = props.source;
-    return null;
-  },
-  PlayerControls: (props: ControlsProps) => {
-    screen.controls = props;
-    return null;
-  },
-}));
+vi.mock("@space/mobile-mpv-playback", async () => {
+  // The real follower over the fake mpv below: the screen loads every subtitle through it (PLAY-TRACK-07). These
+  // episodes play no subtitle: the follower only resets between them, and a subtitle load would be a test bug.
+  const { SubtitlePieceFollower } = await vi.importActual<typeof FollowerModule>("../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower");
+  const mocked = {
+    PlaybackBridge: { onTraffic: () => () => undefined, onObjectFailed: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
+    MpvControl: {
+      getDecoderCaps: async () => null,
+      setImmersiveLandscape: async () => undefined,
+      setKeepScreenOn: async () => undefined,
+      addSubtitle: async (): Promise<void> => {
+        throw new Error("no subtitle in these tests");
+      },
+      addSubtitlePiece: async (): Promise<number> => {
+        throw new Error("no pieced subtitle in these tests");
+      },
+      removeSubtitle: async () => true,
+      removeAllSubtitles: async () => undefined,
+      setSubtitleTrack: async () => undefined,
+      getTimePos: async () => 0,
+    },
+    MpvPlayer: (props: { source: string | null }) => {
+      screen.playerSource = props.source;
+      return null;
+    },
+    PlayerControls: (props: ControlsProps) => {
+      screen.controls = props;
+      return null;
+    },
+  };
+  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl) };
+});
 // The shell package ships its own copy of React, so react-i18next's hook cannot run inside this app's renderer; the
 // real i18next instance stays, only the hook is bound to it directly.
 vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {

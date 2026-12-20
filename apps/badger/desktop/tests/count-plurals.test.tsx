@@ -21,7 +21,7 @@ const KEYS = [
   "library.qualities.addModalConfirm",
   "lab.storage.fileCount",
   "ingestion.ui.blockerMatchOrRemove",
-  "ingestion.ui.videoDecisionsPending",
+  "ingestion.editions.answerToImport",
 ] as const;
 
 let container: HTMLDivElement | null = null;
@@ -82,7 +82,7 @@ describe("Badger count strings", () => {
       "Queue 1 transcode",
       "1 file",
       "Match or remove 1 unmatched file.",
-      "1 video decision pending",
+      "Answer 1 question to import",
     ]);
   });
 
@@ -92,7 +92,7 @@ describe("Badger count strings", () => {
       "Queue 2 transcodes",
       "2 files",
       "Match or remove 2 unmatched files.",
-      "2 video decisions pending",
+      "Answer 2 questions to import",
     ]);
   });
 
@@ -102,7 +102,7 @@ describe("Badger count strings", () => {
       "Lancer 1 transcodage",
       "1 fichier",
       "Associez ou retirez 1 fichier non associé.",
-      "1 décision vidéo en attente",
+      "Répondez à 1 question pour importer",
     ]);
   });
 
@@ -112,7 +112,7 @@ describe("Badger count strings", () => {
       "Lancer 2 transcodages",
       "2 fichiers",
       "Associez ou retirez 2 fichiers non associés.",
-      "2 décisions vidéo en attente",
+      "Répondez à 2 questions pour importer",
     ]);
   });
 });

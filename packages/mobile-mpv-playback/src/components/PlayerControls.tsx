@@ -20,6 +20,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { MpvControl } from "../MpvControl";
+import { subtitleFollower } from "../subtitleFollower";
 
 /** A mounted react-native-tvos View or Pressable: react-native-tvos adds `requestTVFocus()` to it at runtime. */
 type TvViewInstance = ViewInstance & { requestTVFocus(): void };
@@ -922,7 +923,7 @@ export const PlayerControls = (
       return;
     }
     await applySubtitlePick(
-      MpvControl,
+      subtitleFollower,
       { idx, previousIdx: activeSubIdx, subtitleTracks, urlFor: subUrlFor },
       {
         setActiveIdx: setActiveSubIdx,

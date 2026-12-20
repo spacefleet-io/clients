@@ -19,6 +19,7 @@
     "./parseMediaFilename": "./src/parseMediaFilename.ts",
     "./subtitleLanguageDetection": "./src/subtitleLanguageDetection.ts",
     "./subtitleOcr": "./src/subtitleOcr/index.ts",
+    "./subtitlePieces": "./src/subtitlePieces.ts",
     "./skipDetect": "./src/skipDetect/index.ts"
   },
   "dependencies": {

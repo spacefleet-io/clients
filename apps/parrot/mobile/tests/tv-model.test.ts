@@ -34,6 +34,7 @@ import {
   tvPageKeepsAwake,
   tvPageKey,
   tvRemoteAction,
+  TV_SETTINGS_FIRST_GROUP,
   tvSettingsGroupIds,
   TV_SEARCH_CHARS,
   typeTvSearchKey,
@@ -185,10 +186,12 @@ describe("@req PAR-TV-03[parrot-tv] @req PAR-TV-13[parrot-tv] cards, grid and Se
     expect(tvGridColumnsFor(1920, 236, 38, 72)).toBe(6);
     expect(tvGridColumnsFor(100, 118, 19, 36)).toBe(1);
   });
-  it("Settings has Profiles, Account, Playback, Language and About, and Privacy only where error reports are offered; no pairing", () => {
-    log("groups", { offered: tvSettingsGroupIds(true), notOffered: tvSettingsGroupIds(false) });
-    expect(tvSettingsGroupIds(true)).toEqual(["profiles", "account", "playback", "privacy", "language", "about"]);
-    expect(tvSettingsGroupIds(false)).toEqual(["profiles", "account", "playback", "language", "about"]);
+  // @req UX-SET-04[parrot-tv]
+  it("Settings has Account, Profiles, Playback, Language, Privacy (only where error reports are offered) and About, and opens on Account; no pairing", () => {
+    log("groups", { offered: tvSettingsGroupIds(true), notOffered: tvSettingsGroupIds(false), first: TV_SETTINGS_FIRST_GROUP });
+    expect(tvSettingsGroupIds(true)).toEqual(["account", "profiles", "playback", "language", "privacy", "about"]);
+    expect(tvSettingsGroupIds(false)).toEqual(["account", "profiles", "playback", "language", "about"]);
+    expect(TV_SETTINGS_FIRST_GROUP).toBe("account");
   });
 });
 

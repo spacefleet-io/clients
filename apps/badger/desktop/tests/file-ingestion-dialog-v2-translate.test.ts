@@ -531,3 +531,48 @@ describe("@bugfix @regression-proof TV preset — translateActionsToV2Sources fo
   });
 });
 
+
+/** @req INGS-EDIT-08 @req INGS-EDIT-04 */
+describe("translateActionsToV2Sources: each file carries its own edition and Replace choice", () => {
+  it("sends one file's new edition and another's Replace target without mixing them", () => {
+    const action: Extract<LabQueueAction, { type: "queue_files" }> = {
+      type: "queue_files",
+      files: [
+        baseFile({
+          filename: "/movies/blade.final.cut.mkv",
+          jobType: "source",
+          editionId: "ed-new",
+          newEdition: { name: "Final Cut", durationSeconds: 7_020 },
+        }),
+        baseFile({ filename: "/movies/blade.1080p.mkv", jobType: "source", editionId: "ed-th", replaceFormatId: "fmt-old" }),
+        baseFile({ filename: "/movies/blade.720p.mkv", jobType: "source" }),
+      ],
+      preset: { media: { id: "media-blade" } } as never,
+    };
+
+    const sources = translateActionsToV2Sources([action], desired);
+    dumpV2TranslateSnapshot("per-file edition hints", { actions: [action], sources, desired });
+
+    expect(sources.map((source) => source.hints)).toEqual([
+      { mediaId: "media-blade", editionId: "ed-new", newEdition: { name: "Final Cut", durationSeconds: 7_020 } },
+      { mediaId: "media-blade", editionId: "ed-th", replaceFormatId: "fmt-old" },
+      { mediaId: "media-blade" },
+    ]);
+  });
+
+  it("never sends a new edition without a name", () => {
+    const action: Extract<LabQueueAction, { type: "queue_files" }> = {
+      type: "queue_files",
+      files: [
+        baseFile({
+          filename: "/movies/m.mkv",
+          jobType: "source",
+          editionId: "ed-new",
+          newEdition: { name: "  ", durationSeconds: null },
+        }),
+      ],
+      preset: { media: { id: "media-m" } } as never,
+    };
+    expect(translateActionsToV2Sources([action], desired)[0]?.hints).toEqual({ mediaId: "media-m", editionId: "ed-new" });
+  });
+});

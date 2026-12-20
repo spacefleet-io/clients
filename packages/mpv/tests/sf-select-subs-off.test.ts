@@ -143,6 +143,29 @@ describe.skipIf(!lua)("sf-select.lua subtitle menu has an Off row (#25 Orchard: 
   });
 });
 
+describe.skipIf(!lua)("sf-select.lua subtitle menu with a subtitle cut into pieces (PLAY-TRACK-07)", () => {
+  it("lists the pieced subtitle once, at its first track's place, selected; picking it keeps the shown piece @req PLAY-TRACK-07[badger-desktop]", () => {
+    console.info(`${TAG} PLAY-TRACK-07 phase=menu-hides-piece-tracks`);
+    const r = runScenario("pieces");
+    expect(r.menu?.items, "French's launch piece and the piece ahead are hidden; French keeps its row before English").toEqual([
+      "○ Off",
+      "● French",
+      "○ English",
+    ]);
+    expect(r.menu?.default_item).toBe(2);
+    expect(r.sid, "the shown piece stays on").toBe(3);
+    expect(r.sidSets).toBe(0);
+    expect(r.picks).toEqual([["sid", "3"]]);
+  });
+
+  it("a new file, or a malformed list, shows every track again (track ids restart on each file)", () => {
+    console.info(`${TAG} PLAY-TRACK-07 phase=menu-pieces-reset`);
+    const all = ["○ Off", "○ French", "○ English", "● French", "○ French"];
+    expect(runScenario("pieces-new-file").menu?.items).toEqual(all);
+    expect(runScenario("pieces-garbage").menu?.items).toEqual(all);
+  });
+});
+
 // @bugfix osc-track-menu-empty-during-reload @regression-proof
 describe.skipIf(!lua)("sf-select.lua track menu asked for during a quality reload (#5930, macos-ultimate c002 run 65897)", () => {
   it("the audio menu opens once the reloaded file plays, with its three tracks, never 'No available audio tracks.' @req PLAY-TRACK-13[badger-desktop]", () => {

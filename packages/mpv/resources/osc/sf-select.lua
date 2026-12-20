@@ -259,6 +259,53 @@ end)
 
 mp.register_script_message("sf-audio-json", apply_audio_json)
 
+-- PLAY-TRACK-07: a subtitle cut into 5-minute pieces (PLAY-TRACK-10) is in mpv as one track per piece it holds (the
+-- piece for now and the one ahead); the app lists, on `sf-subtitle-pieces-json`, the piece tracks the menu hides
+-- (`hidden`: track ids) and the place each shown piece track takes (`order`: track id -> sort key, the id of the
+-- subtitle's first track in this file), so the menu shows each subtitle once, where it was. Cleared on every new
+-- file: track ids restart there, and the app re-sends its list once it sees the new file's tracks.
+local sub_pieces = { hidden = {}, order = {} }
+
+local function apply_subtitle_pieces_json(payload)
+    local ok, view = pcall(utils.parse_json, payload or "")
+    local hidden, order = {}, {}
+    if ok and type(view) == "table" then
+        for _, id in ipairs(type(view.hidden) == "table" and view.hidden or {}) do
+            hidden[tonumber(id) or -1] = true
+        end
+        for id, key in pairs(type(view.order) == "table" and view.order or {}) do
+            if tonumber(id) and tonumber(key) then
+                order[tonumber(id)] = tonumber(key)
+            end
+        end
+    end
+    sub_pieces = { hidden = hidden, order = order }
+    mp.msg.info("subtitle pieces: menu list " .. (payload or ""))
+end
+
+mp.register_script_message("sf-subtitle-pieces-json", apply_subtitle_pieces_json)
+mp.register_event("start-file", function ()
+    sub_pieces = { hidden = {}, order = {} }
+end)
+
+-- The subtitle tracks the menu lists: every one but the hidden piece tracks, each at its subtitle's place.
+local function menu_sub_tracks(tracks)
+    local shown = {}
+    for _, track in ipairs(tracks) do
+        if not sub_pieces.hidden[track.id] then
+            shown[#shown + 1] = track
+        end
+    end
+    local function key(track)
+        return sub_pieces.order[track.id] or track.id
+    end
+    table.sort(shown, function (a, b)
+        if key(a) ~= key(b) then return key(a) < key(b) end
+        return a.id < b.id
+    end)
+    return shown
+end
+
 local function format_track(track)
     return (track.selected and "●" or "○") .. " " .. format_track_label(track)
 end
@@ -388,6 +435,9 @@ local function open_track_menu(property, type, prompt, warning)
         if track.type == type then
             tracks[#tracks + 1] = track
         end
+    end
+    if type == "sub" then
+        tracks = menu_sub_tracks(tracks)
     end
 
     -- The subtitle menu always opens, with nothing searched: Off, every subtitle

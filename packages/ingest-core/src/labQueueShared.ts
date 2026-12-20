@@ -155,6 +155,12 @@ export type LabQueueFileInput = {
   audioTrackOverrides?: Array<{ index: number; language: string; label: string }>;
   subtitleTrackOverrides?: Array<{ index: number; language: string; label: string }>;
   selectedFormats?: Array<{ quality: string; codec: string }>;
+  /** INGS-EDIT-08: the edition (cut) this file joins; the title's unnamed edition when absent. */
+  editionId?: string;
+  /** INGS-EDIT-08: `editionId` is a new edition, made with this name and length when the file is committed. */
+  newEdition?: { name: string; durationSeconds: number | null };
+  /** INGS-EDIT-04 Replace: the stored version this file replaces once committed. */
+  replaceFormatId?: string;
 };
 
 export type LabQueueFormatJobInput = {

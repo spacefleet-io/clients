@@ -45,7 +45,7 @@ describe("Parrot phone creates free accounts and deletes them (ACCT-AUTH-10, ACC
     const screen = read("src/screens/DeleteAccountScreen.tsx");
     const app = read("App.tsx");
     const wired = {
-      settingsButton: /testID="settings-delete-account"[\s\S]{0,120}navigation\.navigate\("DeleteAccount"\)/.test(settings),
+      settingsButton: /testID="settings-delete-account"[\s\S]{0,240}navigation\.navigate\("DeleteAccount"\)/.test(settings),
       route: /<Stack\.Screen name="DeleteAccount" component=\{DeleteAccountScreen\} \/>/.test(app),
       sharedForm: screen.includes("<MobileDeleteAccount"),
       signsOut: /onDeleted=\{\(\) => signOut\(\)/.test(screen),

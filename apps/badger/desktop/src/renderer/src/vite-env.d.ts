@@ -269,7 +269,7 @@ interface Window {
       preview?: boolean
     ) => Promise<Array<{ startMs: number; endMs: number; imageBase64: string }>>;
     probeMedia?: (path: string) => Promise<{
-      video: { codec: string | null; width: number | null; height: number | null } | null;
+      video: { codec: string | null; width: number | null; height: number | null; hdr?: "HDR10" | "HLG" | null } | null;
       audio: { count: number; languages: string[] };
       subtitles: { count: number; languages: string[] };
       chapters: { count: number };

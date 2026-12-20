@@ -3623,6 +3623,13 @@ const registerBillingIpc = () => {
       };
     }),
   );
+  ipcMain.handle(PARROT_IPC.getAccountStorage, () =>
+    billingCall("account storage", async (token) => {
+      const storage = await getAccountStorage(token);
+      log(`[account] storage usedBytes=${storage.usedBytes} limitBytes=${storage.limitBytes ?? "unlimited"} apps=${storage.apps.map((a) => `${a.appId}:${a.usedBytes}`).join(",")}`);
+      return storage;
+    }),
+  );
   ipcMain.handle(PARROT_IPC.getAccountAccess, () =>
     billingCall("access", async (token) => {
       const me = await getMe(token);

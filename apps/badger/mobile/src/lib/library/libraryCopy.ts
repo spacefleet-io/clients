@@ -62,8 +62,8 @@ const PLAYBACK_STATEMENTS: readonly string[] = [
   SELECT id, track_id, chunk_key, order_index, size_bytes, start_seconds FROM src_playback.media_audio_chunks
   WHERE track_id IN (${LIBRARY_AUDIO_TRACKS});`,
   `INSERT OR REPLACE INTO main.media_subtitles (
-    id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, derived_from_subtitle_id, created_at
-  ) SELECT id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, derived_from_subtitle_id, created_at
+    id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, derived_from_subtitle_id, created_at, pieces
+  ) SELECT id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, derived_from_subtitle_id, created_at, pieces
   FROM src_playback.media_subtitles WHERE media_id IN (${LIBRARY_MEDIA});`,
   `INSERT OR REPLACE INTO main.media_chapters (id, format_id, title, start_seconds)
   SELECT id, format_id, title, start_seconds FROM src_playback.media_chapters
@@ -147,7 +147,7 @@ const PLAYBACK_COPIES: readonly PlaybackCopy[] = [
     table: "media_subtitles",
     columns: [
       "id", "media_id", "file_id", "episode_id", "language", "label", "object_key", "format", "is_default",
-      "source", "derived_from_subtitle_id", "created_at",
+      "source", "derived_from_subtitle_id", "created_at", "pieces",
     ],
     where: `media_id IN (${SNAPSHOT_MEDIA})`,
   },

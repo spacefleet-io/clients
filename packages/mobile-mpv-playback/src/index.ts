@@ -25,6 +25,8 @@ export {
 } from "./components/PlayerControls";
 export { useMpvPlaybackState } from "./hooks/useMpvPlaybackState";
 export { MpvControl } from "./MpvControl";
+export { subtitleFollower } from "./subtitleFollower";
+export { PIECE_RETRY_MS, SubtitlePieceFollower, type SubtitleFollowerPlayer } from "./subtitlePieceFollower";
 export { switchEpisodeKeepingCore } from "./backgroundSource";
 export { PlaybackBridge, type StartProxyArgs, type StartProxyConfig } from "@space/mobile-media-proxy";
 export type {

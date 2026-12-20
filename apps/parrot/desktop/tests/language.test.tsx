@@ -120,6 +120,8 @@ describe("@req UX-I18N-01 Parrot desktop languages", () => {
       // The language lives on the Settings page, behind the gear in the top bar (PAR-NAV-01).
       await act(async () => (document.body.querySelector('[data-testid="nav-settings"]') as HTMLButtonElement).click());
       expect(heading()).toBe(PARROT_STRINGS.en["settings.title"]);
+      // Settings opens on Account (UX-SET-04); the language is under General.
+      await act(async () => (document.body.querySelector('[data-testid="settings-nav-general"]') as HTMLButtonElement).click());
 
       // UX-I18N-10: a flag dropdown, each row the language's SVG flag and its own name, in the shared order.
       const trigger = () => document.body.querySelector('[data-testid="library-language"]') as HTMLButtonElement;

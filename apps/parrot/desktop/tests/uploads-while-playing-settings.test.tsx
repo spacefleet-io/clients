@@ -29,6 +29,7 @@ const mount = async () => {
   await act(async () => {
     root!.render(
       <SettingsPage
+        initialSection="general"
         t={translator("en")}
         email="parrot-test@example.test"
         userId="u-test"

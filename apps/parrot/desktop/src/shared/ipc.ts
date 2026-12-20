@@ -689,6 +689,8 @@ export type ParrotBridge = {
   /** Settings' data credits (META-SRC-09): main asks the lookups' metadata service (`GET /credits`); rejects offline. */
   sourceCredits(product: CreditsProduct, language: string): Promise<SourceCredits>;
   getSubscription(): Promise<ParrotBillingResult<ParrotSubscription>>;
+  /** UX-SET-04: the storage used against the plan, one line per app (`GET /account/storage`), for Settings › Account. */
+  getAccountStorage(): Promise<ParrotBillingResult<AccountStorageSummary>>;
   /**
    * ACCT-UNPAID-05/06: the account's access from a fresh `/auth/me` (null when the API gave none), for the unpaid sign
    * in the top bar and the setup step that creates the library.
@@ -865,6 +867,7 @@ export const PARROT_IPC = {
   pairingPoll: "parrot:sign-in-pairing:poll",
   pairingCancel: "parrot:sign-in-pairing:cancel",
   getSubscription: "parrot:billing:subscription",
+  getAccountStorage: "parrot:account:storage",
   getAccountAccess: "parrot:account:access",
   listAccountNotices: "parrot:account:notices",
   getBillingStatus: "parrot:billing:status",
