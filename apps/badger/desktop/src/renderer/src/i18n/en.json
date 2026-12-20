@@ -2152,7 +2152,20 @@
       "blockerAnswerQuestions_other": "Answer {{count}} questions about editions.",
       "blockerAnswerQuestions_many": "Answer {{count}} questions about editions.",
       "sidebarWhichEdition": "Which edition?",
-      "sidebarSameQuality": "Same quality already stored ·"
+      "sidebarSameQuality": "Same quality already stored ·",
+      "sameEditionAs": "Same edition as {{name}}",
+      "nameNowOrLater": "name it now or later",
+      "ready": "Ready",
+      "notKept": "Not imported",
+      "keepWhich_one": "{{count}} file of {{quality}} in this edition. Which one to keep?",
+      "keepWhich_other": "{{count}} files of {{quality}} in this edition. Which one to keep?",
+      "keepWhich_many": "{{count}} files of {{quality}} in this edition. Which one to keep?",
+      "editionsCount_one": "{{count}} edition",
+      "editionsCount_other": "{{count}} editions",
+      "editionsCount_many": "{{count}} editions",
+      "versionsCount_one": "{{count}} version",
+      "versionsCount_other": "{{count}} versions",
+      "versionsCount_many": "{{count}} versions"
     },
     "brokenTimestamps": {
       "title_one": "A video has damaged timestamps",

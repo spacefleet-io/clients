@@ -2152,7 +2152,20 @@
       "blockerAnswerQuestions_other": "Répondez à {{count}} questions sur les éditions.",
       "blockerAnswerQuestions_many": "Répondez à {{count}} questions sur les éditions.",
       "sidebarWhichEdition": "Quelle édition\u202f?",
-      "sidebarSameQuality": "Même qualité déjà enregistrée ·"
+      "sidebarSameQuality": "Même qualité déjà enregistrée ·",
+      "sameEditionAs": "Même édition que {{name}}",
+      "nameNowOrLater": "nommez-la maintenant ou plus tard",
+      "ready": "Prêt",
+      "notKept": "Non importé",
+      "keepWhich_one": "{{count}} fichier en {{quality}} dans cette édition. Lequel garder\u202f?",
+      "keepWhich_other": "{{count}} fichiers en {{quality}} dans cette édition. Lequel garder\u202f?",
+      "keepWhich_many": "{{count}} fichiers en {{quality}} dans cette édition. Lequel garder\u202f?",
+      "editionsCount_one": "{{count}} édition",
+      "editionsCount_other": "{{count}} éditions",
+      "editionsCount_many": "{{count}} éditions",
+      "versionsCount_one": "{{count}} version",
+      "versionsCount_other": "{{count}} versions",
+      "versionsCount_many": "{{count}} versions"
     },
     "brokenTimestamps": {
       "title_one": "Une vidéo a des horodatages endommagés",

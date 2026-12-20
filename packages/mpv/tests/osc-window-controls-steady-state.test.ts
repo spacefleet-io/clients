@@ -69,7 +69,8 @@ const sleep = (ms: number) => {
   return promise;
 };
 
-type Harness = { dir: string; mpv: ChildProcess; logFile: string; sock: string };
+// `exit`: how the xvfb-run wrapper ended (it exits with mpv's status; a signal shows as 128+n), null while running.
+type Harness = { dir: string; mpv: ChildProcess; logFile: string; sock: string; exit: string | null };
 type Binding = { section?: string; key?: string; priority?: number };
 type Reply = { request_id?: number; data?: unknown; error?: string };
 const live: Harness[] = [];
@@ -168,7 +169,11 @@ const launch = async (extra: string[], { tog4in1 = true }: { tog4in1?: boolean }
   console.info(`${TAG} mpv log file: ${logFile}`);
   const mpv = spawn(wrapper[0]!, [...wrapper.slice(1), target!.bin, ...args], { stdio: "ignore", detached: true, env });
   mpv.unref();
-  const h: Harness = { dir, mpv, logFile, sock };
+  const h: Harness = { dir, mpv, logFile, sock, exit: null };
+  mpv.once("exit", (code, signal) => {
+    h.exit = `code=${code} signal=${signal}`;
+    console.info(`${TAG} mpv wrapper pid=${mpv.pid} exited ${h.exit} at ${new Date().toISOString()}`);
+  });
   live.push(h);
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline && !existsSync(sock)) {
@@ -264,9 +269,11 @@ describe.skipIf(!runnable)("tog4in1 window-controls section while the OSC stays 
     // Let startup settle (first layout, sf.lua handshake) before measuring.
     await sleep(500);
     const before = readFileSync(h.logFile, "utf8");
-    const framesBefore = (await ipc(["get_property", "estimated-frame-number"])).data;
+    const beforeReply = await ipc(["get_property", "estimated-frame-number"]);
+    const framesBefore = beforeReply.data;
     await sleep(STEADY_MS);
-    const framesAfter = (await ipc(["get_property", "estimated-frame-number"])).data;
+    const afterReply = await ipc(["get_property", "estimated-frame-number"]);
+    const framesAfter = afterReply.data;
     const after = readFileSync(h.logFile, "utf8");
     const window = after.slice(before.length).split("\n");
     const wcLines = window.filter((l) => WC_SECTION_LINE.test(l));
@@ -275,7 +282,14 @@ describe.skipIf(!runnable)("tog4in1 window-controls section while the OSC stays 
       `${TAG} steady ${STEADY_MS} ms: frames ${String(framesBefore)} -> ${String(framesAfter)}, window-controls section commands=${wcLines.length}, log ≈${bytesPerSec} B/s, lines=${window.length}`,
     );
     console.info(`${TAG} first window-controls lines in the window:\n${wcLines.slice(0, 5).join("\n")}`);
-    expect(typeof framesAfter === "number" && typeof framesBefore === "number" && framesAfter > framesBefore, "video must be playing").toBe(true);
+    const playing = typeof framesAfter === "number" && typeof framesBefore === "number" && framesAfter > framesBefore;
+    // The replies carry the IPC error (e.g. a 5 s timeout when mpv is gone); the full log tail says why mpv stopped.
+    if (!playing) {
+      console.error(
+        `${TAG} NOT PLAYING: before=${JSON.stringify(beforeReply)} after=${JSON.stringify(afterReply)} wrapper exit=${h.exit ?? "still running"}\n${dumpLog(h)}`,
+      );
+    }
+    expect(playing, "video must be playing").toBe(true);
     if (wcLines.length > 0) console.error(`${TAG} FAIL dump\n${dumpLog(h, SECTION_LINES)}`);
     expect(wcLines.length, "window-controls must not be re-pushed while OSC visibility is unchanged").toBe(0);
   }, 90_000);

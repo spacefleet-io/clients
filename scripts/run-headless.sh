@@ -25,26 +25,32 @@
 set -euo pipefail
 # Display number note: `xvfb-run -a` checks for a free number and then starts Xvfb, so runs that start together
 # (the Electron shards test-all-clients puts on one host) all picked :100 and shared one server; the first run to
-# end killed it under the others ("Missing X server or $DISPLAY"). Each run claims its number atomically with
-# mkdir; the claim records this process's pid (exec keeps it), so a claim whose run is gone is taken again.
+# end killed it under the others ("Missing X server or $DISPLAY"). Each run claims its number under one lock
+# (flock on the claims directory's .lock); the claim records this process's pid (exec keeps it), so a claim whose
+# run is gone is taken again. Checking a claim's owner and taking it over happen under the same lock: without it,
+# two runs that both saw a stale owner could both end up on one number (quick checks run 89448, two runs on :116).
 claim_display() {
-  local dir=/tmp/sf-xvfb-claims n=100 owner
+  local dir=/tmp/sf-xvfb-claims n owner
   mkdir -p "$dir"
-  while [ "$n" -lt 1000 ]; do
-    if [ ! -e "/tmp/.X$n-lock" ] && [ ! -e "/tmp/.X11-unix/X$n" ]; then
-      if mkdir "$dir/$n" 2>/dev/null; then
-        echo "$$" > "$dir/$n/pid"
-        echo "$n"
-        return 0
-      fi
-      owner=$(cat "$dir/$n/pid" 2>/dev/null || true)
-      if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && mv "$dir/$n" "$dir/stale.$n.$$" 2>/dev/null; then
-        rm -rf "$dir/stale.$n.$$"
+  {
+    flock 9
+    for ((n = 100; n < 1000; n++)); do
+      if [ -e "/tmp/.X$n-lock" ] || [ -e "/tmp/.X11-unix/X$n" ]; then
         continue
       fi
-    fi
-    n=$((n + 1))
-  done
+      if [ -e "$dir/$n" ]; then
+        owner=$(cat "$dir/$n/pid" 2>/dev/null || true)
+        if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then
+          continue
+        fi
+        rm -rf "$dir/$n"
+      fi
+      mkdir "$dir/$n"
+      echo "$$" > "$dir/$n/pid"
+      echo "$n"
+      return 0
+    done
+  } 9>>"$dir/.lock"
   echo "run-headless: no free X display number in 100-999" >&2
   return 1
 }
