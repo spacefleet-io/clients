@@ -2152,7 +2152,20 @@
       "blockerAnswerQuestions_other": "Responde {{count}} preguntas sobre ediciones.",
       "blockerAnswerQuestions_many": "Responde {{count}} preguntas sobre ediciones.",
       "sidebarWhichEdition": "¿Qué edición?",
-      "sidebarSameQuality": "Misma calidad ya guardada ·"
+      "sidebarSameQuality": "Misma calidad ya guardada ·",
+      "sameEditionAs": "Misma edición que {{name}}",
+      "nameNowOrLater": "ponle nombre ahora o más tarde",
+      "ready": "Listo",
+      "notKept": "No se importa",
+      "keepWhich_one": "{{count}} archivo en {{quality}} en esta edición. ¿Cuál conservar?",
+      "keepWhich_other": "{{count}} archivos en {{quality}} en esta edición. ¿Cuál conservar?",
+      "keepWhich_many": "{{count}} archivos en {{quality}} en esta edición. ¿Cuál conservar?",
+      "editionsCount_one": "{{count}} edición",
+      "editionsCount_other": "{{count}} ediciones",
+      "editionsCount_many": "{{count}} ediciones",
+      "versionsCount_one": "{{count}} versión",
+      "versionsCount_other": "{{count}} versiones",
+      "versionsCount_many": "{{count}} versiones"
     },
     "brokenTimestamps": {
       "title_one": "Un vídeo tiene marcas de tiempo dañadas",

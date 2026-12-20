@@ -2152,7 +2152,20 @@
       "blockerAnswerQuestions_other": "Beantworte {{count}} Fragen zu Fassungen.",
       "blockerAnswerQuestions_many": "Beantworte {{count}} Fragen zu Fassungen.",
       "sidebarWhichEdition": "Welche Fassung?",
-      "sidebarSameQuality": "Gleiche Qualität schon gespeichert ·"
+      "sidebarSameQuality": "Gleiche Qualität schon gespeichert ·",
+      "sameEditionAs": "Gleiche Fassung wie {{name}}",
+      "nameNowOrLater": "jetzt oder später benennen",
+      "ready": "Bereit",
+      "notKept": "Nicht importiert",
+      "keepWhich_one": "{{count}} Datei in {{quality}} in dieser Fassung. Welche behalten?",
+      "keepWhich_other": "{{count}} Dateien in {{quality}} in dieser Fassung. Welche behalten?",
+      "keepWhich_many": "{{count}} Dateien in {{quality}} in dieser Fassung. Welche behalten?",
+      "editionsCount_one": "{{count}} Fassung",
+      "editionsCount_other": "{{count}} Fassungen",
+      "editionsCount_many": "{{count}} Fassungen",
+      "versionsCount_one": "{{count}} Version",
+      "versionsCount_other": "{{count}} Versionen",
+      "versionsCount_many": "{{count}} Versionen"
     },
     "brokenTimestamps": {
       "title_one": "Ein Video hat beschädigte Zeitstempel",

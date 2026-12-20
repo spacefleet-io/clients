@@ -1199,7 +1199,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
               ? { season: slot.season, episode: slot.episode }
               : undefined;
         const storedEditions = details && editionSlot !== undefined ? listEditions(details, editionSlot) : [];
-        const files = buildSelectedVideoVariants(slot.videoVariants, clientConfig.enableCodecSelection).map((entry) => ({
+        // Every dropped video: two of one quality are no longer narrowed silently, the plan asks which to keep (INGS-EDIT-09).
+        const files = slot.videoVariants.map((entry) => ({
           candidateId: entry.candidate.id,
           fileName: entry.candidate.name,
           quality: entry.quality,
@@ -1224,7 +1225,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     }
     return { slots, detailsPending: [...detailsPending] };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- listEpisodeGroups reads only its argument
-  }, [buildSelectedVideoVariants, clientConfig.enableCodecSelection, editionAnswers, getMediaDetails, media, mergedGroups]);
+  }, [editionAnswers, getMediaDetails, media, mergedGroups]);
   const editionSlots = editionSlotState.slots;
   const editionDetailsPendingCount = editionSlotState.detailsPending.length;
 
@@ -1259,6 +1260,32 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     });
     return byGroup;
   }, [editionSlots]);
+  /**
+   * INGS-EDIT-09: editions each title's files make (a group joined to another counts once), and the totals the footer
+   * shows once a film's or episode's files make several editions.
+   */
+  const editionCounts = useMemo(() => {
+    const byGroup = new Map<string, number>();
+    let editions = 0;
+    let versions = 0;
+    let several = false;
+    editionSlots.forEach(({ groupId, plan }) => {
+      const count = plan.groups.filter((group) => group.target.kind !== "join").length;
+      if (count > 1) several = true;
+      editions += count;
+      versions += plan.groups
+        .flatMap((group) => group.files)
+        .filter(({ status }) => status.kind === "add" || (status.kind === "sameQuality" && status.answer === "replace")).length;
+      byGroup.set(groupId, (byGroup.get(groupId) ?? 0) + count);
+    });
+    return { byGroup, editions, versions, several };
+  }, [editionSlots]);
+  /** A film's sub-line in the list: its files, then its editions when there are several ("3 files · 2 editions"). */
+  const movieFilesLine = (groupId: string, fileCount: number) => {
+    const files = `${fileCount} ${fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")}`;
+    const editions = editionCounts.byGroup.get(groupId) ?? 0;
+    return editions > 1 ? `${files} · ${t("ingestion.editions.editionsCount", { count: editions })}` : files;
+  };
   const openEditionQuestionCount = useMemo(
     () => [...editionQuestionsByGroup.values()].reduce((total, entry) => total + entry.edition + entry.version, 0),
     [editionQuestionsByGroup]
@@ -1270,9 +1297,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       {
         slots: [...editionSlots.values()].map(({ plan }) => ({
           slotId: plan.slotId,
-          target: plan.target.kind,
-          guess: plan.guess?.kind ?? null,
-          files: plan.files.map(({ file, status }) => ({ quality: file.quality, status: status.kind })),
+          groups: plan.groups.map((group) => ({
+            key: group.key,
+            target: group.target.kind,
+            guess: group.guess.kind,
+            files: group.files.map(({ file, status }) => ({ quality: file.quality, seconds: file.durationSeconds, status: status.kind })),
+          })),
           questions: plan.questions.map((question) => question.kind),
         })),
       },
@@ -2611,22 +2641,26 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
    */
   const selectSlotVideos = (episodeGroup: EpisodeGroup, videoCandidates: Candidate[]) => {
     const episodeSummary = buildTrackSummary(videoCandidates, languageLabel);
-    const selectedVersions = buildSelectedVideoVariants(episodeSummary.videoVariants, clientConfig.enableCodecSelection);
     const slotPlan = editionSlots.get(episodeGroup.id)?.plan ?? null;
-    const leadSeconds = slotPlan?.lead?.durationSeconds;
+    // One id per new edition for this call: every file of a group, and of the groups joined to it, shares it.
+    const newEditionIds = new Map<string, string>();
     const hinted = slotPlan
       ? editionFileHints(slotPlan, {
-          newEditionId: crypto.randomUUID(),
-          unnamedName: t("ingestion.editions.unnamedName", {
-            length: leadSeconds ? formatImportLength(leadSeconds) : t("ingestion.editions.unknown"),
-          }),
+          newEditionId: (groupKey) => {
+            const id = newEditionIds.get(groupKey) ?? crypto.randomUUID();
+            newEditionIds.set(groupKey, id);
+            return id;
+          },
+          unnamedName: (seconds) =>
+            t("ingestion.editions.unnamedName", {
+              length: seconds ? formatImportLength(seconds) : t("ingestion.editions.unknown"),
+            }),
         })
       : null;
-    const selectedForImport = selectedVersions.filter(
-      (entry) =>
-        !hinted?.skipped.has(entry.candidate.id) &&
-        (hinted?.hints.has(entry.candidate.id) || !slotPlan?.targetQualities.includes(entry.quality))
-    );
+    // With a plan, the plan picks: each file it sends has a hint, the rest are left out (Keep mine, or not kept).
+    const selectedForImport = hinted
+      ? episodeSummary.videoVariants.filter((entry) => hinted.hints.has(entry.candidate.id))
+      : buildSelectedVideoVariants(episodeSummary.videoVariants, clientConfig.enableCodecSelection);
     const editionHint: EditionFileHint = hinted?.edition ?? {};
     return {
       episodeSummary,
@@ -3445,7 +3479,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   ? `${episodeCount} ${episodeCount === 1 ? t("ingestion.ui.episode") : t("ingestion.ui.episodesLower")} · ${fileCount} ${
                                       fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")
                                     }`
-                                  : `${fileCount} ${fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")}`}
+                                  : movieFilesLine(group.id, fileCount)}
                               </div>
                               <div className="mt-2 text-[11px] text-amber-300">
                                 {questions.edition > 0
@@ -3519,7 +3553,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   ? `${episodeCount} ${episodeCount === 1 ? t("ingestion.ui.episode") : t("ingestion.ui.episodesLower")} · ${fileCount} ${
                                       fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")
                                     }`
-                                  : `${fileCount} ${fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")}`}
+                                  : movieFilesLine(group.id, fileCount)}
                               </div>
                               <div className="mt-2 text-[11px] text-amber-300">{t("ingestion.ui.needsInputToContinue")}</div>
                             </div>
@@ -3585,7 +3619,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   ? `${episodeCount} ${episodeCount === 1 ? t("ingestion.ui.episode") : t("ingestion.ui.episodesLower")} · ${fileCount} ${
                                       fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")
                                     }`
-                                  : `${fileCount} ${fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")}`}
+                                  : movieFilesLine(group.id, fileCount)}
                               </div>
                             </div>
                             <div className="shrink-0 flex items-center gap-2">
@@ -4409,6 +4443,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           <ImportReviewFooter>
                   <ImportReviewSummary>
                     {t("ingestion.ui.readyToImportCount", { count: readyCount })}
+                    {editionCounts.several
+                      ? ` · ${t("ingestion.editions.editionsCount", { count: editionCounts.editions })} · ${t(
+                          "ingestion.editions.versionsCount",
+                          { count: editionCounts.versions }
+                        )}`
+                      : ""}
                     {openEditionQuestionCount > 0
                       ? ` · ${t("ingestion.editions.answerToImport", { count: openEditionQuestionCount })}`
                       : ""}

@@ -9,11 +9,14 @@
 // secure timestamp, entitlements.mac.plist next to this file), then notarizes the .app and staples its ticket
 // (notarizeApp): electron-builder builds the in-app-update zip (`<Product>-<version>-<arch>-mac.zip`, listed in
 // latest-mac.yml) and the dmg from that stapled app, so the feed's sha512 is the notarized zip's. package.mjs then
-// signs the dmg, notarizes it, staples the ticket and checks both the dmg and the zipped app with spctl.
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+// signs the dmg, notarizes it, staples the ticket and checks both the dmg and the zipped app with spctl. With
+// SF_MAC_NOTARIZE_DMG_LATER=1 (the release workflows) package.mjs only signs the dmg, and notarize-dmg.mjs notarizes
+// and staples it once the build has released MAC_BUILD_LOCK (REL-TEST-71): Apple's verdict is a 60-100 s wait that
+// loads nothing on the Mac, so no other Mac job waits through it.
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 /** Spotlight skips everything below a folder whose name ends in `.noindex`: scratch copies of the app go there (REL-MAC-10). */
 export const MAC_SCRATCH_DIR = "sf-mac-scratch.noindex";
@@ -127,6 +130,59 @@ export const notarytoolSubmitArgs = (file, { key, keyId, issuer }) => [
   "--key", key, "--key-id", keyId, "--issuer", issuer,
   "--wait", "--timeout", "30m", "--output-format", "json",
 ];
+
+/** "1": package.mjs signs the dmg and leaves its notarization to notarize-dmg.mjs, run outside MAC_BUILD_LOCK. */
+export const MAC_NOTARIZE_DMG_LATER_ENV = "SF_MAC_NOTARIZE_DMG_LATER";
+
+/**
+ * Notarizes a Developer-ID-signed dmg, staples its ticket and checks it with stapler and Gatekeeper. Returns the
+ * submission id and spctl's verdict.
+ * @param {string} dmg
+ * @param {{ key: string; keyId: string; issuer: string }} notary
+ * @param {(command: string, args: string[]) => string} run  throws on a non-zero exit, returns stdout+stderr
+ */
+export const notarizeDmg = (dmg, notary, run) => {
+  const submission = run("xcrun", notarytoolSubmitArgs(dmg, notary));
+  const id = notaryAccepted(submission.slice(submission.indexOf("{")));
+  run("xcrun", ["stapler", "staple", dmg]);
+  run("xcrun", ["stapler", "validate", dmg]);
+  const assessment = run("spctl", ["--assess", "-vv", "--type", "open", "--context", "context:primary-signature", dmg]).trim();
+  return { id, assessment };
+};
+
+const sha256File = (file) =>
+  new Promise((resolvePromise, reject) => {
+    const hash = createHash("sha256");
+    createReadStream(file)
+      .on("error", reject)
+      .on("data", (chunk) => hash.update(chunk))
+      .on("end", () => resolvePromise(hash.digest("hex")));
+  });
+
+/**
+ * notarize-dmg.mjs: notarizes and staples the dmg of a package report written with SF_MAC_NOTARIZE_DMG_LATER=1
+ * (`dmgNotarized: false`), then records the stapled dmg's sha256 and size in the report (stapling rewrites the file, and
+ * the workflows check every artifact against its report) and marks it `dmgNotarized: true`.
+ * @param {string} reportPath  dist/package-report-macos-<arch>.json; the dmg is next to it
+ * @param {{ key: string; keyId: string; issuer: string }} notary
+ * @param {(command: string, args: string[]) => string} run
+ * @param {(line: string) => void} [log]
+ */
+export const notarizeReportedDmgs = async (reportPath, notary, run, log = console.log) => {
+  const report = JSON.parse(readFileSync(reportPath, "utf8"));
+  if (report.dmgNotarized !== false) throw new Error(`${reportPath} has no dmg left to notarize (dmgNotarized: ${report.dmgNotarized})`);
+  const dmgs = report.artifacts.filter(({ name }) => name.endsWith(".dmg"));
+  if (dmgs.length === 0) throw new Error(`${reportPath} lists no dmg`);
+  for (const artifact of dmgs) {
+    const file = join(dirname(reportPath), artifact.name);
+    const { id, assessment } = notarizeDmg(file, notary, run);
+    artifact.sha256 = await sha256File(file);
+    artifact.bytes = statSync(file).size;
+    log(`[notarize-dmg] notarized and stapled ${file} (submission ${id}) sha256=${artifact.sha256}: ${assessment}`);
+  }
+  report.dmgNotarized = true;
+  writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+};
 
 /**
  * Notarizes a Developer-ID-signed .app in place and staples its ticket (REL-MAC-02): the app is zipped with ditto for

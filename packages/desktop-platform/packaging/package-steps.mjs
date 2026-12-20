@@ -12,11 +12,11 @@ import {
   MAC_NOTARY_ISSUER_ENV,
   MAC_NOTARY_KEY_ENV,
   MAC_NOTARY_KEY_ID_ENV,
+  MAC_NOTARIZE_DMG_LATER_ENV,
   MAC_SIGN_IDENTITY_ENV,
   MAC_SIGN_KEYCHAIN_ENV,
   assessZippedApp,
-  notaryAccepted,
-  notarytoolSubmitArgs,
+  notarizeDmg,
   openSigningKeychain,
   removeAppCopy,
   resolveMacSigning,
@@ -144,6 +144,8 @@ export function createPackageRun({ appDir, target, testBuild, runEnv = {} }) {
 
   // The throwaway signing keychain lives from the electron-builder step to the end of the run, however it ends.
   let macKeychain = null;
+  // The dmg was signed but left for notarize-dmg.mjs (SF_MAC_NOTARIZE_DMG_LATER=1): the report says so.
+  let dmgNotarizedLater = false;
   const closeMacKeychain = () => {
     if (!macKeychain) return;
     const { close } = macKeychain;
@@ -275,21 +277,26 @@ export function createPackageRun({ appDir, target, testBuild, runEnv = {} }) {
       });
     },
 
-    /** macOS, signing configured: the dmg is signed, notarized, stapled and accepted by Gatekeeper; so is the app in the update zip. */
+    /**
+     * macOS, signing configured: the dmg is signed, notarized, stapled and accepted by Gatekeeper; so is the app in the
+     * update zip. With SF_MAC_NOTARIZE_DMG_LATER=1 the dmg is only signed here, and notarize-dmg.mjs does the rest after
+     * the build has released MAC_BUILD_LOCK.
+     */
     notarize: async () => {
       if (!macSigning?.configured) return;
       await step("notarize", async () => {
         const dmgs = distFiles(target.artifactPatterns, (name) => name.endsWith(".dmg")).map((name) => join(distDir, name));
         if (dmgs.length === 0) throw new Error(`no dmg in ${distDir} to notarize`);
         const { identity, keychain, notaryKey } = macKeychain;
+        dmgNotarizedLater = process.env[MAC_NOTARIZE_DMG_LATER_ENV] === "1";
         for (const dmg of dmgs) {
           run("codesign", ["--force", "--sign", identity.hash, "--keychain", keychain, "--timestamp", dmg]);
-          const submission = capture("xcrun", notarytoolSubmitArgs(dmg, { key: notaryKey, keyId: macSigning.notaryKeyId, issuer: macSigning.notaryIssuerId }));
-          const id = notaryAccepted(submission.slice(submission.indexOf("{")));
-          console.log(`${tag} notarized ${dmg} (submission ${id})`);
-          run("xcrun", ["stapler", "staple", dmg]);
-          run("xcrun", ["stapler", "validate", dmg]);
-          run("spctl", ["--assess", "-vv", "--type", "open", "--context", "context:primary-signature", dmg]);
+          if (dmgNotarizedLater) {
+            console.log(`${tag} signed ${dmg}; ${MAC_NOTARIZE_DMG_LATER_ENV}=1: notarize-dmg.mjs notarizes and staples it`);
+            continue;
+          }
+          const { id, assessment } = notarizeDmg(dmg, { key: notaryKey, keyId: macSigning.notaryKeyId, issuer: macSigning.notaryIssuerId }, capture);
+          console.log(`${tag} notarized and stapled ${dmg} (submission ${id}): ${assessment}`);
         }
         // The update zip was built from the app afterPack notarized and stapled: check what Squirrel.Mac will unpack.
         const zips = distFiles(target.artifactPatterns, (name) => name.endsWith("-mac.zip"));
@@ -326,6 +333,7 @@ export function createPackageRun({ appDir, target, testBuild, runEnv = {} }) {
         ...extra,
         ...(windowsSigning ? { windowsSigned: windowsSigning.configured } : {}),
         ...(macSigning ? { macNotarized: macSigning.configured } : {}),
+        ...(dmgNotarizedLater ? { dmgNotarized: false } : {}),
         ...(testBuild ? { testBuild: true } : {}),
       };
       writeFileSync(join(distDir, `package-report-${target.id}.json`), `${JSON.stringify(report, null, 2)}\n`);

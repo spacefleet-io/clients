@@ -2152,7 +2152,20 @@
       "blockerAnswerQuestions_other": "Beantwoord {{count}} vragen over edities.",
       "blockerAnswerQuestions_many": "Beantwoord {{count}} vragen over edities.",
       "sidebarWhichEdition": "Welke editie?",
-      "sidebarSameQuality": "Zelfde kwaliteit al opgeslagen ·"
+      "sidebarSameQuality": "Zelfde kwaliteit al opgeslagen ·",
+      "sameEditionAs": "Zelfde editie als {{name}}",
+      "nameNowOrLater": "geef nu of later een naam",
+      "ready": "Klaar",
+      "notKept": "Niet geïmporteerd",
+      "keepWhich_one": "{{count}} bestand in {{quality}} in deze editie. Welke houden?",
+      "keepWhich_other": "{{count}} bestanden in {{quality}} in deze editie. Welke houden?",
+      "keepWhich_many": "{{count}} bestanden in {{quality}} in deze editie. Welke houden?",
+      "editionsCount_one": "{{count}} editie",
+      "editionsCount_other": "{{count}} edities",
+      "editionsCount_many": "{{count}} edities",
+      "versionsCount_one": "{{count}} versie",
+      "versionsCount_other": "{{count}} versies",
+      "versionsCount_many": "{{count}} versies"
     },
     "brokenTimestamps": {
       "title_one": "Een video heeft beschadigde tijdstempels",

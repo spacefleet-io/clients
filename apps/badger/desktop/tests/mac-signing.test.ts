@@ -2,7 +2,8 @@
  * REL-MAC-02: which macOS signing a build gets (Developer ID + notarization, or ad-hoc), what codesign is asked
  * for, and how the keychain identity and notary verdict are read.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,7 +19,9 @@ import {
   MAC_NOTARY_KEY_ENV,
   MAC_NOTARY_KEY_ID_ENV,
   MAC_SIGNING_ENV,
+  notarizeDmg,
   notarizeIfDeveloperId,
+  notarizeReportedDmgs,
   notaryAccepted,
   notarytoolSubmitArgs,
   openSigningKeychain,
@@ -248,6 +251,69 @@ describe("app notarization in afterPack (update zip)", () => {
       expect(() => assessZippedApp("/dist/x-mac.zip", bad.run)).toThrow(`holds ${names.length} .app bundles`);
       expect(bad.calls.filter((call) => call[0] === LSREGISTER).map((call) => call.length - 2)).toEqual(names.length > 0 ? [names.length] : []);
     }
+  });
+});
+
+// @req REL-MAC-02 a dmg signed under MAC_BUILD_LOCK is notarized and stapled after it (REL-TEST-71), and its report names the stapled file
+describe("dmg notarization after the build (notarize-dmg.mjs)", () => {
+  const NOTARY = { key: "/tmp/AuthKey.p8", keyId: "ABCDEF1234", issuer: "issuer-1" };
+  const digest = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+  const deferredReport = (extra: Record<string, unknown> = { dmgNotarized: false }) => {
+    const dist = mkdtempSync(join(tmpdir(), "notarize-dmg-"));
+    const dmg = join(dist, "Badger-0.2.0-arm64.dmg");
+    writeFileSync(dmg, "signed dmg");
+    const zip = { name: "Badger-0.2.0-arm64-mac.zip", bytes: 3, sha256: digest("zip") };
+    const report = { target: "macos-arm64", artifacts: [{ name: "Badger-0.2.0-arm64.dmg", bytes: 10, sha256: digest("signed dmg") }, zip], macNotarized: true, ...extra };
+    const path = join(dist, "package-report-macos-arm64.json");
+    writeFileSync(path, `${JSON.stringify(report, null, 2)}\n`);
+    return { dist, dmg, zip, path, before: readFileSync(path, "utf8") };
+  };
+  // stapler staple writes the ticket into the dmg: the file the report names changes.
+  const stapling = (verdict: string) => {
+    const { calls, run } = recorder(verdict);
+    return { calls, run: (command: string, args: string[]) => (args[1] === "staple" && appendFileSync(args[2], "+ticket"), run(command, args)) };
+  };
+
+  it("[notarize-dmg] notarizes, staples and assesses the dmg, then records the stapled file's sha256 and size", async () => {
+    const { dist, dmg, zip, path } = deferredReport();
+    const { calls, run } = stapling("Accepted");
+    const lines: string[] = [];
+    await notarizeReportedDmgs(path, NOTARY, run, (line) => lines.push(line));
+    console.info(`[notarize-dmg] calls ${JSON.stringify(calls.map((call) => call.slice(0, 3).join(" ")))} log ${lines.join(" | ")}`);
+    expect(calls.map((call) => call.slice(0, 3).join(" "))).toEqual(["xcrun notarytool submit", "xcrun stapler staple", "xcrun stapler validate", "spctl --assess -vv"]);
+    expect(calls[0][3]).toBe(dmg);
+    const report = JSON.parse(readFileSync(path, "utf8"));
+    expect(report.dmgNotarized).toBe(true);
+    expect(report.artifacts[0]).toEqual({ name: "Badger-0.2.0-arm64.dmg", bytes: "signed dmg+ticket".length, sha256: digest("signed dmg+ticket") });
+    expect(report.artifacts[1]).toEqual(zip);
+    expect(lines[0]).toContain("submission sub-1");
+    rmSync(dist, { recursive: true, force: true });
+  });
+
+  it("[notarize-dmg] refuses a report whose dmg was notarized in the build, or that lists no dmg", async () => {
+    for (const extra of [{}, { dmgNotarized: true }]) {
+      const { dist, path, before } = deferredReport(extra);
+      const { calls, run } = stapling("Accepted");
+      await expect(notarizeReportedDmgs(path, NOTARY, run, () => {})).rejects.toThrow("has no dmg left to notarize");
+      expect(calls).toEqual([]);
+      expect(readFileSync(path, "utf8")).toBe(before);
+      rmSync(dist, { recursive: true, force: true });
+    }
+    const { dist, path } = deferredReport();
+    writeFileSync(path, JSON.stringify({ artifacts: [{ name: "x-mac.zip" }], dmgNotarized: false }));
+    await expect(notarizeReportedDmgs(path, NOTARY, stapling("Accepted").run, () => {})).rejects.toThrow("lists no dmg");
+    rmSync(dist, { recursive: true, force: true });
+  });
+
+  it("[notarize-dmg] stops on a rejected submission: nothing stapled, the report keeps dmgNotarized false", async () => {
+    const { dist, dmg, path, before } = deferredReport();
+    const { calls, run } = stapling("Invalid");
+    await expect(notarizeReportedDmgs(path, NOTARY, run, () => {})).rejects.toThrow();
+    expect(calls.some((call) => call.includes("stapler"))).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(readFileSync(dmg, "utf8")).toBe("signed dmg");
+    expect(() => notarizeDmg(dmg, NOTARY, stapling("Invalid").run)).toThrow();
+    rmSync(dist, { recursive: true, force: true });
   });
 });
 
