@@ -20,7 +20,7 @@ import { StreamSlotGate, streamSlotText, type StreamDevice, type StreamSlotsClie
  *   free place plays on; at the limit it answers `limit` (the plugin shows the question and pauses the player again,
  *   never stops it), and pressing play again in the same session within `PLAY_HERE_WINDOW_MS` is "Play here"
  *   (Jellyfin draws no device list, so this stops the oldest stream: `takeover: true` with no id).
- * - The API cannot be reached: the gate lets the playback run without a place (ACCT-STREAM-05).
+ * - The API cannot be reached: the gate lets the playback run without a place (ACCT-STREAM-05, option A).
  */
 
 /** How long after the question a new start of the same title in the same Jellyfin session counts as "Play here". */

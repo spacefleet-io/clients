@@ -31,7 +31,6 @@ import { useExternalMpvCommands } from "@/lib/useExternalMpvCommands";
 import { formatPlayerTrackLabel } from "@/lib/playerTrackLabel";
 import { formatNowPlayingParts } from "@space/shared/nowPlaying";
 import { isOcrTwin } from "@space/shared/subtitleTwins";
-import { launchSubtitlePiece, SubtitlePieceFollower, type SubtitlePieceSlot } from "@/lib/subtitlePieceSlots";
 import { isRemovableSubtitleSource } from "@space/shared/subtitleFetch";
 import { useMpvSubtitleFetch } from "@/lib/useMpvSubtitleFetch";
 import { useMpvSkipEdit } from "@/lib/useMpvSkipEdit";
@@ -266,8 +265,6 @@ export const useMpvPlaybackEngine = ({
   const offlineSubtitleKeysRef = useRef<ReadonlySet<string> | null>(null);
   const wasOpenRef = useRef(open);
   const lastKnownTimeRef = useRef(0);
-  // PLAY-TRACK-07: the pieced subtitles the last launch payload handed sf.lua (one launch piece each).
-  const pieceSlotsRef = useRef<SubtitlePieceSlot[]>([]);
   const seekTargetRef = useRef<number | null>(null);
   // The start a launch / reload / seek asked for, held until mpv's reported
   // position reaches it. @bugfix issue #25 P8 — see pendingStartTarget.ts.
@@ -1159,22 +1156,13 @@ export const useMpvPlaybackEngine = ({
     }, "build payload: begin");
     // Which track each resolved URL is: the late sidecar fill selects a landed sidecar only if it is still the pick.
     const trackIdByUrl = new Map<string, string>();
-    // PLAY-TRACK-07: a subtitle cut into 5-minute pieces (PLAY-TRACK-10) reaches sf.lua as the piece for the start
-    // moment, never as the whole file; the piece follower moves it along from there. Offline, the whole saved file.
-    const pieceSlots: SubtitlePieceSlot[] = [];
-    const startSeconds = pendingStart.get() ?? lastKnownTimeRef.current;
     const subtitlePayload = (
       await Promise.all(
         subtitleTracks
           // Offline source: only the subtitles saved with the item (the others would need the network).
           .filter((track) => track.objectKey && (offlineSubtitleKeysRef.current?.has(track.objectKey) ?? true))
           .map(async (track) => {
-            const title = formatPlayerTrackLabel(track.language, track.label, "Subtitle");
-            const lang = track.language || "und";
-            const pieces = offlineSubtitleKeysRef.current === null ? track.pieces ?? null : null;
-            const launchPiece = pieces ? launchSubtitlePiece(pieces, startSeconds) : null;
-            if (pieces && launchPiece) pieceSlots.push({ trackId: track.id, title, lang, pieces, launchPiece });
-            const url = await getPlaybackObjectUrl(launchPiece?.objectKey ?? (track.objectKey as string));
+            const url = await getPlaybackObjectUrl(track.objectKey as string);
             if (!url) {
               subPipelineLog.warn({ objectKey: track.objectKey, label: track.label, lang: track.language }, "subtitle URL resolved to empty");
             }
@@ -1194,24 +1182,16 @@ export const useMpvPlaybackEngine = ({
               // Pre-format the subtitle title as "Lang - descriptor" (or just
               // "Lang", or verbatim label for und). mpv stores this on the
               // track via sub-add, and sf-select displays track.title.
-              title,
-              lang,
-              format: pieces && launchPiece ? pieces.format : track.format ?? null,
+              title: formatPlayerTrackLabel(track.language, track.label, "Subtitle"),
+              lang: track.language || "und",
+              format: track.format ?? null,
               selected: isSelected,
             };
           })
       )
     ).filter((entry) => entry.url);
-    pieceSlotsRef.current = pieceSlots;
     subPipelineLog.info({
       subtitlePayload: subtitlePayload.map((s) => ({ url: s.url, lang: s.lang, format: s.format, selected: s.selected })),
-      piecedTracks: pieceSlots.map((slot) => ({
-        trackId: slot.trackId,
-        lang: slot.lang,
-        pieces: slot.pieces.pieces.length,
-        launchPiece: slot.launchPiece.index,
-        startSeconds,
-      })),
     }, "build payload: urls resolved");
     // PLAY-TRACK-07 interim (MPV-SUBLATE-001): launch never waits on a subtitle download, and mpv never gets a raw
     // proxy URL for a sidecar. mpv reads an external subtitle up to the playing moment before it shows the next
@@ -1311,7 +1291,6 @@ export const useMpvPlaybackEngine = ({
     media.subtitleTracks,
     nextEpisode,
     nowPlaying,
-    pendingStart,
     previousEpisode,
     sendExternalCommand,
     t,
@@ -3538,15 +3517,7 @@ export const useMpvPlaybackEngine = ({
       }
       const selected = subtitleOptions.find((track) => track.id === selectedSubtitleId);
       if (typeof selected?.objectKey !== "string" || selected.objectKey.length === 0) return;
-      // PLAY-TRACK-07: a pieced subtitle is in mpv as its pieces, never the whole file. Its launch piece is the
-      // handle: the pick matches it (or any piece, by title and language), and the piece follower then moves it to
-      // the piece for the current moment.
-      const slot = pieceSlotsRef.current.find((candidate) => candidate.trackId === selected.id);
-      const objectKey = slot?.launchPiece.objectKey ?? selected.objectKey;
-      const format = slot ? slot.pieces.format : selected.format ?? null;
-      if (slot) {
-        subPipelineLog.info({ selectedSubtitleId, launchPiece: slot.launchPiece.index }, "[subtitle-pieces] apply: pick of a pieced subtitle");
-      }
+      const objectKey = selected.objectKey;
       let url = await getPlaybackObjectUrl(objectKey);
       // PLAY-TRACK-07 interim: the launch's late fill is downloading this sidecar; it adds it from disk and selects
       // it if it is still the pick when it lands. A second fetch + sub-add here would race it.
@@ -3563,7 +3534,7 @@ export const useMpvPlaybackEngine = ({
             url,
             title: selected.label || selected.language || "Subtitle",
             lang: selected.language || "und",
-            format,
+            format: selected.format ?? null,
           },
         ]);
         if (!cached?.[0]?.url) {
@@ -3709,54 +3680,6 @@ export const useMpvPlaybackEngine = ({
       cancelled = true;
     };
   }, [open, lifecycle, isReadyToReveal, audioOptions, selectedAudioId, sendExternalRequest, sendExternalCommandUnchecked, mpvFileLoads]);
-
-  // PLAY-TRACK-07: moves a pieced subtitle (PLAY-TRACK-10) along with playback, about once a second: the piece for
-  // the current moment and the next one are in mpv, the passed ones are dropped, and the menu lists it once.
-  const externalActive = isExternalActive(lifecycle);
-  const pieceFollowerRef = useRef<SubtitlePieceFollower | null>(null);
-  useEffect(() => {
-    if (!open || !mpvFlagsRef.current.externalPlayer || !externalActive) return;
-    const cacheBridge = window.sf?.cacheExternalMpvSubtitles;
-    if (!cacheBridge) return;
-    const readSid = async (): Promise<number | null> => {
-      const sid = await getProperty(sendExternalRequest, "sid");
-      return typeof sid === "number" ? sid : null;
-    };
-    const follower = new SubtitlePieceFollower({
-      slots: () => pieceSlotsRef.current,
-      read: async () => {
-        const [tracks, sid, seconds] = await Promise.all([
-          getProperty(sendExternalRequest, "track-list"),
-          readSid(),
-          getProperty(sendExternalRequest, "time-pos"),
-        ]);
-        return {
-          tracks: Array.isArray(tracks) ? tracks : [],
-          sid,
-          seconds: typeof seconds === "number" && Number.isFinite(seconds) ? seconds : null,
-        };
-      },
-      readSid,
-      send: sendExternalCommand,
-      objectUrl: getPlaybackObjectUrl,
-      cache: async (entry, cachedOnly) => (await cacheBridge([entry], { cachedOnly }))[0]?.url || null,
-      now: Date.now,
-      log: (event, data) => subPipelineLog.info(data, `[subtitle-pieces] ${event}`),
-    });
-    pieceFollowerRef.current = follower;
-    const timer = setInterval(() => void follower.tick(), 1000);
-    return () => {
-      clearInterval(timer);
-      follower.stop();
-      if (pieceFollowerRef.current === follower) pieceFollowerRef.current = null;
-    };
-  }, [open, externalActive, sendExternalRequest, sendExternalCommand, getPlaybackObjectUrl]);
-  useEffect(() => {
-    const follower = pieceFollowerRef.current;
-    if (!follower || mpvFileLoads === 0) return;
-    follower.newFile();
-    void follower.tick();
-  }, [mpvFileLoads]);
 
   // Tier-4 — observe_property push subscriptions for the 6 push-friendly
   // properties. Gated behind SF_MPV_OBSERVE_PROPERTY=1 so the change can

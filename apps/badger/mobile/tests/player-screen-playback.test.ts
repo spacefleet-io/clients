@@ -20,7 +20,6 @@ import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackSnapshot } from "@space/mobile-mpv-playback";
-import type * as FollowerModule from "../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower";
 import type { StorageTraffic } from "@space/shared/storageTunnel";
 import type { PlayerSession } from "../src/screens/player/usePlayerSession";
 import { PlayerScreen } from "../src/screens/PlayerScreen";
@@ -96,10 +95,7 @@ vi.mock("@react-navigation/native", () => {
   const route = { params: { mediaId: "media-1", episodeId: null, backdropPath: "/backdrop.jpg", posterPath: "/poster.jpg" } };
   return { useNavigation: () => navigation, useRoute: () => route };
 });
-vi.mock("@space/mobile-mpv-playback", async () => {
-  // The real follower over the fake mpv below: the screen loads every subtitle through it (PLAY-TRACK-07).
-  const { SubtitlePieceFollower } = await vi.importActual<typeof FollowerModule>("../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower");
-  const mocked = {
+vi.mock("@space/mobile-mpv-playback", () => ({
   MpvPlayer: "MpvPlayer",
   PlayerControls: "PlayerControls",
   // The app is in front in these tests: the switch runs at once, with no core held for a hidden switch.
@@ -143,22 +139,12 @@ vi.mock("@space/mobile-mpv-playback", async () => {
     },
     setAudioTrack: async () => undefined,
     addSubtitle: async () => undefined,
-    removeAllSubtitles: async () => undefined,
-    // A pieced subtitle (PLAY-TRACK-10) never plays here: these tests' tracks load whole.
-    addSubtitlePiece: async (): Promise<number> => {
-      throw new Error("no pieced subtitle in these tests");
-    },
-    removeSubtitle: async () => true,
-    setSubtitleTrack: async () => undefined,
-    getTimePos: async () => fake.snapshot?.position ?? 0,
     setImmersiveLandscape: async () => undefined,
     setKeepScreenOn: async (enabled: boolean) => {
       fake.keepAwake.push(enabled);
     },
   },
-  };
-  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl) };
-});
+}));
 // The badger of the launching wait (UX-WAIT-02) is its own component, tested in mobile-shell; here it is a stand-in.
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
 vi.mock("@space/mobile-shell/i18n", () => {

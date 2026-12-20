@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CreditCard, FolderOpen, HardDrive, Info, LifeBuoy, LogOut, MessageSquare, RefreshCw, SlidersHorizontal, Smartphone, User } from "lucide-react";
 import { Button, LanguageSelect, Switch } from "@space/ui";
 import { CLIENT_UI_LANGUAGES } from "@space/shared/i18n";
 import { useErrorReportsSetting } from "@space/error-report/react";
 import {
-  AccountStorageCard,
   CreditsPanel,
   DesktopSettingsShell,
   ErrorReportsLink,
@@ -35,8 +34,6 @@ import { useHiddenJobNoticesSetting } from "@space/desktop-shell/hooks";
 import { notifyLanguage, notifyTexts } from "@space/notify-core/texts";
 import { DownloadEverythingRow } from "./ExportJobs";
 import { KeyChangeRow } from "./KeyChangeRow";
-import { SETTINGS_OPENS_ON, orderSettings, type SettingsCategory } from "@space/shared/settingsOrder";
-import type { AccountStorageSummary } from "@space/shared/api";
 
 /** Settings › About's data credits (META-SRC-09): main asks the lookups' metadata service; the last answer stays in localStorage. */
 const creditsSource: CreditsSource = {
@@ -46,44 +43,6 @@ const creditsSource: CreditsSource = {
 const noLibrary: DescribeKept = () => null;
 
 export type ParrotSettingsSection = "account" | "general" | "offline" | "support" | "about";
-
-/**
- * UX-SET-04: each section's place in the common order and its rail heading. General holds the language first, then
- * Even out volume, Refresh and error reports, so it sits at the language's place.
- */
-const PARROT_SETTINGS: ReadonlyArray<{ id: ParrotSettingsSection; group: "account" | "app"; category: SettingsCategory }> = orderSettings(
-  [
-    { id: "account", group: "account", category: "account" },
-    { id: "offline", group: "app", category: "downloads" },
-    { id: "general", group: "app", category: "language" },
-    { id: "support", group: "app", category: "help" },
-    { id: "about", group: "app", category: "about" },
-  ],
-  (section) => section.category,
-);
-
-const SECTION_ICONS = { account: User, general: SlidersHorizontal, offline: HardDrive, support: LifeBuoy, about: Info } as const;
-
-/** The storage used against the plan for Settings › Account (UX-SET-04, STOR-USE-01); null while loading, or without a bridge. */
-const useAccountStorage = (active: boolean): AccountStorageSummary | null => {
-  const [storage, setStorage] = useState<AccountStorageSummary | null>(null);
-  useEffect(() => {
-    const read = window.parrot?.getAccountStorage;
-    if (!active || !read) return;
-    let live = true;
-    void read().then(
-      (result) => {
-        console.info(`[parrot-settings] account storage ok=${result.ok}${result.ok ? ` used=${result.value.usedBytes} apps=${result.value.apps.length}` : ` code=${result.code}`}`);
-        if (live && result.ok) setStorage(result.value);
-      },
-      (error: unknown) => console.warn("[parrot-settings] account storage read failed", error),
-    );
-    return () => {
-      live = false;
-    };
-  }, [active]);
-  return storage;
-};
 
 type SettingsPageProps = {
   t: Translate;
@@ -133,7 +92,7 @@ export function SettingsPage({
   onTour,
   onRefresh,
   onSignOut,
-  initialSection = SETTINGS_OPENS_ON,
+  initialSection = "general",
   profileStore = null,
   profilesStartWith,
   describeKept = noLibrary,
@@ -155,15 +114,20 @@ export function SettingsPage({
   const news = useNewsOptIn(window.parrot);
   const founder = useParrotFounderStatus(window.parrot, userId);
   const newsText = newsOptInText(language);
-  const storage = useAccountStorage(section === "account");
-  // The common order (UX-SET-04): Account first, then the app's own sections; a heading per run of one group.
-  const groups = PARROT_SETTINGS.reduce<DesktopSettingsGroup<ParrotSettingsSection>[]>((list, { id, group }) => {
-    const entry = { id, label: t(`settings.section.${id}`), icon: SECTION_ICONS[id] };
-    const last = list[list.length - 1];
-    if (last?.id === group) last.sections.push(entry);
-    else list.push({ id: group, label: t(`settings.group.${group}`), sections: [entry] });
-    return list;
-  }, []);
+  // Badger's order: the app's own categories first, then Account.
+  const groups: DesktopSettingsGroup<ParrotSettingsSection>[] = [
+    {
+      id: "app",
+      label: t("settings.group.app"),
+      sections: [
+        { id: "general", label: t("settings.section.general"), icon: SlidersHorizontal },
+        { id: "offline", label: t("settings.section.offline"), icon: HardDrive },
+        { id: "support", label: t("settings.section.support"), icon: LifeBuoy },
+        { id: "about", label: t("settings.section.about"), icon: Info },
+      ],
+    },
+    { id: "account", label: t("settings.group.account"), sections: [{ id: "account", label: t("settings.section.account"), icon: User }] },
+  ];
 
   return (
     <div data-testid="settings-page">
@@ -204,12 +168,6 @@ export function SettingsPage({
                   {t("library.plan")}
                 </Button>
               </Row>
-              {/* UX-SET-04: the storage used against the plan, one line per app, on the page Settings opens on. */}
-              {storage ? (
-                <div className="mb-4 rounded-lg border border-border p-4" data-testid="account-storage">
-                  <AccountStorageCard data={storage} locale={language} onUpgrade={onPlan} />
-                </div>
-              ) : null}
               <Row title={t("library.pairDevice")} body={t("account.pairBody")}>
                 <Button variant="outline" onClick={onPair} data-testid="library-pair-device">
                   <Smartphone className="mr-2 size-4" aria-hidden />

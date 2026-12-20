@@ -205,7 +205,6 @@ const bridge: ParrotBridge = {
   storageUnitBase: readStorageUnitBase(ipcRenderer),
   sourceCredits: (product, language) => ipcRenderer.invoke(PARROT_IPC.sourceCredits, product, language),
   getSubscription: () => ipcRenderer.invoke(PARROT_IPC.getSubscription),
-  getAccountStorage: () => ipcRenderer.invoke(PARROT_IPC.getAccountStorage),
   getAccountAccess: () => ipcRenderer.invoke(PARROT_IPC.getAccountAccess),
   listAccountNotices: () => ipcRenderer.invoke(PARROT_IPC.listAccountNotices),
   getBillingStatus: () => ipcRenderer.invoke(PARROT_IPC.getBillingStatus),

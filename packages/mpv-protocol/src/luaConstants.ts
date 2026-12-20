@@ -20,7 +20,6 @@ export const LUA_CHANNELS = {
   AUDIO_STALL: "sf-audio-stall",
   SUBTITLE_FETCH_JSON: "sf-subtitle-fetch-json",
   SKIP_EDIT_JSON: "sf-skip-edit-json",
-  SUBTITLE_PIECES_JSON: "sf-subtitle-pieces-json",
 } as const;
 
 export type LuaChannelKey = keyof typeof LUA_CHANNELS;
@@ -45,7 +44,6 @@ export const LUA_CHANNEL_REGISTRATIONS: ReadonlyArray<{
   { channel: "sf-audio-stall", file: "sf.lua" },
   { channel: "sf-subtitle-fetch-json", file: "sf-select.lua" },
   { channel: "sf-skip-edit-json", file: "sf.lua" },
-  { channel: "sf-subtitle-pieces-json", file: "sf-select.lua" },
 ];
 
 /**

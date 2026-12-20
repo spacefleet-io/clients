@@ -34,7 +34,6 @@ import {
   tvPageKeepsAwake,
   tvPageKey,
   tvRemoteAction,
-  TV_SETTINGS_FIRST_GROUP,
   tvSettingsGroupIds,
   TV_SEARCH_CHARS,
   typeTvSearchKey,
@@ -120,17 +119,17 @@ describe("@req PAR-TV-07[parrot-tv] Now playing's two lines of lyrics", () => {
     { ms: 20_000, text: "Second line" },
   ];
   it("shows the line sung now and the next one, moving with the song", () => {
-    const at = (positionMs: number) => lyricsPeek({ kind: "synced", lines }, positionMs);
+    const at = (positionMs: number) => lyricsPeek({ kind: "synced", lines, fetched: false }, positionMs);
     log("peek", { at5: at(5_000), at15: at(15_000), at25: at(25_000) });
     expect(at(5_000)).toEqual({ now: "Intro", next: "First line" });
     expect(at(15_000)).toEqual({ now: "First line", next: "Second line" });
     expect(at(25_000)).toEqual({ now: "Second line", next: "" });
   });
   it("shows nothing for plain lyrics, while searching, or with none", () => {
-    expect(lyricsPeek({ kind: "plain", text: "words" }, 0)).toBeNull();
+    expect(lyricsPeek({ kind: "plain", text: "words", fetched: false }, 0)).toBeNull();
     expect(lyricsPeek({ kind: "searching" }, 0)).toBeNull();
     expect(lyricsPeek({ kind: "none", found: true, body: "notFound", searchAgain: true }, 0)).toBeNull();
-    expect(lyricsPeek({ kind: "synced", lines: [] }, 0)).toBeNull();
+    expect(lyricsPeek({ kind: "synced", lines: [], fetched: false }, 0)).toBeNull();
   });
 });
 
@@ -186,12 +185,10 @@ describe("@req PAR-TV-03[parrot-tv] @req PAR-TV-13[parrot-tv] cards, grid and Se
     expect(tvGridColumnsFor(1920, 236, 38, 72)).toBe(6);
     expect(tvGridColumnsFor(100, 118, 19, 36)).toBe(1);
   });
-  // @req UX-SET-04[parrot-tv]
-  it("Settings has Account, Profiles, Playback, Language, Privacy (only where error reports are offered) and About, and opens on Account; no pairing", () => {
-    log("groups", { offered: tvSettingsGroupIds(true), notOffered: tvSettingsGroupIds(false), first: TV_SETTINGS_FIRST_GROUP });
-    expect(tvSettingsGroupIds(true)).toEqual(["account", "profiles", "playback", "language", "privacy", "about"]);
-    expect(tvSettingsGroupIds(false)).toEqual(["account", "profiles", "playback", "language", "about"]);
-    expect(TV_SETTINGS_FIRST_GROUP).toBe("account");
+  it("Settings has Profiles, Account, Playback, Language and About, and Privacy only where error reports are offered; no pairing", () => {
+    log("groups", { offered: tvSettingsGroupIds(true), notOffered: tvSettingsGroupIds(false) });
+    expect(tvSettingsGroupIds(true)).toEqual(["profiles", "account", "playback", "privacy", "language", "about"]);
+    expect(tvSettingsGroupIds(false)).toEqual(["profiles", "account", "playback", "language", "about"]);
   });
 });
 

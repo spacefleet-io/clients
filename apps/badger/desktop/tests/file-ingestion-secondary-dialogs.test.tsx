@@ -78,6 +78,53 @@ describe("file ingestion secondary dialogs", () => {
     }
   };
 
+  it("[@bugfix][@regression-proof] routes add and skip actions through the extracted video resolve dialog", async () => {
+    const onBack = vi.fn();
+    const onSkip = vi.fn();
+    const onAdd = vi.fn();
+    const { default: FileIngestionResolveVideoDialog } = await import(
+      "../src/renderer/src/components/FileIngestionResolveVideoDialog"
+    );
+
+    await render(
+      <FileIngestionResolveVideoDialog
+        open
+        language="en"
+        onOpenChange={vi.fn()}
+        activeItem={{
+          title: "Better Call Saul",
+          slotLabel: "S01E03",
+          quality: "360p",
+          estimatedSizeMb: 123,
+          existingQualities: ["1080p"],
+        }}
+        resolveIndex={1}
+        totalCount={3}
+        onBack={onBack}
+        onSkip={onSkip}
+        onAdd={onAdd}
+        t={t}
+      />
+    );
+
+    console.info(`[file-ingestion-secondary-dialogs:render] resolve-video dialog rendered; clicking back/skip/add`);
+    const buttons = Array.from(container?.querySelectorAll("button") ?? []);
+    buttons.find((button) => button.textContent === "ingestion.ui.back")?.click();
+    buttons.find((button) => button.textContent === "ingestion.ui.skipQuality")?.click();
+    buttons.find((button) => button.textContent === "ingestion.ui.addQuality")?.click();
+    console.info(`[file-ingestion-secondary-dialogs:click] onBack=${onBack.mock.calls.length} onSkip=${onSkip.mock.calls.length} onAdd=${onAdd.mock.calls.length}`);
+
+    try {
+      expect(container?.textContent).toContain("Better Call Saul");
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(onSkip).toHaveBeenCalledTimes(1);
+      expect(onAdd).toHaveBeenCalledTimes(1);
+    } catch (err) {
+      dumpDialogsSnapshot("resolve-video-routing-assert", { onBack, onSkip, onAdd });
+      throw err;
+    }
+  });
+
   it("[@bugfix][@regression-proof] routes dummy ingest search, type changes, and selection through the extracted dialog", async () => {
     const onTypeChange = vi.fn();
     const onQueryChange = vi.fn();

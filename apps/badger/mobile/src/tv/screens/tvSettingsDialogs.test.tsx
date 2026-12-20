@@ -70,8 +70,6 @@ vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@space/mobile-shell/i18n")>();
   return { ...actual, useTranslation: () => ({ t: actual.translate, i18n: { language: "en" } }) };
 });
-// Account's plan and storage panel (UX-SET-04) is covered by tvSettingsColumns; a stand-in keeps the API out.
-vi.mock("@space/mobile-shell/account-plan-panel", () => ({ MobileAccountPlanPanel: "MobileAccountPlanPanel" }));
 vi.mock("@space/mobile-shell/components", () => ({
   SkyCover: "SkyCover",
   SkyCoversProvider: "SkyCoversProvider",
@@ -225,7 +223,7 @@ describe("where a TV dialog puts the focus first", () => {
 describe("the default audio language opens its own list on the TV (UX-LIST-01)", () => {
   it("is one row; OK opens a scrolling dialog focused on the current choice; picking saves it and closes", async () => {
     ctl.settings = { defaultAudioLanguage: "fr" };
-    await render("playback");
+    await render();
     phase("rendered", {});
     const row = one("tv-settings-audio-language");
     expect(row.props.accessibilityLabel).toContain(translate("settings.playback.audioLanguage.title"));
@@ -253,7 +251,7 @@ describe("the default audio language opens its own list on the TV (UX-LIST-01)",
   });
 
   it("Back closes the dialog without changing the setting and gives the focus back to the row", async () => {
-    await render("playback");
+    await render();
     await press("tv-settings-audio-language");
     expect(one("tv-audio-language-original").props.hasTVPreferredFocus).toBe(true);
     await back();
@@ -264,7 +262,7 @@ describe("the default audio language opens its own list on the TV (UX-LIST-01)",
   });
 
   it("the Close button carries a human label and closes too", async () => {
-    await render("playback");
+    await render();
     await press("tv-settings-audio-language");
     const close = one("tv-audio-language-dialog-close");
     expect(close.props.accessibilityLabel).toBe(translate("tvShell.dialog.close"));
@@ -277,7 +275,7 @@ describe("the profile's Subtitle language on the TV (ACCT-SQUAD-03, UX-LIST-01)"
   // @req ACCT-SQUAD-03[badger-tv]
   it("is one row under the audio language with the desktop's wording; its dialog starts on the profile's choice; picking saves it", async () => {
     ctl.settings = { defaultAudioLanguage: null, defaultSubtitleLanguage: "fr" };
-    await render("playback");
+    await render();
     const row = one("tv-settings-subtitle-language");
     phase("subtitle.rendered", { label: row.props.accessibilityLabel });
     expect(translate("subtitleLanguage.title")).toBe("Subtitle language");
@@ -301,7 +299,7 @@ describe("the profile's Subtitle language on the TV (ACCT-SQUAD-03, UX-LIST-01)"
 
   // @req ACCT-SQUAD-03[badger-tv]
   it("Back closes its dialog without a change and hands the focus back to the subtitle row", async () => {
-    await render("playback");
+    await render();
     await press("tv-settings-subtitle-language");
     expect(one("tv-subtitle-language-none").props.hasTVPreferredFocus).toBe(true);
     await back();

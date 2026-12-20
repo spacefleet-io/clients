@@ -56,10 +56,9 @@ export function createReporterOptions(config: ReporterConfig) {
     environment: config.environment ?? "production",
     ...(tags ? { initialScope: { tags } } : {}),
     // SDK 10 (phone, through @sentry/react-native 8) reads `sendDefaultPii`; SDK 11 (desktop through @sentry/electron
-    // 8, web players, servers) reads `dataCollection`, whose unset default collects user info, cookies and bodies and
-    // sets `sdk.settings.infer_ip: "auto"` (a request that Sentry servers infer the sender's IP). This is the migration
-    // guide's SDK 10 baseline (`infer_ip: "never"`), so both SDK lines send the same. Our ingest server, Bugsink,
-    // ignores `infer_ip`: it records the request's remote address whatever the flag says.
+    // 8, web players, servers) reads `dataCollection`, whose unset default collects user info (the ingest server then
+    // infers the sender's IP address), cookies and bodies. This is the migration guide's SDK 10 baseline, so both
+    // SDK lines collect the same.
     sendDefaultPii: false,
     dataCollection: REPORTER_DATA_COLLECTION,
     maxBreadcrumbs: 0,

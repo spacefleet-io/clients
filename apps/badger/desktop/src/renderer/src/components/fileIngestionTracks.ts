@@ -30,7 +30,7 @@ type CandidateLike = {
   kind: "video" | "subtitle";
   subtitleDraft?: { language: string; label: string };
   probe?: {
-    video: { codec: string | null; width: number | null; height: number | null; hdr?: "HDR10" | "HLG" | null } | null;
+    video: { codec: string | null; width: number | null; height: number | null } | null;
     chapters: { count: number };
     audioTracks: Array<{ index: number; language: string; label: string; codec: string | null; channels: number | null }>;
     subtitleTracks: Array<{ index: number; language: string; label: string; codec: string | null }>;

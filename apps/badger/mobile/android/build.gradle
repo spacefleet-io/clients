@@ -5,7 +5,7 @@ buildscript {
     }
     dependencies {
         classpath("com.android.tools.build:gradle:9.2.1")
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.21")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0")
         // Firebase google-services plugin — reads android/app/google-services.json
         // and wires the FCM SDK at build time. Bump the version when Firebase
         // ships breaking changes; current line targets the v8+ GMSCore SDKs
@@ -19,7 +19,7 @@ plugins {
 }
 
 ext {
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "27.1.12297006"
     // react-native-google-cast defaults to a floating "+": pin the Cast SDK so a build is reproducible (UX-TV-03).
     castFrameworkVersion = "22.3.1"
 }

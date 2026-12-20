@@ -30,13 +30,13 @@
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-native": "^0.89.0"
+    "react-native": "^0.88.0"
   },
   "devDependencies": {
-    "@react-native/typescript-config": "0.89.0",
+    "@react-native/typescript-config": "0.88.1",
     "@types/react": "^19.3.4",
     "react": "19.3.1",
-    "react-native": "npm:react-native-tvos@0.89.0-0",
+    "react-native": "npm:react-native-tvos@0.88.1-0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }

@@ -383,7 +383,6 @@ const playbackDdl: ReadonlyArray<string> = [
     source TEXT NOT NULL,
     created_at TEXT NOT NULL,
     derived_from_subtitle_id TEXT,
-    pieces TEXT,
     FOREIGN KEY(media_id) REFERENCES media_items(id) ON DELETE CASCADE
   );`,
   `CREATE INDEX IF NOT EXISTS media_subtitles_media_id_idx ON media_subtitles(media_id);`,
@@ -735,7 +734,6 @@ const ensurePlaybackTables = (db: SqliteDb) => {
     if (!columns.includes("derived_from_subtitle_id")) {
       db.exec(`ALTER TABLE media_subtitles ADD COLUMN derived_from_subtitle_id TEXT;`);
     }
-    if (!columns.includes("pieces")) db.exec(`ALTER TABLE media_subtitles ADD COLUMN pieces TEXT;`);
   } catch {
     // Ignore media_subtitles migrations.
   }

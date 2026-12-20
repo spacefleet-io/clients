@@ -20,7 +20,7 @@
 import type { MpvTrack, PlaybackSnapshot, SubtitleTrack } from "@space/mobile-mpv-playback";
 import { directRenderOf } from "@space/mobile-mpv-playback/ocrTwin";
 import type { VariantSegment } from "@space/playback-abr";
-import { sidecarSubtitleUrl } from "./sidecarSubtitle";
+import { findActiveSidecar, sidecarSubtitleUrl } from "./sidecarSubtitle";
 import { buildSwitchLoadOptions, planSwitchRestore, rungMasterUrl } from "./rungSwitch";
 import { planSwitchWarm } from "./switchWarm";
 
@@ -126,8 +126,6 @@ export type SwitchPorts = {
   readSnapshot: () => Promise<PlaybackSnapshot | null>;
   load: (url: string, startSeconds: number, options: string) => Promise<void>;
   seek: (seconds: number) => Promise<void>;
-  /** The sidecar subtitle showing now (`subtitleFollower.active()`), or `null` for Off. */
-  activeSidecar: () => SubtitleTrack | null;
   /** Re-add the sidecar subtitle `loadfile replace` dropped; a failure must not fail the switch. */
   restoreSidecar: (url: string, sidecar: SubtitleTrack) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
@@ -149,6 +147,7 @@ export type WarmInputs = { segments: readonly VariantSegment[]; ewmaBps: number 
 
 export type SwitchContext = {
   playUrl: string | null;
+  subtitleTracks: SubtitleTrack[];
   warmInputs?: (targetId: string) => WarmInputs | null;
 };
 
@@ -271,7 +270,7 @@ export class QualitySwitchMachine {
         first = (await ports.readPlayback().catch(() => null)) ?? first;
         if (!this.live(epoch)) return;
       }
-      const sidecar = ports.activeSidecar();
+      const sidecar = findActiveSidecar(first.tracks, context.subtitleTracks);
       // Tracks are read once, at the viewer's moment of choice: a retried load sees the stuck file's tracks, not theirs.
       const restore = planSwitchRestore(first.snapshot, this.pendingStart.get());
       startSeconds = warmedStart ?? restore.startSeconds;

@@ -1,5 +1,3 @@
-import type { SubtitlePieces } from "@space/shared/subtitlePieces";
-
 // Wire-format types matching the badger-mobile ingest pipeline. Consumers
 // fetch metadata from their own
 // backend (e.g. via getMediaDetails()) and pass it into PlaybackBridge.startProxy.
@@ -60,12 +58,6 @@ export type SubtitleTrack = {
    * The native side ignores this field (only the picture track is part of the session).
    */
   ocrTwin?: { id: string; url: string } | null;
-  /**
-   * The track's 5-minute pieces (PLAY-TRACK-10): when set, the player loads only the piece for the current moment and
-   * the next one (`SubtitlePieceFollower`, PLAY-TRACK-07); `url` stays the whole file, the fallback. Absent offline.
-   * The native side ignores it.
-   */
-  pieces?: SubtitlePieces | null;
   /**
    * Where the library says the track came from (`media_subtitles.source`, e.g. a fetched subtitle's
    * `fetched:<fileId>`), for the owner's own use (PLAY-SUBGET-07, -18); never shown, and the

@@ -204,11 +204,7 @@ export const usePlayerSession = (mediaId: string, episodeId: string | null): Pla
       const formatsWithoutChunks = useOffline ? offlineFormats : fileFormats;
       const playingEpisodeId = episode?.id ?? null;
       const audioTracksWithoutChunks = details.audioTracks.filter((track) => trackBelongsToPlayingFile(track, file.id, playingEpisodeId, details.files));
-      // A download on disk holds each subtitle's whole file, never its pieces (PLAY-TRACK-10): offline, the player loads
-      // the whole file.
-      const subtitleTracks = details.subtitleTracks
-        .filter((track) => trackBelongsToPlayingFile(track, file.id, playingEpisodeId, details.files))
-        .map((track) => (useOffline && track.pieces ? { ...track, pieces: null } : track));
+      const subtitleTracks = details.subtitleTracks.filter((track) => trackBelongsToPlayingFile(track, file.id, playingEpisodeId, details.files));
       const chunks = await live().getPlaybackChunks(
         formatsWithoutChunks.map((format) => format.id),
         audioTracksWithoutChunks.map((track) => track.id),

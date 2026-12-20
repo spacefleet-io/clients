@@ -88,7 +88,7 @@ describe("Badger desktop Settings > Help & feedback", () => {
   it("sits in the System group, between System and About & updates, as Parrot's Help & feedback does", () => {
     const system = SETTINGS_GROUPS.find((group) => group.id === "system");
     console.info(P, "system group", system?.sections);
-    expect(system?.sections).toEqual(["general", "system", "support", "about"]);
+    expect(system?.sections).toEqual(["system", "support", "about"]);
     expect(getSectionDef("support").group).toBe("system");
   });
 

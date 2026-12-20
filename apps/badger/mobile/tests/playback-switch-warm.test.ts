@@ -126,7 +126,6 @@ class Harness {
         this.playing = snap({ position: startSeconds, cacheDuration: 20, videoWidth: 1002, videoHeight: 420 });
       },
       seek: async () => undefined,
-      activeSidecar: () => null,
       restoreSidecar: async () => undefined,
       warm: this.withWarm
         ? (targetId, atSeconds) => {
@@ -152,6 +151,7 @@ class Harness {
     },
     () => ({
       playUrl: PLAY_URL,
+      subtitleTracks: [],
       warmInputs: (targetId) => (targetId === TARGET ? { segments: RUNG_420P, ewmaBps: this.ewmaBps } : null),
     }),
     {

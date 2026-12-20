@@ -9,7 +9,7 @@
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { initI18n, translate } from "@space/mobile-shell/i18n";
+import { initI18n } from "@space/mobile-shell/i18n";
 import { setApiBaseUrl } from "@space/shared/api";
 import { SettingsScreen } from "../src/screens/SettingsScreen";
 import { FeedbackScreen } from "../src/screens/FeedbackScreen";
@@ -76,8 +76,7 @@ vi.mock("@space/mobile-shell/components", async () => {
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ctl }));
 vi.mock("lucide-react-native", () => ({ ArrowLeft: () => null, ChevronDown: () => null, ChevronUp: () => null }));
 vi.mock("../src/components/SettingsRows", () => {
-  const passthrough = (props: { title?: string; children?: ReactNode }) =>
-    createElement("Group", { title: props.title }, props.children);
+  const passthrough = (props: { children?: ReactNode }) => createElement("Group", null, props.children);
   return {
     SettingsGroup: passthrough,
     LinkRow: (props: object) => createElement("LinkRow", props),
@@ -86,10 +85,6 @@ vi.mock("../src/components/SettingsRows", () => {
     Divider: () => null,
   };
 });
-// The shared plan and storage panel (its own tests cover it); here only where Settings puts it (UX-SET-04).
-vi.mock("@space/mobile-shell/account-plan-panel", () => ({
-  MobileAccountPlanPanel: (props: { token: string }) => createElement("MobileAccountPlanPanel", { token: props.token }),
-}));
 vi.mock("../src/lib/metadata/runtime", () => ({ mobileCreditsSource: { load: null, store: null } }));
 vi.mock("../src/components/AccountSecurity", () => ({ PasswordChangeSection: () => null }));
 vi.mock("../src/components/DevicesSection", () => ({ DevicesSection: () => null }));
@@ -219,34 +214,6 @@ describe("@req ACCT-KEYCHG-04[badger-mobile] Badger phone Settings offer a key c
     const row = tree.root.find((n) => String(n.type) === "LinkRow" && n.props.title === "Replace media library key");
     act(() => row.props.onPress());
     expect(ctl.navigate).toHaveBeenCalledWith("ResetKey");
-  });
-});
-
-describe("@req UX-SET-04[badger-mobile] Badger phone Settings follows the common order", () => {
-  it("puts Account first with the plan and storage panel, then Profiles, Playback, Downloads, Language, Privacy, Help, Advanced", () => {
-    server.readiness = null;
-    const tree = render(createElement(SettingsScreen));
-    const isMark = (n: ReactTestInstance) =>
-      (String(n.type) === "Group" && typeof n.props.title === "string") ||
-      String(n.type) === "MobileAccountPlanPanel" ||
-      n.props.accessibilityLabel === "Advanced";
-    const marks = tree.root
-      .findAll(isMark)
-      .filter((n) => typeof n.type === "string")
-      .map((n) => (String(n.type) === "Group" ? n.props.title : String(n.type) === "MobileAccountPlanPanel" ? "<plan panel>" : "<advanced>"));
-    console.info(`[settings-order-phone] groups=${JSON.stringify(marks)}`);
-    expect(marks).toEqual([
-      translate("settings.account.title"),
-      "<plan panel>",
-      translate("profiles.settingsGroup"),
-      translate("settings.playback.title"),
-      translate("settings.downloads.title"),
-      translate("settings.language.title"),
-      translate("settings.privacy.title"),
-      translate("feedback.settingsGroup"),
-      "<advanced>",
-    ]);
-    expect(tree.root.find((n) => String(n.type) === "MobileAccountPlanPanel").props.token).toBe("tok");
   });
 });
 

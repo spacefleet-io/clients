@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, Platform, StyleSheet, View } from "react-native";
 import { StackActions, useNavigation, useRoute } from "@react-navigation/native";
-import { MpvControl, MpvPlayer, PlaybackBridge, PlayerControls, subtitleFollower, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
+import { MpvControl, MpvPlayer, PlaybackBridge, PlayerControls, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
 import { directRenderOf, loadsOcrTwin } from "@space/mobile-mpv-playback/ocrTwin";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions } from "../store/library";
@@ -35,7 +35,7 @@ import { createMobileLag, type MobileLag } from "../lib/playback/playbackLagMobi
 import { buildStartOptions, detectPlaybackFailure, shouldShowLoadingHint, shouldShowSpinner, trackLoading, type PlaybackFailureCode } from "../lib/playback/health";
 import { armStartOver, commitProgressSave, createProgressGate, planProgressSave } from "../lib/playback/progressSave";
 import { applyStartTracks, planStartTracks, rememberAudioPick, rememberSubtitlePick, resolveMpvAudioId, type StartTrackDefaults, type StartTrackPlan } from "../lib/playback/trackPrefs";
-import { playbackObjectUrl, sidecarSubtitleUrl } from "../lib/playback/sidecarSubtitle";
+import { findActiveSidecar, playbackObjectUrl, sidecarSubtitleUrl } from "../lib/playback/sidecarSubtitle";
 import { createSeekPreviewSource, loadSheetDataUri } from "../lib/playback/seekPreviewSource";
 import {
   createAutoSkipState,
@@ -242,6 +242,8 @@ const PlayerScreenInner = ({
    * (PLAY-SUBGET-18): the menu lists them, and a quality switch reloads them.
    */
   const [addedSubtitles, setAddedSubtitles] = useState<{ fetched: SubtitleTrack[]; replaced: ReplacedSubtitles }>({ fetched: [], replaced: {} });
+  const addedSubtitlesRef = useRef(addedSubtitles);
+  addedSubtitlesRef.current = addedSubtitles;
   const online = useNetworkOnline();
   const onlineRef = useRef(online);
   onlineRef.current = online;
@@ -497,11 +499,7 @@ const PlayerScreenInner = ({
       subtitleTracks: metadata.subtitleTracks,
       playUrl: session.playUrl,
       directRender,
-      player: {
-        getTrackList: () => MpvControl.getTrackList(),
-        setAudioTrack: (id) => MpvControl.setAudioTrack(id),
-        showSubtitle: (sub, url) => subtitleFollower.show(sub, url),
-      },
+      player: MpvControl,
     })
       .then(
         () => {
@@ -533,10 +531,11 @@ const PlayerScreenInner = ({
     if (directRender === null) return;
     const was = lastDirectRender.current;
     lastDirectRender.current = directRender;
+    const subtitleTracks = session.metadata?.subtitleTracks;
     const playUrl = session.playUrl;
-    if (was !== true || directRender || !playUrl) return;
+    if (was !== true || directRender || !subtitleTracks || !playUrl) return;
     void (async () => {
-      const active = subtitleFollower.active();
+      const active = findActiveSidecar(await MpvControl.getTrackList(), subtitleTracks);
       // What the start, a pick or a quality switch loaded for direct rendering: the twin, if this track has one.
       const swap = active !== null && loadsOcrTwin(active, true);
       console.info(
@@ -544,16 +543,10 @@ const PlayerScreenInner = ({
         JSON.stringify({ directRender, pickedId: active?.id ?? null, twinId: active?.ocrTwin?.id ?? null, swap }),
       );
       if (!active || !swap) return;
-      await subtitleFollower.clear();
-      await subtitleFollower.show(active, sidecarSubtitleUrl(playUrl, active, false, "render_switch"));
+      await MpvControl.removeAllSubtitles();
+      await MpvControl.addSubtitle(sidecarSubtitleUrl(playUrl, active, false, "render_switch"), active.language, active.label);
     })().catch((err) => console.warn("[mpv-subtitles] render_switch_failed", JSON.stringify({ error: String(err) })));
-  }, [directRender, session.playUrl]);
-
-  // One playback's subtitle pieces never leak into the next: the follower starts empty for every play URL.
-  useEffect(() => {
-    subtitleFollower.reset();
-    return () => subtitleFollower.reset();
-  }, [session.playUrl]);
+  }, [directRender, session.metadata, session.playUrl]);
 
   // Seek-bar preview pictures (MPV-PREV-01): one source per playback, so each sheet is fetched at most once and kept in
   // memory only; its decrypted bytes come through the playback proxy like a sidecar subtitle.
@@ -697,16 +690,13 @@ const PlayerScreenInner = ({
         readSnapshot: () => MpvControl.getPlaybackSnapshot().catch(() => latest.current),
         load: async (url, startSeconds, options) => {
           await MpvControl.loadAt(url, startSeconds, options);
-          // `loadfile replace` dropped every external subtitle track: the restore below loads the shown one again.
-          subtitleFollower.forget();
         },
         seek: async (seconds) => {
           await MpvControl.seek(seconds, null);
         },
         // A sidecar that no longer loads (native rejects `subtitle_load_failed`) must not fail the quality switch.
-        activeSidecar: () => subtitleFollower.active(),
         restoreSidecar: (url, sidecar) =>
-          subtitleFollower.show(sidecar, url).then(
+          MpvControl.addSubtitle(url, sidecar.language, sidecar.label).then(
             () => console.warn("playback.quality.sidecar_restored", JSON.stringify({ id: sidecar.id })),
             (err) => console.warn("playback.quality.sidecar_restore_failed", JSON.stringify({ id: sidecar.id, error: String(err) })),
           ),
@@ -724,6 +714,11 @@ const PlayerScreenInner = ({
       },
       () => ({
         playUrl: sessionRef.current.playUrl,
+        subtitleTracks: withFetchedSubtitles(
+          sessionRef.current.metadata?.subtitleTracks ?? [],
+          addedSubtitlesRef.current.fetched,
+          addedSubtitlesRef.current.replaced,
+        ),
         warmInputs: (targetId) => {
           const target = variantsRef.current.find((variant) => variant.id === targetId);
           return target ? { segments: target.segments ?? [], ewmaBps: abrRef.current?.ewmaBps ?? null } : null;
@@ -1205,8 +1200,6 @@ const PlayerScreenInner = ({
     }
 
     switcher.observe(snapshot, now);
-    // The shown subtitle's 5-minute pieces move along with playback (PLAY-TRACK-07).
-    if (!switcher.switching) subtitleFollower.follow(snapshot.position);
 
     // Stuck loading (first start, rebuffer, seek or quality switch): hint at 30 s, error at 60 s. Never changes quality.
     loadingSince.current = trackLoading(loadingSince.current, {

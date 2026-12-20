@@ -27,7 +27,7 @@ import type {
 import type { LibraryOp, MediaFilePlaybackSetOp, MediaUpsertOp } from "@space/shared/libraryOps";
 import { chunkListToJson, packChunkList, type ChunkRef } from "../src/chunkLists";
 import { ALL_LIBRARY_DB_GROUPS } from "../src/manifest";
-import { collectMediaStorageKeys, readMediaDetailsSync } from "../src/mediaDetails";
+import { readMediaDetailsSync } from "../src/mediaDetails";
 import { getGroupDdlStatements } from "../src/migrations";
 import {
   buildMediaDeleteStatements,
@@ -582,86 +582,5 @@ describe("synthetic 75-title library: convert and translate (LIB-FMT-11/12)", ()
     log("rollback", { chunkRows, lists: count(db, "SELECT COUNT(*) AS n FROM media_chunk_lists;") });
     expect(count(db, "SELECT COUNT(*) AS n FROM media_chunk_lists;")).toBe(0);
     expect(count(db, "SELECT COUNT(*) AS n FROM media_format_chunks;")).toBe(chunkRows + 1);
-  });
-});
-
-// PLAY-TRACK-10: the subtitle piece index is additive; a writer that does not know it (Kodi, older clients) must not
-// erase it by replaying a subtitle row, while a new file under the row drops it, and a dropped row goes away.
-describe("subtitle piece index across op replays (PLAY-TRACK-10)", () => {
-  const index = (sourceKey: string): NonNullable<SubtitleTrack["pieces"]> => ({
-    version: 1,
-    pieceSeconds: 300,
-    sourceKey,
-    format: "srt",
-    pieces: [
-      { index: 0, objectKey: `${sourceKey}/p0`, sizeBytes: 120 },
-      { index: 2, objectKey: `${sourceKey}/p2`, sizeBytes: 80 },
-    ],
-  });
-  const storedPieces = (db: DatabaseSync, id: string) =>
-    db.prepare("SELECT pieces FROM media_subtitles WHERE id = ?;").get(id)?.pieces ?? null;
-
-  for (const writer of ["media.upsert", "media.file.playback.set"] as const) {
-    /** @req PLAY-TRACK-10[runtime] */
-    it(`${writer}: a replay without the field keeps the index, a new object_key or an explicit null drops it`, () => {
-      const testId = `pieces-${writer}`;
-      const db = newDb();
-      const m = movie(`m-${writer}`, T1, 70);
-      applyPacked(db, upsert("op-0", m));
-      const sub = m.subtitles[0]!;
-      const fileA = m.files[0]!.id;
-      const write = (opId: string, at: string, row: SubtitleTrack) =>
-        writer === "media.upsert"
-          ? applyPacked(db, upsert(opId, { ...m, updatedAt: at, subtitles: [row, m.subtitles[1]!], subtitleTracks: [row, m.subtitles[1]!] }))
-          : applyPacked(db, playbackSet(m.id, fileA, at, { formats: [m.formats[0]!], subtitles: [row] }));
-
-      write("op-1", T1, { ...sub, pieces: index(sub.objectKey!) });
-      let seen = read(db, m.id)?.subtitles.find((row) => row.id === sub.id);
-      log(`${testId}:cut`, seen?.pieces);
-      expect(seen?.pieces).toEqual(index(sub.objectKey!));
-      expect(collectMediaStorageKeys(read(db, m.id)!)).toEqual(expect.arrayContaining([`${sub.objectKey}/p0`, `${sub.objectKey}/p2`]));
-
-      const { pieces: _omit, ...unaware } = sub;
-      write("op-2", T2, { ...unaware, label: "English (renamed)" });
-      seen = read(db, m.id)?.subtitles.find((row) => row.id === sub.id);
-      log(`${testId}:replay-unaware`, { label: seen?.label, pieces: seen?.pieces?.pieces.length });
-      expect(seen?.label).toBe("English (renamed)");
-      expect(seen?.pieces).toEqual(index(sub.objectKey!));
-
-      write("op-3", T3, { ...unaware, objectKey: "subtitles/new.srt" });
-      seen = read(db, m.id)?.subtitles.find((row) => row.id === sub.id);
-      log(`${testId}:new-object`, { stored: storedPieces(db, sub.id) });
-      expect(seen?.pieces).toBeUndefined();
-      expect(storedPieces(db, sub.id)).toBeNull();
-
-      const T4 = "2026-11-05T00:00:00.000Z";
-      write("op-4", T4, { ...sub, objectKey: "subtitles/new.srt", pieces: index("subtitles/new.srt") });
-      expect(read(db, m.id)?.subtitles.find((row) => row.id === sub.id)?.pieces?.sourceKey).toBe("subtitles/new.srt");
-      const T5 = "2026-11-06T00:00:00.000Z";
-      write("op-5", T5, { ...sub, objectKey: "subtitles/new.srt", pieces: null });
-      log(`${testId}:explicit-null`, { stored: storedPieces(db, sub.id) });
-      expect(storedPieces(db, sub.id)).toBeNull();
-    });
-
-    /** @req PLAY-TRACK-10[runtime] */
-    it(`${writer}: a subtitle row the writer no longer lists is removed`, () => {
-      const db = newDb();
-      const m = movie(`m-stale-${writer}`, T1, 80);
-      applyPacked(db, upsert("op-0", m));
-      const fileA = m.files[0]!.id;
-      if (writer === "media.upsert") applyPacked(db, upsert("op-1", { ...m, updatedAt: T2, subtitles: [m.subtitles[1]!], subtitleTracks: [m.subtitles[1]!] }));
-      else applyPacked(db, playbackSet(m.id, fileA, T2, { formats: [m.formats[0]!], subtitles: [] }));
-      const ids = db.prepare("SELECT id FROM media_subtitles WHERE media_id = ? ORDER BY id;").all(m.id).map((row) => String(row.id));
-      log(`stale-${writer}`, ids);
-      expect(ids).toEqual([m.subtitles[1]!.id]);
-    });
-  }
-
-  it("media.file.playback.set: an older set neither writes nor removes subtitle rows", () => {
-    const db = newDb();
-    const m = movie("m-stale-older", T2, 90);
-    applyPacked(db, upsert("op-0", m));
-    applyPacked(db, playbackSet(m.id, m.files[0]!.id, T1, { formats: [m.formats[0]!], subtitles: [] }));
-    expect(playbackCounts(db, m.id).subtitles).toBe(2);
   });
 });

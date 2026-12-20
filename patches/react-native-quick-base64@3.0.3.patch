@@ -1,25 +1,5 @@
-diff --git a/android/generated/jni/QuickBase64Spec-generated.cpp b/android/generated/jni/QuickBase64Spec-generated.cpp
-index fe14eca..9f22a04 100644
---- a/android/generated/jni/QuickBase64Spec-generated.cpp
-+++ b/android/generated/jni/QuickBase64Spec-generated.cpp
-@@ -13,13 +13,11 @@
- namespace facebook::react {
- 
- static facebook::jsi::Value __hostFunction_NativeQuickBase64SpecJSI_base64FromArrayBuffer(facebook::jsi::Runtime& rt, TurboModule &turboModule, const facebook::jsi::Value* args, size_t count) {
--  static jmethodID cachedMethodId = nullptr;
--  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, StringKind, "base64FromArrayBuffer", "(Lcom/facebook/react/bridge/ReadableMap;Z)Ljava/lang/String;", args, count, cachedMethodId);
-+  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, StringKind, "base64FromArrayBuffer", "(Lcom/facebook/react/bridge/ReadableMap;Z)Ljava/lang/String;", args, count);
- }
- 
- static facebook::jsi::Value __hostFunction_NativeQuickBase64SpecJSI_base64ToArrayBuffer(facebook::jsi::Runtime& rt, TurboModule &turboModule, const facebook::jsi::Value* args, size_t count) {
--  static jmethodID cachedMethodId = nullptr;
--  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, ObjectKind, "base64ToArrayBuffer", "(Ljava/lang/String;Z)Lcom/facebook/react/bridge/WritableMap;", args, count, cachedMethodId);
-+  return static_cast<JavaTurboModule &>(turboModule).invokeJavaMethod(rt, ObjectKind, "base64ToArrayBuffer", "(Ljava/lang/String;Z)Lcom/facebook/react/bridge/WritableMap;", args, count);
- }
- 
- NativeQuickBase64SpecJSI::NativeQuickBase64SpecJSI(const JavaTurboModule::InitParams &params)
 diff --git a/react-native-quick-base64.podspec b/react-native-quick-base64.podspec
-index eb43697..4029a75 100644
+index eb43697e6ca032492101345069c3e3a5f512c7a9..4029a75f57852dfd3ad23a89c87cf8021a3ce9c1 100644
 --- a/react-native-quick-base64.podspec
 +++ b/react-native-quick-base64.podspec
 @@ -10,7 +10,10 @@ Pod::Spec.new do |s|

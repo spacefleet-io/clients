@@ -222,6 +222,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-00",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-00-1",
             "m-00",
             "file-m-00-1",
@@ -296,12 +302,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-00",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -536,6 +536,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-01",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-01-1",
             "m-01",
             "file-m-01-1",
@@ -610,12 +616,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-01",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -850,6 +850,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-02",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-02-1",
             "m-02",
             "file-m-02-1",
@@ -924,12 +930,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-02",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -1164,6 +1164,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-03",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-03-1",
             "m-03",
             "file-m-03-1",
@@ -1238,12 +1244,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-03",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -1478,6 +1478,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-04",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-04-1",
             "m-04",
             "file-m-04-1",
@@ -1552,12 +1558,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-04",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -1792,6 +1792,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-05",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-05-1",
             "m-05",
             "file-m-05-1",
@@ -1866,12 +1872,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-05",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -2106,6 +2106,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-06",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-06-1",
             "m-06",
             "file-m-06-1",
@@ -2180,12 +2186,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-06",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -2420,6 +2420,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-07",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-07-1",
             "m-07",
             "file-m-07-1",
@@ -2494,12 +2500,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-07",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -2734,6 +2734,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-08",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-08-1",
             "m-08",
             "file-m-08-1",
@@ -2808,12 +2814,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-08",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [
@@ -3048,6 +3048,12 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
         },
         {
           "params": [
+            "m-09",
+          ],
+          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
+        },
+        {
+          "params": [
             "fmt-m-09-1",
             "m-09",
             "file-m-09-1",
@@ -3122,12 +3128,6 @@ exports[`buildOpStatements drift guard > 50-op deterministic fixture produces st
             0,
           ],
           "sql": "INSERT OR REPLACE INTO media_audio_chunks (id, track_id, chunk_key, order_index, size_bytes, start_seconds) VALUES (?, ?, ?, ?, ?, ?);",
-        },
-        {
-          "params": [
-            "m-09",
-          ],
-          "sql": "DELETE FROM media_subtitles WHERE media_id = ?;",
         },
       ],
       "templates": [

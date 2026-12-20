@@ -321,11 +321,6 @@ export interface BuildBadgerStepDepsOptions {
    */
   onPictureSubtitlesCommitted?: (info: { mediaId: string; count: number }) => void;
   /**
-   * PLAY-TRACK-10: called after a commit wrote any subtitle rows, so the subtitle pieces worker cuts them into
-   * 5-minute pieces. Must not throw; a throw is logged and never fails the commit.
-   */
-  onSubtitlesCommitted?: (info: { mediaId: string; count: number }) => void;
-  /**
    * Phase 7 — fetch an encrypted DASH object's raw bytes from storage and
    * decrypt them with the active library key. Used by the retranscode step
    * to stage the source format's chunks before feeding the manifest to
@@ -1592,15 +1587,6 @@ export function buildBadgerStepDeps(
         } catch (hookError) {
           console.warn(
             `[subtitle-ocr] commit.kick_failed ${JSON.stringify({ jobId: input.jobId, error: hookError instanceof Error ? hookError.message : String(hookError) })}`
-          );
-        }
-      }
-      if (produced.subtitleTracks.length > 0) {
-        try {
-          opts.onSubtitlesCommitted?.({ mediaId: input.mediaId, count: produced.subtitleTracks.length });
-        } catch (hookError) {
-          console.warn(
-            `[subtitle-pieces] commit.kick_failed ${JSON.stringify({ jobId: input.jobId, error: hookError instanceof Error ? hookError.message : String(hookError) })}`
           );
         }
       }

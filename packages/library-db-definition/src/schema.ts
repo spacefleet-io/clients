@@ -324,8 +324,6 @@ export const mediaSubtitles = sqliteTable("media_subtitles", {
   createdAt: text("created_at").notNull(),
   /** OCR twin (`source: "ocr"`): id of the picture subtitle row its SRT text was recognised from (PLAY-TRACK-05). */
   derivedFromSubtitleId: text("derived_from_subtitle_id"),
-  /** PLAY-TRACK-10: JSON index of the track cut into 5-minute pieces (`@space/shared/subtitlePieces`); null until cut. */
-  pieces: text("pieces"),
 });
 
 // Local-only — one row per picture subtitle the runtime failed to OCR (or

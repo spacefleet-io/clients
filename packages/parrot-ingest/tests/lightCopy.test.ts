@@ -105,11 +105,9 @@ describe("light copies", () => {
     const calls: Array<{ size: number; title?: string | null; codec: string }> = [];
     const result = await importParrotFiles([flac, mp3], { ...base(server), makeLightCopy: fakeMaker(calls) });
     expect(result.imported).toEqual([flac, mp3]);
-    // PAR-UP-13: two songs import side by side, so the light copies are made in whichever order the songs get there.
-    log("light copies made", calls.map((call) => [call.title, call.codec]));
-    expect(calls.map((call) => [call.title, call.codec]).sort()).toEqual([
-      ["Other", "mp3"],
+    expect(calls.map((call) => [call.title, call.codec])).toEqual([
       ["Tone", "flac"],
+      ["Other", "mp3"],
     ]);
     const files = server.files();
     log("files", files);

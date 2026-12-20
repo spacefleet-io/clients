@@ -88,16 +88,10 @@ import {
   type FileIngestionMergedGroup,
 } from "@/components/fileIngestionGroups";
 import {
-  editionFileHints,
-  planEditionSlot,
-  type EditionFileHint,
-  type EditionPlanAnswer,
-  type EditionPlanSlot,
-} from "@/components/fileIngestionEditionPlan";
-import { formatImportLength, type DroppedFileFacts } from "@/components/fileIngestionVersionCompare";
-import FileIngestionEditionsBox from "@/components/FileIngestionEditionsBox";
-import { listEditions, type EditionSlot, type MediaEdition } from "@space/shared/mediaEditions";
-import type { MediaDetails } from "@space/shared/libraryTypes";
+  buildFileIngestionVideoDecisionItems,
+  countFileIngestionAutoIgnoredVideoOverlaps,
+  type FileIngestionVideoDecisionItem,
+} from "@/components/fileIngestionDecisions";
 import {
   buildFileIngestionActiveInputGroups,
   buildFileIngestionTrackOverrideMaps,
@@ -135,7 +129,7 @@ type Candidate = {
   parsed: ReturnType<typeof parseFilename>;
   match: TitleSearchResult | null;
   probe?: {
-    video: { codec: string | null; width: number | null; height: number | null; hdr?: "HDR10" | "HLG" | null } | null;
+    video: { codec: string | null; width: number | null; height: number | null } | null;
     audio: { count: number; languages: string[] };
     subtitles: { count: number; languages: string[] };
     chapters: { count: number };
@@ -202,18 +196,8 @@ type MergedGroup = FileIngestionMergedGroup<
   }
 >;
 
-/** One film's or episode's edition plan (INGS-EDIT-08), with what the editions box shows beside it. */
-type EditionSlotEntry = {
-  groupId: string;
-  /**
-   * Where this slot's answer is kept: the film or episode plus the files dropped on it. Another set of files on the
-   * same title asks afresh, so an answer given for other files is never applied silently (INGS-EDIT-04/-08).
-   */
-  answerKey: string;
-  plan: EditionPlanSlot;
-  storedEditions: MediaEdition[];
-  details: MediaDetails | null;
-};
+
+type VideoDecision = "add" | "skip";
 
 type E2eSeedCandidate = {
   id?: string;
@@ -233,6 +217,7 @@ type E2eSeedCandidate = {
   subtitleDraft?: { language: string; label: string };
 };
 
+const FileIngestionResolveVideoDialog = lazy(() => import("@/components/FileIngestionResolveVideoDialog"));
 const FileIngestionDummyDialog = lazy(() => import("@/components/FileIngestionDummyDialog"));
 const FileIngestionTrailerDialogs = lazy(() => import("@/components/FileIngestionTrailerDialogs"));
 const FileIngestionQuotaDialog = lazy(() => import("@/components/FileIngestionQuotaDialog"));
@@ -286,8 +271,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   const [activeTrailerKey, setActiveTrailerKey] = useState<string | null>(null);
   const [isDraggingLocal, setIsDraggingLocal] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
-  // INGS-EDIT-08/-04: the user's answers to "Which edition?" and Keep mine / Replace, per film or episode.
-  const [editionAnswers, setEditionAnswers] = useState<Record<string, EditionPlanAnswer>>({});
+  const [videoDecisions, setVideoDecisions] = useState<Record<string, VideoDecision>>({});
+  const [resolveModalOpen, setResolveModalOpen] = useState(false);
+  const [resolveIndex, setResolveIndex] = useState(0);
   const [showAddBlocker, setShowAddBlocker] = useState(false);
   const [dummyIngestOpen, setDummyIngestOpen] = useState(false);
   const [dummyIngestQuery, setDummyIngestQuery] = useState("");
@@ -1080,6 +1066,25 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     return selected;
   };
 
+  const getExistingQualities = (match: TitleSearchResult, season: number | null, episode: number | null) => {
+    const existingMedia = media.find((item) => item.catalogId === match.id && item.type === match.type) ?? null;
+    if (!existingMedia) return new Set<string>();
+    const details = getMediaDetails(existingMedia.id);
+    if (!details) return new Set<string>();
+    const fileIds = details.files
+      .filter((file) => file.season === season && file.episode === episode)
+      .map((file) => file.id);
+    const fileIdSet = new Set(fileIds);
+    const relevantFormats =
+      fileIdSet.size > 0
+        ? details.formats.filter((format) => fileIdSet.has(format.fileId))
+        : season === null && episode === null
+          ? details.formats
+          : [];
+    const qualities = relevantFormats.map((format) => format.quality);
+    return new Set(qualities);
+  };
+
   const mergedGroups = useMemo<MergedGroup[]>(
     () =>
       buildFileIngestionMergedGroups(candidates, (groupCandidates) =>
@@ -1155,139 +1160,83 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     return map;
   }, [mergedGroups]);
 
-  /** One movie, or each episode of a show: the slots Add imports. */
-  const listEpisodeGroups = (group: MergedGroup): EpisodeGroup[] =>
-    group.episodeGroups && group.episodeGroups.length > 0
-      ? group.episodeGroups
-      : [
-          {
-            id: group.id,
-            season: group.candidates[0]?.parsed?.season ?? null,
-            episode: group.candidates[0]?.parsed?.episode ?? null,
-            candidates: group.candidates,
-            audioTracks: group.audioTracks ?? [],
-            subtitleTracks: group.subtitleTracks ?? [],
-            videoVariants: group.videoVariants ?? [],
-          },
-        ];
-
-  /**
-   * INGS-EDIT-08/-04: per film or episode, the edition its dropped videos join and the questions still open.
-   * `detailsPending`: titles already in the library whose stored editions are not loaded yet; Add waits for them, since
-   * without them every file would look like a first edition.
-   */
-  const editionSlotState = useMemo(() => {
-    const slots = new Map<string, EditionSlotEntry>();
-    const detailsPending = new Set<string>();
-    for (const group of mergedGroups) {
-      const match = group.match;
-      if (!match) continue;
-      const existingMedia = media.find((item) => item.catalogId === match.id && item.type === match.type) ?? null;
-      const details = existingMedia?.hasFiles ? getMediaDetails(existingMedia.id) : null;
-      if (existingMedia?.hasFiles && !details) {
-        detailsPending.add(existingMedia.id);
-        continue;
-      }
-      for (const slot of listEpisodeGroups(group)) {
-        const videos = slot.candidates.filter((candidate) => candidate.kind === "video");
-        // A file still being read has no quality or length yet: Add waits on the probe anyway (`pendingProbeCount`).
-        if (videos.length === 0 || videos.some((candidate) => !candidate.probe && !candidate.probeError)) continue;
-        const editionSlot: EditionSlot | undefined =
-          match.type === "movie"
-            ? null
-            : slot.season !== null && slot.episode !== null
-              ? { season: slot.season, episode: slot.episode }
-              : undefined;
-        const storedEditions = details && editionSlot !== undefined ? listEditions(details, editionSlot) : [];
-        const files = buildSelectedVideoVariants(slot.videoVariants, clientConfig.enableCodecSelection).map((entry) => ({
-          candidateId: entry.candidate.id,
-          fileName: entry.candidate.name,
-          quality: entry.quality,
-          durationSeconds: entry.candidate.probe?.durationSeconds ?? null,
-        }));
-        const answerKey = [slot.id, ...files.map((file) => file.candidateId).sort()].join("|");
-        const plan = planEditionSlot(
-          {
-            slotId: slot.id,
-            files,
-            storedEditions: storedEditions.map((edition) => ({
-              id: edition.id,
-              name: edition.name,
-              durationSeconds: edition.durationSeconds,
-              versions: edition.versions.map((version) => ({ id: version.id, quality: version.quality })),
-            })),
-          },
-          editionAnswers[answerKey]
-        );
-        slots.set(slot.id, { groupId: group.id, answerKey, plan, storedEditions, details });
-      }
-    }
-    return { slots, detailsPending: [...detailsPending] };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- listEpisodeGroups reads only its argument
-  }, [buildSelectedVideoVariants, clientConfig.enableCodecSelection, editionAnswers, getMediaDetails, media, mergedGroups]);
-  const editionSlots = editionSlotState.slots;
-  const editionDetailsPendingCount = editionSlotState.detailsPending.length;
-
-  // Titles already in the library whose editions are not loaded: load them once, so their plans can be made.
-  const requestedEditionDetailsRef = useRef(new Set<string>());
-  useEffect(() => {
-    for (const mediaId of editionSlotState.detailsPending) {
-      if (requestedEditionDetailsRef.current.has(mediaId)) continue;
-      requestedEditionDetailsRef.current.add(mediaId);
-      ingestLog.info({ mediaId }, "[import-editions] details.fetch");
-      fetchMediaDetails(mediaId).catch((error) => {
-        requestedEditionDetailsRef.current.delete(mediaId);
-        ingestLog.warn(
-          { mediaId, error: error instanceof Error ? error.message : String(error) },
-          "[import-editions] details.fetch-failed"
-        );
-      });
-    }
-  }, [editionSlotState.detailsPending, fetchMediaDetails]);
-
-  /** Open questions per title: "Which edition?" and Keep mine / Replace, counted apart for the list's sub-line. */
-  const editionQuestionsByGroup = useMemo(() => {
-    const byGroup = new Map<string, { edition: number; version: number }>();
-    editionSlots.forEach(({ groupId, plan }) => {
-      if (plan.questions.length === 0) return;
-      const entry = byGroup.get(groupId) ?? { edition: 0, version: 0 };
-      plan.questions.forEach((question) => {
-        if (question.kind === "edition") entry.edition += 1;
-        else entry.version += 1;
-      });
-      byGroup.set(groupId, entry);
-    });
-    return byGroup;
-  }, [editionSlots]);
-  const openEditionQuestionCount = useMemo(
-    () => [...editionQuestionsByGroup.values()].reduce((total, entry) => total + entry.edition + entry.version, 0),
-    [editionQuestionsByGroup]
+  const videoDecisionItems = useMemo<FileIngestionVideoDecisionItem[]>(
+    () =>
+      buildFileIngestionVideoDecisionItems({
+        groups: mergedGroups,
+        hasExistingFiles: (match) =>
+          Boolean(media.find((item) => item.catalogId === match.id && item.type === match.type)?.hasFiles),
+        getExistingQualities,
+        selectVariants: (variants) => buildSelectedVideoVariants(variants, clientConfig.enableCodecSelection),
+        movieLabel: t("ingestion.ui.movie"),
+      }),
+    [buildSelectedVideoVariants, clientConfig.enableCodecSelection, media, mergedGroups, t]
   );
 
   useEffect(() => {
-    if (editionSlots.size === 0) return;
-    ingestLog.debug(
-      {
-        slots: [...editionSlots.values()].map(({ plan }) => ({
-          slotId: plan.slotId,
-          target: plan.target.kind,
-          guess: plan.guess?.kind ?? null,
-          files: plan.files.map(({ file, status }) => ({ quality: file.quality, status: status.kind })),
-          questions: plan.questions.map((question) => question.kind),
-        })),
-      },
-      "[import-editions] plans"
-    );
-  }, [editionSlots]);
+    setVideoDecisions((prev) => {
+      const validIds = new Set(videoDecisionItems.map((item) => item.id));
+      let changed = false;
+      const next: Record<string, VideoDecision> = {};
+      Object.entries(prev).forEach(([key, value]) => {
+        if (validIds.has(key)) {
+          next[key] = value;
+        } else {
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [videoDecisionItems]);
+
+  const unresolvedVideoDecisions = useMemo(
+    () => videoDecisionItems.filter((item) => !videoDecisions[item.id]),
+    [videoDecisionItems, videoDecisions]
+  );
+
+  const resolveDecisionItems = useMemo(
+    () => unresolvedVideoDecisions.sort((a, b) => a.title.localeCompare(b.title) || a.slotLabel.localeCompare(b.slotLabel)),
+    [unresolvedVideoDecisions]
+  );
+
+  const activeResolveItem = resolveDecisionItems[Math.min(resolveIndex, Math.max(0, resolveDecisionItems.length - 1))] ?? null;
+
+  useEffect(() => {
+    if (resolveDecisionItems.length === 0) {
+      setResolveModalOpen(false);
+      setResolveIndex(0);
+      return;
+    }
+    if (resolveIndex >= resolveDecisionItems.length) {
+      setResolveIndex(resolveDecisionItems.length - 1);
+    }
+  }, [resolveDecisionItems, resolveIndex]);
+
+  const unresolvedVideoDecisionGroupIds = useMemo(
+    () => new Set(unresolvedVideoDecisions.map((item) => item.groupId)),
+    [unresolvedVideoDecisions]
+  );
 
   const readyGroups = useMemo(
-    () => mergedGroups.filter((group) => !editionQuestionsByGroup.has(group.id)),
-    [mergedGroups, editionQuestionsByGroup]
+    () => mergedGroups.filter((group) => !unresolvedVideoDecisionGroupIds.has(group.id)),
+    [mergedGroups, unresolvedVideoDecisionGroupIds]
   );
 
   const groupsNeedingDecision = useMemo(
-    () => mergedGroups.filter((group) => editionQuestionsByGroup.has(group.id)),
-    [mergedGroups, editionQuestionsByGroup]
+    () => mergedGroups.filter((group) => unresolvedVideoDecisionGroupIds.has(group.id)),
+    [mergedGroups, unresolvedVideoDecisionGroupIds]
+  );
+
+  const autoIgnoredVideoOverlaps = useMemo(
+    () =>
+      countFileIngestionAutoIgnoredVideoOverlaps({
+        groups: mergedGroups,
+        hasExistingFiles: (match) =>
+          Boolean(media.find((item) => item.catalogId === match.id && item.type === match.type)?.hasFiles),
+        getExistingQualities,
+        selectVariants: (variants) => buildSelectedVideoVariants(variants, clientConfig.enableCodecSelection),
+      }),
+    [buildSelectedVideoVariants, clientConfig.enableCodecSelection, media, mergedGroups]
   );
 
   const readyGroupCount = useMemo(
@@ -1364,27 +1313,27 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         availableQualities.add(variant.quality);
       }
     });
-    // INGS-QUAL-07: the qualities the target edition already stores are not made again; another edition's are.
-    editionSlots.get(activeGroup?.id ?? selectedGroup.id)?.plan.targetQualities.forEach((quality) => availableQualities.add(quality));
+    const existing = getExistingQualities(selectedGroup.match, selectedSeason, selectedEpisodeNumber);
+    existing.forEach((quality) => availableQualities.add(quality));
+    videoDecisionItems
+      .filter(
+        (item) =>
+          item.groupId === selectedGroup.id &&
+          item.slotId === (activeGroup?.id ?? selectedGroup.id) &&
+          videoDecisions[item.id] === "add"
+      )
+      .forEach((item) => availableQualities.add(item.quality));
     return desiredOutputs.filter((output) => !availableQualities.has(output.quality));
-  }, [activeGroup?.id, activeGroupTracks, editionSlots, ingestOutputs, selectedGroup]);
-  /** What the Keep mine / Replace table shows about each dropped video of the open film or episode (INGS-EDIT-04). */
-  const droppedFacts = useMemo(() => {
-    const facts = new Map<string, DroppedFileFacts>();
-    (activeGroupTracks?.candidates ?? []).forEach((candidate) => {
-      if (candidate.kind !== "video") return;
-      const video = candidate.probe?.video;
-      facts.set(candidate.id, {
-        codec: video?.codec ?? null,
-        sizeBytes: candidate.size ?? null,
-        durationSeconds: candidate.probe?.durationSeconds ?? null,
-        hdr: !video || video.hdr === undefined ? null : video.hdr ?? "none",
-        audioChannels: candidate.probe?.audioTracks[0]?.channels ?? null,
-        fileName: candidate.name,
-      });
-    });
-    return facts;
-  }, [activeGroupTracks]);
+  }, [
+    activeGroup?.id,
+    activeGroupTracks,
+    ingestOutputs,
+    selectedGroup,
+    selectedSeason,
+    selectedEpisodeNumber,
+    videoDecisionItems,
+    videoDecisions,
+  ]);
   const activeIsSubtitleOnly = Boolean(
     activeGroupTracks &&
       (activeGroupTracks.videoVariants?.length ?? 0) === 0 &&
@@ -1710,7 +1659,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       setSelectedEpisodeId(null);
       setSelectionMode("group");
       setScanError(null);
-      setEditionAnswers({});
+      setVideoDecisions({});
+      setResolveModalOpen(false);
+      setResolveIndex(0);
       setTrackSelectionState({ selections: {}, known: {} });
       setTrackSelectionTouched(new Set());
       setInputResolveModalOpen(false);
@@ -1793,22 +1744,6 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       setSelectedEpisodeId(nextEpisodeId);
     }
   }, [selectedGroup?.id, selectedGroup?.episodeGroups, selectedEpisodeId, selectedSeasonKey]);
-
-  // A show with open questions opens on the first episode that asks one, once per show: the user can move on freely.
-  const autoSelectedQuestionGroupRef = useRef<string | null>(null);
-  useEffect(() => {
-    const groupId = selectedGroup?.id ?? null;
-    if (!groupId || !selectedGroup?.episodeGroups?.length) return;
-    if (autoSelectedQuestionGroupRef.current === groupId || !editionQuestionsByGroup.has(groupId)) return;
-    const asking = selectedGroup.episodeGroups.find(
-      (episodeGroup) => (editionSlots.get(episodeGroup.id)?.plan.questions.length ?? 0) > 0
-    );
-    if (!asking) return;
-    autoSelectedQuestionGroupRef.current = groupId;
-    ingestLog.debug({ groupId, episodeId: asking.id }, "[import-editions] select.first-question");
-    setSelectedSeasonKey(asking.season === null ? "unknown" : String(asking.season));
-    setSelectedEpisodeId(asking.id);
-  }, [editionQuestionsByGroup, editionSlots, selectedGroup]);
 
   useEffect(() => {
     if (selectionMode === "candidate" && (!activeCandidate || !candidates.length)) {
@@ -2362,18 +2297,6 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     }
     const source = audioSampleCache[row.id] ?? (await loadAudioSample(row));
     if (!source) return;
-    await playAudioSample(row, source);
-  };
-
-  // Shuffle picks a new section and plays it at once: the user shuffles because the last section was silent or music.
-  const shuffleAudioSample = async (row: UndefinedTrackRow) => {
-    stopAudioSample();
-    const source = await loadAudioSample(row, true);
-    if (!source) return;
-    await playAudioSample(row, source);
-  };
-
-  const playAudioSample = async (row: UndefinedTrackRow, source: string) => {
     stopAudioSample();
     const audio = new Audio(source);
     audioPlaybackRef.current = { id: row.id, audio };
@@ -2605,37 +2528,44 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     return out.toDataURL("image/png");
   };
 
-  /**
-   * The video versions of one slot Add uploads, with the edition each joins (INGS-EDIT-01/-04): a quality the target
-   * edition already stores goes up only when the user picked Replace; Keep mine skips the file.
-   */
-  const selectSlotVideos = (episodeGroup: EpisodeGroup, videoCandidates: Candidate[]) => {
+  /** One movie, or each episode of a show: the slots Add imports. */
+  const listEpisodeGroups = (group: MergedGroup): EpisodeGroup[] =>
+    group.episodeGroups && group.episodeGroups.length > 0
+      ? group.episodeGroups
+      : [
+          {
+            id: group.id,
+            season: group.candidates[0]?.parsed?.season ?? null,
+            episode: group.candidates[0]?.parsed?.episode ?? null,
+            candidates: group.candidates,
+            audioTracks: group.audioTracks ?? [],
+            subtitleTracks: group.subtitleTracks ?? [],
+            videoVariants: group.videoVariants ?? [],
+          },
+        ];
+
+  /** The video versions of one slot Add uploads: no quality the library already has, and the user's decisions. */
+  const selectSlotVideos = (
+    match: NonNullable<MergedGroup["match"]>,
+    existingMedia: MediaRow | null,
+    episodeGroup: EpisodeGroup,
+    videoCandidates: Candidate[],
+  ) => {
     const episodeSummary = buildTrackSummary(videoCandidates, languageLabel);
     const selectedVersions = buildSelectedVideoVariants(episodeSummary.videoVariants, clientConfig.enableCodecSelection);
-    const slotPlan = editionSlots.get(episodeGroup.id)?.plan ?? null;
-    const leadSeconds = slotPlan?.lead?.durationSeconds;
-    const hinted = slotPlan
-      ? editionFileHints(slotPlan, {
-          newEditionId: crypto.randomUUID(),
-          unnamedName: t("ingestion.editions.unnamedName", {
-            length: leadSeconds ? formatImportLength(leadSeconds) : t("ingestion.editions.unknown"),
-          }),
-        })
-      : null;
-    const selectedForImport = selectedVersions.filter(
-      (entry) =>
-        !hinted?.skipped.has(entry.candidate.id) &&
-        (hinted?.hints.has(entry.candidate.id) || !slotPlan?.targetQualities.includes(entry.quality))
-    );
-    const editionHint: EditionFileHint = hinted?.edition ?? {};
-    return {
-      episodeSummary,
-      selectedForImport,
-      hints: hinted?.hints,
-      editionHint,
-      skipped: hinted?.skipped ?? new Set<string>(),
-      targetQualities: slotPlan?.targetQualities ?? [],
-    };
+    const existingQualities = existingMedia?.hasFiles
+      ? getExistingQualities(match, episodeGroup.season, episodeGroup.episode)
+      : new Set<string>();
+    const selectedForImport = selectedVersions.filter((entry) => {
+      if (existingQualities.has(entry.quality)) {
+        return false;
+      }
+      if (!existingMedia?.hasFiles) return true;
+      const decision = videoDecisions[`${episodeGroup.id}:${entry.quality}`];
+      if (!decision) return false;
+      return decision === "add";
+    });
+    return { episodeSummary, selectedVersions, existingQualities, selectedForImport };
   };
 
   /** INGS-QUOTA-01: what each movie/episode of this import adds to the account's storage. */
@@ -2644,12 +2574,13 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     for (const group of mergedGroups) {
       const match = group.match;
       if (!match) continue;
+      const existingMedia = media.find((item) => item.catalogId === match.id && item.type === match.type) ?? null;
       for (const episodeGroup of listEpisodeGroups(group)) {
         const videoCandidates = episodeGroup.candidates.filter(
           (candidate) => candidateIds.has(candidate.id) && candidate.kind === "video",
         );
         if (videoCandidates.length === 0) continue;
-        const { selectedForImport } = selectSlotVideos(episodeGroup, videoCandidates);
+        const { selectedForImport } = selectSlotVideos(match, existingMedia, episodeGroup, videoCandidates);
         if (selectedForImport.length === 0) continue;
         const bytes = estimateImportItemBytes({
           sources: selectedForImport.map((entry) => ({
@@ -2689,8 +2620,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     if (
       unmatchedCandidates.length > 0 ||
       searchingCandidates.length > 0 ||
-      openEditionQuestionCount > 0 ||
-      editionDetailsPendingCount > 0 ||
+      unresolvedVideoDecisions.length > 0 ||
       unresolvedInputCount > 0 ||
       pendingSkipDataCount > 0
     ) return;
@@ -2878,6 +2808,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       bindFilename: string | null;
     }> = [];
     let uploadedSubtitleCount = 0;
+    let skippedVideoOverlapCount = 0;
     const queuedCatalogKeys = new Set<string>();
     // Titles whose metadata could not be fetched even after waiting out the service's Retry-After: the others are
     // still added, these stay in the dialog to try again (their candidate ids, subtitles included).
@@ -2958,19 +2889,13 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         const videoCandidates = slotCandidates.filter((candidate) => candidate.kind === "video");
         const subtitleCandidates = slotCandidates.filter((candidate) => candidate.kind === "subtitle");
         const groupId = crypto.randomUUID();
-        const { episodeSummary, selectedForImport, hints, editionHint, skipped, targetQualities } = selectSlotVideos(
+        const { episodeSummary, selectedVersions, existingQualities, selectedForImport } = selectSlotVideos(
+          match,
+          existingMedia,
           episodeGroup,
           videoCandidates,
         );
-        ingestLog.info(
-          {
-            slotId: episodeGroup.id,
-            files: selectedForImport.map((entry) => ({ quality: entry.quality, hint: hints?.get(entry.candidate.id) ?? null })),
-            skipped: skipped.size,
-            edition: editionHint,
-          },
-          "[import-editions] submit.slot"
-        );
+        skippedVideoOverlapCount += selectedVersions.filter((entry) => existingQualities.has(entry.quality)).length;
         const selectedIds = new Set<string>(selectedForImport.map((entry) => entry.candidate.id));
 
         const chapterSource =
@@ -2990,9 +2915,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         const effectiveAudioKeys = trackSelection.audio;
         const effectiveSubtitleKeys = trackSelection.subtitles;
 
-        // Keep mine (INGS-EDIT-04) skips the file entirely, its tracks included.
         const allTrackCandidates = [
-          ...videoCandidates.filter((candidate) => !selectedIds.has(candidate.id) && !skipped.has(candidate.id)),
+          ...videoCandidates.filter((candidate) => !selectedIds.has(candidate.id)),
           ...selectedForImport.map((entry) => entry.candidate),
         ];
 
@@ -3063,7 +2987,6 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
             subtitleTrackOverrides: mergedSubtitleOverrideByCandidate.get(candidate.id),
             selectedFormats,
             videoMeta,
-            ...(hints?.get(candidate.id) ?? {}),
           } as LabQueueFileInput;
         });
 
@@ -3091,15 +3014,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
             subtitleTrackOverrides: mergedSubtitleOverrideByCandidate.get(candidate.id),
             selectedFormats: [],
             videoMeta: undefined,
-            // Tracks join the slot's edition; they never replace a version.
-            ...editionHint,
           } as LabQueueFileInput);
         });
 
         const desiredOutputs = ingestOutputs;
         const availableQualities = new Set(selectedForImport.map((entry) => entry.quality));
-        // INGS-QUAL-07: missing outputs are counted against the target edition only.
-        targetQualities.forEach((quality) => availableQualities.add(quality));
+        existingQualities.forEach((quality) => availableQualities.add(quality));
         const missingOutputs = desiredOutputs.filter((output) => !availableQualities.has(output.quality));
 
         if (transcodeSource && missingOutputs.length > 0) {
@@ -3202,6 +3122,13 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     if (actions.length === 0 && pendingSubtitles.length === 0) {
       setAdding(false);
       toastFailedMetadata();
+      if (skippedVideoOverlapCount > 0) {
+        toast(
+          skippedVideoOverlapCount === 1
+            ? t("ingestion.toasts.skippedDuplicateSingle")
+            : t("ingestion.toasts.skippedDuplicateMany", { count: skippedVideoOverlapCount })
+        );
+      }
       return;
     }
 
@@ -3335,6 +3262,18 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     }
   };
 
+  const applyResolveDecision = (decision: VideoDecision) => {
+    const item = activeResolveItem;
+    if (!item) return;
+    setVideoDecisions((prev) => ({ ...prev, [item.id]: decision }));
+    if (resolveIndex >= resolveDecisionItems.length - 1) {
+      setResolveModalOpen(false);
+      setResolveIndex(0);
+      return;
+    }
+    setResolveIndex((prev) => prev + 1);
+  };
+
   useEffect(() => {
     const handleE2eSeed = (event: Event) => {
       const custom = event as CustomEvent<{ candidates?: E2eSeedCandidate[] }>;
@@ -3418,7 +3357,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                     ) : null}
                     {groupsNeedingDecision.map((group) => {
                       const i = groupIndexById.get(group.id) ?? 0;
-                      const questions = editionQuestionsByGroup.get(group.id) ?? { edition: 0, version: 0 };
+                      const unresolvedCount = unresolvedVideoDecisions.filter((item) => item.groupId === group.id).length;
                       const fileCount = group.candidates.length;
                       const episodeCount = group.episodeGroups?.length ?? 0;
                       return (
@@ -3448,13 +3387,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   : `${fileCount} ${fileCount === 1 ? t("ingestion.ui.file") : t("ingestion.ui.files")}`}
                               </div>
                               <div className="mt-2 text-[11px] text-amber-300">
-                                {questions.edition > 0
-                                  ? `${t("ingestion.editions.sidebarWhichEdition")} · ${t("ingestion.editions.questions", {
-                                      count: questions.edition + questions.version,
-                                    })}`
-                                  : `${t("ingestion.editions.sidebarSameQuality")} ${t("ingestion.editions.questions", {
-                                      count: questions.version,
-                                    })}`}
+                                {t("ingestion.ui.videoDecisionsPending", { count: unresolvedCount })}
                               </div>
                             </div>
                             <div className="shrink-0 flex items-center gap-2">
@@ -3926,8 +3859,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                           </ImportReviewItems>
                         ) : null}
 
-                        {(() => {
-                          const tracks = !activeGroupProbeReady ? (
+                        <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
+                          <div className="text-sm font-semibold">{t("ingestion.ui.tracks")}</div>
+                          {!activeGroupProbeReady ? (
                             <div className="flex items-center gap-2 text-xs text-muted-foreground">
                               <Loader2 className="h-3 w-3 animate-spin" />
                               {t("ingestion.ui.readingMetadata")}
@@ -4051,8 +3985,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                 </div>
                               </div>
                             </div>
-                          );
-                          const skipData = (() => {
+                          )}
+                          {(() => {
                             const matchData = selectedGroup?.match ?? activeCandidate?.match;
                             if (matchData?.type !== "tv") return null;
                             const ownerCandidate =
@@ -4109,40 +4043,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                 {t("fileIngestion.skipData.partial", { covered, total })}
                               </div>
                             );
-                          })();
-                          // INGS-EDIT-08: a film or episode with videos shows its edition and versions around its tracks.
-                          const editionEntry =
-                            activeGroupTracks && !activeIsSubtitleOnly
-                              ? editionSlots.get(activeGroup?.id ?? selectedGroup.id)
-                              : undefined;
-                          if (!editionEntry) {
-                            return (
-                              <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
-                                <div className="text-sm font-semibold">{t("ingestion.ui.tracks")}</div>
-                                {tracks}
-                                {skipData}
-                              </div>
-                            );
-                          }
-                          const { answerKey } = editionEntry;
-                          return (
-                            <>
-                              <FileIngestionEditionsBox
-                                plan={editionEntry.plan}
-                                storedEditions={editionEntry.storedEditions}
-                                details={editionEntry.details}
-                                dropped={droppedFacts}
-                                answer={editionAnswers[answerKey]}
-                                onAnswer={(answer) => setEditionAnswers((prev) => ({ ...prev, [answerKey]: answer }))}
-                                languageLabel={languageLabel}
-                                tracks={tracks}
-                              />
-                              {skipData ? (
-                                <div className="rounded-xl border border-border bg-muted/20 p-4">{skipData}</div>
-                              ) : null}
-                            </>
-                          );
-                        })()}
+                          })()}
+                        </div>
 
                         <details className="rounded-xl border border-border bg-muted/10 p-4 text-sm">
                           <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">
@@ -4409,8 +4311,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           <ImportReviewFooter>
                   <ImportReviewSummary>
                     {t("ingestion.ui.readyToImportCount", { count: readyCount })}
-                    {openEditionQuestionCount > 0
-                      ? ` · ${t("ingestion.editions.answerToImport", { count: openEditionQuestionCount })}`
+                    {autoIgnoredVideoOverlaps > 0
+                      ? ` · ${
+                          autoIgnoredVideoOverlaps === 1
+                            ? t("ingestion.ui.sameQualityOverlapIgnoredSingle", { count: autoIgnoredVideoOverlaps })
+                            : t("ingestion.ui.sameQualityOverlapIgnoredMany", { count: autoIgnoredVideoOverlaps })
+                        }`
                       : ""}
                   </ImportReviewSummary>
                   {storageWarning === "blocked" && (
@@ -4448,6 +4354,11 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                         {t("ingestion.ui.addWithDummyData")}
                       </Button>
                     )}
+                    {unresolvedVideoDecisions.length > 0 ? (
+                      <Button variant="secondary" onClick={() => { setResolveIndex(0); setResolveModalOpen(true); }}>
+                        {t("ingestion.ui.resolveVideoChoices", { count: unresolvedVideoDecisions.length })}
+                      </Button>
+                    ) : null}
                     <Button variant="ghost" onClick={closeIngestionDialog}>{t("ingestion.ui.cancel")}</Button>
                     {unresolvedInputCount > 0 ? (
                       <Button
@@ -4470,8 +4381,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                           readyCount === 0 ||
                           unmatchedCandidates.length > 0 ||
                           searchingCandidates.length > 0 ||
-                          openEditionQuestionCount > 0 ||
-                          editionDetailsPendingCount > 0 ||
+                          unresolvedVideoDecisions.length > 0 ||
                           pendingProbeCount > 0 ||
                           unresolvedInputCount > 0 ||
                           pendingSkipDataCount > 0 ||
@@ -4492,7 +4402,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                           </>
                         )}
                       </Button>
-                      {(showAddBlocker && (unmatchedCandidates.length > 0 || searchingCandidates.length > 0 || openEditionQuestionCount > 0 || editionDetailsPendingCount > 0 || pendingProbeCount > 0 || unresolvedInputCount > 0 || pendingSkipDataCount > 0)) ? (
+                      {(showAddBlocker && (unmatchedCandidates.length > 0 || searchingCandidates.length > 0 || unresolvedVideoDecisions.length > 0 || pendingProbeCount > 0 || unresolvedInputCount > 0 || pendingSkipDataCount > 0)) ? (
                         <div className="absolute bottom-full right-0 mb-2 w-64 rounded-lg border border-border bg-background p-3 text-xs shadow-lg">
                           <div className="font-semibold text-foreground">{t("ingestion.ui.resolveBeforeAddingTitle")}</div>
                           <ul className="mt-2 space-y-1 text-muted-foreground">
@@ -4502,11 +4412,11 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                             {searchingCandidates.length > 0 && (
                               <li>• {t("ingestion.ui.blockerWaitSearch", { count: searchingCandidates.length })}</li>
                             )}
-                            {openEditionQuestionCount > 0 && (
-                              <li>• {t("ingestion.editions.blockerAnswerQuestions", { count: openEditionQuestionCount })}</li>
+                            {unresolvedVideoDecisions.length > 0 && (
+                              <li>• {t("ingestion.ui.blockerResolveVideo", { count: unresolvedVideoDecisions.length })}</li>
                             )}
-                            {pendingProbeCount + editionDetailsPendingCount > 0 && (
-                              <li>• {t("ingestion.ui.blockerWaitMetadata", { count: pendingProbeCount + editionDetailsPendingCount })}</li>
+                            {pendingProbeCount > 0 && (
+                              <li>• {t("ingestion.ui.blockerWaitMetadata", { count: pendingProbeCount })}</li>
                             )}
                             {unresolvedInputCount > 0 && (
                               <li>• {t("ingestion.ui.blockerClickInput", { count: unresolvedInputCount })}</li>
@@ -4597,7 +4507,10 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   variant="secondary"
                                   size="icon"
                                   title={t("ingestion.ui.shuffleSample")}
-                                  onClick={() => void shuffleAudioSample(row)}
+                                  onClick={async () => {
+                                    stopAudioSample();
+                                    await loadAudioSample(row, true);
+                                  }}
                                   disabled={audioLoading}
                                 >
                                   {audioLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Shuffle className="h-4 w-4" />}
@@ -4814,6 +4727,21 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           )}
         </DialogContent>
       </Dialog>
+
+      <Suspense fallback={null}>
+        <FileIngestionResolveVideoDialog
+          open={resolveModalOpen}
+          onOpenChange={setResolveModalOpen}
+          activeItem={activeResolveItem}
+          resolveIndex={resolveIndex}
+          totalCount={resolveDecisionItems.length}
+          onBack={() => setResolveIndex((prev) => Math.max(0, prev - 1))}
+          onSkip={() => applyResolveDecision("skip")}
+          onAdd={() => applyResolveDecision("add")}
+          t={t}
+          language={accountLanguage}
+        />
+      </Suspense>
 
       <Suspense fallback={null}>
         <FileIngestionDummyDialog
