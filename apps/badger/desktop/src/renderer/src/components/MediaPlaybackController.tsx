@@ -922,7 +922,8 @@ export default function MediaPlaybackController({
           subtitleOptions: Array<{ id: string; label: string }>;
           effectiveFormatId: string | null;
           effectiveQuality: string | null;
-          formatOptions: Array<{ id: string; quality: string }>;
+          effectiveFileId: string | null;
+          formatOptions: Array<{ id: string; quality: string; fileId: string | null }>;
           oscActionSubscribeCount: number;
         };
         getActiveEpisodeId: () => string | null;
@@ -964,9 +965,12 @@ export default function MediaPlaybackController({
         // episode transition.
         effectiveFormatId: playbackRef.current.effectiveFormat?.id ?? null,
         effectiveQuality: playbackRef.current.effectiveFormat?.quality ?? null,
+        // Which file of the edition is playing, and which file each quality comes from (PLAY-OPEN-05 e2e).
+        effectiveFileId: playbackRef.current.effectiveFormat?.fileId ?? null,
         formatOptions: playbackRef.current.formats.map((f) => ({
           id: f.id,
           quality: f.quality,
+          fileId: f.fileId ?? null,
         })),
         // How many times the osc_action IPC listener has (re)subscribed. The
         // skip-markers regression test forces re-renders and asserts this does

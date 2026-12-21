@@ -55,9 +55,9 @@ describe("desktop decoder fallback wiring (PLAY-CODEC-01/02/03)", () => {
   /** @req PLAY-CODEC-01[badger-desktop] */
   it("@bugfix @regression-proof the engine ladder honours the codec block and the decoder step sees the rebuilt ladder", () => {
     const found = present("ladder", {
-      ladderHonoursBlock: /buildPlaybackFormatsForFile\(media\.formats, fileId, abrBlockedCodecs\)/,
+      ladderHonoursBlock: /buildEditionPlaybackFormats\(\{\s*formats: media\.formats,[\s\S]{0,120}blockedCodecs: abrBlockedCodecs,\s*\}\)/,
       fallbackLadderRebuilt:
-        /buildPlaybackFormatsForFile\(\s*ladderInputs\.libraryFormats,\s*ladderInputs\.fileId,\s*new Set\(\[\.\.\.ladderInputs\.blockedCodecs, currentFmt\.codec\]\)/,
+        /buildEditionPlaybackFormats\(\{\s*formats: ladderInputs\.libraryFormats,\s*fileIds: ladderInputs\.fileIds,\s*preferredFileId: ladderInputs\.preferredFileId,\s*blockedCodecs: new Set\(\[\.\.\.ladderInputs\.blockedCodecs, currentFmt\.codec\]\)/,
       fallbackLadderPassed: /decodeVariants:\s*currentFmt\.codec && needsH264Fallback\(currentFmt\.codec\)\s*\?\s*toVariants\(/,
       hevcFallbackBlocksCodec: /const blockCodec = action\.reason === "hevc-fallback" \? currentFmt\.codec : null;/,
       blockIsState: /setAbrBlockedCodecs\(/,
@@ -67,9 +67,9 @@ describe("desktop decoder fallback wiring (PLAY-CODEC-01/02/03)", () => {
   });
 
   /** @req PLAY-CODEC-02[badger-desktop] */
-  it("the fallback is per file: a new file clears the decode ceiling, the bans, the too-weak flag and the lag window", () => {
+  it("the fallback is per film or episode edition: a new one clears the decode ceiling, the bans, the too-weak flag and the lag window", () => {
     const found = present("per-file", {
-      clearsCeiling: /bannedIds: \[\], decodeCeilingRank: null \};\s*abrCtrl\.tooWeakNotified = false;\s*resetLagDetector\(abrCtrl\.lag, Date\.now\(\)\);\s*\}, \[abrCtrl, fileId\]\);/,
+      clearsCeiling: /bannedIds: \[\], decodeCeilingRank: null \};\s*abrCtrl\.tooWeakNotified = false;\s*resetLagDetector\(abrCtrl\.lag, Date\.now\(\)\);\s*\}, \[abrCtrl, editionKey\]\);/,
       pinnedIsManual: /mode: pinned \? "manual" : "auto"/,
     });
     expect(found).toEqual(allTrue(found));

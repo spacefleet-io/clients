@@ -80,6 +80,7 @@ vi.mock("../src/components/SettingsRows", () => {
     createElement("Group", { title: props.title }, props.children);
   return {
     SettingsGroup: passthrough,
+    PaddedSettingsGroup: passthrough,
     LinkRow: (props: object) => createElement("LinkRow", props),
     ChoiceRow: (props: object) => createElement("ChoiceRow", props),
     SwitchRow: () => null,

@@ -244,6 +244,11 @@ export function createBadgerIngestSubmitHandler(
             // chosen language/label baked in.
             audioOverrides: source.audioOverrides ?? [],
             subtitleOverrides: source.subtitleOverrides ?? [],
+            // INGS-DEDUP-01/02: the tracks left ticked (absent = every track, so no default here) and the drop's
+            // other files of the same edition, which the extract step compares this file's tracks with.
+            audioTrackIndexes: source.audioTrackIndexes,
+            subtitleTrackIndexes: source.subtitleTrackIndexes,
+            dedupSiblings: source.dedupSiblings ?? [],
             // service markers fetched at identify time in the import modal.
             // `skipMarkers` is per-episode (for this file's episode);
             // `showSkipCache` carries the full-show payload so commit can

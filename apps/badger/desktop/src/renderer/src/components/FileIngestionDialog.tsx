@@ -89,13 +89,23 @@ import {
 } from "@/components/fileIngestionGroups";
 import {
   editionFileHints,
+  editionTrackCheckGroups,
   planEditionSlot,
   type EditionFileHint,
   type EditionPlanAnswer,
   type EditionPlanSlot,
 } from "@/components/fileIngestionEditionPlan";
 import { formatImportLength, type DroppedFileFacts } from "@/components/fileIngestionVersionCompare";
-import FileIngestionEditionsBox from "@/components/FileIngestionEditionsBox";
+import FileIngestionEditionsBox, { type VersionTracks } from "@/components/FileIngestionEditionsBox";
+import {
+  PENDING_TRACK_CHECK,
+  buildTrackCheckPayload,
+  candidateTrackIndexes,
+  trackTickKey,
+  trackVerdictOf,
+  type TrackCheckPayload,
+  type TrackCheckResult,
+} from "@/components/fileIngestionTrackDedup";
 import { listEditions, type EditionSlot, type MediaEdition } from "@space/shared/mediaEditions";
 import type { MediaDetails } from "@space/shared/libraryTypes";
 import {
@@ -213,6 +223,11 @@ type EditionSlotEntry = {
   plan: EditionPlanSlot;
   storedEditions: MediaEdition[];
   details: MediaDetails | null;
+  /** What the duplicate-track check is sent (INGS-DEDUP-01/02): the stored title, the episode, the dropped videos. */
+  mediaId: string | null;
+  season: number | null;
+  episode: number | null;
+  videos: Candidate[];
 };
 
 type E2eSeedCandidate = {
@@ -1220,7 +1235,17 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           },
           editionAnswers[answerKey]
         );
-        slots.set(slot.id, { groupId: group.id, answerKey, plan, storedEditions, details });
+        slots.set(slot.id, {
+          groupId: group.id,
+          answerKey,
+          plan,
+          storedEditions,
+          details,
+          mediaId: existingMedia?.id ?? null,
+          season: editionSlot?.season ?? null,
+          episode: editionSlot?.episode ?? null,
+          videos: slot.videoVariants.map((entry) => entry.candidate),
+        });
       }
     }
     return { slots, detailsPending: [...detailsPending] };
@@ -1228,6 +1253,145 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   }, [editionAnswers, getMediaDetails, media, mergedGroups]);
   const editionSlots = editionSlotState.slots;
   const editionDetailsPendingCount = editionSlotState.detailsPending.length;
+
+  /**
+   * INGS-DEDUP-01/02: one duplicate-track check per edition the dropped videos land in, run as soon as the edition is
+   * known. A changed answer (another edition, Replace, a picked language) changes the payload, so it is checked afresh.
+   */
+  const trackCheckRequests = useMemo(() => {
+    const requests: Array<{ key: string; candidateIds: string[]; payload: TrackCheckPayload }> = [];
+    for (const entry of editionSlots.values()) {
+      for (const group of editionTrackCheckGroups(entry.plan)) {
+        const files = entry.videos.flatMap((candidate) =>
+          group.candidateIds.includes(candidate.id) && candidate.probe
+            ? [
+                {
+                  candidateId: candidate.id,
+                  path: candidate.path,
+                  height: candidate.probe.video?.height ?? null,
+                  audioTracks: candidate.probe.audioTracks,
+                  subtitleTracks: candidate.probe.subtitleTracks,
+                },
+              ]
+            : []
+        );
+        const payload = buildTrackCheckPayload({
+          mediaId: entry.mediaId,
+          season: entry.season,
+          episode: entry.episode,
+          editionId: group.editionId,
+          files,
+          decisions: undefinedTrackDecisions,
+        });
+        if (payload) requests.push({ key: JSON.stringify(payload), candidateIds: files.map((file) => file.candidateId), payload });
+      }
+    }
+    return requests;
+  }, [editionSlots, undefinedTrackDecisions]);
+  const [trackChecks, setTrackChecks] = useState<Record<string, TrackCheckResult>>({});
+  /** Checks answered `done` or `failed`: never sent again. */
+  const settledTrackChecksRef = useRef(new Set<string>());
+  /** The check answer each dropped video reads its track rows from; absent when no check covers it. */
+  const trackCheckByCandidate = useMemo(() => {
+    const byCandidate = new Map<string, TrackCheckResult>();
+    for (const request of trackCheckRequests) {
+      const check = trackChecks[request.key] ?? PENDING_TRACK_CHECK;
+      for (const candidateId of request.candidateIds) byCandidate.set(candidateId, check);
+    }
+    return byCandidate;
+  }, [trackCheckRequests, trackChecks]);
+  /** Track ticks the user changed, keyed by `trackTickKey`; every other tick follows `trackTick`'s default. */
+  const [trackTicks, setTrackTicks] = useState<Record<string, boolean>>({});
+  /**
+   * INGS-DEDUP-01: whether the user unticked a dropped file's track. A track shared with it is then stored with its own
+   * file again.
+   */
+  const trackUnticked = useMemo(() => {
+    const idOfPath = new Map(candidates.map((candidate) => [candidate.path, candidate.id]));
+    return (path: string, kind: "audio" | "subtitle", index: number) => {
+      const candidateId = idOfPath.get(path);
+      return candidateId !== undefined && trackTicks[trackTickKey(candidateId, kind, index)] === false;
+    };
+  }, [candidates, trackTicks]);
+  /** Each dropped video's track rows with what the check says of them (INGS-EDIT-09 track line). */
+  const trackRowsOf = useCallback(
+    (candidate: Candidate): VersionTracks => {
+      const check = trackCheckByCandidate.get(candidate.id);
+      const rows = (kind: "audio" | "subtitle", tracks: ReadonlyArray<{ index: number; language: string; label: string; channels?: number | null }>) =>
+        tracks.map((track) => ({
+          index: track.index,
+          verdict: trackVerdictOf(check, candidate.path, kind, track.index, trackUnticked),
+          language: track.language,
+          title: track.label,
+          channels: track.channels ?? null,
+        }));
+      return {
+        path: candidate.path,
+        audio: rows("audio", candidate.probe?.audioTracks ?? []),
+        subtitles: rows("subtitle", candidate.probe?.subtitleTracks ?? []),
+      };
+    },
+    [trackCheckByCandidate, trackUnticked]
+  );
+  /** The stored tracks every check of these videos names, once each. */
+  const storedTracksOf = (videos: readonly Candidate[]): TrackCheckResult["storedTracks"] => {
+    const byId = new Map<string, TrackCheckResult["storedTracks"][number]>();
+    for (const video of videos) {
+      for (const stored of trackCheckByCandidate.get(video.id)?.storedTracks ?? []) byId.set(stored.id, stored);
+    }
+    return [...byId.values()];
+  };
+  const trackCheckRequestsKey = trackCheckRequests.map((request) => request.key).join("\n");
+  useEffect(() => {
+    const checkTracks = window.sf?.runtimeJobs?.checkTracks;
+    if (!checkTracks) return;
+    let cancelled = false;
+    const timers: number[] = [];
+    const poll = async (request: (typeof trackCheckRequests)[number]) => {
+      const answer = await checkTracks(request.payload).catch((error: unknown) => ({
+        __runtimeJobsError: true as const,
+        status: 0,
+        errorCode: null,
+        message: String(error),
+      }));
+      if (cancelled) return;
+      const result: TrackCheckResult = "__runtimeJobsError" in answer ? { status: "failed", files: [], storedTracks: [] } : answer;
+      const answered = result.files.reduce((sum, file) => sum + file.audio.length + file.subtitles.length, 0);
+      ingestLog.info(
+        { mediaId: request.payload.mediaId, editionId: request.payload.editionId, status: result.status, answered },
+        "[import-dedup] check poll"
+      );
+      setTrackChecks((prev) => ({ ...prev, [request.key]: result }));
+      if (result.status === "checking") {
+        timers.push(window.setTimeout(() => void poll(request), 1500));
+        return;
+      }
+      settledTrackChecksRef.current.add(request.key);
+      if ("__runtimeJobsError" in answer) {
+        ingestLog.warn({ mediaId: request.payload.mediaId, errorCode: answer.errorCode, message: answer.message }, "[import-dedup] check failed");
+      } else {
+        ingestLog.info({ mediaId: request.payload.mediaId, editionId: request.payload.editionId, status: result.status }, "[import-dedup] check done");
+      }
+    };
+    for (const request of trackCheckRequests) {
+      if (settledTrackChecksRef.current.has(request.key)) continue;
+      ingestLog.info(
+        {
+          mediaId: request.payload.mediaId,
+          editionId: request.payload.editionId,
+          files: request.payload.files.map((file) => ({ filename: file.filename, audio: file.audio.length, subtitles: file.subtitles.length })),
+        },
+        "[import-dedup] check start"
+      );
+      void poll(request);
+    }
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+    // Re-run only when the set of payloads changes, not on every new memo identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackCheckRequestsKey]);
 
   // Titles already in the library whose editions are not loaded: load them once, so their plans can be made.
   const requestedEditionDetailsRef = useRef(new Set<string>());
@@ -3058,6 +3222,24 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           });
         });
 
+        // INGS-DEDUP-01/02: a film or episode with an edition plan sends each video its own ticked tracks, so a track
+        // found again or kept by another dropped version is not sent; without one, the merged selection applies.
+        const editionSlot = editionSlots.get(episodeGroup.id);
+        const fileTracks = new Map(
+          editionSlot
+            ? allTrackCandidates.map((candidate) => [candidate.id, candidateTrackIndexes(candidate.id, trackRowsOf(candidate), trackTicks)])
+            : []
+        );
+        if (editionSlot) {
+          ingestLog.info(
+            {
+              slotId: episodeGroup.id,
+              files: allTrackCandidates.map((candidate) => ({ filename: candidate.path, ...fileTracks.get(candidate.id) })),
+            },
+            "[import-dedup] submit.slot"
+          );
+        }
+
         const files: LabQueueFileInput[] = selectedForImport.map((entry) => {
           const { candidate, quality, codec } = entry;
           const normalizedCodec = codec === "unknown" ? pickPreferredCodec(quality, ["hevc", "h264"]) : codec;
@@ -3074,8 +3256,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                 codec,
               }
             : undefined;
-          const audioIndexes = Array.from(perCandidateAudio.get(candidate.id) ?? []);
-          const subtitleIndexes = Array.from(perCandidateSubs.get(candidate.id) ?? []);
+          const tracks = fileTracks.get(candidate.id);
+          const audioIndexes = tracks?.audioTrackIndexes ?? Array.from(perCandidateAudio.get(candidate.id) ?? []);
+          const subtitleIndexes = tracks?.subtitleTrackIndexes ?? Array.from(perCandidateSubs.get(candidate.id) ?? []);
           return {
             id: crypto.randomUUID(),
             filename: candidate.path,
@@ -3091,8 +3274,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
             includeAudio: true,
             includeSubtitles: subtitleIndexes.length > 0,
             includeChapters: chapterSource?.candidate.id === candidate.id,
-            audioTrackIndexes: audioIndexes.length > 0 ? audioIndexes : undefined,
-            subtitleTrackIndexes: subtitleIndexes.length > 0 ? subtitleIndexes : undefined,
+            // An explicit empty list sends no track; an absent one sends them all.
+            audioTrackIndexes: tracks || audioIndexes.length > 0 ? audioIndexes : undefined,
+            subtitleTrackIndexes: tracks || subtitleIndexes.length > 0 ? subtitleIndexes : undefined,
             audioTrackOverrides: audioOverrideByCandidate.get(candidate.id),
             subtitleTrackOverrides: mergedSubtitleOverrideByCandidate.get(candidate.id),
             selectedFormats,
@@ -3104,8 +3288,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         allTrackCandidates
           .filter((candidate) => !selectedIds.has(candidate.id))
           .forEach((candidate) => {
-          const audioIndexes = Array.from(perCandidateAudio.get(candidate.id) ?? []);
-          const subtitleIndexes = Array.from(perCandidateSubs.get(candidate.id) ?? []);
+          const tracks = fileTracks.get(candidate.id);
+          const audioIndexes = tracks?.audioTrackIndexes ?? Array.from(perCandidateAudio.get(candidate.id) ?? []);
+          const subtitleIndexes = tracks?.subtitleTrackIndexes ?? Array.from(perCandidateSubs.get(candidate.id) ?? []);
           if (audioIndexes.length === 0 && subtitleIndexes.length === 0) return;
           files.push({
             id: crypto.randomUUID(),
@@ -3961,13 +4146,25 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                         ) : null}
 
                         {(() => {
-                          const tracks = !activeGroupProbeReady ? (
+                          // INGS-EDIT-08: a film or episode with videos shows its edition and versions around its tracks.
+                          const editionEntry =
+                            activeGroupTracks && !activeIsSubtitleOnly
+                              ? editionSlots.get(activeGroup?.id ?? selectedGroup.id)
+                              : undefined;
+                          // INGS-EDIT-09: there each video lists its own tracks on its version row; only separate subtitle
+                          // files keep the shared toggles.
+                          const editionVideoIds = editionEntry ? new Set(editionEntry.videos.map((video) => video.id)) : null;
+                          const shownSubtitleTracks = editionVideoIds
+                            ? activeGroupTracks?.subtitleTracks?.filter((track) => track.refs.some((ref) => !editionVideoIds.has(ref.candidateId)))
+                            : activeGroupTracks?.subtitleTracks;
+                          const tracks = editionVideoIds && activeGroupProbeReady && !shownSubtitleTracks?.length ? null : !activeGroupProbeReady ? (
                             <div className="flex items-center gap-2 text-xs text-muted-foreground">
                               <Loader2 className="h-3 w-3 animate-spin" />
                               {t("ingestion.ui.readingMetadata")}
                             </div>
                           ) : (
                             <div className="space-y-3">
+                              {editionVideoIds ? null : (
                               <div>
                                 <div className="text-xs font-medium text-muted-foreground mb-2">{t("ingestion.ui.audio")}</div>
                                 <div className="flex flex-wrap gap-2">
@@ -4026,13 +4223,14 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   )}
                                 </div>
                               </div>
+                              )}
                               <div>
                                 <div className="text-xs font-medium text-muted-foreground mb-2">{t("ingestion.ui.subtitles")}</div>
                                 <div className="flex flex-wrap gap-2">
-                                  {!activeGroupTracks || activeGroupTracks.subtitleTracks?.length === 0 ? (
+                                  {!activeGroupTracks || shownSubtitleTracks?.length === 0 ? (
                                     <span className="text-xs text-muted-foreground">{t("ingestion.ui.noSubtitlesDetected")}</span>
                                   ) : (
-                                    activeGroupTracks.subtitleTracks?.map((track) => {
+                                    shownSubtitleTracks?.map((track) => {
                                       const selected = activeTrackSelection?.subtitles.has(track.key) ?? true;
                                       return (
                                         <button
@@ -4144,11 +4342,6 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                               </div>
                             );
                           })();
-                          // INGS-EDIT-08: a film or episode with videos shows its edition and versions around its tracks.
-                          const editionEntry =
-                            activeGroupTracks && !activeIsSubtitleOnly
-                              ? editionSlots.get(activeGroup?.id ?? selectedGroup.id)
-                              : undefined;
                           if (!editionEntry) {
                             return (
                               <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
@@ -4169,6 +4362,10 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                 answer={editionAnswers[answerKey]}
                                 onAnswer={(answer) => setEditionAnswers((prev) => ({ ...prev, [answerKey]: answer }))}
                                 languageLabel={languageLabel}
+                                versionTracks={new Map(editionEntry.videos.map((video) => [video.id, trackRowsOf(video)]))}
+                                storedTracks={storedTracksOf(editionEntry.videos)}
+                                trackTicks={trackTicks}
+                                onToggleTrack={(key, ticked) => setTrackTicks((prev) => ({ ...prev, [key]: ticked }))}
                                 tracks={tracks}
                               />
                               {skipData ? (

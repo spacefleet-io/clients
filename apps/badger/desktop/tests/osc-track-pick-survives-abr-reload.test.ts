@@ -184,7 +184,7 @@ describe("OSC track pick survives reloads (@bugfix @regression-proof issue #25 P
       record: /oscTrackPicksRef\.current\.record\(/.test(src),
       subtitleBack: /resolvePickedSubtitleOptionId\(/.test(src) && /setSelectedSubtitleId\(optionId\)/.test(src),
       // PLAY-TRACK-04: loadStream's loadTrackOptions() reads the picks, then falls back to the app's audio aid.
-      helperReadsPicks: /const loadTrackOptions = \(\) => \{\s*const picks = oscTrackPicksRef\.current\.reloadOptions\(fileIdRef\.current\);/.test(src),
+      helperReadsPicks: /const loadTrackOptions = \(\) => \{\s*const picks = oscTrackPicksRef\.current\.reloadOptions\(editionKeyRef\.current\);/.test(src),
       loadfileSpreads: (src.match(/\.\.\.loadTrackOptions\(\)/g) ?? []).length,
       reloadUsesHelper: /const reloadTrackOptions = loadTrackOptions\(\);/.test(src),
       reloadSpread: /\.\.\.reloadTrackOptions/.test(src),

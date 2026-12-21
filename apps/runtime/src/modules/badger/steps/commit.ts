@@ -216,6 +216,16 @@ export const commitStepHandler: StepHandler = async (ctx) => {
       }
       await deps.replaceStoredVersion(replaceFormatId);
     }
+    // INGS-DEDUP-01: the stored tracks this import replaces go only once its own tracks are in.
+    if (!isFormatJob && r.fileId && deps.applyTrackDedup) {
+      await deps.applyTrackDedup({
+        userId,
+        jobId: ctx.job.jobId,
+        mediaId,
+        fileId: r.fileId,
+        episodeId: r.episodeId ?? null,
+      });
+    }
 
     // Persist skip-marker data fetched at import-modal identify time. Runs
     // inside the same library batch so the post-commit `library.updated`

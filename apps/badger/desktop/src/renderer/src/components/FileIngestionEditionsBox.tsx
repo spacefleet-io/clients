@@ -3,7 +3,7 @@
  * dropped files make, each file as a version of it, and the questions still open on the row itself. Nothing is
  * preselected (Chris 2026-12-19): an open question keeps Add disabled until it is answered.
  */
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import type { TFunction } from "i18next";
@@ -28,6 +28,19 @@ import {
   type SourceKind,
   type StoredVersionFacts,
 } from "@/components/fileIngestionVersionCompare";
+import {
+  trackFold,
+  trackTick,
+  trackTickKey,
+  type TrackCheckResult,
+  type TrackKind,
+  type TrackRowVerdict,
+} from "@/components/fileIngestionTrackDedup";
+
+/** One track of a dropped video as its version row's track line lists it (INGS-EDIT-09). */
+export type VersionTrackRow = { index: number; verdict: TrackRowVerdict; language: string; title: string | null; channels: number | null };
+/** A dropped video's tracks; `path` is the file the duplicate check names it by. */
+export type VersionTracks = { path: string; audio: VersionTrackRow[]; subtitles: VersionTrackRow[] };
 
 type Props = {
   plan: EditionPlanSlot;
@@ -39,8 +52,15 @@ type Props = {
   answer: EditionPlanAnswer | undefined;
   onAnswer: (answer: EditionPlanAnswer) => void;
   languageLabel: (code: string) => string;
-  /** The track toggles, shown once under every edition. */
-  tracks: ReactNode;
+  /** Each dropped video's tracks and what the duplicate check says of them (INGS-DEDUP-01/02), by candidate id. */
+  versionTracks: ReadonlyMap<string, VersionTracks>;
+  /** The stored tracks the check's verdicts point at. */
+  storedTracks: TrackCheckResult["storedTracks"];
+  /** Track ticks the user changed, by `trackTickKey`. */
+  trackTicks: Readonly<Record<string, boolean>>;
+  onToggleTrack: (key: string, ticked: boolean) => void;
+  /** The toggles of tracks no version row lists (separate subtitle files), shown once under every edition. */
+  tracks: ReactNode | null;
 };
 
 /** Several dropped files of one edition and one quality: the one kept, null while unanswered. */
@@ -66,10 +86,16 @@ export default function FileIngestionEditionsBox({
   answer,
   onAnswer,
   languageLabel,
+  versionTracks,
+  storedTracks,
+  trackTicks,
+  onToggleTrack,
   tracks,
 }: Props) {
   const { t } = useTranslation();
   const firstQuestionRef = useRef<HTMLDivElement | null>(null);
+  // Each version row's track line is folded until clicked (INGS-EDIT-09).
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(new Set());
   const firstQuestion = plan.questions[0] ?? null;
   const firstQuestionKey = firstQuestion ? `${plan.slotId}:${JSON.stringify(firstQuestion)}` : null;
 
@@ -115,7 +141,16 @@ export default function FileIngestionEditionsBox({
 
   const storedTrackSummary = (fileId: string): string => {
     if (!details) return "";
-    const audio = [...new Set(details.audioTracks.filter((track) => track.fileId === fileId).map((track) => languageLabel(track.language)))];
+    const audio = [
+      ...new Set(
+        details.audioTracks
+          .filter((track) => track.fileId === fileId)
+          .map((track) => {
+            const channels = storedTracks.find((stored) => stored.id === track.id)?.channels;
+            return channels ? `${languageLabel(track.language)} ${channelName(t, channels)}` : languageLabel(track.language);
+          })
+      ),
+    ];
     const subtitles = [
       ...new Set(details.subtitleTracks.filter((track) => track.fileId === fileId).map((track) => languageLabel(track.language))),
     ];
@@ -128,6 +163,140 @@ export default function FileIngestionEditionsBox({
   };
 
   const allFiles = plan.groups.flatMap((group) => group.files);
+  /** The quality of the dropped version a track is shared with, by the path the check names it by. */
+  const qualityOfPath = (path: string): string =>
+    allFiles.find(({ file }) => versionTracks.get(file.candidateId)?.path === path)?.file.quality ?? path.split(/[\\/]/).pop() ?? path;
+  const trackLabel = (kind: TrackKind, row: { language: string; title?: string | null; label?: string | null; channels: number | null }) => {
+    const language = languageLabel(row.language);
+    const base = kind === "audio" && row.channels ? `${language} ${channelName(t, row.channels)}` : language;
+    const title = (row.title ?? row.label ?? "").trim();
+    const meaningful =
+      title !== "" &&
+      !/^(und|undefined|unknown|none)$/i.test(title) &&
+      title.toLowerCase() !== row.language.toLowerCase() &&
+      title.toLowerCase() !== language.toLowerCase();
+    return meaningful ? `${base} · ${title}` : base;
+  };
+  const spinner = <span className="inline-block h-[11px] w-[11px] animate-spin rounded-full border-2 border-[#555a70] border-t-[#f5a524]" />;
+  const trackNote = (kind: TrackKind, verdict: TrackRowVerdict): ReactNode => {
+    switch (verdict.kind) {
+      case "new":
+        return t("ingestion.editions.trackNoteNew");
+      case "found":
+        return t("ingestion.editions.trackNoteFound");
+      case "replaces": {
+        const stored = storedTracks.find((entry) => entry.id === verdict.storedTrackId);
+        return t("ingestion.editions.trackNoteReplaces", { label: stored ? trackLabel(stored.kind, { ...stored, title: null }) : "" });
+      }
+      case "shared":
+        return t(kind === "audio" ? "ingestion.editions.trackNoteSharedAudio" : "ingestion.editions.trackNoteSharedSubtitle", {
+          quality: qualityOfPath(verdict.withFilename),
+        });
+      case "checking":
+        return (
+          <span className="inline-flex items-center gap-1.5">
+            {spinner}
+            {t("ingestion.editions.trackNoteChecking")}
+          </span>
+        );
+      case "unchecked":
+        return t("ingestion.editions.trackNoteUnchecked");
+    }
+  };
+  /** The folded "N audio · N subtitles" line of a version row and, opened, its tracks with their ticks (INGS-EDIT-09). */
+  const trackLine = (candidateId: string, rows: VersionTracks) => {
+    const fold = trackFold({ audio: rows.audio.map((row) => row.verdict), subtitles: rows.subtitles.map((row) => row.verdict) });
+    const open = openFolds.has(candidateId);
+    const toggleFold = () =>
+      setOpenFolds((previous) => {
+        const next = new Set(previous);
+        if (!next.delete(candidateId)) next.add(candidateId);
+        return next;
+      });
+    const list = (kind: TrackKind, kindRows: VersionTrackRow[]) =>
+      kindRows.length > 0 ? (
+        <div>
+          <div className="pb-0.5 pt-2 text-[11px] uppercase tracking-[0.12em] text-[#8a8da0]">
+            {t(kind === "audio" ? "ingestion.editions.tracksAudio" : "ingestion.editions.tracksSubtitles")}
+          </div>
+          {kindRows.map((row) => {
+            const key = trackTickKey(candidateId, kind, row.index);
+            const { ticked, locked } = trackTick(row.verdict, trackTicks[key]);
+            const greyed = row.verdict.kind === "found" || row.verdict.kind === "shared";
+            return (
+              <div
+                key={key}
+                className={`grid grid-cols-[18px_1fr_auto] items-center gap-2.5 border-t border-[rgba(51,55,74,0.6)] py-1.5 text-[13px] first-of-type:border-t-0 ${
+                  greyed ? "text-[#8d90a3]" : ""
+                }`}
+                data-testid="version-track-row"
+                data-verdict={row.verdict.kind}
+              >
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={ticked}
+                  aria-label={trackLabel(kind, row)}
+                  disabled={locked}
+                  onClick={() => onToggleTrack(key, !ticked)}
+                  className={`flex h-[15px] w-[15px] items-center justify-center rounded-[4px] ${
+                    ticked ? "bg-[#f5a524] text-[#1a1c28]" : "border-[1.5px] border-[#555a70]"
+                  } ${locked ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
+                >
+                  {ticked ? <Check className="h-[11px] w-[11px]" strokeWidth={3.5} /> : null}
+                </button>
+                <span className="min-w-0 truncate">{trackLabel(kind, row)}</span>
+                <span
+                  className={`text-right text-[11.5px] ${row.verdict.kind === "replaces" ? "text-[#fcd34d]" : "text-[#9a9db0]"}`}
+                  data-testid="version-track-note"
+                >
+                  {trackNote(kind, row.verdict)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null;
+    return (
+      <div>
+        <button
+          type="button"
+          className="mt-1.5 flex cursor-pointer items-center gap-2 text-left text-[12.5px] text-[#b9bccb]"
+          aria-expanded={open}
+          onClick={toggleFold}
+          data-testid="version-tracks-fold"
+        >
+          <span className="w-2.5 text-[11px] text-[#9a9db0]">{open ? "▾" : "▸"}</span>
+          <span>
+            {t("ingestion.editions.trackFoldAudio", { count: fold.audio })}
+            {fold.subtitles > 0 ? ` · ${t("ingestion.editions.trackFoldSubtitles", { count: fold.subtitles })}` : ""}
+            {fold.found > 0 ? <span className="text-[#9a9db0]">{t("ingestion.editions.trackFoldFound", { count: fold.found })}</span> : null}
+            {fold.replaces > 0 ? (
+              <span className="text-[#fcd34d]">{t("ingestion.editions.trackFoldReplaces", { count: fold.replaces })}</span>
+            ) : null}
+            {fold.shared > 0 && fold.sharedWith ? (
+              <span className="text-[#9a9db0]">
+                {t("ingestion.editions.trackFoldShared", { count: fold.shared, quality: qualityOfPath(fold.sharedWith) })}
+              </span>
+            ) : null}
+          </span>
+          {fold.checking ? (
+            <span className="inline-flex items-center gap-1.5 text-[#9a9db0]">
+              {"· "}
+              {spinner}
+              {t("ingestion.editions.trackFoldChecking")}
+            </span>
+          ) : null}
+        </button>
+        {open ? (
+          <div className="mt-2 rounded-[10px] border border-[#33374a] bg-[#1a1c28] px-3 py-2" data-testid="version-tracks">
+            {list("audio", rows.audio)}
+            {list("subtitle", rows.subtitles)}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
   const fileLine = (file: EditionPlanFile) => {
     const facts = dropped.get(file.candidateId);
     return [
@@ -311,6 +480,9 @@ export default function FileIngestionEditionsBox({
             const storedVersion = status.kind === "sameQuality" ? stored?.versions.find((version) => version.id === status.formatId) ?? null : null;
             const storedFile = storedVersion ? stored?.files.find((entry) => entry.id === storedVersion.fileId) ?? null : null;
             const keep = keepChoices.get(file.candidateId);
+            // A version not imported (not kept, or "Keep mine") lists no tracks.
+            const imported = status.kind === "add" || (status.kind === "sameQuality" && status.answer !== "keep");
+            const rowTracks = imported ? versionTracks.get(file.candidateId) : undefined;
             return (
               <div key={file.candidateId} className="grid grid-cols-[4rem_1fr] items-start gap-3" data-testid="edition-file">
                 <span className={qualityChip}>{file.quality}</span>
@@ -331,6 +503,7 @@ export default function FileIngestionEditionsBox({
                     ) : null}
                     {status.kind === "notKept" ? <span className={plainPill}>{t("ingestion.editions.notKept")}</span> : null}
                   </div>
+                  {rowTracks && rowTracks.audio.length + rowTracks.subtitles.length > 0 ? trackLine(file.candidateId, rowTracks) : null}
                   {fileIndex === 0 ? editionQuestion : null}
                   {keep ? (
                     <div
@@ -412,9 +585,11 @@ export default function FileIngestionEditionsBox({
     <div className="space-y-2">
       <div className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">{t("ingestion.editions.sectionTitle")}</div>
       <div className="space-y-3">{plan.groups.map(groupBox)}</div>
-      <div className="rounded-xl border border-border bg-muted/20 p-4" data-testid="edition-tracks">
-        {tracks}
-      </div>
+      {tracks ? (
+        <div className="rounded-xl border border-border bg-muted/20 p-4" data-testid="edition-tracks">
+          {tracks}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -429,6 +604,14 @@ const lengthDiff = (
   const minutes = Math.round(Math.abs(fileSeconds - editionSeconds) / 60);
   if (minutes === 0) return t("ingestion.editions.sameLengthAs", { edition });
   return t(fileSeconds < editionSeconds ? "ingestion.editions.shorterThan" : "ingestion.editions.longerThan", { minutes, edition });
+};
+
+const channelName = (t: TFunction, channels: number): string => {
+  if (channels === 1) return t("ingestion.editions.channelsMono");
+  if (channels === 2) return t("ingestion.editions.channelsStereo");
+  if (channels === 6) return t("ingestion.editions.channels51");
+  if (channels === 8) return t("ingestion.editions.channels71");
+  return t("ingestion.editions.channelsOther", { channels });
 };
 
 const SOURCE_KEYS: Record<SourceKind, string> = {
@@ -454,14 +637,7 @@ function ComparisonTable({ stored, dropped }: { stored: StoredVersionFacts; drop
       : unknown;
   const hdr = (value: "HDR10" | "HLG" | "none" | null) =>
     value === null ? unknown : value === "none" ? t("ingestion.editions.hdrNone") : value;
-  const audio = (channels: number | null) => {
-    if (channels === null) return unknown;
-    if (channels === 1) return t("ingestion.editions.channelsMono");
-    if (channels === 2) return t("ingestion.editions.channelsStereo");
-    if (channels === 6) return t("ingestion.editions.channels51");
-    if (channels === 8) return t("ingestion.editions.channels71");
-    return t("ingestion.editions.channelsOther", { channels });
-  };
+  const audio = (channels: number | null) => (channels === null ? unknown : channelName(t, channels));
   const size = (bytes: number | null) => (bytes ? formatImportSize(bytes) : unknown);
   const source = (kind: SourceKind | null) => (kind ? t(SOURCE_KEYS[kind]) : unknown);
   const table: Array<{ label: string; stored: string; dropped: string; better: boolean }> = [

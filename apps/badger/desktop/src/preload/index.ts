@@ -939,7 +939,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.200",
+  version: "0.1.201",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {
@@ -1266,6 +1266,7 @@ contextBridge.exposeInMainWorld("sf", {
       ipcRenderer.invoke("sf-runtime-jobs-availability", payload),
     findFile: (payload: { jobId: string }) =>
       ipcRenderer.invoke("sf-runtime-jobs-find-file", payload),
+    checkTracks: (payload: unknown) => ipcRenderer.invoke("sf-runtime-jobs-check-tracks", payload),
     submitSources: (payload: { userId: string; sources: unknown[] }) =>
       ipcRenderer.invoke("sf-runtime-jobs-submit-sources", payload),
     configureScheduling: (payload: {

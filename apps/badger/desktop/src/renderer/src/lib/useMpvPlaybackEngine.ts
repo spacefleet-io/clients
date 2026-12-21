@@ -30,6 +30,7 @@ import {
 import { useExternalMpvCommands } from "@/lib/useExternalMpvCommands";
 import { formatPlayerTrackLabel } from "@/lib/playerTrackLabel";
 import { formatNowPlayingParts } from "@space/shared/nowPlaying";
+import { defaultEditionId } from "@space/shared/mediaEditions";
 import { isOcrTwin } from "@space/shared/subtitleTwins";
 import { launchSubtitlePiece, SubtitlePieceFollower, type SubtitlePieceSlot } from "@/lib/subtitlePieceSlots";
 import { isRemovableSubtitleSource } from "@space/shared/subtitleFetch";
@@ -49,10 +50,12 @@ import {
   type ExternalPlaybackMetadataPayload,
 } from "@/lib/mpvExternalMetadata";
 import { createPreviewSheetsHandoff } from "@/lib/previewSheetsHandoff";
+import { readMetadataCounts, watchMetadataApplied } from "@/lib/metadataAppliedWatch";
 import { sendMetadataBatch, sendMetadataWithBackoff } from "@/lib/mpvMetadataBackoff";
 import {
   buildPlaybackChapters,
-  buildPlaybackFormatsForFile,
+  buildEditionPlaybackFormats,
+  pickStartFile,
   buildPlaybackSkipMarkers,
   hasPlayableAudioTrack,
   hlsAudioTrackFor,
@@ -399,6 +402,8 @@ export const useMpvPlaybackEngine = ({
   // PLAY-ABR-06: how many mpv processes went away (lifecycle back to idle). A reload reads it when it starts; a
   // different count later means the player it was reloading closed, even if a newer mpv is alive by then.
   const mpvPlayersGoneRef = useRef(0);
+  // The latest load's metadata watch (`watchMetadataApplied`); a newer load ends an older watch quietly.
+  const metadataWatchRef = useRef(0);
 
   // Synchronous lifecycle mirror — subscribe directly to the shared mpv
   // client so `lifecycleRef.current` reflects the latest cached state
@@ -459,14 +464,14 @@ export const useMpvPlaybackEngine = ({
   // ABR state: the shared `@space/playback-abr` controller (anti-flap clocks, downshift holds, the upshift gate). Throughput
   // comes from the main-process link meter (`window.sf.getPlaybackLinkEstimate`): mpv's own byte counters only gauge its
   // cache, issue #25. No rung is ever banned after a network downshift: Auto climbs back up when the network recovers.
-  // `abrCodecBlock` holds the codecs this machine failed to decode in real time, keyed by the file they were blocked on; the
+  // `abrCodecBlock` holds the codecs this machine failed to decode in real time, keyed by the edition they were blocked on; the
   // playback ladder hands their quality slots to another codec. The decoder verdict itself (dropped frames, A/V desync, a
   // stall, with a healthy buffer) is the shared lag detector inside the controller (`stepDecoder`, PLAY-CODEC-01).
   // `userTargetQuality` tracks the user's most recent intentional quality
   // choice (Settings preference, or an OSC pick) — a manual pick pins the rung, Auto climbs only up to the Settings
   // quality. ABR-driven switches do NOT update this ref.
-  const [abrCodecBlock, setAbrBlockedCodecs] = useState<{ fileId: string | null; codecs: ReadonlySet<string> }>(
-    () => ({ fileId: null, codecs: NO_BLOCKED_CODECS }),
+  const [abrCodecBlock, setAbrBlockedCodecs] = useState<{ editionKey: string | null; codecs: ReadonlySet<string> }>(
+    () => ({ editionKey: null, codecs: NO_BLOCKED_CODECS }),
   );
   // The load the lag window belongs to (format + reload stamp): a new load restarts it.
   const abrDecodeKeyRef = useRef<string | null>(null);
@@ -657,44 +662,67 @@ export const useMpvPlaybackEngine = ({
   // The overlay's "what's playing" line (PLAY-OVL-01), shown by tog4in1 via force-media-title.
   const nowPlaying = useMemo(() => formatNowPlayingParts(media, episode), [media, episode]);
 
-  const file = useMemo(() => {
-    if (media.type === "movie") {
-      return media.files[0] ?? null;
-    }
-    if (episode) {
-      return (
-        media.files.find(
-          (item) => item.season === episode.seasonNumber && item.episode === episode.episodeNumber
-        ) ?? null
-      );
-    }
-    return media.files[0] ?? null;
-  }, [media, episode]);
-  const fileId = file?.id ?? null;
-  // A codec block belongs to the file it was raised on; another file starts clean.
-  const abrBlockedCodecs = abrCodecBlock.fileId === fileId ? abrCodecBlock.codecs : NO_BLOCKED_CODECS;
+  // PLAY-OPEN-05: among the chosen edition's files (the title arrives narrowed to it), open the one holding the
+  // Settings version. The file picked for this film or episode is held, so a library refresh mid-play keeps it.
+  const startSlotKey = `${media.id}|${episode?.id ?? ""}`;
+  const [heldStartFile, setHeldStartFile] = useState<{ slot: string; fileId: string } | null>(null);
+  const candidateFiles = useMemo(
+    () =>
+      media.type !== "movie" && episode
+        ? media.files.filter((item) => item.season === episode.seasonNumber && item.episode === episode.episodeNumber)
+        : media.files,
+    [media.type, media.files, episode],
+  );
+  const file = useMemo(
+    () =>
+      pickStartFile({
+        files: candidateFiles,
+        formats: media.formats,
+        playbackQuality,
+        keepFileId: heldStartFile?.slot === startSlotKey ? heldStartFile.fileId : null,
+      }),
+    [candidateFiles, media.formats, playbackQuality, heldStartFile, startSlotKey],
+  );
+  // The held file: the one playback started on, then the one a quality switch moved to (synced from `fileId` below).
+  const startFileId = file?.id ?? null;
+  // The chosen edition of this film or episode. The user's quality pick, Auto's ceiling, codec blocks, OSC track picks and
+  // the play tally belong to it, so a switch to another file of the edition (PLAY-OPEN-05) keeps them.
+  const editionKey = file
+    ? `${startSlotKey}|${file.editionId ?? defaultEditionId(media.id, file.season ?? null, file.episode ?? null)}`
+    : null;
+  const candidateFileIds = useMemo(() => candidateFiles.map((item) => item.id), [candidateFiles]);
+  const abrBlockedCodecs = abrCodecBlock.editionKey === editionKey ? abrCodecBlock.codecs : NO_BLOCKED_CODECS;
+  // PLAY-OPEN-05: the quality menu and Auto span every file of the edition; at a shared quality the held file's row wins.
   const formats = useMemo(
-    () => buildPlaybackFormatsForFile(media.formats, fileId, abrBlockedCodecs),
-    [media.formats, fileId, abrBlockedCodecs],
+    () =>
+      buildEditionPlaybackFormats({
+        formats: media.formats,
+        fileIds: candidateFileIds,
+        preferredFileId: startFileId,
+        blockedCodecs: abrBlockedCodecs,
+      }),
+    [media.formats, candidateFileIds, startFileId, abrBlockedCodecs],
   );
-  // What the decode fallback rebuilds the ladder from (library rows, file,
-  // codec block). Synced after commit, so render stays ref-free; declared
-  // before the ABR loop that reads it so the compiler sees a ref.
-  const abrLadderInputsRef = useRef({ libraryFormats: media.formats, fileId, blockedCodecs: abrBlockedCodecs });
+  // What the decode fallback rebuilds the ladder from (library rows, the
+  // edition's files, codec block). Synced after commit, so render stays ref-free;
+  // declared before the ABR loop that reads it so the compiler sees a ref.
+  const abrLadderInputsRef = useRef({
+    libraryFormats: media.formats,
+    fileIds: candidateFileIds,
+    preferredFileId: startFileId,
+    editionKey,
+    blockedCodecs: abrBlockedCodecs,
+  });
   useEffect(() => {
-    abrLadderInputsRef.current = { libraryFormats: media.formats, fileId, blockedCodecs: abrBlockedCodecs };
-  }, [media.formats, fileId, abrBlockedCodecs]);
+    abrLadderInputsRef.current = {
+      libraryFormats: media.formats,
+      fileIds: candidateFileIds,
+      preferredFileId: startFileId,
+      editionKey,
+      blockedCodecs: abrBlockedCodecs,
+    };
+  }, [media.formats, candidateFileIds, startFileId, editionKey, abrBlockedCodecs]);
 
-  // MPV-PREV-01: the playing file's seek-bar preview record, handed to the main process with every metadata send.
-  // MPV-PREV-04: read from the library's latest formats, not the launch snapshot, so sheets the runtime records while
-  // the video plays (an import decodes them after the commit) reach the open player.
-  const latestFormats = libraryFormats ?? media.formats;
-  const previewSheets = useMemo(() => sourcePreviewSheets(latestFormats, fileId), [latestFormats, fileId]);
-  // MPV-PREV-06: with no record, the source format and the "Previews are being prepared" text for the seek bar.
-  const missingPreviews = useMemo(
-    () => missingPreviewsFor(latestFormats, fileId, t("player.previewsPreparing")),
-    [latestFormats, fileId, t]
-  );
   // The one place that calls the main process with the record.
   const previewSheetsHandoff = useMemo(
     () =>
@@ -716,12 +744,13 @@ export const useMpvPlaybackEngine = ({
   const [audioOptions, setAudioOptions] = useState<AudioOption[]>([]);
   const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
   // Tracks picked in the mpv OSC (sf-select.lua → `sf-track-picked`), carried
-  // on every reload of the same file. @bugfix @regression-proof issue #25 P18
+  // on every reload of the same edition (its files share the edition's tracks, PLAY-TRACK-09).
+  // @bugfix @regression-proof issue #25 P18
   const oscTrackPicksRef = useRef(new OscTrackPicks());
-  const fileIdRef = useRef(fileId);
-  fileIdRef.current = fileId;
-  // OPS-BIZ-20: the file whose play was tallied, so a reload of the same file (quality, seek) is not a new play.
-  const helloNotedFileRef = useRef<string | null>(null);
+  const editionKeyRef = useRef(editionKey);
+  editionKeyRef.current = editionKey;
+  // OPS-BIZ-20: the edition whose play was tallied, so a reload (quality, seek, another file of it) is not a new play.
+  const helloNotedEditionRef = useRef<string | null>(null);
   // The media/episode progress is saved for right now: a poll tick started
   // for another target must not save (issue #25 NEW-resume-wrong-episode).
   const progressTargetRef = useRef<ProgressSaveTarget>({ mediaId: media.id, episodeId: episodeId ?? null });
@@ -750,6 +779,31 @@ export const useMpvPlaybackEngine = ({
     audioMapSignature,
     initSignature,
   } = playbackState;
+  // The file playing: the one holding the version in play, which a quality switch can move to another file of the edition.
+  const fileId = effectiveFormat?.fileId ?? startFileId;
+  const fileIdRef = useRef(fileId);
+  fileIdRef.current = fileId;
+  useEffect(() => {
+    if (!fileId || (heldStartFile?.slot === startSlotKey && heldStartFile.fileId === fileId)) return;
+    const from = heldStartFile?.slot === startSlotKey ? heldStartFile.fileId : null;
+    setHeldStartFile({ slot: startSlotKey, fileId });
+    if (from) {
+      mpvLog.info({ slot: startSlotKey, from, to: fileId, formatId: effectiveFormatId }, "[edition-version-pick] switch to another file");
+    } else {
+      mpvLog.info({ slot: startSlotKey, fileId, files: media.files.length, playbackQuality }, "[edition-version-pick] start file");
+    }
+  }, [fileId, heldStartFile, startSlotKey, effectiveFormatId, media.files.length, playbackQuality]);
+
+  // MPV-PREV-01: the playing file's seek-bar preview record, handed to the main process with every metadata send.
+  // MPV-PREV-04: read from the library's latest formats, not the launch snapshot, so sheets the runtime records while
+  // the video plays (an import decodes them after the commit) reach the open player.
+  const latestFormats = libraryFormats ?? media.formats;
+  const previewSheets = useMemo(() => sourcePreviewSheets(latestFormats, fileId), [latestFormats, fileId]);
+  // MPV-PREV-06: with no record, the source format and the "Previews are being prepared" text for the seek bar.
+  const missingPreviews = useMemo(
+    () => missingPreviewsFor(latestFormats, fileId, t("player.previewsPreparing")),
+    [latestFormats, fileId, t]
+  );
   const hasPlayableAudio = useMemo(
     () => hasPlayableAudioTrack(media.audioTracks, episode?.id ?? null),
     [episode?.id, media.audioTracks]
@@ -789,24 +843,24 @@ export const useMpvPlaybackEngine = ({
     }
   }, [formats, selectedFormatId, playbackQuality]);
 
-  // A new episode/file starts from a clean quality slate: clear any one-off
+  // A new episode/edition starts from a clean quality slate: clear any one-off
   // explicit quality pick from the previous episode so BOTH the carry above and
   // ABR's ceiling (`targetMaxQuality = userTargetQualityRef ?? playbackQuality`)
   // revert to the Settings default. Without this, ABR would re-climb the new
   // episode up to the previous episode's manual pick (e.g. back to 4K) even
-  // though the carry started it at the Settings 1080p. fileId is stable across
-  // same-episode quality reloads (those bump playerSession, not fileId), so an
-  // in-episode pick still persists for the rest of that episode.
+  // though the carry started it at the Settings 1080p. editionKey is stable across
+  // same-episode quality reloads, including a switch to another file of the
+  // edition (PLAY-OPEN-05), so an in-episode pick persists for the rest of that episode.
   // @bugfix next-episode-360p-abr-transient-carry
-  // The new file also starts with no decode bans, no decode ceiling and no "too weak" notice yet: they describe the previous
-  // file (PLAY-CODEC-02 is per file). Codec blocks are keyed by file (see `abrBlockedCodecs`).
+  // The new edition also starts with no decode bans, no decode ceiling and no "too weak" notice yet: they describe the
+  // previous one. Codec blocks are keyed by edition (see `abrBlockedCodecs`).
   useEffect(() => {
     userTargetQualityRef.current = null;
     abrManualPinRef.current = false;
     abrCtrl.quality = { ...abrCtrl.quality, bannedIds: [], decodeCeilingRank: null };
     abrCtrl.tooWeakNotified = false;
     resetLagDetector(abrCtrl.lag, Date.now());
-  }, [abrCtrl, fileId]);
+  }, [abrCtrl, editionKey]);
 
   const effectiveFormatChunkKeys = effectiveFormat?.chunks?.map((chunk) => chunk.key) ?? [];
 
@@ -965,14 +1019,14 @@ export const useMpvPlaybackEngine = ({
     const unsubscribe = window.sf?.onMpvExternalMessage?.((msg) => {
       const pick = parseTrackPickedMessage(msg);
       if (!pick) return;
-      const pickFileId = fileIdRef.current;
+      const pickEditionKey = editionKeyRef.current;
       // @bugfix @regression-proof issue #25 P19 (c004): a video pick is a
       // quality pick. Switch to its format as a manual ("user") pick — that
       // pins the rung against ABR, and a newer switch request supersedes an
       // ABR switch still reloading (PendingFormatSwitch: latest wins).
       if (pick.property === "vid") {
         if (pick.value === "no") {
-          mpvLog.info({ fileId: pickFileId }, "osc video pick turned video off — not a quality pick");
+          mpvLog.info({ editionKey: pickEditionKey }, "osc video pick turned video off — not a quality pick");
           return;
         }
         const vid = pick.value;
@@ -980,12 +1034,12 @@ export const useMpvPlaybackEngine = ({
           const trackListResult = await getProperty(sendExternalRequest, "track-list");
           const trackList: ReadonlyArray<MpvTrack> = Array.isArray(trackListResult) ? trackListResult : [];
           const formatId = resolvePickedVideoFormatId({ vid, trackList, formats: hlsMasterFormats });
-          if (fileIdRef.current !== pickFileId) return;
+          if (editionKeyRef.current !== pickEditionKey) return;
           if (formatId === null) {
-            mpvLog.warn({ vid, fileId: pickFileId, videoTracks: trackList.filter((track) => track?.type === "video") }, "osc video pick matches no format — ABR keeps the rung");
+            mpvLog.warn({ vid, editionKey: pickEditionKey, videoTracks: trackList.filter((track) => track?.type === "video") }, "osc video pick matches no format — ABR keeps the rung");
             return;
           }
-          mpvLog.info({ vid, formatId, fileId: pickFileId }, "osc video pick → manual format switch (ABR pinned)");
+          mpvLog.info({ vid, formatId, editionKey: pickEditionKey }, "osc video pick → manual format switch (ABR pinned)");
           selectFixedFormatRef.current(formatId, "user");
         })().catch((error: unknown) => {
           mpvLog.warn(
@@ -995,17 +1049,17 @@ export const useMpvPlaybackEngine = ({
         });
         return;
       }
-      oscTrackPicksRef.current.record(pickFileId, pick);
-      mpvLog.info({ property: pick.property, value: pick.value, fileId: pickFileId }, "osc track pick recorded (carried on reloads)");
+      oscTrackPicksRef.current.record(pickEditionKey, pick);
+      mpvLog.info({ property: pick.property, value: pick.value, editionKey: pickEditionKey }, "osc track pick recorded (carried on reloads)");
       // PLAY-TRACK-04: every pick is the movie's / show's new remembered choice.
       const rememberPick = async (trackList: ReadonlyArray<MpvTrack>, subtitleOptionId: string | null) => {
         const patch = trackPrefsPatchForPick({ pick, trackList, subtitleOptions, subtitleOptionId });
         if (!patch) {
-          mpvLog.info({ property: pick.property, value: pick.value, fileId: pickFileId }, "osc pick has no durable track preference (unknown language)");
+          mpvLog.info({ property: pick.property, value: pick.value, editionKey: pickEditionKey }, "osc pick has no durable track preference (unknown language)");
           return;
         }
         const mediaId = progressTargetRef.current.mediaId;
-        mpvLog.info({ mediaId, patch, fileId: pickFileId }, "osc pick remembered as the media's track preference");
+        mpvLog.info({ mediaId, patch, editionKey: pickEditionKey }, "osc pick remembered as the media's track preference");
         try {
           await setTrackPrefsRef.current(mediaId, patch);
         } catch (error) {
@@ -1016,15 +1070,15 @@ export const useMpvPlaybackEngine = ({
         const trackListResult = pick.value === "no" ? [] : await getProperty(sendExternalRequest, "track-list");
         const trackList: ReadonlyArray<MpvTrack> = Array.isArray(trackListResult) ? trackListResult : [];
         const optionId = pick.property === "sid" ? resolvePickedSubtitleOptionId({ sid: pick.value, trackList, subtitleOptions }) : null;
-        if (fileIdRef.current !== pickFileId) return;
+        if (editionKeyRef.current !== pickEditionKey) return;
         void rememberPick(trackList, optionId);
         if (pick.property !== "sid") return;
         if (optionId === null) {
-          mpvLog.info({ sid: pick.value, fileId: pickFileId }, "osc subtitle pick has no app subtitle option; reloads carry the raw sid");
+          mpvLog.info({ sid: pick.value, editionKey: pickEditionKey }, "osc subtitle pick has no app subtitle option; reloads carry the raw sid");
           return;
         }
-        oscTrackPicksRef.current.subtitleMappedToOption(pickFileId);
-        mpvLog.info({ sid: pick.value, subtitleId: optionId, fileId: pickFileId }, "osc subtitle pick mapped to selectedSubtitleId");
+        oscTrackPicksRef.current.subtitleMappedToOption(pickEditionKey);
+        mpvLog.info({ sid: pick.value, subtitleId: optionId, editionKey: pickEditionKey }, "osc subtitle pick mapped to selectedSubtitleId");
         setSubtitlesOffPicked(optionId === "off");
         setSelectedSubtitleId(optionId);
       })().catch((error: unknown) => {
@@ -1809,6 +1863,33 @@ export const useMpvPlaybackEngine = ({
     });
   }, [audioOptions, formats]);
 
+  // Best-effort watch on the subtitles and chapters sf.lua adds after mpv is shown (launch and reload ready gates).
+  // Late metadata on a busy host logs at info; only metadata still missing long after warns (metadataAppliedWatch.ts).
+  const startMetadataWatch = useCallback(
+    (
+      payload: { subtitles: readonly unknown[]; chapters: readonly unknown[] },
+      path: "launch" | "loadfile",
+      startedAtMs: number,
+    ) => {
+      metadataWatchRef.current += 1;
+      const watchId = metadataWatchRef.current;
+      const playersGoneAtStart = mpvPlayersGoneRef.current;
+      void watchMetadataApplied({
+        expected: { expectedExternalSubtitles: payload.subtitles.length, expectedChapters: payload.chapters.length },
+        wait: waitForMetadataApplied,
+        active: () =>
+          metadataWatchRef.current === watchId &&
+          mpvPlayersGoneRef.current === playersGoneAtStart &&
+          isExternalActive(lifecycleRef.current),
+        readCounts: () => readMetadataCounts(sendExternalRequestRaw),
+        log: mpvLog,
+        path,
+        startedAtMs,
+      });
+    },
+    [sendExternalRequestRaw, waitForMetadataApplied],
+  );
+
   const loadStream = useCallback(
     async (options: { startTime: number | null; paused: boolean }) => {
       const debugTiming = import.meta.env.DEV && import.meta.env.VITE_DEBUG;
@@ -1884,7 +1965,7 @@ export const useMpvPlaybackEngine = ({
       // `aid` (PLAY-TRACK-04). An offline source keeps mpv's default track (the saved audio set may differ from the
       // streamed one, so the app's index does not apply).
       const loadTrackOptions = () => {
-        const picks = oscTrackPicksRef.current.reloadOptions(fileIdRef.current);
+        const picks = oscTrackPicksRef.current.reloadOptions(editionKeyRef.current);
         return { ...picks, audioTrack: picks.audioTrack ?? (isOfflineSource ? null : appAudioTrackRef.current) };
       };
       // ACCT-STREAM-01..03: a streamed source asks the server for this profile's place first (the question at the
@@ -1894,8 +1975,8 @@ export const useMpvPlaybackEngine = ({
       if (isOfflineSource) void releaseDesktopStreamSlot();
       else if (options.paused && isDesktopStreamSlotPausedByUser()) mpvLog.info({}, "stream_slot.reload_while_paused: not asking");
       else if ((await acquireDesktopStreamSlot()) === "cancel") throw new Error(PLAYBACK_LOAD_STOPPED);
-      if (helloNotedFileRef.current !== fileIdRef.current) {
-        helloNotedFileRef.current = fileIdRef.current;
+      if (helloNotedEditionRef.current !== editionKeyRef.current) {
+        helloNotedEditionRef.current = editionKeyRef.current;
         noteHelloPlay();
       }
       let session: HlsSession;
@@ -2530,20 +2611,7 @@ export const useMpvPlaybackEngine = ({
             // external subtitles doesn't stretch the wait to 5-10 s.
             const READY_GATE_BUDGET_MS = 5000;
             const gateStart = Date.now();
-            void waitForMetadataApplied(
-              {
-                expectedExternalSubtitles: metadataPayload.subtitles.length,
-                expectedChapters: metadataPayload.chapters.length,
-              },
-              READY_GATE_BUDGET_MS,
-            ).then((applied) => {
-              if (!applied) {
-                mpvLog.warn(
-                  { elapsedMs: Date.now() - gateStart },
-                  "metadata not fully applied within budget (best-effort; mpv already revealed)",
-                );
-              }
-            });
+            startMetadataWatch(metadataPayload, "launch", gateStart);
             const voReady = await waitForVoConfigured(READY_GATE_BUDGET_MS);
             mpvLog.info({ voReady, voWaitMs: Date.now() - gateStart, lifecycleKind: lifecycleRef.current.kind }, "loadStream: waitForVoConfigured complete");
             if (!voReady) {
@@ -2761,12 +2829,12 @@ export const useMpvPlaybackEngine = ({
         // @bugfix @regression-proof issue #25 P3 (S2 x007): gate on the picks
         // held NOW, not the pre-load snapshot — a pick made while the
         // loadfile was in flight is not in `reloadTrackOptions`.
-        if (oscTrackPicksRef.current.hasPicks(fileIdRef.current)) {
+        if (oscTrackPicksRef.current.hasPicks(editionKeyRef.current)) {
           const [liveAid, liveSid] = await Promise.all([
             getProperty(sendExternalRequest, "aid"),
             getProperty(sendExternalRequest, "sid"),
           ]);
-          const unhonored = oscTrackPicksRef.current.unhonored(fileIdRef.current, { aid: liveAid, sid: liveSid });
+          const unhonored = oscTrackPicksRef.current.unhonored(editionKeyRef.current, { aid: liveAid, sid: liveSid });
           for (const pick of unhonored) {
             mpvLog.warn({
               property: pick.property,
@@ -2826,20 +2894,7 @@ export const useMpvPlaybackEngine = ({
         // many external subtitles.
         const RELOAD_READY_GATE_BUDGET_MS = 5000;
         const reloadGateStart = Date.now();
-        void waitForMetadataApplied(
-          {
-            expectedExternalSubtitles: reloadMetadataPayload.subtitles.length,
-            expectedChapters: reloadMetadataPayload.chapters.length,
-          },
-          RELOAD_READY_GATE_BUDGET_MS,
-        ).then((applied) => {
-          if (!applied) {
-            mpvLog.warn(
-              { elapsedMs: Date.now() - reloadGateStart },
-              "loadfile metadata not fully applied within budget (best-effort)",
-            );
-          }
-        });
+        startMetadataWatch(reloadMetadataPayload, "loadfile", reloadGateStart);
         const reloadVoReady = await waitForVoConfigured(RELOAD_READY_GATE_BUDGET_MS);
         if (!reloadVoReady) {
           mpvLog.warn(
@@ -2930,7 +2985,7 @@ export const useMpvPlaybackEngine = ({
       sendExternalRequestRaw,
       waitForExternalTracksStable,
       waitForVoConfigured,
-      waitForMetadataApplied,
+      startMetadataWatch,
       confirmExternalPlaybackReady,
       ensureExternalSeek,
       // Engine-owned helpers + state.
@@ -3685,7 +3740,7 @@ export const useMpvPlaybackEngine = ({
   useEffect(() => {
     if (!open || !mpvFlagsRef.current.externalPlayer || !isExternalActive(lifecycle) || !isReadyToReveal) return;
     if (offlineSessionRef.current !== null) return;
-    if (oscTrackPicksRef.current.reloadOptions(fileIdRef.current).audioTrack !== null) return;
+    if (oscTrackPicksRef.current.reloadOptions(editionKeyRef.current).audioTrack !== null) return;
     const aid = hlsAudioTrackFor(audioOptions, selectedAudioId);
     if (aid === null) return;
     let cancelled = false;
@@ -3694,7 +3749,7 @@ export const useMpvPlaybackEngine = ({
       readAid: () => getProperty(sendExternalRequest, "aid"),
       readTimePos: () => getProperty(sendExternalRequest, "time-pos"),
       cancelled: () => cancelled,
-      oscPickHeld: () => oscTrackPicksRef.current.reloadOptions(fileIdRef.current).audioTrack !== null,
+      oscPickHeld: () => oscTrackPicksRef.current.reloadOptions(editionKeyRef.current).audioTrack !== null,
       setAid: () => sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid)),
     }).then(({ outcome, liveAid }) => {
       if (outcome === "set") {
@@ -4324,11 +4379,12 @@ export const useMpvPlaybackEngine = ({
           decodeVariants:
             currentFmt.codec && needsH264Fallback(currentFmt.codec)
               ? toVariants(
-                  buildPlaybackFormatsForFile(
-                    ladderInputs.libraryFormats,
-                    ladderInputs.fileId,
-                    new Set([...ladderInputs.blockedCodecs, currentFmt.codec]),
-                  ),
+                  buildEditionPlaybackFormats({
+                    formats: ladderInputs.libraryFormats,
+                    fileIds: ladderInputs.fileIds,
+                    preferredFileId: ladderInputs.preferredFileId,
+                    blockedCodecs: new Set([...ladderInputs.blockedCodecs, currentFmt.codec]),
+                  }),
                 )
               : undefined,
         };
@@ -4417,12 +4473,12 @@ export const useMpvPlaybackEngine = ({
           // PLAY-CODEC-01/02: this computer cannot keep up with the playing version; move to a lighter existing one for the
           // rest of the file. An HEVC -> H.264 move blocks the playing codec for the file, so the ladder slot shows the
           // H.264 row; a rung step is held by the controller's decode ceiling.
-          const blockFileId = ladderInputs.fileId;
+          const blockEditionKey = ladderInputs.editionKey;
           const blockCodec = action.reason === "hevc-fallback" ? currentFmt.codec : null;
           if (blockCodec) {
             setAbrBlockedCodecs((prev) => ({
-              fileId: blockFileId,
-              codecs: new Set([...(prev.fileId === blockFileId ? prev.codecs : []), blockCodec]),
+              editionKey: blockEditionKey,
+              codecs: new Set([...(prev.editionKey === blockEditionKey ? prev.codecs : []), blockCodec]),
             }));
           }
           abrLog.info(

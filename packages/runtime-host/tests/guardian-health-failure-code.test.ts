@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { logReportLineOf } from "@space/error-report/log-reports";
 import { scrubLogLine } from "@space/error-report/report-details";
-import { healthFailureCall, healthFailureCode, healthProbeOutcome, stallWorkCode } from "../src/guardian";
+import { healthFailureCall, healthFailureCode, healthProbeOutcome, stallWorkCode, streakCpuWord } from "../src/guardian";
 
 const reported = (diagnostics: Record<string, unknown> | null): string =>
   scrubLogLine(logReportLineOf("health check failed", { code: healthFailureCode(diagnostics), runtimePid: 4242 })!);
@@ -134,5 +134,34 @@ describe("@bugfix @regression-proof recovered stall names its work in the report
     );
     console.info(`[runtime-host-stall-work-code] ${JSON.stringify(inflight)} -> ${line}`);
     expect(line).toBe(`runtime stall ended code=${code}`);
+  });
+});
+
+/**
+ * @bugfix @regression-proof BADGER-DESKTOP-45: a probe's abort fired late (`errorCode=guardian_late`: the app's own
+ * loop stopped) while the runtime's loop stopped too with nothing tracked, during a playback start. Two processes
+ * stopping together is the computer holding both, yet the report said `code=no_tracked_work`, blaming untracked
+ * runtime code. Such a stall now reports `code=host_stall` with the streak's CPU pressure, which tells a whole-machine
+ * pause (`cpu_free`) from CPU starvation (`cpu_saturated`); tracked work keeps its own code.
+ */
+describe("@bugfix @regression-proof a stall the app's own loop shared reports as a host stall (BADGER-DESKTOP-45)", () => {
+  it.each([
+    ["nothing tracked, app loop late, CPU idle", [], { guardianLate: true, cpuPressure: 0.01 }, "errorCode=guardian_late causeName=cpu_free code=host_stall"],
+    ["nothing tracked, app loop late, CPU starved", [], { guardianLate: true, cpuPressure: 0.8 }, "errorCode=guardian_late causeName=cpu_saturated code=host_stall"],
+    ["nothing tracked, app loop late, no PSI", [], { guardianLate: true, cpuPressure: null }, "errorCode=guardian_late code=host_stall"],
+    ["nothing tracked, app loop on time", [], { guardianLate: false, cpuPressure: 0.01 }, "code=no_tracked_work"],
+    ["tracked work, app loop late", [{ label: "step:commit", ageMs: 2_300 }], { guardianLate: true, cpuPressure: 0.2 }, "errorCode=guardian_late causeName=cpu_contended code=step_commit"],
+  ])("%s", (_label, inflight, self, fields) => {
+    const line = scrubLogLine(
+      logReportLineOf("runtime stall ended", {
+        code: stallWorkCode({ at: "2026-12-21T08:16:12.000Z", lagMs: 2_400, inflight }, self),
+        errorCode: self.guardianLate ? "guardian_late" : undefined,
+        causeName: self.guardianLate ? streakCpuWord(self.cpuPressure) : undefined,
+        lagMs: 2_400,
+        inflight,
+      })!,
+    );
+    console.info(`[runtime-host-host-stall-code] ${JSON.stringify({ inflight, self })} -> ${line}`);
+    expect(line).toBe(`runtime stall ended ${fields}`);
   });
 });

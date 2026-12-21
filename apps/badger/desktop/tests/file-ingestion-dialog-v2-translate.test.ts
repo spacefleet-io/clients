@@ -576,3 +576,99 @@ describe("translateActionsToV2Sources: each file carries its own edition and Rep
     expect(translateActionsToV2Sources([action], desired)[0]?.hints).toEqual({ mediaId: "media-m", editionId: "ed-new" });
   });
 });
+
+describe("translateActionsToV2Sources: duplicate tracks", () => {
+  const video = (filename: string, height: number, extra: Partial<LabQueueFileInput> = {}) =>
+    baseFile({
+      filename,
+      jobType: "source",
+      videoMeta: { width: height * 2, height, durationSec: 6_000, codec: "h264" },
+      ...extra,
+    });
+
+  // @req INGS-DEDUP-01 @req INGS-DEDUP-02
+  it("forwards the ticked track allow-lists of each file", () => {
+    const action: Extract<LabQueueAction, { type: "queue_files" }> = {
+      type: "queue_files",
+      files: [
+        video("/movies/Lantern Harbor 1080p.mkv", 1080, { audioTrackIndexes: [0, 2], subtitleTrackIndexes: [] }),
+        baseFile({
+          filename: "/movies/Lantern Harbor commentary.mka",
+          jobType: "source",
+          includeSource: false,
+          audioTrackIndexes: [1],
+        }),
+      ],
+      preset: { media: { id: "media-lantern" } } as never,
+    };
+    const sources = translateActionsToV2Sources([action], desired);
+    dumpV2TranslateSnapshot("track allow-lists", { actions: [action], sources, desired });
+    expect(sources[0]).toMatchObject({ audioTrackIndexes: [0, 2], subtitleTrackIndexes: [] });
+    expect(sources[1]).toMatchObject({ audioTrackIndexes: [1] });
+    expect(sources[1]?.subtitleTrackIndexes).toBeUndefined();
+  });
+
+  // @req INGS-DEDUP-01
+  it("names the other versions of the same drop and edition as dedup siblings", () => {
+    const action: Extract<LabQueueAction, { type: "queue_files" }> = {
+      type: "queue_files",
+      files: [
+        video("/movies/Lantern Harbor Extended 4K.mkv", 2160, { editionId: "ed-ext" }),
+        video("/movies/Lantern Harbor Extended 1080p.mkv", 1080, { editionId: "ed-ext" }),
+        video("/movies/Lantern Harbor 720p.mkv", 720),
+        // Another slot (another groupId) is never a sibling.
+        video("/movies/Lantern Harbor Extended 720p.mkv", 720, { editionId: "ed-ext", groupId: "g2" }),
+        // A tracks-only file stores no version: neither a sibling nor given siblings.
+        baseFile({ filename: "/movies/Lantern Harbor audio.mka", jobType: "source", includeSource: false, editionId: "ed-ext" }),
+        // The transcode placeholder is not a source.
+        video("/movies/Lantern Harbor Extended 1080p.mkv", 1080, { editionId: "ed-ext", jobType: "transcode" }),
+      ],
+      preset: { media: { id: "media-lantern" } } as never,
+    };
+    const sources = translateActionsToV2Sources([action], desired);
+    dumpV2TranslateSnapshot("dedup siblings", { actions: [action], sources, desired });
+    const byName = new Map(sources.map((source) => [source.filename, source.dedupSiblings]));
+    expect(byName.get("/movies/Lantern Harbor Extended 4K.mkv")).toEqual([
+      { filename: "/movies/Lantern Harbor Extended 1080p.mkv", height: 1080 },
+    ]);
+    expect(byName.get("/movies/Lantern Harbor Extended 1080p.mkv")).toEqual([
+      { filename: "/movies/Lantern Harbor Extended 4K.mkv", height: 2160 },
+    ]);
+    expect(byName.get("/movies/Lantern Harbor 720p.mkv")).toBeUndefined();
+    expect(byName.get("/movies/Lantern Harbor Extended 720p.mkv")).toBeUndefined();
+    expect(byName.get("/movies/Lantern Harbor audio.mka")).toBeUndefined();
+  });
+
+  // @req INGS-DEDUP-01
+  it("gives each dedup sibling its ticked tracks, an empty list kept and an absent one left out", () => {
+    const action: Extract<LabQueueAction, { type: "queue_files" }> = {
+      type: "queue_files",
+      files: [
+        video("/movies/Lantern Harbor 4K.mkv", 2160, { audioTrackIndexes: [1], subtitleTrackIndexes: [] }),
+        video("/movies/Lantern Harbor 1080p.mkv", 1080),
+      ],
+      preset: { media: { id: "media-lantern" } } as never,
+    };
+    const sources = translateActionsToV2Sources([action], desired);
+    const byName = new Map(sources.map((source) => [source.filename, source.dedupSiblings]));
+    expect(byName.get("/movies/Lantern Harbor 1080p.mkv")).toEqual([
+      { filename: "/movies/Lantern Harbor 4K.mkv", height: 2160, audioTrackIndexes: [1], subtitleTrackIndexes: [] },
+    ]);
+    expect(byName.get("/movies/Lantern Harbor 4K.mkv")).toEqual([{ filename: "/movies/Lantern Harbor 1080p.mkv", height: 1080 }]);
+  });
+
+  // @req INGS-DEDUP-01
+  it("sends an unread picture height as null", () => {
+    const action: Extract<LabQueueAction, { type: "queue_files" }> = {
+      type: "queue_files",
+      files: [
+        baseFile({ filename: "/movies/Quiet Orchard A.mkv", jobType: "source" }),
+        video("/movies/Quiet Orchard B.mkv", 0),
+      ],
+      preset: { media: { id: "media-orchard" } } as never,
+    };
+    const sources = translateActionsToV2Sources([action], desired);
+    expect(sources[0]?.dedupSiblings).toEqual([{ filename: "/movies/Quiet Orchard B.mkv", height: null }]);
+    expect(sources[1]?.dedupSiblings).toEqual([{ filename: "/movies/Quiet Orchard A.mkv", height: null }]);
+  });
+});

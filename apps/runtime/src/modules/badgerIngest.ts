@@ -153,6 +153,8 @@ export const produceBadgerMediaOutputs = async (input: {
   includeChapters?: boolean;
   audioTrackOverrides?: Array<{ index: number; language: string; label: string }>;
   subtitleTrackOverrides?: Array<{ index: number; language: string; label: string }>;
+  audioTrackIndexes?: number[];
+  subtitleTrackIndexes?: number[];
   signal?: AbortSignal;
   onProgress?: (stage: "transcoding" | "uploading", progress: number) => void;
   onLog?: (line: string) => void;
@@ -175,6 +177,8 @@ export const produceBadgerMediaOutputs = async (input: {
       includeChapters: input.includeChapters,
       audioTrackOverrides: input.audioTrackOverrides,
       subtitleTrackOverrides: input.subtitleTrackOverrides,
+      audioTrackIndexes: input.audioTrackIndexes,
+      subtitleTrackIndexes: input.subtitleTrackIndexes,
       signal: input.signal,
       onProgress: input.onProgress,
       onLog: input.onLog,

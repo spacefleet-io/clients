@@ -263,6 +263,38 @@ export const planEditionSlot = (input: EditionPlanSlotInput, answer?: EditionPla
   return { slotId: input.slotId, groups, questions: groups.flatMap((group) => group.questions), targetQualities: [...qualities] };
 };
 
+/**
+ * The dropped files whose tracks are checked together for duplicates (INGS-DEDUP-01/02), one entry per edition they
+ * land in: `editionId` is the stored edition's, null for an edition the drop starts. Only files that will be added
+ * count (a version added, or one replacing a stored version); a group whose edition is still asked waits.
+ */
+export const editionTrackCheckGroups = (slot: EditionPlanSlot): Array<{ editionId: string | null; candidateIds: string[] }> => {
+  const byKey = new Map(slot.groups.map((group) => [group.key, group]));
+  const editionOf = (group: EditionPlanGroup): { key: string; editionId: string | null } | null => {
+    const { target } = group;
+    if (target.kind === "ask") return null;
+    if (target.kind === "join") {
+      const joined = byKey.get(target.groupKey);
+      return joined ? editionOf(joined) : null;
+    }
+    if (target.kind === "existing") return { key: `edition:${target.editionId}`, editionId: target.editionId };
+    return { key: `group:${group.key}`, editionId: null };
+  };
+  const checks = new Map<string, { editionId: string | null; candidateIds: string[] }>();
+  for (const group of slot.groups) {
+    const edition = editionOf(group);
+    if (!edition) continue;
+    const added = group.files
+      .filter(({ status }) => status.kind === "add" || (status.kind === "sameQuality" && status.answer === "replace"))
+      .map(({ file }) => file.candidateId);
+    if (added.length === 0) continue;
+    const check = checks.get(edition.key) ?? { editionId: edition.editionId, candidateIds: [] };
+    check.candidateIds.push(...added);
+    checks.set(edition.key, check);
+  }
+  return [...checks.values()];
+};
+
 export type EditionFileHint = {
   editionId?: string;
   newEdition?: { name: string; durationSeconds: number | null };

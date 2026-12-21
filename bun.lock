@@ -27,7 +27,7 @@
     },
     "apps/badger/desktop": {
       "name": "@space/badger-desktop",
-      "version": "0.1.200",
+      "version": "0.1.201",
       "dependencies": {
         "better-sqlite3": "^13.2.0",
         "drizzle-orm": "^0.45.3",
@@ -382,6 +382,7 @@
         "pngjs": "^7.0.0",
       },
       "devDependencies": {
+        "@space/media-deps": "workspace:*",
         "@space/runtime-host": "workspace:*",
         "bun-types": "1.5.0",
         "typescript": "^6.0.3",
