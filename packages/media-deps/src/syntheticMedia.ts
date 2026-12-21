@@ -75,20 +75,26 @@ export const WAV_CHANNEL_MASKS = {
 } as const;
 
 /**
- * Writes a 16-bit PCM sine wave as a .wav file (the bundle's ffmpeg demuxes wav but has no `sine` or `anullsrc`
- * source). Mono by default; a `channelMask` writes the tone on every channel of that layout as WAVE_FORMAT_EXTENSIBLE,
- * so ffmpeg reads the layout from the file (the bundle has no AC-3 or PCM encoder to make a multichannel source).
+ * Writes 16-bit PCM as a .wav file (the bundle's ffmpeg demuxes wav but has no audio source filter such as `sine`,
+ * `anullsrc` or `aevalsrc`). `sample(i, channel)` is the value of sample `i` on `channel`, in 16-bit units (rounded
+ * and clipped here). Mono by default; a `channelMask` writes that layout as WAVE_FORMAT_EXTENSIBLE, so ffmpeg reads
+ * the layout from the file (the bundle has no AC-3 or PCM encoder to make a multichannel source).
  */
-export const writeToneWav = (path: string, tone: { hz: number; seconds: number; sampleRate?: number; channelMask?: number }): void => {
-  const { hz, seconds, sampleRate = 48_000, channelMask } = tone;
+export const writePcmWav = (
+  path: string,
+  pcm: { seconds: number; sampleRate?: number; channelMask?: number; sample: (i: number, channel: number) => number },
+): void => {
+  const { seconds, sampleRate = 48_000, channelMask, sample } = pcm;
   let channels = 0;
   for (let mask = channelMask ?? 1; mask; mask &= mask - 1) channels += 1;
   const samples = Math.round(seconds * sampleRate);
   const blockAlign = channels * 2;
   const data = Buffer.alloc(samples * blockAlign);
   for (let i = 0; i < samples; i += 1) {
-    const value = Math.round(Math.sin((2 * Math.PI * hz * i) / sampleRate) * 12_000);
-    for (let channel = 0; channel < channels; channel += 1) data.writeInt16LE(value, i * blockAlign + channel * 2);
+    for (let channel = 0; channel < channels; channel += 1) {
+      const value = Math.max(-32_768, Math.min(32_767, Math.round(sample(i, channel))));
+      data.writeInt16LE(value, i * blockAlign + channel * 2);
+    }
   }
   const fmt = Buffer.alloc(channelMask === undefined ? 16 : 40);
   fmt.writeUInt16LE(channelMask === undefined ? 1 : 0xfffe, 0); // PCM | WAVE_FORMAT_EXTENSIBLE
@@ -114,6 +120,54 @@ export const writeToneWav = (path: string, tone: { hz: number; seconds: number; 
   dataHeader.writeUInt32LE(data.length, 4);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, Buffer.concat([header, fmt, dataHeader, data]));
+};
+
+/** A sine tone as a .wav file ({@link writePcmWav}), the same on every channel. */
+export const writeToneWav = (path: string, tone: { hz: number; seconds: number; sampleRate?: number; channelMask?: number }): void => {
+  const sampleRate = tone.sampleRate ?? 48_000;
+  writePcmWav(path, { ...tone, sampleRate, sample: (i) => Math.sin((2 * Math.PI * tone.hz * i) / sampleRate) * 12_000 });
+};
+
+/**
+ * A tonal score whose notes change every 200-333 ms, in [-0.6, 0.6] at `t` seconds; `seed` picks the melody. Sound
+ * fingerprint tests use it as "a soundtrack": the same seed is the same sound, another seed another one. It is the
+ * expression those tests gave `aevalsrc`, which the shipped ffmpeg does not have.
+ */
+const syntheticScore = (seed: number, t: number): number =>
+  0.3 * Math.sin(2 * Math.PI * t * (220 + 660 * Math.abs(Math.sin(Math.floor(t * 5) * 12.9898 * seed)))) +
+  0.2 * Math.sin(2 * Math.PI * t * (330 + 990 * Math.abs(Math.sin(Math.floor(t * 3 + 0.5) * 78.233 * seed)))) * Math.abs(Math.sin(t * 1.3)) +
+  0.1 * Math.sin(2 * Math.PI * t * (110 + 220 * Math.abs(Math.sin(Math.floor(t * 2) * 4.1 * seed))));
+
+/** Per-channel gains of a score written as 5.1 (FL FR FC LFE BL BR), the mix the fingerprint tests use. */
+const SCORE_SURROUND_GAINS = [1, 0.9, 1, 0.3, 0.5, 0.5];
+
+/**
+ * Writes {@link syntheticScore} `seed` as a 48 kHz WAV ({@link writePcmWav}) at 20000/32767 of full scale (times
+ * `gain`): `seconds` long, silent for its first `delaySeconds` (the score then starts from its beginning), through
+ * a one-pole low-pass at `lowpassHz` when given, as mono, stereo or 5.1 (the same sound on every channel, 5.1 mixed
+ * FL 1, FR 0.9, FC 1, LFE 0.3, BL 0.5, BR 0.5).
+ */
+export const writeScoreWav = (
+  path: string,
+  score: { seed: number; seconds: number; delaySeconds?: number; gain?: number; lowpassHz?: number; layout?: "mono" | "stereo" | "5.1" },
+): void => {
+  const { seed, seconds, delaySeconds = 0, gain = 1, lowpassHz, layout = "mono" } = score;
+  const sampleRate = 48_000;
+  const mono = new Float32Array(Math.round(seconds * sampleRate));
+  for (let i = Math.round(delaySeconds * sampleRate); i < mono.length; i += 1) {
+    mono[i] = syntheticScore(seed, i / sampleRate - delaySeconds) * 20_000 * gain;
+  }
+  if (lowpassHz !== undefined) {
+    const alpha = 1 - Math.exp((-2 * Math.PI * lowpassHz) / sampleRate);
+    let y = 0;
+    for (let i = 0; i < mono.length; i += 1) mono[i] = y += alpha * (mono[i]! - y);
+  }
+  writePcmWav(path, {
+    seconds,
+    sampleRate,
+    channelMask: layout === "mono" ? undefined : WAV_CHANNEL_MASKS[layout],
+    sample: layout === "5.1" ? (i, channel) => mono[i]! * SCORE_SURROUND_GAINS[channel]! : (i) => mono[i]!,
+  });
 };
 
 export type SyntheticPgsCue = {

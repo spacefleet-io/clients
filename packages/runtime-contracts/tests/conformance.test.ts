@@ -72,6 +72,7 @@ import {
   badgerIngestApply,
   badgerIngestListJobs,
   badgerIngestSubmitSources,
+  badgerIngestCheckTracks,
   badgerIngestAttachMetadata,
   badgerIngestPlanOutputs,
   badgerIngestConfigureScheduling,
@@ -138,6 +139,7 @@ const ALL_BADGER_CONTRACTS: CommandContract[] = [
   badgerIngestListJobs,
   // ingest (Phase D — typed submission API; runtime handlers pending)
   badgerIngestSubmitSources,
+  badgerIngestCheckTracks,
   badgerIngestAttachMetadata,
   badgerIngestPlanOutputs,
   badgerIngestConfigureScheduling,
@@ -218,6 +220,7 @@ const RUNTIME_HANDLED_COMMANDS = new Set([
   // Phase D safe scaffolding: handlers landed in apps/runtime/src/modules/
   // index.ts (executeV2BadgerIngestCommand). They self-gate on RUNTIME_ENGINE_V2.
   "badger.ingest.submit_sources",
+  "badger.ingest.check_tracks",
   "badger.ingest.attach_metadata",
   "badger.ingest.plan_outputs",
   "badger.ingest.configure_scheduling",

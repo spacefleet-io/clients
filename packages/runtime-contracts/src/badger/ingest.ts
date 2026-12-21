@@ -194,6 +194,101 @@ export type BadgerIngestShowSkipCache = z.infer<
   typeof badgerIngestShowSkipCacheSchema
 >;
 
+/** One other video file of the same drop and edition (INGS-DEDUP-01 draft D). */
+export const badgerIngestDedupSiblingSchema = z.object({
+  filename: z.string().min(1),
+  /** Picture height read at drop time; null when unread. */
+  height: z.number().int().positive().nullable(),
+  /**
+   * The sibling's ticked tracks (absent = every track): a track the user unticked on the sibling is not stored with
+   * it, so this file keeps its own copy of that sound.
+   */
+  audioTrackIndexes: z.array(z.number().int().nonnegative()).optional(),
+  subtitleTrackIndexes: z.array(z.number().int().nonnegative()).optional(),
+});
+
+/** One dropped video file whose tracks are compared with its edition's (INGS-DEDUP-01/02). */
+export const badgerIngestCheckTracksFileSchema = z.object({
+  filename: z.string().min(1),
+  height: z.number().int().positive().nullable(),
+  audio: z.array(
+    z.object({
+      index: z.number().int().nonnegative(),
+      language: z.string(),
+      channels: z.number().int().positive().nullable(),
+    }),
+  ),
+  subtitles: z.array(
+    z.object({
+      index: z.number().int().nonnegative(),
+      language: z.string(),
+      codec: z.string(),
+    }),
+  ),
+});
+
+/**
+ * What the check says about one dropped track:
+ * - `new`: the edition lacks it, it is stored.
+ * - `found`: the edition already stores it (`storedTrackId`), it is not stored again.
+ * - `replaces`: same sound as `storedTrackId`, with more speakers (or the better version): stored, and the stored
+ *   track is removed once this file is committed.
+ * - `shared`: same sound or subtitle as track `withIndex` (per-kind index) of `withFilename`, another file of this
+ *   drop and edition, which keeps it; not stored with this file.
+ */
+export const badgerIngestTrackVerdictSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("new") }),
+  z.object({ kind: z.literal("found"), storedTrackId: z.string() }),
+  z.object({ kind: z.literal("replaces"), storedTrackId: z.string() }),
+  z.object({ kind: z.literal("shared"), withFilename: z.string(), withIndex: z.number().int().nonnegative() }),
+]);
+
+export type BadgerIngestTrackVerdict = z.infer<typeof badgerIngestTrackVerdictSchema>;
+
+/**
+ * `badger.ingest.check_tracks` (INGS-DEDUP-01/02, INGS-EDIT-09): compares the tracks of the video files dropped into
+ * one edition with the tracks that edition stores, and with each other. Listening to the sound takes tens of seconds
+ * per track, longer than one request may stay open, so the command never waits: the first call starts the check and
+ * answers `checking`; the client calls again with the same payload until it answers `done`. Results are kept in the
+ * runtime's memory per payload, so a repeat costs nothing.
+ */
+export const badgerIngestCheckTracks = defineCommand({
+  name: "badger.ingest.check_tracks" as const,
+  module: "badger",
+  payloadSchema: z.object({
+    /** Null for a title not in the media library yet (nothing stored to compare with). */
+    mediaId: z.string().min(1).nullable(),
+    season: z.number().int().positive().nullable(),
+    episode: z.number().int().positive().nullable(),
+    /** The stored edition the files join; null for a new edition (only the drop's files are compared). */
+    editionId: z.string().nullable(),
+    files: z.array(badgerIngestCheckTracksFileSchema).min(1),
+  }),
+  resultSchema: z.object({
+    status: z.enum(["checking", "done", "failed"]),
+    files: z.array(
+      z.object({
+        filename: z.string(),
+        /** One entry per checked track; a track not listed yet is still being listened to. */
+        audio: z.array(z.object({ index: z.number().int().nonnegative(), verdict: badgerIngestTrackVerdictSchema })),
+        subtitles: z.array(
+          z.object({ index: z.number().int().nonnegative(), verdict: badgerIngestTrackVerdictSchema }),
+        ),
+      }),
+    ),
+    /** The stored tracks named by `found` / `replaces`, for the labels ("Replaces English Stereo"). */
+    storedTracks: z.array(
+      z.object({
+        id: z.string(),
+        kind: z.enum(["audio", "subtitle"]),
+        language: z.string(),
+        label: z.string().nullable(),
+        channels: z.number().int().positive().nullable(),
+      }),
+    ),
+  }),
+});
+
 /** One source descriptor in a submission. */
 export const badgerIngestSubmitSourceItemSchema = z.object({
   filename: z.string().min(1),
@@ -226,6 +321,18 @@ export const badgerIngestSubmitSourceItemSchema = z.object({
   audioOverrides: z.array(badgerIngestTrackOverrideSchema).optional(),
   /** Same as audioOverrides, applied to subtitle tracks. */
   subtitleOverrides: z.array(badgerIngestTrackOverrideSchema).optional(),
+  /**
+   * The audio tracks the user kept ticked, by per-kind index (`probeMedia` numbering, `0:a:N`). Absent = every
+   * track. The runtime still drops a kept track that its edition already has (INGS-DEDUP-01).
+   */
+  audioTrackIndexes: z.array(z.number().int().nonnegative()).optional(),
+  /** Same as audioTrackIndexes, for subtitle tracks (`0:s:N`, INGS-DEDUP-02). */
+  subtitleTrackIndexes: z.array(z.number().int().nonnegative()).optional(),
+  /**
+   * INGS-DEDUP-01 same drop: the other video files of this drop filed under the same edition, so the extract step
+   * compares this file's tracks with theirs and leaves a shared track to the version the quality rule keeps.
+   */
+  dedupSiblings: z.array(badgerIngestDedupSiblingSchema).optional(),
   /**
    * Per-episode intro/credits markers for THIS file's specific episode.
    * Optional; omitted for movies and for TV when the renderer couldn't fetch

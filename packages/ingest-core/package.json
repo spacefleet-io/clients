@@ -20,7 +20,8 @@
     "./subtitleLanguageDetection": "./src/subtitleLanguageDetection.ts",
     "./subtitleOcr": "./src/subtitleOcr/index.ts",
     "./subtitlePieces": "./src/subtitlePieces.ts",
-    "./skipDetect": "./src/skipDetect/index.ts"
+    "./skipDetect": "./src/skipDetect/index.ts",
+    "./trackDedup": "./src/trackDedup.ts"
   },
   "dependencies": {
     "@space/content-core": "workspace:*",

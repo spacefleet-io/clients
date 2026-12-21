@@ -73,6 +73,7 @@ import type {
   IdentifyResult,
   LibraryReadyWait,
   DiscardJobOutputsInput,
+  CheckImportTracksInput,
 } from "./deps";
 import {
   createAuthWaiter,
@@ -82,6 +83,7 @@ import {
 import type {
   BadgerIngestSkipMarker,
   BadgerIngestShowSkipCache,
+  BadgerIngestTrackVerdict,
 } from "@space/runtime-contracts/badger/ingest";
 import type { BadgerLibraryDbService } from "../../badgerLibraryDb";
 import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
@@ -92,7 +94,11 @@ import {
 } from "./cacheWarmup";
 import { createPreviewSheetsRunner, skipJobFor, type ProducePreviewSheetsFn } from "./previewSheetsAfterCommit";
 import { createSkipMatchRunner } from "./skipDetectAfterCommit";
-import { resolveRuntimeMpvPath } from "../../../core/content/ffmpegRuntime";
+import { resolveRuntimeFfmpegPath, resolveRuntimeFfprobePath, resolveRuntimeMpvPath } from "../../../core/content/ffmpegRuntime";
+import { runFfprobe } from "@space/ffmpeg";
+import { encodeAudioFingerprint } from "@space/ingest-core/trackDedup";
+import type { MediaDetails } from "@space/shared/libraryTypes";
+import { createTrackDedupService } from "../trackDedupCheck";
 import { analyzeSkipAudio } from "@space/ingest-core/skipDetect";
 import { getDesktopPlatform } from "@space/desktop-platform";
 
@@ -162,6 +168,10 @@ export type ProcessMediaJobFn = (input: {
   includeChapters?: boolean;
   audioTrackOverrides?: Array<{ index: number; language: string; label: string }>;
   subtitleTrackOverrides?: Array<{ index: number; language: string; label: string }>;
+  /** INGS-DEDUP-01: audio tracks to encode, per-kind index; absent = all. */
+  audioTrackIndexes?: number[];
+  /** INGS-DEDUP-02: subtitle tracks to extract, per-kind index; absent = all. */
+  subtitleTrackIndexes?: number[];
   signal?: AbortSignal;
   onProgress?: (stage: "transcoding" | "uploading", progress: number) => void;
   onLog?: (line: string) => void;
@@ -209,6 +219,9 @@ export type ProduceMediaOutputsFn = (input: {
   includeChapters?: boolean;
   audioTrackOverrides?: Array<{ index: number; language: string; label: string }>;
   subtitleTrackOverrides?: Array<{ index: number; language: string; label: string }>;
+  /** As on {@link ProcessMediaJobFn}. */
+  audioTrackIndexes?: number[];
+  subtitleTrackIndexes?: number[];
   signal?: AbortSignal;
   onProgress?: (stage: "transcoding" | "uploading", progress: number) => void;
   onLog?: (line: string) => void;
@@ -364,6 +377,22 @@ export const resolveTranscodeRoot = (): string => {
 
 export const resolveJobDir = (userId: string, jobId: string): string =>
   joinPath(resolveTranscodeRoot(), userId, jobId);
+
+/** INGS-DEDUP-01/02: the extract's duplicate-track answer, kept in the job dir for a resumed extract and the commit. */
+const TRACK_DEDUP_FILE = "track-dedup.json";
+type SavedTrackDedup = {
+  /** null = every track (the list was absent and nothing was dropped). */
+  keptAudioIndexes: number[] | null;
+  keptSubtitleIndexes: number[] | null;
+  /** Stored audio track id → the per-kind index of the dropped track replacing it. */
+  replacedAudioTrackIds: Record<string, number>;
+  skippedAudio: number[];
+  skippedSubtitles: number[];
+  /** Video height of the dropped file. */
+  height: number | null;
+  /** Kept audio tracks listened to: per-kind index → channels and base64 fingerprint. */
+  audio: Record<string, { channels: number; fingerprint: string }>;
+};
 
 /** Total bytes of the regular files under `dir` (0 when missing); for removal logs and the kept-copies size. */
 export const dirSizeBytes = async (dir: string): Promise<number> => {
@@ -846,11 +875,14 @@ export function buildBadgerStepDeps(
         includeSource: true,
         reencodeSource: input.reencodeSource,
         includeFallback: false,
-        includeAudio: true,
-        includeSubtitles: true,
+        // INGS-DEDUP-01/02: an empty list means none of that kind (the encoder reads `[]` as every track).
+        includeAudio: input.audioTrackIndexes?.length !== 0,
+        includeSubtitles: input.subtitleTrackIndexes?.length !== 0,
         includeChapters: true,
         audioTrackOverrides: input.audioOverrides,
         subtitleTrackOverrides: input.subtitleOverrides,
+        audioTrackIndexes: input.audioTrackIndexes,
+        subtitleTrackIndexes: input.subtitleTrackIndexes,
         signal: input.signal,
         onProgress: (stage, pct) => {
           input.onProgress?.(stage, pct);
@@ -889,11 +921,13 @@ export function buildBadgerStepDeps(
       includeSource: true,
       reencodeSource: input.reencodeSource,
       includeFallback: false,
-      includeAudio: true,
-      includeSubtitles: true,
+      includeAudio: input.audioTrackIndexes?.length !== 0,
+      includeSubtitles: input.subtitleTrackIndexes?.length !== 0,
       includeChapters: true,
       audioTrackOverrides: input.audioOverrides,
       subtitleTrackOverrides: input.subtitleOverrides,
+      audioTrackIndexes: input.audioTrackIndexes,
+      subtitleTrackIndexes: input.subtitleTrackIndexes,
       signal: input.signal,
       onProgress: (stage, pct) => {
         input.onProgress?.(stage, pct);
@@ -2017,6 +2051,194 @@ export function buildBadgerStepDeps(
       return libraryDb.listExistingEpisodeIds(showMediaId);
     };
 
+  // INGS-DEDUP-01/02: tracks found again. Stored pieces are fetched as the signed-in user (like skip signatures).
+  // The sound is decoded by the bundled mpv, run like the skip detector's (the shipped ffmpeg cannot write raw PCM).
+  const trackDedupMpvPath = resolveRuntimeMpvPath();
+  const trackDedup = createTrackDedupService({
+    libraryDb,
+    downloadObject: async (objectKey) => {
+      const userId = opts.resolveActiveUserId?.() ?? null;
+      const token = userId ? (resolveToken?.(userId) ?? "") : "";
+      const libraryKey = userId ? (resolveLibraryKey?.(userId) ?? null) : null;
+      if (!token || !libraryKey || !opts.downloadAndDecryptObject) throw new Error("TRACK_DEDUP_NOT_SIGNED_IN");
+      return opts.downloadAndDecryptObject(token, objectKey, libraryKey);
+    },
+    ffmpegPath: resolveRuntimeFfmpegPath(),
+    ffprobePath: resolveRuntimeFfprobePath(),
+    mpvPath: trackDedupMpvPath,
+    mpvEnv: trackDedupMpvPath
+      ? getDesktopPlatform().binaries.launchEnv({ libDirs: [joinPath(trackDedupMpvPath, "..")] }, process.env)
+      : undefined,
+  });
+
+  const checkImportTracks: NonNullable<BadgerStepDeps["checkImportTracks"]> = async (input) => {
+    const jobDir = resolveJobDir(input.userId, input.jobId);
+    const savedPath = joinPath(jobDir, TRACK_DEDUP_FILE);
+    if (existsSync(savedPath)) {
+      // A resumed extract keeps the first answer: outputs already made followed it.
+      const saved = JSON.parse(await fs.readFile(savedPath, "utf8")) as SavedTrackDedup;
+      console.info("[import-dedup] check reused", { jobId: input.jobId, keptAudio: saved.keptAudioIndexes, keptSubtitles: saved.keptSubtitleIndexes });
+      return {
+        audioTrackIndexes: saved.keptAudioIndexes ?? undefined,
+        subtitleTrackIndexes: saved.keptSubtitleIndexes ?? undefined,
+        replaced: Object.keys(saved.replacedAudioTrackIds),
+        skippedAudio: saved.skippedAudio,
+        skippedSubtitles: saved.skippedSubtitles,
+      };
+    }
+    const ffprobePath = resolveRuntimeFfprobePath();
+    const probeFile = async (filename: string) => {
+      const { streams } = await runFfprobe(["-v", "error", "-show_streams", "-print_format", "json", filename], { ffprobePath });
+      // A cover picture is a video stream too; the film's height is the first real one.
+      const isCover = (disposition: unknown) =>
+        typeof disposition === "object" && disposition !== null && "attached_pic" in disposition && disposition.attached_pic === 1;
+      const video = streams.find((s) => s.codec_type === "video" && !isCover(s.disposition));
+      const audio = streams.filter((s) => s.codec_type === "audio");
+      const subtitles = streams.filter((s) => s.codec_type === "subtitle");
+      return { height: typeof video?.height === "number" ? video.height : null, audio, subtitles };
+    };
+    const own = await probeFile(input.inputPath);
+    const overrideLanguage = (overrides: CheckImportTracksInput["audioOverrides"], index: number, probed: string | null | undefined) =>
+      overrides.find((o) => o.index === index)?.language || probed?.trim() || "und";
+    const ownAudio = own.audio
+      .map((s, index) => ({ index, language: overrideLanguage(input.audioOverrides, index, s.language), channels: Number(s.channels) > 0 ? Number(s.channels) : null }))
+      .filter((a) => !input.audioTrackIndexes || input.audioTrackIndexes.includes(a.index));
+    const ownSubtitles = own.subtitles
+      .map((s, index) => ({ index, language: overrideLanguage(input.subtitleOverrides, index, s.language), codec: s.codec_name ?? "" }))
+      .filter((s) => !input.subtitleTrackIndexes || input.subtitleTrackIndexes.includes(s.index));
+    const files: Array<{ filename: string; height: number | null; audio: typeof ownAudio; subtitles: typeof ownSubtitles }> = [
+      { filename: input.inputPath, height: own.height, audio: ownAudio, subtitles: ownSubtitles },
+    ];
+    for (const sibling of input.siblings) {
+      try {
+        const probed = await probeFile(sibling.filename);
+        files.push({
+          filename: sibling.filename,
+          height: sibling.height ?? probed.height,
+          // A track the user unticked on the sibling is not stored with it, so it cannot take this file's copy.
+          audio: probed.audio
+            .map((s, index) => ({ index, language: s.language?.trim() || "und", channels: Number(s.channels) > 0 ? Number(s.channels) : null }))
+            .filter((a) => !sibling.audioTrackIndexes || sibling.audioTrackIndexes.includes(a.index)),
+          subtitles: probed.subtitles
+            .map((s, index) => ({ index, language: s.language?.trim() || "und", codec: s.codec_name ?? "" }))
+            .filter((s) => !sibling.subtitleTrackIndexes || sibling.subtitleTrackIndexes.includes(s.index)),
+        });
+      } catch (err) {
+        if (input.signal.aborted) throw err;
+        console.warn("[import-dedup] sibling probe failed; not compared", {
+          filename: sibling.filename,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    const outcome = await trackDedup.check(
+      { mediaId: input.mediaId, season: input.season, episode: input.episode, editionId: input.editionId, files },
+      input.signal
+    );
+    const verdicts = outcome.result.files.find((f) => f.filename === input.inputPath);
+    const dropped = (verdict: BadgerIngestTrackVerdict) => verdict.kind === "found" || verdict.kind === "shared";
+    const skippedAudio = (verdicts?.audio ?? []).filter((a) => dropped(a.verdict)).map((a) => a.index);
+    const skippedSubtitles = (verdicts?.subtitles ?? []).filter((s) => dropped(s.verdict)).map((s) => s.index);
+    const replacedAudioTrackIds: Record<string, number> = {};
+    for (const a of verdicts?.audio ?? []) {
+      if (a.verdict.kind === "replaces") replacedAudioTrackIds[a.verdict.storedTrackId] = a.index;
+    }
+    const keptAudioIndexes =
+      skippedAudio.length === 0 ? (input.audioTrackIndexes ?? null) : ownAudio.map((a) => a.index).filter((i) => !skippedAudio.includes(i));
+    const keptSubtitleIndexes =
+      skippedSubtitles.length === 0
+        ? (input.subtitleTrackIndexes ?? null)
+        : ownSubtitles.map((s) => s.index).filter((i) => !skippedSubtitles.includes(i));
+    const sounds = outcome.audio.get(input.inputPath);
+    const audio: SavedTrackDedup["audio"] = {};
+    for (const index of keptAudioIndexes ?? ownAudio.map((a) => a.index)) {
+      const sound = sounds?.get(index);
+      if (sound) audio[String(index)] = { channels: sound.channels, fingerprint: encodeAudioFingerprint(sound.fingerprint) };
+    }
+    const saved: SavedTrackDedup = {
+      keptAudioIndexes,
+      keptSubtitleIndexes,
+      replacedAudioTrackIds,
+      skippedAudio,
+      skippedSubtitles,
+      height: own.height,
+      audio,
+    };
+    await fs.mkdir(jobDir, { recursive: true });
+    await fs.writeFile(savedPath, JSON.stringify(saved));
+    console.info("[import-dedup] extract verdict", {
+      jobId: input.jobId,
+      skippedAudio,
+      skippedSubtitles,
+      replaced: replacedAudioTrackIds,
+      keptAudio: keptAudioIndexes,
+      keptSubtitles: keptSubtitleIndexes,
+    });
+    return {
+      audioTrackIndexes: keptAudioIndexes ?? undefined,
+      subtitleTrackIndexes: keptSubtitleIndexes ?? undefined,
+      replaced: Object.keys(replacedAudioTrackIds),
+      skippedAudio,
+      skippedSubtitles,
+    };
+  };
+
+  const applyTrackDedup: NonNullable<BadgerStepDeps["applyTrackDedup"]> = async (input) => {
+    const jobDir = resolveJobDir(input.userId, input.jobId);
+    const savedPath = joinPath(jobDir, TRACK_DEDUP_FILE);
+    if (!existsSync(savedPath)) return;
+    const logBase = { jobId: input.jobId, mediaId: input.mediaId, fileId: input.fileId };
+    try {
+      const saved = JSON.parse(await fs.readFile(savedPath, "utf8")) as SavedTrackDedup;
+      const state = loadJobStateSync<{ outputs?: PersistedOutputLike[] }>(joinPath(jobDir, "job_state.json"));
+      const details = (await libraryDb.call("getMediaDetails", [input.mediaId])) as MediaDetails | null;
+      const tracks = details?.audioTracks ?? [];
+      // Which stored track each of this import's audio outputs became (`audio-N` = per-kind index N).
+      const committedByIndex = new Map<number, string>();
+      for (const output of state?.outputs ?? []) {
+        const match = output.kind === "audio" && output.id ? /^audio-(\d+)$/.exec(output.id) : null;
+        const id = match && output.init?.key ? tracks.find((t) => t.initKey === output.init?.key)?.id : undefined;
+        if (match && id) committedByIndex.set(Number(match[1]), id);
+      }
+      const add: Record<string, { channels: number; height: number | null; fingerprint: string }> = {};
+      for (const [index, id] of committedByIndex) {
+        const sound = saved.audio[String(index)];
+        if (sound) add[id] = { channels: sound.channels, height: saved.height, fingerprint: sound.fingerprint };
+      }
+      const removed: string[] = [];
+      const releasedKeys: string[] = [];
+      for (const [storedId, index] of Object.entries(saved.replacedAudioTrackIds)) {
+        const stored = tracks.find((t) => t.id === storedId);
+        // The stored track goes only when the track replacing it is in.
+        if (!stored || !committedByIndex.has(index)) continue;
+        await libraryDb.call("removeAudioTrack", [storedId]);
+        removed.push(storedId);
+        if (stored.initKey) releasedKeys.push(stored.initKey);
+        for (const chunk of stored.chunks) releasedKeys.push(chunk.key);
+      }
+      if (Object.keys(add).length > 0 || removed.length > 0) {
+        await trackDedup.storeFingerprints({ mediaId: input.mediaId, episodeId: input.episodeId, add, remove: removed });
+      }
+      console.info("[import-dedup] commit settled", { ...logBase, removed, fingerprints: Object.keys(add) });
+      const token = resolveToken?.(input.userId) ?? "";
+      if (releasedKeys.length > 0 && opts.deleteStorageKeys && token) {
+        const listed = (await libraryDb.call("getMediaObjectKeys", [input.mediaId])) as unknown;
+        const referenced = new Set(Array.isArray(listed) ? listed.map(String) : []);
+        const unreferenced = releasedKeys.filter((key) => !referenced.has(key));
+        if (unreferenced.length > 0) {
+          const result = await opts.deleteStorageKeys(token, unreferenced);
+          console.info("[import-dedup] replaced pieces deleted", { ...logBase, keys: unreferenced.length, deleted: result.deleted });
+        }
+      } else if (releasedKeys.length > 0) {
+        console.warn("[import-dedup] replaced pieces left for the storage GC", { ...logBase, keys: releasedKeys.length, reason: token ? "no_delete_hook" : "no_token" });
+      }
+      console.info("[import-dedup] done", logBase);
+    } catch (err) {
+      // The import is in; a stored duplicate left behind costs space, never a track.
+      console.warn("[import-dedup] commit settle failed", { ...logBase, error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   return {
     probe,
     identify,
@@ -2027,6 +2249,9 @@ export function buildBadgerStepDeps(
     commit,
     markMediaPlayable,
     replaceStoredVersion,
+    checkTracks: trackDedup.check,
+    checkImportTracks,
+    applyTrackDedup,
     runLibraryBatch,
     getLibraryVersion,
     lookupParentSourceFileId,

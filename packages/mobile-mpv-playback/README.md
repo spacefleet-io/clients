@@ -34,13 +34,13 @@ The package's `react-native.config.js` declares Android only. iOS is a future mi
 
 ## libmpv
 
-The native libraries are our own LGPL, playback-only build from `packages/media-deps` (targets `android-arm64`, `android-arm`, `android-x64`, `android-ia32`, one per Android ABI; REL-DEPS-11, PLAT-TV-05): libmpv, the ffmpeg libraries, `libplayer.so` (the JNI bridge, built from `packages/media-deps/recipes/_android/jni`, vendored from mpv-android, MIT) and the NDK's `libc++_shared.so`. Gradle packages them from `<repo>/vendor/deps/android-<arch>/lib/<abi>/` and fails when the bundle of an ABI the app builds (`reactNativeArchitectures`, all four by default) is missing; fetch the published bundles first:
+The native libraries are our own LGPL, playback-only build from `packages/media-deps` (targets `android-arm64`, `android-arm`, `android-x64`, one per ABI the apps ship, and `android-ia32` for a local 32-bit x86 build; REL-DEPS-11, PLAT-TV-05): libmpv, the ffmpeg libraries, `libplayer.so` (the JNI bridge, built from `packages/media-deps/recipes/_android/jni`, vendored from mpv-android, MIT) and the NDK's `libc++_shared.so`. Gradle packages them from `<repo>/vendor/deps/android-<arch>/lib/<abi>/` and fails when the bundle of an ABI the app builds (`reactNativeArchitectures`, the first three by default) is missing; fetch the published bundles first:
 
 ```bash
 bun scripts/fetch-deps.ts --target android-arm64   # 64-bit ARM phones / TVs
 bun scripts/fetch-deps.ts --target android-arm     # 32-bit ARM (many Android TV boxes)
 bun scripts/fetch-deps.ts --target android-x64     # emulator / x86_64 devices
-bun scripts/fetch-deps.ts --target android-ia32    # 32-bit x86 devices
+bun scripts/fetch-deps.ts --target android-ia32    # 32-bit x86, local builds only (no longer rebuilt by CI: once its recipe changes, build it from source)
 ```
 
 A build for one ABI only (`-PreactNativeArchitectures=x86_64` for the emulator) needs only that bundle.

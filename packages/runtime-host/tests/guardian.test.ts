@@ -1111,8 +1111,9 @@ describe("RuntimeGuardian", () => {
     expect(signals).toEqual(["stop:61002"]);
     expect(logs.find((l) => l.message === "stopping runtime process")?.meta).toMatchObject({ pid: 61002, pidFile: "missing" });
     expect(logs.find((l) => l.message === "runtime process exited" && l.level === "info")).toBeDefined();
-    // A deliberate stop of our own runtime is no fault: nothing from it reaches an error report.
-    expect(logs.filter((l) => (l.level === "warn" || l.level === "error") && l.message !== "runtime process exited")).toEqual([]);
+    // A deliberate stop of our own runtime is no fault: nothing from it reaches an error report,
+    // the child's own exit event included (BADGER-DESKTOP-50).
+    expect(logs.filter((l) => l.level === "warn" || l.level === "error")).toEqual([]);
   });
 
   // --- Scenario: killSync kills runtime synchronously ---

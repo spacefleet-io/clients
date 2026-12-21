@@ -22,7 +22,7 @@ import {
   resolveMacSigning,
 } from "@space/desktop-platform-macos/packaging/mac-signing-lib";
 import { PACKAGING_UMASK } from "@space/desktop-platform-linux/packaging/file-modes";
-import { LINUX_TOOL_PACKAGES, missingLinuxPackageTools } from "@space/desktop-platform-linux/packaging/linux-packages";
+import { LINUX_PACKAGE_XZ_ENV, LINUX_TOOL_PACKAGES, missingLinuxPackageTools } from "@space/desktop-platform-linux/packaging/linux-packages";
 import {
   assertWindowsSigningHost,
   authenticodeCheckScript,
@@ -232,6 +232,8 @@ export function createPackageRun({ appDir, target, testBuild, runEnv = {} }) {
           env: {
             NPM_CONFIG_WORKSPACES: "false",
             NPM_CONFIG_WORKSPACE: "false",
+            // REL-DIST-06: the .pacman payload's xz level (fpm runs `tar --xz` with none); an inherited XZ_OPT never decides it
+            ...LINUX_PACKAGE_XZ_ENV,
             ...env,
             // electron-builder gets the test mark explicitly ("" on a release), so an inherited SF_PACKAGE_TEST_BUILD cannot mark a release.
             [TEST_BUILD_ENV]: testBuild ? "1" : "",

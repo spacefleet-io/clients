@@ -73,6 +73,17 @@ describe.skipIf(process.platform + process.arch !== "linuxx64" && process.platfo
     expect(runProbe(binary, "test")).toEqual({ env: "production", validates: false });
     expect(runProbe(binary, "development")).toEqual({ env: "production", validates: false });
   });
+
+  // @req REL-DEPS-20[badger-desktop]: the subtitle OCR child is the runtime relaunched as plain bun (`BUN_BE_BUN=1`,
+  // packages/ingest-core/src/subtitleOcr/process.ts). An ahead-of-time (`bun compile`) runtime refuses BUN_BE_BUN, so
+  // OCR would break: the runtime stays a JIT `bun build --compile` executable.
+  it("runs as plain bun under BUN_BE_BUN, which the subtitle OCR child needs", () => {
+    const script = join(dir, "be-bun.js");
+    writeFileSync(script, 'console.log("ran-as-bun");\n');
+    const result = spawnSync(binary, [script], { env: { ...process.env, BUN_BE_BUN: "1" }, encoding: "utf8" });
+    console.info(`${T} BUN_BE_BUN status=${result.status} stdout=${result.stdout?.trim()} stderr=${result.stderr?.trim()}`);
+    expect({ status: result.status, stdout: result.stdout.trim() }).toEqual({ status: 0, stdout: "ran-as-bun" });
+  });
 });
 
 describe("runtimeCompileArgs", () => {

@@ -54,7 +54,7 @@ like every other pin, not in `extraSources`: `scripts/forks.ts` (create, nightly
 ## Android (`android-arm64`, `android-arm`, `android-x64`, `android-ia32`)
 
 The phone/TV libmpv (REL-DEPS-11): a MOBILE target, built from the shared `MOBILE_FEATURES` (playback only, no
-encoder, no GPL, no TLS), one bundle per Android ABI (PLAT-TV-05: arm64-v8a, armeabi-v7a, x86_64, x86). Every
+encoder, no GPL, no TLS), one bundle per Android ABI (PLAT-TV-05: arm64-v8a, armeabi-v7a, x86_64 published; x86 kept for local builds). Every
 `target.ts` calls `_android/androidTarget.ts` (its `ABIS` table: NDK triple, meson CPU family, ffmpeg `--arch`/`--cpu`;
 armeabi-v7a with NEON, x86 with ffmpeg's assembly off because it needs text relocations Android refuses); the four `Dockerfile`s are identical
 (a test enforces it) and run `_android/steps/<step>.sh` one stage per step (`toolchain`, `libs`, `ffmpeg`, `mpv`,

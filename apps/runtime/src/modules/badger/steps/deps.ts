@@ -14,6 +14,7 @@
 import type { PreviewSheetsCatchUpOptions, PreviewSheetsJob, PreviewSheetsOutcome } from "./previewSheetsAfterCommit";
 import type { ProducedMedia } from "@space/ingest-core/mediaProcessor";
 import type { JobState } from "@space/content-core";
+import type { TrackDedupService } from "../trackDedupCheck";
 import type {
   BadgerIngestSkipMarker,
   BadgerIngestShowSkipCache,
@@ -63,6 +64,12 @@ export interface ExtractInput {
   audioOverrides?: Array<{ index: number; language: string; label: string }>;
   /** Same as audioOverrides, applied to subtitle tracks. */
   subtitleOverrides?: Array<{ index: number; language: string; label: string }>;
+  /**
+   * INGS-DEDUP-01: the audio tracks to store, by per-kind index (`0:a:N`). Absent = every track; `[]` = none.
+   */
+  audioTrackIndexes?: number[];
+  /** INGS-DEDUP-02: same as audioTrackIndexes, for subtitle tracks (`0:s:N`). */
+  subtitleTrackIndexes?: number[];
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it (user chose the fix). */
   reencodeSource?: boolean;
   signal: AbortSignal;
@@ -268,6 +275,35 @@ export type RemoveJobDirInput = {
   reason: string;
 };
 
+export type CheckImportTracksInput = {
+  userId: string;
+  jobId: string;
+  inputPath: string;
+  /** Null when the title is not in the library yet: only the drop's other files are compared. */
+  mediaId: string | null;
+  season: number | null;
+  episode: number | null;
+  /** Null for a new edition: only the drop's other files are compared. */
+  editionId: string | null;
+  /** Other video files of the same drop and edition (INGS-EDIT-09), with their ticked tracks (absent = all). */
+  siblings: Array<{ filename: string; height: number | null; audioTrackIndexes?: number[]; subtitleTrackIndexes?: number[] }>;
+  audioOverrides: Array<{ index: number; language: string; label: string }>;
+  subtitleOverrides: Array<{ index: number; language: string; label: string }>;
+  audioTrackIndexes?: number[];
+  subtitleTrackIndexes?: number[];
+  signal: AbortSignal;
+};
+
+export type CheckImportTracksResult = {
+  audioTrackIndexes?: number[];
+  subtitleTrackIndexes?: number[];
+  /** Stored audio track ids removed at commit. */
+  replaced: string[];
+  /** Per-kind indexes not stored because they were found again. */
+  skippedAudio: number[];
+  skippedSubtitles: number[];
+};
+
 export interface BadgerStepDeps {
   probe(inputPath: string, signal: AbortSignal): Promise<ProbeResult>;
   identify(input: {
@@ -294,6 +330,28 @@ export interface BadgerStepDeps {
    * A version already gone is left alone, so a commit run again after a restart is harmless.
    */
   replaceStoredVersion?(formatId: string): Promise<void> | void;
+  /**
+   * INGS-DEDUP-01/02 `badger.ingest.check_tracks`: the import dialog's duplicate-track check (one pass; the command
+   * handler keeps it running between polls).
+   */
+  checkTracks?: TrackDedupService["check"];
+  /**
+   * INGS-DEDUP-01/02: the extract step's own check of the dropped file. Returns the tracks to store (the user's ticks
+   * minus the tracks found again; a list stays absent when it was absent and nothing was dropped) and the stored
+   * audio tracks the import replaces. Saved in the job dir, so a resumed extract gets the same answer.
+   */
+  checkImportTracks?(input: CheckImportTracksInput): Promise<CheckImportTracksResult>;
+  /**
+   * INGS-DEDUP-01: after the source commit, removes the stored audio tracks the import replaced (and their pieces)
+   * and keeps the new audio tracks' fingerprints on the device. Nothing to do when the extract saved no check.
+   */
+  applyTrackDedup?(input: {
+    userId: string;
+    jobId: string;
+    mediaId: string;
+    fileId: string;
+    episodeId: string | null;
+  }): Promise<void>;
   /**
    * Coalesce all library-DB writes inside `fn` into a single snapshot
    * publish (`reason = label`). Used by the commit step to merge its

@@ -34,6 +34,12 @@
  * fills; a starved network leaves it empty) and `driver=` the sound driver (pipewire, pulse, alsa, wasapi…).
  * BADGER-DESKTOP-37 (2026-12-15, 0.1.185, Linux Mint) fired 25 s after a rebuffer and a seek back with none of this
  * in its report.
+ *
+ * A stopped app is not a dead output. The clock reaches the watcher through this process's event loop: when the loop
+ * stops (the whole computer held up on its disk, a system sleep) no `audio-pts` arrives, and the first tick after the
+ * stop used to count the stop itself as a frozen clock. BADGER-DESKTOP-47 (2026-12-21, 0.1.200) dropped the sound right
+ * after a 27 s host freeze (the runtime guardian's `guardian_late … ioc_rqos_throttle` the same second). A tick more
+ * than {@link AUDIO_STALL_LATE_TICK_MS} late therefore restarts the window: only time the watcher saw counts.
  */
 
 import type { AudioStallPayload, MpvProperty, MpvTrackId } from "@space/mpv-protocol";
@@ -41,6 +47,8 @@ import type { AudioStallPayload, MpvProperty, MpvTrackId } from "@space/mpv-prot
 export const AUDIO_STALL_MS = 3_000;
 /** How often the main process checks the clock (setInterval). */
 export const AUDIO_STALL_TICK_MS = 500;
+/** A tick this much later than {@link AUDIO_STALL_TICK_MS} means this process stood still (the guardian's own bound). */
+export const AUDIO_STALL_LATE_TICK_MS = 1_000;
 /** Throttle on the `audio-pts` / `time-pos` observers: mpv pushes them per frame. */
 export const AUDIO_STALL_PTS_THROTTLE_MS = 250;
 /** mpv's own `--cache-pause-wait`: less stream than this ahead is a starved cache. */
@@ -133,6 +141,8 @@ export const createMpvAudioStallWatch = (deps: MpvAudioStallWatchDeps): MpvAudio
   // Set by a retry until the clock has moved for a full threshold: then "sound back" is logged once.
   let recovering = false;
   let retriedAt = 0;
+  // When the previous tick ran: a much later one means this process stood still (see the header).
+  let lastTickAt: number | null = null;
 
   const setAid = (value: MpvTrackId, why: string) => {
     void deps.setAid(value).catch((error: unknown) => {
@@ -249,8 +259,21 @@ export const createMpvAudioStallWatch = (deps: MpvAudioStallWatchDeps): MpvAudio
       }
     },
     tick() {
-      if (mode !== "watching") return;
       const now = deps.now();
+      const lateMs = lastTickAt === null ? 0 : now - lastTickAt - AUDIO_STALL_TICK_MS;
+      lastTickAt = now;
+      if (mode !== "watching") return;
+      if (lateMs > AUDIO_STALL_LATE_TICK_MS) {
+        // Nothing from mpv reached this process while it stood still: the clock readings are as old as the stop, so
+        // the window restarts now and only a clock that stays still while we watch counts (BADGER-DESKTOP-47).
+        deps.log.info(
+          { lateMs, audioPts: props["audio-pts"] ?? null, timePos: props["time-pos"] ?? null, sinceProgressMs: lastProgressAt === null ? null : now - lastProgressAt },
+          `[sf-audio-stall] watch was stopped: this process ran ${lateMs} ms late (computer held up or asleep); restarting the ${stallMs} ms window`,
+        );
+        if (lastProgressAt !== null) lastProgressAt = now;
+        if (lastPictureAt !== null) lastPictureAt = now;
+        return;
+      }
       // A track playing on mpv's null output although the launch asked for a real one: no output could be opened.
       if (!deps.intentionalNullAo && props["current-ao"] === "null" && props.pause === false && isTrackId(props.aid)) {
         // Right after a retry "null" may still be read while ao-reload runs: give it the same threshold.

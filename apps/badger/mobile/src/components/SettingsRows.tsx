@@ -22,6 +22,16 @@ export const SettingsGroup = memo(({ title, children }: { title?: string; childr
 ));
 SettingsGroup.displayName = "SettingsGroup";
 
+/**
+ * A settings card for content that does not pad itself, like the shared plan and storage panel's lines (#7353): padded
+ * 16 like the rows. Settings and the Subscription screen pass it as that panel's `Group`.
+ */
+export const PaddedSettingsGroup = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <SettingsGroup title={title}>
+    <View style={styles.padded}>{children}</View>
+  </SettingsGroup>
+);
+
 type SwitchRowProps = {
   title: string;
   description?: string;
@@ -269,6 +279,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   card: panelCardStyle,
+  padded: { padding: 16 },
   row: {
     minHeight: 56,
     paddingHorizontal: 16,

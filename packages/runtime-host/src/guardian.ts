@@ -221,16 +221,41 @@ const reportableWorkLabel = (label: string): string | undefined => {
 };
 
 /**
+ * What a health-failure streak saw of its own process, for the stall that ended it: whether a probe's abort fired
+ * late (`guardian_late`: this process's own event loop stopped too) and the highest CPU pressure (PSI `some avg10`,
+ * 0–1, null without PSI) sampled at its failures.
+ */
+export type StreakSelf = { guardianLate: boolean; cpuPressure: number | null };
+
+/**
  * The work a runtime event-loop stall most likely sat in, as a report code (REL-LOG-06 keeps only code fields): the
  * newest piece of tracked work that was already running when the loop stopped (the runtime lists them oldest first
  * and only those that started before the stall). An older one (a long upload step) was in flight too but was
- * waiting, not blocking. `no_tracked_work` when the runtime tracked nothing: the blocker is untracked code.
+ * waiting, not blocking. When the runtime tracked nothing: `host_stall` if this process's loop stopped in the same
+ * streak (two separate processes stopped together, so the computer held both, not a piece of runtime work), else
+ * `no_tracked_work` (the blocker is untracked runtime code).
  * BADGER-DESKTOP-38 (`errorCode=probe_timeout causeName=running code=runtime_running`): the runtime's main thread
  * ran on the CPU for seconds right as an import finished uploading, and nothing said in which work.
+ * BADGER-DESKTOP-45 (`health check failed errorCode=guardian_late`, then `code=no_tracked_work`): the app's main
+ * process and the runtime stopped together during a playback start, and the report blamed untracked runtime code.
  */
-export const stallWorkCode = (stall: RuntimeStall): string => {
+export const stallWorkCode = (stall: RuntimeStall, self?: StreakSelf): string => {
   const newest = stall.inflight.at(-1);
-  return (newest && reportableWorkLabel(newest.label)) ?? "no_tracked_work";
+  const work = newest && reportableWorkLabel(newest.label);
+  if (work) return work;
+  return self?.guardianLate ? "host_stall" : "no_tracked_work";
+};
+
+/**
+ * The streak's CPU pressure as a report word (`causeName`, REL-LOG-06): `cpu_free` (< 5 % of the time a task here
+ * waited for a CPU), `cpu_contended` (< 50 %), `cpu_saturated`; none without PSI. A host stall at `cpu_free` was a
+ * pause of the whole machine (firmware, kernel, a frozen disk), one at `cpu_saturated` was CPU starvation.
+ */
+export const streakCpuWord = (cpuPressure: number | null): string | undefined => {
+  if (cpuPressure === null) return undefined;
+  if (cpuPressure < 0.05) return "cpu_free";
+  if (cpuPressure < 0.5) return "cpu_contended";
+  return "cpu_saturated";
 };
 
 export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
@@ -308,6 +333,8 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
   private healthTickInFlight = false;
   /** When the current health-failure streak started (null = healthy). */
   private failureStreakStartedAt: number | null = null;
+  /** What the current streak saw of this process (`StreakSelf`); reset with the streak. */
+  private streakSelf: StreakSelf = { guardianLate: false, cpuPressure: null };
   /** Health-triggered restarts in a row without a healthy reset window;
    *  doubles the grace each time so a loaded host never kill-storms. */
   private healthKillStreak = 0;
@@ -880,7 +907,11 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     child.on("exit", (code, signal) => {
       this.exitedChildren.add(child);
       markGone();
-      this._log("warn", "runtime process exited", { pid: child.pid ?? null, code, signal });
+      // A runtime the guardian stopped itself (quit, manual restart, retiring a stuck child) exits
+      // as asked: no fault, so info, and nothing reaches an error report (BADGER-DESKTOP-50). Any
+      // other exit (a crash, a self-refusal) still warns.
+      const asked = this.retiredChildren.has(child);
+      this._log(asked ? "info" : "warn", "runtime process exited", { pid: child.pid ?? null, code, signal });
       if (this.child === child) this.child = null;
       if (this.stopped) return;
       if (this.retiredChildren.has(child)) {
@@ -965,6 +996,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
   private resetHealthStreak() {
     this.consecutiveFailures = 0;
     this.failureStreakStartedAt = null;
+    this.streakSelf = { guardianLate: false, cpuPressure: null };
   }
 
   /** Probe timeout and failure grace for the current host load (#25 P1). */
@@ -1011,7 +1043,9 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     const probeMs = Date.now() - probeStartedAt;
     if (this.stopped || this.restartInFlight) return;
     if (ok) {
-      const streakStartedAt = this.consecutiveFailures > 0 ? this.failureStreakStartedAt : null;
+      const streak = this.consecutiveFailures > 0 && this.failureStreakStartedAt !== null
+        ? { startedAt: this.failureStreakStartedAt, self: this.streakSelf }
+        : null;
       if (!this.healthy || this.consecutiveFailures > 0) {
         this._log("info", "runtime recovered", {
           consecutiveFailures: this.consecutiveFailures,
@@ -1034,13 +1068,19 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
         });
         this.healthKillStreak = 0;
       }
-      if (streakStartedAt !== null) await this.logStallBehindStreak(streakStartedAt, budget.probeTimeoutMs);
+      if (streak !== null) await this.logStallBehindStreak(streak, budget.probeTimeoutMs);
       return;
     }
     const now = Date.now();
     this.consecutiveFailures += 1;
     if (this.failureStreakStartedAt === null) this.failureStreakStartedAt = now - probeMs;
     const streakMs = now - this.failureStreakStartedAt;
+    const probeOutcome = healthProbeOutcome(probeMs, budget.probeTimeoutMs);
+    this.streakSelf = {
+      guardianLate: this.streakSelf.guardianLate || probeOutcome === "guardian_late",
+      cpuPressure:
+        load.cpuPressure === null ? this.streakSelf.cpuPressure : Math.max(load.cpuPressure, this.streakSelf.cpuPressure ?? 0),
+    };
     const runtimePid = this.runtimePidForDiagnostics();
     // #25 P1: say WHY the runtime does not answer — the kernel's view of its
     // main thread (R/D/S, wchan, syscall + file), CPU since the last dump,
@@ -1053,7 +1093,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
       // REL-LOG-06: a reported line keeps only its code fields, so how the probe failed rides in `errorCode`, the
       // runtime's state (read after the miss) in `code` and the call its main thread sat in in `causeName` (syscall)
       // and `causeCode` (kernel wait).
-      errorCode: healthProbeOutcome(probeMs, budget.probeTimeoutMs),
+      errorCode: probeOutcome,
       code: healthFailureCode(diagnostics),
       causeName: call.syscall,
       causeCode: call.wait,
@@ -1110,14 +1150,14 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     });
     this.healthKillStreak += 1;
     this.lastHealthKillAt = now;
-    const streakStartedAt = this.failureStreakStartedAt;
+    const streak = this.failureStreakStartedAt === null ? null : { startedAt: this.failureStreakStartedAt, self: this.streakSelf };
     this.failureStreakStartedAt = null;
     this.healthy = false;
     this.emit("restarting");
     // The stalled runtime may answer before any respawn (BADGER-DESKTOP-41): its stall then ended this streak, and
     // these longest stalls must name their work too.
-    if ((await this.attemptRestart()) === "kept" && streakStartedAt !== null) {
-      await this.logStallBehindStreak(streakStartedAt, budget.probeTimeoutMs);
+    if ((await this.attemptRestart()) === "kept" && streak !== null) {
+      await this.logStallBehindStreak(streak, budget.probeTimeoutMs);
     }
   }
 
@@ -1125,16 +1165,21 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
    * A failed probe is reported while the runtime is still stuck, so it cannot say which work blocked it; the
    * runtime's own event-loop monitor can, once the loop turns again. Read its last stall and, when that stall ended
    * after the failed streak began (it is the one that made the probes miss), log what was in flight, the newest
-   * piece as `code` (`stallWorkCode`).
+   * piece as `code` (`stallWorkCode`). When this process's own loop stopped in the same streak the line also carries
+   * `errorCode=guardian_late` and the streak's CPU pressure as `causeName` (`streakCpuWord`, BADGER-DESKTOP-45).
    */
-  private async logStallBehindStreak(streakStartedAt: number, timeoutMs: number) {
+  private async logStallBehindStreak(streak: { startedAt: number; self: StreakSelf }, timeoutMs: number) {
     const stall = await this._readStall(this.baseUrl, timeoutMs).catch(() => null);
     if (!stall || this.stopped || this.restartInFlight) return;
     const endedAt = Date.parse(stall.at);
-    if (!Number.isFinite(endedAt) || endedAt < streakStartedAt) return;
+    if (!Number.isFinite(endedAt) || endedAt < streak.startedAt) return;
+    const { guardianLate, cpuPressure } = streak.self;
     this._log("warn", "runtime stall ended", {
-      code: stallWorkCode(stall),
+      code: stallWorkCode(stall, streak.self),
+      errorCode: guardianLate ? "guardian_late" : undefined,
+      causeName: guardianLate ? streakCpuWord(cpuPressure) : undefined,
       lagMs: stall.lagMs,
+      cpuPressure,
       inflight: stall.inflight,
     });
   }

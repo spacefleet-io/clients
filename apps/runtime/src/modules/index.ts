@@ -27,7 +27,9 @@ import {
   badgerIngestPlanOutputs,
   badgerIngestConfigureScheduling,
   badgerMediaReplanQualities,
+  badgerIngestCheckTracks,
 } from "@space/runtime-contracts/badger/ingest";
+import { createBadgerIngestCheckTracksHandler } from "./badger/trackDedupCheck";
 import {
   badgerOfflineEstimateSize,
   badgerOfflineDownloadSubmit,
@@ -613,6 +615,7 @@ const isV2BadgerIngestCommand = (command: string): boolean =>
   command === badgerIngestPlanOutputs.name ||
   command === badgerIngestConfigureScheduling.name ||
   command === badgerMediaReplanQualities.name ||
+  command === badgerIngestCheckTracks.name ||
   command === badgerOfflineEstimateSize.name ||
   command === badgerOfflineDownloadSubmit.name ||
   command === badgerOfflineDeleteLocal.name ||
@@ -632,6 +635,13 @@ const buildOfflineHandlerDeps = (engine: EngineV2): BadgerOfflineHandlerDeps => 
   resolveToken: () => badgerModuleState.current.getActiveIngestToken(),
   resolveLibraryKey: () => badgerModuleState.current.getActiveLibraryKey(),
   resolveOfflineDir: resolveBadgerOfflineDir,
+});
+
+// One handler for the runtime's life: it remembers the checks it started so repeated calls answer their progress.
+const checkTracksHandler = createBadgerIngestCheckTracksHandler(async (payload, signal) => {
+  const check = getBadgerStepDeps().checkTracks;
+  if (!check) throw new Error("TRACK_DEDUP_NOT_WIRED");
+  return check(payload, signal);
 });
 
 const executeV2BadgerIngestCommand = async (
@@ -691,6 +701,11 @@ const executeV2BadgerIngestCommand = async (
   }
   if (!badgerEngineV2) {
     return { response: engineV2NotEnabledResponse(request.requestId) };
+  }
+  if (request.command === badgerIngestCheckTracks.name) {
+    const parsed = parsePayload(badgerIngestCheckTracks, { payload: request.payload as Record<string, unknown> });
+    if (!parsed.ok) return { response: error(request.requestId, "invalid_payload", parsed.error) };
+    return { response: { requestId: request.requestId, ok: true, result: checkTracksHandler(parsed.data), error: null } };
   }
   try {
     if (request.command === badgerIngestSubmitSources.name) {

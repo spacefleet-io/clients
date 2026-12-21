@@ -95,9 +95,19 @@ const harness = (options: { intentionalNullAo?: boolean } = {}) => {
     playing();
     set("current-ao", "null");
   };
+  /**
+   * This process stands still for `ms` (the whole computer held up on its disk, a system sleep): no tick runs and no
+   * property reaches the watcher; the next tick is the first thing that runs when it resumes, as Node's timers phase
+   * comes before the socket reads that carry mpv's queued property changes.
+   */
+  const stopProcess = (ms: number) => {
+    clock += ms;
+    console.info(`${TAG} t=${clock} process resumed after a ${ms} ms stop`);
+    watch.tick();
+  };
   const dump = (label: string) =>
     console.info(`${TAG} ${label} snapshot=${JSON.stringify(watch.snapshot())} aidSets=${JSON.stringify(aidSets)} notices=${JSON.stringify(notices)}`);
-  return { watch, set, advance, playing, noOutput, aidSets, aoReloads: () => aoReloads, notices, logs, dump, now: () => clock };
+  return { watch, set, advance, stopProcess, playing, noOutput, aidSets, aoReloads: () => aoReloads, notices, logs, dump, now: () => clock };
 };
 
 describe("mpv audio stall watch (MPV-AUDIO-01)", () => {
@@ -135,6 +145,49 @@ describe("mpv audio stall watch (MPV-AUDIO-01)", () => {
     h.set("current-ao", null);
     h.set("audio-pts", null);
     h.advance(10_000);
+    expect(h.aidSets).toEqual(["no"]);
+    expect(h.notices).toHaveLength(1);
+  });
+
+  // BADGER-DESKTOP-47 (2026-12-21, 0.1.200, Chris's desk): the whole computer froze 27 s on its disk (runtime guardian
+  // `guardian_late … ioc_rqos_throttle` the same second); the first tick after it read a 27 s old `audio-pts` and
+  // dropped the sound with "audio clock frozen … picture=frozen cacheAhead=filled", although no output had died.
+  it("@bugfix @regression-proof a stop of the app's own process is not a frozen clock (BADGER-DESKTOP-47)", () => {
+    const h = harness();
+    h.playing();
+    let moving = true;
+    h.advance(2_000, () => moving);
+    h.stopProcess(27_000);
+    h.dump("first tick after a 27 s stop");
+    expect(h.aidSets, "the stop alone never drops the sound").toEqual([]);
+    expect(h.notices).toEqual([]);
+    expect(h.logs.filter((line) => line.level === "warn")).toEqual([]);
+    expect(h.logs.some((line) => line.level === "info" && line.msg.includes("[sf-audio-stall] watch was stopped"))).toBe(true);
+    // mpv's queued property changes arrive and the clock moves on: playback goes on with sound.
+    h.advance(10_000, () => moving);
+    h.dump("10 s after the stop, clock moving");
+    expect(h.aidSets).toEqual([]);
+    expect(h.watch.snapshot().mode).toBe("watching");
+    // A clock that then stays still while the watcher runs is still a dead output, after the same 3 s.
+    moving = false;
+    h.advance(2_500);
+    expect(h.aidSets).toEqual([]);
+    h.advance(500);
+    h.dump("3 s of a clock frozen after the stop");
+    expect(h.aidSets).toEqual(["no"]);
+    expect(h.logs.find((line) => line.level === "warn")?.obj).toMatchObject({ stalledMs: 3_000 });
+  });
+
+  it("an output that is already dead when the app stops still falls back 3 s after the app resumes", () => {
+    const h = harness();
+    h.playing();
+    h.advance(1_000);
+    h.stopProcess(20_000);
+    expect(h.aidSets).toEqual([]);
+    h.advance(2_500);
+    expect(h.aidSets, "not before 3 s watched after the stop").toEqual([]);
+    h.advance(500);
+    h.dump("3 s watched after the stop");
     expect(h.aidSets).toEqual(["no"]);
     expect(h.notices).toHaveLength(1);
   });

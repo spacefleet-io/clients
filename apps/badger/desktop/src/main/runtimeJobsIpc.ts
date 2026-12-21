@@ -6,7 +6,9 @@ import type {
 } from "@space/runtime-contracts/runtime/jobs";
 import { createRuntimeSession, type RuntimeSessionHandle } from "@space/runtime-client/session";
 import { createRuntimeCommandClient } from "@space/runtime-client/command";
+import type { InferPayload } from "@space/runtime-contracts/helpers";
 import {
+  badgerIngestCheckTracks,
   badgerIngestOpen,
   badgerIngestSubmitSources,
   badgerIngestConfigureScheduling,
@@ -426,6 +428,31 @@ export const registerRuntimeJobsIpc = (config: {
     },
   );
 
+  // INGS-DEDUP-01/02: the import's duplicate-track check; the renderer calls again with the same payload until done.
+  ipcMain.handle(
+    "sf-runtime-jobs-check-tracks",
+    async (_event, payload: InferPayload<typeof badgerIngestCheckTracks>) => {
+      const { commandClient: c } = await ensureClient();
+      try {
+        const result = await c.sendCommand(badgerIngestCheckTracks, payload);
+        log.info(
+          {
+            mediaId: payload.mediaId,
+            editionId: payload.editionId,
+            files: payload.files.length,
+            status: result.status,
+            answered: result.files.reduce((sum, file) => sum + file.audio.length + file.subtitles.length, 0),
+          },
+          "[import-dedup] check poll",
+        );
+        return result;
+      } catch (err) {
+        log.warn({ error: String(err), mediaId: payload?.mediaId, editionId: payload?.editionId }, "[import-dedup] check failed");
+        return toRendererError(err);
+      }
+    },
+  );
+
   ipcMain.handle(
     "sf-runtime-jobs-submit-sources",
     async (_event, payload: { userId: string; sources: SourceItem[] }) => {
@@ -453,6 +480,15 @@ export const registerRuntimeJobsIpc = (config: {
                 : "absent",
             },
             "[skip-markers] forwarding import markers to runtime",
+          );
+          log.info(
+            {
+              filename: s.filename,
+              audioTrackIndexes: s.audioTrackIndexes ?? "all",
+              subtitleTrackIndexes: s.subtitleTrackIndexes ?? "all",
+              dedupSiblings: s.dedupSiblings ?? [],
+            },
+            "[import-dedup] submit allow-lists",
           );
           // Spread first: every contract field the renderer set is forwarded
           // (the zod schema strips anything unknown), then normalise.

@@ -31,7 +31,7 @@ import { useProfiles } from "../lib/profiles/profileStore";
 import { setAccountTitleLanguage, useAccountTitleLanguage } from "../lib/accountTitleLanguage";
 import { mobileCreditsSource } from "../lib/metadata/runtime";
 import { RootStackParamList } from "../navigation/AppNavigator";
-import { ChoiceRow, Divider, LinkRow, SettingsGroup, SwitchRow } from "../components/SettingsRows";
+import { ChoiceRow, Divider, LinkRow, PaddedSettingsGroup, SettingsGroup, SwitchRow } from "../components/SettingsRows";
 import { keyChangeOffered } from "@space/shared/keyChange";
 import { keyChangeText } from "@space/shared/keyChangeText";
 import { isClientUiLanguage } from "@space/shared/i18n";
@@ -232,7 +232,7 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
 
                 {/* The plan with its founder badge (WAIT-FOUND-04) and the storage used, one line per app (STOR-USE-01), read
           only (ACCT-PAY-02): the same panel as the Subscription screen and Parrot's Settings (REL-FAM-03). */}
-                {token ? <MobileAccountPlanPanel token={token} Group={SettingsGroup} /> : null}
+                {token ? <MobileAccountPlanPanel token={token} Group={PaddedSettingsGroup} /> : null}
 
                 {token ? (
                   <View

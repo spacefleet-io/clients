@@ -71,6 +71,41 @@ export type V2SubmitSource = {
   showSkipCache?: BadgerIngestShowSkipCache;
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps (user chose the fix). */
   reencodeSource?: boolean;
+  /** INGS-DEDUP-01/02: the ticked tracks of this file, by per-kind index; absent = all. */
+  audioTrackIndexes?: number[];
+  subtitleTrackIndexes?: number[];
+  /** INGS-DEDUP-01: the other versions of this drop and edition, which may keep a shared track instead. */
+  dedupSiblings?: DedupSibling[];
+};
+
+/** A sibling with its ticked tracks (absent = all): a sound unticked there is not stored with it, so this file keeps it. */
+type DedupSibling = {
+  filename: string;
+  height: number | null;
+  audioTrackIndexes?: number[];
+  subtitleTrackIndexes?: number[];
+};
+
+/** INGS-DEDUP-01: the versions stored with this one: same episode slot (groupId), same edition. */
+const dedupSiblingsOf = (
+  file: LabQueueFileInput,
+  versions: ReadonlyArray<LabQueueFileInput>,
+): DedupSibling[] | undefined => {
+  if (!versions.includes(file)) return undefined;
+  const siblings = versions
+    .filter(
+      (other) =>
+        other !== file &&
+        other.groupId === file.groupId &&
+        (other.editionId ?? null) === (file.editionId ?? null),
+    )
+    .map((other) => ({
+      filename: other.filename,
+      height: other.videoMeta?.height && other.videoMeta.height > 0 ? other.videoMeta.height : null,
+      ...(other.audioTrackIndexes ? { audioTrackIndexes: other.audioTrackIndexes } : {}),
+      ...(other.subtitleTrackIndexes ? { subtitleTrackIndexes: other.subtitleTrackIndexes } : {}),
+    }));
+  return siblings.length > 0 ? siblings : undefined;
 };
 
 /**
@@ -151,6 +186,8 @@ export const translateActionsToV2Sources = (
         presetType === "tv" && typeof presetCatalogId === "number"
           ? options?.showSkipDataByCatalogId?.get(presetCatalogId)
           : undefined;
+      // Files that store a version (not tracks-only), among which shared tracks are kept once.
+      const versions = a.files.filter((file) => isV2SourceEntry(file) && file.includeSource !== false);
       return a.files.filter(isV2SourceEntry).map((file) => {
         const isTvSource = presetType === "tv" && showSkipCache !== undefined;
         const episodeKey =
@@ -161,6 +198,7 @@ export const translateActionsToV2Sources = (
           isTvSource && episodeKey
             ? showSkipCache.markersByEpisode[episodeKey] ?? []
             : undefined;
+        const dedupSiblings = dedupSiblingsOf(file, versions);
         return {
           filename: file.filename,
           sizeMb: file.sizeMb ?? null,
@@ -171,6 +209,9 @@ export const translateActionsToV2Sources = (
           subtitleOverrides: sanitizeOverrides(file.subtitleTrackOverrides),
           ...(isTvSource ? { skipMarkers, showSkipCache } : {}),
           ...(file.reencodeSource ? { reencodeSource: true } : {}),
+          ...(file.audioTrackIndexes ? { audioTrackIndexes: file.audioTrackIndexes } : {}),
+          ...(file.subtitleTrackIndexes ? { subtitleTrackIndexes: file.subtitleTrackIndexes } : {}),
+          ...(dedupSiblings ? { dedupSiblings } : {}),
         };
       });
     });

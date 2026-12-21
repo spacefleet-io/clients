@@ -144,6 +144,7 @@ describe("electron-builder config", () => {
   // @req PLAT-DESK-01[badger-desktop] AppImage, .deb, .rpm and .pacman, AppImage first (latest-linux.yml `path:`)
   // @req REL-DIST-04[badger-desktop] contact@spacefleet.io, https://spacebadger.io, Audio & Video
   // @req REL-DIST-14[badger-desktop] package "spacebadger", taking over "badger" < 1 only (never Debian's BadgerDB 2.x)
+  // @req REL-DIST-06[ci,badger-desktop] the .rpm payload at light xz (level 2)
   it("builds the AppImage, .deb, .rpm and .pacman, named and described as Badger", () => {
     const linux = config("linux-x64") as unknown as Record<string, Record<string, unknown>> & { extraMetadata: { homepage: string } };
     expect(linux.linux).toMatchObject({ target: ["AppImage", "deb", "rpm", "pacman"], category: "AudioVideo", maintainer: "SpaceFleet <contact@spacefleet.io>" });
@@ -167,6 +168,7 @@ describe("electron-builder config", () => {
         "--replaces", "badger < 1", "--provides", `badger = ${version}`, "--rpm-posttrans", expect.stringMatching(/rpm-posttrans\.sh$/),
         // no /usr/lib/.build-id links: Parrot ships the same Electron binaries, rpm would refuse both together
         "--rpm-rpmbuild-define", "_build_id_links none",
+        "--rpm-compression-level", "2",
         ...updateFiles,
       ],
       pacman: ["--conflicts", "badger<1", "--replaces", "badger<1", "--provides", `badger=${version}`, ...updateFiles],
@@ -178,11 +180,11 @@ describe("electron-builder config", () => {
 
   it("names the host tools a Linux build lacks, with the Debian package that provides each", () => {
     const has = (present: string[]) => (tool: string) => present.includes(tool);
-    expect(missingLinuxPackageTools(LINUX_FORMATS, has(["xz", "ar", "rpmbuild", "zstd", "bsdtar"]))).toEqual([]);
+    expect(missingLinuxPackageTools(LINUX_FORMATS, has(["xz", "ar", "rpmbuild", "bsdtar"]))).toEqual([]);
     expect(missingLinuxPackageTools(["AppImage"], has([]))).toEqual([]);
-    const missing = missingLinuxPackageTools(LINUX_FORMATS, has(["xz", "ar"]));
-    expect(missing).toEqual(["rpmbuild", "zstd", "bsdtar"]);
-    expect(missing.map((tool) => (LINUX_TOOL_PACKAGES as Record<string, string>)[tool])).toEqual(["rpm", "zstd", "libarchive-tools"]);
+    const missing = missingLinuxPackageTools(LINUX_FORMATS, has(["ar"]));
+    expect(missing).toEqual(["xz", "rpmbuild", "bsdtar"]);
+    expect(missing.map((tool) => (LINUX_TOOL_PACKAGES as Record<string, string>)[tool])).toEqual(["xz-utils", "rpm", "libarchive-tools"]);
   });
 
   // @req REL-MAC-05 Badger.app, bundle id io.spacefleet.badger-desktop

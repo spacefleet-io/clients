@@ -5,6 +5,7 @@ import {
   buildPlaybackFormatsForFile,
   buildPlaybackSkipMarkers,
   pickSettingsFormat,
+  pickStartFile,
   resolveNextEpisodeFormatId,
   resolvePlaybackAudioState,
   resolvePlaybackSubtitleState,
@@ -741,5 +742,43 @@ describe("OCR twins never reach the desktop player (PLAY-TRACK-05)", () => {
     console.info(`[mpv-playback-selection:ocr-twin] optionIds=${JSON.stringify(optionIds)} selected=${resolved.selectedSubtitleId}`);
     expect(optionIds).toEqual(["off", "pgs-fr"]);
     expect(resolved.selectedSubtitleId).toBe("pgs-fr");
+  });
+});
+
+// @req PLAY-OPEN-05[badger-desktop]
+describe("PLAY-OPEN-05: within the chosen edition, playback starts on the file holding the Settings version", () => {
+  // Lantern Harbor, Extended: a 4K version stored first, then a 1080p one. Settings at its 1080p default.
+  const files = [{ id: "ext-4k" }, { id: "ext-1080" }];
+  const formats = [
+    makeFormat({ id: "f-4k", fileId: "ext-4k", quality: "2160p", codec: "hevc" }),
+    makeFormat({ id: "f-1080", fileId: "ext-1080", quality: "1080p", codec: "h264" }),
+    makeFormat({ id: "f-720", fileId: "ext-1080", quality: "720p", codec: "h264" }),
+  ];
+
+  it("starts on the 1080p version, not the version stored first", () => {
+    const picked = pickStartFile({ files, formats, playbackQuality: "1080p", keepFileId: null });
+    if (picked?.id !== "ext-1080") dumpSelectionSnapshot("open-05-start", { files, formats, picked });
+    expect(picked?.id).toBe("ext-1080");
+    const ladder = buildPlaybackFormatsForFile(formats, picked?.id ?? null, new Set());
+    expect(pickSettingsFormat(ladder, "1080p")?.id).toBe("f-1080");
+  });
+
+  it("starts on the 4K version when Settings ask for 4K", () => {
+    expect(pickStartFile({ files, formats, playbackQuality: "2160p", keepFileId: null })?.id).toBe("ext-4k");
+  });
+
+  it("keeps the first file when several files hold the Settings quality", () => {
+    const both = [...formats, makeFormat({ id: "f-4k-1080", fileId: "ext-4k", quality: "1080p", codec: "h264" })];
+    expect(pickStartFile({ files, formats: both, playbackQuality: "1080p", keepFileId: null })?.id).toBe("ext-4k");
+  });
+
+  it("keeps the playing file while it is still in the edition, so a library refresh never swaps it mid-play", () => {
+    expect(pickStartFile({ files, formats, playbackQuality: "1080p", keepFileId: "ext-4k" })?.id).toBe("ext-4k");
+    expect(pickStartFile({ files, formats, playbackQuality: "1080p", keepFileId: "gone" })?.id).toBe("ext-1080");
+  });
+
+  it("falls back to the first file when no file has a version yet", () => {
+    expect(pickStartFile({ files, formats: [], playbackQuality: "1080p", keepFileId: null })?.id).toBe("ext-4k");
+    expect(pickStartFile({ files: [], formats, playbackQuality: "1080p", keepFileId: null })).toBeNull();
   });
 });

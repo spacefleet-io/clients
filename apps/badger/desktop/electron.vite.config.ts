@@ -125,6 +125,37 @@ export default defineConfig({
         "@space/tool-access/contracts",
         "@space/tool-access/client",
       ],
+      // Vite does not scan the excluded workspace packages above, so it finds their own
+      // third-party dependencies only when the app loads them. It then re-optimizes and
+      // reloads the whole app during the cold start: release gates 89449 and 89551 lost
+      // about 7 s that way (REL-GATE-19). Listing them here bundles them in the first pass.
+      // bun's isolated install does not link them under apps/badger/desktop, so each one is
+      // named through the package that depends on it ("<package> > <dependency>"). The
+      // release gate warns, naming the dependency, when a new one is found late.
+      include: [
+        "@space/ui > clsx",
+        "@space/ui > tailwind-merge",
+        "@space/ui > class-variance-authority",
+        "@space/ui > sonner",
+        "@space/ui > @radix-ui/react-dialog",
+        "@space/ui > @radix-ui/react-label",
+        "@space/ui > @radix-ui/react-radio-group",
+        "@space/ui > @radix-ui/react-slot",
+        "@space/ui > @radix-ui/react-switch",
+        "@space/shared > @scure/bip39",
+        ...[
+          "czech",
+          "english",
+          "french",
+          "italian",
+          "japanese",
+          "korean",
+          "portuguese",
+          "simplified-chinese",
+          "spanish",
+          "traditional-chinese",
+        ].map((lang) => `@space/shared > @scure/bip39/wordlists/${lang}.js`),
+      ],
     },
     server: {
       host: true,

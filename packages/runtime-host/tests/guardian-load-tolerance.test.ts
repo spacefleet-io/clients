@@ -104,6 +104,8 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       readStall?: RuntimeHostDeps["readStall"];
       processKill?: RuntimeHostDeps["processKill"];
       portProbe?: () => boolean;
+      /** How long a failed probe takes; past timeout + 1 s it reads as the guardian's own loop being late. */
+      failedProbeMs?: number;
     },
   ) => {
     const dir = tmp();
@@ -128,7 +130,11 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       },
       {
         spawn,
-        healthProbe: async () => opts.healthy(),
+        healthProbe: async () => {
+          if (opts.healthy()) return true;
+          if (opts.failedProbeMs) await new Promise((r) => setTimeout(r, opts.failedProbeMs));
+          return false;
+        },
         waitForReady: async () => true,
         portProbe: async () => opts.portProbe?.() ?? false,
         processPid: 44444,
@@ -205,6 +211,46 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
       expect(readStall).toHaveBeenCalledTimes(1);
       expect(stallLines.map((l) => l.meta?.code)).toEqual(expectedCodes);
       expect(stallLines.every((l) => l.level === "warn")).toBe(true);
+      expect(s.spawn).not.toHaveBeenCalled();
+    } catch (err) {
+      dump(label, { events: s.events, logs: s.logs.slice(-30) });
+      throw err;
+    } finally {
+      await drive(s.guardian.stop());
+    }
+  });
+
+  /**
+   * @bugfix @regression-proof BADGER-DESKTOP-45: the probe's abort fired over a second late (the app's own loop
+   * stopped) and the runtime's stall had nothing tracked: both processes stopped together, so the stall line names a
+   * host stall with the CPU pressure of the streak instead of blaming untracked runtime code. A probe that fails on
+   * time keeps `no_tracked_work`.
+   */
+  it.each([
+    ["the app's loop was late too", 1_100, { code: "host_stall", errorCode: "guardian_late", causeName: "cpu_free" }],
+    ["only the runtime stopped", 0, { code: "no_tracked_work", errorCode: undefined, causeName: undefined }],
+  ])("on recovery a stall with nothing tracked: %s", async (label, failedProbeMs, expected) => {
+    let healthy = true;
+    const readStall = vi.fn(async () => ({ at: new Date().toISOString(), lagMs: 2_400, inflight: [] }));
+    const load = (): HostLoad => ({ ...loadOf(1), source: "host-psi", cpuPressure: 0.01 });
+    const s = healthScenario(label, { load, healthy: () => healthy, readStall, failedProbeMs });
+    try {
+      await drive(s.guardian.start(), 0);
+      healthy = false;
+      await advance(40 + failedProbeMs);
+      healthy = true;
+      await advance(60 + failedProbeMs);
+      const failed = s.logs.filter((l) => l.message === "health check failed").map((l) => l.meta?.errorCode);
+      const stallLines = s.logs.filter((l) => l.message === "runtime stall ended");
+      console.info(`[${SUITE}:${label}] failed=${JSON.stringify(failed)} stall lines=${JSON.stringify(stallLines)}`);
+      expect(failed[0]).toBe(failedProbeMs ? "guardian_late" : "probe_timeout");
+      expect(stallLines).toHaveLength(1);
+      expect(stallLines[0]!.level).toBe("warn");
+      expect({
+        code: stallLines[0]!.meta?.code,
+        errorCode: stallLines[0]!.meta?.errorCode,
+        causeName: stallLines[0]!.meta?.causeName,
+      }).toEqual(expected);
       expect(s.spawn).not.toHaveBeenCalled();
     } catch (err) {
       dump(label, { events: s.events, logs: s.logs.slice(-30) });

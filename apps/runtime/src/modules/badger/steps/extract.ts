@@ -19,7 +19,8 @@
  */
 
 import type { StepHandler } from "@space/runtime-jobs-engine/engineV2";
-import { getBadgerStepDeps } from "./deps";
+import { defaultEditionId } from "@space/shared/mediaEditions";
+import { getBadgerStepDeps, type CheckImportTracksInput } from "./deps";
 import { resolveJobPlacementId } from "./placement";
 import { runWithStepLog } from "./jobLog";
 
@@ -60,6 +61,56 @@ const readTrackOverrides = (
   return result;
 };
 
+/** INGS-DEDUP-01/02: a kept-track list (per-kind indexes); undefined when absent (every track). */
+const readTrackIndexes = (
+  payload: Record<string, unknown>,
+  key: "audioTrackIndexes" | "subtitleTrackIndexes"
+): number[] | undefined => {
+  const raw = payload[key];
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter((value): value is number => Number.isInteger(value) && value >= 0);
+};
+
+const positiveNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+
+/**
+ * INGS-DEDUP-01 / INGS-EDIT-09: what the dropped file is compared with — the stored tracks of its title, episode and
+ * edition (none for a new edition or a title not stored yet) and the other files of its drop in that edition.
+ */
+const readDedupScope = (
+  payload: Record<string, unknown>,
+  jobMediaId: string | null
+): Pick<CheckImportTracksInput, "mediaId" | "season" | "episode" | "editionId" | "siblings"> => {
+  const hints = payload.hints && typeof payload.hints === "object" ? (payload.hints as Record<string, unknown>) : {};
+  const season = positiveNumber(hints.season);
+  const episode = positiveNumber(hints.episode);
+  const mediaId = jobMediaId && jobMediaId.length > 0 ? jobMediaId : null;
+  const newEdition = hints.newEdition !== undefined && hints.newEdition !== null;
+  const editionId =
+    mediaId === null || newEdition
+      ? null
+      : typeof hints.editionId === "string" && hints.editionId.length > 0
+        ? hints.editionId
+        : defaultEditionId(mediaId, season, episode);
+  const siblings: CheckImportTracksInput["siblings"] = [];
+  if (Array.isArray(payload.dedupSiblings)) {
+    for (const entry of payload.dedupSiblings) {
+      if (!entry || typeof entry !== "object") continue;
+      const sibling = entry as Record<string, unknown>;
+      const { filename, height } = sibling;
+      if (typeof filename !== "string" || filename.length === 0) continue;
+      siblings.push({
+        filename,
+        height: typeof height === "number" ? height : null,
+        audioTrackIndexes: readTrackIndexes(sibling, "audioTrackIndexes"),
+        subtitleTrackIndexes: readTrackIndexes(sibling, "subtitleTrackIndexes"),
+      });
+    }
+  }
+  return { mediaId, season, episode, editionId, siblings };
+};
+
 export const extractStepHandler: StepHandler = async (ctx) => {
   if (ctx.signal.aborted) throw new Error("CANCELLED");
   const deps = getBadgerStepDeps();
@@ -78,7 +129,36 @@ export const extractStepHandler: StepHandler = async (ctx) => {
     ctx.job.payload,
     "subtitleOverrides"
   );
+  let audioTrackIndexes = readTrackIndexes(ctx.job.payload, "audioTrackIndexes");
+  let subtitleTrackIndexes = readTrackIndexes(ctx.job.payload, "subtitleTrackIndexes");
   ctx.reportProgress(1, "Extracting", "extracting");
+  // INGS-DEDUP-01/02: Add to library never waits for the dialog's check, so the import checks its file again and
+  // stores only the tracks not found again. A failed check stores what the user ticked; it never fails the import.
+  let trackDedup: { replaced: string[]; skippedAudio: number[]; skippedSubtitles: number[] } | undefined;
+  if (deps.checkImportTracks) {
+    try {
+      const checked = await deps.checkImportTracks({
+        userId,
+        jobId: ctx.job.jobId,
+        inputPath: filename,
+        ...readDedupScope(ctx.job.payload, ctx.job.mediaId),
+        audioOverrides,
+        subtitleOverrides,
+        audioTrackIndexes,
+        subtitleTrackIndexes,
+        signal: ctx.signal,
+      });
+      audioTrackIndexes = checked.audioTrackIndexes;
+      subtitleTrackIndexes = checked.subtitleTrackIndexes;
+      trackDedup = { replaced: checked.replaced, skippedAudio: checked.skippedAudio, skippedSubtitles: checked.skippedSubtitles };
+    } catch (err) {
+      if (ctx.signal.aborted) throw new Error("CANCELLED");
+      console.warn("[import-dedup] extract check failed, storing the ticked tracks", {
+        jobId: ctx.job.jobId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   const placementId = await resolveJobPlacementId(ctx.job, deps);
   const result = await runWithStepLog(ctx, "extract", (onLog) => deps.extractSource({
     userId,
@@ -86,6 +166,8 @@ export const extractStepHandler: StepHandler = async (ctx) => {
     inputPath: filename,
     audioOverrides,
     subtitleOverrides,
+    audioTrackIndexes,
+    subtitleTrackIndexes,
     placementId,
     // INGS-SOURCE-04: set at submit when the user chose "Re-encode to fix".
     reencodeSource: ctx.job.payload.reencodeSource === true,
@@ -119,6 +201,7 @@ export const extractStepHandler: StepHandler = async (ctx) => {
       // Don't serialize the full JobState into the event log — it can be 10s of KB.
       // The commit/upload steps re-read it from MediaJobStateStore via the deps.
     },
+    ...(trackDedup ? { trackDedup } : {}),
   });
   // The legacy processMediaJob runs ffmpeg encode AND chunk upload in a
   // single call; by the time it returns, both phases are done. Anchor the

@@ -8,6 +8,8 @@ type _MpvResponse = import("@space/mpv-protocol").MpvResponse;
 type _MpvExternalMessage = import("@space/mpv-protocol").MpvExternalMessage;
 type _RuntimeJobsRetryResult = import("@space/runtime-contracts/runtime/jobs").RuntimeJobsRetryResult;
 type _RuntimeJobsAvailabilityResult = import("@space/runtime-contracts/runtime/jobs").RuntimeJobsAvailabilityResult;
+type _TrackCheckPayload = import("./components/fileIngestionTrackDedup").TrackCheckPayload;
+type _TrackCheckResult = import("./components/fileIngestionTrackDedup").TrackCheckResult;
 type _OscActionFile = import("@space/mpv-protocol").OscActionFile;
 type _SubtitleEntry = import("@space/mpv-protocol").SubtitleEntry;
 type _SiblingSignInActions = import("@space/desktop-shell/sibling").SiblingSignInActions;
@@ -455,6 +457,10 @@ interface Window {
           };
           audioOverrides?: Array<{ index: number; language: string; label: string }>;
           subtitleOverrides?: Array<{ index: number; language: string; label: string }>;
+          /** INGS-DEDUP-01/02: the tracks sent, by per-kind index; absent = all. */
+          audioTrackIndexes?: number[];
+          subtitleTrackIndexes?: number[];
+          dedupSiblings?: Array<{ filename: string; height: number | null }>;
         }>;
       }) => Promise<{
         submitted: Array<{
@@ -475,6 +481,16 @@ interface Window {
         maxParallelExtractions: number;
       }) => Promise<
         | { applied: boolean; caps?: { format: number; source: number } }
+        | {
+            __runtimeJobsError: true;
+            status: number;
+            errorCode: string | null;
+            message: string | null;
+          }
+      >;
+      /** INGS-DEDUP-01/02: the duplicate-track check; answers `checking` until it is done, call again with the same payload. */
+      checkTracks?: (payload: _TrackCheckPayload) => Promise<
+        | _TrackCheckResult
         | {
             __runtimeJobsError: true;
             status: number;

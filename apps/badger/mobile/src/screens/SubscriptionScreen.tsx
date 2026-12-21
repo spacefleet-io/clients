@@ -7,15 +7,8 @@ import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileIconButton, MobileSkeletonBlock, MobileSkeletonPulse } from "@space/mobile-shell/components";
 import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
 import { useAuth } from "../store/auth";
-import { SettingsGroup } from "../components/SettingsRows";
+import { PaddedSettingsGroup } from "../components/SettingsRows";
 import { theme } from "../theme/theme";
-
-/** One titled card of the panel, padded like Badger's other settings cards. */
-const PlanGroup = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <SettingsGroup title={title}>
-    <View style={styles.card}>{children}</View>
-  </SettingsGroup>
-);
 
 /** Read-only account status: plan, access state and storage (the shared panel). Never takes payment or links to it (ACCT-PAY-02). */
 export const SubscriptionScreen = () => {
@@ -39,7 +32,7 @@ export const SubscriptionScreen = () => {
         {token ? (
           <MobileAccountPlanPanel
             token={token}
-            Group={PlanGroup}
+            Group={PaddedSettingsGroup}
             placeholder={
               <MobileSkeletonPulse style={styles.skeleton}>
                 <MobileSkeletonBlock width="100%" height={110} radius={16} />
@@ -59,5 +52,4 @@ const styles = StyleSheet.create({
   title: { flex: 1, fontSize: 22, fontWeight: "800", color: theme.colors.text, fontFamily: theme.font.family.display },
   content: { paddingTop: 8, paddingBottom: 24, gap: 20 },
   skeleton: { gap: 16 },
-  card: { padding: 16 },
 });

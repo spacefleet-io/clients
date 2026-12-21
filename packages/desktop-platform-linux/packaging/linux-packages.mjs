@@ -176,6 +176,16 @@ export const rpmPosttransScript = (appDir, packageName) =>
 export const RPM_FPM_NO_BUILD_ID_LINKS = ["--rpm-rpmbuild-define", "_build_id_links none"];
 
 /**
+ * REL-DIST-06: light xz (level 2) for the .rpm and .pacman payloads, balancing file size against build time. Measured on
+ * Badger 2026-12-21: rpm xz -9 took 91 s for 170 MB and pacman xz -6 131 s for 179 MB; at level 2 each takes about 16 s
+ * for 203 MB. electron-builder hands fpm `--rpm-compression xzmt` (rpmbuild `w2T.xzdio` with this level) and
+ * `--pacman-compression xz`, which runs `tar --xz` with no level, so the level reaches xz through XZ_OPT (the builder
+ * passes its environment on to fpm). The .deb is unaffected: fpm sets its own XZ_OPT (-3) for the deb's tar.
+ */
+export const RPM_FPM_COMPRESSION_LEVEL = ["--rpm-compression-level", "2"];
+export const LINUX_PACKAGE_XZ_ENV = { XZ_OPT: "-2 -T0" };
+
+/**
  * electron-builder options for the native formats: one `<format>: { packageName, depends, artifactName, fpm,
  * afterInstall, afterRemove }` entry each (electron-builder takes `packageName` per format only, not under `linux`).
  * @param {{ appDir: string; packageName: string; productName: string; legacyName: string; version: string; mpv: boolean; afterInstall: string }} options
@@ -202,7 +212,7 @@ export const nativeLinuxPackageOptions = ({ appDir, packageName, productName, le
         artifactName: NATIVE_PACKAGE_ARTIFACT_NAME,
         fpm: [
           ...legacyPackageRelations(format, legacyName, version),
-          ...(format === "rpm" ? ["--rpm-posttrans", posttrans, ...RPM_FPM_NO_BUILD_ID_LINKS] : []),
+          ...(format === "rpm" ? ["--rpm-posttrans", posttrans, ...RPM_FPM_NO_BUILD_ID_LINKS, ...RPM_FPM_COMPRESSION_LEVEL] : []),
           ...updateFiles,
         ],
         afterInstall,
@@ -223,14 +233,14 @@ export const linuxArtifactPatterns = (productName, formats = LINUX_FORMATS) =>
   formats.map((format) => new RegExp(`^${productName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-.+\\.${format}$`));
 
 /**
- * Host tools fpm shells out to per format: rpmbuild (.rpm), `tar -J` + `ar` (.deb, xz control archive), `tar --zstd`
- * + bsdtar (.pacman, zstd payload + .MTREE). The spacefleet-ci image has none of them; a build checks up front
- * instead of failing minutes into electron-builder.
+ * Host tools fpm shells out to per format: rpmbuild (.rpm), `tar -J` + `ar` (.deb, xz archives), `tar --xz` + bsdtar
+ * (.pacman, xz payload + gzip .MTREE). The spacefleet-ci image has none of them; a build checks up front instead of
+ * failing minutes into electron-builder.
  */
-const FORMAT_TOOLS = { deb: ["xz", "ar"], rpm: ["rpmbuild"], pacman: ["zstd", "bsdtar"] };
+const FORMAT_TOOLS = { deb: ["xz", "ar"], rpm: ["rpmbuild"], pacman: ["xz", "bsdtar"] };
 
 /** Debian package that provides each tool (what the CI job installs). */
-export const LINUX_TOOL_PACKAGES = { xz: "xz-utils", ar: "binutils", rpmbuild: "rpm", zstd: "zstd", bsdtar: "libarchive-tools" };
+export const LINUX_TOOL_PACKAGES = { xz: "xz-utils", ar: "binutils", rpmbuild: "rpm", bsdtar: "libarchive-tools" };
 
 /**
  * Tools a build of `formats` needs that `has(tool)` says are missing.

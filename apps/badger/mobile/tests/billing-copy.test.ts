@@ -76,7 +76,7 @@ vi.mock("@space/shared/api", () => ({
 }));
 vi.mock("../src/components/PosterCard", () => ({ RIPPLE: {} }));
 vi.mock("../src/components/SettingsRows", () => ({
-  SettingsGroup: ({ title, children }: { title: string; children: React.ReactNode }) =>
+  PaddedSettingsGroup: ({ title, children }: { title: string; children: React.ReactNode }) =>
     React.createElement("View", null, React.createElement("Text", null, title), children),
 }));
 

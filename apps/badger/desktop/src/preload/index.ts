@@ -1266,6 +1266,7 @@ contextBridge.exposeInMainWorld("sf", {
       ipcRenderer.invoke("sf-runtime-jobs-availability", payload),
     findFile: (payload: { jobId: string }) =>
       ipcRenderer.invoke("sf-runtime-jobs-find-file", payload),
+    checkTracks: (payload: unknown) => ipcRenderer.invoke("sf-runtime-jobs-check-tracks", payload),
     submitSources: (payload: { userId: string; sources: unknown[] }) =>
       ipcRenderer.invoke("sf-runtime-jobs-submit-sources", payload),
     configureScheduling: (payload: {

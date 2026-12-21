@@ -49,10 +49,12 @@ import {
   type ExternalPlaybackMetadataPayload,
 } from "@/lib/mpvExternalMetadata";
 import { createPreviewSheetsHandoff } from "@/lib/previewSheetsHandoff";
+import { readMetadataCounts, watchMetadataApplied } from "@/lib/metadataAppliedWatch";
 import { sendMetadataBatch, sendMetadataWithBackoff } from "@/lib/mpvMetadataBackoff";
 import {
   buildPlaybackChapters,
   buildPlaybackFormatsForFile,
+  pickStartFile,
   buildPlaybackSkipMarkers,
   hasPlayableAudioTrack,
   hlsAudioTrackFor,
@@ -399,6 +401,8 @@ export const useMpvPlaybackEngine = ({
   // PLAY-ABR-06: how many mpv processes went away (lifecycle back to idle). A reload reads it when it starts; a
   // different count later means the player it was reloading closed, even if a newer mpv is alive by then.
   const mpvPlayersGoneRef = useRef(0);
+  // The latest load's metadata watch (`watchMetadataApplied`); a newer load ends an older watch quietly.
+  const metadataWatchRef = useRef(0);
 
   // Synchronous lifecycle mirror — subscribe directly to the shared mpv
   // client so `lifecycleRef.current` reflects the latest cached state
@@ -657,20 +661,28 @@ export const useMpvPlaybackEngine = ({
   // The overlay's "what's playing" line (PLAY-OVL-01), shown by tog4in1 via force-media-title.
   const nowPlaying = useMemo(() => formatNowPlayingParts(media, episode), [media, episode]);
 
+  // PLAY-OPEN-05: among the chosen edition's files (the title arrives narrowed to it), open the one holding the
+  // Settings version. The file picked for this film or episode is held, so a library refresh mid-play keeps it.
+  const startSlotKey = `${media.id}|${episode?.id ?? ""}`;
+  const [heldStartFile, setHeldStartFile] = useState<{ slot: string; fileId: string } | null>(null);
   const file = useMemo(() => {
-    if (media.type === "movie") {
-      return media.files[0] ?? null;
-    }
-    if (episode) {
-      return (
-        media.files.find(
-          (item) => item.season === episode.seasonNumber && item.episode === episode.episodeNumber
-        ) ?? null
-      );
-    }
-    return media.files[0] ?? null;
-  }, [media, episode]);
+    const candidates =
+      media.type !== "movie" && episode
+        ? media.files.filter((item) => item.season === episode.seasonNumber && item.episode === episode.episodeNumber)
+        : media.files;
+    return pickStartFile({
+      files: candidates,
+      formats: media.formats,
+      playbackQuality,
+      keepFileId: heldStartFile?.slot === startSlotKey ? heldStartFile.fileId : null,
+    });
+  }, [media, episode, playbackQuality, heldStartFile, startSlotKey]);
   const fileId = file?.id ?? null;
+  useEffect(() => {
+    if (!fileId || (heldStartFile?.slot === startSlotKey && heldStartFile.fileId === fileId)) return;
+    setHeldStartFile({ slot: startSlotKey, fileId });
+    mpvLog.info({ slot: startSlotKey, fileId, files: media.files.length, playbackQuality }, "[edition-version-pick] start file");
+  }, [fileId, heldStartFile, startSlotKey, media.files.length, playbackQuality]);
   // A codec block belongs to the file it was raised on; another file starts clean.
   const abrBlockedCodecs = abrCodecBlock.fileId === fileId ? abrCodecBlock.codecs : NO_BLOCKED_CODECS;
   const formats = useMemo(
@@ -1809,6 +1821,33 @@ export const useMpvPlaybackEngine = ({
     });
   }, [audioOptions, formats]);
 
+  // Best-effort watch on the subtitles and chapters sf.lua adds after mpv is shown (launch and reload ready gates).
+  // Late metadata on a busy host logs at info; only metadata still missing long after warns (metadataAppliedWatch.ts).
+  const startMetadataWatch = useCallback(
+    (
+      payload: { subtitles: readonly unknown[]; chapters: readonly unknown[] },
+      path: "launch" | "loadfile",
+      startedAtMs: number,
+    ) => {
+      metadataWatchRef.current += 1;
+      const watchId = metadataWatchRef.current;
+      const playersGoneAtStart = mpvPlayersGoneRef.current;
+      void watchMetadataApplied({
+        expected: { expectedExternalSubtitles: payload.subtitles.length, expectedChapters: payload.chapters.length },
+        wait: waitForMetadataApplied,
+        active: () =>
+          metadataWatchRef.current === watchId &&
+          mpvPlayersGoneRef.current === playersGoneAtStart &&
+          isExternalActive(lifecycleRef.current),
+        readCounts: () => readMetadataCounts(sendExternalRequestRaw),
+        log: mpvLog,
+        path,
+        startedAtMs,
+      });
+    },
+    [sendExternalRequestRaw, waitForMetadataApplied],
+  );
+
   const loadStream = useCallback(
     async (options: { startTime: number | null; paused: boolean }) => {
       const debugTiming = import.meta.env.DEV && import.meta.env.VITE_DEBUG;
@@ -2530,20 +2569,7 @@ export const useMpvPlaybackEngine = ({
             // external subtitles doesn't stretch the wait to 5-10 s.
             const READY_GATE_BUDGET_MS = 5000;
             const gateStart = Date.now();
-            void waitForMetadataApplied(
-              {
-                expectedExternalSubtitles: metadataPayload.subtitles.length,
-                expectedChapters: metadataPayload.chapters.length,
-              },
-              READY_GATE_BUDGET_MS,
-            ).then((applied) => {
-              if (!applied) {
-                mpvLog.warn(
-                  { elapsedMs: Date.now() - gateStart },
-                  "metadata not fully applied within budget (best-effort; mpv already revealed)",
-                );
-              }
-            });
+            startMetadataWatch(metadataPayload, "launch", gateStart);
             const voReady = await waitForVoConfigured(READY_GATE_BUDGET_MS);
             mpvLog.info({ voReady, voWaitMs: Date.now() - gateStart, lifecycleKind: lifecycleRef.current.kind }, "loadStream: waitForVoConfigured complete");
             if (!voReady) {
@@ -2826,20 +2852,7 @@ export const useMpvPlaybackEngine = ({
         // many external subtitles.
         const RELOAD_READY_GATE_BUDGET_MS = 5000;
         const reloadGateStart = Date.now();
-        void waitForMetadataApplied(
-          {
-            expectedExternalSubtitles: reloadMetadataPayload.subtitles.length,
-            expectedChapters: reloadMetadataPayload.chapters.length,
-          },
-          RELOAD_READY_GATE_BUDGET_MS,
-        ).then((applied) => {
-          if (!applied) {
-            mpvLog.warn(
-              { elapsedMs: Date.now() - reloadGateStart },
-              "loadfile metadata not fully applied within budget (best-effort)",
-            );
-          }
-        });
+        startMetadataWatch(reloadMetadataPayload, "loadfile", reloadGateStart);
         const reloadVoReady = await waitForVoConfigured(RELOAD_READY_GATE_BUDGET_MS);
         if (!reloadVoReady) {
           mpvLog.warn(
@@ -2930,7 +2943,7 @@ export const useMpvPlaybackEngine = ({
       sendExternalRequestRaw,
       waitForExternalTracksStable,
       waitForVoConfigured,
-      waitForMetadataApplied,
+      startMetadataWatch,
       confirmExternalPlaybackReady,
       ensureExternalSeek,
       // Engine-owned helpers + state.
