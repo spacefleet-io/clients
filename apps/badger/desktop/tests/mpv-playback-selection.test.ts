@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AudioTrack, MediaFormat, MediaSkipMarker, SubtitleTrack } from "@/lib/libraryDb";
 import {
-  buildEditionPlaybackFormats,
   buildPlaybackChapters,
   buildPlaybackFormatsForFile,
   buildPlaybackSkipMarkers,
@@ -781,73 +780,5 @@ describe("PLAY-OPEN-05: within the chosen edition, playback starts on the file h
   it("falls back to the first file when no file has a version yet", () => {
     expect(pickStartFile({ files, formats: [], playbackQuality: "1080p", keepFileId: null })?.id).toBe("ext-4k");
     expect(pickStartFile({ files: [], formats, playbackQuality: "1080p", keepFileId: null })).toBeNull();
-  });
-});
-
-// @req PLAY-OPEN-05[badger-desktop]
-describe("PLAY-OPEN-05: the quality menu and Auto span every file of the chosen edition", () => {
-  // Lantern Harbor, Extended: a 4K version stored first, then a 1080p one with its 720p copy. Theatrical is another
-  // edition: the engine gets only Extended's files (`fileIds`).
-  const fileIds = ["ext-4k", "ext-1080"];
-  const formats = [
-    makeFormat({ id: "f-4k", fileId: "ext-4k", quality: "2160p", codec: "hevc" }),
-    makeFormat({ id: "f-1080", fileId: "ext-1080", quality: "1080p", codec: "h264" }),
-    makeFormat({ id: "f-720", fileId: "ext-1080", quality: "720p", codec: "h264" }),
-    makeFormat({ id: "theatrical-4k", fileId: "theatrical", quality: "2160p", codec: "hevc" }),
-  ];
-  const noBlock: ReadonlySet<string> = new Set();
-  const ids = (ladder: MediaFormat[]) => ladder.map((format) => format.id);
-
-  it("starts on 1080p and still offers the 4K version of another file", () => {
-    const ladder = buildEditionPlaybackFormats({ formats, fileIds, preferredFileId: "ext-1080", blockedCodecs: noBlock });
-    if (ids(ladder).join() !== "f-4k,f-1080,f-720") dumpSelectionSnapshot("open-05-edition-ladder", { formats, ladder });
-    expect(ids(ladder)).toEqual(["f-4k", "f-1080", "f-720"]);
-    expect(pickSettingsFormat(ladder, "1080p")?.id).toBe("f-1080");
-  });
-
-  it("never offers a version of another edition", () => {
-    const ladder = buildEditionPlaybackFormats({ formats, fileIds, preferredFileId: "ext-4k", blockedCodecs: noBlock });
-    expect(ids(ladder)).not.toContain("theatrical-4k");
-  });
-
-  it("lists one version per quality, the playing file's when two files hold it", () => {
-    const both = [...formats, makeFormat({ id: "f-4k-1080", fileId: "ext-4k", quality: "1080p", codec: "h264" })];
-    expect(ids(buildEditionPlaybackFormats({ formats: both, fileIds, preferredFileId: "ext-1080", blockedCodecs: noBlock }))).toEqual([
-      "f-4k",
-      "f-1080",
-      "f-720",
-    ]);
-    expect(ids(buildEditionPlaybackFormats({ formats: both, fileIds, preferredFileId: "ext-4k", blockedCodecs: noBlock }))).toEqual([
-      "f-4k",
-      "f-4k-1080",
-      "f-720",
-    ]);
-  });
-
-  it("takes the first stored file for a quality the playing file lacks", () => {
-    const third = [...formats, makeFormat({ id: "f-third-720", fileId: "ext-third", quality: "720p", codec: "h264" })];
-    const ladder = buildEditionPlaybackFormats({
-      formats: third,
-      fileIds: ["ext-4k", "ext-third", "ext-1080"],
-      preferredFileId: "ext-4k",
-      blockedCodecs: noBlock,
-    });
-    expect(ids(ladder)).toEqual(["f-4k", "f-1080", "f-third-720"]);
-  });
-
-  it("prefers another file's version over the playing file's when Auto gave up on that codec", () => {
-    const both = [...formats, makeFormat({ id: "f-4k-1080-hevc", fileId: "ext-4k", quality: "1080p", codec: "hevc" })];
-    const ladder = buildEditionPlaybackFormats({ formats: both, fileIds, preferredFileId: "ext-4k", blockedCodecs: new Set(["hevc"]) });
-    expect(ids(ladder)).toContain("f-1080");
-    expect(ids(ladder)).not.toContain("f-4k-1080-hevc");
-  });
-
-  it("keeps a picked version in the menu once its file plays, so a pick never bounces back", () => {
-    const both = [...formats, makeFormat({ id: "f-4k-1080", fileId: "ext-4k", quality: "1080p", codec: "h264" })];
-    const startLadder = buildEditionPlaybackFormats({ formats: both, fileIds, preferredFileId: "ext-1080", blockedCodecs: noBlock });
-    for (const picked of startLadder) {
-      const after = buildEditionPlaybackFormats({ formats: both, fileIds, preferredFileId: picked.fileId, blockedCodecs: noBlock });
-      expect(ids(after)).toContain(picked.id);
-    }
   });
 });

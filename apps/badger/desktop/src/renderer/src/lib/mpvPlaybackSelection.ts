@@ -60,38 +60,6 @@ export const buildPlaybackFormatsForFile = (
   return Array.from(byQuality.values()).sort((a, b) => orderPlaybackFormats(a.quality, b.quality));
 };
 
-/**
- * PLAY-OPEN-05: the playback ladder of the chosen edition, one version per quality across all its files (`fileIds`, in
- * stored order), so a playback started on the 1080p file still offers the 4K file in the quality menu and to Auto.
- * Within a file the row is picked as `buildPlaybackFormatsForFile` does. Across files, at one quality, a row whose codec
- * Auto gave up on loses to any other, then a playable row wins, then the row of `preferredFileId` (the file playing),
- * then the file stored first. Preferring the playing file keeps a switch inside it when it has the quality, and keeps a
- * picked row in the ladder once its file plays.
- */
-export const buildEditionPlaybackFormats = ({
-  formats,
-  fileIds,
-  preferredFileId,
-  blockedCodecs,
-}: {
-  formats: MediaFormat[];
-  fileIds: readonly string[];
-  preferredFileId: string | null;
-  blockedCodecs: ReadonlySet<string>;
-}): MediaFormat[] => {
-  const byQuality = new Map<string, { format: MediaFormat; rank: readonly number[] }>();
-  fileIds.forEach((fileId, fileIndex) => {
-    for (const format of buildPlaybackFormatsForFile(formats, fileId, blockedCodecs)) {
-      const score = pickFormatScore(format, blockedCodecs);
-      const rank = [score.unblocked, score.playable, fileId === preferredFileId ? 1 : 0, -fileIndex];
-      const held = byQuality.get(format.quality);
-      const decisive = held ? rank.findIndex((value, index) => value !== held.rank[index]) : -1;
-      if (!held || (decisive >= 0 && rank[decisive] > held.rank[decisive])) byQuality.set(format.quality, { format, rank });
-    }
-  });
-  return Array.from(byQuality.values(), ({ format }) => format).sort((a, b) => orderPlaybackFormats(a.quality, b.quality));
-};
-
 export type SettingsFormatLike = { id: string; quality: string; codec?: string | null; bitrateKbps?: number | null };
 
 /**

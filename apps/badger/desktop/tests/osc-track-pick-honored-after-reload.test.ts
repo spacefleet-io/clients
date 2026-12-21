@@ -51,7 +51,7 @@ describe("OSC track pick is enforced after a reload (@bugfix @regression-proof i
     const engine = readFileSync(resolve(__dirname, "../src/renderer/src/lib/useMpvPlaybackEngine.ts"), "utf8");
     const needles = [
       'getProperty(sendExternalRequest, "aid")',
-      "oscTrackPicksRef.current.unhonored(editionKeyRef.current",
+      "oscTrackPicksRef.current.unhonored(fileIdRef.current",
       "buildSetPropertyCommand(pick.property, pick.value)",
     ];
     for (const needle of needles) {
@@ -84,7 +84,7 @@ describe("a track pick made during a reload is honored (@bugfix @regression-proo
   it("the reload re-checks the CURRENT picks after the load, whatever the pre-load snapshot held", () => {
     const engine = readFileSync(resolve(__dirname, "../src/renderer/src/lib/useMpvPlaybackEngine.ts"), "utf8");
     const snapshotGate = /if \(reloadTrackOptions\.audioTrack !== null \|\| reloadTrackOptions\.subtitleTrack !== null\)/.test(engine);
-    const currentGate = engine.includes("oscTrackPicksRef.current.hasPicks(editionKeyRef.current)");
+    const currentGate = engine.includes("oscTrackPicksRef.current.hasPicks(fileIdRef.current)");
     console.info(`${LOG} phase=x007-source snapshotGate=${snapshotGate} currentGate=${currentGate}`);
     expect(snapshotGate).toBe(false);
     expect(currentGate).toBe(true);
