@@ -88,7 +88,7 @@
   "overrides": {
     "react-native": "npm:react-native-tvos@0.89.0-0",
     "@types/node": "^26.6.12",
-    "rollup": "^5.2.1",
+    "rollup": "^5.2.0",
     "yaml": "^2.9.1",
     "fast-uri": "^4.2.4",
     "form-data": "^4.0.7",
@@ -111,8 +111,7 @@
     "parse5": "^8.1.1",
     "fast-xml-parser": "^5.12.1",
     "terser": "^5.51.4",
-    "protobufjs": "^7.6.6",
-    "domutils": "4.1.2"
+    "protobufjs": "^7.6.6"
   },
   "patchedDependencies": {
     "react-native-tvos@0.89.0-0": "patches/react-native-tvos@0.89.0-0.patch",

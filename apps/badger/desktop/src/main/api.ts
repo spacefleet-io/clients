@@ -53,11 +53,6 @@ const storageTunnelClient = createUserStorageTunnelClient({
       tunnelLogger.warn({ event, ...payload, code: mode, errorCode }, "download completed with fallback or non-ws mode");
       return;
     }
-    if (Number(payload.wsReadTimeouts ?? 0) > 0) {
-      // The socket went silent for a while and the stream went on by itself: kept in the trail, not reported (STOR-GATEWAY-23).
-      tunnelLogger.info({ event, ...payload }, "download completed after a silent socket");
-      return;
-    }
     tunnelLogger.debug({ event, ...payload }, "download completed");
   },
   onTrafficChange: (snapshot) => {
