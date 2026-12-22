@@ -51,7 +51,6 @@ import {
 } from "@/lib/mpvExternalMetadata";
 import { createPreviewSheetsHandoff } from "@/lib/previewSheetsHandoff";
 import { readMetadataCounts, watchMetadataApplied } from "@/lib/metadataAppliedWatch";
-import { waitForPicture } from "@/lib/pictureGate";
 import { sendMetadataBatch, sendMetadataWithBackoff } from "@/lib/mpvMetadataBackoff";
 import {
   buildPlaybackChapters,
@@ -1866,30 +1865,27 @@ export const useMpvPlaybackEngine = ({
 
   // Best-effort watch on the subtitles and chapters sf.lua adds after mpv is shown (launch and reload ready gates).
   // Late metadata on a busy host logs at info; only metadata still missing long after warns (metadataAppliedWatch.ts).
-  // Returns whether this load is still the one in mpv, for the picture gate that runs beside it.
   const startMetadataWatch = useCallback(
     (
       payload: { subtitles: readonly unknown[]; chapters: readonly unknown[] },
       path: "launch" | "loadfile",
       startedAtMs: number,
-    ): (() => boolean) => {
+    ) => {
       metadataWatchRef.current += 1;
       const watchId = metadataWatchRef.current;
       const playersGoneAtStart = mpvPlayersGoneRef.current;
-      const active = () =>
-        metadataWatchRef.current === watchId &&
-        mpvPlayersGoneRef.current === playersGoneAtStart &&
-        isExternalActive(lifecycleRef.current);
       void watchMetadataApplied({
         expected: { expectedExternalSubtitles: payload.subtitles.length, expectedChapters: payload.chapters.length },
         wait: waitForMetadataApplied,
-        active,
+        active: () =>
+          metadataWatchRef.current === watchId &&
+          mpvPlayersGoneRef.current === playersGoneAtStart &&
+          isExternalActive(lifecycleRef.current),
         readCounts: () => readMetadataCounts(sendExternalRequestRaw),
         log: mpvLog,
         path,
         startedAtMs,
       });
-      return active;
     },
     [sendExternalRequestRaw, waitForMetadataApplied],
   );
@@ -2613,15 +2609,17 @@ export const useMpvPlaybackEngine = ({
             // "mpv has something on screen" signal; metadata-applied is
             // best-effort and runs in the background so a movie with many
             // external subtitles doesn't stretch the wait to 5-10 s.
+            const READY_GATE_BUDGET_MS = 5000;
             const gateStart = Date.now();
-            const { shown: voReady } = await waitForPicture({
-              wait: waitForVoConfigured,
-              active: startMetadataWatch(metadataPayload, "launch", gateStart),
-              log: mpvLog,
-              path: "launch",
-              startedAtMs: gateStart,
-            });
+            startMetadataWatch(metadataPayload, "launch", gateStart);
+            const voReady = await waitForVoConfigured(READY_GATE_BUDGET_MS);
             mpvLog.info({ voReady, voWaitMs: Date.now() - gateStart, lifecycleKind: lifecycleRef.current.kind }, "loadStream: waitForVoConfigured complete");
+            if (!voReady) {
+              mpvLog.warn(
+                { elapsedMs: Date.now() - gateStart },
+                "vo-configured did not fire before budget; revealing mpv anyway",
+              );
+            }
             // If mpv exited during the gate (user closed it, crash, network
             // tear-down), DO NOT hide Electron — the user is looking at the
             // app right now and hiding would surprise them. The exit IPC
@@ -2894,14 +2892,16 @@ export const useMpvPlaybackEngine = ({
         // screen). Metadata-applied is best-effort and runs in the
         // background so reload doesn't stretch the wait when there are
         // many external subtitles.
+        const RELOAD_READY_GATE_BUDGET_MS = 5000;
         const reloadGateStart = Date.now();
-        await waitForPicture({
-          wait: waitForVoConfigured,
-          active: startMetadataWatch(reloadMetadataPayload, "loadfile", reloadGateStart),
-          log: mpvLog,
-          path: "loadfile",
-          startedAtMs: reloadGateStart,
-        });
+        startMetadataWatch(reloadMetadataPayload, "loadfile", reloadGateStart);
+        const reloadVoReady = await waitForVoConfigured(RELOAD_READY_GATE_BUDGET_MS);
+        if (!reloadVoReady) {
+          mpvLog.warn(
+            { elapsedMs: Date.now() - reloadGateStart },
+            "loadfile vo-configured did not fire before budget; revealing mpv anyway",
+          );
+        }
         // Skip the hide if mpv exited mid-gate — see Phase-2 comment in the
         // launch branch above.
         if (isExternalActive(lifecycleRef.current)) {

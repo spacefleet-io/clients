@@ -93,7 +93,7 @@ describe("useMpvPlaybackEngine load sites", () => {
   it("the direct launch checks for a stop before its ready gate and throws PLAYBACK_LOAD_STOPPED", () => {
     const source = readFileSync(resolve(process.cwd(), "src/renderer/src/lib/useMpvPlaybackEngine.ts"), "utf8");
     const resumedAt = source.indexOf('"loadStream: resumeExternalPlayback complete"');
-    const gateAt = source.indexOf("await waitForPicture(", resumedAt);
+    const gateAt = source.indexOf("const READY_GATE_BUDGET_MS = 5000;", resumedAt);
     const stopCheckAt = source.indexOf("throw new Error(PLAYBACK_LOAD_STOPPED)", resumedAt);
     console.info(`[playback-load-failure] launch resumed=${resumedAt} stopCheck=${stopCheckAt} gate=${gateAt}`);
     expect(resumedAt).toBeGreaterThan(-1);

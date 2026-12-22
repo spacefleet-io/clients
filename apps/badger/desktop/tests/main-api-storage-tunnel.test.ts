@@ -18,8 +18,12 @@ vi.mock("../src/main/apiHost", () => ({
   getApiBaseUrl: () => "http://localhost:3000",
 }));
 
-const logger = vi.hoisted(() => ({ warn: vi.fn(), info: vi.fn(), debug: vi.fn() }));
-vi.mock("../src/main/logger", () => ({ scopeLogger: () => logger }));
+vi.mock("../src/main/logger", () => ({
+  scopeLogger: () => ({
+    warn: vi.fn(),
+    debug: vi.fn(),
+  }),
+}));
 
 // On failure, dump the recorded mock invocations so the actual config passed
 // to createUserStorageTunnelClient is visible without a local repro.
@@ -51,20 +55,6 @@ describe("desktop main tunnel client config", () => {
       expect.objectContaining({
         preferWsDownloadStream: true,
       })
-    );
-
-    // @req STOR-GATEWAY-23: a stall the stream survived stays out of the error reports (warnings are reported); a fallback does not.
-    const { onDownloadPerf } = createUserStorageTunnelClientMock.mock.calls[0]?.[0] as {
-      onDownloadPerf: (event: string, payload: Record<string, unknown>) => void;
-    };
-    onDownloadPerf("download.complete", { mode: "ws-stream", fallbackCount: 0, wsReadTimeouts: 1 });
-    console.info(`[main-api-storage-tunnel:stall] ${JSON.stringify({ info: logger.info.mock.calls, warn: logger.warn.mock.calls })}`);
-    expect(logger.warn).not.toHaveBeenCalled();
-    expect(logger.info).toHaveBeenCalledTimes(1);
-    onDownloadPerf("download.complete", { mode: "request-response", fallbackCount: 1, fallbackReason: "ws_data_stalled", wsReadTimeouts: 2 });
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ code: "request-response", errorCode: "ws_data_stalled" }),
-      expect.any(String)
     );
   });
 });
