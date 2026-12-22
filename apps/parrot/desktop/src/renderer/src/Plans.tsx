@@ -19,6 +19,7 @@ import {
   FOUNDER_DISCOUNT_PERCENT,
   PLAN_CONFIG,
   PLAN_ORDER,
+  hasFounderPrice,
   loadBillingPeriod,
   persistBillingPeriod,
   planMonthlyPrice,
@@ -353,17 +354,19 @@ export default function Plans({ t, language, onClose }: Props) {
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               {PLAN_ORDER.map((plan) => {
                 const choice: PlanChoice = { plan, addonCount: plan === "tier3" ? scaleBlocks : 0 };
                 // The current paid plan on the other period is a switch (ACCT-PLAN-12), booked for the next payment.
                 const samePeriod = plan === "free" || subscription.billingPeriod === null || subscription.billingPeriod === period;
                 const current =
                   plan === subscription.plan && samePeriod && (plan !== "tier3" || scaleBlocks === subscription.storageAddonCount);
+                // An account opened before Free went to 10 GB keeps its 20 GB (ACCT-FREE-01): its current Free card shows its own size.
+                const storageGb = plan === "free" && subscription.plan === "free" ? (subscription.storageLimitGb ?? planStorageGb(choice)) : planStorageGb(choice);
                 const greyed = plan === "free" ? freeUnavailable : paidUnavailable !== null;
                 const selected = pending?.plan === plan;
                 // A founder (WAIT-FOUND-01): the plan price −30% for life, extra blocks at full price.
-                const asFounder = billing?.founder === true && plan !== "free";
+                const asFounder = billing?.founder === true && hasFounderPrice(plan);
                 return (
                   <div
                     key={plan}
@@ -373,7 +376,7 @@ export default function Plans({ t, language, onClose }: Props) {
                   >
                     <div className="font-semibold">{PLAN_CONFIG[plan].title}</div>
                     <div className="text-sm text-muted-foreground" data-testid={`plan-storage-${plan}`}>
-                      {formatStorage(planStorageGb(choice), language)}
+                      {formatStorage(storageGb, language)}
                     </div>
                     <div className="text-lg" data-testid={`plan-price-${plan}`}>
                       {asFounder && (

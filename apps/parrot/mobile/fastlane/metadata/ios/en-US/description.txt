@@ -31,7 +31,7 @@ PRIVATE BY DESIGN
 • Parrot doesn't supply music and never suggests any: you listen to the music you add yourself.
 
 FREE TO START
-• Start with 20 GB of storage, free forever.
+• Start with 10 GB of storage, free forever.
 • Need more room? Paid plans add more storage.
 
 QUESTIONS

@@ -18,6 +18,7 @@ import { runtimeOwnerSecretProvider } from "./runtimeOwnerSecret";
 type RuntimeFetch = typeof fetch;
 
 type RuntimeLogger = {
+  info: (payload: Record<string, unknown>, message?: string) => void;
   warn: (payload: Record<string, unknown>, message?: string) => void;
 };
 
@@ -43,10 +44,26 @@ export class PlaybackRuntimeBridge {
     runtimeBaseUrl: string = normalizeBaseUrl(
       String(process.env.SF_RUNTIME_BASE_URL ?? DEFAULT_RUNTIME_BASE_URL)
     ),
-    private readonly logger: RuntimeLogger | null = null
+    private readonly logger: RuntimeLogger | null = null,
+    /** False while the guardian is starting or restarting the runtime, or has given up on it. */
+    private readonly isRuntimeUp: () => boolean = () => true
   ) {
     this.fetchImpl = fetchImpl;
     this.runtimeBaseUrl = normalizeBaseUrl(runtimeBaseUrl);
+  }
+
+  /** Null while no command can land: signed out, or the runtime is not up (every caller treats both as "not reachable"). */
+  private get reachableClient() {
+    return this.isRuntimeUp() ? this.client : null;
+  }
+
+  /**
+   * A command cut off by a runtime restart is an echo of a fault the guardian already reports, so it logs at info: a
+   * warning would open a second Bugsink issue for it (REL-LOG-06, BADGER-DESKTOP-51).
+   */
+  private logFailure(payload: Record<string, unknown>, message: string) {
+    if (this.isRuntimeUp()) this.logger?.warn(payload, message);
+    else this.logger?.info(payload, message);
   }
 
   setBackendToken(token: string | null) {
@@ -78,10 +95,11 @@ export class PlaybackRuntimeBridge {
   }
 
   async prepareSession(payload: Record<string, unknown>) {
-    if (!this.client) return null;
+    const client = this.reachableClient;
+    if (!client) return null;
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the IPC payload is untyped here; the runtime command validates it
-      const result = await this.client.sendCommand(badgerPlaybackPrepareStream, payload as any);
+      const result = await client.sendCommand(badgerPlaybackPrepareStream, payload as any);
       const sessionId =
         typeof result?.sessionId === "string" && result.sessionId.trim().length > 0
           ? result.sessionId.trim()
@@ -89,7 +107,7 @@ export class PlaybackRuntimeBridge {
       if (!sessionId) return null;
       return { sessionId };
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_playback_prepare_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -105,12 +123,13 @@ export class PlaybackRuntimeBridge {
   }
 
   async mirrorRelease(payload: Record<string, unknown>) {
-    if (!this.client) return;
+    const client = this.reachableClient;
+    if (!client) return;
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the IPC payload is untyped here; the runtime command validates it
-      await this.client.sendCommand(badgerPlaybackReleaseStream, payload as any);
+      await client.sendCommand(badgerPlaybackReleaseStream, payload as any);
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_playback_release_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -132,12 +151,13 @@ export class PlaybackRuntimeBridge {
     userActive: boolean;
     leaseMs: number;
   }) {
-    if (!this.client) return false;
+    const client = this.reachableClient;
+    if (!client) return false;
     try {
-      await this.client.sendCommand(badgerPlaybackSetUploadPolicy, payload);
+      await client.sendCommand(badgerPlaybackSetUploadPolicy, payload);
       return true;
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_upload_policy_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -153,12 +173,13 @@ export class PlaybackRuntimeBridge {
    * Null (never throws) when the runtime is not reachable; the player then shows the "being prepared" hint.
    */
   async getPreviewStatus(formatId: string) {
-    if (!this.client) return null;
+    const client = this.reachableClient;
+    if (!client) return null;
     try {
-      const { state, failures, maxAttempts } = await this.client.sendCommand(badgerPreviewsGetStatus, { formatId });
+      const { state, failures, maxAttempts } = await client.sendCommand(badgerPreviewsGetStatus, { formatId });
       return { state, failures, maxAttempts };
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_preview_status_failed",
           formatId,
@@ -175,11 +196,12 @@ export class PlaybackRuntimeBridge {
    * Null (never throws) when the runtime is not reachable; the Jobs tab then hides the card.
    */
   async getCatchUpStatus(): Promise<BadgerPreviewsCatchUp | null> {
-    if (!this.client) return null;
+    const client = this.reachableClient;
+    if (!client) return null;
     try {
-      return await this.client.sendCommand(badgerPreviewsGetCatchUp, {});
+      return await client.sendCommand(badgerPreviewsGetCatchUp, {});
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_catch_up_status_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -192,12 +214,13 @@ export class PlaybackRuntimeBridge {
 
   /** MPV-PREV-07: a skip job's Cancel (`cancel`) or Remove from history (`dismiss`). False when the runtime did not take it. */
   async setCatchUpVideo(formatId: string, action: "cancel" | "dismiss"): Promise<boolean> {
-    if (!this.client) return false;
+    const client = this.reachableClient;
+    if (!client) return false;
     try {
-      const result = await this.client.sendCommand(badgerPreviewsSetCatchUpVideo, { formatId, action });
+      const result = await client.sendCommand(badgerPreviewsSetCatchUpVideo, { formatId, action });
       return result.ok;
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_catch_up_set_video_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -210,12 +233,13 @@ export class PlaybackRuntimeBridge {
 
   /** MPV-PREV-07 "Try again": one video (`formatId`) or all of them. False when the runtime did not take it. */
   async retryCatchUp(formatId: string | null): Promise<boolean> {
-    if (!this.client) return false;
+    const client = this.reachableClient;
+    if (!client) return false;
     try {
-      await this.client.sendCommand(badgerPreviewsRetryCatchUp, formatId ? { formatId } : {});
+      await client.sendCommand(badgerPreviewsRetryCatchUp, formatId ? { formatId } : {});
       return true;
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_catch_up_retry_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -227,10 +251,11 @@ export class PlaybackRuntimeBridge {
   }
 
   async getSignedUrlMetrics() {
-    if (!this.client) return null;
+    const client = this.reachableClient;
+    if (!client) return null;
     await this.flushSignedUrlRequests();
     try {
-      const result = await this.client.sendCommand(badgerPlaybackGetSignedUrlMetrics, {});
+      const result = await client.sendCommand(badgerPlaybackGetSignedUrlMetrics, {});
       return {
         resetAt:
           typeof result?.resetAt === "string" && result.resetAt.trim().length > 0
@@ -239,7 +264,7 @@ export class PlaybackRuntimeBridge {
         requests: typeof result?.requests === "number" && Number.isFinite(result.requests) ? result.requests : 0,
       };
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_playback_metrics_get_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -251,10 +276,11 @@ export class PlaybackRuntimeBridge {
   }
 
   async resetSignedUrlMetrics() {
-    if (!this.client) return null;
+    const client = this.reachableClient;
+    if (!client) return null;
     await this.flushSignedUrlRequests();
     try {
-      const result = await this.client.sendCommand(badgerPlaybackResetSignedUrlMetrics, {});
+      const result = await client.sendCommand(badgerPlaybackResetSignedUrlMetrics, {});
       return {
         resetAt:
           typeof result?.resetAt === "string" && result.resetAt.trim().length > 0
@@ -263,7 +289,7 @@ export class PlaybackRuntimeBridge {
         requests: typeof result?.requests === "number" && Number.isFinite(result.requests) ? result.requests : 0,
       };
     } catch (error) {
-      this.logger?.warn(
+      this.logFailure(
         {
           event: "runtime_badger_playback_metrics_reset_failed",
           message: error instanceof Error ? error.message : String(error ?? "unknown_error"),
@@ -294,13 +320,13 @@ export class PlaybackRuntimeBridge {
     this.clearSignedUrlFlushTimer();
     const increment = this.pendingSignedUrlRequests;
     this.pendingSignedUrlRequests = 0;
-    const client = this.client;
+    const client = this.reachableClient;
     if (increment > 0 && client) {
       this.signedUrlFlushChain = this.signedUrlFlushChain.then(async () => {
         try {
           await client.sendCommand(badgerPlaybackRecordSignedUrlRequest, { increment });
         } catch (error) {
-          this.logger?.warn(
+          this.logFailure(
             {
               event: "runtime_badger_playback_metrics_record_failed",
               increment,

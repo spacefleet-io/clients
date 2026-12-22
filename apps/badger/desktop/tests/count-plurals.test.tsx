@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Badger count strings take the right plural form: "1 episode" / "2 episodes", "Lancer 1 transcodage" / "Lancer 2 transcodages".
+ * Badger count strings take the right plural form: "1 episode" / "2 episodes", "Lancer 1 conversion" / "Lancer 2 conversions".
  * The real English and French bundles go through the real i18next, so a count key left with one form fails here.
  */
 import React from "react";
@@ -99,7 +99,7 @@ describe("Badger count strings", () => {
   it("use the singular at 1 in French", async () => {
     expect(await renderCounts("fr", 1)).toEqual([
       "1 épisode",
-      "Lancer 1 transcodage",
+      "Lancer 1 conversion",
       "1 fichier",
       "Associez ou retirez 1 fichier non associé.",
       "Répondez à 1 question pour importer",
@@ -109,7 +109,7 @@ describe("Badger count strings", () => {
   it("use the plural at 2 in French", async () => {
     expect(await renderCounts("fr", 2)).toEqual([
       "2 épisodes",
-      "Lancer 2 transcodages",
+      "Lancer 2 conversions",
       "2 fichiers",
       "Associez ou retirez 2 fichiers non associés.",
       "Répondez à 2 questions pour importer",

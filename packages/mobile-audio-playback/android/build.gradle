@@ -30,8 +30,8 @@ dependencies {
     implementation("com.facebook.react:react-android")
     // Media3 (stable line): ExoPlayer plays the loopback proxy's decrypted byte ranges; the MediaSessionService gives the
     // notification, lock-screen and headset controls and keeps playback alive in the background (PAR-PLAY-03).
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-session:1.11.2")
     // JVM unit tests of the pure-Kotlin queue order (src/test): `./gradlew :space_mobile-audio-playback:testDebugUnitTest`.
     testImplementation("junit:junit:4.13.2")
 }

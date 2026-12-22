@@ -68,7 +68,8 @@ vi.mock("@space/ui", () => ({
   toast: vi.fn(),
 }));
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   Loader2: () => <div data-testid="loader" />,
   X: () => <span />,
 }));

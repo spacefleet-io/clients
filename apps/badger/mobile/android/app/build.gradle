@@ -227,8 +227,11 @@ dependencies {
     // (react-native-google-cast declares it `implementation`). Keep the version equal to castFrameworkVersion in
     // android/build.gradle (the root project is not configured yet when this file is evaluated). The Google-free
     // build has no Cast.
+    // Cast 23.0.0's own POM asks for androidx.mediarouter 1.9.0-beta01: declaring the stable release makes Gradle's
+    // highest-version rule resolve it instead of the beta (CastSupport.kt uses the media router directly).
     if (!fossBuild) {
-        implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
+        implementation("com.google.android.gms:play-services-cast-framework:23.0.0")
+        implementation("androidx.mediarouter:mediarouter:1.9.1")
     }
 
     if (hermesEnabled.toBoolean()) {

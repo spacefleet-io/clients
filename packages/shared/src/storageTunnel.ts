@@ -641,7 +641,7 @@ const createWsConnection = async (input: {
   sendFrame: (frame: TunnelClientFrame) => Promise<TunnelGatewayFrame>;
   sendMessage: (message: Blob) => Promise<TunnelGatewayFrame>;
   sendOnly: (frame: TunnelClientFrame) => void;
-  readFrame: () => Promise<TunnelGatewayFrame>;
+  readFrame: (timeoutMs: number) => Promise<TunnelGatewayFrame>;
   close: () => void;
 }> => {
   const WebSocketImpl: WsCtor = input.WebSocketImpl ?? WebSocket;
@@ -746,8 +746,26 @@ const createWsConnection = async (input: {
       if (binary) ws.send(binary);
       else ws.send(JSON.stringify({ frame }));
     },
-    readFrame() {
-      return readFrame();
+    /** Waits at most `timeoutMs` (`ws_read_timeout`). A wait that ends takes its reader away, so a later frame goes to the next one. */
+    readFrame(timeoutMs: number) {
+      if (terminalError || inbox.length > 0 || !open || closed) return readFrame();
+      return new Promise<TunnelGatewayFrame>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pendingReads.splice(pendingReads.indexOf(read), 1);
+          reject(new Error("ws_read_timeout"));
+        }, timeoutMs);
+        const read: PendingFrameRead = {
+          resolve: (frame) => {
+            clearTimeout(timer);
+            resolve(frame);
+          },
+          reject: (error) => {
+            clearTimeout(timer);
+            reject(error);
+          },
+        };
+        pendingReads.push(read);
+      });
     },
     close() {
       ws.close();
@@ -910,7 +928,7 @@ export const createUserStorageTunnelClient = (input: {
       sendFrame: (frame: TunnelClientFrame) => Promise<TunnelGatewayFrame>;
       sendMessage: (message: Blob) => Promise<TunnelGatewayFrame>;
       sendOnly: (frame: TunnelClientFrame) => void;
-      readFrame: () => Promise<TunnelGatewayFrame>;
+      readFrame: (timeoutMs: number) => Promise<TunnelGatewayFrame>;
       close: () => void;
     }>
   >();
@@ -1736,12 +1754,7 @@ export const createUserStorageTunnelClient = (input: {
           ...hintFields(true),
         });
         while (true) {
-          const frame = await Promise.race([
-            wsConn.readFrame(),
-            new Promise<TunnelGatewayFrame>((_, reject) =>
-              setTimeout(() => reject(new Error("ws_read_timeout")), DOWNLOAD_WS_READ_TIMEOUT_MS)
-            ),
-          ]);
+          const frame = await wsConn.readFrame(DOWNLOAD_WS_READ_TIMEOUT_MS);
           downloadPerf.wsFrames += 1;
           // A reused session's socket may still hold a late answer of the download before it (its close is answered
           // `download.complete`): a frame of another download is not this one's.
@@ -1867,6 +1880,8 @@ export const createUserStorageTunnelClient = (input: {
           let lastReceivedSeq = -1;
           let lastCreditSeqSent = -1;
           let nextExpectedSeq = 0;
+          let silentOnce = false;
+          let answeredWithoutBytes = false;
           wsConn.sendOnly({
             kind: "download.stream.start",
             downloadId,
@@ -1877,14 +1892,33 @@ export const createUserStorageTunnelClient = (input: {
             ...hintFields(true),
           });
           while (true) {
-            const frame = await Promise.race([
-              wsConn.readFrame(),
-              new Promise<TunnelGatewayFrame>((_, reject) =>
-                setTimeout(() => reject(new Error("ws_read_timeout")), DOWNLOAD_WS_READ_TIMEOUT_MS)
-              ),
-            ]);
+            let frame: TunnelGatewayFrame;
+            try {
+              frame = await wsConn.readFrame(DOWNLOAD_WS_READ_TIMEOUT_MS);
+            } catch (error) {
+              if (!(error instanceof Error) || error.message !== "ws_read_timeout") throw error;
+              downloadPerf.wsReadTimeouts += 1;
+              if (silentOnce) throw answeredWithoutBytes ? new Error("ws_data_stalled") : error;
+              // A short stall of the link loses nothing (TCP delivers the frames late), so keep reading this stream. The last
+              // credit sent again is answered with progress and moves nothing: it tells a dead link from a gateway that owes bytes
+              // (STOR-GATEWAY-23). Before the first bytes there is no frame to credit: only the answer to the start tells.
+              silentOnce = true;
+              if (lastReceivedSeq >= 0) {
+                answeredWithoutBytes = false;
+                wsConn.sendOnly({
+                  kind: "download.stream.credit",
+                  downloadId,
+                  receivedSeq: lastReceivedSeq,
+                  receiveWindow,
+                  ...hintFields(false),
+                });
+              }
+              continue;
+            }
             downloadPerf.wsFrames += 1;
             const kind = String(frame.kind ?? "");
+            answeredWithoutBytes = kind === "download.progress";
+            if (kind === "download.data") silentOnce = false;
             if (kind === "download.complete") break;
             if (kind === "download.error") {
               throw downloadFrameError(sessionId, frame);
@@ -1935,17 +1969,16 @@ export const createUserStorageTunnelClient = (input: {
           // A stopped viewer (STOR-BW-08) stays stopped: no other route to the same bytes.
           if (isPlaybackStoppedError(error)) throw error;
           const reason = error instanceof Error ? error.message : "unknown";
-          if (error instanceof Error && error.message === "ws_read_timeout") {
-            downloadPerf.wsReadTimeouts += 1;
-          }
           downloadPerf.fallbackCount += 1;
           downloadPerf.fallbackResumeBytes = totalBytes;
           downloadPerf.fallbackReason = reason;
+          // A socket that went silent may stay so, or deliver the stream's late frames as answers to the fallback: leave it.
+          const silent = reason === "ws_read_timeout" || reason === "ws_data_stalled";
           try {
             await runRequestResponseDownload(
               `${downloadId}-fallback`,
               totalBytes,
-              (frame) => client.sendFrame(token, sessionId, frame)
+              (frame) => (silent ? sendFrameHttpOrdered(token, sessionId, frame) : client.sendFrame(token, sessionId, frame))
             );
             downloadPerf.mode = "request-response";
           } catch (httpError) {

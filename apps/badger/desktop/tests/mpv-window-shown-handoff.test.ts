@@ -8,7 +8,7 @@
  * @regression-proof "keeps the app window up until..." fails on the old handler: hide() ran before vo-configured.
  */
 import type { BrowserWindow } from "electron";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => {
   const state = {
@@ -16,6 +16,7 @@ const hoisted = vi.hoisted(() => {
     voConfigured: false as boolean,
     voObservers: new Set<(value: unknown) => void>(),
     events: new Map<string, Set<(...args: unknown[]) => void>>(),
+    lines: [] as Array<{ level: string; message: string }>,
   };
   return state;
 });
@@ -31,7 +32,12 @@ vi.mock("@space/mpv", async (importOriginal) => ({
 }));
 vi.mock("@space/desktop-mpv-playback", () => ({ isCurrentExternalMpvLaunch: () => true }));
 vi.mock("../src/main/logger", () => ({
-  scopeLogger: () => ({ info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }),
+  scopeLogger: () => {
+    const line = (level: string) => (first: unknown, second?: unknown) => {
+      hoisted.lines.push({ level, message: String(typeof first === "string" ? first : second) });
+    };
+    return { info: line("info"), warn: line("warn"), debug: line("debug"), error: line("error") };
+  },
 }));
 vi.mock("../src/main/mpvSocketClient", () => {
   class FakeMpvClient {
@@ -77,6 +83,7 @@ vi.mock("../src/main/mpvSocketClient", () => {
 });
 
 import { registerExternalMpv } from "../src/main/externalMpv";
+import { MPV_WINDOW_FAULT_MS, MPV_WINDOW_SHOWN_TIMEOUT_MS } from "../src/main/mpvWindowShown";
 
 const ipc = {
   handle: (channel: string, handler: (...args: unknown[]) => unknown) => hoisted.handlers.set(channel, handler),
@@ -148,5 +155,63 @@ describe("sf-mpv-playback-ready waits for mpv's window @req MPV-SHOW-01", () => 
       `[mpv-window-shown-handoff:exit] hide=${win.hide.mock.calls.length} show=${win.show.mock.calls.length}`,
     );
     expect(win.hide).not.toHaveBeenCalled();
+  });
+
+  /**
+   * @bugfix @regression-proof mpv-window-wait-reported-as-fault (Bugsink BADGER-DESKTOP-53, 2026-12-22): a video whose
+   * first pieces came slowly had no mpv window after 8 s, and the hand-off warned, which files an alert.
+   */
+  describe("a window that is not up after the hand-off's wait", () => {
+    const handoffWarnings = () => hoisted.lines.filter((l) => l.level === "warn" && l.message.includes("[handoff]"));
+
+    beforeEach(() => {
+      hoisted.lines.length = 0;
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const handOffWithoutWindow = async () => {
+      const pending = hoisted.handlers.get("sf-mpv-playback-ready")!({});
+      await vi.advanceTimersByTimeAsync(MPV_WINDOW_SHOWN_TIMEOUT_MS);
+      await pending;
+      console.info(`[mpv-window-shown-handoff:late] ${JSON.stringify(hoisted.lines)}`);
+      expect(win.hide).toHaveBeenCalledTimes(1);
+      expect(handoffWarnings()).toEqual([]);
+    };
+
+    it("is not reported when it comes late", async () => {
+      await handOffWithoutWindow();
+      await vi.advanceTimersByTimeAsync(5_000);
+      for (const cb of [...hoisted.voObservers]) cb(true);
+      await vi.advanceTimersByTimeAsync(MPV_WINDOW_FAULT_MS);
+      expect(handoffWarnings()).toEqual([]);
+      expect(hoisted.voObservers.size).toBe(0);
+    });
+
+    it("is reported once when it never comes, only after the fault time", async () => {
+      await handOffWithoutWindow();
+      await vi.advanceTimersByTimeAsync(MPV_WINDOW_FAULT_MS - MPV_WINDOW_SHOWN_TIMEOUT_MS - 1);
+      expect(handoffWarnings()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(MPV_WINDOW_FAULT_MS);
+      expect(handoffWarnings()).toHaveLength(1);
+    });
+
+    it("is not reported when the player is closed meanwhile", async () => {
+      await handOffWithoutWindow();
+      for (const listener of [...(hoisted.events.get("exit") ?? [])]) listener();
+      await vi.advanceTimersByTimeAsync(MPV_WINDOW_FAULT_MS);
+      expect(handoffWarnings()).toEqual([]);
+    });
+
+    it("is reported by the newer hand-off only when a second one starts", async () => {
+      await handOffWithoutWindow();
+      const second = hoisted.handlers.get("sf-mpv-playback-ready")!({});
+      await vi.advanceTimersByTimeAsync(2 * MPV_WINDOW_FAULT_MS);
+      await second;
+      expect(handoffWarnings()).toHaveLength(1);
+    });
   });
 });

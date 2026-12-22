@@ -303,7 +303,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     parrot.getBillingStatus.mockResolvedValue({ ok: false, code: "request_failed" });
     await mount();
     expect(byTestId("plan-unavailable")?.dataset.reason).toBe("billing_unknown");
-    for (const plan of ["tier1", "tier2", "tier3"]) expect((byTestId(`plan-choose-${plan}`) as HTMLButtonElement).disabled).toBe(true);
+    for (const plan of ["mini", "tier1", "tier2", "tier3"]) expect((byTestId(`plan-choose-${plan}`) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("applies the plan at once with the stand-in, and says nothing is charged", async () => {
@@ -476,6 +476,9 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     expect(byTestId("plan-billed-tier2")?.textContent).toBe("Billed yearly (€41.93 / year)");
     expect(byTestId("plan-founder-tier2")?.textContent).toBe("Founder price, −30% for life");
     expect(byTestId("plan-founder-free")).toBeNull();
+    // Mini yearly: 12.00 − 3.60 = €8.40 a year, €0.70 a month.
+    expect(byTestId("plan-price-mini")?.textContent).toBe("€1.00€0.70 / month");
+    expect(byTestId("plan-billed-mini")?.textContent).toBe("Billed yearly (€8.40 / year)");
     expect(byTestId("plan-list-price-free")).toBeNull();
     expect(byTestId("plan-billed-free")).toBeNull();
     // Scale with 2 extra blocks: only the plan is discounted (131.88 − 39.56), the blocks stay at full price.
@@ -491,6 +494,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     expect(byTestId("plan-billed-tier3")?.textContent).toBe(`Billed yearly (${money.format(Math.round(listYearly * 100 - 3956) / 100)} / year)`);
     await click("plan-period-monthly");
     console.info(`[${SUITE}:founder] monthly`, JSON.stringify(snapshot()));
+    expect(byTestId("plan-price-mini")?.textContent).toBe("€1.49€1.04 / month");
     expect(byTestId("plan-price-tier1")?.textContent).toBe("€2.99€2.09 / month");
     expect(byTestId("plan-price-tier2")?.textContent).toBe("€5.99€4.19 / month");
   });

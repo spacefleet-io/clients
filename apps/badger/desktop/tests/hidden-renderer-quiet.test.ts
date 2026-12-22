@@ -465,7 +465,8 @@ describe("poll and ABR cadence while hidden (@bugfix @regression-proof issue #25
       tickAware: /createVisibilityAwareInterval\(\(\) => void tick\(\), \{ visibleMs: 250 \}\)/.test(src),
       hiddenAbrDecidesEveryTick: /if \(!isAppWindowHidden\(\) && abrPollCycleRef\.current % ABR_DECIDE_EVERY_N_POLLS !== 0\) return;/.test(src),
       hiddenSaveLogDebug: /playbackDebugLog\.debug\(saveFields, "progress poll save \(hidden\)"\)/.test(src),
-      hiddenTimePosLogDebug: /if \(isAppWindowHidden\(\)\) mpvLog\.debug\(sample, "time-pos sample \(hidden\)"\)/.test(src),
+      // The level itself is covered in time-pos-trace.test.ts.
+      timePosTraceKnowsHidden: /createTimePosTrace\(\{[^}]*windowHidden: isAppWindowHidden \}\)/.test(src),
     };
     console.info(`${LOG} cadence wiring ${JSON.stringify(wiring)}`);
     expect(wiring).toEqual({
@@ -475,7 +476,7 @@ describe("poll and ABR cadence while hidden (@bugfix @regression-proof issue #25
       tickAware: true,
       hiddenAbrDecidesEveryTick: true,
       hiddenSaveLogDebug: true,
-      hiddenTimePosLogDebug: true,
+      timePosTraceKnowsHidden: true,
     });
   });
 });

@@ -48,7 +48,7 @@ import {
 import { createMpvRenderPathReporter, isProcessAlive, planMpvLaunchLogFile, sweepStaleMpvLaunchLogs } from "./mpvRenderPathLog";
 import { UnixSocketMpvClient, initializeOscActionFile } from "./mpvSocketClient";
 import { PendingOscActionSlot } from "./pendingOscAction";
-import { waitForMpvWindowShown } from "./mpvWindowShown";
+import { waitForMpvWindowShown, watchLateMpvWindow } from "./mpvWindowShown";
 import {
   createMpvPreviewPictures,
   decodeSheetWithNativeImage,
@@ -450,7 +450,9 @@ export const registerExternalMpv = (
   // MPV-SHOW-01: the app window (and its loading state) stays up until mpv's
   // own window is on screen, then hides; the renderer's loading modal waits on
   // this handler.
+  let handoffId = 0;
   ipc.handle("sf-mpv-playback-ready", async () => {
+    const id = ++handoffId;
     const client = currentClient;
     if (!client) {
       logger.info("playback ready signal received without a current mpv; hiding app window");
@@ -463,9 +465,16 @@ export const registerExternalMpv = (
       logger.info({ ...shown }, "[handoff] mpv was replaced or stopped while its window came up; app window left as is");
       return;
     }
-    if (shown.via === "timeout" || shown.via === "exited") {
+    if (shown.via === "timeout") {
+      logger.info({ ...shown }, "[handoff] mpv's window not shown yet; hiding the app window anyway, still watching");
+      void watchLateMpvWindow(client, {
+        waitedMs: shown.waitedMs,
+        active: () => currentClient === client && handoffId === id,
+        log: logger,
+      });
+    } else if (shown.via === "exited") {
       // `code` names how the wait ended in the error report (it keeps only code fields, REL-LOG-06).
-      logger.warn({ ...shown, code: shown.via }, "[handoff] mpv's window never reported shown; hiding the app window anyway");
+      logger.warn({ ...shown, code: shown.via }, "[handoff] mpv exited before its window was shown; hiding the app window anyway");
     } else {
       logger.info({ ...shown }, "[handoff] mpv's window is shown; hiding app window");
     }

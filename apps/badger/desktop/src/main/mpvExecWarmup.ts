@@ -62,7 +62,7 @@ export const runExecInWorker = (plan: MpvExecWarmupPlan): Promise<MpvExecWarmupR
     };
     const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: plan });
     worker.once("message", (result: MpvExecWarmupResult) => settle(result));
-    worker.once("error", (error) => settle({ ms: Date.now() - startedAt, ok: false, error: error.message, firstLine: null }));
+    worker.once("error", (error: Error) => settle({ ms: Date.now() - startedAt, ok: false, error: error.message, firstLine: null }));
     worker.once("exit", (code) => settle({ ms: Date.now() - startedAt, ok: false, error: `worker exited ${code}`, firstLine: null }));
   });
 

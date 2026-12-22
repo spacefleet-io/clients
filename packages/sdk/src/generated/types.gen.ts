@@ -6761,7 +6761,7 @@ export type GetBillingStatusResponse = GetBillingStatusResponses[keyof GetBillin
 export type CreateCheckoutSessionData = {
     body: {
         /**
-         * Required: `tier1`, `tier2` or `tier3`; otherwise 400 `invalid_plan`.
+         * Required: `mini`, `tier1`, `tier2` or `tier3`; otherwise 400 `invalid_plan`.
          */
         plan?: string;
         /**
@@ -7079,7 +7079,7 @@ export type FinishGuaranteeFreeResponse = FinishGuaranteeFreeResponses[keyof Fin
 
 export type MoveDownWithGuaranteeData = {
     body: {
-        plan: 'tier1' | 'tier2' | 'tier3';
+        plan: 'mini' | 'tier1' | 'tier2' | 'tier3';
         billingPeriod: 'monthly' | 'annual';
         /**
          * Extra storage blocks (tier3 only). 0 by default.

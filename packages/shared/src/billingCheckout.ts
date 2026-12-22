@@ -22,7 +22,7 @@
 import type { GetBillingStatusResponse, UpdateSubscriptionResponse } from "@space/sdk";
 import type { BillingPeriod } from "./accountAccess";
 
-export type PlanId = "free" | "tier1" | "tier2" | "tier3";
+export type PlanId = "free" | "mini" | "tier1" | "tier2" | "tier3";
 export type PaidPlanId = Exclude<PlanId, "free">;
 
 /** `GET /billing/status`: the billing provider, and with Stancer the account's subscription. */

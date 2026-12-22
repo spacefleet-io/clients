@@ -8,7 +8,7 @@
     "security": "Política de seguridad",
     "security-acknowledgments": "Agradecimientos de seguridad"
   },
-  "updated": "Última actualización: 8 de diciembre de 2026. Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa.",
+  "updated": "Última actualización: 22 de diciembre de 2026. Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa.",
   "credits": {
     "about": "Acerca de",
     "heading": "Créditos y datos de terceros",
@@ -233,7 +233,7 @@
         {
           "heading": "3. Planes y precios",
           "blocks": [
-            "Los planes son Free (20 GB), Starter (100 GB), Standard (400 GB) y Scale (1000 GB); Scale permite añadir bloques adicionales de 500 GB. El plan Free no tiene fecha de finalización.",
+            "Los planes son Free (10 GB), Mini (30 GB), Starter (100 GB), Standard (400 GB) y Scale (1000 GB); Scale permite añadir bloques adicionales de 500 GB. El plan Free no tiene fecha de finalización. Una cuenta abierta antes del 22 de diciembre de 2026 conserva 20 GB mientras permanezca en el plan Free.",
             "Los planes de pago se contratan por un mes o por un año. Los precios se indican en euros, con todos los impuestos incluidos y son los mismos en todos los países, en la pantalla de planes y en la página de pago antes de que usted confirme. Después de cada pago le enviamos una factura por correo electrónico y, después de cada reembolso, una factura rectificativa; también puede descargarlas todas desde la página de su cuenta en el sitio web.",
             "El pago se realiza con tarjeta a través de Stancer, desde el sitio web o desde la app de escritorio. Las apps de teléfono y de TV no aceptan pagos. Los planes de pago aún no están abiertos: hasta que lo estén, elegir un plan no supone ningún cargo."
           ]
@@ -251,7 +251,7 @@
           "blocks": [
             "Los planes de pago, mensuales o anuales, incluyen una garantía de reembolso de 14 días, que cubre su derecho legal de desistimiento (artículo L221-18 del Código de Consumo francés). Se aplica a estos pagos: la primera suscripción, cada paso a un plan superior y cada renovación anual. En los 14 días siguientes a ese pago, puede solicitar su devolución sin indicar el motivo y obtener el reembolso íntegro, aunque ya haya usado el servicio. Hay dos pagos que no están cubiertos: el primer pago después de pasar a un plan más pequeño, y una renovación anual cuyo pago ya se aplazó 14 días porque un paso programado a un plan inferior no era posible. Las renovaciones mensuales no están cubiertas.",
             "Al suscribirse, usted solicita expresamente que el servicio empiece de inmediato, antes de que termine el plazo de desistimiento (artículo L221-25 del Código de Consumo francés), marcando antes de pagar la casilla prevista para ello, junto con la casilla de aceptación de estas condiciones. Esta solicitud no reduce la garantía: un desistimiento dentro de los 14 días se reembolsa íntegramente, sin retener nada por los días ya utilizados. Conservamos la versión de estas condiciones que usted aceptó y la fecha en que la aceptó.",
-            "Para desistir, envíenos una declaración inequívoca de su decisión a contact@spacefleet.io[[postal: o por correo postal a {{publisherPostalAddress}}]], por ejemplo con el modelo de formulario que figura más abajo. Si elimina su cuenta, le reembolsamos de inmediato por el mismo medio de pago. Si vuelve al plan Free, le reembolsamos por el mismo medio de pago en cuanto su biblioteca quepa en el plan Free y, a más tardar, 14 días después de su solicitud: hasta entonces la cuenta sigue reproduciendo, pero no acepta nuevas subidas, y usted debe reducirla a 20 GB y eliminar todos los vídeos de resolución superior a 1080p; lo que siga sin caber el día 14 se elimina, empezando por los archivos subidos más recientemente. Si pasa a otro plan de pago inferior, primero libera el espacio suficiente para ese plan dentro de los 14 días, y el reembolso se descuenta entonces de sus siguientes pagos.",
+            "Para desistir, envíenos una declaración inequívoca de su decisión a contact@spacefleet.io[[postal: o por correo postal a {{publisherPostalAddress}}]], por ejemplo con el modelo de formulario que figura más abajo. Si elimina su cuenta, le reembolsamos de inmediato por el mismo medio de pago. Si vuelve al plan Free, le reembolsamos por el mismo medio de pago en cuanto su biblioteca quepa en el plan Free y, a más tardar, 14 días después de su solicitud: hasta entonces la cuenta sigue reproduciendo, pero no acepta nuevas subidas, y usted debe reducirla a 10 GB y eliminar todos los vídeos de resolución superior a 1080p; lo que siga sin caber el día 14 se elimina, empezando por los archivos subidos más recientemente. Si pasa a otro plan de pago inferior, primero libera el espacio suficiente para ese plan dentro de los 14 días, y el reembolso se descuenta entonces de sus siguientes pagos.",
             "Modelo de formulario de desistimiento (solo debe cumplimentar y enviar este formulario si desea desistir del contrato):",
             {
               "items": [

@@ -443,7 +443,8 @@ describe("terms of service and sale", () => {
   it("covers plans, renewal, withdrawal, unpaid accounts, deletion, liability, changes and disputes", () => {
     const en = pageText(LEGAL_CONTENT.en, "terms");
     for (const fact of [
-      "Free (20 GB), Starter (100 GB), Standard (400 GB) and Scale (1000 GB)",
+      "Free (10 GB), Mini (30 GB), Starter (100 GB), Standard (400 GB) and Scale (1000 GB)",
+      "An account opened before 22 December 2026 keeps 20 GB",
       "500 GB",
       "all taxes included",
       "through Stancer",

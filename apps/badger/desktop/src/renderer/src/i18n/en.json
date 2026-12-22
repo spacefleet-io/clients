@@ -1756,6 +1756,9 @@
       "free": {
         "title": "Free"
       },
+      "mini": {
+        "title": "Mini"
+      },
       "tier1": {
         "title": "Starter"
       },

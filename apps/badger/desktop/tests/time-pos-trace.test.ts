@@ -39,6 +39,19 @@ describe("createTimePosTrace", () => {
     expect(jump?.fields).toEqual({ from: 600.2, to: 590.2, jumpSec: 10, lifecycleKind: "playing" });
   });
 
+  it.each([
+    { hidden: false, level: "info", msg: "time-pos sample" },
+    { hidden: true, level: "debug", msg: "time-pos sample (hidden)" },
+  ])("logs the 1 Hz sample at $level (window hidden: $hidden)", ({ hidden, level, msg }) => {
+    const { lines, feed, dump } = trace(hidden);
+    feed(Array.from({ length: 25 }, (_, i) => 10 + i / 10));
+    dump();
+    expect(lines.map((line) => ({ level: line.level, msg: line.msg }))).toEqual([
+      { level, msg },
+      { level, msg },
+    ]);
+  });
+
   it("does not report steady playback or a step back of 1 s or less as a jump", () => {
     const { lines, feed, dump } = trace(false);
     feed([10, 10.1, 10.2, 9.3, 9.4]);

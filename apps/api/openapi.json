@@ -11482,7 +11482,7 @@
           "Account"
         ],
         "summary": "Choose a plan",
-        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01). `plan` is `free` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01). `plan` is `free`, `mini` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -17925,7 +17925,7 @@
           "Billing"
         ],
         "summary": "Start checkout",
-        "description": "Starts the payment of a paid plan and returns where to send the browser: Stancer's hosted payment page (the return lands on the website page named by `returnTo`, the settings page by default, with `?billing=return&payment=<paymentId>`, always on the website origin `WEB_BASE_URL`). The account's admin grants are taken off the amount; when they leave nothing, or less than 0.50 EUR, nothing is charged: the period is given at once without Stancer, `paid` is true and `url` is that return page directly. `plan` is `tier1`, `tier2` or `tier3`; `billingPeriod` is `monthly` or `annual`; `addonCount` (extra storage blocks) is only valid on `tier3`; `lang` (`en` | `fr` | `nl` | `de`, the language of the return page) defaults to the account language. One hosted page per account at a time: while an unpaid page for the same plan, period, blocks and amount is still open, the same `url` and `paymentId` are returned again; an open page for anything else is closed at Stancer first, or, if a card was already entered on it, the answer is 409 `checkout_in_progress`. With the stand-in provider the answer is 409 `billing_provider_standin`; while `GET /billing/status` reports `checkoutAllowed: false` the answer is 409 `subscription_active`.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Starts the payment of a paid plan and returns where to send the browser: Stancer's hosted payment page (the return lands on the website page named by `returnTo`, the settings page by default, with `?billing=return&payment=<paymentId>`, always on the website origin `WEB_BASE_URL`). The account's admin grants are taken off the amount; when they leave nothing, or less than 0.50 EUR, nothing is charged: the period is given at once without Stancer, `paid` is true and `url` is that return page directly. `plan` is `mini`, `tier1`, `tier2` or `tier3`; `billingPeriod` is `monthly` or `annual`; `addonCount` (extra storage blocks) is only valid on `tier3`; `lang` (`en` | `fr` | `nl` | `de`, the language of the return page) defaults to the account language. One hosted page per account at a time: while an unpaid page for the same plan, period, blocks and amount is still open, the same `url` and `paymentId` are returned again; an open page for anything else is closed at Stancer first, or, if a card was already entered on it, the answer is 409 `checkout_in_progress`. With the stand-in provider the answer is 409 `billing_provider_standin`; while `GET /billing/status` reports `checkoutAllowed: false` the answer is 409 `subscription_active`.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -17940,7 +17940,7 @@
                 "properties": {
                   "plan": {
                     "type": "string",
-                    "description": "Required: `tier1`, `tier2` or `tier3`; otherwise 400 `invalid_plan`."
+                    "description": "Required: `mini`, `tier1`, `tier2` or `tier3`; otherwise 400 `invalid_plan`."
                   },
                   "billingPeriod": {
                     "type": [
@@ -18705,6 +18705,7 @@
                   "plan": {
                     "type": "string",
                     "enum": [
+                      "mini",
                       "tier1",
                       "tier2",
                       "tier3"

@@ -9,8 +9,10 @@ describe(`${LOG} auto-scale picks the cheapest plan-and-blocks mix that holds th
   it("picks the smallest whole plan while usage fits one, free included", () => {
     const cases: [number, PlanChoice][] = [
       [0, { plan: "free", addonCount: 0 }],
-      [20, { plan: "free", addonCount: 0 }],
-      [20.5, { plan: "tier1", addonCount: 0 }],
+      [10, { plan: "free", addonCount: 0 }],
+      [10.5, { plan: "mini", addonCount: 0 }],
+      [30, { plan: "mini", addonCount: 0 }],
+      [30.5, { plan: "tier1", addonCount: 0 }],
       [100, { plan: "tier1", addonCount: 0 }],
       [101, { plan: "tier2", addonCount: 0 }],
       [400, { plan: "tier2", addonCount: 0 }],

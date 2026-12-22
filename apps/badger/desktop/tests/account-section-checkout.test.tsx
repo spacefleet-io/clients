@@ -71,9 +71,11 @@ import { formatLocalizedStorage } from "@space/shared/format";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 
 const HOSTED_URL = "https://payment.stancer.com/ptest_1/pi_desktop";
+/** Always ahead: once it passes, the account reads as unpaid instead. */
+const PAID_UNTIL = new Date(Date.now() + 14 * 86_400_000).toISOString();
 const PAID_ACCESS = {
   state: "paid",
-  paidUntil: "2026-12-07T00:00:00.000Z",
+  paidUntil: PAID_UNTIL,
   billingPeriod: "monthly",
   wipeAt: null,
   qosTier: "paid",
@@ -376,14 +378,14 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     await mount();
     dump("billing-unknown");
     expect(byTestId("account-plans-unavailable")?.dataset.reason).toBe("billing_unknown");
-    for (const plan of ["tier1", "tier2", "tier3"]) expect(planButton(plan)?.disabled).toBe(true);
+    for (const plan of ["mini", "tier1", "tier2", "tier3"]) expect(planButton(plan)?.disabled).toBe(true);
     expect(api.startCheckout).not.toHaveBeenCalled();
   });
 
   it("ACCT-PLAN-07: offers every plan during a paid period, and back to free shows when the paid plan ends", async () => {
     api.getSubscription.mockResolvedValue(subscription("tier1", PAID_ACCESS));
     api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
-    api.updateSubscription.mockResolvedValue({ user: { id: "u1" }, outcome: "booked", effectiveAt: "2026-12-07T00:00:00.000Z" });
+    api.updateSubscription.mockResolvedValue({ user: { id: "u1" }, outcome: "booked", effectiveAt: PAID_UNTIL });
     await mount();
     dump("live");
     expect(byTestId("account-plans-unavailable")).toBeNull();
@@ -423,7 +425,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
       billingPeriod: "monthly",
       addonCount: 0,
       storageLimitGb: 100,
-      effectiveAt: "2026-12-07T00:00:00.000Z",
+      effectiveAt: PAID_UNTIL,
       fits: true,
       excessBytes: 0,
     };
@@ -476,11 +478,11 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
         billingPeriod: "monthly",
         addonCount: 0,
         storageLimitGb: 100,
-        effectiveAt: "2026-12-07T00:00:00.000Z",
+        effectiveAt: PAID_UNTIL,
         fits: false,
         excessBytes: 2_000_000_000,
       },
-      renewalHold: { chargeAt: "2026-12-10T00:00:00.000Z" },
+      renewalHold: { chargeAt: new Date(Date.now() + 17 * 86_400_000).toISOString() },
     });
     api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
     await mount();
@@ -510,7 +512,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     window.localStorage.setItem("sf_billing_period", "annual");
     api.getSubscription.mockResolvedValue({ ...subscription("tier2", PAID_ACCESS), billingPeriod: "monthly" });
     api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
-    api.updateSubscription.mockResolvedValue({ user: { id: "u1" }, outcome: "booked", effectiveAt: "2026-12-07T00:00:00.000Z" });
+    api.updateSubscription.mockResolvedValue({ user: { id: "u1" }, outcome: "booked", effectiveAt: PAID_UNTIL });
     await mount();
     expect(planButton("tier2")?.disabled).toBe(false);
     expect(planButton("tier2")?.textContent).toBe("account.subscription.switch");
@@ -559,7 +561,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
   it("a founder sees the founder price on every paid plan, list price struck through, monthly and yearly", async () => {
     api.getBillingStatus.mockResolvedValue({ ...STATUS_FREE, founder: true });
     await mount();
-    const monthly = ["free", "tier1", "tier2", "tier3"].map((p) => ({
+    const monthly = ["free", "mini", "tier1", "tier2", "tier3"].map((p) => ({
       p,
       list: byTestId(`account-plan-list-price-${p}`)?.textContent ?? null,
       price: byTestId(`account-plan-price-${p}`)?.textContent ?? null,
@@ -572,6 +574,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     expect(byTestId("account-plan-list-price-tier2")?.className).toContain("line-through");
     expect(byTestId("account-plan-founder-tier2")?.textContent).toBe('account.subscription.founderPrice {"percent":30}');
     expect(byTestId("account-plan-founder-free")).toBeNull();
+    expect([digits("account-plan-list-price-mini"), digits("account-plan-price-mini")]).toEqual(["149", "104"]);
     expect(byTestId("account-plan-list-price-free")).toBeNull();
     act(() => root.unmount());
     container.remove();
@@ -615,7 +618,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
       // The paid plans keep theirs: Standard strikes its higher price and states a saving above zero.
       expect(byTestId("account-plan-list-price-tier2")?.className).toContain("line-through");
       expect(byTestId("account-plan-saving-tier2")).not.toBeNull();
-      expect(yearlyLines).toHaveLength(6);
+      expect(yearlyLines).toHaveLength(8);
       // afterEach unmounts the last render.
       if (!founder) {
         act(() => root.unmount());

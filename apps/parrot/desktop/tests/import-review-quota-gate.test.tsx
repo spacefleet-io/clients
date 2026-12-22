@@ -163,7 +163,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     await click(confirmButton());
     report("does not fit");
     expect(one("import-quota-dialog").dataset.mode).toBe("batch");
-    expect(one("import-quota-offer").textContent).toContain("Starter");
+    expect(one("import-quota-offer").textContent).toContain("Mini");
     expect(parrot.confirmImport).not.toHaveBeenCalled();
     await click(one("import-quota-cancel"));
     report("cancelled");
@@ -233,7 +233,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     expect(upgrade.disabled).toBe(false);
     await click(upgrade);
     report("upgraded");
-    expect(parrot.updateSubscription).toHaveBeenCalledWith("tier1", expect.objectContaining({ addonCount: 0 }));
+    expect(parrot.updateSubscription).toHaveBeenCalledWith("mini", expect.objectContaining({ addonCount: 0 }));
     expect(importedFiles()).toEqual([ALL_FILES]);
     expect(byTestId("import-quota-dialog")).toHaveLength(0);
     expect(done).toBe(1);

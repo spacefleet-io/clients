@@ -146,7 +146,7 @@ describe("evaluateImportQuota", () => {
     });
     expect(result.verdict).toBe("does-not-fit");
     expect(result.spaceLeftBytes).toBe(0);
-    expect(result.smallestFittingPlan).toMatchObject({ plan: "tier1" });
+    expect(result.smallestFittingPlan).toMatchObject({ plan: "mini" });
   });
 
   it("@req INGS-QUOTA-01 the smallest fitting plan can be Scale with add-on blocks, priced for the billing period", () => {

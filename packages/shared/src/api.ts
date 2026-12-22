@@ -340,7 +340,7 @@ export type UpdateSubscriptionOptions = {
  * the next payment (`outcome` `booked`, `effectiveAt`), drops a booking when the current plan is chosen again,
  * refuses a plan the library does not fit (409 `library_too_large` with `excessBytes`), or answers 409
  * `checkout_required` when the plan is paid through `startCheckout` (Stancer: a first payment or a move up).
- * Plan ids are `free` | `tier1` | `tier2` | `tier3`; the period travels in `billingPeriod`. Callers go through
+ * Plan ids are `free` | `mini` | `tier1` | `tier2` | `tier3`; the period travels in `billingPeriod`. Callers go through
  * `@space/shared/billingCheckout` to pick the right path.
  */
 export const updateSubscription = (

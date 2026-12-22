@@ -98,7 +98,7 @@ describe("the engine hands the app's audio choice to mpv (source guards, PLAY-TR
     expect(engine).toMatch(/audioTrack: picks\.audioTrack \?\? \(isOfflineSource \? null : appAudioTrackRef\.current\)/);
     expect(engine).toContain("...loadTrackOptions(),");
     expect(engine).toContain("const reloadTrackOptions = loadTrackOptions();");
-    expect(engine).not.toContain("...oscTrackPicksRef.current.reloadOptions(fileIdRef.current),");
+    expect(engine).not.toMatch(/\.\.\.oscTrackPicksRef\.current\.reloadOptions\(/);
   });
 
   it("@req PLAY-TRACK-04[badger-desktop] after the file shows, aid is set when mpv plays another rendition", () => {
@@ -108,7 +108,7 @@ describe("the engine hands the app's audio choice to mpv (source guards, PLAY-TR
     expect(effect).toContain('getProperty(sendExternalRequest, "aid")');
     expect(effect).toContain('buildSetPropertyCommand("aid", aid)');
     expect(effect).toContain("offlineSessionRef.current !== null");
-    expect(effect).toContain("reloadOptions(fileIdRef.current).audioTrack !== null");
+    expect(effect).toContain("reloadOptions(editionKeyRef.current).audioTrack !== null");
   });
 
   it("@req PLAY-TRACK-04[badger-desktop] @bugfix @regression-proof #2762 a launch on the stream carries the tracks; the aid set waits for a safe time-pos", () => {

@@ -3,7 +3,7 @@
  * (`computeAccountAccess`) and consumed by every client and the storage
  * gateway.
  *
- * - `free`: the free plan (20 GB, no end date). Never "unpaid"; deleted only
+ * - `free`: the free plan (10 GB, no end date). Never "unpaid"; deleted only
  *   after 60 days without any signed-in activity (`FREE_INACTIVITY_DELETE_DAYS`,
  *   enforced by the server).
  * - `paid`: a non-free plan whose paid period has not ended yet.

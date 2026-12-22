@@ -71,7 +71,7 @@ describe("a natively written saved copy is storage format v2 (LIB-FMT-07)", () =
     if (process.env.SNAPSHOT_CODEC_WRITE_FIXTURE) {
       const iv = webcrypto.getRandomValues(new Uint8Array(12));
       const sealed = new Uint8Array(
-        await webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(), encodeCompressedFrame(fixtureDb(), zlibCodec))
+        await webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(), new Uint8Array(encodeCompressedFrame(fixtureDb(), zlibCodec)))
       );
       writeFileSync(path.join(FIXTURES, "js-v2.bin"), Buffer.concat([iv, sealed]));
       log("phase:fixture-written", { bytes: 12 + sealed.length });

@@ -8,7 +8,7 @@
     "security": "Security policy",
     "security-acknowledgments": "Security acknowledgments"
   },
-  "updated": "Last updated: 8 December 2026. If the language versions of this page differ, the French version prevails.",
+  "updated": "Last updated: 22 December 2026. If the language versions of this page differ, the French version prevails.",
   "credits": {
     "about": "About",
     "heading": "Credits and third-party data",
@@ -233,7 +233,7 @@
         {
           "heading": "3. Plans and prices",
           "blocks": [
-            "The plans are Free (20 GB), Starter (100 GB), Standard (400 GB) and Scale (1000 GB); Scale can add extra blocks of 500 GB. The Free plan has no end date.",
+            "The plans are Free (10 GB), Mini (30 GB), Starter (100 GB), Standard (400 GB) and Scale (1000 GB); Scale can add extra blocks of 500 GB. The Free plan has no end date. An account opened before 22 December 2026 keeps 20 GB for as long as it stays on the Free plan.",
             "Paid plans are bought for one month or one year. Prices are shown in euros, all taxes included and the same in every country, on the plan screen and on the payment page before you confirm. After every payment we email you an invoice, and after every refund a credit note; you can also download all of them from your account page on the website.",
             "Payment is made by card through Stancer, from the website or the desktop app. The phone and TV apps do not take payment. Paid plans are not open yet: until they are, choosing a plan charges nothing."
           ]
@@ -251,7 +251,7 @@
           "blocks": [
             "Paid plans, monthly or yearly, come with a 14-day money-back guarantee, which covers your legal right of withdrawal (article L221-18 of the French Consumer Code). It applies to these payments: the first subscription, each move to a higher plan and each yearly renewal. Within 14 days of that payment, you can ask for it back without giving a reason and get a full refund, even if you have already used the service. Two payments are not covered: the first payment after a move to a smaller plan, and a yearly renewal whose payment was already put off by 14 days because a booked move down did not fit. Monthly renewals are not covered.",
             "When you subscribe, you expressly ask for the service to start at once, before the withdrawal period ends (article L221-25 of the French Consumer Code), by ticking the box provided for this before paying, together with the box accepting these terms. This request does not reduce the guarantee: a withdrawal within the 14 days is refunded in full, with nothing kept for the days already used. We keep the version of these terms you accepted and the date you accepted it.",
-            "To withdraw, send us a clear statement of your decision at contact@spacefleet.io[[postal: or by post to {{publisherPostalAddress}}]], for example with the model form below. If you delete your account, we refund you at once with the same means of payment. If you go back to the Free plan, we refund you with the same means of payment as soon as your library fits the Free plan, and at the latest 14 days after your request: until then the account keeps playing but takes no new uploads, and you must bring it down to 20 GB and remove every video above 1080p; whatever still does not fit on the 14th day is deleted, your most recently uploaded files first. If you move down to another paid plan, you first free up enough space for it within the 14 days, and the refund is then taken off your next payments.",
+            "To withdraw, send us a clear statement of your decision at contact@spacefleet.io[[postal: or by post to {{publisherPostalAddress}}]], for example with the model form below. If you delete your account, we refund you at once with the same means of payment. If you go back to the Free plan, we refund you with the same means of payment as soon as your library fits the Free plan, and at the latest 14 days after your request: until then the account keeps playing but takes no new uploads, and you must bring it down to 10 GB and remove every video above 1080p; whatever still does not fit on the 14th day is deleted, your most recently uploaded files first. If you move down to another paid plan, you first free up enough space for it within the 14 days, and the refund is then taken off your next payments.",
             "Model withdrawal form (complete and return this form only if you wish to withdraw from the contract):",
             {
               "items": [

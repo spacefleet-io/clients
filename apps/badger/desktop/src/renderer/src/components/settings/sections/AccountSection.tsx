@@ -35,6 +35,8 @@ import { getDesktopArtworkHealer } from "@/lib/artworkHeal";
 import {
   FOUNDER_DISCOUNT_PERCENT,
   PLAN_CONFIG,
+  PLAN_ORDER,
+  hasFounderPrice,
   loadBillingPeriod,
   persistBillingPeriod,
   planMonthlyPrice,
@@ -472,9 +474,9 @@ export default function AccountSection() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-3">
-              {(["free", "tier1", "tier2", "tier3"] as const).map((plan) => {
+              {PLAN_ORDER.map((plan) => {
                 const details = PLAN_CONFIG[plan];
-                const asFounder = founder && plan !== "free";
+                const asFounder = founder && hasFounderPrice(plan);
                 const choice = { plan, addonCount: 0 };
                 const founderMonthly = planMonthlyPrice(choice, "monthly", true);
                 const founderAnnualPerMonth = planMonthlyPrice(choice, "annual", true);
@@ -489,6 +491,8 @@ export default function AccountSection() {
                   : Math.max(0, details.monthly * 12 - details.annualPerMonth * 12);
                 const isCurrent = subscription.plan === plan;
                 const isPending = pendingPlan === plan;
+                // An account opened before Free went to 10 GB keeps its 20 GB (ACCT-FREE-01): its current Free card shows its own size.
+                const storageGb = isCurrent && plan === "free" ? (subscription.storageLimitGb ?? details.storageGb) : details.storageGb;
                 // An unpaid account re-pays by re-submitting its current plan; otherwise the current plan is inert.
                 // Payments just opened (ACCT-PAY-07): the current paid plan, on its own period, is paid the same way
                 // (no paid period runs yet, so the API takes a plain checkout of it).
@@ -534,7 +538,7 @@ export default function AccountSection() {
                                 {t("account.subscription.perMonth")}
                               </span>
                             </div>
-                            <div className="text-lg font-bold text-primary">{details.storageGb}GB</div>
+                            <div className="text-lg font-bold text-primary">{storageGb}GB</div>
                           </div>
                           {annualYearly > 0 && (
                             <SettingHint>{t("account.subscription.billedYearly", { amount: formatEuro(annualYearly) })}</SettingHint>
@@ -567,7 +571,7 @@ export default function AccountSection() {
                                 {t("account.subscription.perMonth")}
                               </span>
                             </div>
-                            <div className="text-lg font-bold text-primary">{details.storageGb}GB</div>
+                            <div className="text-lg font-bold text-primary">{storageGb}GB</div>
                           </div>
                           <SettingHint>{t("account.subscription.billedMonthly")}</SettingHint>
                         </div>

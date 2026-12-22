@@ -612,7 +612,7 @@ const requestExplicitQuit = () => {
 };
 
 let playbackServer: PlaybackServer | null = null;
-const playbackRuntimeBridge = new PlaybackRuntimeBridge(fetch, undefined, logger);
+const playbackRuntimeBridge = new PlaybackRuntimeBridge(fetch, undefined, logger, () => lastRuntimeStatus === "ready");
 // MPV-PREV-07: the Jobs tab polls the skip-detection catch-up while it is open.
 ipcMain.handle("sf-skip-catch-up-status", () => playbackRuntimeBridge.getCatchUpStatus());
 ipcMain.handle("sf-skip-catch-up-retry", (_event, formatId: unknown) =>

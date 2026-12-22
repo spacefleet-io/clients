@@ -3,6 +3,7 @@ import { PlaybackRuntimeBridge } from "../src/main/playbackRuntimeBridge";
 
 const fetchMock = vi.hoisted(() => vi.fn());
 const warnMock = vi.hoisted(() => vi.fn());
+const infoMock = vi.hoisted(() => vi.fn());
 
 const loginResponse = (token: string) =>
   new Response(
@@ -47,6 +48,7 @@ describe("playback runtime bridge", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     warnMock.mockReset();
+    infoMock.mockReset();
   });
 
   /**
@@ -60,7 +62,7 @@ describe("playback runtime bridge", () => {
     const bridge = new PlaybackRuntimeBridge(
       fetchMock as unknown as typeof fetch,
       "http://127.0.0.1:3020",
-      { warn: warnMock }
+      { info: infoMock, warn: warnMock }
     );
     bridge.setBackendToken("backend-token");
 
@@ -112,11 +114,78 @@ describe("playback runtime bridge", () => {
     }
   });
 
+  // @bugfix @regression-proof BADGER-DESKTOP-51: fails on the pre-fix bridge, which sent and warned while the
+  // guardian was still starting the runtime.
+  it("@req REL-LOG-06[badger-desktop] sends and warns nothing while the runtime is not up, then sends once it is", async () => {
+    let runtimeUp = false;
+    fetchMock.mockImplementation(async (url: unknown) => {
+      if (!runtimeUp) throw new TypeError("fetch failed");
+      return String(url).endsWith("/runtime/session/login") ? loginResponse("runtime-token") : commandResponse({ mode: "full", playbackActive: false, effective: "full" });
+    });
+    const bridge = new PlaybackRuntimeBridge(
+      fetchMock as unknown as typeof fetch,
+      "http://127.0.0.1:3020",
+      { info: infoMock, warn: warnMock },
+      () => runtimeUp
+    );
+    bridge.setBackendToken("backend-token");
+    const policy = { mode: "full", playbackActive: false, userActive: true, leaseMs: 15_000 } as const;
+
+    const whileStarting = [await bridge.sendUploadPolicy(policy), await bridge.getCatchUpStatus(), await bridge.getPreviewStatus("f-1")];
+    const callsWhileStarting = fetchMock.mock.calls.length;
+    runtimeUp = true;
+    const onceUp = await bridge.sendUploadPolicy(policy);
+    console.info(`[playback-runtime-bridge-integration:starting] whileStarting=${JSON.stringify(whileStarting)} calls=${callsWhileStarting} onceUp=${onceUp}`);
+    try {
+      expect(whileStarting).toEqual([false, null, null]);
+      expect(callsWhileStarting).toBe(0);
+      expect(onceUp).toBe(true);
+      expect(warnMock).not.toHaveBeenCalled();
+    } catch (err) {
+      dumpRuntimeBridgeSnapshot("runtime-starting-assert");
+      throw err;
+    }
+  });
+
+  it("@req REL-LOG-06[badger-desktop] a command cut off by a runtime restart logs at info; one failing while the runtime is up warns", async () => {
+    let runtimeUp = true;
+    let restartMidCall = true;
+    fetchMock.mockImplementation(async () => {
+      if (restartMidCall) runtimeUp = false;
+      throw new TypeError("fetch failed");
+    });
+    const bridge = new PlaybackRuntimeBridge(
+      fetchMock as unknown as typeof fetch,
+      "http://127.0.0.1:3020",
+      { info: infoMock, warn: warnMock },
+      () => runtimeUp
+    );
+    bridge.setBackendToken("backend-token");
+    const policy = { mode: "full", playbackActive: true, userActive: false, leaseMs: 15_000 } as const;
+    const failure = expect.objectContaining({ event: "runtime_badger_upload_policy_failed", message: "fetch failed" });
+
+    const cutOff = await bridge.sendUploadPolicy(policy);
+    const warnsForRestart = warnMock.mock.calls.length;
+    runtimeUp = true;
+    restartMidCall = false;
+    const failedWhileUp = await bridge.sendUploadPolicy(policy);
+    console.info(`[playback-runtime-bridge-integration:cut-off] cutOff=${cutOff} warnsForRestart=${warnsForRestart} failedWhileUp=${failedWhileUp}`);
+    try {
+      expect([cutOff, failedWhileUp]).toEqual([false, false]);
+      expect(warnsForRestart).toBe(0);
+      expect(infoMock.mock.calls).toEqual([[failure, "runtime upload policy send failed"]]);
+      expect(warnMock.mock.calls).toEqual([[failure, "runtime upload policy send failed"]]);
+    } catch (err) {
+      dumpRuntimeBridgeSnapshot("runtime-cut-off-assert");
+      throw err;
+    }
+  });
+
   it("skips runtime calls when backend token is missing", async () => {
     const bridge = new PlaybackRuntimeBridge(
       fetchMock as unknown as typeof fetch,
       "http://127.0.0.1:3020",
-      { warn: warnMock }
+      { info: infoMock, warn: warnMock }
     );
     bridge.setBackendToken(null);
     console.info(`[playback-runtime-bridge-integration:no-token] mirrorPrepare with null backend token (should skip runtime)`);
@@ -134,7 +203,7 @@ describe("playback runtime bridge", () => {
     const bridge = new PlaybackRuntimeBridge(
       fetchMock as unknown as typeof fetch,
       "http://127.0.0.1:3020",
-      { warn: warnMock }
+      { info: infoMock, warn: warnMock }
     );
     bridge.setBackendToken("backend-token");
 
@@ -165,7 +234,7 @@ describe("playback runtime bridge", () => {
     const bridge = new PlaybackRuntimeBridge(
       fetchMock as unknown as typeof fetch,
       "http://127.0.0.1:3020",
-      { warn: warnMock }
+      { info: infoMock, warn: warnMock }
     );
     bridge.setBackendToken("backend-token");
 
@@ -240,7 +309,7 @@ describe("playback runtime bridge", () => {
       const bridge = new PlaybackRuntimeBridge(
         fetchMock as unknown as typeof fetch,
         "http://127.0.0.1:3020",
-        { warn: warnMock }
+        { info: infoMock, warn: warnMock }
       );
       bridge.setBackendToken("backend-token");
       return bridge;
@@ -325,7 +394,7 @@ describe("playback runtime bridge", () => {
         const bridge = new PlaybackRuntimeBridge(
           fetchMock as unknown as typeof fetch,
           "http://127.0.0.1:3020",
-          { warn: warnMock }
+          { info: infoMock, warn: warnMock }
         );
         for (let i = 0; i < 5; i += 1) void bridge.recordSignedUrlRequest(1);
         await vi.advanceTimersByTimeAsync(10_000);
@@ -348,7 +417,7 @@ describe("playback runtime bridge", () => {
     const bridge = new PlaybackRuntimeBridge(
       fetchMock as unknown as typeof fetch,
       "http://127.0.0.1:3020",
-      { warn: warnMock }
+      { info: infoMock, warn: warnMock }
     );
     bridge.setBackendToken("backend-token");
 

@@ -19,7 +19,7 @@
 
 import { currentMobileBuildEnv, isMobileDevBuild, type MobileBuildEnv } from "./devBuild";
 
-type Timer = ReturnType<typeof globalThis.setInterval>;
+type Timer = number | ReturnType<typeof globalThis.setInterval>;
 
 export type JsStallSamplerOptions = {
   intervalMs?: number;

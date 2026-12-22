@@ -21,6 +21,7 @@ type PlanPrice = { monthlyCents: number; annualCents: number };
 
 /** Per paid plan, in cents, taxes included; mirrors the API's catalog (checked by `client_prices.test.ts`). */
 export const PLAN_PRICES = {
+  mini: { monthlyCents: 149, annualCents: 1200 },
   tier1: { monthlyCents: 299, annualCents: 2990 },
   tier2: { monthlyCents: 599, annualCents: 5990 },
   tier3: { monthlyCents: 1399, annualCents: 13188 },
@@ -30,8 +31,8 @@ export const PLAN_PRICES = {
 export const ADDON_PRICE = { monthlyCents: 649, annualCents: 6490 } as const satisfies PlanPrice;
 
 /**
- * The founder discount (WAIT-FOUND-01): a founder pays 30% less on the plan price, for life; the extra 500 GB blocks
- * stay at full price. A copy of the API's `FOUNDER_DISCOUNT_PERCENT`, checked
+ * The founder discount (WAIT-FOUND-01): a founder pays 30% less on the price of every paid plan, for life; the extra
+ * 500 GB blocks stay at full price. A copy of the API's `FOUNDER_DISCOUNT_PERCENT`, checked
  * by the same server-side test as the prices.
  */
 export const FOUNDER_DISCOUNT_PERCENT = 30;
@@ -43,7 +44,13 @@ export const founderPlanCents = (planCents: number): number =>
 const euros = (cents: number) => cents / 100;
 
 export const PLAN_CONFIG = {
-  free: { title: "Free", storageGb: 20, monthly: 0, annualPerMonth: 0 },
+  free: { title: "Free", storageGb: 10, monthly: 0, annualPerMonth: 0 },
+  mini: {
+    title: "Mini",
+    storageGb: 30,
+    monthly: euros(PLAN_PRICES.mini.monthlyCents),
+    annualPerMonth: euros(PLAN_PRICES.mini.annualCents) / 12,
+  },
   tier1: {
     title: "Starter",
     storageGb: 100,
@@ -72,7 +79,12 @@ export const PLAN_CONFIG = {
 export type PlanId = keyof typeof PLAN_CONFIG;
 
 /** Smallest to largest; Scale then grows by add-on blocks. */
-export const PLAN_ORDER: readonly PlanId[] = ["free", "tier1", "tier2", "tier3"];
+export const PLAN_ORDER: readonly PlanId[] = ["free", "mini", "tier1", "tier2", "tier3"];
+
+/** The plans the founder discount applies to (WAIT-FOUND-01): every paid plan. */
+export type FounderPlanId = Exclude<PlanId, "free">;
+
+export const hasFounderPrice = (plan: string): plan is FounderPlanId => plan !== "free" && isPlanId(plan);
 
 export const isPlanId = (value: unknown): value is PlanId =>
   typeof value === "string" && (PLAN_ORDER as readonly string[]).includes(value);
@@ -94,7 +106,7 @@ export const planLimitBytes = (choice: PlanChoice): number => planStorageGb(choi
 export const planMonthlyPrice = ({ plan, addonCount }: PlanChoice, period: BillingPeriod, founder = false): number => {
   const config = PLAN_CONFIG[plan];
   const base =
-    founder && plan !== "free"
+    founder && hasFounderPrice(plan)
       ? period === "annual"
         ? euros(founderPlanCents(PLAN_PRICES[plan].annualCents)) / 12
         : euros(founderPlanCents(PLAN_PRICES[plan].monthlyCents))
@@ -114,7 +126,7 @@ export const planMonthlyPrice = ({ plan, addonCount }: PlanChoice, period: Billi
 export const planYearlyPrice = ({ plan, addonCount }: PlanChoice, founder = false): number => {
   if (plan === "free") return 0;
   const blocks = plan === "tier3" ? Math.max(0, addonCount) : 0;
-  const planCents = founder ? founderPlanCents(PLAN_PRICES[plan].annualCents) : PLAN_PRICES[plan].annualCents;
+  const planCents = founder && hasFounderPrice(plan) ? founderPlanCents(PLAN_PRICES[plan].annualCents) : PLAN_PRICES[plan].annualCents;
   return euros(planCents + blocks * ADDON_PRICE.annualCents);
 };
 

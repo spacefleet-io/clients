@@ -976,6 +976,7 @@
     },
     "planName": {
       "free": "Free",
+      "mini": "Mini",
       "tier1": "Starter",
       "tier2": "Standard",
       "tier3": "Scale"
