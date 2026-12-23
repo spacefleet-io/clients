@@ -76,32 +76,8 @@ describe("checkStoredSubtitleTiming", () => {
     expect(calls).toEqual([
       ["search", 4242],
       ["upload", "srt", PAL_SRT],
-      // Its 5-minute pieces (PLAY-TRACK-10); the last line crosses the 20-minute mark, so two pieces hold it.
-      ["upload", "srt", "1\n00:00:09,590 --> 00:00:11,988\nPreviously...\n"],
-      ["upload", "srt", "1\n00:19:58,226 --> 00:20:00,623\nNine-Nine!\n"],
-      ["upload", "srt", "1\n00:19:58,226 --> 00:20:00,623\nNine-Nine!\n"],
       ["timing", "obj/retimed-1", "25"],
-      [
-        "add",
-        {
-          language: "en",
-          label: "English",
-          objectKey: "obj/retimed-1",
-          format: "srt",
-          source: "fetched:4242",
-          pieces: {
-            version: 1,
-            pieceSeconds: 300,
-            sourceKey: "obj/retimed-1",
-            format: "srt",
-            pieces: [
-              { index: 0, objectKey: "obj/retimed-2", sizeBytes: 46 },
-              { index: 3, objectKey: "obj/retimed-3", sizeBytes: 43 },
-              { index: 4, objectKey: "obj/retimed-4", sizeBytes: 43 },
-            ],
-          },
-        },
-      ],
+      ["add", { language: "en", label: "English", objectKey: "obj/retimed-1", format: "srt", source: "fetched:4242" }],
       ["remove", track.id],
       ["delete", track.objectKey],
     ]);
@@ -223,8 +199,7 @@ describe("checkStoredSubtitleTiming", () => {
     expect(await second.saved).toBeNull();
     expect(await third.saved).toBeNull();
     expect(await first.saved).not.toBeNull();
-    // One copy: its whole file and its three pieces.
-    expect(calls.filter(([step]) => step === "upload")).toHaveLength(4);
+    expect(calls.filter(([step]) => step === "upload")).toHaveLength(1);
   });
 
   it("plays the retimed text even when its copy fails to store, keeps the old one, and tries again on a later play", async () => {
@@ -238,10 +213,8 @@ describe("checkStoredSubtitleTiming", () => {
 
     expect(result.retimed).toBe(PAL_SRT);
     expect(await result.saved).toBeNull();
-    // The uploaded copy no row holds is released with its pieces; the old track stays.
-    expect(failing.calls.filter(([step]) => step === "remove" || step === "delete")).toEqual(
-      ["obj/retimed-1", "obj/retimed-2", "obj/retimed-3", "obj/retimed-4"].map((key) => ["delete", key])
-    );
+    // The uploaded copy no row holds is released; the old track stays.
+    expect(failing.calls.filter(([step]) => step === "remove" || step === "delete")).toEqual([["delete", "obj/retimed-1"]]);
 
     await flush();
     const retry = host();

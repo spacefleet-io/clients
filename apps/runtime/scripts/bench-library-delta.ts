@@ -12,7 +12,7 @@
  *     which includes the snapshot build the old publisher ran synchronously;
  *   - `bytes`: JSON size of the `library.updated` payload (one subscriber);
  *   - with the delta frame, the consumer's follow-up `badger.db.snapshot`
- *     (`getSnapshotDelta([])`, the library's lists) is run and counted too (build time
+ *     (`getSnapshotDelta(changedMediaIds)`) is run and counted too (build time
  *     into `blockMs`'s sibling `fetchMs`, bytes into `fetchBytes`), so the
  *     "after" number is the whole cost, not only the cheap frame.
  *
@@ -130,7 +130,7 @@ for (let w = 0; w < writes; w += 1) {
   const getDelta = (service as unknown as { getSnapshotDelta?: (mediaIds: string[]) => unknown }).getSnapshotDelta;
   if (Array.isArray(frame.changed) && getDelta) {
     const fetchStart = performance.now();
-    const delta = getDelta.call(service, []);
+    const delta = getDelta.call(service, frame.changed as string[]);
     const json = JSON.stringify(delta);
     fetchMsSamples.push(performance.now() - fetchStart);
     fetchBytes.push(json.length);

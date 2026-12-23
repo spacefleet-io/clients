@@ -275,7 +275,7 @@ describe("[@bugfix][@regression-proof] library snapshot cache persister", () => 
       flushesBeforeDestroy: src.includes('onBeforeWindowDestroy?.(() => persister.flush("window-destroy"))'),
       cancelsOnUnmount: src.includes("persister.cancel();"),
       cancelsBeforeClear: (src.match(/snapshotPersisterRef\.current\?\.cancel\(\);\s*\n\s*if \(user\?\.id\) \{\s*\n\s*clearLibrarySnapshotCache/g) ?? []).length === 2,
-      dbGated: /if \(!db \|\| homePartShown\) return;\s*\n\s*snapshotPersisterRef\.current\?\.markDirty/.test(src),
+      dbGated: /if \(!db\) return;\s*\n\s*snapshotPersisterRef\.current\?\.markDirty/.test(src),
     };
     console.info(`[${TAG}:wiring] checks=${JSON.stringify(checks)}`);
     expect(checks).toEqual({

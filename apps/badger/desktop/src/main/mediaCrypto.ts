@@ -6,7 +6,7 @@ export const MAGIC = Buffer.from("SFV1");
 export const SALT_BYTES = 16;
 export const NONCE_BYTES = 12;
 
-export const HEADER_BYTES = 6;
+const HEADER_BYTES = 6;
 
 const MEDIA_MASTER_SALT = Buffer.from("sf-media-master-salt");
 const MEDIA_MASTER_INFO = Buffer.from("sf-media-master");

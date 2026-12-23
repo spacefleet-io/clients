@@ -12,7 +12,6 @@ import {
   type StoredSubtitleFile,
   type SubtitleFetchEntry,
 } from "@space/shared/subtitleFetch";
-import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 import { subtitleTimingKey } from "@space/shared/subtitleRetime";
 import { checkStoredSubtitleTiming, subtitleSearchFps } from "@space/shared/subtitleTiming";
 import type { SubtitleFetchFlowInput } from "@space/shared/subtitleFetchFlow";
@@ -31,8 +30,6 @@ export type FetchedSubtitleTrack = {
   objectKey: string;
   format: string;
   source: string;
-  /** Its 5-minute pieces, stored with it (PLAY-TRACK-10); null when they could not be. */
-  pieces: SubtitlePieces | null;
 };
 
 export type SubtitleFetchPhoneActions = {
@@ -45,7 +42,6 @@ export type SubtitleFetchPhoneActions = {
     objectKey: string;
     format: string | null;
     source: string;
-    pieces: SubtitlePieces | null;
   }) => Promise<string>;
   setTrackPrefs: (mediaId: string, patch: TrackPrefsPatch) => Promise<void>;
   /** Records the frame rate a fetched subtitle's stored timing follows (PLAY-SUBGET-26). */
@@ -80,7 +76,7 @@ const subtitleStorePhoneDeps = (params: {
     upload: (content, format) => actions.uploadSubtitleContent(media.id, episodeId, content, format),
     addTrack: async (track) => {
       const id = await actions.addSubtitleTrack({ mediaId: media.id, episodeId, ...track });
-      onTrackAdded?.({ id, ...track });
+      onTrackAdded?.({ id, language: track.language, label: track.label, objectKey: track.objectKey, format: track.format, source: track.source });
     },
     rememberChoice: async (choice) => {
       const patch = subtitlePickPatch(choice);
@@ -219,15 +215,7 @@ export const checkSubtitleTimingPhone = async (params: {
   const target = subtitleFetchTarget(media, episodeId);
   let added: FetchedSubtitleTrack | null = null;
   const result = await checkStoredSubtitleTiming(
-    {
-      id: stored.id,
-      language: stored.language,
-      label: stored.label,
-      source: stored.source,
-      objectKey,
-      format: stored.format ?? null,
-      pieces: stored.pieces ?? null,
-    },
+    { id: stored.id, language: stored.language, label: stored.label, source: stored.source, objectKey, format: stored.format ?? null },
     () => params.readContent(objectKey),
     fetchDeps.video,
     {

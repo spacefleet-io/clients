@@ -1400,15 +1400,13 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       if (requestedEditionDetailsRef.current.has(mediaId)) continue;
       requestedEditionDetailsRef.current.add(mediaId);
       ingestLog.info({ mediaId }, "[import-editions] details.fetch");
-      fetchMediaDetails(mediaId)
-        .catch((error) =>
-          ingestLog.warn(
-            { mediaId, error: error instanceof Error ? error.message : String(error) },
-            "[import-editions] details.fetch-failed"
-          )
-        )
-        // Asked again if a library reload drops the held details.
-        .finally(() => requestedEditionDetailsRef.current.delete(mediaId));
+      fetchMediaDetails(mediaId).catch((error) => {
+        requestedEditionDetailsRef.current.delete(mediaId);
+        ingestLog.warn(
+          { mediaId, error: error instanceof Error ? error.message : String(error) },
+          "[import-editions] details.fetch-failed"
+        );
+      });
     }
   }, [editionSlotState.detailsPending, fetchMediaDetails]);
 
@@ -3514,7 +3512,6 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
             format: subtitleFormatFromName(pending.candidate.name),
             isDefault: false,
             source: "upload",
-            pieces: uploaded.pieces,
           });
           uploadedSubtitleCount += 1;
         } catch {

@@ -86,30 +86,6 @@ describe("librarySnapshotCache", () => {
     settings: {},
   }) as never;
 
-  // @req LIB-LOAD-02[badger-desktop]: an app from before saved every title's details (megabytes, read at each start).
-  it("does not read back the details an older app saved, nor save them again", () => {
-    const { store, storage } = memoryStorage();
-    const scope = { userId: "user-1", profileId: "prof-a" };
-    const media = Array.from({ length: 300 }, (_, index) => ({ id: `m${index}`, title: `Film ${index}` }));
-    const chunks = Array.from({ length: 200 }, (_, index) => ({ key: `seg-${index}`, sizeBytes: 1000, startSeconds: index }));
-    const old = {
-      ...(snapshotWith("m0") as object),
-      media,
-      mediaDetails: media.map((item) => ({ ...item, formats: [{ id: "f", chunks }] })),
-    };
-    store.set("sf_library_snapshot_user-1:prof-a", JSON.stringify(old));
-
-    const loaded = loadLibrarySnapshotCache(scope, storage);
-    if (!loaded) dumpCacheSnapshot("old-copy", { storeKeys: Array.from(store.keys()) });
-    expect(loaded?.media).toHaveLength(300);
-    expect(loaded?.mediaDetails).toEqual([]);
-
-    saveLibrarySnapshotCache(scope, loaded!, storage);
-    const [oldChars, newChars] = [JSON.stringify(old).length, store.get("sf_library_snapshot_user-1:prof-a")!.length];
-    console.info(`[library-snapshot-cache:size] 300 titles: ${oldChars} -> ${newChars} characters`);
-    expect(newChars).toBeLessThan(300 * 100);
-  });
-
   it("loads, saves, and clears snapshots through the storage adapter", () => {
     console.info("[library-snapshot-cache:setup] building in-memory storage adapter for user-1 / prof-a");
     const { store, storage } = memoryStorage();

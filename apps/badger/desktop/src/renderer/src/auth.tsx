@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useRuntimeInstanceId } from "@space/desktop-shell/services/runtime-status";
 import {
@@ -35,7 +35,6 @@ import { DESKTOP_TOUR_STORAGE_KEYS } from "@space/desktop-shell/tour";
 const logoutFlushLog = rendererLogger.child({ scope: "logout-flush" });
 const logoutLog = rendererLogger.child({ scope: "logout" });
 const languageLog = rendererLogger.child({ scope: "account-language" });
-const launchLog = rendererLogger.child({ scope: "launch-check" });
 
 /**
  * Flush any pending local library writes to the remote API before the local
@@ -110,12 +109,6 @@ export type AuthContextValue = {
    */
   logout: (reason: SignedOutReason) => Promise<void>;
   setUser: (user: User | null) => void;
-  /**
-   * LIB-LOAD-01: the app opens on the saved session, before the server answered. This resolves once the start's version
-   * and account checks have, with false when the server refused this session. A refused app version still resolves true:
-   * `systemIssue`, known by then, is what refuses its changes.
-   */
-  sessionStands: (token: string) => Promise<boolean>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -137,79 +130,39 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // `all-newly-added-jobs-cuddly-cookie`, Bug B.
   const runtimeInstanceId = useRuntimeInstanceId();
 
-  const [launchCheck] = useState(() => Promise.withResolvers<void>());
-  const launchCheckedRef = useRef(false);
-  const refusedTokenRef = useRef<string | null>(null);
-  const sessionStands = useCallback(
-    async (checkedToken: string) => {
-      await launchCheck.promise;
-      return refusedTokenRef.current !== checkedToken;
-    },
-    [launchCheck]
-  );
-
   useEffect(() => {
-    let replaced = false;
-    const startedAt = performance.now();
-    const finish = (account: "none" | "confirmed" | "refused" | "unanswered") => {
-      if (replaced) return;
-      launchLog.info({ account, elapsedMs: Math.round(performance.now() - startedAt) }, "version and account checks answered");
-      setLoading(false);
-      launchCheckedRef.current = true;
-      launchCheck.resolve();
-    };
     const load = async () => {
       const configuredApiBase = await window.sf?.apiHost?.get?.().catch(() => null);
       if (configuredApiBase?.apiBaseUrl) {
         setApiBaseUrl(configuredApiBase.apiBaseUrl);
       }
       setMetadataUrlOverride(configuredApiBase?.metadataUrl);
-      // LIB-LOAD-01: a saved session opens the app now, on the server set just above; the answers below then confirm it
-      // or sign it out. Without one, the sign-in waits for the version check.
-      if (token && user && !replaced) {
-        launchLog.info({ elapsedMs: Math.round(performance.now() - startedAt) }, "app opened on the saved session");
-        setLoading(false);
-      }
-      // PERF-TIME-01: the version check and the account check go out together.
-      const contractChecked = getSystemContract()
-        .catch(() => null)
-        .then((contract) => setSystemIssue(getSystemContractIssue(contract, "badger")));
+      const contract = await getSystemContract().catch(() => null);
+      setSystemIssue(getSystemContractIssue(contract, "badger"));
       if (!token) {
-        await contractChecked;
-        finish("none");
+        setLoading(false);
         return;
       }
 
-      let account: "confirmed" | "refused" | "unanswered" = "confirmed";
       try {
         const result = await getMe(token);
-        if (replaced) return;
         // `access` rides on the user object; fall back to the top-level copy of older APIs.
         setUser({ ...result.user, access: result.user.access ?? result.access });
       } catch (error) {
-        account = "unanswered";
-        // A sign-out in progress ends this session itself, and needs the stored user until it is done.
-        if (isSessionRejected(error) && !replaced && !logoutInFlight.current) {
-          account = "refused";
-          refusedTokenRef.current = token;
+        if (isSessionRejected(error)) {
           localStorage.removeItem(TOKEN_KEY);
           localStorage.removeItem(USER_KEY);
           void stopMetadataTickets();
           void persistSessionToMain();
-          // The sign-in waits for the version check, asked again by the signed-out start this sets off.
-          setLoading(true);
           setToken(null);
           setUser(null);
         }
+      } finally {
+        setLoading(false);
       }
-      await contractChecked;
-      finish(account);
     };
 
-    void load();
-    return () => {
-      replaced = true;
-    };
+    load();
   }, [token]);
 
   // The app language is the account's (UX-I18N-07): one language for every app, profile and e-mail.
@@ -431,12 +384,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const logout = (reason: SignedOutReason): Promise<void> => {
-    // The start's account check signs out a session the server refuses, and keeps this computer's library for the next
-    // sign-in; a refusal seen meanwhile elsewhere (the library's own request) must not erase it.
-    if (reason === "sessionRejected" && !launchCheckedRef.current) {
-      logoutLog.info({ reason }, "logout waits for the start's account check");
-      return launchCheck.promise.then(() => logout(reason));
-    }
     const running = logoutInFlight.current;
     if (running) {
       logoutLog.info({ reason }, "logout joins the one in progress");
@@ -457,8 +404,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const value = useMemo(
-    () => ({ user, token, loading, systemIssue, languageSettling, login, setSession, logout, setUser, sessionStands }),
-    [user, token, loading, systemIssue, languageSettling, sessionStands]
+    () => ({ user, token, loading, systemIssue, languageSettling, login, setSession, logout, setUser }),
+    [user, token, loading, systemIssue, languageSettling]
   );
 
   return (

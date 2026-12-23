@@ -13,8 +13,6 @@
  */
 import { ADDED_SUBTITLE_FILE_SOURCE, fetchedSubtitleFileId, fetchedSubtitleSource, isFetchedSubtitleSource } from "./subtitleSource";
 import { mediaLanguageNameWithoutIntl, normalizeMediaLanguageCode } from "./mediaLanguageDisplay";
-import { subtitlePieceKeys, type SubtitlePieces } from "./subtitlePieces";
-import { uploadSubtitleWithPieces } from "./subtitleStore";
 import { isKnownFrameRate, retimeFetchedSubtitle, subtitleTimingValue, type SubtitleRetimeVideo } from "./subtitleRetime";
 import de from "./subtitleFetchCopy/de.json";
 import en from "./subtitleFetchCopy/en.json";
@@ -79,8 +77,6 @@ export type SubtitleFetchExistingTrack = {
   id?: string | null;
   /** Its stored file in the vault, so a replacement can delete it (PLAY-SUBGET-07). */
   objectKey?: string | null;
-  /** Its pieces in the vault, deleted with it (PLAY-TRACK-10). */
-  pieces?: SubtitlePieces | null;
 };
 
 export type SubtitleFetchLabels = {
@@ -324,7 +320,6 @@ export const buildSubtitleEntries = ({
             label: fetched.label ?? name,
             source: fetched.source ?? "",
             objectKey: fetched.objectKey ?? null,
-            pieces: fetched.pieces ?? null,
           }
         : null,
     };
@@ -351,7 +346,6 @@ type SubtitleFetchMedia = {
   subtitleTracks: ReadonlyArray<{
     id: string;
     objectKey?: string | null;
-    pieces?: SubtitlePieces | null;
     episodeId: string | null;
     language: string;
     label: string;
@@ -389,7 +383,7 @@ export const subtitleFetchTarget = (
   const existingTracks = media.subtitleTracks
     .filter((track) => (track.episodeId ?? null) === episodeId && !track.derivedFromSubtitleId)
     // The id and stored file let a fetched one be replaced from the list (PLAY-SUBGET-18).
-    .map(({ id, language, label, source, objectKey, pieces }) => ({ id, language, label, source, objectKey, pieces }));
+    .map(({ id, language, label, source, objectKey }) => ({ id, language, label, source, objectKey }));
   let request: SubtitleFetchRequest;
   let file: SubtitleFetchMedia["files"][number] | undefined;
   if (!episodeId) {
@@ -478,16 +472,6 @@ export class UnreadableSubtitleFileError extends Error {
   }
 }
 
-/** A subtitle track to add: its whole stored file and, once cut, its pieces (null: the runtime cuts them later). */
-export type NewSubtitleTrack = {
-  language: string;
-  label: string;
-  objectKey: string;
-  format: string;
-  source: string;
-  pieces: SubtitlePieces | null;
-};
-
 export type StoreSubtitleFileDeps = Pick<StoreFetchedSubtitleDeps, "upload" | "addTrack" | "rememberChoice"> & {
   uiLanguage: string;
   /** The names the movie or episode's subtitles already have (a taken name gets a number, PLAY-SUBGET-18). */
@@ -515,9 +499,9 @@ export const storeSubtitleFile = async (
   const stem = file.name.trim().replace(/^.*[\\/]/, "").replace(/\.[a-z0-9]+$/i, "").trim() || file.name;
   const name = language === "und" ? stem : languageName(language, deps.uiLanguage);
   const label = uniqueSubtitleTrackName(name, deps.takenLabels);
-  const { objectKey, pieces } = await uploadSubtitleWithPieces(file.content, format, deps);
+  const objectKey = await deps.upload(file.content, format);
   const stored = { language, label, format, source: ADDED_SUBTITLE_FILE_SOURCE };
-  await deps.addTrack({ ...stored, objectKey, pieces });
+  await deps.addTrack({ ...stored, objectKey });
   await deps.rememberChoice({ language, format, source: ADDED_SUBTITLE_FILE_SOURCE });
   return stored;
 };
@@ -527,7 +511,7 @@ export type StoreFetchedSubtitleDeps = {
   download: (fileId: number) => Promise<{ format: string; content: string }>;
   /** Encrypts and uploads the text to the user's vault, next to the media's other objects; returns its key. */
   upload: (content: string, format: string) => Promise<string>;
-  addTrack: (track: NewSubtitleTrack) => Promise<void>;
+  addTrack: (track: { language: string; label: string; objectKey: string; format: string; source: string }) => Promise<void>;
   /** Makes it the film's or show's remembered subtitle (PLAY-SUBGET-19, `subtitlePickPatch`). */
   rememberChoice: (choice: { language: string; format: string; source: string }) => Promise<void>;
   /**
@@ -559,7 +543,7 @@ export const storeFetchedSubtitle = async (
   const file = retimeFetchedSubtitle(downloaded, deps.video, entry.best.fps);
   signal?.throwIfAborted();
   report("saving");
-  const { objectKey, pieces } = await uploadSubtitleWithPieces(file.content, file.format, deps, signal);
+  const objectKey = await deps.upload(file.content, file.format);
   signal?.throwIfAborted();
   await deps.writeTiming(objectKey, subtitleTimingValue(file === downloaded ? entry.best.fps : deps.video?.frameRate));
   await deps.addTrack({
@@ -568,7 +552,6 @@ export const storeFetchedSubtitle = async (
     objectKey,
     format: file.format,
     source: fetchedSubtitleSource(entry.best.fileId),
-    pieces,
   });
   await deps.rememberChoice({ language: entry.language, format: file.format, source: fetchedSubtitleSource(entry.best.fileId) });
 };
@@ -581,8 +564,6 @@ export type FetchedSubtitleTrack = {
   source: string;
   /** Its stored file in the vault; null or absent when the library has none recorded. */
   objectKey?: string | null;
-  /** Its pieces in the vault (PLAY-TRACK-10). */
-  pieces?: SubtitlePieces | null;
 };
 
 /**
@@ -635,15 +616,6 @@ export const releaseUnusedObject = async (
   }
 };
 
-/** Deletes a subtitle's stored file and its pieces, each once nothing in the library names it. */
-export const releaseSubtitleObjects = async (
-  subtitle: { objectKey?: string | null; pieces?: SubtitlePieces | null },
-  deps: Pick<ReplaceFetchedSubtitleDeps, "objectInUse" | "deleteObject" | "onDeleteFailed">
-) => {
-  const keys = [subtitle.objectKey, ...subtitlePieceKeys(subtitle.pieces)].filter((key): key is string => !!key);
-  await Promise.all(keys.map((key) => releaseUnusedObject(key, deps)));
-};
-
 /**
  * Puts `file` in place of `track` (PLAY-SUBGET-07): download → retime (PLAY-SUBGET-26) → encrypt and store → add it under the same name and
  * language → drop the old track → delete the old stored file when nothing else names it → remember it, so the film
@@ -662,8 +634,7 @@ export const replaceFetchedSubtitle = async (
   const downloaded = retimeFetchedSubtitle(fetched, deps.video, file.fps);
   signal?.throwIfAborted();
   report("saving");
-  const release = (key: string) => releaseUnusedObject(key, deps);
-  const { objectKey, pieces } = await uploadSubtitleWithPieces(downloaded.content, downloaded.format, { upload: deps.upload, release }, signal);
+  const objectKey = await deps.upload(downloaded.content, downloaded.format);
   try {
     await deps.writeTiming(objectKey, subtitleTimingValue(downloaded === fetched ? file.fps : deps.video?.frameRate));
     signal?.throwIfAborted();
@@ -673,13 +644,12 @@ export const replaceFetchedSubtitle = async (
       objectKey,
       format: downloaded.format,
       source: fetchedSubtitleSource(file.fileId),
-      pieces,
     });
   } catch (error) {
-    await releaseSubtitleObjects({ objectKey, pieces }, deps);
+    if (objectKey) await releaseUnusedObject(objectKey, deps);
     throw error;
   }
   await deps.removeTrack(track.id);
-  if (track.objectKey !== objectKey) await releaseSubtitleObjects(track, deps);
+  if (track.objectKey && track.objectKey !== objectKey) await releaseUnusedObject(track.objectKey, deps);
   await deps.rememberChoice({ language: track.language, format: downloaded.format, source: fetchedSubtitleSource(file.fileId) });
 };

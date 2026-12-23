@@ -15,7 +15,6 @@ import type { PairingStartOptions } from "@space/desktop-shell/pairing";
 import type { BadgerExportEstimatePayload, BadgerExportSubmitPayload } from "@space/runtime-contracts/badger/export";
 import { SIBLING_IPC } from "@space/desktop-shell/sibling";
 import { createHiddenJobNoticesBridge } from "@space/desktop-shell/hidden-job-notices-preload";
-import type { LibraryMeta } from "@space/library-db-runtime/api";
 import { scopeLogger } from "../main/logger";
 import type { AppWindowVisibility as AppWindowVisibilityState } from "../main/appWindowVisibility";
 import { initTestIpcRecorder } from "./testIpcRecorder";
@@ -940,7 +939,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.209",
+  version: "0.1.206",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {
@@ -1125,11 +1124,8 @@ contextBridge.exposeInMainWorld("sf", {
   __e2eSetPendingOscAction: (action: OscActionFile) =>
     ipcRenderer.invoke("sf-e2e-set-pending-osc-action", action) as Promise<number>,
   libraryDb: {
-    open: (payload: { token: string; keyBase64: string; userId: string; meta?: LibraryMeta }) => ipcRenderer.invoke("sf-library-db-open", payload),
-    openLocal: (payload: { token: string; keyBase64: string; userId: string; existingOnly?: boolean }) => ipcRenderer.invoke("sf-library-db-open-local", payload),
-    // LIB-SYNC-29: Home's lists while this computer downloads the library for the first time; null = nothing to show early.
-    homePart: (payload: { token: string; keyBase64: string; userId: string; profile: { id: string; isMain: boolean } }) =>
-      ipcRenderer.invoke("sf-library-db-home-part", payload),
+    open: (payload: { token: string; keyBase64: string; userId: string }) => ipcRenderer.invoke("sf-library-db-open", payload),
+    openLocal: (payload: { token: string; keyBase64: string; userId: string }) => ipcRenderer.invoke("sf-library-db-open-local", payload),
     sealLocalCacheForRotation: (payload: { token: string; newKeyBase64: string }) =>
       ipcRenderer.invoke("sf-library-db-seal-local-cache-for-rotation", payload),
     // PRIV-KEY-06: a key rotation re-encrypts every other app's library first (main/libraryRotationIpc.ts);
@@ -1156,8 +1152,10 @@ contextBridge.exposeInMainWorld("sf", {
       return result;
     },
     onSnapshot: (callback: (payload: unknown) => void) => {
-      // `{ snapshot, version, changedMediaIds }`, forwarded as it came: the
-      // renderer checks its shape.
+      // Phase 6: main now sends `{ snapshot, version }` instead of bare
+      // snapshot. The renderer-side adapter inspects payload shape and
+      // accepts both forms for back-compat with older preloads. We
+      // forward the IPC arg verbatim — no shape coercion in the preload.
       const handler = (_event: unknown, payload: unknown) => callback(payload);
       ipcRenderer.on("sf-library-db-snapshot", handler);
       return () => ipcRenderer.removeListener("sf-library-db-snapshot", handler);

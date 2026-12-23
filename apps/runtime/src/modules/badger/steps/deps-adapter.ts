@@ -53,12 +53,10 @@ import { QUALITY_ORDER, type QualityPreset } from "@space/ingest-core/quality";
 import { guessQualityLabel } from "@space/ingest-core/labQueueShared";
 import { parseFilename } from "@space/ingest-core/parseMediaFilename";
 import { verifiedChunkKeySeed } from "@space/ingest-core/chunkKeySeeds";
-import { uploadedSubtitlePieces } from "@space/ingest-core/subtitlePieces";
-import { subtitlePieceKeys } from "@space/shared/subtitlePieces";
 import { isValidPlacementId } from "@space/shared/storagePlacement";
 import { PICTURE_SUBTITLE_FORMATS } from "@space/shared/libraryTypes";
 import { isTransientStorageTransportError } from "@space/shared/storageTunnel";
-import { loadJobStateSync, type JobState, type SubtitleState } from "@space/content-core";
+import { loadJobStateSync, type JobState } from "@space/content-core";
 import type {
   BadgerStepDeps,
   ExtractInput,
@@ -336,8 +334,8 @@ export interface BuildBadgerStepDepsOptions {
    */
   onPictureSubtitlesCommitted?: (info: { mediaId: string; count: number }) => void;
   /**
-   * PLAY-TRACK-10: called after a commit wrote subtitle rows the import could not cut into 5-minute pieces, so the
-   * subtitle pieces worker does. Must not throw; a throw is logged and never fails the commit.
+   * PLAY-TRACK-10: called after a commit wrote any subtitle rows, so the subtitle pieces worker cuts them into
+   * 5-minute pieces. Must not throw; a throw is logged and never fails the commit.
    */
   onSubtitlesCommitted?: (info: { mediaId: string; count: number }) => void;
   /**
@@ -480,7 +478,6 @@ type PersistedSubtitleLike = {
   label: string;
   format: string | null;
   isDefault?: boolean;
-  pieces?: SubtitleState["pieces"];
 };
 
 type PersistedJobStateLike = {
@@ -490,7 +487,7 @@ type PersistedJobStateLike = {
 
 /**
  * Every object key `${jobDir}/job_state.json` records as uploaded: video and
- * audio init segments + chunks, subtitles and their pieces. Unlike
+ * audio init segments + chunks, and subtitles. Unlike
  * {@link recoverProducedMediaFromState} it accepts a partial (mid-upload)
  * state, because it feeds the cancel cleanup. A missing or unreadable state
  * file yields no keys.
@@ -508,10 +505,7 @@ const readUploadedKeysFromState = (dir: string): string[] => {
     add(output.init);
     for (const segment of output.segments ?? []) add(segment);
   }
-  for (const subtitle of Array.isArray(parsed.subtitles) ? parsed.subtitles : []) {
-    add(subtitle);
-    for (const piece of subtitle.pieces?.files ?? []) add(piece);
-  }
+  for (const subtitle of Array.isArray(parsed.subtitles) ? parsed.subtitles : []) add(subtitle);
   return [...keys];
 };
 
@@ -602,15 +596,12 @@ export const recoverProducedMediaFromState = (
 
     for (const subtitle of subtitles) {
       if (!subtitle.uploaded || !subtitle.key) return null;
-      const pieces = uploadedSubtitlePieces(subtitle);
-      if (subtitle.pieces && !pieces) return null;
       subtitleTracks.push({
         language: subtitle.language,
         label: subtitle.label,
         objectKey: subtitle.key,
         format: subtitle.format,
         isDefault: subtitle.isDefault ?? false,
-        pieces,
       });
     }
 
@@ -1400,7 +1391,7 @@ export function buildBadgerStepDeps(
       for (const c of a.chunks) uploadedKeys.push(c.key);
     }
     for (const s of produced.subtitleTracks) {
-      if (s.objectKey) uploadedKeys.push(s.objectKey, ...subtitlePieceKeys(s.pieces));
+      if (s.objectKey) uploadedKeys.push(s.objectKey);
     }
     input.onProgress?.(100);
     return { produced, uploadedKeys };
@@ -1622,7 +1613,6 @@ export function buildBadgerStepDeps(
             format: sub.format ?? null,
             isDefault: sub.isDefault ?? false,
             source: "upload",
-            pieces: sub.pieces ?? null,
           },
         ]);
         if (PICTURE_SUBTITLE_FORMATS.includes(String(sub.format ?? "").toLowerCase())) pictureSubtitles += 1;
@@ -1639,15 +1629,9 @@ export function buildBadgerStepDeps(
           );
         }
       }
-      const uncut = produced.subtitleTracks.filter((sub) => !sub.pieces).length;
       if (produced.subtitleTracks.length > 0) {
-        console.info(
-          `[subtitle-pieces] commit.stored ${JSON.stringify({ jobId: input.jobId, mediaId: input.mediaId, tracks: produced.subtitleTracks.length, uncut })}`
-        );
-      }
-      if (uncut > 0) {
         try {
-          opts.onSubtitlesCommitted?.({ mediaId: input.mediaId, count: uncut });
+          opts.onSubtitlesCommitted?.({ mediaId: input.mediaId, count: produced.subtitleTracks.length });
         } catch (hookError) {
           console.warn(
             `[subtitle-pieces] commit.kick_failed ${JSON.stringify({ jobId: input.jobId, error: hookError instanceof Error ? hookError.message : String(hookError) })}`

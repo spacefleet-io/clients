@@ -12,7 +12,7 @@
  * server, or at its version with another last op, is another lineage and is set aside; the old flat dir is adopted
  * only when its cache matches the server head exactly, else moved to `_orphaned-<ts>/`; sign-out removes the dir.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -436,67 +436,5 @@ describe(`[${SUITE}] the old flat library dir is migrated once`, () => {
     expect(orphaned.some((path) => path.endsWith("/cache.json"))).toBe(true);
     expect(orphaned.some((path) => path.endsWith("/reason.json"))).toBe(true);
     expect(serverFor(ACCOUNT_A.token).calls.slice(callsBefore).filter((call) => call.startsWith("put"))).toEqual([]);
-  }, 30_000);
-});
-
-/**
- * @req LIB-LOAD-01[runtime]
- * The launch shows this computer's library before the server answers, then compares the kept key with the account.
- */
-describe("the local library at launch", () => {
-  const openExisting = (account: typeof ACCOUNT_A) =>
-    LibraryDb.openLocal(account.token, account.key, { userId: account.userId }, { existingOnly: true });
-  const publishedOnReopen = async (account: typeof ACCOUNT_A) => {
-    const db = await openExisting(account);
-    const answer = { published: db.wasPublished(), titles: titlesOf(db) };
-    db.close();
-    return answer;
-  };
-
-  it("opens the library this computer holds without asking the server", async () => {
-    await seedServerLibrary(ACCOUNT_A, ["Kept Here"]);
-    (await LibraryDb.open(ACCOUNT_A.token, ACCOUNT_A.key, { userId: ACCOUNT_A.userId })).close();
-    const callsBefore = serverFor(ACCOUNT_A.token).calls.length;
-
-    const answer = await publishedOnReopen(ACCOUNT_A);
-    log("launch:existing", { answer, calls: serverFor(ACCOUNT_A.token).calls.slice(callsBefore) });
-    expect(answer).toEqual({ published: true, titles: ["Kept Here"] });
-    expect(serverFor(ACCOUNT_A.token).calls.slice(callsBefore)).toEqual([]);
-  }, 30_000);
-
-  it("refuses when this computer has no library for the account, and leaves none behind", async () => {
-    await expect(openExisting(ACCOUNT_B)).rejects.toThrow("LIBRARY_LOCAL_MISSING");
-    const files = listTree(libraryRoot()).filter((path) => !path.endsWith("owner.json"));
-    log("launch:missing", { files });
-    expect(files).toEqual([]);
-
-    // The open that follows still finds the account's real library, not an empty one made by the refusal.
-    await seedServerLibrary(ACCOUNT_B, ["On The Server"]);
-    const db = await LibraryDb.open(ACCOUNT_B.token, ACCOUNT_B.key, { userId: ACCOUNT_B.userId });
-    expect(titlesOf(db)).toEqual(["On The Server"]);
-    db.close();
-  }, 30_000);
-
-  it("tells a library that was on the server from one that never got there", async () => {
-    const local = await LibraryDb.openLocal(ACCOUNT_A.token, ACCOUNT_A.key, { userId: ACCOUNT_A.userId });
-    local.setSyncEnabled(false);
-    await local.setSetting("test.setting", "on");
-    await waitFor("local copy saved", () => existsSync(join(accountLibraryDir({ apiOrigin: RELEASE_API, userId: ACCOUNT_A.userId }), "cache.json")));
-    local.close();
-    const neverUploaded = await publishedOnReopen(ACCOUNT_A);
-    log("launch:never-uploaded", neverUploaded);
-    expect(neverUploaded.published).toBe(false);
-  }, 30_000);
-
-  it("counts a copy saved by an app that recorded no server version as one that was on the server", async () => {
-    await seedServerLibrary(ACCOUNT_A, ["Saved By An Old App"]);
-    (await LibraryDb.open(ACCOUNT_A.token, ACCOUNT_A.key, { userId: ACCOUNT_A.userId })).close();
-    const cachePath = join(accountLibraryDir({ apiOrigin: RELEASE_API, userId: ACCOUNT_A.userId }), "cache.json");
-    const { remoteVersion, ...older } = JSON.parse(readFileSync(cachePath, "utf8")) as Record<string, unknown>;
-    log("launch:older-copy", { remoteVersion, older });
-    expect(remoteVersion).toBeGreaterThan(0);
-    writeFileSync(cachePath, JSON.stringify(older));
-
-    expect((await publishedOnReopen(ACCOUNT_A)).published).toBe(true);
   }, 30_000);
 });

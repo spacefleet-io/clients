@@ -80,7 +80,6 @@ vi.mock("react-native-sse", () => ({
     close() {}
   },
 }));
-vi.mock("../src/lib/library/homePartReader", () => ({ readLibraryHome: async () => null }));
 vi.mock("../src/lib/libraryDb", () => ({
   LibraryDb: {
     openCachedSplit: async () => makeFakeDb([{ id: "m1", title: "Saved movie" }]),

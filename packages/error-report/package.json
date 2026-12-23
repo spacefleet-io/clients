@@ -40,7 +40,7 @@
   },
   "peerDependencies": {
     "@sentry/browser": "^11.29.0",
-    "@sentry/react-native": "^8.41.0",
+    "@sentry/react-native": "^8.40.2",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
@@ -57,7 +57,7 @@
   "devDependencies": {
     "@sentry/browser": "11.29.0",
     "@sentry/node": "^11.29.0",
-    "@sentry/react-native": "^8.41.0",
+    "@sentry/react-native": "^8.40.2",
     "@sentry/electron": "^8.6.0",
     "vitest": "^5.1.2",
     "react": "^19.3.1"

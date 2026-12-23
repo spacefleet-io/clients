@@ -22,8 +22,8 @@ const SUITE = "playback-server-profile";
 const MAIN_PROFILE = "4d3c2b1a-0f9e-4d8c-b7a6-5f4e3d2c1b0a";
 const KID_PROFILE = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 
-type Fetcher = { getObjectPayload: (key: string) => Promise<Buffer> };
-const fetchSegment = (server: PlaybackServer, key = "seg-0") => (server as unknown as Fetcher).getObjectPayload(key);
+type Fetcher = { fetchObjectViaTunnel: (key: string) => Promise<Buffer> };
+const fetchSegment = (server: PlaybackServer) => (server as unknown as Fetcher).fetchObjectViaTunnel("seg-0");
 
 const sentProfiles = () => {
   const profiles = downloadToSinkMock.mock.calls.map((call) => (call[3] as { profileId?: unknown } | undefined)?.profileId ?? null);
@@ -59,7 +59,7 @@ describe("desktop playback names its profile @req STOR-BW-11[badger-desktop]", (
     setActivePlaybackProfileId(MAIN_PROFILE);
     await fetchSegment(server);
     setActivePlaybackProfileId(KID_PROFILE);
-    await fetchSegment(server, "seg-1");
+    await fetchSegment(server);
     expect(sentProfiles()).toEqual([MAIN_PROFILE, KID_PROFILE]);
   });
 

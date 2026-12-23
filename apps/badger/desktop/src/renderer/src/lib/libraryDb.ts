@@ -15,9 +15,7 @@ import type {
   PlaylistRow,
   ShowEpisodeRefreshResult,
 } from "@space/shared/libraryTypes";
-import type { LibraryTitleFacts } from "@space/shared/libraryFacets";
 import type { StorageByTitle } from "@space/shared/storageByTitle";
-import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
 import type { ArtworkApplyResult, ArtworkCopy, ArtworkSlot } from "@space/library-db-definition/artworkCopy";
 
@@ -81,32 +79,25 @@ export class LibraryDb {
     this.handle = handle;
   }
 
-  /**
-   * Open `userId`'s library: each account keeps its own library files on this computer (LIB-STORE-06). `meta`: the
-   * library status just read, so the open does not read it again (PERF-TIME-01).
-   */
-  static async open(token: string, keyBase64: string, userId: string, meta?: LibraryMeta) {
+  /** Open `userId`'s library: each account keeps its own library files on this computer (LIB-STORE-06). */
+  static async open(token: string, keyBase64: string, userId: string) {
     const bridge = getBridge();
     if (!bridge.open) {
       throw new Error("LIBRARY_DB_OPEN_MISSING");
     }
-    const response = await bridge.open({ token, keyBase64, userId, ...(meta ? { meta } : {}) });
+    const response = await bridge.open({ token, keyBase64, userId });
     if (!response?.handle) {
       throw new Error("LIBRARY_DB_OPEN_FAILED");
     }
     return new LibraryDb(response.handle);
   }
 
-  /**
-   * Open `userId`'s library from this computer's files, with no server call. `existingOnly` (the launch, LIB-LOAD-01):
-   * fails when there is none instead of creating one.
-   */
-  static async openLocal(token: string, keyBase64: string, userId: string, options: { existingOnly?: boolean } = {}) {
+  static async openLocal(token: string, keyBase64: string, userId: string) {
     const bridge = getBridge();
     if (!bridge.openLocal) {
       throw new Error("LIBRARY_DB_OPEN_MISSING");
     }
-    const response = await bridge.openLocal({ token, keyBase64, userId, ...options });
+    const response = await bridge.openLocal({ token, keyBase64, userId });
     if (!response?.handle) {
       throw new Error("LIBRARY_DB_OPEN_FAILED");
     }
@@ -145,16 +136,6 @@ export class LibraryDb {
     });
     if (!result.ok) throw new Error(`ROTATION_REENCRYPT_${result.error.toUpperCase()}`);
     return result.copies;
-  }
-
-  /** LIB-SYNC-29: Home's lists while this computer downloads the library for the first time; null when it has none to show. */
-  static async homePart(payload: {
-    token: string;
-    keyBase64: string;
-    userId: string;
-    profile: { id: string; isMain: boolean };
-  }): Promise<LibrarySnapshot | null> {
-    return (await getBridge().homePart?.(payload)) ?? null;
   }
 
   static async hasLocalCache() {
@@ -298,11 +279,6 @@ export class LibraryDb {
     return call<string[]>(this.handle, "listMediaWithCollapsedCast", []);
   }
 
-  /** LIB-LOAD-02: every title's people and facet values, for the search palette and the Filter modal. */
-  listTitleFacts() {
-    return call<LibraryTitleFacts[]>(this.handle, "listTitleFacts", []);
-  }
-
   /** LIB-CREW-01: titles with a catalog id and no crew at all (`@space/library-db-runtime/crewBackfill`). */
   listMediaMissingCrew() {
     return call<string[]>(this.handle, "listMediaMissingCrew", []);
@@ -326,17 +302,8 @@ export class LibraryDb {
     return call<void>(this.handle, "setSetting", updatedAt ? [key, value, updatedAt] : [key, value]);
   }
 
-  /**
-   * The library's lists; `mediaDetails` is empty (LIB-LOAD-02): one title's details come from `getMediaDetails`.
-   * `changedMediaIds` are the titles whose details changed and no push has announced yet; absent or null = any title.
-   */
   getSnapshot() {
-    return call<LibrarySnapshot & { changedMediaIds?: string[] | null }>(this.handle, "getSnapshot");
-  }
-
-  /** LIB-LOAD-01: whether the open local copy was ever saved on the server. */
-  wasPublished() {
-    return call<boolean>(this.handle, "wasPublished");
+    return call<LibrarySnapshot>(this.handle, "getSnapshot");
   }
 
   /** ACCT-PROF-02: blanks every `p:<profileId>:` key of a deleted non-main profile; returns how many. */
@@ -477,8 +444,7 @@ export class LibraryDb {
     label: string,
     objectKey: string,
     format?: string | null,
-    source?: string | null,
-    pieces?: SubtitlePieces | null
+    source?: string | null
   ) {
     return call<void>(this.handle, "addSubtitleTrack", [
       mediaId,
@@ -488,7 +454,6 @@ export class LibraryDb {
       objectKey,
       format ?? null,
       source ?? null,
-      pieces ?? null,
     ]);
   }
 
@@ -550,7 +515,6 @@ export class LibraryDb {
     format?: string | null;
     isDefault?: boolean;
     source?: string;
-    pieces?: SubtitlePieces | null;
   }) {
     return call<void>(this.handle, "addSubtitleTrackWithObject", [input]);
   }
@@ -631,9 +595,8 @@ export class LibraryDb {
     return call<void>(this.handle, "purgeMissingObjects", [missingKeys]);
   }
 
-  /** `chunks: false` leaves every segment list empty: only the player reads those (LIB-LOAD-02). */
-  getMediaDetails(mediaId: string, options: { chunks: boolean }) {
-    return call<MediaDetails | null>(this.handle, "getMediaDetails", [mediaId, options]);
+  getMediaDetails(mediaId: string) {
+    return call<MediaDetails | null>(this.handle, "getMediaDetails", [mediaId]);
   }
 
   listPlaylists() {

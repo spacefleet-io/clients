@@ -84,16 +84,6 @@ export const ChunkRefsSourceSchema = z.object({
 });
 export type ChunkRefsSource = z.infer<typeof ChunkRefsSourceSchema>;
 
-/**
- * The Home part saved with a snapshot (LIB-FMT-15): its sealed manifest (base64) and the hashes of its chunks, stored
- * like the snapshot's own chunks (`library/chunks/<hash>`).
- */
-export const LibraryHomePartUploadSchema = z.object({
-  manifest: z.string().min(1).max(16_384),
-  chunkRefs: z.array(ChunkHashSchema).min(1).max(64),
-});
-export type LibraryHomePartUpload = z.infer<typeof LibraryHomePartUploadSchema>;
-
 export const PutLibraryDbRequestSchema = z.object({
   snapshotId: z.string().min(1),
   expectedVersion: z.number().int().nonnegative(),
@@ -110,7 +100,6 @@ export const PutLibraryDbRequestSchema = z.object({
   // publish; null when the account had none. The API answers 412 `key_probe_changed` when the account's probe is
   // another one now. Absent (builds before 2026-11-23): not checked.
   checkedKeyProbe: z.string().nullish(),
-  homePart: LibraryHomePartUploadSchema.optional(),
   // Format versions the publishing client declares (Parts A/B). `.default(1)`
   // keeps pre-versioning request bodies valid; the API rejects a publish whose
   // declared versions are lower than what is stored (downgrade protection).

@@ -29,7 +29,6 @@ describe("libraryShellData", () => {
       formatTooNew: null,
       writeBlockedReason: "maintenance",
       mediaCount: 12,
-      homePartShown: false,
     };
     console.info(`[library-shell-data:focused-fields] input=${JSON.stringify(input)}`);
     const value = buildLibraryShellValue(input);
@@ -42,7 +41,6 @@ describe("libraryShellData", () => {
       writeBlockedReason: "maintenance",
       datasetStatus: { core: false, metadata: true, playback: true },
       mediaCount: 12,
-      homePartShown: false,
     };
     if (JSON.stringify(value) !== JSON.stringify(expected)) {
       dumpShellSnapshot("focused-fields", input, value);
@@ -60,7 +58,6 @@ describe("libraryShellData", () => {
       formatTooNew: null,
       writeBlockedReason: null,
       mediaCount: 0,
-      homePartShown: false,
     };
     console.info(`[library-shell-data:dataset-status] input=${JSON.stringify(input)}`);
     const value = buildLibraryShellValue(input);
@@ -76,21 +73,5 @@ describe("libraryShellData", () => {
     }
     expect(value.datasetStatus).toEqual(expectedStatus);
     expect(value.loading).toBe(false);
-  });
-
-  it("opens the pages while Home shows from the Home part, with no dataset ready", () => {
-    const value = buildLibraryShellValue({
-      loading: true,
-      coreReady: false,
-      metadataReady: false,
-      playbackReady: false,
-      error: null,
-      formatTooNew: null,
-      writeBlockedReason: null,
-      mediaCount: 3,
-      homePartShown: true,
-    });
-    console.info(`[library-shell-data:home-part] value=${JSON.stringify(value)}`);
-    expect(value).toMatchObject({ loading: false, homePartShown: true, datasetStatus: { core: false, playback: false } });
   });
 });

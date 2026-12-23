@@ -109,7 +109,7 @@ vi.mock("@/lib/useClientConfig", () => ({
 vi.mock("@/lib/libraryContext", () => ({
   useLibraryActions: () => ({
     getMediaDetails: (id: string) => libraryState.mediaDetails.get(id) ?? null,
-    fetchMediaDetails: vi.fn(async (id: string) => libraryState.mediaDetails.get(id) ?? null),
+    fetchMediaDetails: vi.fn(async () => null),
     getSharedSetting: (key: string) => libraryState.sharedSettings.get(key) ?? null,
     setMediaFormatChunks: vi.fn(async () => undefined),
     setProgress: vi.fn(async () => undefined),
@@ -170,8 +170,6 @@ const mediaBase = {
       quality: "1080p",
       codec: "hevc",
       durationSeconds: 1000,
-      initKey: "v1",
-      chunks: [{ key: "v1-1", sizeBytes: 1, startSeconds: 0 }],
     },
   ],
   audioTracks: [
@@ -267,7 +265,6 @@ describe("@bugfix @regression-proof MediaPlaybackController no mount storm on Pl
   });
 
   const renderAt = async (media: any, requestId: number, episodeId?: string | null) => {
-    libraryState.mediaDetails.set(media.id, media);
     const startedAt = Date.now();
     console.info(
       `[media-playback-controller-no-mount-storm:render] requestId=${requestId} mediaId=${media?.id} episodeId=${episodeId ?? "(none)"} firstMount=${!root}`,
@@ -284,10 +281,8 @@ describe("@bugfix @regression-proof MediaPlaybackController no mount storm on Pl
       root?.render(
         <MediaPlaybackController media={media} requestId={requestId} episodeId={episodeId} />,
       );
-    });
-    // Play reads the title's segment lists first (LIB-LOAD-02). `act` runs the effects as it ends, so that read lands in a second one.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.resolve();
+      await Promise.resolve();
     });
     console.info(
       `[media-playback-controller-no-mount-storm:render] requestId=${requestId} done in ${Date.now() - startedAt}ms — mount-log calls=${playTraceMountLogMock.mock.calls.length} unmount-log calls=${playTraceUnmountLogMock.mock.calls.length}`,
@@ -319,11 +314,9 @@ describe("@bugfix @regression-proof MediaPlaybackController no mount storm on Pl
 
   it("@bugfix @regression-proof requestId change does NOT trigger an unmount (in-place reset)", async () => {
     console.info("[media-playback-controller-no-mount-storm:test-in-place-reset] driving requestId 1→2→3");
-    // Its own title: the controller drops a launch another test of this file just made for the same title and request.
-    const media = { ...mediaBase, id: "media-in-place" };
-    await renderAt(media, 1);
-    await renderAt(media, 2);
-    await renderAt(media, 3);
+    await renderAt(mediaBase, 1);
+    await renderAt(mediaBase, 2);
+    await renderAt(mediaBase, 3);
     // The reset useEffect fires on every requestId change — at least
     // once per render with a new id — but the mount effect only fires
     // on actual mount/unmount. Verify the engine setters got called

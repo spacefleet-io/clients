@@ -8,7 +8,7 @@
  */
 import { createWorker, OEM, PSM, type Worker } from "tesseract.js";
 import { encodePgm, type GrayImage, pictureToOcrImage } from "./preprocess";
-import type { SubtitleCue } from "@space/shared/subtitleCut";
+import type { SubtitleCue } from "./srt";
 import type { SubtitlePicture } from "./types";
 
 export type RecognitionSummary = { cues: SubtitleCue[]; empty: number; failures: number };

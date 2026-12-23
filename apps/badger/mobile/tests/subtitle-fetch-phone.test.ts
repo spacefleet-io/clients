@@ -117,12 +117,12 @@ describe("subtitleFetchPhoneInput", () => {
       ["upload", "media-sintel", null, "1\n", "srt"],
       // No frame rate on either side: recorded unknown, so playback never retimes it (PLAY-SUBGET-26).
       ["setting", "subtitle_timing_v1:obj/fr.srt", "unknown"],
-      ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9", pieces: null }],
+      ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9" }],
     ]);
     const patch = subtitlePickPatch({ language: "fr", format: "srt", source: "fetched:9" });
     expect(patch).not.toBeNull();
     expect(calls[4]).toEqual(["prefs", "media-sintel", patch]);
-    expect(added).toEqual([{ id: "sub-new", language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9", pieces: null }]);
+    expect(added).toEqual([{ id: "sub-new", language: "fr", label: "French", objectKey: "obj/fr.srt", format: "srt", source: "fetched:9" }]);
   });
 });
 
@@ -207,42 +207,18 @@ describe("Add a subtitle file on the phone (PLAY-SUBGET-23)", () => {
     return { calls, added, params };
   };
 
-  /** @req PLAY-SUBGET-23[badger-mobile] @req PLAY-TRACK-10[badger-mobile,badger-tv] */
+  /** @req PLAY-SUBGET-23[badger-mobile] */
   it("stores the file in the vault as an added-file track named after the file, hands it to the player and remembers it", async () => {
     const { calls, added, params } = setupFile();
     const stored = await storeSubtitleFilePhone({ name: "Sintel.fr.srt", content: srt }, params);
     log("added file calls", calls);
     expect(ADDED_SUBTITLE_FILE_SOURCE).toBe("added-file");
     expect(stored).toEqual({ language: "und", label: "Sintel.fr", format: "srt", source: "added-file" });
-    expect(calls.slice(0, 3)).toEqual([
+    expect(calls.slice(0, 2)).toEqual([
       ["upload", "media-sintel", null, srt, "srt"],
-      // Its only 5-minute piece, stored in the same go.
-      ["upload", "media-sintel", null, srt, "srt"],
-      [
-        "addTrack",
-        {
-          mediaId: "media-sintel",
-          episodeId: null,
-          language: "und",
-          label: "Sintel.fr",
-          objectKey: "obj/added.srt",
-          format: "srt",
-          source: "added-file",
-          pieces: { version: 1, pieceSeconds: 300, sourceKey: "obj/added.srt", format: "srt", pieces: [{ index: 0, objectKey: "obj/added.srt", sizeBytes: srt.length }] },
-        },
-      ],
+      ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "und", label: "Sintel.fr", objectKey: "obj/added.srt", format: "srt", source: "added-file" }],
     ]);
-    expect(added).toEqual([
-      {
-        id: "sub-added",
-        language: "und",
-        label: "Sintel.fr",
-        objectKey: "obj/added.srt",
-        format: "srt",
-        source: "added-file",
-        pieces: { version: 1, pieceSeconds: 300, sourceKey: "obj/added.srt", format: "srt", pieces: [{ index: 0, objectKey: "obj/added.srt", sizeBytes: srt.length }] },
-      },
-    ]);
+    expect(added).toEqual([{ id: "sub-added", language: "und", label: "Sintel.fr", objectKey: "obj/added.srt", format: "srt", source: "added-file" }]);
     // The player switches it on like a fetched one: it joins the menu after the session's own tracks.
     const menu = withFetchedSubtitles([], [fetchedSubtitleToPlayerTrack(added[0]!)]);
     log("menu after add", menu.map((track) => [track.id, track.label]));
@@ -275,7 +251,6 @@ describe("fetched subtitles in the player menu", () => {
       objectKey: "obj/fr.srt",
       format: "srt",
       source: "fetched:9",
-      pieces: null,
     });
     // Text subtitles are the player's "vtt" kind, as for library rows; the source lets the menu offer another version.
     expect(fetched).toEqual({
@@ -386,7 +361,7 @@ describe("Replacing a fetched subtitle from Get more subtitles… on the phone (
     expect(subtitleFetchEntryLabel(copy, spanish)).toBe("♻ Spanish · Try another version");
     expect(subtitleFetchEntryAction(spanish)).toBe("replace");
     expect(subtitleFetchEntryNote(copy, spanish)).toBeNull();
-    expect(spanish.replaces).toEqual({ id: "sub-es", language: "es", label: "Spanish", source: "fetched:11", objectKey: "obj/es-1.srt", pieces: null });
+    expect(spanish.replaces).toEqual({ id: "sub-es", language: "es", label: "Spanish", source: "fetched:11", objectKey: "obj/es-1.srt" });
     expect(subtitleFetchEntryLabel(copy, english)).toBe("English");
     expect(subtitleFetchEntryAction(english)).toBeNull();
     expect(subtitleFetchEntryNote(copy, english)).toBe("Already in your media library");
@@ -409,7 +384,7 @@ describe("Replacing a fetched subtitle from Get more subtitles… on the phone (
       ["download", 12],
       ["upload", "media-sintel", null, "v12\n", "srt"],
       ["setting", "subtitle_timing_v1:obj/es-2.srt", "unknown"],
-      ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12", pieces: null }],
+      ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }],
       ["removeTrack", "sub-es"],
       ["inUse", "obj/es-1.srt"],
     ]);
@@ -417,7 +392,7 @@ describe("Replacing a fetched subtitle from Get more subtitles… on the phone (
     expect(calls[7]).toEqual(["delete", ["obj/es-1.srt"]]);
     expect(calls[8]).toEqual(["prefs", "media-sintel", subtitlePickPatch({ language: "es", format: "srt", source: "fetched:12" })]);
     // The player is told which track the new one replaces.
-    expect(added).toEqual([[{ id: "sub-es-2", language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12", pieces: null }, "sub-es"]]);
+    expect(added).toEqual([[{ id: "sub-es-2", language: "es", label: "Spanish", objectKey: "obj/es-2.srt", format: "srt", source: "fetched:12" }, "sub-es"]]);
 
     // What PlayerScreen does with it on close: the old row now holds the new track, nothing else changes.
     const base = [
@@ -521,34 +496,12 @@ describe("playing a subtitle fetched earlier on the phone (PLAY-SUBGET-26)", () 
     expect(calls).toEqual([
       ["read", "obj/old.srt"],
       ["upload", "1\n00:19:10,849 --> 00:19:11,808\nNine-Nine!\n", "srt"],
-      // The copy's only 5-minute piece (PLAY-TRACK-10).
-      ["upload", "1\n00:19:10,849 --> 00:19:11,808\nNine-Nine!\n", "srt"],
       ["setting", "subtitle_timing_v1:obj/retimed.srt", "25"],
-      [
-        "addTrack",
-        {
-          mediaId: "media-sintel",
-          episodeId: null,
-          language: "en",
-          label: "English (fetched)",
-          objectKey: "obj/retimed.srt",
-          format: "srt",
-          source: "fetched:77",
-          pieces: { version: 1, pieceSeconds: 300, sourceKey: "obj/retimed.srt", format: "srt", pieces: [{ index: 3, objectKey: "obj/retimed.srt", sizeBytes: 43 }] },
-        },
-      ],
+      ["addTrack", { mediaId: "media-sintel", episodeId: null, language: "en", label: "English (fetched)", objectKey: "obj/retimed.srt", format: "srt", source: "fetched:77" }],
       ["removeTrack", "sub-old"],
       ["delete", ["obj/old.srt"]],
     ]);
-    expect(replaced).toEqual({
-      id: "sub-retimed",
-      language: "en",
-      label: "English (fetched)",
-      objectKey: "obj/retimed.srt",
-      format: "srt",
-      source: "fetched:77",
-      pieces: { version: 1, pieceSeconds: 300, sourceKey: "obj/retimed.srt", format: "srt", pieces: [{ index: 3, objectKey: "obj/retimed.srt", sizeBytes: 43 }] },
-    });
+    expect(replaced).toEqual({ id: "sub-retimed", language: "en", label: "English (fetched)", objectKey: "obj/retimed.srt", format: "srt", source: "fetched:77" });
   });
 
   /** @req PLAY-SUBGET-26[badger-mobile] */

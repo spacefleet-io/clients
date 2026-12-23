@@ -8,18 +8,14 @@ import type { MediaDetails } from "./libraryTypes";
 
 type MediaEpisode = MediaDetails["episodes"][number];
 
-export type PlayableSource = Pick<MediaDetails, "type" | "episodes" | "files" | "formats" | "audioTracks" | "playableTrackIds">;
+export type PlayableSource = Pick<MediaDetails, "type" | "episodes" | "files" | "formats" | "audioTracks">;
 
 /**
  * "season:episode" of every episode with a stored picture (a format with an init and segments) and audio.
  * `tracksWithChunks`: ids of the formats / audio tracks that have segment rows, for details loaded without their
- * segments (empty `chunks` lists); such details may also carry them as `playableTrackIds`. Without either, the lists
- * themselves are checked.
+ * segments (empty `chunks` lists). Without it the lists themselves are checked.
  */
-export const getPlayableEpisodeKeySet = (
-  media: PlayableSource,
-  tracksWithChunks: ReadonlySet<string> | undefined = media.playableTrackIds && new Set(media.playableTrackIds),
-): Set<string> => {
+export const getPlayableEpisodeKeySet = (media: PlayableSource, tracksWithChunks?: ReadonlySet<string>): Set<string> => {
   const playableKeys = new Set<string>();
   if (media.type !== "tv") return playableKeys;
   const hasChunks = (track: { id: string; chunks?: unknown[] }): boolean =>

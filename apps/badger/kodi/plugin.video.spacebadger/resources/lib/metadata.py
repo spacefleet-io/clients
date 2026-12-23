@@ -62,7 +62,7 @@ class MetadataRequestError(MetadataError):
 
 # Host name of the production API (REL-CD-09, REL-CD-15).
 _PRODUCTION_API_HOST = "api.spacefleet.io"
-# Every dev-stack profile and lane runs its metadata service two ports above its API (3000/3002, 3040/3042, lanes).
+# Every dev-stack profile and lane runs its metadata service two ports above its API (3000/3002, 3100/3102, lanes).
 _METADATA_PORT_OFFSET = 2
 _DEV_METADATA_PORT = 3002
 _API_URL_PATTERN = re.compile(r"^(https?)://(\[[^\]\s]+\]|[^/:?#\s]+)(?::(\d{1,5}))?(?:[/?#]|$)", re.IGNORECASE)

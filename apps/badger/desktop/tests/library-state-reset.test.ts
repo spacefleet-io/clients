@@ -26,7 +26,7 @@ describe("library state reset", () => {
     const updateMedia = vi.fn();
     const updatePlaylists = vi.fn();
     const setPlaylistItemsMap = vi.fn();
-    const clearMediaDetails = vi.fn();
+    const setMediaDetailsMap = vi.fn();
     const setIngestJobs = vi.fn();
     const setSettingsMap = vi.fn();
     const setDatasetStatus = vi.fn();
@@ -41,7 +41,7 @@ describe("library state reset", () => {
       updateMedia,
       updatePlaylists,
       setPlaylistItemsMap,
-      clearMediaDetails,
+      setMediaDetailsMap,
       setIngestJobs,
       setSettingsMap,
       setDatasetStatus,
@@ -62,7 +62,7 @@ describe("library state reset", () => {
     ) {
       dumpResetSnapshot("full-reset-mismatch", {
         closeDb, clearDatasetSubscription, syncMediaKey, updateMedia, updatePlaylists,
-        setPlaylistItemsMap, clearMediaDetails, setIngestJobs,
+        setPlaylistItemsMap, setMediaDetailsMap, setIngestJobs,
         setSettingsMap, setDatasetStatus, setError, setLoading,
       });
     }
@@ -73,7 +73,7 @@ describe("library state reset", () => {
     expect(updateMedia).toHaveBeenCalledWith([]);
     expect(updatePlaylists).toHaveBeenCalledWith([]);
     expect(setPlaylistItemsMap).toHaveBeenCalledWith({});
-    expect(clearMediaDetails).toHaveBeenCalledExactlyOnceWith();
+    expect(setMediaDetailsMap).toHaveBeenCalledWith({});
     expect(setIngestJobs).toHaveBeenCalledWith([]);
     expect(setSettingsMap).toHaveBeenCalledWith({});
     expect(setDatasetStatus).toHaveBeenCalledWith(EMPTY_LIBRARY_DATASET_STATUS);
@@ -86,7 +86,7 @@ describe("library state reset", () => {
     const updateMedia = vi.fn();
     const updatePlaylists = vi.fn();
     const setPlaylistItemsMap = vi.fn();
-    const clearMediaDetails = vi.fn();
+    const setMediaDetailsMap = vi.fn();
     const setIngestJobs = vi.fn();
     const setSettingsMap = vi.fn();
     const setDatasetStatus = vi.fn();
@@ -97,7 +97,7 @@ describe("library state reset", () => {
       updateMedia,
       updatePlaylists,
       setPlaylistItemsMap,
-      clearMediaDetails,
+      setMediaDetailsMap,
       setIngestJobs,
       setSettingsMap,
       setDatasetStatus,
@@ -108,7 +108,7 @@ describe("library state reset", () => {
     );
     if (syncMediaKey.mock.calls.length === 0 || setDatasetStatus.mock.calls.length === 0) {
       dumpResetSnapshot("local-cache-reset-mismatch", {
-        syncMediaKey, updateMedia, updatePlaylists, setPlaylistItemsMap, clearMediaDetails,
+        syncMediaKey, updateMedia, updatePlaylists, setPlaylistItemsMap, setMediaDetailsMap,
         setIngestJobs, setSettingsMap, setDatasetStatus,
       });
     }

@@ -21,7 +21,6 @@ const say = (line: string, extra?: unknown) => console.info(`${LOG} ${line}`, ex
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/auth", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
-vi.mock("@/lib/libraryContext", () => ({ useLibraryShell: () => ({ loading: true, error: null }) }));
 vi.mock("@/lib/profileStore", () => ({ useProfiles: () => ({ userId: "user-1", status: "loading", needsChoice: false }) }));
 
 import { LoadingScreen } from "../src/renderer/src/components/LoadingScreen";

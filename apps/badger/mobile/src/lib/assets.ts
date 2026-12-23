@@ -3,7 +3,6 @@ import { Buffer } from "buffer";
 import crypto from "react-native-quick-crypto";
 import { downloadStorageObjectViaTunnel } from "@space/shared/api";
 import { scopeLogger } from "@space/mobile-shell/logger";
-import { artworkQueue } from "./artworkQueue";
 import { decryptBase64ToBytes } from "./crypto";
 import { createVaultArtworkCache, parseAssetRef } from "./vaultArtworkCache";
 
@@ -71,26 +70,23 @@ export type AssetCredentials = () => Promise<{ token: string; keyBase64: string 
  * user's storage and decrypted. Null when neither is possible now.
  */
 export const getDecryptedAssetUrl = (assetRef: string, credentials: AssetCredentials) =>
-  vaultArtwork.load(assetRef, (objectKey) =>
-    artworkQueue.run(assetRef, async () => {
-      const signedIn = await credentials();
-      if (!signedIn) throw new Error("SIGNED_OUT");
-      const payload = await downloadStorageObjectViaTunnel(signedIn.token, objectKey, {
-        clientType: "mobile",
-        clientVersion: "mobile-assets",
-        // Posters/backdrops are library artwork: they keep flowing while the silo is saturated (STOR-BW-09).
-        purpose: "library",
-      });
-      const decrypted = await decryptBase64ToBytes(signedIn.keyBase64, Buffer.from(payload).toString("utf8"));
-      return Buffer.from(decrypted).toString("base64");
-    }),
-  );
+  vaultArtwork.load(assetRef, async (objectKey) => {
+    const signedIn = await credentials();
+    if (!signedIn) throw new Error("SIGNED_OUT");
+    const payload = await downloadStorageObjectViaTunnel(signedIn.token, objectKey, {
+      clientType: "mobile",
+      clientVersion: "mobile-assets",
+      // Posters/backdrops are library artwork: they keep flowing while the silo is saturated (STOR-BW-09).
+      purpose: "library",
+    });
+    const decrypted = await decryptBase64ToBytes(signedIn.keyBase64, Buffer.from(payload).toString("utf8"));
+    return Buffer.from(decrypted).toString("base64");
+  });
 
 export const getCachedAssetUrl = (assetRef: string): string | null => vaultArtwork.getCached(assetRef);
 
 /** Sign-out: every decrypted picture leaves the device (and what older builds left behind). */
 export const clearAssetUrlCache = async () => {
-  artworkQueue.release();
   await vaultArtwork.reset();
   await removeLegacyMetadataImages();
 };

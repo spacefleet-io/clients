@@ -19,8 +19,6 @@ import {
 // Subpath for the same reason: the gate singleton must be the real one.
 import { encodePlaybackGate } from "@space/ffmpeg/playbackGate";
 
-import { SUBTITLE_PIECE_SECONDS } from "@space/shared/subtitlePieces";
-import { cutSubtitlePieces } from "./subtitlePieces";
 import { estimateBitrateKbps, guessQualityLabel } from "./labQueueShared";
 import { FALLBACK_360P_BITRATE_KBPS } from "./fallbackCopy";
 import { parseFfprobeFrameRate } from "@space/library-db-definition/frameRate";
@@ -2128,43 +2126,9 @@ export const produceMediaOutputs = async (
       finishTranscodeStep(pending.length);
       await stateStore.save();
     }
-    // PLAY-TRACK-10: each track is cut into its 5-minute pieces here, from the file on disk, so they upload with the
-    // rest. A cut that fails costs nothing but the pieces: the track is stored whole and the runtime's worker cuts it.
-    let cutTracks = 0;
     for (const track of planned) {
-      const entry = track.entry!;
-      subtitleStates.push(entry);
-      if (entry.pieces && (await Promise.all(entry.pieces.files.map((file) => exists(file.path)))).every(Boolean)) continue;
-      throwIfAborted(payload.signal);
-      const outDir = joinPath(subtitleDir, `pieces-${entry.id}`);
-      try {
-        await fs.rm(outDir, { recursive: true, force: true });
-        await ensureDir(outDir);
-        const cut = await cutSubtitlePieces({
-          inputPath: entry.path,
-          storedFormat: entry.format,
-          outDir,
-          ffmpegPath: resolveFfmpegPath() ?? "ffmpeg",
-          ffprobePath: resolveFfprobePath() ?? "ffprobe",
-          pieceSeconds: SUBTITLE_PIECE_SECONDS,
-          signal: payload.signal,
-        });
-        entry.pieces = {
-          format: cut.format,
-          pieceSeconds: SUBTITLE_PIECE_SECONDS,
-          files: cut.pieces.map((piece) => ({ index: piece.index, path: piece.filePath })),
-        };
-        payload.onLog?.(`[ingest] subtitles: ${entry.id} (${entry.format}) cut into ${cut.pieces.length} piece(s)`);
-      } catch (error) {
-        throwIfAborted(payload.signal);
-        delete entry.pieces;
-        payload.onLog?.(
-          `[ingest] subtitles: ${entry.id} (${entry.format}) not cut, stored whole: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-      cutTracks += 1;
+      subtitleStates.push(track.entry!);
     }
-    if (cutTracks > 0) await stateStore.save();
   }
 
   // Pre-upload `produced` view: metadata-only, chunks empty until
@@ -2439,9 +2403,7 @@ export const uploadProducedMedia = async (
     }
   }
   for (const subtitle of scopedSubtitles) {
-    for (const file of [subtitle, ...(subtitle.pieces?.files ?? [])]) {
-      if (file.uploaded && file.key) preUploadedKeys.add(file.key);
-    }
+    if (subtitle.uploaded && subtitle.key) preUploadedKeys.add(subtitle.key);
   }
 
   // Format scope: the source job has already produced + uploaded audio
@@ -2495,8 +2457,8 @@ export const uploadProducedMedia = async (
     }
   }
   for (const subtitle of scopedSubtitles) {
-    for (const file of [subtitle, ...(subtitle.pieces?.files ?? [])]) {
-      if (file.uploaded && file.key && !preUploadedKeys.has(file.key)) uploadedKeys.push(file.key);
+    if (subtitle.uploaded && subtitle.key && !preUploadedKeys.has(subtitle.key)) {
+      uploadedKeys.push(subtitle.key);
     }
   }
 

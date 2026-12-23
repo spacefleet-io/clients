@@ -13,7 +13,7 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { decodePictureSubtitleFile } from "./decode";
 import { recognizePictures } from "./recognize";
-import { buildSrt } from "@space/shared/subtitleCut";
+import { buildSrt } from "./srt";
 import type { SubtitleOcrChildMessage } from "./types";
 
 const PROGRESS_EVERY = 10;

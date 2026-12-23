@@ -22,7 +22,7 @@ import { setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodePlaybackGate } from "@space/ffmpeg/playbackGate";
 import { CHROMAPRINT_ITEM_SECONDS, CHROMAPRINT_SAMPLE_RATE, chromaprintRawAsync } from "./skipDetect/chromaprint";
-import { parseSrtCues } from "@space/shared/subtitleCut";
+import { parseSrtCues } from "./subtitlePieces";
 
 export const AUDIO_MATCH_MAX_BIT_DIFF = 6;
 export const AUDIO_MATCH_MIN_FRACTION = 0.85;
