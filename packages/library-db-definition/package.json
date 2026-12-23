@@ -29,7 +29,6 @@
     "./payloadCompression": "./src/payloadCompression.ts",
     "./snapshotPublish": "./src/snapshotPublish.ts",
     "./sqliteImage": "./src/sqliteImage.ts",
-    "./homePart": "./src/homePart.ts",
     "./compatibility": "./src/compatibility.ts",
     "./systemPlaylists": "./src/systemPlaylists.ts",
     "./chunkLists": "./src/chunkLists.ts",

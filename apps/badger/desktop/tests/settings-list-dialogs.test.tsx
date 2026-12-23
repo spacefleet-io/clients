@@ -44,10 +44,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => i18n }));
 vi.mock("@space/ui", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/ui")>()), toast: vi.fn() }));
 vi.mock("@space/desktop-shell/components", () => ({ AccountStorageCard: () => <div /> }));
 vi.mock("@/lib/settings/useClientSettings", () => ({ useClientSettings: () => settings }));
-vi.mock("@/lib/libraryContext", () => ({
-  useLibraryActions: () => ({ setSharedSetting: vi.fn(async () => undefined) }),
-  useOptionalLibraryActions: () => null,
-}));
+vi.mock("@/lib/libraryContext", () => ({ useLibraryActions: () => ({ setSharedSetting: vi.fn(async () => undefined) }) }));
 
 import TrailersSection from "../src/renderer/src/components/settings/sections/TrailersSection";
 import AccountSection from "../src/renderer/src/components/settings/sections/AccountSection";

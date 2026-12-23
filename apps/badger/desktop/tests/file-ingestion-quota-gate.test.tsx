@@ -369,12 +369,11 @@ describe("FileIngestionDialog — storage check on Add", () => {
   });
 
   it("@req INGS-QUOTA-01 upgrading from the window carries the whole import on by itself", async () => {
-    // Free at open and at the Add click; Mini (30 GB), the smallest plan that holds 10 GB plus both movies, once the
-    // upgrade went through.
+    // Free at open and at the Add click; the 100 GB plan once the upgrade went through.
     getAccountStorage
       .mockResolvedValueOnce(storage("free", 20, 10))
       .mockResolvedValueOnce(storage("free", 20, 10))
-      .mockResolvedValue(storage("mini", 30, 10));
+      .mockResolvedValue(storage("tier1", 100, 10));
     updateSubscription.mockResolvedValue({ user: { id: "user-1", access: null }, access: null, outcome: "applied" });
     fileSize = 8 * GIB;
     await dropAndWaitForAdd([LANTERN, ORCHARD]);
@@ -386,7 +385,7 @@ describe("FileIngestionDialog — storage check on Add", () => {
       throw err;
     });
     console.info(`${P}:upgrade added=${JSON.stringify(addedIds())}`);
-    expect(updateSubscription).toHaveBeenCalledWith("token", "mini", { billingPeriod: "annual", addonCount: 0 });
+    expect(updateSubscription).toHaveBeenCalledWith("token", "tier1", { billingPeriod: "annual", addonCount: 0 });
     // No window again: the fresh storage figures were taken, and the add runs over both movies from the first one
     // (each stops at its rejected metadata call, which no longer ends the whole import).
     expect(quotaDialog()).toBeNull();

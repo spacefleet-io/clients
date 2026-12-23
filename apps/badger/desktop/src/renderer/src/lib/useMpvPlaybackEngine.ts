@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SubtitleOption, UsePlaybackEngineParams } from "@/lib/playbackTypes";
+import type { AudioOption, SubtitleOption, UsePlaybackEngineParams } from "@/lib/playbackTypes";
 import {
   createHiddenCoalescedSetter,
   createVisibilityAwareInterval,
@@ -62,9 +62,9 @@ import {
   hlsAudioTrackFor,
   enforceAppAudioTrack,
   resolveNextEpisodeFormatId,
+  resolvePlaybackAudioState,
   resolvePlaybackSubtitleState,
 } from "@/lib/mpvPlaybackSelection";
-import { usePlaybackAudio } from "@/lib/usePlaybackAudio";
 import {
   awaitHandoffLoadfile,
   awaitReloadLoadfile,
@@ -742,11 +742,8 @@ export const useMpvPlaybackEngine = ({
 
   const [selectedFormatId, setSelectedFormatId] = useState<string | null>(null);
   const [qualityMode, setQualityMode] = useState<"auto" | "fixed">("fixed");
-  const { audioOptions, selectedAudioId, setPickedAudioId } = usePlaybackAudio({
-    audioTracks: media.audioTracks,
-    preferredAudioLanguage: trackPrefs?.audioLanguage ?? null,
-    episodeId: episode?.id ?? null,
-  });
+  const [audioOptions, setAudioOptions] = useState<AudioOption[]>([]);
+  const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
   // Tracks picked in the mpv OSC (sf-select.lua → `sf-track-picked`), carried
   // on every reload of the same edition (its files share the edition's tracks, PLAY-TRACK-09).
   // @bugfix @regression-proof issue #25 P18
@@ -889,6 +886,23 @@ export const useMpvPlaybackEngine = ({
   // (@bugfix #25 Orchard: one default French subtitle, Off was flipped back on).
   const [subtitlesOffPicked, setSubtitlesOffPicked] = useState(false);
   const [pgsTimeOffset, setPgsTimeOffset] = useState(0);
+  useEffect(() => {
+    const next = resolvePlaybackAudioState({
+      audioTracks: media.audioTracks,
+      preferredAudioLanguage: trackPrefs?.audioLanguage ?? null,
+      episodeId: episode?.id ?? null,
+      selectedAudioId,
+    });
+    setAudioOptions((prev) => {
+      const prevKey = prev.map((o) => o.id).join(",");
+      const nextKey = next.options.map((o) => o.id).join(",");
+      return prevKey === nextKey ? prev : next.options;
+    });
+    if (next.selectedAudioId !== selectedAudioId) {
+      setSelectedAudioId(next.selectedAudioId);
+    }
+  }, [episode, media.audioTracks, selectedAudioId, trackPrefs?.audioLanguage]);
+
   useEffect(() => {
     const next = resolvePlaybackSubtitleState({
       subtitleTracks: media.subtitleTracks,
@@ -1103,8 +1117,8 @@ export const useMpvPlaybackEngine = ({
   }, [open, pendingStart]);
 
   // The app's own audio choice wins over an earlier OSC pick (P18). Cleared on
-  // a selectedAudioId change rather than inside its setter, whose identity
-  // must stay the same across renders (usePlaybackAudio).
+  // a selectedAudioId change rather than inside setSelectedAudio, whose exact
+  // `useCallback(..., [])` shape is pinned by the 1f6081e8 source guards.
   // OSC picks never write selectedAudioId, so only app choices reach here.
   useEffect(() => {
     oscTrackPicksRef.current.clearAudio();
@@ -4875,6 +4889,23 @@ export const useMpvPlaybackEngine = ({
     seekTargetRef.current = null;
   }, []);
 
+  // Memoize so consumers (e.g. MediaPlaybackController's requestId-keyed
+  // reset effect at MediaPlaybackController.tsx:372) can rely on a stable
+  // reference across renders. Without this, every render of the engine
+  // produced a new function identity, churning the reset effect's deps
+  // array and re-firing the effect on every commit — observed at 405
+  // fires in ~10 s during one Play click. Functionally harmless (the
+  // setSelectedAudioId no-op when the value is unchanged) but extremely
+  // noisy in logs and a CPU drag.
+  //
+  // Param widened to `string | null` to match the underlying useState's
+  // type so the reset effect can pass `null` (the "no selection" sentinel
+  // the audio resolver effect interprets as "fall through to default")
+  // without a TS narrowing violation.
+  // @bugfix mpv-launch-loop-from-controller-mount-storm
+  const setSelectedAudio = useCallback((trackId: string | null) => {
+    setSelectedAudioId(trackId);
+  }, []);
   const setSelectedSubtitle = useCallback((trackId: string) => {
     // The app's own subtitle choice wins over an earlier raw OSC sid (P18).
     oscTrackPicksRef.current.clearSubtitle();
@@ -4962,7 +4993,7 @@ export const useMpvPlaybackEngine = ({
     setPgsTimeOffset,
     audioOptions,
     selectedAudioId,
-    setSelectedAudioId: setPickedAudioId,
+    setSelectedAudioId: setSelectedAudio,
     chapters,
   };
 };

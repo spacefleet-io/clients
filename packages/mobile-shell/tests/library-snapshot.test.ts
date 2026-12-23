@@ -5,17 +5,14 @@
  *   manifest decoders. These tests build a snapshot the way the writers do (v1 `0x00 SBL` manifest header, chunked
  *   AES-256-GCM envelope, v2 compressed frame) and pin that the reader returns the exact SQLite bytes, still reads a
  *   legacy base64-text manifest, refuses a too-new storage version before decrypting, and reports a wrong key.
- *   The small Home part (LIB-SYNC-29) goes through its own reader and is never returned as the whole library.
  */
 import nodeCrypto from "node:crypto";
 import zlib from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { LibraryFormatTooNewError } from "@space/library-db-definition/compatibility";
-import { uploadHomePartWith } from "@space/library-db-definition/homePart";
 import { encodeCompressedFrame, type DeflateCodec } from "@space/library-db-definition/payloadCompression";
-import { LIBRARY_HOME_PART_APPLICATION_ID } from "@space/library-db-definition/sqliteImage";
 import { encodeStorageHeader, STORAGE_OBJECT_KIND } from "@space/library-db-definition/storageFormat";
-import { base64ToBytes, decodeManifestBytes, decodeStoredManifest, openRemoteLibraryHomePart, openRemoteLibrarySnapshot } from "../src/librarySnapshot";
+import { base64ToBytes, decodeManifestBytes, decodeStoredManifest, openRemoteLibrarySnapshot } from "../src/librarySnapshot";
 
 const codec: DeflateCodec = {
   deflateRaw: (bytes) => new Uint8Array(zlib.deflateRawSync(bytes)),
@@ -115,68 +112,6 @@ describe("openRemoteLibrarySnapshot", () => {
         supportedStorageFormatVersion: 2,
       })
     ).rejects.toThrow("DECRYPT_FAILED");
-  });
-});
-
-describe("openRemoteLibraryHomePart", () => {
-  /** A SQLite header with the marker a Home part carries (`application_id`, big-endian at byte 68), then random pages. */
-  const partBytes = () => {
-    const bytes = concat(new TextEncoder().encode("SQLite format 3\0"), nodeCrypto.randomBytes(5000));
-    bytes.set([1, 1], 18);
-    new DataView(bytes.buffer, bytes.byteOffset).setUint32(68, LIBRARY_HOME_PART_APPLICATION_ID);
-    return bytes;
-  };
-  const storedPart = async (snapshotId: string) => {
-    const bytes = partBytes();
-    const objects = new Map<string, Uint8Array>();
-    const { manifest } = await uploadHomePartWith(bytes, snapshotId, {
-      seal: async (plain) => seal(key, plain),
-      codec,
-      sha256Hex: (data) => nodeCrypto.createHash("sha256").update(data).digest("hex"),
-      uploadChunk: async (objectKey, data) => void objects.set(objectKey, data),
-    });
-    return { bytes, objects, manifest };
-  };
-  const read = (objects: Map<string, Uint8Array>, manifest: string | null, snapshotId: string | null) =>
-    openRemoteLibraryHomePart(key, {
-      getLibraryHomePart: async () => ({
-        exists: true,
-        version: 9,
-        snapshotVersion: 7,
-        snapshotId,
-        manifest,
-        storageFormatVersion: 2,
-        opStreamVersion: 4,
-      }),
-      download: async (objectKey) => objects.get(objectKey)!,
-      decrypt: open,
-      inflate: codec,
-    });
-
-  it("returns the part's bytes and the version it belongs to", async () => {
-    const { bytes, objects, manifest } = await storedPart("s1");
-    const part = await read(objects, manifest, "s1");
-    expect(part?.snapshotVersion).toBe(7);
-    expect(Buffer.from(part!.dbBytes).equals(Buffer.from(bytes))).toBe(true);
-  });
-
-  it("answers null when the saved version has no part, and refuses a part of another version", async () => {
-    const { objects, manifest } = await storedPart("s1");
-    expect(await read(objects, null, null)).toBeNull();
-    await expect(read(objects, manifest, "s2")).rejects.toThrow("HOME_PART_OTHER_VERSION");
-  });
-
-  it("never returns a part as the whole library", async () => {
-    const { objects, manifestKey } = buildSnapshot(partBytes(), 1024);
-    await expect(
-      openRemoteLibrarySnapshot(key, {
-        getLibraryDb: async () => ({ exists: true, manifestKey, version: 1 }),
-        download: async (objectKey) => objects.get(objectKey)!,
-        decrypt: open,
-        inflate: codec,
-        supportedStorageFormatVersion: 2,
-      })
-    ).rejects.toThrow("LIBRARY_HOME_PART_REFUSED");
   });
 });
 

@@ -94,8 +94,7 @@ const seedEncodedState = async (
     video?: { id: string; quality: string; codec?: string; segments: number };
     fallback?: { id: string; quality: string; codec?: string; segments: number };
     audios?: Array<{ id: string; language: string; label: string; segments: number }>;
-    /** `pieces`: window numbers the import cut the track into (PLAY-TRACK-10). */
-    subtitles?: Array<{ id: string; language: string; label: string; pieces?: number[] }>;
+    subtitles?: Array<{ id: string; language: string; label: string }>;
   }
 ) => {
   await fs.mkdir(jobDir, { recursive: true });
@@ -159,19 +158,12 @@ const seedEncodedState = async (
       const sub = spec.subtitles[i];
       const subPath = join(subDir, `subtitle-${i}.srt`);
       await fs.writeFile(subPath, `1\n00:00:01,000 --> 00:00:02,000\n${sub.language}\n`);
-      const files: Array<{ index: number; path: string }> = [];
-      for (const index of sub.pieces ?? []) {
-        const path = join(subDir, `${sub.id}-piece-${index}.srt`);
-        await fs.writeFile(path, `piece ${index}\n`);
-        files.push({ index, path });
-      }
       subtitles.push({
         id: sub.id,
         path: subPath,
         language: sub.language,
         label: sub.label,
         format: "srt",
-        ...(sub.pieces && { pieces: { format: "srt", pieceSeconds: 300, files } }),
       });
     }
   }
@@ -272,54 +264,6 @@ describe("uploadProducedMedia (upload-only entrypoint)", () => {
 
     // Returned uploadedKeys covers everything uploaded this call.
     expect(result.uploadedKeys.length).toBe(11);
-  });
-
-  /** @req PLAY-TRACK-10[runtime] */
-  it("a subtitle's 5-minute pieces upload with it, and a resume after a failed piece sends only what is missing", async () => {
-    const jobDir = resolveJobDirInRoot(root, "u1", "j-sub-pieces");
-    await seedEncodedState(jobDir, {
-      video: { id: "video-source", quality: "1080p", segments: 1 },
-      subtitles: [{ id: "sub-0", language: "eng", label: "EN", pieces: [0, 1, 3] }],
-    });
-    const sent: string[] = [];
-    let broken = true;
-    configureMediaIngestRuntime({
-      encryptMediaObject: (bytes: Buffer) => bytes,
-      uploadStorageObject: vi.fn(async (_token: string, _key: string, payload: Uint8Array) => {
-        const text = Buffer.from(payload).toString("utf8");
-        if (broken && text === "piece 3\n") {
-          // The five other files are out and on disk as sent before this one fails.
-          await vi.waitFor(async () => {
-            const ledger = await fs.readFile(join(jobDir, "job_state.parts.jsonl"), "utf8");
-            expect(ledger.trim().split("\n")).toHaveLength(5);
-          });
-          // A 4xx is not retried by the upload pool, so the run fails at once.
-          throw Object.assign(new Error("piece refused"), { status: 403 });
-        }
-        sent.push(text);
-        return `stored-${text.startsWith("piece") ? text.trim().replace(" ", "-") : `other-${sent.length}`}`;
-      }),
-    });
-    const run = () =>
-      uploadProducedMedia({ token: "tok", userId: "u1", jobId: "j-sub-pieces", placementId: "placement-sub-pieces", scope: "source" });
-
-    await expect(run()).rejects.toThrow("piece refused");
-    const firstRun = [...sent];
-    broken = false;
-    const { produced } = await run();
-    console.info(`[${SUITE}:subtitle-pieces]`, JSON.stringify({ firstRun: firstRun.length, sent: sent.length, track: produced.subtitleTracks[0] }));
-
-    // Two video objects, the whole subtitle and three pieces, each stored once over both runs.
-    expect(sent).toHaveLength(6);
-    expect(new Set(sent).size).toBe(6);
-    const [track] = produced.subtitleTracks;
-    expect(track?.pieces).toEqual({
-      version: 1,
-      pieceSeconds: 300,
-      sourceKey: track?.objectKey,
-      format: "srt",
-      pieces: [0, 1, 3].map((index) => ({ index, objectKey: `stored-piece-${index}`, sizeBytes: 8 })),
-    });
   });
 
   it("partial resume: segments already uploaded are not re-pushed", async () => {

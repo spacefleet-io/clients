@@ -38,7 +38,6 @@ const film = (subtitleTracks: Track[]): Details => ({
 
 const actions = {
   awaitDatasetReady: async () => undefined,
-  awaitWholeLibrary: async () => true,
   getMediaDetails: (id: string) => (id === lib.details.id ? lib.details : null),
   fetchMediaDetails: async (id: string) => (id === lib.details.id ? lib.details : null),
   getSharedSetting: () => null,

@@ -33,7 +33,6 @@ const LibraryWait = ({ children }: { children: ReactNode }) => {
 export default function ProfileGate({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const snapshot = useProfiles();
-  const { homePartShown } = useLibraryShell();
   if (!user) return <>{children}</>;
   if (snapshot.userId !== user.id || snapshot.status !== "ready") return <Loading />;
   if (snapshot.needsChoice) {
@@ -49,7 +48,7 @@ export default function ProfileGate({ children }: { children: ReactNode }) {
       <LibraryWait>
         <TitleLanguageGate>
           {children}
-          {window.sf?.profileSetupOff === true || homePartShown ? null : <ProfileUpdateWindows profile={profile} />}
+          {window.sf?.profileSetupOff === true ? null : <ProfileUpdateWindows profile={profile} />}
         </TitleLanguageGate>
       </LibraryWait>
     </ProfileSetupGate>

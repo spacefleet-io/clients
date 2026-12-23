@@ -19,8 +19,7 @@ export const parseLibrarySnapshotCache = (raw: string | null): LibrarySnapshot |
       media: parsed.media,
       playlists: parsed.playlists,
       playlistItems: parsed.playlistItems ?? {},
-      // LIB-LOAD-02: details are read when a title opens. A copy an older version wrote still holds them.
-      mediaDetails: [],
+      mediaDetails: Array.isArray(parsed.mediaDetails) ? parsed.mediaDetails : [],
       ingestJobs: Array.isArray(parsed.ingestJobs) ? parsed.ingestJobs : [],
       settings: parsed.settings ?? {},
     } as LibrarySnapshot;

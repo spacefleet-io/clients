@@ -106,7 +106,6 @@ import { rendererLogger } from "@/logger";
 const playbackDiagLog = rendererLogger.child({ scope: "playback-diag" });
 const seasonDeleteLog = rendererLogger.child({ scope: "season-delete" });
 const mediaDetailLog = rendererLogger.child({ scope: "media-detail" });
-const DETAILS_RETRY_MS = 2_000;
 
 const MediaDetailsActionDialogs = lazy(() => import("@/components/MediaDetailsActionDialogs"));
 const MediaDetailsProcessingPanel = lazy(() => import("@/components/MediaDetailsProcessingPanel"));
@@ -235,7 +234,6 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     getLibraryMediaDetails,
     fetchMediaDetails,
     awaitDatasetReady,
-    awaitWholeLibrary,
     addToPlaylist,
     removeFromPlaylist,
     getSystemPlaylistId,
@@ -442,6 +440,19 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     })),
   });
 
+  const refreshSelected = () => {
+    if (!selectedId) {
+      setSelectedDetails(null);
+      setShowPlaylistPicker(false);
+      setEditMode(false);
+      setDraft(null);
+      setEditError(null);
+      setRestoreOpen(false);
+      return;
+    }
+    setSelectedDetails(getMediaDetails(selectedId));
+  };
+
   // PLAY-SKIP-09: the episode rows' times panel writes like the player's; the show reloads from the library after.
   const skipTimesLibrary: SkipTimesLibrary = {
     listSkipAnalysis,
@@ -465,33 +476,13 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
       if (!datasetStatus.metadata) {
         detailsLoadingRef.current = showLoading({ title: t("app.loading") });
       }
-      const opened = await awaitWholeLibrary();
-      if (active && !opened) {
-        // The page under the dialog says why the library did not open.
-        mediaDetailLog.warn({}, "the library did not open: details not shown");
-        if (detailsLoadingRef.current) hideLoading(detailsLoadingRef.current);
-        detailsLoadingRef.current = null;
-        return;
-      }
       await awaitDatasetReady("metadata");
       if (!active) return;
       if (detailsLoadingRef.current) {
         hideLoading(detailsLoadingRef.current);
         detailsLoadingRef.current = null;
       }
-      let details: MediaDetails | null = null;
-      for (;;) {
-        try {
-          details = await resolveSelectedMediaDetails(selectedId, getMediaDetails, fetchMediaDetails);
-          break;
-        } catch (error) {
-          // A library that could not answer says nothing about the title: ask again while the page is open on it.
-          if (!active) return;
-          mediaDetailLog.warn({ mediaId: selectedId, error: error instanceof Error ? error.message : String(error) }, "title details could not be read; retrying");
-          await new Promise((resolve) => setTimeout(resolve, DETAILS_RETRY_MS));
-          if (!active) return;
-        }
-      }
+      const details = await resolveSelectedMediaDetails(selectedId, getMediaDetails, fetchMediaDetails);
       if (!active) return;
       setSelectedDetails(details);
       if (!details) {
@@ -515,8 +506,8 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-fetch when selectedId changes, not on every library sync
   }, [selectedId]);
 
-  // Follow the held details while the page is open: a write or a background update that touches this title replaces them.
-  // A reload of the library drops them all, so the open title is asked for again (LIB-LOAD-02).
+  // Refresh details from in-memory cache when library data changes while dialog is open.
+  // This is cheap (no DB call) and keeps the dialog in sync with background updates.
   // Unchanged details keep the current object so a no-op library push does not
   // re-render the dialog (#25 P1).
   useEffect(() => {
@@ -524,12 +515,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     const cached = getMediaDetails(selectedId);
     if (cached) {
       setSelectedDetails((prev) => (prev && plainDataEqual(prev, cached) ? prev : cached));
-    } else if (selectedDetails?.id === selectedId) {
-      fetchMediaDetails(selectedId).catch((error) =>
-        mediaDetailLog.warn({ mediaId: selectedId, error: error instanceof Error ? error.message : String(error) }, "open title could not be read again")
-      );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a library change asks again, not the page's own state
   }, [selectedId, media, playlists, getMediaDetails]);
 
   useTrailerParamSync({
@@ -698,22 +684,16 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
         ...extras,
       ]);
       await replaceMediaTrailers(selectedDetails.id, trailers);
+      refreshSelected();
     } catch {
       return;
     }
   };
 
   useEffect(() => {
-    // Another title: its held details at once, else none until the open read answers.
-    setSelectedDetails(selectedId ? getMediaDetails(selectedId) : null);
-    if (selectedId) return;
-    setShowPlaylistPicker(false);
-    setEditMode(false);
-    setDraft(null);
-    setEditError(null);
-    setRestoreOpen(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the title changes; the follow effect does the rest
-  }, [selectedId]);
+    refreshSelected();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the title or playlists change, not on each new refreshSelected
+  }, [selectedId, playlists]);
 
   // The open trailer and the trailer menu reset only when the page moves to another title or closes. A library refresh
   // hands the page a new details object for the same title; resetting on that closed the menu under the user's click
@@ -830,6 +810,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     } else {
       await addToPlaylist(playlistId, selectedDetails.id);
     }
+    setSelectedDetails(getMediaDetails(selectedDetails.id));
   };
 
   const handleDeleteMedia = async () => {
@@ -980,12 +961,18 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
       throw new Error("subtitle_upload_failed");
     }
     const format = subtitleFormatFromName(draft.file.name);
-    await addSubtitleTrack(mediaId, episodeId, language, label, uploaded.key, format, null, uploaded.pieces);
+    await addSubtitleTrack(mediaId, episodeId, language, label, uploaded.key, format);
     reset({ file: null, language, label: "" });
+    refreshSelected();
   };
 
-  // The track edits show at once: the library updates its held details before the write, and the follow effect above
-  // brings them here.
+  // Track-edit handlers below are paired with optimistic libraryContext
+  // actions: the React state mutation is queued SYNCHRONOUSLY inside
+  // libraryContext, and a `useEffect` further down auto-syncs
+  // `selectedDetails` whenever `mediaDetailsMap` changes. Explicit
+  // `refreshSelected()` here would read the stale closure-captured
+  // `getMediaDetails`, overwriting `selectedDetails` with the pre-optimistic
+  // value and defeating the whole optimistic flow.
   const handleRemoveSubtitle = async (trackId: string) => {
     await removeSubtitleTrack(trackId);
   };
@@ -1157,6 +1144,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
       }
 
       setEditMode(false);
+      refreshSelected();
     } catch {
       setEditError(t("library.edit.saveError"));
     } finally {
@@ -1172,6 +1160,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
       await restoreMediaFromCatalog(selectedDetails.id, { resetCast });
       setRestoreOpen(false);
       setEditMode(false);
+      refreshSelected();
     } catch {
       setEditError(t("library.edit.restoreError"));
     } finally {

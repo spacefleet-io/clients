@@ -7,8 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { requireMediaBinary } from "@space/media-deps";
 import { decodePictureSubtitleFile } from "../src/subtitleOcr/decode";
 import { decodePgsSup } from "../src/subtitleOcr/pgs";
-import { cutSrtPieces, parseSrtCues } from "@space/shared/subtitleCut";
-import { cutPgsPieces, cutSubtitlePieces, readPgsDisplaySets } from "../src/subtitlePieces";
+import { cutPgsPieces, cutSrtPieces, cutSubtitlePieces, parseSrtCues, readPgsDisplaySets } from "../src/subtitlePieces";
 import { SYNTHETIC_CUES, subtitleOcrFixture, VOBSUB_SAMPLES } from "./helpers/subtitleOcrFixtures";
 
 const SUITE = "PLAY-TRACK-10 subtitle-pieces";

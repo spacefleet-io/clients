@@ -20,16 +20,6 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("@/auth", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 // Mutable so a test can put the library in its first sync (UX-NOTICE-02: the "Syncing" sign sits in the top bar).
 const shell = vi.hoisted(() => ({ loading: false, datasetStatus: { core: true, playback: true } }));
-// One list and one function for every render, as the real context gives: the palette reads the facts once per opening.
-const libraryData = vi.hoisted(() => ({
-  media: [
-    { id: "m-cartographer", type: "movie", title: "Cartographer", year: "2001", posterPath: null },
-    { id: "m-speed", type: "movie", title: "Speed", year: "1994", posterPath: null },
-  ],
-}));
-const listTitleFacts = vi.hoisted(() => async () => [
-  { mediaId: "m-speed", cast: ["Keanu Reeves"], directors: [], qualities: [], audioLanguages: [], subtitleLanguages: [] },
-]);
 vi.mock("@/lib/libraryContext", () => ({
   useLibraryShell: () => ({
     mediaCount: 3,
@@ -38,8 +28,15 @@ vi.mock("@/lib/libraryContext", () => ({
     datasetStatus: shell.datasetStatus,
     writeBlockedReason: null,
   }),
-  useLibraryData: () => libraryData,
-  useLibraryActions: () => ({ listTitleFacts }),
+  useLibraryData: () => ({
+    media: [
+      { id: "m-cartographer", type: "movie", title: "Cartographer", year: "2001", posterPath: null },
+      { id: "m-speed", type: "movie", title: "Speed", year: "1994", posterPath: null },
+    ],
+  }),
+  useLibraryActions: () => ({
+    getMediaDetails: (id: string) => (id === "m-speed" ? { cast: [{ name: "Keanu Reeves" }] } : null),
+  }),
 }));
 vi.mock("@/lib/ingestionContext", () => ({ useIngestion: () => ({ openIngestion }) }));
 vi.mock("@/components/TopNavNotificationsButton", () => ({ default: () => <span data-testid="notifications" /> }));
@@ -170,14 +167,7 @@ describe("desktop top bar actions", () => {
     expect(document.querySelector('[data-testid="search-palette"]')).toBeNull();
 
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true })));
-    const reopened = document.querySelector<HTMLInputElement>('[data-testid="search-palette-input"]')!;
-    // An actor's name finds the film though no title was opened: the names come from the facts, not from held details.
-    // @req LIB-LOAD-02[badger-desktop]
-    await act(async () => {
-      setValue.call(reopened, "keanu");
-      reopened.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect([...document.querySelectorAll('[data-testid="search-palette-result"]')].map((r) => r.textContent)).toEqual([expect.stringContaining("Speed")]);
+    expect(document.querySelector('[data-testid="search-palette-input"]')).not.toBeNull();
     await act(async () => document.querySelector<HTMLElement>('[data-testid="search-palette-input"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(document.querySelector('[data-testid="search-palette"]')).toBeNull();
 

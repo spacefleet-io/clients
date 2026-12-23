@@ -287,8 +287,7 @@ describe("storeFetchedSubtitle (PLAY-SUBGET-17, -19)", () => {
       ["download", 77],
       ["upload", "1\n", "srt"],
       ["timing", "obj/key", "unknown"],
-      // No cue in this text: nothing to cut, stored whole only (PLAY-TRACK-10).
-      ["addTrack", { language: "es", label: "Spanish 2", objectKey: "obj/key", format: "srt", source: "fetched:77", pieces: null }],
+      ["addTrack", { language: "es", label: "Spanish 2", objectKey: "obj/key", format: "srt", source: "fetched:77" }],
       ["remember", { language: "es", format: "srt", source: "fetched:77" }],
     ]);
   });

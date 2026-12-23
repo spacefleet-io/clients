@@ -26,7 +26,6 @@ import { editionResumeKey, editionResumeValue } from "@space/shared/mediaEdition
 import { loadClientConfig, saveClientConfig, subscribeClientConfig } from "@/lib/config";
 import { useClientConfig } from "@/lib/useClientConfig";
 import { readProfileSettingsRow, scopedProfileSettingsKey, type ProfileSettings } from "@space/shared/profileSettings";
-import type { LibraryTitleFacts } from "@space/shared/libraryFacets";
 import { viewingScopeFor } from "@space/shared/profileViewing";
 import { loadComposedClientConfig, persistComposedClientConfig, type DeviceCapacityStore } from "@/lib/profileClientConfig";
 import { decryptBase64ToBytes } from "@/lib/crypto";
@@ -42,7 +41,6 @@ import { startCrewBackfill } from "@/lib/crewBackfill";
 import { startTitleSetsFill } from "@/lib/titleSetsPass";
 import { accountTitleOptionOf, displayedTitleArt, profileSettingsOf } from "@/lib/titleSetsDisplay";
 import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
-import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 import { titleEditKey } from "@space/shared/titleSets";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { uploadEncryptedAssetFromMetadata } from "@/lib/assets";
@@ -73,9 +71,7 @@ const libraryPreflightLog = rendererLogger.child({ scope: "library-preflight" })
 const ARTWORK_HEAL_FIRST_SWEEP_MS = 30_000;
 const ARTWORK_HEAL_SWEEP_INTERVAL_MS = 6 * 60 * 60_000;
 import { EMPTY_LIBRARY_DATASET_STATUS, resetLibraryState } from "@/lib/libraryStateReset";
-import { createHeldTitleDetails } from "@/lib/heldTitleDetails";
 import { ensureWriteAllowed } from "@/lib/writeGuard";
-import { useLibraryHomePart } from "@/lib/useLibraryHomePart";
 import { attachLibraryRemoteSyncStream } from "@/lib/libraryRemoteSyncStream";
 import { markMediaDeleted, unmarkMediaDeleted } from "@/lib/libraryGhosts";
 import { clearAssetCaches } from "@/lib/assets";
@@ -100,8 +96,6 @@ type LibraryContextValue = {
   ingestJobs: IngestJob[];
   datasetStatus: { core: boolean; metadata: boolean; playback: boolean };
   awaitDatasetReady: (stage: "core" | "metadata" | "playback") => Promise<void>;
-  /** LIB-SYNC-29: resolves true once the whole library is open (at once, unless only its Home part shows). */
-  awaitWholeLibrary: () => Promise<boolean>;
   /** Re-runs the full library load; resolves once that load settled (UX-CRASH-01's "Try again" waits for it). */
   reload: () => Promise<void>;
   activateRemoteLibrary: (token: string, keyBase64: string) => Promise<void>;
@@ -124,13 +118,7 @@ type LibraryContextValue = {
   getMediaDetails: (mediaId: string) => MediaDetails | null;
   /** The details exactly as the library holds them: what a metadata edit starts from. */
   getLibraryMediaDetails: (mediaId: string) => MediaDetails | null;
-  /**
-   * Reads one title's details and holds them (LIB-LOAD-02). `chunks: true` is Play's read: it also brings the segment
-   * lists, and nothing of it is held.
-   */
-  fetchMediaDetails: (mediaId: string, options?: { chunks?: boolean }) => Promise<MediaDetails | null>;
-  /** People, qualities and languages of every title, for search and filters (LIB-LOAD-02). */
-  listTitleFacts: () => Promise<LibraryTitleFacts[]>;
+  fetchMediaDetails: (mediaId: string) => Promise<MediaDetails | null>;
   listPlaylistItems: (playlistId: string) => string[];
   createPlaylist: (name: string) => Promise<void>;
   deletePlaylist: (playlistId: string) => Promise<void>;
@@ -258,8 +246,7 @@ type LibraryContextValue = {
     label: string,
     objectKey: string,
     format?: string | null,
-    source?: string | null,
-    pieces?: SubtitlePieces | null
+    source?: string | null
   ) => Promise<void>;
   removeSubtitleTrack: (trackId: string) => Promise<void>;
   /**
@@ -303,7 +290,6 @@ type LibraryContextValue = {
     format?: string | null;
     isDefault?: boolean;
     source?: string;
-    pieces?: SubtitlePieces | null;
   }) => Promise<void>;
   /** Remember the audio/subtitle choice of a movie or TV show (PLAY-TRACK-04); synced like resume. */
   setTrackPrefs: (mediaId: string, patch: TrackPrefsPatch) => Promise<void>;
@@ -721,8 +707,6 @@ type LibraryShellValue = Pick<
 > & {
   datasetStatus: LibraryContextValue["datasetStatus"];
   mediaCount: number;
-  /** LIB-SYNC-29: Home shows from the library's small Home part; the library itself is still downloading. */
-  homePartShown: boolean;
 };
 type LibraryActionsValue = Omit<
   LibraryContextValue,
@@ -810,24 +794,35 @@ export const addMediaFromCatalogWithSnapshotRefresh = async ({
  */
 /**
  * Phase 6: parse the IPC payload shape sent by `libraryDbRuntimeProxy`'s
- * `sf-library-db-snapshot` channel: `{ snapshot, version, changedMediaIds }`.
- * `changedMediaIds` names the titles whose details changed (LIB-LOAD-02);
- * `null` means it could be any title.
+ * `sf-library-db-snapshot` channel. Main now emits `{ snapshot, version }`
+ * (preferred) but older preload bundles forward bare `LibrarySnapshot`
+ * objects. Both shapes must round-trip cleanly so the renderer keeps
+ * working across preload + main version skew (e.g. an in-flight upgrade).
  *
- * Returns `null` when the payload is empty or unrecognized: caller skips
+ * Returns `null` when the payload is empty or unrecognized — caller skips
  * the apply step.
  */
 export const parseSnapshotIpcPayload = (
   payload: unknown,
-): { snapshot: LibrarySnapshot; version: number | undefined; changedMediaIds: string[] | null } | null => {
+): { snapshot: LibrarySnapshot; version: number | undefined } | null => {
   if (!payload || typeof payload !== "object") return null;
-  const { snapshot, version, changedMediaIds } = payload as Record<string, unknown>;
-  if (!snapshot || typeof snapshot !== "object") return null;
-  return {
-    snapshot: snapshot as LibrarySnapshot,
-    version: typeof version === "number" ? version : undefined,
-    changedMediaIds: Array.isArray(changedMediaIds) ? (changedMediaIds as string[]) : null,
-  };
+  // New shape: { snapshot, version } where snapshot is a LibrarySnapshot
+  // and version is an optional number. Tag detection: the new shape has
+  // a `snapshot` property; the legacy shape has `media` (LibrarySnapshot
+  // is the bare object).
+  const obj = payload as Record<string, unknown>;
+  if (obj.snapshot && typeof obj.snapshot === "object") {
+    const v = obj.version;
+    return {
+      snapshot: obj.snapshot as LibrarySnapshot,
+      version: typeof v === "number" ? v : undefined,
+    };
+  }
+  if (Array.isArray(obj.media)) {
+    // Legacy bare-snapshot shape.
+    return { snapshot: obj as unknown as LibrarySnapshot, version: undefined };
+  }
+  return null;
 };
 
 export const cancelRuntimeJobsByGroupForDelete = async ({
@@ -859,10 +854,7 @@ export const LibraryProvider = ({
   children: React.ReactNode;
   suspendLoad?: boolean;
 }) => {
-  const { token, user, logout, systemIssue, sessionStands } = useAuth();
-  const userId = user?.id ?? null;
-  const logoutRef = useRef(logout);
-  logoutRef.current = logout;
+  const { token, user, logout, systemIssue } = useAuth();
   const profiles = useProfiles();
   // UX-PROF-01: the cold-start cache holds one view per profile; none is read or written until a profile is chosen.
   const cacheProfileId =
@@ -872,16 +864,11 @@ export const LibraryProvider = ({
   const [playlists, setPlaylists] = useState<PlaylistRow[]>([]);
   const [playlistItemsMap, setPlaylistItemsMap] = useState<Record<string, string[]>>({});
   const [mediaDetailsMap, setMediaDetailsMap] = useState<Record<string, MediaDetails>>({});
-  const [heldDetails] = useState(() =>
-    createHeldTitleDetails({ onChange: setMediaDetailsMap, log: libraryContextLog }),
-  );
   const [ingestJobs, setIngestJobs] = useState<IngestJob[]>([]);
   const [settingsMap, setSettingsMap] = useState<Record<string, { value: string; updatedAt: string }>>({});
   const [datasetStatus, setDatasetStatus] = useState(EMPTY_LIBRARY_DATASET_STATUS);
   const [debugRevision, setDebugRevision] = useState(0);
   const [loading, setLoading] = useState(false);
-  // LIB-LOAD-01: this computer's titles show while the load still waits for the server.
-  const [localShown, setLocalShown] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set when a library open fails because a surface is at a version newer than
   // this build supports. Distinct from the generic `error` string so the
@@ -925,12 +912,7 @@ export const LibraryProvider = ({
   const uiSuspendedRef = useRef(false);
   const mediaRef = useRef<MediaRow[]>([]);
   const playlistsRef = useRef<PlaylistRow[]>([]);
-  // LIB-LOAD-02: titles whose details changed while UI updates were suspended (`null` = any); read with the flush.
-  const pendingChangedIdsRef = useRef<Set<string> | null>(new Set());
-  // The library titles can be read from: the local one shown at launch (LIB-LOAD-01), then the opened one. Set before
-  // the dataset status that lets a title open.
-  const readDbRef = useRef<LibraryDb | null>(null);
-  const readDbWaitersRef = useRef<Array<() => void>>([]);
+  const mediaDetailsMapRef = useRef<Record<string, MediaDetails>>({});
   const settingsMapRef = useRef<Record<string, { value: string; updatedAt: string }>>({});
   const pendingMediaRef = useRef<MediaRow[] | ((prev: MediaRow[]) => MediaRow[]) | null>(null);
   const pendingPlaylistsRef = useRef<PlaylistRow[] | ((prev: PlaylistRow[]) => PlaylistRow[]) | null>(null);
@@ -1020,31 +1002,6 @@ export const LibraryProvider = ({
     };
   }, [runtimeInstanceId, user?.id, syncMediaKey]);
 
-  const settleReadDbWaiters = useCallback(() => {
-    for (const resolve of readDbWaitersRef.current.splice(0)) resolve();
-  }, []);
-  const readLibraryFrom = useCallback(
-    (next: LibraryDb) => {
-      readDbRef.current = next;
-      settleReadDbWaiters();
-    },
-    [settleReadDbWaiters]
-  );
-  /** The library to read titles from. A title asked for while the library is opening waits for it. */
-  const readableDb = useCallback(async () => {
-    if (!readDbRef.current && loadInFlightRef.current) {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      readDbWaitersRef.current.push(resolve);
-      await promise;
-    }
-    if (!readDbRef.current) throw new Error("LIBRARY_NOT_READY");
-    return readDbRef.current;
-  }, []);
-  const clearMediaDetails = useCallback(() => {
-    readDbRef.current = null;
-    heldDetails.clear();
-  }, [heldDetails]);
-
   const updateMedia = useCallback(
     (next: MediaRow[] | ((prev: MediaRow[]) => MediaRow[])) => {
       if (uiSuspendedRef.current) {
@@ -1097,7 +1054,25 @@ export const LibraryProvider = ({
         return snapshot.playlists;
       });
       setPlaylistItemsMap(snapshot.playlistItems ?? {});
-      heldDetails.keepOnly(new Set(snapshot.media.map((item) => item.id)));
+      setMediaDetailsMap((prev) => {
+        const nextEntries = snapshot.mediaDetails ?? [];
+        const prevKeys = Object.keys(prev);
+        if (prevKeys.length === nextEntries.length) {
+          let same = true;
+          for (let i = 0; i < nextEntries.length; i++) {
+            const item = nextEntries[i];
+            if (prev[item.id] !== item) {
+              same = false;
+              break;
+            }
+          }
+          if (same) return prev;
+        }
+        const next: Record<string, MediaDetails> = {};
+        for (const item of nextEntries) next[item.id] = item;
+        changed = true;
+        return next;
+      });
       setIngestJobs((prev) => {
         const next = snapshot.ingestJobs ?? [];
         if (arraysShallowEqual(prev, next)) return prev;
@@ -1125,41 +1100,12 @@ export const LibraryProvider = ({
         bumpDebugRevision();
       }
     },
-    [bumpDebugRevision, heldDetails]
-  );
-
-  /** LIB-LOAD-02: after a change, reads again only the changed titles somebody has open. */
-  const refreshChangedDetails = useCallback(
-    async (changedMediaIds: readonly string[] | null) => {
-      if (uiSuspendedRef.current) {
-        const pending = pendingChangedIdsRef.current;
-        if (changedMediaIds === null) pendingChangedIdsRef.current = null;
-        else if (pending) for (const mediaId of changedMediaIds) pending.add(mediaId);
-        return;
-      }
-      const source = readDbRef.current;
-      if (!source) return;
-      const startedAt = performance.now();
-      const count = await heldDetails.refresh(source, changedMediaIds);
-      if (count === 0) return;
-      libraryContextLog.info(
-        {
-          titles: count,
-          changed: changedMediaIds?.length ?? null,
-          elapsedMs: Math.round(performance.now() - startedAt),
-        },
-        "title details: read again after a change",
-      );
-    },
-    [heldDetails]
+    [bumpDebugRevision]
   );
 
   const flushPendingUpdates = useCallback(() => {
     if (pendingSnapshotRef.current) {
       const snapshot = pendingSnapshotRef.current;
-      const changedIds = pendingChangedIdsRef.current;
-      pendingChangedIdsRef.current = new Set();
-      void refreshChangedDetails(changedIds && [...changedIds]);
       pendingSnapshotRef.current = null;
       pendingMediaRef.current = null;
       pendingPlaylistsRef.current = null;
@@ -1167,7 +1113,12 @@ export const LibraryProvider = ({
         setMedia(snapshot.media);
         setPlaylists(snapshot.playlists);
         setPlaylistItemsMap(snapshot.playlistItems ?? {});
-        heldDetails.keepOnly(new Set(snapshot.media.map((item) => item.id)));
+        setMediaDetailsMap(
+          (snapshot.mediaDetails ?? []).reduce<Record<string, MediaDetails>>((acc, item) => {
+            acc[item.id] = item;
+            return acc;
+          }, {})
+        );
         setIngestJobs(snapshot.ingestJobs ?? []);
         setSettingsMap(snapshot.settings ?? {});
         setError((prev) => clearStaleLibraryErrorAfterSnapshot(prev));
@@ -1200,7 +1151,7 @@ export const LibraryProvider = ({
         bumpDebugRevision();
       });
     }
-  }, [bumpDebugRevision, heldDetails, refreshChangedDetails]);
+  }, [bumpDebugRevision]);
 
   const scheduleFlush = useCallback(() => {
     if (typeof window.requestIdleCallback === "function") {
@@ -1232,6 +1183,10 @@ export const LibraryProvider = ({
   }, [playlists]);
 
   useEffect(() => {
+    mediaDetailsMapRef.current = mediaDetailsMap;
+  }, [mediaDetailsMap]);
+
+  useEffect(() => {
     settingsMapRef.current = settingsMap;
   }, [settingsMap]);
 
@@ -1257,12 +1212,11 @@ export const LibraryProvider = ({
 
   const refreshSnapshot = useCallback(
     async (nextDb: LibraryDb) => {
-      const { changedMediaIds = null, ...snapshot } = await nextDb.getSnapshot();
+      const snapshot = await nextDb.getSnapshot();
       applySnapshot(snapshot);
-      await refreshChangedDetails(changedMediaIds);
       return snapshot;
     },
-    [applySnapshot, refreshChangedDetails]
+    [applySnapshot]
   );
 
   const requestSnapshotRefresh = useCallback(
@@ -1379,7 +1333,6 @@ export const LibraryProvider = ({
         const nextDb = await LibraryDb.open(nextToken, keyBase64, user.id);
         step("open.done");
         nextDb.setSyncEnabled(true);
-        readLibraryFrom(nextDb);
         setDatasetStatus(await nextDb.getDatasetStatus());
         step("datasetStatus.done");
         datasetUnsubscribeRef.current?.();
@@ -1400,7 +1353,7 @@ export const LibraryProvider = ({
         setLoading(false);
       }
     },
-    [readLibraryFrom, refreshSnapshot, syncClientConfigFromDb, user?.id]
+    [refreshSnapshot, syncClientConfigFromDb, user?.id]
   );
 
   const handleForcedLogout = useCallback(async (reason: string, details?: Record<string, unknown>) => {
@@ -1416,40 +1369,11 @@ export const LibraryProvider = ({
     forcedLogoutInFlightRef.current = true;
     try {
       libraryContextLog.warn({ reason }, "forced logout confirmed");
-      await logoutRef.current("sessionRejected");
+      await logout("sessionRejected");
     } finally {
       forcedLogoutInFlightRef.current = false;
     }
-  }, [token]);
-
-  const showHomePart = useCallback(
-    (lists: LibrarySnapshot) => {
-      if (uiSuspendedRef.current) return false;
-      // The version stays unknown: it says which saved version the OPEN library has.
-      applySnapshot({ ...lists, version: undefined });
-      return true;
-    },
-    [applySnapshot]
-  );
-  const logHomePart = useCallback(
-    (traceId: string, stage: string, details: Record<string, unknown>) => libraryStartupLog.info({ traceId, ...details }, stage),
-    []
-  );
-  const {
-    shown: homePartShown,
-    changesWait,
-    begin: beginHomePart,
-    wholeArrived: wholeLibraryArrived,
-    awaitWholeLibrary,
-    awaitOpenLibrary,
-  } = useLibraryHomePart({
-    profile: activeProfile,
-    loading,
-    hasLibrary: Boolean(db),
-    localShown,
-    show: showHomePart,
-    log: logHomePart,
-  });
+  }, [logout, token]);
 
   const load = useCallback(async () => {
     if (loadInFlightRef.current) {
@@ -1468,7 +1392,7 @@ export const LibraryProvider = ({
           updateMedia,
           updatePlaylists,
           setPlaylistItemsMap,
-          clearMediaDetails,
+          setMediaDetailsMap,
           setIngestJobs,
           setSettingsMap,
           setDatasetStatus,
@@ -1485,10 +1409,10 @@ export const LibraryProvider = ({
       const stageSince = () => Math.max(0, Math.round(performance.now() - loadStartedAt));
       logLibraryStartup(traceId, "load.start", {
         hasToken: Boolean(token),
-        hasUser: Boolean(userId),
+        hasUser: Boolean(user),
         online: navigator.onLine,
       });
-      if (!token || !userId) {
+      if (!token || !user) {
         resetLibraryState({
           closeDb: () =>
             setDb((prev) => {
@@ -1499,7 +1423,7 @@ export const LibraryProvider = ({
           updateMedia,
           updatePlaylists,
           setPlaylistItemsMap,
-          clearMediaDetails,
+          setMediaDetailsMap,
           setIngestJobs,
           setSettingsMap,
           setDatasetStatus,
@@ -1524,7 +1448,7 @@ export const LibraryProvider = ({
           updateMedia,
           updatePlaylists,
           setPlaylistItemsMap,
-          clearMediaDetails,
+          setMediaDetailsMap,
           setIngestJobs,
           setSettingsMap,
           setDatasetStatus,
@@ -1544,7 +1468,7 @@ export const LibraryProvider = ({
           updateMedia,
           updatePlaylists,
           setPlaylistItemsMap,
-          clearMediaDetails,
+          setMediaDetailsMap,
           setIngestJobs,
           setSettingsMap,
           setDatasetStatus,
@@ -1557,7 +1481,6 @@ export const LibraryProvider = ({
 
       syncMediaKey(key);
       setLoading(true);
-      setLocalShown(false);
       setError(null);
       // Clear any prior format-too-new condition: a fresh open (e.g. after the
       // user updated the app) must be allowed to succeed and dismiss the modal.
@@ -1569,11 +1492,10 @@ export const LibraryProvider = ({
           try {
             logLibraryStartup(traceId, "open.local.start", { elapsedMs: stageSince() });
             markStartup("library:open-local:start");
-            const nextDb = await LibraryDb.openLocal(token, key, userId);
+            const nextDb = await LibraryDb.openLocal(token, key, user.id);
             markStartup("library:open-local:end");
             measureStartup("library:open-local", "library:open-local:start", "library:open-local:end");
             nextDb.setSyncEnabled(false);
-            readLibraryFrom(nextDb);
             setDatasetStatus(await nextDb.getDatasetStatus());
             datasetUnsubscribeRef.current?.();
             datasetUnsubscribeRef.current = nextDb.onDatasetStatus((status) => {
@@ -1612,7 +1534,7 @@ export const LibraryProvider = ({
               updateMedia,
               updatePlaylists,
               setPlaylistItemsMap,
-              clearMediaDetails,
+              setMediaDetailsMap,
               setIngestJobs,
               setSettingsMap,
               setDatasetStatus,
@@ -1623,94 +1545,26 @@ export const LibraryProvider = ({
           }
         }
 
-        const metaRead = getLibraryMeta(token).catch((err) => {
+        const meta = await getLibraryMeta(token).catch((err) => {
           if (err instanceof ApiError && err.status === 401) {
             void handleForcedLogout("meta_401");
           }
           return null;
         });
-        // LIB-LOAD-01: this computer's library shows while the server answers. `db` stays unset, so nothing is written
-        // or published until the key below is known to be the account's; a stale one takes the titles away again.
-        let localDb: LibraryDb | null = null;
-        let publishedOnce: boolean | null = null;
-        try {
-          const localStartedAt = performance.now();
-          logLibraryStartup(traceId, "open.localFirst.start", { elapsedMs: stageSince() });
-          localDb = await LibraryDb.openLocal(token, key, userId, { existingOnly: true });
-          localDb.setSyncEnabled(false);
-          const openedMs = Math.round(performance.now() - localStartedAt);
-          const [snapshot, published, status] = await Promise.all([
-            localDb.getSnapshot(),
-            localDb.wasPublished(),
-            localDb.getDatasetStatus(),
-          ]);
-          publishedOnce = published;
-          if (snapshot.media.length > 0 && userIdRef.current === userId) {
-            readLibraryFrom(localDb);
-            applySnapshot(snapshot);
-            setLocalShown(true);
-            // A title opens from here on; Play and every write wait for the open below.
-            setDatasetStatus({ ...status, playback: false });
-          }
-          libraryContextLog.info(
-            {
-              titles: snapshot.media.length,
-              openMs: openedMs,
-              localMs: Math.round(performance.now() - localStartedAt),
-              sinceLoadMs: stageSince(),
-            },
-            "local library shown before the server answered",
-          );
-        } catch (localErr) {
-          // No library on this computer yet, or one this key cannot open: the open below decides what to show.
-          libraryContextLog.info(
-            { message: errorText(localErr), sinceLoadMs: stageSince() },
-            "no local library to show before the server answers",
-          );
-        }
-        const meta = await metaRead;
-        // The library opens only on a session the server still accepts. In an app version it refuses, the library opens
-        // for reading: `ensureWritable` refuses each change, a waiting one included.
-        if (!(await sessionStands(token))) {
-          resetLibraryState({
-            closeDb: () =>
-              setDb((prev) => {
-                prev?.close();
-                return null;
-              }),
-            syncMediaKey,
-            updateMedia,
-            updatePlaylists,
-            setPlaylistItemsMap,
-            clearMediaDetails,
-            setIngestJobs,
-            setSettingsMap,
-            setDatasetStatus,
-            setError,
-            error: null,
-            setLoading,
-            loading: false,
-          });
-          logLibraryStartup(traceId, "load.skipped.session_refused", { elapsedMs: stageSince() });
-          return;
-        }
         logLibraryStartup(traceId, "meta.done", { elapsedMs: stageSince(), exists: meta?.exists ?? null });
         // PRIV-KEY-01: the kept key must still be the account's. An erase from any app or device (Badger or Parrot)
         // leaves no library and no probe, then the new key's probe: the erased key is forgotten here and the key step
         // asks for the account's key, or offers a new one, instead of opening (and publishing) under the old key.
         // Unread meta (offline) keeps the key. With no probe and no library, a key with no local library yet is a
-        // new account's first key (its library is made now); one whose local library was once on the server was erased
-        // elsewhere. A local library that never got there is a first upload still to be done.
+        // new account's first key (its library is made now); one with a local library was erased elsewhere.
         const keptKey = await checkKeptLibraryKey(key, {
           readKeyProbe: async () => {
             if (!meta) throw new Error("library meta unavailable");
             return meta.keyProbe ?? null;
           },
           decryptProbe: decryptBase64ToBytes,
-          opensAccountLibrary: async () => {
-            if (meta?.exists) return true;
-            return (publishedOnce ?? (await LibraryDb.hasLocalCache().catch(() => false))) ? null : true;
-          },
+          opensAccountLibrary: async () =>
+            meta?.exists || !(await LibraryDb.hasLocalCache().catch(() => false)) ? true : null,
           log: (message) => libraryContextLog.warn(message),
         });
         logLibraryStartup(traceId, "keptKey.done", { elapsedMs: stageSince(), keptKey });
@@ -1718,8 +1572,6 @@ export const LibraryProvider = ({
           await clearLibraryKey().catch(() => undefined);
           syncMediaKey(null);
           await LibraryDb.clearLocalCache().catch(() => undefined);
-          snapshotPersisterRef.current?.cancel();
-          clearLibrarySnapshotCache(userId);
           resetLibraryState({
             closeDb: () =>
               setDb((prev) => {
@@ -1730,7 +1582,7 @@ export const LibraryProvider = ({
             updateMedia,
             updatePlaylists,
             setPlaylistItemsMap,
-            clearMediaDetails,
+            setMediaDetailsMap,
             setIngestJobs,
             setSettingsMap,
             setDatasetStatus,
@@ -1746,15 +1598,19 @@ export const LibraryProvider = ({
           setError(SYNC_UNAVAILABLE_BLOCKING_MESSAGE);
         }
 
+        if (meta?.exists === false && meta.bootstrapRequired) {
+          const hasLocalCache = await LibraryDb.hasLocalCache().catch(() => false);
+          if (!hasLocalCache) {
+            // No existing library yet for this account; continue with bootstrap.
+          }
+        }
+
         markStartup("library:open-remote:start");
         logLibraryStartup(traceId, "open.remote.start", { elapsedMs: stageSince() });
-        if (meta?.exists) beginHomePart({ token, keyBase64: key, userId: userId, traceId });
-        const nextDb = await LibraryDb.open(token, key, userId, meta ?? undefined);
-        wholeLibraryArrived();
+        const nextDb = await LibraryDb.open(token, key, user.id, meta ?? undefined);
         markStartup("library:open-remote:end");
         measureStartup("library:open-remote", "library:open-remote:start", "library:open-remote:end");
         nextDb.setSyncEnabled(true);
-        readLibraryFrom(nextDb);
         setDatasetStatus(await nextDb.getDatasetStatus());
         datasetUnsubscribeRef.current?.();
         datasetUnsubscribeRef.current = nextDb.onDatasetStatus((status) => {
@@ -1772,7 +1628,6 @@ export const LibraryProvider = ({
           datasetStatus: await nextDb.getDatasetStatus().catch(() => null),
         });
       } catch (err) {
-        wholeLibraryArrived();
         const errorMessage = getLibraryLoadErrorMessage(err);
         libraryContextLog.error({ message: errorMessage }, "load failed");
         logLibraryStartup(traceId, "load.failed", {
@@ -1795,9 +1650,8 @@ export const LibraryProvider = ({
               elapsedMs: stageSince(),
               offlineMode,
             });
-            const nextDb = await LibraryDb.openLocal(token, key, userId);
+            const nextDb = await LibraryDb.openLocal(token, key, user.id);
             nextDb.setSyncEnabled(false);
-            readLibraryFrom(nextDb);
             setDatasetStatus(await nextDb.getDatasetStatus());
             datasetUnsubscribeRef.current?.();
             datasetUnsubscribeRef.current = nextDb.onDatasetStatus((status) => {
@@ -1837,7 +1691,7 @@ export const LibraryProvider = ({
                 updateMedia,
                 updatePlaylists,
                 setPlaylistItemsMap,
-                clearMediaDetails,
+                setMediaDetailsMap,
                 setIngestJobs,
                 setSettingsMap,
                 setDatasetStatus,
@@ -1852,7 +1706,7 @@ export const LibraryProvider = ({
               updateMedia,
               updatePlaylists,
               setPlaylistItemsMap,
-              clearMediaDetails,
+              setMediaDetailsMap,
               setIngestJobs,
               setSettingsMap,
               setDatasetStatus,
@@ -1889,7 +1743,7 @@ export const LibraryProvider = ({
           updateMedia,
           updatePlaylists,
           setPlaylistItemsMap,
-          clearMediaDetails,
+          setMediaDetailsMap,
           setIngestJobs,
           setSettingsMap,
           setDatasetStatus,
@@ -1914,8 +1768,6 @@ export const LibraryProvider = ({
     const wrapped = run.finally(() => {
       if (loadInFlightRef.current === wrapped) {
         loadInFlightRef.current = null;
-        // A load that opened nothing leaves nothing to read: whoever waits for a title gets the error now.
-        settleReadDbWaiters();
       }
     });
     loadInFlightRef.current = wrapped;
@@ -1924,17 +1776,10 @@ export const LibraryProvider = ({
   }, [
     suspendLoad,
     token,
-    userId,
-    sessionStands,
-    applySnapshot,
-    clearMediaDetails,
+    user,
     handleForcedLogout,
-    beginHomePart,
-    wholeLibraryArrived,
     logLibraryStartup,
-    readLibraryFrom,
     refreshSnapshot,
-    settleReadDbWaiters,
     syncClientConfigFromDb,
     syncMediaKey,
     updateMedia,
@@ -1978,9 +1823,7 @@ export const LibraryProvider = ({
     const unsubscribe = window.sf.libraryDb.onSnapshot((payload: unknown) => {
       const parsed = parseSnapshotIpcPayload(payload);
       if (!parsed) return;
-      wholeLibraryArrived();
       applySnapshot(parsed.snapshot, { version: parsed.version });
-      void refreshChangedDetails(parsed.changedMediaIds);
       // Main can still read the library (it just pushed titles) while our own open failed on a flaky link: the
       // dashboard would show titles under a stale "library unavailable" card. Try the open again right away.
       if (
@@ -2001,7 +1844,7 @@ export const LibraryProvider = ({
     return () => {
       unsubscribe?.();
     };
-  }, [applySnapshot, refreshChangedDetails, reload, wholeLibraryArrived]);
+  }, [applySnapshot, reload]);
 
   useEffect(() => {
     const handleE2eRefresh = () => {
@@ -2029,7 +1872,7 @@ export const LibraryProvider = ({
         updateMedia,
         updatePlaylists,
         setPlaylistItemsMap,
-        clearMediaDetails,
+        setMediaDetailsMap,
         setIngestJobs,
         setSettingsMap,
         setDatasetStatus,
@@ -2041,7 +1884,7 @@ export const LibraryProvider = ({
     };
     window.addEventListener("sf:logout", handle);
     return () => window.removeEventListener("sf:logout", handle);
-  }, [clearMediaDetails, syncMediaKey, updateMedia, updatePlaylists, user?.id]);
+  }, [syncMediaKey, updateMedia, updatePlaylists, user?.id]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -2099,7 +1942,7 @@ export const LibraryProvider = ({
   }, [user?.id, cacheProfileId, db, media.length, playlists.length, applySnapshot]);
 
   // Cold-start snapshot cache (issue #25). One persister per signed-in user and chosen profile:
-  // state changes only record a lazy getter; the stringify + setItem
+  // state changes only record a lazy getter; the ~1 MB stringify + setItem
   // runs in an idle slot after a 10 s quiet window, at most 60 s after the
   // first unsaved change, and synchronously on pagehide and before main
   // destroys the window for close-to-tray (which skips pagehide).
@@ -2130,17 +1973,17 @@ export const LibraryProvider = ({
 
   useEffect(() => {
     // Only state that came from an open library is worth caching; before the
-    // DB opens the state is either empty or the cache itself. Lists still from the Home part are not cached either.
-    if (!db || homePartShown) return;
+    // DB opens the state is either empty or the cache itself.
+    if (!db) return;
     snapshotPersisterRef.current?.markDirty(() => ({
       media,
       playlists,
       playlistItems: playlistItemsMap,
-      mediaDetails: [],
+      mediaDetails: Object.values(mediaDetailsMap),
       ingestJobs,
       settings: settingsMap,
     }));
-  }, [db, homePartShown, media, playlists, playlistItemsMap, ingestJobs, settingsMap]);
+  }, [db, media, playlists, playlistItemsMap, mediaDetailsMap, ingestJobs, settingsMap]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -2403,8 +2246,38 @@ export const LibraryProvider = ({
     [db, requestSnapshotRefresh]
   );
 
+  // Apply a transform to mediaDetailsMap[mediaId] immediately and return a
+  // rollback function that restores the previous value. Updates BOTH the
+  // React state (queued, drives re-render) AND the ref (synchronous, so
+  // any same-tick reader sees the optimistic value before React commits).
+  const applyOptimisticMediaDetailsUpdate = useCallback(
+    (mediaId: string, transform: (details: MediaDetails) => MediaDetails): (() => void) => {
+      const before = mediaDetailsMapRef.current[mediaId] ?? null;
+      if (!before) {
+        // Nothing cached to mutate — caller will rely on the eventual
+        // snapshot refresh to bring the UI in line.
+        return () => undefined;
+      }
+      const next = transform(before);
+      // Sync ref first so same-tick readers (e.g. a handler that reads
+      // getMediaDetails right after issuing an optimistic write) observe
+      // the new value before React commits the state update.
+      mediaDetailsMapRef.current = { ...mediaDetailsMapRef.current, [mediaId]: next };
+      setMediaDetailsMap((map) => {
+        const current = map[mediaId];
+        if (!current) return map;
+        return { ...map, [mediaId]: next };
+      });
+      return () => {
+        mediaDetailsMapRef.current = { ...mediaDetailsMapRef.current, [mediaId]: before };
+        setMediaDetailsMap((map) => ({ ...map, [mediaId]: before }));
+      };
+    },
+    []
+  );
+
   // Wrap a write so it: (1) keeps the optimistic UI applied in
-  // the held details and media (already done by the caller before this fires),
+  // mediaDetailsMap and media (already done by the caller before this fires),
   // (2) runs the IPC write in the background, (3) reverts + toasts on
   // failure. Returns a promise that resolves the next tick so callers that
   // `await` it don't perceive any latency.
@@ -2413,7 +2286,7 @@ export const LibraryProvider = ({
   // default audio/subtitle, update/remove tracks, setProgress) already
   // applies a precise optimistic transform covering every field the write
   // changes. Re-fetching the full library snapshot to "confirm" identical
-  // state would round-trip every title's row and block the main
+  // state would round-trip a multi-MB IPC payload and block the main
   // process running db.getSnapshot() — observed as a 5–10s UI freeze after
   // a single radio-button click. If a future caller needs cross-row side
   // effects surfaced (e.g. a write that mutates rows the optimistic
@@ -2455,7 +2328,7 @@ export const LibraryProvider = ({
 
   const findMediaIdByTrackId = useCallback(
     (kind: "audio" | "subtitle", trackId: string): string | null => {
-      const map = heldDetails.current();
+      const map = mediaDetailsMapRef.current;
       for (const mediaId of Object.keys(map)) {
         const details = map[mediaId];
         const tracks = kind === "audio" ? details.audioTracks : details.subtitleTracks;
@@ -2463,7 +2336,7 @@ export const LibraryProvider = ({
       }
       return null;
     },
-    [heldDetails]
+    []
   );
 
   const setProgress = useCallback(
@@ -2530,6 +2403,7 @@ export const LibraryProvider = ({
         };
       } else {
         const beforeMedia = mediaRef.current.find((item) => item.id === mediaId) ?? null;
+        const beforeDetails = mediaDetailsMapRef.current[mediaId] ?? null;
         updateMedia((prev) =>
           prev.map((item) =>
             item.id === mediaId
@@ -2537,17 +2411,26 @@ export const LibraryProvider = ({
               : item
           )
         );
-        const rollbackDetails = heldDetails.update(mediaId, (details) => ({
-          ...details,
-          progressPct: pct,
-          lastWatchedAt: timestamp,
-          updatedAt: timestamp,
-        }));
+        setMediaDetailsMap((prev) => {
+          const current = prev[mediaId];
+          if (!current) return prev;
+          return {
+            ...prev,
+            [mediaId]: {
+              ...current,
+              progressPct: pct,
+              lastWatchedAt: timestamp,
+              updatedAt: timestamp,
+            },
+          };
+        });
         rollback = () => {
           if (beforeMedia) {
             updateMedia((prev) => prev.map((item) => (item.id === mediaId ? beforeMedia : item)));
           }
-          rollbackDetails();
+          if (beforeDetails) {
+            setMediaDetailsMap((prev) => ({ ...prev, [mediaId]: beforeDetails }));
+          }
         };
       }
       // PLAY-RESUME-05: the edition playing keeps its own spot, so "Which edition?" shows it at once.
@@ -2580,7 +2463,7 @@ export const LibraryProvider = ({
         "library.writeReverted.progress",
       );
     },
-    [db, heldDetails, runOptimisticWrite]
+    [db, runOptimisticWrite]
   );
 
   // ACCT-PROF-03 / LIB-LANG-03: every screen shows the picked title, poster and backdrop: the user's edit, else the
@@ -2615,17 +2498,16 @@ export const LibraryProvider = ({
   );
 
   const fetchMediaDetails = useCallback(
-    async (mediaId: string, options?: { chunks?: boolean }) => {
-      const source = await readableDb();
-      const details = options?.chunks
-        ? await source.getMediaDetails(mediaId, { chunks: true })
-        : await heldDetails.read(source, mediaId);
+    async (mediaId: string) => {
+      if (!db) throw new Error("LIBRARY_NOT_READY");
+      const details = await db.getMediaDetails(mediaId);
+      if (details) {
+        setMediaDetailsMap((prev) => ({ ...prev, [mediaId]: details }));
+      }
       return details ? displayedTitleArt(details, settingsMapRef.current, accountOption, accountLanguage) : null;
     },
-    [readableDb, heldDetails, accountOption, accountLanguage]
+    [db, accountOption, accountLanguage]
   );
-
-  const listTitleFacts = useCallback(async () => (await readableDb()).listTitleFacts(), [readableDb]);
 
   const listPlaylistItems = useCallback(
     (playlistId: string) => {
@@ -2669,8 +2551,7 @@ export const LibraryProvider = ({
 
   const awaitDatasetReady = useCallback(
     (stage: "core" | "metadata" | "playback") => {
-      // The ref covers a caller that holds this function from before the status changed.
-      if (datasetStatus[stage] || datasetPrevRef.current[stage]) return Promise.resolve();
+      if (datasetStatus[stage]) return Promise.resolve();
       return new Promise<void>((resolve) => {
         datasetWaitersRef.current[stage].push(resolve);
       });
@@ -2820,7 +2701,7 @@ export const LibraryProvider = ({
       const key = await getStoredLibraryKey();
       if (!key) throw new Error("KEY_REQUIRED");
 
-      const details = await db.getMediaDetails(mediaId, { chunks: false });
+      const details = await db.getMediaDetails(mediaId);
       if (!details || details.catalogId === null) throw new Error("CATALOG_REQUIRED");
 
       const fresh = await getTitleDetails(token, details.type, details.catalogId);
@@ -2919,7 +2800,7 @@ export const LibraryProvider = ({
     let finished = false;
     let stopped = false;
     const refetchCast = async (mediaId: string) => {
-      const details = await db.getMediaDetails(mediaId, { chunks: false });
+      const details = await db.getMediaDetails(mediaId);
       if (!details || details.catalogId === null) return;
       const fresh = await getTitleDetails(token, details.type, details.catalogId);
       await db.updateMediaMetadata({
@@ -3242,11 +3123,10 @@ export const LibraryProvider = ({
       label: string,
       objectKey: string,
       format?: string | null,
-      source?: string | null,
-      pieces?: SubtitlePieces | null
+      source?: string | null
     ) => {
       if (!db) throw new Error("LIBRARY_NOT_READY");
-      await db.addSubtitleTrack(mediaId, episodeId, language, label, objectKey, format, source, pieces);
+      await db.addSubtitleTrack(mediaId, episodeId, language, label, objectKey, format, source);
       await requestSnapshotRefresh(db);
     },
     [db, requestSnapshotRefresh]
@@ -3257,7 +3137,7 @@ export const LibraryProvider = ({
       if (!db) throw new Error("LIBRARY_NOT_READY");
       const mediaId = findMediaIdByTrackId("subtitle", trackId);
       const rollback = mediaId
-        ? heldDetails.update(mediaId, (details) => ({
+        ? applyOptimisticMediaDetailsUpdate(mediaId, (details) => ({
             ...details,
             subtitleTracks: details.subtitleTracks.filter((t) => t.id !== trackId),
           }))
@@ -3269,7 +3149,7 @@ export const LibraryProvider = ({
         "library.writeReverted.removeSubtitle",
       );
     },
-    [heldDetails, db, findMediaIdByTrackId, runOptimisticWrite]
+    [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
   );
 
   const removeSubtitleTrackNow = useCallback(
@@ -3277,7 +3157,7 @@ export const LibraryProvider = ({
       if (!db) throw new Error("LIBRARY_NOT_READY");
       const mediaId = findMediaIdByTrackId("subtitle", trackId);
       const rollback = mediaId
-        ? heldDetails.update(mediaId, (details) => ({
+        ? applyOptimisticMediaDetailsUpdate(mediaId, (details) => ({
             ...details,
             subtitleTracks: details.subtitleTracks.filter((t) => t.id !== trackId),
           }))
@@ -3289,7 +3169,7 @@ export const LibraryProvider = ({
         throw error;
       }
     },
-    [heldDetails, db, findMediaIdByTrackId]
+    [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId]
   );
 
   const getMediaObjectKeys = useCallback(
@@ -3305,7 +3185,7 @@ export const LibraryProvider = ({
       if (!db) throw new Error("LIBRARY_NOT_READY");
       const mediaId = findMediaIdByTrackId("audio", trackId);
       const rollback = mediaId
-        ? heldDetails.update(mediaId, (details) => ({
+        ? applyOptimisticMediaDetailsUpdate(mediaId, (details) => ({
             ...details,
             audioTracks: details.audioTracks.filter((t) => t.id !== trackId),
           }))
@@ -3317,7 +3197,7 @@ export const LibraryProvider = ({
         "library.writeReverted.removeAudio",
       );
     },
-    [heldDetails, db, findMediaIdByTrackId, runOptimisticWrite]
+    [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
   );
 
   const updateAudioTrack = useCallback(
@@ -3325,7 +3205,7 @@ export const LibraryProvider = ({
       if (!db) throw new Error("LIBRARY_NOT_READY");
       const mediaId = findMediaIdByTrackId("audio", trackId);
       const rollback = mediaId
-        ? heldDetails.update(mediaId, (details) => ({
+        ? applyOptimisticMediaDetailsUpdate(mediaId, (details) => ({
             ...details,
             audioTracks: details.audioTracks.map((t) =>
               t.id === trackId ? { ...t, language, label } : t,
@@ -3339,7 +3219,7 @@ export const LibraryProvider = ({
         "library.writeReverted.saveAudio",
       );
     },
-    [heldDetails, db, findMediaIdByTrackId, runOptimisticWrite]
+    [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
   );
 
   const updateSubtitleTrack = useCallback(
@@ -3347,7 +3227,7 @@ export const LibraryProvider = ({
       if (!db) throw new Error("LIBRARY_NOT_READY");
       const mediaId = findMediaIdByTrackId("subtitle", trackId);
       const rollback = mediaId
-        ? heldDetails.update(mediaId, (details) => ({
+        ? applyOptimisticMediaDetailsUpdate(mediaId, (details) => ({
             ...details,
             subtitleTracks: details.subtitleTracks.map((t) =>
               t.id === trackId ? { ...t, language, label } : t,
@@ -3361,13 +3241,13 @@ export const LibraryProvider = ({
         "library.writeReverted.saveSubtitle",
       );
     },
-    [heldDetails, db, findMediaIdByTrackId, runOptimisticWrite]
+    [applyOptimisticMediaDetailsUpdate, db, findMediaIdByTrackId, runOptimisticWrite]
   );
 
   const setDefaultAudioTrack = useCallback(
     async (mediaId: string, episodeId: string | null, trackId: string | null) => {
       if (!db) throw new Error("LIBRARY_NOT_READY");
-      const rollback = heldDetails.update(mediaId, (details) => ({
+      const rollback = applyOptimisticMediaDetailsUpdate(mediaId, (details) => ({
         ...details,
         audioTracks: details.audioTracks.map((t) => {
           const inScope = episodeId ? t.episodeId === episodeId : !t.episodeId;
@@ -3382,13 +3262,13 @@ export const LibraryProvider = ({
         "library.writeReverted.defaultAudio",
       );
     },
-    [heldDetails, db, runOptimisticWrite]
+    [applyOptimisticMediaDetailsUpdate, db, runOptimisticWrite]
   );
 
   const setDefaultSubtitleTrack = useCallback(
     async (mediaId: string, episodeId: string | null, trackId: string | null) => {
       if (!db) throw new Error("LIBRARY_NOT_READY");
-      const rollback = heldDetails.update(mediaId, (details) => ({
+      const rollback = applyOptimisticMediaDetailsUpdate(mediaId, (details) => ({
         ...details,
         subtitleTracks: details.subtitleTracks.map((t) => {
           const inScope = episodeId ? t.episodeId === episodeId : !t.episodeId;
@@ -3403,7 +3283,7 @@ export const LibraryProvider = ({
         "library.writeReverted.defaultSubtitle",
       );
     },
-    [heldDetails, db, runOptimisticWrite]
+    [applyOptimisticMediaDetailsUpdate, db, runOptimisticWrite]
   );
 
   const setTrackPrefs = useCallback(
@@ -3470,7 +3350,6 @@ export const LibraryProvider = ({
       format?: string | null;
       isDefault?: boolean;
       source?: string;
-      pieces?: SubtitlePieces | null;
     }) => {
       if (!db) throw new Error("LIBRARY_NOT_READY");
       await db.addSubtitleTrackWithObject(input);
@@ -3537,12 +3416,12 @@ export const LibraryProvider = ({
       updateMedia,
       updatePlaylists,
       setPlaylistItemsMap,
-      clearMediaDetails,
+      setMediaDetailsMap,
       setIngestJobs,
       setSettingsMap,
       setDatasetStatus,
     });
-  }, [clearMediaDetails, syncMediaKey, updateMedia, updatePlaylists, user?.id]);
+  }, [syncMediaKey, updateMedia, updatePlaylists, user?.id]);
 
   const getDebugSnapshot = useCallback(async () => {
     if (!db) return null;
@@ -3560,30 +3439,6 @@ export const LibraryProvider = ({
         return fn(...args);
       },
     [ensureWritable]
-  );
-
-  /** The actions of the latest render: one held from before the library opened still closes over no library. */
-  const latestActionsRef = useRef<LibraryActionsValue | null>(null);
-  // LIB-SYNC-29, LIB-LOAD-01: a change made while Home shows from the part, or from this computer's library before the
-  // server answered, waits and is saved on the library once it is open.
-  const guardLibraryChange = useCallback(
-    <TArgs extends unknown[], TResult>(name: keyof LibraryActionsValue, fn: (...args: TArgs) => Promise<TResult>) => {
-      if (!changesWait) return guardWriteAction(fn);
-      return async (...args: TArgs) => {
-        ensureWritable();
-        const startedAt = performance.now();
-        libraryStartupLog.info({ change: name }, "changeWaiting");
-        const opened = await awaitOpenLibrary();
-        libraryStartupLog.info(
-          { change: name, opened, waitedMs: Math.round(performance.now() - startedAt) },
-          "changeResumed"
-        );
-        if (!opened) throw new Error("LIBRARY_NOT_READY");
-        const latest = latestActionsRef.current?.[name] as unknown as typeof fn;
-        return latest(...args);
-      };
-    },
-    [changesWait, guardWriteAction, ensureWritable, awaitOpenLibrary]
   );
 
   // ACCT-PROF-03 / LIB-LANG-03: every shown title, poster and backdrop is picked at draw time from the library's
@@ -3620,7 +3475,7 @@ export const LibraryProvider = ({
   const shellValue = useMemo<LibraryShellValue>(
     () =>
       buildLibraryShellValue({
-        loading: loading && !localShown,
+        loading,
         coreReady: datasetStatus.core,
         metadataReady: datasetStatus.metadata,
         playbackReady: datasetStatus.playback,
@@ -3628,11 +3483,9 @@ export const LibraryProvider = ({
         formatTooNew,
         writeBlockedReason: systemIssue,
         mediaCount: media.length,
-        homePartShown,
       }),
     [
       loading,
-      localShown,
       datasetStatus.core,
       datasetStatus.metadata,
       datasetStatus.playback,
@@ -3640,7 +3493,6 @@ export const LibraryProvider = ({
       formatTooNew,
       systemIssue,
       media.length,
-      homePartShown,
     ]
   );
 
@@ -3648,60 +3500,58 @@ export const LibraryProvider = ({
     () => ({
       datasetStatus,
       awaitDatasetReady,
-      awaitWholeLibrary,
       reload,
       activateRemoteLibrary,
-      addMediaFromCatalog: guardLibraryChange("addMediaFromCatalog", addMediaFromCatalog),
-      linkFileToMedia: guardLibraryChange("linkFileToMedia", linkFileToMedia),
-      setProgress: guardLibraryChange("setProgress", setProgress),
+      addMediaFromCatalog: guardWriteAction(addMediaFromCatalog),
+      linkFileToMedia: guardWriteAction(linkFileToMedia),
+      setProgress: guardWriteAction(setProgress),
       getMediaDetails,
       getLibraryMediaDetails,
       fetchMediaDetails,
-      listTitleFacts,
       listPlaylistItems,
-      createPlaylist: guardLibraryChange("createPlaylist", createPlaylist),
-      deletePlaylist: guardLibraryChange("deletePlaylist", deletePlaylist),
-      addToPlaylist: guardLibraryChange("addToPlaylist", addToPlaylist),
-      removeFromPlaylist: guardLibraryChange("removeFromPlaylist", removeFromPlaylist),
+      createPlaylist: guardWriteAction(createPlaylist),
+      deletePlaylist: guardWriteAction(deletePlaylist),
+      addToPlaylist: guardWriteAction(addToPlaylist),
+      removeFromPlaylist: guardWriteAction(removeFromPlaylist),
       getSystemPlaylistId,
       getPlaylistIdBySlug,
-      deleteMedia: guardLibraryChange("deleteMedia", deleteMedia),
-      deleteSeason: guardLibraryChange("deleteSeason", deleteSeason),
-      deleteMediaFile: guardLibraryChange("deleteMediaFile", deleteMediaFile),
-      replaceMediaTrailers: guardLibraryChange("replaceMediaTrailers", replaceMediaTrailers),
-      updateMediaMetadata: guardLibraryChange("updateMediaMetadata", updateMediaMetadata),
-      restoreMediaFromCatalog: guardLibraryChange("restoreMediaFromCatalog", restoreMediaFromCatalog),
-      refreshShowEpisodes: guardLibraryChange("refreshShowEpisodes", refreshShowEpisodes),
+      deleteMedia: guardWriteAction(deleteMedia),
+      deleteSeason: guardWriteAction(deleteSeason),
+      deleteMediaFile: guardWriteAction(deleteMediaFile),
+      replaceMediaTrailers: guardWriteAction(replaceMediaTrailers),
+      updateMediaMetadata: guardWriteAction(updateMediaMetadata),
+      restoreMediaFromCatalog: guardWriteAction(restoreMediaFromCatalog),
+      refreshShowEpisodes: guardWriteAction(refreshShowEpisodes),
       copyMediaArtwork,
-      removeEpisodesNotInCatalog: guardLibraryChange("removeEpisodesNotInCatalog", removeEpisodesNotInCatalog),
-      moveEpisodeToSlot: guardLibraryChange("moveEpisodeToSlot", moveEpisodeToSlot),
+      removeEpisodesNotInCatalog: guardWriteAction(removeEpisodesNotInCatalog),
+      moveEpisodeToSlot: guardWriteAction(moveEpisodeToSlot),
       getSharedSetting,
       getActiveProfileSettings,
-      setSharedSetting: guardLibraryChange("setSharedSetting", setSharedSetting),
-      addMediaFormat: guardLibraryChange("addMediaFormat", addMediaFormat),
-      setMediaFormatChunks: guardLibraryChange("setMediaFormatChunks", setMediaFormatChunks),
-      replaceSkipMarkers: guardLibraryChange("replaceSkipMarkers", replaceSkipMarkers),
-      mergeSkipMarkers: guardLibraryChange("mergeSkipMarkers", mergeSkipMarkers),
-      upsertSkipAnalysis: guardLibraryChange("upsertSkipAnalysis", upsertSkipAnalysis),
+      setSharedSetting: guardWriteAction(setSharedSetting),
+      addMediaFormat: guardWriteAction(addMediaFormat),
+      setMediaFormatChunks: guardWriteAction(setMediaFormatChunks),
+      replaceSkipMarkers: guardWriteAction(replaceSkipMarkers),
+      mergeSkipMarkers: guardWriteAction(mergeSkipMarkers),
+      upsertSkipAnalysis: guardWriteAction(upsertSkipAnalysis),
       listSkipAnalysis,
-      removeMediaFormat: guardLibraryChange("removeMediaFormat", removeMediaFormat),
-      setMediaFileDesiredFormats: guardLibraryChange("setMediaFileDesiredFormats", setMediaFileDesiredFormats),
-      addFileTracks: guardLibraryChange("addFileTracks", addFileTracks),
-      addSubtitleTrack: guardLibraryChange("addSubtitleTrack", addSubtitleTrack),
-      removeSubtitleTrack: guardLibraryChange("removeSubtitleTrack", removeSubtitleTrack),
-      removeSubtitleTrackNow: guardLibraryChange("removeSubtitleTrackNow", removeSubtitleTrackNow),
+      removeMediaFormat: guardWriteAction(removeMediaFormat),
+      setMediaFileDesiredFormats: guardWriteAction(setMediaFileDesiredFormats),
+      addFileTracks: guardWriteAction(addFileTracks),
+      addSubtitleTrack: guardWriteAction(addSubtitleTrack),
+      removeSubtitleTrack: guardWriteAction(removeSubtitleTrack),
+      removeSubtitleTrackNow: guardWriteAction(removeSubtitleTrackNow),
       getMediaObjectKeys,
       getStorageByTitle,
-      removeAudioTrack: guardLibraryChange("removeAudioTrack", removeAudioTrack),
-      updateAudioTrack: guardLibraryChange("updateAudioTrack", updateAudioTrack),
-      updateSubtitleTrack: guardLibraryChange("updateSubtitleTrack", updateSubtitleTrack),
-      setDefaultAudioTrack: guardLibraryChange("setDefaultAudioTrack", setDefaultAudioTrack),
-      setDefaultSubtitleTrack: guardLibraryChange("setDefaultSubtitleTrack", setDefaultSubtitleTrack),
-      addAudioTrackWithChunks: guardLibraryChange("addAudioTrackWithChunks", addAudioTrackWithChunks),
-      addSubtitleTrackWithObject: guardLibraryChange("addSubtitleTrackWithObject", addSubtitleTrackWithObject),
-      addChaptersForFormat: guardLibraryChange("addChaptersForFormat", addChaptersForFormat),
-      setTrackPrefs: guardLibraryChange("setTrackPrefs", setTrackPrefs),
-      purgeMissingObjects: guardLibraryChange("purgeMissingObjects", purgeMissingObjects),
+      removeAudioTrack: guardWriteAction(removeAudioTrack),
+      updateAudioTrack: guardWriteAction(updateAudioTrack),
+      updateSubtitleTrack: guardWriteAction(updateSubtitleTrack),
+      setDefaultAudioTrack: guardWriteAction(setDefaultAudioTrack),
+      setDefaultSubtitleTrack: guardWriteAction(setDefaultSubtitleTrack),
+      addAudioTrackWithChunks: guardWriteAction(addAudioTrackWithChunks),
+      addSubtitleTrackWithObject: guardWriteAction(addSubtitleTrackWithObject),
+      addChaptersForFormat: guardWriteAction(addChaptersForFormat),
+      setTrackPrefs: guardWriteAction(setTrackPrefs),
+      purgeMissingObjects: guardWriteAction(purgeMissingObjects),
       syncFromRemote,
       resetKey: guardWriteAction(resetKey),
       sealLibraryForRotation,
@@ -3714,7 +3564,6 @@ export const LibraryProvider = ({
     [
       datasetStatus,
       awaitDatasetReady,
-      awaitWholeLibrary,
       reload,
       activateRemoteLibrary,
       addMediaFromCatalog,
@@ -3723,7 +3572,6 @@ export const LibraryProvider = ({
       getMediaDetails,
       getLibraryMediaDetails,
       fetchMediaDetails,
-      listTitleFacts,
       listPlaylistItems,
       createPlaylist,
       deletePlaylist,
@@ -3777,10 +3625,8 @@ export const LibraryProvider = ({
       resumeUiUpdates,
       batchLibraryUpdates,
       guardWriteAction,
-      guardLibraryChange,
     ]
   );
-  latestActionsRef.current = actionsValue;
 
   return (
     <LibraryActionsContext.Provider value={actionsValue}>

@@ -7,7 +7,7 @@ import { parseFfprobeHexDump } from "../src/subtitleOcr/ffprobePackets";
 import { decodePgsSup } from "../src/subtitleOcr/pgs";
 import { closePictureTimeline, DEFAULT_PICTURE_DURATION_MS, type SubtitlePicture } from "../src/subtitleOcr/types";
 import { parseVobSubIdx } from "../src/subtitleOcr/vobsub";
-import { formatSrtTimestamp } from "@space/shared/subtitleCut";
+import { formatSrtTimestamp } from "../src/subtitleOcr/srt";
 import { SYNTHETIC_CUES, subtitleOcrFixture, VOBSUB_SAMPLES } from "./helpers/subtitleOcrFixtures";
 
 const SUITE = "subtitle-ocr-decoders";

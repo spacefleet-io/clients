@@ -11,10 +11,6 @@ const SQLITE_HEADER_BYTES = 100;
 const WRITE_VERSION_OFFSET = 18;
 const READ_VERSION_OFFSET = 19;
 const ROLLBACK_JOURNAL = 1;
-const APPLICATION_ID_OFFSET = 68;
-
-/** SQLite's `application_id` of a Home part (LIB-FMT-15, "SFHP"); a whole library has 0. VACUUM keeps it. */
-export const LIBRARY_HOME_PART_APPLICATION_ID = 0x53464850;
 
 const isSqliteImage = (bytes: Uint8Array): boolean => {
   if (bytes.length < SQLITE_HEADER_BYTES) return false;
@@ -22,25 +18,6 @@ const isSqliteImage = (bytes: Uint8Array): boolean => {
     if (bytes[index] !== SQLITE_HEADER.charCodeAt(index)) return false;
   }
   return true;
-};
-
-/** A Home part reached a step that only takes a whole library: saving it would lose every title's playback data. */
-export class LibraryHomePartError extends Error {
-  constructor(action: string) {
-    super(`LIBRARY_HOME_PART_REFUSED: ${action}`);
-    this.name = "LibraryHomePartError";
-  }
-}
-
-/** True when `bytes` is the Home part of a library (LIB-FMT-15), not a whole one. */
-export const isLibraryHomePartImage = (bytes: Uint8Array): boolean =>
-  isSqliteImage(bytes) &&
-  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(APPLICATION_ID_OFFSET) ===
-    LIBRARY_HOME_PART_APPLICATION_ID;
-
-/** Refuses a Home part where a whole library is saved, sealed or opened as the library. */
-export const assertWholeLibraryImage = (bytes: Uint8Array, action: string): void => {
-  if (isLibraryHomePartImage(bytes)) throw new LibraryHomePartError(action);
 };
 
 /** True when `bytes` is a SQLite file whose header says WAL mode. */

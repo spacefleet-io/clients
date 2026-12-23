@@ -16,9 +16,8 @@
  * local-only `subtitle_ocr_attempts` table and retried after a window, so the
  * pass is resumable across restarts and never loops on a bad track.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { uploadSubtitlePieces } from "@space/shared/subtitleStore";
 import {
   SubtitleOcrLanguageExcludedError,
   type OcrPictureSubtitleFileOptions,
@@ -126,8 +125,7 @@ export const createSubtitleOcrWorker = (deps: SubtitleOcrWorkerDeps): SubtitleOc
     let dir: string | null = null;
     try {
       await mkdir(deps.workDir, { recursive: true });
-      const trackDir = await mkdtemp(join(deps.workDir, "track-"));
-      dir = trackDir;
+      dir = await mkdtemp(join(deps.workDir, "track-"));
       stage = "download";
       const bytes = await deps.downloadObject(token, candidate.objectKey, libraryKey);
       const inputPath = join(dir, PGS_SUBTITLE_FORMATS[candidate.format] ? "picture.sup" : "picture.mkv");
@@ -155,27 +153,10 @@ export const createSubtitleOcrWorker = (deps: SubtitleOcrWorkerDeps): SubtitleOc
       }
       stage = "upload";
       const placementId = parseMediaPlacementIdFromObjectKey(candidate.objectKey) ?? undefined;
-      const uploadText = (filePath: string) =>
-        deps.uploadFile({ token, filePath, libraryKeyBase64: libraryKey, placementId, signal: abort.signal });
-      const uploaded = await uploadText(outPath);
-      // PLAY-TRACK-10: its 5-minute pieces go out with it; without them the pieces worker cuts the stored twin.
-      let pieceFiles = 0;
-      const pieces = await uploadSubtitlePieces(
-        await readFile(outPath, "utf8"),
-        "srt",
-        uploaded.key,
-        {
-          upload: async (content) => {
-            const piecePath = join(trackDir, `piece-${pieceFiles++}.srt`);
-            await writeFile(piecePath, content);
-            return (await uploadText(piecePath)).key;
-          },
-        },
-        abort.signal
-      );
+      const uploaded = await deps.uploadFile({ token, filePath: outPath, libraryKeyBase64: libraryKey, placementId, signal: abort.signal });
       stage = "store";
       const stored = (await deps.libraryDb.call("addOcrSubtitleTwin", [
-        { pictureSubtitleId: candidate.id, objectKey: uploaded.key, pieces },
+        { pictureSubtitleId: candidate.id, objectKey: uploaded.key },
       ])) as AddOcrSubtitleTwinResult;
       log(stored.created ? "[subtitle-ocr] track.twin_created" : "[subtitle-ocr] track.twin_not_stored", {
         ...base,
@@ -183,7 +164,6 @@ export const createSubtitleOcrWorker = (deps: SubtitleOcrWorkerDeps): SubtitleOc
         reason: stored.reason,
         twinKey: uploaded.key,
         twinBytes: uploaded.sizeBytes,
-        pieces: pieces?.pieces.length ?? null,
         placementId: placementId ?? null,
         pictures: summary.pictures,
         cues: summary.cues,

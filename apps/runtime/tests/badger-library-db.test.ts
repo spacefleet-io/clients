@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BadgerLibraryDbService } from "../src/modules/badgerLibraryDb";
 import { runtimeCommandResponseSchema } from "@space/runtime-contracts/envelope";
-import { readFirstLibraryHomeLists } from "@space/library-db-runtime/homePartReader";
-
-vi.mock("@space/library-db-runtime/homePartReader", () => ({ readFirstLibraryHomeLists: vi.fn() }));
 
 const dumpBadgerDbSnapshot = (label: string, ctx: { response?: unknown; service?: BadgerLibraryDbService | null }) => {
   try {
@@ -191,34 +188,6 @@ describe("badger.db.* command dispatch [badger-library-db-dispatch]", () => {
     }
   });
 
-  // LIB-SYNC-29: it runs beside `badger.db.open`, so it must neither open a library nor announce one.
-  it("home_part answers the asked profile's lists and opens no library", async () => {
-    const { BadgerModule } = await import("../src/modules/badger");
-    const mod = new BadgerModule();
-    const lists = { media: [], playlists: [], playlistItems: {}, settings: {}, version: 4 };
-    vi.mocked(readFirstLibraryHomeLists).mockResolvedValueOnce(lists).mockRejectedValueOnce(new Error("HOME_PART_OTHER_VERSION"));
-    const ask = () =>
-      mod.execute({
-        requestId: "test-home-part",
-        module: "badger",
-        command: "badger.db.home_part",
-        payload: { token: "tok", keyBase64: "a".repeat(44), userId: "user-dispatch", profile: { id: "kid", isMain: false } },
-      });
-    const answered = await ask();
-    const failed = await ask();
-    console.info(`[badger-library-db-dispatch:home-part] ${JSON.stringify([answered, failed])}`);
-    expect(answered.response).toMatchObject({ ok: true, result: { lists } });
-    expect(answered.event).toBeUndefined();
-    expect(failed.response).toMatchObject({ ok: false, error: { message: "HOME_PART_OTHER_VERSION" } });
-    expect(mod.libraryDbService.isOpen()).toBe(false);
-    expect(readFirstLibraryHomeLists).toHaveBeenCalledWith({
-      token: "tok",
-      keyBase64: "a".repeat(44),
-      account: { userId: "user-dispatch" },
-      profile: { id: "kid", isMain: false },
-    });
-  });
-
   it("[@bugfix][@regression-proof] open_local routes to libraryDbService.openLocal and never the remote open", async () => {
     console.info(`[badger-library-db-dispatch:open-local-routes] spying openLocal+open; open_local must call openLocal only`);
     const { BadgerModule } = await import("../src/modules/badger");
@@ -236,7 +205,7 @@ describe("badger.db.* command dispatch [badger-library-db-dispatch]", () => {
       requestId: "test-open-local-routes",
       module: "badger",
       command: "badger.db.open_local",
-      payload: { token: "tok", keyBase64: "a".repeat(44), userId: "user-dispatch", existingOnly: true },
+      payload: { token: "tok", keyBase64: "a".repeat(44), userId: "user-dispatch" },
     });
 
     try {
@@ -245,7 +214,7 @@ describe("badger.db.* command dispatch [badger-library-db-dispatch]", () => {
       );
       expect(result.response.ok).toBe(true);
       // The local-only primitive must be used with the forwarded token/key and account...
-      expect(openLocalSpy).toHaveBeenCalledWith("tok", "a".repeat(44), { userId: "user-dispatch" }, { existingOnly: true });
+      expect(openLocalSpy).toHaveBeenCalledWith("tok", "a".repeat(44), { userId: "user-dispatch" });
       // ...and the REMOTE open (which needs the backend) must NOT be called.
       expect(remoteOpenSpy).not.toHaveBeenCalled();
       // Emits the same db_opened event so the renderer hydrates offline content.

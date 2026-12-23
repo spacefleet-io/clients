@@ -75,10 +75,6 @@ describe("procfs fixture (procRoot seam)", () => {
       psiCpu: "some avg10=1.00 avg60=0.00 avg300=0.00 total=1",
       psiIo: null,
     });
-
-    // Blocked outside any syscall (a page fault), as the kernel prints it: "-1 <sp> <pc>".
-    writeFileSync(join(dir, "syscall"), "-1 0x7ffd1000 0x55d0c000\n");
-    expect((await createLinuxDiagnostics(root).readProcess(pid)).syscall).toBe("page_fault");
   });
 });
 

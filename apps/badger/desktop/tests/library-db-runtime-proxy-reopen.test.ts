@@ -82,7 +82,7 @@ const createRuntime = () => {
     if (!urlStr.includes("/modules/badger/commands")) return new Response("not found", { status: 404 });
     const body = init?.body ? (JSON.parse(String(init.body)) as { command?: string; payload?: Record<string, unknown> }) : {};
     const command = body.command ?? "";
-    commands.push(command + (body.payload?.mediaIds ? ":lists" : ""));
+    commands.push(command + (body.payload?.mediaIds ? ":delta" : ""));
     if (command === "badger.db.open") {
       libraryOpen = false;
       await openGate?.promise;
@@ -115,7 +115,7 @@ const createRuntime = () => {
   };
 };
 
-/** A frame that continues version 100 and names one media. */
+/** A delta frame the proxy can merge: it continues version 100 and names one media. */
 const publishDeltaFrame = () =>
   streamState.subscriber?.({
     eventId: "evt-1",
@@ -147,7 +147,7 @@ describe("library DB runtime proxy: snapshot fetches that race a library re-open
     await resetLibraryDbRuntimeProxyForTests().catch(() => {});
   });
 
-  it("a snapshot fetch answered while the library re-opens logs at info and leaves the snapshot to the open", async () => {
+  it("a delta fetch answered while the library re-opens logs at info and leaves the snapshot to the open", async () => {
     const runtime = createRuntime();
     vi.stubGlobal("fetch", runtime.fetchMock);
     await open();
@@ -156,24 +156,22 @@ describe("library DB runtime proxy: snapshot fetches that race a library re-open
     const releaseOpen = runtime.holdOpens();
     const reopening = open();
     await vi.waitFor(() => expect(runtime.commands.filter((c) => c === "badger.db.open")).toHaveLength(2));
-    const beforeFrame = runtime.commands.length;
     publishDeltaFrame();
-    await vi.waitFor(() => expect(levelsOf("snapshot_fetch_failed")).toHaveLength(1));
+    await vi.waitFor(() => expect(levelsOf("snapshot_delta_failed")).toHaveLength(1));
     releaseOpen();
     await reopening;
 
     console.info("[reopen-race] commands", JSON.stringify(runtime.commands));
-    expect(levelsOf("snapshot_fetch_failed")).toEqual(["info"]);
-    expect(proxyLog.events.find((e) => e.event === "snapshot_fetch_failed")?.fields.libraryReopening).toBe(true);
-    // The failed fetch, then the re-open's own: nothing else was sent to a library that was not open.
-    expect(runtime.commands.slice(beforeFrame).filter((c) => c.startsWith("badger.db.snapshot"))).toEqual([
-      "badger.db.snapshot:lists",
-      "badger.db.snapshot:lists",
-    ]);
+    expect(levelsOf("snapshot_delta_failed")).toEqual(["info"]);
+    expect(proxyLog.events.find((e) => e.event === "snapshot_delta_failed")?.fields.libraryReopening).toBe(true);
+    // No doomed fallback fetch: the re-open's own full fetch is the only one after the failed delta.
+    expect(levelsOf("snapshot_fetch_failed")).toEqual([]);
+    const afterDelta = runtime.commands.slice(runtime.commands.indexOf("badger.db.snapshot:delta") + 1);
+    expect(afterDelta.filter((c) => c === "badger.db.snapshot")).toHaveLength(1);
     expect(proxyLog.events.filter((e) => e.level !== "info")).toEqual([]);
   });
 
-  it("the same failure with no open in flight warns once and never asks for the whole library instead", async () => {
+  it("the same delta failure with no open in flight still warns and falls back to a full fetch", async () => {
     const runtime = createRuntime();
     vi.stubGlobal("fetch", runtime.fetchMock);
     await open();
@@ -182,7 +180,7 @@ describe("library DB runtime proxy: snapshot fetches that race a library re-open
     publishDeltaFrame();
     await vi.waitFor(() => expect(levelsOf("snapshot_fetch_failed")).toHaveLength(1));
 
+    expect(levelsOf("snapshot_delta_failed")).toEqual(["warn"]);
     expect(levelsOf("snapshot_fetch_failed")).toEqual(["warn"]);
-    expect(runtime.commands.filter((c) => c === "badger.db.snapshot")).toEqual([]);
   });
 });
