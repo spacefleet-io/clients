@@ -238,18 +238,15 @@ describe("libraryDbIpc integration", () => {
     console.info(`[${SUITE}:${label}] registered channels: ${JSON.stringify(Array.from(handlers.keys()))}`);
 
     console.info(`[${SUITE}:${label}] invoking sf-library-db-open`);
-    // The status the window read at launch goes to the open, so it is read once.
-    const meta = { exists: true, bootstrapRequired: false, version: 7, snapshotVersion: 7 };
     const opened = await handlers.get("sf-library-db-open")?.(null, {
       token: "token",
       keyBase64: "key",
       userId: USER_ID,
-      meta,
     });
     console.info(`[${SUITE}:${label}] open returned ${JSON.stringify(opened)} openMock.calls=${openMock.mock.calls.length}`);
     try {
       expect(opened).toEqual({ handle: "default" });
-      expect(openMock).toHaveBeenCalledWith("token", "key", { userId: USER_ID }, meta);
+      expect(openMock).toHaveBeenCalledWith("token", "key", { userId: USER_ID });
     } catch (err) {
       dumpLibraryDbIpcSnapshot(label, {
         channel: "sf-library-db-open",
@@ -637,15 +634,15 @@ describe("libraryDbIpc integration", () => {
    */
   it("waits for in-flight open before serving db calls", async () => {
     const label = "wait-for-in-flight-open";
-    console.info(`[${SUITE}:${label}] setting up deferred open promise + light snapshot mock`);
+    console.info(`[${SUITE}:${label}] setting up deferred open promise + getSnapshot mock`);
     const { ipc, handlers } = createIpcHarness();
     const { win } = createWindowHarness();
     const deferred = Promise.withResolvers<{
       close: () => void;
       onDatasetStatus: (listener: (status: unknown) => void) => () => void;
-      getSnapshotDelta: () => { media: never[]; playlists: never[] };
+      getSnapshot: () => { media: never[]; playlists: never[] };
     }>();
-    const getSnapshotDelta = vi.fn(() => ({ media: [], playlists: [] }));
+    const getSnapshot = vi.fn(() => ({ media: [], playlists: [] }));
 
     openMock.mockReturnValue(deferred.promise);
     registerLibraryDbIpc(ipc as any, () => win as any);
@@ -665,7 +662,7 @@ describe("libraryDbIpc integration", () => {
     deferred.resolve({
       close: vi.fn(),
       onDatasetStatus: () => () => undefined,
-      getSnapshotDelta,
+      getSnapshot,
     });
 
     try {
@@ -682,21 +679,20 @@ describe("libraryDbIpc integration", () => {
     }
     try {
       await expect(callPromise).resolves.toEqual({ media: [], playlists: [] });
-      // Lists only (LIB-LOAD-02): no title's details are read.
-      expect(getSnapshotDelta).toHaveBeenCalledExactlyOnceWith([]);
+      expect(getSnapshot).toHaveBeenCalledTimes(1);
     } catch (err) {
       dumpLibraryDbIpcSnapshot(label, {
         channel: "sf-library-db-call",
         method: "getSnapshot",
         expected: { media: [], playlists: [] },
-        actual: { getSnapshotCalls: getSnapshotDelta.mock.calls.length, getSnapshotResults: getSnapshotDelta.mock.results },
+        actual: { getSnapshotCalls: getSnapshot.mock.calls.length, getSnapshotResults: getSnapshot.mock.results },
         extra: { stage: "callPromise resolution" },
         error: err,
       });
       throw err;
     }
     console.info(
-      `[${SUITE}:${label}] done — getSnapshot.calls=${getSnapshotDelta.mock.calls.length}`
+      `[${SUITE}:${label}] done — getSnapshot.calls=${getSnapshot.mock.calls.length}`
     );
   });
 

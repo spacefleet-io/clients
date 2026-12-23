@@ -46,9 +46,3 @@ export const openDatabase = (filename: string): SqliteDatabase => {
   ensureLoaded();
   return new _Database(filename);
 };
-
-/** Opens an in-memory copy of a SQLite file image: nothing is written to disk and `bytes` stays untouched. */
-export const openDatabaseImage = (bytes: Uint8Array): SqliteDatabase => {
-  ensureLoaded();
-  return new _Database(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-};

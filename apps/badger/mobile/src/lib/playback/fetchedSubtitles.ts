@@ -16,7 +16,6 @@ export const fetchedSubtitleToPlayerTrack = (track: FetchedSubtitleTrack): Subti
   encrypted: false,
   url: track.objectKey,
   ...(track.source ? { source: track.source } : {}),
-  ...(track.pieces ? { pieces: track.pieces } : {}),
 });
 
 /**

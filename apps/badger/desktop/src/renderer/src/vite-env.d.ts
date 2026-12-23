@@ -111,8 +111,6 @@ interface Window {
       key: string;
       sizeBytes: number;
       checksum: string;
-      /** PLAY-TRACK-10: its 5-minute pieces, uploaded with it; null when they could not be. */
-      pieces: import("@space/shared/subtitlePieces").SubtitlePieces | null;
     }>;
     /** "Get subtitles" (PLAY-SUBGET-01): encrypts and uploads subtitle text fetched from the metadata service. */
     uploadSubtitleContent?: (payload: {
@@ -209,13 +207,8 @@ interface Window {
     resetPlaybackSignedUrlMetrics?: () => Promise<void>;
     getPlaybackSignedUrlMetrics?: () => Promise<{ resetAt: number; requests: number }>;
     libraryDb?: {
-      open?: (payload: {
-        token: string;
-        keyBase64: string;
-        userId: string;
-        meta?: import("@space/shared/api").LibraryMeta;
-      }) => Promise<{ handle: string }>;
-      openLocal?: (payload: { token: string; keyBase64: string; userId: string; existingOnly?: boolean }) => Promise<{ handle: string }>;
+      open?: (payload: { token: string; keyBase64: string; userId: string }) => Promise<{ handle: string }>;
+      openLocal?: (payload: { token: string; keyBase64: string; userId: string }) => Promise<{ handle: string }>;
       /** PRIV-KEY-13: the local cache sealed under the new key for a rotation, or null when there is none. */
       sealLocalCacheForRotation?: (payload: {
         token: string;
@@ -234,20 +227,15 @@ interface Window {
         | { ok: true; copies: import("@space/shared/api").RotationLibraryCopy[] }
         | { ok: false; error: "unreadable" | "not_snapshotted" | "failed"; message: string }
       >;
-      /** LIB-SYNC-29: Home's lists while this computer downloads the library for the first time. */
-      homePart?: (payload: {
-        token: string;
-        keyBase64: string;
-        userId: string;
-        profile: { id: string; isMain: boolean };
-      }) => Promise<import("@space/shared/libraryTypes").LibrarySnapshot | null>;
       hasLocalCache?: () => Promise<boolean>;
       clearLocalCache?: () => Promise<void>;
       /** ACCT-SQUAD-02: the chosen profile; kept by main and applied to every library it opens until sign-out. */
       setActiveProfile?: (profile: { id: string; isMain: boolean } | null) => Promise<{ applied: boolean }>;
       call?: (payload: { handle?: string; method: string; args?: unknown[] }) => Promise<unknown>;
       snapshot?: () => Promise<unknown>;
-      // `{ snapshot, version, changedMediaIds }` (`parseSnapshotIpcPayload`).
+      // Phase 6: main now sends `{ snapshot, version }` (preferred) but
+      // the legacy bare-snapshot shape is still accepted by the renderer
+      // for back-compat with older preload bundles.
       onSnapshot?: (callback: (payload: unknown) => void) => () => void;
       onDatasetStatus?: (callback: (status: unknown) => void) => () => void;
     };

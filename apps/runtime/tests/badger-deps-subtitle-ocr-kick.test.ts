@@ -4,9 +4,6 @@
  * The commit step wakes the subtitle OCR worker once per commit that wrote a
  * picture subtitle row (PGS / VobSub / DVB), never for text-only commits, and
  * a throwing hook never fails the commit.
- *
- * @req PLAY-TRACK-10[runtime] The commit stores each track's 5-minute pieces with its row, and wakes the pieces
- * worker only for the tracks the import could not cut.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProducedMedia } from "@space/ingest-core/mediaProcessor";
@@ -53,8 +50,7 @@ const processMediaJob = vi.fn(async () => {
 
 const commit = async (
   tracks: ProducedMedia["subtitleTracks"],
-  hook: (info: { mediaId: string; count: number }) => void,
-  onSubtitlesCommitted?: (info: { mediaId: string; count: number }) => void
+  hook: (info: { mediaId: string; count: number }) => void
 ) => {
   const { libraryDb, calls } = buildLibraryDb();
   const deps = buildBadgerStepDeps({
@@ -64,7 +60,6 @@ const commit = async (
     resolveLibraryKey: () => "lk",
     warmStorageCacheImpl: async () => ({ dispatched: 0, ok: true }),
     onPictureSubtitlesCommitted: hook,
-    onSubtitlesCommitted,
   });
   const result = await deps.commit({
     userId: "u-ocr",
@@ -80,34 +75,6 @@ const commit = async (
 
 beforeEach(() => __resetBadgerStepDepsAdapter());
 afterEach(() => __resetBadgerStepDepsAdapter());
-
-describe("commit → subtitle pieces (PLAY-TRACK-10)", () => {
-  const cut = (objectKey: string) => ({
-    language: "en",
-    label: "English",
-    objectKey,
-    format: "srt",
-    pieces: { version: 1 as const, pieceSeconds: 300, sourceKey: objectKey, format: "srt" as const, pieces: [{ index: 0, objectKey: `${objectKey}-0`, sizeBytes: 9 }] },
-  });
-  const storedPieces = (calls: Array<{ method: string; args: unknown[] }>) =>
-    calls.filter((c) => c.method === "addSubtitleTrackWithObject").map((c) => (c.args[0] as { pieces?: unknown }).pieces);
-
-  it("stores the pieces with the row and leaves the worker asleep", async () => {
-    const wake = vi.fn();
-    const track = cut("media/silo_abc12345/sub-a");
-    const { calls } = await commit([track], vi.fn(), wake);
-    expect(storedPieces(calls)).toEqual([track.pieces]);
-    expect(wake).not.toHaveBeenCalled();
-  });
-
-  it("wakes the worker with the count of tracks stored whole", async () => {
-    const wake = vi.fn();
-    const track = cut("media/silo_abc12345/sub-a");
-    const { calls } = await commit([track, { ...cut("media/silo_abc12345/sub-b"), pieces: null }], vi.fn(), wake);
-    expect(storedPieces(calls)).toEqual([track.pieces, null]);
-    expect(wake.mock.calls).toEqual([[{ mediaId: "media-1", count: 1 }]]);
-  });
-});
 
 describe("commit → subtitle OCR kick (PLAY-TRACK-05)", () => {
   it("calls the hook once with the count of picture rows written", async () => {

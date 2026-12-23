@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getPlaybackLaunchMedia,
   getPlaybackLaunchPlan,
   hasUsableExternalTrackState,
   isCurrentExternalMpvLaunch,
@@ -164,6 +165,26 @@ describe("desktop mpv playback shared helpers", () => {
       dumpHelperSnapshot("launch-plan", { withResume, withoutResume });
       throw err;
     }
+  });
+
+  it("@bugfix @regression-proof prefers freshly resolved media details for launch-time playback metadata", () => {
+    console.info(
+      "[desktop-mpv-playback:run] @bugfix getPlaybackLaunchMedia — fresh details preferred over stale",
+    );
+    const current = { id: "media-1", audioTracks: [], subtitleTracks: [] };
+    const latest = { id: "media-1", audioTracks: [{ id: "a1" }], subtitleTracks: [{ id: "s1" }] };
+    const pickedLatest = getPlaybackLaunchMedia(current, latest);
+    const pickedCurrent = getPlaybackLaunchMedia(current, null);
+    if (pickedLatest !== latest || pickedCurrent !== current) {
+      dumpHelperSnapshot("launch-media", {
+        current,
+        latest,
+        pickedLatestIsLatest: pickedLatest === latest,
+        pickedCurrentIsCurrent: pickedCurrent === current,
+      });
+    }
+    expect(pickedLatest).toBe(latest);
+    expect(pickedCurrent).toBe(current);
   });
 
   it("tracks launch UI lifecycle correctly", () => {

@@ -38,7 +38,7 @@ export const metadataTicketsForBuild = (build: { devBuild: boolean; flag?: strin
 /** Host name of the production API (REL-CD-09, REL-CD-15). */
 const PRODUCTION_API_HOST = "api.spacefleet.io";
 
-/** Every dev-stack profile and lane runs its metadata service two ports above its API (3000/3002, 3040/3042, lanes). */
+/** Every dev-stack profile and lane runs its metadata service two ports above its API (3000/3002, 3100/3102, lanes). */
 const METADATA_PORT_OFFSET = 2;
 
 /** Metadata port of a dev stack reached without an explicit API port (`DEV_METADATA_URL`). */

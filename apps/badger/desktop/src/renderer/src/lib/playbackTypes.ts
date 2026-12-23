@@ -2,7 +2,6 @@ import type { MediaDetails, ProgressTiming } from "@/lib/libraryDb";
 import type { QualityPreset } from "@/lib/config";
 import type { TrackPrefs, TrackPrefsPatch } from "@space/shared/trackPrefs";
 import type { SkipEditDeps } from "@/lib/mpvSkipEdit";
-import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 
 /**
  * The library actions the player's skip editing uses (PLAY-SKIP-03/05); `onChanged` refreshes the playing media
@@ -20,8 +19,7 @@ export type AddSubtitleTrack = (
   label: string,
   objectKey: string,
   format?: string | null,
-  source?: string | null,
-  pieces?: SubtitlePieces | null
+  source?: string | null
 ) => Promise<void>;
 
 export type SubtitleOption = {
@@ -33,8 +31,6 @@ export type SubtitleOption = {
   format?: string | null;
   /** The library row's `source` (e.g. `fetched:<id>`): a pick of a fetched or added subtitle is remembered as the user's own (PLAY-SUBGET-19). */
   source?: string | null;
-  /** Its stored 5-minute pieces (PLAY-TRACK-10): deleted with the file when another subtitle takes its place. */
-  pieces?: SubtitlePieces | null;
 };
 
 export type SubtitleImageCue = {

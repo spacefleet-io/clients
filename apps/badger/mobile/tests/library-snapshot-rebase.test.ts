@@ -29,8 +29,6 @@ const h = vi.hoisted(() => ({
   serverVersion: 6,
   putCalls: [] as Array<{ expectedVersion: number; snapshotId: string }>,
   putAnswers: [] as Array<{ conflictAt: number } | "ok">,
-  /** The Home part each full save carried (LIB-FMT-15). */
-  putHomeParts: [] as unknown[],
 }));
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -75,7 +73,6 @@ vi.mock("@space/shared/api", async (importOriginal) => {
     }),
     putLibraryDb: async (...args: unknown[]) => {
       const call = { expectedVersion: Number(args[1]), snapshotId: String(args[3]) };
-      h.putHomeParts.push(args[14]);
       h.putCalls.push(call);
       const answer = h.putAnswers.shift() ?? "ok";
       if (answer !== "ok") {
@@ -130,12 +127,6 @@ vi.mock("../src/lib/library/snapshot", () => ({
   },
   encodeUtf8: (value: string) => new TextEncoder().encode(value),
 }));
-vi.mock("../src/lib/library/homePart", () => ({
-  storeHomePart: async (_token: string, _key: string, _db: unknown, snapshotId: string) => ({
-    manifest: `part-of-${snapshotId}`,
-    chunkRefs: ["part-chunk"],
-  }),
-}));
 vi.mock("../src/lib/crypto", () => ({
   encryptBytesToBytes: async (_key: string, bytes: Uint8Array) => bytes,
   decryptBase64ToBytes: async () => new Uint8Array(),
@@ -150,17 +141,12 @@ type LibraryDbSeam = {
   opsFlushInFlight: boolean;
   durableVersion: number;
   remoteVersion: number;
-  targetOpStreamVersion: 3 | 4;
   snapshotOps: { snapshotVersion: number; count: number; bytes: number; bytesThreshold: number } | null;
 };
 
-/** `layout` 6 is a local copy already on packed playback (LIB-FMT-12). */
-const openDb = (version: number, layout = 5): LibraryDbSeam => {
+const openDb = (version: number): LibraryDbSeam => {
   const fakeDb = {
-    executeSql: async (sql: string) =>
-      sql === "PRAGMA user_version;"
-        ? [{ rows: { length: 1, item: () => ({ user_version: layout }) } }]
-        : [{ rows: { length: 0, item: () => ({}) } }],
+    executeSql: async () => [{ rows: { length: 0, item: () => ({}) } }],
     sqlBatch: async () => undefined,
     close: async () => undefined,
   };
@@ -188,7 +174,6 @@ beforeEach(() => {
   h.serverVersion = 6;
   h.putCalls = [];
   h.putAnswers = [];
-  h.putHomeParts = [];
 });
 
 describe("a compaction snapshot is published on the server's current version, never rebuilt (LIB-SYNC-14)", () => {
@@ -256,25 +241,5 @@ describe("a compaction snapshot is published on the server's current version, ne
       dump("single-flight", db);
       throw error;
     }
-  });
-});
-
-// @req LIB-FMT-15[badger-mobile,badger-tv]
-describe("a full save carries the Home part of the version it publishes", () => {
-  it("on op stream 4, also when the save is retried on a newer version", async () => {
-    const db = openDb(8, 6);
-    db.targetOpStreamVersion = 4;
-    h.putAnswers.push({ conflictAt: 8 });
-    await db.uploadSnapshot(6);
-    log("phase:done", { putCalls: h.putCalls, putHomeParts: h.putHomeParts });
-    const part = { manifest: `part-of-${h.putCalls[0]?.snapshotId}`, chunkRefs: ["part-chunk"] };
-    expect(h.putCalls.map((call) => call.expectedVersion)).toEqual([6, 8]);
-    expect(h.putHomeParts).toEqual([part, part]);
-  });
-
-  it("not on op stream 3, whose readers do not know it", async () => {
-    await openDb(6).uploadSnapshot(6);
-    expect(h.putCalls).toHaveLength(1);
-    expect(h.putHomeParts).toEqual([undefined]);
   });
 });

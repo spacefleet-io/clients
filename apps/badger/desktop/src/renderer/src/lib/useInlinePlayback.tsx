@@ -77,7 +77,7 @@ export function useInlinePlayback(): InlinePlayback {
   const { t } = useTranslation();
   const { datasetStatus } = useLibraryShell();
   const { media: libraryMedia, playlists } = useLibraryData();
-  const { awaitDatasetReady, awaitWholeLibrary, getMediaDetails, fetchMediaDetails, getSharedSetting } =
+  const { awaitDatasetReady, getMediaDetails, fetchMediaDetails, getSharedSetting } =
     useLibraryActions();
   const loadingModal = useLoadingModal();
 
@@ -195,12 +195,6 @@ export function useInlinePlayback(): InlinePlayback {
             throw new Error(`library_dataset_timeout:${which}`);
           }
         };
-        if (!(await awaitWholeLibrary())) {
-          // The page itself says why the library did not open.
-          playTraceLog.warn({ id }, "inlinePlayback.playAction:abort (library did not open)");
-          options.onFailed?.("library_not_open");
-          return;
-        }
         if (!datasetStatus.playback) {
           await waitForDataset("playback");
         } else if (!datasetStatus.metadata) {

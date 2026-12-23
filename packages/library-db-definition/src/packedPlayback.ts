@@ -3,7 +3,6 @@
  * Browser-safe (no Node imports), so the web player runs the same step as desktop and phone.
  */
 import { CHUNK_LIST_OWNER_KIND, packChunkList } from "./chunkLists";
-import { LIBRARY_HOME_PART_APPLICATION_ID, LibraryHomePartError } from "./sqliteImage";
 
 /** The driver shape the step needs: `better-sqlite3`, `bun:sqlite`, sql.js wrappers (same as `migrations.ts` `SqliteDb`). */
 export type PackedPlaybackDb = {
@@ -50,11 +49,9 @@ type ChunkRow = { owner: string; chunk_key: string; size_bytes: number | null; s
  * transaction) and idempotent: with the per-chunk tables empty it changes nothing, so a switched account may run it
  * on any group file it receives. Writes no clock rows: a file's clock starts with its first
  * `media.file.playback.set`. Each registry registers it under its own next playback version, run only once the
- * account is switched (LIB-FMT-13). Refuses a Home part (LIB-FMT-15): its playback rows are left out, not converted.
+ * account is switched (LIB-FMT-13).
  */
 export const convertPlaybackToPackedLayout = (db: PackedPlaybackDb, nowIso: string): { lists: number; rows: number } => {
-  const [marker] = db.prepare("PRAGMA application_id;").all() as Array<{ application_id: number } | undefined>;
-  if (marker?.application_id === LIBRARY_HOME_PART_APPLICATION_ID) throw new LibraryHomePartError("convert");
   db.exec("SAVEPOINT convert_playback_packed;");
   try {
     for (const statement of PACKED_PLAYBACK_DDL) db.exec(statement);

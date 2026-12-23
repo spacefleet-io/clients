@@ -151,7 +151,7 @@ describe("@bugfix @regression-proof MediaPlaybackController resume-race after aw
     expect(deps).not.toMatch(/episodeResumeProgress/);
   });
 
-  it("after the await race, run() re-checks that its request is current before proceeding", () => {
+  it("after the await race, run() re-checks the active flag before proceeding", () => {
     const runBodyMatch = source.match(
       /const run = async \(\) => \{([\s\S]*?)\n\s{4}\};\s*\n\s+void run\(\);/
     );
@@ -160,8 +160,8 @@ describe("@bugfix @regression-proof MediaPlaybackController resume-race after aw
     }
     const runBody = runBodyMatch?.[1] ?? "";
     // Between the Promise.race and setLaunchProgressValue(40), there
-    // must still be an `if (!isCurrent()) return;` guard.
-    console.info("[media-playback-controller-resume-race:active-recheck] checking !isCurrent() guard between race and progress(40)");
+    // must still be an `if (!active) return;` guard.
+    console.info("[media-playback-controller-resume-race:active-recheck] checking !active guard between race and progress(40)");
     const raceIdx = runBody.indexOf("Promise.race(");
     const progress40Idx = runBody.indexOf("setLaunchProgressValue(40)");
     console.info(`[media-playback-controller-resume-race:active-recheck] raceIdx=${raceIdx} progress40Idx=${progress40Idx}`);
@@ -171,9 +171,9 @@ describe("@bugfix @regression-proof MediaPlaybackController resume-race after aw
     expect(raceIdx).toBeGreaterThan(-1);
     expect(progress40Idx).toBeGreaterThan(raceIdx);
     const between = runBody.slice(raceIdx, progress40Idx);
-    if (!/if\s*\(!isCurrent\(\)\)\s*return/.test(between)) {
+    if (!/if\s*\(!active\)\s*return/.test(between)) {
       dumpResumeRaceSnapshot("active-recheck-guard-missing", { between });
     }
-    expect(between).toMatch(/if\s*\(!isCurrent\(\)\)\s*return/);
+    expect(between).toMatch(/if\s*\(!active\)\s*return/);
   });
 });

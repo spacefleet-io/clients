@@ -12,7 +12,9 @@
  * Plan reference: we-ve-done-quite-a-immutable-dahl.md (Phase 6).
  *
  * Coverage in this file:
- *   - `parseSnapshotIpcPayload`: round-trips the `{snapshot, version}` shape.
+ *   - `parseSnapshotIpcPayload`: round-trips the new `{snapshot, version}`
+ *     shape AND the legacy bare-snapshot shape (back-compat for older
+ *     preload bundles in the field).
  *   - Desktop main proxy: emits the new wrapper shape on
  *     `sf-library-db-snapshot`, including the version captured from
  *     `badger.db.status` at db-open time.
@@ -92,6 +94,21 @@ describe("parseSnapshotIpcPayload @bugfix @regression-proof", () => {
       snapshot: { media: [], playlists: [] },
     });
     expect(result).not.toBeNull();
+    expect(result?.version).toBeUndefined();
+  });
+
+  it("falls back to legacy bare-snapshot shape (older preload still in field)", () => {
+    // Pre-Phase-6 preloads forwarded the bare LibrarySnapshot. The
+    // renderer must keep accepting that shape so a half-upgraded build
+    // (new renderer + old preload, e.g. mid-rollout) keeps rendering.
+    const result = parseSnapshotIpcPayload({
+      media: [{ id: "m1" }],
+      playlists: [],
+      version: 42, // legacy snapshots could carry version inline too
+    });
+    expect(result).not.toBeNull();
+    expect(result?.snapshot.media).toHaveLength(1);
+    // Legacy shape has no out-of-band version — renderer falls through.
     expect(result?.version).toBeUndefined();
   });
 
@@ -214,10 +231,8 @@ const createIpcHarness = () => {
 
 // Mock the runtime HTTP API: returns a snapshot whose version increments
 // on each fetch so successive emits aren't deduped.
-// `snapshotVersion` is where the fake library stands; a test moves it before announcing the change.
-let snapshotVersion = 100;
 const createFetchMock = () => {
-  snapshotVersion = 100;
+  let snapshotVersion = 100;
   const buildSnapshot = (): Record<string, unknown> => ({
     media: [{ id: "m1", title: "Phase 6 Test" }],
     playlists: [],
@@ -383,11 +398,10 @@ describe("libraryDbRuntimeProxy IPC payload + library SSE subscription @bugfix @
 
       // Drive a synthetic SSE frame as if the runtime had emitted one. The
       // proxy must (a) capture the new version and (b) refresh + push the
-      // snapshot to the renderer with the version it holds stamped onto the
+      // snapshot to the renderer with the new version stamped onto the
       // IPC payload.
        
       console.log("[library-version-ipc:sse-refresh] pushing synthetic SSE frame v=9999");
-      snapshotVersion = 9998; // the next snapshot answers 9999, the version its content has
       capturedFrameSubscriber!({
         eventId: "evt-1",
         sequence: 1,

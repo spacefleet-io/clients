@@ -77,7 +77,7 @@
     "@space/pairing-crypto": "workspace:*",
     "@space/shared": "workspace:*",
     "@space/ui": "workspace:*",
-    "lucide-react": "^1.96.0",
+    "lucide-react": "^1.95.0",
     "qrcode": "^1.5.4"
   },
   "peerDependencies": {

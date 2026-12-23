@@ -1,4 +1,4 @@
-import { memo, type Ref } from "react";
+import { memo } from "react";
 import { Film, UserRound } from "lucide-react";
 import type { ArtworkSource } from "@space/shared/artworkImage";
 import { useArtworkState } from "@space/shared/useArtworkState";
@@ -30,8 +30,6 @@ export type ArtworkImageProps = {
   /** A backdrop or glow behind a page: only fades in, never shows a spinner or a fallback. */
   decorative?: boolean;
   testId?: string;
-  /** The tile box, for the cover queue (`useArtworkPlace`). */
-  boxRef?: Ref<HTMLSpanElement>;
 };
 
 /**
@@ -39,13 +37,12 @@ export type ArtworkImageProps = {
  * while the picture comes, the picture faded in once drawn, and an icon with the title when there is none, it would
  * not load, or it took too long; never a plain dark box. `data-artwork` names the look (`loading`, `loaded`, `failed`).
  */
-function ArtworkImageInner({ source, alt, className, label, icon = "film", decorative = false, testId = "artwork-image", boxRef }: ArtworkImageProps) {
+function ArtworkImageInner({ source, alt, className, label, icon = "film", decorative = false, testId = "artwork-image" }: ArtworkImageProps) {
   const { state, onLoad, onError } = useArtworkState(source);
   const { phase, url } = state;
   const Icon = icon === "person" ? UserRound : Film;
   return (
     <span
-      ref={boxRef}
       className={cn("relative block h-full w-full overflow-hidden", !decorative && "bg-muted", className)}
       data-testid={testId}
       data-artwork={phase}

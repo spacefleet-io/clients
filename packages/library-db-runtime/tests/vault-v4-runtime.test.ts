@@ -442,16 +442,6 @@ describe("vault v4 runtime (LIB-FMT-11/12/13)", () => {
     const rows = playbackRows(fresh, "SELECT key_mode, count FROM media_chunk_lists ORDER BY count") as Array<{ key_mode: number; count: number }>;
     log("state:packed-rows", rows);
     expect(rows.length).toBe(5);
-    // LIB-LOAD-02: a title read without its lists still says which tracks can play when the lists are packed.
-    for (const mediaId of [movieId, showId]) {
-      const full = fresh.getMediaDetails(mediaId)!;
-      const withLists = [...full.formats, ...full.audioTracks].filter((track) => track.chunks.length > 0).map((track) => track.id);
-      const light = fresh.getMediaDetails(mediaId, { chunks: false })!;
-      log("state:light", { mediaId, playableTrackIds: light.playableTrackIds, withLists });
-      expect(withLists.length).toBeGreaterThan(0);
-      expect([...(light.playableTrackIds ?? [])].sort()).toEqual(withLists.sort());
-      expect([...light.formats, ...light.audioTracks].flatMap((track) => track.chunks)).toEqual([]);
-    }
     expect(playbackRows(fresh, "SELECT COUNT(*) AS n FROM media_format_chunks")).toEqual([{ n: 0 }]);
 
     log("phase:the long-running writer adopts the switch on its next sync and publishes nothing more");

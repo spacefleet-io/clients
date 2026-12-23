@@ -2,7 +2,6 @@ import type { RuntimeCommandRequest, RuntimeCommandResponse, RuntimeErrorCode } 
 import { parsePayload } from "@space/runtime-contracts/helpers";
 import {
   badgerDbOpen,
-  badgerDbHomePart,
   badgerDbOpenLocal,
   badgerDbCall,
   badgerDbClearLocalCache,
@@ -40,8 +39,7 @@ import { processBadgerMediaJob } from "./badgerIngest";
 import { runtimeJobsStore } from "../core/jobs/store";
 import { BadgerLibraryDbService, type LibraryClosedListener } from "./badgerLibraryDb";
 import { LibraryFormatTooNewError } from "@space/library-db-runtime";
-import { readFirstLibraryHomeLists } from "@space/library-db-runtime/homePartReader";
-import { onAppUpdateRefusal, type LibraryMeta } from "@space/library-db-runtime/api";
+import { onAppUpdateRefusal } from "@space/library-db-runtime/api";
 import { configureMediaIngestRuntime } from "@space/ingest-core/mediaProcessor";
 import { backgroundEncodePriority } from "@space/ffmpeg/resourcePolicy";
 import {
@@ -837,7 +835,6 @@ export class BadgerModule {
     if (command === "badger.capabilities.test_ffmpeg") return this.testFfmpegCapabilities(request);
     if (command === "badger.db.open") return this.openLibraryDb(request);
     if (command === "badger.db.open_local") return this.openLibraryDbLocal(request);
-    if (command === "badger.db.home_part") return this.readLibraryHomePart(request);
     if (command === "badger.db.close") return this.closeLibraryDb(request);
     if (command === "badger.db.clearLocalCache") return this.clearLibraryDbLocalCache(request);
     if (command === "badger.db.snapshot") return this.getLibraryDbSnapshot(request);
@@ -2636,14 +2633,14 @@ export class BadgerModule {
     if (!parsed.ok) {
       return { response: error(request.requestId, "invalid_payload", parsed.error) };
     }
-    const { token, keyBase64, userId, meta } = parsed.data;
+    const { token, keyBase64, userId } = parsed.data;
     const account = this.libraryAccountFor(userId, "badger.db.open");
     if (!account) {
       return { response: error(request.requestId, "invalid_payload", "LIBRARY_USER_ID_MISSING") };
     }
     this.attachSessionCredentials(token, keyBase64, account, "badger.db.open");
     try {
-      const result = await this.libraryDbService.open(token, keyBase64, account, meta as LibraryMeta | undefined);
+      const result = await this.libraryDbService.open(token, keyBase64, account);
       this.onLibraryOpened("online");
       return {
         response: { requestId: request.requestId, ok: true, result, error: null },
@@ -2662,42 +2659,21 @@ export class BadgerModule {
     if (!parsed.ok) {
       return { response: error(request.requestId, "invalid_payload", parsed.error) };
     }
-    const { token, keyBase64, userId, existingOnly } = parsed.data;
+    const { token, keyBase64, userId } = parsed.data;
     const account = this.libraryAccountFor(userId, "badger.db.open_local");
     if (!account) {
       return { response: error(request.requestId, "invalid_payload", "LIBRARY_USER_ID_MISSING") };
     }
-    // LIB-LOAD-01: the launch opens this computer's library before the server confirmed the key. That open only
-    // shows the library: jobs and upkeep start with the open that follows.
-    if (!existingOnly) this.attachSessionCredentials(token, keyBase64, account, "badger.db.open_local");
+    this.attachSessionCredentials(token, keyBase64, account, "badger.db.open_local");
     try {
       // Offline open: on-disk only, no remote pull. Never reaches the backend,
       // so it succeeds even when the API/storage is unreachable.
-      const result = await this.libraryDbService.openLocal(token, keyBase64, account, { existingOnly });
-      if (!existingOnly) this.onLibraryOpened("local");
+      const result = await this.libraryDbService.openLocal(token, keyBase64, account);
+      this.onLibraryOpened("local");
       return {
         response: { requestId: request.requestId, ok: true, result, error: null },
         event: { channel: "library", event: "library.db_opened", payload: result },
       };
-    } catch (e) {
-      return { response: libraryDbCommandError(request.requestId, e) };
-    }
-  }
-
-  /** Not queued behind the library's open: it runs while that open downloads the whole library, and opens nothing. */
-  private async readLibraryHomePart(request: RuntimeCommandRequest): Promise<{ response: RuntimeCommandResponse }> {
-    const parsed = parsePayload(badgerDbHomePart, request);
-    if (!parsed.ok) {
-      return { response: error(request.requestId, "invalid_payload", parsed.error) };
-    }
-    const { token, keyBase64, userId, profile } = parsed.data;
-    const account = this.libraryAccountFor(userId, "badger.db.home_part");
-    if (!account) {
-      return { response: error(request.requestId, "invalid_payload", "LIBRARY_USER_ID_MISSING") };
-    }
-    try {
-      const lists = await readFirstLibraryHomeLists({ token, keyBase64, account, profile });
-      return { response: { requestId: request.requestId, ok: true, result: { lists }, error: null } };
     } catch (e) {
       return { response: libraryDbCommandError(request.requestId, e) };
     }

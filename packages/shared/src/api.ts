@@ -4,7 +4,7 @@ import { createUserStorageTunnelClient, type StorageResealCopy, type StorageTunn
 import type { StorageObjectCounting } from "./storageCounting";
 import { DEFAULT_SPACE_APP_ID, SPACE_APP_HEADER, type SpaceAppId } from "./appScope";
 import { clientIdentityHeaders } from "./appVersion";
-import { parseLibraryOpsResponse, type ChunkRefsSource, type LibraryHomePartUpload, type LibraryOpsResponse } from "./contracts/library";
+import { parseLibraryOpsResponse, type ChunkRefsSource, type LibraryOpsResponse } from "./contracts/library";
 import { postLibraryOp, type LibraryOpLineage, type LibraryWriterFormats } from "./libraryOpUpload";
 import type { AccountAccess, BillingPeriod } from "./accountAccess";
 import type { BillingStatus, PaidPlanId, PaymentOutcome, SubscriptionChangeOutcome } from "./billingCheckout";
@@ -961,28 +961,6 @@ export const getLibraryDb = (
 ): Promise<LibraryDbInfo> =>
   unwrap(sdk.getLibraryDb({ ...libraryReadScope(token, appId, readOpStreamVersion), ...(signal ? { signal } : {}) }));
 
-/** `GET /library/db/home` (LIB-FMT-15): the current snapshot's Home part; `exists: false` when it was saved without one. */
-export type LibraryHomePartInfo = {
-  exists: boolean;
-  version: number;
-  snapshotVersion: number;
-  snapshotId: string | null;
-  /** Base64 of the part's sealed manifest. */
-  manifest: string | null;
-  storageFormatVersion: number;
-  opStreamVersion: number;
-  /** As `LibraryMeta.targetOpStreamVersion`. */
-  targetOpStreamVersion?: number;
-};
-
-export const getLibraryHomePart = (
-  token: string,
-  appId: SpaceAppId = DEFAULT_SPACE_APP_ID,
-  readOpStreamVersion?: number,
-  signal?: AbortSignal
-): Promise<LibraryHomePartInfo> =>
-  unwrap(sdk.getLibraryHomePart({ ...libraryReadScope(token, appId, readOpStreamVersion), ...(signal ? { signal } : {}) }));
-
 /**
  * The bound on each launch read (OFFL-NET-01): on a weak or half-dead link a request can hang for minutes, so the app
  * gives up after this and opens its offline copy, well inside "the library within a few seconds".
@@ -1130,9 +1108,7 @@ export const putLibraryDb = (
   formats?: LibraryWriterFormats,
   // PRIV-KEY-06/10: the account probe this key was checked against before the publish (null: the account had none).
   // The API answers 412 `key_probe_changed` when the account's probe is another one by then.
-  checkedKeyProbe?: string | null,
-  // LIB-FMT-15: this snapshot's Home part, its chunks already uploaded. Omitted: the saved version has none.
-  homePart?: LibraryHomePartUpload
+  checkedKeyProbe?: string | null
 ): Promise<LibraryDbPutResult> =>
   unwrap(
     sdk.putLibraryDb({
@@ -1151,7 +1127,6 @@ export const putLibraryDb = (
         lastOpId: lastOpId ?? null,
         ...(formats ? { storageFormatVersion: formats.storageFormatVersion, opStreamVersion: formats.opStreamVersion } : {}),
         ...(checkedKeyProbe !== undefined ? { checkedKeyProbe } : {}),
-        ...(homePart ? { homePart } : {}),
       },
     })
   );

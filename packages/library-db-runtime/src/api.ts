@@ -25,7 +25,7 @@ import {
   setLibraryReadOpStreamVersion,
 } from "@space/shared/appVersion";
 import type { StorageObjectCounting } from "@space/shared/storageCounting";
-import { parseLibraryOpsResponse, type ChunkRefsSource, type LibraryHomePartUpload, type LibraryOpsResponse } from "@space/shared/contracts/library";
+import { parseLibraryOpsResponse, type ChunkRefsSource, type LibraryOpsResponse } from "@space/shared/contracts/library";
 import { postLibraryOp, type LibraryOpLineage } from "@space/shared/libraryOpUpload";
 import { STORAGE_FORMAT_VERSION } from "@space/library-db-definition/storageFormat";
 import { READ_OP_STREAM_VERSION } from "@space/library-db-definition/ops";
@@ -152,10 +152,6 @@ export const getLibraryMeta = (token: string, appId: SpaceAppId = DEFAULT_SPACE_
 export const getLibraryDb = (token: string, appId: SpaceAppId = DEFAULT_SPACE_APP_ID) =>
   unwrap(sdk.getLibraryDb(libraryReadCall(token, appId)));
 
-/** The Home part of the current snapshot (LIB-FMT-15); `exists: false` when it was saved without one. */
-export const getLibraryHomePart = (token: string, appId: SpaceAppId = DEFAULT_SPACE_APP_ID) =>
-  unwrap(sdk.getLibraryHomePart(libraryReadCall(token, appId)));
-
 export const getLibraryOps = async (
   token: string,
   sinceVersion: number,
@@ -211,9 +207,7 @@ export const putLibraryDb = (
   opStreamVersion: number,
   // PRIV-KEY-06/10: the account probe assertAccountLibraryKey checked this key against (null: none). The API refuses
   // the publish (412 `key_probe_changed`) when the account's probe is another one by then.
-  checkedKeyProbe: string | null,
-  // LIB-FMT-15: this snapshot's Home part, its chunks already uploaded. Omitted: the saved version has none.
-  homePart?: LibraryHomePartUpload
+  checkedKeyProbe: string | null
 ) =>
   unwrap(
     sdk.putLibraryDb({
@@ -237,7 +231,6 @@ export const putLibraryDb = (
         storageFormatVersion: STORAGE_FORMAT_VERSION,
         opStreamVersion,
         checkedKeyProbe,
-        ...(homePart ? { homePart } : {}),
       },
     })
   );

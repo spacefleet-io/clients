@@ -11,7 +11,6 @@ import {
   type OfflinePieceTrack,
 } from "@space/library-db-runtime/offlinePieceStore";
 import { decryptMediaObject, isEncryptedPayload, readKeyFromEnv } from "./mediaCrypto";
-import { ProgressiveMediaObject, type MediaObjectResult } from "./progressiveMediaObject";
 import { downloadStorageObjectViaTunnelToSink } from "./api";
 import { runWithRetries } from "./retry";
 import { isSubscriptionUnpaidError, readSubscriptionUnpaidWipeAt } from "@space/shared/subscriptionUnpaid";
@@ -523,28 +522,6 @@ const writeBufferToResponse = async (
   });
 };
 
-/** Sends decrypted bytes `start..end` as they arrive. Throws when the object fails, so the response is cut, never completed. */
-const writeProgressiveToResponse = async (
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  object: ProgressiveMediaObject,
-  start: number,
-  end: number
-) => {
-  const isGone = () => req.aborted || res.destroyed || !res.writable;
-  if (isGone()) return;
-  const closed = new Promise<void>((resolve) => res.once("close", () => resolve()));
-  for await (const part of object.read(start, end, closed)) {
-    if (isGone()) return;
-    if (!res.write(part)) {
-      await Promise.race([new Promise<void>((resolve) => res.once("drain", () => resolve())), closed]);
-    }
-    if (isGone()) return;
-  }
-  if (isGone()) return;
-  await new Promise<void>((resolve) => res.end(() => resolve()));
-};
-
 type PlaybackServerHooks = {
   onSignedUrlRequest?: (increment: number) => void;
   onSignedUrlMetricsReset?: () => void;
@@ -649,8 +626,6 @@ export class PlaybackServer {
   // epoch belongs to a playback that closed: it must not refill the cache or schedule more work.
   private objectPayloadEpoch = 0;
   private objectPayloadPending = new Map<string, Promise<Buffer>>();
-  // The object behind each pending fetch, so a request that joins it (mpv after a prewarm) also gets bytes as they arrive.
-  private progressiveObjects = new Map<string, ProgressiveMediaObject>();
   private hlsPrefetchQueue: string[] = [];
   private hlsPrefetchInFlight = 0;
   private hooks: PlaybackServerHooks | null = null;
@@ -1299,16 +1274,13 @@ export class PlaybackServer {
     }
     try {
       const epoch = this.objectPayloadEpoch;
-      const whole = this.getObjectPayload(key, this.burstTracker.note(this.hlsKeyIndex.get(key)));
-      const progressive = req.method === "HEAD" ? undefined : this.progressiveObjects.get(key);
-      // Prefetch once this object is whole, so the next HLS segments never compete with the one mpv waits for.
+      const payload = await this.getObjectPayload(key, this.burstTracker.note(this.hlsKeyIndex.get(key)));
+      // Start prefetch immediately so next HLS segments warm up while we stream this response.
       // Not when mpv playback closed while this request waited: nothing is left to play.
-      // A failure is reported by the race below, or by the reader once bytes are flowing.
-      whole.then(() => {
-        if (epoch === this.objectPayloadEpoch) this.prefetchHlsObjects(key);
-      }, () => undefined);
-      const source = await (progressive ? Promise.race([whole, progressive.sized]) : whole);
-      const totalSize = typeof source === "number" ? source : source.length;
+      if (epoch === this.objectPayloadEpoch) {
+        this.prefetchHlsObjects(key);
+      }
+      const totalSize = payload.length;
       const { start, end, isRange, invalid } = parseRangeHeader(req.headers.range, totalSize);
       if (invalid) {
         res.writeHead(416).end("range_invalid");
@@ -1332,12 +1304,7 @@ export class PlaybackServer {
         return;
       }
       this.throttle.wrap(res);
-      if (typeof source !== "number") {
-        await writeBufferToResponse(req, res, source.subarray(rangeStart, rangeEnd + 1));
-      } else if (progressive) {
-        logPlayback("object.stream.start", { key, totalSize, rangeStart, rangeEnd });
-        await writeProgressiveToResponse(req, res, progressive, rangeStart, rangeEnd);
-      }
+      await writeBufferToResponse(req, res, payload.subarray(rangeStart, rangeEnd + 1));
     } catch (error) {
       if (isClientDisconnect(req, res, error)) {
         return;
@@ -1567,7 +1534,7 @@ export class PlaybackServer {
     };
   }
 
-  private async fetchObjectViaTunnel(key: string, object: ProgressiveMediaObject, burst?: Burst): Promise<void> {
+  private async fetchObjectViaTunnel(key: string, burst?: Burst): Promise<Buffer> {
     if (!this.token) throw new Error("token_missing");
     // STOR-BW-11: every playback names the profile picked at "Who's watching?" (the main profile's id included); none is never guessed.
     const profileId = getActivePlaybackProfileId();
@@ -1580,11 +1547,11 @@ export class PlaybackServer {
     const baseDelayMs = resolveObjectFetchRetryDelayMs();
     // Upstream link measurement (#25): video media segments only, per attempt.
     const metered = isMeteredHlsObject(this.hlsKeyIndex.get(key));
-    await runWithRetries(
+    return await runWithRetries(
       async (attempt) => {
-        object.restart();
         this.signedUrlMetrics.requests += 1;
         this.hooks?.onSignedUrlRequest?.(1);
+        const chunks: Buffer[] = [];
         let totalBytes = 0;
         const linkFetch = metered ? this.linkMeter.begin() : null;
         try {
@@ -1593,10 +1560,9 @@ export class PlaybackServer {
             key,
             async (chunk) => {
               const part = Buffer.from(chunk);
+              chunks.push(part);
               totalBytes += part.length;
               linkFetch?.addBytes(part.length);
-              // Last: push may transfer `part` to the decrypt worker.
-              await object.push(part);
             },
             {
               clientType: "desktop",
@@ -1640,15 +1606,14 @@ export class PlaybackServer {
         if (attempt > 1) {
           logPlayback("object.fetch.recovered", { key, attempt, bytes: totalBytes });
         }
+        return Buffer.concat(chunks, totalBytes);
       },
       {
         attempts,
         baseDelayMs,
         // 402 `subscription_unpaid`, 503 `free_playback_refused`, 503 `playback_stopped` and the profile refusals are final: retrying
         // only delays the user-facing message (#145, STOR-BW-07, STOR-BW-08, STOR-BW-11).
-        // An object whose decryption broke stays broken.
         shouldRetry: (error) =>
-          !object.failed &&
           !isSubscriptionUnpaidError(error) &&
           !isFreePlaybackRefusedError(error) &&
           !isPlaybackStoppedError(error) &&
@@ -1748,26 +1713,18 @@ export class PlaybackServer {
       }
       return payload;
     }
-    const object = new ProgressiveMediaObject();
     const promise = (async () => {
       const startMs = Date.now();
-      let fetchedMs = startMs;
-      let result: MediaObjectResult;
-      try {
-        const local = await this.readLocalPiece(key);
-        if (local) object.pushWhole(local);
-        else await this.fetchObjectViaTunnel(key, object, burst);
-        fetchedMs = Date.now();
-        result = await object.finish();
-      } catch (error) {
-        object.fail(error instanceof Error ? error : new Error(String(error)));
-        throw error;
-      }
-      const { payload, encrypted, rawBytes } = result;
-      const fetchMs = fetchedMs - startMs;
+      const fetchStartMs = Date.now();
+      const raw = (await this.readLocalPiece(key)) ?? (await this.fetchObjectViaTunnel(key, burst));
+      const fetchMs = Date.now() - fetchStartMs;
+      const decryptStartMs = Date.now();
+      const encrypted = isEncryptedPayload(raw);
+      // Read before decrypt: decryptMediaObject may transfer `raw` to its worker.
+      const rawBytes = raw.length;
+      const payload = encrypted ? (await decryptMediaObject(raw)).plaintext : raw;
+      const decryptMs = Date.now() - decryptStartMs;
       const totalMs = Date.now() - startMs;
-      // A streamed object is mostly decrypted during the fetch: this is what was left after it.
-      const decryptMs = totalMs - fetchMs;
       if (epoch === this.objectPayloadEpoch) {
         this.storeObjectPayload(key, payload);
       } else {
@@ -1787,12 +1744,10 @@ export class PlaybackServer {
       return payload;
     })();
     this.objectPayloadPending.set(key, promise);
-    this.progressiveObjects.set(key, object);
     try {
       return await promise;
     } finally {
       this.objectPayloadPending.delete(key);
-      this.progressiveObjects.delete(key);
     }
   }
 

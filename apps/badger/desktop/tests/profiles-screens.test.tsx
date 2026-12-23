@@ -44,8 +44,6 @@ vi.mock("@space/ui", () => ({
   cn: (...parts: unknown[]) => parts.filter(Boolean).join(" "),
 }));
 vi.mock("@/auth", () => ({ useAuth: () => ({ user: { id: "user-1" }, token: "tok", loading: false }) }));
-const library = vi.hoisted(() => ({ shell: { loading: false, error: null as string | null } }));
-vi.mock("@/lib/libraryContext", () => ({ useLibraryShell: () => library.shell }));
 // The title-language question (ACCT-PROF-03) needs the open library; its own tests cover it.
 vi.mock("../src/renderer/src/components/profiles/TitleLanguageGate", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -139,7 +137,6 @@ const render = async (node: React.ReactNode, url = "/settings?section=profiles")
 describe("desktop profile screens", () => {
   beforeEach(async () => {
     localStorage.clear();
-    library.shell = { loading: false, error: null };
     bridgeSetActiveProfile.mockReset();
     bridgeSetActiveProfile.mockResolvedValue({ applied: true });
     (window as unknown as { sf: unknown }).sf = { libraryDb: { setActiveProfile: bridgeSetActiveProfile } };
@@ -178,47 +175,6 @@ describe("desktop profile screens", () => {
       expect(byTestId("app-content")).not.toBeNull();
       expect(profileStore.getSnapshot().activeId).toBe(KIDS.id);
       expect(bridgeSetActiveProfile).toHaveBeenLastCalledWith({ id: KIDS.id, isMain: false });
-    } catch (error) {
-      dump("failed");
-      throw error;
-    }
-  });
-
-  // @req UX-PROF-02[badger-desktop]
-  it("asks Who's watching? while the library opens, keeps that screen when it is ready, and waits after an early pick", async () => {
-    const app = () => (
-      <ProfileGate>
-        <div data-testid="app-content">app</div>
-      </ProfileGate>
-    );
-    try {
-      library.shell = { loading: true, error: null };
-      await startSession({ profiles: [CHRIS, KIDS], maxProfiles: 5 });
-      await render(app());
-      const picker = byTestId("profiles-picker");
-      expect(picker).not.toBeNull();
-
-      library.shell = { loading: false, error: null };
-      await render(app());
-      dump("library ready behind the picker");
-      expect(byTestId("profiles-picker")).toBe(picker);
-
-      library.shell = { loading: true, error: null };
-      await render(app());
-      await click(`profile-tile-${KIDS.id}`);
-      dump("picked before the library is ready");
-      expect(byTestId("profiles-picker")).toBeNull();
-      expect(byTestId("app-content")).toBeNull();
-      expect(container.textContent).toContain("app.loading");
-
-      library.shell = { loading: false, error: null };
-      await render(app());
-      expect(byTestId("app-content")).not.toBeNull();
-
-      // A library that could not open lets the pages say so instead of waiting for ever.
-      library.shell = { loading: true, error: "LIBRARY_OPEN_FAILED" };
-      await render(app());
-      expect(byTestId("app-content")).not.toBeNull();
     } catch (error) {
       dump("failed");
       throw error;

@@ -18,11 +18,66 @@ import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PGS_SUBTITLE_FORMATS, PICTURE_SUBTITLE_FORMATS } from "@space/shared/libraryTypes";
-import type { SubtitleState } from "@space/content-core";
-import { SUBTITLE_PIECES_VERSION, type SubtitlePieceFormat, type SubtitlePieces } from "@space/shared/subtitlePieces";
-import { cutSrtPieces, windowsOf, type CutPiece } from "@space/shared/subtitleCut";
+import type { SubtitlePieceFormat } from "@space/shared/subtitlePieces";
+import { buildSrt, type SubtitleCue } from "./subtitleOcr/srt";
 
 export type SubtitlePieceLog = (message: string, data?: Record<string, unknown>) => void;
+
+export type CutPiece<T> = { index: number; content: T };
+
+/** Indices of the windows the interval [startMs, endMs) is visible in. */
+const windowsOf = (startMs: number, endMs: number, pieceMs: number): number[] => {
+  const first = Math.floor(Math.max(0, startMs) / pieceMs);
+  const last = Math.max(first, Math.ceil(Math.max(startMs + 1, endMs) / pieceMs) - 1);
+  const out: number[] = [];
+  for (let i = first; i <= last; i += 1) out.push(i);
+  return out;
+};
+
+// --- SRT ---------------------------------------------------------------------------------------------------------
+
+const SRT_TIME = /(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})/;
+const parseSrtTime = (value: string): number | null => {
+  const match = SRT_TIME.exec(value);
+  if (!match) return null;
+  const [, h, m, s, ms] = match;
+  return Number(h) * 3_600_000 + Number(m) * 60_000 + Number(s) * 1000 + Number(ms.padEnd(3, "0"));
+};
+
+/** SRT cues in file order. Blocks without a valid timing line are skipped. */
+export const parseSrtCues = (text: string): SubtitleCue[] => {
+  const cues: SubtitleCue[] = [];
+  const blocks = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split(/\n{2,}/);
+  for (const block of blocks) {
+    const lines = block.split("\n");
+    const timing = lines.findIndex((line) => line.includes("-->"));
+    if (timing < 0) continue;
+    const [from, to] = lines[timing]!.split("-->");
+    const startMs = parseSrtTime(from ?? "");
+    const endMs = parseSrtTime(to ?? "");
+    if (startMs === null || endMs === null) continue;
+    const body = lines.slice(timing + 1).join("\n").trim();
+    if (!body) continue;
+    cues.push({ startMs, endMs: Math.max(endMs, startMs), text: body });
+  }
+  return cues;
+};
+
+/** One SRT document per window that shows at least one cue. */
+export const cutSrtPieces = (text: string, pieceSeconds: number): Array<CutPiece<string>> => {
+  const pieceMs = pieceSeconds * 1000;
+  const byWindow = new Map<number, SubtitleCue[]>();
+  for (const cue of parseSrtCues(text)) {
+    for (const index of windowsOf(cue.startMs, cue.endMs, pieceMs)) {
+      const list = byWindow.get(index) ?? [];
+      list.push(cue);
+      byWindow.set(index, list);
+    }
+  }
+  return [...byWindow.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([index, cues]) => ({ index, content: buildSrt([...cues].sort((a, b) => a.startMs - b.startMs)) }));
+};
 
 // --- PGS ---------------------------------------------------------------------------------------------------------
 
@@ -212,19 +267,6 @@ export type CutSubtitlePiecesOptions = {
 };
 
 export type CutSubtitlePiecesResult = { format: SubtitlePieceFormat; pieces: SubtitlePieceFile[] };
-
-/** The piece index an import records for a subtitle whose whole file and pieces are all uploaded; null when it has none. */
-export const uploadedSubtitlePieces = (subtitle: Pick<SubtitleState, "key" | "pieces">): SubtitlePieces | null => {
-  const { key, pieces } = subtitle;
-  if (!key || !pieces || pieces.files.some((file) => !file.uploaded || !file.key)) return null;
-  return {
-    version: SUBTITLE_PIECES_VERSION,
-    pieceSeconds: pieces.pieceSeconds,
-    sourceKey: key,
-    format: pieces.format,
-    pieces: pieces.files.map((file) => ({ index: file.index, objectKey: file.key!, sizeBytes: file.sizeBytes ?? null })),
-  };
-};
 
 export const cutSubtitlePieces = async (options: CutSubtitlePiecesOptions): Promise<CutSubtitlePiecesResult> => {
   const log = options.log ?? (() => undefined);

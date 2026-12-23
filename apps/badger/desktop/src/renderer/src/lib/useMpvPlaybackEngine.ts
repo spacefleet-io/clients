@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SubtitleOption, UsePlaybackEngineParams } from "@/lib/playbackTypes";
+import type { AudioOption, SubtitleOption, UsePlaybackEngineParams } from "@/lib/playbackTypes";
 import {
   createHiddenCoalescedSetter,
   createVisibilityAwareInterval,
@@ -39,7 +39,7 @@ import { useMpvSkipEdit } from "@/lib/useMpvSkipEdit";
 import { getDecryptedAssetUrl, isAssetKey } from "@/lib/assets";
 import { getStoredLibraryKey } from "@/lib/onboarding";
 import { objectUrlToDataUrl, resolvePlaybackBackdrop } from "@/lib/playbackBackdrop";
-import { formatLaunchTimeline, runPrelaunchLoads, watchPrewarm } from "@/lib/playbackPrelaunch";
+import { formatLaunchTimeline, prewarmWithinBudget, runPrelaunchLoads } from "@/lib/playbackPrelaunch";
 import {
   buildExternalMetadataCommands,
   buildExternalPlaybackMetadataPayload,
@@ -62,9 +62,9 @@ import {
   hlsAudioTrackFor,
   enforceAppAudioTrack,
   resolveNextEpisodeFormatId,
+  resolvePlaybackAudioState,
   resolvePlaybackSubtitleState,
 } from "@/lib/mpvPlaybackSelection";
-import { usePlaybackAudio } from "@/lib/usePlaybackAudio";
 import {
   awaitHandoffLoadfile,
   awaitReloadLoadfile,
@@ -742,11 +742,8 @@ export const useMpvPlaybackEngine = ({
 
   const [selectedFormatId, setSelectedFormatId] = useState<string | null>(null);
   const [qualityMode, setQualityMode] = useState<"auto" | "fixed">("fixed");
-  const { audioOptions, selectedAudioId, setPickedAudioId } = usePlaybackAudio({
-    audioTracks: media.audioTracks,
-    preferredAudioLanguage: trackPrefs?.audioLanguage ?? null,
-    episodeId: episode?.id ?? null,
-  });
+  const [audioOptions, setAudioOptions] = useState<AudioOption[]>([]);
+  const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
   // Tracks picked in the mpv OSC (sf-select.lua → `sf-track-picked`), carried
   // on every reload of the same edition (its files share the edition's tracks, PLAY-TRACK-09).
   // @bugfix @regression-proof issue #25 P18
@@ -889,6 +886,23 @@ export const useMpvPlaybackEngine = ({
   // (@bugfix #25 Orchard: one default French subtitle, Off was flipped back on).
   const [subtitlesOffPicked, setSubtitlesOffPicked] = useState(false);
   const [pgsTimeOffset, setPgsTimeOffset] = useState(0);
+  useEffect(() => {
+    const next = resolvePlaybackAudioState({
+      audioTracks: media.audioTracks,
+      preferredAudioLanguage: trackPrefs?.audioLanguage ?? null,
+      episodeId: episode?.id ?? null,
+      selectedAudioId,
+    });
+    setAudioOptions((prev) => {
+      const prevKey = prev.map((o) => o.id).join(",");
+      const nextKey = next.options.map((o) => o.id).join(",");
+      return prevKey === nextKey ? prev : next.options;
+    });
+    if (next.selectedAudioId !== selectedAudioId) {
+      setSelectedAudioId(next.selectedAudioId);
+    }
+  }, [episode, media.audioTracks, selectedAudioId, trackPrefs?.audioLanguage]);
+
   useEffect(() => {
     const next = resolvePlaybackSubtitleState({
       subtitleTracks: media.subtitleTracks,
@@ -1103,8 +1117,8 @@ export const useMpvPlaybackEngine = ({
   }, [open, pendingStart]);
 
   // The app's own audio choice wins over an earlier OSC pick (P18). Cleared on
-  // a selectedAudioId change rather than inside its setter, whose identity
-  // must stay the same across renders (usePlaybackAudio).
+  // a selectedAudioId change rather than inside setSelectedAudio, whose exact
+  // `useCallback(..., [])` shape is pinned by the 1f6081e8 source guards.
   // OSC picks never write selectedAudioId, so only app choices reach here.
   useEffect(() => {
     oscTrackPicksRef.current.clearAudio();
@@ -1923,7 +1937,6 @@ export const useMpvPlaybackEngine = ({
       // @bugfix @regression-proof issue #25 P8 residual.
       let fallbackWatch: HlsMasterFallbackWatch | null = null;
       let stopWatchingReloadFileLoaded: (() => void) | undefined;
-      let stopWatchingDirectFileLoaded: (() => void) | undefined;
       const failOnHlsMasterFallback = async (
         verdict: ExternalLoadVerdict,
         branch: "direct" | "reload",
@@ -2056,44 +2069,78 @@ export const useMpvPlaybackEngine = ({
             const shouldPlay = !options.paused;
             const shouldLaunchPaused =
               options.paused || (options.startTime !== null && options.startTime > ZERO_SEEK_EPS);
-            // Pre-warm the init pieces and the segment at the resume offset while mpv opens. Nothing waits for it: mpv's
-            // own reads of the same pieces join the fetches already under way (`getObjectPayload` in playbackServer),
-            // so a slow tunnel costs the download once and the time mpv takes to open is not added to it
-            // (PLAY-ABR-05, Chris 2026-12-23).
+            // Pre-warm chunks at the resume offset BEFORE launching mpv.
+            // The HLS proxy is empty on freshly-created sessions; mpv
+            // launches and immediately requests init+segment-at-offset,
+            // both of which trigger cold storage tunnel fetches inside the
+            // proxy. With `--keep-open=yes` and `--hls-bitrate=...`, mpv's
+            // HLS demuxer treats slow first reads as stream errors and
+            // retries by seeking back to the playlist start — the
+            // user-observed 3–10 s segment loop on Resume from a non-zero
+            // position.
             //
-            // It used to hold the launch for up to 2 s, a guard against mpv looping on slow first reads
-            // (@bugfix mpv-launch-loop-cold-hls-proxy). Past those 2 s mpv already launched cold without looping, and
-            // the loop's own cause, the verify-pass seek, is fixed below (@bugfix mpv-launch-loop-verify-seek-hammer).
-            // Uncapped it held the launch up to ~60 s (@bugfix mpv-window-hide-delay-uncapped-prewarm).
+            // Warming init + the segment containing `startTime` collapses
+            // mpv's first-read latency from hundreds of ms (cold storage) to
+            // microseconds (in-memory cache hit). The existing per-key
+            // prefetch chain (playbackServer.ts:1039) then handles the
+            // next 1–N segments organically.
             //
-            // Its answer still matters: having warmed ZERO pieces while missing at least one, the tunnel delivered
-            // nothing and the source is unreachable. That aborts the launch, or closes the mpv already open as long as
-            // it has not opened the stream. Being slow is not that.
-            // @bugfix offline-playback-silent-bounce-when-unreachable
-            const PREWARM_ANSWER_WAIT_MS = 2000;
+            // Awaited so the loading UI stays visible until chunks are
+            // staged. User preferred a longer "loading playback" UI over
+            // the looping behavior.
+            //
+            // @bugfix mpv-launch-loop-cold-hls-proxy
+            // The metadata payload (on-disk sidecar lookup, no download wait),
+            // this prewarm (PREWARM_BUDGET_MS) and the backdrop still
+            // (PLAYBACK_BACKDROP_TIMEOUT_MS) are independent: they start
+            // together and mpv waits for the slowest, not their sum (up to
+            // 6.5 s serial on a 2-core Celeron, #928). @see runPrelaunchLoads
             const prewarmStartMs = Date.now();
-            const prewarmSession = window.sf?.prewarmPlaybackHlsSession;
-            // Offline sessions prewarm too: the pieces are read and decrypted locally (no tunnel), so mpv's
-            // first reads are warm. @bugfix offline-playback-ignored-local-file
-            const prewarm = watchPrewarm({
-              prewarm: async () =>
-                (await prewarmSession?.({
-                  sessionId: session.id,
-                  videoId: effectiveFormat?.id ?? null,
-                  audioId: selectedAudioId ?? null,
-                  startSeconds: options.startTime ?? null,
-                })) ?? { warmedKeys: [], missedKeys: [], elapsedMs: 0 },
-              slowAfterMs: PREWARM_ANSWER_WAIT_MS,
-              isOfflineSource,
-              logFields: { sessionId: session.id, startSeconds: options.startTime ?? null },
-              log: mpvLog,
-            });
-            const failOnUnreachableSource = (where: "before-launch" | "handoff" | "direct"): never => {
-              mpvLog.warn(
-                { sessionId: session.id, where, sincePrewarmMs: Date.now() - prewarmStartMs },
-                "loadStream: source unreachable (prewarm warmed 0 chunks, no offline copy) — failing the load",
-              );
-              throw new Error("playback_source_unreachable");
+            // Cap prewarm wait so a slow storage tunnel can't block launch
+            // indefinitely. mpv fetches whatever prewarm did not stage
+            // itself and starts once the stream at the resume offset is
+            // playable (#25 playable-start: no prefill) — so if prewarm
+            // doesn't finish in time, mpv will
+            // still arrive at the right position safely (it just won't
+            // have a microsecond first-read; mpv pays the cold-fetch
+            // cost itself). The window-hide path stays bounded.
+            //
+            // Pre-fix the prewarm was uncapped — `getObjectPayload` →
+            // `fetchObjectViaTunnel` has no timeout, so a slow chunk
+            // fetch could stall the entire launch flow before mpv even
+            // spawned. User-observed delay between "click Resume" and
+            // "Electron window hides behind mpv" was up to ~60 s on
+            // cold-storage paths. With this cap, that wait collapses to ~2 s
+            // worst-case; the rest happens during mpv's own first fetch,
+            // which the app-window already overlays.
+            //
+            // @bugfix mpv-window-hide-delay-uncapped-prewarm
+            const PREWARM_BUDGET_MS = 2000;
+            // Set when prewarm DEFINITIVELY failed: it returned (did not time
+            // out) having warmed ZERO chunks while missing at least one — the
+            // storage tunnel/API delivered nothing, i.e. the source is
+            // unreachable. A prewarm TIMEOUT (null) is deliberately NOT this:
+            // the server may be up but slow, which is a valid cold launch.
+            // @bugfix offline-playback-silent-bounce-when-unreachable
+            const runPrewarm = async (): Promise<{ sourceUnreachable: boolean }> => {
+              // Offline sessions prewarm too: the pieces are read and decrypted locally (no tunnel), so mpv's
+              // first reads are warm. @bugfix offline-playback-ignored-local-file
+              const prewarmSession = window.sf?.prewarmPlaybackHlsSession;
+              if (!prewarmSession) return { sourceUnreachable: false };
+              return await prewarmWithinBudget({
+                prewarm: () =>
+                  prewarmSession({
+                    sessionId: session.id,
+                    videoId: effectiveFormat?.id ?? null,
+                    audioId: selectedAudioId ?? null,
+                    startSeconds: options.startTime ?? null,
+                  }),
+                budgetMs: PREWARM_BUDGET_MS,
+                isOfflineSource,
+                logFields: { sessionId: session.id, startSeconds: options.startTime ?? null },
+                log: mpvLog,
+                startedAtMs: prewarmStartMs,
+              });
             };
             // The bundled mpv's first exec (Defender's scan) runs in a main-side worker during these loads;
             // the launch below awaits it. Usually already started when the details dialog opened (#928).
@@ -2102,6 +2149,7 @@ export const useMpvPlaybackEngine = ({
               // Offline and streamed sources share the HLS path: subtitles are external sidecars via the proxy (an
               // offline source offers only the ones saved with it). @bugfix offline-playback-ignored-local-file
               metadata: buildExternalMetadataPayload,
+              prewarm: runPrewarm,
               // A data URI of the user's own copy (META-ART-01), never a source nor its image CDN.
               // Null when there is no copy yet, after a short wait or on failure: mpv then launches straight on the stream.
               backdrop: () =>
@@ -2124,10 +2172,22 @@ export const useMpvPlaybackEngine = ({
               backdropType: prelaunch.backdrop?.split(",", 1)[0] ?? null,
             }, "loadStream: pre-launch loads settled");
             const metadataPayload = prelaunch.metadata;
+            const { sourceUnreachable } = prelaunch.prewarm;
             const backdropUrl = prelaunch.backdrop;
-            // Already known unreachable: fail before mpv opens and the app window hides.
-            // @bugfix offline-playback-silent-bounce-when-unreachable
-            if (prewarm.isUnreachable()) failOnUnreachableSource("before-launch");
+            // If the streamed source is demonstrably unreachable (no offline
+            // copy AND the tunnel delivered zero chunks), abort BEFORE
+            // launching mpv. Pre-fix mpv launched on the backdrop, the Electron
+            // window hid, the stream loadfile then failed on dead chunks and
+            // mpv exited — the user saw the app "bounce" with no explanation.
+            // We surface a clear "not saved offline / server unreachable"
+            // error instead. @bugfix offline-playback-silent-bounce-when-unreachable
+            if (sourceUnreachable) {
+              mpvLog.warn(
+                { sessionId: session.id },
+                "loadStream: source unreachable (prewarm warmed 0 chunks, no offline copy) — aborting before mpv launch",
+              );
+              throw new Error("playback_source_unreachable");
+            }
             // Backdrop-first launch path. Resolve the catalog backdrop URL from
             // the media; if available, launch mpv with the static image as
             // the source, then signalPlaybackReady IMMEDIATELY so the
@@ -2142,8 +2202,8 @@ export const useMpvPlaybackEngine = ({
             //
             // If the media has no backdrop, fall back to the prior
             // launch-directly-on-stream behavior — the user still gets a
-            // bounded window-hide path (the metadata and backdrop loads
-            // each have their own cap).
+            // bounded window-hide path (prewarm cap + subtitle cache cap
+            // ensure pre-launch awaits never exceed ~5 s).
             //
             // The seek gate (seeksAllowed(phase) — false in backdropHandoff)
             // ensures ensureExternalSeek can't fire seeks against an
@@ -2160,15 +2220,9 @@ export const useMpvPlaybackEngine = ({
             const launchPaused = useBackdropHandoff ? false : shouldLaunchPaused;
             // Offline = a single muxed file, no HLS ABR → no bitrate hint.
             const bitrateKbps = isOfflineSource ? null : (effectiveFormat?.bitrateKbps ?? null);
-            let directLoadFailed = false;
             if (!useBackdropHandoff) {
               // Armed before the launch so an instant fallback cannot slip by.
-              const unsubscribe = window.sf?.onMpvExternalMessage?.((msg) => {
-                if (msg.type === "file_loaded") prewarm.streamOpened();
-              });
-              stopWatchingDirectFileLoaded = typeof unsubscribe === "function" ? unsubscribe : undefined;
               fallbackWatch = watchHlsMasterFallback(window.sf?.onMpvExternalMessage, (info) => {
-                directLoadFailed ||= info.verdict.failed;
                 mpvLog.info({ ...info, branch: "direct" }, "loadStream: direct launch saw mpv end-file");
               });
             }
@@ -2293,7 +2347,6 @@ export const useMpvPlaybackEngine = ({
                 const unsubscribe = window.sf?.onMpvExternalMessage?.((msg) => {
                   if (msg.type === "file_loaded") {
                     mpvLog.info({ sinceSwapMs: Date.now() - swapStartMs }, "loadStream: backdrop handoff saw mpv file-loaded");
-                    prewarm.streamOpened();
                     resolveFileLoaded();
                     return;
                   }
@@ -2313,15 +2366,6 @@ export const useMpvPlaybackEngine = ({
                 });
                 stopWatchingLoadEvents = typeof unsubscribe === "function" ? unsubscribe : undefined;
               });
-              // The prewarm may learn after the launch that nothing can be downloaded: that ends the handoff too.
-              const loadFailure = Promise.race([
-                endFileFailure,
-                prewarm.unreachable.then((): ExternalLoadVerdict => ({
-                  failed: true,
-                  cause: "source_unreachable",
-                  detail: "the prewarm downloaded nothing",
-                })),
-              ]);
               const abortHandoff = async (verdict: ExternalLoadVerdict): Promise<never> => {
                 // error level: a failed load (incl. the issue #25 P8 HLS master
                 // fallback, verdict.cause=hls_master_fallback) is never routine.
@@ -2340,9 +2384,6 @@ export const useMpvPlaybackEngine = ({
                     "loadStream: stopExternalMpv after handoff load failure failed",
                   );
                 });
-                // mpv's failed read and the prewarm wait on the same fetches: give the prewarm a moment to say whether
-                // the source is unreachable, so the message is the right one.
-                if (await prewarm.unreachableWithin(PREWARM_ANSWER_WAIT_MS)) failOnUnreachableSource("handoff");
                 throw new Error("playback_handoff_load_failed");
               };
               try {
@@ -2373,7 +2414,7 @@ export const useMpvPlaybackEngine = ({
                   reply: sendHandoffLoadfile(),
                   resend: sendHandoffLoadfile,
                   fileLoaded,
-                  endFileFailure: loadFailure,
+                  endFileFailure,
                 });
                 mpvLog.info({
                   swapMs: Date.now() - swapStartMs,
@@ -2417,7 +2458,7 @@ export const useMpvPlaybackEngine = ({
                     await waitForVoConfigured(5000);
                     return null;
                   })(),
-                  loadFailure,
+                  endFileFailure,
                 ]);
                 if (earlyFailure) await abortHandoff(earlyFailure);
                 // Last line of defence: a load that failed without an
@@ -2468,16 +2509,6 @@ export const useMpvPlaybackEngine = ({
             // metadata. mpv IPC accepts script-message commands the moment the
             // socket is up — the OSC script buffers them — so there's no point
             // serializing the send behind tracks-stable.
-            const directUnreachable = prewarm.unreachable.then(() => "unreachable" as const);
-            const failDirectOnUnreachable = async (): Promise<never> => {
-              await window.sf?.stopExternalMpv?.().catch((err: unknown) => {
-                mpvLog.warn(
-                  { message: err instanceof Error ? err.message : String(err) },
-                  "loadStream: stopExternalMpv after an unreachable source failed",
-                );
-              });
-              return failOnUnreachableSource("direct");
-            };
             const phase1StartMs = Date.now();
             mpvLog.info({ sinceLaunchMs: phase1StartMs - prewarmStartMs }, "loadStream: phase-1 start (tracks-stable + metadata)");
             const tracksStablePromise = waitForExternalTracksStable();
@@ -2495,9 +2526,7 @@ export const useMpvPlaybackEngine = ({
             const phase1 = await Promise.race([
               Promise.all([tracksStablePromise, metadataPromise]).then(([stable]) => ({ ready: stable })),
               ...(fallbackWatch ? [fallbackWatch.failure] : []),
-              directUnreachable,
             ]);
-            if (phase1 === "unreachable") return await failDirectOnUnreachable();
             if ("failed" in phase1) return await failOnHlsMasterFallback(phase1, "direct", session.url);
             const { ready } = phase1;
             mpvLog.info({ phase1Ms: Date.now() - phase1StartMs, ready }, "loadStream: phase-1 complete");
@@ -2576,8 +2605,6 @@ export const useMpvPlaybackEngine = ({
               // player after ~1 ms and warn as if the stream were broken
               // (shard-3 at 54c699a1d, playback.e2e resume-accuracy). Same
               // exit as the loadfile reload below.
-              // A direct mpv exits by itself when its load fails: say so when nothing could be downloaded.
-              if (directLoadFailed && (await prewarm.unreachableWithin(PREWARM_ANSWER_WAIT_MS))) failOnUnreachableSource("direct");
               mpvLog.info({ lifecycleKind: lifecycleRef.current.kind }, "loadStream: mpv stopped during the launch — abandoning it");
               throw new Error(PLAYBACK_LOAD_STOPPED);
             }
@@ -2587,18 +2614,13 @@ export const useMpvPlaybackEngine = ({
             // best-effort and runs in the background so a movie with many
             // external subtitles doesn't stretch the wait to 5-10 s.
             const gateStart = Date.now();
-            const picture = await Promise.race([
-              waitForPicture({
-                wait: waitForVoConfigured,
-                active: startMetadataWatch(metadataPayload, "launch", gateStart),
-                log: mpvLog,
-                path: "launch",
-                startedAtMs: gateStart,
-              }),
-              directUnreachable,
-            ]);
-            if (picture === "unreachable") return await failDirectOnUnreachable();
-            const { shown: voReady } = picture;
+            const { shown: voReady } = await waitForPicture({
+              wait: waitForVoConfigured,
+              active: startMetadataWatch(metadataPayload, "launch", gateStart),
+              log: mpvLog,
+              path: "launch",
+              startedAtMs: gateStart,
+            });
             mpvLog.info({ voReady, voWaitMs: Date.now() - gateStart, lifecycleKind: lifecycleRef.current.kind }, "loadStream: waitForVoConfigured complete");
             // If mpv exited during the gate (user closed it, crash, network
             // tear-down), DO NOT hide Electron — the user is looking at the
@@ -2930,7 +2952,6 @@ export const useMpvPlaybackEngine = ({
       } finally {
         fallbackWatch?.stop();
         stopWatchingReloadFileLoaded?.();
-        stopWatchingDirectFileLoaded?.();
         if (playerClosed()) {
           // The pending start and the phase now belong to the player opened since (or to none): leave them.
           mpvLog.info({ lifecycleKind: lifecycleRef.current.kind }, "loadStream: closed player's reload — newer load state left alone");
@@ -4875,6 +4896,23 @@ export const useMpvPlaybackEngine = ({
     seekTargetRef.current = null;
   }, []);
 
+  // Memoize so consumers (e.g. MediaPlaybackController's requestId-keyed
+  // reset effect at MediaPlaybackController.tsx:372) can rely on a stable
+  // reference across renders. Without this, every render of the engine
+  // produced a new function identity, churning the reset effect's deps
+  // array and re-firing the effect on every commit — observed at 405
+  // fires in ~10 s during one Play click. Functionally harmless (the
+  // setSelectedAudioId no-op when the value is unchanged) but extremely
+  // noisy in logs and a CPU drag.
+  //
+  // Param widened to `string | null` to match the underlying useState's
+  // type so the reset effect can pass `null` (the "no selection" sentinel
+  // the audio resolver effect interprets as "fall through to default")
+  // without a TS narrowing violation.
+  // @bugfix mpv-launch-loop-from-controller-mount-storm
+  const setSelectedAudio = useCallback((trackId: string | null) => {
+    setSelectedAudioId(trackId);
+  }, []);
   const setSelectedSubtitle = useCallback((trackId: string) => {
     // The app's own subtitle choice wins over an earlier raw OSC sid (P18).
     oscTrackPicksRef.current.clearSubtitle();
@@ -4962,7 +5000,7 @@ export const useMpvPlaybackEngine = ({
     setPgsTimeOffset,
     audioOptions,
     selectedAudioId,
-    setSelectedAudioId: setPickedAudioId,
+    setSelectedAudioId: setSelectedAudio,
     chapters,
   };
 };

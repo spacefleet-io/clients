@@ -539,7 +539,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "Amazon Web Services (Amazon SES), from its Paris region (France)",
           "(Cloudflare, Amazon Web Services, Google, Apple)",
           "10 years after the end of the financial year",
-          "3 years after the last decision on them",
+          "one month later",
           "18 or over",
         ],
         terms: [
@@ -551,7 +551,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "14, 7, 3 and 1 days",
           "1, 3 and 7 days",
         ],
-        "account-deletion": ["within 7 days", "10 years after the end of the financial year", "3 years after the last decision on them"],
+        "account-deletion": ["within 7 days", "10 years after the end of the financial year"],
       },
       fr: {
         updated: ["En cas de divergence entre les versions linguistiques de cette page, la version française prévaut."],
@@ -559,7 +559,6 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "Amazon Web Services (Amazon SES), depuis sa région de Paris (France)",
           "(Cloudflare, Amazon Web Services, Google, Apple)",
           "10 ans après la fin de l'exercice comptable",
-          "3 ans après la dernière décision prise à leur sujet",
           "18 ans",
         ],
         terms: [
@@ -571,7 +570,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "14, 7, 3 et 1 jours",
           "1, 3 et 7 jours",
         ],
-        "account-deletion": ["dans un délai de 7 jours", "10 ans après la fin de l'exercice comptable", "3 ans après la dernière décision prise à leur sujet"],
+        "account-deletion": ["dans un délai de 7 jours", "10 ans après la fin de l'exercice comptable"],
       },
       nl: {
         updated: ["Als de taalversies van deze pagina van elkaar verschillen, heeft de Franse versie voorrang."],
@@ -579,7 +578,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "Amazon Web Services (Amazon SES), vanuit zijn regio Parijs (Frankrijk)",
           "(Cloudflare, Amazon Web Services, Google, Apple)",
           "10 jaar na het einde van het boekjaar",
-          "3 jaar na de laatste beslissing daarover",
+          "een maand later",
           "18 jaar",
           "Foutrapporten: 90 dagen na ontvangst, daarna verwijderd.",
           "Bugsink) die we zelf beheren",
@@ -598,7 +597,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "Franse recht",
           "consumentenbemiddelaar",
         ],
-        "account-deletion": ["binnen 7 dagen", "10 jaar na het einde van het boekjaar", "3 jaar na de laatste beslissing daarover"],
+        "account-deletion": ["binnen 7 dagen", "10 jaar na het einde van het boekjaar"],
       },
       de: {
         updated: ["Weichen die Sprachfassungen dieser Seite voneinander ab, ist die französische Fassung maßgeblich."],
@@ -606,7 +605,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "Amazon Web Services (Amazon SES), aus seiner Region Paris (Frankreich)",
           "(Cloudflare, Amazon Web Services, Google, Apple)",
           "10 Jahre nach dem Ende des Geschäftsjahres",
-          "3 Jahre nach der letzten Entscheidung darüber",
+          "einen Monat später",
           "18 Jahre",
           "Fehlerberichte: 90 Tage nach ihrem Eingang, dann gelöscht.",
           "(Bugsink) senden, den wir selbst betreiben",
@@ -625,7 +624,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "französischem Recht",
           "Verbraucherschlichtungsstelle",
         ],
-        "account-deletion": ["innerhalb von 7 Tagen", "10 Jahre nach dem Ende des Geschäftsjahres", "3 Jahre nach der letzten Entscheidung darüber"],
+        "account-deletion": ["innerhalb von 7 Tagen", "10 Jahre nach dem Ende des Geschäftsjahres"],
       },
       es: {
         updated: ["Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa."],
@@ -633,7 +632,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "Amazon Web Services (Amazon SES), desde su región de París (Francia)",
           "(Cloudflare, Amazon Web Services, Google, Apple)",
           "10 años desde el cierre del ejercicio contable",
-          "3 años desde la última decisión sobre ellas",
+          "un mes después",
           "18 años",
           "Informes de errores: 90 días desde su recepción; después se eliminan.",
           "(Bugsink) que gestionamos nosotros mismos",
@@ -652,7 +651,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "legislación francesa",
           "mediador de consumo",
         ],
-        "account-deletion": ["en un plazo de 7 días", "10 años desde el cierre del ejercicio contable", "3 años desde la última decisión sobre ellas"],
+        "account-deletion": ["en un plazo de 7 días", "10 años desde el cierre del ejercicio contable"],
       },
     };
     for (const lang of LEGAL_LANGUAGES) {
@@ -665,8 +664,8 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         expect(missing, `${lang} ${where} is missing spec facts`).toEqual([]);
       }
       const all = [content.updated, ...LEGAL_SLUGS.map((slug) => pageText(content, slug))].join("\n");
-      // Old wording the spec replaced: age 15, parental permission, deletion "within one month", an unnamed mediator, the closed waitlist.
-      for (const stale of [/15 or over|15 ans/, /parent or guardian|titulaire de l'autorité parentale/, /within one month at most|dans un délai d'un mois au plus/, /waitlist|liste d'attente|Warteliste|lista de espera|wachtlijst/i]) {
+      // Old wording the spec replaced: age 15, parental permission, deletion "within one month", an unnamed mediator.
+      for (const stale of [/15 or over|15 ans/, /parent or guardian|titulaire de l'autorité parentale/, /within one month at most|dans un délai d'un mois au plus/]) {
         console.info(`[legal:spec-align] ${lang}: stale ${stale} ${stale.test(all) ? "FOUND" : "absent"}`);
         expect(all).not.toMatch(stale);
       }
