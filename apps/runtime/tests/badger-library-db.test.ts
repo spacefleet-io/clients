@@ -236,7 +236,7 @@ describe("badger.db.* command dispatch [badger-library-db-dispatch]", () => {
       requestId: "test-open-local-routes",
       module: "badger",
       command: "badger.db.open_local",
-      payload: { token: "tok", keyBase64: "a".repeat(44), userId: "user-dispatch", existingOnly: true },
+      payload: { token: "tok", keyBase64: "a".repeat(44), userId: "user-dispatch" },
     });
 
     try {
@@ -245,7 +245,7 @@ describe("badger.db.* command dispatch [badger-library-db-dispatch]", () => {
       );
       expect(result.response.ok).toBe(true);
       // The local-only primitive must be used with the forwarded token/key and account...
-      expect(openLocalSpy).toHaveBeenCalledWith("tok", "a".repeat(44), { userId: "user-dispatch" }, { existingOnly: true });
+      expect(openLocalSpy).toHaveBeenCalledWith("tok", "a".repeat(44), { userId: "user-dispatch" });
       // ...and the REMOTE open (which needs the backend) must NOT be called.
       expect(remoteOpenSpy).not.toHaveBeenCalled();
       // Emits the same db_opened event so the renderer hydrates offline content.

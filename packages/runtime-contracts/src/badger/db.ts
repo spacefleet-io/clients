@@ -32,9 +32,7 @@ export const badgerDbOpen = defineCommand({
  * WITHOUT any remote pull, and leaves sync disabled. This is the runtime-proxy
  * equivalent of `LibraryDb.openLocal` — used for offline mode when the backend
  * is unreachable. Payload mirrors `badger.db.open` so the desktop proxy can
- * forward the same token/key/userId it already holds. `existingOnly`: the
- * launch's first open (LIB-LOAD-01), which fails with `LIBRARY_LOCAL_MISSING`
- * instead of creating an empty library.
+ * forward the same token/key/userId it already holds.
  */
 export const badgerDbOpenLocal = defineCommand({
   name: "badger.db.open_local" as const,
@@ -43,7 +41,6 @@ export const badgerDbOpenLocal = defineCommand({
     token: z.string().min(1),
     keyBase64: z.string().min(1),
     userId: z.string().min(1).optional(),
-    existingOnly: z.boolean().optional(),
   }),
   resultSchema: z.record(z.string(), z.unknown()),
 });
@@ -74,10 +71,10 @@ export const badgerDbClose = defineCommand({
 });
 
 /**
- * The library snapshot. With `mediaIds` every list is complete but
- * `mediaDetails` holds only those media: the desktop always asks with `[]`
- * (LIB-LOAD-02) and reads one title's details with `getMediaDetails`. The result
- * carries the `version` it is at.
+ * The library snapshot. With `mediaIds` it is a delta snapshot (#671 R3): every
+ * list is complete but `mediaDetails` holds only those media, so a caller that
+ * already has the previous snapshot can merge it without the runtime reading
+ * every media's details. The result carries the `version` it is at.
  */
 export const badgerDbSnapshot = defineCommand({
   name: "badger.db.snapshot" as const,

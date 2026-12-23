@@ -177,7 +177,6 @@ describe("AccountSection for an unlimited (admin) account (ACCT-PLAN-14)", () =>
     expect(text).toContain('account.subscription.used {"used":"1.0 GB","limit":"10.0 GB"}');
     expect(planButtons().map((b) => b.dataset.testid)).toEqual([
       "account-plan-button-free",
-      "account-plan-button-mini",
       "account-plan-button-tier1",
       "account-plan-button-tier2",
       "account-plan-button-tier3",

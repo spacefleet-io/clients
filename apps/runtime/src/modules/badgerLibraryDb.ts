@@ -80,11 +80,9 @@ const READ_ONLY_METHODS: Record<string, true> = {
   listMediaWithArtworkToCopy: true,
   listMediaWithCollapsedCast: true,
   listMediaMissingCrew: true,
-  listTitleFacts: true,
   getSnapshot: true,
   getTargetOpStreamVersion: true,
   isPackedPlaybackLayout: true,
-  wasPublished: true,
 };
 
 /** Gate ops that waited or held at least this long are logged one by one. */
@@ -120,8 +118,10 @@ export class BadgerLibraryDbService {
   /**
    * #25: how long a `deferPublish` write (playback progress saved while the app
    * window is hidden behind external mpv) may hold back its `library.updated`
-   * frame. Each frame makes the desktop read and parse the library's lists
-   * again, for a window nobody sees.
+   * frame. Each frame costs the runtime a whole-library `getSnapshot` plus a
+   * ~1 MB serialization, and the desktop a ~1 MB parse, for a window nobody
+   * sees. Measured on the lowend profile (c023, episode, playing): `getSnapshot`
+   * was ~28 % and `setProgress` ~13 % of the runtime's busy time.
    */
   static deferredPublishMs = 5_000;
   private deferredPublishTimer: NodeJS.Timeout | null = null;
@@ -286,7 +286,7 @@ export class BadgerLibraryDbService {
       const db = await LibraryDbClass.open(token, keyBase64, account, meta);
       db.setSyncEnabled(true);
       this.db = db;
-      const snapshot = db.getSnapshotDelta([]);
+      const snapshot = db.getSnapshot();
       const version = db.getVersion();
       this.lastSnapshotVersion = version;
       // Changes noted while opening (remote pull, migrations) are inside the
@@ -303,14 +303,8 @@ export class BadgerLibraryDbService {
    * the desktop can still show downloaded titles. Mirrors `open` but calls the
    * local-only primitive and never enables sync (which would race a doomed
    * remote round-trip the moment connectivity is assumed back).
-   * `existingOnly` (the launch, LIB-LOAD-01): refuse when this computer holds no library of the account.
    */
-  async openLocal(
-    token: string,
-    keyBase64: string,
-    account: LibraryAccount,
-    options: { existingOnly?: boolean } = {}
-  ): Promise<{ version: number; mediaCount: number }> {
+  async openLocal(token: string, keyBase64: string, account: LibraryAccount): Promise<{ version: number; mediaCount: number }> {
     return this.runExclusive("openLocal", "lifecycle", async () => {
       if (this.db) {
         this.db.close();
@@ -318,10 +312,10 @@ export class BadgerLibraryDbService {
       }
       const LibraryDbClass = await getLibraryDbClass();
       this.openedAccount = account;
-      const db = await LibraryDbClass.openLocal(token, keyBase64, account, options);
+      const db = await LibraryDbClass.openLocal(token, keyBase64, account);
       db.setSyncEnabled(false);
       this.db = db;
-      const snapshot = db.getSnapshotDelta([]);
+      const snapshot = db.getSnapshot();
       const version = db.getVersion();
       this.lastSnapshotVersion = version;
       db.takeChangedMedia();
@@ -854,11 +848,11 @@ export class BadgerLibraryDbService {
   /**
    * #671 R3: a write moved the library version. Publish what changed, not the
    * library: the previous version, the counts and the media whose details
-   * changed (`null` = unknown, the consumer re-reads every title it holds).
+   * changed (`null` = unknown, the consumer refetches the whole snapshot).
    * Building the full snapshot here ran ~13 queries per media on the runtime's
    * event loop for every write (1 s at 1000 media) and re-serialised it per
-   * subscriber. A consumer fetches the lists (`badger.db.snapshot`) and trusts
-   * the changed ids only when it was at `previousVersion`.
+   * subscriber. A consumer applies the delta only when its cache is at
+   * `previousVersion`; otherwise it fetches (`badger.db.snapshot`).
    */
   private publishLibraryDelta(version: number, previousVersion: number, reason: string) {
     if (!this.db) return;
@@ -875,9 +869,9 @@ export class BadgerLibraryDbService {
   }
 
   /**
-   * The one publish that carries a snapshot: the library was just opened. It
-   * holds the lists only, never a title's details (LIB-LOAD-02), and reuses the
-   * snapshot `open` built for its count.
+   * The one publish that still carries the whole snapshot: the library was just
+   * opened and no subscriber holds a previous version to apply a delta to. It
+   * runs once per open and reuses the snapshot `open` built for its count.
    */
   private publishSnapshotUpdate(snapshot: LibrarySnapshot, version: number, reason: string) {
     this.publishEvent?.("library", "library.updated", {

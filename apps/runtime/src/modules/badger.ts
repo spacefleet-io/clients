@@ -2662,19 +2662,17 @@ export class BadgerModule {
     if (!parsed.ok) {
       return { response: error(request.requestId, "invalid_payload", parsed.error) };
     }
-    const { token, keyBase64, userId, existingOnly } = parsed.data;
+    const { token, keyBase64, userId } = parsed.data;
     const account = this.libraryAccountFor(userId, "badger.db.open_local");
     if (!account) {
       return { response: error(request.requestId, "invalid_payload", "LIBRARY_USER_ID_MISSING") };
     }
-    // LIB-LOAD-01: the launch opens this computer's library before the server confirmed the key. That open only
-    // shows the library: jobs and upkeep start with the open that follows.
-    if (!existingOnly) this.attachSessionCredentials(token, keyBase64, account, "badger.db.open_local");
+    this.attachSessionCredentials(token, keyBase64, account, "badger.db.open_local");
     try {
       // Offline open: on-disk only, no remote pull. Never reaches the backend,
       // so it succeeds even when the API/storage is unreachable.
-      const result = await this.libraryDbService.openLocal(token, keyBase64, account, { existingOnly });
-      if (!existingOnly) this.onLibraryOpened("local");
+      const result = await this.libraryDbService.openLocal(token, keyBase64, account);
+      this.onLibraryOpened("local");
       return {
         response: { requestId: request.requestId, ok: true, result, error: null },
         event: { channel: "library", event: "library.db_opened", payload: result },

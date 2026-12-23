@@ -342,8 +342,8 @@ const CarouselRow = ({ items, importing, onSelect, showProgress, renderActions, 
 
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
-  const { error } = useLibraryShell();
-  const { loading, media, playlists } = useLibraryData();
+  const { loading, error } = useLibraryShell();
+  const { media, playlists } = useLibraryData();
   const {
     listPlaylistItems,
     getSystemPlaylistId,

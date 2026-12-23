@@ -86,7 +86,6 @@
     "./subtitleStore": "./src/subtitleStore.ts",
     "./skipMarkers": "./src/skipMarkers.ts",
     "./playbackResume": "./src/playbackResume.ts",
-    "./playbackSegments": "./src/playbackSegments.ts",
     "./playbackEarlyEnd": "./src/playbackEarlyEnd.ts",
     "./playbackLag": "./src/playbackLag.ts",
     "./progressBand": "./src/progressBand.ts",

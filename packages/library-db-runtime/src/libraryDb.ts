@@ -78,7 +78,6 @@ import { isProfileSettingsKey, mergeProfileSettingsOps, resetProfileSettingsValu
 import { EPISODE_SAVE_WRITER, nextEpisodeSaveSeq } from "@space/shared/playbackResume";
 import { defaultEditionId, editionResumeValue } from "@space/shared/mediaEditions";
 import { titleSettingKeys } from "@space/shared/titleSets";
-import type { LibraryTitleFacts } from "@space/shared/libraryFacets";
 import { startStorageByTitle, type StorageByTitle } from "@space/shared/storageByTitle";
 import { LIBRARY_SYNC_STUCK_AFTER_409S, libraryRefusalFields } from "@space/shared/apiFailure";
 import { createOrm, MainSqliteDatabase, openDatabase } from "./db";
@@ -1033,9 +1032,6 @@ const foreignCacheReason = (cache: { apiOrigin?: string | null }, owner: Library
   if (owner && !libraryDirOwnedBy(owner)) return "other_owner";
   return null;
 };
-
-/** `LibraryDb.openLocal({ existingOnly })`: this computer holds no library of that account. */
-export const LIBRARY_LOCAL_MISSING = "LIBRARY_LOCAL_MISSING";
 
 const pickBlob = async (token: string, owner: LibraryOwner | null, givenMeta?: LibraryMeta | null) => {
   // A 502/503 means the API could not confirm the library (e.g. the storage
@@ -2418,21 +2414,13 @@ export class LibraryDb extends LibraryLists {
   }
 
   /** Offline open of `account`'s local library (see `open`); the old flat dir is never opened offline, nothing can prove whose it is. */
-  static async openLocal(
-    token: string,
-    keyBase64: string,
-    account?: LibraryAccount,
-    options: { existingOnly?: boolean } = {}
-  ) {
-    const owner = account ? libraryOwnerFor(account) : null;
-    if (owner) {
+  static async openLocal(token: string, keyBase64: string, account?: LibraryAccount) {
+    if (account) {
+      const owner = libraryOwnerFor(account);
       migrateFlatLibrary(owner, null);
       selectLibraryOwner(owner);
     }
     const cache = await loadCache();
-    // LIB-LOAD-01: the launch reads the library this computer already has, before the server answered. It must not
-    // create an empty one: the open that follows would take that for this account's library.
-    if (options.existingOnly && (!cache || foreignCacheReason(cache, owner))) throw new Error(LIBRARY_LOCAL_MISSING);
     const pending = await loadPending();
     const pendingOps = await loadPendingOps();
     // Phase 3.6: per-group files are the canonical store after the split. The
@@ -2519,15 +2507,6 @@ export class LibraryDb extends LibraryLists {
   /** The server version `cache.json` records: none while the server's full copy is still owed (LIB-SYNC-23). */
   private heldRemoteVersion() {
     return this.serverCopyPending ? null : this.remoteVersion;
-  }
-
-  /**
-   * LIB-LOAD-01: whether this local copy was ever saved on the server. A server that then holds no library and no key
-   * was erased; for a copy that never reached it (a new account whose first upload failed), nothing was. A copy saved by
-   * an app that did not record the server version (LIB-SYNC-23) counts as saved there once it holds any change.
-   */
-  wasPublished(): boolean {
-    return (this.serverCopyPending ? this.version : this.remoteVersion) > 0;
   }
 
   static async getLocalCacheBytes(keyBase64?: string) {
@@ -3064,20 +3043,6 @@ export class LibraryDb extends LibraryLists {
     return map;
   }
 
-  /** Which of `ownerIds` have at least one row in `table`, without reading the rows. */
-  private ownersWithChunkRows(
-    sqlite: SqliteDatabase,
-    table: "media_format_chunks" | "media_audio_chunks" | "media_template_format_chunks" | "media_template_audio_chunks" | "media_chunk_lists",
-    column: "format_id" | "track_id" | "owner_id",
-    ownerIds: string[]
-  ): Set<string> {
-    if (!ownerIds.length) return new Set();
-    const rows = sqlite
-      .prepare(`SELECT value AS id FROM json_each(?) WHERE EXISTS (SELECT 1 FROM ${table} WHERE ${column} = json_each.value)`)
-      .all(JSON.stringify(ownerIds)) as Array<{ id: string }>;
-    return new Set(rows.map((row) => row.id));
-  }
-
   /** A file whose playback this device just dropped: the next v4 upsert of its title sends `media.file.playback.delete`. */
   private notePlaybackFileRemoved(mediaId: string, fileId: string) {
     const keys = this.removedPlaybackFiles.get(mediaId) ?? new Set<string>();
@@ -3378,7 +3343,6 @@ export class LibraryDb extends LibraryLists {
         format: string | null;
         isDefault: boolean;
         source: string;
-        createdAt: string;
       }>
     >();
     if (!templateIds.length) return map;
@@ -3392,7 +3356,6 @@ export class LibraryDb extends LibraryLists {
         format: mediaTemplateSubtitles.format,
         isDefault: mediaTemplateSubtitles.isDefault,
         source: mediaTemplateSubtitles.source,
-        createdAt: mediaTemplateSubtitles.createdAt,
       })
       .from(mediaTemplateSubtitles)
       .where(inArray(mediaTemplateSubtitles.templateId, templateIds))
@@ -3409,7 +3372,6 @@ export class LibraryDb extends LibraryLists {
         format: row.format ? String(row.format) : null,
         isDefault: Boolean(row.isDefault),
         source: String(row.source),
-        createdAt: String(row.createdAt),
       });
       map.set(id, next);
     });
@@ -4733,75 +4695,6 @@ export class LibraryDb extends LibraryLists {
       .having(sql`count(*) > count(distinct ${mediaRoles.personId})`)
       .all()
       .map((row) => row.mediaId);
-  }
-
-  /**
-   * LIB-LOAD-02: the cast, directors, qualities and track languages of every title, in one query per kind. The search
-   * palette and the Filter modal read this when they open instead of holding every title's details.
-   */
-  listTitleFacts(): LibraryTitleFacts[] {
-    const byMedia = new Map<string, LibraryTitleFacts>();
-    type FactList = Exclude<keyof LibraryTitleFacts, "mediaId">;
-    const add = (mediaId: string, list: FactList, value: string) => {
-      let facts = byMedia.get(mediaId);
-      if (!facts) {
-        facts = { mediaId, cast: [], directors: [], qualities: [], audioLanguages: [], subtitleLanguages: [] };
-        byMedia.set(mediaId, facts);
-      }
-      if (!facts[list].includes(value)) facts[list].push(value);
-    };
-    for (const row of this.metadata
-      .select({ mediaId: mediaRoles.mediaId, name: people.name })
-      .from(mediaRoles)
-      .innerJoin(people, eq(mediaRoles.personId, people.id))
-      .orderBy(asc(mediaRoles.orderIndex), asc(people.name))
-      .all()) {
-      add(row.mediaId, "cast", row.name);
-    }
-    for (const row of this.metadata
-      .select({ mediaId: mediaCrew.mediaId, name: people.name })
-      .from(mediaCrew)
-      .innerJoin(people, eq(mediaCrew.personId, people.id))
-      .where(eq(mediaCrew.job, "Director"))
-      .orderBy(asc(mediaCrew.orderIndex))
-      .all()) {
-      add(row.mediaId, "directors", row.name);
-    }
-    for (const row of this.playback
-      .selectDistinct({ mediaId: mediaFormats.mediaId, value: mediaFormats.quality })
-      .from(mediaFormats)
-      .all()) {
-      add(row.mediaId, "qualities", row.value);
-    }
-    for (const row of this.playback
-      .selectDistinct({ mediaId: mediaAudioTracks.mediaId, value: mediaAudioTracks.language })
-      .from(mediaAudioTracks)
-      .all()) {
-      add(row.mediaId, "audioLanguages", row.value);
-    }
-    for (const row of this.playback
-      .selectDistinct({ mediaId: mediaSubtitles.mediaId, value: mediaSubtitles.language })
-      .from(mediaSubtitles)
-      .all()) {
-      add(row.mediaId, "subtitleLanguages", row.value);
-    }
-    // A file that plays from a shared template has its formats and tracks there, as in `getMediaDetails`.
-    const templateFiles = this.metadata
-      .selectDistinct({ mediaId: mediaFiles.mediaId, templateId: mediaFiles.templateId })
-      .from(mediaFiles)
-      .where(isNotNull(mediaFiles.templateId))
-      .all();
-    const templateIds = [...new Set(templateFiles.map((row) => String(row.templateId)))];
-    const formats = this.loadTemplateFormats(templateIds);
-    const audioTracks = this.loadTemplateAudioTracks(templateIds);
-    const subtitles = this.loadTemplateSubtitles(templateIds);
-    for (const file of templateFiles) {
-      const templateId = String(file.templateId);
-      for (const format of formats.get(templateId) ?? []) add(file.mediaId, "qualities", format.quality);
-      for (const track of audioTracks.get(templateId) ?? []) add(file.mediaId, "audioLanguages", track.language);
-      for (const track of subtitles.get(templateId) ?? []) add(file.mediaId, "subtitleLanguages", track.language);
-    }
-    return [...byMedia.values()];
   }
 
   /**
@@ -7866,24 +7759,15 @@ export class LibraryDb extends LibraryLists {
     return this.persist();
   }
 
-  /**
-   * `options.chunks: false` leaves the segment lists of every format and audio track empty (LIB-LOAD-02): only the
-   * player and the ingest read them, and they are most of a title's size. `playableTrackIds` then names the formats and
-   * tracks that have some, which is how an episode is known to be playable. The default keeps the lists.
-   */
-  getMediaDetails(mediaId: string, options: { chunks?: boolean } = {}): MediaDetails | null {
-    return this.buildMediaDetails(
-      mediaId,
-      { progress: this.readScopedMediaProgress(), playlists: this.readScopedPlaylists() },
-      options.chunks !== false
-    );
+  getMediaDetails(mediaId: string): MediaDetails | null {
+    return this.buildMediaDetails(mediaId, { progress: this.readScopedMediaProgress(), playlists: this.readScopedPlaylists() });
   }
 
   /**
    * `scoped`: the active non-main profile's progress and playlists (null on main). Both scan every row of their kind,
    * so `buildSnapshot` reads them once for all titles, like `listMedia`.
    */
-  private buildMediaDetails(mediaId: string, scoped: ScopedViewingReads, withChunks = true): MediaDetails | null {
+  private buildMediaDetails(mediaId: string, scoped: ScopedViewingReads): MediaDetails | null {
     const mediaRow = this.core
       .select({
         id: mediaItems.id,
@@ -8087,7 +7971,7 @@ export class LibraryDb extends LibraryLists {
         )
       )
     );
-    const templateChunksById = this.loadTemplateFormatChunks(withChunks ? templateFormatIds : []);
+    const templateChunksById = this.loadTemplateFormatChunks(templateFormatIds);
     const templateChaptersByFormatId = this.loadTemplateChapters(templateFormatIds);
     const templateAudioTracksByTemplateId = this.loadTemplateAudioTracks(templateIds);
     const templateAudioTrackIds = Array.from(
@@ -8097,7 +7981,7 @@ export class LibraryDb extends LibraryLists {
         )
       )
     );
-    const templateAudioChunksById = this.loadTemplateAudioChunks(withChunks ? templateAudioTrackIds : []);
+    const templateAudioChunksById = this.loadTemplateAudioChunks(templateAudioTrackIds);
     const templateSubtitlesByTemplateId = this.loadTemplateSubtitles(templateIds);
 
     const formatRows = this.playback
@@ -8122,7 +8006,7 @@ export class LibraryDb extends LibraryLists {
       .orderBy(desc(mediaFormats.quality), asc(mediaFormats.codec))
       .all();
     const formatIds = formatRows.map((row) => String(row.id));
-    const chunkKeysById = this.loadFormatChunks(withChunks ? formatIds : []);
+    const chunkKeysById = this.loadFormatChunks(formatIds);
     const directFormats = formatRows.map((row) => ({
       id: String(row.id),
       mediaId: String(row.mediaId),
@@ -8192,7 +8076,7 @@ export class LibraryDb extends LibraryLists {
       .orderBy(desc(mediaAudioTracks.isDefault), asc(mediaAudioTracks.language))
       .all();
     const audioTrackIds = audioRows.map((row) => String(row.id));
-    const audioChunksById = this.loadAudioChunks(withChunks ? audioTrackIds : []);
+    const audioChunksById = this.loadAudioChunks(audioTrackIds);
     const directAudioTracks = audioRows.map((row) => ({
       id: String(row.id),
       mediaId: String(row.mediaId),
@@ -8297,7 +8181,7 @@ export class LibraryDb extends LibraryLists {
         format: track.format,
         isDefault: track.isDefault,
         source: track.source,
-        createdAt: track.createdAt,
+        createdAt: nowIso(),
         derivedFromSubtitleId: null,
       }));
     });
@@ -8377,33 +8261,8 @@ export class LibraryDb extends LibraryLists {
       updatedAt: String(row.updatedAt),
     }));
 
-    let playableTrackIds: string[] | undefined;
-    if (!withChunks) {
-      const ownIds = [...formatIds, ...audioTrackIds];
-      const own = new Set([
-        ...this.ownersWithChunkRows(this.playbackSqlite, "media_format_chunks", "format_id", formatIds),
-        ...this.ownersWithChunkRows(this.playbackSqlite, "media_audio_chunks", "track_id", audioTrackIds),
-        ...(this.packedPlayback ? this.ownersWithChunkRows(this.playbackSqlite, "media_chunk_lists", "owner_id", ownIds) : []),
-      ]);
-      playableTrackIds = ownIds.filter((id) => own.has(id));
-      const shared = new Set([
-        ...this.ownersWithChunkRows(this.templatesSqlite, "media_template_format_chunks", "format_id", templateFormatIds),
-        ...this.ownersWithChunkRows(this.templatesSqlite, "media_template_audio_chunks", "track_id", templateAudioTrackIds),
-      ]);
-      for (const file of templateFileRows) {
-        const templateId = String(file.templateId);
-        for (const format of templateFormatsByTemplateId.get(templateId) ?? []) {
-          if (shared.has(format.id)) playableTrackIds.push(buildTemplateFormatId(format.id, String(file.id)));
-        }
-        for (const track of templateAudioTracksByTemplateId.get(templateId) ?? []) {
-          if (shared.has(track.id)) playableTrackIds.push(buildTemplateAudioId(track.id, String(file.id)));
-        }
-      }
-    }
-
     return {
       ...media,
-      ...(playableTrackIds ? { playableTrackIds } : {}),
       cast,
       crew,
       editions,

@@ -16,27 +16,21 @@ export const useLibraryHomePart = (input: {
   loading: boolean;
   /** The whole library is open. */
   hasLibrary: boolean;
-  /** LIB-LOAD-01: this computer's library shows while the server answers; it is not open for changes yet. */
-  localShown: boolean;
   /** Paints the lists; false when the window cannot take them now. */
   show: (lists: LibrarySnapshot) => boolean;
   log: (traceId: string, stage: string, details: Record<string, unknown>) => void;
 }) => {
-  const { profile, loading, hasLibrary, localShown } = input;
+  const { profile, loading, hasLibrary } = input;
   const [request, setRequest] = useState<HomePartRequest | null>(null);
   const [shownProfileId, setShownProfileId] = useState<string | null>(null);
   /** The request the part may still answer. Cleared at once when the whole library arrives: a late part never covers it. */
   const wantedRef = useRef<HomePartRequest | null>(null);
   const waitersRef = useRef<Array<(open: boolean) => void>>([]);
-  const changeWaitersRef = useRef<Array<(open: boolean) => void>>([]);
   const inputRef = useRef(input);
   inputRef.current = input;
   const shown = loading && shownProfileId !== null && shownProfileId === profile?.id;
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  const changesWait = shown || (loading && localShown);
-  const changesWaitRef = useRef(changesWait);
-  changesWaitRef.current = changesWait;
 
   const begin = useCallback((next: HomePartRequest) => {
     wantedRef.current = next;
@@ -85,11 +79,6 @@ export const useLibraryHomePart = (input: {
     for (const resolve of waitersRef.current.splice(0)) resolve(hasLibrary);
   }, [shown, hasLibrary]);
 
-  useEffect(() => {
-    if (changesWait) return;
-    for (const resolve of changeWaitersRef.current.splice(0)) resolve(hasLibrary);
-  }, [changesWait, hasLibrary]);
-
   /** Opening a title and Play wait here: true once the whole library is open, false when it did not open. */
   const awaitWholeLibrary = useCallback(
     () =>
@@ -97,14 +86,5 @@ export const useLibraryHomePart = (input: {
     []
   );
 
-  /** A change waits here: true once the library is open for changes, false when it did not open. */
-  const awaitOpenLibrary = useCallback(
-    () =>
-      changesWaitRef.current
-        ? new Promise<boolean>((resolve) => changeWaitersRef.current.push(resolve))
-        : Promise.resolve(true),
-    []
-  );
-
-  return { shown, changesWait, begin, wholeArrived, awaitWholeLibrary, awaitOpenLibrary };
+  return { shown, begin, wholeArrived, awaitWholeLibrary };
 };

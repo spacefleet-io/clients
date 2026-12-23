@@ -29,9 +29,7 @@ export default function TitleLanguageGate({ children }: { children: ReactNode })
   const [answered, setAnswered] = useState(false);
 
   const main = profiles.profiles.find((candidate) => candidate.isMain) ?? null;
-  // `playback` comes with the library opened for changes (LIB-LOAD-01): the answer is saved there, and another device may
-  // have answered already.
-  const ready = !loading && datasetStatus.core && datasetStatus.playback && !error;
+  const ready = !loading && datasetStatus.core && !error;
   const answerRow = getSharedSetting(TITLE_LANGUAGE_SETTING_KEY);
   const unanswered =
     !!main &&

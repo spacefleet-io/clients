@@ -161,7 +161,7 @@
     "fflate": "^0.8.4",
     "i18next": "^27.2.16",
     "react-i18next": "^18.0.4",
-    "lucide-react-native": "^1.96.0",
+    "lucide-react-native": "^1.95.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
@@ -172,18 +172,18 @@
     "react": "19.3.1",
     "react-test-renderer": "19.3.1",
     "react-native": "npm:react-native-tvos@0.89.0-0",
-    "react-native-gesture-handler": "^3.5.2"
+    "react-native-gesture-handler": "^3.5.1"
   },
   "peerDependencies": {
     "react": ">=18.0.0",
     "react-native": "^0.89.0",
     "react-native-reanimated": ">=3.0.0",
-    "react-native-gesture-handler": "^3.5.2",
+    "react-native-gesture-handler": "^3.5.1",
     "react-native-safe-area-context": ">=4.0.0",
     "@react-native-async-storage/async-storage": ">=1.0.0",
     "buffer": "^6.0.3",
     "react-native-quick-crypto": "^1.1.11",
-    "@sentry/react-native": "^8.41.0",
+    "@sentry/react-native": "^8.40.2",
     "react-native-svg": "^15.16.2",
     "react-native-camera-kit": "^18",
     "react-native-keychain": "^11.0.0"

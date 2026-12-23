@@ -28,13 +28,7 @@ vi.mock("@/api", () => ({
   deleteStorageObjects: () => Promise.resolve(),
 }));
 vi.mock("@/auth", () => {
-  const auth = {
-    token: "token",
-    user: { id: "user-1" },
-    logout: () => Promise.resolve(),
-    systemIssue: null,
-    sessionStands: () => Promise.resolve(true),
-  };
+  const auth = { token: "token", user: { id: "user-1" }, logout: () => Promise.resolve(), systemIssue: null };
   return { useAuth: () => auth };
 });
 vi.mock("@/lib/onboarding", () => ({

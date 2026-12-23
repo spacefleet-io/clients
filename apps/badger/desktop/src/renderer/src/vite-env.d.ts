@@ -215,7 +215,7 @@ interface Window {
         userId: string;
         meta?: import("@space/shared/api").LibraryMeta;
       }) => Promise<{ handle: string }>;
-      openLocal?: (payload: { token: string; keyBase64: string; userId: string; existingOnly?: boolean }) => Promise<{ handle: string }>;
+      openLocal?: (payload: { token: string; keyBase64: string; userId: string }) => Promise<{ handle: string }>;
       /** PRIV-KEY-13: the local cache sealed under the new key for a rotation, or null when there is none. */
       sealLocalCacheForRotation?: (payload: {
         token: string;
@@ -247,7 +247,9 @@ interface Window {
       setActiveProfile?: (profile: { id: string; isMain: boolean } | null) => Promise<{ applied: boolean }>;
       call?: (payload: { handle?: string; method: string; args?: unknown[] }) => Promise<unknown>;
       snapshot?: () => Promise<unknown>;
-      // `{ snapshot, version, changedMediaIds }` (`parseSnapshotIpcPayload`).
+      // Phase 6: main now sends `{ snapshot, version }` (preferred) but
+      // the legacy bare-snapshot shape is still accepted by the renderer
+      // for back-compat with older preload bundles.
       onSnapshot?: (callback: (payload: unknown) => void) => () => void;
       onDatasetStatus?: (callback: (status: unknown) => void) => () => void;
     };

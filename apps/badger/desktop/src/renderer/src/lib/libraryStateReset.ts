@@ -1,4 +1,4 @@
-import type { IngestJob, MediaRow, PlaylistRow } from "@/lib/libraryDb";
+import type { IngestJob, MediaDetails, MediaRow, PlaylistRow } from "@/lib/libraryDb";
 
 export type LibraryDatasetStatus = {
   core: boolean;
@@ -19,7 +19,7 @@ type ResetLibraryStateOptions = {
   updateMedia: (next: MediaRow[]) => void;
   updatePlaylists: (next: PlaylistRow[]) => void;
   setPlaylistItemsMap: (next: Record<string, string[]>) => void;
-  clearMediaDetails: () => void;
+  setMediaDetailsMap: (next: Record<string, MediaDetails>) => void;
   setIngestJobs: (next: IngestJob[]) => void;
   setSettingsMap: (next: Record<string, { value: string; updatedAt: string }>) => void;
   setDatasetStatus: (next: LibraryDatasetStatus) => void;
@@ -36,7 +36,7 @@ export const resetLibraryState = ({
   updateMedia,
   updatePlaylists,
   setPlaylistItemsMap,
-  clearMediaDetails,
+  setMediaDetailsMap,
   setIngestJobs,
   setSettingsMap,
   setDatasetStatus,
@@ -51,7 +51,7 @@ export const resetLibraryState = ({
   updateMedia([]);
   updatePlaylists([]);
   setPlaylistItemsMap({});
-  clearMediaDetails();
+  setMediaDetailsMap({});
   setIngestJobs([]);
   setSettingsMap({});
   setDatasetStatus(EMPTY_LIBRARY_DATASET_STATUS);

@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
  *  - 3d94a69a — in-place track-selection reset (no `key={mediaId:requestId}` remount).
  *  - 5d29bc40 — useMemo'd media prop fed to MediaPlaybackController.
  *  - a8ae26ca — launchInProgressRef latch acquired SYNCHRONOUSLY inside `loadStream`'s entry guard.
+ *  - 1f6081e8 — exposed `setSelectedAudio` is wrapped in `useCallback` so its identity is stable.
  *  - f4f84920 — audio/sub reset effect sets the new default DIRECTLY (no setX(null) intermediate).
  *  - 9a83087a — init effect early-returns when `launchInProgressRef.current` is true.
  *  - 0c601c79 — HLS prewarm + `--demuxer-cache-wait=yes` mpv flag.
@@ -164,13 +165,27 @@ describe("@bugfix @regression-proof useMpvPlaybackEngine launch-flow source cont
     expect(build).toMatch(/luaSubtitleUrlsRef\.current = new Set\(launchSubtitles\.map/);
   });
 
+  it("1f6081e8: setSelectedAudio is wrapped in useCallback with an empty deps array (stable identity)", () => {
+    // The renderer's exposed `setSelectedAudioId` (renamed setSelectedAudio
+    // internally) MUST be a stable reference across renders so the
+    // controller's requestId reset effect doesn't re-fire on every engine
+    // commit.
+    const stableSetter = engineSource.match(
+      /const setSelectedAudio = useCallback\(\(trackId: string \| null\) => \{\s*setSelectedAudioId\(trackId\);\s*\}, \[\]\);/,
+    );
+    expect(stableSetter, "setSelectedAudio must be useCallback with empty deps").toBeTruthy();
+    // And it must be the one returned to consumers under the
+    // `setSelectedAudioId` key on the engine's return object.
+    expect(engineSource).toMatch(/setSelectedAudioId:\s*setSelectedAudio,/);
+  });
+
   it("f4f84920: requestId-keyed audio/sub reset sets the new default DIRECTLY (no null intermediate)", () => {
     // The reset useEffect lives in MediaPlaybackController and must:
     // - read audioDefault and subDefault from currentMediaRef
     // - call resetAudio(audioDefault) and resetSub(subDefault)
     // - NOT call resetAudio(null) followed by a resolver re-pick (pre-fix shape).
     const resetBlock = controllerSource.match(
-      /useEffect\(\(\) => \{[\s\S]*?if \(!startedRequestId\) return;[\s\S]*?audioDefault[\s\S]*?subDefault[\s\S]*?resetAudio\(audioDefault\)[\s\S]*?resetSub\(subDefault\)[\s\S]*?\}, \[startedRequestId/,
+      /useEffect\(\(\) => \{[\s\S]*?if \(!requestId\) return;[\s\S]*?audioDefault[\s\S]*?subDefault[\s\S]*?resetAudio\(audioDefault\)[\s\S]*?resetSub\(subDefault\)[\s\S]*?\}, \[requestId/,
     );
     expect(resetBlock, "reset effect must set new default directly, not via null").toBeTruthy();
     // Pre-fix shape would be `resetAudio(null)` BEFORE the resolver kicked
