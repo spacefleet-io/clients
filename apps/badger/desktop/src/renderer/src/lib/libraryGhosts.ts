@@ -180,6 +180,11 @@ export const markMediaDeleted = (mediaId: string) => {
   recentlyDeletedMediaIds.add(mediaId);
 };
 
+/** Undoes `markMediaDeleted` when the delete failed: the title is still in the library. */
+export const unmarkMediaDeleted = (mediaId: string) => {
+  recentlyDeletedMediaIds.delete(mediaId);
+};
+
 /** Prune stale entries from the recently-deleted set once no jobs reference them. */
 export const pruneDeletedMediaIds = (jobs: LabJob[]) => {
   if (!recentlyDeletedMediaIds.size) return;

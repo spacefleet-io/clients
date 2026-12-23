@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
 }));
 const cardProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
 
+vi.mock("@/lib/libraryContext", () => ({ useOptionalLibraryActions: () => null }));
 vi.mock("@/api", () => api);
 vi.mock("@/auth", () => ({
   useAuth: () => ({ token: "tok-1", user: { id: "u1", preferences: {} }, setUser: vi.fn() }),

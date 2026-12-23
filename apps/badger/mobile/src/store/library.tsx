@@ -15,6 +15,7 @@ import { onViewingScopeChange } from "../lib/profiles/activeViewingScope";
 import { attachProfileSettingsLibrary } from "../lib/profileSettings";
 import { setMobileTextsLibrary } from "../lib/metadata/keptTexts";
 import { pickTitleArt } from "@space/shared/titleSets";
+import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { startLibraryTitleSets } from "../lib/libraryTitleSets";
 import type { TitleSetsRunner } from "../lib/titleSetsRunner";
@@ -46,6 +47,7 @@ import { EMPTY_LIBRARY_EXTRAS, type LibraryExtras } from "../lib/libraryExtras";
 import { useAuth } from "./auth";
 import { withNetworkTimeout } from "../lib/withNetworkTimeout";
 import { startLibraryArtworkCopy } from "../lib/libraryArtworkCopy";
+import { startLibraryLeftoverCleanup } from "../lib/libraryLeftoverCleanup";
 import { useTranslation } from "@space/mobile-shell/i18n";
 
 /**
@@ -162,6 +164,8 @@ type LibraryActionsValue = {
   deleteStoredObjects: (keys: string[]) => Promise<void>;
   /** Cast, season counts and runtimes for the media library list; waits for the metadata + playback databases. */
   getLibraryExtras: () => Promise<LibraryExtras>;
+  /** STOR-USE-01: what each title takes of the account's storage, under the titles the app shows. */
+  getStorageByTitle: () => Promise<StorageByTitle>;
   /** Every episode of the library for the phone's search (UX-PHONE-12); waits for the metadata database. */
   listEpisodesForSearch: () => Promise<SearchEpisode[]>;
   listPlaylistItems: (playlistId: string) => Promise<string[]>;
@@ -715,6 +719,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             onChanged: () => void refreshListsFrom(nextDb),
           });
           titleSetsRunnerRef.current = titleSetsRunner;
+          const leftoverCleanup = startLibraryLeftoverCleanup(nextDb);
           const unsubscribeData = nextDb.onDataChanged(() => {
             void refreshListsFrom(nextDb);
             artworkCopy.migrate();
@@ -734,6 +739,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             unsubscribeData();
             unsubscribeProgress();
             artworkCopy.stop();
+            leftoverCleanup.stop();
             titleSetsRunner.stop();
             if (titleSetsRunnerRef.current === titleSetsRunner) titleSetsRunnerRef.current = null;
             detachTitleLanguage();
@@ -2115,6 +2121,11 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       ),
     [media, titleSettings, titleLanguage, accountLanguage],
   );
+  const getStorageByTitle = useCallback(async () => {
+    if (!db) throw new Error("library_not_ready");
+    await Promise.all([awaitDatasetReady("metadata"), awaitDatasetReady("playback")]);
+    return withShownTitles(await db.getStorageByTitle(), shownMedia);
+  }, [db, awaitDatasetReady, shownMedia]);
   const dataValue = useMemo<LibraryDataValue>(
     () => ({ media: shownMedia, playlists }),
     [shownMedia, playlists],
@@ -2134,6 +2145,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       subtitleObjectInUse,
       deleteStoredObjects,
       getLibraryExtras,
+      getStorageByTitle,
       listEpisodesForSearch,
       listPlaylistItems,
       createPlaylist,
@@ -2165,6 +2177,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       subtitleObjectInUse,
       deleteStoredObjects,
       getLibraryExtras,
+      getStorageByTitle,
       listEpisodesForSearch,
       listPlaylistItems,
       createPlaylist,

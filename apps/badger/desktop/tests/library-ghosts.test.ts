@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGhostLibraryItems, markMediaDeleted, pruneDeletedMediaIds } from "../src/renderer/src/lib/libraryGhosts";
+import { buildGhostLibraryItems, markMediaDeleted, pruneDeletedMediaIds, unmarkMediaDeleted } from "../src/renderer/src/lib/libraryGhosts";
 import type { LabJob } from "../src/renderer/src/lib/labJobs";
 
 const t = (key: string) => key;
@@ -99,6 +99,25 @@ describe("buildGhostLibraryItems", () => {
       dumpGhostsSnapshot("failed-excluded", { jobs, media: [], items });
     }
     expect(items).toEqual([]);
+  });
+
+  it("shows a title's running import again when deleting that title failed", () => {
+    const job: LabJob = {
+      id: "job-delete-failed",
+      filename: "/tmp/Orchard.mkv",
+      status: "transcoding",
+      progress: 40,
+      createdAt: "2026-03-20T10:00:00.000Z",
+      matchedMediaId: "media-delete-failed",
+      matchedTo: { title: "Orchard", year: "2017", posterPath: "/orchard.jpg", type: "movie" },
+    };
+    markMediaDeleted("media-delete-failed");
+    const whileDeleting = buildGhostLibraryItems([job], [], t);
+    unmarkMediaDeleted("media-delete-failed");
+    const afterFailure = buildGhostLibraryItems([job], [], t);
+    console.info(`[library-ghosts:delete-failed] whileDeleting=${whileDeleting.length} afterFailure=${afterFailure.length}`);
+    expect(whileDeleting).toEqual([]);
+    expect(afterFailure).toHaveLength(1);
   });
 
   it("keeps a ghost job visible when the title is not in the library yet", () => {

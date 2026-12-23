@@ -60,7 +60,6 @@ describe(`[${SUITE}] background storage GC vs in-flight engineV2 ingest`, () => 
       vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input instanceof Request ? input.url : input);
         console.info(`[${SUITE}] fetch ${init?.method ?? "GET"} ${url}`);
-        if (url.endsWith("/storage/objects")) return Response.json({ keys: allKeys });
         if (url.endsWith("/storage/objects/by-app")) {
           // Uploaded long ago, past the GC grace age: only the engine-job
           // guard stands between these objects and the sweep.
@@ -96,6 +95,7 @@ describe(`[${SUITE}] background storage GC vs in-flight engineV2 ingest`, () => 
     const mod = new BadgerModule({ countUnfinishedEngineJobs: async () => unfinishedEngineJobs });
     mods.push(mod);
     mod.setBackendToken("tok-gc-123456");
+    vi.spyOn(mod.libraryDbService, "syncToServerHead").mockResolvedValue(true);
     vi.spyOn(mod.libraryDbService, "getSnapshot").mockReturnValue(snapshot as unknown as LibrarySnapshot);
     await (mod as unknown as GcInternals).tryBackgroundGc("startup");
     console.info(

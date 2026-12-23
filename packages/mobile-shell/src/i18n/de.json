@@ -992,7 +992,14 @@
       "usedOf": "{{used}} von {{limit}}",
       "gettingFull": "Der Speicher wird knapp.",
       "full": "Der Speicher ist voll. Uploads sind blockiert, bis du Platz schaffst.",
-      "reserved": "{{size}} für laufende Uploads reserviert"
+      "reserved": "{{size}} für laufende Uploads reserviert",
+      "titles": "Anzeigen, was in {{app}} Platz belegt",
+      "titlesLoading": "Deine Titel werden zusammengerechnet…",
+      "titlesFailed": "Was Platz belegt, konnte nicht geladen werden.",
+      "titlesMore": "Mehr anzeigen",
+      "everythingElse": "Alles andere",
+      "everythingElseHint": "Gemeinsam genutzte Fotos, laufende Uploads und Dateien, die noch aufgeräumt werden",
+      "titlesInOtherApp": "Öffne {{app}}, um zu sehen, was dort Platz belegt"
     }
   },
   "errorReports": {

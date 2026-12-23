@@ -9,6 +9,7 @@ import {
   getLibraryMeta,
   getLibraryOps,
   LibraryMeta,
+  listStorageObjectsByApp,
   putLibraryDb,
   putLibraryOp,
   TitleDetails,
@@ -63,7 +64,7 @@ import {
   needsMainPromotion,
   parseProfilePlaylist,
   planMainPromotion,
-  planMediaDeleteProfileCleanup,
+  planMediaDeleteSettingCleanup,
   planProfileWipe,
   removeProfilePlaylistItem,
   viewingProfileIds,
@@ -82,7 +83,8 @@ import { isProfileSettingsKey, mergeProfileSettingsOps, resetProfileSettingsValu
 import { EPISODE_SAVE_WRITER, nextEpisodeSaveSeq } from "@space/shared/playbackResume";
 import { defaultEditionId, editionResumeValue } from "@space/shared/mediaEditions";
 import { isLocalizedTextKey } from "@space/shared/localizedTexts";
-import { artworkKeysOfTitleSetting, isTitleArtworkSettingKey } from "./titleArtworkKeys";
+import { titleSettingKeys } from "@space/shared/titleSets";
+import { startStorageByTitle, type StorageByTitle } from "@space/shared/storageByTitle";
 import { LIBRARY_SYNC_STUCK_AFTER_409S, libraryRefusalFields } from "@space/shared/apiFailure";
 import { createOrm, MainSqliteDatabase, openDatabase } from "./db";
 import { abandonPreparedOffLoopWals, enableOffLoopWal, prepareOffLoopWal, registerOffLoopWal, releaseOffLoopWals } from "./walCheckpointer";
@@ -133,7 +135,15 @@ import { runMigrations } from "@space/library-db-definition/migrationRunner";
 import { backfillOriginalSizeFromSourceFormats } from "@space/library-db-definition/originalSize";
 import { compactLibraryOps } from "@space/library-db-definition/opCompaction";
 import { PACKED_PLAYBACK_DDL } from "@space/library-db-definition/packedPlayback";
-import { artworkStorageKey, collectMediaDeleteKeys, collectMediaStorageKeys } from "@space/library-db-definition/mediaDetails";
+import {
+  artworkKeysOfTitleSetting,
+  artworkStorageKey,
+  collectMediaDeleteKeys,
+  collectMediaKeysInUse,
+  collectMediaStorageKeys,
+  isTitleArtworkSettingKey,
+  type SettingRow,
+} from "@space/library-db-definition/mediaDetails";
 import {
   buildOpStatements,
   isSecondaryOnlyOp,
@@ -4898,6 +4908,31 @@ export class LibraryDb {
     return this.activeProfile;
   }
 
+  /** The settings that belong to one title (`titleSettingKeys`): its title sets and title edit. */
+  private readTitleSettingRows(mediaId: string): SettingRow[] {
+    return this.core
+      .select({ key: appSettings.key, value: appSettings.value })
+      .from(appSettings)
+      .where(inArray(appSettings.key, titleSettingKeys(mediaId)))
+      .all();
+  }
+
+  /**
+   * STOR-PLACE-10: deletes a title's, season's or episode's stored pieces before its rows go. A failure throws, so the
+   * caller removes nothing: rows dropped first would leave pieces no library names, still counted in the user's plan.
+   */
+  private async deleteStoredPieces(action: string, keys: string[]): Promise<{ deletedKeys: number; reclaimedBytes: number }> {
+    if (keys.length === 0) return { deletedKeys: 0, reclaimedBytes: 0 };
+    try {
+      if (!this.token) throw new Error("not signed in");
+      const result = await deleteStorageObjects(this.token, keys);
+      return { deletedKeys: result.deleted ?? 0, reclaimedBytes: result.reclaimedBytes ?? 0 };
+    } catch (error) {
+      logger.warn({ action, keys: keys.length, error: String(error) }, "library.delete.storageFailed (nothing removed)");
+      throw error;
+    }
+  }
+
   private readSettingRows(prefix: string): Array<{ key: string; value: string | null }> {
     return this.core
       .select({ key: appSettings.key, value: appSettings.value })
@@ -5420,19 +5455,27 @@ export class LibraryDb {
    * INGS-EDIT-04 Replace, run once the dropped file is committed: removes the stored version of the replaced quality,
    * one format row whether uploaded or made by the app (INGS-EDIT-07). A file left with no format goes too, handing its
    * tracks to its edition's next version (`deleteMediaFile`). A version already gone is left alone.
+   *
+   * Resolves to the stored pieces the title no longer lists, for the caller to delete (STOR-PLACE-10).
    */
-  replaceStoredVersion(formatId: string) {
+  async replaceStoredVersion(formatId: string): Promise<string[]> {
     const format = this.playback
-      .select({ fileId: mediaFormats.fileId })
+      .select({ fileId: mediaFormats.fileId, mediaId: mediaFormats.mediaId })
       .from(mediaFormats)
       .where(eq(mediaFormats.id, formatId))
       .get();
-    if (!format) return this.persist();
-    this.removeMediaFormat(formatId);
+    if (!format) {
+      await this.persist();
+      return [];
+    }
+    const mediaId = String(format.mediaId);
+    const before = this.getMediaObjectKeys(mediaId);
+    await this.removeMediaFormat(formatId);
     const fileId = String(format.fileId);
     const left = this.playback.select({ id: mediaFormats.id }).from(mediaFormats).where(eq(mediaFormats.fileId, fileId)).limit(1).all();
-    if (left.length === 0) return this.deleteMediaFile(fileId);
-    return this.persist();
+    if (left.length === 0) await this.deleteMediaFile(fileId);
+    const stillListed = new Set(this.getMediaObjectKeys(mediaId));
+    return before.filter((key) => !stillListed.has(key));
   }
 
   /**
@@ -9696,34 +9739,17 @@ export class LibraryDb {
    * snapshot can no longer name them.
    *
    * Returns shape: `{ deletedKeys, reclaimedBytes }` describing what was
-   * forwarded to the API. Local SQLite delete proceeds regardless of API
-   * outcome (scheduled GC reclaims any orphans left by a transient API
-   * failure), so callers don't have to retry.
+   * forwarded to the API. When the API delete fails this throws and nothing is
+   * removed, so the title stays in the library and the user can delete it again.
    */
   async deleteMedia(mediaId: string): Promise<{ deletedKeys: number; reclaimedBytes: number }> {
     // STOR-PLACE-10: the title's own artwork goes with it; a photo another title still shows stays.
     const details = this.getMediaDetails(mediaId);
-    const keys = details ? collectMediaDeleteKeys(details, (personId) => this.personInOtherTitle(personId, mediaId)) : [];
-    // The delete removes them itself (STOR-PLACE-10): no later sync check deletes them a second time.
+    const titleRows = this.readTitleSettingRows(mediaId);
+    const keys = details ? collectMediaDeleteKeys(details, (personId) => this.personInOtherTitle(personId, mediaId), titleRows) : [];
+    const { deletedKeys, reclaimedBytes } = await this.deleteStoredPieces("deleteMedia", keys);
+    // The delete removed them itself (STOR-PLACE-10): no later sync check deletes them a second time.
     for (const key of keys) this.ownArtworkCopies.delete(key);
-    let deletedKeys = 0;
-    let reclaimedBytes = 0;
-    if (keys.length > 0 && this.token) {
-      try {
-        const result = await deleteStorageObjects(this.token, keys);
-        deletedKeys = result.deleted ?? 0;
-        reclaimedBytes = (result as { reclaimedBytes?: number }).reclaimedBytes ?? 0;
-      } catch (error) {
-        console.warn(
-          `[libraryDb] deleteMedia: /storage/delete failed for ${keys.length} key(s), proceeding with local delete (GC will reclaim):`,
-          error
-        );
-      }
-    } else if (keys.length > 0) {
-      console.warn(
-        `[libraryDb] deleteMedia: no token — ${keys.length} key(s) deferred to GC`
-      );
-    }
     void this.queueOp({
       id: randomUUID(),
       type: "media.delete",
@@ -9739,9 +9765,10 @@ export class LibraryDb {
       .map((row) => String(row.id));
     await this.deleteMediaInternal(mediaId, true);
     // Every non-main profile's state of the title (progress, track choice, its episodes' resume points, playlist
-    // entries) is cleared with `setting.set` ops the other devices follow (`planMediaDeleteProfileCleanup`).
+    // entries) and the title's own settings are cleared with `setting.set` ops the other devices follow
+    // (`planMediaDeleteSettingCleanup`).
     const now = nowIso();
-    const writes = planMediaDeleteProfileCleanup({ mediaId, episodeIds, rows: this.readSettingRows("p:"), now });
+    const writes = planMediaDeleteSettingCleanup({ mediaId, episodeIds, rows: [...this.readSettingRows("p:"), ...titleRows], now });
     for (const { key, value } of writes) this.writeSettingRow(key, value, now);
     logger.info({ mediaId, episodes: episodeIds.length, keys: writes.length }, "library.deleteMedia.profiles");
     if (writes.length > 0) await this.persist();
@@ -9753,7 +9780,8 @@ export class LibraryDb {
    * `deleteMedia`, scoped to the episode's files (every version, LIB-EDIT-01): their chunk/object keys are forwarded
    * to /storage/delete first, then `deleteMediaFile` drops each file, its formats and the episode's audio/subtitle
    * tracks and queues the media upsert. The show and the episode's metadata row stay (the episode simply has no file
-   * any more). Returns zero keys when the episode has no file (already deleted).
+   * any more). Returns zero keys when the episode has no file (already deleted). A failed /storage/delete throws and
+   * removes nothing.
    */
   async deleteEpisode(mediaId: string, episodeId: string): Promise<{ deletedKeys: number; reclaimedBytes: number; deletedFile: boolean }> {
     const details = this.getMediaDetails(mediaId);
@@ -9764,28 +9792,15 @@ export class LibraryDb {
         : [];
     if (!details || !episode || files.length === 0) return { deletedKeys: 0, reclaimedBytes: 0, deletedFile: false };
     const keys = [...new Set(files.flatMap((file) => collectMediaStorageKeys(details, { fileId: file.id, episodeId })))];
-    let deletedKeys = 0;
-    let reclaimedBytes = 0;
-    if (keys.length > 0 && this.token) {
-      try {
-        const result = await deleteStorageObjects(this.token, keys);
-        deletedKeys = result.deleted ?? 0;
-        reclaimedBytes = (result as { reclaimedBytes?: number }).reclaimedBytes ?? 0;
-      } catch (error) {
-        console.warn(
-          `[libraryDb] deleteEpisode: /storage/delete failed for ${keys.length} key(s), proceeding with local delete (GC will reclaim):`,
-          error
-        );
-      }
-    }
+    const { deletedKeys, reclaimedBytes } = await this.deleteStoredPieces("deleteEpisode", keys);
     for (const file of files) this.deleteMediaFile(file.id);
     return { deletedKeys, reclaimedBytes, deletedFile: true };
   }
 
   /**
    * LIB-OPS-05: delete the files of every episode of one season, as `deleteEpisode` does for one episode. Every key
-   * of the season's files goes to /storage/delete in one call first (a failure is logged and the local delete goes
-   * on, GC reclaims), then each file is dropped with `deleteMediaFile`. The show, its seasons and episode rows stay.
+   * of the season's files goes to /storage/delete in one call first (a failure throws and removes nothing), then each
+   * file is dropped with `deleteMediaFile`. The show, its seasons and episode rows stay.
    */
   async deleteSeason(mediaId: string, seasonNumber: number): Promise<{ deletedFiles: number; deletedKeys: number; reclaimedBytes: number }> {
     const details = this.getMediaDetails(mediaId);
@@ -9802,20 +9817,7 @@ export class LibraryDb {
       return { deletedFiles: 0, deletedKeys: 0, reclaimedBytes: 0 };
     }
     const keys = [...new Set(targets.flatMap((target) => collectMediaStorageKeys(details, target)))];
-    let deletedKeys = 0;
-    let reclaimedBytes = 0;
-    if (keys.length > 0 && this.token) {
-      try {
-        const result = await deleteStorageObjects(this.token, keys);
-        deletedKeys = result.deleted ?? 0;
-        reclaimedBytes = result.reclaimedBytes ?? 0;
-      } catch (error) {
-        logger.warn(
-          { mediaId, seasonNumber, keys: keys.length, error: String(error) },
-          "library.deleteSeason.storageFailed (local delete goes on, GC will reclaim)"
-        );
-      }
-    }
+    const { deletedKeys, reclaimedBytes } = await this.deleteStoredPieces("deleteSeason", keys);
     for (const target of targets) this.deleteMediaFile(target.fileId);
     logger.info({ mediaId, seasonNumber, files: targets.length, keys: keys.length, deletedKeys, reclaimedBytes }, "library.deleteSeason");
     return { deletedFiles: targets.length, deletedKeys, reclaimedBytes };
@@ -9885,6 +9887,38 @@ export class LibraryDb {
     const prepared = await this.prepareRemoteSync(metaOverride);
     if (prepared.kind === "none") return false;
     return this.applyRemoteSync(prepared);
+  }
+
+  /**
+   * Whether this copy holds everything the server has right now. Asked before deleting stored pieces the library does
+   * not name: a sync that returned proves nothing, since it also returns when it could not run.
+   */
+  async isAtServerHead(): Promise<boolean> {
+    if (this.closed || !this.syncEnabled || this.serverCopyPending) return false;
+    const meta = await getLibraryMeta(this.token);
+    return meta.exists && !meta.syncUnavailable && meta.version <= this.remoteVersion && !this.closed;
+  }
+
+  /**
+   * STOR-USE-01: what each title takes of the account's storage. Reads every title, so it gives the event loop back
+   * between two of them; the list of pieces (100,000 in a large library) never leaves this process.
+   */
+  async getStorageByTitle(): Promise<StorageByTitle> {
+    if (!this.token) throw new Error("not signed in");
+    const { objects } = await listStorageObjectsByApp(this.token);
+    if (this.closed) throw new Error("library closed");
+    const counter = startStorageByTitle(objects);
+    const titles = this.coreSqlite.prepare("SELECT id FROM media_items;").all() as Array<{ id: string }>;
+    for (const { id } of titles) {
+      const details = this.getMediaDetails(id);
+      if (details) {
+        const pictures = this.readTitleSettingRows(id).flatMap((row) => artworkKeysOfTitleSetting(row.key, row.value));
+        counter.addTitle({ id, title: details.title }, [...collectMediaKeysInUse(details), ...pictures]);
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (this.closed) throw new Error("library closed");
+    }
+    return counter.result();
   }
 
   /** Puts back skip analysis rows for every title the library still has, unless it holds a newer row of its own. */

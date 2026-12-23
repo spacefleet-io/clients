@@ -8,7 +8,7 @@ import {
   type ParrotLibraryOp,
 } from "@space/parrot-library-db-definition";
 import { parrotLibraryStatementsForOps } from "../src/librarySchema";
-import { parrotAlbumEditValues, parrotArtistEditValues, parrotTrackEditValues, planParrotBpmDetector, planParrotDelete, planParrotEdit, planParrotTrackBpm, planParrotTrackLoudness, type ParrotLibraryQuery, type ParrotManageContext } from "../src/manage";
+import { parrotAlbumEditValues, parrotArtistEditValues, parrotStorageByAlbum, parrotTrackEditValues, planParrotBpmDetector, planParrotDelete, planParrotEdit, planParrotTrackBpm, planParrotTrackLoudness, type ParrotLibraryQuery, type ParrotManageContext } from "../src/manage";
 import { albumPageRows } from "../src/missingTracks";
 import { PARROT_BPM_DETECTOR_SQL, parrotBpmDetectorOf, readParrotSongFieldLibrary } from "../src/songFields";
 
@@ -83,6 +83,29 @@ const seed = () => {
 
 const ids = (db: Database, table: string) => (db.prepare(`SELECT id FROM ${table} ORDER BY id`).all() as { id: string }[]).map((r) => r.id);
 const snapshot = (db: Database) => ({ artists: ids(db, "artists"), albums: ids(db, "albums"), tracks: ids(db, "tracks") });
+
+describe("parrotStorageByAlbum", () => {
+  // @req STOR-USE-01[parrot,parrot-tv]
+  it("gives each album its songs and its cover, biggest first, and leaves the rest of the total to everything else", async () => {
+    const db = seed();
+    const songs = ["nook", "fable", "guest", "paperboat", "encore", "dirt"];
+    const stored = [
+      ...songs.flatMap((id) => [`${id}/chunk-0`, `${id}/chunk-1`].map((key) => ({ key, countedBytes: 100 }))),
+      ...["cover/meltway", "cover/meltway-thumb", "cover/hybrid", "cover/hybrid-thumb"].map((key) => ({ key, countedBytes: 7 })),
+      { key: "artist/linnet park", countedBytes: 30 },
+      { key: "left/over", countedBytes: 5 },
+    ];
+    const storage = await parrotStorageByAlbum(queryOf(db), stored);
+    console.log(T, "storage by album", storage);
+    expect(storage.titles).toEqual([
+      { id: "al-meltway", title: "Meltway", detail: "Linnet Park", usedBytes: 614 },
+      { id: "al-crossing", title: "Crossing Current", detail: "Jun-O", usedBytes: 400 },
+      { id: "al-hybrid", title: "Hollow Signal", detail: "Linnet Park", usedBytes: 214 },
+    ]);
+    expect(storage.otherBytes).toBe(35);
+    expect(storage.totalBytes).toBe(stored.reduce((sum, piece) => sum + piece.countedBytes, 0));
+  });
+});
 
 describe("planParrotDelete", () => {
   it("@req PAR-LIB-03 deleting an album's last song removes the album and its cover copies, keeping the artist", async () => {

@@ -16,13 +16,12 @@
  *                              everything currently available (no up-scaling)
  *
  * Side effects on success:
- *   - For each `removeFormatIds[i]`: forwards the format's initKey + every
- *     chunk key to `/storage/delete` via the runtime's storage gateway, then
+ *   - For each `removeFormatIds[i]`: forwards the format's initKey, every
+ *     chunk key and its preview sheets to `/storage/delete` via the runtime's storage gateway, then
  *     removes the SQLite row via `removeMediaFormat` (its chunk list goes
  *     with it: media_format_chunks rows cascade via the existing FK, or the
  *     packed list row once converted, LIB-FMT-11). Fail-loud on storage error: the
- *     SQLite row is NOT removed, so the user can retry. A missing token
- *     defers cleanup to the storage GC (same policy as `deleteMedia`).
+ *     SQLite row is NOT removed, so the user can retry (STOR-PLACE-10).
  *   - For each `addQualities[i]`: picks a source variant via
  *     `pickReTranscodeSource`, then submits a new `kind: "format"` job with
  *     a `retranscode: true` payload hint. The Phase 7 step handler picks
@@ -43,6 +42,7 @@ import {
   type BadgerMediaReplanQualitiesResult,
 } from "@space/runtime-contracts/badger/ingest";
 import { pickReTranscodeSource, QUALITY_ORDER, type QualityPreset } from "@space/ingest-core/quality";
+import { previewSheetKeys, type MediaPreviewSheets } from "@space/shared/previewSheets";
 import { parseMediaPlacementIdFromObjectKey } from "@space/shared/storagePlacement";
 import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
 import type { BadgerLibraryDbService } from "../badgerLibraryDb";
@@ -95,6 +95,7 @@ type MediaFormatRow = {
   initKey: string | null;
   /** Per-chunk object keys, ordered by `order_index`. */
   chunks: Array<{ key: string; sizeBytes: number | null }>;
+  previewSheets?: MediaPreviewSheets | null;
 };
 
 /**
@@ -123,11 +124,9 @@ export interface MediaReplanDeps {
    * inject a mock that records the calls so storage delete + library delete
    * ordering can be asserted.
    *
-   * Optional: when omitted, the handler skips storage-side delete and only
-   * removes library rows — chunks are reclaimed by the storage GC (same
-   * fallback policy as `LibraryDb.deleteMedia` when no token is available).
+   * Throws when the pieces could not be deleted (not signed in included): the row then stays.
    */
-  deleteStorageKeys?: DeleteStorageKeysFn;
+  deleteStorageKeys: DeleteStorageKeysFn;
 }
 
 export type MediaReplanHandler = (
@@ -323,12 +322,10 @@ export const createBadgerMediaReplanQualitiesHandler = (
     const userId = deps.resolveActiveUserId?.() ?? "";
 
     // 1. Removals. For each format being removed: collect every object key
-    //    (initKey + chunks[].key), forward them to /storage/delete via the
+    //    (initKey, chunks[].key, preview sheets), forward them to /storage/delete via the
     //    injected storage delegate, then drop the library row. Fail-loud on
     //    transport error — the SQLite row stays in place so the user can
-    //    retry. The optional dep means tests can stub the delete; when
-    //    omitted entirely the chunks are deferred to the storage GC (same
-    //    policy as `LibraryDb.deleteMedia`).
+    //    retry.
     const removedFormatIds: string[] = [];
     for (const formatId of removeFormatIds) {
       const row = formatById.get(formatId)!;
@@ -337,7 +334,8 @@ export const createBadgerMediaReplanQualitiesHandler = (
       for (const chunk of row.chunks ?? []) {
         if (chunk.key) keys.push(chunk.key);
       }
-      if (keys.length > 0 && deps.deleteStorageKeys) {
+      keys.push(...previewSheetKeys(row.previewSheets));
+      if (keys.length > 0) {
         // No try/catch: a storage-delete failure propagates so the library
         // row stays put. The renderer surfaces the error and the user can
         // retry; the orphaned chunks (if any partial-success happened

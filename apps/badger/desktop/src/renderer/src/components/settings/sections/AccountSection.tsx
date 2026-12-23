@@ -15,6 +15,7 @@ import { paymentPageLang, paymentsNotOpen, resolvePlanAction, type PlanUnavailab
 import { bucketRelativeTime, formatLocalizedStorage, formatLocalizedStorageUsage, planGbToBytes } from "@space/shared/format";
 import { planSizeLabel } from "@/lib/sizeLabel";
 import { useAuth } from "@/auth";
+import { useOptionalLibraryActions } from "@/lib/libraryContext";
 import {
   Button,
   Dialog,
@@ -52,6 +53,9 @@ import {
 
 /** The plan, its storage and period, a booked change and a held renewal (ACCT-PLAN-07/08/11). */
 type SubscriptionState = SubscriptionSummary;
+
+const logByTitleError = (error: unknown) =>
+  rendererLogger.warn({ error: String(error) }, "[account] storage by title failed");
 
 export default function AccountSection() {
   const { t, i18n } = useTranslation();
@@ -229,6 +233,13 @@ export default function AccountSection() {
       resultFailed: t("account.storage.resultFailed"),
     }),
     [t]
+  );
+
+  /** STOR-USE-01: what each title takes; absent on a screen drawn without a library. */
+  const getStorageByTitle = useOptionalLibraryActions()?.getStorageByTitle;
+  const byTitle = useMemo(
+    () => (getStorageByTitle ? { appId: "badger" as const, load: getStorageByTitle } : undefined),
+    [getStorageByTitle]
   );
 
   const storageGcRun = window.sf?.storageGc?.run;
@@ -716,6 +727,8 @@ export default function AccountSection() {
                     upgradeLabel={t("lab.errors.upgradePlan")}
                     unlimitedLabel={t("account.subscription.adminUnlimited")}
                     recompute={recomputeProps}
+                    byTitle={byTitle}
+                    onByTitleError={logByTitleError}
                   />
                 ) : subscription.storageLimitGb === null ? (
                   <div className="text-xs text-muted-foreground" data-testid="account-storage-used-unlimited">

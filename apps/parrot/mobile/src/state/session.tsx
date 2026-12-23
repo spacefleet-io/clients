@@ -15,7 +15,7 @@ import {
   type KeptLibraryKeyVerdict,
 } from "@space/mobile-shell/kept-library-key";
 import { keptKeyOwnerStore, libraryKeyStore, sessionStore, setupStore } from "../lib/stores";
-import { autoConvertOriginals, autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, profileLibraryMoves, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
+import { autoConvertOriginals, autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, deleteLeftovers, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, profileLibraryMoves, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
 import { followLibrarySnapshots } from "../lib/libraryStream";
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { aboveTicketFloor, lookupClient, startLookup, stopLookup } from "../lib/lookup";
@@ -30,6 +30,7 @@ import { loadEvenVolume } from "../lib/evenVolume";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { profileStore } from "../lib/profiles";
 import { applyAccountLanguage, forgetAccountLanguage, reconcileAfterSignIn, setupSettlesLanguage } from "../lib/accountLanguage";
+import { startPhoneDailyCleanup } from "@space/mobile-shell/dailyCleanup";
 import { publishSiblingStatus } from "@space/mobile-shell/sibling";
 import { AppRefreshProvider } from "@space/mobile-shell/pull-to-refresh";
 import { runAppRefresh, type AppRefreshPart } from "../lib/appRefresh";
@@ -316,6 +317,20 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     convertOriginals.current = null;
   };
 
+  // STOR-PLACE-06: once a day at most, the stored pieces nothing in the library uses any more are deleted.
+  const leftoverCleanup = useRef<{ stop: () => void } | null>(null);
+  const startLeftoverCleanup = useCallback(() => {
+    leftoverCleanup.current ??= startPhoneDailyCleanup({
+      storageKey: "parrot.library.leftoverCleanupAt",
+      whenReady: Promise.resolve(),
+      run: () => deleteLeftovers(),
+    });
+  }, []);
+  const stopLeftoverCleanup = () => {
+    leftoverCleanup.current?.stop();
+    leftoverCleanup.current = null;
+  };
+
   useEffect(() => {
     void (async () => {
       try {
@@ -350,6 +365,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     stopAutoCovers();
     stopCopyChanges();
     stopConvertOriginals();
+    stopLeftoverCleanup();
     // The anonymous tickets go with the session (META-ANON-02).
     stopLookup();
     resetPhoneGenreIndex();
@@ -394,6 +410,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     stopAutoPictures();
     stopAutoCovers();
     stopConvertOriginals();
+    stopLeftoverCleanup();
     await clearKeeping().catch((error: unknown) =>
       log.warn("kept.clear_failed", { message: error instanceof Error ? error.message : String(error) })
     );
@@ -517,13 +534,14 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       startAutoPictures();
       startAutoCovers();
       startCopyChanges();
+      startLeftoverCleanup();
       // PAR-FMT-01: only a library in the split format gets its songs stored whole converted.
       log.info("convert_originals.gate", { splitOriginals: meta.splitOriginals ?? null });
       if (meta.splitOriginals === true) startConvertOriginals();
       // The catalog's genre list (PAR-GENRE-01, PAR-LIB-07): tidies the genres and builds the Genres tab once in.
       void loadPhoneGenreCatalog().catch((error: unknown) => log.warn("genres.load_failed", { message: errorMessage(error) }));
     },
-    [clearLocal, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers, startCopyChanges, startConvertOriginals]
+    [clearLocal, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers, startCopyChanges, startConvertOriginals, startLeftoverCleanup]
   );
 
   /**

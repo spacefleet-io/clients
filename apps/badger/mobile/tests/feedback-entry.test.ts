@@ -94,6 +94,8 @@ vi.mock("@space/mobile-shell/account-plan-panel", () => ({
 vi.mock("../src/lib/metadata/runtime", () => ({ mobileCreditsSource: { load: null, store: null } }));
 vi.mock("../src/components/AccountSecurity", () => ({ PasswordChangeSection: () => null }));
 vi.mock("../src/components/DevicesSection", () => ({ DevicesSection: () => null }));
+// The panel's title sizes come from the library store, which loads the phone's native storage.
+vi.mock("../src/store/library", () => ({ useLibraryActions: () => ({ getStorageByTitle: async () => ({ totalBytes: 0, titles: [], otherBytes: 0 }) }) }));
 vi.mock("../src/components/PosterCard", () => ({ RIPPLE: {} }));
 vi.mock("../src/store/auth", () => ({ useAuth: () => ({ user: { email: "tester@example.test" }, token: "tok" }) }));
 vi.mock("../src/lib/useSignOut", () => ({ useSignOut: () => async () => undefined }));

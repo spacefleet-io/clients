@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setStorageUnitBase } from "@space/shared/format";
+import type { StorageByTitle } from "@space/shared/storageByTitle";
 import { render, fireEvent, act, waitFor, cleanup } from "./utils/render";
 import {
   AccountStorageCard,
@@ -82,6 +83,78 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   setStorageUnitBase(1000);
+});
+
+// @req STOR-USE-01[badger-desktop,parrot]
+describe("AccountStorageCard, what each title takes", () => {
+  const MB = 1024 * 1024;
+  const TITLES = Array.from({ length: 12 }, (_, i) => ({
+    id: `t${i}`,
+    title: `Film ${i}`,
+    detail: i === 0 ? "Linkin Park" : null,
+    usedBytes: (30 - i) * MB,
+  }));
+  const used = TITLES.reduce((sum, title) => sum + title.usedBytes, 0);
+  const data = makeData({
+    apps: [
+      { appId: "badger", label: "Badger", usedBytes: used + 5 * MB },
+      { appId: "parrot", label: "Parrot", usedBytes: 200 * MB },
+    ],
+  });
+  const answer: StorageByTitle = { totalBytes: used + 5 * MB, titles: TITLES, otherBytes: 5 * MB };
+
+  it("reads nothing before it is opened, then lists the biggest titles, more on demand, and everything else", async () => {
+    const load = vi.fn(async () => answer);
+    const byTitle = { appId: "badger", load } as const;
+    const { getByTestId, findAllByTestId, getAllByTestId, getByText, queryByText, queryByTestId, container } = render(
+      <AccountStorageCard locale="en" data={data} byTitle={byTitle} />
+    );
+    try {
+      expect(load).not.toHaveBeenCalled();
+      expect(getByText("Open Parrot to see what takes space there")).toBeTruthy();
+      fireEvent.click(getByTestId("account-storage-by-title-toggle"));
+      const rows = await findAllByTestId("account-storage-title");
+      console.info("[account-storage-card:titles]", rows.map((row) => row.textContent));
+      expect(rows).toHaveLength(10);
+      expect(rows[0]?.textContent).toBe("Film 0 · Linkin Park30 MB");
+      expect(getByTestId("account-storage-everything-else").textContent).toContain("5 MB");
+      fireEvent.click(getByText("Show more"));
+      expect(getAllByTestId("account-storage-title")).toHaveLength(12);
+      expect(queryByText("Show more")).toBeNull();
+      fireEvent.click(getByTestId("account-storage-by-title-toggle"));
+      expect(queryByTestId("account-storage-by-title")).toBeNull();
+    } catch (err) {
+      dumpStorageCardSnapshot("titles", { container, mocks: { load } });
+      throw err;
+    }
+  });
+
+  it("shows it is loading, says when it failed, and tries again", async () => {
+    const onByTitleError = vi.fn();
+    let fail: (error: Error) => void = () => undefined;
+    const load = vi
+      .fn<() => Promise<StorageByTitle>>()
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValue(answer);
+    const byTitle = { appId: "badger", load } as const;
+    const { getByTestId, getByRole, getByText, findAllByTestId, queryByRole } = render(
+      <AccountStorageCard locale="en" data={data} byTitle={byTitle} onByTitleError={onByTitleError} />
+    );
+    fireEvent.click(getByTestId("account-storage-by-title-toggle"));
+    expect(getByRole("status").textContent).toBe("Adding up your titles…");
+    await act(async () => fail(new Error("offline")));
+    expect(getByRole("alert").textContent).toContain("Couldn't load what takes space.");
+    expect(onByTitleError).toHaveBeenCalledTimes(1);
+    fireEvent.click(getByText("Try again"));
+    expect(await findAllByTestId("account-storage-title")).toHaveLength(10);
+    expect(queryByRole("alert")).toBeNull();
+  });
+
+  it("stays one line per app where the titles cannot be read", () => {
+    const { queryByTestId, queryByText } = render(<AccountStorageCard locale="en" data={data} />);
+    expect(queryByTestId("account-storage-by-title-toggle")).toBeNull();
+    expect(queryByText(/to see what takes space there/)).toBeNull();
+  });
 });
 
 describe("AccountStorageCard byte-precision rendering", () => {

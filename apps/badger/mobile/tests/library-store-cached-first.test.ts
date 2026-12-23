@@ -143,6 +143,7 @@ vi.mock("@space/mobile-media-proxy/reachability", () => ({
 }));
 // The artwork copy (META-ART-01) talks to the metadata service and the storage tunnel: a no-op stand-in here.
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
+vi.mock("../src/lib/libraryLeftoverCleanup", () => ({ startLibraryLeftoverCleanup: () => ({ stop: () => undefined }) }));
 vi.mock("../src/lib/libraryTitleSets", () => ({
   startLibraryTitleSets: () => ({ request: () => undefined, stop: () => undefined, idle: async () => undefined }),
 }));

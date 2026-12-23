@@ -254,6 +254,7 @@ vi.mock("../src/lib/crypto", () => ({ decryptBase64ToBytes: async () => new Uint
 // The device flag says "attached" the whole time: the train's weak link never flips it.
 vi.mock("../src/lib/networkListener", () => ({ useNetworkOnline: () => true }));
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
+vi.mock("../src/lib/libraryLeftoverCleanup", () => ({ startLibraryLeftoverCleanup: () => ({ stop: () => undefined }) }));
 vi.mock("../src/lib/libraryTitleSets", () => ({
   startLibraryTitleSets: () => ({ request: () => undefined, stop: () => undefined, idle: async () => undefined }),
 }));

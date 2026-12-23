@@ -12,6 +12,7 @@ export * from "./playlists";
 export * from "./tags";
 export * from "./genres";
 export * from "./manage";
+export * from "./leftovers";
 export * from "./offline";
 export * from "./keeping";
 export * from "./centralSearch";

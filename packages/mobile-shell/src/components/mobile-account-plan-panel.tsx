@@ -7,6 +7,9 @@ import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 import { MobileFounderBadge } from "./mobile-founder";
 import { reportShownError } from "@space/error-report/caught";
 import { isNetworkFailure } from "@space/shared/signInError";
+import { isSpaceAppId } from "@space/shared/appScope";
+import { useStorageByTitle, type StorageByTitleSource } from "@space/shared/useStorageByTitle";
+import { MobileStorageByTitleList, MobileStorageByTitleToggle, type StorageFocusable } from "./mobile-storage-by-title";
 
 /** How the app draws a titled group of rows: Badger's `SettingsGroup`, Parrot's Settings section. */
 export type MobileAccountPlanGroup = React.ComponentType<{ title: string; children: React.ReactNode }>;
@@ -16,6 +19,16 @@ export type MobileAccountPlanPanelProps = {
   Group: MobileAccountPlanGroup;
   /** Shown while the first load runs (Badger's skeleton); nothing by default. */
   placeholder?: React.ReactNode;
+  /** STOR-USE-01: this app's titles; its row then opens to what each one takes. */
+  byTitle?: StorageByTitleSource;
+  /** A TV's `TvFocusable`: the remote reaches the row, the list and its buttons. */
+  Focusable?: StorageFocusable;
+};
+
+/** The box or list on screen offers the retry either way. A read that never reached the server is the device's network
+ * (back from sleep before it reconnects), not a fault: no error report (REL-LOG-06). */
+const reportLoadError = (err: unknown) => {
+  if (!isNetworkFailure(err)) reportShownError(err, "account");
 };
 
 /** Evaluated at render (not module load) so the unit, the decimal mark and the date format follow the UI language. */
@@ -40,11 +53,12 @@ const Line = ({ label, value, valueColor }: { label: string; value: string; valu
 };
 
 /**
- * The account's plan, its access state and its storage, read only: it never takes payment or points to it
- * (ACCT-PAY-02). An admin has no plan and unlimited storage (ACCT-PLAN-14); storage is one total and one line per app
- * (STOR-USE-01). Badger's Subscription screen and Parrot's Settings show this same panel (REL-FAM-03).
+ * The account's plan, its access state and its storage: it never takes payment or points to it (ACCT-PAY-02). An admin
+ * has no plan and unlimited storage (ACCT-PLAN-14); storage is one total, one line per app and, in the app that owns
+ * them, one line per title (STOR-USE-01). Badger's Subscription screen and Parrot's Settings show this same panel
+ * (REL-FAM-03).
  */
-export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: MobileAccountPlanPanelProps) => {
+export const MobileAccountPlanPanel = ({ token, Group, placeholder = null, byTitle, Focusable }: MobileAccountPlanPanelProps) => {
   const { t, i18n } = useTranslation();
   const language = i18n.language;
   const { colors } = useMobileShellTheme();
@@ -52,6 +66,7 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
   const [storage, setStorage] = useState<AccountStorageSummary | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const titles = useStorageByTitle(byTitle, reportLoadError);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,9 +76,7 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
       setSubscription(sub);
       setStorage(store);
     } catch (err) {
-      // The box below offers the retry either way. A read that never reached the server is the device's network (back
-      // from sleep before it reconnects), not a fault: no error report (REL-LOG-06).
-      if (!isNetworkFailure(err)) reportShownError(err, "account");
+      reportLoadError(err);
       setError(true);
     } finally {
       setLoading(false);
@@ -83,8 +96,32 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null }: Mob
       : state === "unpaid"
         ? t("subscription.status.expired")
         : t("subscription.status.free");
+  const size = (bytes: number) => formatBytes(bytes, language);
   const appLines = (summary: AccountStorageSummary) =>
-    summary.apps.map((app) => <Line key={app.appId} label={app.label} value={formatBytes(app.usedBytes, language)} />);
+    summary.apps.map((app) =>
+      byTitle?.appId === app.appId ? (
+        <React.Fragment key={app.appId}>
+          <MobileStorageByTitleToggle
+            label={app.label}
+            value={size(app.usedBytes)}
+            open={titles.phase !== "closed"}
+            onToggle={titles.toggle}
+            Focusable={Focusable}
+          />
+          <MobileStorageByTitleList view={titles} size={size} Focusable={Focusable} />
+        </React.Fragment>
+      ) : (
+        <React.Fragment key={app.appId}>
+          <Line label={app.label} value={size(app.usedBytes)} />
+          {/* Only the app that owns a library can read its titles. */}
+          {byTitle && isSpaceAppId(app.appId) && app.usedBytes > 0 ? (
+            <Text style={[styles.hint, { color: colors.textDim }]}>
+              {t("subscription.storage.titlesInOtherApp", { app: app.label })}
+            </Text>
+          ) : null}
+        </React.Fragment>
+      )
+    );
   const reserved = (summary: AccountStorageSummary) =>
     summary.reservedBytes > 0 ? (
       <Text style={[styles.hint, { color: colors.textDim }]}>

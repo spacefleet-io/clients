@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import type { ResumableJobStateStore, JobState, OutputState, SegmentEntry, SubtitleState } from "@space/content-core";
 import type { UploadSessionManager } from "@space/content-core/storageTransport";
 import { apportionDeclaredBytes, type StorageObjectCounting } from "@space/shared/storageCounting";
+import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
 import { chunkKeyFromSeed, newChunkKeySeed, verifiedChunkKeySeed } from "./chunkKeySeeds";
 
 export type ProducedVideoFormat = {
@@ -415,6 +416,7 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
   // uploaded. Persisted by the pre-upload save below, before any chunk goes out.
   if (seedChunkKeys && placementId) assignChunkKeySeeds(state, onLog);
 
+  const checkedAt = Date.now();
   await verifyResumedUploads(state, subtitleStates, headObjects, signal, onLog);
 
   const source = await sourcePieceShares(state, inputPath, onLog);
@@ -571,6 +573,14 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
   const endPostUploadSave = phaseStart("stateStore.save#post-upload");
   await stateStore.save();
   endPostUploadSave();
+
+  // The computer slept, or the upload took this long: another device's leftover clean-up may have removed pieces sent at
+  // the start (STOR-PLACE-06). Start over: what is still stored is kept, only what is missing goes out again.
+  const uploadLastedMs = Date.now() - checkedAt;
+  if (uploadLastedMs > UPLOAD_RECHECK_AFTER_MS) {
+    onLog?.(`[upload] lasted ${Math.round(uploadLastedMs / 3_600_000)} h; checking its pieces again`);
+    return finalizeMediaJob(args);
+  }
 
   const endBuild = phaseStart("buildProducedMedia");
   const produced = buildProducedMedia(state, subtitleStates, source.originalSizeBytes);

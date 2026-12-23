@@ -35,6 +35,7 @@ const api = vi.hoisted(() => ({
 }));
 const auth = vi.hoisted(() => ({ setUser: vi.fn() }));
 
+vi.mock("@/lib/libraryContext", () => ({ useOptionalLibraryActions: () => null }));
 vi.mock("@/api", () => api);
 vi.mock("@/auth", () => ({
   useAuth: () => ({ token: "tok-1", user: { id: "u1", preferences: {} }, setUser: auth.setUser }),

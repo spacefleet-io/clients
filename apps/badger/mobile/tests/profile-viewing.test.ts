@@ -24,7 +24,7 @@ import {
   parseMediaProgressValue,
   parseProfilePlaylist,
   planMainPromotion,
-  planMediaDeleteProfileCleanup,
+  planMediaDeleteSettingCleanup,
   planProfileWipe,
   removeProfilePlaylistItem,
   scopedEpisodeResumeKey,
@@ -36,6 +36,7 @@ import {
   MAIN_PROFILE_SETTING_KEY,
   needsMainPromotion,
 } from "@space/shared/profileViewing";
+import { titleSettingKeys } from "@space/shared/titleSets";
 
 const TAG = "[profile-viewing]";
 const log = (phase: string, data?: unknown) => console.info(`${TAG} ${phase}${data === undefined ? "" : ` ${JSON.stringify(data)}`}`);
@@ -252,14 +253,17 @@ describe("deleting a media (LIB-OPS-02, ACCT-SQUAD-02)", () => {
       { key: "p:teen:track_prefs_v1:m1", value: "" }, // already blank
       { key: "p:kids:media_progress_v1:m2", value: "{}" },
       { key: "media_progress_v1:m1", value: "{}" }, // not a profile key
+      ...titleSettingKeys("m1").map((key) => ({ key, value: "{}" })),
+      { key: titleSettingKeys("m2")[0], value: "{}" },
     ];
-    const writes = planMediaDeleteProfileCleanup({ mediaId: "m1", episodeIds: ["e1", "e2"], rows, now: T2 });
+    const writes = planMediaDeleteSettingCleanup({ mediaId: "m1", episodeIds: ["e1", "e2"], rows, now: T2 });
     log("media delete cleanup", writes);
     expect(writes.filter((w) => w.value === "").map((w) => w.key)).toEqual([
       "p:kids:media_progress_v1:m1",
       "p:kids:track_prefs_v1:m1",
       "p:kids:episode_resume_v1:e1",
       "p:teen:media_progress_v1:m1",
+      ...titleSettingKeys("m1"),
     ]);
     const playlistWrites = writes.filter((w) => w.value !== "");
     expect(playlistWrites.map((w) => w.key)).toEqual(["p:kids:playlist_v1:favorites"]);

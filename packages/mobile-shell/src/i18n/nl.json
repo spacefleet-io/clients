@@ -992,7 +992,14 @@
       "usedOf": "{{used}} van {{limit}}",
       "gettingFull": "Je opslag raakt vol.",
       "full": "Je opslag is vol. Uploaden is geblokkeerd totdat je ruimte vrijmaakt.",
-      "reserved": "{{size}} gereserveerd voor lopende uploads"
+      "reserved": "{{size}} gereserveerd voor lopende uploads",
+      "titles": "Bekijk wat ruimte inneemt in {{app}}",
+      "titlesLoading": "Je titels worden opgeteld…",
+      "titlesFailed": "Kan niet laden wat ruimte inneemt.",
+      "titlesMore": "Meer tonen",
+      "everythingElse": "Al het andere",
+      "everythingElseHint": "Gedeelde foto's, lopende uploads en bestanden die nog worden opgeruimd",
+      "titlesInOtherApp": "Open {{app}} om te zien wat daar ruimte inneemt"
     }
   },
   "errorReports": {

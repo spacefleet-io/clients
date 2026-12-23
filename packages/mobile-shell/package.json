@@ -49,6 +49,7 @@
     "./libraryOps": "./src/libraryOps.ts",
     "./libraryEnvelope": "./src/libraryEnvelope.ts",
     "./logger": "./src/logger.ts",
+    "./dailyCleanup": "./src/dailyCleanup.ts",
     "./apiFailureLog": "./src/apiFailureLog.ts",
     "./errorReporting": "./src/errorReporting.ts",
     "./report-screen": "./src/reportScreen.ts",

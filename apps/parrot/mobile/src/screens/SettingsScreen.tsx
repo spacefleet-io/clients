@@ -29,6 +29,7 @@ import { errorReportsOffered } from "@space/mobile-shell/error-reports-offered";
 import { PARROT_EVEN_VOLUME_LEVELS, type ParrotEvenVolume } from "@space/parrot-core";
 import { getEvenVolume, setEvenVolume, subscribeEvenVolume } from "../lib/evenVolume";
 import { parrotFeedbackDevice, sendParrotFeedback } from "../lib/feedback";
+import { storageByAlbumSource } from "../lib/library";
 import { useProfiles } from "../lib/profiles";
 import { parrotCreditsSource } from "../lib/lookup";
 import { useSession } from "../state/session";
@@ -198,7 +199,7 @@ export const SettingsScreen = () => {
                   />
                 </Section>
                 {/* The plan, its state and storage, as on Badger's phone (REL-FAM-03); founder badge included (WAIT-FOUND-04). */}
-                {session ? <MobileAccountPlanPanel token={session.token} Group={Section} /> : null}
+                {session ? <MobileAccountPlanPanel token={session.token} Group={Section} byTitle={storageByAlbumSource} /> : null}
               </>
             ),
           },

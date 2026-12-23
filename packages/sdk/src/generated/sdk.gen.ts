@@ -409,7 +409,7 @@ export const listStorageObjects = <ThrowOnError extends boolean = false>(options
 /**
  * List objects created by the calling app
  *
- * The live objects the signed-in account's calling app (`x-space-app`) created. `objects[].updatedAt` is the last time the object was (re)uploaded: the badger runtime's storage GC refuses to delete an unreferenced object younger than its grace age.
+ * The live objects the signed-in account's calling app (`x-space-app`) created. `objects[].updatedAt` is the last time the object was (re)uploaded: the badger runtime's storage GC refuses to delete an unreferenced object younger than its grace age. `objects[].countedBytes` is what the object counts for in the account's used storage (0 when it counts for nothing), so their sum is the app's figure in `GET /account/storage`.
  *
  * Personal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.
  */

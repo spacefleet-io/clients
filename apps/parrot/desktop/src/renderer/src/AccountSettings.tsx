@@ -37,6 +37,7 @@ import { DownloadEverythingRow } from "./ExportJobs";
 import { KeyChangeRow } from "./KeyChangeRow";
 import { SETTINGS_OPENS_ON, orderSettings, type SettingsCategory } from "@space/shared/settingsOrder";
 import type { AccountStorageSummary } from "@space/shared/api";
+import type { StorageByTitleSource } from "@space/shared/useStorageByTitle";
 
 /** Settings › About's data credits (META-SRC-09): main asks the lookups' metadata service; the last answer stays in localStorage. */
 const creditsSource: CreditsSource = {
@@ -84,6 +85,17 @@ const useAccountStorage = (active: boolean): AccountStorageSummary | null => {
   }, [active]);
   return storage;
 };
+
+/** STOR-USE-01: what each album takes, read when the user opens Parrot's line. */
+const STORAGE_BY_ALBUM: StorageByTitleSource = {
+  appId: "parrot",
+  load: async () => {
+    const result = await window.parrot.getStorageByAlbum();
+    if (!result.ok) throw new Error(`storage by album: ${result.code}`);
+    return result.value;
+  },
+};
+const logStorageByAlbumError = (error: unknown) => console.warn("[parrot-settings] storage by album failed", error);
 
 type SettingsPageProps = {
   t: Translate;
@@ -207,7 +219,7 @@ export function SettingsPage({
               {/* UX-SET-04: the storage used against the plan, one line per app, on the page Settings opens on. */}
               {storage ? (
                 <div className="mb-4 rounded-lg border border-border p-4" data-testid="account-storage">
-                  <AccountStorageCard data={storage} locale={language} onUpgrade={onPlan} />
+                  <AccountStorageCard data={storage} locale={language} onUpgrade={onPlan} byTitle={STORAGE_BY_ALBUM} onByTitleError={logStorageByAlbumError} />
                 </div>
               ) : null}
               <Row title={t("library.pairDevice")} body={t("account.pairBody")}>

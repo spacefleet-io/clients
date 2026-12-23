@@ -20,10 +20,13 @@
 import type { StepHandler } from "@space/runtime-jobs-engine/engineV2";
 import { getBadgerStepDeps, type BadgerStepDeps, type CommitInput } from "./deps";
 import type { ProducedMedia } from "@space/ingest-core/mediaProcessor";
+import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
 import type {
   BadgerIngestSkipMarker,
   BadgerIngestShowSkipCache,
 } from "@space/runtime-contracts/badger/ingest";
+import { runWithStepLog } from "./jobLog";
+import { resolveJobPlacementId } from "./placement";
 
 const requireString = (
   payload: Record<string, unknown>,
@@ -45,6 +48,12 @@ const readProducedFromStepOutputs = (
   const produced = (upload as Record<string, unknown>).produced;
   if (!produced || typeof produced !== "object") return undefined;
   return produced as ProducedMedia;
+};
+
+/** When the upload step ended; absent on a job uploaded by an app version that did not record it. */
+const readUploadedAt = (outputs: Record<string, unknown>): number | null => {
+  const uploadedAt = (outputs.uploadResult as { uploadedAt?: unknown } | undefined)?.uploadedAt;
+  return typeof uploadedAt === "number" ? uploadedAt : null;
 };
 
 export const commitStepHandler: StepHandler = async (ctx) => {
@@ -156,6 +165,32 @@ export const commitStepHandler: StepHandler = async (ctx) => {
         return null;
       })();
 
+  // A job that waited since its upload (paused, or the computer asleep) may have lost pieces to another device's leftover
+  // clean-up (STOR-PLACE-06): the upload runs again first, and sends only what is missing.
+  let produced = readProducedFromStepOutputs(ctx.step.outputs);
+  const uploadedAt = readUploadedAt(ctx.step.outputs);
+  if (uploadedAt !== null && Date.now() - uploadedAt > UPLOAD_RECHECK_AFTER_MS) {
+    console.info("[badger.steps.commit] old upload checked again", {
+      jobId: ctx.job.jobId,
+      uploadedAt: new Date(uploadedAt).toISOString(),
+    });
+    const placementId = await resolveJobPlacementId(ctx.job, deps);
+    const checked = await runWithStepLog(ctx, "commit", (onLog) =>
+      deps.uploadOutputs({
+        userId,
+        jobId: ctx.job.jobId,
+        token: typeof ctx.job.payload.token === "string" ? ctx.job.payload.token : "",
+        scope: isFormatJob ? "format" : "source",
+        variant,
+        placementId,
+        signal: ctx.signal,
+        onLog,
+      })
+    );
+    if (ctx.signal.aborted) throw new Error("CANCELLED");
+    produced = checked.produced;
+  }
+
   const input: CommitInput = {
     userId,
     jobId: ctx.job.jobId,
@@ -167,7 +202,7 @@ export const commitStepHandler: StepHandler = async (ctx) => {
     episode: hintEpisode,
     editionId: hintEditionId,
     newEdition: hintNewEdition,
-    produced: readProducedFromStepOutputs(ctx.step.outputs),
+    produced,
     sourceFileId,
     sourceQuality: sourceQualityFromPayload,
     signal: ctx.signal,

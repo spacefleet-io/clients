@@ -1367,6 +1367,16 @@ export const unregisterPushDevice = (baseUrl: string, token: string, deviceId: s
 export const listStorageObjects = (token: string): Promise<{ keys: string[] }> =>
   unwrap(sdk.listStorageObjects(scoped(token)));
 
+/**
+ * The pieces the app stored, as the server's records have them; `updatedAt` is the last upload, `countedBytes` what the
+ * piece counts for in the account's used storage (STOR-USE-01; missing from a server older than this field).
+ */
+export const listStorageObjectsByApp = (
+  token: string,
+  appId?: SpaceAppId
+): Promise<{ objects: Array<{ key: string; updatedAt: string | null; countedBytes?: number }> }> =>
+  unwrap(sdk.listStorageObjectsByApp(scoped(token, appId)));
+
 /** The API frees the sizes it recorded for these keys (STOR-QUOTA-06); a client never says how many bytes it frees. */
 export const deleteStorageObjects = (token: string, keys: string[]): Promise<{ deleted: number }> =>
   unwrap(sdk.deleteStorageObjects({ ...scoped(token), body: { keys } }));

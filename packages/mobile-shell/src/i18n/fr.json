@@ -993,7 +993,14 @@
       "usedOf": "{{used}} sur {{limit}}",
       "gettingFull": "Le stockage est presque plein.",
       "full": "Le stockage est plein. Les envois sont bloqués tant que vous n'avez pas libéré de l'espace.",
-      "reserved": "{{size}} réservés pour les envois en cours"
+      "reserved": "{{size}} réservés pour les envois en cours",
+      "titles": "Voir ce qui prend de la place dans {{app}}",
+      "titlesLoading": "Calcul de la place prise par vos titres…",
+      "titlesFailed": "Impossible de charger ce qui prend de la place.",
+      "titlesMore": "Afficher plus",
+      "everythingElse": "Tout le reste",
+      "everythingElseHint": "Photos partagées, envois en cours et fichiers en attente de nettoyage",
+      "titlesInOtherApp": "Ouvrez {{app}} pour voir ce qui y prend de la place"
     }
   },
   "errorReports": {

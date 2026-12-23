@@ -40,6 +40,7 @@ import { refetchCollapsedCasts } from "@space/library-db-runtime/castRefetch";
 import { startCrewBackfill } from "@/lib/crewBackfill";
 import { startTitleSetsFill } from "@/lib/titleSetsPass";
 import { accountTitleOptionOf, displayedTitleArt, profileSettingsOf } from "@/lib/titleSetsDisplay";
+import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
 import { titleEditKey } from "@space/shared/titleSets";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { uploadEncryptedAssetFromMetadata } from "@/lib/assets";
@@ -72,7 +73,7 @@ const ARTWORK_HEAL_SWEEP_INTERVAL_MS = 6 * 60 * 60_000;
 import { EMPTY_LIBRARY_DATASET_STATUS, resetLibraryState } from "@/lib/libraryStateReset";
 import { ensureWriteAllowed } from "@/lib/writeGuard";
 import { attachLibraryRemoteSyncStream } from "@/lib/libraryRemoteSyncStream";
-import { markMediaDeleted } from "@/lib/libraryGhosts";
+import { markMediaDeleted, unmarkMediaDeleted } from "@/lib/libraryGhosts";
 import { clearAssetCaches } from "@/lib/assets";
 
 const artworkCopyLog = rendererLogger.child({ scope: "artwork-copy" });
@@ -125,7 +126,8 @@ type LibraryContextValue = {
   removeFromPlaylist: (playlistId: string, mediaId: string) => Promise<void>;
   getSystemPlaylistId: (slug: "favorites") => string | null;
   getPlaylistIdBySlug: (slug: string) => string | null;
-  deleteMedia: (mediaId: string) => Promise<{ keys: string[] }>;
+  /** Deletes the title and every stored piece of it (STOR-PLACE-10). Throws, with the title kept, when storage fails. */
+  deleteMedia: (mediaId: string) => Promise<void>;
   /** LIB-OPS-05: delete the files of every episode of one season; the show and its episode rows stay. */
   deleteSeason: (mediaId: string, seasonNumber: number) => Promise<{ deletedFiles: number; reclaimedBytes: number }>;
   deleteMediaFile: (fileId: string) => Promise<void>;
@@ -254,6 +256,8 @@ type LibraryContextValue = {
   removeSubtitleTrackNow: (trackId: string) => Promise<void>;
   /** Every stored file the library names for this media (posters, formats, subtitles…). */
   getMediaObjectKeys: (mediaId: string) => Promise<string[]>;
+  /** STOR-USE-01: what each title takes of the account's storage, under the titles the app shows. */
+  getStorageByTitle: () => Promise<StorageByTitle>;
   removeAudioTrack: (trackId: string) => Promise<void>;
   updateAudioTrack: (trackId: string, language: string, label: string) => Promise<void>;
   updateSubtitleTrack: (trackId: string, language: string, label: string) => Promise<void>;
@@ -2623,10 +2627,14 @@ export const LibraryProvider = ({
             "runtime jobs cancelByGroup failed"
           ),
       });
-      const keys = await db.getMediaObjectKeys(mediaId);
-      await db.deleteMedia(mediaId);
+      try {
+        await db.deleteMedia(mediaId);
+      } catch (error) {
+        unmarkMediaDeleted(mediaId);
+        libraryContextLog.warn({ mediaId, message: describeError(error) }, "deleteMedia failed (nothing removed)");
+        throw error;
+      }
       await requestSnapshotRefresh(db);
-      return { keys };
     },
     [db, requestSnapshotRefresh, token, user?.id]
   );
@@ -3439,6 +3447,10 @@ export const LibraryProvider = ({
     () => media.map((item) => displayedTitleArt(item, settingsMap, accountOption, accountLanguage)),
     [media, settingsMap, accountOption, accountLanguage]
   );
+  const getStorageByTitle = useCallback(async () => {
+    if (!db) throw new Error("LIBRARY_NOT_READY");
+    return withShownTitles(await db.getStorageByTitle(), shownMedia);
+  }, [db, shownMedia]);
   const dataValue = useMemo<LibraryDataValue>(
     () => ({
       loading: loading || !datasetStatus.core,
@@ -3529,6 +3541,7 @@ export const LibraryProvider = ({
       removeSubtitleTrack: guardWriteAction(removeSubtitleTrack),
       removeSubtitleTrackNow: guardWriteAction(removeSubtitleTrackNow),
       getMediaObjectKeys,
+      getStorageByTitle,
       removeAudioTrack: guardWriteAction(removeAudioTrack),
       updateAudioTrack: guardWriteAction(updateAudioTrack),
       updateSubtitleTrack: guardWriteAction(updateSubtitleTrack),
@@ -3592,6 +3605,7 @@ export const LibraryProvider = ({
       removeSubtitleTrack,
       removeSubtitleTrackNow,
       getMediaObjectKeys,
+      getStorageByTitle,
       removeAudioTrack,
       updateAudioTrack,
       updateSubtitleTrack,
@@ -3673,6 +3687,9 @@ export const useLibraryShell = () => {
   }
   return ctx;
 };
+
+/** `useLibraryActions` for a screen that can also be drawn without a library, like `useOptionalLibraryData`. */
+export const useOptionalLibraryActions = () => useContext(LibraryActionsContext);
 
 export const useLibraryActions = () => {
   const ctx = useContext(LibraryActionsContext);

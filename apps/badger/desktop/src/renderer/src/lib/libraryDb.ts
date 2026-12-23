@@ -15,6 +15,7 @@ import type {
   PlaylistRow,
   ShowEpisodeRefreshResult,
 } from "@space/shared/libraryTypes";
+import type { StorageByTitle } from "@space/shared/storageByTitle";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
 import type { ArtworkApplyResult, ArtworkCopy, ArtworkSlot } from "@space/library-db-definition/artworkCopy";
 
@@ -584,6 +585,10 @@ export class LibraryDb {
 
   getMediaStorageBytes(mediaId: string) {
     return call<number>(this.handle, "getMediaStorageBytes", [mediaId]);
+  }
+
+  getStorageByTitle() {
+    return call<StorageByTitle>(this.handle, "getStorageByTitle");
   }
 
   purgeMissingObjects(missingKeys: string[]) {

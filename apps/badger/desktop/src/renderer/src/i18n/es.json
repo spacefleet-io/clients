@@ -772,7 +772,7 @@
       "unsupportedApp": "Esta versión de Badger es demasiado antigua. Actualiza Badger para hacer cambios.",
       "other": "Tu mediateca no se puede modificar por ahora. Puedes seguir viendo tus vídeos."
     },
-    "storageCleanupFailed": "Se quitó de tu mediateca, pero sus archivos aún no se pudieron borrar. El espacio se liberará más tarde.",
+    "deleteFailed": "No se pudo eliminar {{title}}. No se ha quitado nada: comprueba tu conexión e inténtalo de nuevo.",
     "deleteSeason": "Eliminar temporada",
     "deleteSeasonTitle": "¿Eliminar esta temporada?",
     "deleteSeasonConfirm": "¿Eliminar todos los archivos de episodios de {{season}} de «{{title}}»? Los episodios siguen en tu mediateca sin archivo. Esto no se puede deshacer.",

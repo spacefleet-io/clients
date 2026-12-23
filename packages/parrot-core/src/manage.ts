@@ -4,6 +4,7 @@
  * manages the library uses these, so a song, album or artist leaves (or changes) the same way everywhere.
  */
 import type { MusicAlbum } from "@space/shared/api";
+import { startStorageByTitle, type StorageByTitle } from "@space/shared/storageByTitle";
 import {
   createParrotOp,
   parseParrotTracklist,
@@ -99,6 +100,27 @@ const chunkKeys = async (query: ParrotLibraryQuery, trackIds: readonly string[])
 
 const coverKeys = (album: Pick<AlbumRow, "coverObjectKey" | "coverThumbObjectKey">) =>
   [album.coverObjectKey, album.coverThumbObjectKey].filter((k): k is string => !!k);
+
+/**
+ * STOR-USE-01: what each album takes of the storage, its songs' files and its cover; `stored` is the server's list of
+ * Parrot's objects with their sizes. Artist photos belong to no album and count under "everything else".
+ */
+export const parrotStorageByAlbum = async (
+  query: ParrotLibraryQuery,
+  stored: ReadonlyArray<{ key: string; countedBytes?: number }>
+): Promise<StorageByTitle> => {
+  const counter = startStorageByTitle(stored);
+  const albums = await query<Pick<AlbumRow, "id" | "title" | "coverObjectKey" | "coverThumbObjectKey"> & { artist: string | null }>(
+    `SELECT a.id, a.title, r.name AS artist, a.cover_object_key AS coverObjectKey, a.cover_thumb_object_key AS coverThumbObjectKey
+     FROM albums a LEFT JOIN artists r ON r.id = a.album_artist_id`
+  );
+  for (const album of albums) {
+    const tracks = await query<{ id: string }>("SELECT id FROM tracks WHERE album_id = ?", [album.id]);
+    const songs = await chunkKeys(query, tracks.map((track) => track.id));
+    counter.addTitle({ id: album.id, title: album.title, detail: album.artist }, [...songs, ...coverKeys(album)]);
+  }
+  return counter.result();
+};
 
 /** Both stored copies of the given artists' photos (PAR-META-15). */
 const pictureKeys = async (query: ParrotLibraryQuery, artistIds: readonly string[]) =>

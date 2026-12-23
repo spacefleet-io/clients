@@ -2923,6 +2923,7 @@ export type ListStorageObjectsByAppResponses = {
         objects: Array<{
             key: string;
             updatedAt: string;
+            countedBytes: number;
         }>;
     };
 };

@@ -73,6 +73,11 @@ class FakeLibraryDb {
   /** When > 0, the next apply reports the base moved (a concurrent ops flush committed). */
   staleApplies = 0;
   progress = new Map<string, number>();
+  atServerHead = true;
+  async isAtServerHead() {
+    this.calls.push("isAtServerHead");
+    return this.atServerHead;
+  }
   getVersion() {
     return this.version;
   }
@@ -286,6 +291,31 @@ describe("BadgerLibraryDbService op gate under a slow remote sync [#25 N4]", () 
       dump("stale", service, fake, { changed });
       throw err;
     }
+  });
+
+  // @req STOR-PLACE-06[runtime,badger-desktop]
+  it("syncToServerHead syncs first, then answers for the library that is still open", async () => {
+    const fake = new FakeLibraryDb();
+    fake.network.resolve();
+    const { service } = attach(fake);
+    expect(await service.syncToServerHead()).toBe(true);
+    expect(fake.calls.indexOf("isAtServerHead")).toBeGreaterThan(fake.calls.indexOf("prepareRemoteSync:done"));
+    fake.atServerHead = false;
+    expect(await service.syncToServerHead()).toBe(false);
+
+    fake.atServerHead = true;
+    fake.network = deferred();
+    const replaced = service.syncToServerHead();
+    await drainMicrotasks();
+    const next = new FakeLibraryDb();
+    next.network.resolve();
+    (service as unknown as { db: unknown }).db = next;
+    fake.network.resolve();
+    expect(await replaced).toBe(false);
+
+    (service as unknown as { db: unknown }).db = null;
+    expect(await service.syncToServerHead()).toBe(false);
+    log("phase:syncToServerHead", { calls: fake.calls });
   });
 
   it("logs every slow gate op with wait, hold and queue depth", async () => {

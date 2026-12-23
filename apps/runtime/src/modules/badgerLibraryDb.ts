@@ -407,6 +407,8 @@ export class BadgerLibraryDbService {
     if (method === "syncFromRemoteIfNewer") {
       return this.syncFromRemote((args[0] as LibraryMeta | null | undefined) ?? null);
     }
+    // A server call, then a read of every title: holding the gate would block every write meanwhile. It writes nothing.
+    if (method === "getStorageByTitle") return this.invoke(method, args);
     if (Object.hasOwn(READ_ONLY_METHODS, method) && this.atomicDepth === 0) {
       return this.executeRead(method, args);
     }
@@ -549,6 +551,15 @@ export class BadgerLibraryDbService {
     request.promise = promise;
     this.syncTail = promise.catch(() => undefined);
     return promise;
+  }
+
+  /** Syncs, then answers whether the open library holds everything the server has. */
+  async syncToServerHead(): Promise<boolean> {
+    const db = this.db;
+    if (!db) return false;
+    await this.syncFromRemote(null);
+    const atHead = await db.isAtServerHead();
+    return atHead && this.db === db;
   }
 
   // tla: LibrarySync/SyncStart

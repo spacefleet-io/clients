@@ -10,6 +10,7 @@ import type { KeyStepMetaErrorClass } from "@space/shared/keyStepMetaRead";
 import type { StorageUnitBase } from "@space/shared/format";
 import type { ProviderReturnBridge, ProviderSignInErrorCode } from "@space/shared/providerSignIn";
 import type { AccountNoticesList, AccountStorageSummary, SignInProvider } from "@space/shared/api";
+import type { StorageByTitle } from "@space/shared/storageByTitle";
 import type { AccountAccess } from "@space/shared/accountAccess";
 import type { ResendVerificationFailure, SignUpFailure, VerifyEmailFailure } from "@space/shared/signUp";
 import type { ProfileAvatarId } from "@space/shared/profileAvatars";
@@ -691,6 +692,8 @@ export type ParrotBridge = {
   getSubscription(): Promise<ParrotBillingResult<ParrotSubscription>>;
   /** UX-SET-04: the storage used against the plan, one line per app (`GET /account/storage`), for Settings › Account. */
   getAccountStorage(): Promise<ParrotBillingResult<AccountStorageSummary>>;
+  /** STOR-USE-01: what each album takes of it, worked out from the open library and the server's sizes. */
+  getStorageByAlbum(): Promise<ParrotBillingResult<StorageByTitle>>;
   /**
    * ACCT-UNPAID-05/06: the account's access from a fresh `/auth/me` (null when the API gave none), for the unpaid sign
    * in the top bar and the setup step that creates the library.
@@ -868,6 +871,7 @@ export const PARROT_IPC = {
   pairingCancel: "parrot:sign-in-pairing:cancel",
   getSubscription: "parrot:billing:subscription",
   getAccountStorage: "parrot:account:storage",
+  getStorageByAlbum: "parrot:account:storage-by-album",
   getAccountAccess: "parrot:account:access",
   listAccountNotices: "parrot:account:notices",
   getBillingStatus: "parrot:billing:status",

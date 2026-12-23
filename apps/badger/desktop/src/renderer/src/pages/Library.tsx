@@ -15,9 +15,6 @@ import {
   useLibraryShell,
 } from "@/lib/libraryContext";
 import { useIngestion } from "@/lib/ingestionContext";
-import { useAuth } from "@/auth";
-import { deleteStorageObjects } from "@/api";
-import { extractAssetObjectKey } from "@/lib/assets";
 import { useLibraryViewPrefs } from "@/lib/libraryViewPrefs";
 import { useLibraryDetailsPrefetch } from "@/lib/useLibraryDetailsPrefetch";
 import { useLabJobsData } from "@/lib/labJobs";
@@ -84,7 +81,6 @@ type GhostItem = {
 export default function Library() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { token } = useAuth();
   const { loading, error } = useLibraryShell();
   const { media, playlists } = useLibraryData();
   const {
@@ -459,23 +455,13 @@ export default function Library() {
     setIsDeleting(true);
     const loadingToken = showLoading({ title: t("library.delete"), subtitle: t("library.deleting") });
     try {
-      const { keys } = await deleteMedia(deleteTarget.id);
-      if (token) {
-        const objectKeys = keys
-          .map((key) => extractAssetObjectKey(key))
-          .filter((key): key is string => typeof key === "string" && key.length > 0 && !key.startsWith("dummy_"));
-        if (objectKeys.length > 0) {
-          try {
-            await deleteStorageObjects(token, objectKeys);
-          } catch {
-            notifyWarning(t("library.storageCleanupFailed"));
-          }
-        }
-      }
+      await deleteMedia(deleteTarget.id);
       if (selectedId === deleteTarget.id) {
         setMediaParam(null);
       }
       setDeleteTarget(null);
+    } catch {
+      notifyWarning(t("library.deleteFailed", { title: deleteTarget.title }));
     } finally {
       hideLoading(loadingToken);
       setIsDeleting(false);

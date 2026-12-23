@@ -346,5 +346,9 @@ export const downloadStorageObjectViaTunnel = (
 export const listStorageObjects = (token: string, appId: SpaceAppId = DEFAULT_SPACE_APP_ID) =>
   unwrap(sdk.listStorageObjects(accountCall(token, appId)));
 
+/** The server's own records of the app's stored pieces, with what each counts for (STOR-USE-01). */
+export const listStorageObjectsByApp = (token: string, appId: SpaceAppId = DEFAULT_SPACE_APP_ID) =>
+  unwrap(sdk.listStorageObjectsByApp(accountCall(token, appId)));
+
 export const deleteStorageObjects = (token: string, keys: string[], appId: SpaceAppId = DEFAULT_SPACE_APP_ID) =>
   unwrap(sdk.deleteStorageObjects({ ...accountCall(token, appId), body: { keys } }));

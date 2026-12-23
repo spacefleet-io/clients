@@ -6,6 +6,7 @@ import {
   ApiError,
   deleteStorageObjects,
   listStorageObjects,
+  listStorageObjectsByApp,
   putLibraryDb,
   putLibraryOp,
   type LibraryDbPutResult,
@@ -113,8 +114,17 @@ import {
   snapshotTailOps,
   snapshotTailOpsCapReached,
 } from "@space/library-db-definition/opClass";
-import { collectMediaStorageKeys, readMediaDetails } from "@space/library-db-definition/mediaDetails";
+import {
+  artworkKeysOfTitleSetting,
+  collectMediaDeleteKeys,
+  collectMediaKeysInUse,
+  collectMediaStorageKeys,
+  readMediaDetails,
+} from "@space/library-db-definition/mediaDetails";
+import { startLeftoverPlan } from "@space/library-db-definition/leftoverCleanup";
 import { mediaFilesAndEditionsStatements } from "@space/library-db-definition/editionDdl";
+import { titleSettingKeys } from "@space/shared/titleSets";
+import { startStorageByTitle, type StorageByTitle } from "@space/shared/storageByTitle";
 import type { SearchEpisode } from "./phoneSearch";
 import type { LibrarySyncProgressEvent } from "./librarySyncStatus";
 import {
@@ -225,7 +235,7 @@ import {
   MAIN_PROFILE_SETTING_KEY,
   needsMainPromotion,
   planMainPromotion,
-  planMediaDeleteProfileCleanup,
+  planMediaDeleteSettingCleanup,
   planProfileWipe,
   removeProfilePlaylistItem,
   viewingProfileIds,
@@ -3386,6 +3396,65 @@ export class LibraryDb {
     return outcome;
   }
 
+  /**
+   * STOR-PLACE-06 / STOR-PLACE-08: deletes the stored pieces no title of the library uses any more. Null, and nothing
+   * deleted, unless this copy is proven to be the server's current one: an older copy would take another device's new
+   * titles for leftovers.
+   */
+  async deleteLeftovers(): Promise<{ stored: number; deleted: number; protectedCount: number; missing: number } | null> {
+    if (this.closed) return null;
+    // Listed before the sync: a piece the library starts using in between is then in the library.
+    const { objects: stored } = await listStorageObjectsByApp(this.token);
+    await this.syncFromRemoteIfNewer();
+    // A sync that is off, waiting on a pending snapshot, or answered "no library" also returns without an error.
+    const meta = await readLibraryMeta(this.token);
+    const version = this.durableVersion;
+    const current = () =>
+      !this.closed && this.syncEnabled && !this.pendingSync && this.remoteVersion === version && this.durableVersion === version;
+    if (!meta?.exists || meta.syncUnavailable || meta.version > version || !current()) return null;
+
+    const planner = startLeftoverPlan(stored);
+    const titles = await queryAll<{ id: string }>(this.coreDb, "SELECT id FROM media_items;");
+    for (const { id } of titles) {
+      const details = await this.getMediaDetails(id, { ownStorage: true });
+      if (!current() || !details) return null;
+      planner.addTitle(details);
+    }
+    const settings = await queryAll<{ key: string; value: string | null }>(this.coreDb, "SELECT key, value FROM app_settings;");
+    if (!current()) return null;
+    const plan = planner.plan(settings, Date.now());
+    const batchSize = 100;
+    for (let i = 0; i < plan.leftovers.length && !this.closed; i += batchSize) {
+      await this.deleteStoredObjects(plan.leftovers.slice(i, i + batchSize));
+    }
+    return {
+      stored: stored.length,
+      deleted: plan.leftovers.length,
+      protectedCount: plan.protectedCount,
+      missing: plan.missingKeys.length,
+    };
+  }
+
+  /** STOR-USE-01: what each title takes of the account's storage, one title read at a time. */
+  async getStorageByTitle(): Promise<StorageByTitle> {
+    const { objects } = await listStorageObjectsByApp(this.token);
+    const counter = startStorageByTitle(objects);
+    const settings = new Map(
+      (await queryAll<{ key: string; value: string | null }>(this.coreDb, "SELECT key, value FROM app_settings;")).map(
+        (row) => [row.key, row.value]
+      )
+    );
+    const titles = await queryAll<{ id: string }>(this.coreDb, "SELECT id FROM media_items;");
+    for (const { id } of titles) {
+      if (this.closed) throw new Error("library closed");
+      const details = await this.getMediaDetails(id, { ownStorage: true });
+      if (!details) continue;
+      const pictures = titleSettingKeys(id).flatMap((key) => artworkKeysOfTitleSetting(key, settings.get(key) ?? null));
+      counter.addTitle({ id, title: details.title }, [...collectMediaKeysInUse(details), ...pictures]);
+    }
+    return counter.result();
+  }
+
   /** Deletes stored files from the vault (`/storage/delete`). */
   async deleteStoredObjects(keys: string[]): Promise<void> {
     if (keys.length === 0) return;
@@ -3722,12 +3791,27 @@ export class LibraryDb {
   /**
    * Deletes a title and everything attached to it (files, qualities, progress, playlist entries, ingest jobs,
    * offline downloads: LIB-OPS-02) through the same `applyOpStatements` a `media.delete` from another device runs,
-   * and queues the op so the other devices follow. Every non-main profile's `p:<profileId>:` state of the title
-   * (progress, track choices, its episodes' resume points, playlist entries) is cleared with `setting.set` ops
-   * (`planMediaDeleteProfileCleanup`), which reach the other devices the same way. The encrypted pieces it leaves on
-   * the server are reclaimed by the orphaned-object sweep after the next sync, not here.
+   * and queues the op so the other devices follow. Every stored piece of the title goes to `/storage/delete` first
+   * (`collectMediaDeleteKeys`, STOR-PLACE-10): when that fails this throws and nothing is removed. Every non-main
+   * profile's `p:<profileId>:` state of the title (progress, track choices, its episodes' resume points, playlist
+   * entries) and the title's own settings are cleared with `setting.set` ops (`planMediaDeleteSettingCleanup`), which
+   * reach the other devices the same way.
    */
   async deleteMedia(mediaId: string) {
+    const titleRows = await queryAll<{ key: string; value: string | null }>(
+      this.coreDb,
+      "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?);",
+      titleSettingKeys(mediaId)
+    );
+    const details = await this.getMediaDetails(mediaId, { ownStorage: true });
+    const sharedPeople = await this.peopleSharedWithOtherTitles(mediaId);
+    const keys = details ? collectMediaDeleteKeys(details, (personId) => sharedPeople.has(personId), titleRows) : [];
+    try {
+      await this.deleteStoredObjects(keys);
+    } catch (error) {
+      console.warn("library.deleteMedia.storage_failed", JSON.stringify({ mediaId, keys: keys.length, error: errorMessage(error) }));
+      throw error;
+    }
     const op: LibraryOp = {
       id: crypto.randomUUID(),
       type: "media.delete",
@@ -3748,15 +3832,31 @@ export class LibraryDb {
     await this.applyOpStatements([{ op, statements }], { origin: "local", buildMs: Date.now() - buildStartedAt });
     await this.queueOp(op);
     const now = nowIso();
-    const writes = planMediaDeleteProfileCleanup({
+    const writes = planMediaDeleteSettingCleanup({
       mediaId,
       episodeIds: episodeRows.map((row) => String(row.id)),
-      rows: profileRows,
+      rows: [...profileRows, ...titleRows],
       now,
     });
     for (const { key, value } of writes) await this.writeScopedSetting(key, value, now);
     console.info("library.deleteMedia.profiles", JSON.stringify({ mediaId, episodes: episodeRows.length, keys: writes.length }));
     if (writes.length > 0) this.emitDataChanged("ops");
+  }
+
+  /** The people of a title that another title also lists in its cast or crew: their stored photo is that title's too. */
+  private async peopleSharedWithOtherTitles(mediaId: string): Promise<Set<string>> {
+    const metadataDb = await this.getMetadataDb();
+    // Older files have no media_crew.
+    const hasCrew =
+      (await queryAll<{ name: string }>(metadataDb, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_crew';")).length > 0;
+    const listed = (condition: string) =>
+      ["media_roles", ...(hasCrew ? ["media_crew"] : [])].map((table) => `SELECT person_id FROM ${table} WHERE media_id ${condition} ?`).join(" UNION ");
+    const args = hasCrew ? [mediaId, mediaId] : [mediaId];
+    const rows = await queryAll<{ person_id: string }>(metadataDb, `${listed("=")} INTERSECT SELECT person_id FROM (${listed("<>")});`, [
+      ...args,
+      ...args,
+    ]);
+    return new Set(rows.map((row) => String(row.person_id)));
   }
 
   /**

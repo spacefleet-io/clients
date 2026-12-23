@@ -1802,8 +1802,24 @@ export function buildBadgerStepDeps(
     await libraryDb.call("markMediaPlayable", [mediaId]);
   };
 
+  /** The import is already in: a failed piece delete is logged and left to the storage clean-up, never thrown. */
   const replaceStoredVersion: BadgerStepDeps["replaceStoredVersion"] = async (formatId: string) => {
-    await libraryDb.call("replaceStoredVersion", [formatId]);
+    const freed = (await libraryDb.call("replaceStoredVersion", [formatId])) as unknown;
+    const keys = Array.isArray(freed) ? freed.map(String) : [];
+    if (keys.length === 0) return;
+    const logBase = { event: "badger.deps.replace.pieces", formatId, keys: keys.length };
+    const userId = opts.resolveActiveUserId?.() ?? null;
+    const token = userId ? (resolveToken?.(userId) ?? "") : "";
+    if (!opts.deleteStorageKeys || !token) {
+      console.warn(JSON.stringify({ ...logBase, skipped: !token ? "no_token" : "no_delete_hook" }));
+      return;
+    }
+    try {
+      const result = await opts.deleteStorageKeys(token, keys);
+      console.info(JSON.stringify({ ...logBase, deleted: result.deleted, reclaimedBytes: result.reclaimedBytes }));
+    } catch (err) {
+      console.warn(JSON.stringify({ ...logBase, failed: err instanceof Error ? err.message : String(err) }));
+    }
   };
 
   const lookupParentSourceFileId: BadgerStepDeps["lookupParentSourceFileId"] =

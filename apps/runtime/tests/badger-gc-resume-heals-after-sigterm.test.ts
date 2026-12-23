@@ -313,6 +313,7 @@ describe(`[${SUITE}] SIGTERM during ingest → restart → GC → requeued uploa
     const mod = new BadgerModule({ countUnfinishedEngineJobs: async () => unfinishedEngineJobs });
     mods.push(mod);
     mod.setBackendToken("tok-gc-123456");
+    vi.spyOn(mod.libraryDbService, "syncToServerHead").mockResolvedValue(true);
     vi.spyOn(mod.libraryDbService, "getSnapshot").mockReturnValue({
       media: [],
       playlists: [],

@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { formatLocalizedStorage, formatLocalizedStorageUsage, storageUsedPercent } from "@space/shared/format";
+import { isSpaceAppId } from "@space/shared/appScope";
 import { isClientUiLanguage } from "@space/shared/i18n";
+import { useStorageByTitle, type StorageByTitleSource } from "@space/shared/useStorageByTitle";
 import { accountStorageCardStrings } from "./account-storage-card-strings";
+import { StorageByTitleList, StorageByTitleToggle } from "./storage-by-title";
 
 export type AccountStorageCardData = {
   plan: string;
@@ -48,6 +51,10 @@ type AccountStorageCardProps = {
   /** Shown instead of "used / limit" when `limitBytes` is null (ACCT-PLAN-14). */
   unlimitedLabel?: string;
   children?: ReactNode;
+  /** STOR-USE-01: this app's titles; its row then opens to what each one takes. */
+  byTitle?: StorageByTitleSource;
+  /** The titles could not be read; the card already offers a retry. */
+  onByTitleError?: (error: unknown) => void;
   recompute?: {
     onDryRun: () => Promise<RecomputeDryRunResult>;
     onConfirm: () => Promise<RecomputeRunResult>;
@@ -71,7 +78,17 @@ const textColorClass = (warningLevel: "ok" | "warning" | "blocked"): string => {
 
 type RecomputePhase = "idle" | "dry_running" | "awaiting_confirm" | "running" | "done" | "error";
 
-export const AccountStorageCard = ({ data, locale, onUpgrade, upgradeLabel, unlimitedLabel, children, recompute }: AccountStorageCardProps) => {
+export const AccountStorageCard = ({
+  data,
+  locale,
+  onUpgrade,
+  upgradeLabel,
+  unlimitedLabel,
+  children,
+  byTitle,
+  onByTitleError,
+  recompute,
+}: AccountStorageCardProps) => {
   const limitBytes = data.limitBytes;
   const unlimited = limitBytes === null;
   // Rounded down: 100% only once the stored bytes reach the limit (STOR-UNIT-01).
@@ -79,6 +96,7 @@ export const AccountStorageCard = ({ data, locale, onUpgrade, upgradeLabel, unli
   const usage = limitBytes === null ? null : formatLocalizedStorageUsage(data.usedBytes, limitBytes, locale);
   const size = (bytes: number) => formatLocalizedStorage(bytes, locale);
   const text = accountStorageCardStrings[isClientUiLanguage(locale) ? locale : "en"];
+  const titles = useStorageByTitle(byTitle, onByTitleError);
 
   const [phase, setPhase] = useState<RecomputePhase>("idle");
   const [dryRunResult, setDryRunResult] = useState<RecomputeDryRunResult | null>(null);
@@ -252,8 +270,8 @@ export const AccountStorageCard = ({ data, locale, onUpgrade, upgradeLabel, unli
           {data.apps.map((app) => {
             const appPercentage =
               data.usedBytes > 0 ? Math.round((app.usedBytes / data.usedBytes) * 100) : 0;
-            return (
-              <div key={app.appId} className="flex items-center gap-3">
+            const row = (
+              <>
                 <span className="w-16 text-xs text-muted-foreground">{app.label}</span>
                 <div className="flex-1 h-1.5 overflow-hidden rounded-full bg-muted">
                   <div
@@ -264,6 +282,32 @@ export const AccountStorageCard = ({ data, locale, onUpgrade, upgradeLabel, unli
                 <span className="w-20 text-right text-xs text-foreground">
                   {size(app.usedBytes)}
                 </span>
+              </>
+            );
+            if (byTitle?.appId === app.appId) {
+              return (
+                <div key={app.appId} className="space-y-1.5">
+                  <StorageByTitleToggle
+                    open={titles.phase !== "closed"}
+                    label={text.titles(app.label)}
+                    onToggle={titles.toggle}
+                  >
+                    {row}
+                  </StorageByTitleToggle>
+                  <StorageByTitleList view={titles} text={text} size={size} />
+                </div>
+              );
+            }
+            return (
+              <div key={app.appId}>
+                <div className="flex items-center gap-3">
+                  {row}
+                  {byTitle ? <span className="w-4 shrink-0" aria-hidden /> : null}
+                </div>
+                {/* Only the app that owns a library can read its titles. */}
+                {byTitle && isSpaceAppId(app.appId) && app.usedBytes > 0 ? (
+                  <div className="text-xs text-muted-foreground/80">{text.titlesInOtherApp(app.label)}</div>
+                ) : null}
               </div>
             );
           })}

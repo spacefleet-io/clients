@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { MobileIconButton, MobileSkeletonBlock, MobileSkeletonPulse } from "@space/mobile-shell/components";
-import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
+import { AccountPlanPanel } from "../components/AccountPlanPanel";
 import { useAuth } from "../store/auth";
 import { PaddedSettingsGroup } from "../components/SettingsRows";
 import { theme } from "../theme/theme";
@@ -30,7 +30,7 @@ export const SubscriptionScreen = () => {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {token ? (
-          <MobileAccountPlanPanel
+          <AccountPlanPanel
             token={token}
             Group={PaddedSettingsGroup}
             placeholder={

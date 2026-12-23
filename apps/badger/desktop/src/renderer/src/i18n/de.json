@@ -772,7 +772,7 @@
       "unsupportedApp": "Diese Version von Badger ist zu alt. Aktualisiere Badger, um Änderungen vorzunehmen.",
       "other": "Deine Mediathek kann im Moment nicht geändert werden. Ansehen kannst du weiterhin."
     },
-    "storageCleanupFailed": "Aus deiner Mediathek entfernt, aber die Dateien konnten noch nicht gelöscht werden. Der Speicherplatz wird später freigegeben.",
+    "deleteFailed": "{{title}} konnte nicht gelöscht werden. Es wurde nichts entfernt: Prüfe deine Verbindung und versuche es erneut.",
     "deleteSeason": "Staffel löschen",
     "deleteSeasonTitle": "Diese Staffel löschen?",
     "deleteSeasonConfirm": "Alle Episodendateien von {{season}} aus „{{title}}“ löschen? Die Episoden bleiben ohne Datei in deiner Mediathek. Das kann nicht rückgängig gemacht werden.",

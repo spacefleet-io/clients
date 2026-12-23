@@ -10,7 +10,7 @@ import {
   useSkyScroll,
 } from "@space/mobile-shell/components";
 import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
-import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
+import { AccountPlanPanel } from "../components/AccountPlanPanel";
 import { orderSettings, type SettingsCategory } from "@space/shared/settingsOrder";
 import { MobileFlag } from "@space/mobile-shell/flag";
 import { formatMediaLanguageOptionLabel } from "@space/shared/media-languages";
@@ -232,7 +232,7 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
 
                 {/* The plan with its founder badge (WAIT-FOUND-04) and the storage used, one line per app (STOR-USE-01), read
           only (ACCT-PAY-02): the same panel as the Subscription screen and Parrot's Settings (REL-FAM-03). */}
-                {token ? <MobileAccountPlanPanel token={token} Group={PaddedSettingsGroup} /> : null}
+                {token ? <AccountPlanPanel token={token} Group={PaddedSettingsGroup} /> : null}
 
                 {token ? (
                   <View

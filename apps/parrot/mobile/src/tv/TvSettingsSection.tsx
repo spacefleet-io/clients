@@ -31,6 +31,7 @@ import { PARROT_EVEN_VOLUME_LEVELS, type ParrotEvenVolume, type ParrotEvenVolume
 import { pickSignedInLanguage } from "../lib/accountLanguage";
 import { getErrorReportsSetting, setErrorReports, subscribeErrorReportsSetting } from "../lib/errorReports";
 import { getEvenVolume, setEvenVolume, subscribeEvenVolume } from "../lib/evenVolume";
+import { storageByAlbumSource } from "../lib/library";
 import { parrotCreditsSource } from "../lib/lookup";
 import { useProfiles } from "../lib/profiles";
 import { libraryKeyStore } from "../lib/stores";
@@ -188,7 +189,7 @@ export const TvSettingsSection = ({ history }: { history: NoticeHistory | null }
               />
             </TvRowList>
             {/* UX-SET-04 / STOR-USE-01: the plan and the storage used, read only on a TV (ACCT-PAY-02). */}
-            {token ? <MobileAccountPlanPanel token={token} Group={TvPlanGroup} /> : null}
+            {token ? <MobileAccountPlanPanel token={token} Group={TvPlanGroup} Focusable={TvFocusable} byTitle={storageByAlbumSource} /> : null}
           </>
         );
       case "playback":

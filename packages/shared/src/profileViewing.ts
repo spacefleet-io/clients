@@ -18,6 +18,7 @@
  */
 import { profileKeyPrefix, type ApiProfile } from "./profiles";
 import { PROFILE_SETTINGS_KEY } from "./profileSettings";
+import { titleSettingKeys } from "./titleSets";
 import { TRACK_PREFS_KEY_PREFIX } from "./trackPrefs";
 
 /** Main profile's per-episode resume point (`app_settings`), JSON `{progressPct, updatedAt, positionSeconds?, durationSeconds?}`. */
@@ -246,13 +247,14 @@ export const viewingProfileIds = (rows: ReadonlyArray<{ key: string; value: stri
 };
 
 /**
- * LIB-OPS-02 for the per-profile keys of a deleted media: every non-main profile's progress, track choices and
- * resume points of its episodes are overwritten with "" and the media leaves every profile playlist that holds it
- * (no delete op exists; the writes travel as `setting.set` ops). `rows` are the `p:%` rows of `app_settings`; already
- * blank keys are skipped. The main profile's rows (progress, playlist entries) go with the `media.delete` statements;
+ * LIB-OPS-02 for the settings of a deleted media: every non-main profile's progress, track choices and resume points
+ * of its episodes are overwritten with "", the media leaves every profile playlist that holds it, and its title sets
+ * and title edit are overwritten with "" since the pictures they name are deleted with it (STOR-PLACE-10). No delete
+ * op exists; the writes travel as `setting.set` ops. `rows` are the `p:%` rows of `app_settings` plus the media's
+ * `titleSettingKeys` rows; already blank keys are skipped. The main profile's rows go with the `media.delete` statements;
  * its `episode_resume_v1:` / `track_prefs_v1:` settings are left by every delete path today (LIB-OPS-02 notes).
  */
-export const planMediaDeleteProfileCleanup = (input: {
+export const planMediaDeleteSettingCleanup = (input: {
   mediaId: string;
   episodeIds: readonly string[];
   rows: ReadonlyArray<{ key: string; value: string | null }>;
@@ -260,9 +262,14 @@ export const planMediaDeleteProfileCleanup = (input: {
 }): Array<{ key: string; value: string }> => {
   const { mediaId, now } = input;
   const episodes = new Set(input.episodeIds);
+  const titleKeys = new Set<string>(titleSettingKeys(mediaId));
   const writes: Array<{ key: string; value: string }> = [];
   for (const row of input.rows) {
     if (row.value === "" || row.value === null) continue;
+    if (titleKeys.has(row.key)) {
+      writes.push({ key: row.key, value: "" });
+      continue;
+    }
     // The part of a non-main profile's key after `p:<profileId>:`; any other key is the main profile's.
     const rest = /^p:[^:]+:(.*)$/.exec(row.key)?.[1];
     if (rest === undefined) continue;

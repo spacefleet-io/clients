@@ -3,8 +3,6 @@ import { useTranslation } from "react-i18next";
 import { useMediaDetailHistory } from "@/lib/mediaDetailHistory";
 import { useAuth } from "@/auth";
 import { SkipLeftOutChip, SkipLeftOutRetryAll, SkipTimesChips, SkipTimesMenu, type SkipTimesLibrary } from "@/components/SkipTimesEditor";
-import { deleteStorageObjects } from "@/api";
-import { extractAssetObjectKey } from "@/lib/assets";
 import { findMediaPlacementId } from "@space/shared/mediaPlacement";
 import { formatEditionLength, listEditions, orderEditionsForPage } from "@space/shared/mediaEditions";
 import { subtitleFetchCopy } from "@space/shared/subtitleFetch";
@@ -903,19 +901,13 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     if (!deleteTarget) return;
     setDeletingMedia(true);
     try {
-      const { keys } = await deleteMedia(deleteTarget.id);
-      if (token) {
-        const objectKeys = keys
-          .map((key) => extractAssetObjectKey(key))
-          .filter((key): key is string => typeof key === "string" && !key.startsWith("dummy_"));
-        if (objectKeys.length > 0) {
-          await deleteStorageObjects(token, objectKeys).catch(() => undefined);
-        }
-      }
+      await deleteMedia(deleteTarget.id);
       if (selectedId === deleteTarget.id) {
         onClose();
       }
       setDeleteTarget(null);
+    } catch {
+      toast(t("library.deleteFailed", { title: deleteTarget.title }));
     } finally {
       setDeletingMedia(false);
     }

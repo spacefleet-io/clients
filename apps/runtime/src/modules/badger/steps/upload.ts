@@ -6,7 +6,8 @@
  *
  * Output shape (`step.outputs.uploadResult`): {
  *   producedSummary: { videoFormatCount, audioTrackCount, subtitleTrackCount },
- *   uploadedKeys: string[]
+ *   uploadedKeys: string[],
+ *   uploadedAt: number (epoch ms; the commit step checks an old upload again)
  * }
  *
  * The full `ProducedMedia` object is also handed to the deps for the commit
@@ -115,6 +116,7 @@ export const uploadStepHandler: StepHandler = async (ctx) => {
         subtitleTrackCount: result.produced.subtitleTracks.length,
       },
       uploadedKeys: result.uploadedKeys,
+      uploadedAt: Date.now(),
       // Stash the full produced object on the step record for the commit step
       // to consume. The engine serializes step.outputs to JSON in the DB, so
       // the produced shape (which is itself JSON-safe) round-trips cleanly.
