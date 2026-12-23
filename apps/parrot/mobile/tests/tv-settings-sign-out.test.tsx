@@ -92,6 +92,7 @@ vi.mock("@space/parrot-core", () => ({ PARROT_EVEN_VOLUME_LEVELS: [] }));
 vi.mock("../src/lib/accountLanguage", () => ({ pickSignedInLanguage: async () => {} }));
 vi.mock("../src/lib/errorReports", () => ({ getErrorReportsSetting: () => ({ errorReports: false }), setErrorReports: async () => {}, subscribeErrorReportsSetting: () => () => {} }));
 vi.mock("../src/lib/evenVolume", () => ({ getEvenVolume: () => ({ on: false }), setEvenVolume: async () => {}, subscribeEvenVolume: () => () => {} }));
+vi.mock("../src/lib/library", () => ({ storageByAlbumSource: { appId: "parrot" } }));
 vi.mock("../src/lib/lookup", () => ({ parrotCreditsSource: {} }));
 vi.mock("../src/lib/profiles", () => ({ useProfiles: () => ({ profiles: [], activeId: null }) }));
 vi.mock("../src/lib/stores", () => ({ libraryKeyStore: { get: () => h.key() } }));

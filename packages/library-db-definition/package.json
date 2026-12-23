@@ -29,10 +29,12 @@
     "./payloadCompression": "./src/payloadCompression.ts",
     "./snapshotPublish": "./src/snapshotPublish.ts",
     "./sqliteImage": "./src/sqliteImage.ts",
+    "./homePart": "./src/homePart.ts",
     "./compatibility": "./src/compatibility.ts",
     "./systemPlaylists": "./src/systemPlaylists.ts",
     "./chunkLists": "./src/chunkLists.ts",
-    "./packedPlayback": "./src/packedPlayback.ts"
+    "./packedPlayback": "./src/packedPlayback.ts",
+    "./leftoverCleanup": "./src/leftoverCleanup.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",

@@ -1,6 +1,7 @@
 import { ipcMain } from "electron";
 import { LibraryDb, type LibraryAccount } from "@space/library-db-runtime";
-import { onAppUpdateRefusal } from "@space/library-db-runtime/api";
+import { onAppUpdateRefusal, type LibraryMeta } from "@space/library-db-runtime/api";
+import { readFirstLibraryHomeLists } from "@space/library-db-runtime/homePartReader";
 import { badgerLibraryUpsertSnapshot, badgerLibraryClear } from "@space/runtime-contracts/badger/library";
 import { createRuntimeSession, type RuntimeSessionHandle } from "@space/runtime-client/session";
 import { createRuntimeCommandClient } from "@space/runtime-client/command";
@@ -11,7 +12,7 @@ import { BETTER_SQLITE_NATIVE_LOAD_GUIDANCE, isBetterSqliteNativeMismatchError }
 import { scopeLogger } from "./logger";
 import { runtimeOwnerSecretProvider } from "./runtimeOwnerSecret";
 import { setActivePlaybackProfileId } from "./activePlaybackProfile";
-import { parseActiveProfileArg, type ActiveProfileArg } from "./activeProfileArg";
+import { parseActiveProfileArg, type ActiveProfileArg, type HomePartPayload } from "./activeProfileArg";
 
 type LibraryDbHandle = "default";
 
@@ -20,8 +21,17 @@ type OpenPayload = {
   token: string;
   keyBase64: string;
   userId?: string;
+  /** The library status the window read just before opening, so a start reads it once (PERF-TIME-01). */
+  meta?: LibraryMeta;
+  /** `open-local` only: fail with LIBRARY_LOCAL_MISSING instead of creating an empty library (LIB-LOAD-01). */
+  existingOnly?: boolean;
 };
-type LibraryOpener = (token: string, keyBase64: string, account: LibraryAccount) => Promise<LibraryDb>;
+type LibraryOpener = (
+  token: string,
+  keyBase64: string,
+  account: LibraryAccount,
+  meta?: LibraryMeta
+) => Promise<LibraryDb>;
 
 type CallPayload = {
   handle?: LibraryDbHandle;
@@ -133,12 +143,8 @@ const buildSnapshotSummary = (db: LibraryDb) => {
   };
 };
 
-// Coalesce bursts of writes into one mirror RPC. Previously every write
-// (e.g. a single track-editor radio click triggers setDefaultSubtitleTrack
-// + updates) synchronously called db.getSnapshot() — which walks the entire
-// library with N+1 getMediaDetails — blocking the main process event loop
-// for 5–10s and freezing renderer IPC. Now we (a) use cheap COUNT(*) helpers
-// and (b) debounce the RPC, so a write burst yields at most one push.
+// Coalesce bursts of writes into one mirror RPC, built from cheap COUNT(*)
+// helpers: this runs on the main process's event loop.
 const mirrorBadgerLibrarySnapshot = (db: LibraryDb, backendToken: string | null, reason: string) => {
   if (!backendToken) return;
   if (runtimeMirrorDebounceTimer) {
@@ -259,12 +265,19 @@ export const resetLibraryDbIpcForTests = () => {
   }
 };
 
+/**
+ * LIB-LOAD-02: the lists only. This path does not track which titles changed, so the renderer reads every title it
+ * holds again (`changedMediaIds: null`).
+ */
 export const emitLibrarySnapshot = () => {
   const window = getWindow?.() ?? null;
-  if (!window || !activeDb) return;
+  if (!window || window.isDestroyed() || !activeDb) return;
   try {
-    const snapshot = activeDb.getSnapshot();
-    window.webContents.send("sf-library-db-snapshot", snapshot);
+    window.webContents.send("sf-library-db-snapshot", {
+      snapshot: activeDb.getSnapshotDelta([]),
+      version: activeDb.getVersion(),
+      changedMediaIds: null,
+    });
   } catch {
     // Ignore snapshot errors to avoid breaking queue updates.
   }
@@ -344,7 +357,7 @@ export const registerLibraryDbIpc = (
     // LIB-STORE-06: without the account there is no library dir to open; a shared dir would mix accounts.
     if (!userId) throw new Error("LIBRARY_USER_ID_MISSING: the library is opened for a signed-in account only");
     try {
-      return await opener(payload.token, payload.keyBase64, { userId });
+      return await opener(payload.token, payload.keyBase64, { userId }, payload.meta);
     } catch (error) {
       if (!isBetterSqliteNativeMismatchError(error)) {
         throw error;
@@ -369,8 +382,18 @@ export const registerLibraryDbIpc = (
   );
 
   ipc.handle("sf-library-db-open-local", async (_event, payload: OpenPayload) =>
-    runOpen("sf-library-db-open-local", LibraryDb.openLocal, payload)
+    runOpen(
+      "sf-library-db-open-local",
+      (token, keyBase64, account) => LibraryDb.openLocal(token, keyBase64, account, { existingOnly: payload.existingOnly }),
+      payload
+    )
   );
+
+  // LIB-SYNC-29: runs beside the first download of the library, so it does not wait in the open queue.
+  ipc.handle("sf-library-db-home-part", async (_event, { token, keyBase64, userId, profile }: HomePartPayload) => {
+    const asked = parseActiveProfileArg(profile);
+    return asked ? readFirstLibraryHomeLists({ token, keyBase64, account: { userId }, profile: asked }) : null;
+  });
 
   // PRIV-KEY-13: onboarding's "recover from this computer" rotates with the local cache sealed under the new key.
   ipc.handle(
@@ -393,8 +416,7 @@ export const registerLibraryDbIpc = (
     if (!activeDb) return { applied: false };
     activeDb.setActiveProfile(activeProfile);
     mirrorBadgerLibrarySnapshot(activeDb, currentBackendToken, "setActiveProfile");
-    const window = getWindow?.() ?? null;
-    if (window && !window.isDestroyed()) window.webContents.send("sf-library-db-snapshot", activeDb.getSnapshot());
+    emitLibrarySnapshot();
     return { applied: true };
   });
 
@@ -433,6 +455,7 @@ export const registerLibraryDbIpc = (
       return { __sfIpcError: "LIBRARY_DB_NOT_READY" } satisfies IpcCallNotReady;
     }
     const db = activeDb;
+    if (payload.method === "getSnapshot") return db.getSnapshotDelta([]);
     const method = (db as unknown as Record<string, unknown>)[payload.method];
     if (typeof method !== "function") {
       throw new Error(`UNKNOWN_METHOD:${payload.method}`);

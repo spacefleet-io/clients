@@ -67,7 +67,7 @@ CREATE TABLE media_chapters (id TEXT PRIMARY KEY, format_id TEXT NOT NULL, title
   start_seconds REAL NOT NULL);
 CREATE TABLE media_subtitles (id TEXT PRIMARY KEY, media_id TEXT NOT NULL, file_id TEXT, episode_id TEXT,
   language TEXT NOT NULL, label TEXT NOT NULL, object_key TEXT, format TEXT, is_default INTEGER NOT NULL DEFAULT 0,
-  source TEXT NOT NULL, created_at TEXT NOT NULL);
+  source TEXT NOT NULL, created_at TEXT NOT NULL, pieces TEXT);
 CREATE TABLE media_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL, signature TEXT NOT NULL,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE media_template_formats (id TEXT PRIMARY KEY, template_id TEXT NOT NULL, quality TEXT NOT NULL,
@@ -483,7 +483,7 @@ class Details(unittest.TestCase):
         conn = make_db([movie_fixture()])
         conn.execute("ALTER TABLE media_subtitles ADD COLUMN derived_from_subtitle_id TEXT")
         conn.execute("INSERT INTO media_subtitles VALUES ('sub-fr-ocr', 'movie-1', 'file-m1', NULL, 'fr', 'Francais (PGS)', "
-                     "'fre.ocr.srt', 'srt', 0, 'ocr', '2026-10-29T00:00:00.000Z', 'sub-fr')")
+                     "'fre.ocr.srt', 'srt', 0, 'ocr', '2026-10-29T00:00:00.000Z', NULL, 'sub-fr')")
         built = D.build_media_details(conn, "movie-1")
         by_id = {t["id"]: t for t in built["subtitleTracks"]}
         print("[test_details:ocr-twin] built subtitles=%s" % json.dumps(built["subtitleTracks"]))
@@ -500,6 +500,41 @@ class Details(unittest.TestCase):
         built = D.build_media_details(make_db([movie_fixture()]), "movie-1")
         print("[test_details:ocr-twin] keys=%s" % sorted(built["subtitleTracks"][0]))
         self.assertNotIn("derivedFromSubtitleId", built["subtitleTracks"][0])
+
+    # ------------------------------------------------------------------ cut subtitle pieces (PLAY-TRACK-10)
+    def test_cut_subtitle_pieces_survive_kodi_writes_and_go_with_their_episode(self):
+        # @req STOR-PLACE-10[badger-kodi]
+        # @bugfix @regression-proof
+        # Why: an op applied on Kodi erased the piece index and an episode delete never listed the pieces, so both left
+        # stored objects no library names (#7547).
+        conn = make_db([tv_fixture()])
+        row = conn.execute("SELECT id, object_key FROM media_subtitles WHERE media_id = 'tv-1' AND object_key IS NOT NULL "
+                           "AND episode_id = 'ep-1'").fetchone()
+        index = {"version": 1, "pieceSeconds": 300, "sourceKey": row["object_key"], "format": "srt",
+                 "pieces": [{"index": 0, "objectKey": "subs/ep1.p0", "sizeBytes": 10}]}
+        conn.execute("UPDATE media_subtitles SET pieces = ? WHERE id = ?", (json.dumps(index), row["id"]))
+
+        def stored():
+            return conn.execute("SELECT pieces FROM media_subtitles WHERE id = ?", (row["id"],)).fetchone()[0]
+
+        def upsert(details):
+            for sql, params in ops_sql.build_op_statements({"type": "media.upsert", "payload": {"details": details}}, _ids()):
+                conn.execute(sql, params)
+
+        upsert(tv_fixture())  # a writer that does not know the field
+        print("[test_details:pieces] after an upsert without pieces=%s" % stored())
+        self.assertEqual(json.loads(stored()), index)
+        built = D.build_media_details(conn, "tv-1")
+        self.assertIn("subs/ep1.p0", D.episode_storage_keys(built, "ep-1"))
+        self.assertNotIn("subs/ep1.p0", D.episode_storage_keys(built, "ep-2"))
+        upsert(built)
+        self.assertEqual(json.loads(stored()), index)
+        for track in built["subtitles"]:
+            track.pop("pieces", None)
+            if track["id"] == row["id"]:
+                track["objectKey"] = "another-file.srt"
+        upsert(built)
+        self.assertIsNone(stored())
 
     # ------------------------------------------------------------------ template projection
     def test_template_files_project_virtual_rows_like_the_desktop(self):

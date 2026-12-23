@@ -235,7 +235,7 @@ class UrlResolution(unittest.TestCase):
         cases = (
             ("https://api.spacefleet.io/", "https://metadata.spacefleet.io"),
             ("http://localhost:3000", "http://localhost:3002"),
-            ("http://127.0.0.1:3100/", "http://127.0.0.1:3102"),
+            ("http://127.0.0.1:3040/", "http://127.0.0.1:3042"),
             ("http://[::1]:3000", "http://[::1]:3002"),
             ("http://192.168.0.20:3000", "http://192.168.0.20:3002"),
             ("http://tvbox.local:3000", "http://tvbox.local:3002"),

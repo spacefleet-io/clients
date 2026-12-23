@@ -1,5 +1,5 @@
 // How the shared plan panel (`MobileAccountPlanPanel`, ACCT-PAY-02 / STOR-USE-01) looks in a TV's Settings > Account
-// (UX-SET-04): each of its groups is a muted heading over a read-only block, like the Language group's. Badger's and
+// (UX-SET-04): each of its groups is a muted heading over a block, like the Language group's. Badger's and
 // Parrot's TVs pass it as the panel's `Group`.
 import React from "react";
 import { StyleSheet, View } from "react-native";

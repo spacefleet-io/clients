@@ -10,7 +10,7 @@
  *   4. PUT /library/db over `baseVersion`, with the manifest's chunk set as `chunkRefs` (a stale base: HTTP 409).
  */
 import { encodeCompressedFrame, type DeflateCodec } from "./payloadCompression";
-import { asRollbackJournalImage } from "./sqliteImage";
+import { asRollbackJournalImage, assertWholeLibraryImage } from "./sqliteImage";
 
 /** Size of one uploaded snapshot chunk; readers take it from the manifest. */
 export const LIBRARY_SNAPSHOT_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -73,6 +73,7 @@ export const publishLibrarySnapshotWith = async (
   deps: LibrarySnapshotPublishDeps
 ): Promise<{ version: number; snapshotId: string; manifest: LibrarySnapshotUploadManifest }> => {
   const started = Date.now();
+  assertWholeLibraryImage(dbBytes, "publish");
   const image = asRollbackJournalImage(dbBytes);
   const sealed = await deps.seal(encodeCompressedFrame(image, deps.codec));
   const chunks: (LibrarySnapshotManifestChunk & { data: Uint8Array })[] = [];

@@ -9,12 +9,15 @@ import {
   getLibraryMeta,
   getLibraryOps,
   LibraryMeta,
+  listStorageObjectsByApp,
   putLibraryDb,
   putLibraryOp,
   TitleDetails,
 } from "./api";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { encryptBytesToBytes } from "./crypto";
+import { storeHomePart } from "./homePart";
+import { openLibraryOpEntries } from "./libraryOpDownload";
 import { decryptLibraryPayload, encryptOpPayload, encryptSnapshotBytes } from "./payloadCodec";
 import { artworkDisplaySource, isCatalogImagePath, type ArtworkApplyResult, type ArtworkCopy, type ArtworkSlot } from "@space/library-db-definition/artworkCopy";
 import { CATALOG_ID_SOURCE } from "@space/library-db-definition/catalogId";
@@ -28,7 +31,6 @@ import {
   decodeStoredManifest,
   DESKTOP_CHUNK_REFS_SOURCE,
   downloadChunks,
-  downloadObjectViaDedicatedSession,
   fetchManifestBytes,
   fetchManifestWithRetry,
   hashBytes,
@@ -49,21 +51,16 @@ import {
 import {
   addProfilePlaylistItem,
   buildMediaProgressValue,
-  collectMediaProgress,
   defaultProfilePlaylist,
   emptyPromotionPlan,
-  EPISODE_RESUME_KEY_PREFIX,
   FAVORITES_PLAYLIST_ID,
   isMainScope,
   isPlaybackProgressSettingKey,
-  isResumeSpotKey,
-  listProfilePlaylists,
   MAIN_PROFILE_SETTING_KEY,
-  MAIN_VIEWING_SCOPE,
   needsMainPromotion,
   parseProfilePlaylist,
   planMainPromotion,
-  planMediaDeleteProfileCleanup,
+  planMediaDeleteSettingCleanup,
   planProfileWipe,
   removeProfilePlaylistItem,
   viewingProfileIds,
@@ -76,13 +73,13 @@ import {
   viewingScopeFor,
   type MediaProgress,
   type ProfilePlaylist,
-  type ViewingScope,
 } from "@space/shared/profileViewing";
 import { isProfileSettingsKey, mergeProfileSettingsOps, resetProfileSettingsValue } from "@space/shared/profileSettings";
 import { EPISODE_SAVE_WRITER, nextEpisodeSaveSeq } from "@space/shared/playbackResume";
 import { defaultEditionId, editionResumeValue } from "@space/shared/mediaEditions";
-import { isLocalizedTextKey } from "@space/shared/localizedTexts";
-import { artworkKeysOfTitleSetting, isTitleArtworkSettingKey } from "./titleArtworkKeys";
+import { titleSettingKeys } from "@space/shared/titleSets";
+import type { LibraryTitleFacts } from "@space/shared/libraryFacets";
+import { startStorageByTitle, type StorageByTitle } from "@space/shared/storageByTitle";
 import { LIBRARY_SYNC_STUCK_AFTER_409S, libraryRefusalFields } from "@space/shared/apiFailure";
 import { createOrm, MainSqliteDatabase, openDatabase } from "./db";
 import { abandonPreparedOffLoopWals, enableOffLoopWal, prepareOffLoopWal, registerOffLoopWal, releaseOffLoopWals } from "./walCheckpointer";
@@ -133,7 +130,16 @@ import { runMigrations } from "@space/library-db-definition/migrationRunner";
 import { backfillOriginalSizeFromSourceFormats } from "@space/library-db-definition/originalSize";
 import { compactLibraryOps } from "@space/library-db-definition/opCompaction";
 import { PACKED_PLAYBACK_DDL } from "@space/library-db-definition/packedPlayback";
-import { artworkStorageKey, collectMediaDeleteKeys, collectMediaStorageKeys } from "@space/library-db-definition/mediaDetails";
+import { assertWholeLibraryImage } from "@space/library-db-definition/sqliteImage";
+import {
+  artworkKeysOfTitleSetting,
+  artworkStorageKey,
+  collectMediaDeleteKeys,
+  collectMediaKeysInUse,
+  collectMediaStorageKeys,
+  isTitleArtworkSettingKey,
+  type SettingRow,
+} from "@space/library-db-definition/mediaDetails";
 import {
   buildOpStatements,
   isSecondaryOnlyOp,
@@ -232,7 +238,6 @@ import {
   mergeTrackPrefs,
   parseTrackPrefs,
   serializeTrackPrefs,
-  TRACK_PREFS_KEY_PREFIX,
   type TrackPrefs,
   type TrackPrefsPatch,
 } from "@space/shared/trackPrefs";
@@ -252,7 +257,6 @@ import type {
   MediaEpisodeDraft,
   MediaFile,
   MediaFormat,
-  MediaRow,
   MediaSeason,
   MediaSeasonDraft,
   MediaSkipMarker,
@@ -260,7 +264,6 @@ import type {
   MediaTrailer,
   MediaType,
   LibrarySnapshot,
-  PlaylistRow,
   SubtitleTrack,
   SubtitleOcrCandidate,
   SubtitlePieceCandidate,
@@ -275,10 +278,10 @@ import type {
 import { suggestEpisodeMoves, type EpisodeForMatch } from "./episodeMoves";
 import { PICTURE_SUBTITLE_FORMATS } from "@space/shared/libraryTypes";
 import { pickLibraryCrew } from "@space/shared/libraryCrew";
-import { airDateToday, showEpisodeTotal, showWatchedPct, type EpisodeAirInfo } from "@space/shared/showProgress";
 import { parsePreviewSheets, previewSheetKeys, type MediaPreviewSheets } from "@space/shared/previewSheets";
 import { parseSubtitlePieces, subtitlePieceKeys, type SubtitlePieces } from "@space/shared/subtitlePieces";
 import { mergeSkipMarkersByPriority } from "@space/shared/skipMarkers";
+import { LibraryLists, mapMediaRows, type ScopedPlaylist, type TvProgressState } from "./libraryLists";
 import { scopeLogger } from "./logger";
 
 const nowIso = () => new Date().toISOString();
@@ -729,6 +732,8 @@ export const openSqliteDb = (bytes?: Uint8Array) => {
   ensureLibraryDir();
   const dbPath = resolveLibraryDbPath();
   if (bytes) {
+    // LIB-FMT-15: only a whole library ever becomes this device's own copy, never a Home part.
+    assertWholeLibraryImage(bytes, "open");
     removeSqliteFiles(dbPath);
     writeFileSync(dbPath, bytes);
   }
@@ -919,36 +924,6 @@ const parseRecordJson = (value: unknown): Record<string, unknown> | null => {
   }
 };
 
-const mapMediaRows = (
-  rows: any[],
-  catalogIdById: ReadonlyMap<string, number>,
-  genresById: Map<string, number[]>
-): MediaRow[] =>
-  rows.map((row) => {
-    const id = String(row.id);
-    return {
-      id,
-      type: (row.type === "tv" ? "tv" : "movie") as MediaType,
-      catalogId: catalogIdById.get(id) ?? null,
-      title: String(row.title),
-      originalTitle: row.originalTitle ? String(row.originalTitle) : null,
-      originalLanguage: row.originalLanguage ? String(row.originalLanguage) : null,
-      overview: row.overview ? String(row.overview) : null,
-      year: row.year ? String(row.year) : null,
-      rating: typeof row.rating === "number" ? row.rating : row.rating ? Number(row.rating) : null,
-      posterPath: row.posterPath ? String(row.posterPath) : null,
-      backdropPath: row.backdropPath ? String(row.backdropPath) : null,
-      genres: genresById.get(id) ?? [],
-      addedAt: String(row.addedAt),
-      updatedAt: String(row.updatedAt),
-      hasFiles: Number(row.hasFiles) === 1,
-      progressPct: Number.isFinite(Number(row.progressPct)) ? Number(row.progressPct) : 0,
-      lastWatchedAt: row.lastWatchedAt ? String(row.lastWatchedAt) : null,
-      totalEpisodes: Number.isFinite(Number(row.totalEpisodes)) ? Number(row.totalEpisodes) : null,
-      episodeCount: Number.isFinite(Number(row.episodeCount)) ? Number(row.episodeCount) : 0,
-    };
-  });
-
 const OPS_SNAPSHOT_THRESHOLD = 250;
 const SNAPSHOT_MIN_INTERVAL_MS = 10 * 60 * 1000;
 /**
@@ -972,20 +947,7 @@ type TvProgressStamp = {
   metadataVersion: number;
 };
 
-type TvProgressState = {
-  /** Number(media_items.total_episodes): the catalog's count, used when the episode list has no air dates (LIB-PROG-01). */
-  configuredTotalEpisodes: number;
-  /** Season and air date of every listed episode: the show's total is its aired regular episodes. */
-  episodes: EpisodeAirInfo[];
-  /** Season of each episode's resume key: specials never count. */
-  seasonByKey: Map<string, number>;
-  /** Parsable episode_resume_v1 values of the show's episodes by setting key, in table order; `seq` feeds the next save's seq (PLAY-RESUME-03). */
-  resume: Map<string, { progressPct: number; updatedAt: string | null; seq: number | null }>;
-};
-
 /** One playlist of a non-main profile as `listProfilePlaylists` returns it: its id plus its items. */
-type ScopedPlaylist = PlaylistRow & { items: ProfilePlaylist["items"] };
-
 /** The active non-main profile's progress by media id and its playlists (live titles only); both null on main. */
 type ScopedViewingReads = {
   progress: Map<string, MediaProgress> | null;
@@ -1072,11 +1034,14 @@ const foreignCacheReason = (cache: { apiOrigin?: string | null }, owner: Library
   return null;
 };
 
-const pickBlob = async (token: string, owner: LibraryOwner | null) => {
+/** `LibraryDb.openLocal({ existingOnly })`: this computer holds no library of that account. */
+export const LIBRARY_LOCAL_MISSING = "LIBRARY_LOCAL_MISSING";
+
+const pickBlob = async (token: string, owner: LibraryOwner | null, givenMeta?: LibraryMeta | null) => {
   // A 502/503 means the API could not confirm the library (e.g. the storage
   // gateway is down), never "no library": surface SYNC_UNAVAILABLE so the
   // caller keeps the local library instead of treating the remote as gone.
-  const meta = await getLibraryMeta(token).catch((error: unknown) => {
+  const meta = givenMeta ?? await getLibraryMeta(token).catch((error: unknown) => {
     if (!shouldTreatSyncUnavailable(error)) throw error;
     syncDebug("pick-blob:meta-unavailable", {
       apiBaseUrl: getApiBaseUrl(),
@@ -1247,7 +1212,7 @@ type IngestJobEventInput = {
   createdAt?: string;
 };
 
-export class LibraryDb {
+export class LibraryDb extends LibraryLists {
   /**
    * How long a queue holding ONLY progress-class ops (media.progress,
    * episode resume setting.set) waits before uploading (#25 write storm).
@@ -1370,7 +1335,6 @@ export class LibraryDb {
   // Profile chosen on this device (ACCT-SQUAD-02, profiles.md "Desktop"): never synced, null until the app picks one.
   // Its viewing scope says where viewing state reads and writes go (main = the library's own storage).
   private activeProfile: { id: string; isMain: boolean } | null = null;
-  private viewingScope: ViewingScope = MAIN_VIEWING_SCOPE;
   private opsFlushInFlight = false;
   private opsFlushTimer: NodeJS.Timeout | null = null;
   /** True while `opsFlushTimer` is a progress-only deferral a real op may pull forward. */
@@ -1425,6 +1389,7 @@ export class LibraryDb {
     lastOpId: string | null,
     targetOpStreamVersion: 3 | 4
   ) {
+    super();
     this.token = token;
     this.keyBase64 = keyBase64;
     this.db = db;
@@ -1512,7 +1477,7 @@ export class LibraryDb {
    * core owns media_items / media_genres / media_external_ids /
    * app_settings / playlists / playlist_items.
    */
-  private get core(): MainSqliteDatabase {
+  protected get core(): MainSqliteDatabase {
     return this.coreOrm ?? this.orm;
   }
 
@@ -1525,7 +1490,7 @@ export class LibraryDb {
    * people_external_ids / media_roles / media_seasons / media_episodes /
    * media_trailers / media_skip_markers.
    */
-  private get metadata(): MainSqliteDatabase {
+  protected get metadata(): MainSqliteDatabase {
     return this.metadataOrm ?? this.orm;
   }
 
@@ -2070,11 +2035,19 @@ export class LibraryDb {
    * Open the library of `account` on the server this process talks to (LIB-STORE-06): its files live in
    * `library/<server>/<userId>/`, never in another account's. Without `account` the flat `library/` dir is used
    * (single-account embedders, tests); the desktop runtime always passes it.
+   *
+   * `givenMeta`: the library status the caller read just before opening, so a start reads it once (PERF-TIME-01).
+   * Null or absent: read here. The retry below reads it again: the cache it describes was just cleared.
    */
   // tla: VaultKeys/PutFails
-  static async open(token: string, keyBase64: string, account?: LibraryAccount): Promise<LibraryDb> {
+  static async open(
+    token: string,
+    keyBase64: string,
+    account?: LibraryAccount,
+    givenMeta?: LibraryMeta | null
+  ): Promise<LibraryDb> {
     const openStartedAt = performance.now();
-    const selection = await pickBlob(token, account ? libraryOwnerFor(account) : null);
+    const selection = await pickBlob(token, account ? libraryOwnerFor(account) : null, givenMeta);
     const pending = await loadPending();
     const pendingOps = await loadPendingOps();
     const pickBlobMs = Math.round(performance.now() - openStartedAt);
@@ -2445,13 +2418,21 @@ export class LibraryDb {
   }
 
   /** Offline open of `account`'s local library (see `open`); the old flat dir is never opened offline, nothing can prove whose it is. */
-  static async openLocal(token: string, keyBase64: string, account?: LibraryAccount) {
-    if (account) {
-      const owner = libraryOwnerFor(account);
+  static async openLocal(
+    token: string,
+    keyBase64: string,
+    account?: LibraryAccount,
+    options: { existingOnly?: boolean } = {}
+  ) {
+    const owner = account ? libraryOwnerFor(account) : null;
+    if (owner) {
       migrateFlatLibrary(owner, null);
       selectLibraryOwner(owner);
     }
     const cache = await loadCache();
+    // LIB-LOAD-01: the launch reads the library this computer already has, before the server answered. It must not
+    // create an empty one: the open that follows would take that for this account's library.
+    if (options.existingOnly && (!cache || foreignCacheReason(cache, owner))) throw new Error(LIBRARY_LOCAL_MISSING);
     const pending = await loadPending();
     const pendingOps = await loadPendingOps();
     // Phase 3.6: per-group files are the canonical store after the split. The
@@ -2538,6 +2519,15 @@ export class LibraryDb {
   /** The server version `cache.json` records: none while the server's full copy is still owed (LIB-SYNC-23). */
   private heldRemoteVersion() {
     return this.serverCopyPending ? null : this.remoteVersion;
+  }
+
+  /**
+   * LIB-LOAD-01: whether this local copy was ever saved on the server. A server that then holds no library and no key
+   * was erased; for a copy that never reached it (a new account whose first upload failed), nothing was. A copy saved by
+   * an app that did not record the server version (LIB-SYNC-23) counts as saved there once it holds any change.
+   */
+  wasPublished(): boolean {
+    return (this.serverCopyPending ? this.version : this.remoteVersion) > 0;
   }
 
   static async getLocalCacheBytes(keyBase64?: string) {
@@ -3002,62 +2992,6 @@ export class LibraryDb {
     return Boolean(this.pendingSync);
   }
 
-  listMedia(type?: MediaType) {
-    const baseQuery = this.core
-      .select({
-        id: mediaItems.id,
-        type: mediaItems.type,
-        title: mediaItems.title,
-        originalTitle: mediaItems.originalTitle,
-        originalLanguage: mediaItems.originalLanguage,
-        overview: mediaItems.overview,
-        year: mediaItems.year,
-        rating: mediaItems.rating,
-        posterPath: mediaItems.posterPath,
-        backdropPath: mediaItems.backdropPath,
-        addedAt: mediaItems.addedAt,
-        updatedAt: mediaItems.updatedAt,
-        hasFiles: mediaItems.hasFiles,
-        progressPct: mediaItems.progressPct,
-        lastWatchedAt: mediaItems.lastWatchedAt,
-        totalEpisodes: mediaItems.totalEpisodes,
-        episodeCount: sql<number>`COALESCE(${mediaItems.totalEpisodes}, 0)`.as("episodeCount"),
-      })
-      .from(mediaItems);
-    const query = type ? baseQuery.where(eq(mediaItems.type, type)) : baseQuery;
-
-    const rows = query.orderBy(desc(mediaItems.addedAt)).all();
-    const ownProgress = this.readScopedMediaProgress();
-    rows.forEach((row) => {
-      if (ownProgress) this.overlayOwnProgress(row, ownProgress);
-      if (String(row.type) !== "tv") return;
-      const aggregate = this.getTvProgressAggregate(String(row.id));
-      if (!aggregate) return;
-      row.progressPct = aggregate.progressPct;
-      if (aggregate.lastWatchedAt) {
-        row.lastWatchedAt = aggregate.lastWatchedAt;
-      }
-    });
-    const mediaIds = rows.map((row) => String(row.id));
-    const genresById = this.loadMediaGenres(mediaIds);
-    const catalogIdById = this.loadMediaCatalogIds(mediaIds);
-    return mapMediaRows(rows, catalogIdById, genresById);
-  }
-
-  /**
-   * A non-main profile sees its own progress on every title, never the main profile's: a title it never started
-   * reads as not started (as `overlayProfileProgress` on phone/TV). A show's watched % is then recomputed from the
-   * profile's own episode resume points by the caller.
-   */
-  private overlayOwnProgress(
-    row: { id: unknown; progressPct: number | null; lastWatchedAt: string | null },
-    ownProgress: ReadonlyMap<string, MediaProgress>
-  ) {
-    const own = ownProgress.get(String(row.id));
-    row.progressPct = own?.progressPct ?? 0;
-    row.lastWatchedAt = own?.lastWatchedAt ?? null;
-  }
-
   hasAnyMedia() {
     const row = this.core
       .select({ count: sql<number>`COUNT(*)`.as("count") })
@@ -3066,40 +3000,7 @@ export class LibraryDb {
     return (row?.count ?? 0) > 0;
   }
 
-  private loadMediaGenres(mediaIds: string[]) {
-    const map = new Map<string, number[]>();
-    if (!mediaIds.length) return map;
-    const rows = this.core
-      .select({ mediaId: mediaGenres.mediaId, genreId: mediaGenres.genreId })
-      .from(mediaGenres)
-      .where(inArray(mediaGenres.mediaId, mediaIds))
-      .all();
-    rows.forEach((row) => {
-      const id = String(row.mediaId);
-      const next = map.get(id) ?? [];
-      const genreId = Number(row.genreId);
-      if (Number.isFinite(genreId)) next.push(genreId);
-      map.set(id, next);
-    });
-    return map;
-  }
-
   /** The catalog id of each title that has one (META-SRC-09: rows of older libraries under the old source too). */
-  private loadMediaCatalogIds(mediaIds: string[]) {
-    const map = new Map<string, number>();
-    if (!mediaIds.length) return map;
-    const rows = this.core
-      .select({ mediaId: mediaExternalIds.mediaId, externalId: mediaExternalIds.externalId })
-      .from(mediaExternalIds)
-      .where(and(inArray(mediaExternalIds.mediaId, mediaIds), inArray(mediaExternalIds.source, CATALOG_ID_SOURCES)))
-      .all();
-    rows.forEach((row) => {
-      const value = Number(row.externalId);
-      if (Number.isFinite(value)) map.set(String(row.mediaId), value);
-    });
-    return map;
-  }
-
   /** The catalog id of each person that has one (META-SRC-09: rows of older libraries under the old source too). */
   private loadPeopleCatalogIds(personIds: string[]) {
     const map = new Map<string, number>();
@@ -3161,6 +3062,20 @@ export class LibraryDb {
       for (const row of rows) map.set(String(row.owner_id), packedListFromRow(row));
     }
     return map;
+  }
+
+  /** Which of `ownerIds` have at least one row in `table`, without reading the rows. */
+  private ownersWithChunkRows(
+    sqlite: SqliteDatabase,
+    table: "media_format_chunks" | "media_audio_chunks" | "media_template_format_chunks" | "media_template_audio_chunks" | "media_chunk_lists",
+    column: "format_id" | "track_id" | "owner_id",
+    ownerIds: string[]
+  ): Set<string> {
+    if (!ownerIds.length) return new Set();
+    const rows = sqlite
+      .prepare(`SELECT value AS id FROM json_each(?) WHERE EXISTS (SELECT 1 FROM ${table} WHERE ${column} = json_each.value)`)
+      .all(JSON.stringify(ownerIds)) as Array<{ id: string }>;
+    return new Set(rows.map((row) => row.id));
   }
 
   /** A file whose playback this device just dropped: the next v4 upsert of its title sends `media.file.playback.delete`. */
@@ -3463,6 +3378,7 @@ export class LibraryDb {
         format: string | null;
         isDefault: boolean;
         source: string;
+        createdAt: string;
       }>
     >();
     if (!templateIds.length) return map;
@@ -3476,6 +3392,7 @@ export class LibraryDb {
         format: mediaTemplateSubtitles.format,
         isDefault: mediaTemplateSubtitles.isDefault,
         source: mediaTemplateSubtitles.source,
+        createdAt: mediaTemplateSubtitles.createdAt,
       })
       .from(mediaTemplateSubtitles)
       .where(inArray(mediaTemplateSubtitles.templateId, templateIds))
@@ -3492,6 +3409,7 @@ export class LibraryDb {
         format: row.format ? String(row.format) : null,
         isDefault: Boolean(row.isDefault),
         source: String(row.source),
+        createdAt: String(row.createdAt),
       });
       map.set(id, next);
     });
@@ -4818,6 +4736,75 @@ export class LibraryDb {
   }
 
   /**
+   * LIB-LOAD-02: the cast, directors, qualities and track languages of every title, in one query per kind. The search
+   * palette and the Filter modal read this when they open instead of holding every title's details.
+   */
+  listTitleFacts(): LibraryTitleFacts[] {
+    const byMedia = new Map<string, LibraryTitleFacts>();
+    type FactList = Exclude<keyof LibraryTitleFacts, "mediaId">;
+    const add = (mediaId: string, list: FactList, value: string) => {
+      let facts = byMedia.get(mediaId);
+      if (!facts) {
+        facts = { mediaId, cast: [], directors: [], qualities: [], audioLanguages: [], subtitleLanguages: [] };
+        byMedia.set(mediaId, facts);
+      }
+      if (!facts[list].includes(value)) facts[list].push(value);
+    };
+    for (const row of this.metadata
+      .select({ mediaId: mediaRoles.mediaId, name: people.name })
+      .from(mediaRoles)
+      .innerJoin(people, eq(mediaRoles.personId, people.id))
+      .orderBy(asc(mediaRoles.orderIndex), asc(people.name))
+      .all()) {
+      add(row.mediaId, "cast", row.name);
+    }
+    for (const row of this.metadata
+      .select({ mediaId: mediaCrew.mediaId, name: people.name })
+      .from(mediaCrew)
+      .innerJoin(people, eq(mediaCrew.personId, people.id))
+      .where(eq(mediaCrew.job, "Director"))
+      .orderBy(asc(mediaCrew.orderIndex))
+      .all()) {
+      add(row.mediaId, "directors", row.name);
+    }
+    for (const row of this.playback
+      .selectDistinct({ mediaId: mediaFormats.mediaId, value: mediaFormats.quality })
+      .from(mediaFormats)
+      .all()) {
+      add(row.mediaId, "qualities", row.value);
+    }
+    for (const row of this.playback
+      .selectDistinct({ mediaId: mediaAudioTracks.mediaId, value: mediaAudioTracks.language })
+      .from(mediaAudioTracks)
+      .all()) {
+      add(row.mediaId, "audioLanguages", row.value);
+    }
+    for (const row of this.playback
+      .selectDistinct({ mediaId: mediaSubtitles.mediaId, value: mediaSubtitles.language })
+      .from(mediaSubtitles)
+      .all()) {
+      add(row.mediaId, "subtitleLanguages", row.value);
+    }
+    // A file that plays from a shared template has its formats and tracks there, as in `getMediaDetails`.
+    const templateFiles = this.metadata
+      .selectDistinct({ mediaId: mediaFiles.mediaId, templateId: mediaFiles.templateId })
+      .from(mediaFiles)
+      .where(isNotNull(mediaFiles.templateId))
+      .all();
+    const templateIds = [...new Set(templateFiles.map((row) => String(row.templateId)))];
+    const formats = this.loadTemplateFormats(templateIds);
+    const audioTracks = this.loadTemplateAudioTracks(templateIds);
+    const subtitles = this.loadTemplateSubtitles(templateIds);
+    for (const file of templateFiles) {
+      const templateId = String(file.templateId);
+      for (const format of formats.get(templateId) ?? []) add(file.mediaId, "qualities", format.quality);
+      for (const track of audioTracks.get(templateId) ?? []) add(file.mediaId, "audioLanguages", track.language);
+      for (const track of subtitles.get(templateId) ?? []) add(file.mediaId, "subtitleLanguages", track.language);
+    }
+    return [...byMedia.values()];
+  }
+
+  /**
    * LIB-CREW-01 backfill: titles the catalog knows (a catalog id) that hold no crew at all, in a stable order. A title
    * with any stored crew (fetched, restored or edited by the user) is never listed, so the backfill cannot overwrite it.
    */
@@ -4898,13 +4885,29 @@ export class LibraryDb {
     return this.activeProfile;
   }
 
-  private readSettingRows(prefix: string): Array<{ key: string; value: string | null }> {
+  /** The settings that belong to one title (`titleSettingKeys`): its title sets and title edit. */
+  private readTitleSettingRows(mediaId: string): SettingRow[] {
     return this.core
       .select({ key: appSettings.key, value: appSettings.value })
       .from(appSettings)
-      .where(prefix ? sql`${appSettings.key} LIKE ${`${prefix}%`}` : undefined)
-      .all()
-      .map((row) => ({ key: String(row.key), value: row.value === null ? null : String(row.value) }));
+      .where(inArray(appSettings.key, titleSettingKeys(mediaId)))
+      .all();
+  }
+
+  /**
+   * STOR-PLACE-10: deletes a title's, season's or episode's stored pieces before its rows go. A failure throws, so the
+   * caller removes nothing: rows dropped first would leave pieces no library names, still counted in the user's plan.
+   */
+  private async deleteStoredPieces(action: string, keys: string[]): Promise<{ deletedKeys: number; reclaimedBytes: number }> {
+    if (keys.length === 0) return { deletedKeys: 0, reclaimedBytes: 0 };
+    try {
+      if (!this.token) throw new Error("not signed in");
+      const result = await deleteStorageObjects(this.token, keys);
+      return { deletedKeys: result.deleted ?? 0, reclaimedBytes: result.reclaimedBytes ?? 0 };
+    } catch (error) {
+      logger.warn({ action, keys: keys.length, error: String(error) }, "library.delete.storageFailed (nothing removed)");
+      throw error;
+    }
   }
 
   /** Upserts one `app_settings` row and queues its `setting.set` op (callers persist). */
@@ -4918,30 +4921,7 @@ export class LibraryDb {
   }
 
   /** A non-main profile's own progress by media id (`p:<pid>:media_progress_v1:`), or null for the main profile. */
-  private readScopedMediaProgress(): Map<string, MediaProgress> | null {
-    const scope = this.viewingScope;
-    if (isMainScope(scope)) return null;
-    return collectMediaProgress(scope, this.readSettingRows(scopedMediaProgressKey(scope, "")));
-  }
-
   /** The active non-main profile's playlists (stored ones plus its default favorites/watchlist), or null on main. */
-  private readScopedPlaylists(): ScopedPlaylist[] | null {
-    const scope = this.viewingScope;
-    if (isMainScope(scope)) return null;
-    const liveMedia = new Set(
-      this.core
-        .select({ id: mediaItems.id })
-        .from(mediaItems)
-        .all()
-        .map((row) => String(row.id))
-    );
-    // Entries of a title deleted before the cleanup reached this device are not shown (mobile does the same).
-    return listProfilePlaylists(scope, this.readSettingRows(scopedPlaylistKey(scope, ""))).map((playlist) => ({
-      ...playlist,
-      items: playlist.items.filter((item) => liveMedia.has(item.mediaId)),
-    }));
-  }
-
   private readScopedPlaylist(playlistId: string, now: string): ProfilePlaylist | null {
     const stored = this.getSetting(scopedPlaylistKey(this.viewingScope, playlistId));
     // Never written: the default favorites/watchlist. Written "" = deleted.
@@ -5420,19 +5400,27 @@ export class LibraryDb {
    * INGS-EDIT-04 Replace, run once the dropped file is committed: removes the stored version of the replaced quality,
    * one format row whether uploaded or made by the app (INGS-EDIT-07). A file left with no format goes too, handing its
    * tracks to its edition's next version (`deleteMediaFile`). A version already gone is left alone.
+   *
+   * Resolves to the stored pieces the title no longer lists, for the caller to delete (STOR-PLACE-10).
    */
-  replaceStoredVersion(formatId: string) {
+  async replaceStoredVersion(formatId: string): Promise<string[]> {
     const format = this.playback
-      .select({ fileId: mediaFormats.fileId })
+      .select({ fileId: mediaFormats.fileId, mediaId: mediaFormats.mediaId })
       .from(mediaFormats)
       .where(eq(mediaFormats.id, formatId))
       .get();
-    if (!format) return this.persist();
-    this.removeMediaFormat(formatId);
+    if (!format) {
+      await this.persist();
+      return [];
+    }
+    const mediaId = String(format.mediaId);
+    const before = this.getMediaObjectKeys(mediaId);
+    await this.removeMediaFormat(formatId);
     const fileId = String(format.fileId);
     const left = this.playback.select({ id: mediaFormats.id }).from(mediaFormats).where(eq(mediaFormats.fileId, fileId)).limit(1).all();
-    if (left.length === 0) return this.deleteMediaFile(fileId);
-    return this.persist();
+    if (left.length === 0) await this.deleteMediaFile(fileId);
+    const stillListed = new Set(this.getMediaObjectKeys(mediaId));
+    return before.filter((key) => !stillListed.has(key));
   }
 
   /**
@@ -5607,22 +5595,6 @@ export class LibraryDb {
     return this.persist();
   }
 
-  private parseEpisodeResumeSetting(raw: string | null | undefined) {
-    if (!raw) return null;
-    try {
-      const parsed = JSON.parse(raw) as { progressPct?: number; updatedAt?: string; seq?: unknown };
-      const value = Number(parsed.progressPct);
-      if (!Number.isFinite(value)) return null;
-      return {
-        progressPct: Math.max(0, Math.min(100, value)),
-        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
-        seq: typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? parsed.seq : null,
-      };
-    } catch {
-      return null;
-    }
-  }
-
   private readTvProgressStamp(): TvProgressStamp {
     const core = this.coreSqlite;
     const metadata = this.metadataSqlite;
@@ -5706,37 +5678,8 @@ export class LibraryDb {
     this.tvProgressStamp = after;
   }
 
-  private loadTvProgressState(mediaId: string, scopePrefix: string): TvProgressState | null {
-    const mediaRow = this.core
-      .select({ totalEpisodes: mediaItems.totalEpisodes })
-      .from(mediaItems)
-      .where(eq(mediaItems.id, mediaId))
-      .limit(1)
-      .all()[0];
-    const episodeRows = this.metadata
-      .select({ id: mediaEpisodes.id, seasonNumber: mediaEpisodes.seasonNumber, airDate: mediaEpisodes.airDate })
-      .from(mediaEpisodes)
-      .where(eq(mediaEpisodes.mediaId, mediaId))
-      .all();
-    if (episodeRows.length === 0) return null;
-    const settingKeys = episodeRows.map((row) => `${scopePrefix}${EPISODE_RESUME_KEY_PREFIX}${String(row.id)}`);
-    const settingRows = this.core
-      .select({ key: appSettings.key, value: appSettings.value })
-      .from(appSettings)
-      .where(inArray(appSettings.key, settingKeys))
-      .all();
-    const resume: TvProgressState["resume"] = new Map();
-    for (const row of settingRows) {
-      const parsed = this.parseEpisodeResumeSetting(row.value ? String(row.value) : null);
-      if (parsed) resume.set(String(row.key), parsed);
-    }
-    const episodes = episodeRows.map((row) => ({ seasonNumber: Number(row.seasonNumber), airDate: row.airDate ? String(row.airDate) : null }));
-    const seasonByKey = new Map(episodeRows.map((row, index) => [settingKeys[index], episodes[index].seasonNumber]));
-    return { configuredTotalEpisodes: Number(mediaRow?.totalEpisodes), episodes, seasonByKey, resume };
-  }
-
   /** A show's cached aggregate inputs in the active profile (null = no episodes), loaded on first use. */
-  private tvProgressStateOf(mediaId: string): TvProgressState | null {
+  protected override tvProgressStateOf(mediaId: string): TvProgressState | null {
     this.syncTvProgressStates();
     // Cached per profile: the main profile's entry keeps the bare media id.
     const scopePrefix = this.viewingScope.prefix;
@@ -5750,24 +5693,6 @@ export class LibraryDb {
   }
 
   /** A show's watched % in the active profile, from that profile's episode resume points. */
-  private getTvProgressAggregate(mediaId: string) {
-    const state = this.tvProgressStateOf(mediaId);
-    if (state === null) return null;
-    // LIB-PROG-01: out of every aired regular episode, never the episodes that happen to be in the vault.
-    const total = showEpisodeTotal({ episodes: state.episodes, totalEpisodes: state.configuredTotalEpisodes, today: airDateToday() });
-    if (!total) return null;
-    let latestWatchedAt: string | null = null;
-    const watched: { seasonNumber: number; progressPct: number }[] = [];
-    for (const [key, parsed] of state.resume) {
-      watched.push({ seasonNumber: state.seasonByKey.get(key) ?? 0, progressPct: parsed.progressPct });
-      if (parsed.updatedAt && (!latestWatchedAt || parsed.updatedAt > latestWatchedAt)) {
-        latestWatchedAt = parsed.updatedAt;
-      }
-    }
-    const progressPct = showWatchedPct(watched, total.total);
-    return { progressPct, lastWatchedAt: latestWatchedAt };
-  }
-
   setProgress(
     mediaId: string,
     progressPct: number,
@@ -6623,6 +6548,8 @@ export class LibraryDb {
     source?: string;
     /** Caller-chosen row id, so a following OCR twin can name this row (PLAY-TRACK-05). */
     id?: string;
+    /** The pieces stored with the file (PLAY-TRACK-10); without them the runtime's worker cuts the track later. */
+    pieces?: SubtitlePieces | null;
   }) {
     const episodeId = this.ensureEpisodeEntry(input.mediaId, input.season, input.episode);
     const timestamp = nowIso();
@@ -6638,6 +6565,7 @@ export class LibraryDb {
       isDefault: Boolean(input.isDefault),
       source: input.source ?? "dummy",
       createdAt: timestamp,
+      pieces: input.pieces ? JSON.stringify(input.pieces) : null,
     };
     validateDbRow("mediaSubtitles", row);
     this.playback.insert(mediaSubtitles).values(row).run();
@@ -6721,7 +6649,7 @@ export class LibraryDb {
    * Idempotent: a picture row that already has a twin keeps it. Clears the
    * row's attempt bookkeeping. Syncs through the usual media upsert.
    */
-  addOcrSubtitleTwin(input: { pictureSubtitleId: string; objectKey: string }): AddOcrSubtitleTwinResult {
+  addOcrSubtitleTwin(input: { pictureSubtitleId: string; objectKey: string; pieces?: SubtitlePieces | null }): AddOcrSubtitleTwinResult {
     const picture = this.playback
       .select()
       .from(mediaSubtitles)
@@ -6750,6 +6678,7 @@ export class LibraryDb {
       source: "ocr",
       createdAt: nowIso(),
       derivedFromSubtitleId: input.pictureSubtitleId,
+      pieces: input.pieces ? JSON.stringify(input.pieces) : null,
     };
     validateDbRow("mediaSubtitles", row);
     this.playback.insert(mediaSubtitles).values(row).run();
@@ -7232,7 +7161,9 @@ export class LibraryDb {
     objectKey: string,
     format?: string | null,
     /** Where the subtitle came from: "srt" for a file the user added, "fetched" for a fetched one (PLAY-SUBGET-17). */
-    source?: string | null
+    source?: string | null,
+    /** The pieces stored with the file (PLAY-TRACK-10); without them the runtime's worker cuts the track later. */
+    pieces?: SubtitlePieces | null
   ) {
     const timestamp = nowIso();
     this.playback.insert(mediaSubtitles).values({
@@ -7247,6 +7178,7 @@ export class LibraryDb {
       isDefault: false,
       source: source || "srt",
       createdAt: timestamp,
+      pieces: pieces ? JSON.stringify(pieces) : null,
     }).run();
     // The subtitle names no file: only the no-file group's playback changed (LIB-SYNC-24).
     this.queueMediaUpsert(mediaId, [playbackFileKey(null)]);
@@ -7934,15 +7866,24 @@ export class LibraryDb {
     return this.persist();
   }
 
-  getMediaDetails(mediaId: string): MediaDetails | null {
-    return this.buildMediaDetails(mediaId, { progress: this.readScopedMediaProgress(), playlists: this.readScopedPlaylists() });
+  /**
+   * `options.chunks: false` leaves the segment lists of every format and audio track empty (LIB-LOAD-02): only the
+   * player and the ingest read them, and they are most of a title's size. `playableTrackIds` then names the formats and
+   * tracks that have some, which is how an episode is known to be playable. The default keeps the lists.
+   */
+  getMediaDetails(mediaId: string, options: { chunks?: boolean } = {}): MediaDetails | null {
+    return this.buildMediaDetails(
+      mediaId,
+      { progress: this.readScopedMediaProgress(), playlists: this.readScopedPlaylists() },
+      options.chunks !== false
+    );
   }
 
   /**
    * `scoped`: the active non-main profile's progress and playlists (null on main). Both scan every row of their kind,
    * so `buildSnapshot` reads them once for all titles, like `listMedia`.
    */
-  private buildMediaDetails(mediaId: string, scoped: ScopedViewingReads): MediaDetails | null {
+  private buildMediaDetails(mediaId: string, scoped: ScopedViewingReads, withChunks = true): MediaDetails | null {
     const mediaRow = this.core
       .select({
         id: mediaItems.id,
@@ -8146,7 +8087,7 @@ export class LibraryDb {
         )
       )
     );
-    const templateChunksById = this.loadTemplateFormatChunks(templateFormatIds);
+    const templateChunksById = this.loadTemplateFormatChunks(withChunks ? templateFormatIds : []);
     const templateChaptersByFormatId = this.loadTemplateChapters(templateFormatIds);
     const templateAudioTracksByTemplateId = this.loadTemplateAudioTracks(templateIds);
     const templateAudioTrackIds = Array.from(
@@ -8156,7 +8097,7 @@ export class LibraryDb {
         )
       )
     );
-    const templateAudioChunksById = this.loadTemplateAudioChunks(templateAudioTrackIds);
+    const templateAudioChunksById = this.loadTemplateAudioChunks(withChunks ? templateAudioTrackIds : []);
     const templateSubtitlesByTemplateId = this.loadTemplateSubtitles(templateIds);
 
     const formatRows = this.playback
@@ -8181,7 +8122,7 @@ export class LibraryDb {
       .orderBy(desc(mediaFormats.quality), asc(mediaFormats.codec))
       .all();
     const formatIds = formatRows.map((row) => String(row.id));
-    const chunkKeysById = this.loadFormatChunks(formatIds);
+    const chunkKeysById = this.loadFormatChunks(withChunks ? formatIds : []);
     const directFormats = formatRows.map((row) => ({
       id: String(row.id),
       mediaId: String(row.mediaId),
@@ -8251,7 +8192,7 @@ export class LibraryDb {
       .orderBy(desc(mediaAudioTracks.isDefault), asc(mediaAudioTracks.language))
       .all();
     const audioTrackIds = audioRows.map((row) => String(row.id));
-    const audioChunksById = this.loadAudioChunks(audioTrackIds);
+    const audioChunksById = this.loadAudioChunks(withChunks ? audioTrackIds : []);
     const directAudioTracks = audioRows.map((row) => ({
       id: String(row.id),
       mediaId: String(row.mediaId),
@@ -8356,7 +8297,7 @@ export class LibraryDb {
         format: track.format,
         isDefault: track.isDefault,
         source: track.source,
-        createdAt: nowIso(),
+        createdAt: track.createdAt,
         derivedFromSubtitleId: null,
       }));
     });
@@ -8436,8 +8377,33 @@ export class LibraryDb {
       updatedAt: String(row.updatedAt),
     }));
 
+    let playableTrackIds: string[] | undefined;
+    if (!withChunks) {
+      const ownIds = [...formatIds, ...audioTrackIds];
+      const own = new Set([
+        ...this.ownersWithChunkRows(this.playbackSqlite, "media_format_chunks", "format_id", formatIds),
+        ...this.ownersWithChunkRows(this.playbackSqlite, "media_audio_chunks", "track_id", audioTrackIds),
+        ...(this.packedPlayback ? this.ownersWithChunkRows(this.playbackSqlite, "media_chunk_lists", "owner_id", ownIds) : []),
+      ]);
+      playableTrackIds = ownIds.filter((id) => own.has(id));
+      const shared = new Set([
+        ...this.ownersWithChunkRows(this.templatesSqlite, "media_template_format_chunks", "format_id", templateFormatIds),
+        ...this.ownersWithChunkRows(this.templatesSqlite, "media_template_audio_chunks", "track_id", templateAudioTrackIds),
+      ]);
+      for (const file of templateFileRows) {
+        const templateId = String(file.templateId);
+        for (const format of templateFormatsByTemplateId.get(templateId) ?? []) {
+          if (shared.has(format.id)) playableTrackIds.push(buildTemplateFormatId(format.id, String(file.id)));
+        }
+        for (const track of templateAudioTracksByTemplateId.get(templateId) ?? []) {
+          if (shared.has(track.id)) playableTrackIds.push(buildTemplateAudioId(track.id, String(file.id)));
+        }
+      }
+    }
+
     return {
       ...media,
+      ...(playableTrackIds ? { playableTrackIds } : {}),
       cast,
       crew,
       editions,
@@ -8454,23 +8420,6 @@ export class LibraryDb {
       skipMarkers,
       hasLocalFiles: Boolean(media.hasFiles),
     };
-  }
-
-  listPlaylists(): PlaylistRow[] {
-    const ownPlaylists = this.readScopedPlaylists();
-    if (ownPlaylists) return ownPlaylists.map(({ items: _items, ...row }) => row);
-    const rows = this.core
-      .select({ id: playlists.id, name: playlists.name, slug: playlists.slug, isSystem: playlists.isSystem, createdAt: playlists.createdAt })
-      .from(playlists)
-      .orderBy(desc(playlists.isSystem), asc(playlists.name))
-      .all();
-    return rows.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      slug: row.slug ? String(row.slug) : null,
-      isSystem: Boolean(row.isSystem),
-      createdAt: String(row.createdAt),
-    }));
   }
 
   // Cheap SELECT COUNT(*) variants — for callers that only need totals and
@@ -8490,60 +8439,6 @@ export class LibraryDb {
       mediaCount: Number(media?.value ?? 0),
       playlistCount: Number(lists?.value ?? 0),
     };
-  }
-
-  private listPlaylistItemsMap(): Record<string, string[]> {
-    const ownPlaylists = this.readScopedPlaylists();
-    if (ownPlaylists) {
-      // Newest first, like the main profile's `added_at DESC`.
-      return Object.fromEntries(ownPlaylists.map((playlist) => [playlist.id, playlist.items.map((item) => item.mediaId).reverse()]));
-    }
-    const rows = this.core
-      .select({ playlistId: playlistItems.playlistId, mediaId: playlistItems.mediaId })
-      .from(playlistItems)
-      .orderBy(desc(playlistItems.addedAt))
-      .all();
-    const map: Record<string, string[]> = {};
-    rows.forEach((row) => {
-      const playlistId = String(row.playlistId);
-      if (!map[playlistId]) {
-        map[playlistId] = [];
-      }
-      map[playlistId].push(String(row.mediaId));
-    });
-    return map;
-  }
-
-  /**
-   * Every setting, as the active profile sees them: for a non-main profile the main profile's resume points and
-   * track choices give way to the profile's own, at the same plain keys (`episode_resume_v1:<id>`,
-   * `track_prefs_v1:<id>`), so every reader of those keys follows the active profile. Its `p:` rows stay listed.
-   * Kept per-language texts (`localized_text_v1:`, LIB-LANG-02) are left out: one row per title and language,
-   * read one at a time with `getSetting`, never through the snapshot.
-   */
-  private listSettingsMap(): Record<string, { value: string; updatedAt: string }> {
-    const rows = this.core
-      .select({ key: appSettings.key, value: appSettings.value, updatedAt: appSettings.updatedAt })
-      .from(appSettings)
-      .all();
-    const map: Record<string, { value: string; updatedAt: string }> = {};
-    const scope = this.viewingScope;
-    const ownView = !isMainScope(scope);
-    const isViewingKey = (key: string) => isResumeSpotKey(key) || key.startsWith(TRACK_PREFS_KEY_PREFIX);
-    const own: Array<[string, { value: string; updatedAt: string }]> = [];
-    rows.forEach((row) => {
-      const key = String(row.key);
-      if (isLocalizedTextKey(key)) return;
-      const entry = { value: String(row.value), updatedAt: String(row.updatedAt) };
-      if (ownView && isViewingKey(key)) return;
-      map[key] = entry;
-      if (!ownView || !key.startsWith(scope.prefix)) return;
-      const bare = key.slice(scope.prefix.length);
-      // "" = deleted: absent at the plain key, like a key never written.
-      if (isViewingKey(bare) && entry.value !== "") own.push([bare, entry]);
-    });
-    for (const [key, entry] of own) map[key] = entry;
-    return map;
   }
 
   /**
@@ -9288,6 +9183,8 @@ export class LibraryDb {
     await savePending(pending);
 
     await uploadChunks(this.token, chunks);
+    // LIB-FMT-15: the Home part is stored next to the whole library, for a device that has nothing yet.
+    const homePart = opStreamVersion === 4 ? await storeHomePart(this.token, this.keyBase64, rawBytes, snapshotId) : undefined;
     // Send chunk hashes so the API can chunk-GC when this snapshot rotates
     // out of the kept window. Server can't read the encrypted manifest itself.
     const result = await putLibraryDb(
@@ -9304,7 +9201,8 @@ export class LibraryDb {
       pending.chunkRefs,
       DESKTOP_CHUNK_REFS_SOURCE,
       opStreamVersion,
-      checkedKeyProbe
+      checkedKeyProbe,
+      homePart
     );
     this.remoteVersion = result.version;
     this.stateHash = normalizeStateHash(result.stateHash ?? pending.stateHash ?? null);
@@ -9696,34 +9594,17 @@ export class LibraryDb {
    * snapshot can no longer name them.
    *
    * Returns shape: `{ deletedKeys, reclaimedBytes }` describing what was
-   * forwarded to the API. Local SQLite delete proceeds regardless of API
-   * outcome (scheduled GC reclaims any orphans left by a transient API
-   * failure), so callers don't have to retry.
+   * forwarded to the API. When the API delete fails this throws and nothing is
+   * removed, so the title stays in the library and the user can delete it again.
    */
   async deleteMedia(mediaId: string): Promise<{ deletedKeys: number; reclaimedBytes: number }> {
     // STOR-PLACE-10: the title's own artwork goes with it; a photo another title still shows stays.
     const details = this.getMediaDetails(mediaId);
-    const keys = details ? collectMediaDeleteKeys(details, (personId) => this.personInOtherTitle(personId, mediaId)) : [];
-    // The delete removes them itself (STOR-PLACE-10): no later sync check deletes them a second time.
+    const titleRows = this.readTitleSettingRows(mediaId);
+    const keys = details ? collectMediaDeleteKeys(details, (personId) => this.personInOtherTitle(personId, mediaId), titleRows) : [];
+    const { deletedKeys, reclaimedBytes } = await this.deleteStoredPieces("deleteMedia", keys);
+    // The delete removed them itself (STOR-PLACE-10): no later sync check deletes them a second time.
     for (const key of keys) this.ownArtworkCopies.delete(key);
-    let deletedKeys = 0;
-    let reclaimedBytes = 0;
-    if (keys.length > 0 && this.token) {
-      try {
-        const result = await deleteStorageObjects(this.token, keys);
-        deletedKeys = result.deleted ?? 0;
-        reclaimedBytes = (result as { reclaimedBytes?: number }).reclaimedBytes ?? 0;
-      } catch (error) {
-        console.warn(
-          `[libraryDb] deleteMedia: /storage/delete failed for ${keys.length} key(s), proceeding with local delete (GC will reclaim):`,
-          error
-        );
-      }
-    } else if (keys.length > 0) {
-      console.warn(
-        `[libraryDb] deleteMedia: no token — ${keys.length} key(s) deferred to GC`
-      );
-    }
     void this.queueOp({
       id: randomUUID(),
       type: "media.delete",
@@ -9739,9 +9620,10 @@ export class LibraryDb {
       .map((row) => String(row.id));
     await this.deleteMediaInternal(mediaId, true);
     // Every non-main profile's state of the title (progress, track choice, its episodes' resume points, playlist
-    // entries) is cleared with `setting.set` ops the other devices follow (`planMediaDeleteProfileCleanup`).
+    // entries) and the title's own settings are cleared with `setting.set` ops the other devices follow
+    // (`planMediaDeleteSettingCleanup`).
     const now = nowIso();
-    const writes = planMediaDeleteProfileCleanup({ mediaId, episodeIds, rows: this.readSettingRows("p:"), now });
+    const writes = planMediaDeleteSettingCleanup({ mediaId, episodeIds, rows: [...this.readSettingRows("p:"), ...titleRows], now });
     for (const { key, value } of writes) this.writeSettingRow(key, value, now);
     logger.info({ mediaId, episodes: episodeIds.length, keys: writes.length }, "library.deleteMedia.profiles");
     if (writes.length > 0) await this.persist();
@@ -9753,7 +9635,8 @@ export class LibraryDb {
    * `deleteMedia`, scoped to the episode's files (every version, LIB-EDIT-01): their chunk/object keys are forwarded
    * to /storage/delete first, then `deleteMediaFile` drops each file, its formats and the episode's audio/subtitle
    * tracks and queues the media upsert. The show and the episode's metadata row stay (the episode simply has no file
-   * any more). Returns zero keys when the episode has no file (already deleted).
+   * any more). Returns zero keys when the episode has no file (already deleted). A failed /storage/delete throws and
+   * removes nothing.
    */
   async deleteEpisode(mediaId: string, episodeId: string): Promise<{ deletedKeys: number; reclaimedBytes: number; deletedFile: boolean }> {
     const details = this.getMediaDetails(mediaId);
@@ -9764,28 +9647,15 @@ export class LibraryDb {
         : [];
     if (!details || !episode || files.length === 0) return { deletedKeys: 0, reclaimedBytes: 0, deletedFile: false };
     const keys = [...new Set(files.flatMap((file) => collectMediaStorageKeys(details, { fileId: file.id, episodeId })))];
-    let deletedKeys = 0;
-    let reclaimedBytes = 0;
-    if (keys.length > 0 && this.token) {
-      try {
-        const result = await deleteStorageObjects(this.token, keys);
-        deletedKeys = result.deleted ?? 0;
-        reclaimedBytes = (result as { reclaimedBytes?: number }).reclaimedBytes ?? 0;
-      } catch (error) {
-        console.warn(
-          `[libraryDb] deleteEpisode: /storage/delete failed for ${keys.length} key(s), proceeding with local delete (GC will reclaim):`,
-          error
-        );
-      }
-    }
+    const { deletedKeys, reclaimedBytes } = await this.deleteStoredPieces("deleteEpisode", keys);
     for (const file of files) this.deleteMediaFile(file.id);
     return { deletedKeys, reclaimedBytes, deletedFile: true };
   }
 
   /**
    * LIB-OPS-05: delete the files of every episode of one season, as `deleteEpisode` does for one episode. Every key
-   * of the season's files goes to /storage/delete in one call first (a failure is logged and the local delete goes
-   * on, GC reclaims), then each file is dropped with `deleteMediaFile`. The show, its seasons and episode rows stay.
+   * of the season's files goes to /storage/delete in one call first (a failure throws and removes nothing), then each
+   * file is dropped with `deleteMediaFile`. The show, its seasons and episode rows stay.
    */
   async deleteSeason(mediaId: string, seasonNumber: number): Promise<{ deletedFiles: number; deletedKeys: number; reclaimedBytes: number }> {
     const details = this.getMediaDetails(mediaId);
@@ -9802,20 +9672,7 @@ export class LibraryDb {
       return { deletedFiles: 0, deletedKeys: 0, reclaimedBytes: 0 };
     }
     const keys = [...new Set(targets.flatMap((target) => collectMediaStorageKeys(details, target)))];
-    let deletedKeys = 0;
-    let reclaimedBytes = 0;
-    if (keys.length > 0 && this.token) {
-      try {
-        const result = await deleteStorageObjects(this.token, keys);
-        deletedKeys = result.deleted ?? 0;
-        reclaimedBytes = result.reclaimedBytes ?? 0;
-      } catch (error) {
-        logger.warn(
-          { mediaId, seasonNumber, keys: keys.length, error: String(error) },
-          "library.deleteSeason.storageFailed (local delete goes on, GC will reclaim)"
-        );
-      }
-    }
+    const { deletedKeys, reclaimedBytes } = await this.deleteStoredPieces("deleteSeason", keys);
     for (const target of targets) this.deleteMediaFile(target.fileId);
     logger.info({ mediaId, seasonNumber, files: targets.length, keys: keys.length, deletedKeys, reclaimedBytes }, "library.deleteSeason");
     return { deletedFiles: targets.length, deletedKeys, reclaimedBytes };
@@ -9885,6 +9742,38 @@ export class LibraryDb {
     const prepared = await this.prepareRemoteSync(metaOverride);
     if (prepared.kind === "none") return false;
     return this.applyRemoteSync(prepared);
+  }
+
+  /**
+   * Whether this copy holds everything the server has right now. Asked before deleting stored pieces the library does
+   * not name: a sync that returned proves nothing, since it also returns when it could not run.
+   */
+  async isAtServerHead(): Promise<boolean> {
+    if (this.closed || !this.syncEnabled || this.serverCopyPending) return false;
+    const meta = await getLibraryMeta(this.token);
+    return meta.exists && !meta.syncUnavailable && meta.version <= this.remoteVersion && !this.closed;
+  }
+
+  /**
+   * STOR-USE-01: what each title takes of the account's storage. Reads every title, so it gives the event loop back
+   * between two of them; the list of pieces (100,000 in a large library) never leaves this process.
+   */
+  async getStorageByTitle(): Promise<StorageByTitle> {
+    if (!this.token) throw new Error("not signed in");
+    const { objects } = await listStorageObjectsByApp(this.token);
+    if (this.closed) throw new Error("library closed");
+    const counter = startStorageByTitle(objects);
+    const titles = this.coreSqlite.prepare("SELECT id FROM media_items;").all() as Array<{ id: string }>;
+    for (const { id } of titles) {
+      const details = this.getMediaDetails(id);
+      if (details) {
+        const pictures = this.readTitleSettingRows(id).flatMap((row) => artworkKeysOfTitleSetting(row.key, row.value));
+        counter.addTitle({ id, title: details.title }, [...collectMediaKeysInUse(details), ...pictures]);
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (this.closed) throw new Error("library closed");
+    }
+    return counter.result();
   }
 
   /** Puts back skip analysis rows for every title the library still has, unless it holds a newer row of its own. */
@@ -10004,27 +9893,7 @@ export class LibraryDb {
     }
     const toLastOpId = entries.at(-1)?.opId ?? meta.lastOpId ?? null;
 
-    const ops: LibraryOp[] = [];
-    const CONCURRENCY = 4;
-    for (let i = 0; i < entries.length; i += CONCURRENCY) {
-      const batch = entries.slice(i, i + CONCURRENCY);
-      const results = await Promise.all(
-        batch.map(async (entry) => {
-          // Prefer the inline ciphertext shipped by the API (postgres copy) so
-          // we don't depend on gateway storage having the blob. Tunnel download remains
-          // the fallback when older API versions omit the inline field.
-          const inlineCiphertext = entry.payloadCiphertext;
-          const payload = inlineCiphertext
-            ? new Uint8Array(Buffer.from(inlineCiphertext, "base64"))
-            : await downloadObjectViaDedicatedSession(this.token, entry.objectKey);
-          const decrypted = await decryptLibraryPayload(this.keyBase64, payload).catch(() => {
-            throw new Error("DECRYPT_FAILED");
-          });
-          return JSON.parse(new TextDecoder().decode(decrypted)) as LibraryOp;
-        })
-      );
-      ops.push(...results);
-    }
+    const ops = await openLibraryOpEntries(this.token, this.keyBase64, entries);
     return {
       kind: "ops",
       meta,

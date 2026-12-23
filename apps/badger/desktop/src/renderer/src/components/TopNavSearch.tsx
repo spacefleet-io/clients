@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { BadgerIconButton, badgerTopBarIcons } from "@space/ui/badger";
 import { useSearchPaletteShortcut } from "@space/ui";
 import { BadgerSearchPalette } from "@space/ui/badger/search-palette";
-import { useLibraryActions, useLibraryData } from "@/lib/libraryContext";
+import { useLibraryData } from "@/lib/libraryContext";
+import { useTitleFacts } from "@/lib/useTitleFacts";
 import { mediaDetailPath } from "@/lib/mediaDetailRoute";
 import MediaImage from "@/components/MediaImage";
 import { OPEN_SEARCH_EVENT } from "@/lib/topNavEvents";
@@ -17,7 +18,6 @@ export default function TopNavSearch() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { media } = useLibraryData();
-  const { getMediaDetails } = useLibraryActions();
   const [open, setOpen] = useState(false);
   const openPalette = useCallback(() => setOpen(true), []);
   useSearchPaletteShortcut(openPalette);
@@ -25,7 +25,8 @@ export default function TopNavSearch() {
     window.addEventListener(OPEN_SEARCH_EVENT, openPalette);
     return () => window.removeEventListener(OPEN_SEARCH_EVENT, openPalette);
   }, [openPalette]);
-  const peopleOf = useCallback((id: string) => getMediaDetails(id)?.cast?.map((member) => member.name), [getMediaDetails]);
+  const facts = useTitleFacts(open, media);
+  const peopleOf = useCallback((id: string) => facts?.get(id)?.cast, [facts]);
 
   return (
     <>

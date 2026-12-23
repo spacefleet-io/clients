@@ -6,7 +6,7 @@ import { ocrPictureSubtitleFile, SubtitleOcrLanguageExcludedError } from "../src
 import { resolveTesseractLanguage } from "../src/subtitleOcr/languages";
 import { encodePgm, OCR_PADDING_PX, pictureToOcrImage } from "../src/subtitleOcr/preprocess";
 import { resolveSubtitleOcrLauncher } from "../src/subtitleOcr/process";
-import { buildSrt, formatSrtTimestamp } from "../src/subtitleOcr/srt";
+import { buildSrt, formatSrtTimestamp } from "@space/shared/subtitleCut";
 import type { SubtitlePicture } from "../src/subtitleOcr/types";
 
 const SUITE = "subtitle-ocr-units";

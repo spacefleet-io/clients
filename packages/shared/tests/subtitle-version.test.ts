@@ -144,11 +144,30 @@ describe("replaceFetchedSubtitle", () => {
       ["download", 12],
       ["upload", "1\n", "srt"],
       ["timing", "obj/new", "unknown"],
-      ["addTrack", { language: "es", label: "Spanish 2", objectKey: "obj/new", format: "srt", source: "fetched:12" }],
+      ["addTrack", { language: "es", label: "Spanish 2", objectKey: "obj/new", format: "srt", source: "fetched:12", pieces: null }],
       ["removeTrack", "track-1"],
       ["inUse", "obj/old"],
       ["delete", "obj/old"],
       ["remember", { language: "es", format: "srt", source: "fetched:12" }],
+    ]);
+  });
+
+  /** @req PLAY-TRACK-10[badger-desktop,badger-mobile,badger-tv,badger-web-player] */
+  it("deletes the old track's 5-minute pieces with its file", async () => {
+    const { calls, deps } = recording();
+    const pieces = {
+      version: 1 as const,
+      pieceSeconds: 300,
+      sourceKey: "obj/old",
+      format: "srt" as const,
+      pieces: [0, 2].map((index) => ({ index, objectKey: `obj/old-piece-${index}`, sizeBytes: 9 })),
+    };
+    await replaceFetchedSubtitle({ ...stored(), pieces }, candidate(12), () => {}, deps);
+    console.info("[subtitle-version] replace.pieces", JSON.stringify(calls));
+    expect(calls.filter((call) => (call as unknown[])[0] === "delete")).toEqual([
+      ["delete", "obj/old"],
+      ["delete", "obj/old-piece-0"],
+      ["delete", "obj/old-piece-2"],
     ]);
   });
 
@@ -242,7 +261,7 @@ describe("@req PLAY-SUBGET-18 a fetched subtitle is replaced from the list, afte
     expect(subtitleFetchEntryAction(fr)).toBe("replace");
     expect(subtitleFetchEntryLabel(en, fr)).toBe("♻ French · Try another version");
     expect(subtitleFetchEntryNote(en, fr)).toBeNull();
-    expect(fr.replaces).toEqual({ id: "fr-1", language: "fr", label: "French", source: "fetched:41", objectKey: "obj-fr" });
+    expect(fr.replaces).toEqual({ id: "fr-1", language: "fr", label: "French", source: "fetched:41", objectKey: "obj-fr", pieces: null });
     expect(subtitleFetchEntryAction(es)).toBeNull();
     expect(subtitleFetchEntryLabel(en, es)).toBe("Spanish");
     expect(subtitleFetchEntryNote(en, es)).toBe("Already in your media library");

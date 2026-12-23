@@ -21,6 +21,7 @@ import {
   originalSetLanguage,
   TITLE_FALLBACK_LANGUAGE,
   TITLE_LANGUAGE_ASKED_SINCE,
+  titleVariantsKey,
   type OriginalWork,
   type TitleArt,
   type TitleLanguage,
@@ -32,6 +33,12 @@ export const TITLE_EDIT_KEY_PREFIX = "title_edit_v2:";
 
 export const titleSetsKey = (mediaId: string) => `${TITLE_SETS_KEY_PREFIX}${mediaId}`;
 export const titleEditKey = (mediaId: string) => `${TITLE_EDIT_KEY_PREFIX}${mediaId}`;
+/** Every setting key that belongs to one title, the earlier `title_variants_v1:` note included. */
+export const titleSettingKeys = (mediaId: string): [string, string, string] => [
+  titleSetsKey(mediaId),
+  titleEditKey(mediaId),
+  titleVariantsKey(mediaId),
+];
 export const isTitleSetsKey = (key: string) => key.startsWith(TITLE_SETS_KEY_PREFIX);
 export const isTitleEditKey = (key: string) => key.startsWith(TITLE_EDIT_KEY_PREFIX);
 export const mediaIdOfTitleKey = (key: string): string | null =>

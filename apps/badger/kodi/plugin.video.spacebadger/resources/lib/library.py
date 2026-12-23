@@ -36,8 +36,41 @@ EPISODE_RESUME_PREFIX = "episode_resume_v1:"
 # (`packages/shared/src/titleLanguage.ts`), written by the apps' background pass; Kodi only reads them.
 PROFILE_SETTINGS_KEY = "profile_settings_v1"
 TITLE_VARIANTS_KEY_PREFIX = "title_variants_v1:"
+# Every setting row of one title that can name stored pictures (titleSettingKeys in `packages/shared/src/titleSets.ts`).
+TITLE_SETTING_PREFIXES = ("title_sets_v2:", "title_edit_v2:", TITLE_VARIANTS_KEY_PREFIX)
 # A catalog picture path still waiting for its copy into the user's storage (META-ART-01).
 _CATALOG_PICTURE = re.compile(r"^/[^/]")
+_URL_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+
+
+def artwork_storage_key(value):
+    """artworkStorageKey (`packages/library-db-definition/src/mediaDetails.ts`): the stored object a picture value
+    names (`asset:<type>::<key>` or a bare key), or None for a catalog path, a URL or nothing."""
+    if not isinstance(value, str):
+        return None
+    if value.startswith("asset:"):
+        value = value.partition("::")[2]
+    if not value or value.startswith("/") or _URL_SCHEME.match(value):
+        return None
+    return value
+
+
+def _json_dict(raw):
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _pictures_in(value):
+    """Every posterPath / backdropPath of a title setting, at any depth (sets per language, the edit, the original)."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            if name in ("posterPath", "backdropPath"):
+                yield item
+            else:
+                yield from _pictures_in(item)
 
 
 def profile_title_language(raw):
@@ -422,6 +455,10 @@ class LibraryStore(object):
             if sub_cols and "derived_from_subtitle_id" not in sub_cols:
                 c.execute("ALTER TABLE media_subtitles ADD COLUMN derived_from_subtitle_id TEXT")
                 log("op %s: media_subtitles.derived_from_subtitle_id added" % op.get("id"), "info")
+            # PLAY-TRACK-10: same for the index of a subtitle's cut pieces.
+            if sub_cols and "pieces" not in sub_cols:
+                c.execute("ALTER TABLE media_subtitles ADD COLUMN pieces TEXT")
+                log("op %s: media_subtitles.pieces added" % op.get("id"), "info")
             # MPV-PREV-01: a snapshot from before seek-bar previews lacks the column the format insert now writes.
             fmt_cols = [r[1] for r in c.execute("PRAGMA table_info(media_formats)").fetchall()]
             if fmt_cols and "preview_sheets" not in fmt_cols:
@@ -697,18 +734,52 @@ class LibraryStore(object):
         import details
         return details.build_media_details(self.conn(), media_id)
 
+    def _has_columns(self, table, *columns):
+        """False for a table or column this copy of the library predates."""
+        present = {r["name"] for r in self.q("PRAGMA table_info(%s)" % table)}
+        return present.issuperset(columns)
+
+    def _title_settings(self, media_id):
+        """The title's setting rows that hold a value: {key: raw value}."""
+        if not self._has_columns("app_settings", "key", "value"):
+            return {}
+        keys = [prefix + media_id for prefix in TITLE_SETTING_PREFIXES]
+        return {r["key"]: r["value"] for r in self.q(
+            "SELECT key, value FROM app_settings WHERE key IN (%s)" % ", ".join("?" for _ in keys), keys) if r["value"]}
+
+    def title_settings_to_clear(self, media_id):
+        """STOR-PLACE-10: the title settings a delete blanks, so nothing keeps naming the deleted pictures."""
+        return list(self._title_settings(media_id))
+
+    def _artwork_values(self, media_id):
+        """Every picture value of a title: its own, its seasons', episodes', title settings', and the photos of people
+        no other title lists (a person's photo is shared by all their titles, META-ART-01)."""
+        for table, id_column, columns in (("media_items", "id", ("poster_path", "backdrop_path")),
+                                          ("media_seasons", "media_id", ("poster_path",)),
+                                          ("media_episodes", "media_id", ("still_path",))):
+            if self._has_columns(table, id_column, *columns):
+                for r in self.q("SELECT %s FROM %s WHERE %s = ?" % (", ".join(columns), table, id_column), (media_id,)):
+                    yield from r.values()
+        credits = [t for t in ("media_roles", "media_crew") if self._has_columns(t, "media_id", "person_id")]
+        if credits and self._has_columns("people", "profile_path"):
+            listed = " UNION ".join("SELECT person_id FROM %s WHERE media_id = ?" % t for t in credits)
+            elsewhere = " UNION ".join("SELECT person_id FROM %s WHERE media_id <> ? AND person_id IS NOT NULL" % t for t in credits)
+            for r in self.q("SELECT profile_path FROM people WHERE id IN (%s) AND id NOT IN (%s)" % (listed, elsewhere),
+                            [media_id] * (2 * len(credits))):
+                yield r["profile_path"]
+        for raw in self._title_settings(media_id).values():
+            yield from _pictures_in(_json_dict(raw))
+
     def collect_storage_keys(self, media_id):
+        """STOR-PLACE-10: every stored piece of one title, the set the desktop's title delete removes
+        (`collectMediaDeleteKeys`)."""
         keys = []
-        has_previews = any(r["name"] == "preview_sheets" for r in self.q("PRAGMA table_info(media_formats)"))
+        has_previews = self._has_columns("media_formats", "preview_sheets")
         for r in self.q("SELECT init_key, %s AS previews FROM media_formats WHERE media_id = ?"
                         % ("preview_sheets" if has_previews else "NULL"), (media_id,)):
             keys.append(r["init_key"])
             # Seek-bar preview sheets (MPV-PREV-02) belong to the media like its chunks.
-            try:
-                previews = json.loads(r["previews"]) if r["previews"] else None
-            except ValueError:
-                previews = None
-            for sheet in (previews.get("sheets") if isinstance(previews, dict) else None) or []:
+            for sheet in _json_dict(r["previews"]).get("sheets") or []:
                 if isinstance(sheet, dict):
                     keys.append(sheet.get("objectKey"))
         format_ids = [r["id"] for r in self.q("SELECT id FROM media_formats WHERE media_id = ? ORDER BY id", (media_id,))]
@@ -720,8 +791,14 @@ class LibraryStore(object):
             track_ids.append(r["id"])
         for rows in chunk_lists.load_chunk_rows(self.conn(), chunk_lists.OWNER_KIND_AUDIO_TRACK, track_ids).values():
             keys.extend(r["chunk_key"] for r in rows)
-        for r in self.q("SELECT object_key FROM media_subtitles WHERE media_id = ?", (media_id,)):
+        has_pieces = self._has_columns("media_subtitles", "pieces")
+        for r in self.q("SELECT object_key, %s AS pieces FROM media_subtitles WHERE media_id = ?"
+                        % ("pieces" if has_pieces else "NULL"), (media_id,)):
             keys.append(r["object_key"])
+            for piece in _json_dict(r["pieces"]).get("pieces") or []:
+                if isinstance(piece, dict):
+                    keys.append(piece.get("objectKey"))
+        keys.extend(artwork_storage_key(value) for value in self._artwork_values(media_id))
         out = []
         for k in dict.fromkeys(keys):
             if not k or not isinstance(k, str):

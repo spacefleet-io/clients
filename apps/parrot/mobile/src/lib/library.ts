@@ -13,6 +13,7 @@ import {
   downloadStorageObjectViaTunnel,
   getLibraryDbForLaunch,
   getLibraryMeta,
+  listStorageObjectsByApp,
   putLibraryDb,
   uploadStorageObjectViaTunnel,
 } from "@space/shared/api";
@@ -34,10 +35,14 @@ import { SPACE_APP_HEADER } from "@space/shared/appScope";
 import { createPhoneCovers, setPhoneCoverSource } from "./covers";
 import { phoneSongStartHold } from "./songStart";
 import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicCoverSize, MusicImage, MusicLyrics, MusicLyricsQuery, MusicRecording, MusicRecordingsQuery } from "@space/shared/api";
+import type { StorageByTitle } from "@space/shared/storageByTitle";
+import type { StorageByTitleSource } from "@space/shared/useStorageByTitle";
 import type { MetadataClient } from "@space/metadata-client";
 import {
   buildParrotPlaylists,
   decodeParrotPlaylistFilters,
+  deleteParrotLeftovers,
+  type ParrotLeftoverReport,
   isSmartPlaylist,
   parrotSmartPlaylistSongs,
   PARROT_LIKED_PLAYLIST_ID,
@@ -56,6 +61,7 @@ import {
   parrotArtistEditValues,
   parrotTrackEditValues,
   planParrotDelete,
+  parrotStorageByAlbum,
   planParrotHome,
   readParrotLastSession,
   readParrotListeningHistory,
@@ -711,6 +717,18 @@ const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unkno
  */
 export const readLastSession = async (scope: ViewingScope): Promise<SavedQueue | null> => (db ? readParrotLastSession(libraryQuery, scope) : null);
 
+/** STOR-USE-01: what each album takes of the account's storage, for Settings; rejects while no library is open. */
+export const readStorageByAlbum = async (): Promise<StorageByTitle> => {
+  const { objects } = await listStorageObjectsByApp(openSession().token, "parrot");
+  if (!db) throw new Error("library not open");
+  const storage = await parrotStorageByAlbum(libraryQuery, objects);
+  log("parrot.library.storage_by_album", { pieces: objects.length, albums: storage.titles.length, totalBytes: storage.totalBytes, otherBytes: storage.otherBytes });
+  return storage;
+};
+
+/** The same reader as the plan panel takes it, on the phone and the TV. */
+export const storageByAlbumSource: StorageByTitleSource = { appId: "parrot", load: readStorageByAlbum };
+
 /**
  * PAR-HOME-02: the profile's plays from every device, as the open library holds them; null with no library open or
  * none saved yet. Home shows them merged with the phone's own.
@@ -774,6 +792,23 @@ const deleteObjects = (keys: string[]) =>
       body: { keys },
     })
   );
+
+/** STOR-PLACE-06: deletes the stored pieces nothing in the library uses any more; null when it could not judge them. */
+export const deleteLeftovers = (): Promise<ParrotLeftoverReport | null> =>
+  saver.serial(async () => {
+    const { token } = openSession();
+    return deleteParrotLeftovers({
+      listStored: async () => (await listStorageObjectsByApp(token, "parrot")).objects,
+      serverVersion: async () => {
+        const meta = await getLibraryMeta(token, "parrot");
+        return meta.snapshotVersion ?? meta.version ?? 0;
+      },
+      openVersion: () => (db && session?.token === token ? openedVersion : null),
+      query: libraryQuery,
+      remove: deleteObjects,
+      now: Date.now,
+    });
+  });
 
 /** What a delete would remove, for the confirm dialog (PAR-LIB-03): nothing is changed. */
 export const previewDelete = async (target: ParrotManageTarget): Promise<{ trackCount: number; albumCount: number }> => {

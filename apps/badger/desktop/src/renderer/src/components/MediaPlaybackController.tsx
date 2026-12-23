@@ -6,7 +6,6 @@ import { notifyError } from "@/lib/notify";
 import { getUnpaidAccessInfo, unpaidMessage } from "@/lib/unpaidAccess";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 import {
-  getPlaybackLaunchMedia,
   getPlaybackLaunchPlan,
   shouldClearPlaybackLaunchUi,
   shouldHandlePlaybackRequest,
@@ -28,6 +27,8 @@ import { usePlaybackEngine } from "@/lib/usePlaybackEngine";
 import { useHiddenDeferredSetProgress } from "@/lib/hiddenProgressBuffer";
 import { getEpisodePlaybackLabel } from "@/lib/episodePlayback";
 import { getNextPlayableEpisode, getPreviousPlayableEpisode } from "@space/shared/playableEpisodes";
+import { playbackSegmentsOf, withPlaybackSegments, type PlaybackSegments } from "@space/shared/playbackSegments";
+import { plainDataEqual } from "@/lib/plainDataEqual";
 import { useAuth } from "@/auth";
 import { getMetadataSkipMarkers } from "@/api";
 import { useClientConfig } from "@/lib/useClientConfig";
@@ -157,6 +158,13 @@ export default function MediaPlaybackController({
   );
   const { showLoading, updateLoading, hideLoading } = useLoadingModal();
   const [currentMedia, setCurrentMedia] = useState(media);
+  const currentMediaRef = useRef(currentMedia);
+  currentMediaRef.current = currentMedia;
+  // LIB-LOAD-02: the playing title's segment lists, read at Play. The library's own copy of a title has none, so every
+  // refresh of the playing media takes them from here. Null until the first launch has read them.
+  const segmentsRef = useRef<PlaybackSegments | null>(null);
+  // The Play whose title, with its segments, is the current media (0: none yet).
+  const [startedRequestId, setStartedRequestId] = useState(0);
   const [activeEpisodeId, setActiveEpisodeId] = useState<string | null>(episodeId ?? null);
   const clientConfig = useClientConfig();
   const [playbackOpen, setPlaybackOpen] = useState(false);
@@ -239,14 +247,91 @@ export default function MediaPlaybackController({
     [launchStatusHint, t, updateLoading]
   );
 
+  const mountedRef = useRef(false);
   useEffect(() => {
-    // A library refresh while the chosen edition plays keeps the other editions out (PLAY-OPEN-03).
-    setCurrentMedia(scopeToEdition(media, activeEditionRef.current));
-  }, [media]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (loadingTokenRef.current) {
+        hideLoading(loadingTokenRef.current);
+        loadingTokenRef.current = null;
+      }
+    };
+  }, [hideLoading]);
+
+  const readWithSegments = useCallback(
+    async (mediaId: string, reason: "play" | "library-change") => {
+      const startedAt = performance.now();
+      const details = await fetchMediaDetails(mediaId, { chunks: true });
+      playTraceLog.info(
+        {
+          mediaId,
+          reason,
+          found: Boolean(details),
+          segments: details ? [...details.formats, ...details.audioTracks].reduce((sum, track) => sum + track.chunks.length, 0) : 0,
+          ms: Math.round(performance.now() - startedAt),
+        },
+        "MediaPlaybackController: segment lists read"
+      );
+      return details;
+    },
+    [fetchMediaDetails]
+  );
+
+  // A launch that waited for the library reads it as it is then, not as it was at the click.
+  const readWithSegmentsRef = useRef(readWithSegments);
+  readWithSegmentsRef.current = readWithSegments;
+
+  /**
+   * The library's latest copy of the playing title as the player takes it: with the segments read, and without the
+   * other editions while one is chosen (PLAY-OPEN-03). The current object when nothing changed; null when a playable
+   * track has no segments read yet.
+   */
+  const playingMediaFrom = useCallback((latest: MediaDetails): MediaDetails | null => {
+    const complete = segmentsRef.current && withPlaybackSegments(latest, segmentsRef.current);
+    if (!complete) return null;
+    const next = scopeToEdition(complete, activeEditionRef.current);
+    return plainDataEqual(next, currentMediaRef.current) ? currentMediaRef.current : next;
+  }, []);
+
+  /** The media a relaunch (resume, start over, another episode) uses: the library's latest copy when it can play. */
+  const relaunchMedia = useCallback(() => {
+    const latest = getMediaDetails(currentMediaRef.current.id);
+    return (latest && playingMediaFrom(latest)) ?? currentMediaRef.current;
+  }, [getMediaDetails, playingMediaFrom]);
+
+  const libraryChangeRef = useRef(0);
+  const followLibrary = useCallback(
+    async (latest: MediaDetails) => {
+      const change = ++libraryChangeRef.current;
+      const held = segmentsRef.current;
+      // Before the first launch the title is only named here. Another title is the next Play's: its launch swaps it in.
+      if (!held) {
+        setCurrentMedia(latest);
+        return;
+      }
+      if (latest.id !== held.mediaId) return;
+      const next = playingMediaFrom(latest);
+      if (next) {
+        setCurrentMedia(next);
+        return;
+      }
+      // A version or episode was added, or stored again, while it plays: the player keeps what it has until it is read.
+      try {
+        const details = await readWithSegments(latest.id, "library-change");
+        if (!details || !mountedRef.current || libraryChangeRef.current !== change || segmentsRef.current !== held) return;
+        segmentsRef.current = playbackSegmentsOf(details);
+        setCurrentMedia(scopeToEdition(details, activeEditionRef.current));
+      } catch (error) {
+        playTraceLog.warn({ mediaId: latest.id, err: error }, "MediaPlaybackController: library change not read, player media kept");
+      }
+    },
+    [playingMediaFrom, readWithSegments]
+  );
 
   useEffect(() => {
-    setActiveEpisodeId(episodeId ?? null);
-  }, [episodeId]);
+    void followLibrary(media);
+  }, [followLibrary, media]);
 
   const resumeEpisodeLabel = useMemo(() => {
     if (!activeEpisodeId || currentMedia.type !== "tv") return null;
@@ -399,18 +484,29 @@ export default function MediaPlaybackController({
       return;
     }
     lastRequestIdRef.current = requestId;
-    // Every Play plays the episode it was asked for. The controller stays mounted across plays and the episode
-    // effect above only follows a CHANGED prop, so after the player moved on to the next episode (PLAY-NEXT-01)
-    // and was closed, a second Play on the same episode would otherwise reopen the episode the player left on.
-    setActiveEpisodeId(episodeId ?? null);
-    let active = true;
+    // The title can be refreshed, and the library can become ready, while the launch waits: only a newer Play, or the
+    // player going away, ends a launch.
+    const isCurrent = () => mountedRef.current && lastRequestIdRef.current === requestId;
+    const failLaunch = (reason: string, error?: unknown) => {
+      playTraceLog.warn({ requestKey, reason, err: error }, "Controller.run:segments unavailable, launch failed");
+      if (loadingTokenRef.current) {
+        hideLoading(loadingTokenRef.current);
+        loadingTokenRef.current = null;
+      }
+      setLaunchProgressValue(0);
+      notifyError(t("player.abrLaunchFailed"), undefined, { key: `playback-failed:${reason}` });
+      onLaunchFailedRef.current?.(reason);
+      onLaunchUiReady?.();
+    };
     const run = async () => {
       playTraceLog.debug({ requestKey }, "Controller.run:start");
       setDeferForPrompt(false);
       setLaunchStatusHint(null);
+      if (!loadingTokenRef.current) {
+        loadingTokenRef.current = showLoading({ title: t("player.launching"), subtitle: t("player.preparingPlayback") });
+      }
       if (!datasetStatus.playback) {
         playTraceLog.debug({ requestKey }, "Controller.run:awaitDatasetReady:playback:start");
-        loadingTokenRef.current = showLoading({ title: t("player.launching"), subtitle: t("player.preparingPlayback") });
         setLaunchProgressValue(10);
         let timedOut = false;
         await Promise.race([
@@ -426,12 +522,29 @@ export default function MediaPlaybackController({
           playTraceLog.warn({ requestKey }, "playback-await-timeout");
         }
         playTraceLog.debug({ requestKey }, "Controller.run:awaitDatasetReady:playback:done");
-        if (!active) return;
+        if (!isCurrent()) return;
       }
       setLaunchProgressValue(40);
       syncLoadingProgress(40);
-      const refreshed = getMediaDetails(media.id);
-      const nextMedia = getPlaybackLaunchMedia(media, refreshed);
+      // LIB-LOAD-02: the library holds no segment lists; Play reads this title's.
+      let nextMedia: MediaDetails | null;
+      try {
+        nextMedia = await readWithSegmentsRef.current(media.id, "play");
+      } catch (error) {
+        if (isCurrent()) failLaunch("segments_unreadable", error);
+        return;
+      }
+      if (!isCurrent()) return;
+      if (!nextMedia) {
+        failLaunch("media_not_found");
+        return;
+      }
+      segmentsRef.current = playbackSegmentsOf(nextMedia);
+      // Every Play plays the episode it was asked for. The controller stays mounted across plays, so after the player
+      // moved on to the next episode (PLAY-NEXT-01) and was closed, a second Play on the same episode would otherwise
+      // reopen the episode the player left on. Set with the media: an episode never meets another title's files.
+      setActiveEpisodeId(episodeId ?? null);
+      setStartedRequestId(requestId);
       // PLAY-OPEN-02: a film or episode with two or more editions asks "Which edition?" at every Play, editions in
       // progress first (PLAY-RESUME-05); resuming is asked after the pick. Read after awaitDatasetReady, like below.
       const editionEpisodeId = episodeId ?? null;
@@ -485,25 +598,7 @@ export default function MediaPlaybackController({
       launchRef.current(requestKey, nextResume);
     };
     void run();
-    return () => {
-      active = false;
-      if (loadingTokenRef.current) {
-        hideLoading(loadingTokenRef.current);
-        loadingTokenRef.current = null;
-      }
-    };
-  }, [
-    autoResume,
-    awaitDatasetReady,
-    datasetStatus.playback,
-    getMediaDetails,
-    getResumeCandidate,
-    hideLoading,
-    media,
-    requestId,
-    showLoading,
-    t,
-  ]);
+  }, [requestId]);
 
   useEffect(() => {
     const shouldClear = shouldClearPlaybackLaunchUi(
@@ -609,7 +704,7 @@ export default function MediaPlaybackController({
       replaceSkipMarkers,
       onChanged: async () => {
         const refreshed = await fetchMediaDetails(currentMedia.id);
-        if (refreshed) setCurrentMedia(scopeToEdition(refreshed, activeEditionRef.current));
+        if (refreshed) await followLibrary(refreshed);
       },
     },
     t,
@@ -637,7 +732,7 @@ export default function MediaPlaybackController({
   // exactly once, mpv launches exactly once.
   //
   // Read currentMedia via ref so the effect's identity is keyed purely on
-  // requestId (the only signal we want to react to).
+  // the started request (the only signal we want to react to).
   //
   // @bugfix dialog-default-track-change-ignored
   // @bugfix mpv-launch-loop-from-controller-mount-storm
@@ -645,8 +740,6 @@ export default function MediaPlaybackController({
   // @regression-proof
   const resetAudio = playback.setSelectedAudioId;
   const resetSub = playback.resetSelectedSubtitleId;
-  const currentMediaRef = useRef(currentMedia);
-  currentMediaRef.current = currentMedia;
   const markSubtitlesOff = playback.setSelectedSubtitleId;
   // The profile's "Default audio language" (PLAY-TRACK-01) and "Subtitle language" (ACCT-SQUAD-03), read at play
   // start only: a Settings change applies to the next playback.
@@ -658,7 +751,7 @@ export default function MediaPlaybackController({
   const getActiveProfileSettingsRef = useRef(getActiveProfileSettings);
   getActiveProfileSettingsRef.current = getActiveProfileSettings;
   useEffect(() => {
-    if (!requestId) return;
+    if (!startedRequestId) return;
     const m = currentMediaRef.current;
     const ep = activeEpisodeId;
     // PLAY-TRACK-04: the synced per-movie / per-show choice wins over the
@@ -692,7 +785,7 @@ export default function MediaPlaybackController({
     resetSub(subDefault);
     if (subtitlesOffRemembered) markSubtitlesOff("off");
     // activeEdition: the answer to "Which edition?" narrows the tracks to that edition's; pick again from them.
-  }, [requestId, activeEpisodeId, activeEdition, resetAudio, resetSub, markSubtitlesOff]);
+  }, [startedRequestId, activeEpisodeId, activeEdition, resetAudio, resetSub, markSubtitlesOff]);
 
   const handleExternalMpvOscAction = useCallback(
     (payload: { type: string; [key: string]: unknown }) => {
@@ -748,7 +841,7 @@ export default function MediaPlaybackController({
         console.warn("[osc-action] saving the episode left failed", error);
       });
       playback.prepareEpisodeStart?.(0, true);
-      const latestMedia = getPlaybackLaunchMedia(currentMedia, getMediaDetails(currentMedia.id));
+      const latestMedia = relaunchMedia();
       // An mpv IPC message, not a click: the episode swap stays synchronous so
       // it lands before mpv's next message is handled (a non-React callback
       // would otherwise commit on a later scheduler task). It used to be TWO
@@ -772,9 +865,9 @@ export default function MediaPlaybackController({
     [
       currentEpisode,
       currentMedia,
-      getMediaDetails,
       playback,
       playbackOpen,
+      relaunchMedia,
       setLaunchProgressValue,
       syncLoadingProgress,
     ]
@@ -1081,9 +1174,7 @@ export default function MediaPlaybackController({
         );
         if (fetched.length > 0) await mergeSkipMarkers(currentMedia.id, currentEpisode.id, fetched);
         const refreshed = await fetchMediaDetails(currentMedia.id);
-        if (refreshed) {
-          setCurrentMedia(refreshed);
-        }
+        if (refreshed) await followLibrary(refreshed);
       } catch {
         // Skip markers remain optional; internal markers continue to work.
       }
@@ -1092,6 +1183,7 @@ export default function MediaPlaybackController({
     currentEpisode,
     currentMedia,
     fetchMediaDetails,
+    followLibrary,
     getStoredDuration,
     listSkipAnalysis,
     mergeSkipMarkers,
@@ -1232,7 +1324,7 @@ export default function MediaPlaybackController({
   // @bugfix issue #25 P15 @regression-proof
   // (tests/media-playback-controller-click-no-sync-launch-render.test.tsx)
   const restartAction = useAsyncAction(async () => {
-    const latestMedia = getPlaybackLaunchMedia(currentMedia, getMediaDetails(currentMedia.id));
+    const latestMedia = relaunchMedia();
     // setProgress applies its optimistic library update synchronously; keep
     // that app-wide re-render out of the click task too.
     let progressReset: Promise<void> = Promise.resolve();
@@ -1263,7 +1355,7 @@ export default function MediaPlaybackController({
   // PLAY-RESUME-01 floor, so no prompt can offer one).
   const resumeAction = useAsyncAction(async (time: number | null = resumeCandidateTime) => {
     if (time === null) return;
-    const latestMedia = getPlaybackLaunchMedia(currentMedia, getMediaDetails(currentMedia.id));
+    const latestMedia = relaunchMedia();
     revealRecheckPendingRef.current = true;
     startTransition(() => {
       setCurrentMedia(latestMedia);

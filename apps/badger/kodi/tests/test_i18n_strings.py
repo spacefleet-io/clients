@@ -54,7 +54,7 @@ NOT_SHOWN = {
     "tickets.py": {"no such table", "key_id modulus_hex", 'PrivateToken token="%s"',
                    "RefillResult(%s added=%d dropped=%d held=%d)"},
     "privacypass.py": {"no such table", "key_id modulus_hex", 'PrivateToken token="%s"'},
-    "library.py": {"no such table"},
+    "library.py": {"no such table", " UNION "},
     "syncer.py": {"auth/me 401", "sync 401", "API 426 %s (reason %s)", "unknown library op type %s"},
     "profiles.py": {"profile kept", "profile %s"},
 }

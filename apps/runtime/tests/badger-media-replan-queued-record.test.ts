@@ -27,6 +27,7 @@ import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
 import type { BadgerLibraryDbService } from "../src/modules/badgerLibraryDb";
 import { createBadgerMediaReplanQualitiesHandler } from "../src/modules/badger/mediaReplan";
 import type { IngestJobRecord } from "@space/runtime-jobs";
+import { storageAccepts } from "./fixtures/storageAccepts";
 
 type MediaFormatRow = {
   id: string;
@@ -110,7 +111,7 @@ describe("@bugfix @regression-proof badger.media.replan_qualities — queued for
     console.info("[badger-media-replan-queued-record:setup] building mock engine + libraryDb with 1 source row (1080p h264)");
     const { engine, submitted } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     console.info("[badger-media-replan-queued-record:invoke] calling replan handler addQualities=[360p] removeFormatIds=[]");
     const result = await handler({

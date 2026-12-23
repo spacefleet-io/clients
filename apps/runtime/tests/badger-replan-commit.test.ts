@@ -31,6 +31,7 @@ import {
 } from "../src/modules/badger/steps/deps";
 import type { StoredStepRecord } from "@space/runtime-jobs-engine/stepStore";
 import type { IngestJobRecord } from "@space/runtime-jobs";
+import { storageAccepts } from "./fixtures/storageAccepts";
 
 const SUITE = "badger-replan-commit";
 const ts = "2026-01-01T00:00:00.000Z";
@@ -60,7 +61,7 @@ async function replanJob(): Promise<IngestJobRecord> {
       throw new Error(`unexpected libraryDb.call: ${method}`);
     }),
   } as unknown as BadgerLibraryDbService;
-  const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, resolveActiveUserId: () => "user-1" });
+  const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts, resolveActiveUserId: () => "user-1" });
   const result = await handler({ mediaId: "m-1", fileId: "f-ep2", addQualities: ["720p"], removeFormatIds: [] });
   expect(result.errorCode).toBeUndefined();
   expect(submitted).toHaveLength(1);

@@ -192,12 +192,16 @@ describe("desktop profile store", () => {
   });
 
   // @req ACCT-PROF-02[badger-desktop]
-  it("deleting a profile runs the attached library's moves; without an open library the delete is refused", async () => {
+  it("deleting a profile runs the attached library's moves; asked while the library opens it waits, and with none it is refused", async () => {
     const mod = await startApp();
     try {
       await mod.profileStore.startSession({ userId: USER, token: "tok", askEveryStart: true });
       await mod.profileStore.selectProfile(KIDS.id);
-      await expect(mod.deleteProfileOnThisDevice(CHRIS.id)).rejects.toMatchObject({ code: "offline" });
+      vi.useFakeTimers();
+      const refused = expect(mod.deleteProfileOnThisDevice(CHRIS.id)).rejects.toMatchObject({ code: "offline" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await refused;
+      vi.useRealTimers();
       expect(api.deleteProfile).not.toHaveBeenCalled();
 
       const moves = {
@@ -207,10 +211,12 @@ describe("desktop profile store", () => {
         healMainPromotion: vi.fn(async () => undefined),
         listViewingProfileIds: vi.fn(async () => []),
       };
-      mod.attachProfileLibrary(moves);
       const promoted: ApiProfile = { ...KIDS, isMain: true };
       api.deleteProfile.mockResolvedValue({ profiles: [promoted], maxProfiles: 5 });
-      await mod.deleteProfileOnThisDevice(CHRIS.id);
+      const deleted = mod.deleteProfileOnThisDevice(CHRIS.id);
+      expect(api.deleteProfile).not.toHaveBeenCalled();
+      mod.attachProfileLibrary(moves);
+      await deleted;
       dump("after delete", mod);
       expect(moves.ensureReady).toHaveBeenCalled();
       expect(moves.promoteProfileToMain).toHaveBeenCalledWith(KIDS.id);
@@ -219,6 +225,8 @@ describe("desktop profile store", () => {
     } catch (error) {
       dump("failed", mod);
       throw error;
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

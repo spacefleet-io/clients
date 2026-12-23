@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { memo, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -57,6 +57,8 @@ export type MobileArtworkImageProps = {
   /** Also told when the picture fails to draw (the app's image-error log). */
   onImageError?: (event: ImageErrorEvent) => void;
   testID?: string;
+  /** The tile box, for the cover queue (`useArtworkPlace`). */
+  boxRef?: Ref<ComponentRef<typeof View>>;
 };
 
 /**
@@ -99,6 +101,7 @@ function MobileArtworkImageInner({
   fallback,
   onImageError,
   testID = "artwork-image",
+  boxRef,
 }: MobileArtworkImageProps) {
   const theme = useMobileShellTheme();
   const { state, onLoad, onError } = useArtworkState(source);
@@ -118,7 +121,7 @@ function MobileArtworkImageInner({
 
   const Icon = icon === "person" ? UserRound : Film;
   return (
-    <View style={[styles.box, !decorative && { backgroundColor: theme.colors.surface }, style]} testID={testID} accessible={false}>
+    <View ref={boxRef} style={[styles.box, !decorative && { backgroundColor: theme.colors.surface }, style]} testID={testID} accessible={false}>
       {url ? (
         <Animated.Image
           source={{ uri: url }}

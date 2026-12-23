@@ -130,6 +130,23 @@ describe("Replace removes the stored version once the dropped file is in (INGS-E
     );
   });
 
+  it("@req STOR-PLACE-10[runtime] @bugfix @regression-proof names the pieces the replaced version alone used, never a track handed on", async () => {
+    const db = await open();
+    const mediaId = await addMovie(db, 507);
+    const old = await commit(db, mediaId, "old.1080p", ["1080p"]);
+    await commit(db, mediaId, "new.1080p", ["1080p"]);
+    const before = db.getMediaObjectKeys(mediaId).map(String);
+
+    const freed = await db.replaceStoredVersion(formatId(db, mediaId, old, "1080p"));
+
+    const after = new Set(db.getMediaObjectKeys(mediaId).map(String));
+    console.info("[replace-frees-pieces]", JSON.stringify({ before, freed, after: [...after] }));
+    expect(freed.length).toBeGreaterThan(0);
+    expect([...freed].sort()).toEqual(before.filter((key) => !after.has(key)).sort());
+    expect(freed).not.toContain("old.1080p/a/init");
+    expect(freed.some((key) => key.startsWith("new.1080p"))).toBe(false);
+  });
+
   it("removes only the replaced quality the app made, keeping the file's other qualities", async () => {
     const db = await open();
     const mediaId = await addMovie(db, 505);

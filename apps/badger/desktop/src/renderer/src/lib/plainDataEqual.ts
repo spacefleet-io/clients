@@ -2,8 +2,7 @@
  * Structural equality for IPC-cloned plain data (objects, arrays, primitives).
  * Library snapshots reach the renderer as fresh structured clones, so reference
  * equality always reports a change; this tells a real change from a no-op push
- * (#25 P1). Lives in its own module so it bundles with its lazy consumers, not
- * into the budgeted AuthenticatedApp chunk.
+ * (#25 P1).
  */
 export const plainDataEqual = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;

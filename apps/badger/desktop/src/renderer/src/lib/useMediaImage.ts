@@ -4,6 +4,7 @@ import { readArtworkWithRetry } from "@space/shared/artworkRetry";
 import { useAuth } from "@/auth";
 import { getStoredLibraryKey } from "@/lib/onboarding";
 import { getDecryptedAssetUrl } from "@/lib/assets";
+import { artworkQueue } from "@/lib/artworkQueue";
 import { getDesktopArtworkHealer } from "@/lib/artworkHeal";
 import { currentArtworkSession, getRendererArtworkStore, mayWriteArtwork } from "@/lib/artworkCache";
 import { objectUrlToDataUrl } from "@/lib/playbackBackdrop";
@@ -61,7 +62,7 @@ export const useMediaImageSource = (path: string | null, _kind: ImageKind = "pos
     // gone and was fetched back as another reference that cannot be read either.
     const decrypt = async (libraryKey: string, ref: string): Promise<string | null> => {
       try {
-        return await getDecryptedAssetUrl(token as string, libraryKey, ref);
+        return await artworkQueue.run(ref, () => getDecryptedAssetUrl(token as string, libraryKey, ref));
       } catch (error) {
         if (!isMissingObjectError(error)) throw error;
         // Pending while the copy is fetched back (STOR-PLACE-09). The gateway reports any stream error as a missing
@@ -72,7 +73,7 @@ export const useMediaImageSource = (path: string | null, _kind: ImageKind = "pos
         artworkLog.info({ path: ref, healed: !!healedRef }, "artwork.vault.missing_object");
         if (!healedRef) throw error;
         if (cancelled) return null;
-        return getDecryptedAssetUrl(token as string, libraryKey, healedRef);
+        return artworkQueue.run(healedRef, () => getDecryptedAssetUrl(token as string, libraryKey, healedRef));
       }
     };
 

@@ -96,45 +96,40 @@ const isDebugSidebarEnabled = () => import.meta.env.DEV && import.meta.env.VITE_
 const RequireClientReady = ({ children }: { children: ReactNode }) => {
   const { user, loading } = useAuth();
   const { loading: libraryLoading, error: libraryError } = useLibraryShell();
-  const [status, setStatus] = useState<"checking" | "needs_login" | "needs_key" | "ready">("checking");
+  const userId = user?.id ?? null;
+  const [keyAck, setKeyAck] = useState<{ userId: string; acknowledged: boolean } | null>(null);
 
   const isKeyError =
     libraryError === LIBRARY_DECRYPT_FAILED_MESSAGE || libraryError === MISSING_LIBRARY_KEY_MESSAGE;
 
+  // Read again whenever the library's state changes, keeping the last answer meanwhile: going back to "checking" would
+  // take "Who's watching?" away while the library opens behind it. An answer only counts for the user it was read for.
   useEffect(() => {
-    if (loading) return;
-    if (!user) {
-      setStatus("needs_login");
-      return;
-    }
-
+    if (loading || !userId) return;
     let cancelled = false;
-    const check = async () => {
-      const keyOk = await isLibraryKeyAcknowledged().catch(() => false);
-      if (cancelled) return;
-
-      const nextStatus = resolveClientReadyStatus({
-        hasUser: true,
-        keyAcknowledged: keyOk,
-        libraryLoading,
-        libraryError: typeof libraryError === "string" ? libraryError : null,
-        isKeyError,
+    void isLibraryKeyAcknowledged()
+      .catch(() => false)
+      .then((acknowledged) => {
+        if (cancelled) return;
+        setKeyAck((prev) => (prev?.userId === userId && prev.acknowledged === acknowledged ? prev : { userId, acknowledged }));
       });
-      if (nextStatus === "checking") return;
-      setStatus(nextStatus);
-    };
-
-    setStatus("checking");
-    void check();
     return () => {
       cancelled = true;
     };
-  }, [loading, user, isKeyError, libraryLoading, libraryError]);
+  }, [loading, userId, isKeyError, libraryLoading, libraryError]);
+
+  const status = loading
+    ? "checking"
+    : resolveClientReadyStatus({
+        hasUser: userId !== null,
+        keyAcknowledged: keyAck && keyAck.userId === userId ? keyAck.acknowledged : null,
+        isKeyError,
+      });
 
   const { t } = useTranslation();
   return (
     <RequireClientReadyGuard
-      status={loading ? "checking" : status}
+      status={status}
       loadingFallback={<LoadingScreen label={t("app.loading")} />}
       loginRedirectTo="/login"
       keyRedirectTo="/onboarding/key"

@@ -62,8 +62,8 @@ vi.mock("@/lib/libraryContext", async () => {
       movies: items.filter((item) => item.type !== "tv"),
       tv: items.filter((item) => item.type === "tv"),
     }),
-    useLibraryShell: () => ({ loading: lib.loading, error: lib.error }),
-    useLibraryData: () => ({ media: lib.media, playlists: lib.playlists }),
+    useLibraryShell: () => ({ error: lib.error }),
+    useLibraryData: () => ({ loading: lib.loading, media: lib.media, playlists: lib.playlists }),
     useLibraryActions: () => lib.actions,
   };
 });

@@ -192,6 +192,19 @@ export const resolveNextEpisodeFormatId = ({
   return pickSettingsFormat(formats, playbackQuality)?.id ?? null;
 };
 
+export const isPlayableAudio = (track: Pick<AudioOption, "initKey" | "chunks">): boolean =>
+  Boolean(track.initKey && track.chunks?.length);
+
+/** `held` when `next` lists the same tracks over the same segments, else `next`. */
+export const keepSameAudioOptions = (held: AudioOption[], next: AudioOption[]): AudioOption[] =>
+  held.length === next.length &&
+  held.every((option, index) => {
+    const other = next[index];
+    return option.id === other.id && option.initKey === other.initKey && option.chunks === other.chunks;
+  })
+    ? held
+    : next;
+
 export const resolvePlaybackAudioState = ({
   audioTracks,
   preferredAudioLanguage,
@@ -216,7 +229,7 @@ export const resolvePlaybackAudioState = ({
     totalSize: track.totalSize,
     chunks: track.chunks,
   }));
-  const playable = options.filter((option) => Boolean(option.initKey && option.chunks?.length));
+  const playable = options.filter(isPlayableAudio);
   let nextSelectedAudioId = selectedAudioId;
   if (!(nextSelectedAudioId && playable.some((option) => option.id === nextSelectedAudioId))) {
     if (preferredAudioLanguage) {
@@ -261,7 +274,7 @@ export const resolvePlaybackStartTracks = ({
   const selection = resolveTrackSelection({
     prefs,
     defaults,
-    audioTracks: scopedAudio.filter((track) => Boolean(track.initKey && track.chunks?.length)),
+    audioTracks: scopedAudio.filter(isPlayableAudio),
     subtitleTracks: scopedSubtitles,
   });
   const libraryAudioDefault = scopedAudio.find((track) => track.isDefault)?.id ?? null;
@@ -286,7 +299,7 @@ export const hlsAudioTrackFor = (
   audioId: string | null,
 ): number | null => {
   if (!audioId) return null;
-  const index = audioOptions.filter((option) => Boolean(option.initKey && option.chunks?.length)).findIndex((option) => option.id === audioId);
+  const index = audioOptions.filter(isPlayableAudio).findIndex((option) => option.id === audioId);
   return index < 0 ? null : index + 1;
 };
 
@@ -361,7 +374,7 @@ export const hasPlayableAudioTrack = (
   audioTracks: MediaDetails["audioTracks"],
   episodeId: string | null | undefined
 ): boolean =>
-  selectEpisodeScoped(audioTracks, episodeId).some((track) => Boolean(track.initKey && track.chunks?.length));
+  selectEpisodeScoped(audioTracks, episodeId).some(isPlayableAudio);
 
 export const resolvePlaybackSubtitleState = ({
   subtitleTracks,
@@ -394,6 +407,7 @@ export const resolvePlaybackSubtitleState = ({
       objectKey: track.objectKey,
       format: track.format ?? null,
       source: track.source ?? null,
+      pieces: track.pieces ?? null,
     })),
   ];
   let nextSelectedSubtitleId = selectedSubtitleId;

@@ -1,5 +1,6 @@
 import { existsSync, promises as fs, readFileSync } from "node:fs";
 import { dirname, join as joinPath } from "node:path";
+import type { SubtitlePieceFormat } from "@space/shared/subtitlePieces";
 
 export type SegmentEntry = {
   path: string;
@@ -45,6 +46,16 @@ export type OutputState = {
   chunkKeySeed?: string;
 };
 
+/** One 5-minute piece of a subtitle on disk (PLAY-TRACK-10), uploaded like the subtitle's whole file. */
+export type SubtitlePieceState = {
+  index: number;
+  path: string;
+  key?: string;
+  uploaded?: boolean;
+  checksum?: string;
+  sizeBytes?: number;
+};
+
 export type SubtitleState = {
   id: string;
   path: string;
@@ -56,6 +67,8 @@ export type SubtitleState = {
   label: string;
   format: string | null;
   isDefault?: boolean;
+  /** PLAY-TRACK-10: its pieces, cut right after extraction; absent when the cut failed (stored whole only). */
+  pieces?: { format: SubtitlePieceFormat; pieceSeconds: number; files: SubtitlePieceState[] };
 };
 
 export type JobState<TSkipAnalysis = unknown> = {
@@ -120,7 +133,10 @@ const writeJsonAtomic = async (path: string, value: unknown) => {
 
 export type CompletedPart = NonNullable<OutputState["completedParts"]>[number];
 
-/** One line of the upload ledger (`job_state.parts.jsonl`): a part that finished uploading. */
+/**
+ * One line of the upload ledger (`job_state.parts.jsonl`): a part that finished uploading. For a subtitle's whole file
+ * or one of its pieces, `outputId` is the subtitle's id and the part's path says which file it is.
+ */
 export type UploadLedgerEntry = { outputId: string; part: CompletedPart };
 
 export const UPLOAD_LEDGER_FILE = "job_state.parts.jsonl";
@@ -169,23 +185,32 @@ const upsertCompletedPart = (output: OutputState, part: CompletedPart) => {
  * Fold ledger entries into a state read from `job_state.json`: the part joins
  * `completedParts` and the init/segment whose file it is gets its uploaded
  * flag, key, size and checksum — the same fields `mediaFinalize` sets after
- * `uploadFile` returns. Idempotent, so a crash between a full save and the
+ * `uploadFile` returns. A subtitle's whole file or piece gets the same fields.
+ * Idempotent, so a crash between a full save and the
  * ledger truncate (entries replayed onto a state that already holds them) is
  * harmless. Resume still head-checks every flagged object before trusting it.
  */
-export const applyUploadLedger = <T extends { outputs?: OutputState[] }>(
+export const applyUploadLedger = <T extends { outputs?: OutputState[]; subtitles?: SubtitleState[] }>(
   state: T,
   entries: UploadLedgerEntry[]
 ): T => {
   for (const { outputId, part } of entries) {
     const output = state.outputs?.find((entry) => entry.id === outputId);
-    if (!output) continue;
-    upsertCompletedPart(output, part);
+    if (output) upsertCompletedPart(output, part);
     if (!part.path) continue;
-    const target =
-      output.init?.path === part.path
-        ? output.init
-        : output.segments?.find((segment) => segment.path === part.path);
+    let target: SegmentEntry | SubtitleState | SubtitlePieceState | undefined;
+    if (output) {
+      target =
+        output.init?.path === part.path
+          ? output.init
+          : output.segments?.find((segment) => segment.path === part.path);
+    } else {
+      const subtitle = state.subtitles?.find((entry) => entry.id === outputId);
+      target =
+        subtitle?.path === part.path
+          ? subtitle
+          : subtitle?.pieces?.files.find((piece) => piece.path === part.path);
+    }
     if (!target) continue;
     target.key = part.etag;
     target.uploaded = true;
@@ -209,7 +234,7 @@ export const loadJobStateSync = <T = JobState<unknown>>(statePath: string): T | 
   const ledgerText = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : null;
   const state = JSON.parse(readFileSync(statePath, "utf8")) as T;
   if (ledgerText !== null) {
-    applyUploadLedger(state as unknown as { outputs?: OutputState[] }, parseUploadLedger(ledgerText, ledgerPath));
+    applyUploadLedger(state as unknown as JobState, parseUploadLedger(ledgerText, ledgerPath));
   }
   return state;
 };
@@ -228,6 +253,9 @@ export const collectUploadedObjectKeys = (state: JobState<unknown>): string[] =>
   }
   for (const subtitle of state.subtitles) {
     if (subtitle.uploaded && subtitle.key) keys.push(subtitle.key);
+    for (const piece of subtitle.pieces?.files ?? []) {
+      if (piece.uploaded && piece.key) keys.push(piece.key);
+    }
   }
   return keys;
 };
@@ -338,6 +366,17 @@ export class ResumableJobStateStore<TSkipAnalysis = unknown> {
     if (!output) return;
     upsertCompletedPart(output, part);
     await this.appendToLedger({ outputId, part });
+  }
+
+  /** A subtitle's whole file or one of its pieces finished uploading, so a resume does not send it again. */
+  async recordSubtitleFile(
+    subtitleId: string,
+    file: { path: string; key: string; sizeBytes: number; checksum?: string }
+  ) {
+    await this.appendToLedger({
+      outputId: subtitleId,
+      part: { partNumber: 0, etag: file.key, sizeBytes: file.sizeBytes, checksum: file.checksum, path: file.path },
+    });
   }
 
   /**

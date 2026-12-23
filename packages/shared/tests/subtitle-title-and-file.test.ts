@@ -172,7 +172,11 @@ describe("Add a subtitle file… (PLAY-SUBGET-23)", () => {
     console.log("[PLAY-SUBGET-23] stored", JSON.stringify(stored));
     expect(stored).toEqual({ language: "fr", label: "Français 2", format: "srt", source: ADDED_SUBTITLE_FILE_SOURCE });
     expect(calls.upload).toHaveBeenCalledWith(SRT, "srt");
-    expect(calls.addTrack).toHaveBeenCalledWith({ ...stored, objectKey: "obj-1" });
+    expect(calls.addTrack).toHaveBeenCalledWith({
+      ...stored,
+      objectKey: "obj-1",
+      pieces: { version: 1, pieceSeconds: 300, sourceKey: "obj-1", format: "srt", pieces: [{ index: 0, objectKey: "obj-1", sizeBytes: 86 }] },
+    });
     expect(calls.rememberChoice).toHaveBeenCalledWith({ language: "fr", format: "srt", source: ADDED_SUBTITLE_FILE_SOURCE });
   });
 

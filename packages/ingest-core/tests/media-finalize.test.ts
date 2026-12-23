@@ -149,6 +149,68 @@ describe("media finalize", () => {
     }
   });
 
+  it.each([
+    { name: "an upload that lasted 13 h checks its pieces again and re-sends the one that went", hours: 13, resent: ["seg-1.m4s"] },
+    { name: "a short upload checks nothing again", hours: 1, resent: [] },
+  ])("@bugfix @regression-proof @req STOR-PLACE-06[runtime] $name", async ({ hours, resent }) => {
+    const jobDir = join(root, `job-long-upload-${hours}`);
+    await fs.mkdir(join(jobDir, "audio-en"), { recursive: true });
+    await fs.writeFile(join(jobDir, "input.mp4"), "input");
+    for (const name of ["init.m4s", "seg-1.m4s", "seg-2.m4s"]) await fs.writeFile(join(jobDir, "audio-en", name), `en-${name}`);
+    const stateStore = await ResumableJobStateStore.open({ jobDir, inputPath: join(jobDir, "input.mp4"), userId: "user-1" });
+    const state = stateStore.getState();
+    state.outputs.push({
+      id: "audio-en",
+      kind: "audio",
+      codec: "aac",
+      segmentSeconds: 12,
+      outputDir: join(jobDir, "audio-en"),
+      init: { path: join(jobDir, "audio-en", "init.m4s") },
+      segments: ["seg-1.m4s", "seg-2.m4s"].map((name) => ({ path: join(jobDir, "audio-en", name) })),
+      language: "en",
+      encodingComplete: true,
+    });
+    await stateStore.save();
+
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const sent: string[] = [];
+    const headed: string[][] = [];
+    try {
+      const produced = await finalizeMediaJob({
+        stateStore,
+        placementId: "placement-finalize",
+        state,
+        sessionManager: new UploadSessionManager(stateStore),
+        subtitleStates: [],
+        audioStreamCount: 1,
+        includeAudio: true,
+        inputPath: join(jobDir, "input.mp4"),
+        jobDir,
+        durationSeconds: 24,
+        chapterBoundaries: [],
+        headObjects: async (keys) => {
+          headed.push(keys);
+          // Another device cleaned the first segment while this computer slept.
+          return Object.fromEntries(keys.map((key) => [key, key !== "key-seg-1.m4s-1"]));
+        },
+        uploadFile: async (filePath) => {
+          const name = filePath.split("/").pop()!;
+          sent.push(name);
+          if (sent.length === 3) now += hours * 60 * 60 * 1000;
+          return { key: `key-${name}-${sent.filter((other) => other === name).length}`, sizeBytes: 7, checksum: "c" };
+        },
+      });
+      const keys = produced.audioTracks[0]!.chunks.map((chunk) => chunk.key);
+      console.info(`[${SUITE}:long-upload] hours=${hours} sent=${sent.join(",")} headed=${JSON.stringify(headed)} keys=${keys.join(",")}`);
+      expect(sent.slice(3)).toEqual(resent);
+      expect(headed).toHaveLength(resent.length);
+      expect(keys).toEqual([`key-seg-1.m4s-${resent.length + 1}`, "key-seg-2.m4s-1"]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("@bugfix @regression-proof @req INGS-RESUME-02 a failed upload aborts its sibling uploads and fails the job with its own error", async () => {
     const jobDir = join(root, "job-sibling-abort");
     await fs.mkdir(join(jobDir, "audio-en"), { recursive: true });

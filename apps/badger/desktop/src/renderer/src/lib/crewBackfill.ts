@@ -53,7 +53,7 @@ export const startCrewBackfill = (
   let stopped = false;
   let filledSinceRefresh = 0;
   const fetchCrew = async (mediaId: string): Promise<number> => {
-    const details = await db.getMediaDetails(mediaId);
+    const details = await db.getMediaDetails(mediaId, { chunks: false });
     if (!details || details.catalogId === null) return 0;
     // Crew written meanwhile (a restore, an edit) is the user's: never replaced.
     if (details.crew?.length) return details.crew.length;

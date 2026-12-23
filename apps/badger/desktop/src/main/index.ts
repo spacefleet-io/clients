@@ -44,6 +44,7 @@ import {
   waitForGuardianRuntime,
 } from "./libraryDbRuntimeProxy";
 import { uploadEncryptedFile } from "./mediaIngest";
+import { uploadSubtitleFileWithPieces } from "./subtitleUpload";
 import { deriveMediaMasterKey, setMediaMasterKey } from "./mediaCrypto";
 import { registerFileSystemIpc } from "./fileSystem";
 import { registerLibraryRotationIpc } from "./libraryRotationIpc";
@@ -989,7 +990,11 @@ app.whenReady().then(async () => {
         placementId,
         reused: placementId === payload.placementId,
       });
-      return uploadEncryptedFile(payload.token, payload.path, { placementId, counting: { role: "subtitle" } });
+      return uploadSubtitleFileWithPieces(payload.path, {
+        upload: (path) => uploadEncryptedFile(payload.token, path, { placementId, counting: { role: "subtitle" } }),
+        ffmpegPath: process.env.SF_FFMPEG_PATH || "ffmpeg",
+        ffprobePath: process.env.SF_FFPROBE_PATH || "ffprobe",
+      });
     }
   );
   // "Get subtitles" (PLAY-SUBGET-01): the subtitle text comes from the metadata service, not a file the user picked.

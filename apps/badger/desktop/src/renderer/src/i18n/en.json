@@ -772,7 +772,7 @@
       "unsupportedApp": "This version of Badger is too old. Update Badger to make changes.",
       "other": "Your media library can't be changed for the moment. You can still watch."
     },
-    "storageCleanupFailed": "Removed from your media library, but its files could not be deleted yet. The space will be freed later.",
+    "deleteFailed": "Could not delete {{title}}. Nothing was removed: check your connection and try again.",
     "deleteSeason": "Delete season",
     "deleteSeasonTitle": "Delete this season?",
     "deleteSeasonConfirm": "Delete every episode file of {{season}} of \"{{title}}\"? The episodes stay in your library without a file. This cannot be undone.",

@@ -3,8 +3,8 @@ import type { LibrarySnapshot } from "@/lib/libraryDb";
 /**
  * Schedules the cold-start library snapshot cache write (issue #25).
  *
- * The cache is a full `JSON.stringify` of the library (~1 MB on a real
- * library) plus a synchronous `localStorage.setItem`, both on the renderer
+ * The cache is a `JSON.stringify` of the library's lists (LIB-LOAD-02: no
+ * title details) plus a synchronous `localStorage.setItem`, both on the renderer
  * main thread. Library state changes every ~500 ms during playback (progress
  * writes) and during ingest (job progress), so the write must be:
  *

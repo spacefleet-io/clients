@@ -45,6 +45,7 @@ type HeldCall = { label: string; release: () => void };
 
 const fake = {
   exists: false,
+  syncUnavailable: false,
   version: 0,
   snapshotVersion: 0,
   stateHash: null as string | null,
@@ -80,6 +81,7 @@ const fake = {
   snapshotCreatedAt: null as string | null,
   reset() {
     this.exists = false;
+    this.syncUnavailable = false;
     this.version = 0;
     this.snapshotVersion = 0;
     this.stateHash = null;
@@ -132,7 +134,7 @@ const fake = {
     return {
       exists: this.exists,
       bootstrapRequired: !this.exists,
-      syncUnavailable: false,
+      syncUnavailable: this.syncUnavailable,
       version: this.version,
       snapshotVersion: this.snapshotVersion,
       hash: null,
@@ -518,6 +520,44 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   delete process.env.SF_USER_DATA_PATH;
   LibraryDb.progressOpsFlushDelayMs = defaultProgressOpsFlushDelayMs;
+});
+
+describe("isAtServerHead: may this copy decide what is a leftover?", () => {
+  // @req STOR-PLACE-06[runtime,badger-desktop]
+  it("only when it holds everything the server has", async () => {
+    const { db, mediaId } = await bootstrapWithMovie();
+    const answers: Record<string, boolean> = { current: await db.isAtServerHead() };
+    await pushRemoteProgress(mediaId, 40);
+    answers.serverAhead = await db.isAtServerHead();
+    await db.syncFromRemoteIfNewer(null);
+    answers.caughtUp = await db.isAtServerHead();
+    fake.syncUnavailable = true;
+    answers.syncUnavailable = await db.isAtServerHead();
+    fake.syncUnavailable = false;
+    fake.exists = false;
+    answers.noServerCopy = await db.isAtServerHead();
+    fake.exists = true;
+    const internals = db as unknown as { serverCopyPending: boolean };
+    internals.serverCopyPending = true;
+    answers.serverCopyPending = await db.isAtServerHead();
+    internals.serverCopyPending = false;
+    db.setSyncEnabled(false);
+    answers.syncOff = await db.isAtServerHead();
+    db.setSyncEnabled(true);
+    db.close();
+    answers.closed = await db.isAtServerHead();
+    log("isAtServerHead", answers);
+    expect(answers).toEqual({
+      current: true,
+      serverAhead: false,
+      caughtUp: true,
+      syncUnavailable: false,
+      noServerCopy: false,
+      serverCopyPending: false,
+      syncOff: false,
+      closed: false,
+    });
+  }, 30_000);
 });
 
 describe("issue #25 N4 — remote sync split around the runtime op gate", () => {

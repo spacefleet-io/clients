@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./libraryDb": "./src/libraryDb.ts",
+    "./homePartReader": "./src/homePartReader.ts",
     "./libraryAccount": "./src/libraryAccount.ts",
     "./api": "./src/api.ts",
     "./snapshotTransport": "./src/snapshotTransport.ts",
@@ -21,8 +22,7 @@
     "./crypto": "./src/crypto.ts",
     "./castRefetch": "./src/castRefetch.ts",
     "./crewBackfill": "./src/crewBackfill.ts",
-    "./offlinePieceStore": "./src/offlinePieceStore.ts",
-    "./titleArtworkKeys": "./src/titleArtworkKeys.ts"
+    "./offlinePieceStore": "./src/offlinePieceStore.ts"
   },
   "dependencies": {
     "@space/library-db-definition": "workspace:*",

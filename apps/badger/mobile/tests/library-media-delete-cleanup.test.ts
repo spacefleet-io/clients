@@ -20,6 +20,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type * as SharedApi from "@space/shared/api";
 import type { LibraryOp } from "@space/shared/libraryOps";
 import { decodeCompressedFrame } from "@space/library-db-definition/payloadCompression";
+import { LIBRARY_HOME_PART_APPLICATION_ID } from "@space/library-db-definition/sqliteImage";
 import { fflateCodec } from "@space/mobile-shell/libraryOps";
 import { LibraryDb } from "../src/lib/libraryDb";
 import type { DownloadItem } from "@space/mobile-media-proxy/downloads";
@@ -384,6 +385,21 @@ describe("a snapshot that replaces the library removes the downloads of titles i
       { id: "job-media-2" },
     ]);
     expect(native.removed, "only the deleted title's download goes").toEqual([["file-a"]]);
+  });
+
+  // @req LIB-SYNC-29[badger-mobile,badger-tv]
+  it("a Home part handed over as the whole library is refused, and the phone keeps the library it has", async () => {
+    seedPhone(["media-1", "media-2"]);
+    setServer({ version: 4, snapshotVersion: 4 });
+    fx.opsTooOld = true;
+    queueSnapshot(["media-2"]);
+    fx.snapshots[0]!.db.exec(`PRAGMA application_id = ${LIBRARY_HOME_PART_APPLICATION_ID};`);
+
+    await expect(openAndSync()).rejects.toThrow("LIBRARY_HOME_PART_REFUSED: install");
+
+    log("after a refused part", { library: libraryIds(), removed: native.removed, cache: readCacheJson() });
+    expect(libraryIds()).toEqual(["media-1", "media-2"]);
+    expect(readCacheJson()?.version).toBe(3);
   });
 
   // @req LIB-OPS-02[badger-mobile]

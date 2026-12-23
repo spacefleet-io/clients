@@ -51,6 +51,7 @@ const json = (body: unknown) =>
 
 const createRuntime = () => {
   const commands: string[] = [];
+  const openPayloads: unknown[] = [];
   const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const urlStr = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
     const body = init?.body ? (JSON.parse(String(init.body)) as { command?: string }) : {};
@@ -59,6 +60,7 @@ const createRuntime = () => {
     }
     if (!urlStr.includes("/modules/badger/commands")) return new Response("not found", { status: 404 });
     commands.push(body.command ?? "");
+    if (body.command === "badger.db.open") openPayloads.push((body as { payload?: unknown }).payload);
     if (body.command === "badger.db.snapshot") {
       return json({ requestId: "r", ok: true, result: { media: [], mediaDetails: [], playlists: [], version: 1 }, error: null });
     }
@@ -67,7 +69,7 @@ const createRuntime = () => {
     }
     return json({ requestId: "r", ok: true, result: {}, error: null });
   });
-  return { fetchMock, commands };
+  return { fetchMock, commands, openPayloads };
 };
 
 /** Zero-delay event-loop turns (no wall clock): an unheld call reaches the fake runtime within a few. */
@@ -117,6 +119,27 @@ describe("library DB runtime proxy: startup gate while the runtime spawns (#928)
     await expect(reopenAfterRuntimeReady()).resolves.toEqual({ reopened: false, reason: "no_cached_payload" });
     await expect(open).resolves.toEqual({ handle: "default" });
     expect(runtime.commands.filter((c) => c === "badger.db.open")).toHaveLength(1);
+  });
+
+  it.each([
+    { heldMs: 1_000, sent: true },
+    { heldMs: 6_000, sent: false },
+  ])("a library status held $heldMs ms behind the start is sent: $sent", async ({ heldMs, sent }) => {
+    const meta = { exists: true, bootstrapRequired: false, version: 7, snapshotVersion: 7 };
+    const realNow = Date.now.bind(Date);
+    let skewMs = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + skewMs);
+    try {
+      noteRuntimeStarting();
+      const open = handlers.get("sf-library-db-open")!({}, { token: "backend-A", keyBase64: "key-A", meta });
+      await drain();
+      skewMs = heldMs;
+      await reopenAfterRuntimeReady();
+      await open;
+    } finally {
+      clock.mockRestore();
+    }
+    expect(runtime.openPayloads).toEqual([{ token: "backend-A", keyBase64: "key-A", ...(sent ? { meta } : {}) }]);
   });
 
   it("an offline open is held the same way", async () => {

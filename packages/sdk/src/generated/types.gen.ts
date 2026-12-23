@@ -153,6 +153,32 @@ export type LibraryBlobPointer = {
     targetOpStreamVersion?: number;
 };
 
+export type LibraryHomePart = {
+    /**
+     * False when the current snapshot was saved without a Home part: read the whole library.
+     */
+    exists: boolean;
+    version: number;
+    /**
+     * The version the part was saved at: read `/library/db/ops` since it.
+     */
+    snapshotVersion: number;
+    /**
+     * The snapshot the part belongs to; its sealed manifest carries the same id.
+     */
+    snapshotId: string | null;
+    /**
+     * Base64 of the part's encrypted manifest.
+     */
+    manifest: string | null;
+    storageFormatVersion: number;
+    opStreamVersion: number;
+    /**
+     * Badger library only: the op stream the account's writers move to, 4 once the account is switched (LIB-FMT-13), else 3.
+     */
+    targetOpStreamVersion?: number;
+};
+
 export type LibraryOps = {
     version: number;
     snapshotVersion: number;
@@ -215,6 +241,19 @@ export type PutLibraryDbRequest = {
      */
     chunkRefs: Array<string>;
     chunkRefsSource?: LibraryChunkRefsSource;
+    /**
+     * The small part of this snapshot that is enough to show Home first. Absent: the new snapshot has none; the previous one's is dropped.
+     */
+    homePart?: {
+        /**
+         * Base64 of the part's encrypted manifest.
+         */
+        manifest: string;
+        /**
+         * Hashes of the part's encrypted chunks.
+         */
+        chunkRefs: Array<string>;
+    };
     chunkSize: number;
     stateHash?: string | null;
     lastOpId?: string | null;
@@ -1499,6 +1538,59 @@ export type PutLibraryDbResponses = {
 };
 
 export type PutLibraryDbResponse = PutLibraryDbResponses[keyof PutLibraryDbResponses];
+
+export type GetLibraryHomePartData = {
+    body?: never;
+    headers: {
+        /**
+         * The op stream version the client reads; defaults to 1. On an account switched to op stream 4, below 4 answers 426.
+         */
+        'x-library-op-stream-version'?: string;
+        /**
+         * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
+         */
+        'x-space-app': 'badger' | 'parrot';
+    };
+    path?: never;
+    query?: never;
+    url: '/library/db/home';
+};
+
+export type GetLibraryHomePartErrors = {
+    /**
+     * The app scope header is not valid.
+     */
+    400: {
+        error: 'invalid_app_scope' | 'unsupported_app_scope';
+    };
+    /**
+     * Missing or unknown token.
+     */
+    401: {
+        error: 'unauthorized';
+    };
+    /**
+     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
+     */
+    403: {
+        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
+    };
+    /**
+     * The app must update: the account's library is switched to op stream 4 and the request does not declare it (`x-library-op-stream-version`, LIB-FMT-13), or a newer Parrot build saved the account's music library at a schema this build cannot open (API-VER-01).
+     */
+    426: LibraryOpStreamUpdateRequired;
+};
+
+export type GetLibraryHomePartError = GetLibraryHomePartErrors[keyof GetLibraryHomePartErrors];
+
+export type GetLibraryHomePartResponses = {
+    /**
+     * The Home part of the current snapshot, or `exists: false`.
+     */
+    200: LibraryHomePart;
+};
+
+export type GetLibraryHomePartResponse = GetLibraryHomePartResponses[keyof GetLibraryHomePartResponses];
 
 export type GetLibraryOpsData = {
     body?: never;
@@ -2923,6 +3015,7 @@ export type ListStorageObjectsByAppResponses = {
         objects: Array<{
             key: string;
             updatedAt: string;
+            countedBytes: number;
         }>;
     };
 };

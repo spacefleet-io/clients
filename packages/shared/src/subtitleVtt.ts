@@ -40,7 +40,9 @@ export const assToVtt = (ass: string) => {
     // The text is the last field and may hold commas.
     const values = [...parts.slice(0, fields.length - 1), parts.slice(fields.length - 1).join(",")];
     const at = (name: string) => values[fields.indexOf(name)] ?? "";
-    const text = at("text").replace(/\{[^}]*\}/g, "").replace(/\\[Nn]/g, "\n").replace(/\\h/g, " ").trim();
+    const text = at("text").replace(/\{[^}]*\}/g, "").replace(/\\[Nn]/g, "\n").replace(/\\h/g, " ")
+      // A blank line would end the cue there and drop the rest of its text.
+      .replace(/\n\s*\n/g, "\n").trim();
     if (text) cues.push(`${assTime(at("start"))} --> ${assTime(at("end"))}\n${text}`);
   }
   return `WEBVTT\n\n${cues.join("\n\n")}\n`;

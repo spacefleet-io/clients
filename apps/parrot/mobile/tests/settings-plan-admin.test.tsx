@@ -44,6 +44,7 @@ vi.mock("../src/lib/accountLanguage", () => ({ pickSignedInLanguage: async () =>
 vi.mock("../src/lib/errorReports", () => ({ getErrorReportsSetting: () => ({ errorReports: false }), setErrorReports: async () => undefined, subscribeErrorReportsSetting: () => () => undefined }));
 vi.mock("../src/lib/evenVolume", () => ({ getEvenVolume: () => ({ on: false, level: "normal" }), setEvenVolume: async () => undefined, subscribeEvenVolume: () => () => undefined }));
 vi.mock("../src/lib/feedback", () => ({ parrotFeedbackDevice: () => ({}), sendParrotFeedback: async () => undefined }));
+vi.mock("../src/lib/library", () => ({ storageByAlbumSource: { appId: "parrot" } }));
 vi.mock("../src/lib/profiles", () => ({ useProfiles: () => ({ profiles: [], activeId: null }) }));
 vi.mock("../src/lib/lookup", () => ({ parrotCreditsSource: { load: null, store: null } }));
 vi.mock("../src/state/session", () => ({

@@ -777,7 +777,7 @@
       "unsupportedApp": "Cette version de Badger est trop ancienne. Mettez Badger à jour pour faire des modifications.",
       "other": "Votre médiathèque ne peut pas être modifiée pour le moment. Vous pouvez toujours regarder vos vidéos."
     },
-    "storageCleanupFailed": "Retiré de votre médiathèque, mais ses fichiers n'ont pas encore pu être supprimés. L'espace sera libéré plus tard."
+    "deleteFailed": "Impossible de supprimer {{title}}. Rien n'a été retiré\u202f: vérifiez votre connexion et réessayez."
   },
   "playlists": {
     "manageTitle": "Vos playlists",

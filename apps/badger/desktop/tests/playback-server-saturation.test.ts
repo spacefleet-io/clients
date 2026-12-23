@@ -21,7 +21,7 @@ vi.mock("../src/main/api", () => ({
 import { PlaybackServer } from "../src/main/playbackServer";
 import { setActivePlaybackProfileId } from "../src/main/activePlaybackProfile";
 
-type Fetcher = { fetchObjectViaTunnel: (key: string) => Promise<Buffer> };
+type Fetcher = { getObjectPayload: (key: string) => Promise<Buffer> };
 
 const traffic = (patch: Partial<StorageTraffic> = {}): StorageTraffic => ({
   state: "high",
@@ -32,7 +32,7 @@ const traffic = (patch: Partial<StorageTraffic> = {}): StorageTraffic => ({
   ...patch,
 });
 
-const fetchSegment = (server: PlaybackServer) => (server as unknown as Fetcher).fetchObjectViaTunnel("seg-0");
+const fetchSegment = (server: PlaybackServer) => (server as unknown as Fetcher).getObjectPayload("seg-0");
 
 describe("playback server, saturated silo (STOR-BW-07, STOR-BW-08)", () => {
   beforeEach(() => {

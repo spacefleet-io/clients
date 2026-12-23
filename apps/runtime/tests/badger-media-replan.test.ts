@@ -25,6 +25,7 @@ import type { BadgerLibraryDbService } from "../src/modules/badgerLibraryDb";
 import { createBadgerMediaReplanQualitiesHandler } from "../src/modules/badger/mediaReplan";
 import type { BadgerMediaReplanQualitiesPayload } from "@space/runtime-contracts/badger/ingest";
 import type { IngestJobRecord } from "@space/runtime-jobs";
+import { storageAccepts } from "./fixtures/storageAccepts";
 
 type ReplanRequest = BadgerMediaReplanQualitiesPayload;
 
@@ -202,7 +203,7 @@ describe("badger.media.replan_qualities — validation refusal codes", () => {
     console.info(`[${SUITE}:${label}] removing the source row [fmt-source]; expects source-protected refusal`);
     const { engine, submitted } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb([sourceRow(), formatRow()]);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -243,7 +244,7 @@ describe("badger.media.replan_qualities — validation refusal codes", () => {
     console.info(`[${SUITE}:${label}] removing fmt-ghost which is not in the file's format set`);
     const { engine, submitted } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb([sourceRow(), formatRow()]);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -279,7 +280,7 @@ describe("badger.media.replan_qualities — validation refusal codes", () => {
     console.info(`[${SUITE}:${label}] adding 720p against empty format set; expects media-not-found`);
     const { engine, submitted } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb([]);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -315,7 +316,7 @@ describe("badger.media.replan_qualities — validation refusal codes", () => {
     const { engine, submitted } = buildEngine();
     const rows = [sourceRow({ quality: "1080p" }), formatRow({ quality: "360p" })];
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -352,7 +353,7 @@ describe("badger.media.replan_qualities — validation refusal codes", () => {
     const { engine, submitted } = buildEngine();
     const rows = [formatRow({ quality: "360p", isSource: true })];
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -399,6 +400,7 @@ describe("badger.media.replan_qualities — happy paths", () => {
       engine,
       libraryDb,
       resolveActiveUserId: () => "user-42",
+      deleteStorageKeys: storageAccepts,
     });
 
     const request: ReplanRequest = {
@@ -468,7 +470,7 @@ describe("badger.media.replan_qualities — happy paths", () => {
     const { engine, submitted } = buildEngine();
     const rows = [sourceRow({ quality: "1080p", id: "fmt-1080" })];
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -514,7 +516,7 @@ describe("badger.media.replan_qualities — happy paths", () => {
       formatRow({ quality: "720p", id: "fmt-720" }),
     ];
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -555,7 +557,7 @@ describe("badger.media.replan_qualities — happy paths", () => {
       formatRow({ quality: "720p", id: "fmt-720" }),
     ];
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -613,6 +615,7 @@ describe("badger.media.replan_qualities — happy paths", () => {
       engine,
       libraryDb,
       resolveActiveUserId: () => "user-xyz",
+      deleteStorageKeys: storageAccepts,
     });
 
     const request: ReplanRequest = {
@@ -652,7 +655,7 @@ describe("badger.media.replan_qualities — atomic refusal", () => {
     const { engine, submitted } = buildEngine();
     const rows = [sourceRow({ quality: "1080p" }), formatRow({ quality: "360p", id: "fmt-360" })];
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -689,7 +692,7 @@ describe("badger.media.replan_qualities — atomic refusal", () => {
     const { engine, submitted } = buildEngine();
     const rows = [sourceRow({ quality: "1080p" }), formatRow({ quality: "360p" })];
     const { libraryDb } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const request: ReplanRequest = {
       mediaId: "m-1",
@@ -900,18 +903,52 @@ describe("badger.media.replan_qualities — Phase 5 storage delete", () => {
     }
   });
 
-  it("proceeds without storage delete when no deleteStorageKeys is wired (GC fallback)", async () => {
-    const label = "storage-delete-omitted-gc-fallback";
-    console.info(`[${SUITE}:${label}] deleteStorageKeys deliberately omitted; expects library-only delete (GC fallback)`);
+  it("@req STOR-PLACE-10[runtime] @bugfix @regression-proof frees the removed quality's preview sheets with its chunks", async () => {
+    const label = "storage-delete-preview-sheets";
     const { engine } = buildEngine();
-    const rows = [sourceRow({ id: "fmt-1080" }), formatRow({ id: "fmt-360" })];
+    const previewSheets = {
+      version: 1 as const,
+      intervalSeconds: 5,
+      pictureWidth: 160,
+      pictureHeight: 90,
+      columns: 10,
+      rows: 10,
+      pictureCount: 1,
+      sheets: [{ objectKey: "SHEET-360", sizeBytes: 10, firstPicture: 0, pictureCount: 1 }],
+      skipSignature: { objectKey: "SIGNATURE-360", sizeBytes: 5, version: 1 },
+    };
+    const rows = [
+      sourceRow({ id: "fmt-1080" }),
+      { ...formatRow({ id: "fmt-360", initKey: "INIT-360", chunks: [] }), previewSheets },
+    ];
+    const { libraryDb, removed } = buildLibraryDb(rows);
+    const deleted: string[] = [];
+    const handler = createBadgerMediaReplanQualitiesHandler({
+      engine,
+      libraryDb,
+      deleteStorageKeys: async (keys) => {
+        deleted.push(...keys);
+        return { deleted: keys.length, reclaimedBytes: 0 };
+      },
+    });
+    await handler({ mediaId: "m-1", fileId: "f-1", addQualities: [], removeFormatIds: ["fmt-360"] });
+    console.info(`[${SUITE}:${label}] deleted=${JSON.stringify(deleted)}`);
+    expect(deleted.sort()).toEqual(["INIT-360", "SHEET-360", "SIGNATURE-360"]);
+    expect(removed).toEqual(["fmt-360"]);
+  });
+
+  it("removes a quality with no stored pieces from the library alone", async () => {
+    const label = "storage-delete-no-pieces";
+    const { engine } = buildEngine();
+    const rows = [sourceRow({ id: "fmt-1080" }), formatRow({ id: "fmt-360", initKey: null, chunks: [] })];
     const { libraryDb, removed } = buildLibraryDb(rows);
 
     const handler = createBadgerMediaReplanQualitiesHandler({
       engine,
       libraryDb,
-      // deleteStorageKeys deliberately omitted — handler falls back to
-      // library-only delete (chunks reclaimed by storage GC).
+      deleteStorageKeys: async () => {
+        throw new Error("nothing to delete");
+      },
     });
 
     const request: ReplanRequest = {
@@ -952,6 +989,7 @@ describe("badger.media.replan_qualities — idempotency", () => {
     const handler1 = createBadgerMediaReplanQualitiesHandler({
       engine: e1,
       libraryDb: db1,
+      deleteStorageKeys: storageAccepts,
     });
     const request1: ReplanRequest = {
       mediaId: "m-1",
@@ -983,6 +1021,7 @@ describe("badger.media.replan_qualities — idempotency", () => {
     const handler2 = createBadgerMediaReplanQualitiesHandler({
       engine: e2,
       libraryDb: db2,
+      deleteStorageKeys: storageAccepts,
     });
     const request2: ReplanRequest = {
       mediaId: "m-1",
@@ -1017,7 +1056,7 @@ describe("badger.media.replan_qualities — per-media placement (#145)", () => {
   const replanAdd720 = async (rows: MediaFormatRow[]) => {
     const { engine, submitted } = buildEngine();
     const { libraryDb } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
     const result = await handler({ mediaId: "m-1", fileId: "f-1", addQualities: ["720p"], removeFormatIds: [] });
     return { result, submitted };
   };

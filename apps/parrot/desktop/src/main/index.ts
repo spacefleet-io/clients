@@ -22,6 +22,7 @@ import {
   getLibraryMetaForKeyStep,
   getSubscription,
   getAccountStorage,
+  listStorageObjectsByApp,
   listAccountNotices,
   listProfiles,
   createProfile,
@@ -118,6 +119,7 @@ import { KEY_CHECK_APP_IDS, makeAccountKey } from "./makeAccountKey";
 import { checkKeyAgainstAccount, type AccountKeyResult } from "@space/desktop-shell/account-key-check";
 import { createParrotExportJobs } from "./exportJobs";
 import { checkKeptLibraryKey } from "@space/desktop-shell/library-kept-key";
+import { createDailyCleanup } from "@space/shared/dailyCleanup";
 import { serveStorageUnitBase } from "@space/desktop-shell/storage-units";
 import { createPasswordResetActions } from "@space/desktop-shell/password-reset";
 import { eraseAccountLibrary } from "./libraryErase";
@@ -148,6 +150,8 @@ import {
   parrotArtistEditValues,
   PARROT_COVER_MAX_BYTES,
   planParrotDelete,
+  deleteParrotLeftovers,
+  parrotStorageByAlbum,
   PARROT_BPM_MAX,
   planParrotBpmDetector,
   planParrotHome,
@@ -761,6 +765,7 @@ const resetToSignIn = (reason: SignedOutReason) => {
   // A new account starts from a first check, which only records where the copies stand (PAR-COPY-01).
   rmSync(copyChangesCheckFile, { force: true });
   rmSync(genreBackfillFile, { force: true });
+  rmSync(leftoverCleanupFile, { force: true });
   originalConversion.forget();
   void coverLoader.clear().then(() => log("[covers] kept covers removed"), (error) => fail(`[covers] could not remove the kept covers: ${errorText(error)}`));
   void keeping?.clear().catch((error: unknown) => fail(`[kept] could not remove the kept songs: ${errorText(error)}`));
@@ -1318,6 +1323,7 @@ const loadLibrary = async (): Promise<ParrotLibraryResult> => {
     autoCopyChanges();
     autoGenreBackfill();
     originalConversion.start();
+    leftoverCleanup.kick();
   }
   const result = await libraryResult();
   log(`[library] v${result.library.snapshotVersion ?? "none"}: ${result.library.tracks.length} songs in ${Date.now() - started} ms`);
@@ -2327,6 +2333,46 @@ const originalConversion = createOriginalConversion({
   log,
   fail,
 });
+
+/**
+ * STOR-PLACE-06: once a day at most, the stored pieces nothing in the library uses any more are deleted (an import cut
+ * short, a replaced cover whose delete failed). In the save queue, so no save of this computer lands in between; not
+ * during an import. When it last ran is kept in `parrot-leftovers.json`, removed at sign-out.
+ */
+const leftoverCleanupFile = join(userDataDir, "parrot-leftovers.json");
+const leftoverCleanup = createDailyCleanup({
+  run: () =>
+    librarySaves.run(async () => {
+      const token = store.token();
+      if (!token || !library || importStatus.running) return null;
+      const opened = library.db;
+      return libraryDbs.hold(opened, () =>
+        deleteParrotLeftovers({
+          listStored: async () => (await listStorageObjectsByApp(token, "parrot")).objects,
+          serverVersion: async () => {
+            const meta = await getLibraryMeta(token, PARROT_APP_ID);
+            return meta.snapshotVersion ?? meta.version ?? 0;
+          },
+          openVersion: () => (library?.db === opened && store.token() === token ? library.version : null),
+          query: libraryQuery(opened),
+          remove: (keys) => deleteStorageObjects(token, keys, PARROT_APP_ID),
+          now: Date.now,
+        })
+      );
+    }),
+  readLast: () => {
+    try {
+      return Number((JSON.parse(readFileSync(leftoverCleanupFile, "utf8")) as { at?: unknown }).at) || 0;
+    } catch {
+      return 0;
+    }
+  },
+  writeLast: (at) => writeFileSync(leftoverCleanupFile, JSON.stringify({ at })),
+  onDone: (result) => log(`[leftovers] ${JSON.stringify(result)}`),
+  onError: (reason) => fail(`[leftovers] clean-up failed: ${reason}`),
+});
+// An app left open for days cleans too.
+setInterval(() => leftoverCleanup.kick(), 6 * 60 * 60 * 1000).unref();
 
 /**
  * PAR-UP-05 (issue #2531): after the library loads and after an import, the songs kept as is are matched again on
@@ -3630,6 +3676,17 @@ const registerBillingIpc = () => {
       return storage;
     }),
   );
+  ipcMain.handle(PARROT_IPC.getStorageByAlbum, () =>
+    billingCall("storage by album", async (token) => {
+      const { objects } = await listStorageObjectsByApp(token, "parrot");
+      if (!library) await loadLibrary();
+      if (!library) throw new Error("library not loaded");
+      const opened = library.db;
+      const storage = await libraryDbs.hold(opened, () => parrotStorageByAlbum(libraryQuery(opened), objects));
+      log(`[account] storage by album pieces=${objects.length} albums=${storage.titles.length} totalBytes=${storage.totalBytes} otherBytes=${storage.otherBytes}`);
+      return storage;
+    }),
+  );
   ipcMain.handle(PARROT_IPC.getAccountAccess, () =>
     billingCall("access", async (token) => {
       const me = await getMe(token);
@@ -4460,6 +4517,7 @@ const quitGuard = createQuitGuard({
     keepAwake.release("quit");
     importAbort.abort();
     originalConversion.stop("quit");
+    leftoverCleanup.stop();
     exportJobs.pause();
     lightCopyAbort.abort();
     lightCopies.close();

@@ -7,7 +7,6 @@
 apps/badger/desktop/tests/continue-hero.test.ts	reads the home screen source for continueWatchingTitles(playableMedia), which the screen no longer calls; fails upstream too
 apps/badger/desktop/tests/file-ingestion-dialog.test.tsx	its @space/ui mock has no ImportReviewPicker export, which the import window now renders; fails upstream too
 apps/badger/desktop/tests/file-ingestion-match-pipeline.test.ts	its @space/ui mock has no ImportReviewPicker export, which the import window now renders; fails upstream too
-apps/badger/desktop/tests/file-ingestion-quota-gate.test.tsx	its @space/ui mock has no ImportReviewPicker export, which the import window now renders; fails upstream too
 apps/badger/desktop/tests/file-ingestion-skip-markers-all-episodes.test.tsx	its @space/ui mock has no ImportReviewPicker export, which the import window now renders; fails upstream too
 apps/badger/desktop/tests/media-language-display.test.ts	a language label case expects false and gets true; fails upstream too
 apps/badger/desktop/tests/media-playback-controller-click-no-sync-launch-render.test.tsx	its @/api mock has no listProfiles export; fails upstream too

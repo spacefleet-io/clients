@@ -5,6 +5,7 @@ import {
   encodeCompressedFrame,
   type DeflateCodec,
 } from "@space/library-db-definition/payloadCompression";
+import { assertWholeLibraryImage } from "@space/library-db-definition/sqliteImage";
 import { decryptBytesToBytes, encryptBytesToBytes } from "./crypto";
 
 /** Raw DEFLATE through the zlib that ships with Node / Electron / Bun. */
@@ -17,8 +18,11 @@ export const nodeDeflateCodec: DeflateCodec = {
  * Storage format v2 (LIB-FMT-07): compress, THEN encrypt. Writers use it for
  * every saved copy of the library.
  */
-export const encryptSnapshotBytes = (keyBase64: string, dbBytes: Uint8Array) =>
-  encryptBytesToBytes(keyBase64, encodeCompressedFrame(dbBytes, nodeDeflateCodec));
+export const encryptSnapshotBytes = async (keyBase64: string, dbBytes: Uint8Array) => {
+  // LIB-FMT-15: a Home part never goes out as a saved copy.
+  assertWholeLibraryImage(dbBytes, "publish");
+  return encryptBytesToBytes(keyBase64, encodeCompressedFrame(dbBytes, nodeDeflateCodec));
+};
 
 /** One library change, compressed then encrypted (LIB-FMT-07); every change is framed, small ones too. */
 export const encryptOpPayload = (keyBase64: string, opJsonBytes: Uint8Array) =>

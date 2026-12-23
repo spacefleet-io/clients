@@ -772,7 +772,7 @@
       "unsupportedApp": "Deze versie van Badger is te oud. Werk Badger bij om wijzigingen te maken.",
       "other": "Je mediatheek kan op dit moment niet worden gewijzigd. Kijken kan nog steeds."
     },
-    "storageCleanupFailed": "Uit je mediatheek verwijderd, maar de bestanden konden nog niet worden gewist. De ruimte komt later vrij.",
+    "deleteFailed": "{{title}} kon niet worden verwijderd. Er is niets verwijderd: controleer je verbinding en probeer het opnieuw.",
     "deleteSeason": "Seizoen verwijderen",
     "deleteSeasonTitle": "Dit seizoen verwijderen?",
     "deleteSeasonConfirm": "Alle afleveringsbestanden van {{season}} van \"{{title}}\" verwijderen? De afleveringen blijven zonder bestand in je mediatheek. Dit kan niet ongedaan worden gemaakt.",

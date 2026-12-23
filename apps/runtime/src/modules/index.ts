@@ -767,12 +767,8 @@ const executeV2BadgerIngestCommand = async (
           // LibraryDb.deleteMedia uses). The token comes from the active
           // ingest user — same source as the rest of the engineV2 path.
           const token = badgerModuleState.current.getActiveIngestToken();
-          if (!token) {
-            // No token = defer to storage GC (matches deleteMedia's
-            // fallback). Return zeros so the handler proceeds to drop the
-            // library row.
-            return { deleted: 0, reclaimedBytes: 0 };
-          }
+          // Dropping the row without deleting would leave pieces no library names (STOR-PLACE-10).
+          if (!token) throw new Error("not signed in");
           return deleteBadgerStorageKeys(token, keys);
         },
       });

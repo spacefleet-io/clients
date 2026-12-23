@@ -18,6 +18,7 @@ import {
   type TrackFileRow,
 } from "@space/parrot-library-db-definition";
 import { apportionDeclaredBytes } from "@space/shared/storageCounting";
+import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
 import { buildMediaObjectKey, parseMediaPlacementIdFromObjectKey } from "@space/shared/storagePlacement";
 import { openParrotAudioStream, type ParrotAudioStream } from "./audioStream";
 import type { ParrotChunkReads } from "./chunkReads";
@@ -44,6 +45,8 @@ export type ParrotOriginalConversionPending = {
   newKeys: string[];
   /** The cover copies stored from the file's picture for its album, kept only if the album still has no cover. */
   coverKeys?: string[];
+  /** When the cover copies were stored (epoch ms). */
+  coverStoredAt?: number;
   albumId?: string | null;
   /** When the file's new row was first seen in the library (epoch ms); null while not published. */
   publishedAt?: number | null;
@@ -553,6 +556,7 @@ export const runParrotOriginalConversion = async (
         ]),
       ],
       coverKeys: earlier?.attempt === attempt ? earlier.coverKeys : undefined,
+      coverStoredAt: earlier?.attempt === attempt ? earlier.coverStoredAt : undefined,
       albumId: null,
       publishedAt: null,
     };
@@ -610,6 +614,12 @@ export const runParrotOriginalConversion = async (
       ),
     ];
     if (coverWanted && args.storeCover && album && picture) {
+      // Copies stored long ago may have been cleaned as leftovers by another device (STOR-PLACE-06): stored again.
+      if (entry.coverKeys && args.now() - (entry.coverStoredAt ?? 0) >= UPLOAD_RECHECK_AFTER_MS) {
+        await remove(entry.coverKeys);
+        entry.coverKeys = undefined;
+        await remember();
+      }
       // Resumed: the copies stored by the same attempt are used again, not stored a second time.
       const [coverObjectKey, coverThumbObjectKey] = entry.coverKeys ?? [];
       let cover: ParrotOriginalCover | null = coverObjectKey
@@ -623,6 +633,7 @@ export const runParrotOriginalConversion = async (
         cover = await args.storeCover(picture).catch((error) => {
           throw new Error(`its picture, its album's only cover, was not stored: ${errorText(error)}`);
         });
+        entry.coverStoredAt = args.now();
       }
       if (cover) {
         entry.coverKeys = [cover.coverObjectKey, ...(cover.coverThumbObjectKey ? [cover.coverThumbObjectKey] : [])];

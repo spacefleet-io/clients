@@ -218,7 +218,7 @@ describe("a save that does not touch playback sends no file's playback (restart 
       .run();
     const db = await openSwitchedPhone();
     try {
-      await db.addSubtitleTrack({ mediaId: "s1", episodeId: null, language: "en", label: "English", objectKey: "k2", format: "srt", source: "upload" });
+      await db.addSubtitleTrack({ mediaId: "s1", episodeId: null, language: "en", label: "English", objectKey: "k2", format: "srt", source: "upload", pieces: null });
       await settle(db);
       const afterAdd = opTypes(db);
       await db.removeSubtitleTrack("sub-f2");

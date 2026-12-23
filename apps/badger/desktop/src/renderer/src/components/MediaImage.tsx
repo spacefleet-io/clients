@@ -1,5 +1,8 @@
 import { memo } from "react";
+import { useArtworkPlace } from "@space/shared/useArtworkPlace";
 import { ArtworkImage } from "@space/ui/artwork-image";
+import { artworkPlaceOnPage } from "@space/ui/artwork-place";
+import { artworkQueue } from "@/lib/artworkQueue";
 import { useMediaImageSource } from "@/lib/useMediaImage";
 import type { ImageKind } from "@space/metadata-client";
 
@@ -16,6 +19,8 @@ type MediaImageProps = {
 
 /** A library title's poster, still, face or backdrop from the user's own copy, with UX-WAIT-03's loading looks. */
 function MediaImageInner({ path, alt, kind = "poster", className, label = alt }: MediaImageProps) {
+  // Before the read, so the queue knows where the tile stands when its download is asked for.
+  const boxRef = useArtworkPlace(artworkQueue, kind === "backdrop" ? null : path, artworkPlaceOnPage);
   const source = useMediaImageSource(path, kind);
   return (
     <ArtworkImage
@@ -26,6 +31,7 @@ function MediaImageInner({ path, alt, kind = "poster", className, label = alt }:
       label={kind === "profile" ? undefined : label || undefined}
       icon={kind === "profile" ? "person" : "film"}
       decorative={kind === "backdrop"}
+      boxRef={boxRef}
     />
   );
 }

@@ -490,6 +490,11 @@ export type MediaDetails = MediaRow & {
   chapters: MediaChapter[];
   skipMarkers: MediaSkipMarker[];
   hasLocalFiles: boolean;
+  /**
+   * Ids of the formats and audio tracks that have segments. Only on details read without their segment lists
+   * (LIB-LOAD-02), whose `chunks` are all empty: an empty list there says nothing about the track.
+   */
+  playableTrackIds?: string[];
 };
 
 export type PlaylistRow = {

@@ -37,6 +37,7 @@ import { useLabJobsData } from "@/lib/labJobs";
 import { buildGhostLibraryItems, type GhostLibraryItem } from "@/lib/libraryGhosts";
 import { Button, RenderBoundary } from "@space/ui";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@space/ui";
+import { ARTWORK_ROW } from "@space/ui/artwork-place";
 import MediaImage from "@/components/MediaImage";
 import OfflineBadge from "@/components/OfflineBadge";
 import { useOfflineStateByMediaId, type OfflineStateRollUp } from "@/lib/offlineState";
@@ -286,6 +287,7 @@ const CarouselRow = ({ items, importing, onSelect, showProgress, renderActions, 
 
       <div
         ref={scrollerRef}
+        {...ARTWORK_ROW}
         className={`no-scrollbar flex w-full max-w-full gap-[22px] overflow-x-auto pb-2 select-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
         {...dragHandlers}
       >
@@ -340,8 +342,8 @@ const CarouselRow = ({ items, importing, onSelect, showProgress, renderActions, 
 
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
-  const { loading, error } = useLibraryShell();
-  const { media, playlists } = useLibraryData();
+  const { error } = useLibraryShell();
+  const { loading, media, playlists } = useLibraryData();
   const {
     listPlaylistItems,
     getSystemPlaylistId,

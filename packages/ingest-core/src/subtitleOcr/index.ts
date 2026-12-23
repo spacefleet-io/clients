@@ -24,7 +24,7 @@ export {
   type SubtitleOcrLauncher,
   type SubtitleOcrProcessSummary,
 } from "./process";
-export { buildSrt, formatSrtTimestamp, type SubtitleCue } from "./srt";
+export { buildSrt, formatSrtTimestamp, type SubtitleCue } from "@space/shared/subtitleCut";
 export type {
   DecodedPictureSubtitles,
   PictureSubtitleCodec,

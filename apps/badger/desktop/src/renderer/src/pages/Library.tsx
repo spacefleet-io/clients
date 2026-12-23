@@ -15,11 +15,10 @@ import {
   useLibraryShell,
 } from "@/lib/libraryContext";
 import { useIngestion } from "@/lib/ingestionContext";
-import { useAuth } from "@/auth";
-import { deleteStorageObjects } from "@/api";
-import { extractAssetObjectKey } from "@/lib/assets";
 import { useLibraryViewPrefs } from "@/lib/libraryViewPrefs";
 import { useLibraryDetailsPrefetch } from "@/lib/useLibraryDetailsPrefetch";
+import { useTitleFacts } from "@/lib/useTitleFacts";
+import { rendererLogger } from "@/logger";
 import { useLabJobsData } from "@/lib/labJobs";
 import { buildGhostLibraryItems, pruneDeletedMediaIds, useStableStageLabel } from "@/lib/libraryGhosts";
 import { isLibraryVersionPending } from "@/lib/runtimeIngestJobs";
@@ -31,7 +30,6 @@ import { LibraryRow, LibrarySegmented } from "@space/ui/library-row";
 import { notifyWarning } from "@/lib/notify";
 import { useLoadingModal } from "@/components/LoadingModalProvider";
 import { LibraryLoading } from "@/components/LoadingScreen";
-import { crewGroups } from "@space/shared/libraryCrew";
 import {
   countLibraryFacetSelection,
   libraryFacetOptions,
@@ -62,6 +60,8 @@ import LibraryListRows, { type LibraryListRowModel } from "@/pages/LibraryListVi
 
 const LibraryDeleteDialog = lazy(() => import("./LibraryDeleteDialog"));
 
+const libraryLog = rendererLogger.child({ scope: "library-page" });
+
 const VIEW_MODE_ICONS = { posters: LayoutGrid, compact: List, details: Rows3 } satisfies Record<
   LibraryViewMode,
   typeof LayoutGrid
@@ -84,9 +84,8 @@ type GhostItem = {
 export default function Library() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { token } = useAuth();
-  const { loading, error } = useLibraryShell();
-  const { media, playlists } = useLibraryData();
+  const { error } = useLibraryShell();
+  const { loading, media, playlists } = useLibraryData();
   const {
     syncFromRemote,
     getMediaDetails,
@@ -253,26 +252,27 @@ export default function Library() {
 
   const shouldBuildActors =
     filterModalOpen || selectedActors.length > 0 || countLibraryFacetSelection(selectedFacets) > 0;
+  const titleFacts = useTitleFacts(shouldBuildActors, deferredMedia);
 
-  // UX-LIB-03: each title's quality / director / language / watch-state keys, from the snapshot's details.
+  // UX-LIB-03: each title's quality / director / language / watch-state keys.
   const facetLookup = useMemo(() => {
     const map = new Map<string, LibraryFacetValues>();
     if (!shouldBuildActors) return map;
     deferredMedia.forEach((item) => {
-      const details = getMediaDetails(item.id);
+      const facts = titleFacts?.get(item.id);
       map.set(
         item.id,
         libraryFacetValues({
-          qualities: (details?.formats ?? []).map((format) => format.quality),
-          directors: crewGroups(details?.crew).director,
-          audioLanguages: (details?.audioTracks ?? []).map((track) => track.language),
-          subtitleLanguages: (details?.subtitleTracks ?? []).map((track) => track.language),
+          qualities: facts?.qualities ?? [],
+          directors: facts?.directors ?? [],
+          audioLanguages: facts?.audioLanguages ?? [],
+          subtitleLanguages: facts?.subtitleLanguages ?? [],
           progressPct: item.progressPct,
         })
       );
     });
     return map;
-  }, [deferredMedia, getMediaDetails, shouldBuildActors]);
+  }, [deferredMedia, titleFacts, shouldBuildActors]);
 
   const facetSections = useMemo(() => {
     if (!shouldBuildActors || (tab !== "movie" && tab !== "tv")) return [];
@@ -281,7 +281,7 @@ export default function Library() {
   }, [deferredMedia, facetLookup, i18n.language, shouldBuildActors, t, tab]);
 
   useEffect(() => {
-    if (!shouldBuildActors) return;
+    if (!titleFacts || !shouldBuildActors) return;
     // As for genres and actors: a pick the tab's titles no longer offer is dropped.
     setSelectedFacets((prev) => {
       const next: LibraryFacetSelection = {};
@@ -294,22 +294,21 @@ export default function Library() {
       }
       return changed ? next : prev;
     });
-  }, [facetSections, shouldBuildActors]);
+  }, [facetSections, shouldBuildActors, titleFacts]);
 
   const castLookup = useMemo(() => {
     if (!shouldBuildActors) return new Map<string, Set<string>>();
     const map = new Map<string, Set<string>>();
     deferredMedia.forEach((item) => {
-      const details = getMediaDetails(item.id);
       const names = new Set(
-        (details?.cast ?? [])
-          .map((member) => member.name.trim().toLowerCase())
+        (titleFacts?.get(item.id)?.cast ?? [])
+          .map((name) => name.trim().toLowerCase())
           .filter((name) => Boolean(name))
       );
       map.set(item.id, names);
     });
     return map;
-  }, [deferredMedia, getMediaDetails, shouldBuildActors]);
+  }, [deferredMedia, titleFacts, shouldBuildActors]);
 
   const actorOptions = useMemo(() => {
     if (!shouldBuildActors) return [];
@@ -329,9 +328,10 @@ export default function Library() {
   }, [castLookup, deferredMedia, tab, shouldBuildActors]);
 
   useEffect(() => {
+    if (!titleFacts || !shouldBuildActors) return;
     const allowed = new Set(actorOptions.map((option) => option.value));
     setSelectedActors((prev) => prev.filter((value) => allowed.has(value)));
-  }, [actorOptions]);
+  }, [actorOptions, shouldBuildActors, titleFacts]);
 
   // UX-LIB-01: the Filter panel's chips are plain words, as on the web and in Parrot.
   const genreSelectOptions = useMemo(() => genreOptions.map((genre) => ({ value: genre.key, label: genre.name })), [genreOptions]);
@@ -459,23 +459,13 @@ export default function Library() {
     setIsDeleting(true);
     const loadingToken = showLoading({ title: t("library.delete"), subtitle: t("library.deleting") });
     try {
-      const { keys } = await deleteMedia(deleteTarget.id);
-      if (token) {
-        const objectKeys = keys
-          .map((key) => extractAssetObjectKey(key))
-          .filter((key): key is string => typeof key === "string" && key.length > 0 && !key.startsWith("dummy_"));
-        if (objectKeys.length > 0) {
-          try {
-            await deleteStorageObjects(token, objectKeys);
-          } catch {
-            notifyWarning(t("library.storageCleanupFailed"));
-          }
-        }
-      }
+      await deleteMedia(deleteTarget.id);
       if (selectedId === deleteTarget.id) {
         setMediaParam(null);
       }
       setDeleteTarget(null);
+    } catch {
+      notifyWarning(t("library.deleteFailed", { title: deleteTarget.title }));
     } finally {
       hideLoading(loadingToken);
       setIsDeleting(false);
@@ -532,6 +522,14 @@ export default function Library() {
     getMediaDetails,
     fetchMediaDetails,
   );
+
+  // A card's menu ticks the playlists the title is in, which its details say.
+  useEffect(() => {
+    if (!menuOpenId || getMediaDetails(menuOpenId)) return;
+    fetchMediaDetails(menuOpenId).catch((error) =>
+      libraryLog.warn({ mediaId: menuOpenId, error: error instanceof Error ? error.message : String(error) }, "card menu details could not be read")
+    );
+  }, [menuOpenId, getMediaDetails, fetchMediaDetails]);
 
   const renderGrid = (items: Array<(typeof media)[number] | GhostItem>) => (
     <BadgerPosterGrid testId="library-grid">

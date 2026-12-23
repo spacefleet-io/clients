@@ -240,8 +240,9 @@ def _heal_source_flags(formats):
             fmt["isSource"] = True
 
 
-def _preview_sheets(raw):
-    """`media_formats.preview_sheets` (JSON MediaPreviewSheets) as a dict, or None when absent or unreadable."""
+def _json_record(raw):
+    """A JSON object column (`media_formats.preview_sheets`, `media_subtitles.pieces`) as a dict, or None when absent
+    or unreadable."""
     if not raw:
         return None
     try:
@@ -375,7 +376,7 @@ def build_media_details(conn, media_id, heal_is_source=True):
     # format without them; the add-on leaves the field out instead, so an upsert it publishes never clears a record
     # its own DB missed (ops.ts keeps the stored value for a format without the field).
     for fmt, r in zip(formats, format_rows):
-        previews = _preview_sheets(r[13])
+        previews = _json_record(r[13])
         if previews is not None:
             fmt["previewSheets"] = previews
     if heal_is_source:
@@ -414,16 +415,20 @@ def build_media_details(conn, media_id, heal_is_source=True):
 
     # subtitles (OCR twins included: the upsert replaces every row, so the twin and its link must round-trip)
     # A DB from before the column carries no twin: its payload keeps the old shape (no `derivedFromSubtitleId` key).
+    # PLAY-TRACK-10: `pieces` is only sent when an index is stored, so an upsert never erases one it could not read.
     has_derived = _has_column(conn, "media_subtitles", "derived_from_subtitle_id")
+    has_pieces = _has_column(conn, "media_subtitles", "pieces")
     subtitle_tracks = [{
         "id": _s(r[0]), "mediaId": _s(r[1]), "fileId": _opt_s(r[2]), "episodeId": _opt_s(r[3]), "language": _s(r[4]),
         "label": _s(r[5]), "objectKey": _opt_s(r[6]), "format": _opt_s(r[7]), "isDefault": bool(r[8]), "source": _s(r[9]),
         "createdAt": _s(r[10]) if r[10] else now_iso(),
-        **({"derivedFromSubtitleId": _opt_s(r[11])} if has_derived else {})}
+        **({"derivedFromSubtitleId": _opt_s(r[11])} if has_derived else {}),
+        **({"pieces": pieces} if pieces else {})}
         for r in _rows(conn, "SELECT id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, "
-                             "created_at%s FROM media_subtitles WHERE media_id = ? ORDER BY is_default DESC, language ASC"
-                             % (", derived_from_subtitle_id" if has_derived else ""),
-                       (mid,))]
+                             "created_at, %s, %s FROM media_subtitles WHERE media_id = ? ORDER BY is_default DESC, language ASC"
+                             % ("derived_from_subtitle_id" if has_derived else "NULL", "pieces" if has_pieces else "NULL"),
+                       (mid,))
+        for pieces in (_json_record(r[12]),)]
     for f in template_files:
         template_id, file_id = _s(f[4]), _s(f[0])
         episode_id = _resolve_episode_id(conn, mid, f[2], f[3])
@@ -597,7 +602,8 @@ def make_upsert_op(details, now=None, op_id=None):
 
 def episode_storage_keys(details, episode_id):
     """Storage keys owned by one episode: LibraryDb.deleteEpisode's key set (formats + chunks + preview sheets of the
-    episode's file, audio tracks of that file or episode with their chunks, subtitle objects of that file or episode).
+    episode's file, audio tracks of that file or episode with their chunks, subtitle objects and cut pieces of that file
+    or episode).
 
     Returns [] when the episode or its file is unknown (nothing to delete)."""
     episode = next((e for e in details.get("episodes") or [] if e["id"] == episode_id), None)
@@ -630,4 +636,6 @@ def episode_storage_keys(details, episode_id):
     for sub in details.get("subtitleTracks") or []:
         if sub.get("fileId") == file["id"] or sub.get("episodeId") == episode_id:
             add(sub.get("objectKey"))
+            for piece in (sub.get("pieces") or {}).get("pieces") or []:
+                add(piece.get("objectKey"))
     return list(seen)

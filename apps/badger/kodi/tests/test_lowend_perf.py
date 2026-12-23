@@ -387,6 +387,9 @@ class FakeShowLib(FakeLib):
     def collect_storage_keys(self, media_id):
         return ["media/%s/original" % media_id]
 
+    def title_settings_to_clear(self, media_id):
+        return ["title_sets_v2:%s" % media_id] if media_id == "m2" else []
+
     def write_op(self, api_, key, op_type, payload):
         self.ops.append((op_type, payload))
 
@@ -437,6 +440,27 @@ class DeleteExportsOneTitle(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.root, "movies", "Alien (1979)")))
         self.assertNotIn("m1", [ids["mediaId"] for ids in export.load_index().values()])
         self.assertEqual(len(export.load_index()), 4)  # Heat + the three episodes stay listed
+
+    def test_deleting_a_movie_blanks_its_title_settings(self):
+        # @req STOR-PLACE-10[badger-kodi]
+        # @bugfix @regression-proof
+        with mock.patch.object(playback, "yes_no", return_value=True), \
+                mock.patch.object(export, "remove_from_kodi", return_value=1):
+            self.assertTrue(playback.delete_media(self.ctx, "m2"))
+        print("[KODI-DELETE-TITLE-SETTINGS] ops=%s" % self.ctx.lib.ops)
+        self.assertEqual([op for op, _ in self.ctx.lib.ops], ["media.delete", "setting.set"])
+        payload = self.ctx.lib.ops[1][1]
+        self.assertEqual((payload["key"], payload["value"]), ("title_sets_v2:m2", ""))
+        self.assertTrue(payload["updatedAt"])
+
+    def test_a_refused_storage_delete_keeps_the_title(self):
+        # @req STOR-PLACE-10[badger-kodi]
+        self.ctx.api.delete_objects.side_effect = RuntimeError("storage down")
+        with mock.patch.object(playback, "yes_no", return_value=True), \
+                mock.patch.object(playback, "ok_dialog") as dialog:
+            self.assertFalse(playback.delete_media(self.ctx, "m2"))
+        self.assertEqual(self.ctx.lib.ops, [])
+        dialog.assert_called_once()
 
     def test_deleting_an_episode_removes_only_its_files(self):
         # @req INTG-DEL-01

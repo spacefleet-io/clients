@@ -20,12 +20,12 @@ const LOG = "[profiles-playback-refused]";
 const KID_PROFILE = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 
 const fetchSegment = async (server: PlaybackServer) => {
-  // fetchObjectViaTunnel is private; this suite drives the single segment fetch every playback path goes through.
+  // getObjectPayload is private; this suite drives the single segment fetch every playback path goes through.
   const fetcher: unknown = server;
-  if (!fetcher || typeof fetcher !== "object" || !("fetchObjectViaTunnel" in fetcher) || typeof fetcher.fetchObjectViaTunnel !== "function") {
-    throw new Error("PlaybackServer.fetchObjectViaTunnel missing");
+  if (!fetcher || typeof fetcher !== "object" || !("getObjectPayload" in fetcher) || typeof fetcher.getObjectPayload !== "function") {
+    throw new Error("PlaybackServer.getObjectPayload missing");
   }
-  return await fetcher.fetchObjectViaTunnel.call(server, "seg-0");
+  return await fetcher.getObjectPayload.call(server, "seg-0");
 };
 
 describe("desktop playback reports a refused profile @req STOR-BW-11[badger-desktop]", () => {

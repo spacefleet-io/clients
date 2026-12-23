@@ -264,12 +264,14 @@ describe("SubtitleFetchFlow replacing a fetched subtitle from the list", () => {
     const row = await french();
     await act(async () => fireEvent.click(row));
     await act(async () => fireEvent.click(screen.getByTestId("subtitle-fetch-replace-confirm")));
-    expect(replace).toHaveBeenCalledWith(track, next, expect.any(Function), expect.any(AbortSignal));
+    // The replaced track carries its 5-minute pieces, deleted with it (PLAY-TRACK-10); this one has none.
+    const replaces = { ...track, pieces: null };
+    expect(replace).toHaveBeenCalledWith(replaces, next, expect.any(Function), expect.any(AbortSignal));
     expect(screen.getByTestId("subtitle-fetch-progress").textContent).toBe("Downloading");
     await act(async () => replaced.resolve());
     expect(screen.getByTestId("subtitle-fetch-replaced").textContent).toBe("French replaced with another version");
     fireEvent.click(screen.getByTestId("subtitle-fetch-done"));
-    expect(onAdded).toHaveBeenCalledWith(expect.objectContaining({ trackName: "French", replaces: track, best: next }));
+    expect(onAdded).toHaveBeenCalledWith(expect.objectContaining({ trackName: "French", replaces, best: next }));
     expect(onClose).toHaveBeenCalled();
     expect(store).not.toHaveBeenCalled();
   });

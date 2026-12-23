@@ -6,7 +6,7 @@
  * @why The phones' one plan panel (REL-FAM-03, used by Badger's Subscription screen and Parrot's Settings): an admin
  *   reads "Admin: unlimited storage" with no plan name or state (ACCT-PLAN-14); a paid account reads its plan and
  *   renewal date; an unpaid one its wipe date; storage shows the total and one line per app (STOR-USE-01); a failed
- *   load offers a retry that loads again. Renders the real panel with react-test-renderer against the English
+ *   load offers a retry that loads again; the row of the app that can read its titles opens to what each one takes. Renders the real panel with react-test-renderer against the English
  *   dictionary; React Native host components are plain strings.
  */
 import React from "react";
@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "i18next";
 import type { AccountStorageSummary, SubscriptionSummary } from "@space/shared/api";
 import { setCaughtErrorSink } from "@space/error-report/caught";
+import type { StorageByTitle } from "@space/shared/storageByTitle";
 
 const api = vi.hoisted(() => ({
   getSubscription: vi.fn<(token: string) => Promise<SubscriptionSummary>>(),
@@ -43,9 +44,10 @@ vi.mock("../src/theme", () => {
   const colors = new Proxy({}, { get: () => "#888" });
   return { useMobileShellTheme: () => ({ colors }) };
 });
+vi.mock("lucide-react-native", () => ({ ChevronDown: "ChevronDown", ChevronUp: "ChevronUp" }));
 vi.mock("../src/components/mobile-founder", () => ({ MobileFounderBadge: "MobileFounderBadge" }));
 
-import { MobileAccountPlanPanel } from "../src/components/mobile-account-plan-panel";
+import { MobileAccountPlanPanel, type MobileAccountPlanPanelProps } from "../src/components/mobile-account-plan-panel";
 
 const Group = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <>
@@ -68,9 +70,9 @@ const STORAGE: AccountStorageSummary = {
 };
 
 let renderer: ReactTestRenderer | null = null;
-const mount = async () => {
+const mount = async (extra: Partial<MobileAccountPlanPanelProps> = {}) => {
   await act(async () => {
-    renderer = create(<MobileAccountPlanPanel token="tok" Group={Group} />);
+    renderer = create(<MobileAccountPlanPanel token="tok" Group={Group} {...extra} />);
   });
   return renderer!;
 };
@@ -137,6 +139,77 @@ describe("the phones' plan panel", () => {
     expect(api.getSubscription).toHaveBeenCalledTimes(2);
     expect(r.root.findAll((node) => (node.type as unknown) === "Pressable")).toHaveLength(0);
     expect(planTexts(r)).toContain("Active");
+  });
+
+  describe("what each title takes", () => {
+    const TITLES = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, title: `Film ${i}`, detail: null, usedBytes: (20 - i) * 10_000_000 }));
+    const used = TITLES.reduce((sum, title) => sum + title.usedBytes, 0);
+    const byTitle = (load: () => Promise<StorageByTitle>) => ({ appId: "badger", load }) as const;
+    const press = async (r: ReactTestRenderer, label: string) => {
+      const target = r.root.find((node) => typeof node.type === "string" && String(node.props.accessibilityLabel ?? "").startsWith(label));
+      await act(async () => {
+        target.props.onPress();
+      });
+    };
+    const OPEN = "See what takes space in Badger";
+    const listTexts = (r: ReactTestRenderer) => texts(r.root.find((node) => node.props.testID === "account-storage-by-title"));
+
+    beforeEach(() => {
+      api.getSubscription.mockResolvedValue({ plan: "tier2", storageLimitGb: 1000, storageUsedGb: 3, storageAddonCount: 0, access: { state: "paid" } } as SubscriptionSummary);
+      api.getAccountStorage.mockResolvedValue({
+        ...STORAGE,
+        apps: [{ appId: "badger", label: "Badger", usedBytes: used + 5_000_000 }, ...STORAGE.apps] as AccountStorageSummary["apps"],
+      });
+    });
+
+    // @req STOR-USE-01[badger-mobile,badger-tv,parrot,parrot-tv]
+    it("reads nothing before it is opened, then lists the biggest titles, more on demand, and everything else", async () => {
+      const load = vi.fn(async () => ({ totalBytes: used + 5_000_000, titles: TITLES, otherBytes: 5_000_000 }));
+      const r = await mount({ byTitle: byTitle(load) });
+      expect(load).not.toHaveBeenCalled();
+      expect(texts(r.root)).toContain("Open Parrot to see what takes space there");
+      await press(r, OPEN);
+      const first = listTexts(r);
+      console.info("[MOBILE-SHELL-ACCOUNT-PLAN-PANEL-001] titles", first);
+      expect(first.slice(0, 2)).toEqual(["Film 0", "200 MB"]);
+      expect(first).toContain("Film 9");
+      expect(first).not.toContain("Film 10");
+      expect(first).toContain("Everything else");
+      expect(first).toContain("5 MB");
+      await press(r, "Show more");
+      expect(listTexts(r)).toContain("Film 11");
+      expect(listTexts(r)).not.toContain("Show more");
+      await press(r, OPEN);
+      expect(r.root.findAll((node) => node.props.testID === "account-storage-by-title")).toHaveLength(0);
+      await press(r, OPEN);
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    // @req STOR-USE-01[badger-mobile,badger-tv,parrot,parrot-tv]
+    it("says when the list could not load, and tries again", async () => {
+      const load = vi
+        .fn<() => Promise<StorageByTitle>>()
+        .mockRejectedValueOnce(new TypeError("Network request failed"))
+        .mockResolvedValue({ totalBytes: 10_000_000, titles: [], otherBytes: 10_000_000 });
+      const r = await mount({ byTitle: byTitle(load) });
+      await press(r, OPEN);
+      expect(listTexts(r)).toContain("Couldn't load what takes space.");
+      await press(r, i18next.t("subscription.retry"));
+      const after = listTexts(r);
+      console.info("[MOBILE-SHELL-ACCOUNT-PLAN-PANEL-001] after retry", after);
+      expect(after).not.toContain("Couldn't load what takes space.");
+      expect(after).toContain("Everything else");
+    });
+
+    // @req STOR-USE-01[badger-tv,parrot-tv]
+    it("lets the TV remote stop on every line of the list, so a long one scrolls", async () => {
+      const Focusable = "Focusable" as unknown as NonNullable<MobileAccountPlanPanelProps["Focusable"]>;
+      const r = await mount({ Focusable, byTitle: byTitle(async () => ({ totalBytes: used + 1, titles: TITLES, otherBytes: 1 })) });
+      await press(r, OPEN);
+      const list = r.root.find((node) => node.props.testID === "account-storage-by-title");
+      // Ten titles, "Show more" and everything else.
+      expect(list.findAll((node) => (node.type as unknown) === "Focusable")).toHaveLength(12);
+    });
   });
 
   /** @req REL-LOG-06[parrot,badger-mobile] */

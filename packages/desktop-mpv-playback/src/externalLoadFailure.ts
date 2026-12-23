@@ -44,6 +44,8 @@ export type ExternalLoadFailureCause =
   | "hls_master_fallback"
   | "loadfile_rejected"
   | "idle_after_loadfile"
+  /** Nothing of the stream could be downloaded (the launch's prewarm said so). */
+  | "source_unreachable"
   /** The mpv process exited while a load was being settled. */
   | "process_exited"
   /** mpv is alive but answered nothing (no reply, no event, no probe reply) within the load deadline. */

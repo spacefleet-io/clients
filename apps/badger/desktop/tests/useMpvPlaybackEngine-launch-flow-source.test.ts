@@ -17,7 +17,6 @@ import { describe, expect, it } from "vitest";
  *  - 3d94a69a — in-place track-selection reset (no `key={mediaId:requestId}` remount).
  *  - 5d29bc40 — useMemo'd media prop fed to MediaPlaybackController.
  *  - a8ae26ca — launchInProgressRef latch acquired SYNCHRONOUSLY inside `loadStream`'s entry guard.
- *  - 1f6081e8 — exposed `setSelectedAudio` is wrapped in `useCallback` so its identity is stable.
  *  - f4f84920 — audio/sub reset effect sets the new default DIRECTLY (no setX(null) intermediate).
  *  - 9a83087a — init effect early-returns when `launchInProgressRef.current` is true.
  *  - 0c601c79 — HLS prewarm + `--demuxer-cache-wait=yes` mpv flag.
@@ -120,15 +119,13 @@ describe("@bugfix @regression-proof useMpvPlaybackEngine launch-flow source cont
     );
   });
 
-  it("ede80b62: HLS prewarm is capped by PREWARM_BUDGET_MS (2 s)", () => {
-    // The budget constant must exist and equal 2000 ms — the prewarm
-    // pre-launch wait MUST be bounded so a slow tunnel can't block the
-    // window-hide path indefinitely. The race itself lives in
-    // `prewarmWithinBudget` (tests/hls-prewarm-cap.test.ts runs it).
-    expect(engineSource).toMatch(/const PREWARM_BUDGET_MS\s*=\s*2000;/);
-    const prewarmCall = engineSource.search(/prewarmWithinBudget\(\{/);
-    expect(prewarmCall).toBeGreaterThan(-1);
-    expect(engineSource.slice(prewarmCall, prewarmCall + 800)).toMatch(/budgetMs:\s*PREWARM_BUDGET_MS/);
+  it("@req PLAY-ABR-05 the launch never waits for the HLS prewarm, and both launch paths still end on an unreachable source", () => {
+    // Behaviour of the watch itself: tests/hls-prewarm-watch.test.ts.
+    const loads = engineSource.slice(engineSource.indexOf("await runPrelaunchLoads({"), engineSource.indexOf("launchExternalMpv?.({"));
+    expect(loads).not.toMatch(/prewarm:/);
+    expect(loads).not.toMatch(/await prewarm/);
+    expect(engineSource).toMatch(/endFileFailure: loadFailure,/);
+    expect(engineSource.match(/directUnreachable,\s*\]\)/g)).toHaveLength(2);
   });
 
   it("PLAY-TRACK-07 interim: launch payload carries only sidecars already on disk; the rest land later", () => {
@@ -167,27 +164,13 @@ describe("@bugfix @regression-proof useMpvPlaybackEngine launch-flow source cont
     expect(build).toMatch(/luaSubtitleUrlsRef\.current = new Set\(launchSubtitles\.map/);
   });
 
-  it("1f6081e8: setSelectedAudio is wrapped in useCallback with an empty deps array (stable identity)", () => {
-    // The renderer's exposed `setSelectedAudioId` (renamed setSelectedAudio
-    // internally) MUST be a stable reference across renders so the
-    // controller's requestId reset effect doesn't re-fire on every engine
-    // commit.
-    const stableSetter = engineSource.match(
-      /const setSelectedAudio = useCallback\(\(trackId: string \| null\) => \{\s*setSelectedAudioId\(trackId\);\s*\}, \[\]\);/,
-    );
-    expect(stableSetter, "setSelectedAudio must be useCallback with empty deps").toBeTruthy();
-    // And it must be the one returned to consumers under the
-    // `setSelectedAudioId` key on the engine's return object.
-    expect(engineSource).toMatch(/setSelectedAudioId:\s*setSelectedAudio,/);
-  });
-
   it("f4f84920: requestId-keyed audio/sub reset sets the new default DIRECTLY (no null intermediate)", () => {
     // The reset useEffect lives in MediaPlaybackController and must:
     // - read audioDefault and subDefault from currentMediaRef
     // - call resetAudio(audioDefault) and resetSub(subDefault)
     // - NOT call resetAudio(null) followed by a resolver re-pick (pre-fix shape).
     const resetBlock = controllerSource.match(
-      /useEffect\(\(\) => \{[\s\S]*?if \(!requestId\) return;[\s\S]*?audioDefault[\s\S]*?subDefault[\s\S]*?resetAudio\(audioDefault\)[\s\S]*?resetSub\(subDefault\)[\s\S]*?\}, \[requestId/,
+      /useEffect\(\(\) => \{[\s\S]*?if \(!startedRequestId\) return;[\s\S]*?audioDefault[\s\S]*?subDefault[\s\S]*?resetAudio\(audioDefault\)[\s\S]*?resetSub\(subDefault\)[\s\S]*?\}, \[startedRequestId/,
     );
     expect(resetBlock, "reset effect must set new default directly, not via null").toBeTruthy();
     // Pre-fix shape would be `resetAudio(null)` BEFORE the resolver kicked

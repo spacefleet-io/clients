@@ -27,7 +27,7 @@
     },
     "apps/badger/desktop": {
       "name": "@space/badger-desktop",
-      "version": "0.1.205",
+      "version": "0.1.209",
       "dependencies": {
         "better-sqlite3": "^13.2.0",
         "drizzle-orm": "^0.45.3",
@@ -87,7 +87,7 @@
         "eslint-plugin-react-refresh": "^0.5.8",
         "globals": "^17.15.1",
         "i18next": "^27.2.16",
-        "lucide-react": "^1.95.0",
+        "lucide-react": "^1.96.0",
         "node-addon-api": "^8.9.2",
         "playwright": "~1.66.1",
         "postcss": "^8.5.34",
@@ -141,7 +141,7 @@
         "@react-navigation/native": "^7.5.5",
         "@react-navigation/native-stack": "^7.22.0",
         "@scure/bip39": "^2.5.0",
-        "@sentry/react-native": "^8.40.2",
+        "@sentry/react-native": "^8.41.0",
         "@space/error-report": "workspace:*",
         "@space/ingest-core": "workspace:*",
         "@space/legal": "workspace:*",
@@ -170,7 +170,7 @@
         "fflate": "^0.8.4",
         "franc": "^6.2.0",
         "i18next": "^27.2.16",
-        "lucide-react-native": "^1.95.0",
+        "lucide-react-native": "^1.96.0",
         "qrcode": "^1.5.4",
         "react": "19.3.1",
         "react-compiler-runtime": "^1.0.0",
@@ -179,22 +179,22 @@
         "react-native-blob-util": "^1.2.0",
         "react-native-camera-kit": "^18",
         "react-native-fs": "^2.20.0",
-        "react-native-gesture-handler": "^3.5.1",
+        "react-native-gesture-handler": "^3.5.2",
         "react-native-get-random-values": "^2.1.0",
         "react-native-google-cast": "^4.9.1",
         "react-native-keychain": "^11.0.0",
         "react-native-nitro-modules": "^0.37.2",
         "react-native-quick-base64": "^3.0.3",
         "react-native-quick-crypto": "^1.1.11",
-        "react-native-reanimated": "~4.8.1",
+        "react-native-reanimated": "~4.9.0",
         "react-native-safe-area-context": "^5.11.1",
         "react-native-screens": "^4.31.0",
         "react-native-sqlite-storage": "^6.0.1",
         "react-native-sse": "^1.2.1",
         "react-native-svg": "^15.16.2",
         "react-native-url-polyfill": "^4.0.0",
-        "react-native-webview": "^17.1.0",
-        "react-native-worklets": "^0.14.3",
+        "react-native-webview": "^17.2.0",
+        "react-native-worklets": "^0.15.0",
         "react-native-youtube-iframe": "^2.4.1",
         "zod": "^4.6.7",
       },
@@ -229,7 +229,7 @@
     },
     "apps/parrot/desktop": {
       "name": "@space/parrot-desktop",
-      "version": "0.1.175",
+      "version": "0.1.176",
       "devDependencies": {
         "@playwright/test": "~1.66.1",
         "@rolldown/plugin-babel": "^0.3.2",
@@ -268,7 +268,7 @@
         "electron-updater": "^6.8.12",
         "electron-vite": "^6.0.0",
         "jsdom": "^31.0.1",
-        "lucide-react": "^1.95.0",
+        "lucide-react": "^1.96.0",
         "playwright": "~1.66.1",
         "postcss": "^8.5.34",
         "react": "^19.3.1",
@@ -294,7 +294,7 @@
         "@react-navigation/native": "^7.5.5",
         "@react-navigation/native-stack": "^7.22.0",
         "@scure/bip39": "^2.5.0",
-        "@sentry/react-native": "^8.40.2",
+        "@sentry/react-native": "^8.41.0",
         "@space/error-report": "workspace:*",
         "@space/library-db-definition": "workspace:*",
         "@space/media-crypto": "workspace:*",
@@ -318,26 +318,26 @@
         "drizzle-orm": "^0.45.3",
         "fflate": "^0.8.4",
         "i18next": "^27.2.16",
-        "lucide-react-native": "^1.95.0",
+        "lucide-react-native": "^1.96.0",
         "qrcode": "^1.5.4",
         "react": "19.3.1",
         "react-i18next": "^18.0.4",
         "react-native": "npm:react-native-tvos@0.89.0-0",
         "react-native-camera-kit": "^18",
         "react-native-fs": "^2.20.0",
-        "react-native-gesture-handler": "^3.5.1",
+        "react-native-gesture-handler": "^3.5.2",
         "react-native-image-picker": "^8.3.1",
         "react-native-keychain": "^11.0.0",
         "react-native-nitro-modules": "^0.37.2",
         "react-native-quick-base64": "^3.0.3",
         "react-native-quick-crypto": "^1.1.11",
-        "react-native-reanimated": "~4.8.1",
+        "react-native-reanimated": "~4.9.0",
         "react-native-safe-area-context": "^5.11.1",
         "react-native-screens": "^4.31.0",
         "react-native-sqlite-storage": "^6.0.1",
         "react-native-svg": "^15.16.2",
         "react-native-url-polyfill": "^4.0.0",
-        "react-native-worklets": "^0.14.3",
+        "react-native-worklets": "^0.15.0",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -467,7 +467,7 @@
         "@space/pairing-crypto": "workspace:*",
         "@space/shared": "workspace:*",
         "@space/ui": "workspace:*",
-        "lucide-react": "^1.95.0",
+        "lucide-react": "^1.96.0",
         "qrcode": "^1.5.4",
       },
       "devDependencies": {
@@ -499,13 +499,13 @@
         "@sentry/browser": "11.29.0",
         "@sentry/electron": "^8.6.0",
         "@sentry/node": "^11.29.0",
-        "@sentry/react-native": "^8.40.2",
+        "@sentry/react-native": "^8.41.0",
         "react": "^19.3.1",
         "vitest": "^5.1.2",
       },
       "peerDependencies": {
         "@sentry/browser": "^11.29.0",
-        "@sentry/react-native": "^8.40.2",
+        "@sentry/react-native": "^8.41.0",
         "react": "^19.3.1",
       },
       "optionalPeers": [
@@ -783,7 +783,7 @@
         "@space/stream-slots": "workspace:*",
         "fflate": "^0.8.4",
         "i18next": "^27.2.16",
-        "lucide-react-native": "^1.95.0",
+        "lucide-react-native": "^1.96.0",
         "qrcode": "^1.5.4",
         "react-i18next": "^18.0.4",
       },
@@ -792,19 +792,19 @@
         "@types/react-test-renderer": "^19.3.1",
         "react": "19.3.1",
         "react-native": "npm:react-native-tvos@0.89.0-0",
-        "react-native-gesture-handler": "^3.5.1",
+        "react-native-gesture-handler": "^3.5.2",
         "react-test-renderer": "19.3.1",
         "typescript": "^6.0.3",
         "vitest": "^5.1.2",
       },
       "peerDependencies": {
         "@react-native-async-storage/async-storage": ">=1.0.0",
-        "@sentry/react-native": "^8.40.2",
+        "@sentry/react-native": "^8.41.0",
         "buffer": "^6.0.3",
         "react": ">=18.0.0",
         "react-native": "^0.89.0",
         "react-native-camera-kit": "^18",
-        "react-native-gesture-handler": "^3.5.1",
+        "react-native-gesture-handler": "^3.5.2",
         "react-native-keychain": "^11.0.0",
         "react-native-quick-crypto": "^1.1.11",
         "react-native-reanimated": ">=3.0.0",
@@ -874,7 +874,7 @@
         "@space/runtime-jobs-engine": "workspace:*",
         "@space/shared": "workspace:*",
         "jpeg-js": "^0.4.4",
-        "music-metadata": "^13.6.4",
+        "music-metadata": "^13.6.5",
         "pngjs": "^7.0.0",
       },
       "devDependencies": {
@@ -1039,7 +1039,7 @@
         "@space/stream-slots": "workspace:*",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
-        "lucide-react": "^1.95.0",
+        "lucide-react": "^1.96.0",
         "react": "^19.3.1",
         "sonner": "2.0.8",
         "tailwind-merge": "^3.7.3",
@@ -1059,11 +1059,11 @@
     "bun",
   ],
   "patchedDependencies": {
+    "@sentry/react-native@8.41.0": "patches/@sentry%2Freact-native@8.41.0.patch",
     "react-native-camera-kit@18.0.1": "patches/react-native-camera-kit@18.0.1.patch",
     "react-native-keychain@11.0.0": "patches/react-native-keychain@11.0.0.patch",
     "react-native-quick-base64@3.0.3": "patches/react-native-quick-base64@3.0.3.patch",
     "app-builder-lib@26.18.1": "patches/app-builder-lib@26.18.1.patch",
-    "@sentry/react-native@8.40.2": "patches/@sentry%2Freact-native@8.40.2.patch",
     "@react-native-firebase/app@26.4.2": "patches/@react-native-firebase%2Fapp@26.4.2.patch",
     "@react-native-firebase/messaging@26.4.2": "patches/@react-native-firebase%2Fmessaging@26.4.2.patch",
     "react-native-tvos@0.89.0-0": "patches/react-native-tvos@0.89.0-0.patch",
@@ -1086,7 +1086,7 @@
     "nanoid": "^6.0.2",
     "node-gyp": "^13.2.0",
     "parse5": "^8.1.1",
-    "plist": "^6.0.1",
+    "plist": "^6.0.2",
     "postcss": "^8.5.35",
     "protobufjs": "^7.6.6",
     "react-native": "npm:react-native-tvos@0.89.0-0",
@@ -1988,7 +1988,7 @@
 
     "@sentry/electron": ["@sentry/electron@8.6.0", "", { "dependencies": { "@sentry/browser": "11.28.0", "@sentry/conventions": "^0.37.0", "@sentry/core": "11.28.0", "@sentry/node": "11.28.0", "@sentry/server-utils": "11.28.0" }, "peerDependencies": { "@sentry/node-native": "11.28.0" }, "optionalPeers": ["@sentry/node-native"] }, "sha512-LwWjJNaZscYvxtO7kTzH/NamnFFQLDasjLW+3TbShRzl6g6MtPhZUPuNc+QrE9GwkVGZ8g5iSyoH8O1eVdF3wA=="],
 
-    "@sentry/expo-upload-sourcemaps": ["@sentry/expo-upload-sourcemaps@8.40.2", "", { "dependencies": { "@sentry/cli": "3.8.2" }, "optionalDependencies": { "sentry": "^4.8.0" }, "peerDependencies": { "@expo/env": "*", "dotenv": "*" }, "optionalPeers": ["@expo/env", "dotenv"], "bin": { "expo-upload-sourcemaps": "cli.js" } }, "sha512-OLFYEfVtJKro0PqkcD7fxreao7wu9CPYFCd82xteO36C7pM0AlI91WzHCq1HfGzw8E5wTYf7bUNPplQGnZMU4Q=="],
+    "@sentry/expo-upload-sourcemaps": ["@sentry/expo-upload-sourcemaps@8.41.0", "", { "dependencies": { "@sentry/cli": "3.8.2" }, "optionalDependencies": { "sentry": "^4.9.0" }, "peerDependencies": { "@expo/env": "*", "dotenv": "*" }, "optionalPeers": ["@expo/env", "dotenv"], "bin": { "expo-upload-sourcemaps": "cli.js" } }, "sha512-wzBzyxtXzkLZhQ4gJDGdRk01hqhROTevLfnS3yuR3QM2Ql96ygbkNvZadC0f84KhkuImuZkHE30SkGuFHbBVRw=="],
 
     "@sentry/feedback": ["@sentry/feedback@11.29.0", "", { "dependencies": { "@sentry/core": "11.29.0" } }, "sha512-co+iHnZnAwru5kTi190DrTczfTJo9bnKZHFn6XLcNY8vK6DhNHRKLy9sQ7l7EYKoxXBcT5G/wWDLs12WJbz8wA=="],
 
@@ -1998,7 +1998,7 @@
 
     "@sentry/react": ["@sentry/react@10.78.2", "", { "dependencies": { "@sentry/browser": "10.78.2", "@sentry/conventions": "^0.16.0", "@sentry/core": "10.78.2" }, "peerDependencies": { "react": "^16.14.0 || 17.x || 18.x || 19.x" } }, "sha512-yusJ6okpR9NZJoLVEl/Au02aqxlZbZEoimRxU1iTVSyzH0DnddNbF3loy52VsLgOcpXNGAru4Ye0OIhvcbjXhg=="],
 
-    "@sentry/react-native": ["@sentry/react-native@8.40.2", "", { "dependencies": { "@sentry/browser": "10.78.2", "@sentry/bundler-plugins": "10.78.2", "@sentry/cli": "3.8.2", "@sentry/core": "10.78.2", "@sentry/expo-upload-sourcemaps": "8.40.2", "@sentry/react": "10.78.2" }, "optionalDependencies": { "sentry": "^4.8.0" }, "peerDependencies": { "@babel/core": ">=7.0.0", "@expo/config": "*", "@expo/config-types": "*", "@expo/env": "*", "@react-navigation/native": "*", "dotenv": "*", "expo": ">=49.0.0", "expo-router": "*", "expo-updates": "*", "metro": "*", "metro-config": "*", "metro-resolver": "*", "open": "*", "promise": "*", "react": ">=17.0.0", "react-native": ">=0.65.0" }, "optionalPeers": ["@babel/core", "@expo/config", "@expo/config-types", "@expo/env", "@react-navigation/native", "dotenv", "expo", "expo-router", "expo-updates", "metro", "metro-config", "metro-resolver", "open", "promise"], "bin": { "sentry-eas-build-on-error": "scripts/eas-build-hook.js", "sentry-eas-build-on-success": "scripts/eas-build-hook.js", "sentry-eas-build-on-complete": "scripts/eas-build-hook.js", "sentry-expo-upload-sourcemaps": "scripts/expo-upload-sourcemaps.js" } }, "sha512-DQFX/arLaumZM6UFHKK7Sm6eW/IQiECQJc+U44ZFx2AM86nCP2t6nq3h+6rgp/64LRnV673ifGiL99pNkbKstQ=="],
+    "@sentry/react-native": ["@sentry/react-native@8.41.0", "", { "dependencies": { "@sentry/browser": "10.78.2", "@sentry/bundler-plugins": "10.78.2", "@sentry/cli": "3.8.2", "@sentry/core": "10.78.2", "@sentry/expo-upload-sourcemaps": "8.41.0", "@sentry/react": "10.78.2" }, "optionalDependencies": { "sentry": "^4.9.0" }, "peerDependencies": { "@babel/core": ">=7.0.0", "@expo/config": "*", "@expo/config-types": "*", "@expo/env": "*", "@react-navigation/native": "*", "dotenv": "*", "expo": ">=49.0.0", "expo-router": "*", "expo-updates": "*", "metro": "*", "metro-config": "*", "metro-resolver": "*", "open": "*", "promise": "*", "react": ">=17.0.0", "react-native": ">=0.65.0" }, "optionalPeers": ["@babel/core", "@expo/config", "@expo/config-types", "@expo/env", "@react-navigation/native", "dotenv", "expo", "expo-router", "expo-updates", "metro", "metro-config", "metro-resolver", "open", "promise"], "bin": { "sentry-eas-build-on-error": "scripts/eas-build-hook.js", "sentry-eas-build-on-success": "scripts/eas-build-hook.js", "sentry-eas-build-on-complete": "scripts/eas-build-hook.js", "sentry-expo-upload-sourcemaps": "scripts/expo-upload-sourcemaps.js" } }, "sha512-JP68skhoB/dT5G7vdHF52xc90SYuqcSmiJy5zLZXsS1vId65we1090PYhyndKCmXKCw7O4+3cgHZsTxQbchdZA=="],
 
     "@sentry/replay": ["@sentry/replay@11.29.0", "", { "dependencies": { "@sentry/browser-utils": "11.29.0", "@sentry/core": "11.29.0" } }, "sha512-vkOpkyCE4OFctFThNkZP688S70H8lekRFC+sKK+QaLaHdJOlgBcCQaGFz4fElRnIoPI3Fe7we8j9qIpOF4D68A=="],
 
@@ -3176,9 +3176,9 @@
 
     "lru-cache": ["lru-cache@11.5.3", "", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
 
-    "lucide-react": ["lucide-react@1.95.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-fPg1dm4dSJH0dxfjPSm08KfAXWxOm4p/uUJABiN4usg3fYueVD7pMkp7ndtHigv84aKGSTQFnpdN41f8cP0Bfg=="],
+    "lucide-react": ["lucide-react@1.96.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-ctA7nWIg+xWPGZZDZbvoQuwelmaE0jFLu4NDujKRCLvIH49gV7K/IC0ed+B45YeKo3Gxkd7cEnbups/9k07hhw=="],
 
-    "lucide-react-native": ["lucide-react-native@1.95.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0", "react-native": "*", "react-native-svg": "^12.0.0 || ^13.0.0 || ^14.0.0 || ^15.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-GOM4jfElUE4lzMoe4ZvF2EC3Zc9TUHOMxAL4QE1VomYHVuw+wAGj7g6HjU6BY+CC9rKwq/LIVyWxgI3vWRLtBw=="],
+    "lucide-react-native": ["lucide-react-native@1.96.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0", "react-native": "*", "react-native-svg": "^12.0.0 || ^13.0.0 || ^14.0.0 || ^15.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-suYedcRK0kMiEdMdBZXC0xfMQu3Ewxjn+Q8Px9itlphgppkLIM5FIpOsCPMk6RZa9MUUlZ+aJ9jHUttqlUyGpQ=="],
 
     "lz-string": ["lz-string@1.5.0", "", { "bin": { "lz-string": "bin/bin.js" } }, "sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ=="],
 
@@ -3254,7 +3254,7 @@
 
     "ms": ["ms@2.1.3", "", {}, "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="],
 
-    "music-metadata": ["music-metadata@13.6.4", "", { "dependencies": { "@borewit/text-codec": "^0.2.3", "@tokenizer/token": "^1.0.0", "media-typer": "^2.0.0", "strtok3": "^10.10.1", "token-types": "^6.2.1", "win-guid": "^0.2.1" } }, "sha512-bDAJE2adc/HaUAZMcbJuTgQal1I/jZpfc7CrS5Za1ufK2zFDCGJ69eDmlLlvetpcbBmypliRcCiKVy5nlcbrjA=="],
+    "music-metadata": ["music-metadata@13.6.5", "", { "dependencies": { "@borewit/text-codec": "^0.2.3", "@tokenizer/token": "^1.0.0", "media-typer": "^2.0.0", "strtok3": "^10.10.1", "token-types": "^6.2.1", "win-guid": "^0.2.1" } }, "sha512-IZaioxfRxeBOTXGBPA1Zk1hZiXH9EqRMSMyyKgHZPC35LmAzK7Z9sIEO7D9c56+8ZKgiXN2g7yKE9obQrAeSpA=="],
 
     "n-gram": ["n-gram@2.0.2", "", {}, "sha512-S24aGsn+HLBxUGVAUFOwGpKs7LBcG4RudKU//eWzt/mQ97/NMKQxDWHyHx63UNWk/OOdihgmzoETn1tf5nQDzQ=="],
 
@@ -3396,7 +3396,7 @@
 
     "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
-    "plist": ["plist@6.0.1", "", { "dependencies": { "@xmldom/xmldom": "^0.9.10", "xmlbuilder": "^15.1.1" } }, "sha512-01p7Z5oPD1DIsq2AXakAyvSMdY/7ey74trTKnSZ2TgCQNsPANTDgrM+ly/gf3Iof/IBwsfUnb1xXol3IxqXTJg=="],
+    "plist": ["plist@6.0.2", "", { "dependencies": { "@xmldom/xmldom": "^0.9.10", "xmlbuilder": "^15.1.1" } }, "sha512-aKZHkFibXSf4PM8QD33bb9yTkGGnQR90J1qxpnBwENJDrBH0AuD7S0BUk97Dwxles9V8El94exx0mG4pRxCxmA=="],
 
     "pngjs": ["pngjs@7.0.0", "", {}, "sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow=="],
 
@@ -3500,7 +3500,7 @@
 
     "react-native-fs": ["react-native-fs@2.20.0", "", { "dependencies": { "base-64": "^0.1.0", "utf8": "^3.0.0" }, "peerDependencies": { "react-native": "*", "react-native-windows": "*" }, "optionalPeers": ["react-native-windows"] }, "sha512-VkTBzs7fIDUiy/XajOSNk0XazFE9l+QlMAce7lGuebZcag5CnjszB+u4BdqzwaQOdcYb5wsJIsqq4kxInIRpJQ=="],
 
-    "react-native-gesture-handler": ["react-native-gesture-handler@3.5.1", "", { "dependencies": { "@types/react-test-renderer": "^19.1.0", "invariant": "^2.2.4" }, "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-2zkQx6LSoYX8Bvw/TM+E5VoCjrH6i7xaaZoK8lASinZy57JbGFf6UYNjwt/57crefvGoqwX5oXIZiHeZ4QlAqg=="],
+    "react-native-gesture-handler": ["react-native-gesture-handler@3.5.2", "", { "dependencies": { "@types/react-test-renderer": "^19.1.0", "invariant": "^2.2.4" }, "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-+mwEQdtan708O+5ohbcqfy1oUM4QbVRbbD2nuXovqHJ2hA+9Dasxd/zX2Vhi2g/Bk4Bny3zpq1PqOcUxSIijSg=="],
 
     "react-native-get-random-values": ["react-native-get-random-values@2.1.0", "", { "dependencies": { "fast-base64-decode": "^1.0.0" }, "peerDependencies": { "react-native": ">=0.81" } }, "sha512-ooSUj9zTICGZ/eDFzNCnC+Pyb0SxE6y2QtC8S8z/BBJY+9dUjjNWD0DgRCSfXuC/c2k9V03xLMF6y/yUYEk4ew=="],
 
@@ -3518,7 +3518,7 @@
 
     "react-native-quick-crypto": ["react-native-quick-crypto@1.1.11", "", { "dependencies": { "@craftzdog/react-native-buffer": "^6.1.2", "events": "3.3.0", "readable-stream": "4.7.0", "safe-buffer": "^5.2.1", "string_decoder": "^1.3.0", "util": "0.12.5" }, "peerDependencies": { "expo": ">=48.0.0", "react": "*", "react-native": "*", "react-native-nitro-modules": ">=0.31.2", "react-native-quick-base64": ">=3.0.0" }, "optionalPeers": ["expo"] }, "sha512-7TxMH8I6UoCny23Ma3nlACSmQt3jC6i/IFNbiCzkYfwZb3e8VA0Gi6J8J42K+7yC7lkX/+OI9Fdv2KOKb/YEJQ=="],
 
-    "react-native-reanimated": ["react-native-reanimated@4.8.1", "", { "dependencies": { "react-native-is-edge-to-edge": "^1.3.1", "semver": "^7.7.3" }, "peerDependencies": { "react": "*", "react-native": "0.87 - 0.89", "react-native-worklets": "0.14.x" } }, "sha512-QIyIixleMgdbM7+ZuEUlh6YPmfkszFxJ5TN14jXVNoqI6U5tgdH2AirTldnaMvYO/DUTLoySSL7FYxuFAPqElA=="],
+    "react-native-reanimated": ["react-native-reanimated@4.9.0", "", { "dependencies": { "react-native-is-edge-to-edge": "^1.3.1", "semver": "^7.7.3" }, "peerDependencies": { "react": "*", "react-native": "0.87 - 0.89", "react-native-worklets": "0.15.x" } }, "sha512-QNmyzgkddZ8P5ZUzZ9OmAdbBMJunM1ifjudB8jSCjEOAnMWevYEDkXF7KLi6Whf3BF1gZGpsbWSd/8ovZEUNbQ=="],
 
     "react-native-safe-area-context": ["react-native-safe-area-context@5.11.1", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-yCltXXwhwp42vMqfhAsH5BWgAysbLNgwfn3PDwNpOn/CgwfM+eMWgScZIbHbMzJYNLi5bKJEOIUEG4RwKNiECA=="],
 
@@ -3532,9 +3532,9 @@
 
     "react-native-url-polyfill": ["react-native-url-polyfill@4.0.0", "", { "peerDependencies": { "react-native": "*" } }, "sha512-eqYM3wBAA0eL1sPYbBAoNfbES3+NkgcxUdelQ7QzmoVtqKB5qGG0U13MPTRUroAWK+y2EoJFS3MZUK0fwTf0pA=="],
 
-    "react-native-webview": ["react-native-webview@17.1.0", "", { "dependencies": { "escape-string-regexp": "^4.0.0", "invariant": "2.2.4" }, "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-prh47/2paYI2re/FDk8OVAD0gmut7N2/rkHDBc7trUTlJ46asxUkSL5vELBrFWN/mjw7uWRDSUULcIaJ8r3UJg=="],
+    "react-native-webview": ["react-native-webview@17.2.0", "", { "dependencies": { "escape-string-regexp": "^4.0.0", "invariant": "2.2.4" }, "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-9ohqAT+oYvtNbBXQPeLZ97h69GqANvF0YYLul1xPSqORm6tUMDn1Vn18w1maX3CPghS1WvmfuDwUpdDBIij0Ow=="],
 
-    "react-native-worklets": ["react-native-worklets@0.14.3", "", { "dependencies": { "@babel/generator": "^7.27.1", "@babel/plugin-transform-arrow-functions": "^7.27.1", "@babel/plugin-transform-class-properties": "^7.28.6", "@babel/plugin-transform-classes": "^7.28.6", "@babel/plugin-transform-nullish-coalescing-operator": "^7.28.6", "@babel/plugin-transform-optional-chaining": "^7.28.6", "@babel/plugin-transform-shorthand-properties": "^7.27.1", "@babel/plugin-transform-template-literals": "^7.27.1", "@babel/plugin-transform-unicode-regex": "^7.27.1", "@babel/preset-typescript": "^7.28.5", "@babel/traverse": "^7.27.1", "@babel/types": "^7.27.1", "@jridgewell/sourcemap-codec": "^1.5.5", "@jridgewell/trace-mapping": "^0.3.31", "convert-source-map": "^2.0.0", "semver": "^7.7.4", "whatwg-fetch": "^3.6.20" }, "peerDependencies": { "@babel/core": "*", "@react-native/metro-config": "*", "react": "*", "react-native": "0.87 - 0.89" } }, "sha512-FrjmJlINHRkgJa9sDi3mm1tgEwTAbtQRdXdsBlZwtiDd4IQ97pB73oU9vFvUYXAGi1LP6wzhzjouneYejjRVDg=="],
+    "react-native-worklets": ["react-native-worklets@0.15.0", "", { "dependencies": { "@babel/generator": "^7.27.1", "@babel/plugin-transform-arrow-functions": "^7.27.1", "@babel/plugin-transform-class-properties": "^7.28.6", "@babel/plugin-transform-classes": "^7.28.6", "@babel/plugin-transform-nullish-coalescing-operator": "^7.28.6", "@babel/plugin-transform-optional-chaining": "^7.28.6", "@babel/plugin-transform-shorthand-properties": "^7.27.1", "@babel/plugin-transform-template-literals": "^7.27.1", "@babel/plugin-transform-unicode-regex": "^7.27.1", "@babel/preset-typescript": "^7.28.5", "@babel/traverse": "^7.27.1", "@babel/types": "^7.27.1", "@jridgewell/sourcemap-codec": "^1.5.5", "@jridgewell/trace-mapping": "^0.3.31", "convert-source-map": "^2.0.0", "semver": "^7.7.4", "whatwg-fetch": "^3.6.20" }, "peerDependencies": { "@babel/core": "*", "@react-native/metro-config": "*", "metro": ">=0.87.4", "metro-runtime": "*", "react": "*", "react-native": "0.87 - 0.89" }, "optionalPeers": ["metro-runtime"] }, "sha512-W8u+AdBfdnOUp1aTtErS8WYL9hB9Af/YFadAu0vI5L26pQ4xBRKiRl7kMSGGRVos5doRNZdIBLU0pd+MT16HSQ=="],
 
     "react-native-youtube-iframe": ["react-native-youtube-iframe@2.4.1", "", { "dependencies": { "events": "^3.3.0" }, "peerDependencies": { "react": ">=16.8.6", "react-native": ">=0.60", "react-native-web-webview": ">=1.0.2", "react-native-webview": ">=7.0.0" }, "optionalPeers": ["react-native-web-webview", "react-native-webview"] }, "sha512-MIzVlQYp6sc/Z7b0YwluALd0UbACQ7vscpcVVTmcHvQ5ujN2f6LJdDFxI++xy7TUeJS73k8vBdlznb5bT/P/Gg=="],
 
@@ -3634,7 +3634,7 @@
 
     "send": ["send@0.19.2", "", { "dependencies": { "debug": "2.6.9", "depd": "2.0.0", "destroy": "1.2.0", "encodeurl": "~2.0.0", "escape-html": "~1.0.3", "etag": "~1.8.1", "fresh": "~0.5.2", "http-errors": "~2.0.1", "mime": "1.6.0", "ms": "2.1.3", "on-finished": "~2.4.1", "range-parser": "~1.2.1", "statuses": "~2.0.2" } }, "sha512-VMbMxbDeehAxpOtWJXlcUS5E8iXh6QmN+BkRX1GARS3wRaXEEgzCcB10gTQazO42tpNIya8xIyNx8fll1OFPrg=="],
 
-    "sentry": ["sentry@4.8.0", "", { "optionalDependencies": { "@sentry/cli-sqlite-wasm": "0.8.59" }, "bin": { "sentry": "dist/bin.cjs" } }, "sha512-VN7bXpePTQxafKgrWOXAcVb+PNesMKALIZJyAYHsFkpTx67J05x3KrNt758P5iogaX0t3xhVF/nuom0Zq/OnqQ=="],
+    "sentry": ["sentry@4.9.0", "", { "optionalDependencies": { "@sentry/cli-sqlite-wasm": "0.8.59" }, "bin": { "sentry": "dist/bin.cjs" } }, "sha512-uJDrB050bRjpMC9rdFL/zuE1Og8F39Nki6Eq3qxb+5wIcA6+E6jzQo5jNl4wAa1oe8mgY+eLWZGcHnD8UcaT1Q=="],
 
     "serialize-error": ["serialize-error@2.1.0", "", {}, "sha512-ghgmKt5o4Tly5yEG/UJp8qTd0AN7Xalw4XBtDEKP655B699qMEtra1WlXeE6WIvdEG481JvRxULKsInq/iNysw=="],
 

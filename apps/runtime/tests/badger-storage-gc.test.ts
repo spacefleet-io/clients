@@ -188,7 +188,6 @@ const buildFetchStub = (opts: {
 }) => {
   return vi.fn((url: string, init?: RequestInit) => {
     const urlStr = String(url);
-    // Must check /by-app before /storage/objects since the latter is a substring
     if (urlStr.includes("/storage/objects/by-app")) {
       const owned = opts.badgerOwnedKeys ?? opts.vaultKeys;
       return Promise.resolve({
@@ -202,12 +201,6 @@ const buildFetchStub = (opts: {
                   objects: owned.map((key) => ({ key, updatedAt: opts.uploadedAtByKey?.[key] ?? OLD_UPLOAD_AT })),
                 }
           ),
-      });
-    }
-    if (urlStr.includes("/storage/objects")) {
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({ keys: opts.vaultKeys }),
       });
     }
     if (urlStr.includes("/storage/delete")) {
@@ -253,6 +246,7 @@ const mockSnapshot = (
     settings?: Record<string, { value: string; updatedAt: string }>;
   }
 ) => {
+  vi.spyOn(module.libraryDbService, "syncToServerHead").mockResolvedValue(true);
   vi.spyOn(module.libraryDbService, "getSnapshot").mockReturnValue({
     media: [],
     playlists: [],
@@ -971,6 +965,7 @@ describe("badger storage gc", () => {
     vi.stubGlobal("fetch", fetchStub);
     const module = new BadgerModule();
     await openQueue(module);
+    vi.spyOn(module.libraryDbService, "syncToServerHead").mockResolvedValue(true);
     vi.spyOn(module.libraryDbService, "getSnapshot").mockReturnValue(null);
 
     const response = await runGc(module, false);
@@ -1006,165 +1001,65 @@ describe("badger storage gc", () => {
     module.shutdown();
   });
 
-  it("aborts GC when snapshot exists but referenced set is empty while storage has objects", async () => {
-    const label = "aborts-empty-referenced-set";
-    const vaultKeys = ["file-a", "file-b", "file-c"];
-    console.info(`[${SUITE}:${label}] empty referenced set + 3 vault keys; GC must abort (no delete calls)`);
-    const fetchStub = buildFetchStub({ vaultKeys });
+  // @req STOR-PLACE-06[runtime,badger-desktop]
+  // @bugfix @regression-proof: a share of leftovers above half, or an empty library, used to stop every run for good.
+  it.each([
+    ["the library holds no title any more", [] as string[], ["file-a", "file-b", "file-c"]],
+    ["most stored pieces are leftovers", ["seg-001"], ["orphan-a", "orphan-b", "orphan-c"]],
+  ])("frees every old leftover when %s", async (label, chunks, leftovers) => {
+    const fetchStub = buildFetchStub({ vaultKeys: [...chunks, ...leftovers] });
     vi.stubGlobal("fetch", fetchStub);
     const module = new BadgerModule();
     await openQueue(module);
-    // Snapshot exists but has no media with referenced keys
-    const emptySnapshot = { media: [], playlists: [], mediaDetails: [] };
-    vi.spyOn(module.libraryDbService, "getSnapshot").mockReturnValue(emptySnapshot as any);
-
-    const response = await runGc(module, false);
-    console.info(`[${SUITE}:${label}] response ok=${response.ok} result=${JSON.stringify(response.result)}`);
-    try {
-      expect(response.ok).toBe(true);
-      expect(response.result).toMatchObject({ orphanedKeys: 0, deletedKeys: 0, reclaimedBytes: 0 });
-      const deleteCalls = fetchStub.mock.calls.filter(
-        ([url]: [string, ...unknown[]]) => String(url).includes("/storage/delete")
-      );
-      expect(deleteCalls).toHaveLength(0);
-    } catch (err) {
-      const deleteCalls = fetchStub.mock.calls.filter(
-        ([url]: [string, ...unknown[]]) => String(url).includes("/storage/delete")
-      );
-      dumpBadgerStorageGcSnapshot(label, {
-        dryRun: false,
-        vaultKeys,
-        snapshotMockReturn: emptySnapshot,
-        response,
-        responseOk: response.ok,
-        result: response.result,
-        deleteCallCount: deleteCalls.length,
-        fetchCallUrls: fetchStub.mock.calls.map((c) => String(c[0])),
-        expected: { orphanedKeys: 0, deletedKeys: 0, reclaimedBytes: 0, deleteCallCount: 0 },
-        actual: { ...response.result, deleteCallCount: deleteCalls.length },
-        error: err,
-      });
-      throw err;
+    if (chunks.length) mockSnapshot(module, { formatKeys: [{ chunks }] });
+    else {
+      vi.spyOn(module.libraryDbService, "syncToServerHead").mockResolvedValue(true);
+      vi.spyOn(module.libraryDbService, "getSnapshot").mockReturnValue({ media: [], playlists: [], mediaDetails: [] } as any);
     }
+    const response = await runGc(module, false);
+    const deleted = fetchStub.mock.calls
+      .filter(([url]) => String(url).includes("/storage/delete"))
+      .flatMap(([, init]) => JSON.parse(String(init?.body)).keys as string[]);
+    console.info(`[${SUITE}:${label}] result=${JSON.stringify(response.result)} deleted=${JSON.stringify(deleted)}`);
+    expect(deleted).toEqual(leftovers);
+    expect(response.result).toMatchObject({ orphanedKeys: 3, deletedKeys: 3 });
+    expect(response.result?.abortReason).toBeUndefined();
     module.shutdown();
   });
 
-  it("aborts when orphan ratio exceeds safety cap (>50% of vault)", async () => {
-    const label = "aborts-ratio-exceeded";
-    // 4 objects in vault, 3 are orphaned = 75% deletion ratio → should abort
-    const vaultKeys = ["seg-001", "orphan-a", "orphan-b", "orphan-c"];
-    console.info(`[${SUITE}:${label}] 4 vault, 3 orphans=75%; expects abort with abortReason=delete_ratio_exceeded*`);
-    const fetchStub = buildFetchStub({ vaultKeys });
+  // @req STOR-PLACE-06[runtime,badger-desktop]
+  it("deletes nothing while the library is not the server's current one", async () => {
+    const fetchStub = buildFetchStub({ vaultKeys: ["seg-001", "seg-of-a-title-added-elsewhere"] });
     vi.stubGlobal("fetch", fetchStub);
     const module = new BadgerModule();
     await openQueue(module);
-    mockSnapshot(module, {
-      formatKeys: [{ chunks: ["seg-001"] }],
-    });
-
+    mockSnapshot(module, { formatKeys: [{ chunks: ["seg-001"] }] });
+    vi.spyOn(module.libraryDbService, "syncToServerHead").mockResolvedValue(false);
     const response = await runGc(module, false);
-    console.info(`[${SUITE}:${label}] response ok=${response.ok} result=${JSON.stringify(response.result)}`);
-    try {
-      expect(response.ok).toBe(true);
-      expect(response.result).toMatchObject({ orphanedKeys: 3, deletedKeys: 0, reclaimedBytes: 0 });
-      expect(response.result?.abortReason).toMatch(/^delete_ratio_exceeded/);
-      // Verify no delete calls were made
-      const deleteCalls = fetchStub.mock.calls.filter(
-        ([url]: [string, ...unknown[]]) => String(url).includes("/storage/delete")
-      );
-      expect(deleteCalls).toHaveLength(0);
-    } catch (err) {
-      const deleteCalls = fetchStub.mock.calls.filter(
-        ([url]: [string, ...unknown[]]) => String(url).includes("/storage/delete")
-      );
-      dumpBadgerStorageGcSnapshot(label, {
-        dryRun: false,
-        vaultKeys,
-        response,
-        responseOk: response.ok,
-        result: response.result,
-        abortReason: response.result?.abortReason,
-        deleteCallCount: deleteCalls.length,
-        fetchCallUrls: fetchStub.mock.calls.map((c) => String(c[0])),
-        expected: { orphanedKeys: 3, deletedKeys: 0, reclaimedBytes: 0, abortReasonMatches: "^delete_ratio_exceeded", deleteCallCount: 0 },
-        actual: { ...response.result, deleteCallCount: deleteCalls.length },
-        error: err,
-      });
-      throw err;
-    }
+    const urls = fetchStub.mock.calls.map(([url]) => String(url));
+    console.info(`[${SUITE}:library-not-current] result=${JSON.stringify(response.result)} urls=${JSON.stringify(urls)}`);
+    expect(response.result).toMatchObject({ orphanedKeys: 0, deletedKeys: 0, abortReason: "library_not_current" });
+    expect(urls.some((url) => url.includes("/storage/delete"))).toBe(false);
     module.shutdown();
   });
 
-  it("allows deletion when orphan ratio is within safety cap (<=50%)", async () => {
-    const label = "allows-ratio-within-cap";
-    // 4 objects in vault, 1 is orphaned = 25% → should proceed
-    const vaultKeys = ["seg-001", "seg-002", "seg-003", "orphan-a"];
-    console.info(`[${SUITE}:${label}] 4 vault, 1 orphan=25%; expects deletion ok=true, no abortReason`);
+  // @req STOR-PLACE-06[runtime,badger-desktop]
+  it("a recent piece of an upload protects its older ones; a leftover picture waits one day", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const placed = (name: string) => `media/11111111-1111-4111-8111-111111111111/${name}`;
+    const vaultKeys = ["seg-001", placed("seg-1"), placed("seg-900"), "assets/two-days.jpg", "assets/today.jpg"];
+    const at = (ageMs: number) => new Date(Date.now() - ageMs).toISOString();
     const fetchStub = buildFetchStub({
       vaultKeys,
-      deleteResponse: { deleted: 1, reclaimedBytes: 1024 },
+      uploadedAtByKey: { [placed("seg-900")]: at(day), "assets/two-days.jpg": at(2 * day), "assets/today.jpg": at(day / 2) },
     });
     vi.stubGlobal("fetch", fetchStub);
     const module = new BadgerModule();
     await openQueue(module);
-    mockSnapshot(module, {
-      formatKeys: [{ chunks: ["seg-001", "seg-002", "seg-003"] }],
-    });
-
-    const response = await runGc(module, false);
-    console.info(`[${SUITE}:${label}] response ok=${response.ok} result=${JSON.stringify(response.result)}`);
-    try {
-      expect(response.ok).toBe(true);
-      expect(response.result).toMatchObject({ orphanedKeys: 1, deletedKeys: 1 });
-      expect(response.result?.abortReason).toBeUndefined();
-    } catch (err) {
-      dumpBadgerStorageGcSnapshot(label, {
-        dryRun: false,
-        vaultKeys,
-        response,
-        responseOk: response.ok,
-        result: response.result,
-        abortReason: response.result?.abortReason,
-        expected: { orphanedKeys: 1, deletedKeys: 1, abortReason: undefined },
-        actual: response.result,
-        error: err,
-      });
-      throw err;
-    }
-    module.shutdown();
-  });
-
-  it("reports orphan count in dry-run even when ratio would exceed cap", async () => {
-    const label = "dry-run-reports-orphans-over-cap";
-    // Dry-run should still report the orphan count for diagnostics
-    const vaultKeys = ["seg-001", "orphan-a", "orphan-b", "orphan-c"];
-    console.info(`[${SUITE}:${label}] dry-run with 75% orphan ratio; expects orphan count reported despite cap`);
-    vi.stubGlobal("fetch", buildFetchStub({ vaultKeys }));
-    const module = new BadgerModule();
-    await openQueue(module);
-    mockSnapshot(module, {
-      formatKeys: [{ chunks: ["seg-001"] }],
-    });
-
+    mockSnapshot(module, { formatKeys: [{ chunks: ["seg-001"] }] });
     const response = await runGc(module, true);
-    console.info(`[${SUITE}:${label}] response ok=${response.ok} result=${JSON.stringify(response.result)}`);
-    try {
-      expect(response.ok).toBe(true);
-      // Dry-run returns before the ratio check, so orphanedKeys is reported
-      expect(response.result).toMatchObject({ orphanedKeys: 3, deletedKeys: 0 });
-    } catch (err) {
-      dumpBadgerStorageGcSnapshot(label, {
-        dryRun: true,
-        vaultKeys,
-        response,
-        responseOk: response.ok,
-        result: response.result,
-        expected: { orphanedKeys: 3, deletedKeys: 0 },
-        actual: response.result,
-        error: err,
-      });
-      throw err;
-    }
+    console.info(`[${SUITE}:upload-protects-itself] result=${JSON.stringify(response.result)}`);
+    expect(response.result).toMatchObject({ orphanedKeys: 1, graceProtectedKeys: 3 });
     module.shutdown();
   });
 
@@ -1260,13 +1155,6 @@ describe("badger storage gc", () => {
         return new Promise((resolve) => {
           pendingResolvers.push(() =>
             resolve({ ok: true, json: () => Promise.resolve({ keys: ["orphan"], objects: [{ key: "orphan", updatedAt: OLD_UPLOAD_AT }] }) })
-          );
-        });
-      }
-      if (urlStr.includes("/storage/objects")) {
-        return new Promise((resolve) => {
-          pendingResolvers.push(() =>
-            resolve({ ok: true, json: () => Promise.resolve({ keys: ["orphan"] }) })
           );
         });
       }

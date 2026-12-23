@@ -21,6 +21,7 @@ import {
   type ArtworkDetails,
   type ArtworkSlot,
 } from "../src/artworkCopy";
+import { serializeTitleEdit, serializeTitleSets, titleEditKey, titleSetsKey } from "@space/shared/titleSets";
 import { collectMediaDeleteKeys } from "../src/mediaDetails";
 
 const log = (phase: string, data?: unknown) =>
@@ -129,7 +130,7 @@ describe("STOR-PLACE-10: a title delete removes the title's own artwork", () => 
   } as unknown as Parameters<typeof collectMediaDeleteKeys>[0];
 
   it("lists poster, backdrop, season posters, stills and unshared photos, never a provider path @bugfix @regression-proof", () => {
-    const keys = collectMediaDeleteKeys(details, (personId) => personId === "p-shared");
+    const keys = collectMediaDeleteKeys(details, (personId) => personId === "p-shared", []);
     log("delete keys", keys);
     expect(keys.sort()).toEqual(
       [
@@ -144,5 +145,28 @@ describe("STOR-PLACE-10: a title delete removes the title's own artwork", () => 
       ].sort()
     );
     expect(keys).not.toContain("assets/shared.txt");
+  });
+
+  it("lists the pictures the title's language sets and its edit hold, and nothing for a cleared or broken setting", () => {
+    const sets = serializeTitleSets({
+      sets: { fr: { title: "Le Verger", posterPath: "asset:image/jpeg::assets/fr-poster.txt", backdropPath: "/provider.jpg" } },
+      fetchedAt: "2026-12-09T00:00:00.000Z",
+    });
+    const edit = serializeTitleEdit({
+      title: null,
+      posterPath: null,
+      backdropPath: "asset:image/jpeg::assets/picked.txt",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+    });
+    const base = collectMediaDeleteKeys(details, () => false, []);
+    const added = (rows: { key: string; value: string | null }[]) =>
+      collectMediaDeleteKeys(details, () => false, rows).filter((key) => !base.includes(key));
+    const full = added([
+      { key: titleSetsKey("m1"), value: sets },
+      { key: titleEditKey("m1"), value: edit },
+    ]);
+    log("title setting keys", full);
+    expect(full.sort()).toEqual(["assets/fr-poster.txt", "assets/picked.txt"]);
+    expect(added([{ key: titleSetsKey("m1"), value: "" }, { key: titleEditKey("m1"), value: "{broken" }])).toEqual([]);
   });
 });

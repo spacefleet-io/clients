@@ -188,20 +188,37 @@ const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seve
 const reportableKernelWord = (raw: string | undefined): string | undefined =>
   raw && raw !== "0" && KERNEL_WORD.test(raw) ? raw.replace(/\d/g, (d) => DIGIT_WORDS[Number(d)]!) : undefined;
 
+/** The runtime's own files with a fixed name, as report words; nothing else a syscall targets is ever reported. */
+const RUNTIME_FILE =
+  /\/(?:(runtime_jobs)\.db|(library(?:\.(?:core|metadata|playback|ingest|templates))?)\.sqlite|(runtime\.log))(-wal|-shm|-journal)?(?: \(deleted\))?$/;
+
+const reportableRuntimeFile = (target: string): string | undefined => {
+  const match = RUNTIME_FILE.exec(target);
+  if (!match) return undefined;
+  const [, jobs, library, log, part = ""] = match;
+  return `${(jobs ?? library ?? log)!}${part}`.replace(/[.-]/g, "_");
+};
+
 /**
- * The call the runtime's main thread sat in when the dump was read (Linux): `syscall` is the syscall's name without
- * its file (`fsync`, `openat`, `syscall_<nr>`), `wait` the kernel function it waits in (`/proc/<pid>/wchan`, e.g.
+ * The call the runtime's main thread sat in when the dump was read (Linux): `syscall` is the syscall's name
+ * (`fsync`, `openat`, `syscall_<nr>`; `page_fault` for a thread blocked outside any syscall), followed by the file
+ * when it is one of the runtime's own fixed names (`fsync_runtime_jobs_wal`, `reportableRuntimeFile`), `wait` the kernel function it waits in (`/proc/<pid>/wchan`, e.g.
  * `folio_wait_bit_common`). Reported as `causeName`/`causeCode` (REL-LOG-06 keeps only code fields): kernel symbols
- * and syscall names are bounded words, never a path or a title; digits are spelled out (`jbd2_log_wait_commit` →
+ * and syscall names are bounded words, never a path or a title (any other file is left out); digits are spelled out (`jbd2_log_wait_commit` →
  * `jbdtwo_log_wait_commit`) as the scrubber drops a word with one. BADGER-DESKTOP-32 (`code=runtime_disk_wait`) said
- * the runtime was blocked on disk but not in which call; the dump had it and the report dropped it. Empty where the
- * platform reads neither (Windows, macOS).
+ * the runtime was blocked on disk but not in which call; the dump had it and the report dropped it. BADGER-DESKTOP-55
+ * (`causeName=pwritesixfour causeCode=btrfs_buffered_write`) named the call but not which database it wrote. Empty
+ * where the platform reads neither (Windows, macOS).
  */
 export const healthFailureCall = (diagnostics: Record<string, unknown> | null): { syscall?: string; wait?: string } => {
   if (!diagnostics || diagnostics.alive === false) return {};
   const out: { syscall?: string; wait?: string } = {};
-  const syscall = reportableKernelWord(typeof diagnostics.syscall === "string" ? diagnostics.syscall.split(" ")[0] : undefined);
-  if (syscall) out.syscall = syscall;
+  const dumped = typeof diagnostics.syscall === "string" ? diagnostics.syscall : "";
+  const syscall = reportableKernelWord(dumped.split(" ")[0]);
+  if (syscall) {
+    const file = reportableRuntimeFile(dumped);
+    out.syscall = file ? `${syscall}_${file}` : syscall;
+  }
   const wait = reportableKernelWord(typeof diagnostics.wchan === "string" ? diagnostics.wchan.trim() : undefined);
   if (wait) out.wait = wait;
   return out;

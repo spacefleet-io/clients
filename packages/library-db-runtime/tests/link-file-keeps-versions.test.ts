@@ -15,13 +15,18 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { LibraryDb } from "../src/libraryDb";
 
 let root = "";
+let originalFetch: typeof globalThis.fetch;
 
 beforeEach(() => {
+  // An episode delete removes its stored pieces first and stops when that fails (STOR-PLACE-10): storage accepts here.
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ deleted: 0, reclaimedBytes: 0 })) as unknown as typeof globalThis.fetch;
   root = mkdtempSync(join(tmpdir(), "sf-link-keeps-versions-"));
   process.env.SF_USER_DATA_PATH = root;
 });
 
 afterEach(() => {
+  globalThis.fetch = originalFetch;
   rmSync(root, { recursive: true, force: true });
   delete process.env.SF_USER_DATA_PATH;
 });

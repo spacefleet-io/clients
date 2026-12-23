@@ -14,6 +14,7 @@ import { isAppWindowMarkedHidden, onAppWindowVisibilityChange } from "./appWindo
 import { setLibraryDbAccessorToken } from "./libraryDbAccessor";
 import {
   badgerDbOpen,
+  badgerDbHomePart,
   badgerDbOpenLocal,
   badgerDbClose,
   badgerDbClearLocalCache,
@@ -29,11 +30,11 @@ import {
   type RuntimeEventStreamHandle,
 } from "@space/runtime-client/events";
 import type { RuntimeEventFrame } from "@space/runtime-contracts/envelope";
-import { mergeSnapshotDelta, readLibraryFrame, type LibrarySnapshotDelta } from "./librarySnapshotDelta";
-import type { LibrarySnapshot } from "../shared/libraryTypes";
+import { readLibraryFrame, type LibraryFrame } from "./libraryFrame";
 import { setActivePlaybackProfileId } from "./activePlaybackProfile";
-import { parseActiveProfileArg, type ActiveProfileArg } from "./activeProfileArg";
+import { parseActiveProfileArg, type ActiveProfileArg, type HomePartPayload } from "./activeProfileArg";
 import { retry } from "@space/shared/retry";
+import type { LibraryMeta } from "@space/library-db-runtime/api";
 
 const logger = scopeLogger("library-db-proxy");
 
@@ -69,6 +70,13 @@ const RUNTIME_BASE_URL = String(process.env.SF_RUNTIME_BASE_URL ?? "http://127.0
 type LibraryDbHandle = "default";
 /** `userId`: the signed-in account, whose own library dir the runtime opens (LIB-STORE-06). */
 type OpenPayload = { token: string; keyBase64: string; userId?: string };
+/** The library status the window read just before opening, so a start reads it once (PERF-TIME-01). */
+type OpenRemotePayload = OpenPayload & { meta?: LibraryMeta };
+/** `existingOnly`: the launch's open (LIB-LOAD-01), which fails instead of creating a library that is not there. */
+type OpenLocalPayload = OpenPayload & { existingOnly?: boolean };
+/** An open held longer than this behind a starting runtime reads the status again. */
+const OPEN_META_MAX_WAIT_MS = 5_000;
+/** What `lastOpen` keeps: never the status, so a re-open after a runtime respawn reads it fresh. */
 const openPayloadOf = (payload: OpenPayload): OpenPayload => ({
   token: payload.token,
   keyBase64: payload.keyBase64,
@@ -83,6 +91,7 @@ let dbOpen = false;
 // ACCT-SQUAD-02: the profile the renderer last made active (`setActiveProfile`). The runtime holds it in memory only,
 // so a respawned runtime gets it again before the library serves calls (`reopenAfterRuntimeRespawn`).
 let lastActiveProfile: ActiveProfileArg | null = null;
+// The library's lists as the runtime last gave them, never a title's details (LIB-LOAD-02).
 let cachedSnapshot: Record<string, unknown> | null = null;
 // Phase 6: latest library snapshot version observed from either the runtime's
 // `badger.library.updated` SSE event or a snapshot fetch. Forwarded to the
@@ -95,7 +104,7 @@ let libraryEventStream: RuntimeEventStreamHandle | null = null;
 // can re-fire `badger.db.open` against a freshly-respawned runtime without
 // requiring a user re-login. Cleared on logout (sf-library-db-clear-local-cache).
 type OpenMode = "open" | "open-local";
-let lastOpen: { payload: OpenPayload; mode: OpenMode } | null = null;
+let lastOpen: { payload: OpenPayload; mode: OpenMode; existingOnly?: boolean } | null = null;
 
 // #25: library version of `cachedSnapshot`'s CONTENT (as opposed to
 // `lastEmittedVersion`, the newest version the play-button gate has heard
@@ -112,21 +121,18 @@ let snapshotEpoch = 0;
 // write's snapshot (see `refreshAndEmitProxySnapshot`).
 type SnapshotWaiter = { version: number; settle: (delivered: boolean) => void };
 let snapshotWaiters: SnapshotWaiter[] = [];
-// Single-flight snapshot fetching. Callers arriving while a fetch runs
-// register what they need (`pendingFullReason` / `pendingDeltaIds`) and the
-// running loop serves it in one follow-up fetch.
+// Single-flight snapshot fetching. Callers arriving while a fetch runs note
+// what they need here and the running loop serves them all in one follow-up.
 let snapshotFetchInFlight: Promise<void> | null = null;
-// A full `badger.db.snapshot` is wanted (reason of the first asker).
-let pendingFullReason: string | null = null;
-// #671 R3: media whose details the frames since the last fetch changed, the
-// newest such frame version, and the `source` label the apply will carry.
-const pendingDeltaIds = new Set<string>();
-let pendingDeltaTip: number | undefined = undefined;
-let pendingDeltaSource: string | null = null;
-// Newest frame version the cache will cover once the queued/in-flight delta
-// fetches land. A new frame whose `previousVersion` is at or below
-// max(cache version, this) continues the chain and can be applied as a delta.
-let deltaChainTip: number | undefined = undefined;
+// `upToVersion`: the newest frame version wanted (skipped when a fetch already
+// brought it), `null` when a caller wants a fetch whatever the cache holds.
+let pendingFetch: { reason: string; upToVersion: number | null } | null = null;
+// Titles whose details changed since the last push: the renderer reads the ones
+// it holds again. `null` = unknown (open, profile switch, missed frame): all.
+let unsentChangedIds: Set<string> | null = null;
+// Newest version whose changes `unsentChangedIds` accounts for. A frame that
+// follows a later version than this means one was missed.
+let changesKnownUpTo: number | undefined = undefined;
 let snapshotFetchCount = 0;
 // How long a write waits for its `badger.library.updated` frame before
 // falling back to fetching the snapshot. The runtime publishes the frame
@@ -166,20 +172,21 @@ const performSnapshotEmit = () => {
   // This push carries the newest cache, held progress frames included.
   heldWhileHidden = 0;
   const json = JSON.stringify(cachedSnapshot);
+  const changedMediaIds = unsentChangedIds && [...unsentChangedIds];
   // Dedup on (snapshot bytes + version) — a version-only change with the
-  // same snapshot must still emit so the renderer's gate observes the bump.
-  if (json === lastEmittedJson && lastEmittedVersion === lastEmittedVersionForDedup) return;
+  // same snapshot must still emit so the renderer's gate observes the bump,
+  // and so must a changed title: its details are not in the snapshot.
+  if (changedMediaIds?.length === 0 && json === lastEmittedJson && lastEmittedVersion === lastEmittedVersionForDedup) return;
   lastEmittedJson = json;
   lastEmittedVersionForDedup = lastEmittedVersion;
   lastEmitAt = Date.now();
   try {
-    // Phase 6: send the new shape `{ snapshot, version }`. The renderer's
-    // listener accepts both this shape and the legacy bare-snapshot shape
-    // for back-compat (older preloads in the field).
     window.webContents.send("sf-library-db-snapshot", {
       snapshot: cachedSnapshot,
       version: lastEmittedVersion,
+      changedMediaIds,
     });
+    unsentChangedIds = new Set();
   } catch {
     // Ignore errors to avoid breaking other flows
   }
@@ -329,6 +336,7 @@ export const LIBRARY_REPLAYABLE_METHODS: Record<string, "read" | "idempotent-wri
   getMediaDetails: "read",
   getMediaObjectKeys: "read",
   getMediaStorageBytes: "read",
+  getStorageByTitle: "read",
   getSetting: "read",
   getSnapshot: "read",
   getSystemPlaylistId: "read",
@@ -340,6 +348,7 @@ export const LIBRARY_REPLAYABLE_METHODS: Record<string, "read" | "idempotent-wri
   listMediaWithArtworkToCopy: "read",
   listMediaWithCollapsedCast: "read",
   listMediaMissingCrew: "read",
+  listTitleFacts: "read",
   listEpisodeIdsByKey: "read",
   listIngestJobEvents: "read",
   listIngestJobs: "read",
@@ -352,6 +361,7 @@ export const LIBRARY_REPLAYABLE_METHODS: Record<string, "read" | "idempotent-wri
   listViewingProfileIds: "read",
   mediaHasVideoFiles: "read",
   resolveEpisodeId: "read",
+  wasPublished: "read",
   applyArtworkCopies: "idempotent-write",
   setActiveProfile: "idempotent-write",
   setProgress: "idempotent-write",
@@ -643,13 +653,17 @@ const sendOpenCommand = async (
   c: NonNullable<typeof client>,
   mode: OpenMode,
   payload: OpenPayload,
+  options: { meta?: LibraryMeta; existingOnly?: boolean } = {},
 ): Promise<void> => {
+  const { meta, existingOnly } = options;
   libraryOpensStarted += 1;
   libraryOpensInFlight += 1;
   try {
-    await c.sendCommand(mode === "open-local" ? badgerDbOpenLocal : badgerDbOpen, openPayloadOf(payload));
+    if (mode === "open-local") await c.sendCommand(badgerDbOpenLocal, { ...openPayloadOf(payload), ...(existingOnly ? { existingOnly } : {}) });
+    else await c.sendCommand(badgerDbOpen, { ...openPayloadOf(payload), ...(meta ? { meta } : {}) });
   } catch (error) {
-    if (isRuntimeUnreachableError(error)) {
+    // The renderer follows a launch open (`existingOnly`) with the remote open, which keeps its own payload.
+    if (!existingOnly && isRuntimeUnreachableError(error)) {
       // The renderer tries the remote `open` first and only falls back to
       // `open_local` when that fails. Keep the remote intent for the same
       // credentials so a failed fallback does not downgrade the re-open to a
@@ -737,11 +751,8 @@ const invalidateCachedSnapshotVersion = (reason: string) => {
   logger.info({ event: "snapshot_version_invalidated", reason, cachedSnapshotVersion: cachedSnapshotVersion ?? null });
   snapshotEpoch += 1;
   cachedSnapshotVersion = undefined;
-  // Queued deltas belong to the previous library; the next frame is not a continuation.
-  pendingDeltaIds.clear();
-  pendingDeltaTip = undefined;
-  pendingDeltaSource = null;
-  deltaChainTip = undefined;
+  unsentChangedIds = null;
+  changesKnownUpTo = undefined;
   releaseSnapshotWaiters();
 };
 
@@ -771,7 +782,11 @@ const waitForSnapshotVersion = (version: number): Promise<boolean> => {
   });
 };
 
-const runSnapshotFetch = async (reason: string): Promise<void> => {
+/**
+ * Fetch the library's lists (LIB-LOAD-02: `mediaIds: []`, no title's details).
+ * `isFrame`: a frame asked, so the titles changed up to it are known.
+ */
+const runSnapshotFetch = async (reason: string, isFrame: boolean): Promise<void> => {
   const c = client;
   if (!c || !dbOpen) {
     logger.warn({ event: "snapshot_fetch_skipped", reason, hasClient: !!c, dbOpen });
@@ -783,13 +798,18 @@ const runSnapshotFetch = async (reason: string): Promise<void> => {
   const startedAt = Date.now();
   logger.info({ event: "snapshot_fetch_start", reason, fetchCount: snapshotFetchCount });
   try {
-    const snapshot = (await c.sendCommand(badgerDbSnapshot, {})) as Record<string, unknown>;
+    const snapshot = (await c.sendCommand(badgerDbSnapshot, { mediaIds: [] })) as Record<string, unknown>;
     if (epoch !== snapshotEpoch) {
       logger.info({ event: "snapshot_fetch_dropped_epoch_changed", reason });
       return;
     }
     const version = typeof snapshot.version === "number" ? snapshot.version : undefined;
-    applySnapshot(snapshot, version, { source: `fetch:${reason}` });
+    if (!isFrame && (version === undefined || changesKnownUpTo === undefined || version > changesKnownUpTo)) {
+      // Brought changes no frame has told of (yet): any title may be one of them.
+      unsentChangedIds = null;
+      changesKnownUpTo = version;
+    }
+    applySnapshot(snapshot, version, { source: isFrame ? reason : `fetch:${reason}` });
     logger.info({ event: "snapshot_fetch_done", reason, version: version ?? null, ms: Date.now() - startedAt });
   } catch (error) {
     const fields = { event: "snapshot_fetch_failed", reason, message: error instanceof Error ? error.message : String(error) };
@@ -799,111 +819,50 @@ const runSnapshotFetch = async (reason: string): Promise<void> => {
 };
 
 /**
- * #671 R3: fetch the delta snapshot for `mediaIds` and merge it into the cache.
- * The merged snapshot is stamped `tip`, the newest frame version whose media
- * are all in `mediaIds` — NOT the runtime's version at response time: a frame
- * newer than `tip` may have changed other media, and the delta carries no
- * details for those. Returns false when the caller must fetch the full
- * snapshot instead (no cache to merge into, a media without details, failure).
- * A failure while the library re-opens returns true: the open fetches the new
- * library's full snapshot itself, and a fallback fetch now would fail the same way.
+ * Serve the queued fetches one at a time. Frames arriving mid-fetch queue more
+ * work for the same loop, so a burst costs one in-flight fetch plus one
+ * follow-up, and none when the running fetch already brought them. Never
+ * rejects: failures are logged and the cache keeps its last good snapshot.
  */
-const runDeltaFetch = async (mediaIds: string[], tip: number | undefined, source: string): Promise<boolean> => {
-  const c = client;
-  if (!c || !dbOpen) {
-    logger.warn({ event: "snapshot_delta_skipped", source, hasClient: !!c, dbOpen });
-    return true;
+const fetchSnapshotCoalesced = (reason: string, upToVersion: number | null = null): Promise<void> => {
+  if (pendingFetch === null) pendingFetch = { reason, upToVersion };
+  else {
+    // A progress-only batch stays progress-only; any other reason wins.
+    if (pendingFetch.reason === PROGRESS_ONLY_FRAME_SOURCE) pendingFetch.reason = reason;
+    if (upToVersion === null || pendingFetch.upToVersion === null) pendingFetch.upToVersion = null;
+    else pendingFetch.upToVersion = Math.max(pendingFetch.upToVersion, upToVersion);
   }
-  const epoch = snapshotEpoch;
-  const opensStarted = libraryOpensStarted;
-  snapshotFetchCount += 1;
-  const startedAt = Date.now();
-  logger.info({ event: "snapshot_delta_start", source, mediaCount: mediaIds.length, fetchCount: snapshotFetchCount });
-  try {
-    // The runtime's response is a LibrarySnapshot plus `version` and `partial`.
-    const delta = (await c.sendCommand(badgerDbSnapshot, { mediaIds })) as LibrarySnapshotDelta;
-    if (epoch !== snapshotEpoch) {
-      logger.info({ event: "snapshot_delta_dropped_epoch_changed", source });
-      return true;
-    }
-    const base = cachedSnapshot as LibrarySnapshot | null;
-    if (!delta.partial) {
-      // A runtime that ignores `mediaIds` answered with the full snapshot.
-      applySnapshot(delta, delta.version, { source });
-      return true;
-    }
-    const merged = base ? mergeSnapshotDelta(base, delta) : null;
-    if (!merged) {
-      logger.warn({ event: "snapshot_delta_unmergeable", source, hasBase: !!base });
-      return false;
-    }
-    const applied = applySnapshot(merged, tip ?? delta.version, { source });
-    logger.info({
-      event: "snapshot_delta_done",
-      source,
-      applied,
-      version: tip ?? delta.version ?? null,
-      mediaCount: mediaIds.length,
-      ms: Date.now() - startedAt,
-    });
-    return true;
-  } catch (error) {
-    const fields = { event: "snapshot_delta_failed", source, message: error instanceof Error ? error.message : String(error) };
-    if (lostToLibraryReopen(opensStarted)) {
-      logger.info({ ...fields, libraryReopening: true });
-      return true;
-    }
-    logCallFailure(fields);
-    return false;
+  if (snapshotFetchInFlight) {
+    logger.info({ event: "snapshot_fetch_coalesced", reason });
+    return snapshotFetchInFlight;
   }
-};
-
-/**
- * Serve the queued fetches one at a time: a full fetch if anyone asked for it
- * (it covers every queued delta), else one delta for all queued media. Frames
- * arriving mid-fetch queue more work for the same loop, so a burst costs one
- * in-flight fetch plus one follow-up. Callers must queue work before calling.
- * Never rejects: failures are logged and the cache keeps its last good
- * snapshot.
- */
-const drainSnapshotFetches = (): Promise<void> => {
-  if (snapshotFetchInFlight) return snapshotFetchInFlight;
   snapshotFetchInFlight = (async () => {
     try {
-      // A delta is queued once its frame set `pendingDeltaTip`, even with no media ids: a media-free write
-      // (a setting, a playlist, an ingest job) still changes the lists the delta snapshot carries.
-      while (pendingFullReason !== null || pendingDeltaTip !== undefined) {
-        if (pendingFullReason !== null) {
-          const reason = pendingFullReason;
-          pendingFullReason = null;
-          pendingDeltaIds.clear();
-          pendingDeltaTip = undefined;
-          pendingDeltaSource = null;
-          await runSnapshotFetch(reason);
+      while (pendingFetch !== null) {
+        const wanted = pendingFetch;
+        pendingFetch = null;
+        if (wanted.upToVersion !== null && cachedSnapshotVersion !== undefined && cachedSnapshotVersion >= wanted.upToVersion) {
+          // The fetch that was running already brought it; only the push is left (changed titles, a held progress push).
+          emitSnapshotToRenderer({ progressOnly: wanted.reason === PROGRESS_ONLY_FRAME_SOURCE });
           continue;
         }
-        const mediaIds = [...pendingDeltaIds];
-        const tip = pendingDeltaTip;
-        const source = pendingDeltaSource ?? "frame:";
-        pendingDeltaIds.clear();
-        pendingDeltaTip = undefined;
-        pendingDeltaSource = null;
-        if (!(await runDeltaFetch(mediaIds, tip, source))) pendingFullReason = `delta-fallback:${source}`;
+        await runSnapshotFetch(wanted.reason, wanted.upToVersion !== null);
       }
     } finally {
       // Same synchronous turn as the loop's last check: nothing can queue
       // work between "queue empty" and "no fetch in flight".
       snapshotFetchInFlight = null;
-      deltaChainTip = undefined;
     }
   })();
   return snapshotFetchInFlight;
 };
 
-const fetchSnapshotCoalesced = (reason: string): Promise<void> => {
-  if (snapshotFetchInFlight) logger.info({ event: "snapshot_fetch_coalesced", reason });
-  pendingFullReason ??= reason;
-  return drainSnapshotFetches();
+/** Add a frame's changed titles to the next push; a frame that cannot say, or that follows one never seen, makes it all of them. */
+const noteChangedTitles = ({ version, previousVersion, changedMediaIds }: LibraryFrame): void => {
+  const follows = previousVersion !== undefined && changesKnownUpTo !== undefined && previousVersion <= changesKnownUpTo;
+  if (!changedMediaIds || !follows) unsentChangedIds = null;
+  else if (unsentChangedIds) for (const id of changedMediaIds) unsentChangedIds.add(id);
+  if (version !== undefined) changesKnownUpTo = Math.max(changesKnownUpTo ?? version, version);
 };
 
 /**
@@ -917,15 +876,13 @@ const fetchSnapshotCoalesced = (reason: string): Promise<void> => {
  * renderer via the API server's `/library/db/stream` (an 8-10 s round-trip).
  * Subscribing the desktop main directly closes that gap.
  *
- * #671 R3: the frame no longer carries the library. It carries
- * `{ version, previousVersion, changedMediaIds }` (the `opened` frame is the
- * one exception and embeds the snapshot). When the cache is at or past
- * `previousVersion` (so the frame continues what we hold) and the runtime
- * attributed the change to specific media, we fetch a delta snapshot for those
- * media and merge it. Anything else — unknown media (`null`), a version gap
- * (a missed frame), no cache — falls back to one coalesced full fetch, unless
- * the cache is already at that version. For a delta frame the version the
- * play-button gate hears only advances once the merged content is in the cache.
+ * The frame does not carry the library. It carries `{ version,
+ * previousVersion, changedMediaIds }` (the `opened` frame also embeds the
+ * lists). The lists are fetched again (one fetch per burst), and the changed
+ * titles go to the renderer with them: it reads the details of those it holds
+ * again (LIB-LOAD-02). Unknown titles (`null`) or a version gap (a missed
+ * frame) mean every title it holds. The version the play-button gate hears
+ * only advances with the content.
  *
  * `commit:<jobId>` reasons force-bypass the throttle window so the play
  * button enables as soon as commit lands; other reasons go through the
@@ -942,59 +899,24 @@ const handleLibraryEvent = (frame: RuntimeEventFrame): void => {
     return;
   }
   if (frame.event !== "badger.library.updated") return;
-  const { version, previousVersion, reason, changedMediaIds, snapshot } = readLibraryFrame(frame.payload);
+  const libraryFrame = readLibraryFrame(frame.payload);
+  const { version, reason, snapshot } = libraryFrame;
   const force = reason.startsWith("commit:");
-  const noteFrameVersion = () => {
-    // Only advance forward — out-of-order frames must not regress the
-    // renderer's last-seen version.
-    if (typeof version === "number" && (lastEmittedVersion === undefined || version > lastEmittedVersion)) {
-      lastEmittedVersion = version;
-    }
-  };
+  const source = `frame:${reason}`;
+  noteChangedTitles(libraryFrame);
   if (snapshot) {
-    noteFrameVersion();
-    // A stale frame still has to surface a version bump to the gate.
-    if (!applySnapshot(snapshot, version, { force, source: `frame:${reason}` }) && force) {
-      emitSnapshotToRenderer({ force: true });
-    }
+    if (!applySnapshot(snapshot, version, { force, source }) && force) emitSnapshotToRenderer({ force: true });
     return;
   }
-  const coverTip = Math.max(cachedSnapshotVersion ?? -Infinity, deltaChainTip ?? -Infinity);
-  if (typeof version === "number" && coverTip >= version) {
-    // The cache is at this version, or a delta that covers it is in flight
-    // (and bumps `lastEmittedVersion` itself once merged).
+  if (version !== undefined && cachedSnapshotVersion !== undefined && cachedSnapshotVersion >= version) {
+    // A fetch brought this content before its frame came. The push that followed
+    // did not know the changed titles, and may have been held as progress only.
     logger.info({ event: "snapshot_frame_already_current", reason, version });
-    if (force) emitSnapshotToRenderer({ force: true });
+    emitSnapshotToRenderer({ force, progressOnly: source === PROGRESS_ONLY_FRAME_SOURCE });
     return;
   }
-  if (
-    typeof version === "number" &&
-    typeof previousVersion === "number" &&
-    typeof cachedSnapshotVersion === "number" &&
-    cachedSnapshot &&
-    changedMediaIds &&
-    previousVersion <= coverTip
-  ) {
-    // `lastEmittedVersion` is deliberately NOT advanced here: the delta
-    // content is still in flight, and an emit before it merges (throttle
-    // timer, window show, forced emit) would label the old cache with the
-    // new version. `applySnapshot` advances it with the merged content.
-    for (const id of changedMediaIds) pendingDeltaIds.add(id);
-    pendingDeltaTip = version;
-    deltaChainTip = version;
-    // A progress-only batch stays progress-only; any other reason wins.
-    const source = `frame:${reason}`;
-    if (pendingDeltaSource === null || pendingDeltaSource === PROGRESS_ONLY_FRAME_SOURCE) pendingDeltaSource = source;
-    void drainSnapshotFetches().then(() => {
-      if (force) emitSnapshotToRenderer({ force: true });
-    });
-    return;
-  }
-  // Full-fetch fallback: the gate hears the frame's version right away, as it
-  // did before delta frames.
-  noteFrameVersion();
   // Fire-and-forget: this runs on the stream's message handler.
-  void fetchSnapshotCoalesced(`frame:${reason}`).then(() => {
+  void fetchSnapshotCoalesced(source, version ?? null).then(() => {
     if (force) emitSnapshotToRenderer({ force: true });
   });
 };
@@ -1037,18 +959,16 @@ const teardownLibraryEventStream = (): void => {
  * Also used by emitLibrarySnapshotSafe() / callViaRuntime() for main-process
  * writes that bypass the IPC handler.
  *
- * #25: this used to fetch the full (~1 MB) snapshot unconditionally, and the
- * write's own `badger.library.updated` frame then fetched it again. Now it
- * asks for the version only (`badger.db.status`, a few bytes) and:
+ * #25: it asks for the version only (`badger.db.status`, a few bytes) and:
  *   - cache already at that version (the frame landed first) → nothing;
  *   - cache behind and the library stream is up → wait for the frame that
- *     delivers the change (applied as a delta merge), fetching only if it
+ *     delivers the change, fetching only if it
  *     misses SNAPSHOT_FRAME_WAIT_MS;
  *   - version unknown / no stream → one coalesced fetch.
  * The wait targets the newest version the runtime has PUBLISHED: versions
  * past it belong to `deferPublish` progress saves whose frame the runtime
  * holds back (#25), so no frame can deliver them within the wait. Waiting on
- * them timed out and fetched the full snapshot on every read during hidden
+ * them timed out and fetched the snapshot on every read during hidden
  * playback (Bugsink BADGER-DESKTOP-4). Their held frame (or the next
  * immediate publish) brings them, as for the saves themselves.
  *
@@ -1118,11 +1038,18 @@ const rememberActiveProfile = (arg: unknown): boolean => {
   return true;
 };
 
-/** A freshly opened library starts on the main profile: give it the chosen one before it serves a snapshot. */
+/**
+ * A freshly opened library starts on the main profile: give it the chosen one before it serves a snapshot. "Who's
+ * watching?" is up while the library opens, so the choice can change during the call: repeat until it is the one sent.
+ * Callers set `dbOpen` in the same turn, from which on a choice is sent at once.
+ */
 const applyRememberedProfile = async (c: NonNullable<typeof client>, reason: string) => {
-  if (!lastActiveProfile) return;
-  await c.sendCommand(badgerDbCall, { method: "setActiveProfile", args: [lastActiveProfile] });
-  logger.info({ event: "active_profile_applied", reason, profileId: lastActiveProfile.id, isMain: lastActiveProfile.isMain });
+  let sent: typeof lastActiveProfile = null;
+  while (lastActiveProfile !== sent) {
+    sent = lastActiveProfile;
+    await c.sendCommand(badgerDbCall, { method: "setActiveProfile", args: [sent] });
+    logger.info({ event: "active_profile_applied", reason, profileId: sent?.id ?? null, isMain: sent?.isMain ?? null });
+  }
 };
 
 export const registerLibraryDbRuntimeProxy = (
@@ -1137,15 +1064,22 @@ export const registerLibraryDbRuntimeProxy = (
     scheduleSnapshotEmit({ force: true });
   });
 
-  ipc.handle("sf-library-db-open", async (_event, payload: OpenPayload) => {
+  ipc.handle("sf-library-db-open", async (_event, payload: OpenRemotePayload) => {
     logger.info(
-      { backendTokenPrefix: payload.token?.slice(0, 8), hasKey: Boolean(payload.keyBase64), hasUserId: Boolean(payload.userId) },
+      {
+        backendTokenPrefix: payload.token?.slice(0, 8),
+        hasKey: Boolean(payload.keyBase64),
+        hasUserId: Boolean(payload.userId),
+        hasMeta: Boolean(payload.meta),
+      },
       "sf-library-db-open: start",
     );
     const c = ensureClient(payload.token);
     // #928: an open right after login can beat the runtime's first spawn.
+    const waitStartedAt = Date.now();
     await waitForRuntimeRecovery("open", "before-send");
-    await sendOpenCommand(c, "open", payload);
+    const metaIsFresh = Date.now() - waitStartedAt <= OPEN_META_MAX_WAIT_MS;
+    await sendOpenCommand(c, "open", payload, { meta: metaIsFresh ? payload.meta : undefined });
     await applyRememberedProfile(c, "open");
     dbOpen = true;
     lastOpen = { payload: openPayloadOf(payload), mode: "open" };
@@ -1174,10 +1108,11 @@ export const registerLibraryDbRuntimeProxy = (
     return { handle: "default" as LibraryDbHandle };
   });
 
-  ipc.handle("sf-library-db-open-local", async (_event, payload: OpenPayload) => {
+  ipc.handle("sf-library-db-open-local", async (_event, payload: OpenLocalPayload) => {
+    const existingOnly = payload.existingOnly === true;
     logger.info(
-      { backendTokenPrefix: payload.token?.slice(0, 8), hasKey: Boolean(payload.keyBase64), hasUserId: Boolean(payload.userId) },
-      "sf-library-db-open-local: start (offline, no remote pull)",
+      { backendTokenPrefix: payload.token?.slice(0, 8), hasKey: Boolean(payload.keyBase64), hasUserId: Boolean(payload.userId), existingOnly },
+      "sf-library-db-open-local: start (no remote pull)",
     );
     // Offline open: send the dedicated local-only command. Unlike `badgerDbOpen`
     // this opens the on-disk per-group SQLite + cache WITHOUT any backend round
@@ -1185,10 +1120,10 @@ export const registerLibraryDbRuntimeProxy = (
     // makes offline mode show downloaded titles instead of "Library unavailable".
     const c = ensureClient(payload.token);
     await waitForRuntimeRecovery("open-local", "before-send");
-    await sendOpenCommand(c, "open-local", payload);
+    await sendOpenCommand(c, "open-local", payload, { existingOnly });
     await applyRememberedProfile(c, "open-local");
     dbOpen = true;
-    lastOpen = { payload: openPayloadOf(payload), mode: "open-local" };
+    lastOpen = { payload: openPayloadOf(payload), mode: "open-local", existingOnly };
     // Hydrate the renderer-facing cache from the now-open local DB so the
     // offline library populates (otherwise the renderer holds a stale/empty
     // snapshot). Best-effort — the open itself already succeeded.
@@ -1206,6 +1141,16 @@ export const registerLibraryDbRuntimeProxy = (
     return { handle: "default" as LibraryDbHandle };
   });
 
+  // LIB-SYNC-29: the Home lists of a library this computer is still downloading for the first time. Read once, not
+  // retried: whatever goes wrong, the window waits for the whole library as before.
+  ipc.handle("sf-library-db-home-part", async (_event, { token, keyBase64, userId, profile }: HomePartPayload) => {
+    const asked = parseActiveProfileArg(profile);
+    if (!asked) return null;
+    const c = ensureClient(token);
+    await waitForRuntimeRecovery("home-part", "before-send");
+    return (await c.sendCommand(badgerDbHomePart, { token, keyBase64, userId, profile: asked })).lists;
+  });
+
   // ACCT-SQUAD-02 / UX-PROF-01: the renderer's profile choice. It may arrive before the library opens (the picker
   // answers first); it is kept and given to every library this process opens until sign-out.
   ipc.handle("sf-library-db-set-active-profile", async (_event, profile: unknown) => {
@@ -1219,6 +1164,8 @@ export const registerLibraryDbRuntimeProxy = (
       client!.sendCommand(badgerDbCall, { method: "setActiveProfile", args: [target] }),
     );
     logger.info({ event: "active_profile_applied", reason: "switch", profileId: target?.id ?? null });
+    // Every title's resume spots and playlists are the new profile's.
+    unsentChangedIds = null;
     await refreshAndEmitProxySnapshot({ reason: "setActiveProfile", force: true });
     return { applied: true };
   });
@@ -1268,9 +1215,13 @@ export const registerLibraryDbRuntimeProxy = (
       return;
     }
 
-    // Read methods can be served from local snapshot cache
-    if (payload.method === "getSnapshot" && cachedSnapshot) {
-      return cachedSnapshot;
+    // Read methods can be served from local snapshot cache. `getSnapshot` always is: the runtime's own reads every
+    // title's details (LIB-LOAD-02).
+    if (payload.method === "getSnapshot") {
+      if (!cachedSnapshot) await fetchSnapshotCoalesced("getSnapshot");
+      if (!cachedSnapshot) return { __sfIpcError: "LIBRARY_DB_NOT_READY" };
+      // The ids stay unsent: the next push still carries them for a renderer that did not ask here.
+      return { ...cachedSnapshot, changedMediaIds: unsentChangedIds && [...unsentChangedIds] };
     }
     // getMediaDetails is NOT served from cache — the finalization flow calls
     // getMediaDetails after writes (linkFileToMedia, addMediaFormat) and needs
@@ -1299,9 +1250,8 @@ export const registerLibraryDbRuntimeProxy = (
     //
     // #25 playback overhead: a progress save while the window is hidden behind
     // external mpv has no reader (the renderer holds progress-only snapshots
-    // until show), yet every save cost the runtime a whole-library
-    // `getSnapshot` + ~1 MB frame, this process a ~1 MB parse and a
-    // `badger.db.status` round trip. Such a save asks the runtime to coalesce
+    // until show), yet every save cost a fetch and parse of the lists
+    // and a `badger.db.status` round trip. Such a save asks the runtime to coalesce
     // its frame and skips the read-your-writes refresh; the next immediate
     // publish (a visible save, the mpv-exit save, any other write) carries it.
     const window = getWindow?.() ?? null;
@@ -1321,8 +1271,7 @@ export const registerLibraryDbRuntimeProxy = (
 
     // #25: bring the cache up to this call's version before answering, so
     // the response still implies read-your-writes. Usually the write's own
-    // `badger.library.updated` frame has already delivered the change (delta
-    // fetch + merge, #671) and
+    // `badger.library.updated` frame has already delivered the change and
     // this costs one `badger.db.status`; reads cost the same and fetch
     // nothing. Never throws — a failure leaves the cache stale until the
     // next frame.
@@ -1350,11 +1299,7 @@ export const resetLibraryDbRuntimeProxyForTests = async () => {
   lastEmittedVersion = undefined;
   invalidateCachedSnapshotVersion("test-reset");
   snapshotFetchInFlight = null;
-  pendingFullReason = null;
-  pendingDeltaIds.clear();
-  pendingDeltaTip = undefined;
-  pendingDeltaSource = null;
-  deltaChainTip = undefined;
+  pendingFetch = null;
   snapshotFetchCount = 0;
   lastOpen = null;
   lastActiveProfile = null;
@@ -1386,10 +1331,11 @@ export const reopenAfterRuntimeRespawn = async (): Promise<{ reopened: boolean; 
     releaseRestartGate("no-cached-payload");
     return { reopened: false, reason: "no_cached_payload" };
   }
-  const { payload, mode } = lastOpen;
+  const { payload, mode, existingOnly } = lastOpen;
   const c = ensureClient(payload.token);
   logger.info({ mode, backendTokenPrefix: payload.token?.slice(0, 8) }, "reopen after runtime respawn: re-firing library open");
-  await c.sendCommand(mode === "open-local" ? badgerDbOpenLocal : badgerDbOpen, openPayloadOf(payload));
+  if (mode === "open-local") await c.sendCommand(badgerDbOpenLocal, { ...payload, ...(existingOnly ? { existingOnly } : {}) });
+  else await c.sendCommand(badgerDbOpen, payload);
   dbOpen = true;
   // Before the gate releases: no call may read or write another profile's viewing state on the new runtime.
   await applyRememberedProfile(c, "reopen-after-respawn");

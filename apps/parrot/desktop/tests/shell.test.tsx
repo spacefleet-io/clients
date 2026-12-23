@@ -118,6 +118,10 @@ describe("Parrot desktop shell", () => {
             ],
           },
         })),
+        getStorageByAlbum: vi.fn(async () => ({
+          ok: true as const,
+          value: { totalBytes: 1024 ** 3, titles: [{ id: "al-1", title: "Meteora", detail: "Linkin Park", usedBytes: 700_000_000 }], otherBytes: 1024 ** 3 - 700_000_000 },
+        })),
         getLyrics: vi.fn(async () => null),
         fetchLyrics: vi.fn(async () => ({ ok: true as const, outcome: "none" as const, lyrics: { synced: null, plain: null, fetched: true, notFound: true as const } })),
         wantLyrics: vi.fn(async () => undefined),
@@ -565,6 +569,14 @@ describe("Parrot desktop shell", () => {
     expect(storage?.textContent).toContain("Badger");
     expect(storage?.textContent).toContain("Parrot");
     expect(storage?.textContent).toContain("2.1 GB");
+    // @req STOR-USE-01[parrot] Parrot's line opens on its albums, read only then.
+    expect(window.parrot.getStorageByAlbum).not.toHaveBeenCalled();
+    await click("account-storage-by-title-toggle");
+    console.info(SUITE, "storage by album", q("account-storage-by-title")[0]?.textContent);
+    expect(q("account-storage-title")).toHaveLength(1);
+    expect(q("account-storage-title")[0]?.textContent).toContain("Meteora");
+    expect(q("account-storage-title")[0]?.textContent).toContain("Linkin Park");
+    expect(q("account-storage-everything-else")).toHaveLength(1);
     await click("settings-nav-general");
     for (const id of ["library-language", "library-refresh"]) expect(q(id)).toHaveLength(1);
     await click("library-refresh");

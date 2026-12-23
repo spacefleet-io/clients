@@ -26,6 +26,7 @@ import type { BadgerLibraryDbService } from "../src/modules/badgerLibraryDb";
 import { createBadgerMediaReplanQualitiesHandler } from "../src/modules/badger/mediaReplan";
 import type { BadgerMediaReplanQualitiesPayload } from "@space/runtime-contracts/badger/ingest";
 import type { IngestJobRecord } from "@space/runtime-jobs";
+import { storageAccepts } from "./fixtures/storageAccepts";
 
 const SUITE = "badger-media-replan-implicit-source";
 
@@ -108,7 +109,7 @@ describe("@bugfix @regression-proof badger.media.replan_qualities — implicit-s
     console.info(`[${SUITE}:${label}] removing highest (fmt-1080) with zero flagged sources; expect source-protected`);
     const { engine, submitted } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const result = await handler(req(["fmt-1080"]));
     console.info(`[${SUITE}:${label}] result=${JSON.stringify(result)} removed=${JSON.stringify(removed)}`);
@@ -133,7 +134,7 @@ describe("@bugfix @regression-proof badger.media.replan_qualities — implicit-s
     console.info(`[${SUITE}:${label}] removing lower (fmt-360); expect success, fmt-360 removed`);
     const { engine } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const result = await handler(req(["fmt-360"]));
     console.info(`[${SUITE}:${label}] result=${JSON.stringify(result)} removed=${JSON.stringify(removed)}`);
@@ -158,7 +159,7 @@ describe("@bugfix @regression-proof badger.media.replan_qualities — implicit-s
     console.info(`[${SUITE}:${label}] explicit source on fmt-1080; removing fmt-360 should succeed`);
     const { engine } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const result = await handler(req(["fmt-360"]));
     console.info(`[${SUITE}:${label}] result=${JSON.stringify(result)} removed=${JSON.stringify(removed)}`);
@@ -181,7 +182,7 @@ describe("@bugfix @regression-proof badger.media.replan_qualities — implicit-s
     console.info(`[${SUITE}:${label}] removing flagged source fmt-1080; expect source-protected`);
     const { engine } = buildEngine();
     const { libraryDb, removed } = buildLibraryDb(rows);
-    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb });
+    const handler = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb, deleteStorageKeys: storageAccepts });
 
     const result = await handler(req(["fmt-1080"]));
     console.info(`[${SUITE}:${label}] result=${JSON.stringify(result)} removed=${JSON.stringify(removed)}`);
@@ -207,13 +208,13 @@ describe("@bugfix @regression-proof badger.media.replan_qualities — implicit-s
 
     // Removing fmt-a (lowest id) → refused.
     const a = buildLibraryDb(rows);
-    const handlerA = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb: a.libraryDb });
+    const handlerA = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb: a.libraryDb, deleteStorageKeys: storageAccepts });
     const resultA = await handlerA(req(["fmt-a"]));
     console.info(`[${SUITE}:${label}] remove fmt-a result=${JSON.stringify(resultA)} removed=${JSON.stringify(a.removed)}`);
 
     // Removing fmt-b (the duplicate) → allowed.
     const b = buildLibraryDb(rows);
-    const handlerB = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb: b.libraryDb });
+    const handlerB = createBadgerMediaReplanQualitiesHandler({ engine, libraryDb: b.libraryDb, deleteStorageKeys: storageAccepts });
     const resultB = await handlerB(req(["fmt-b"]));
     console.info(`[${SUITE}:${label}] remove fmt-b result=${JSON.stringify(resultB)} removed=${JSON.stringify(b.removed)}`);
 

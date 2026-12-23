@@ -39,7 +39,7 @@ export const createDesktopArtworkHealer = ({
   createArtworkHealer({
     exists: (keys) => headStorageObjects(token, keys),
     listMediaIds: async () => (await db.listMedia()).map((media) => media.id),
-    loadMedia: (mediaId) => db.getMediaDetails(mediaId),
+    loadMedia: (mediaId) => db.getMediaDetails(mediaId, { chunks: false }),
     fetchDetails: (media) => getTitleDetailsForLibrary(token, media.type, media.catalogId as number, language()),
     fetchImage: async (kind, path) => {
       const outcome = await resolveArtwork(kind, path);

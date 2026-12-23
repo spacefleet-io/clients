@@ -53,7 +53,7 @@ vi.mock("@space/mobile-shell/i18n", async () => {
   };
 });
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "SafeAreaView" }));
-vi.mock("lucide-react-native", () => ({ ArrowLeft: () => null }));
+vi.mock("lucide-react-native", () => ({ ArrowLeft: () => null, ChevronDown: () => null, ChevronUp: () => null }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => navigationStub,
 }));
@@ -67,6 +67,7 @@ vi.mock("@space/mobile-shell/components", () => ({
   MobileSkeletonPulse: ({ children }: { children: React.ReactNode }) => React.createElement("View", null, children),
 }));
 vi.mock("../src/store/auth", () => ({ useAuth: () => authStub }));
+vi.mock("../src/store/library", () => ({ useLibraryActions: () => libraryActionsStub }));
 vi.mock("@space/shared/api", () => ({
   getSubscription: async () => {
     if (ctl.failLoad) throw new Error("offline");
@@ -86,6 +87,13 @@ const navigationStub = {
   },
 };
 const authStub = { token: "token" };
+const libraryActionsStub = {
+  getStorageByTitle: async () => ({
+    totalBytes: 5 * 1024 ** 3,
+    titles: [{ id: "lodgers", title: "Lodgers", detail: null, usedBytes: 4 * 1024 ** 3 }],
+    otherBytes: 1024 ** 3,
+  }),
+};
 
 type Tree = { [key: string]: string | Tree };
 
@@ -240,8 +248,10 @@ describe("phone app wording about plans and payment", () => {
             // No link-shaped element, and pressing everything that can be pressed never opens a URL.
             expect(tree.root.findAll((n) => n.props.href !== undefined || n.props.accessibilityRole === "link")).toEqual([]);
             const targets = pressables(tree.root);
-            const labels = targets.map((n) => n.props.accessibilityLabel);
-            expect(labels.every((label) => label === en.subscription.back || label === fr.subscription.back || label === en.subscription.retry || label === fr.subscription.retry)).toBe(true);
+            const labels = targets.map((n) => String(n.props.accessibilityLabel));
+            const titlesRow = i18next.t("subscription.storage.titles", { app: "SpaceBadger" });
+            const known = [en.subscription.back, fr.subscription.back, en.subscription.retry, fr.subscription.retry];
+            expect(labels.filter((label) => !known.includes(label) && !label.startsWith(`${titlesRow}, `))).toEqual([]);
             for (const target of targets) {
               await act(async () => {
                 target.props.onPress();
@@ -249,6 +259,10 @@ describe("phone app wording about plans and payment", () => {
             }
             expect(ctl.openURL).toEqual([]);
             expect(ctl.goBack).toBe(1);
+            // Pressing the app's row opened the list of titles: no payment wording there either.
+            const opened = collectText(tree.root);
+            if (scenario.storage) expect(opened).toContain("Lodgers");
+            expect(opened.filter((t) => FORBIDDEN[lng].test(t))).toEqual([]);
           });
         }
       }
@@ -256,7 +270,7 @@ describe("phone app wording about plans and payment", () => {
 
     for (const lng of ["en", "fr"] as const) {
       /** @req STOR-USE-01[badger-mobile] */
-      it(`${lng}: storage use is one total plus one line per app, never split by kind of file`, async () => {
+      it(`${lng}: storage use is one total, one line per app and one per title, never split by kind of file`, async () => {
         await changeLanguage(lng);
         ctl.platform = "android";
         ctl.subscription = scenarios["free plan"].subscription;
@@ -275,12 +289,23 @@ describe("phone app wording about plans and payment", () => {
         // The total against the plan's size, once.
         const dict = lng === "en" ? en : fr;
         expect(text.filter((t) => t === dict.subscription.storage.used)).toHaveLength(1);
-        // Each app's use is a single line: its label once, nothing nested under it.
+        // Each app's use is a single line: its label once.
         expect(text.filter((t) => t === "SpaceBadger")).toHaveLength(1);
         expect(text.filter((t) => t === "Parrot")).toHaveLength(1);
         // No word for a kind of file anywhere on the screen.
         const KIND_OF_FILE = /subtit|sous-titre|preview|aper[cç]u|vignette|thumbnail|qualit|version|1080|720|4k|poster|affiche/i;
         expect(text.filter((t) => KIND_OF_FILE.test(t))).toEqual([]);
+
+        const titlesRow = i18next.t("subscription.storage.titles", { app: "SpaceBadger" });
+        const row = pressables(tree.root).find((n) => String(n.props.accessibilityLabel).startsWith(titlesRow));
+        await act(async () => {
+          row?.props.onPress();
+        });
+        const opened = collectText(tree.root);
+        console.log("subscription storage, titles open", { lng, opened });
+        expect(opened[opened.indexOf("Lodgers") + 1]).toBe(lng === "en" ? "4.0 GB" : "4,0 Go");
+        expect(opened).toContain(dict.subscription.storage.everythingElse);
+        expect(opened.filter((t) => KIND_OF_FILE.test(t))).toEqual([]);
       });
     }
 

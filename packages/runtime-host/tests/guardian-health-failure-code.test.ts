@@ -64,14 +64,30 @@ describe("@bugfix @regression-proof guardian health-failure outcome survives the
 /**
  * @bugfix @regression-proof BADGER-DESKTOP-32: one probe missed and the report said `code=runtime_disk_wait`: the
  * runtime's main thread was blocked on disk, but the report could not say in which call. The Linux dump reads the
- * syscall (with its file) and the kernel wait; the report now keeps the syscall's name and the wait, never the file.
+ * syscall (with its file) and the kernel wait; the report keeps the syscall's name, the wait, and the file only when it
+ * is one of the runtime's own fixed names (BADGER-DESKTOP-55), never any other path.
  */
 describe("@bugfix @regression-proof guardian health-failure call survives the report scrubber (BADGER-DESKTOP-32)", () => {
   it.each([
     [
       "fsync of a WAL file on btrfs",
       { platform: "linux", alive: true, state: "D", syscall: "fsync /home/someone/.local/share/SpaceFleet/runtime/runtime_jobs.db-wal", wchan: "btrfs_sync_file" },
-      "health check failed errorCode=probe_timeout causeName=fsync causeCode=btrfs_sync_file code=runtime_disk_wait",
+      "health check failed errorCode=probe_timeout causeName=fsync_runtime_jobs_wal causeCode=btrfs_sync_file code=runtime_disk_wait",
+    ],
+    [
+      "write to a library group's WAL",
+      { platform: "linux", alive: true, state: "D", syscall: "pwrite64 /home/someone/library/library.core.sqlite-wal", wchan: "btrfs_buffered_write" },
+      "health check failed errorCode=probe_timeout causeName=pwritesixfour_library_core_wal causeCode=btrfs_buffered_write code=runtime_disk_wait",
+    ],
+    [
+      "write to the user's own file: the file is left out",
+      { platform: "linux", alive: true, state: "D", syscall: "pwrite64 /home/someone/Some Title.sqlite", wchan: "btrfs_buffered_write" },
+      "health check failed errorCode=probe_timeout causeName=pwritesixfour causeCode=btrfs_buffered_write code=runtime_disk_wait",
+    ],
+    [
+      "blocked in a page fault",
+      { platform: "linux", alive: true, state: "D", syscall: "page_fault", wchan: "folio_wait_bit_common" },
+      "health check failed errorCode=probe_timeout causeName=page_fault causeCode=folio_wait_bit_common code=runtime_disk_wait",
     ],
     [
       "read of a page from a slow disk, file unresolved",

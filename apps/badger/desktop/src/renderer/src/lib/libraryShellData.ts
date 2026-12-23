@@ -16,8 +16,10 @@ export const buildLibraryShellValue = (input: {
   formatTooNew: LibraryFormatTooNewDetail | null;
   writeBlockedReason: string | null;
   mediaCount: number;
+  /** LIB-SYNC-29: Home shows from the Home part, so the pages open while the whole library still downloads. */
+  homePartShown: boolean;
 }) => ({
-  loading: input.loading || !input.coreReady,
+  loading: (input.loading || !input.coreReady) && !input.homePartShown,
   error: input.error,
   formatTooNew: input.formatTooNew,
   writeBlockedReason: input.writeBlockedReason,
@@ -27,4 +29,5 @@ export const buildLibraryShellValue = (input: {
     playback: input.playbackReady,
   } satisfies DatasetStatus,
   mediaCount: input.mediaCount,
+  homePartShown: input.homePartShown,
 });

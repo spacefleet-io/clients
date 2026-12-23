@@ -489,6 +489,34 @@ describe("runParrotOriginalConversion", () => {
     expect(w.orphans()).toEqual([]);
   });
 
+  // @req STOR-PLACE-06[parrot]
+  it("a cover stored days ago by a pass cut short is stored again, since another device may have cleaned it away", async () => {
+    const w = world();
+    const day = 24 * 60 * 60 * 1000;
+    const failing = w.args({
+      publish: async () => {
+        throw new Error("offline");
+      },
+    });
+    await runParrotOriginalConversion(failing);
+    const [staleCover] = w.memory()!.pending["tf-1"]!.coverKeys!;
+    console.info(T, "cut short", w.memory());
+    expect(w.covers).toHaveLength(1);
+
+    phase("another device cleans the unused cover, then this one resumes 8 days later");
+    w.store.delete(staleCover!);
+    let later = NOW + 8 * day;
+    const report = await runParrotOriginalConversion(
+      w.args({ now: () => later, sleep: async (ms) => void (later += ms) })
+    );
+    const [cover] = keysOf(w.db, "SELECT cover_object_key AS k FROM albums WHERE id = 'al-1'");
+    console.info(T, "resumed", { report, staleCover, cover });
+    expect(report.converted).toBe(1);
+    expect(w.covers).toHaveLength(2);
+    expect(cover).not.toBe(staleCover);
+    expect(w.store.has(cover!)).toBe(true);
+  });
+
   it("@req PAR-FMT-01 a picture that would be its album's only cover is never dropped: no cover copies, or a failed one, keep the file whole", async () => {
     phase("a device that stores no covers leaves the file whole for one that does");
     const web = world();

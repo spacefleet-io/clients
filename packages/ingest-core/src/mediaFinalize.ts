@@ -1,7 +1,10 @@
 import { promises as fs } from "node:fs";
-import type { ResumableJobStateStore, JobState, OutputState, SegmentEntry, SubtitleState } from "@space/content-core";
+import type { ResumableJobStateStore, JobState, OutputState, SegmentEntry, SubtitlePieceState, SubtitleState } from "@space/content-core";
 import type { UploadSessionManager } from "@space/content-core/storageTransport";
 import { apportionDeclaredBytes, type StorageObjectCounting } from "@space/shared/storageCounting";
+import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
+import type { SubtitlePieces } from "@space/shared/subtitlePieces";
+import { uploadedSubtitlePieces } from "./subtitlePieces";
 import { chunkKeyFromSeed, newChunkKeySeed, verifiedChunkKeySeed } from "./chunkKeySeeds";
 
 export type ProducedVideoFormat = {
@@ -39,7 +42,13 @@ export type ProducedSubtitle = {
   objectKey: string;
   format: string | null;
   isDefault?: boolean;
+  /** PLAY-TRACK-10: its uploaded 5-minute pieces; null or absent when it was not cut. */
+  pieces?: SubtitlePieces | null;
 };
+
+/** Every file an import uploads for its subtitles: each whole file, then its pieces. */
+const subtitleFiles = (subtitleStates: SubtitleState[]): Array<SubtitleState | SubtitlePieceState> =>
+  subtitleStates.flatMap((subtitle) => [subtitle, ...(subtitle.pieces?.files ?? [])]);
 
 export type ProducedMedia = {
   videoFormats: ProducedVideoFormat[];
@@ -154,15 +163,15 @@ const verifyResumedUploads = async (
   signal: AbortSignal | undefined,
   onLog: ((line: string) => void) | undefined
 ) => {
-  const entries: Array<SegmentEntry | SubtitleState> = [];
+  const entries: Array<SegmentEntry | SubtitleState | SubtitlePieceState> = [];
   for (const output of state.outputs) {
     if (output.init?.uploaded) entries.push(output.init);
     for (const segment of output.segments) {
       if (segment.uploaded) entries.push(segment);
     }
   }
-  for (const subtitle of subtitleStates) {
-    if (subtitle.uploaded) entries.push(subtitle);
+  for (const file of subtitleFiles(subtitleStates)) {
+    if (file.uploaded) entries.push(file);
   }
   const ledgerParts = state.outputs.flatMap((output) => output.completedParts ?? []);
   if (entries.length === 0 && ledgerParts.length === 0) return;
@@ -331,6 +340,7 @@ const buildProducedMedia = (
       objectKey: subtitle.key ?? "",
       format: subtitle.format,
       isDefault: false,
+      pieces: uploadedSubtitlePieces(subtitle),
     });
   }
 
@@ -365,10 +375,10 @@ const collectUploadTotals = async (state: JobState<unknown>, subtitleStates: Sub
     }
   }
 
-  for (const subtitle of subtitleStates) {
-    await registerPendingPath(subtitle.path);
-    if (subtitle.uploaded) {
-      uploadedBytes += Number(subtitle.sizeBytes ?? pendingBytesByPath.get(subtitle.path) ?? 0);
+  for (const file of subtitleFiles(subtitleStates)) {
+    await registerPendingPath(file.path);
+    if (file.uploaded) {
+      uploadedBytes += Number(file.sizeBytes ?? pendingBytesByPath.get(file.path) ?? 0);
     }
   }
 
@@ -415,6 +425,7 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
   // uploaded. Persisted by the pre-upload save below, before any chunk goes out.
   if (seedChunkKeys && placementId) assignChunkKeySeeds(state, onLog);
 
+  const checkedAt = Date.now();
   await verifyResumedUploads(state, subtitleStates, headObjects, signal, onLog);
 
   const source = await sourcePieceShares(state, inputPath, onLog);
@@ -481,8 +492,9 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
     0
   );
   const pendingSubtitles = subtitleStates.filter((s) => !s.uploaded).length;
+  const pendingPieces = subtitleStates.flatMap((s) => s.pieces?.files ?? []).filter((file) => !file.uploaded).length;
   onLog?.(
-    `[upload] starting: ${pendingSegments} segment(s) + ${pendingSubtitles} subtitle(s), ` +
+    `[upload] starting: ${pendingSegments} segment(s) + ${pendingSubtitles} subtitle(s) + ${pendingPieces} subtitle piece(s), ` +
     `total=${Math.round(totalUploadBytes / (1024 * 1024))} MiB, ` +
     `already uploaded=${Math.round(uploadedBytes / (1024 * 1024))} MiB`
   );
@@ -543,18 +555,20 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
     }
 
     for (const subtitle of subtitleStates) {
-      if (subtitle.uploaded) continue;
-      const currentSubtitle = subtitle;
-      uploadPromises.push((async () => {
-        throwIfAborted(uploadSignal);
-        const uploaded = await uploadFile(currentSubtitle.path, { signal: uploadSignal, placementId, counting: { role: "subtitle" } });
-        currentSubtitle.key = uploaded.key;
-        currentSubtitle.uploaded = true;
-        currentSubtitle.sizeBytes = uploaded.sizeBytes;
-        currentSubtitle.checksum = uploaded.checksum;
-        uploadedBytes += uploaded.sizeBytes;
-        bumpUploadProgress();
-      })());
+      for (const file of subtitleFiles([subtitle])) {
+        if (file.uploaded) continue;
+        uploadPromises.push((async () => {
+          throwIfAborted(uploadSignal);
+          const uploaded = await uploadFile(file.path, { signal: uploadSignal, placementId, counting: { role: "subtitle" } });
+          file.key = uploaded.key;
+          file.uploaded = true;
+          file.sizeBytes = uploaded.sizeBytes;
+          file.checksum = uploaded.checksum;
+          uploadedBytes += uploaded.sizeBytes;
+          bumpUploadProgress();
+          await stateStore.recordSubtitleFile(subtitle.id, { path: file.path, ...uploaded });
+        })());
+      }
     }
 
     const endUpload = phaseStart(`upload(${uploadPromises.length}_chunks)`);
@@ -571,6 +585,14 @@ export const finalizeMediaJob = async (args: FinalizeMediaJobArgs): Promise<Prod
   const endPostUploadSave = phaseStart("stateStore.save#post-upload");
   await stateStore.save();
   endPostUploadSave();
+
+  // The computer slept, or the upload took this long: another device's leftover clean-up may have removed pieces sent at
+  // the start (STOR-PLACE-06). Start over: what is still stored is kept, only what is missing goes out again.
+  const uploadLastedMs = Date.now() - checkedAt;
+  if (uploadLastedMs > UPLOAD_RECHECK_AFTER_MS) {
+    onLog?.(`[upload] lasted ${Math.round(uploadLastedMs / 3_600_000)} h; checking its pieces again`);
+    return finalizeMediaJob(args);
+  }
 
   const endBuild = phaseStart("buildProducedMedia");
   const produced = buildProducedMedia(state, subtitleStates, source.originalSizeBytes);

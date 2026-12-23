@@ -2,21 +2,14 @@ export type ClientReadyStatus = "checking" | "needs_login" | "needs_key" | "read
 
 export type ClientReadyDecisionInput = {
   hasUser: boolean;
-  keyAcknowledged: boolean;
-  libraryLoading: boolean;
-  libraryError: string | null;
+  /** Null while this user's key acknowledgement is still being read. */
+  keyAcknowledged: boolean | null;
   isKeyError: boolean;
 };
 
+/** The library's own loading is not part of it: "Who's watching?" shows while the library opens (UX-PROF-02). */
 export const resolveClientReadyStatus = (input: ClientReadyDecisionInput): ClientReadyStatus => {
-  if (!input.hasUser) {
-    return "needs_login";
-  }
-  if (!input.keyAcknowledged || input.isKeyError) {
-    return "needs_key";
-  }
-  if (input.libraryLoading && !input.libraryError) {
-    return "checking";
-  }
-  return "ready";
+  if (!input.hasUser) return "needs_login";
+  if (input.isKeyError || input.keyAcknowledged === false) return "needs_key";
+  return input.keyAcknowledged === null ? "checking" : "ready";
 };

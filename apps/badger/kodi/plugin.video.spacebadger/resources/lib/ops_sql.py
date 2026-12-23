@@ -198,6 +198,19 @@ def _append_media_metadata(b, details, new_id):
         b.add("metadata", "INSERT OR REPLACE INTO media_roles (id, media_id, person_id, role, order_index) VALUES (?, ?, ?, ?, ?);",
               [member.get("id"), media_id, member.get("personId"), member.get("role"), index])
 
+    # LIB-CREW-01: an op without `crew` (Kodi's own, older clients) leaves the stored credits alone.
+    if isinstance(details.get("crew"), list):
+        b.add("metadata", "DELETE FROM media_crew WHERE media_id = ?;", [media_id])
+        for index, member in enumerate(details["crew"]):
+            b.add("metadata", "INSERT OR REPLACE INTO people (id, name, profile_path) VALUES (?, ?, ?);",
+                  [member.get("personId"), member.get("name"), member.get("profilePath")])
+            member_catalog_id = catalog_id(member)
+            if member_catalog_id is not None:
+                b.add("metadata", "INSERT OR IGNORE INTO people_external_ids (id, person_id, source, external_id) VALUES (?, ?, ?, ?);",
+                      [new_id(), member.get("personId"), CATALOG_ID_SOURCE, _js_str(member_catalog_id)])
+            b.add("metadata", "INSERT OR REPLACE INTO media_crew (id, media_id, person_id, job, order_index) VALUES (?, ?, ?, ?, ?);",
+                  [member.get("id"), media_id, member.get("personId"), member.get("job"), index])
+
     b.add("metadata", "DELETE FROM media_trailers WHERE media_id = ?;", [media_id])
     for trailer in trailers:
         b.add("metadata", "INSERT INTO media_trailers (id, media_id, provider, key, name, language) VALUES (?, ?, ?, ?, ?, ?);",
@@ -246,7 +259,6 @@ def _append_media_playback(b, details, new_id):
     # stale rows go after the inserts.
     b.add("playback", "DELETE FROM media_audio_chunks WHERE track_id IN (SELECT id FROM media_audio_tracks WHERE media_id = ?);", [media_id])
     b.add("playback", "DELETE FROM media_audio_tracks WHERE media_id = ?;", [media_id])
-    b.add("playback", "DELETE FROM media_subtitles WHERE media_id = ?;", [media_id])
 
     for fmt in formats:
         # MPV-PREV-01: a format without `previewSheets` (writer that does not know the field) keeps the record stored
@@ -295,21 +307,10 @@ def _append_media_playback(b, details, new_id):
     # list, so it still applies to a DB from before the column (library.py adds the column for a payload that has it).
     twin_aware = any("derivedFromSubtitleId" in sub for sub in subtitles)
     for sub in subtitles:
-        if twin_aware:
-            b.add("playback", """INSERT OR REPLACE INTO media_subtitles (
-        id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, created_at,
-        derived_from_subtitle_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);""",
-                  [sub.get("id"), media_id, sub.get("fileId"), sub.get("episodeId"), sub.get("language"), sub.get("label"),
-                   sub.get("objectKey"), sub.get("format"), _flag(sub.get("isDefault")), sub.get("source"),
-                   sub.get("createdAt") or details.get("updatedAt"), sub.get("derivedFromSubtitleId")])
-            continue
-        b.add("playback", """INSERT OR REPLACE INTO media_subtitles (
-        id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);""",
-              [sub.get("id"), media_id, sub.get("fileId"), sub.get("episodeId"), sub.get("language"), sub.get("label"),
-               sub.get("objectKey"), sub.get("format"), _flag(sub.get("isDefault")), sub.get("source"),
-               sub.get("createdAt") or details.get("updatedAt")])
+        _subtitle_insert(b, media_id, sub.get("fileId"), sub, sub.get("createdAt") or details.get("updatedAt"), twin_aware, "1", [])
+    # Stale rows after the inserts, which may keep a stored piece index (PLAY-TRACK-10).
+    b.add("playback", "DELETE FROM media_subtitles WHERE media_id = ? AND id NOT IN (%s);" % ", ".join("?" for _ in subtitles),
+          [media_id] + [sub.get("id") for sub in subtitles])
 
 
 def _append_media_delete(b, media_id, packed):
@@ -319,6 +320,7 @@ def _append_media_delete(b, media_id, packed):
     b.add("core", "DELETE FROM playlist_items WHERE media_id = ?;", p)
     b.add("core", "DELETE FROM media_items WHERE id = ?;", p)
     b.add("metadata", "DELETE FROM media_roles WHERE media_id = ?;", p)
+    b.add("metadata", "DELETE FROM media_crew WHERE media_id = ?;", p)
     b.add("metadata", "DELETE FROM media_trailers WHERE media_id = ?;", p)
     b.add("metadata", "DELETE FROM media_seasons WHERE media_id = ?;", p)
     b.add("metadata", "DELETE FROM media_episodes WHERE media_id = ?;", p)
@@ -370,14 +372,24 @@ def _append_file_playback_clear(b, media_id, file_id, guard_sql, guard_params):
 
 
 def _subtitle_insert(b, media_id, file_id, sub, created_at, twin_aware, where_sql, where_params):
-    cols = "id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, created_at"
+    cols = "id, media_id, file_id, episode_id, language, label, object_key, format, is_default, source, created_at, pieces"
     params = [sub.get("id"), media_id, file_id, sub.get("episodeId"), sub.get("language"), sub.get("label"),
               sub.get("objectKey"), sub.get("format"), _flag(sub.get("isDefault")), sub.get("source"), created_at]
+    values = ["?"] * len(params)
+    # PLAY-TRACK-10: a writer that does not know `pieces` omits it: keep the stored index while the file it was cut from
+    # is unchanged; an explicit value (dict or None) wins. Mirrors subtitlePiecesColumn in ops.ts.
+    if "pieces" in sub:
+        values.append("?")
+        params.append(json.dumps(sub["pieces"], separators=(",", ":")) if sub["pieces"] else None)
+    else:
+        values.append("(SELECT pieces FROM media_subtitles WHERE id = ? AND object_key IS ?)")
+        params += [sub.get("id"), sub.get("objectKey")]
     if twin_aware:
         cols += ", derived_from_subtitle_id"
+        values.append("?")
         params.append(sub.get("derivedFromSubtitleId"))
     b.add("playback", "INSERT OR REPLACE INTO media_subtitles (%s) SELECT %s WHERE %s;"
-          % (cols, ", ".join("?" for _ in params), where_sql), params + where_params)
+          % (cols, ", ".join(values), where_sql), params + where_params)
 
 
 def _append_file_playback_set(b, p):
@@ -440,10 +452,12 @@ def _append_file_playback_set(b, p):
     for track, packed in packed_tracks:
         b.add("playback", _GUARDED_LIST_INSERT,
               chunk_lists.insert_params(track.get("id"), chunk_lists.OWNER_KIND_AUDIO_TRACK, packed, updated_at) + clock)
-    b.add("playback", "DELETE FROM media_subtitles WHERE media_id = ? AND file_id IS ? AND %s;" % _CLOCK_GUARD, [media_id, file_id] + clock)
     twin_aware = any("derivedFromSubtitleId" in sub for sub in subtitles)
     for sub in subtitles:
         _subtitle_insert(b, media_id, file_id, sub, sub.get("createdAt") or updated_at, twin_aware, _CLOCK_GUARD, clock)
+    # Stale rows after the inserts, which may keep a stored piece index (PLAY-TRACK-10).
+    b.add("playback", "DELETE FROM media_subtitles WHERE media_id = ? AND file_id IS ? AND id NOT IN (%s) AND %s;"
+          % (", ".join("?" for _ in subtitles), _CLOCK_GUARD), [media_id, file_id] + [sub.get("id") for sub in subtitles] + clock)
     for chapter in chapters:
         b.add("playback", "INSERT OR REPLACE INTO media_chapters (id, format_id, title, start_seconds) SELECT ?, ?, ?, ? WHERE %s;" % _CLOCK_GUARD,
               [chapter.get("id"), chapter.get("formatId"), chapter.get("title"), chapter.get("startSeconds")] + clock)

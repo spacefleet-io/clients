@@ -1,51 +1,46 @@
 /**
- * The three loads a fresh mpv launch waits on before it spawns mpv: the metadata payload (subtitle caching, up to
- * its own budget), the HLS prewarm (init + first segments, up to its own budget) and the backdrop still (up to its
- * own timeout). None needs another's answer, so they start together and the launch waits for the slowest one
- * instead of their sum: on a 2-core Celeron the serial chain cost up to 6.5 s before mpv even started (#928).
+ * The two loads a fresh mpv launch waits on before it spawns mpv: the metadata payload (subtitle caching, up to its
+ * own budget) and the backdrop still (up to its own timeout). Neither needs the other's answer, so they start together
+ * and the launch waits for the slower one instead of their sum (#928). The HLS prewarm starts just before them and
+ * holds nothing: see `watchPrewarm`.
  *
  * Each load keeps its own budget and fallback; a load that rejects rejects the whole wait (the caller's launch
  * error path), the others still run to their own end. Timings are the ms from the start to each load's answer.
  */
-export interface PrelaunchLoads<M, P, B> {
+export interface PrelaunchLoads<M, B> {
   metadata: () => Promise<M>;
-  prewarm: () => Promise<P>;
   backdrop: () => Promise<B>;
 }
 
 export interface PrelaunchTimings {
   metadataMs: number;
-  prewarmMs: number;
   backdropMs: number;
   totalMs: number;
 }
 
-export interface PrelaunchResult<M, P, B> {
+export interface PrelaunchResult<M, B> {
   metadata: M;
-  prewarm: P;
   backdrop: B;
   timings: PrelaunchTimings;
 }
 
-export const runPrelaunchLoads = async <M, P, B>(
-  loads: PrelaunchLoads<M, P, B>,
+export const runPrelaunchLoads = async <M, B>(
+  loads: PrelaunchLoads<M, B>,
   now: () => number = Date.now,
-): Promise<PrelaunchResult<M, P, B>> => {
+): Promise<PrelaunchResult<M, B>> => {
   const startedAt = now();
   const timed = async <T>(run: () => Promise<T>): Promise<[T, number]> => {
     const value = await run();
     return [value, now() - startedAt];
   };
-  const [[metadata, metadataMs], [prewarm, prewarmMs], [backdrop, backdropMs]] = await Promise.all([
+  const [[metadata, metadataMs], [backdrop, backdropMs]] = await Promise.all([
     timed(loads.metadata),
-    timed(loads.prewarm),
     timed(loads.backdrop),
   ]);
   return {
     metadata,
-    prewarm,
     backdrop,
-    timings: { metadataMs, prewarmMs, backdropMs, totalMs: now() - startedAt },
+    timings: { metadataMs, backdropMs, totalMs: now() - startedAt },
   };
 };
 
@@ -66,60 +61,97 @@ export interface PrewarmLog {
   warn(fields: Record<string, unknown>, message: string): void;
 }
 
-export interface PrewarmWithinBudgetOptions {
+export interface PrewarmWatchOptions {
   prewarm: () => Promise<HlsPrewarmResult>;
-  budgetMs: number;
+  /** Past this the prewarm is logged as slow. Nothing waits for it. */
+  slowAfterMs: number;
   isOfflineSource: boolean;
   /** Fields every prewarm line carries (session id, resume offset). */
   logFields: Record<string, unknown>;
   log: PrewarmLog;
-  startedAtMs: number;
   now?: () => number;
 }
 
+export interface PrewarmWatch {
+  /** Resolves when the source turns out unreachable before the stream opened. Never rejects, may never settle. */
+  unreachable: Promise<void>;
+  /** True once `unreachable` has resolved. */
+  isUnreachable: () => boolean;
+  /** Waits up to `ms` for the prewarm's answer: true when it says the source is unreachable. */
+  unreachableWithin: (ms: number) => Promise<boolean>;
+  /** mpv opened the stream: a later answer no longer matters. */
+  streamOpened: () => void;
+}
+
 /**
- * The HLS prewarm of a launch, capped at `budgetMs`: past it the launch goes on and mpv fetches the cold chunks
- * itself (@bugfix mpv-window-hide-delay-uncapped-prewarm). `sourceUnreachable` is true only when the prewarm
- * answered having warmed nothing and missed something (the tunnel delivered nothing), never on a timeout nor for an
- * offline source (@bugfix offline-playback-silent-bounce-when-unreachable).
+ * Starts the HLS prewarm of a launch and watches its answer without holding the launch: mpv opens while the first
+ * pieces download, and its reads join the fetches already under way (PLAY-ABR-05).
  *
- * A prewarm past its budget is the designed slow-link path, not a fault, so it logs at info: a warning opens a
- * Bugsink issue and an alert (REL-LOG-06, REL-LOG-12). A prewarm that throws is still a warning.
+ * The source is unreachable only when the prewarm answered having warmed nothing and missed something (the tunnel
+ * delivered nothing), never because it is slow nor for an offline source
+ * (@bugfix offline-playback-silent-bounce-when-unreachable).
+ *
+ * A slow prewarm is the ordinary slow-link path, not a fault, so it logs at info: a warning opens a Bugsink issue and
+ * an alert (REL-LOG-06, REL-LOG-12). A prewarm that throws is still a warning.
  */
-export const prewarmWithinBudget = async ({
+export const watchPrewarm = ({
   prewarm,
-  budgetMs,
+  slowAfterMs,
   isOfflineSource,
   logFields,
   log,
-  startedAtMs,
   now = Date.now,
-}: PrewarmWithinBudgetOptions): Promise<{ sourceUnreachable: boolean }> => {
-  const budget = Promise.withResolvers<null>();
-  const timer = setTimeout(() => budget.resolve(null), budgetMs);
-  try {
-    const result = await Promise.race([prewarm(), budget.promise]);
-    if (result === null) {
-      log.info(
-        { ...logFields, budgetMs, elapsedMs: now() - startedAtMs },
-        "loadStream: hls prewarm exceeded budget — proceeding (mpv fetches the cold chunks itself)",
-      );
-      return { sourceUnreachable: false };
-    }
+}: PrewarmWatchOptions): PrewarmWatch => {
+  const startedAtMs = now();
+  const verdict = Promise.withResolvers<void>();
+  let opened = false;
+  let unreachable = false;
+  const slowTimer = setTimeout(() => {
     log.info(
-      { ...logFields, warmed: result.warmedKeys.length, missed: result.missedKeys.length, elapsedMs: result.elapsedMs },
-      "loadStream: hls prewarm complete",
+      { ...logFields, slowAfterMs, elapsedMs: now() - startedAtMs },
+      "loadStream: hls prewarm still running (mpv waits for the same pieces)",
     );
-    return {
-      sourceUnreachable: !isOfflineSource && result.warmedKeys.length === 0 && result.missedKeys.length > 0,
-    };
-  } catch (error) {
-    log.warn(
-      { ...logFields, elapsedMs: now() - startedAtMs, error: error instanceof Error ? error.message : String(error) },
-      "loadStream: hls prewarm failed (proceeding with cold launch)",
-    );
-    return { sourceUnreachable: false };
-  } finally {
-    clearTimeout(timer);
-  }
+  }, slowAfterMs);
+  const answered = (async () => {
+    try {
+      const result = await prewarm();
+      const nothingArrived = !isOfflineSource && result.warmedKeys.length === 0 && result.missedKeys.length > 0;
+      log.info(
+        {
+          ...logFields,
+          warmed: result.warmedKeys.length,
+          missed: result.missedKeys.length,
+          elapsedMs: result.elapsedMs,
+          nothingArrived,
+          streamAlreadyOpen: opened,
+        },
+        "loadStream: hls prewarm complete",
+      );
+      if (nothingArrived && !opened) {
+        unreachable = true;
+        verdict.resolve();
+      }
+    } catch (error) {
+      log.warn(
+        { ...logFields, elapsedMs: now() - startedAtMs, error: error instanceof Error ? error.message : String(error) },
+        "loadStream: hls prewarm failed (mpv fetches the pieces itself)",
+      );
+    } finally {
+      clearTimeout(slowTimer);
+    }
+  })();
+  return {
+    unreachable: verdict.promise,
+    isUnreachable: () => unreachable,
+    unreachableWithin: async (ms) => {
+      const budget = Promise.withResolvers<void>();
+      const timer = setTimeout(budget.resolve, ms);
+      await Promise.race([answered, budget.promise]);
+      clearTimeout(timer);
+      return unreachable;
+    },
+    streamOpened: () => {
+      opened = true;
+    },
+  };
 };

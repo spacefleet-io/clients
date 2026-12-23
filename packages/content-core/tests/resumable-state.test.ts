@@ -195,6 +195,39 @@ describe("media job state store", () => {
     expect(leftovers).toEqual([]);
   });
 
+  /** @req PLAY-TRACK-10[runtime] */
+  it("remembers which subtitle files and pieces went out when the job stopped before a full save", async () => {
+    const root = createRoot();
+    const args = { jobDir: join(root, "job-6"), inputPath: "/tmp/input.mkv", userId: "user-6" };
+    const store = await ResumableJobStateStore.open(args);
+    store.getState().subtitles.push({
+      id: "sub-0",
+      path: "/tmp/sub.srt",
+      language: "en",
+      label: "English",
+      format: "srt",
+      pieces: {
+        format: "srt",
+        pieceSeconds: 300,
+        files: [
+          { index: 0, path: "/tmp/sub.0.srt" },
+          { index: 1, path: "/tmp/sub.1.srt" },
+        ],
+      },
+    });
+    await store.save();
+    await store.recordSubtitleFile("sub-0", { path: "/tmp/sub.srt", key: "whole", sizeBytes: 20, checksum: "c" });
+    await store.recordSubtitleFile("sub-0", { path: "/tmp/sub.1.srt", key: "piece-1", sizeBytes: 9 });
+
+    const [subtitle] = (await ResumableJobStateStore.open(args)).getState().subtitles;
+    console.info(`[resumable-state:subtitles] reopened ${JSON.stringify(subtitle)}`);
+    expect(subtitle).toMatchObject({ uploaded: true, key: "whole", sizeBytes: 20, checksum: "c" });
+    expect(subtitle?.pieces?.files).toEqual([
+      { index: 0, path: "/tmp/sub.0.srt" },
+      { index: 1, path: "/tmp/sub.1.srt", uploaded: true, key: "piece-1", sizeBytes: 9 },
+    ]);
+  });
+
   it("refuses to restart a job from scratch when job_state.json is unreadable", async () => {
     const root = createRoot();
     const jobDir = join(root, "job-5");

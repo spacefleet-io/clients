@@ -13,6 +13,7 @@ import profiles
 import stream_slot
 from api import ApiError, AppUpdateRequiredError, PlaybackStoppedError, PlaybackUnavailableError, UnauthorizedError, UnpaidError
 from compat import ADDON_ID, RENEW_URL, HAVE_KODI, UPDATE_REQUIRED_MESSAGE, get_prop, localized, log, notify, ok_dialog, set_prop, yes_no
+from library import now_iso
 from ops_sql import write_op_stream_version
 import core
 
@@ -267,12 +268,15 @@ def delete_media(ctx, media_id):
         log("delete cancelled by user: %s" % media_id)
         return False
     keys = ctx.lib.collect_storage_keys(media_id)
+    title_settings = ctx.lib.title_settings_to_clear(media_id)
     log("delete %s '%s': %d storage keys" % (media_id, media["title"], len(keys)))
     try:
         for i in range(0, len(keys), 200):
             res = ctx.api.delete_objects(keys[i:i + 200])
             log("delete batch %d: %s" % (i // 200, res))
         ctx.lib.write_op(ctx.api, ctx.key, "media.delete", {"mediaId": media_id})
+        for setting in title_settings:
+            ctx.lib.write_op(ctx.api, ctx.key, "setting.set", {"key": setting, "value": "", "updatedAt": now_iso()})
     except UnpaidError as exc:
         show_unpaid(exc.wipe_at)
         return False

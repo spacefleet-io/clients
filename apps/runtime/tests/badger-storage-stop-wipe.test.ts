@@ -29,7 +29,6 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
   const mods: BadgerModule[] = [];
   let calls: Call[];
   let warnLines: string[];
-  let listing: () => Response;
   let reconcile: () => Promise<Response>;
   let byApp: () => Response;
 
@@ -37,7 +36,6 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
     process.env.BADGER_GC_INTERVAL_MS = "0";
     calls = [];
     warnLines = [];
-    listing = () => Response.json({ keys: KEYS });
     byApp = () => {
       const updatedAt = new Date(Date.now() - 2 * BadgerModule.GC_ORPHAN_GRACE_MS).toISOString();
       return Response.json({ keys: KEYS, objects: KEYS.map((key) => ({ key, updatedAt })) });
@@ -50,7 +48,6 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
         const body = typeof init?.body === "string" ? init.body : undefined;
         calls.push({ method: init?.method ?? "GET", url, body });
         console.info(`[${SUITE}] fetch ${init?.method ?? "GET"} ${url} body=${body ?? "-"}`);
-        if (url.endsWith("/storage/objects")) return listing();
         if (url.endsWith("/storage/objects/by-app")) return byApp();
         if (url.endsWith("/storage/delete")) return Response.json({ deleted: 0, reclaimedBytes: 0 });
         if (url.endsWith("/storage/quota/reconcile")) return reconcile();
@@ -75,6 +72,7 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
     const mod = new BadgerModule({ countUnfinishedEngineJobs: async () => 0 });
     mods.push(mod);
     mod.setBackendToken("tok-gc-123456");
+    vi.spyOn(mod.libraryDbService, "syncToServerHead").mockResolvedValue(true);
     vi.spyOn(mod.libraryDbService, "getSnapshot").mockReturnValue(snapshot as unknown as LibrarySnapshot);
     await (mod as unknown as GcInternals).tryBackgroundGc("interval");
     console.info(`[${SUITE}] calls=${JSON.stringify(calls)} warnings=${JSON.stringify(warnLines)}`);
@@ -89,12 +87,9 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
     expect(warnLines).toEqual([]);
   });
 
-  it("a failed listing (502) stops the clean-up: no delete, no reconcile, a warning", async () => {
-    listing = () => Response.json({ error: "storage_list_failed", message: "gateway down" }, { status: 502 });
+  it("never asks the gateways what they hold, so one that is down changes nothing", async () => {
     await runSweep();
-    expect(calls.some((c) => c.url.endsWith("/storage/delete"))).toBe(false);
-    expect(reconcileCalls()).toHaveLength(0);
-    expect(warnLines.some((l) => l.includes("badger.storage.gc.error") && l.includes("502"))).toBe(true);
+    expect(calls.some((c) => c.url.endsWith("/storage/objects"))).toBe(false);
   });
 
   // The by-app listing says which keys are Badger's and how old they are. Without it the GC cannot tell Badger's
@@ -106,7 +101,6 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
   ];
   for (const [label, answer] of byAppFailures) {
     it(`a by-app listing that ${label} stops the clean-up: nothing deleted, a warning`, async () => {
-      listing = () => Response.json({ keys: [...KEYS, ORPHAN] });
       byApp = answer;
       await runSweep();
       expect(calls.some((c) => c.url.endsWith("/storage/delete"))).toBe(false);
@@ -115,7 +109,6 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
   }
 
   it("control: with the by-app listing up, the same unreferenced old key is deleted", async () => {
-    listing = () => Response.json({ keys: [...KEYS, ORPHAN] });
     const updatedAt = new Date(Date.now() - 2 * BadgerModule.GC_ORPHAN_GRACE_MS).toISOString();
     byApp = () => Response.json({ keys: [...KEYS, ORPHAN], objects: [...KEYS, ORPHAN].map((key) => ({ key, updatedAt })) });
     await runSweep();

@@ -37,7 +37,7 @@ export const subtitleFetchStoreDeps = (params: {
       return uploaded.key;
     },
     addTrack: (track) =>
-      addSubtitleTrack(media.id, episodeId, track.language, track.label, track.objectKey, track.format, track.source),
+      addSubtitleTrack(media.id, episodeId, track.language, track.label, track.objectKey, track.format, track.source, track.pieces),
     rememberChoice: async (choice) => {
       const patch = subtitlePickPatch(choice);
       if (patch) await setTrackPrefs(media.id, patch);

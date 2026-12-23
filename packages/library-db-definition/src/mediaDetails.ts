@@ -23,6 +23,8 @@ import type {
 } from "@space/shared/libraryTypes";
 import { parsePreviewSheets, previewSheetKeys } from "@space/shared/previewSheets";
 import { parseSubtitlePieces, subtitlePieceKeys } from "@space/shared/subtitlePieces";
+import { isTitleVariantsKey, parseTitleVariants } from "@space/shared/titleLanguage";
+import { isTitleEditKey, isTitleSetsKey, parseTitleEdit, parseTitleSets } from "@space/shared/titleSets";
 import { ChunkListFormatError, type ChunkListKeyMode, type ChunkRef, unpackChunkList } from "./chunkLists";
 import { CATALOG_ID_SOURCES_SQL } from "./legacyFormat";
 import type { LibraryDbGroup } from "./manifest";
@@ -492,6 +494,33 @@ export const artworkStorageKey = (value: string | null | undefined): string | nu
   return key;
 };
 
+/** One `app_settings` row. */
+export type SettingRow = { key: string; value: string | null };
+
+/** Setting keys whose values can hold stored picture references (LIB-LANG-03). */
+export const isTitleArtworkSettingKey = (key: string): boolean =>
+  isTitleSetsKey(key) || isTitleEditKey(key) || isTitleVariantsKey(key);
+
+/**
+ * LIB-LANG-03: the storage keys a title setting points at, for a title delete, the leftover clean-up and the
+ * superseded-copy delete. A title set holds a copied poster and backdrop per language, a user edit holds the pictures
+ * the user picked, and an old `title_variants_v1:` note (until a device clears it) holds the original-language pair.
+ * Catalogue paths and cleared (`""`) or unreadable values name nothing.
+ */
+export const artworkKeysOfTitleSetting = (key: string, value: string | null | undefined): string[] => {
+  const paths: (string | null)[] = [];
+  if (isTitleSetsKey(key)) {
+    for (const set of Object.values(parseTitleSets(value)?.sets ?? {})) paths.push(set.posterPath, set.backdropPath);
+  } else if (isTitleEditKey(key)) {
+    const edit = parseTitleEdit(value);
+    if (edit) paths.push(edit.posterPath, edit.backdropPath);
+  } else if (isTitleVariantsKey(key)) {
+    const original = parseTitleVariants(value)?.original;
+    if (original) paths.push(original.posterPath, original.backdropPath);
+  }
+  return paths.flatMap((path) => artworkStorageKey(path) ?? []);
+};
+
 /**
  * STOR-PLACE-08: every storage piece a title in the library uses, for the leftover clean-up (STOR-PLACE-06): what
  * `collectMediaStorageKeys` lists (video and audio pieces, seek-bar previews, subtitles) plus its artwork (poster,
@@ -518,18 +547,22 @@ export const collectMediaKeysInUse = (
 
 /**
  * STOR-PLACE-10: the storage pieces a title delete removes: everything `collectMediaKeysInUse` lists, its own artwork
- * included, except the photo of a person another title of the library still lists in its cast or crew
- * (`personInOtherTitle`), since every title of that person shows the same stored photo (META-ART-01).
+ * included, plus the pictures its title settings hold (`titleSettings`: the rows of `titleSettingKeys(mediaId)`),
+ * except the photo of a person another title of the library still lists in its cast or crew (`personInOtherTitle`),
+ * since every title of that person shows the same stored photo (META-ART-01).
  */
 export const collectMediaDeleteKeys = (
   details: Pick<MediaDetails, "formats" | "audioTracks" | "subtitleTracks" | "posterPath" | "backdropPath"> &
     Partial<Pick<MediaDetails, "cast" | "crew" | "seasons" | "episodes">>,
-  personInOtherTitle: (personId: string) => boolean
+  personInOtherTitle: (personId: string) => boolean,
+  titleSettings: ReadonlyArray<SettingRow>
 ): string[] => {
   const kept = new Set<string>();
   for (const member of [...(details.cast ?? []), ...(details.crew ?? [])]) {
     const key = artworkStorageKey(member.profilePath);
     if (key && personInOtherTitle(member.personId)) kept.add(key);
   }
-  return collectMediaKeysInUse(details).filter((key) => !kept.has(key));
+  const keys = new Set(collectMediaKeysInUse(details));
+  for (const row of titleSettings) for (const key of artworkKeysOfTitleSetting(row.key, row.value)) keys.add(key);
+  return [...keys].filter((key) => !kept.has(key));
 };

@@ -9,7 +9,7 @@
  *   plus raw DEFLATE). The phone read v2 since #669; it must also write it, or every snapshot it publishes and
  *   every change it sends costs the full uncompressed size on the wire. A snapshot is built by the native module in
  *   one streaming pass (SnapshotCodecTest checks its bytes): reading the SQLite file into JS to frame it threw
- *   OutOfMemoryError and froze the UI 52 s on a 60 MB library, so the JS side must never read the database.
+ *   OutOfMemoryError and froze the UI 52 s on a 60 MB library, so the JS side must read no more than its header.
  *   Every change is framed, small ones included (a progress op is ~150 B).
  */
 import { describe, expect, it, vi } from "vitest";
@@ -23,6 +23,8 @@ const log = (phase: string, data?: unknown) =>
 const h = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
   jsReads: [] as string[],
+  /** Bytes of the database handed to JS, one entry per slice read. */
+  jsSlices: [] as number[],
   nativeCalls: [] as Array<{ dbPath: string; key: string; target: string }>,
   jsEncrypted: [] as Uint8Array[],
 }));
@@ -57,7 +59,14 @@ vi.mock("../src/native/LibrarySync", () => ({
   onLibrarySyncProgress: () => ({ remove: () => undefined }),
   sha256File: vi.fn(),
 }));
-vi.mock("../src/lib/library/transport", () => ({ CHUNK_SIZE_BYTES: 1024, downloadObjectViaTunnel: vi.fn() }));
+vi.mock("../src/lib/library/transport", () => ({
+  CHUNK_SIZE_BYTES: 1024,
+  downloadObjectViaTunnel: vi.fn(),
+  readFileChunk: async (path: string, length: number, position: number) => {
+    h.jsSlices.push(length);
+    return h.files.get(path)!.slice(position, position + length);
+  },
+}));
 vi.mock("../src/lib/crypto", () => ({
   decryptBytesToBytes: vi.fn(),
   encryptBytesToBase64: vi.fn(),
@@ -79,7 +88,7 @@ const fakeSqlite = () => {
 };
 
 describe("mobile writes storage format v2 (LIB-FMT-07)", () => {
-  it("a snapshot is built by the native streaming codec; JS never reads the database", async () => {
+  it("a snapshot is built by the native streaming codec; JS reads its 100-byte header only", async () => {
     const db = fakeSqlite();
     h.files.set("/db", db);
     log("phase:snapshot", { dbBytes: db.length });
@@ -87,6 +96,7 @@ describe("mobile writes storage format v2 (LIB-FMT-07)", () => {
     log("state:snapshot", { nativeCalls: h.nativeCalls, jsReads: h.jsReads, result });
     expect(h.nativeCalls, "one native call, straight from the SQLite file").toEqual([{ dbPath: "/db", key: "key", target: "/out" }]);
     expect(h.jsReads, "the database never crosses into JS").toEqual([]);
+    expect(h.jsSlices, "only the header, to refuse a Home part (LIB-SYNC-29)").toEqual([100]);
     expect(h.jsEncrypted, "no JS encryption of the snapshot").toEqual([]);
     expect([...h.files.keys()].sort(), "no staging file").toEqual(["/db", "/out"]);
     expect(result.dbBytes).toBe(db.length);

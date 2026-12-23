@@ -211,7 +211,8 @@ describe("the stored file is the retimed one (fetch and Try another version)", (
     const { uploads, deps } = recording();
     await storeFetchedSubtitle(entry!, () => {}, deps);
     console.info("[subtitle-retime.test] stored", JSON.stringify(uploads));
-    expect(uploads).toHaveLength(1);
+    // The whole file first, then its pieces, cut from the retimed text.
+    expect(uploads).toHaveLength(5);
     expect(uploads[0]?.content).toBe(retimeSubtitleText(B99_SRT, "srt", FILM_TO_PAL)?.content);
   });
 

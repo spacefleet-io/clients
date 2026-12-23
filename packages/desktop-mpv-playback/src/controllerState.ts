@@ -43,6 +43,3 @@ export const shouldClearPlaybackLaunchUi = (
   resumePromptOpen: boolean,
   deferForPrompt: boolean
 ) => hadLaunchUi && !playbackOpen && !resumePromptOpen && !deferForPrompt;
-
-export const getPlaybackLaunchMedia = <T>(currentMedia: T, latestMedia: T | null | undefined): T =>
-  latestMedia ?? currentMedia;

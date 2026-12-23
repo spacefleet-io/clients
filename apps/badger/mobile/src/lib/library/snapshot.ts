@@ -2,12 +2,15 @@ import RNFS from "react-native-fs";
 import { Buffer } from "buffer";
 import crypto from "react-native-quick-crypto";
 import { decryptSnapshotFile, encryptSnapshotFile, onLibrarySyncProgress, sha256File } from "../../native/LibrarySync";
-import { CHUNK_SIZE_BYTES, downloadObjectViaTunnel } from "./transport";
+import { CHUNK_SIZE_BYTES, downloadObjectViaTunnel, readFileChunk } from "./transport";
 import { decryptBytesToBytes, encryptBytesToBase64 } from "../crypto";
 import { decodeStoredManifest as decodeSharedStoredManifest } from "@space/mobile-shell/librarySnapshot";
+import { assertWholeLibraryImage } from "@space/library-db-definition/sqliteImage";
 import type { LibrarySupport } from "@space/library-db-definition/compatibility";
 
 export const SQLITE_HEADER = "SQLite format 3 ";
+
+const SQLITE_HEADER_BYTES = 100;
 
 export type LibrarySnapshotChunk = {
   index: number;
@@ -164,6 +167,8 @@ export const createSnapshotId = () => {
  * deflate in Hermes) threw OutOfMemoryError and froze the UI ~52 s for a 60 MB library.
  */
 export const encryptDbToBinaryFile = async (dbPath: string, keyBase64: string, targetPath: string) => {
+  // LIB-SYNC-29: a Home part is never saved as the whole library. The marker sits in the file's 100-byte header.
+  assertWholeLibraryImage(await readFileChunk(dbPath, SQLITE_HEADER_BYTES, 0), "publish");
   const result = await encryptSnapshotFile(dbPath, keyBase64, targetPath);
   console.warn("library.snapshot.encrypt.done", JSON.stringify(result));
   return result;

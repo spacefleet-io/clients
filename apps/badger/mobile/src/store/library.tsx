@@ -5,16 +5,20 @@ import { ApiError, getApiBaseUrl, getSystemContract, getSystemContractIssue } fr
 import { reportShownError } from "@space/error-report/caught";
 import { libraryReadOpStreamVersion, readLibraryMeta } from "../lib/library/libraryReads";
 import type { LibraryMeta, RotationOwnLibrary, SystemContract } from "@space/shared/api";
+import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 import type { TrackPrefs, TrackPrefsPatch } from "@space/shared/trackPrefs";
 import { LibraryFormatTooNewError } from "@space/library-db-definition";
 import EventSource from "react-native-sse";
 import { LibraryDb, QuotaExceededError, type PlaybackChunks } from "../lib/libraryDb";
 import type { EpisodeResume } from "@space/shared/playbackResume";
 import type { SearchEpisode } from "../lib/phoneSearch";
-import { onViewingScopeChange } from "../lib/profiles/activeViewingScope";
+import { getViewingScope, onViewingScopeChange } from "../lib/profiles/activeViewingScope";
+import { homePartSettings } from "../lib/library/homePartSettings";
+import { readLibraryHome, type LibraryHomeSnapshot } from "../lib/library/homePartReader";
 import { attachProfileSettingsLibrary } from "../lib/profileSettings";
 import { setMobileTextsLibrary } from "../lib/metadata/keptTexts";
 import { pickTitleArt } from "@space/shared/titleSets";
+import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { startLibraryTitleSets } from "../lib/libraryTitleSets";
 import type { TitleSetsRunner } from "../lib/titleSetsRunner";
@@ -46,6 +50,7 @@ import { EMPTY_LIBRARY_EXTRAS, type LibraryExtras } from "../lib/libraryExtras";
 import { useAuth } from "./auth";
 import { withNetworkTimeout } from "../lib/withNetworkTimeout";
 import { startLibraryArtworkCopy } from "../lib/libraryArtworkCopy";
+import { startLibraryLeftoverCleanup } from "../lib/libraryLeftoverCleanup";
 import { useTranslation } from "@space/mobile-shell/i18n";
 
 /**
@@ -153,6 +158,7 @@ type LibraryActionsValue = {
     objectKey: string;
     format: string | null;
     source: string;
+    pieces: SubtitlePieces | null;
   }) => Promise<string>;
   /** Removes a subtitle track and syncs the title; the track another version replaced (PLAY-SUBGET-18). */
   removeSubtitleTrack: (trackId: string) => Promise<void>;
@@ -162,6 +168,8 @@ type LibraryActionsValue = {
   deleteStoredObjects: (keys: string[]) => Promise<void>;
   /** Cast, season counts and runtimes for the media library list; waits for the metadata + playback databases. */
   getLibraryExtras: () => Promise<LibraryExtras>;
+  /** STOR-USE-01: what each title takes of the account's storage, under the titles the app shows. */
+  getStorageByTitle: () => Promise<StorageByTitle>;
   /** Every episode of the library for the phone's search (UX-PHONE-12); waits for the metadata database. */
   listEpisodesForSearch: () => Promise<SearchEpisode[]>;
   listPlaylistItems: (playlistId: string) => Promise<string[]>;
@@ -441,6 +449,41 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   );
   useEffect(() => () => syncTracker.dispose(), [syncTracker]);
 
+  // LIB-SYNC-29: what Home shows from the small Home part while the whole library downloads. `db` stays null
+  // meanwhile, so nothing can save or change it as the library: a change waits for the whole one (`wholeLibrary`).
+  const [homePart, setHomePart] = useState<LibraryHomeSnapshot | null>(null);
+  const homePartRef = useRef<LibraryHomeSnapshot | null>(null);
+  const homePartDetachRef = useRef<(() => void) | null>(null);
+  const homePartRestartRef = useRef<(() => void) | null>(null);
+  const wholeWaitersRef = useRef<Array<(open: LibraryDb | null) => void>>([]);
+
+  const answerWholeWaiters = useCallback((open: LibraryDb | null) => {
+    const waiting = wholeWaitersRef.current;
+    wholeWaitersRef.current = [];
+    waiting.forEach((resolve) => resolve(open));
+  }, []);
+
+  /** The whole library, waited for while only its Home part is on screen; null when none is opening. */
+  const wholeLibrary = useCallback(async (): Promise<LibraryDb | null> => {
+    if (activeDbRef.current || !homePartRef.current) return activeDbRef.current;
+    console.info("library.home_part.change_waits");
+    return await new Promise((resolve) => wholeWaitersRef.current.push(resolve));
+  }, []);
+
+  /** Takes the Home part off the screen: the whole library did not open, or the part is no longer the right one. */
+  const dropHomePart = useCallback((where: string) => {
+    if (!homePartRef.current) return;
+    console.info("library.home_part.dropped", JSON.stringify({ where }));
+    homePartRef.current = null;
+    homePartDetachRef.current?.();
+    homePartDetachRef.current = null;
+    setHomePart(null);
+    setMedia([]);
+    setPlaylists([]);
+    setTitleSettings(EMPTY_TITLE_SETTINGS);
+    setDatasetStatus({ core: false, metadata: false, playback: false });
+  }, []);
+
   // Coalesced re-list for onDataChanged bursts; drops the result when the db
   // is no longer the active one (reload/logout closed it). Resolves once the
   // lists on screen are the db's latest (a call during a run waits for the rerun).
@@ -484,6 +527,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
         const source = activeDbRef.current;
         console.info("library.data.profile_switch", JSON.stringify({ profileId: scope.profileId, hasDb: Boolean(source) }));
         if (source) void refreshListsFrom(source);
+        else homePartRestartRef.current?.();
       }),
     [refreshListsFrom]
   );
@@ -494,6 +538,8 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     settleEpochRef.current += 1;
     setSettled(false);
     console.warn("library.content.unsettled", JSON.stringify({ where: "reload" }));
+    dropHomePart("reload");
+    answerWholeWaiters(null);
     activeDbRef.current = null;
     dbDropEpochRef.current += 1;
     setDb((prev) => {
@@ -505,7 +551,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     datasetUnsubscribeRef.current?.();
     datasetUnsubscribeRef.current = null;
     setDatasetStatus({ core: false, metadata: false, playback: false });
-  }, []);
+  }, [answerWholeWaiters, dropHomePart]);
 
   /**
    * The kept key is no longer the account's (UX-KEY-01, `@space/mobile-shell/kept-library-key`): the library was
@@ -715,6 +761,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             onChanged: () => void refreshListsFrom(nextDb),
           });
           titleSetsRunnerRef.current = titleSetsRunner;
+          const leftoverCleanup = startLibraryLeftoverCleanup(nextDb);
           const unsubscribeData = nextDb.onDataChanged(() => {
             void refreshListsFrom(nextDb);
             artworkCopy.migrate();
@@ -734,6 +781,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             unsubscribeData();
             unsubscribeProgress();
             artworkCopy.stop();
+            leftoverCleanup.stop();
             titleSetsRunner.stop();
             if (titleSetsRunnerRef.current === titleSetsRunner) titleSetsRunnerRef.current = null;
             detachTitleLanguage();
@@ -742,6 +790,13 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
           setDb(nextDb);
           activeDbRef.current = nextDb;
           openedDb = null;
+          // The Home part's lists stay on screen until this library's own replace them below.
+          homePartRef.current = null;
+          // After this library's own settings are bound (above): the shown title language never blinks to unknown.
+          homePartDetachRef.current?.();
+          homePartDetachRef.current = null;
+          setHomePart(null);
+          answerWholeWaiters(nextDb);
           const [nextMedia, nextPlaylists, nextTitles] = await Promise.all([
             nextDb.listMedia(),
             nextDb.listPlaylists(),
@@ -770,6 +825,69 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
           setLoadStatus({ kind: "ready" });
           artworkCopy.migrate();
           titleSetsRunner.request("open");
+        };
+
+        // LIB-SYNC-29: a device with no library yet downloads the whole one; its small Home part, read next to that
+        // download, paints Home first. The whole library always wins, and a part that cannot be read changes nothing.
+        const openWithHomePart = async (libraryMeta: LibraryMeta): Promise<LibraryDb> => {
+          const dropEpoch = dbDropEpochRef.current;
+          const startedAt = Date.now();
+          let opening = true;
+          const paint = async () => {
+            const scope = getViewingScope();
+            const part = await readLibraryHome(token, key, scope).catch((partErr: unknown) => {
+              console.warn("library.home_part.failed", JSON.stringify({ error: describeError(partErr), ms: Date.now() - startedAt }));
+              return null;
+            });
+            if (!part) return;
+            const current =
+              opening && loadGenerationRef.current === generation && dbDropEpochRef.current === dropEpoch && getViewingScope() === scope;
+            // An empty part says nothing about the library yet: Home keeps loading (UX-WAIT-04).
+            if (!current || part.media.length === 0) {
+              console.info("library.home_part.not_shown", JSON.stringify({ current, titles: part.media.length, ms: Date.now() - startedAt }));
+              return;
+            }
+            homePartRef.current = part;
+            const settings = homePartSettings(part, wholeLibrary);
+            const detachProfileSettings = attachProfileSettingsLibrary(settings);
+            const detachTitleLanguage = attachAccountTitleLanguage({
+              db: settings,
+              profiles: () => profileStore.getSnapshot().profiles,
+              subscribeProfiles: profileStore.subscribe,
+            });
+            homePartDetachRef.current = () => {
+              detachProfileSettings();
+              detachTitleLanguage();
+            };
+            setHomePart(part);
+            setMedia(part.media);
+            setPlaylists(part.playlists);
+            setTitleSettings(part.titleSettings);
+            setDatasetStatus({ core: true, metadata: false, playback: false });
+            setInitializing(false);
+            setLoadStatus({ kind: "ready" });
+            console.info(
+              "library.home_part.painted",
+              JSON.stringify({ titles: part.media.length, playlists: part.playlists.length, version: part.version, ms: Date.now() - startedAt })
+            );
+          };
+          // Another profile's progress must not stay on screen (ACCT-SQUAD-02): read the part again for the new one.
+          const restart = () => {
+            if (homePartRef.current) {
+              dropHomePart("profile_switch");
+              setLoadStatus({ kind: "loading", phase: "snapshot" });
+            }
+            void paint();
+          };
+          homePartRestartRef.current = restart;
+          void paint();
+          try {
+            return await LibraryDb.open(token, key, libraryMeta);
+          } finally {
+            opening = false;
+            if (homePartRestartRef.current === restart) homePartRestartRef.current = null;
+            console.info("library.home_part.whole_answered", JSON.stringify({ shown: homePartRef.current !== null, ms: Date.now() - startedAt }));
+          }
         };
 
         try {
@@ -913,7 +1031,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             if (!meta) throw metaError ?? new Error("Network request failed: library meta unavailable");
             setLoadStatus({ kind: "loading", phase: "snapshot" });
             console.warn("library.db.open.start");
-            nextDb = await LibraryDb.open(token, key, meta);
+            nextDb = await openWithHomePart(meta);
             openedDb = nextDb;
             console.warn("library.db.open.ready");
             await adoptDb(nextDb);
@@ -977,6 +1095,8 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             "library.load.remote.failed",
             JSON.stringify({ apiBase: getApiBaseUrl(), error: describeError(err) })
           );
+          dropHomePart("open_failed");
+          answerWholeWaiters(null);
           if (openedDb) {
             await openedDb.close().catch(() => undefined);
             openedDb = null;
@@ -1095,7 +1215,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     })();
 
     await loadInFlight.current;
-  }, [authLoading, forgetKeptKey, refreshListsFrom, token, userId]);
+  }, [answerWholeWaiters, authLoading, dropHomePart, forgetKeptKey, refreshListsFrom, token, userId, wholeLibrary]);
 
   useEffect(() => {
     if (authLoading || !token || !userId) return;
@@ -1108,6 +1228,8 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       // Another account, a sign-out or a reload: what this load knew about the library no longer holds (UX-WAIT-04).
       settleEpochRef.current += 1;
       setSettled(false);
+      dropHomePart("closed");
+      answerWholeWaiters(null);
       activeDbRef.current = null;
       dbDropEpochRef.current += 1;
       setDb((prev) => {
@@ -1119,7 +1241,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       datasetUnsubscribeRef.current?.();
       datasetUnsubscribeRef.current = null;
     };
-  }, [authLoading, token, userId, load, reloadNonce]);
+  }, [answerWholeWaiters, authLoading, dropHomePart, token, userId, load, reloadNonce]);
 
   useEffect(() => {
     if (!datasetStatus.core) return;
@@ -1189,17 +1311,17 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     setInitializing(false);
   }, [db, datasetStatus.core]);
 
-  const syncLists = useCallback(async () => {
-    if (!db) return;
+  const syncLists = useCallback(async (open: LibraryDb | null = db) => {
+    if (!open) return;
     const [nextMedia, nextPlaylists, nextTitles] = await Promise.all([
-      db.listMedia(),
-      db.listPlaylists(),
-      db.readTitleSettings(),
+      open.listMedia(),
+      open.listPlaylists(),
+      open.readTitleSettings(),
     ]);
     setTitleSettings(nextTitles);
     setMedia(nextMedia);
     setPlaylists(nextPlaylists);
-    const dbMediaCount = await db.countMediaItems();
+    const dbMediaCount = await open.countMediaItems();
     const mediaIds = nextMedia.map((item) => item.id);
     const uniqueMediaIds = new Set(mediaIds);
     console.warn(
@@ -1623,12 +1745,12 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
     };
   }, [db, forgetKeptKey, token, syncLists, syncTracker]);
 
-  const ensureRemoteFresh = useCallback(async () => {
-    if (!db) return;
+  const ensureRemoteFresh = useCallback(async (open: LibraryDb | null = db) => {
+    if (!open) return;
     try {
-      const changed = await db.syncFromRemoteIfNewer();
+      const changed = await open.syncFromRemoteIfNewer();
       if (changed) {
-        await syncLists();
+        await syncLists(open);
       }
     } catch (error) {
       console.warn("library.preflight.sync.failed", JSON.stringify({ error: describeError(error) }));
@@ -1638,6 +1760,12 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   // `source`: "pull" for the user's pull-to-refresh (its result says "up to date" too), "stream" when the live stream
   // answering again recovers an offline library, "reach" when the shared reachability state says the server is back.
   const refreshFrom = useCallback(async (source: LibrarySyncSource) => {
+    if (homePartRef.current) {
+      // The whole library is already downloading behind the Home part: it is the refresh (LIB-SYNC-29).
+      console.info("library.refresh.waits_for_whole", JSON.stringify({ source }));
+      await loadInFlight.current;
+      return;
+    }
     // An open library (ready, or offline with the saved copy on screen) syncs in place; only a missing one
     // needs the full load, which swaps the navigator to the loading screen.
     if (!db || !datasetStatus.core) {
@@ -1741,8 +1869,10 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
   // user's edit, by the account option and the account language.
   const getMediaDetails = useCallback(
     async (mediaId: string, options?: { chunks?: boolean }) => {
-      if (!db) return null;
-      const details = await db.getMediaDetails(mediaId, options);
+      // `activeDbRef`: a screen that waited for the whole library still holds the callback of the render before it.
+      const open = db ?? activeDbRef.current;
+      if (!open) return null;
+      const details = await open.getMediaDetails(mediaId, options);
       if (!details) return null;
       return pickTitleArt(details, {
         sets: titleSettings.sets.get(mediaId) ?? null,
@@ -1771,32 +1901,36 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
 
   const getPlaybackChunks = useCallback(
     async (formatIds: string[], audioTrackIds: string[]): Promise<PlaybackChunks> => {
-      if (!db) return { formats: {}, audio: {} };
-      return await db.getPlaybackChunks(formatIds, audioTrackIds);
+      const open = db ?? activeDbRef.current;
+      if (!open) return { formats: {}, audio: {} };
+      return await open.getPlaybackChunks(formatIds, audioTrackIds);
     },
     [db],
   );
 
   const getPlayableTrackIds = useCallback(
     async (mediaId: string): Promise<string[]> => {
-      if (!db) return [];
-      return await db.getPlayableTrackIds(mediaId);
+      const open = db ?? activeDbRef.current;
+      if (!open) return [];
+      return await open.getPlayableTrackIds(mediaId);
     },
     [db],
   );
 
   const getEpisodeResumeMap = useCallback(
     async (mediaId: string) => {
-      if (!db) return {};
-      return await db.getEpisodeResumeMap(mediaId);
+      const open = db ?? activeDbRef.current;
+      if (!open) return {};
+      return await open.getEpisodeResumeMap(mediaId);
     },
     [db]
   );
 
   const getTrackPrefs = useCallback(
     async (mediaId: string) => {
-      if (!db) return null;
-      return await db.getTrackPrefs(mediaId);
+      const open = db ?? activeDbRef.current;
+      if (!open) return null;
+      return await open.getTrackPrefs(mediaId);
     },
     [db]
   );
@@ -1865,103 +1999,111 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
 
   const listPlaylistItems = useCallback(
     async (playlistId: string) => {
-      if (!db) return [];
+      if (!db) return homePart?.playlistItems.get(playlistId) ?? [];
       return await db.listPlaylistItems(playlistId);
     },
-    [db]
+    [db, homePart]
   );
 
   const createPlaylist = useCallback(
     async (name: string) => {
-      if (!db) return;
-      await ensureRemoteFresh();
-      await db.createPlaylist(name);
-      await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await ensureRemoteFresh(open);
+      await open.createPlaylist(name);
+      await syncLists(open);
     },
-    [db, ensureRemoteFresh, syncLists]
+    [db, ensureRemoteFresh, syncLists, wholeLibrary]
   );
 
   const deletePlaylist = useCallback(
     async (playlistId: string) => {
-      if (!db) return;
-      await ensureRemoteFresh();
-      await db.deletePlaylist(playlistId);
-      await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await ensureRemoteFresh(open);
+      await open.deletePlaylist(playlistId);
+      await syncLists(open);
     },
-    [db, ensureRemoteFresh, syncLists]
+    [db, ensureRemoteFresh, syncLists, wholeLibrary]
   );
 
   const addToPlaylist = useCallback(
     async (playlistId: string, mediaId: string) => {
-      if (!db) return;
-      await ensureRemoteFresh();
-      await db.addToPlaylist(playlistId, mediaId);
-      await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await ensureRemoteFresh(open);
+      await open.addToPlaylist(playlistId, mediaId);
+      await syncLists(open);
     },
-    [db, ensureRemoteFresh, syncLists]
+    [db, ensureRemoteFresh, syncLists, wholeLibrary]
   );
 
   const removeFromPlaylist = useCallback(
     async (playlistId: string, mediaId: string) => {
-      if (!db) return;
-      await ensureRemoteFresh();
-      await db.removeFromPlaylist(playlistId, mediaId);
-      await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await ensureRemoteFresh(open);
+      await open.removeFromPlaylist(playlistId, mediaId);
+      await syncLists(open);
     },
-    [db, ensureRemoteFresh, syncLists]
+    [db, ensureRemoteFresh, syncLists, wholeLibrary]
   );
 
   const deleteMedia = useCallback(
     async (mediaId: string) => {
-      if (!db) return;
-      await ensureRemoteFresh();
-      await db.deleteMedia(mediaId);
-      await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await ensureRemoteFresh(open);
+      await open.deleteMedia(mediaId);
+      await syncLists(open);
     },
-    [db, ensureRemoteFresh, syncLists]
+    [db, ensureRemoteFresh, syncLists, wholeLibrary]
   );
 
   const deleteSeason = useCallback(
     async (mediaId: string, seasonNumber: number) => {
-      if (!db) return;
-      await ensureRemoteFresh();
-      await db.deleteSeason(mediaId, seasonNumber);
-      await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await ensureRemoteFresh(open);
+      await open.deleteSeason(mediaId, seasonNumber);
+      await syncLists(open);
     },
-    [db, ensureRemoteFresh, syncLists]
+    [db, ensureRemoteFresh, syncLists, wholeLibrary]
   );
 
   const getSystemPlaylistId = useCallback(
     async (slug: "favorites" | "watchlist") => {
-      if (!db) return null;
+      if (!db) return homePart?.playlists.find((playlist) => playlist.slug === slug)?.id ?? null;
       return await db.getSystemPlaylistId(slug);
     },
-    [db]
+    [db, homePart]
   );
 
   const readSetting = useCallback(
     async (key: string) => {
-      if (!db) return null;
+      if (!db) return homePart?.settings.get(key)?.value ?? null;
       return await db.readSetting(key);
     },
-    [db]
+    [db, homePart]
   );
 
   const writeSetting = useCallback(
     async (key: string, value: string) => {
-      if (!db) throw new Error("library_not_ready");
-      await db.writeSetting(key, value);
+      const open = db ?? (await wholeLibrary());
+      if (!open) throw new Error("library_not_ready");
+      await open.writeSetting(key, value);
     },
-    [db]
+    [db, wholeLibrary]
   );
 
   const setProgress = useCallback(
     async (mediaId: string, progressPct: number) => {
-      if (!db) return;
-      await db.setProgress(mediaId, progressPct);
-      await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await open.setProgress(mediaId, progressPct);
+      await syncLists(open);
     },
-    [db, syncLists]
+    [db, syncLists, wholeLibrary]
   );
 
   const setPlaybackProgress = useCallback(
@@ -2115,6 +2257,13 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       ),
     [media, titleSettings, titleLanguage, accountLanguage],
   );
+  const getStorageByTitle = useCallback(async () => {
+    if (!db && !homePartRef.current) throw new Error("library_not_ready");
+    await Promise.all([awaitDatasetReady("metadata"), awaitDatasetReady("playback")]);
+    const open = db ?? activeDbRef.current;
+    if (!open) throw new Error("library_not_ready");
+    return withShownTitles(await open.getStorageByTitle(), shownMedia);
+  }, [db, awaitDatasetReady, shownMedia]);
   const dataValue = useMemo<LibraryDataValue>(
     () => ({ media: shownMedia, playlists }),
     [shownMedia, playlists],
@@ -2134,6 +2283,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       subtitleObjectInUse,
       deleteStoredObjects,
       getLibraryExtras,
+      getStorageByTitle,
       listEpisodesForSearch,
       listPlaylistItems,
       createPlaylist,
@@ -2165,6 +2315,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       subtitleObjectInUse,
       deleteStoredObjects,
       getLibraryExtras,
+      getStorageByTitle,
       listEpisodesForSearch,
       listPlaylistItems,
       createPlaylist,

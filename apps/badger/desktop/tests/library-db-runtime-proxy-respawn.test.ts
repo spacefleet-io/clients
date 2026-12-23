@@ -259,6 +259,18 @@ describe("[@bugfix][@regression-proof] library DB runtime proxy: reopen after ru
     }
   });
 
+  it("the status the window read goes with the login open, never with a re-open", async () => {
+    const meta = { exists: true, bootstrapRequired: false, version: 7, snapshotVersion: 7, stateHash: "h" };
+    await callHandler("sf-library-db-open", { token: "backend-A", keyBase64: "key-AAAA", userId: "u1", meta });
+    await reopenAfterRuntimeRespawn();
+    const payloads = fetchCtrl.getOpenCommandCalls().map((c) => (c.body as { payload?: unknown }).payload);
+    console.info(`[library-db-runtime-proxy-respawn:meta] open payloads=${JSON.stringify(payloads)}`);
+    expect(payloads).toEqual([
+      { token: "backend-A", keyBase64: "key-AAAA", userId: "u1", meta },
+      { token: "backend-A", keyBase64: "key-AAAA", userId: "u1" },
+    ]);
+  });
+
   it("reopen is a no-op when no user has logged in yet (fresh app start, first guardian ready)", async () => {
     console.info("[library-db-runtime-proxy-respawn:noop-fresh-start] no login; calling reopenAfterRuntimeRespawn (expect no-op, no_cached_payload)");
     // Don't call sf-library-db-open — simulate the very first guardian

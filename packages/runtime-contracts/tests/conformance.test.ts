@@ -50,6 +50,7 @@ const dumpConformanceSnapshot = (
 import {
   badgerDbOpen,
   badgerDbOpenLocal,
+  badgerDbHomePart,
   badgerDbClose,
   badgerDbSnapshot,
   badgerDbCall,
@@ -117,6 +118,7 @@ const ALL_BADGER_CONTRACTS: CommandContract[] = [
   // db
   badgerDbOpen,
   badgerDbOpenLocal,
+  badgerDbHomePart,
   badgerDbClose,
   badgerDbSnapshot,
   badgerDbCall,
@@ -211,6 +213,7 @@ const RUNTIME_HANDLED_COMMANDS = new Set([
   "badger.capabilities.test_ffmpeg",
   "badger.db.open",
   "badger.db.open_local",
+  "badger.db.home_part",
   "badger.db.close",
   "badger.db.snapshot",
   "badger.db.call",

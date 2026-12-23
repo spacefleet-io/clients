@@ -528,6 +528,27 @@ describe("library DB runtime proxy token lifecycle", () => {
     }
   });
 
+  // LIB-SYNC-29: without a valid profile nobody's Home may be read, so nothing is asked.
+  it("home-part asks the runtime for the given profile only, and answers its lists", async () => {
+    fetchCtrl.setLoginToken("rt-1");
+    const sent = () =>
+      fetchCtrl
+        .getCommandCalls()
+        .map((c) => c.body as { command?: string; payload?: unknown })
+        .filter((body) => body?.command === "badger.db.home_part");
+    const ask = { token: "backend-A", keyBase64: "key123", userId: "u1" };
+
+    expect(await callHandler("sf-library-db-home-part", { ...ask, profile: null })).toBeNull();
+    expect(sent()).toEqual([]);
+
+    const lists = { media: [{ id: "m1", title: "Home Movie" }], playlists: [], version: 3 };
+    fetchCtrl.queueCommandResponse({ ok: true, result: { lists } });
+    const answer = await callHandler("sf-library-db-home-part", { ...ask, profile: { id: "kid", isMain: false } });
+    console.log(`[proxy-token:home-part] answer=${JSON.stringify(answer)} sent=${JSON.stringify(sent())}`);
+    expect(answer).toEqual(lists);
+    expect(sent().map((body) => body.payload)).toEqual([{ ...ask, profile: { id: "kid", isMain: false } }]);
+  });
+
   it("[@bugfix][@regression-proof] open-local hydrates the snapshot cache so the offline library populates", async () => {
     try {
 

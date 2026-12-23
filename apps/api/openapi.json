@@ -505,6 +505,55 @@
           "opStreamVersion"
         ]
       },
+      "LibraryHomePart": {
+        "type": "object",
+        "properties": {
+          "exists": {
+            "type": "boolean",
+            "description": "False when the current snapshot was saved without a Home part: read the whole library."
+          },
+          "version": {
+            "type": "integer"
+          },
+          "snapshotVersion": {
+            "type": "integer",
+            "description": "The version the part was saved at: read `/library/db/ops` since it."
+          },
+          "snapshotId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The snapshot the part belongs to; its sealed manifest carries the same id."
+          },
+          "manifest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Base64 of the part's encrypted manifest."
+          },
+          "storageFormatVersion": {
+            "type": "integer"
+          },
+          "opStreamVersion": {
+            "type": "integer"
+          },
+          "targetOpStreamVersion": {
+            "type": "integer",
+            "description": "Badger library only: the op stream the account's writers move to, 4 once the account is switched (LIB-FMT-13), else 3."
+          }
+        },
+        "required": [
+          "exists",
+          "version",
+          "snapshotVersion",
+          "snapshotId",
+          "manifest",
+          "storageFormatVersion",
+          "opStreamVersion"
+        ]
+      },
       "LibraryOps": {
         "type": "object",
         "properties": {
@@ -657,6 +706,34 @@
           },
           "chunkRefsSource": {
             "$ref": "#/components/schemas/LibraryChunkRefsSource"
+          },
+          "homePart": {
+            "type": "object",
+            "properties": {
+              "manifest": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384,
+                "description": "Base64 of the part's encrypted manifest."
+              },
+              "chunkRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[a-fA-F0-9]+$"
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "Hashes of the part's encrypted chunks."
+              }
+            },
+            "required": [
+              "manifest",
+              "chunkRefs"
+            ],
+            "description": "The small part of this snapshot that is enough to show Home first. Absent: the new snapshot has none; the previous one's is dropped."
           },
           "chunkSize": {
             "type": "integer",
@@ -4141,6 +4218,134 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/library/db/home": {
+      "get": {
+        "operationId": "getLibraryHomePart",
+        "tags": [
+          "Library"
+        ],
+        "summary": "Home part of the library snapshot",
+        "description": "Returns the encrypted manifest of the current snapshot's Home part: a small read-only copy of the library without playback data. Use case: a device with no library yet shows Home from it, then fetches the whole snapshot. Its chunks are fetched from the storage gateway.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The op stream version the client reads; defaults to 1. On an account switched to op stream 4, below 4 answers 426."
+            },
+            "required": false,
+            "description": "The op stream version the client reads; defaults to 1. On an account switched to op stream 4, below 4 answers 426.",
+            "name": "x-library-op-stream-version",
+            "in": "header"
+          },
+          {
+            "name": "x-space-app",
+            "in": "header",
+            "required": true,
+            "description": "SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "badger",
+                "parrot"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Home part of the current snapshot, or `exists: false`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryHomePart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The app scope header is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_app_scope",
+                        "unsupported_app_scope"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "account_blocked",
+                        "account_deleted",
+                        "personal_token_not_allowed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "The app must update: the account's library is switched to op stream 4 and the request does not declare it (`x-library-op-stream-version`, LIB-FMT-13), or a newer Parrot build saved the account's music library at a schema this build cannot open (API-VER-01).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpStreamUpdateRequired"
                 }
               }
             }
@@ -7918,7 +8123,7 @@
           "Storage"
         ],
         "summary": "List objects created by the calling app",
-        "description": "The live objects the signed-in account's calling app (`x-space-app`) created. `objects[].updatedAt` is the last time the object was (re)uploaded: the badger runtime's storage GC refuses to delete an unreferenced object younger than its grace age.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "The live objects the signed-in account's calling app (`x-space-app`) created. `objects[].updatedAt` is the last time the object was (re)uploaded: the badger runtime's storage GC refuses to delete an unreferenced object younger than its grace age. `objects[].countedBytes` is what the object counts for in the account's used storage (0 when it counts for nothing), so their sum is the app's figure in `GET /account/storage`.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -7950,11 +8155,15 @@
                             "type": "string",
                             "format": "date-time",
                             "example": "2026-10-19T12:00:00.000Z"
+                          },
+                          "countedBytes": {
+                            "type": "number"
                           }
                         },
                         "required": [
                           "key",
-                          "updatedAt"
+                          "updatedAt",
+                          "countedBytes"
                         ]
                       }
                     }

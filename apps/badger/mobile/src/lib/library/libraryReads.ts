@@ -3,7 +3,7 @@
  * stream 4 answers a read that does not state it in `x-library-op-stream-version` with 426. No native imports, so the
  * screens and the store can use it.
  */
-import { getLibraryDb, getLibraryMeta } from "@space/shared/api";
+import { getLibraryDb, getLibraryHomePart, getLibraryMeta } from "@space/shared/api";
 import { clientIdentityHeaders } from "@space/shared/appVersion";
 import { READ_OP_STREAM_VERSION } from "@space/library-db-definition/ops";
 
@@ -23,3 +23,6 @@ export const readLibraryMeta = (token: string) => getLibraryMeta(token, "badger"
 
 /** `/library/db` (the stored copy's pointer) declaring the op stream this build reads. */
 export const readLibraryDb = (token: string) => getLibraryDb(token, "badger", libraryReadOpStreamVersion);
+
+/** `/library/db/home` (the saved copy's Home part, LIB-SYNC-29) declaring the op stream this build reads. */
+export const readLibraryHomePart = (token: string) => getLibraryHomePart(token, "badger", libraryReadOpStreamVersion);

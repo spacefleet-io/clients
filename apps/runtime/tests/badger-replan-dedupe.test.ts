@@ -28,6 +28,7 @@ import { createBadgerMediaReplanQualitiesHandler } from "../src/modules/badger/m
 import { buildBadgerStepDeps } from "../src/modules/badger/steps/deps-adapter";
 import type { IngestJobRecord } from "@space/runtime-jobs";
 import type { ProducedMedia } from "@space/ingest-core/mediaProcessor";
+import { storageAccepts } from "./fixtures/storageAccepts";
 
 const SUITE = "badger-replan-dedupe";
 
@@ -95,6 +96,7 @@ describe(`[${SUITE}] a quality already in flight is never queued or committed tw
     const handler = createBadgerMediaReplanQualitiesHandler({
       engine,
       libraryDb: replanLibraryDb(),
+      deleteStorageKeys: storageAccepts,
       resolveActiveUserId: () => "user-1",
     });
     const payload = { mediaId: "m-1", fileId: "f-1", addQualities: ["720p" as const], removeFormatIds: [] };
@@ -120,6 +122,7 @@ describe(`[${SUITE}] a quality already in flight is never queued or committed tw
     const handler = createBadgerMediaReplanQualitiesHandler({
       engine,
       libraryDb: replanLibraryDb(),
+      deleteStorageKeys: storageAccepts,
       resolveActiveUserId: () => "user-1",
     });
     const payload = { mediaId: "m-1", fileId: "f-1", addQualities: ["720p" as const], removeFormatIds: [] };

@@ -50,7 +50,7 @@ const CHRIS = { id: "prof-chris", isMain: true };
 
 type IpcHandler = (event: unknown, payload?: unknown) => Promise<unknown>;
 type Command = { command: string; payload?: { method?: string; args?: unknown[] } };
-type PlaybackFetcher = { fetchObjectViaTunnel: (key: string) => Promise<Buffer> };
+type PlaybackFetcher = { getObjectPayload: (key: string) => Promise<Buffer> };
 const readSentProfile = (options: unknown): unknown =>
   typeof options === "object" && options !== null && "profileId" in options ? options.profileId : null;
 
@@ -58,6 +58,8 @@ const createRuntimeFetch = () => {
   const commands: Command[] = [];
   let version = 1;
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  /** Runs while the runtime works on a command, before it answers. */
+  const during: { hook: ((command: Command) => void) | null } = { hook: null };
   const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const href = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
     if (href.includes("/runtime/session/login")) {
@@ -66,6 +68,7 @@ const createRuntimeFetch = () => {
     if (href.includes("/modules/badger/commands")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as Command;
       commands.push(body);
+      during.hook?.(body);
       if (body.command === "badger.db.call") version += 1;
       if (body.command === "badger.db.snapshot") return json({ requestId: "r", ok: true, result: { media: [], playlists: [], version }, error: null });
       if (body.command === "badger.db.status") {
@@ -77,7 +80,7 @@ const createRuntimeFetch = () => {
   });
   const profileCalls = () =>
     commands.filter((c) => c.command === "badger.db.call" && c.payload?.method === "setActiveProfile").map((c) => c.payload?.args?.[0]);
-  return { fetchMock, commands, profileCalls };
+  return { fetchMock, commands, profileCalls, during };
 };
 
 describe("desktop active profile bridge", () => {
@@ -157,6 +160,34 @@ describe("desktop active profile bridge", () => {
       throw error;
     }
   });
+
+  // "Who's watching?" is up while the library opens (UX-PROF-02), so a pick can land at any point of the open.
+  // @req ACCT-SQUAD-02[badger-desktop]
+  // @req UX-PROF-02[badger-desktop]
+  it.each(["badger.db.open", "badger.db.call", "badger.db.snapshot"])(
+    "a second pick made during %s of the open is the profile the library ends on",
+    async (during) => {
+      try {
+        await invoke("sf-library-db-set-active-profile", KIDS);
+        const picks: Array<Promise<unknown>> = [];
+        runtime.during.hook = ({ command }) => {
+          if (command !== during || picks.length > 0) return;
+          picks.push(invoke("sf-library-db-set-active-profile", CHRIS));
+        };
+        await invoke("sf-library-db-open", { token: `backend-${during}`, keyBase64: "key" });
+        await Promise.all(picks);
+        dump(`picked during ${during}`);
+        expect(picks).toHaveLength(1);
+        expect(runtime.profileCalls().at(-1)).toEqual(CHRIS);
+        // The window's data is read again after the library is on that profile.
+        const names = runtime.commands.map((c) => c.command);
+        expect(names.lastIndexOf("badger.db.snapshot")).toBeGreaterThan(names.lastIndexOf("badger.db.call"));
+      } catch (error) {
+        dump("failed");
+        throw error;
+      }
+    },
+  );
 
   // @req ACCT-SQUAD-02[badger-desktop]
   it("sign-out forgets the choice, so the next library opens on no profile until one is picked", async () => {
@@ -258,7 +289,7 @@ describe("desktop active profile bridge", () => {
       downloadToSinkMock.mockResolvedValue({ bytes: 0 });
       const server = new PlaybackServer({});
       server.setToken("test-token");
-      const fetchSegment = (key: string) => (server as unknown as PlaybackFetcher).fetchObjectViaTunnel(key);
+      const fetchSegment = (key: string) => (server as unknown as PlaybackFetcher).getObjectPayload(key);
 
       expect(await invoke("sf-library-db-set-active-profile", KIDS)).toEqual({ applied: false });
       await fetchSegment("seg-kids");

@@ -99,6 +99,7 @@ vi.mock("react-native-sse", () => ({
     close() {}
   },
 }));
+vi.mock("../src/lib/library/homePartReader", () => ({ readLibraryHome: async () => null }));
 vi.mock("../src/lib/libraryDb", () => ({
   LibraryDb: {
     open: async () => makeFakeDb(),
@@ -126,6 +127,7 @@ vi.mock("@space/mobile-media-proxy/reachability", () => ({
   onReachable: () => () => undefined,
 }));
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
+vi.mock("../src/lib/libraryLeftoverCleanup", () => ({ startLibraryLeftoverCleanup: () => ({ stop: () => undefined }) }));
 vi.mock("../src/lib/libraryTitleSets", () => ({
   startLibraryTitleSets: (args: { accountLanguage: () => string }) => {
     state.runnerArgs = args;

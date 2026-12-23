@@ -993,7 +993,14 @@
       "usedOf": "{{used}} de {{limit}}",
       "gettingFull": "El almacenamiento se está llenando.",
       "full": "El almacenamiento está lleno. Las subidas están bloqueadas hasta que liberes espacio.",
-      "reserved": "{{size}} reservados para subidas en curso"
+      "reserved": "{{size}} reservados para subidas en curso",
+      "titles": "Ver qué ocupa espacio en {{app}}",
+      "titlesLoading": "Sumando tus títulos…",
+      "titlesFailed": "No se pudo cargar qué ocupa espacio.",
+      "titlesMore": "Mostrar más",
+      "everythingElse": "Todo lo demás",
+      "everythingElseHint": "Fotos compartidas, subidas en curso y archivos pendientes de limpiar",
+      "titlesInOtherApp": "Abre {{app}} para ver qué ocupa espacio allí"
     }
   },
   "errorReports": {

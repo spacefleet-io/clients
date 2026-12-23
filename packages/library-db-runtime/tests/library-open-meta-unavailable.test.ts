@@ -103,3 +103,29 @@ describe(`[${SUITE}] meta 502/503 is sync-unavailable, never "no library"`, () =
     });
   }
 });
+
+describe(`[${SUITE}] the caller's library status is used instead of a second read`, () => {
+  const given = {
+    exists: true,
+    bootstrapRequired: false,
+    syncUnavailable: false,
+    version: 7,
+    snapshotVersion: 7,
+    consistency: "ok",
+    lastOpId: null,
+    stateHash: null,
+    keyProbe: null,
+  } as unknown as Awaited<ReturnType<typeof realApi.getLibraryMeta>>;
+
+  it("a status the caller just read is not read again", async () => {
+    // The download that follows fails: only which reads went out matters here.
+    const failure = await LibraryDb.open(TOKEN, KEY, undefined, given).catch((error: unknown) => error);
+    log("phase:given", { failure: String(failure), calls: fake.calls });
+    expect(fake.calls).toEqual(["getLibraryDb"]);
+  });
+
+  it("no status from the caller (its read failed): open reads it", async () => {
+    await LibraryDb.open(TOKEN, KEY, undefined, null).catch(() => undefined);
+    expect(fake.calls).toEqual(["getLibraryMeta -> 503"]);
+  });
+});

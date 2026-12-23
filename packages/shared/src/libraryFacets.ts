@@ -17,6 +17,20 @@ export const LIBRARY_FACETS: readonly LibraryFacet[] = [
   "watchStates",
 ];
 
+/**
+ * What the search palette and the Filter modal need of every title at once: the people in it and its raw facet values.
+ * Read for all titles in a few set-based queries, so neither needs a title's full details (LIB-LOAD-02).
+ */
+export type LibraryTitleFacts = {
+  mediaId: string;
+  /** Cast names, in billing order. */
+  cast: string[];
+  directors: string[];
+  qualities: string[];
+  audioLanguages: string[];
+  subtitleLanguages: string[];
+};
+
 /** A title's facet keys. */
 export type LibraryFacetValues = Record<LibraryFacet, ReadonlySet<string>>;
 /** The picked keys per facet; a facet with no pick does not filter. */

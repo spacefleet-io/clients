@@ -2,6 +2,7 @@ import type { RuntimeCommandRequest, RuntimeCommandResponse, RuntimeErrorCode } 
 import { parsePayload } from "@space/runtime-contracts/helpers";
 import {
   badgerDbOpen,
+  badgerDbHomePart,
   badgerDbOpenLocal,
   badgerDbCall,
   badgerDbClearLocalCache,
@@ -20,9 +21,9 @@ import { existsSync, promises as fsPromises } from "node:fs";
 import { loadJobStateSync } from "@space/content-core";
 import { dirname as pathDirname, join as joinPath } from "node:path";
 import { deleteOfflinePieceItem, offlinePieceItemPath } from "@space/library-db-runtime/offlinePieceStore";
-import { artworkKeysOfTitleSetting } from "@space/library-db-runtime/titleArtworkKeys";
 import { isValidPlacementId, parseMediaPlacementIdFromObjectKey } from "@space/shared/storagePlacement";
-import { collectMediaKeysInUse } from "@space/library-db-definition/mediaDetails";
+import { planLeftoverCleanup } from "@space/library-db-definition/leftoverCleanup";
+import { LEFTOVER_GRACE_MS, type StoredPiece } from "@space/shared/storageLeftovers";
 import {
   buildTracks,
   resolveTranscodeOutputs,
@@ -39,7 +40,8 @@ import { processBadgerMediaJob } from "./badgerIngest";
 import { runtimeJobsStore } from "../core/jobs/store";
 import { BadgerLibraryDbService, type LibraryClosedListener } from "./badgerLibraryDb";
 import { LibraryFormatTooNewError } from "@space/library-db-runtime";
-import { onAppUpdateRefusal } from "@space/library-db-runtime/api";
+import { readFirstLibraryHomeLists } from "@space/library-db-runtime/homePartReader";
+import { onAppUpdateRefusal, type LibraryMeta } from "@space/library-db-runtime/api";
 import { configureMediaIngestRuntime } from "@space/ingest-core/mediaProcessor";
 import { backgroundEncodePriority } from "@space/ffmpeg/resourcePolicy";
 import {
@@ -510,10 +512,6 @@ const libraryDbCommandError = (
   return error(requestId, "internal_error", e instanceof Error ? e.message : String(e));
 };
 
-// The encrypted library namespace is `library/…`, or `shards/<shardId>/library/…` once the
-// API pins the object to a silo shard. GC must never treat either as an orphan.
-const GC_LIBRARY_KEY = /^(?:shards\/[^/]+\/)?library\//;
-
 export class BadgerModule {
   private ingestUsers = new Map<string, IngestUserState>();
   private activeIngestUserId: string | null = null;
@@ -839,6 +837,7 @@ export class BadgerModule {
     if (command === "badger.capabilities.test_ffmpeg") return this.testFfmpegCapabilities(request);
     if (command === "badger.db.open") return this.openLibraryDb(request);
     if (command === "badger.db.open_local") return this.openLibraryDbLocal(request);
+    if (command === "badger.db.home_part") return this.readLibraryHomePart(request);
     if (command === "badger.db.close") return this.closeLibraryDb(request);
     if (command === "badger.db.clearLocalCache") return this.clearLibraryDbLocalCache(request);
     if (command === "badger.db.snapshot") return this.getLibraryDbSnapshot(request);
@@ -2637,14 +2636,14 @@ export class BadgerModule {
     if (!parsed.ok) {
       return { response: error(request.requestId, "invalid_payload", parsed.error) };
     }
-    const { token, keyBase64, userId } = parsed.data;
+    const { token, keyBase64, userId, meta } = parsed.data;
     const account = this.libraryAccountFor(userId, "badger.db.open");
     if (!account) {
       return { response: error(request.requestId, "invalid_payload", "LIBRARY_USER_ID_MISSING") };
     }
     this.attachSessionCredentials(token, keyBase64, account, "badger.db.open");
     try {
-      const result = await this.libraryDbService.open(token, keyBase64, account);
+      const result = await this.libraryDbService.open(token, keyBase64, account, meta as LibraryMeta | undefined);
       this.onLibraryOpened("online");
       return {
         response: { requestId: request.requestId, ok: true, result, error: null },
@@ -2663,21 +2662,42 @@ export class BadgerModule {
     if (!parsed.ok) {
       return { response: error(request.requestId, "invalid_payload", parsed.error) };
     }
-    const { token, keyBase64, userId } = parsed.data;
+    const { token, keyBase64, userId, existingOnly } = parsed.data;
     const account = this.libraryAccountFor(userId, "badger.db.open_local");
     if (!account) {
       return { response: error(request.requestId, "invalid_payload", "LIBRARY_USER_ID_MISSING") };
     }
-    this.attachSessionCredentials(token, keyBase64, account, "badger.db.open_local");
+    // LIB-LOAD-01: the launch opens this computer's library before the server confirmed the key. That open only
+    // shows the library: jobs and upkeep start with the open that follows.
+    if (!existingOnly) this.attachSessionCredentials(token, keyBase64, account, "badger.db.open_local");
     try {
       // Offline open: on-disk only, no remote pull. Never reaches the backend,
       // so it succeeds even when the API/storage is unreachable.
-      const result = await this.libraryDbService.openLocal(token, keyBase64, account);
-      this.onLibraryOpened("local");
+      const result = await this.libraryDbService.openLocal(token, keyBase64, account, { existingOnly });
+      if (!existingOnly) this.onLibraryOpened("local");
       return {
         response: { requestId: request.requestId, ok: true, result, error: null },
         event: { channel: "library", event: "library.db_opened", payload: result },
       };
+    } catch (e) {
+      return { response: libraryDbCommandError(request.requestId, e) };
+    }
+  }
+
+  /** Not queued behind the library's open: it runs while that open downloads the whole library, and opens nothing. */
+  private async readLibraryHomePart(request: RuntimeCommandRequest): Promise<{ response: RuntimeCommandResponse }> {
+    const parsed = parsePayload(badgerDbHomePart, request);
+    if (!parsed.ok) {
+      return { response: error(request.requestId, "invalid_payload", parsed.error) };
+    }
+    const { token, keyBase64, userId, profile } = parsed.data;
+    const account = this.libraryAccountFor(userId, "badger.db.home_part");
+    if (!account) {
+      return { response: error(request.requestId, "invalid_payload", "LIBRARY_USER_ID_MISSING") };
+    }
+    try {
+      const lists = await readFirstLibraryHomeLists({ token, keyBase64, account, profile });
+      return { response: { requestId: request.requestId, ok: true, result: { lists }, error: null } };
     } catch (e) {
       return { response: libraryDbCommandError(request.requestId, e) };
     }
@@ -2814,46 +2834,15 @@ export class BadgerModule {
       return { response: error(request.requestId, "internal_error", "Library DB is not open") };
     }
     try {
-      // Phase 2 offline cleanup: before the library row is deleted (which
-      // would FK-cascade `media_local_downloads` out of existence), unlink
-      // any locally-saved files for this media. The on-disk file is owned
-      // by the runtime, not the library DB — losing the row without
-      // unlinking leaves an orphan in `<userData>/offline/<libraryId>/`.
-      //
-      // Best-effort: failures are logged but do NOT block library deletion.
-      // A subsequent reconcile would catch and drop the orphan row anyway.
+      // The offline copies are listed before the delete, which cascades their rows away, and unlinked only after it
+      // succeeds: a failed delete keeps the title, so it keeps its offline copies too (STOR-PLACE-10). A failure to
+      // list or unlink is logged and never blocks the delete.
+      let localRows: Awaited<ReturnType<typeof this.libraryDbService.listLocalDownloads>> = [];
       try {
-        const localRows = await this.libraryDbService.listLocalDownloads([
-          parsed.data.mediaId,
-        ]);
-        if (localRows.length > 0) {
-          console.info(
-            `[badger.media.delete] cleaning ${localRows.length} offline file(s) before library delete for media=${parsed.data.mediaId}`
-          );
-          for (const row of localRows) {
-            try {
-              // A pieces item (OFFL-FILE-03) sits at `<root>/items/<hash>.json`: drop it and the pieces no other
-              // item lists. An old plain file (schema 1) is the file itself.
-              const pieceRoot = pathDirname(pathDirname(row.localPath));
-              if (row.schemaVersion >= 2 && offlinePieceItemPath(pieceRoot, row.fileId) === row.localPath) {
-                await deleteOfflinePieceItem(pieceRoot, row.fileId);
-              } else {
-                await fsPromises.rm(row.localPath, { force: true });
-              }
-            } catch (rmErr) {
-              console.warn(
-                `[badger.media.delete] failed to remove offline copy ${row.localPath}:`,
-                rmErr instanceof Error ? rmErr.message : rmErr
-              );
-            }
-          }
-          // DB row removal piggy-backs on the FK cascade from deleteMedia →
-          // media_files DELETE → media_local_downloads CASCADE. No
-          // explicit `dropLocalDownloads` here.
-        }
+        localRows = await this.libraryDbService.listLocalDownloads([parsed.data.mediaId]);
       } catch (offlineErr) {
         console.warn(
-          `[badger.media.delete] offline cleanup failed (non-fatal):`,
+          `[badger.media.delete] offline copies not listed (non-fatal):`,
           offlineErr instanceof Error ? offlineErr.message : offlineErr
         );
       }
@@ -2861,6 +2850,28 @@ export class BadgerModule {
         deletedKeys?: number;
         reclaimedBytes?: number;
       } | null;
+      if (localRows.length > 0) {
+        console.info(
+          `[badger.media.delete] cleaning ${localRows.length} offline file(s) after library delete for media=${parsed.data.mediaId}`
+        );
+      }
+      for (const row of localRows) {
+        try {
+          // A pieces item (OFFL-FILE-03) sits at `<root>/items/<hash>.json`: drop it and the pieces no other
+          // item lists. An old plain file (schema 1) is the file itself.
+          const pieceRoot = pathDirname(pathDirname(row.localPath));
+          if (row.schemaVersion >= 2 && offlinePieceItemPath(pieceRoot, row.fileId) === row.localPath) {
+            await deleteOfflinePieceItem(pieceRoot, row.fileId);
+          } else {
+            await fsPromises.rm(row.localPath, { force: true });
+          }
+        } catch (rmErr) {
+          console.warn(
+            `[badger.media.delete] failed to remove offline copy ${row.localPath}:`,
+            rmErr instanceof Error ? rmErr.message : rmErr
+          );
+        }
+      }
       const deletedKeys = Number(result?.deletedKeys ?? 0);
       const reclaimedBytes = Number(result?.reclaimedBytes ?? 0);
       return {
@@ -2902,32 +2913,11 @@ export class BadgerModule {
     }
   }
 
-  /** Max fraction of total stored keys that GC may delete in a single run (safety cap). */
-  private static readonly DEFAULT_GC_MAX_DELETE_RATIO = 0.5;
-
-  private resolveGcMaxDeleteRatio(): number {
-    const raw = process.env.BADGER_GC_MAX_DELETE_RATIO;
-    if (!raw) return BadgerModule.DEFAULT_GC_MAX_DELETE_RATIO;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1) {
-      return BadgerModule.DEFAULT_GC_MAX_DELETE_RATIO;
-    }
-    return parsed;
-  }
-
   /**
-   * Grace age for deleting an unreferenced object, measured from its last
-   * (re)upload (`storage_objects.updated_at`, via /storage/objects/by-app).
-   * An engineV2 format job uploads its objects long before its commit step
-   * adds them to the library, and the unfinished-engine-job guard only sees
-   * THIS runtime's jobs: a job on another device of the same account, or one
-   * whose local job DB failed to load, is invisible to it. 7 days covers a
-   * paused/requeued upload on a machine that stays off over a week-end plus
-   * margin; real orphans (cancelled jobs, replaced formats) just wait one
-   * more week to be reclaimed. Objects with no known upload time are never
-   * deleted. Issue #25 P16.
+   * How long an unreferenced object waits. An ingest job uploads long before its commit adds the objects to the
+   * library, and the unfinished-engine-job guard only sees THIS runtime's jobs, not another device's. Issue #25 P16.
    */
-  static readonly GC_ORPHAN_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+  static readonly GC_ORPHAN_GRACE_MS = LEFTOVER_GRACE_MS;
 
   /**
    * Why a deleting GC must not run right now because of engineV2 ingest, or
@@ -2965,70 +2955,34 @@ export class BadgerModule {
       ).replace(/\/+$/, "");
       const headers = { Authorization: `Bearer ${token}`, "X-Space-App": "badger" };
 
-      // 1. List all objects in the user's vault AND badger-owned keys from DB
-      //    (with each one's last upload time, for the grace age).
-      const [listRes, ownedRes] = await Promise.all([
-        fetch(`${apiBase}/storage/objects`, { method: "GET", headers, signal: AbortSignal.timeout(30_000) }),
-        fetch(`${apiBase}/storage/objects/by-app`, { method: "GET", headers, signal: AbortSignal.timeout(30_000) }),
-      ]);
-      if (!listRes.ok) throw new Error(`listStorageObjects failed: ${listRes.status}`);
-      const { keys: storedKeys } = (await listRes.json()) as { keys: string[] };
-      // STOR-QUOTA-08: without the by-app listing the GC cannot tell Badger's keys from another app's, so the run
-      // fails closed (nothing deleted, warned by the caller) and the next run tries again.
+      const nothingDone = { orphanedKeys: 0, deletedKeys: 0, reclaimedBytes: 0, failedKeys: 0, missingKeys: 0 };
+
+      // 1. What the server counts as Badger's, read before the library syncs: a piece the library starts using in
+      //    between is then in the library. The records, not the files on disk: a record whose file is gone still
+      //    takes up the plan. STOR-QUOTA-08: without this list the run fails closed (warned by the caller).
+      const ownedRes = await fetch(`${apiBase}/storage/objects/by-app`, { method: "GET", headers, signal: AbortSignal.timeout(30_000) });
       if (!ownedRes.ok) throw new Error(`listStorageObjects by-app failed: ${ownedRes.status}`);
       const owned = (await ownedRes.json()) as { keys?: unknown; objects?: Array<{ key: string; updatedAt: string }> };
       if (!Array.isArray(owned.keys)) throw new Error("listStorageObjects by-app failed: no key list");
-      const badgerOwnedKeys = new Set(owned.keys.filter((key): key is string => typeof key === "string"));
-      const lastUploadedAtByKey = new Map<string, number>();
-      for (const object of owned.objects ?? []) {
-        const at = Date.parse(object.updatedAt);
-        if (Number.isFinite(at)) lastUploadedAtByKey.set(object.key, at);
-      }
+      const updatedAtByKey = new Map((owned.objects ?? []).map(({ key, updatedAt }) => [key, updatedAt]));
+      const stored: StoredPiece[] = owned.keys
+        .filter((key): key is string => typeof key === "string")
+        .map((key) => ({ key, updatedAt: updatedAtByKey.get(key) ?? null }));
 
-      // 2. Build referenced set from library snapshot
+      // 2. An out-of-date library would take another device's titles for leftovers.
+      if (!(await this.libraryDbService.syncToServerHead())) return { ...nothingDone, abortReason: "library_not_current" };
       const snapshot = this.libraryDbService.getSnapshot();
-      if (!snapshot) {
-        // Library DB not open — cannot determine what's referenced. Abort GC to prevent data loss.
-        return { orphanedKeys: 0, deletedKeys: 0, reclaimedBytes: 0, failedKeys: 0, missingKeys: 0, abortReason: "snapshot_unavailable" };
-      }
-      // STOR-PLACE-08: every piece a media in the library uses, artwork included.
-      const referenced = new Set<string>();
-      for (const item of snapshot.mediaDetails ?? []) {
-        for (const key of collectMediaKeysInUse(item)) referenced.add(key);
-      }
-      // LIB-LANG-03: a title set, a user edit or an old title note can hold the only reference to a copied picture.
-      for (const [settingKey, setting] of Object.entries(snapshot.settings ?? {})) {
-        for (const key of artworkKeysOfTitleSetting(settingKey, setting.value)) referenced.add(key);
-      }
+      if (!snapshot) return { ...nothingDone, abortReason: "snapshot_unavailable" };
 
-      // Safety net: if nothing is referenced but storage has objects, refuse to GC.
-      // This prevents mass deletion if the snapshot is unexpectedly empty.
-      if (referenced.size === 0 && storedKeys.length > 0) {
-        return { orphanedKeys: 0, deletedKeys: 0, reclaimedBytes: 0, failedKeys: 0, missingKeys: 0, abortReason: "empty_reference_set" };
-      }
-
-      // 3. Find orphaned keys: must be in storage, owned by badger (or protected-prefix safe),
-      //    not referenced by library, and not exhausted retries.
-      //    Keys not tracked in storageObjects are left untouched (could belong to another app).
-      const unreferencedKeys = storedKeys.filter(
-        (key) =>
-          !referenced.has(key) &&
-          !GC_LIBRARY_KEY.test(key) &&
-          !key.startsWith("dummy_") &&
-          badgerOwnedKeys.has(key) &&
-          (this.gcFailedKeys.get(key) ?? 0) < 3
-      );
-      // 3b. Grace age: an unreferenced key is only an orphan once its last
-      //     upload is older than GC_ORPHAN_GRACE_MS. Unknown age = protected.
-      const graceCutoff = Date.now() - BadgerModule.GC_ORPHAN_GRACE_MS;
-      const orphanedKeys = unreferencedKeys.filter((key) => {
-        const uploadedAt = lastUploadedAtByKey.get(key);
-        return uploadedAt !== undefined && uploadedAt <= graceCutoff;
+      // 3. STOR-PLACE-06 / STOR-PLACE-08: the decision every app shares.
+      const plan = planLeftoverCleanup({
+        stored,
+        titles: snapshot.mediaDetails ?? [],
+        settings: Object.entries(snapshot.settings ?? {}).map(([key, { value }]) => ({ key, value })),
+        now: Date.now(),
       });
-      const graceProtectedKeys = unreferencedKeys.length - orphanedKeys.length;
-
-      const storedKeySet = new Set(storedKeys);
-      const missingKeys = Array.from(referenced).filter((key) => !storedKeySet.has(key));
+      const { missingKeys, protectedCount: graceProtectedKeys } = plan;
+      const orphanedKeys = plan.leftovers.filter((key) => (this.gcFailedKeys.get(key) ?? 0) < 3);
 
       if (dryRun || orphanedKeys.length === 0) {
         return { orphanedKeys: orphanedKeys.length, deletedKeys: 0, reclaimedBytes: 0, failedKeys: 0, missingKeys: missingKeys.length, graceProtectedKeys };
@@ -3052,21 +3006,11 @@ export class BadgerModule {
         };
       }
 
-      // Failsafe: refuse to delete if orphans exceed the safety cap.
-      // In normal operation orphans are a small fraction of total storage;
-      // a high ratio almost certainly indicates a bug (e.g. stale snapshot).
-      const deleteRatio = storedKeys.length > 0 ? orphanedKeys.length / storedKeys.length : 0;
-      const maxDeleteRatio = this.resolveGcMaxDeleteRatio();
-      if (deleteRatio > maxDeleteRatio) {
-        return {
-          orphanedKeys: orphanedKeys.length,
-          deletedKeys: 0,
-          reclaimedBytes: 0,
-          failedKeys: 0,
-          missingKeys: missingKeys.length,
-          graceProtectedKeys,
-          abortReason: `delete_ratio_exceeded:${Math.round(deleteRatio * 100)}%`,
-        };
+      // Legitimate after deleting most of a library, but worth a trace.
+      if (orphanedKeys.length > stored.length / 2) {
+        console.warn(
+          JSON.stringify({ event: "badger.storage.gc.mostly_leftovers", orphanedKeys: orphanedKeys.length, storedKeys: stored.length })
+        );
       }
 
       // 4. Delete orphaned keys in batches

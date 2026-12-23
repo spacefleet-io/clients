@@ -992,7 +992,14 @@
       "usedOf": "{{used}} of {{limit}}",
       "gettingFull": "Storage is getting full.",
       "full": "Storage is full. Uploads are blocked until you free up space.",
-      "reserved": "{{size}} reserved for uploads in progress"
+      "reserved": "{{size}} reserved for uploads in progress",
+      "titles": "See what takes space in {{app}}",
+      "titlesLoading": "Adding up your titles…",
+      "titlesFailed": "Couldn't load what takes space.",
+      "titlesMore": "Show more",
+      "everythingElse": "Everything else",
+      "everythingElseHint": "Shared photos, uploads in progress and files waiting to be cleaned up",
+      "titlesInOtherApp": "Open {{app}} to see what takes space there"
     }
   },
   "errorReports": {

@@ -85,15 +85,36 @@ export const handlePlaybackProfileRefused = async (code: string) => {
 };
 
 let attachedMoves: ProfileLibraryMoves | null = null;
+let attachWaiters: Array<() => void> = [];
+/** "Who's watching?" shows while the library still opens: how long a delete asked there waits for it. */
+const DELETE_LIBRARY_WAIT_MS = 10_000;
+
+const waitForAttachedLibrary = () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = setTimeout(resolve, DELETE_LIBRARY_WAIT_MS);
+  attachWaiters.push(() => {
+    clearTimeout(timer);
+    resolve();
+  });
+  return promise;
+};
 
 /** The open library's deletion moves (null when it closes); it also finishes an interrupted main-profile move. */
 export const attachProfileLibrary = (moves: ProfileLibraryMoves | null) => {
   attachedMoves = moves;
   profileStore.attachLibrary(moves);
+  if (!moves) return;
+  const waiters = attachWaiters;
+  attachWaiters = [];
+  for (const wake of waiters) wake();
 };
 
-/** ACCT-PROF-02: deletes a profile and moves its library data; refused (`offline`) while no library is open. */
+/** ACCT-PROF-02: deletes a profile and moves its library data; refused (`offline`) when no library opens within the wait. */
 export const deleteProfileOnThisDevice = async (profileId: string) => {
+  if (!attachedMoves) {
+    log.info({ profileId }, "profiles.delete.wait_library");
+    await waitForAttachedLibrary();
+  }
   if (!attachedMoves) {
     log.warn({ profileId }, "profiles.delete.no_library");
     throw new ProfileActionError("offline");

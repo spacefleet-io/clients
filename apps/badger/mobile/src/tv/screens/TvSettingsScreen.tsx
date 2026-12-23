@@ -26,7 +26,7 @@ import { MobileCreditsPanel, MobileOpenSourceNotice, useSkyScroll } from "@space
 import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
 import { MobileFlag } from "@space/mobile-shell/flag";
 import { SelfUpdateSettings } from "@space/mobile-self-update";
-import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
+import { AccountPlanPanel } from "../../components/AccountPlanPanel";
 import { TvPlanGroup } from "@space/mobile-shell/tv/TvPlanGroup";
 import type { Session } from "@space/shared/api";
 import { formatMediaLanguageOptionLabel } from "@space/shared/media-languages";
@@ -449,9 +449,10 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
                 onPress={() => void signOutFromSettings()}
               />
             </TvRowList>
-            {/* UX-SET-04, STOR-USE-01: the plan and the storage used (one total, one line per app), read only: the TV
-                has no plan screen and shows no price (ACCT-PAY-02). A founder's plan carries the badge (WAIT-FOUND-04). */}
-            <MobileAccountPlanPanel token={token} Group={TvPlanGroup} />
+            {/* UX-SET-04, STOR-USE-01: the plan and the storage used (one total, one line per app, Badger's opens to its
+                titles): the TV has no plan screen and shows no price (ACCT-PAY-02). A founder's plan carries the badge
+                (WAIT-FOUND-04). */}
+            <AccountPlanPanel token={token} Group={TvPlanGroup} Focusable={TvFocusable} />
           </>
         );
       case "playback":

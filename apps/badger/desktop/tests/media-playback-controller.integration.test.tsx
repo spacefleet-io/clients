@@ -28,6 +28,7 @@ const clearResumeTargetMock = vi.hoisted(() => vi.fn());
 const selectFixedFormatMock = vi.hoisted(() => vi.fn());
 const getMetadataSkipMarkersMock = vi.hoisted(() => vi.fn());
 const hideLoadingMock = vi.hoisted(() => vi.fn());
+const notifiedErrors = vi.hoisted(() => [] as string[]);
 const showLoadingMock = vi.hoisted(() => vi.fn(() => "loading-token"));
 const updateLoadingMock = vi.hoisted(() => vi.fn());
 
@@ -169,6 +170,11 @@ vi.mock("@/lib/usePlaybackEngine", () => ({
   },
 }));
 
+vi.mock("@/lib/notify", async (original) => ({
+  ...(await original<object>()),
+  notifyError: (title: string) => void notifiedErrors.push(title),
+}));
+
 vi.mock("@/auth", () => ({
   useAuth: () => ({
     token: "token-1",
@@ -231,7 +237,7 @@ const mediaBase = {
   progressPct: 0,
   preferredAudioLanguage: "ja",
   files: [{ id: "file-1" }],
-  formats: [{ id: "format-1080", fileId: "file-1", quality: "1080p", codec: "hevc", durationSeconds: 1000 }],
+  formats: [{ id: "format-1080", fileId: "file-1", quality: "1080p", codec: "hevc", initKey: "v1", chunks: [{ key: "v1-1", sizeBytes: 1, startSeconds: 0 }], durationSeconds: 1000 }],
   audioTracks: [] as Array<any>,
   subtitleTracks: [] as Array<any>,
   chapters: [] as Array<any>,
@@ -316,6 +322,7 @@ describe("MediaPlaybackController", () => {
 
   beforeEach(() => {
     playbackHookCalls.length = 0;
+    notifiedErrors.length = 0;
     startFromMock.mockReset();
     clearResumeTargetMock.mockReset();
     selectFixedFormatMock.mockReset();
@@ -366,8 +373,8 @@ describe("MediaPlaybackController", () => {
     root = createRoot(container);
     await act(async () => {
       root?.render(<MediaPlaybackController media={media} requestId={requestId} episodeId={episodeId} />);
-      await Promise.resolve();
-      await Promise.resolve();
+      // Play reads the title's segment lists first (LIB-LOAD-02): a whole task lets that read land.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     console.info(
       `[media-playback-controller-integration:render] mounted; playbackHookCalls=${playbackHookCalls.length} textContent=${JSON.stringify(container?.textContent ?? null)}`,
@@ -381,8 +388,8 @@ describe("MediaPlaybackController", () => {
     console.info("[media-playback-controller-integration:rerender] reusing statically imported controller");
     await act(async () => {
       root?.render(<MediaPlaybackController media={media} requestId={requestId} episodeId={episodeId} />);
-      await Promise.resolve();
-      await Promise.resolve();
+      // Play reads the title's segment lists first (LIB-LOAD-02): a whole task lets that read land.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     console.info(
       `[media-playback-controller-integration:rerender] re-rendered; playbackHookCalls=${playbackHookCalls.length} textContent=${JSON.stringify(container?.textContent ?? null)}`,
@@ -402,8 +409,8 @@ describe("MediaPlaybackController", () => {
     expect(button).toBeTruthy();
     await act(async () => {
       button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-      await Promise.resolve();
+      // Play reads the title's segment lists first (LIB-LOAD-02): a whole task lets that read land.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     console.info(`[media-playback-controller-integration:click] clicked "${label}"; playbackHookCalls=${playbackHookCalls.length}`);
   };
@@ -606,10 +613,11 @@ describe("MediaPlaybackController", () => {
     };
 
     console.info("[media-playback-controller-integration:skip-markers-fetch] rendering tv media catalogId=48891 episodeId=ep-2 (requestId=109)");
+    libraryState.mediaDetails.set("media-1", tvMedia);
     await renderController(tvMedia, 109, "ep-2");
     await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+      // Play reads the title's segment lists first (LIB-LOAD-02): a whole task lets that read land.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     console.info(
       `[media-playback-controller-integration:skip-markers-fetch] post-flush: getMetadataSkipMarkers.calls=${JSON.stringify(getMetadataSkipMarkersMock.mock.calls)} mergeSkipMarkers.calls=${libraryState.mergeSkipMarkers.mock.calls.length} upsertSkipAnalysis.calls=${libraryState.upsertSkipAnalysis.mock.calls.length}`,
@@ -677,10 +685,11 @@ describe("MediaPlaybackController", () => {
     });
 
     console.info("[media-playback-controller-integration:skip-markers-cached-miss] seeded cached provider-miss row for ep-2; rendering (requestId=110)");
+    libraryState.mediaDetails.set("media-1", tvMedia);
     await renderController(tvMedia, 110, "ep-2");
     await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+      // Play reads the title's segment lists first (LIB-LOAD-02): a whole task lets that read land.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
     console.info(
       `[media-playback-controller-integration:skip-markers-cached-miss] post-flush: getMetadataSkipMarkers.calls=${getMetadataSkipMarkersMock.mock.calls.length} mergeSkipMarkers.calls=${libraryState.mergeSkipMarkers.mock.calls.length}`,
@@ -693,6 +702,38 @@ describe("MediaPlaybackController", () => {
       dumpControllerSnapshot("skip-markers-cached-miss-unexpected-fetch", container);
       throw err;
     }
+  });
+
+  // @req LIB-LOAD-02[badger-desktop]: the library holds a title without its segment lists; only Play reads them.
+  it("reads the segment lists once at Play and keeps them when the library updates the title", async () => {
+    const chunks = [{ key: "s1", sizeBytes: 1, startSeconds: 0 }];
+    const full = { ...mediaBase, id: "media-segments", formats: [{ ...mediaBase.formats[0], chunks }] };
+    const held = { ...full, formats: [{ ...full.formats[0], chunks: [] }], playableTrackIds: ["format-1080"] };
+    libraryState.mediaDetails.set(full.id, full);
+    await renderController(held, 120);
+    expect(libraryState.fetchMediaDetails.mock.calls).toEqual([[full.id, { chunks: true }]]);
+    expect(lastPlaybackCall().media.formats[0].chunks).toEqual(chunks);
+
+    const playing = lastPlaybackCall().media;
+    await rerenderController(structuredClone(held), 120);
+    expect(lastPlaybackCall().media).toBe(playing);
+
+    await rerenderController({ ...held, chapters: freshMedia.chapters }, 120);
+    console.info(`[media-playback-controller-integration:segments] reads=${libraryState.fetchMediaDetails.mock.calls.length}`);
+    expect(lastPlaybackCall().media.chapters).toHaveLength(2);
+    expect(lastPlaybackCall().media.formats[0].chunks).toEqual(chunks);
+    expect(libraryState.fetchMediaDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the launch failed when the segment lists cannot be read, and never starts the player", async () => {
+    libraryState.fetchMediaDetails.mockImplementationOnce(async () => {
+      throw new Error("LIBRARY_NOT_READY");
+    });
+    await renderController({ ...mediaBase, id: "media-unreadable" }, 121);
+    console.info(`[media-playback-controller-integration:unreadable] notified=${JSON.stringify(notifiedErrors)}`);
+    expect(notifiedErrors).toEqual(["player.abrLaunchFailed"]);
+    expect(startFromMock).not.toHaveBeenCalled();
+    expect(hideLoadingMock).toHaveBeenCalled();
   });
 
   // Round-13 #1: launch-progress UX honesty. The renderer used to feed

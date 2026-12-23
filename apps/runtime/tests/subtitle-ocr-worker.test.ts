@@ -1,5 +1,6 @@
 /**
  * @req PLAY-TRACK-05[runtime]
+ * @req PLAY-TRACK-10[runtime]
  *
  * The subtitle OCR worker turns each picture subtitle row into an SRT twin,
  * one track at a time, on the picture's silo, and never loops on a bad track.
@@ -147,13 +148,28 @@ describe("subtitle OCR worker (PLAY-TRACK-05)", () => {
     expect(maxInFlight).toBe(1);
     // VobSub/DVB rows are stored as Matroska; PGS rows as raw .sup.
     expect(ocrInputs).toEqual(["picture.mkv", "picture.sup"]);
-    // Same silo as the picture; a legacy (unplaced) key lets the API pick one.
-    expect(uploads.map((u) => u.placementId)).toEqual([PLACEMENT, undefined]);
+    // Same silo as the picture; a legacy (unplaced) key lets the API pick one. Each twin's only piece follows it.
+    expect(uploads.map((u) => u.placementId)).toEqual([PLACEMENT, PLACEMENT, undefined, undefined]);
     expect(uploads[0]).toMatchObject({ token: "token-1", libraryKeyBase64: "key-1" });
     expect(uploads[0].srt).toContain("Bonjour");
+    const onePiece = (sourceKey: string, objectKey: string) => ({
+      version: 1,
+      pieceSeconds: 300,
+      sourceKey,
+      format: "srt",
+      pieces: [{ index: 0, objectKey, sizeBytes: Buffer.byteLength(uploads[0].srt) }],
+    });
     expect(library.twins).toEqual([
-      { pictureSubtitleId: "a", objectKey: `media/${PLACEMENT}/twin-1.srt` },
-      { pictureSubtitleId: "b", objectKey: "media/fresh_place01/twin-2.srt" },
+      {
+        pictureSubtitleId: "a",
+        objectKey: `media/${PLACEMENT}/twin-1.srt`,
+        pieces: onePiece(`media/${PLACEMENT}/twin-1.srt`, `media/${PLACEMENT}/twin-2.srt`),
+      },
+      {
+        pictureSubtitleId: "b",
+        objectKey: "media/fresh_place01/twin-3.srt",
+        pieces: onePiece("media/fresh_place01/twin-3.srt", "media/fresh_place01/twin-4.srt"),
+      },
     ]);
     expect(library.attempts).toEqual([]);
     expect(events.filter((e) => e.event === "[subtitle-ocr] track.twin_created")).toHaveLength(2);

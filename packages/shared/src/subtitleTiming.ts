@@ -5,7 +5,14 @@
  * format and source, like "Try another version") so every app plays it in time from then on. The frame rate a stored
  * file's timing follows is recorded per stored file (`subtitleTimingKey`), so a subtitle is never retimed twice.
  */
-import { releaseUnusedObject, type FetchedSubtitleTrack, type ReplaceFetchedSubtitleDeps } from "./subtitleFetch";
+import {
+  releaseSubtitleObjects,
+  releaseUnusedObject,
+  type FetchedSubtitleTrack,
+  type NewSubtitleTrack,
+  type ReplaceFetchedSubtitleDeps,
+} from "./subtitleFetch";
+import { uploadSubtitleWithPieces } from "./subtitleStore";
 import type { SubtitleFetchSearchResult } from "./subtitleFetchFlow";
 import {
   isKnownFrameRate,
@@ -32,7 +39,7 @@ export type StoredSubtitleTimingDeps = Pick<
   /** The file's frame rate from the film's or episode's subtitle search (`subtitleSearchFps`). */
   searchFps: (fileId: number) => Promise<SubtitleSearchFps>;
   /** Adds the retimed copy; resolves to its track id when the host knows it. */
-  addTrack: (track: { language: string; label: string; objectKey: string; format: string; source: string }) => Promise<string | void>;
+  addTrack: (track: NewSubtitleTrack) => Promise<string | void>;
 };
 
 export type StoredSubtitleTiming = {
@@ -154,17 +161,18 @@ const run = async (
 /** Stores the retimed copy in place of `track` the way "Try another version" does: new row first, then the old one goes. */
 const replaceStored = async (track: StoredFetchedSubtitle, content: string, videoFps: number, deps: StoredSubtitleTimingDeps) => {
   const format = track.format ?? "";
-  const objectKey = await deps.upload(content, format);
+  const release = (key: string) => releaseUnusedObject(key, deps);
+  const { objectKey, pieces } = await uploadSubtitleWithPieces(content, format, { upload: deps.upload, release });
   let trackId: string | null;
   try {
     await deps.writeTiming(objectKey, subtitleTimingValue(videoFps));
-    trackId = (await deps.addTrack({ language: track.language, label: track.label, objectKey, format, source: track.source })) || null;
+    trackId = (await deps.addTrack({ language: track.language, label: track.label, objectKey, format, source: track.source, pieces })) || null;
   } catch (error) {
-    if (objectKey) await releaseUnusedObject(objectKey, deps);
+    await releaseSubtitleObjects({ objectKey, pieces }, deps);
     throw error;
   }
   await deps.removeTrack(track.id);
-  if (track.objectKey !== objectKey) await releaseUnusedObject(track.objectKey, deps);
+  if (track.objectKey !== objectKey) await releaseSubtitleObjects(track, deps);
   log("copy stored", { trackId: track.id, newTrackId: trackId });
   return { objectKey, trackId };
 };

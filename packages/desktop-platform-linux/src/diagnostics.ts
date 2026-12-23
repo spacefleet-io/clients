@@ -17,8 +17,10 @@ import type { DiagnosticsLayer } from "@space/desktop-platform-contract";
  */
 
 /** x86_64 / aarch64 numbers of the syscalls that block a JS thread on I/O or a
- *  child. Unknown numbers are logged raw. */
+ *  child. Unknown numbers are logged raw. The kernel prints -1 for a thread
+ *  blocked outside any syscall: a page fault (e.g. on the mmapped `-shm`). */
 const SYSCALL_NAMES: Record<string, string> = {
+  "-1": "page_fault",
   "0": "read",
   "1": "write",
   "7": "poll",

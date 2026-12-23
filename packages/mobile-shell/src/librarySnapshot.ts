@@ -8,8 +8,10 @@
  * unit tests. Badger's phone app streams big snapshots through its own native decryptor and only shares the
  * manifest decoders below; Parrot's library is small enough to open in memory with `openRemoteLibrarySnapshot`.
  */
-import { LibraryFormatTooNewError } from "@space/library-db-definition/compatibility";
+import { assertLibraryCompatible, currentLibrarySupport, LibraryFormatTooNewError } from "@space/library-db-definition/compatibility";
+import { parseHomePartManifest } from "@space/library-db-definition/homePart";
 import { decodeCompressedFrame, isCompressedFrame, type DeflateCodec } from "@space/library-db-definition/payloadCompression";
+import { assertWholeLibraryImage, isLibraryHomePartImage } from "@space/library-db-definition/sqliteImage";
 import { decodeStorageHeader, STORAGE_HEADER_SIZE } from "@space/library-db-definition/storageFormat";
 
 export type LibrarySnapshotManifest = {
@@ -114,6 +116,32 @@ export type RemoteSnapshotDeps = {
   log?: (event: string, payload: Record<string, unknown>) => void;
 };
 
+/** The SQLite file sealed in a manifest's chunks: downloaded together, put end to end, opened and inflated. */
+const openSealedDb = async (
+  keyBase64: string,
+  manifest: { chunks: ReadonlyArray<{ index: number; hash: string; size: number }> },
+  deps: Pick<RemoteSnapshotDeps, "download" | "decrypt" | "inflate">
+): Promise<{ dbBytes: Uint8Array; chunks: number; encryptedBytes: number }> => {
+  const chunks = [...manifest.chunks].sort((a, b) => a.index - b.index);
+  const parts = await Promise.all(chunks.map((chunk) => deps.download(`library/chunks/${chunk.hash}`)));
+  const total = chunks.reduce((sum, chunk) => sum + chunk.size, 0);
+  const envelope = new Uint8Array(total);
+  let offset = 0;
+  parts.forEach((part, index) => {
+    if (part.byteLength !== chunks[index].size) throw new Error("LIBRARY_CHUNK_SIZE_MISMATCH");
+    envelope.set(part, offset);
+    offset += part.byteLength;
+  });
+  const plain = await deps.decrypt(keyBase64, envelope).catch(() => {
+    throw new Error("DECRYPT_FAILED");
+  });
+  return {
+    dbBytes: isCompressedFrame(plain) ? decodeCompressedFrame(plain, deps.inflate) : plain,
+    chunks: chunks.length,
+    encryptedBytes: total,
+  };
+};
+
 /**
  * The app's library snapshot as SQLite file bytes. Throws `LIBRARY_MISSING` when the account has no snapshot for
  * the app yet, `LIBRARY_CHUNK_SIZE_MISMATCH` on a short chunk, `DECRYPT_FAILED` when the key does not open it.
@@ -132,27 +160,59 @@ export const openRemoteLibrarySnapshot = async (
     deps.decrypt
   );
   const manifest = JSON.parse(new TextDecoder().decode(manifestPlain)) as LibrarySnapshotManifest;
-  const chunks = [...manifest.chunks].sort((a, b) => a.index - b.index);
-  const parts = await Promise.all(chunks.map((chunk) => deps.download(`library/chunks/${chunk.hash}`)));
-  const total = chunks.reduce((sum, chunk) => sum + chunk.size, 0);
-  const envelope = new Uint8Array(total);
-  let offset = 0;
-  parts.forEach((part, index) => {
-    if (part.byteLength !== chunks[index].size) throw new Error("LIBRARY_CHUNK_SIZE_MISMATCH");
-    envelope.set(part, offset);
-    offset += part.byteLength;
-  });
-  const plain = await deps.decrypt(keyBase64, envelope).catch(() => {
-    throw new Error("DECRYPT_FAILED");
-  });
-  const dbBytes = isCompressedFrame(plain) ? decodeCompressedFrame(plain, deps.inflate) : plain;
+  const { dbBytes, chunks, encryptedBytes } = await openSealedDb(keyBase64, manifest, deps);
+  // LIB-SYNC-29: a Home part never stands in for the library.
+  assertWholeLibraryImage(dbBytes, "open");
   const snapshotVersion = remote.snapshotVersion ?? remote.version;
   deps.log?.("library.snapshot.opened", {
-    chunks: chunks.length,
-    encryptedBytes: total,
+    chunks,
+    encryptedBytes,
     dbBytes: dbBytes.byteLength,
     snapshotVersion,
     ms: Date.now() - startedAt,
   });
   return { dbBytes, snapshotVersion, manifest };
+};
+
+/** What `GET /library/db/home` answers: the part of the newest saved version, `manifest` null when it has none. */
+type RemoteHomePart = {
+  manifest: string | null;
+  snapshotId: string | null;
+  snapshotVersion: number;
+  storageFormatVersion: number;
+  opStreamVersion: number;
+};
+
+/**
+ * LIB-SYNC-29: the Home part stored beside the app's library snapshot, as SQLite file bytes, or null when the saved
+ * version has none. The bytes are for showing Home only: every opener and publisher of a library refuses them.
+ */
+export const openRemoteLibraryHomePart = async (
+  keyBase64: string,
+  deps: Pick<RemoteSnapshotDeps, "download" | "decrypt" | "inflate" | "log"> & { getLibraryHomePart: () => Promise<RemoteHomePart> }
+): Promise<{ dbBytes: Uint8Array; snapshotVersion: number } | null> => {
+  const startedAt = Date.now();
+  const remote = await deps.getLibraryHomePart();
+  assertLibraryCompatible(
+    { storageFormatVersion: remote.storageFormatVersion, opStreamVersion: remote.opStreamVersion },
+    currentLibrarySupport({})
+  );
+  const { manifest: sealedManifest, snapshotId, snapshotVersion } = remote;
+  if (!sealedManifest || !snapshotId) {
+    deps.log?.("library.home_part.absent", { snapshotVersion, ms: Date.now() - startedAt });
+    return null;
+  }
+  const manifestPlain = await deps.decrypt(keyBase64, base64ToBytes(sealedManifest)).catch(() => {
+    throw new Error("DECRYPT_FAILED");
+  });
+  const { dbBytes, chunks, encryptedBytes } = await openSealedDb(keyBase64, parseHomePartManifest(manifestPlain, snapshotId), deps);
+  if (!isLibraryHomePartImage(dbBytes)) throw new Error("HOME_PART_MARKER_MISSING");
+  deps.log?.("library.home_part.opened", {
+    chunks,
+    encryptedBytes,
+    dbBytes: dbBytes.byteLength,
+    snapshotVersion,
+    ms: Date.now() - startedAt,
+  });
+  return { dbBytes, snapshotVersion };
 };

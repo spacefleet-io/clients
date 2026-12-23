@@ -211,4 +211,33 @@ describe("the runtime's library writes carry the edition and Replace", () => {
     expect(link?.[1][4]).toEqual(expect.objectContaining({ fileId: "src-extended", editionId: "ed-ext", newEdition }));
     expect(calls).toContainEqual(["replaceStoredVersion", ["old-1080p"]]);
   });
+
+  it("@req STOR-PLACE-10[runtime] @bugfix @regression-proof deletes the replaced version's stored pieces, and a failed delete keeps the import", async () => {
+    const order: string[] = [];
+    const libraryDb = {
+      call: vi.fn(async (method: string) => {
+        order.push(method);
+        return method === "replaceStoredVersion" ? ["old/init", "old/seg-1"] : null;
+      }),
+    } as unknown as Parameters<typeof buildBadgerStepDeps>[0]["libraryDb"];
+    const deleteStorageKeys = vi.fn(async (_token: string, keys: string[]) => {
+      order.push("deleteStorageKeys");
+      return { deleted: keys.length, reclaimedBytes: 10 };
+    });
+    const deps = buildBadgerStepDeps({
+      libraryDb,
+      processMediaJob: vi.fn() as unknown as Parameters<typeof buildBadgerStepDeps>[0]["processMediaJob"],
+      resolveToken: () => "token",
+      resolveActiveUserId: () => "u1",
+      deleteStorageKeys,
+    });
+
+    await deps.replaceStoredVersion?.("old-1080p");
+    console.info("[replace-frees-pieces]", JSON.stringify({ order, calls: deleteStorageKeys.mock.calls }));
+    expect(order).toEqual(["replaceStoredVersion", "deleteStorageKeys"]);
+    expect(deleteStorageKeys).toHaveBeenCalledWith("token", ["old/init", "old/seg-1"]);
+
+    deleteStorageKeys.mockRejectedValueOnce(new Error("storage unreachable"));
+    await expect(Promise.resolve(deps.replaceStoredVersion?.("old-1080p"))).resolves.toBeUndefined();
+  });
 });
