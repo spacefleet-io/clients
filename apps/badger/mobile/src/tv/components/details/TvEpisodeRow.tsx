@@ -63,7 +63,9 @@ export const TvEpisodeRow = memo(
           ref={rowRef}
           style={styles.episode}
           focusedStyle={styles.focused}
-          scale={1.02}
+          // Inside and unscaled: the ⓘ button beside it is drawn on top of whatever sticks out.
+          ring="inside"
+          scale={1}
           onPress={play}
           testID={`tv-details-episode-${testKey}`}
           accessibilityLabel={[`${episode.episodeNumber} ${episode.name}`, durationText, watchedText, qualitiesText].filter(Boolean).join(", ")}

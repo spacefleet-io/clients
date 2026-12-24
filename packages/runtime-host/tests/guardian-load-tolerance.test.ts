@@ -261,6 +261,46 @@ describe("@bugfix @regression-proof guardian load tolerance (#25 P1)", () => {
   });
 
   /**
+   * @bugfix @regression-proof BADGER-DESKTOP-60: the app's own loop stopped, so every probe's abort fired late while the
+   * runtime was idle and answering. The miss is asked again; an answer is no health failure and never adds up to a
+   * restart, while a runtime that misses the second ask too still fails.
+   */
+  it.each([
+    ["the runtime answers the second ask", true],
+    ["the runtime misses the second ask too", false],
+  ])("a late probe miss is asked again: %s", async (label, secondAskAnswers) => {
+    let frozen = false;
+    let asks = 0;
+    const healthy = () => !frozen || (++asks % 2 === 0 && secondAskAnswers);
+    const s = healthScenario(label, { load: () => loadOf(1), healthy, failedProbeMs: 1_100 });
+    try {
+      await drive(s.guardian.start(), 0);
+      frozen = true;
+      await advance(8_000);
+      const count = (message: string) => s.logs.filter((l) => l.message === message).length;
+      const late = s.logs.filter((l) => l.message === "app event loop was late and the runtime answers");
+      console.info(`[${SUITE}:${label}] asks=${asks} late=${late.length} failed=${count("health check failed")} events=${JSON.stringify(s.events)}`);
+      expect(asks).toBeGreaterThanOrEqual(6);
+      if (secondAskAnswers) {
+        expect(count("health check failed")).toBe(0);
+        expect(late.length).toBeGreaterThanOrEqual(3);
+        expect(late.every((l) => l.level === "warn" && l.meta?.code === "app_loop_late")).toBe(true);
+        expect(s.events).toEqual(["ready"]);
+      } else {
+        expect(late).toHaveLength(0);
+        expect(count("health check failed")).toBeGreaterThanOrEqual(3);
+        expect(s.events).toContain("restarting");
+      }
+    } catch (err) {
+      dump(label, { asks, events: s.events, logs: s.logs.slice(-30) });
+      throw err;
+    } finally {
+      frozen = false;
+      await drive(s.guardian.stop());
+    }
+  });
+
+  /**
    * @bugfix @regression-proof BADGER-DESKTOP-41: a stall long enough to reach max health failures ends inside the
    * restart, when the stalled runtime (still holding the port) answers before any respawn. That stall must name its
    * work like a shorter one; a runtime that was respawned has no stall of this streak to read.

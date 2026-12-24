@@ -187,6 +187,8 @@ export const createPreviewSheetsRunner = (deps: {
   const yieldCheckMs = deps.yieldCheckMs ?? 500;
   /** Cuts the catch-up video running now; set only while one runs. An import's run queued behind it calls it. */
   let yieldRunningCatchUp: (() => void) | null = null;
+  /** The import's run making its previews now (MPV-PREV-07: its Jobs row reads as running); null during a catch-up run. */
+  let runningImport: { formatId: string; step: "pictures" | "sound" } | null = null;
   /** Whether the format still exists; a failed read counts as present (the record step decides). */
   const formatExists = async (job: PreviewSheetsJob): Promise<boolean> => {
     try {
@@ -285,13 +287,17 @@ export const createPreviewSheetsRunner = (deps: {
     /** The signature the pass made, handed over once its record lands. */
     let signature: SkipSignature | null = null;
     const workDir = `${jobDir(job)}${WORK_DIR_SUFFIX}`;
+    const onStep = (step: "pictures" | "sound") => {
+      if (catchUp) catchUp.onStep?.(step);
+      else runningImport = { formatId: job.formatId, step };
+    };
     const skipRequest = (inputPath: string, audioPath: string | null) =>
       job.skip
         ? {
             analyzeAudio:
               deps.analyzeSkipAudio && job.durationSeconds
                 ? (signal?: AbortSignal) => {
-                    catchUp?.onStep?.("sound");
+                    onStep("sound");
                     return deps.analyzeSkipAudio!({ inputPath: audioPath ?? inputPath, durationSeconds: job.durationSeconds!, workDir: join(workDir, "skip-audio"), signal });
                   }
                 : undefined,
@@ -337,7 +343,7 @@ export const createPreviewSheetsRunner = (deps: {
         ? await catchUp.prepareInput(sourceDir, abort.signal, { signatureOnly: signatureOnlyOf !== null })
         : { inputPath: job.inputPath, audioPath: null };
       if (abort.signal.aborted) throw abort.signal.reason;
-      catchUp?.onStep?.("pictures");
+      onStep("pictures");
       const common = {
         token,
         libraryKeyBase64,
@@ -399,6 +405,7 @@ export const createPreviewSheetsRunner = (deps: {
     } finally {
       clearInterval(timer);
       clearInterval(yieldTimer ?? undefined);
+      if (!catchUp) runningImport = null;
       if (yieldRunningCatchUp === yieldNow) yieldRunningCatchUp = null;
       stopping.signal.removeEventListener("abort", onStop);
       // The stored copy is decrypted video: never left behind.
@@ -536,6 +543,8 @@ export const createPreviewSheetsRunner = (deps: {
     },
     /** The formats with an import's run queued or running, which the catch-up pass does not list. */
     queuedImportFormatIds: (): string[] => [...importFormats.keys()],
+    /** The import whose previews are being made now, and its step (MPV-PREV-07); null when none is. */
+    runningImport: () => runningImport,
     /**
      * At runtime start: remove the work dirs a cut run left (they hold unencrypted frames) and the stored copies a
      * cut catch-up run downloaded, then re-queue every pending import run left by a stopped or crashed runtime

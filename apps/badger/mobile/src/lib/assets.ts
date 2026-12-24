@@ -88,6 +88,12 @@ export const getDecryptedAssetUrl = (assetRef: string, credentials: AssetCredent
 
 export const getCachedAssetUrl = (assetRef: string): string | null => vaultArtwork.getCached(assetRef);
 
+/** Whether the picture `getCachedAssetUrl` answers is still on this device; false makes the next read download it. */
+export const confirmCachedAsset = vaultArtwork.confirm;
+
+/** A picture that could not be drawn: its file goes, and the next read downloads it. */
+export const forgetCachedAsset = vaultArtwork.forget;
+
 /** Sign-out: every decrypted picture leaves the device (and what older builds left behind). */
 export const clearAssetUrlCache = async () => {
   artworkQueue.release();

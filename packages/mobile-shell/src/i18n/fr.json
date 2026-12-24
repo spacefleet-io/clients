@@ -528,6 +528,10 @@
       "trailerFailed": "Impossible d'ouvrir la bande-annonce.",
       "trailerOnYouTube": "Regarder sur YouTube",
       "trailerQrHint": "Scannez avec votre téléphone pour voir la bande-annonce sur YouTube.",
+      "youtubeTitle": "Les bandes-annonces s'ouvrent dans l'app YouTube",
+      "youtubeBody": "Elle n'est pas encore sur cette Apple TV. Installez-la depuis l'App Store, puis revenez dans Badger.",
+      "youtubeGet": "Obtenir YouTube",
+      "youtubeStoreFailed": "Impossible d'ouvrir l'App Store.",
       "playlist": "Playlist",
       "playlistTitle": "Ajouter à une playlist",
       "playlistEmpty": "Aucune playlist pour l'instant.",
@@ -1409,12 +1413,6 @@
       "apk": "Télécharger la nouvelle version",
       "store": "Ouvrir la boutique"
     }
-  },
-  "appStoreMove": {
-    "title": "{{app}} est maintenant sur l'App Store",
-    "hint": "Cette version TestFlight ne reçoit plus de mises à jour. Touchez pour installer {{app}} depuis l'App Store ; votre compte vous suit.",
-    "opens": "Ouvre l'App Store.",
-    "close": "Fermer"
   },
   "sibling": {
     "title": "Continuer avec votre compte {{other}}",

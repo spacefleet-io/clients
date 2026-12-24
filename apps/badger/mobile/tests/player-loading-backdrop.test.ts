@@ -22,6 +22,7 @@ vi.mock("@space/mobile-shell/tv/TvFocusable", () => ({ TvFocusable: "TvFocusable
 vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
 // Resolves a stored picture path to a URL the way the real hook does once signed in: size + path, or nothing.
+vi.mock("../src/lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../src/lib/useMediaImage", () => ({
   useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
 }));

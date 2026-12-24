@@ -2297,6 +2297,7 @@ export function buildBadgerStepDeps(
     resumePreviewSheets: () => Promise.all([previewSheets.resume(), skipMatch.resume()]).then(() => undefined),
     runPreviewSheetsCatchUp: previewSheets.runCatchUp,
     queuedPreviewImportFormatIds: previewSheets.queuedImportFormatIds,
+    runningPreviewImport: previewSheets.runningImport,
     stopPreviewSheets: () => {
       previewShutdown.abort();
       previewSheets.stop();

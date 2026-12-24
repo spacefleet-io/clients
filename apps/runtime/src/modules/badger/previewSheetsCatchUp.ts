@@ -94,6 +94,8 @@ export type PreviewCatchUpDeps = {
   probeBackend: (token: string, objectKey: string | null) => Promise<void>;
   /** Formats whose import's preview run is still queued or running: the import makes them, the pass skips them. */
   queuedImportFormatIds: () => string[];
+  /** The import whose previews are being made right now, and its step; null when no import's run is running. */
+  runningImport: () => { formatId: string; step: "pictures" | "sound" } | null;
   /** Free bytes on the disk holding `path`. Default `statfs`. */
   freeBytes?: (path: string) => number;
   /** The transcode root; the retry counts sit in `<root>/<userId>/previews-catch-up.json`. */
@@ -859,8 +861,12 @@ export const createPreviewSheetsCatchUp = (deps: PreviewCatchUpDeps): PreviewCat
         if (until !== null) heldUntilById.set(row.formatId, until);
       }
       const eligible = remaining.filter((row) => !heldUntilById.has(row.formatId));
-      const running = runningCandidate;
-      const progress = running ? runningProgress : null;
+      // The runner makes one video at a time: the pass's own, or a new import's. An import's is running too, never
+      // "waiting for your import".
+      const importRun = runningCandidate ? null : deps.runningImport();
+      const importRow = importRun ? (remaining.find((row) => row.formatId === importRun.formatId) ?? null) : null;
+      const running = runningCandidate ?? importRow;
+      const progress = runningCandidate ? runningProgress : null;
       const next = running ?? eligible[0] ?? null;
       const state: BadgerPreviewsCatchUp["state"] =
         remaining.length === 0
@@ -884,7 +890,7 @@ export const createPreviewSheetsCatchUp = (deps: PreviewCatchUpDeps): PreviewCat
             ? {
                 ...video(next),
                 running: running !== null,
-                phase: progress?.phase ?? null,
+                phase: progress?.phase ?? (importRow && importRun ? importRun.step : null),
                 downloaded: catchUpVideoDownloaded(progress),
                 downloadedBytes: progress ? Math.min(progress.doneBytes, progress.totalBytes) : 0,
                 totalBytes: progress?.totalBytes ?? 0,

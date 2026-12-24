@@ -426,6 +426,8 @@ export interface BadgerStepDeps {
   runPreviewSheetsCatchUp?(job: PreviewSheetsJob, options: PreviewSheetsCatchUpOptions): Promise<PreviewSheetsOutcome>;
   /** MPV-PREV-03: formats whose import's preview run is queued or running; the catch-up pass leaves them to it. */
   queuedPreviewImportFormatIds?(): string[];
+  /** MPV-PREV-07: the import whose previews are being made right now, and its step. */
+  runningPreviewImport?(): { formatId: string; step: "pictures" | "sound" } | null;
   /** On shutdown: abort the running preview decode and keep it pending for the next start; stop skip matching. */
   stopPreviewSheets?(): void;
   /**

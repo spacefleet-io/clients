@@ -250,6 +250,44 @@ describe("catch-up runs on the preview runner (MPV-PREV-03)", () => {
     await vi.waitFor(() => expect(runner.queuedImportFormatIds()).toEqual([]));
   });
 
+  it("[@bugfix][@regression-proof] @req MPV-PREV-07 the runner tells which import's previews are being made now and at which step, and never a catch-up run", async () => {
+    const finish: Array<() => void> = [];
+    const listen: Array<() => void> = [];
+    const produce = vi.fn<ProducePreviewSheetsFn>(
+      (args) =>
+        new Promise((resolve) => {
+          listen.push(() => void args.skip?.analyzeAudio?.(args.signal));
+          finish.push(() => resolve(PREVIEWS));
+        })
+    );
+    const { runner } = setup({ produce, analyzeSkipAudio: () => new Promise(() => {}) });
+    const importJob = (id: string): PreviewSheetsJob => ({ ...JOB, jobId: id, formatId: `fmt-${id}`, inputPath: `/videos/${id}.mkv`, origin: undefined, skip: skipJobFor(1, 1) });
+    const log = (at: string) => console.info(`[${SUITE}:running-import] ${at} ${JSON.stringify(runner.runningImport())}`);
+
+    expect(runner.runningImport()).toBeNull();
+    runner.schedule(importJob("a"));
+    runner.schedule(importJob("b"));
+    await vi.waitFor(() => expect(produce).toHaveBeenCalledTimes(1));
+    log("a pictures");
+    expect(runner.runningImport()).toEqual({ formatId: "fmt-a", step: "pictures" });
+    listen[0]!();
+    log("a sound");
+    expect(runner.runningImport()).toEqual({ formatId: "fmt-a", step: "sound" });
+    finish[0]!();
+    await vi.waitFor(() => expect(produce).toHaveBeenCalledTimes(2));
+    log("b pictures");
+    expect(runner.runningImport()).toEqual({ formatId: "fmt-b", step: "pictures" });
+    finish[1]!();
+    await vi.waitFor(() => expect(runner.runningImport()).toBeNull());
+
+    const catchUp = runner.runCatchUp(JOB, { prepareInput: async () => ({ inputPath: "/videos/Local.mkv", audioPath: null }), shouldYield: () => false });
+    await vi.waitFor(() => expect(produce).toHaveBeenCalledTimes(3));
+    log("catch-up");
+    expect(runner.runningImport()).toBeNull();
+    finish[2]!();
+    await catchUp;
+  });
+
   it("@req MPV-PREV-03 a source skipped for lack of disk space is a skip, not a failure", async () => {
     const produce = vi.fn<ProducePreviewSheetsFn>(async () => PREVIEWS);
     const { runner, released } = setup({ produce });

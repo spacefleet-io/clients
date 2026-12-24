@@ -193,7 +193,7 @@ const mount = async (props: Partial<PlayerControlsProps> = {}) => {
         createNodeMock: (element) => {
           const p: unknown = element.props;
           const testID = p && typeof p === "object" && "testID" in p ? String(p.testID) : "?";
-          return { requestTVFocus: () => focusRequests.push(testID), measure: () => undefined };
+          return { testID, requestTVFocus: () => focusRequests.push(testID), measure: () => undefined };
         },
       },
     );
@@ -261,6 +261,35 @@ describe("TV player: the four top-right buttons draw the redesign icons (PLAY-OV
 });
 
 describe("TV player: the four buttons stay on the D-pad, in order (PLAY-OVL-02, UX-TV-01)", () => {
+  // Chris 2026-12-24, on the Apple TV: UP from play / pause never reached the top row. tvOS moves the focus only to what
+  // lies straight above, and nothing did: the row's buttons are in the corners.
+  /** @req UX-TV-01[badger-tv] */
+  it("[@bugfix][@regression-proof] up from play / pause has a target across the screen, and down from the corners too", async () => {
+    const guide = (testID: string) => {
+      const node = one(testID);
+      const targets = ((node.props.destinations ?? []) as Array<{ testID: string }>).map((view) => view.testID);
+      const style = Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)) as Record<string, unknown>;
+      console.info(TAG, "guide", testID, String(node.type), JSON.stringify({ targets, alignSelf: style.alignSelf }));
+      return { type: String(node.type), targets, alignSelf: style.alignSelf };
+    };
+    await mount();
+    expect(guide("player-top-bar")).toMatchObject({ type: "TVFocusGuideView", targets: ["player-chapters-button"] });
+    expect(guide("player-centre-controls")).toEqual({ type: "TVFocusGuideView", targets: ["player-play-pause"], alignSelf: "stretch" });
+
+    // With the video alone, neither guide may pull the focus.
+    await act(async () => {
+      handle.current!.hide();
+    });
+    await settle(300);
+    expect([guide("player-top-bar").targets, guide("player-centre-controls").targets]).toEqual([[], []]);
+
+    await act(async () => {
+      renderer!.unmount();
+    });
+    await mount({ chapters: [] });
+    expect(guide("player-top-bar")).toMatchObject({ type: "TVFocusGuideView", targets: ["player-subtitles-button"] });
+  });
+
   /** @req PLAY-OVL-02[badger-tv] @req UX-TV-01[badger-tv] */
   it("the row is Chapters, subtitles, audio, quality after Close, each focusable while the controls are up", async () => {
     await mount();

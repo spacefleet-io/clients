@@ -41,6 +41,13 @@ export type VaultArtworkCache = {
   /** `file://` URL when the picture was already shown or stored in this session, else null. Synchronous (first-paint seed). */
   getCached: (ref: string) => string | null;
   /**
+   * Whether the file behind `getCached` is still on the device: the system may empty the cache directory while the app
+   * runs. Present: marked as just used. Gone: its URL is forgotten, so the next `load` downloads it again.
+   */
+  confirm: (ref: string) => Promise<boolean>;
+  /** Drops a picture that could not be drawn (URL and file), so the next `load` downloads it. Skipped while one loads. */
+  forget: (ref: string) => Promise<void>;
+  /**
    * `file://` URL of the decrypted picture: the file on this device first, else `download` (the user's storage,
    * decrypted, as base64) once, written to the cache. Null when a sign-out landed meanwhile (keep nothing). Rejects
    * when the read failed (a flaky network, a timeout, signed out): the tile's hook tries it again (UX-WAIT-03).
@@ -151,6 +158,28 @@ export const createVaultArtworkCache = (deps: VaultArtworkCacheDeps): VaultArtwo
   return {
     getCached(ref) {
       return urls.get(parseAssetRef(ref).cacheKey) ?? null;
+    },
+
+    async confirm(ref) {
+      const { cacheKey, path } = pathOf(ref);
+      const known = urls.get(cacheKey);
+      if (await files.exists(path)) {
+        await files.touch?.(path, now()).catch(() => undefined);
+        return true;
+      }
+      // Being written again (a file is replaced by delete then move): not lost.
+      if (inflight.has(cacheKey)) return true;
+      if (known && urls.get(cacheKey) === known) urls.delete(cacheKey);
+      deps.onEvent?.("artwork.cache.file_gone", { known: urls.size });
+      return false;
+    },
+
+    async forget(ref) {
+      const { cacheKey, path } = pathOf(ref);
+      if (inflight.has(cacheKey)) return;
+      urls.delete(cacheKey);
+      await files.remove(path).catch(() => undefined);
+      deps.onEvent?.("artwork.cache.forgotten", { known: urls.size });
     },
 
     load(ref, download) {

@@ -5,6 +5,7 @@ import { theme } from "../../theme/theme";
 import { ensureI18n } from "../../lib/uiLanguage";
 import { formatClock } from "@space/shared/format";
 import type { PillAction } from "../../lib/playback/skipMarkers";
+import { reportArtworkDrawFailed } from "../../lib/artworkReread";
 import { useMediaImage } from "../../lib/useMediaImage";
 import { IS_TV } from "../../tv/lib/tvRuntime";
 import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
@@ -83,7 +84,15 @@ export const PlayerLoadingBackdrop = ({
   const uri = backdrop ?? poster;
   return (
     <View style={styles.backdropWrap} testID="player-backdrop">
-      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" testID="player-backdrop-image" /> : null}
+      {uri ? (
+        <Image
+          source={{ uri }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          onError={() => reportArtworkDrawFailed(backdrop ? backdropPath : posterPath)}
+          testID="player-backdrop-image"
+        />
+      ) : null}
       <View style={styles.backdropScrim} />
       {children}
     </View>

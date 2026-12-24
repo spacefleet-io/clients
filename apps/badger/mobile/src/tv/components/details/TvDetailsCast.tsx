@@ -22,7 +22,13 @@ type Props = {
 export const TvDetailsCast = memo(({ cast, firstRef }: Props) => {
   const styles = useTvStyles(baseStyles);
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} testID="tv-details-cast">
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.scroller}
+      contentContainerStyle={styles.row}
+      testID="tv-details-cast"
+    >
       {cast.map((member, index) => (
         <Person key={member.id} member={member} viewRef={index === 0 ? firstRef : undefined} />
       ))}
@@ -59,7 +65,9 @@ Person.displayName = "TvDetailsPerson";
 
 /** Sizes in design dp: the mockup's px halved (scaled with the TV, UX-TV-13). */
 const baseStyles = StyleSheet.create({
-  row: { gap: 13, paddingVertical: 6 },
+  // The scroller clips what sticks out of it: the padding holds the focus ring, the margins keep the cards in place.
+  scroller: { marginHorizontal: -10, marginVertical: -4 },
+  row: { gap: 13, paddingVertical: 10, paddingHorizontal: 10 },
   person: { width: 85, borderRadius: 6 },
   tile: {
     height: 60,

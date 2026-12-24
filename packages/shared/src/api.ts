@@ -644,6 +644,10 @@ export type TitleDetails = TitleSearchResult & {
   status?: string | null;
   /** The air date (YYYY-MM-DD) of a show's next episode; null or absent when none is known. */
   nextEpisodeAirDate?: string | null;
+  /** A movie's length in minutes; null or absent when unknown. */
+  runtimeMinutes?: number | null;
+  /** A show's usual episode lengths in minutes; empty or absent when unknown. */
+  episodeRuntimeMinutes?: number[];
 };
 
 export type MetadataSkipMarker = {

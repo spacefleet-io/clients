@@ -4,7 +4,8 @@ import type { ArtworkSource } from "@space/shared/artworkImage";
 import { readArtworkWithRetry } from "@space/shared/artworkRetry";
 import { useAuth } from "../store/auth";
 import { getStoredLibraryKey } from "./onboarding";
-import { getCachedAssetUrl, getDecryptedAssetUrl } from "./assets";
+import { confirmCachedAsset, getCachedAssetUrl, getDecryptedAssetUrl } from "./assets";
+import { onArtworkReread, rereadArtwork } from "./artworkReread";
 import { onReachable } from "@space/mobile-media-proxy/reachability";
 
 const PENDING: ArtworkSource = { kind: "pending" };
@@ -45,11 +46,24 @@ export const useMediaImageSource = (path: string | null, _kind: ArtworkKind): Ar
     });
   }, [showsNone, path]);
 
+  // The picture's file left the device or could not be drawn: read it again. The new file has the same URL, so the tile
+  // goes through `pending` first, or the image view would keep its failed draw.
+  useEffect(() => {
+    if (!path) return undefined;
+    return onArtworkReread(path, () => {
+      setAnswer({ path, source: PENDING });
+      setWake((n) => n + 1);
+    });
+  }, [path]);
+
   useEffect(() => {
     if (!path || artworkDisplaySource(path) !== "vault") return () => undefined;
     const cached = getCachedAssetUrl(path);
     if (cached) {
       setAnswer({ path, source: { kind: "url", url: cached } });
+      void confirmCachedAsset(path).then((present) => {
+        if (!present) rereadArtwork(path, "file_gone");
+      });
       return () => undefined;
     }
 

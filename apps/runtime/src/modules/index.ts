@@ -433,6 +433,7 @@ const startPreviewCatchUp = () => {
       if (objectKey) await probeBadgerBackend(token, objectKey);
     },
     queuedImportFormatIds: () => getBadgerStepDeps().queuedPreviewImportFormatIds?.() ?? [],
+    runningImport: () => getBadgerStepDeps().runningPreviewImport?.() ?? null,
     stateRoot: resolveTranscodeRoot,
     log: (event, payload) => console.info(`${event} ${JSON.stringify(payload)}`),
     startDelayMs: Number.isFinite(startDelayRaw) && startDelayRaw >= 0 ? startDelayRaw : undefined,

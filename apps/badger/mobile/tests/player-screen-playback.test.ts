@@ -166,6 +166,7 @@ vi.mock("@space/mobile-shell/i18n", () => {
   return { useTranslation: () => ({ t, i18n: { language: metadata.language } }) };
 });
 vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
+vi.mock("../src/lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../src/lib/useMediaImage", () => ({
   useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
 }));

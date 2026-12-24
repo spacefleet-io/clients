@@ -27,7 +27,6 @@
     "./feedback": "./src/feedback.ts",
     "./feedback-device": "./src/feedback-device.ts",
     "./notice-queue": "./src/notice-queue.ts",
-    "./app-store-move": "./src/appStoreMove.ts",
     "./notice-history": "./src/notice-history.ts",
     "./account-news": "./src/account-news.ts",
     "./notice-bell": "./src/components/mobile-notice-bell.tsx",

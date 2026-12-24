@@ -330,6 +330,64 @@ describe("phone screens show only the user's stored copies (MOBILE-VAULT-ART-001
   });
 });
 
+describe("[@bugfix][@regression-proof] a picture whose file left the device comes back (META-ART-01)", () => {
+  // Chris 2026-12-24, on the Apple TV: covers and backgrounds vanish and come back at random. The system may empty the
+  // cache folder at any time; pre-fix the session kept handing out the address of the deleted file.
+  const shown = async () => {
+    const view = await renderImage(POSTER_REF);
+    mounted.push(view.tree);
+    await settle();
+    return view;
+  };
+
+  // @req META-ART-01
+  it("a screen opened after the file was deleted downloads the picture again, for every tile that shows it", async () => {
+    const T = "file-gone-remount";
+    const first = await shown();
+    const url = first.latest();
+    expect(url).toMatch(/^file:/u);
+
+    phase(T, "act: the system empties the cache folder, then another screen shows the poster");
+    edge.files.clear();
+    const second = await shown();
+    dump(T, "after", { first: first.seen, second: second.seen, downloads: edge.downloads, files: [...edge.files.keys()] });
+    expect(edge.downloads).toEqual([POSTER_KEY, POSTER_KEY]);
+    expect(edge.files.size).toBe(1);
+    expect(second.latest()).toBe(url);
+    // The address is the same as before: the tile must drop it in between, or the picture is never drawn again.
+    expect(first.seen.slice(first.seen.indexOf(url))).toContain(null);
+    expect(first.latest()).toBe(url);
+  });
+
+  // @req META-ART-01
+  it("a mounted tile that fails to draw reads the picture again, once per 30 s for a picture that never draws", async () => {
+    const T = "draw-failed";
+    const view = await shown();
+    const url = view.latest();
+    const { reportArtworkDrawFailed } = await import("../src/lib/artworkReread");
+    const report = async () => {
+      await act(async () => reportArtworkDrawFailed(POSTER_REF));
+      await settle();
+    };
+
+    phase(T, "act: the file is unreadable and the tile reports it");
+    const [file] = [...edge.files.keys()];
+    edge.files.set(file!, "corrupt");
+    await report();
+    dump(T, "after report", { seen: view.seen, downloads: edge.downloads });
+    expect(edge.downloads).toHaveLength(2);
+    expect(edge.files.get(file!)).toBe(JPEG_BASE64);
+    expect(view.seen.slice(view.seen.indexOf(url))).toContain(null);
+    expect(view.latest()).toBe(url);
+
+    phase(T, "act: it fails again right away");
+    await report();
+    dump(T, "after second report", { downloads: edge.downloads });
+    expect(edge.downloads).toHaveLength(2);
+    expect(view.latest()).toBe(url);
+  });
+});
+
 describe("the artwork copy: the one place the phone spends tickets on pictures (MOBILE-VAULT-ART-001)", () => {
   type FakeTitle = { slots: ArtworkSlot[] };
   const fakeLibrary = (titles: Record<string, FakeTitle>) => {

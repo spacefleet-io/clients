@@ -1,10 +1,11 @@
-import React, { type ComponentRef } from "react";
+import React, { useCallback, type ComponentRef } from "react";
 import { Dimensions, type ImageErrorEvent, type StyleProp, type View, type ViewStyle } from "react-native";
 import type { ArtworkKind } from "@space/library-db-definition/artworkCopy";
 import { MobileArtworkImage } from "@space/mobile-shell/artwork-image";
 import { artworkPlaceIn } from "@space/shared/artworkQueue";
 import { useArtworkPlace } from "@space/shared/useArtworkPlace";
 import { artworkQueue } from "../lib/artworkQueue";
+import { reportArtworkDrawFailed } from "../lib/artworkReread";
 import { useMediaImageSource } from "../lib/useMediaImage";
 
 type MediaArtworkProps = {
@@ -31,6 +32,13 @@ export const MediaArtwork = ({ path, kind, style, label, fallback, onImageError,
   // Before the read, so the queue knows where the tile stands when its download is asked for.
   const boxRef = useArtworkPlace(artworkQueue, kind === "backdrop" ? null : path, artworkPlaceInWindow);
   const source = useMediaImageSource(path, kind);
+  const drawFailed = useCallback(
+    (event: ImageErrorEvent) => {
+      reportArtworkDrawFailed(path);
+      onImageError?.(event);
+    },
+    [onImageError, path],
+  );
   return (
     <MobileArtworkImage
       key={path ?? ""}
@@ -40,7 +48,7 @@ export const MediaArtwork = ({ path, kind, style, label, fallback, onImageError,
       icon={kind === "profile" ? "person" : "film"}
       decorative={kind === "backdrop"}
       fallback={fallback}
-      onImageError={onImageError}
+      onImageError={drawFailed}
       testID={testID}
       boxRef={boxRef}
     />

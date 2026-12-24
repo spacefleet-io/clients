@@ -166,6 +166,7 @@ vi.mock("@space/mobile-shell/i18n", () => {
 });
 // The notices render once the UI language is loaded.
 vi.mock("../../lib/uiLanguage", () => ({ ensureI18n: async () => undefined }));
+vi.mock("../../lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../../lib/useMediaImage", () => ({
   useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
 }));

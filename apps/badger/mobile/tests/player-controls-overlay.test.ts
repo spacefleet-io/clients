@@ -373,6 +373,8 @@ describe("TV: the controls are on the D-pad", () => {
   it("[UX-TV-01] a phone keeps the plain progress bar (no focus guide)", async () => {
     await mount({ chapters: CHAPTERS });
     expect(String(one("player-timeline").parent?.type)).not.toBe("TVFocusGuideView");
+    expect(String(one("player-top-bar").type)).toBe("View");
+    expect(String(one("player-centre-controls").type)).toBe("View");
   });
 
   // @req UX-TV-01[badger-tv]

@@ -65,8 +65,7 @@ scripts/run-uitests.sh /tmp/parrot-uitest.env            # every test; or name s
 `run-uitests.sh` builds once, runs `ParrotTests`, then each UI test on a fresh install (uninstall, simulator keychain
 reset). It uses a booted simulator if there is one; one it boots is shut down again at the end.
 
-## Device and TestFlight
+## Device and App Store
 
 Device builds sign from a logged-in GUI session on the Mac. Release builds embed the JS bundle.
-TestFlight uploads run on the Mac with fastlane, never from CI
-(PLAT-MOBILE-07).
+App Store uploads run on the Mac with fastlane, started by the release train (`apps/fastlane/README.md`).

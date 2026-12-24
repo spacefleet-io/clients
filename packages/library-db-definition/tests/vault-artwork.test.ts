@@ -69,6 +69,16 @@ describe("details copy store", () => {
     ]);
   });
 
+  it("lists crew photos after the cast's, a person in both once", () => {
+    const crew = [
+      { personId: "p1", profilePath: "/p1.jpg" },
+      { personId: "p3", profilePath: "/p3.jpg" },
+    ];
+    const people = listDetailsArtworkSlots({ ...show(), crew }).filter((slot) => slot.target === "personProfile");
+    log("phase: crew slots", people);
+    expect(people.map((slot) => slot.id)).toEqual(["p1", "p3"]);
+  });
+
   it("swaps copies in compare-and-set, every role of a person", () => {
     const details = show();
     const { details: next, applied } = applyArtworkCopiesToDetails(details, [

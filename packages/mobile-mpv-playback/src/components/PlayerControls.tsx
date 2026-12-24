@@ -483,6 +483,22 @@ export const PlayerControls = (
   const qualityRef = useRef<TvViewInstance>(null);
   const playRef = useRef<TvViewInstance>(null);
   const progressRef = useRef<TvViewInstance>(null);
+  // The same three views as state: the focus guides around the top row and the centre row send the focus to them.
+  const [chaptersView, setChaptersView] = useState<TvViewInstance | null>(null);
+  const [subtitlesView, setSubtitlesView] = useState<TvViewInstance | null>(null);
+  const [playView, setPlayView] = useState<TvViewInstance | null>(null);
+  const placeChapters = useCallback((view: TvViewInstance | null) => {
+    chaptersRef.current = view;
+    setChaptersView(view);
+  }, []);
+  const placeSubtitles = useCallback((view: TvViewInstance | null) => {
+    subtitlesRef.current = view;
+    setSubtitlesView(view);
+  }, []);
+  const placePlay = useCallback((view: TvViewInstance | null) => {
+    playRef.current = view;
+    setPlayView(view);
+  }, []);
   const [focusAsk, setFocusAsk] = useState<{ target: ChromeFocus; seq: number }>({ target: "play", seq: 0 });
   /** Seq of the latest ask, set synchronously so a key arriving before the re-render still sees it. */
   const askSeq = useRef(0);
@@ -863,6 +879,15 @@ export const PlayerControls = (
   const sheetWrapProps = tv ? { trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : {};
   const SeekWrap: React.ElementType = tv ? TVFocusGuideView : React.Fragment;
   const seekWrapProps = tv ? { style: styles.seekBarSlot, trapFocusLeft: true, trapFocusRight: true } : {};
+  // tvOS moves the focus only to what lies straight in the pressed direction, and nothing in the top row is above play /
+  // pause. Each row is a guide over the full width: UP lands on the first top-right button, DOWN on play / pause (UX-TV-01).
+  const RowWrap: React.ElementType = tv ? TVFocusGuideView : View;
+  // Only while the controls are up: on Android a guide with a destination also takes part in every focus search, and
+  // with the video alone the remote's own view has to keep the focus.
+  const topView = visible ? (chaptersView ?? subtitlesView) : null;
+  const centreView = visible ? playView : null;
+  const topRowGuide = useMemo(() => (tv ? { destinations: topView ? [topView] : [] } : {}), [tv, topView]);
+  const centreRowGuide = useMemo(() => (tv ? { destinations: centreView ? [centreView] : [] } : {}), [tv, centreView]);
 
   // Under direct rendering (Android TV) a picture track with an OCR twin loads the twin's SRT, and one without a twin
   // is greyed out and can't be picked (PLAY-TRACK-05).
@@ -1149,7 +1174,7 @@ export const PlayerControls = (
         onLayout={(e) => { overlayHeight.current = e.nativeEvent.layout.height; reportBottomInset(); }}
       >
         <View style={styles.topBarLayer} pointerEvents="box-none">
-          <View style={styles.topBar} pointerEvents="box-none" testID="player-top-bar">
+          <RowWrap style={styles.topBar} pointerEvents="box-none" testID="player-top-bar" {...topRowGuide}>
             <ChromeIconButton ref={closeRef} theme={theme} testID="player-close" label={labels.closePlayer} onPress={onBackPress ?? (() => {})} {...chromeFocus}>
               <ChromeGlyphIcon kind="back" scale={uiScale} />
             </ChromeIconButton>
@@ -1158,7 +1183,7 @@ export const PlayerControls = (
             ) : null}
             <View style={styles.topSpacer} />
             {hasChapters && (
-              <ChromeIconButton ref={chaptersRef} theme={theme} testID="player-chapters-button" label={labels.chapters} onPress={() => setSheet("chapters")} {...chromeFocus}>
+              <ChromeIconButton ref={placeChapters} theme={theme} testID="player-chapters-button" label={labels.chapters} onPress={() => setSheet("chapters")} {...chromeFocus}>
                 <ChromeGlyphIcon kind="chapters" scale={uiScale} />
               </ChromeIconButton>
             )}
@@ -1167,7 +1192,7 @@ export const PlayerControls = (
                 <ChromeGlyphIcon kind="cast" scale={uiScale} />
               </ChromeIconButton>
             )}
-            <ChromeIconButton ref={subtitlesRef} theme={theme} testID="player-subtitles-button" label={labels.subtitles} onPress={() => openSubtitleMenu("button")} {...chromeFocus}>
+            <ChromeIconButton ref={placeSubtitles} theme={theme} testID="player-subtitles-button" label={labels.subtitles} onPress={() => openSubtitleMenu("button")} {...chromeFocus}>
               <ChromeGlyphIcon kind="subtitles" scale={uiScale} />
             </ChromeIconButton>
             <ChromeIconButton ref={audioRef} theme={theme} testID="player-audio-button" label={labels.audio} onPress={() => setSheet("audio")} {...chromeFocus}>
@@ -1176,17 +1201,17 @@ export const PlayerControls = (
             <ChromeIconButton ref={qualityRef} theme={theme} testID="player-quality-button" label={labels.quality} onPress={() => setSheet("video")} {...chromeFocus}>
               <ChromeGlyphIcon kind="quality" scale={uiScale} />
             </ChromeIconButton>
-          </View>
+          </RowWrap>
         </View>
 
         <View style={styles.centerLayer} pointerEvents="box-none">
-          <View style={styles.centerControls} pointerEvents="box-none" testID="player-centre-controls">
+          <RowWrap style={[styles.centerControls, tv && styles.centerControlsTv]} pointerEvents="box-none" testID="player-centre-controls" {...centreRowGuide}>
             {onPreviousEpisode && (
               <ChromeRoundButton theme={theme} size={56 * uiScale} testID="player-previous-episode" label={labels.previousEpisode} onPress={onPreviousEpisode} {...chromeFocus}>
                 <ChromeGlyphIcon kind="previous" size={20} scale={uiScale} />
               </ChromeRoundButton>
             )}
-            <ChromeRoundButton ref={playRef} theme={theme} size={64 * uiScale} testID="player-play-pause" label={state.paused ? labels.play : labels.pause} onPress={togglePause} {...chromeFocus}>
+            <ChromeRoundButton ref={placePlay} theme={theme} size={64 * uiScale} testID="player-play-pause" label={state.paused ? labels.play : labels.pause} onPress={togglePause} {...chromeFocus}>
               <ChromeGlyphIcon kind={state.paused ? "play" : "pause"} size={26} scale={uiScale} />
             </ChromeRoundButton>
             {onNextEpisode && (
@@ -1194,7 +1219,7 @@ export const PlayerControls = (
                 <ChromeGlyphIcon kind="next" size={20} scale={uiScale} />
               </ChromeRoundButton>
             )}
-          </View>
+          </RowWrap>
         </View>
 
         <View
@@ -1643,6 +1668,8 @@ const makeStyles = (theme: PlayerControlsTheme) => StyleSheet.create({
   centerControls: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 32,
   },
+  /** The TV's focus guide spans the screen, so DOWN from any top button meets it. */
+  centerControlsTv: { alignSelf: "stretch" },
   bottomBarLayer: {
     position: "absolute", bottom: 16, left: 16, right: 16,
   },

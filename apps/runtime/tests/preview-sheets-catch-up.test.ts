@@ -140,6 +140,7 @@ const setup = (opts: {
     downloadObject: async (_token, key) => Buffer.from(`<${key}>`),
     probeBackend: async () => {},
     queuedImportFormatIds: () => [],
+    runningImport: () => null,
     freeBytes: () => Number.MAX_SAFE_INTEGER,
     stateRoot: () => join(root, "transcode"),
     log: (event, payload) => {
@@ -611,6 +612,32 @@ describe("seek-bar preview catch-up pass (MPV-PREV-03)", () => {
     expect(reasons).toEqual(["startup", "imports_done"]);
     expect(h.runs.map((r) => r.job.formatId)).toEqual(["old"]);
     await worker.stop();
+  });
+
+  // Chris 2026-12-24: a film just uploaded read "Waiting for your import" while its own import was making its previews.
+  it("[@bugfix][@regression-proof] @req MPV-PREV-07 the video whose own import is making its previews is running with its step, the others wait", async () => {
+    const h = setup({ candidates: [candidate("other", "2026-10-02T00:00:00Z"), candidate("new", "2026-10-01T00:00:00Z")] });
+    h.deps.queuedImportFormatIds = () => ["new"];
+    const worker = createPreviewSheetsCatchUp(h.deps);
+    const seen = async () => {
+      const status = await worker.catchUpStatus();
+      const rows = Object.fromEntries(status.videos.map((v) => [v.formatId, v.status]));
+      console.info(`[${SUITE}:own-import] state=${status.state} current=${JSON.stringify(status.current)} rows=${JSON.stringify(rows)}`);
+      return { state: status.state, current: status.current, rows };
+    };
+
+    for (const step of ["pictures", "sound"] as const) {
+      h.deps.runningImport = () => ({ formatId: "new", step });
+      expect(await seen()).toMatchObject({
+        state: "paused_import",
+        current: { formatId: "new", running: true, phase: step },
+        rows: { new: "running", other: "queued" },
+      });
+    }
+
+    // Its run has not started (another import's is running): it waits like the rest.
+    h.deps.runningImport = () => null;
+    expect(await seen()).toMatchObject({ state: "paused_import", current: { running: false, phase: null }, rows: { new: "queued", other: "queued" } });
   });
 
   it("@req MPV-PREV-07 a video cut by an import uses no try and runs again once the imports are done", async () => {

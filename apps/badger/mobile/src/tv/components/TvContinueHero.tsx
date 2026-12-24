@@ -6,6 +6,7 @@ import { useTranslation } from "@space/mobile-shell/i18n";
 import { formatClock } from "@space/shared/format";
 import type { MediaRow } from "@space/shared/libraryTypes";
 import { unitDurationSeconds } from "../../lib/phoneHome";
+import { reportArtworkDrawFailed } from "../../lib/artworkReread";
 import { useMediaImage } from "../../lib/useMediaImage";
 import { MediaArtwork } from "../../components/MediaArtwork";
 import { useLibraryActions } from "../../store/library";
@@ -104,7 +105,15 @@ export const TvContinueHero = ({ item, onAction }: { item: MediaRow; onAction: (
       <SkyCover style={poster ? [styles.hero, styles.heroUnderGlow] : styles.hero} testID="tv-home-hero">
         {poster ? (
           <>
-            <Image source={{ uri: poster }} style={styles.glow} blurRadius={40} resizeMode="cover" accessible={false} testID="tv-home-hero-glow" />
+            <Image
+              source={{ uri: poster }}
+              style={styles.glow}
+              blurRadius={40}
+              resizeMode="cover"
+              accessible={false}
+              onError={() => reportArtworkDrawFailed(item.posterPath ?? null)}
+              testID="tv-home-hero-glow"
+            />
             <View style={styles.scrim} pointerEvents="none" testID="tv-home-hero-scrim" />
           </>
         ) : null}

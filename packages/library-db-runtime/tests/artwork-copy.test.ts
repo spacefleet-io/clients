@@ -220,4 +220,27 @@ describe("copying matched artwork into the user's storage (META-ART-01)", () => 
     log("phase: after", { listed, copied, untouched, oneStillLeft });
     expect(new Set(listed)).toEqual(new Set([untouched, oneStillLeft]));
   });
+
+  it("@req META-ART-01[badger-desktop] a director's photo is listed and copied like an actor's", async () => {
+    const db = await open();
+    const crew = [
+      { personId: 501, name: "Anna Actor", job: "Director", department: "Directing", profilePath: "/anna.jpg", order: 0 },
+      { personId: 601, name: "Dana Director", job: "Director", department: "Directing", profilePath: "/dana.jpg", order: 1 },
+    ];
+    const mediaId = await db.addMediaFromCatalog({ ...show(), crew });
+    await copyMediaArtwork({
+      store: db,
+      mediaId,
+      upload: fakeUpload([], (path) => (path === "/dana.jpg" ? { status: "unavailable" } : null)),
+    });
+    log("phase: only the director left", { slots: db.listArtworkToCopy(mediaId), listed: db.listMediaWithArtworkToCopy() });
+    expect(db.listArtworkToCopy(mediaId).map((slot) => slot.path)).toEqual(["/dana.jpg"]);
+    expect(db.listMediaWithArtworkToCopy()).toEqual([mediaId]);
+
+    await copyMediaArtwork({ store: db, mediaId, upload: fakeUpload([]) });
+    const photos = db.getMediaDetails(mediaId)!.crew?.map((member) => member.profilePath);
+    log("phase: copied", photos);
+    expect(photos).toEqual(["asset:image/jpeg::assets/profile-anna.txt", "asset:image/jpeg::assets/profile-dana.txt"]);
+    expect(db.listMediaWithArtworkToCopy()).toEqual([]);
+  });
 });

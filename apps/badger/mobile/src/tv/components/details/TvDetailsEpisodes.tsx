@@ -77,7 +77,12 @@ export const TvDetailsEpisodes = memo(
       <View style={styles.list} testID="tv-details-episodes">
         {menu ? (
           <TVFocusGuideView destinations={focusDestination(activeSeasonView)} testID="tv-details-seasons">
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasons}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.seasonsScroller}
+              contentContainerStyle={styles.seasons}
+            >
               {seasons.map((season) => (
                 <TvSeasonCard
                   key={season.id}
@@ -180,7 +185,9 @@ TvSeasonCard.displayName = "TvSeasonCard";
 /** Sizes in design dp (scaled with the TV, UX-TV-13). */
 const baseStyles = StyleSheet.create({
   list: { gap: 4 },
-  seasons: { flexDirection: "row", gap: 10, paddingVertical: 6, paddingHorizontal: 4, marginBottom: 6 },
+  // The scroller clips what sticks out of it: the padding holds the focus ring, the margins keep the cards in place.
+  seasonsScroller: { marginHorizontal: -6, marginVertical: -4 },
+  seasons: { flexDirection: "row", gap: 10, paddingVertical: 10, paddingHorizontal: 10, marginBottom: 6 },
   season: { width: 196, padding: 6, borderRadius: TV_RADIUS.button, backgroundColor: theme.colors.surfaceRaised },
   seasonSelected: { backgroundColor: `${theme.colors.accent}22` },
   focused: { borderColor: theme.colors.text },

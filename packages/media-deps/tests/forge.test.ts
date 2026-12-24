@@ -1,9 +1,17 @@
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { assertForksHaveNoActions, ensureForkRepo, reposWithActionsEnabled } from "../src/forks/forge";
+
+/** Every process forks.ts tries to start (git is the only one it runs); none is started. */
+const started = vi.hoisted(() => [] as string[]);
+vi.mock("node:child_process", () => {
+  const refuse = (file: string, args: readonly string[] = []): never => {
+    started.push([file, ...args].join(" "));
+    throw new Error(`process_started:${file}`);
+  };
+  return { execFile: refuse, execFileSync: refuse };
+});
 
 type Call = { method: string; path: string; body?: unknown };
 
@@ -92,25 +100,34 @@ describe("@bugfix @regression-proof forks must never run upstream CI on our runn
     await expect(assertForksHaveNoActions({ token: "t", fetchImpl: refused }, ["zlib"])).rejects.toThrow("forge_actions_lookup_failed:403:zlib");
   });
 
-  it.each(["sync", "pin", "check"])("@bugfix @regression-proof forks.ts %s stops with actions_enabled_on_forks before it starts any git process", (command) => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "forks-guard-"));
-    try {
-      const marker = path.join(dir, "git-was-run");
-      writeFileSync(path.join(dir, "git"), `#!/bin/sh\ntouch "${marker}"\nexit 1\n`);
-      chmodSync(path.join(dir, "git"), 0o755);
+  describe("forks.ts", () => {
+    const argv = process.argv;
+    afterEach(() => {
+      process.argv = argv;
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    // The script runs in this process: started as its own, it had to finish within the test's time limit, and one start
+    // took 7.8 s while the CI runner's disk stalled (quick-checks run 95217; 0.02 to 0.2 s otherwise).
+    it.each(["sync", "pin", "check"])("@bugfix @regression-proof forks.ts %s stops with actions_enabled_on_forks before it starts any git process", async (command) => {
+      started.length = 0;
       // every fetch (the GitHub API) answers: Actions are on
-      writeFileSync(path.join(dir, "preload.ts"), `globalThis.fetch = async () => Response.json({ enabled: true, allowed_actions: "all" });\n`);
-      const env: Record<string, string | undefined> = { ...process.env, PATH: `${dir}:${process.env.PATH}`, MEDIA_DEPS_GH_TOKEN: "tok", FORKS_CACHE: path.join(dir, "cache") };
-      delete env.GH_TOKEN;
-      const result = spawnSync("bun", ["--preload", path.join(dir, "preload.ts"), path.resolve(__dirname, "../scripts/forks.ts"), command, ...(command === "pin" ? ["--all"] : [])], {
-        env,
-        encoding: "utf8",
-      });
-      expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("actions_enabled_on_forks:");
-      expect(existsSync(marker)).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+      const fetchMock = vi.fn(async () => Response.json({ enabled: true, allowed_actions: "all" }));
+      vi.stubGlobal("fetch", fetchMock);
+      vi.stubEnv("MEDIA_DEPS_GH_TOKEN", "tok");
+      vi.stubEnv("GH_TOKEN", undefined);
+      vi.stubEnv("FORKS_CACHE", path.join(os.tmpdir(), "forks-guard-cache"));
+      process.argv = ["bun", "forks.ts", command, ...(command === "pin" ? ["--all"] : [])];
+      vi.resetModules();
+      // the script's top-level await rejects, which ends `bun forks.ts` with a non-zero exit
+      const outcome = await import("../scripts/forks.ts").then(
+        () => "finished",
+        (error: unknown) => String(error),
+      );
+      console.info(`[forge:guard] ${command}`, { outcome: outcome.slice(0, 120), lookups: fetchMock.mock.calls.length, started });
+      expect(outcome).toContain("actions_enabled_on_forks:");
+      expect(started).toEqual([]);
+    });
   });
 });

@@ -528,6 +528,10 @@
       "trailerFailed": "Could not open the trailer.",
       "trailerOnYouTube": "Watch on YouTube",
       "trailerQrHint": "Scan with your phone to watch the trailer on YouTube.",
+      "youtubeTitle": "Trailers play in the YouTube app",
+      "youtubeBody": "It isn't on this Apple TV yet. Install it from the App Store, then come back to Badger.",
+      "youtubeGet": "Get YouTube",
+      "youtubeStoreFailed": "Could not open the App Store.",
       "playlist": "Playlist",
       "playlistTitle": "Add to a playlist",
       "playlistEmpty": "No playlists yet.",
@@ -1406,12 +1410,6 @@
       "apk": "Download the new version",
       "store": "Open the store"
     }
-  },
-  "appStoreMove": {
-    "title": "{{app}} is now on the App Store",
-    "hint": "This TestFlight version gets no more updates. Tap to get {{app}} from the App Store; your account comes with you.",
-    "opens": "Opens the App Store.",
-    "close": "Close"
   },
   "sibling": {
     "title": "Continue with your {{other}} account",

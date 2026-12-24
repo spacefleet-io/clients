@@ -359,7 +359,7 @@ export const listDetailsArtworkSlots = (details: ArtworkDetails): ArtworkSlot[] 
     if (isCatalogImagePath(season.posterPath)) slots.push({ target: "seasonPoster", id: season.id, path: season.posterPath });
   }
   const seen = new Set<string>();
-  for (const member of details.cast ?? []) {
+  for (const member of [...(details.cast ?? []), ...(details.crew ?? [])]) {
     if (seen.has(member.personId)) continue;
     seen.add(member.personId);
     if (isCatalogImagePath(member.profilePath)) slots.push({ target: "personProfile", id: member.personId, path: member.profilePath });

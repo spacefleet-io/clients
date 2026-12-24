@@ -61,6 +61,7 @@ vi.mock("@space/mobile-shell/i18n", () => ({
 }));
 vi.mock("../../lib/useMediaImage", () => ({ useMediaImage: (path: string | null) => (path ? `https://img/${path}` : null) }));
 vi.mock("../../components/MediaArtwork", () => ({ MediaArtwork: "MediaArtwork" }));
+vi.mock("../../lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../../lib/phoneHome", () => ({ unitDurationSeconds: () => ctl.duration }));
 /** One actions object, as the real store gives. */
 const actions = vi.hoisted(() => ({

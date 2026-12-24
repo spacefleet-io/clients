@@ -118,6 +118,15 @@ describe("legal notice", () => {
     }
   });
 
+  // @req WEB-LEGAL-06[web]
+  it("gives SpaceFleet's own phone number in the publisher section, in every language", () => {
+    const label = { en: "Phone: ", fr: "Téléphone : ", nl: "Telefoon: ", de: "Telefon: ", es: "Teléfono: " };
+    for (const lang of LEGAL_LANGUAGES) {
+      const [publisher] = LEGAL_CONTENT[lang].pages["legal-notice"].sections;
+      expect(JSON.stringify(publisher)).toContain(`"${label[lang]}+33 6 51 24 38 43"`);
+    }
+  });
+
   // @req WEB-LEGAL-02[web] @req WEB-LEGAL-03[web] @req WEB-LEGAL-05[web]
   it("gives the domiciliation address and never the EI's home address in the legal notice, the privacy policy and the terms", () => {
     // Parts of the home address; its street name itself is kept out of this public package.
@@ -139,7 +148,7 @@ describe("legal notice", () => {
       expect(pageText(LEGAL_CONTENT[lang], "privacy")).toContain(`SIREN 822 965 737, ${PUBLISHER_POSTAL_ADDRESS})`);
       // Without an address, the notice's address item goes away rather than leaving an empty line.
       const block = legalContentFor(lang, null).pages["legal-notice"].sections[0].blocks[0];
-      expect(typeof block === "string" ? 0 : block.items.length).toBe(5);
+      expect(typeof block === "string" ? 0 : block.items.length).toBe(6);
       expect(pageText(legalContentFor(lang, null), "privacy")).toContain("(SIREN 822 965 737)");
     }
   });
