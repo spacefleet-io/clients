@@ -528,10 +528,6 @@
       "trailerFailed": "De trailer kon niet worden geopend.",
       "trailerOnYouTube": "Bekijk op YouTube",
       "trailerQrHint": "Scan met je telefoon om de trailer op YouTube te bekijken.",
-      "youtubeTitle": "Trailers spelen af in de YouTube-app",
-      "youtubeBody": "Die staat nog niet op deze Apple TV. Installeer hem via de App Store en kom dan terug naar Badger.",
-      "youtubeGet": "Download YouTube",
-      "youtubeStoreFailed": "De App Store kon niet worden geopend.",
       "playlist": "Afspeellijst",
       "playlistTitle": "Aan een afspeellijst toevoegen",
       "playlistEmpty": "Nog geen afspeellijsten.",
@@ -1410,6 +1406,12 @@
       "apk": "Nieuwe versie downloaden",
       "store": "Winkel openen"
     }
+  },
+  "appStoreMove": {
+    "title": "{{app}} staat nu in de App Store",
+    "hint": "Deze TestFlight-versie krijgt geen updates meer. Tik om {{app}} uit de App Store te halen; je account gaat mee.",
+    "opens": "Opent de App Store.",
+    "close": "Sluiten"
   },
   "sibling": {
     "title": "Doorgaan met je {{other}}-account",

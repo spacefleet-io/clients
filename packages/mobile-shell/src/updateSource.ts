@@ -3,8 +3,9 @@
  * Badger and Parrot on phones and TVs (`MobileUpdateRequiredScreen`, Badger's `LibraryFormatTooNewScreen`). A store
  * app cannot replace itself, so the screen names the one place the update comes from and its one button opens it:
  *
- * - Apple: the App Store, for a leftover TestFlight install too: no build goes out through TestFlight (REL-MOB-05).
- *   The Apple TV gets no button (no store page opens from an app there); the sentence names where to go.
+ * - Apple: the App Store, for a TestFlight build too: only "Internal testers" get new TestFlight builds (REL-MOB-05/06/10;
+ *   the iPhone since 2026-12-12, the Apple TV since Chris 2026-12-17), so a public tester's TestFlight has nothing
+ *   newer. The Apple TV gets no button (no store page opens from an app there); the sentence names where to go.
  * - Android, from the installer package (`SpaceAppInfo.installer`, never sent raw): Google Play, the Amazon Appstore,
  *   an F-Droid client (our repository, REL-DIST-21), Obtainium, any other store ("the store you installed it from"),
  *   or nobody / the system package installer / this app's own self-update: a hand-installed APK, whose download page
@@ -39,7 +40,7 @@ export type UpdateSource = {
 
 /** App Store Connect app ids: the ones the release workflow uploads to (`ascAppId`; a test keeps the two equal). */
 export const APPLE_APP_IDS: Readonly<Record<SpaceAppId, string>> = { badger: "6834213191", parrot: "6834212693" };
-/** The app's App Store page, opened in the App Store app (the update screen). */
+/** The app's App Store page, opened in the App Store app (the update screen, REL-MOB-10's "now on the App Store"). */
 export const appStoreUrl = (app: SpaceAppId): string => `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
 
 /** Installer names that mean "installed by hand": the shell, OnePlus's `pc`, `adb` (none at all counts too). */

@@ -19,8 +19,8 @@ export type NativeAppInfo = {
   /** Android only: the installer's package name (raw, mapped on device before anything is sent); null when unknown. */
   installer: string | null;
   /**
-   * Apple only: "testflight" for a build with a sandbox receipt, else "appstore"; the update screen sends both to the
-   * App Store. Absent elsewhere and from an older native build. Never sent to the API.
+   * Apple only: where this build came from, TestFlight (a sandbox receipt) or the App Store, so the update screen sends
+   * the user to the right one. Absent elsewhere and from an older native build. Never sent to the API.
    */
   appleDistribution?: AppleDistribution;
 };

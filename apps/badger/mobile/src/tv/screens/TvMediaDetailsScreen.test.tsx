@@ -34,7 +34,6 @@ const ctl = vi.hoisted(() => ({
   mediaId: "show-1",
   resume: {} as Record<string, unknown>,
   focusListeners: [] as Array<() => void>,
-  transitionListeners: [] as Array<(event: { data: { closing: boolean } }) => void>,
   backListeners: [] as Array<() => boolean>,
   details: {} as Record<string, unknown>,
   library: null as unknown,
@@ -44,8 +43,6 @@ const ctl = vi.hoisted(() => ({
   focused: [] as string[],
   failingUrls: new Set<string>(),
   youtubeAppInstalled: true,
-  /** What the screen registered on AppState "change": the app leaving and coming back. */
-  appStateListeners: [] as Array<(state: string) => void>,
   queriedUrls: [] as string[],
   os: "android" as "android" | "ios",
   warmed: [] as Array<{ token: string | null; mediaId: string; episodeId: string | null }>,
@@ -93,13 +90,6 @@ vi.mock("react-native", async () => {
       addEventListener: (_name: string, listener: () => boolean) => {
         ctl.backListeners.push(listener);
         return { remove: () => ctl.backListeners.splice(ctl.backListeners.indexOf(listener), 1) };
-      },
-    },
-    AppState: {
-      currentState: "active",
-      addEventListener: (_name: string, listener: (state: string) => void) => {
-        ctl.appStateListeners.push(listener);
-        return { remove: () => ctl.appStateListeners.splice(ctl.appStateListeners.indexOf(listener), 1) };
       },
     },
     Linking: {
@@ -161,12 +151,6 @@ vi.mock("@react-navigation/native", () => ({
       ctl.wentBack += 1;
     },
     addListener: (name: string, listener: () => void) => {
-      if (name === "transitionEnd") {
-        ctl.transitionListeners.push(listener);
-        return () => {
-          ctl.transitionListeners = ctl.transitionListeners.filter((entry) => entry !== listener);
-        };
-      }
       if (name !== "focus") return () => undefined;
       ctl.focusListeners.push(listener);
       return () => ctl.focusListeners.splice(ctl.focusListeners.indexOf(listener), 1);
@@ -431,7 +415,6 @@ beforeAll(async () => {
 beforeEach(() => {
   ctl.focusListeners.length = 0;
   ctl.backListeners.length = 0;
-  ctl.appStateListeners.length = 0;
   ctl.navigated.length = 0;
   ctl.openedUrls.length = 0;
   ctl.focused.length = 0;
@@ -571,79 +554,6 @@ describe("TV details when the title cannot be read (TV-DETAILS-LOAD-FAIL-001)", 
 });
 
 /**
- * TV-DETAILS-FOCUS-002: on Apple TV the page opened with "Back to Home" selected instead of Play. While the page slides in,
- * Home is still mounted under it; a library sync landing then lays Home's Resume button (`hasTVPreferredFocus`) out again, and
- * react-native-tvos keeps one preferred view for the whole app, so Resume replaced Play there and tvOS fell back to the first
- * control of the page, Back (Apple TV simulator 2026-12-24: 6 of 6 openings from a Home row with a sync, 0 of 6 without).
- * The page therefore asks for its first button itself once it has finished appearing, or once it has loaded if that is later.
- *
- * @bugfix @regression-proof
- * @req UX-TV-06[badger-tv]
- */
-describe("TV details open on Play (TV-DETAILS-FOCUS-002)", () => {
-  const appear = () => act(() => ctl.transitionListeners.slice().forEach((listener) => listener({ data: { closing: false } })));
-  beforeEach(() => {
-    ctl.os = "ios";
-    ctl.focused.length = 0;
-    ctl.transitionListeners = [];
-  });
-
-  it("asks for Play when the page has finished appearing, and not again when the player hands the page back", async () => {
-    await render("movie-1");
-    console.info("[TV-DETAILS-FOCUS-002] loaded, still sliding in: requests", JSON.stringify(ctl.focused));
-    expect(ctl.focused).toEqual([]);
-    appear();
-    console.info("[TV-DETAILS-FOCUS-002] after transitionEnd: requests", JSON.stringify(ctl.focused));
-    expect(ctl.focused).toEqual(["tv-details-play"]);
-    appear();
-    console.info("[TV-DETAILS-FOCUS-002] after a second transitionEnd: requests", JSON.stringify(ctl.focused));
-    expect(ctl.focused).toEqual(["tv-details-play"]);
-  });
-
-  it("asks for Play as soon as the title loads when that is after the page appeared", async () => {
-    const library = ctl.library as { getMediaDetails: (id: string) => Promise<unknown> };
-    const getMediaDetails = library.getMediaDetails;
-    let load: () => void = () => undefined;
-    library.getMediaDetails = (id) => new Promise((resolve) => (load = () => resolve(getMediaDetails(id))));
-    try {
-      const renderer = await render("movie-1");
-      appear();
-      console.info("[TV-DETAILS-FOCUS-002] appeared, still loading: requests", JSON.stringify(ctl.focused));
-      expect(byId(renderer, "tv-details-play")).toHaveLength(0);
-      expect(ctl.focused).toEqual([]);
-      load();
-      await settle();
-      console.info("[TV-DETAILS-FOCUS-002] loaded: requests", JSON.stringify(ctl.focused));
-      expect(ctl.focused).toEqual(["tv-details-play"]);
-      // The slide is over, so this blur is the viewer pressing an arrow: Play must not take the focus back.
-      act(() => one(renderer, "tv-details-play").props.onBlur());
-      console.info("[TV-DETAILS-FOCUS-002] viewer moved off Play: requests", JSON.stringify(ctl.focused));
-      expect(ctl.focused).toEqual(["tv-details-play"]);
-    } finally {
-      library.getMediaDetails = getMediaDetails;
-    }
-  });
-
-  it("takes Play back once when tvOS moves the focus to Back as the slide ends", async () => {
-    const renderer = await render("movie-1");
-    appear();
-    act(() => one(renderer, "tv-details-play").props.onBlur());
-    console.info("[TV-DETAILS-FOCUS-002] blur right after the slide: requests", JSON.stringify(ctl.focused));
-    expect(ctl.focused).toEqual(["tv-details-play", "tv-details-play"]);
-    act(() => one(renderer, "tv-details-play").props.onBlur());
-    expect(ctl.focused).toHaveLength(2);
-  });
-
-  it("leaves the focus to the preferred button alone on Android TV", async () => {
-    ctl.os = "android";
-    const renderer = await render("movie-1");
-    appear();
-    expect(one(renderer, "tv-details-play").props.hasTVPreferredFocus).toBe(true);
-    expect(ctl.focused).toEqual([]);
-  });
-});
-
-/**
  * TV-DETAILS-FOCUS-001 (UX-TV-01: every control is reachable with the arrows). tvOS moves the focus only to what lies in the
  * pressed direction: from the season chip "S1" (at the left, under the poster), UP found nothing, because Play and Delete sit
  * right of the poster, and the focus stayed on S1 however often UP was pressed (Apple TV simulator, 2026-10-23, run 5: 23 UP
@@ -773,7 +683,8 @@ describe("TV title page tabs and buttons (TV-DETAILS-TABS-001)", () => {
     expect(byId(showRenderer, "tv-details-trailer")).toHaveLength(0);
   });
 
-  // Apple TV has no WebView: Chris 2026-10-29 "play it through the youtube app on apple tv".
+  // Apple TV has no WebView: Chris 2026-10-29 "play it through the youtube app on apple tv" and "and for apple tv use the
+  // youtube app and hide the button if there isn't one".
   it("on Apple TV hands the trailer to the YouTube app (youtube://watch/<id>), with no browser fallback", async () => {
     ctl.os = "ios";
     const renderer = await render("movie-1");
@@ -791,72 +702,15 @@ describe("TV title page tabs and buttons (TV-DETAILS-TABS-001)", () => {
     expect(byId(renderer, "tv-details-trailer-qr")).toHaveLength(0);
   });
 
-  // Chris 2026-12-24: "no not a qr code, but something to install the youtube app right?"
-  it("@req UX-TV-06 on Apple TV without the YouTube app, Trailer offers to install it from the App Store, then opens the trailer once it is there", async () => {
+  it("on Apple TV without the YouTube app there is no Trailer button; Android TV never asks", async () => {
     ctl.os = "ios";
     ctl.youtubeAppInstalled = false;
-    const appStore = "com.apple.TVAppStore://itunes.apple.com/app/id544007664?mt=8";
     const renderer = await render("movie-1");
     await settle();
-    const dialogs = () => byId(renderer, "tv-details-youtube-dialog");
-    const pressTrailer = async () => {
-      await act(async () => {
-        one(renderer, "tv-details-trailer").props.onPress();
-      });
-      await settle();
-    };
-    const backToApp = async () => {
-      await act(async () => {
-        for (const state of ["background", "active"]) for (const listener of [...ctl.appStateListeners]) listener(state);
-      });
-      await settle();
-    };
+    console.info("[TV-DETAILS-TABS-001] tvOS no app", JSON.stringify({ queried: ctl.queriedUrls, trailer: byId(renderer, "tv-details-trailer").length }));
+    expect(byId(renderer, "tv-details-trailer")).toHaveLength(0);
+    expect(byId(renderer, "tv-details-more")).toHaveLength(1);
 
-    // The press explains and offers the install: nothing opens by itself, and there is no QR code.
-    await pressTrailer();
-    const dialog = one(renderer, "tv-details-youtube-dialog").props;
-    console.info("[TV-DETAILS-TABS-001] tvOS no app", JSON.stringify({ queried: ctl.queriedUrls, title: dialog.title, message: dialog.message, items: dialog.items }));
-    expect(ctl.openedUrls).toEqual([]);
-    expect(byId(renderer, "tv-details-trailer-qr")).toHaveLength(0);
-    expect(dialog.title).toBe("Trailers play in the YouTube app");
-    expect(dialog.items.map((item: { label: string }) => item.label)).toEqual(["Get YouTube"]);
-
-    // Back closes it onto Trailer.
-    ctl.focused.length = 0;
-    await act(async () => dialog.onClose());
-    expect(dialogs()).toHaveLength(0);
-    expect(ctl.focused).toEqual(["tv-details-trailer"]);
-
-    // An App Store that does not open says so in the dialog.
-    await pressTrailer();
-    ctl.failingUrls.add(appStore);
-    await act(async () => one(renderer, "tv-details-youtube-dialog").props.items[0].onPress());
-    await settle();
-    expect(ctl.openedUrls).toEqual([appStore]);
-    expect(one(renderer, "tv-details-youtube-dialog").props.error).toBe("Could not open the App Store.");
-    ctl.failingUrls.clear();
-
-    // Back in Badger without installing: the offer stays.
-    await act(async () => one(renderer, "tv-details-youtube-dialog").props.items[0].onPress());
-    await backToApp();
-    expect(dialogs()).toHaveLength(1);
-    expect(one(renderer, "tv-details-youtube-dialog").props.error).toBeNull();
-
-    // Back in Badger with YouTube installed: the offer is gone, Trailer has the highlight and opens the trailer.
-    ctl.youtubeAppInstalled = true;
-    ctl.focused.length = 0;
-    await backToApp();
-    console.info("[TV-DETAILS-TABS-001] tvOS installed", JSON.stringify({ dialogs: dialogs().length, focused: ctl.focused }));
-    expect(dialogs()).toHaveLength(0);
-    expect(ctl.focused).toEqual(["tv-details-trailer"]);
-    ctl.openedUrls.length = 0;
-    await pressTrailer();
-    expect(ctl.openedUrls).toEqual(["youtube://watch/abcDEF12345"]);
-    expect(dialogs()).toHaveLength(0);
-  });
-
-  it("Android TV shows Trailer without asking for the YouTube app", async () => {
-    ctl.youtubeAppInstalled = false;
     ctl.os = "android";
     ctl.queriedUrls.length = 0;
     const android = await render("movie-1");

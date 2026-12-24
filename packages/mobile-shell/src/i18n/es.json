@@ -528,10 +528,6 @@
       "trailerFailed": "No se pudo abrir el tráiler.",
       "trailerOnYouTube": "Ver en YouTube",
       "trailerQrHint": "Escanea con tu teléfono para ver el tráiler en YouTube.",
-      "youtubeTitle": "Los tráilers se ven en la app de YouTube",
-      "youtubeBody": "Aún no está en este Apple TV. Instálala desde el App Store y vuelve a Badger.",
-      "youtubeGet": "Obtener YouTube",
-      "youtubeStoreFailed": "No se pudo abrir el App Store.",
       "playlist": "Lista",
       "playlistTitle": "Añadir a una lista",
       "playlistEmpty": "Aún no hay listas.",
@@ -1413,6 +1409,12 @@
       "apk": "Descargar la nueva versión",
       "store": "Abrir la tienda"
     }
+  },
+  "appStoreMove": {
+    "title": "{{app}} ya está en la App Store",
+    "hint": "Esta versión de TestFlight ya no recibe actualizaciones. Toca para descargar {{app}} de la App Store; tu cuenta te acompaña.",
+    "opens": "Abre la App Store.",
+    "close": "Cerrar"
   },
   "sibling": {
     "title": "Continuar con tu cuenta de {{other}}",

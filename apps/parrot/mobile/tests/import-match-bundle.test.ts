@@ -11,9 +11,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-// @babel/core ships no types and the install has no @types/babel__core: name the two calls this test makes.
+// @babel/core ships no types and the install has no @types/babel__core: name the one call this test makes.
 // @ts-expect-error TS7016, @babel/core has no declaration file.
-import { loadOptionsSync as untypedLoadOptionsSync, transformSync as untypedTransformSync } from "@babel/core";
+import { transformSync as untypedTransformSync } from "@babel/core";
 import { describe, expect, it } from "vitest";
 import type { MusicAlbum } from "@space/shared/api";
 import * as source from "@space/parrot-core/importMatch";
@@ -22,18 +22,8 @@ const appRoot = join(__dirname, "..");
 const file = join(appRoot, "../../../packages/parrot-core/src/importMatch.ts");
 const transformSync = untypedTransformSync as (code: string, options: Record<string, unknown>) => { code?: string | null } | null;
 
-const loadOptionsSync = untypedLoadOptionsSync as (options: Record<string, unknown>) => { plugins?: unknown[] } | null;
-
-const babelOptions = { filename: file, cwd: appRoot, babelrc: false, configFile: join(appRoot, "babel.config.js") };
-
-// The phone's babel config loads about 760 modules. They load here, with the file's other imports, so a disk that stalls
-// on a cold install (quick-checks run 95217: 33 s, 0.6 s otherwise) does not count against the test's time limit.
-const loadStarted = performance.now();
-const loadedConfig = loadOptionsSync(babelOptions);
-console.info("[import-match-bundle] babel config loaded", { plugins: loadedConfig?.plugins?.length, ms: Math.round(performance.now() - loadStarted) });
-
 const bundled = (): typeof source => {
-  const out = transformSync(readFileSync(file, "utf8"), babelOptions);
+  const out = transformSync(readFileSync(file, "utf8"), { filename: file, cwd: appRoot, babelrc: false, configFile: join(appRoot, "babel.config.js") });
   const code = out?.code ?? "";
   console.info("[import-match-bundle] transformed", { bytes: code.length, keepsPropertyEscapes: /\\p\{/.test(code) });
   const module = { exports: {} as typeof source };

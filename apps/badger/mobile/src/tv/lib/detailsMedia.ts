@@ -197,15 +197,12 @@ export const episodeMediaBlocks = (details: MediaDetails | null): ReadonlyMap<st
 /** An episode row's qualities: "1080p · 720p". */
 export const qualitiesLine = (block: Pick<MediaTracksBlock, "qualities">): string => block.qualities.map((chip) => chip.label).join(" · ");
 
-/** YouTube's page in the Apple TV App Store, where Trailer sends a viewer who does not have the app (UX-TV-06). */
-export const YOUTUBE_APP_STORE_URL = "com.apple.TVAppStore://itunes.apple.com/app/id544007664?mt=8";
-
 export type TrailerLink = { key: string; appUrl: string };
 
 /**
  * The first YouTube trailer and the tvOS YouTube app's link to it; null when the title has none (UX-TV-06).
- * `youtube://watch/<id>` is the tvOS app's form; Apple TV has no browser, so there is no web fallback. Android TV shows
- * a QR code instead: Android's `vnd.youtube:` form crashed the YouTube app on an Android TV box.
+ * `youtube://watch/<id>` is the tvOS app's form; Apple TV has no browser, so there is no web fallback. Android TV plays
+ * the trailer embedded, and Android's `vnd.youtube:` form crashed the YouTube app on an Android TV box.
  */
 export const youtubeTrailer = (trailers: readonly MediaTrailer[] | null | undefined): TrailerLink | null => {
   const trailer = (trailers ?? []).find((item) => item.provider === "youtube" && item.key.trim().length > 0);

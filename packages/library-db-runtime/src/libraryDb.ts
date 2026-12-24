@@ -4508,7 +4508,7 @@ export class LibraryDb extends LibraryLists {
 
   /**
    * META-ART-01: every image of `mediaId` still stored as a catalog path, in display order (title poster and backdrop,
-   * season posters, cast and crew photos, episode stills). Asset keys, user URLs and empty values are left out.
+   * season posters, cast photos, episode stills). Asset keys, user URLs and empty values are left out.
    */
   listArtworkToCopy(mediaId: string): ArtworkSlot[] {
     const slots: ArtworkSlot[] = [];
@@ -4537,15 +4537,8 @@ export class LibraryDb extends LibraryLists {
       .where(eq(mediaRoles.mediaId, mediaId))
       .orderBy(asc(mediaRoles.orderIndex))
       .all();
-    const crew = this.metadata
-      .select({ id: people.id, profilePath: people.profilePath })
-      .from(mediaCrew)
-      .innerJoin(people, eq(people.id, mediaCrew.personId))
-      .where(eq(mediaCrew.mediaId, mediaId))
-      .orderBy(asc(mediaCrew.orderIndex))
-      .all();
     const seenPeople = new Set<string>();
-    for (const person of [...cast, ...crew]) {
+    for (const person of cast) {
       const id = String(person.id);
       if (seenPeople.has(id)) continue;
       seenPeople.add(id);
@@ -4697,7 +4690,7 @@ export class LibraryDb extends LibraryLists {
 
   /**
    * META-ART-01 migration: every title that still holds a catalog image path in any slot `listArtworkToCopy` lists
-   * (poster, backdrop, season posters, cast and crew photos, episode stills), in library order. One scan per table, so a
+   * (poster, backdrop, season posters, cast photos, episode stills), in library order. One scan per table, so a
    * library of thousands of titles is listed without one call per title.
    */
   listMediaWithArtworkToCopy(): string[] {
@@ -4720,14 +4713,6 @@ export class LibraryDb extends LibraryLists {
         .selectDistinct({ mediaId: mediaRoles.mediaId })
         .from(mediaRoles)
         .innerJoin(people, eq(people.id, mediaRoles.personId))
-        .where(catalogPath(people.profilePath))
-        .all()
-    );
-    add(
-      this.metadata
-        .selectDistinct({ mediaId: mediaCrew.mediaId })
-        .from(mediaCrew)
-        .innerJoin(people, eq(people.id, mediaCrew.personId))
         .where(catalogPath(people.profilePath))
         .all()
     );

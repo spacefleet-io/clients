@@ -528,10 +528,6 @@
       "trailerFailed": "Der Trailer konnte nicht geöffnet werden.",
       "trailerOnYouTube": "Auf YouTube ansehen",
       "trailerQrHint": "Scanne den Code mit deinem Handy, um den Trailer auf YouTube anzusehen.",
-      "youtubeTitle": "Trailer laufen in der YouTube-App",
-      "youtubeBody": "Sie ist noch nicht auf diesem Apple TV. Installiere sie aus dem App Store und komm dann zu Badger zurück.",
-      "youtubeGet": "YouTube laden",
-      "youtubeStoreFailed": "Der App Store konnte nicht geöffnet werden.",
       "playlist": "Playlist",
       "playlistTitle": "Zu einer Playlist hinzufügen",
       "playlistEmpty": "Noch keine Playlists.",
@@ -1410,6 +1406,12 @@
       "apk": "Neue Version herunterladen",
       "store": "Store öffnen"
     }
+  },
+  "appStoreMove": {
+    "title": "{{app}} ist jetzt im App Store",
+    "hint": "Diese TestFlight-Version bekommt keine Updates mehr. Tippe, um {{app}} aus dem App Store zu laden; dein Konto kommt mit.",
+    "opens": "Öffnet den App Store.",
+    "close": "Schließen"
   },
   "sibling": {
     "title": "Weiter mit deinem {{other}}-Konto",

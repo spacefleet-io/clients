@@ -5,7 +5,7 @@ import React_RCTAppDelegate
 import ReactAppDependencyProvider
 import SiblingSignIn
 
-// Parrot's iPhone app: the same JS app as Android (index.js registers "Parrot"). Playback is the
+// Parrot's iPhone app (PLAT-MOBILE-07): the same JS app as Android (index.js registers "Parrot"). Playback is the
 // AudioPlayback pod, the local stream proxy and the kept-songs downloads are the MediaProxy pod; both are autolinked.
 // The UIScene lifecycle (PLAT-MOBILE-09): iOS 27 stops at launch an app linked against its SDK that has none. The app
 // starts its services here; SceneDelegate (below) makes the window and starts React once UIKit connects the scene.

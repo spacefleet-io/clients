@@ -1056,19 +1056,13 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
       return;
     }
     const probeStartedAt = Date.now();
-    const answered = await this._healthProbe(this.baseUrl, budget.probeTimeoutMs);
+    const ok = await this._healthProbe(this.baseUrl, budget.probeTimeoutMs);
     const probeMs = Date.now() - probeStartedAt;
     if (this.stopped || this.restartInFlight) return;
-    const probeOutcome = answered ? null : healthProbeOutcome(probeMs, budget.probeTimeoutMs);
-    const lateMissAnswered =
-      probeOutcome === "guardian_late" && (await this.answersAfterLateMiss(load, budget.probeTimeoutMs, probeMs));
-    if (this.stopped || this.restartInFlight) return;
-    if (answered || lateMissAnswered) {
+    if (ok) {
       const streak = this.consecutiveFailures > 0 && this.failureStreakStartedAt !== null
         ? { startedAt: this.failureStreakStartedAt, self: this.streakSelf }
-        : lateMissAnswered
-          ? { startedAt: probeStartedAt, self: { guardianLate: true, cpuPressure: load.cpuPressure } }
-          : null;
+        : null;
       if (!this.healthy || this.consecutiveFailures > 0) {
         this._log("info", "runtime recovered", {
           consecutiveFailures: this.consecutiveFailures,
@@ -1096,8 +1090,9 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     }
     const now = Date.now();
     this.consecutiveFailures += 1;
-    if (this.failureStreakStartedAt === null) this.failureStreakStartedAt = probeStartedAt;
+    if (this.failureStreakStartedAt === null) this.failureStreakStartedAt = now - probeMs;
     const streakMs = now - this.failureStreakStartedAt;
+    const probeOutcome = healthProbeOutcome(probeMs, budget.probeTimeoutMs);
     this.streakSelf = {
       guardianLate: this.streakSelf.guardianLate || probeOutcome === "guardian_late",
       cpuPressure:
@@ -1115,7 +1110,7 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
       // REL-LOG-06: a reported line keeps only its code fields, so how the probe failed rides in `errorCode`, the
       // runtime's state (read after the miss) in `code` and the call its main thread sat in in `causeName` (syscall)
       // and `causeCode` (kernel wait).
-      errorCode: probeOutcome ?? undefined,
+      errorCode: probeOutcome,
       code: healthFailureCode(diagnostics),
       causeName: call.syscall,
       causeCode: call.wait,
@@ -1181,31 +1176,6 @@ export class RuntimeGuardian extends EventEmitter<RuntimeHostEventMap> {
     if ((await this.attemptRestart()) === "kept" && streak !== null) {
       await this.logStallBehindStreak(streak, budget.probeTimeoutMs);
     }
-  }
-
-  /**
-   * A probe whose abort fired late (`guardian_late`) says this process's own event loop stopped, not that the runtime
-   * did: the overdue abort timer runs before an answer that already arrived is read. Ask once more, now that the loop
-   * turns; an answer means no health failure, only the app's own stop, logged under one stable message whatever call
-   * the runtime sat in (BADGER-DESKTOP-60: an idle runtime in `epoll_pwait2` was reported as failing its health check).
-   */
-  private async answersAfterLateMiss(load: HostLoad, probeTimeoutMs: number, probeMs: number): Promise<boolean> {
-    const runtimePid = this.runtimePidForDiagnostics();
-    const [answers, diagnostics] = await Promise.all([
-      this._healthProbe(this.baseUrl, probeTimeoutMs),
-      runtimePid ? this.readDiagnostics(runtimePid) : null,
-    ]);
-    if (!answers || this.stopped || this.restartInFlight) return answers;
-    this._log("warn", "app event loop was late and the runtime answers", {
-      code: "app_loop_late",
-      causeName: streakCpuWord(load.cpuPressure),
-      probeMs,
-      probeTimeoutMs,
-      load,
-      runtimePid,
-      diagnostics,
-    });
-    return true;
   }
 
   /**

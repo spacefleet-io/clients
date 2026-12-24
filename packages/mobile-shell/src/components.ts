@@ -2,6 +2,7 @@
 export { MobileShellFrame } from "./components/mobile-shell-frame";
 export { MobileNoticeToast } from "./components/mobile-notice-toast";
 export { MobileFounderBadge, MobileFounderNotice } from "./components/mobile-founder";
+export { MobileAppStoreMoveNotice } from "./components/mobile-app-store-move";
 export { MobileShellNoticeHost } from "./components/mobile-shell-notice-host";
 export { MobileRenderBoundary, type MobileRenderBoundaryProps } from "./components/mobile-render-boundary";
 export { MobileTabBar, type MobileTabBarAction, type MobileTabBarLook, type MobileTabDefinition } from "./components/mobile-tab-bar";

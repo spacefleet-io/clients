@@ -1920,9 +1920,9 @@ export class LibraryDb {
         "SELECT media_id, MAX(duration_seconds) AS duration_seconds FROM media_formats WHERE duration_seconds IS NOT NULL GROUP BY media_id;",
       ),
     ]);
-    // UX-LIB-03: the Filter sheet's quality, director, audio / subtitle language values.
+    // UX-LIB-03: the Filter sheet's quality, director, audio / subtitle language values. Older files have no media_crew.
     type FacetRow = { media_id: string; value: string | null };
-    const hasCrew = await this.hasCrewTable(metadataDb);
+    const hasCrew = (await queryAll<{ name: string }>(metadataDb, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_crew';")).length > 0;
     const [qualities, directors, audioLanguages, subtitleLanguages] = await Promise.all([
       queryAll<FacetRow>(playbackDb, "SELECT DISTINCT media_id, quality AS value FROM media_formats;"),
       hasCrew
@@ -3230,7 +3230,7 @@ export class LibraryDb {
 
   /**
    * META-ART-01, existing libraries: titles that still hold a metadata-service image path (`/x.jpg`) in any artwork
-   * slot (title poster or backdrop, season poster, cast or crew photo, episode still), titles with a poster first.
+   * slot (title poster or backdrop, season poster, cast photo, episode still), titles with a poster first.
    */
   async listMediaWithArtworkToCopy(): Promise<string[]> {
     if (this.closed) return [];
@@ -3239,13 +3239,11 @@ export class LibraryDb {
       this.coreDb,
       `SELECT id FROM media_items WHERE ${pathLike("poster_path")} OR ${pathLike("backdrop_path")} ORDER BY added_at DESC;`
     );
-    const metadataDb = await this.getMetadataDb();
-    const personTables = ["media_roles", ...((await this.hasCrewTable(metadataDb)) ? ["media_crew"] : [])];
     const nested = await queryAll<{ media_id: string }>(
-      metadataDb,
+      await this.getMetadataDb(),
       `SELECT media_id FROM media_seasons WHERE ${pathLike("poster_path")}
       UNION SELECT media_id FROM media_episodes WHERE ${pathLike("still_path")}
-      ${personTables.map((table) => `UNION SELECT r.media_id FROM ${table} r JOIN people p ON p.id = r.person_id WHERE ${pathLike("p.profile_path")}`).join(" ")};`
+      UNION SELECT r.media_id FROM media_roles r JOIN people p ON p.id = r.person_id WHERE ${pathLike("p.profile_path")};`
     );
     const known = new Set((await queryAll<{ id: string }>(this.coreDb, "SELECT id FROM media_items;")).map((row) => row.id));
     return [...new Set([...titles.map((row) => row.id), ...nested.map((row) => row.media_id).filter((id) => known.has(id))])];
@@ -3743,16 +3741,12 @@ export class LibraryDb {
     if (writes.length > 0) this.emitDataChanged("ops");
   }
 
-  /** Older library files have no `media_crew` table. */
-  private async hasCrewTable(metadataDb: SQLite.SQLiteDatabase): Promise<boolean> {
-    const rows = await queryAll<{ name: string }>(metadataDb, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_crew';");
-    return rows.length > 0;
-  }
-
   /** The people of a title that another title also lists in its cast or crew: their stored photo is that title's too. */
   private async peopleSharedWithOtherTitles(mediaId: string): Promise<Set<string>> {
     const metadataDb = await this.getMetadataDb();
-    const hasCrew = await this.hasCrewTable(metadataDb);
+    // Older files have no media_crew.
+    const hasCrew =
+      (await queryAll<{ name: string }>(metadataDb, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_crew';")).length > 0;
     const listed = (condition: string) =>
       ["media_roles", ...(hasCrew ? ["media_crew"] : [])].map((table) => `SELECT person_id FROM ${table} WHERE media_id ${condition} ?`).join(" UNION ");
     const args = hasCrew ? [mediaId, mediaId] : [mediaId];

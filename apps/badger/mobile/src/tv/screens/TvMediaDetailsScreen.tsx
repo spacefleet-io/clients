@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from "react-native";
 import { focusDestination, type TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
 import Svg, { Defs, Image as SvgImage, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
 import { ChevronLeft, Clapperboard, Ellipsis, ListPlus, Play, RotateCw, Tag } from "lucide-react-native";
@@ -38,11 +38,9 @@ import {
   similarTitles,
   tvDetailsTabs,
   tvVersionChips,
-  YOUTUBE_APP_STORE_URL,
   youtubeTrailer,
   type TvDetailsTab,
 } from "../lib/detailsMedia";
-import { useFocusAfterScreenAppears } from "../lib/useFocusAfterScreenAppears";
 import { currentTvSection, requestTvSection, tvBackLabelKey, type TvSectionId } from "@space/mobile-shell/tv/tvSection";
 import { useTvScale, useTvStyles } from "@space/mobile-shell/tv/tvScale";
 import { BadgerTvTopBar, TV_COLOR, TV_FONT, TV_RADII, TV_SPACE, TvIconButton, TvPillButton } from "../ui";
@@ -114,9 +112,9 @@ const TvDetailsBackdrop = ({ uri }: { uri: string }) => {
  * (chat)): the top bar, "Back to …" under it, then the poster beside the version chips, a very large title, the meta line,
  * the buttons (one amber Play, Trailer when there is one, Playlist, and "…" for Delete), the genre pills and the synopsis.
  * Tabs below hold the rest: a movie Cast & crew, Versions, More like this; a show Episodes, Cast & crew, More like this. A
- * tab opens as soon as the highlight lands on it. Trailer shows a QR code on Android TV and opens the YouTube app on Apple
- * TV, or offers to install it. Play always starts the player the same way: the player asks "Resume at …" / "Start over"
- * itself. The remote's Back key closes an open panel or dialog first, then the page.
+ * tab opens as soon as the highlight lands on it. Trailer plays the trailer full screen inside the app; Back returns to
+ * the page. Play always starts the player the same way: the player asks "Resume at …" / "Start over" itself. The remote's
+ * Back key closes an open panel or dialog first, then the page.
  */
 export const TvMediaDetailsScreen = () => {
   const { t, i18n } = useTranslation();
@@ -148,11 +146,7 @@ export const TvMediaDetailsScreen = () => {
   const [seasonDeleteFailed, setSeasonDeleteFailed] = useState(false);
   const [trailerKey, setTrailerKey] = useState<string | null>(null);
   const [trailerFailed, setTrailerFailed] = useState(false);
-  const [youtubeOfferOpen, setYoutubeOfferOpen] = useState(false);
-  const [appStoreFailed, setAppStoreFailed] = useState(false);
-  const playButton = useRef<TvViewInstance | null>(null);
   const trailerButton = useRef<TvViewInstance | null>(null);
-  const playlistButton = useRef<TvViewInstance | null>(null);
   // Focus targets of the D-pad wiring (UX-TV-06): DOWN from the buttons lands on the open tab, DOWN from the tabs on the
   // first item of the tab's content, UP from the content back on the open tab.
   const [selectedTabView, setSelectedTabView] = useState<TvViewInstance | null>(null);
@@ -189,40 +183,26 @@ export const TvMediaDetailsScreen = () => {
   const movieBlock = useMemo(() => (details?.type === "movie" ? movieMediaBlock(details) : null), [details]);
   const versionChips = useMemo(() => (details ? tvVersionChips(details, movieBlock) : []), [details, movieBlock]);
   const episodeBlocks = useMemo(() => episodeMediaBlocks(details), [details]);
-  // UX-TV-06: Apple TV hands the trailer to the YouTube app, or offers to install it. Asked again each time Badger comes
-  // back to the front, since the viewer may have just installed it. Android TV shows a QR code and never asks. Null until
-  // canOpenURL first answers: Trailer waits for it, so a press always knows which of the two to do.
+  // UX-TV-06: Apple TV hands the trailer to the YouTube app, so without that app there is no Trailer button. Android TV
+  // shows it as a QR code and never asks. Unknown until canOpenURL answers, so the button never appears and then vanishes.
   const [youtubeAppInstalled, setYoutubeAppInstalled] = useState<boolean | null>(null);
   useEffect(() => {
     if (trailerShownAsQr()) return;
     let live = true;
-    const check = (when: "mount" | "foreground") => {
-      void Linking.canOpenURL("youtube://")
-        .catch(() => false)
-        .then((installed) => {
-          console.info("tv.details.trailer.youtubeApp", JSON.stringify({ installed, when }));
-          if (live) setYoutubeAppInstalled(installed);
-        });
-    };
-    check("mount");
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") check("foreground");
-    });
+    Linking.canOpenURL("youtube://")
+      .catch(() => false)
+      .then((installed) => {
+        console.info("tv.details.trailer.youtubeApp", JSON.stringify({ installed }));
+        if (live) setYoutubeAppInstalled(installed);
+      });
     return () => {
       live = false;
-      subscription.remove();
     };
   }, []);
   const trailer = useMemo(
-    () => (trailerShownAsQr() || youtubeAppInstalled !== null ? youtubeTrailer(details?.trailers) : null),
+    () => (trailerShownAsQr() || youtubeAppInstalled === true ? youtubeTrailer(details?.trailers) : null),
     [details?.trailers, youtubeAppInstalled],
   );
-  const show = details?.type === "tv";
-  const canPlay = !show || nextEpisode !== null;
-  // UX-TV-06: the page opens on Play (without one, on the first button there is). `hasTVPreferredFocus` alone loses it on
-  // Apple TV when the page underneath lays out its own preferred button while this one slides in (TV-DETAILS-FOCUS-002).
-  const firstButton = canPlay ? playButton : trailer ? trailerButton : playlistButton;
-  const onFirstButtonBlur = useFocusAfterScreenAppears(firstButton, !loading && details !== null, true);
   // LIB-CREW-01: the Cast & crew tab lists the director and writers first (role = their job), then the cast.
   const people = useMemo<MediaCastMember[]>(() => {
     if (!details) return [];
@@ -257,19 +237,13 @@ export const TvMediaDetailsScreen = () => {
   const playEpisodeRow = useCallback((episodeId: string) => play(episodeId), [play]);
 
   // UX-TV-06: Android TV shows the trailer's YouTube page as a QR code for a phone. Apple TV has no WebView, so it hands
-  // the trailer to the YouTube app, or offers to install that app when it is missing.
+  // the trailer to the YouTube app.
   const openTrailer = useCallback(async () => {
     if (!trailer) return;
     setTrailerFailed(false);
     if (trailerShownAsQr()) {
       console.info("tv.details.trailer.press", JSON.stringify({ mediaId, key: trailer.key, via: "qr" }));
       setTrailerKey(trailer.key);
-      return;
-    }
-    if (!youtubeAppInstalled) {
-      console.info("tv.details.trailer.press", JSON.stringify({ mediaId, key: trailer.key, via: "install" }));
-      setAppStoreFailed(false);
-      setYoutubeOfferOpen(true);
       return;
     }
     console.info("tv.details.trailer.open", JSON.stringify({ mediaId, key: trailer.key, via: "app" }));
@@ -279,31 +253,7 @@ export const TvMediaDetailsScreen = () => {
       console.warn("tv.details.trailer.failed", JSON.stringify({ mediaId, error: String(error) }));
       setTrailerFailed(true);
     }
-  }, [mediaId, trailer, youtubeAppInstalled]);
-  const openAppStore = useCallback(async () => {
-    setAppStoreFailed(false);
-    try {
-      await Linking.openURL(YOUTUBE_APP_STORE_URL);
-      console.info("tv.details.youtubeOffer.store", JSON.stringify({ mediaId }));
-    } catch (error) {
-      console.warn("tv.details.youtubeOffer.storeFailed", JSON.stringify({ mediaId, error: String(error) }));
-      setAppStoreFailed(true);
-    }
-  }, [mediaId]);
-  const youtubeOfferItems = useMemo<TvListDialogItem[]>(
-    () => [
-      { key: "install", label: t("tvShell.details.youtubeGet"), testID: "tv-details-youtube-get", onPress: () => void openAppStore() },
-    ],
-    [openAppStore, t],
-  );
-  const closeYoutubeOffer = useCallback(() => {
-    setYoutubeOfferOpen(false);
-    trailerButton.current?.requestTVFocus?.();
-  }, []);
-  // Back from the App Store with YouTube installed: the offer has done its job, Trailer is the next press.
-  useEffect(() => {
-    if (youtubeOfferOpen && youtubeAppInstalled) closeYoutubeOffer();
-  }, [closeYoutubeOffer, youtubeAppInstalled, youtubeOfferOpen]);
+  }, [mediaId, trailer]);
   // Closing the trailer gives the focus back to the Trailer button.
   const closeTrailer = useCallback(() => {
     setTrailerKey(null);
@@ -514,6 +464,8 @@ export const TvMediaDetailsScreen = () => {
     );
   }
 
+  const show = details.type === "tv";
+  const canPlay = !show || nextEpisode !== null;
   const nextResume = nextEpisode ? episodeResume[nextEpisode.id] : undefined;
   const playLabel = nextEpisode
     ? t(isEpisodeResumable(nextResume) ? "details.resumeEpisode" : "details.playEpisode", {
@@ -634,13 +586,11 @@ export const TvMediaDetailsScreen = () => {
             <View style={styles.actions}>
               {canPlay ? (
                 <TvPillButton
-                  ref={playButton}
                   variant="primary"
                   icon={Play}
                   filledIcon
                   label={playLabel}
                   hasTVPreferredFocus
-                  onBlur={onFirstButtonBlur}
                   onPress={() => play(show ? (nextEpisode?.id ?? null) : null)}
                   testID="tv-details-play"
                 />
@@ -651,17 +601,14 @@ export const TvMediaDetailsScreen = () => {
                   icon={Clapperboard}
                   label={t("tvShell.details.trailer")}
                   hasTVPreferredFocus={!canPlay}
-                  onBlur={canPlay ? undefined : onFirstButtonBlur}
                   onPress={() => void openTrailer()}
                   testID="tv-details-trailer"
                 />
               ) : null}
               <TvPillButton
-                ref={playlistButton}
                 icon={ListPlus}
                 label={t("tvShell.details.playlist")}
                 hasTVPreferredFocus={!canPlay && !trailer}
-                onBlur={canPlay || trailer ? undefined : onFirstButtonBlur}
                 onPress={openPlaylists}
                 testID="tv-details-playlist"
               />
@@ -764,16 +711,6 @@ export const TvMediaDetailsScreen = () => {
         />
       ) : null}
       {trailerKey ? <TvTrailerQr mediaId={mediaId} videoKey={trailerKey} onClose={closeTrailer} /> : null}
-      {youtubeOfferOpen ? (
-        <TvListDialog
-          title={t("tvShell.details.youtubeTitle")}
-          message={t("tvShell.details.youtubeBody")}
-          error={appStoreFailed ? t("tvShell.details.youtubeStoreFailed") : null}
-          items={youtubeOfferItems}
-          onClose={closeYoutubeOffer}
-          testID="tv-details-youtube-dialog"
-        />
-      ) : null}
       {playlistOpen ? (
         <TvListDialog
           title={t("tvShell.details.playlistTitle")}

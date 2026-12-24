@@ -177,10 +177,8 @@ describe("listTitleFacts", () => {
 
 describe("the library's lists", () => {
   it("hold no details, and longer films do not make them larger", async () => {
-    // Every size below grows with the number of films, so a few prove it: 40 took over 5 s on a busy runner (run 95309).
-    const films = 8;
     const ids: string[] = [];
-    for (let index = 0; index < films; index += 1) ids.push(await addMovie(100 + index, `Film ${index}`));
+    for (let index = 0; index < 40; index += 1) ids.push(await addMovie(100 + index, `Film ${index}`));
     const empty = JSON.stringify(db.getSnapshotDelta([])).length;
     for (const [index, id] of ids.entries()) await addFile(id, `film-${index}`, 60);
     const snapshot = db.getSnapshotDelta([]);
@@ -188,10 +186,10 @@ describe("the library's lists", () => {
     const full = JSON.stringify(db.getSnapshot()).length;
     log("sizes", { titles: ids.length, empty, lists, full });
 
-    expect(snapshot.media).toHaveLength(films);
+    expect(snapshot.media).toHaveLength(40);
     expect(snapshot.mediaDetails).toEqual([]);
-    // Films of 120 segments each add nothing but the "has files" marks.
-    expect(lists - empty).toBeLessThan(films * 10);
+    // 40 films of 120 segments each add nothing but the "has files" marks.
+    expect(lists - empty).toBeLessThan(40 * 10);
     expect(full).toBeGreaterThan(lists * 10);
   });
 });

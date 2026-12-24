@@ -138,8 +138,6 @@ const newClient = (overrides: Partial<Parameters<typeof createUserStorageTunnelC
     getProfileId: () => PROFILE_ID,
     fetchImpl: fetchMock as unknown as typeof fetch,
     preferWebSocket: false,
-    // The three retries of a session open, without their real 3.9 s of waiting (storage-tunnel-session-retry covers them).
-    sessionOpenRetryDelaysMs: [0, 0, 0],
     ...overrides,
   });
 

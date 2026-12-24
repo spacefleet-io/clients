@@ -7,7 +7,7 @@
  *   source may grow its own copy again (REL-FAM-03).
  */
 import React from "react";
-import { readdir, readFile } from "node:fs/promises";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -87,24 +87,18 @@ describe("MobileIconButton (UX-PHONE-13)", () => {
 describe("no phone app draws its own button, icon button or skeleton pulse (REL-FAM-03)", () => {
   const root = fileURLToPath(new URL("../../../", import.meta.url));
   const roots = ["apps/badger/mobile/src", "apps/parrot/mobile/src"];
-  // Files are read side by side: one at a time, a runner whose disk answers slowly spent the whole time limit on waiting.
-  const files = async (dir: string): Promise<string[]> => {
-    const entries = await readdir(dir, { withFileTypes: true });
-    const found = entries.map(async (entry) => {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) return entry.name === "node_modules" ? [] : files(path);
-      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) return name === "node_modules" ? [] : files(path);
+      return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
     });
-    return (await Promise.all(found)).flat();
-  };
   // A component of that name declared in app source (const, function or class), the shapes the old copies had.
   const own = /\b(?:const|function|class)\s+(?:IconButton|Button|Screen|Shimmer|SkeletonPulse|SkeletonBlock)\b/;
 
-  it("@req REL-FAM-03[badger-mobile,parrot] app sources take Button, IconButton, Screen and the skeleton pulse from the shell", async () => {
-    const paths = (await Promise.all(roots.map((dir) => files(join(root, dir))))).flat();
-    const scanned = paths.map((path) => relative(root, path));
-    const declaresOwn = await Promise.all(paths.map(async (path) => own.test(await readFile(path, "utf8"))));
-    const offenders = scanned.filter((_, index) => declaresOwn[index]);
+  it("@req REL-FAM-03[badger-mobile,parrot] app sources take Button, IconButton, Screen and the skeleton pulse from the shell", () => {
+    const scanned = roots.flatMap((dir) => files(join(root, dir))).map((path) => relative(root, path));
+    const offenders = scanned.filter((path) => own.test(readFileSync(join(root, path), "utf8")));
     log("scan", { scanned: scanned.length, offenders });
     expect(scanned.length).toBeGreaterThan(50);
     expect(scanned).toContain("apps/parrot/mobile/src/screens/ui.tsx");
