@@ -37,6 +37,7 @@ import { RootStackParamList } from "../navigation/AppNavigator";
 import { usePlaylistMembership } from "../lib/usePlaylistMembership";
 import { useMediaImageSource } from "../lib/useMediaImage";
 import { MediaArtwork } from "../components/MediaArtwork";
+import { DetailsCastCards } from "../components/DetailsCastCards";
 import { theme } from "../theme/theme";
 import { isEpisodeResumable } from "../lib/playback/resume";
 import { youtubeWatchUrl } from "../lib/youtubeWatchUrl";
@@ -61,7 +62,6 @@ import { useMediaDetailsState } from "../lib/useMediaDetailsState";
 import { PlayOnTvSheet, type TvTarget } from "../components/PlayOnTvSheet";
 import { DownloadQualitySheet } from "../components/DownloadQualitySheet";
 import { buildStartCommand } from "../lib/playOnTv/startCommand";
-import { initials } from "../tv/lib/detailsMedia";
 import {
   ACTION_LABEL_LINES,
   actionLabelText,
@@ -678,13 +678,7 @@ export const MediaDetailsScreen = () => {
                     <View style={[styles.sectionBlock, styles.sectionBlockSpacious]}>
                       <Text style={styles.sectionTitle}>{t("details.cast").toUpperCase()}</Text>
                       <MobileRailScroll contentContainerStyle={styles.castRow}>
-                        {details.cast.slice(0, 16).map((member) => (
-                          <CastAvatar
-                            key={member.id}
-                            profilePath={member.profilePath}
-                            name={member.name}
-                          />
-                        ))}
+                        <DetailsCastCards cast={details.cast} />
                       </MobileRailScroll>
                     </View>
                   ) : null}
@@ -974,18 +968,6 @@ const EpisodeRow = ({
     </Pressable>
   );
 };
-
-const CastAvatar = ({ profilePath, name }: { profilePath: string | null; name: string }) => (
-    <View style={styles.castCard}>
-      <View style={styles.castAvatarWrap}>
-        {/* Initials while there is no photo, or for good when the library has none (UX-PHONE-04). */}
-        <MediaArtwork path={profilePath} kind="profile" style={styles.castAvatar} fallback={<Text style={styles.castInitials}>{initials(name)}</Text>} />
-      </View>
-      <Text style={styles.castName} numberOfLines={1}>
-        {name}
-      </Text>
-    </View>
-);
 
 const styles = StyleSheet.create({
   modalRoot: {
@@ -1391,35 +1373,6 @@ const styles = StyleSheet.create({
   castRow: {
     gap: 14,
     paddingRight: 12,
-  },
-  castCard: {
-    width: 72,
-    gap: 6,
-    alignItems: "center",
-  },
-  castAvatarWrap: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    overflow: "hidden",
-    backgroundColor: theme.colors.surfaceRaised,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  castAvatar: {
-    width: "100%",
-    height: "100%",
-  },
-  castInitials: {
-    color: theme.colors.text,
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  castName: {
-    color: theme.colors.text,
-    fontSize: 11.5,
-    fontWeight: "600",
-    textAlign: "center",
   },
   embeddedTrailerRoot: {
     flex: 1,

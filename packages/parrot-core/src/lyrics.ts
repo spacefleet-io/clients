@@ -13,8 +13,17 @@ export type ParrotLyricLine = { ms: number; text: string };
  * `own`: the user gave these words themselves (PAR-LYR-08): they win over every found source and can be removed.
  * `notFound`: no words, and the lookup already looked everywhere for them (PAR-LYR-04's final "No lyrics").
  * `searching`: no words yet, and a lookup for the song is queued or running (PAR-LYR-06): never "No lyrics" meanwhile.
+ * `filePlain`: `synced` was found, while `plain` is the song's own file's (PAR-LYR-01), which an exported file keeps.
  */
-export type ParrotLyrics = { synced: ParrotLyricLine[] | null; plain: string | null; fetched: boolean; own?: true; notFound?: true; searching?: true };
+export type ParrotLyrics = {
+  synced: ParrotLyricLine[] | null;
+  plain: string | null;
+  fetched: boolean;
+  own?: true;
+  notFound?: true;
+  searching?: true;
+  filePlain?: true;
+};
 
 /** What the Lyrics tab draws for a song with no words whose lookup is queued or running (PAR-LYR-06). */
 export const PARROT_LYRICS_SEARCHING: ParrotLyrics = { synced: null, plain: null, fetched: false, searching: true };
@@ -26,7 +35,8 @@ export const parrotLyricsOrSearching = (lyrics: ParrotLyrics | null, pending: bo
 /**
  * A `lyrics` row as the library keeps it: `source` is "file" for the song's own lyrics, {@link PARROT_LYRICS_FETCHED}
  * for words the lookup found (rows written by older builds may hold another word there: any other value reads as fetched),
- * and {@link PARROT_LYRICS_NOT_FOUND} (no words) once the lookup found none, so it is not asked again on its own.
+ * and {@link PARROT_LYRICS_NOT_FOUND} (no words) once the lookup found none, so it is not asked again on its own. A file's
+ * plain words are looked up once for synced ones: {@link PARROT_LYRICS_FILE_SYNCED} or {@link PARROT_LYRICS_FILE_ASKED} after.
  */
 export type ParrotLyricsRow = { synced: string | null; plain: string | null; source: string | null };
 
@@ -35,6 +45,12 @@ export const PARROT_LYRICS_NOT_FOUND = "none";
 
 /** The `source` of a row holding words the lyrics lookup found (META-SRC-09: never the name of where they came from). */
 export const PARROT_LYRICS_FETCHED = "fetched";
+
+/** The `source` of a row holding the file's own plain words and the synced ones the lookup found for them (PAR-LYR-01). */
+export const PARROT_LYRICS_FILE_SYNCED = "file-synced";
+
+/** The `source` of a row holding the file's own plain words, once the lookup found no synced ones (PAR-LYR-01). */
+export const PARROT_LYRICS_FILE_ASKED = "file-asked";
 
 /** The `source` of a row holding words the user gave themselves (PAR-LYR-08): a lookup never replaces it. */
 export const PARROT_LYRICS_USER = "user";
@@ -102,7 +118,8 @@ export const toParrotLyrics = (row: ParrotLyricsRow | null | undefined): ParrotL
   const plain = row.plain?.trim() ? row.plain.trim() : null;
   if (synced || plain) {
     if (row.source === PARROT_LYRICS_USER) return { synced, plain, fetched: false, own: true };
-    return { synced, plain, fetched: (row.source ?? "file") !== "file" };
+    if (row.source === PARROT_LYRICS_FILE_SYNCED && synced && plain) return { synced, plain, fetched: true, filePlain: true };
+    return { synced, plain, fetched: !["file", PARROT_LYRICS_FILE_SYNCED, PARROT_LYRICS_FILE_ASKED].includes(row.source ?? "file") };
   }
   return row.source === PARROT_LYRICS_NOT_FOUND ? { synced: null, plain: null, fetched: true, notFound: true } : null;
 };

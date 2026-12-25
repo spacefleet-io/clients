@@ -122,6 +122,23 @@ const reader = (rows: MediaRow[], settings: Record<string, string> = {}): Librar
 });
 
 describe("integration library metadata (INTG-META-01)", () => {
+  it("@req LIB-CAST-03[badger-jellyfin] hands a person over once with all their roles, twelve people at most", () => {
+    const base = reader([MOVIE]);
+    const credit = (n: number, personId: string, role: string | null) => ({ id: `c${n}`, personId, catalogId: null, name: `Actor ${personId}`, role, profilePath: null });
+    const cast = [credit(1, "a", "Maria"), credit(2, "a", "The Robot"), ...Array.from({ length: 12 }, (_, i) => credit(i + 3, `b${i}`, null))];
+    const library = buildIntegrationLibrary(
+      { ...base, getMediaDetails: (id: string) => ({ ...base.getMediaDetails(id)!, cast }) } as LibraryReader,
+      ""
+    );
+    const people = library.movies[0]!.cast;
+    phase("cast-people", "cast", people);
+    expect(people).toHaveLength(12);
+    expect(people.slice(0, 2)).toEqual([
+      { name: "Actor a", role: "Maria / The Robot" },
+      { name: "Actor b0", role: null },
+    ]);
+  });
+
   it("@req INTG-META-01[badger-jellyfin] @req META-SRC-09[badger-jellyfin] carries the library's titles, pictures, descriptions, years, seasons, episodes, and no catalog id", () => {
     const test = "carries-metadata";
     phase(test, "build");

@@ -6,6 +6,9 @@ type StarSkyProps = {
   twinkle?: boolean;
 };
 
+/** Two decimals: every prerendered page carries 150 stars, and 14-digit numbers made up a third of its compressed HTML. */
+const short = (value: number) => Math.round(value * 100) / 100;
+
 /** The website's stars: one span each, twinkling with CSS, exactly as the hero always drew them. */
 const TwinklingStars = ({ stars }: { stars: SkyStar[] }) =>
   stars.map((star, index) => (
@@ -17,13 +20,13 @@ const TwinklingStars = ({ stars }: { stars: SkyStar[] }) =>
         position: "absolute",
         borderRadius: 9999,
         background: "#fff",
-        left: `${star.x}%`,
-        top: `${star.y}%`,
-        width: `${star.sizePx}px`,
-        height: `${star.sizePx}px`,
-        opacity: star.opacity,
-        animation: `sf-star-twinkle ${star.twinkleS}s ease-in-out ${star.delayS}s infinite`,
-        ["--star-opacity" as string]: star.opacity,
+        left: `${short(star.x)}%`,
+        top: `${short(star.y)}%`,
+        width: `${short(star.sizePx)}px`,
+        height: `${short(star.sizePx)}px`,
+        opacity: short(star.opacity),
+        animation: `sf-star-twinkle ${short(star.twinkleS)}s ease-in-out ${short(star.delayS)}s infinite`,
+        ["--star-opacity" as string]: short(star.opacity),
       }}
     />
   ));

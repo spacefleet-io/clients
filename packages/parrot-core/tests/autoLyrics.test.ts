@@ -52,14 +52,18 @@ const seed = (extra = 0) => {
     song("t-habit", 10, "Breaking the Tide"),
     song("t-anon", 1, "Untitled", "ar-blank"),
     ...Array.from({ length: extra }, (_, i) => song(`t-x${String(i).padStart(2, "0")}`, 20 + i, `Extra ${i}`)),
-    createParrotOp("lyrics.set", { trackId: "t-habit", plain: "Habit words from the file", synced: null, source: "file", fetchedAt: 1 }, meta),
+    createParrotOp("lyrics.set", { trackId: "t-habit", plain: null, synced: "[00:01.00]Habit words from the file", source: "file", fetchedAt: 1 }, meta),
   ]);
   return db;
 };
 
+/** The file of Breaking the Tide has only plain words. */
+const plainInFile = createParrotOp("lyrics.set", { trackId: "t-habit", plain: "Habit words from the file", synced: null, source: "file", fetchedAt: 1 }, meta);
+
 const answers: Record<string, MusicLyrics> = {
   Nook: { plain: null, synced: "[00:01.00]I left the porch light on for you" },
   Fable: { plain: null, synced: null },
+  "Breaking the Tide": { plain: "Looked-up words", synced: "[00:02.00]Habit words, timed" },
 };
 
 let n = 0;
@@ -94,8 +98,37 @@ describe("[parrot] automatic lyrics lookup", () => {
     expect(h.published).toHaveLength(1);
     expect(read(db, "t-nook")).toEqual({ synced: [{ ms: 1000, text: "I left the porch light on for you" }], plain: null, fetched: true });
     expect(read(db, "t-fable")).toEqual({ synced: null, plain: null, fetched: true, notFound: true });
-    expect(read(db, "t-habit")).toEqual({ synced: null, plain: "Habit words from the file", fetched: false });
+    expect(read(db, "t-habit")).toEqual({ synced: [{ ms: 1000, text: "Habit words from the file" }], plain: null, fetched: false });
     expect(read(db, "t-anon")).toBeNull();
+  });
+
+  it("looks for synced words, once, for a song whose file has only plain ones, after the songs with no words at all", async () => {
+    const db = seed();
+    apply(db, [plainInFile]);
+    const h = harness(db);
+    const report = await runParrotAutoLyrics(h.args);
+    console.info(T, "plain in the file", report);
+    expect(report).toEqual({ asked: 3, found: 2, none: 1, failed: 0, stopped: false });
+    expect(h.asked.map((q) => [q.title, q.syncedOnly])).toEqual([["Fable", undefined], ["Nook", undefined], ["Breaking the Tide", true]]);
+    // Synced words are shown over the file's plain ones, which stay as they were.
+    expect(read(db, "t-habit")).toEqual({ synced: [{ ms: 2000, text: "Habit words, timed" }], plain: "Habit words from the file", fetched: true, filePlain: true });
+    expect((await runParrotAutoLyrics(h.args)).asked).toBe(0);
+  });
+
+  it("keeps the file's plain words when no synced ones are found, and never asks for the file's synced or the user's own", async () => {
+    const db = seed();
+    apply(db, [
+      plainInFile,
+      createParrotOp("lyrics.set", { trackId: "t-nook", plain: null, synced: "[00:01.00]From the file", source: "file", fetchedAt: 1 }, meta),
+      createParrotOp("lyrics.set", { trackId: "t-fable", plain: "The user's words", synced: null, source: "user", fetchedAt: 1 }, meta),
+    ]);
+    const h = harness(db, { lookup: async (question) => (h.asked.push(question), { plain: "Looked-up words", synced: null }) });
+    const report = await runParrotAutoLyrics(h.args);
+    console.info(T, "plain only", report);
+    expect(report).toEqual({ asked: 1, found: 0, none: 1, failed: 0, stopped: false });
+    expect(h.asked.map((q) => q.title)).toEqual(["Breaking the Tide"]);
+    expect(read(db, "t-habit")).toEqual({ synced: null, plain: "Habit words from the file", fetched: false });
+    expect((await runParrotAutoLyrics(h.args)).asked).toBe(0);
   });
 
   // @req UX-JOBS-02[parrot]
@@ -175,7 +208,7 @@ describe("[parrot] automatic lyrics lookup", () => {
     const h = harness(db);
     h.args.lookup = async (question) => {
       h.asked.push(question);
-      apply(db, [createParrotOp("lyrics.set", { trackId: "t-nook", plain: "edited in", synced: null, source: "file", fetchedAt: 2 }, meta)]);
+      apply(db, [createParrotOp("lyrics.set", { trackId: "t-nook", plain: "edited in", synced: null, source: "user", fetchedAt: 2 }, meta)]);
       return answers[question.title]!;
     };
     const report = await runParrotAutoLyrics(h.args);

@@ -34,13 +34,13 @@ import { isLibraryVersionPending } from "@/lib/runtimeIngestJobs";
 import { useLoadingModal } from "@/components/LoadingModalProvider";
 import { useClientConfig } from "@/lib/useClientConfig";
 import MediaImage from "@/components/MediaImage";
+import { MediaDetailsCastCards } from "@/components/MediaDetailsCastCards";
 import { BadgerMultiSelect } from "@space/ui/badger";
 import { Button, RenderBoundary, toast } from "@space/ui";
 import { useAsyncAction } from "@space/desktop-shell/hooks";
 import { OWN_FILE_DROP } from "@space/desktop-shell/window-drop";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@space/ui";
 import {
-  MediaDetailCast,
   MediaDetailCrew,
   MediaDetailChip,
   MediaDetailGenres,
@@ -1914,21 +1914,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
           writing: t("library.crew.writing"),
         })}
       />
-      <MediaDetailCast
-        heading={t("library.cast")}
-        unknownRole={t("library.castUnknownRole")}
-        empty={t("library.noCast")}
-        showAll={t("library.castShowAll", { count: selectedDetails.cast.length })}
-        showLess={t("library.castShowLess")}
-        cast={selectedDetails.cast.map((member) => ({
-          id: member.id,
-          name: member.name,
-          role: member.role,
-          avatar: member.profilePath ? (
-            <MediaImage path={member.profilePath} kind="profile" alt={member.name} className="h-full w-full object-cover" />
-          ) : undefined,
-        }))}
-      />
+      <MediaDetailsCastCards cast={selectedDetails.cast} />
     </div>
   ) : null;
 

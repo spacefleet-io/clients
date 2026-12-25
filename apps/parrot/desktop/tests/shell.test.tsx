@@ -146,6 +146,7 @@ describe("Parrot desktop shell", () => {
   });
   afterEach(() => {
     act(() => root.unmount());
+    vi.useRealTimers();
     container.remove();
     vi.restoreAllMocks();
   });
@@ -295,13 +296,18 @@ describe("Parrot desktop shell", () => {
     await act(async () => audio.dispatchEvent(new Event("loadedmetadata")));
     await flush();
     expect(q("home-resume")[0]?.textContent).toBe("Pause");
-    await click("home-resume");
-    await act(async () => {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 3_100);
-      await promise;
-    });
     const save = vi.mocked(window.parrot.saveHome);
+    // The 3 s still paused pass on a fake clock: waited for real, they ate the test's time limit on a busy runner.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => q("home-resume")[0]!.click());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_900);
+    });
+    console.info(SUITE, "2.9 s after the pause", { saves: save.mock.calls.length });
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
     console.info(SUITE, "published", save.mock.calls.map(([home]) => home));
     expect(save).toHaveBeenCalled();
     const published = save.mock.calls.at(-1)![0].session!;
@@ -311,7 +317,7 @@ describe("Parrot desktop shell", () => {
     expect(published.positionMs).toBe(42_000);
     // The song played goes with it, so the other devices' Recently played shows it too.
     expect(save.mock.calls.at(-1)![0].history?.albums[0]?.albumId).toBe("alb-2");
-  }, 10_000);
+  });
 
   // @req PAR-HOME-02
   it("hiding the window publishes the session", async () => {

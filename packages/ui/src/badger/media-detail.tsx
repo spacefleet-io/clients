@@ -208,7 +208,8 @@ export const MediaDetailTabs = <T extends string>({ tabs, active, onChange, labe
   </div>
 );
 
-export type MediaDetailCastMember = { id: string; name: string; role: string | null; avatar?: ReactNode };
+/** One person of the cast with all their roles (LIB-CAST-03). */
+export type MediaDetailCastMember = { id: string; name: string; roles: readonly string[]; avatar?: ReactNode };
 
 /** Initials for a cast member without a photo ("Brigitte Helm" → "BH"). */
 export const castInitials = (name: string): string =>
@@ -229,8 +230,8 @@ export const CAST_COLLAPSED_LINES = 2;
 export const castColumns = (width: number): number => Math.max(1, Math.floor((width + CAST_GAP_PX) / (CAST_CARD_PX + CAST_GAP_PX)));
 
 /**
- * LIB-CAST-02: the cast as portrait photo cards (2:3, poster corners), name and role under each, wrapping onto as many
- * lines as the width needs so no card is ever cut. The first two lines show; a longer cast gets "Show all cast (N)",
+ * LIB-CAST-02: the cast as portrait photo cards (2:3, poster corners), name and roles under each (one line per
+ * role, LIB-CAST-03), wrapping onto as many lines as the width needs so no card is ever cut. The first two lines show; a longer cast gets "Show all cast (N)",
  * which expands the list in place, and "Show less" folds it back.
  */
 export const MediaDetailCast = ({
@@ -281,7 +282,7 @@ export const MediaDetailCast = ({
             data-columns={columns}
           >
             {shown.map((member) => {
-              const role = member.role || unknownRole;
+              const roles = member.roles.length > 0 ? member.roles : [unknownRole];
               return (
                 <div key={member.id} className="w-[120px] min-w-0" data-cast-card={member.name}>
                   <div className="grid aspect-[2/3] w-full place-items-center overflow-hidden rounded-[4px] border border-border/60 bg-[linear-gradient(140deg,hsl(var(--secondary)),hsl(var(--card)))] text-[28px] font-bold text-muted-foreground [&_img]:h-full [&_img]:w-full [&_img]:object-cover">
@@ -290,9 +291,11 @@ export const MediaDetailCast = ({
                   <div className="mt-2 truncate text-sm font-semibold" title={member.name}>
                     {member.name}
                   </div>
-                  <div className="truncate text-[12.5px] text-muted-foreground" title={role}>
-                    {role}
-                  </div>
+                  {roles.map((role) => (
+                    <div key={role} className="truncate text-[12.5px] text-muted-foreground" title={role}>
+                      {role}
+                    </div>
+                  ))}
                 </div>
               );
             })}

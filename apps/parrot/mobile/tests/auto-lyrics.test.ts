@@ -4,13 +4,14 @@
  * @req PAR-LYR-01[parrot]
  * @why PAR-LYR-01: the phone runs the same automatic lyrics lookup as the desktop. The phone's library module opens a
  *   real SQLite library (node:sqlite standing in for the phone's SQLite) and `autoFetchLyrics` asks only the songs never
- *   looked up (not a song whose file has words), saves the words found and the final "No lyrics" through the phone's
- *   save queue, leaves out a song deleted while the pass ran, asks nothing on the next pass, and saves nothing once
- *   signed out. The lookup and the snapshot upload are replaced; the queries, the pass and the ops are the real code.
+ *   looked up (a song whose file has only plain words is asked last, for synced ones; one whose file has synced words
+ *   never), saves the words found and the final "No lyrics" through the phone's save queue, leaves out a song deleted
+ *   while the pass ran, asks nothing on the next pass, and saves nothing once signed out. The lookup, the snapshot
+ *   upload and the clock (the gap between two songs) are replaced; the queries, the pass and the ops are the real code.
  * @covers apps/parrot/mobile/src/lib/library.ts
  */
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicLyrics, MusicLyricsQuery } from "@space/shared/api";
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import type * as ParrotCore from "@space/parrot-core";
@@ -101,31 +102,42 @@ const library = () => {
   track.run("tr-fable", 9, "Fable");
   track.run("tr-cresting", 2, "Cresting");
   track.run("tr-gone", 10, "Deleted Meanwhile");
-  // Cresting's file carries its own words: never asked.
+  track.run("tr-harbor", 1, "Harbor Lights");
+  // Cresting's file carries only plain words: asked for synced ones. Harbor Lights' file has synced words: never asked.
   db.exec(`INSERT INTO lyrics (track_id, plain, synced, source, fetched_at) VALUES ('tr-cresting', 'Cresting the morning tide', NULL, 'file', NULL)`);
+  db.exec(`INSERT INTO lyrics (track_id, plain, synced, source, fetched_at) VALUES ('tr-harbor', NULL, '[00:02.00]Harbor lights are low', 'file', NULL)`);
   return db;
 };
 
 const SYNCED = "[00:01.00]The ferry leaves at noon\n[00:04.00]The gulls are calling";
 
 describe("the phone's automatic lyrics lookup", () => {
+  // The pass waits 1.5 s between two songs: the fake clock jumps over each gap.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.setTimerTickMode("nextTimerAsync");
+  });
+  afterEach(() => void vi.useRealTimers());
   it("looks up every song never asked, saves the words and the final No lyrics, and asks nothing next time", async () => {
     state.db = library();
     state.saves = [];
     await openLibrary("token", "library-key");
     const asked: string[] = [];
+    const syncedOnly: string[] = [];
     const lookup = async (question: MusicLyricsQuery): Promise<MusicLyrics> => {
       asked.push(question.title);
+      if (question.syncedOnly) syncedOnly.push(question.title);
       // Another device deletes this song while the pass runs.
       if (question.title === "Deleted Meanwhile") state.db!.exec("DELETE FROM tracks WHERE id = 'tr-gone'");
       return question.title === "At the Gate" ? { plain: null, synced: SYNCED } : { plain: null, synced: null };
     };
     const versions: number[] = [];
     const report = await autoFetchLyrics({ lookup, signal: new AbortController().signal, canSpend: () => true, saved: (version) => versions.push(version) });
-    log("first pass", { report, asked, saves: state.saves, versions });
-    expect(asked).toEqual(["At the Gate", "Fable", "Deleted Meanwhile"]);
-    expect(report).toMatchObject({ asked: 3, found: 1, none: 2, failed: 0, stopped: false });
-    expect(state.saves).toEqual(["lyrics for 3 song(s), looked up on their own: tr-end=fetched,tr-fable=none"]);
+    log("first pass", { report, asked, syncedOnly, saves: state.saves, versions });
+    expect(asked).toEqual(["At the Gate", "Fable", "Deleted Meanwhile", "Cresting"]);
+    expect(syncedOnly).toEqual(["Cresting"]);
+    expect(report).toMatchObject({ asked: 4, found: 1, none: 3, failed: 0, stopped: false });
+    expect(state.saves).toEqual(["lyrics for 4 song(s), looked up on their own: tr-end=fetched,tr-fable=none,tr-cresting=file-asked"]);
     expect(versions).toEqual([8]);
     expect((await readTrackLyrics("tr-end"))?.synced?.[0]?.text).toBe("The ferry leaves at noon");
     expect(await readTrackLyrics("tr-fable")).toMatchObject({ notFound: true });

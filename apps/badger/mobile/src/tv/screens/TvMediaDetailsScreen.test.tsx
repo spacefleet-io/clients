@@ -931,6 +931,27 @@ describe("TV title page director and writers (TV-DETAILS-CREW-001)", () => {
     expect(text.indexOf("Deborah Moggach")).toBeLessThan(text.indexOf("Adam Scott"));
   });
 
+  it("@req LIB-CAST-03[badger-tv] shows a person once with all their roles, a director who acts included", async () => {
+    const roles = [
+      { id: "c1", personId: "p1", catalogId: null, name: "Adam Scott", role: "Mark", profilePath: null },
+      { id: "c2", personId: "p9", catalogId: null, name: "Joe Wright", role: "Innkeeper", profilePath: null },
+      { id: "c3", personId: "p1", catalogId: null, name: "Adam Scott", role: "Outie Mark", profilePath: null },
+    ];
+    ctl.details["movie-roles"] = { ...movie, id: "movie-roles", cast: roles, crew } as MediaDetails;
+    const renderer = await render("movie-roles");
+    await act(async () => {
+      one(renderer, "tv-details-tab-cast").props.onFocus();
+    });
+    const people = one(renderer, "tv-details-cast")
+      .findAll((node) => typeof node.type === "string" && String(node.props.testID ?? "").startsWith("tv-details-person-"))
+      .map((node) => node.props.accessibilityLabel);
+    console.info("[TV-DETAILS-CREW-001] people", JSON.stringify(people));
+    expect(people).toEqual(["Joe Wright, Director, Innkeeper", "Deborah Moggach, Writing", "Adam Scott, Mark, Outie Mark"]);
+    const text = textOf(one(renderer, "tv-details-cast"));
+    expect(text).toContain("Outie Mark");
+    expect(text.split("Adam Scott")).toHaveLength(2);
+  });
+
   it("keeps the Cast & crew tab when the title has crew and no cast", async () => {
     ctl.details["movie-crew-only"] = { ...movie, id: "movie-crew-only", cast: [], crew } as MediaDetails;
     const renderer = await render("movie-crew-only");

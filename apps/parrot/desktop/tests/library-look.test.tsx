@@ -324,6 +324,19 @@ describe("Parrot desktop look", () => {
     expect(tiles[1].querySelector('[data-testid="parrot-cover-image"]')?.getAttribute("src")).toBe("parrot-cover://alb-2/small");
   });
 
+  // @req PAR-META-20[parrot]
+  it("an artist whose photo is still to be looked up shimmers, and shows the drawn picture once the lookup is over", async () => {
+    await press("library-chip-artists");
+    const picture = () => q("library-artist")[0].querySelector('[data-testid="parrot-cover"]')?.getAttribute("data-cover");
+    expect(picture()).toBe("drawn");
+    const waiting = (ids: string[]) => act(async () => vi.mocked(window.parrot.onCoversWaiting).mock.calls.forEach(([listener]) => listener(ids)));
+    await waiting(["art-1"]);
+    console.info(SUITE, "artist waiting", picture());
+    expect(picture()).toBe("fetching");
+    await waiting([]);
+    expect(picture()).toBe("drawn");
+  });
+
   // @req PAR-LOOK-01
   // @req PAR-LIB-06
   it("the Albums / Artists / Songs switch moves between the album grid, the artist grid and the song list", async () => {

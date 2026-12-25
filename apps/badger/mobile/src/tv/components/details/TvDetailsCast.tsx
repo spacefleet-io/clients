@@ -1,22 +1,24 @@
 import React, { memo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
-import type { MediaCastMember } from "@space/shared/libraryTypes";
 import { MediaArtwork } from "../../../components/MediaArtwork";
 import { initials } from "../../lib/detailsMedia";
 import { useTvStyles } from "@space/mobile-shell/tv/tvScale";
 import { TV_COLOR, TV_FONT } from "../../ui";
 import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
 
+/** One person of the Cast & crew tab, with all their roles (LIB-CAST-03). */
+export type TvDetailsPerson = { id: string; name: string; roles: readonly string[]; profilePath: string | null };
+
 type Props = {
-  cast: readonly MediaCastMember[];
+  cast: readonly TvDetailsPerson[];
   /** Receives the first person, the target of DOWN from the tabs. */
   firstRef: (view: TvViewInstance | null) => void;
 };
 
 /**
  * Cast & crew tab (UX-TV-06, mockup `.cast`): one row of cards, each a rounded tile with the person's photo or initials,
- * then the name and the role. The row scrolls sideways as the focus moves along it. The screen passes the director and
+ * then the name and one line per role. The row scrolls sideways as the focus moves along it. The screen passes the director and
  * writers first, their job as role (LIB-CREW-01), then the cast with the character as role.
  */
 export const TvDetailsCast = memo(({ cast, firstRef }: Props) => {
@@ -37,13 +39,13 @@ export const TvDetailsCast = memo(({ cast, firstRef }: Props) => {
 });
 TvDetailsCast.displayName = "TvDetailsCast";
 
-const Person = memo(({ member, viewRef }: { member: MediaCastMember; viewRef?: (view: TvViewInstance | null) => void }) => {
+const Person = memo(({ member, viewRef }: { member: TvDetailsPerson; viewRef?: (view: TvViewInstance | null) => void }) => {
   const styles = useTvStyles(baseStyles);
   return (
     <TvFocusable
       ref={viewRef}
       style={styles.person}
-      accessibilityLabel={member.role ? `${member.name}, ${member.role}` : member.name}
+      accessibilityLabel={[member.name, ...member.roles].join(", ")}
       testID={`tv-details-person-${member.id}`}
     >
       <View style={styles.tile}>
@@ -53,11 +55,11 @@ const Person = memo(({ member, viewRef }: { member: MediaCastMember; viewRef?: (
       <Text style={styles.name} numberOfLines={2}>
         {member.name}
       </Text>
-      {member.role ? (
-        <Text style={styles.role} numberOfLines={1}>
-          {member.role}
+      {member.roles.map((role) => (
+        <Text key={role} style={styles.role} numberOfLines={1}>
+          {role}
         </Text>
-      ) : null}
+      ))}
     </TvFocusable>
   );
 });
@@ -67,7 +69,8 @@ Person.displayName = "TvDetailsPerson";
 const baseStyles = StyleSheet.create({
   // The scroller clips what sticks out of it: the padding holds the focus ring, the margins keep the cards in place.
   scroller: { marginHorizontal: -10, marginVertical: -4 },
-  row: { gap: 13, paddingVertical: 10, paddingHorizontal: 10 },
+  // Each card keeps its own height: stretched to the person with the most roles, the focus ring would frame empty space.
+  row: { gap: 13, paddingVertical: 10, paddingHorizontal: 10, alignItems: "flex-start" },
   person: { width: 85, borderRadius: 6 },
   tile: {
     height: 60,

@@ -21,7 +21,8 @@ include ':app'
 gradle.beforeProject { project ->
     project.ext.buildToolsVersion = "36.0.0"
     project.ext.minSdkVersion = 26
-    project.ext.compileSdkVersion = 36
+    // Same level as the app: the Cast SDK pulls in androidx.mediarouter 1.9, which refuses a module compiled below 37.
+    project.ext.compileSdkVersion = 37
     project.ext.targetSdkVersion = 36
     project.ext.ndkVersion = "28.2.13676358"
     project.ext.kotlinVersion = "2.3.21"

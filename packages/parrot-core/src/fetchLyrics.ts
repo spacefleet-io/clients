@@ -5,7 +5,7 @@
  */
 import type { MusicLyrics, MusicLyricsQuery } from "@space/shared/api";
 import { createParrotOp, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
-import { PARROT_LYRICS_FETCHED, PARROT_LYRICS_NOT_FOUND, TRACK_LYRICS_SQL } from "./lyrics";
+import { PARROT_LYRICS_FETCHED, PARROT_LYRICS_FILE_ASKED, PARROT_LYRICS_FILE_SYNCED, PARROT_LYRICS_NOT_FOUND, TRACK_LYRICS_SQL } from "./lyrics";
 import type { ParrotLibraryQuery } from "./manage";
 
 type LyricsTrack = { title: string; durationMs: number | null; musicId: string | null; artist: string | null; album: string | null };
@@ -54,6 +54,19 @@ export const planParrotLyricsNotFound = (trackId: string, ctx: { now: number; ne
     { trackId, plain: null, synced: null, source: PARROT_LYRICS_NOT_FOUND, fetchedAt: ctx.now },
     { id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() }
   );
+
+/**
+ * The op that keeps the answer for a song whose file has only plain words (PAR-LYR-01): the file's words stay as they
+ * are, with the synced ones when the lookup found some. Either way the song is not asked again on its own.
+ */
+export const planParrotSyncedLyrics = (trackId: string, filePlain: string, answer: MusicLyrics, ctx: { now: number; newId: () => string }): ParrotLibraryOp => {
+  const synced = answer.synced?.trim() ? answer.synced : null;
+  return createParrotOp(
+    "lyrics.set",
+    { trackId, plain: filePlain, synced, source: synced ? PARROT_LYRICS_FILE_SYNCED : PARROT_LYRICS_FILE_ASKED, fetchedAt: ctx.now },
+    { id: ctx.newId(), createdAt: new Date(ctx.now).toISOString() }
+  );
+};
 
 /**
  * `present`: the song already has words (its file's come first, PAR-LYR-01), so nothing is asked or written.

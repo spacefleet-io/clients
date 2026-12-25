@@ -1,19 +1,22 @@
 /**
- * The automatic lyrics lookup (PAR-LYR-01): every song whose file carried no words is looked up on its own, without a
- * button press — after an import, and once over the songs already in the library (a song with no `lyrics` row at all
- * was never looked up). Each answer becomes a `lyrics.set` op: the words when found, else the "no lyrics" row
- * (`planParrotLyricsNotFound`), so the song is not asked again on its own. A lookup that fails writes nothing: the
+ * The automatic lyrics lookup (PAR-LYR-01): every song whose file carried no words, or only plain ones, is looked up on
+ * its own, without a button press — after an import, and once over the songs already in the library (a song with no
+ * `lyrics` row at all, or with its file's plain words as imported, was never looked up). Each answer becomes a
+ * `lyrics.set` op: the words when found, else the "no lyrics" row (`planParrotLyricsNotFound`), or the file's plain words
+ * with any synced ones found (`planParrotSyncedLyrics`), so the song is not asked again on its own. A lookup that fails writes nothing: the
  * next pass asks again. Songs are asked one at a time with a gap between them, and found ops are handed over in
  * batches, so a big library is neither a flood of lookups nor one publish per song.
  */
 import type { MusicLyrics, MusicLyricsQuery } from "@space/shared/api";
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
-import { parrotLyricsQuery, planParrotLyrics, planParrotLyricsNotFound } from "./fetchLyrics";
+import { parrotLyricsQuery, planParrotLyrics, planParrotLyricsNotFound, planParrotSyncedLyrics } from "./fetchLyrics";
 import type { ParrotLibraryQuery } from "./manage";
 
-/** Songs never looked up: no `lyrics` row at all (neither the file's words, nor fetched ones, nor the "no lyrics" row). */
+const UNASKED = `(l.track_id IS NULL OR (COALESCE(l.source, 'file') = 'file' AND l.synced IS NULL AND TRIM(l.plain) <> ''))`;
+
+/** Songs never looked up: first those with no `lyrics` row at all, then those with only their file's plain words. */
 export const PARROT_LYRICS_UNASKED_SQL = `SELECT t.id AS id FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id
-  WHERE l.track_id IS NULL ORDER BY t.album_id, t.disc, t.number, t.id`;
+  WHERE ${UNASKED} ORDER BY l.track_id IS NOT NULL, t.album_id, t.disc, t.number, t.id`;
 
 /**
  * What to do after a failed lookup (`failedInARow` counts this one): skip that song (it is asked again next pass), wait
@@ -206,8 +209,9 @@ export const queueParrotAutoLyrics = async (query: ParrotLibraryQuery, pending: 
   pending.queue(await unaskedSongs(query), ticket);
 };
 
-const stillUnasked = async (query: ParrotLibraryQuery, trackId: string): Promise<boolean> =>
-  (await query<{ n: number }>("SELECT COUNT(*) AS n FROM tracks t WHERE t.id = ? AND NOT EXISTS (SELECT 1 FROM lyrics l WHERE l.track_id = t.id)", [trackId]))[0]?.n === 1;
+/** The song when it is still to be looked up, with its file's plain words if it has some; undefined otherwise. */
+const stillUnasked = async (query: ParrotLibraryQuery, trackId: string): Promise<{ filePlain: string | null } | undefined> =>
+  (await query<{ filePlain: string | null }>(`SELECT l.plain AS filePlain FROM tracks t LEFT JOIN lyrics l ON l.track_id = t.id WHERE t.id = ? AND ${UNASKED}`, [trackId]))[0];
 
 /** Runs one pass over the songs never looked up; resolves with what it did. */
 export const runParrotAutoLyrics = async (args: ParrotAutoLyricsArgs): Promise<ParrotAutoLyricsReport> => {
@@ -288,7 +292,8 @@ export const runParrotAutoLyrics = async (args: ParrotAutoLyricsArgs): Promise<P
         break;
       }
       const query = args.query();
-      if (!(await stillUnasked(query, trackId))) {
+      const song = await stillUnasked(query, trackId);
+      if (!song) {
         settle([trackId]);
         continue;
       }
@@ -307,7 +312,7 @@ export const runParrotAutoLyrics = async (args: ParrotAutoLyricsArgs): Promise<P
       report.asked += 1;
       let answer: MusicLyrics;
       try {
-        answer = await args.lookup(question);
+        answer = await args.lookup(song.filePlain ? { ...question, syncedOnly: true } : question);
       } catch (error) {
         report.failed += 1;
         failedInARow += 1;
@@ -322,10 +327,11 @@ export const runParrotAutoLyrics = async (args: ParrotAutoLyricsArgs): Promise<P
       }
       failedInARow = 0;
       const ctx = { now: args.now(), newId: args.newId };
-      const op = planParrotLyrics(trackId, answer, ctx);
-      if (op) report.found += 1;
+      if (song.filePlain ? answer.synced?.trim() : answer.synced?.trim() || answer.plain?.trim()) report.found += 1;
       else report.none += 1;
-      pending.push(op ?? planParrotLyricsNotFound(trackId, ctx));
+      pending.push(
+        song.filePlain ? planParrotSyncedLyrics(trackId, song.filePlain, answer, ctx) : (planParrotLyrics(trackId, answer, ctx) ?? planParrotLyricsNotFound(trackId, ctx))
+      );
       if (pending.length >= batchSize && !(await flush())) {
         report.stopped = true;
         return report;

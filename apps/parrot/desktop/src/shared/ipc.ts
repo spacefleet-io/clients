@@ -587,9 +587,9 @@ export type ParrotBridge = {
   onLibraryChanged(listener: () => void): () => void;
   /** An import published a song (PAR-UP-03): what changed in the library, to apply to the one shown (#2509). */
   onLibraryPatch(listener: (patch: ParrotLibraryPatch) => void): () => void;
-  /** The albums the automatic cover lookup still has to ask (PAR-META-20): their covers show as on their way. */
+  /** The albums and artists the automatic cover and photo lookups still have to ask (PAR-META-20): their pictures show as on their way. */
   getCoversWaiting(): Promise<string[]>;
-  onCoversWaiting(listener: (albumIds: string[]) => void): () => void;
+  onCoversWaiting(listener: (ids: string[]) => void): () => void;
   /** Saves playlist and heart edits into the encrypted library; the result is the library after the save (PAR-PL-03). */
   editPlaylists(edits: ParrotPlaylistEdit[]): Promise<ParrotLibraryResult>;
   /**

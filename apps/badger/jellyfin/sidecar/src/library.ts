@@ -9,6 +9,7 @@ import {
   type SubtitleTrack,
 } from "@space/shared/libraryTypes";
 import { languagesMatch, type TrackPrefs } from "@space/shared/trackPrefs";
+import { castPeople } from "@space/shared/libraryCast";
 import { isOcrTwin } from "@space/shared/subtitleTwins";
 import { parseProfileSettings, PROFILE_SETTINGS_KEY } from "@space/shared/profileSettings";
 import { parseTitleVariants, profileTitleLanguage, shownTitleArt, titleVariantsKey } from "@space/shared/titleLanguage";
@@ -394,7 +395,9 @@ const commonFields = (row: MediaRow, details: MediaDetails, prefs: TrackPrefs | 
   posterPath: row.posterPath,
   backdropPath: row.backdropPath,
   preferredAudioLanguage: prefs?.audioLanguage ?? null,
-  cast: details.cast.slice(0, 12).map((member) => ({ name: member.name, role: member.role })),
+  cast: castPeople(details.cast)
+    .slice(0, 12)
+    .map((member) => ({ name: member.name, role: member.roles.join(" / ") || null })),
 });
 
 /**

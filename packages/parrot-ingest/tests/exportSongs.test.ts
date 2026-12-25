@@ -294,6 +294,13 @@ describe("exporting songs as plain files", () => {
     expect(tags.track).toBe("3");
     expect(tags.mood).toBe("calm");
     expect(tags.lyrics).toContain("Own first line");
+    // A file that came with plain words gets those back, not the synced ones found for it (PAR-LYR-01).
+    stored.db.prepare("UPDATE lyrics SET plain = 'Words of the file', source = 'file-synced' WHERE track_id = 't-guest'").run();
+    const again = await makeTempDir("export-file-plain");
+    await run(stored, again, {});
+    const kept = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format_tags", "-of", "json", path.join(again, "Various Artists/Jazz Hits/03 SongOne.flac")]).toString();
+    expect(kept).toContain("Words of the file");
+    expect(kept).not.toContain("Own first line");
     expect(probe.streams.find((stream) => stream.codec_type === "video")).toMatchObject({ codec_name: "mjpeg", width: 120, height: 120 });
     // Same sound: every audio packet's md5 is the upload's.
     const sound = (file: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_data_hash", "md5", "-show_entries", "packet=pts,size,data_hash", "-of", "compact", file]).toString().trim();
