@@ -67,6 +67,7 @@ import {
 import { usePlaybackAudio } from "@/lib/usePlaybackAudio";
 import {
   awaitHandoffLoadfile,
+  awaitHandoffStreamOpened,
   awaitReloadLoadfile,
   createNewEntryEndFileFilter,
   classifyExternalLoadSignal,
@@ -2385,6 +2386,18 @@ export const useMpvPlaybackEngine = ({
                   paused: !shouldPlay,
                 }, "loadStream: backdrop->stream loadfile swap dispatched");
                 if (swap.verdict.failed) await abortHandoff(swap.verdict);
+                // An accepted loadfile is not an opened stream: the waits below can pass on mpv's state from before
+                // the swap, so the load must have succeeded or failed first. A swap settled by its own deadline has
+                // already waited that long.
+                if (swap.settledBy === "reply") {
+                  const opened = await awaitHandoffStreamOpened({ fileLoaded, endFileFailure: loadFailure });
+                  mpvLog.info({
+                    sinceSwapMs: Date.now() - swapStartMs,
+                    failed: opened.failed,
+                    verdictDetail: opened.failed ? opened.detail : opened.why,
+                  }, "loadStream: backdrop handoff stream open settled");
+                  if (opened.failed) await abortHandoff(opened);
+                }
                 // ORDER MATTERS: wait for the NEW stream's track-list to
                 // stabilize BEFORE sending sf.lua's metadata (sub-add /
                 // audio-track-add / chapter-add). Pre-fix the metadata was
@@ -3895,6 +3908,7 @@ export const useMpvPlaybackEngine = ({
     let loggedSkippedSave: string | null = null;
     // Premature-EOF recoveries for this poll session (issue #25 P6).
     const prematureEof = new PrematureEofRecovery();
+    let loggedGiveUpAt: number | null = null;
     // PLAY-END-01: one "playback ended early" error per poll session (one
     // episode); with error reports on, that line is the Bugsink report.
     const earlyEnd = new EarlyEndOnce();
@@ -4046,7 +4060,12 @@ export const useMpvPlaybackEngine = ({
               ? prematureEof.stoppedBeforeEnd({ eof: eof ?? null, time, duration: totalSeconds, creditsStart: creditsStartRef.current, now: sampledAt })
               : ({ kind: "none" } as const);
             if (eofVerdict.kind === "give-up") {
-              mpvLog.warn({ time, ...eofVerdict }, "poll: premature EOF persists after recoveries — accepting the end");
+              // PLAY-END-02: the jump to the end is never the playhead, so the title keeps the spot where the picture stopped.
+              timeTrusted = false;
+              if (loggedGiveUpAt !== eofVerdict.position) {
+                loggedGiveUpAt = eofVerdict.position;
+                mpvLog.warn({ time, ...eofVerdict }, "poll: premature EOF persists after recoveries — keeping the last trusted position");
+              }
               reportEarlyEnd("eof-jumped-to-end", eofVerdict.position, eofVerdict.attempts, totalSeconds);
             } else if (stopVerdict.kind === "give-up") {
               mpvLog.warn({ time, ...stopVerdict }, "poll: stream stopped before the end after recoveries — accepting the stop");
@@ -4068,7 +4087,7 @@ export const useMpvPlaybackEngine = ({
               void ensureExternalSeek(recovery.position).then(() => {
                 if (!cancelled && !userPausedRef.current) void resumeExternalPlayback({ auto: true });
               });
-            } else {
+            } else if (timeTrusted) {
               lastKnownTimeRef.current = time;
               uiCurrentTime.set(time);
             }

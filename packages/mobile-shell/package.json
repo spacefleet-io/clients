@@ -164,7 +164,7 @@
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2",
     "@types/react": "^19.3.4",
     "@types/react-test-renderer": "^19.3.1",
@@ -181,7 +181,7 @@
     "react-native-safe-area-context": ">=4.0.0",
     "@react-native-async-storage/async-storage": ">=1.0.0",
     "buffer": "^6.0.3",
-    "react-native-quick-crypto": "^1.1.11",
+    "react-native-quick-crypto": "^1.1.12",
     "@sentry/react-native": "^8.41.0",
     "react-native-svg": "^15.16.2",
     "react-native-camera-kit": "^18",

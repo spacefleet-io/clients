@@ -44,6 +44,9 @@ const makeFakeDb = (rows: Row[]) => ({
   writeSetting: async (key: string, value: string) => {
     ctl.writes.push(`${key}=${value}`);
   },
+  setPlaybackProgress: async (mediaId: string, _episodeId: string | null, progressPct: number) => {
+    ctl.writes.push(`progress ${mediaId}=${progressPct}`);
+  },
   readSetting: async () => null,
   getProfileSettings: async () => null,
   setProfileSettings: async () => undefined,
@@ -263,6 +266,17 @@ describe("a phone or TV with no library yet", () => {
     await arrive("m1");
     await added;
     expect([...ctl.writes].sort()).toEqual(["fav:m1", "title_language_v2=original"]);
+  });
+
+  it("@req LIB-SYNC-29[badger-mobile,badger-tv] a playback position saved on the part waits for the whole library and lands there", async () => {
+    await mount();
+    const saved = library.setPlaybackProgress("m1", null, 38, { positionSeconds: 2200, durationSeconds: 5781 }, true);
+    await flush();
+    expect(ctl.writes).toEqual([]);
+    await arrive("m1");
+    await saved;
+    console.log("progress saved on the Home part", ctl.writes);
+    expect(ctl.writes).toEqual(["progress m1=38"]);
   });
 
   it("@req LIB-SYNC-29[badger-mobile,badger-tv] a whole library that cannot be opened takes the part off the screen", async () => {

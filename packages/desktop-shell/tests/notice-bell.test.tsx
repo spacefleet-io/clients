@@ -30,7 +30,7 @@ describe("NoticeBell", () => {
   afterEach(cleanup);
 
   it("shows the unread count, 9+ above 9, and none once the tray was opened", async () => {
-    const view = render(<NoticeBell history={history} t={t} />);
+    const view = render(<NoticeBell history={history} t={t} language="en" />);
     expect(view.queryByTestId("nav-notifications-count")).toBeNull();
     act(() => {
       for (let i = 0; i < 3; i += 1) failure(history, `job-${i}`);
@@ -56,7 +56,7 @@ describe("NoticeBell", () => {
   it("closes the tray before following an entry's button", async () => {
     const opened = vi.fn();
     failure(history, "export-1");
-    const view = render(<NoticeBell history={history} t={t} onOpenTarget={opened} />);
+    const view = render(<NoticeBell history={history} t={t} language="en" onOpenTarget={opened} />);
     fireEvent.click(view.getByTestId("nav-notifications"));
     fireEvent.click(await waitFor(() => view.getByTestId("notice-entry-export-1")));
     const open = view.getByTestId("notice-entry-open-export-1");
@@ -66,8 +66,19 @@ describe("NoticeBell", () => {
     await waitFor(() => expect(view.queryByTestId("notice-entry-export-1")).toBeNull());
   });
 
+  it("dates an entry that is not from today, in the app's language", async () => {
+    const at = new Date(2026, 0, 5, 14, 30).getTime();
+    history.mergeAccountNews([{ id: "s1", key: "new-device-s1", kind: "headsUp", level: "info", scope: "account", timestamp: at, read: false }]);
+    const view = render(<NoticeBell history={history} t={t} language="fr" />);
+    fireEvent.click(view.getByTestId("nav-notifications"));
+    const row = await waitFor(() => view.getByTestId("notice-entry-new-device-s1"));
+    console.info(`[desktop-shell-notice-bell:date] ${row.textContent}`);
+    expect(row.textContent).toContain("5 janv.");
+    expect(row.textContent).toContain("14:30");
+  });
+
   it("shows an empty history before sign-in", async () => {
-    const view = render(<NoticeBell history={null} t={t} />);
+    const view = render(<NoticeBell history={null} t={t} language="en" />);
     fireEvent.click(view.getByTestId("nav-notifications"));
     await waitFor(() => expect(document.body.textContent).toContain(t("notify.empty")));
     expect(view.queryByTestId("nav-notifications-count")).toBeNull();

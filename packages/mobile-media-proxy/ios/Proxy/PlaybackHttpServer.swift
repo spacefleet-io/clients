@@ -1,5 +1,8 @@
 import Foundation
 import Network
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// 127.0.0.1 HTTP/1.1 server fronting the encrypted storage backend as a plain HLS source for libmpv, and as plain files
 /// for an audio player (Parrot). Routes (same as the Android `PlaybackHttpServer`):
@@ -20,7 +23,12 @@ final class PlaybackHttpServer {
   private static let maxTextBytes = 8 * 1024 * 1024
 
   private let fetcher: ChunkFetcher
+  /// The live listener, how to make it again on a given port, and the relisten state: only touched on `netQueue`.
   private var listener: NWListener?
+  private var makeListener: ((NWEndpoint.Port) throws -> NWListener)?
+  private var relistenAttempts = 0
+  private var stopped = false
+  private var foregroundObserver: NSObjectProtocol?
   private(set) var port: UInt16 = 0
   private let netQueue = DispatchQueue(label: "PlaybackHttp.net")
   private let workers = OperationQueue()
@@ -65,16 +73,19 @@ final class PlaybackHttpServer {
   /// Binds loopback on an ephemeral port (the cast server: its Wi-Fi IPv4 address); returns once the listener is ready.
   /// Loopback: the 127.0.0.1 endpoint is tried first, the loopback interface second (whichever Network.framework accepts on this OS).
   func start() throws {
-    var attempts: [(String, () -> NWParameters)] = [
-      ("endpoint", {
+    // `allowLocalEndpointReuse`: a relisten takes the same port back while connections of the dead listener linger.
+    var attempts: [(String, (NWEndpoint.Port) throws -> NWListener)] = [
+      ("endpoint", { port in
         let p = NWParameters.tcp
-        p.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
-        return p
+        p.allowLocalEndpointReuse = true
+        p.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: port)
+        return try NWListener(using: p)
       }),
-      ("interface", {
+      ("interface", { port in
         let p = NWParameters.tcp
+        p.allowLocalEndpointReuse = true
         p.requiredInterfaceType = .loopback
-        return p
+        return try NWListener(using: p, on: port)
       }),
     ]
     if let lan {
@@ -84,17 +95,19 @@ final class PlaybackHttpServer {
         throw TunnelError(message: "cast_lan_address_invalid")
       }
       attempts = [
-        ("wifi-endpoint", {
+        ("wifi-endpoint", { port in
           let p = NWParameters.tcp
-          p.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(ip), port: .any)
-          return p
+          p.allowLocalEndpointReuse = true
+          p.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(ip), port: port)
+          return try NWListener(using: p)
         })
       ]
     }
     var lastError: Error = TunnelError(message: "playback_server_start_failed")
-    for (name, makeParams) in attempts {
+    for (name, make) in attempts {
       do {
-        try startListener(makeParams())
+        try startListener(make)
+        observeForeground()
         PlaybackLog.info("started port=\(port) bind=\(name)")
         return
       } catch {
@@ -105,18 +118,23 @@ final class PlaybackHttpServer {
     throw lastError
   }
 
-  private func startListener(_ params: NWParameters) throws {
-    let l = try NWListener(using: params)
+  private func startListener(_ make: @escaping (NWEndpoint.Port) throws -> NWListener) throws {
+    let l = try make(.any)
     let ready = DispatchSemaphore(value: 0)
     var failure: Error?
-    l.stateUpdateHandler = { [weak self] state in
+    l.stateUpdateHandler = { [weak self, weak l] state in
+      guard let self, let l else { return }
       switch state {
       case .ready:
-        self?.port = l.port?.rawValue ?? 0
+        port = l.port?.rawValue ?? 0
+        listener = l
+        makeListener = make
         ready.signal()
       case .failed(let e):
         failure = e
         ready.signal()
+        // Only a listener that had been ready is `listener`: a failed first bind goes to the next attempt instead.
+        if listener === l { relisten("failed: \(e)") }
       default:
         break
       }
@@ -125,12 +143,100 @@ final class PlaybackHttpServer {
     l.start(queue: netQueue)
     if ready.wait(timeout: .now() + 5) == .timedOut { l.cancel(); throw TunnelError(message: "playback_server_start_timeout") }
     if let failure { l.cancel(); throw failure }
-    listener = l
+  }
+
+  /// Listens again on the SAME port, with every session kept: the URL the player has loaded names that port.
+  /// Runs on `netQueue`, so it never waits.
+  private func relisten(_ reason: String) {
+    guard !stopped, let makeListener, let samePort = NWEndpoint.Port(rawValue: port) else { return }
+    guard relistenAttempts < Self.maxRelistenAttempts else {
+      PlaybackLog.error("relisten.gave_up port=\(port) attempts=\(relistenAttempts) reason=\(reason)")
+      relistenAttempts = 0
+      return
+    }
+    relistenAttempts += 1
+    PlaybackLog.warn("relisten port=\(port) attempt=\(relistenAttempts) reason=\(reason)")
+    listener?.cancel()
+    listener = nil
+    do {
+      let l = try makeListener(samePort)
+      listener = l
+      l.stateUpdateHandler = { [weak self, weak l] state in
+        guard let self, let l, listener === l else { return }
+        switch state {
+        case .ready:
+          relistenAttempts = 0
+          PlaybackLog.info("relisten.ready port=\(port)")
+        case .failed(let e):
+          netQueue.asyncAfter(deadline: .now() + Self.relistenDelay) { [weak self, weak l] in
+            guard let self, let l, listener === l else { return }
+            relisten("failed: \(e)")
+          }
+        default:
+          break
+        }
+      }
+      l.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
+      l.start(queue: netQueue)
+    } catch {
+      netQueue.asyncAfter(deadline: .now() + Self.relistenDelay) { [weak self] in
+        guard let self, listener == nil else { return }
+        relisten("create: \(error)")
+      }
+    }
+  }
+
+  private static let maxRelistenAttempts = 20
+  private static let relistenDelay: TimeInterval = 0.1
+
+  /// The system may close the listening socket of a suspended app without telling the listener: connect to our own port
+  /// and listen again when nothing answers.
+  func checkListening() {
+    netQueue.async { [self] in
+      guard !stopped, let checked = listener, let ownPort = NWEndpoint.Port(rawValue: port) else { return }
+      let host = lan.flatMap { IPv4Address($0.address) } ?? .loopback
+      let probe = NWConnection(host: .ipv4(host), port: ownPort, using: .tcp)
+      var answered = false
+      let finish: (String?) -> Void = { [weak self] refusal in
+        guard !answered else { return }
+        answered = true
+        probe.stateUpdateHandler = nil
+        probe.cancel()
+        guard let self else { return }
+        if let refusal {
+          if listener === checked { relisten("probe \(refusal)") }
+        } else {
+          PlaybackLog.info("listening.ok port=\(port)")
+        }
+      }
+      probe.stateUpdateHandler = { state in
+        switch state {
+        case .ready: finish(nil)
+        case .waiting(let e), .failed(let e): finish("\(e)")
+        default: break
+        }
+      }
+      probe.start(queue: netQueue)
+      netQueue.asyncAfter(deadline: .now() + 1) { finish("timeout") }
+    }
+  }
+
+  private func observeForeground() {
+    #if canImport(UIKit)
+    foregroundObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil
+    ) { [weak self] _ in self?.checkListening() }
+    #endif
   }
 
   func stop() {
-    listener?.cancel()
-    listener = nil
+    if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
+    foregroundObserver = nil
+    netQueue.async { [self] in
+      stopped = true
+      listener?.cancel()
+      listener = nil
+    }
     workers.cancelAllOperations()
     preloader.stop()
     prefetchQueue.cancelAllOperations()

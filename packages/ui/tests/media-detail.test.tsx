@@ -85,20 +85,20 @@ describe("[media-detail] cast", () => {
   });
 
   const labels = { heading: "Cast", unknownRole: "Unknown role", empty: "No cast", showLess: "Show less" };
-  const people = (count: number) => Array.from({ length: count }, (_, i) => ({ id: String(i + 1), name: `Actor ${i + 1}`, role: `Role ${i + 1}` }));
+  const people = (count: number) => Array.from({ length: count }, (_, i) => ({ id: String(i + 1), name: `Actor ${i + 1}`, roles: [`Role ${i + 1}`] }));
   // jsdom has no layout: give every element the grid's width so the component's measure sees it.
   const atWidth = (width: number) =>
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
   const shownNames = () => [...document.querySelectorAll("[data-cast-card]")].map((card) => card.getAttribute("data-cast-card"));
 
-  it("draws portrait photo cards in a wrapping grid: 2:3 with poster corners, initials tile without a photo, name and role clipped to one line each", () => {
+  it("draws portrait photo cards in a wrapping grid: 2:3 with poster corners, initials tile without a photo, name and each role clipped to one line", () => {
     const html = renderToStaticMarkup(
       <MediaDetailCast
         {...labels}
         showAll="Show all cast (2)"
         cast={[
-          { id: "1", name: "Brigitte Helm", role: "Maria", avatar: <img src="helm.jpg" alt="Brigitte Helm" /> },
-          { id: "2", name: "Alfred Abel", role: null },
+          { id: "1", name: "Brigitte Helm", roles: ["Maria", "The Robot"], avatar: <img src="helm.jpg" alt="Brigitte Helm" /> },
+          { id: "2", name: "Alfred Abel", roles: [] },
         ]}
       />,
     );
@@ -118,6 +118,7 @@ describe("[media-detail] cast", () => {
     expect(cards[1]![4]).toBe("AA");
     expect(castInitials("Brigitte Helm")).toBe("BH");
     expect(html).toMatch(/class="[^"]*truncate[^"]*" title="Maria">Maria</);
+    expect(html).toMatch(/title="Maria">Maria<\/div><div class="[^"]*truncate[^"]*" title="The Robot">The Robot</);
     expect(html).toMatch(/class="[^"]*truncate[^"]*" title="Unknown role">Unknown role</);
     expect(html).toMatch(/class="[^"]*truncate[^"]*" title="Alfred Abel">Alfred Abel</);
     expect(html).not.toContain("media-detail-cast-toggle");

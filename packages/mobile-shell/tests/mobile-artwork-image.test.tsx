@@ -6,12 +6,15 @@
  *   doesn't say something is happening". The phone and TV tile shows the platform's small spinner while it waits (a
  *   still ring under reduced motion), fades the picture in on the native driver, and falls back to an icon with the
  *   title (or the caller's own fallback, a face's initials), never a spinner forever.
+ *   Chris 2026-12-25: posters and cast faces stayed empty on the Apple TV. Their pictures were loaded, but left fully
+ *   transparent: the native fade reported it had finished without the view changing. A lost fade must never hide one.
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fades = vi.hoisted(() => ({ timings: [] as { toValue: number; duration: number; useNativeDriver: boolean }[] }));
+// `lost`: the native side reports nothing and changes nothing, as seen on the Apple TV.
+const fades = vi.hoisted(() => ({ lost: false, timings: [] as { toValue: number; duration: number; useNativeDriver: boolean }[] }));
 const a11y = vi.hoisted(() => ({ listeners: [] as ((enabled: boolean) => void)[] }));
 
 vi.mock("react-native", () => {
@@ -35,12 +38,14 @@ vi.mock("react-native", () => {
     ActivityIndicator: "ActivityIndicator",
     Animated: {
       Value,
+      View: "AnimatedView",
       Image: "AnimatedImage",
       timing: (value: Value, config: { toValue: number; duration: number; useNativeDriver: boolean }) => {
         fades.timings.push(config);
-        return { start: () => value.setValue(config.toValue), stop: () => undefined };
+        return { start: () => void (fades.lost || value.setValue(config.toValue)), stop: () => undefined };
       },
     },
+    Image: "Image",
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, absoluteFillObject: {} },
     Text: "Text",
     View: "View",
@@ -48,17 +53,27 @@ vi.mock("react-native", () => {
 });
 vi.mock("lucide-react-native", () => ({ Film: "FilmIcon", UserRound: "PersonIcon" }));
 vi.mock("../src/theme", () => ({
-  useMobileShellTheme: () => ({ colors: { surface: "#242638", textMuted: "#b6bace" }, font: { family: { sans: "Inter" } } }),
+  useMobileShellTheme: () => ({ colors: { bg: "#121421", surface: "#242638", textMuted: "#b6bace" }, font: { family: { sans: "Inter" } } }),
 }));
 
 import { ARTWORK_LOAD_TIMEOUT_MS, ARTWORK_SPINNER_DELAY_MS, type ArtworkSource } from "@space/shared/artworkImage";
-import { MOBILE_ARTWORK_FADE_MS, MobileArtworkImage, type MobileArtworkImageProps } from "../src/components/mobile-artwork-image";
+import {
+  MOBILE_ARTWORK_COVER_MS,
+  MOBILE_ARTWORK_FADE_MS,
+  MobileArtworkImage,
+  type MobileArtworkImageProps,
+} from "../src/components/mobile-artwork-image";
 
 let renderer: ReactTestRenderer | null = null;
 const all = (type: string) => renderer!.root.findAll((n: ReactTestInstance) => (n.type as unknown) === type);
 const byId = (testID: string) => renderer!.root.findAll((n) => n.props.testID === testID && typeof n.type === "string");
+/** The opacity of what still hides the picture: its own, and the cover's over it. */
+const hidden = () => ({
+  own: all("Image")[0]?.props.style?.opacity ?? 1,
+  cover: (byId("artwork-cover")[0]?.props.style[1].opacity.value as number | undefined) ?? null,
+});
 const look = () => {
-  const image = all("AnimatedImage")[0];
+  const image = all("Image")[0];
   const fallback = byId("artwork-fallback")[0];
   return {
     spinner: all("ActivityIndicator").length > 0,
@@ -81,6 +96,7 @@ const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 beforeEach(() => {
   vi.useFakeTimers();
   fades.timings = [];
+  fades.lost = false;
   renderer = null;
 });
 
@@ -101,17 +117,40 @@ describe("MobileArtworkImage (UX-WAIT-03)", () => {
     const waiting = look();
     render({ kind: "url", url: "file:///heat.jpg" });
     const drawing = look();
-    act(() => all("AnimatedImage")[0]!.props.onLoad());
+    const covered = hidden();
+    act(() => all("Image")[0]!.props.onLoad());
     const loaded = look();
-    const image = all("AnimatedImage")[0]!;
-    console.info("[MOBILE-SHELL-ARTWORK-IMAGE-001] looks", JSON.stringify({ early, waiting, drawing, loaded, fades: fades.timings }));
+    advance(MOBILE_ARTWORK_COVER_MS);
+    const shown = hidden();
+    const image = all("Image")[0]!;
+    console.info("[MOBILE-SHELL-ARTWORK-IMAGE-001] looks", JSON.stringify({ early, waiting, drawing, covered, loaded, shown, fades: fades.timings }));
     expect(early.spinner).toBe(false);
     expect(waiting).toMatchObject({ spinner: true, image: null, fallback: null });
     expect(drawing).toMatchObject({ spinner: true, image: "file:///heat.jpg", fallback: null });
     expect(loaded).toMatchObject({ spinner: false, ring: false, image: "file:///heat.jpg", fallback: null });
-    expect(fades.timings.at(-1)).toEqual({ toValue: 1, duration: MOBILE_ARTWORK_FADE_MS, useNativeDriver: true });
-    expect(image.props.style[1].opacity.value, "the picture ends fully shown").toBe(1);
+    expect(covered, "a picture still drawing stays behind the placeholder").toEqual({ own: 1, cover: 1 });
+    expect(fades.timings.at(-1)).toEqual({ toValue: 0, duration: MOBILE_ARTWORK_FADE_MS, useNativeDriver: true });
+    expect(shown, "the picture ends fully shown").toEqual({ own: 1, cover: null });
     expect(image.props.resizeMethod).toBe("resize");
+  });
+
+  it.each([{ decorative: false }, { decorative: true }])("a fade the native side loses still ends on the picture ($decorative)", ({ decorative }) => {
+    fades.lost = true;
+    render({ kind: "url", url: "file:///heat.jpg" }, { decorative });
+    act(() => all("Image")[0]!.props.onLoad());
+    const lost = hidden();
+    advance(MOBILE_ARTWORK_COVER_MS);
+    const shown = hidden();
+    render({ kind: "url", url: "file:///heat-2.jpg" }, { decorative });
+    const next = hidden();
+    act(() => all("Image")[0]!.props.onLoad());
+    advance(MOBILE_ARTWORK_COVER_MS);
+    const nextShown = hidden();
+    console.info("[MOBILE-SHELL-ARTWORK-IMAGE-001] lost fade", JSON.stringify({ decorative, lost, shown, next, nextShown }));
+    expect(lost).toEqual({ own: 1, cover: 1 });
+    expect(shown).toEqual({ own: 1, cover: null });
+    expect(next, "another picture in the same tile is covered again").toEqual({ own: 1, cover: 1 });
+    expect(nextShown).toEqual({ own: 1, cover: null });
   });
 
   it("under reduced motion the spinner is a still ring", () => {
@@ -127,7 +166,7 @@ describe("MobileArtworkImage (UX-WAIT-03)", () => {
   it("a picture that will not draw shows the film icon and the title, and tells the app's error log", () => {
     const onImageError = vi.fn();
     render({ kind: "url", url: "file:///broken.jpg" }, { onImageError });
-    act(() => all("AnimatedImage")[0]!.props.onError({ nativeEvent: { error: "decode" } }));
+    act(() => all("Image")[0]!.props.onError({ nativeEvent: { error: "decode" } }));
     const failed = look();
     console.info("[MOBILE-SHELL-ARTWORK-IMAGE-001] error", JSON.stringify(failed));
     expect(failed).toEqual({ spinner: false, ring: false, image: null, fallback: ["Heat"], icon: ["FilmIcon"] });

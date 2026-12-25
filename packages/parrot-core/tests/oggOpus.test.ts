@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+// Not a package dependency: Parrot ships no media bundle, and an edge would release every Parrot app at each
+// mpv or ffmpeg pin bump (REL-CD-34). ASSET_READS in ci-affected.ts lists this path.
+import { requireMediaBinary } from "../../../packages/media-deps/src/requireBinaries";
 import {
   oggCrc,
   opusHead,
@@ -89,21 +92,19 @@ describe("tags", () => {
 });
 
 // The real check: libopus packets rewritten by writeOggOpus decode in FFmpeg to exactly the samples we declared.
-const FFMPEG = "/usr/bin/ffmpeg";
-describe.skipIf(!existsSync(FFMPEG))("with FFmpeg", () => {
+// @bugfix quick-checks on 2ca712122b: this ran the computer's own /usr/bin/ffmpeg three times, encode included, and ran
+// past 5 s on a CI host with a busy disk (and skipped where there was none). It now runs the SHIPPED ffprobe (CI puts
+// the bundle on PATH) once, on libopus packets stored as a fixture: the bundle has no Opus encoder.
+const ffprobeAvailable = requireMediaBinary("ffprobe", spawnSync("ffprobe", ["-version"], { stdio: "ignore" }).status === 0);
+describe.skipIf(!ffprobeAvailable)("with FFmpeg", () => {
   test("FFmpeg decodes the written stream to exactly the declared length, with its tags and no picture stream", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "parrot-ogg-"));
     try {
-      const run = (args: string[]) => {
-        const out = spawnSync(FFMPEG, ["-hide_banner", "-loglevel", "error", "-y", ...args], { encoding: "buffer" });
-        if (out.status !== 0) throw new Error(out.stderr.toString());
-        return out.stdout;
-      };
-      // 1.234567 s of a tone at 48 kHz: not a multiple of the 20 ms Opus frame.
+      // 1.234567 s of a tone at 48 kHz: not a multiple of the 20 ms Opus frame. Made with:
+      // ffmpeg -f lavfi -i sine=frequency=440:sample_rate=48000,aformat=channel_layouts=stereo -af atrim=end_sample=59259
+      //   -c:a libopus -b:a 64k -frame_duration 20 -fflags +bitexact -flags:a +bitexact tone-59259.ogg
       const samples = 59_259;
-      const source = path.join(dir, "source.ogg");
-      run(["-f", "lavfi", "-i", `sine=frequency=440:sample_rate=48000,aformat=channel_layouts=stereo`, "-af", `atrim=end_sample=${samples}`, "-c:a", "libopus", "-b:a", "64k", "-frame_duration", "20", source]);
-      const pages = readOggPages(new Uint8Array(readFileSync(source)));
+      const pages = readOggPages(new Uint8Array(readFileSync(path.join(import.meta.dir, "fixtures", "opus", "tone-59259.ogg"))));
       const [sourceHead, , ...packets] = readOggPackets(pages);
       const preSkip = readOpusHeadPreSkip(sourceHead)!;
       const written = writeOggOpus({
@@ -115,12 +116,18 @@ describe.skipIf(!existsSync(FFMPEG))("with FFmpeg", () => {
       });
       const target = path.join(dir, "written.ogg");
       writeFileSync(target, written);
-      const pcm = run(["-i", target, "-f", "s16le", "-ac", "2", "-ar", "48000", "-"]);
-      expect(pcm.length / 4).toBe(samples);
-      const probe = spawnSync("/usr/bin/ffprobe", ["-v", "error", "-show_entries", "stream_tags:stream=codec_name", "-of", "json", target], {
+      // -show_entries frame=… makes ffprobe decode the sound; nb_samples counts what is left after the pre-skip and end trims.
+      const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "frame=nb_samples:stream_tags:stream=codec_name", "-of", "json", target], {
         encoding: "utf8",
       });
-      const info = JSON.parse(probe.stdout) as { streams: Array<{ codec_name: string; tags?: Record<string, string> }> };
+      console.info(`[oggOpus.test] ffprobe status=${probe.status} signal=${probe.signal} stderr=${JSON.stringify(probe.stderr)}`);
+      expect(probe.status).toBe(0);
+      expect(probe.stderr).toBe("");
+      const info = JSON.parse(probe.stdout) as {
+        frames: Array<{ nb_samples: number }>;
+        streams: Array<{ codec_name: string; tags?: Record<string, string> }>;
+      };
+      expect(info.frames.reduce((sum, frame) => sum + frame.nb_samples, 0)).toBe(samples);
       const audio = info.streams.find((stream) => stream.codec_name === "opus")!;
       expect(audio.tags?.title ?? audio.tags?.TITLE).toBe("Tone");
       expect(audio.tags?.LYRICS ?? audio.tags?.lyrics).toBe("la la");

@@ -3,28 +3,12 @@
  * added since this computer last looked.
  */
 import type { Session } from "@space/shared/api";
+import { newDeviceSessions } from "@space/shared/deviceSessions";
 
-export type DeviceKind = "desktop" | "mobile" | "tv" | "kodi" | "jellyfin" | "web" | "other";
-
-const KNOWN_KINDS: readonly DeviceKind[] = ["desktop", "mobile", "tv", "kodi", "jellyfin", "web"];
 const KNOWN_DEVICE_IDS_PREFIX = "sf_known_device_ids:";
 
 /** Fired on `window` by the new-device check when it sees a device it has not seen before, so an open devices list reloads. */
 export const DEVICES_CHANGED_EVENT = "sf:devices-changed";
-
-/** Which kind of device a session belongs to: its declared type, else a guess from the client it signed in with. */
-export const deviceKind = (session: Pick<Session, "deviceType" | "clientType">): DeviceKind => {
-  const declared = (session.deviceType ?? "").toLowerCase();
-  const known = KNOWN_KINDS.find((kind) => kind === declared);
-  if (known) return known;
-  const client = (session.clientType ?? "").toLowerCase();
-  const fromBadger = KNOWN_KINDS.find((kind) => client === `badger-${kind}`);
-  if (fromBadger) return fromBadger;
-  if (client === "desktop") return "desktop";
-  if (client === "client-mobile" || client === "mobile") return "mobile";
-  if (client === "web" || client === "client-web") return "web";
-  return "other";
-};
 
 /** Newest activity first; the device you are on stays on top. */
 export const sortDevices = (sessions: Session[]): Session[] =>
@@ -32,10 +16,6 @@ export const sortDevices = (sessions: Session[]): Session[] =>
     if (Boolean(a.current) !== Boolean(b.current)) return a.current ? -1 : 1;
     return Date.parse(b.lastSeen ?? b.createdAt ?? "") - Date.parse(a.lastSeen ?? a.createdAt ?? "") || 0;
   });
-
-/** Sessions the account has that this computer has not been told about yet (never the current one). */
-export const findNewDevices = (known: ReadonlySet<string>, sessions: Session[]): Session[] =>
-  sessions.filter((session) => !session.current && !known.has(session.id));
 
 /** Ids of the sessions this computer has already shown; `null` the first time (nothing to compare with). */
 export const readKnownDeviceIds = (
@@ -81,7 +61,7 @@ export const forgetKnownDeviceIds = (
 };
 
 /**
- * ACCT-PAIR-03: reports every session this computer has not seen before and remembers the full list.
+ * ACCT-PAIR-03: reports every device this computer has not seen before and remembers the full list of sessions.
  * The first look at an account only records what is there, so signing in does not announce old devices.
  */
 export const announceNewDevices = (
@@ -91,7 +71,7 @@ export const announceNewDevices = (
   storage: Pick<Storage, "getItem" | "setItem"> = localStorage,
 ): Session[] => {
   const known = readKnownDeviceIds(userId, storage);
-  const fresh = known === null ? [] : findNewDevices(known, sessions);
+  const fresh = known === null ? [] : newDeviceSessions(known, sessions);
   for (const device of fresh) notify(device);
   writeKnownDeviceIds(userId, sessions, storage);
   return fresh;

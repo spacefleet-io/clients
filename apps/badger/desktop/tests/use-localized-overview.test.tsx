@@ -21,7 +21,7 @@ const { getLocalizedOverviewMock } = vi.hoisted(() => ({ getLocalizedOverviewMoc
 let uiLanguage = "fr";
 let authToken: string | null = "tok";
 
-vi.mock("@/lib/metadata", () => ({ getLocalizedOverview: getLocalizedOverviewMock }));
+vi.mock("@/lib/metadata", () => ({ getLocalizedOverview: getLocalizedOverviewMock, useTextsLibraryOpen: () => true }));
 vi.mock("@/auth", () => ({ useAuth: () => ({ token: authToken }) }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ i18n: { language: uiLanguage } }) }));
 

@@ -96,7 +96,7 @@ describe("title sets display", () => {
     const renamed = titleEditChange(shown, { ...shown, title: "  Mon titre " }, now, null);
     console.log(T, "renamed", renamed);
     expect(renamed.title).toBe("Mon titre");
-    expect(parseTitleEdit(renamed.record)).toEqual({ title: "Mon titre", posterPath: null, backdropPath: null, updatedAt: now });
+    expect(parseTitleEdit(renamed.record)).toEqual({ title: "Mon titre", posterPath: null, backdropPath: null, updatedAt: now, confirmed: true });
 
     const repainted = titleEditChange(shown, { ...shown, posterPath: "new-poster" }, now, null);
     expect(parseTitleEdit(repainted.record)).toEqual({ title: null, posterPath: "new-poster", backdropPath: null, updatedAt: now });
@@ -115,6 +115,6 @@ describe("title sets display", () => {
     expect(untouched.record).toBeNull();
 
     const renamed = titleEditChange(shown, { ...shown, title: "Bar" }, now, stored);
-    expect(parseTitleEdit(renamed.record)).toEqual({ title: "Bar", posterPath: null, backdropPath: "b-edit", updatedAt: now });
+    expect(parseTitleEdit(renamed.record)).toEqual({ title: "Bar", posterPath: null, backdropPath: "b-edit", updatedAt: now, confirmed: true });
   });
 });

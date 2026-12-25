@@ -2,6 +2,8 @@
 import "./closeInheritedHandles";
 // MUST stay the second import: prepares the data dir before any store reads it (see the module).
 import "./prepareDataDir";
+// MUST stay the third import: log lines leave the event loop before any module creates a logger (see the module).
+import "./installLogWriter";
 import crypto from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";

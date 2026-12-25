@@ -13,6 +13,7 @@ import {
   createTicketReserve,
   describeRefill,
   describeTicketDiagnostic,
+  MetadataUnavailableError,
   metadataTicketsForBuild,
   NEUTRAL_USER_AGENT,
   NoTicketError,
@@ -134,7 +135,11 @@ export const fetchArtworkImage = async (kind: ArtworkKind, path: string): Promis
     ({ url } = await metadataClient.imageUrl(kind, path));
   } catch (error) {
     if (error instanceof NoTicketError) return { status: "no_ticket" };
-    // MetadataUnavailableError, a rejected ticket, a bad status, a network error: all "try again later".
+    // 429/503: "slow down"; the shared copy waits the Retry-After (or backs off) and asks for the same picture again.
+    if (error instanceof MetadataUnavailableError) {
+      return error.retryAfterSeconds === undefined ? { status: "rate_limited" } : { status: "rate_limited", retryAfterMs: error.retryAfterSeconds * 1000 };
+    }
+    // A rejected ticket, a bad status, a network error: all "try again later".
     log.warn("image.failed", { reason: error instanceof Error ? error.name : "unknown" });
     return { status: "unavailable" };
   }

@@ -1908,6 +1908,12 @@ const wantLyrics = (trackId: unknown) => {
   if (!autoLyricsStop) autoLyrics();
 };
 
+let artistPicturesWaiting: string[] = [];
+let albumCoversWaiting: string[] = [];
+/** PAR-META-20: the artists and albums whose picture lookup is still to come, in one list for the window. */
+const coversWaiting = () => [...artistPicturesWaiting, ...albumCoversWaiting];
+const sendCoversWaiting = () => mainWindow?.webContents.send(PARROT_IPC.coversWaitingEvent, coversWaiting());
+
 /**
  * PAR-META-15: after the library loads, every artist with an id in the metadata and no photo is asked for one on its own,
  * one at a time (`runParrotAutoArtistPictures`); found photos are stored as an album cover's two sealed copies and
@@ -1972,6 +1978,10 @@ const autoArtistPictures = () => {
     },
     signal: stop.signal,
     canSpend: aboveTicketFloor,
+    onWaiting: (artistIds) => {
+      artistPicturesWaiting = [...artistIds];
+      sendCoversWaiting();
+    },
     onProgress: (done, total) => setBackgroundWork("artistPhotos", { done, total }),
   })
     .then(
@@ -2016,7 +2026,6 @@ const albumCoversAsked: ParrotAlbumCoversAsked = {
     }
   },
 };
-let albumCoversWaiting: string[] = [];
 let autoAlbumCoversStop: AbortController | null = null;
 let autoAlbumCoversAgain = false;
 const autoAlbumCovers = () => {
@@ -2057,7 +2066,7 @@ const autoAlbumCovers = () => {
     },
     onWaiting: (albumIds) => {
       albumCoversWaiting = [...albumIds];
-      mainWindow?.webContents.send(PARROT_IPC.coversWaitingEvent, albumCoversWaiting);
+      sendCoversWaiting();
     },
     now: Date.now,
     newId: randomUUID,
@@ -4293,7 +4302,7 @@ const registerIpc = () => {
     const id = String(trackId);
     return parrotLyricsOrSearching(getParrotLyrics(library.db, id), lyricsPending.has(id));
   });
-  ipcMain.handle(PARROT_IPC.getCoversWaiting, () => albumCoversWaiting);
+  ipcMain.handle(PARROT_IPC.getCoversWaiting, coversWaiting);
   ipcMain.handle(PARROT_IPC.editPlaylists, (_event, edits: unknown) => editPlaylists(edits));
   ipcMain.handle(PARROT_IPC.saveHome, (_event, home: unknown) => saveHome(home));
   ipcMain.handle(PARROT_IPC.previewDelete, (_event, target: unknown) => previewDelete(target));

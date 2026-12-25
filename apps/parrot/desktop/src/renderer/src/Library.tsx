@@ -1263,7 +1263,8 @@ export default function Library({ t, state, onState }: Props) {
   const albumImporting = (album: (typeof albums)[number]) => importingAlbums.has(album.id);
   // PAR-META-20: a cover still on its way (the import, or the automatic cover pass) shimmers; none means "no cover".
   const albumCoverFetching = (albumId: string) => !coverFor(albumId)?.coverUrl && (importingAlbums.has(albumId) || coversWaiting.has(albumId));
-  const artistFetching = (artist: (typeof artists)[number]) => !artist.pictureUrl && (fetchingArtists.has(artist.id) || settlingArtists.has(artist.id));
+  const artistFetching = (artist: (typeof artists)[number]) =>
+    !artist.pictureUrl && (fetchingArtists.has(artist.id) || settlingArtists.has(artist.id) || coversWaiting.has(artist.id));
   const albumTile = (album: (typeof albums)[number]) => {
     const playingHere = playingTrack?.albumId === album.id;
     return (
@@ -2007,7 +2008,7 @@ export default function Library({ t, state, onState }: Props) {
           </>
         }
         notificationAction={
-          <NoticeBell history={noticeHistory} t={noticeT} onOpenTarget={openNoticeTarget} open={noticesOpen} onOpenChange={setNoticesOpen} />
+          <NoticeBell history={noticeHistory} t={noticeT} language={language} onOpenTarget={openNoticeTarget} open={noticesOpen} onOpenChange={setNoticesOpen} />
         }
         accountAction={iconAction(t("nav.settings"), Settings, () => go({ kind: "settings" }), "nav-settings", { active: route.kind === "settings" })}
         signOutAction={profileMenu ? <ParrotProfileMenu {...profileMenu} language={language} /> : null}

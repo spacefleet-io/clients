@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/auth";
+import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { useLibraryActions, useLibraryData } from "@/lib/libraryContext";
 import { getTitleDetails, keepLocalizedTexts } from "@/lib/metadata";
 import type { IngestJobRecord } from "@/lib/runtimeIngestJobs";
@@ -55,8 +56,9 @@ export default function ShowRefresh() {
   const runningRef = useRef(false);
   const mediaRef = useRef(media);
   mediaRef.current = media;
-  const inputsRef = useRef({ token, refreshShowEpisodes, accountLanguage: i18n.language || "en" });
-  inputsRef.current = { token, refreshShowEpisodes, accountLanguage: i18n.language || "en" };
+  const accountLanguage = accountLanguageOf(user) ?? (i18n.language || "en");
+  const inputsRef = useRef({ token, refreshShowEpisodes, accountLanguage });
+  inputsRef.current = { token, refreshShowEpisodes, accountLanguage };
 
   const ready = Boolean(user) && Boolean(token) && !loading && !writeBlockedReason && media.length > 0;
 

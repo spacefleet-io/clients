@@ -82,6 +82,7 @@ export const titleEditChange = (
           posterPath: posterPath ?? stored?.posterPath ?? null,
           backdropPath: backdropPath ?? stored?.backdropPath ?? null,
           updatedAt,
+          confirmed: title !== null ? true : stored?.confirmed,
         });
   return { title, posterPath, backdropPath, record };
 };

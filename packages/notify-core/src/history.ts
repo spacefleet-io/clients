@@ -51,7 +51,8 @@ export type NoticeHistory = {
    * The account's news as the server lists it (UX-NOTICE-05): each replaces this device's entry with the same id or
    * key; one already read here stays read unless the server's copy is newer. News no newer than the last merge and
    * missing here was removed or cleared on this device and stays gone. On the device's first merge every item comes in
-   * read: it happened before this device was there to see it. Waits for `ready`.
+   * read: it happened before this device was there to see it. A new-device entry the server does not list goes: the
+   * server lists every device once, whatever this device kept from its earlier sign-ins. Waits for `ready`.
    */
   mergeAccountNews: (entries: readonly HistoryEntry[]) => void;
   markRead: (id: string) => void;
@@ -249,7 +250,9 @@ export const createNoticeHistory = ({ storage, max = HISTORY_MAX, now = Date.now
     const syncedAt = news.reduce((latest, item) => Math.max(latest, item.timestamp), Math.max(accountSyncedAt, 1));
     const ids = new Set(merged.map((m) => m.id));
     const keys = new Set(merged.map((m) => m.key));
-    const next = tidy([...merged, ...entries.filter((e) => !ids.has(e.id) && !keys.has(e.key))], max);
+    // A new-device entry still here was not in the news: every listed one this device holds is in `merged`.
+    const kept = entries.filter((e) => !ids.has(e.id) && !keys.has(e.key) && !e.key.startsWith("new-device-"));
+    const next = tidy([...merged, ...kept], max);
     // Every poll lists the same news: nothing changed, nothing saved, no listener woken.
     if (syncedAt === accountSyncedAt && JSON.stringify(next) === JSON.stringify(entries)) return;
     accountSyncedAt = syncedAt;
@@ -285,6 +288,14 @@ export const createNoticeHistory = ({ storage, max = HISTORY_MAX, now = Date.now
 
 /** The bell's number (UX-NOTICE-12): nothing at 0, "9+" above 9. */
 export const badgeLabel = (unread: number): string | null => (unread <= 0 ? null : unread > 9 ? "9+" : String(unread));
+
+/** An entry's time as the history shows it: the hour today, else the day and the hour, in the app's language. */
+export const noticeEntryTime = (timestamp: number, language: string): string => {
+  const date = new Date(timestamp);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleString(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+};
 
 /** `localStorage` under `key`; an engine without it (tests, a locked-down browser) keeps the history in memory only. */
 export const localStorageHistory = (key: string): HistoryStorage => ({

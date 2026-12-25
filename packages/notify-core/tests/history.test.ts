@@ -208,6 +208,16 @@ describe("notice history (UX-NOTICE-04, -05, -10, -11, -12)", () => {
     expect(JSON.parse(box.raw ?? "{}").accountSyncedAt).toBe(7_000);
   });
 
+  it("drops the new-device entries the server no longer lists, and nothing else", () => {
+    const { history, keys } = setup();
+    const entry = (id: string, key: string, timestamp: number): HistoryEntry => ({ id, key, kind: "headsUp", level: "info", scope: "account", timestamp, read: false });
+    history.mergeAccountNews([entry("1", "new-device-s1", 5_000), entry("2", "new-device-s2", 6_000), entry("3", "payment-received-p1", 7_000)]);
+    history.record(failed);
+    history.mergeAccountNews([entry("1", "new-device-s1", 5_000)]);
+    console.info(`[${ID}] after the server withdrew a sign-in`, keys());
+    expect(keys().toSorted()).toEqual(["job:7", "new-device-s1", "payment-received-p1"]);
+  });
+
   it("keeps the merge mark across restarts and wakes nobody when a poll brings nothing new", () => {
     const first = setup();
     first.history.mergeAccountNews([{ id: "srv-1", key: "payment-p1", kind: "headsUp", level: "success", scope: "account", timestamp: 6_000, read: false }]);

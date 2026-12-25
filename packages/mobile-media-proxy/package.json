@@ -37,7 +37,7 @@
     "@types/react": "^19.3.4",
     "react": "19.3.1",
     "react-native": "npm:react-native-tvos@0.89.0-0",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
   }
 }

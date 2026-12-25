@@ -564,12 +564,12 @@ describe("RuntimeGuardian", () => {
       expect(events).toEqual(["ready"]);
 
       // Simulate runtime crash
-      console.info(`[${SUITE}:restart-on-exit] emitting exit(1) on child`);
-      fakeChild.emit("exit", 1, null);
-      // Let the async restart flow run
+      console.info(`[${SUITE}:restart-on-exit] emitting exit(1) on child, waiting for the next "ready"`);
+      const recovered = once(guardian, "ready");
       const startedAt = Date.now();
-      await new Promise((r) => setTimeout(r, 100));
-      console.info(`[${SUITE}:restart-on-exit] events after 100ms wait (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)}`);
+      fakeChild.emit("exit", 1, null);
+      await recovered;
+      console.info(`[${SUITE}:restart-on-exit] events after recovery (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)}`);
 
       expect(events).toEqual(["ready", "restarting", "ready"]);
       await guardian.stop();
@@ -643,14 +643,14 @@ describe("RuntimeGuardian", () => {
       expect(events).toEqual(["ready"]);
 
       // Simulate runtime becoming unhealthy
-      console.info(`[${SUITE}:restart-on-unhealth] flipping healthOk=false, waiting 250ms`);
+      console.info(`[${SUITE}:restart-on-unhealth] flipping healthOk=false, waiting for the next "ready"`);
+      const recovered = once(guardian, "ready");
       healthOk = false;
       const startedAt = Date.now();
-      await new Promise((r) => setTimeout(r, 250));
-      console.info(`[${SUITE}:restart-on-unhealth] events after wait (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)} isHealthy=${guardian.isHealthy}`);
+      await recovered;
+      console.info(`[${SUITE}:restart-on-unhealth] events after recovery (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)} isHealthy=${guardian.isHealthy}`);
 
-      expect(events).toContain("restarting");
-      expect(events[events.length - 1]).toBe("ready");
+      expect(events).toEqual(["ready", "restarting", "ready"]);
       expect(guardian.isHealthy).toBe(true);
       await guardian.stop();
       console.info(`[${SUITE}:restart-on-unhealth] OK`);
@@ -707,11 +707,12 @@ describe("RuntimeGuardian", () => {
       console.info(`[${SUITE}:restart-failure-emits-lost] events after start=${JSON.stringify(events)}`);
       expect(events).toEqual(["ready"]);
 
-      console.info(`[${SUITE}:restart-failure-emits-lost] flipping healthOk=false, waiting 1500ms for restart loop to give up`);
+      console.info(`[${SUITE}:restart-failure-emits-lost] flipping healthOk=false, waiting for "lost" once the restart loop gives up`);
+      const lost = once(guardian, "lost");
       healthOk = false;
       const startedAt = Date.now();
-      await new Promise((r) => setTimeout(r, 1500));
-      console.info(`[${SUITE}:restart-failure-emits-lost] events after wait (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)}`);
+      await lost;
+      console.info(`[${SUITE}:restart-failure-emits-lost] events after "lost" (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)}`);
 
       expect(events).toContain("restarting");
       expect(events).toContain("lost");
@@ -829,15 +830,14 @@ describe("RuntimeGuardian", () => {
     try {
       await guardian.start();
       console.info(`[${SUITE}:exp-backoff-retry] events after start=${JSON.stringify(events)}, resetting spawnAttempts to 0 and going unhealthy`);
+      const recovered = once(guardian, "ready");
       spawnAttempts = 0;
       healthOk = false;
       const startedAt = Date.now();
-      await new Promise((r) => setTimeout(r, 1500));
-      console.info(`[${SUITE}:exp-backoff-retry] events after 1500ms wait (elapsed=${Date.now() - startedAt}ms) events=${JSON.stringify(events)} spawnAttempts=${spawnAttempts}`);
+      await recovered;
+      console.info(`[${SUITE}:exp-backoff-retry] events after recovery (elapsed=${Date.now() - startedAt}ms) events=${JSON.stringify(events)} spawnAttempts=${spawnAttempts}`);
 
-      expect(events).toContain("restarting");
-      expect(events).toContain("ready");
-      expect(events).not.toContain("lost");
+      expect(events).toEqual(["ready", "restarting", "ready"]);
       expect(spawnAttempts).toBeGreaterThanOrEqual(3);
       await guardian.stop();
       console.info(`[${SUITE}:exp-backoff-retry] OK`);
@@ -916,11 +916,16 @@ describe("RuntimeGuardian", () => {
       expect(events).toEqual(["ready"]);
 
       // Trigger first exit
-      console.info(`[${SUITE}:queued-exit-restart] emitting first exit(1)`);
-      fakeChild.emit("exit", 1, null);
+      console.info(`[${SUITE}:queued-exit-restart] emitting first exit(1), waiting for the third "ready"`);
+      const secondRestartDone = new Promise<void>((resolve) => {
+        guardian.on("ready", () => {
+          if (events.filter((e) => e === "ready").length === 3) resolve();
+        });
+      });
       const startedAt = Date.now();
-      await new Promise((r) => setTimeout(r, 500));
-      console.info(`[${SUITE}:queued-exit-restart] events after 500ms (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)} spawnCount=${spawnCount}`);
+      fakeChild.emit("exit", 1, null);
+      await secondRestartDone;
+      console.info(`[${SUITE}:queued-exit-restart] events after both restarts (elapsed=${Date.now() - startedAt}ms)=${JSON.stringify(events)} spawnCount=${spawnCount}`);
 
       // Should see: ready (initial), restarting (first exit), ready (first restart),
       // restarting (queued exit), ready (second restart)

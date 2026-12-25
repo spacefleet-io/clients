@@ -27,6 +27,7 @@ import {
 import { Loader2, Clock, Check, AlertCircle, Film, Tv, X, Upload, Plus, Play, Square, Shuffle, Eye, Pencil } from "lucide-react";
 import { guessQualityLabel, qualityRank, type LabQueueAction } from "@/lib/labJobs";
 import { useAuth } from "@/auth";
+import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { useClientConfig } from "@/lib/useClientConfig";
 import { trailerEmbedUrl } from "@/lib/trailers";
 import { useDeviceFallbackCopy } from "@/lib/deviceTranscode";
@@ -281,7 +282,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
 
   // ACCT-PROF-03: a match is shown and stored with its title, poster and backdrop in the account's language
   // (UX-I18N-07), which the interface language follows.
-  const accountLanguage = i18n.language || "en";
+  const accountLanguage = accountLanguageOf(user) ?? (i18n.language || "en");
 
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -3103,7 +3104,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           // ACCT-PROF-03: titles + artwork are stored in the account's language; the other language set
           // is fetched in the background (`titleSetsPass`). Descriptions stay live.
           const details = await withMetadataRetry(() =>
-            getTitleDetailsForLibrary(token, match.type, match.id, { accountLanguage: i18n.language || "en" })
+            getTitleDetailsForLibrary(token, match.type, match.id, { accountLanguage })
           );
           const mediaId = await addMediaFromCatalog(details);
           const now = new Date().toISOString();

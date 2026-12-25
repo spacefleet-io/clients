@@ -79,11 +79,12 @@
   "devDependencies": {
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "babel-plugin-react-compiler": "^1.0.0",
     "bun-types": "1.5.0",
     "tsx": "^4.23.16",
     "turbo": "^2.11.17",
-    "typescript": "^6.0.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "overrides": {
     "react-native": "npm:react-native-tvos@0.89.0-0",
@@ -97,7 +98,7 @@
     "postcss": "^8.5.35",
     "shell-quote": "^1.12.0",
     "tmp": "^0.2.7",
-    "tar": "^8.1.12",
+    "tar": "^8.2.1",
     "node-gyp": "^13.2.0",
     "@xmldom/xmldom": "^0.9.12",
     "fast-copy": "^4.3.6",
@@ -109,7 +110,7 @@
     "plist": "^6.0.2",
     "http-cache-semantics": "^4.3.0",
     "parse5": "^8.1.1",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "terser": "^5.51.4",
     "protobufjs": "^7.6.6",
     "domutils": "4.1.2"

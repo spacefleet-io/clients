@@ -2114,11 +2114,12 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       timing: { positionSeconds?: number | null; durationSeconds?: number | null } | null,
       final = false
     ) => {
-      if (!db) return;
-      await db.setPlaybackProgress(mediaId, episodeId, progressPct, timing);
-      if (final) await syncLists();
+      const open = db ?? (await wholeLibrary());
+      if (!open) return;
+      await open.setPlaybackProgress(mediaId, episodeId, progressPct, timing);
+      if (final) await syncLists(open);
     },
-    [db, syncLists]
+    [db, syncLists, wholeLibrary]
   );
 
   // The detail pages keep each title's texts in this library (LIB-LANG-02); none while it is closed or signed out.

@@ -154,7 +154,7 @@ describe("a tile's cover", () => {
     expect(layers(loaded)).toEqual(["drawing", "Text", "cover"]);
   });
 
-  it("starts transparent and fades in on the native driver when its picture has loaded", () => {
+  it("starts transparent and fades in from script when its picture has loaded, so a lost native fade cannot hide it", () => {
     const image = FadeInCover({ uri: "file:///x.img", fade: true, onError: () => undefined }) as unknown as Element;
     const style = image.props.style as Array<Record<string, { value: number }>>;
     const opacity = style[1]!.opacity!;
@@ -166,7 +166,7 @@ describe("a tile's cover", () => {
     (image.props.onLoad as () => void)();
     log("after load", { opacity: opacity.value, timings: hooks.timings });
     expect(hooks.timings).toHaveLength(1);
-    expect(hooks.timings[0]).toMatchObject({ started: true, config: { toValue: 1, useNativeDriver: true, duration: COVER_FADE_MS } });
+    expect(hooks.timings[0]).toMatchObject({ started: true, config: { toValue: 1, useNativeDriver: false, duration: COVER_FADE_MS } });
     expect(COVER_FADE_MS).toBeGreaterThanOrEqual(200);
     expect(COVER_FADE_MS).toBeLessThanOrEqual(250);
     expect(opacity.value).toBe(1);

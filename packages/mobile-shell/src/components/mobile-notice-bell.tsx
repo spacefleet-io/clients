@@ -12,11 +12,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Bell, X } from "lucide-react-native";
-import { badgeLabel, type HistoryEntry, type NoticeHistory } from "@space/notify-core/history";
+import { badgeLabel, type HistoryEntry, type NoticeHistory, noticeEntryTime } from "@space/notify-core/history";
 import { partText, titleText, type Translate } from "@space/notify-core/texts";
 import { useEdgeGestureExclusion } from "../edge-gesture";
 import { useTranslation } from "../i18n";
-import { noticeEntryTime, useNoticeHistory } from "../notice-history";
+import { useNoticeHistory } from "../notice-history";
 import { useMobileShellTheme } from "../theme";
 import { MobileIconButton } from "./mobile-icon-button";
 import {

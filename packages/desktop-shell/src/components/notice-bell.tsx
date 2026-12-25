@@ -13,6 +13,8 @@ export type NoticeBellProps = {
   history: NoticeHistory | null;
   /** The shared `notify.*` texts and the app's own keys an entry was saved with, in the language of the moment (UX-NOTICE-13). */
   t: Translate;
+  /** The app's language, for the entries' dates. */
+  language: string;
   /** Follows an entry's button or target; the tray closes first. */
   onOpenTarget?: (target: string) => void;
   /** Told apart from a second copy of the bell (the narrow bar's row ends its ids in `-mobile`). */
@@ -29,7 +31,7 @@ export type NoticeBellProps = {
  * "9+" above 9, none when all are seen (UX-NOTICE-12); it opens the history in the right-side tray, which marks every
  * entry seen, and so does an entry arriving while it is open.
  */
-export function NoticeBell({ history, t, onOpenTarget, testIdSuffix = "", trayLayerClassName, open: openProp, onOpenChange }: NoticeBellProps) {
+export function NoticeBell({ history, t, language, onOpenTarget, testIdSuffix = "", trayLayerClassName, open: openProp, onOpenChange }: NoticeBellProps) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
@@ -64,6 +66,7 @@ export function NoticeBell({ history, t, onOpenTarget, testIdSuffix = "", trayLa
         <NotificationTrayContent
           entries={entries}
           t={t}
+          language={language}
           onRemove={history.remove}
           onClearAll={history.clearAll}
           onOpenTarget={

@@ -28,13 +28,3 @@ const EMPTY_SNAPSHOT = () => EMPTY;
 /** The entries, newest first; the same array until the history changes. */
 export const useNoticeHistory = (history: NoticeHistory | null): readonly HistoryEntry[] =>
   useSyncExternalStore(history ? history.subscribe : NOOP_SUBSCRIBE, history ? history.getAll : EMPTY_SNAPSHOT);
-
-const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-
-/** An entry's time as the history shows it: the hour today, else the day and the hour, in the app's language. */
-export const noticeEntryTime = (timestamp: number, language: string): string => {
-  const date = new Date(timestamp);
-  return sameDay(date, new Date())
-    ? date.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleString(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-};

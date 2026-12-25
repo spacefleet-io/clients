@@ -761,7 +761,8 @@ export type MusicCopyChanges = { version: string | null; changes: Array<{ versio
  */
 export type MusicGenres = { version: string | null; genres: MusicGenre[] };
 export type MusicGenre = { name: string; otherNames: string[]; parents: string[] };
-export type MusicLyricsQuery = { artist: string; title: string; album?: string; durationMs?: number; id?: string };
+/** `syncedOnly`: the song has plain words of its own (PAR-LYR-01), so only our own lyrics copy is asked, no source after it. */
+export type MusicLyricsQuery = { artist: string; title: string; album?: string; durationMs?: number; id?: string; syncedOnly?: true };
 /** A field of the edit dialog that autocompletes (PAR-META-18): a song's title, its artist, its album. */
 export type MusicSuggestField = "title" | "artist" | "album";
 /** `field`: the field being typed in; `text`: what is typed there; the other fields as they stand (context). */

@@ -7,7 +7,7 @@ import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { crewPeople } from "@space/shared/libraryCrew";
-import type { MediaCastMember } from "@space/shared/libraryTypes";
+import { castPeople } from "@space/shared/libraryCast";
 import { useMediaDetailsState } from "../../lib/useMediaDetailsState";
 import { usePlaylistMembership } from "../../lib/usePlaylistMembership";
 import { genreLabelKey } from "../../lib/genreLabels";
@@ -25,7 +25,7 @@ import { theme } from "../../theme/theme";
 import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
 import { TvListDialog, type TvListDialogItem } from "@space/mobile-shell/tv/TvListDialog";
 import { TvPosterCard } from "../components/TvPosterCard";
-import { TvDetailsCast } from "../components/details/TvDetailsCast";
+import { TvDetailsCast, type TvDetailsPerson } from "../components/details/TvDetailsCast";
 import { TvDetailsEpisodes } from "../components/details/TvDetailsEpisodes";
 import { TvEpisodePanel } from "../components/details/TvEpisodePanel";
 import { TvTrailerQr, trailerShownAsQr } from "../components/details/TvTrailerQr";
@@ -223,8 +223,9 @@ export const TvMediaDetailsScreen = () => {
   // Apple TV when the page underneath lays out its own preferred button while this one slides in (TV-DETAILS-FOCUS-002).
   const firstButton = canPlay ? playButton : trailer ? trailerButton : playlistButton;
   const onFirstButtonBlur = useFocusAfterScreenAppears(firstButton, !loading && details !== null, true);
-  // LIB-CREW-01: the Cast & crew tab lists the director and writers first (role = their job), then the cast.
-  const people = useMemo<MediaCastMember[]>(() => {
+  // LIB-CREW-01: the Cast & crew tab lists the director and writers first (role = their job), then the cast;
+  // LIB-CAST-03: one card per person, so a director who also acts has both roles on the first card.
+  const people = useMemo<TvDetailsPerson[]>(() => {
     if (!details) return [];
     const jobLabel = { director: t("details.crew.director"), writing: t("details.crew.writing") };
     const crew = crewPeople(details.crew).map((member) => ({
@@ -235,7 +236,7 @@ export const TvMediaDetailsScreen = () => {
       role: jobLabel[member.group],
       profilePath: member.profilePath,
     }));
-    return [...crew, ...details.cast];
+    return castPeople([...crew, ...details.cast]);
   }, [details, t]);
   // UX-TV-40: More like this, from the library on this TV alone.
   const similar = useMemo(() => (details ? similarTitles(details, media) : []), [details, media]);

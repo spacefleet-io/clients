@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import {
   searchMetadata,
   getMetadataDetails,
@@ -36,6 +37,7 @@ export const getTitleDetails = async (token: string, type: TitleType, id: number
 // so the detail dialog reads them there and asks the metadata service only when no device kept them yet. The open
 // library is registered by `libraryContext` (`setDesktopTextsLibrary`), null while none is open.
 let textsLibrary: LocalizedTextLibrary | null = null;
+const textsLibraryListeners = new Set<() => void>();
 
 export const setDesktopTextsLibrary = (db: Pick<LibraryDb, "getSetting" | "setSetting"> | null) => {
   textsLibrary = db
@@ -46,7 +48,22 @@ export const setDesktopTextsLibrary = (db: Pick<LibraryDb, "getSetting" | "setSe
         },
       }
     : null;
+  for (const listener of textsLibraryListeners) listener();
 };
+
+/**
+ * Whether the open library is registered. At launch a detail page can show from the snapshot cache before the library
+ * opens (LIB-DETAIL-05): it shows the stored texts and waits, since asking then would skip the kept ones and ask the
+ * metadata service again (LIB-LANG-02).
+ */
+export const useTextsLibraryOpen = (): boolean =>
+  useSyncExternalStore(
+    (listener) => {
+      textsLibraryListeners.add(listener);
+      return () => textsLibraryListeners.delete(listener);
+    },
+    () => textsLibrary !== null
+  );
 
 const detailsTexts = createDetailsTexts({
   details: (type, id, language) => getMetadataDetails("", type, id, language),

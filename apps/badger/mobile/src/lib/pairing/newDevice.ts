@@ -3,7 +3,7 @@
  *
  * Two paths tell the phone, so it never depends on push alone:
  *  1. the push the API sends on approve (FCM notification + data `kind: "new_device"`), and
- *  2. a device-list check when the app comes to the foreground: any signed-in session the phone
+ *  2. a device-list check when the app comes to the foreground: any signed-in device the phone
  *     has not seen before is announced.
  */
 
@@ -11,19 +11,12 @@ import { translate } from "@space/mobile-shell/i18n";
 import { deviceTypeLabel, sessionDeviceType } from "@space/mobile-shell/pairing-approve";
 import type { Notice } from "@space/notify-core/kinds";
 import { notifyTexts } from "@space/notify-core/texts";
+import { type DeviceSession, newDeviceSessions } from "@space/shared/deviceSessions";
 
 export type NewDeviceInfo = {
   sessionId: string | null;
   deviceName: string;
   deviceType: string | null;
-};
-
-type SessionLike = {
-  id: string;
-  current?: boolean;
-  deviceName?: string | null;
-  deviceType?: string | null;
-  clientType?: string | null;
 };
 
 export const newDeviceMessage = (info: Pick<NewDeviceInfo, "deviceName" | "deviceType">): string =>
@@ -77,19 +70,16 @@ export const parseNewDevicePush = (message: unknown): NewDeviceInfo | null => {
 };
 
 /**
- * Sessions that appeared since the phone last looked. `known === null` means this is the first
- * look: nothing is announced, the list is just remembered. The phone's own session never counts.
+ * Devices that appeared since the phone last looked. `known === null` means this is the first
+ * look: nothing is announced, the list is just remembered. The phone itself never counts.
  */
-export const diffNewSessions = (known: readonly string[] | null, sessions: readonly SessionLike[]): NewDeviceInfo[] => {
+export const diffNewSessions = (known: readonly string[] | null, sessions: readonly DeviceSession[]): NewDeviceInfo[] => {
   if (known === null) return [];
-  const seen = new Set(known);
-  return sessions
-    .filter((session) => !session.current && !seen.has(session.id))
-    .map((session) => ({
-      sessionId: session.id,
-      deviceName: session.deviceName?.trim() || deviceTypeLabel(sessionDeviceType(session)),
-      deviceType: sessionDeviceType(session),
-    }));
+  return newDeviceSessions(new Set(known), sessions).map((session) => ({
+    sessionId: session.id,
+    deviceName: session.deviceName?.trim() || deviceTypeLabel(sessionDeviceType(session)),
+    deviceType: sessionDeviceType(session),
+  }));
 };
 
 type Listener = (info: NewDeviceInfo) => void;

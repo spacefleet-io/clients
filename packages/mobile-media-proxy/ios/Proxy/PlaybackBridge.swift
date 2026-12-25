@@ -175,6 +175,7 @@ final class PlaybackBridge: RCTEventEmitter {
     let fingerprint = "\(libraryKeyBase64)|\(canonical(config))"
     if let existing = server, fingerprint == serverFingerprint {
       PlaybackLog.info("startProxy.reuse base=\(existing.baseUrl)")
+      existing.checkListening()
       return existing
     }
     if let existing = server {

@@ -74,7 +74,8 @@ export const useCoverUri = (objectKey: string | null | undefined) => {
 
 /**
  * A cover over the drawing: transparent until its picture has loaded, then faded in (or shown at once, `fade` off).
- * `onShown` says the picture has loaded, so the shimmer under it can go.
+ * `onShown` says the picture has loaded, so the shimmer under it can go. The fade runs from script, so React holds the
+ * final opacity: a native fade can report it finished and leave the picture transparent (`mobile-artwork-image.tsx`).
  */
 export const FadeInCover = ({ uri, fade, onError, onShown }: { uri: string; fade: boolean; onError: () => void; onShown?: () => void }) => {
   const opacity = useRef(new Animated.Value(fade ? 0 : 1)).current;
@@ -85,7 +86,7 @@ export const FadeInCover = ({ uri, fade, onError, onShown }: { uri: string; fade
       style={[StyleSheet.absoluteFill, { opacity }]}
       resizeMode="cover"
       onLoad={() => {
-        if (fade) Animated.timing(opacity, { toValue: 1, duration: COVER_FADE_MS, useNativeDriver: true }).start();
+        if (fade) Animated.timing(opacity, { toValue: 1, duration: COVER_FADE_MS, useNativeDriver: false }).start();
         onShown?.();
       }}
       onError={onError}

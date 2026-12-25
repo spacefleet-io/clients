@@ -19,7 +19,7 @@ const { getLocalizedEpisodesMock } = vi.hoisted(() => ({ getLocalizedEpisodesMoc
 let uiLanguage = "fr";
 let authToken: string | null = "tok";
 
-vi.mock("@/lib/metadata", () => ({ getLocalizedEpisodes: getLocalizedEpisodesMock }));
+vi.mock("@/lib/metadata", () => ({ getLocalizedEpisodes: getLocalizedEpisodesMock, useTextsLibraryOpen: () => true }));
 vi.mock("@/auth", () => ({ useAuth: () => ({ token: authToken }) }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ i18n: { language: uiLanguage } }) }));
 

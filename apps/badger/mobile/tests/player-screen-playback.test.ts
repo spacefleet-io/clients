@@ -629,6 +629,51 @@ describe("player screen: playback that stops before the end logs one error (PLAY
     expect(earlyEndLines(warn)).toEqual([]);
   });
 
+  // Chris's Apple TV, 2026-12-25: "12 Angry Men" lost its stream a third of the way in, was saved as watched to the end
+  // and closed, so the next Play started at 0:00 with no resume offer.
+  /** @req PLAY-END-02[badger-mobile,badger-tv] */
+  it.each([
+    ["mpv stays where it stopped", 1201],
+    ["mpv jumps to the end", 3600],
+    ["mpv falls back to 0:00", 0],
+  ])("a mid-file stop is never saved as watched and shows the error with Retry (%s)", async (_name, eofAt) => {
+    Object.assign(fake.session ?? {}, { nextEpisode: { id: "ep-2", title: "Next" } });
+    fake.snapshot = snap({ position: 1200 });
+    const tree = await mount();
+    await advance(1_000);
+    fake.snapshot = { ...fake.snapshot!, eof: true, paused: true, position: eofAt };
+    await advance(3_000);
+    const error = hosts(tree, "View").some((node) => node.props.testID === "player-error");
+    const nextCard = tree.root.findAll((node) => String(node.props.testID ?? "").startsWith("player-next")).length;
+    const retry = hosts(tree, "Pressable").find((node) => node.props.testID === "player-error-retry");
+    await act(async () => {
+      retry?.props.onPress();
+    });
+    await advance(500);
+    const reloads = fake.reloads;
+    await act(async () => {
+      tree.unmount();
+    });
+    renderer = null;
+    console.info(`${ID} [phase:early-save] eofAt=${eofAt} error=${error} nextCard=${nextCard} reloads=${reloads} progress=${JSON.stringify(fake.progress)}`);
+    expect(error).toBe(true);
+    expect(nextCard).toBe(0);
+    expect(reloads).toBe(1);
+    expect(fake.progress.length).toBeGreaterThan(0);
+    for (const save of fake.progress) {
+      expect(save.positionSeconds).toBeGreaterThanOrEqual(1200);
+      expect(save.positionSeconds).toBeLessThan(1205);
+      expect(save.pct).toBeLessThan(34);
+    }
+  });
+
+  /** @req PLAY-RESUME-02[badger-mobile,badger-tv] */
+  it("a genuine end is still saved as watched", async () => {
+    await playThenEof(3590, 3600);
+    console.info(`${ID} [phase:genuine-end-save] progress=${JSON.stringify(fake.progress)}`);
+    expect(fake.progress.at(-1)?.pct).toBe(100);
+  });
+
   // Chris, 2026-12-09: "warnings should be logged and sent too": the piece the proxy could not get is the cause.
   it("a piece the proxy could not fetch logs one warning with its status and code", async () => {
     const warn = vi.spyOn(console, "warn");

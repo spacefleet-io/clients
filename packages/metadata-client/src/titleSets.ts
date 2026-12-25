@@ -2,13 +2,16 @@
 // and converts a library from the old tidy-up (`title_variants_v1:`) the first time it meets a film. The media row is
 // never rewritten: what each screen shows is picked at draw time (`pickTitleArt`). For each film:
 //   - the sets for `wantedSetLanguages` are fetched when missing (the old note's original set is reused as is);
-//   - the first time (no sets row yet), a row title no catalogue name matches was the user's rename: it is kept as
-//     `title_edit_v2:` before the sets are written, so a crash in between never loses it;
+//   - the first time (no sets row yet), a row title no catalogue name matches, in any app language, was the user's
+//     rename: it is kept as `title_edit_v2:` before the sets are written, so a crash in between never loses it;
+//   - an edit kept before every app language was checked (no `confirmed`) is checked once: a catalogue name is
+//     cleared, a real rename is marked `confirmed` and never looked up again;
 //   - a set whose title is the row's reuses the row's copied pictures; the set the account's option shows gets its
 //     catalog pictures copied into the user's storage (META-ART-01); the others keep catalog paths until shown;
 //   - a row is written only when its facts changed, so a second run makes no lookup and no write.
 // Stops when the ticket reserve says so or the app asks it to yield; every write is final, the next run resumes.
 // Portable: no React, no DOM, no node:*.
+import { CLIENT_UI_LANGUAGES } from "@space/shared/i18n";
 import { normalizeMediaLanguageCode } from "@space/shared/mediaLanguageDisplay";
 import { needsTitleFallback, parseTitleVariants, titleVariantsKey, type TitleArt, type TitleLanguage } from "@space/shared/titleLanguage";
 import {
@@ -138,21 +141,34 @@ export const fillTitleSets = async (deps: FillTitleSetsDeps): Promise<FillTitleS
       await fill(account);
       for (const language of wantedSetLanguages(media, account, sets[account])) await fill(language);
 
-      // One-time conversion: the old tidy-up wrote its language into the row; a row title that is none of the
-      // catalogue's names was the user's rename and becomes the edit.
+      // One-time conversion: the old tidy-up, or an import on a screen in another language, wrote its language into
+      // the row; a row title that is none of the catalogue's names was the user's rename and becomes the edit.
       let edit: string | null = null;
-      if (!stored && !parseTitleEdit(await library.read(titleEditKey(media.id)))) {
+      const storedEdit = parseTitleEdit(await library.read(titleEditKey(media.id)));
+      const unchecked = storedEdit
+        ? !storedEdit.confirmed && !storedEdit.posterPath && !storedEdit.backdropPath && storedEdit.title === media.title
+        : !stored;
+      if (unchecked) {
         const names = [...Object.values(sets).map((set) => set.title), media.originalTitle, note?.rowTitle, note?.original?.title];
         let renamed = !isCatalogueName(media.title, names);
-        if (renamed) {
-          const legacy = legacyRowLanguage(media, legacyLibraryLanguage, account);
-          if (legacy !== "und" && !sets[legacy]) {
-            const art = await ask(legacy);
-            renamed = !art || !isCatalogueName(media.title, [art.title]);
-          }
+        // The likeliest language first, so most rows need one lookup.
+        const languages = new Set([legacyRowLanguage(media, legacyLibraryLanguage, account), ...CLIENT_UI_LANGUAGES.map(({ code }) => code)]);
+        for (const language of languages) {
+          if (!renamed) break;
+          if (language === "und" || sets[language]) continue;
+          const art = await ask(language);
+          renamed = !art || !isCatalogueName(media.title, [art.title]);
         }
-        if (renamed) edit = serializeTitleEdit({ title: media.title, posterPath: null, backdropPath: null, updatedAt: now() });
-        log("titleSets.fill.convert", { mediaId: media.id, renamed, names: names.filter(Boolean).length });
+        if (renamed) {
+          edit = serializeTitleEdit({
+            title: media.title,
+            posterPath: null,
+            backdropPath: null,
+            updatedAt: storedEdit?.updatedAt ?? now(),
+            confirmed: true,
+          });
+        } else if (storedEdit) edit = "";
+        log("titleSets.fill.convert", { mediaId: media.id, renamed, hadEdit: !!storedEdit, names: names.filter(Boolean).length });
       }
 
       // The shown set's pictures are copied into the user's storage; a failed copy keeps the catalog path for next time.
@@ -170,7 +186,7 @@ export const fillTitleSets = async (deps: FillTitleSetsDeps): Promise<FillTitleS
         }
       }
 
-      if (edit) {
+      if (edit !== null) {
         await library.write(titleEditKey(media.id), edit);
         result.editsWritten += 1;
       }

@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { ChevronDown, ChevronRight, Trash2, X } from "lucide-react";
-import type { HistoryEntry } from "@space/notify-core/history";
+import { type HistoryEntry, noticeEntryTime } from "@space/notify-core/history";
 import type { NoticeLevel } from "@space/notify-core/kinds";
 import { partText, titleText, type Translate } from "@space/notify-core/texts";
 import { AnimatedDismissRow, useStaggeredDismiss } from "./animated-dismiss-row";
@@ -12,6 +12,8 @@ export type NotificationTrayContentProps = {
    * language of the moment, so the history follows a language change.
    */
   t: Translate;
+  /** The app's language, for the entries' dates. */
+  language: string;
   onRemove: (id: string) => void;
   onClearAll: () => void;
   /** Follows an entry's button or target (UX-NOTICE-11: a warning's button still works from its history entry). */
@@ -31,7 +33,7 @@ const borderColorClass = (level: NoticeLevel) => {
   return "border-l-primary";
 };
 
-export function NotificationTrayContent({ entries, t, onRemove, onClearAll, onOpenTarget, renderActions }: NotificationTrayContentProps) {
+export function NotificationTrayContent({ entries, t, language, onRemove, onClearAll, onOpenTarget, renderActions }: NotificationTrayContentProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const { dismissing, scheduleDismiss } = useStaggeredDismiss();
@@ -108,7 +110,7 @@ export function NotificationTrayContent({ entries, t, onRemove, onClearAll, onOp
               {n.read ? null : <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
               <div className="min-w-0 flex-1 truncate font-medium text-foreground">{titleText(t, n)}</div>
               <div className="shrink-0 text-[10px] text-muted-foreground">
-                {new Date(n.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                {noticeEntryTime(n.timestamp, language)}
               </div>
               <button
                 type="button"

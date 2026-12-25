@@ -210,6 +210,17 @@ export const errorFields = (error: unknown): ErrorFields => {
   return fields;
 };
 
+/** Where loggers without a `destination` of their own write instead of stdout; null: stdout. */
+let defaultOutput: DestinationStream | null = null;
+
+/**
+ * Sends every logger created from now on, unless it has its own `destination` or pretty-prints, to `output` instead of
+ * the synchronous stdout: a process whose event loop must not wait for a log file sets it first (RT-LOG-03).
+ */
+export const setDefaultLogOutput = (output: DestinationStream | null): void => {
+  defaultOutput = output;
+};
+
 export const createLogger = (options: CreateLoggerOptions): Logger => {
   const pretty = shouldPrettyPrint(options.pretty);
   const level = resolveLogLevel(options.level);
@@ -246,10 +257,10 @@ export const createLogger = (options: CreateLoggerOptions): Logger => {
   return output ? pino(loggerOptions, output) : pino(loggerOptions);
 };
 
-/** The usual output: `destination`, or pino-pretty when pretty printing (null: pino's own stdout). */
+/** The usual output: `destination`, pino-pretty when pretty printing, or the default output (null: pino's own stdout). */
 const outputStream = (destination: DestinationStream | undefined, pretty: boolean): DestinationStream | null => {
   if (destination) return destination;
-  if (!pretty) return null;
+  if (!pretty) return defaultOutput;
   const prettyFactory = resolvePrettyFactory();
   if (!prettyFactory) return null;
   return prettyFactory({

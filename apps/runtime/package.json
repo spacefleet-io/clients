@@ -18,6 +18,7 @@
     "@space/runtime-jobs": "workspace:*",
     "@space/runtime-jobs-engine": "workspace:*",
     "@space/ffmpeg": "workspace:*",
+    "@space/logger": "workspace:*",
     "@space/shared": "workspace:*",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
@@ -35,7 +36,7 @@
     "@space/media-deps": "workspace:*",
     "@space/runtime-host": "workspace:*",
     "bun-types": "1.5.0",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
   }
 }

@@ -6,9 +6,10 @@ import { notify } from "@/lib/notify";
 import { getMe, listDevices } from "@/api";
 import { useAuth } from "@/auth";
 import { isSessionRejected } from "@space/shared/api";
+import { sessionDeviceKind } from "@space/shared/deviceSessions";
 import { shouldLogoutAfterAuthProbe } from "@/lib/authGuards";
 import { isAppWindowHidden, subscribeAppWindowVisibility } from "@/lib/appWindowVisibility";
-import { announceNewDevices, DEVICES_CHANGED_EVENT, deviceKind, forgetKnownDeviceIds } from "@/lib/devices";
+import { announceNewDevices, DEVICES_CHANGED_EVENT, forgetKnownDeviceIds } from "@/lib/devices";
 import { rendererLogger } from "@/logger";
 
 const log = rendererLogger.child({ scope: "new-device-notifier" });
@@ -56,7 +57,7 @@ export default function NewDeviceNotifier() {
         if (cancelled || isAppWindowHidden()) return;
         const fresh = announceNewDevices(userId, sessions, (device) => {
           const name = device.deviceName?.trim() || t("account.devices.unnamed");
-          const type = t(`account.devices.type.${deviceKind(device)}`);
+          const type = t(`account.devices.type.${sessionDeviceKind(device)}`);
           log.info({ sessionId: device.id, type }, "new device added to the account");
           const id = newDeviceNoticeKey(device.id);
           showing.add(device.id);

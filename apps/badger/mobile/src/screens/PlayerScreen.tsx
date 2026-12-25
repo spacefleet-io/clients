@@ -13,7 +13,7 @@ import { usePlayerSession } from "./player/usePlayerSession";
 import { useLocalizedPlayback } from "../lib/useLocalizedShowDetails";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { episodeSwitchStartAt } from "@space/shared/playbackResume";
-import { EARLY_END_MESSAGE, EarlyEndOnce, cacheAheadBucket } from "@space/shared/playbackEarlyEnd";
+import { EARLY_END_MESSAGE, EarlyEndOnce, cacheAheadBucket, isEarlyEnd } from "@space/shared/playbackEarlyEnd";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { useTvScale } from "@space/mobile-shell/tv/tvScale";
 import { TvPlayerRemote } from "../tv/components/TvPlayerRemote";
@@ -625,13 +625,18 @@ const PlayerScreenInner = ({
       const current = sessionRef.current;
       if (!snap || current.phase !== "ready") return;
       const gate = progressGate.current;
+      const durationSeconds = snap.duration > 0 ? snap.duration : current.durationSeconds;
+      const creditsStartSeconds = current.markers.find((marker) => marker.type === "credits")?.startSeconds ?? null;
+      // PLAY-END-02: at an early end mpv may report the end of the file or 0:00; the viewer stopped at the last frame.
+      const stoppedAt = positionBeforeEof.current;
+      const endedEarly = snap.eof && isEarlyEnd({ position: stoppedAt, duration: durationSeconds, creditsStart: creditsStartSeconds });
       const plan = planProgressSave(gate, {
-        positionSeconds: snap.position,
-        durationSeconds: snap.duration > 0 ? snap.duration : current.durationSeconds,
+        positionSeconds: endedEarly && stoppedAt !== null ? stoppedAt : snap.position,
+        durationSeconds,
         lastSavedPositionSeconds: lastSavedPosition.current,
         final,
         completed,
-        creditsStartSeconds: current.markers.find((marker) => marker.type === "credits")?.startSeconds ?? null,
+        creditsStartSeconds,
       });
       if (!plan) return;
       commitProgressSave(gate, plan);
@@ -1230,13 +1235,19 @@ const PlayerScreenInner = ({
 
     // Failure detection. `failing` covers a failure raised on this very pass (the `failure` state only updates next render).
     let failing = failure !== null;
-    const reason = detectPlaybackFailure({
-      snapshot,
-      msSinceLoad: loadStartedAt.current === null ? 0 : now - loadStartedAt.current,
-      firstFrameSeen: firstFrameAt.current !== null,
-      stuckLoadingMs,
-      switching: switcher.switching,
-    });
+    const duration = snapshot.duration > 0 ? snapshot.duration : current.durationSeconds;
+    const creditsStart = current.markers.find((marker) => marker.type === "credits")?.startSeconds ?? null;
+    // PLAY-END-02: an end well before the last seconds is mpv giving up (a failed fetch), not the title ending.
+    const endedEarly = snapshot.eof && firstFrameAt.current !== null && isEarlyEnd({ position: positionBeforeEof.current, duration, creditsStart });
+    const reason = endedEarly
+      ? "stoppedUnexpectedly"
+      : detectPlaybackFailure({
+          snapshot,
+          msSinceLoad: loadStartedAt.current === null ? 0 : now - loadStartedAt.current,
+          firstFrameSeen: firstFrameAt.current !== null,
+          stuckLoadingMs,
+          switching: switcher.switching,
+        });
     if (reason && !failing) {
       failing = true;
       console.warn("playback.failure", JSON.stringify({ reason }));
@@ -1248,7 +1259,6 @@ const PlayerScreenInner = ({
     }
 
     const settings = getAppSettings();
-    const duration = snapshot.duration > 0 ? snapshot.duration : current.durationSeconds;
 
     // Skip markers / next-episode pill (+ 5 s auto-skip).
     const config: PillConfig = {
@@ -1284,10 +1294,10 @@ const PlayerScreenInner = ({
     }
     wasPlaying.current = isPlayingNow;
     // Where Retry resumes (PLAY-RESUME-07): the last position a frame was shown at. A load that failed leaves mpv idle
-    // at 0:00 with no frame, so the position it reports then is never taken.
-    if (snapshot.voConfigured && !snapshot.idle && snapshot.position > 0) {
+    // at 0:00 with no frame, and an end of file may jump to the end, so the position it reports then is never taken.
+    if (snapshot.voConfigured && !snapshot.idle && !snapshot.eof && snapshot.position > 0) {
       lastPlayedSeconds.current = snapshot.position;
-      if (!snapshot.eof) positionBeforeEof.current = snapshot.position;
+      positionBeforeEof.current = snapshot.position;
     }
 
     // Auto quality: decoder-bound check first, then network ABR (`stepAbr` from @space/playback-abr).
@@ -1374,13 +1384,12 @@ const PlayerScreenInner = ({
     if (snapshot.eof && firstFrameAt.current !== null && !eofHandled.current) {
       eofHandled.current = true;
       console.warn("playback.eof", JSON.stringify({ position: Math.round(snapshot.position), hasNext: current.nextEpisode !== null }));
-      // PLAY-END-01: an end well before the last seconds is mpv giving up (a failed fetch), not the episode ending. With
-      // error reports on, this error line is the report (REL-LOG-06): fixed words and buckets only.
+      // PLAY-END-01: with error reports on, this error line is the report (REL-LOG-06): fixed words and buckets only.
       const earlyEndFields = earlyEnd.current.report({
         cause: "eof-before-end",
         position: positionBeforeEof.current,
         duration,
-        creditsStart: current.markers.find((marker) => marker.type === "credits")?.startSeconds ?? null,
+        creditsStart,
         retries: 0,
       });
       if (earlyEndFields) {
@@ -1391,7 +1400,9 @@ const PlayerScreenInner = ({
           tv: IS_TV,
         });
       }
-      saveProgress(snapshot, true, true);
+      // An early end is not watched: the error with Retry (set above) stays up, at the spot where the picture stopped.
+      saveProgress(snapshot, true, !endedEarly);
+      if (endedEarly) return;
       if (current.nextEpisode) {
         setNextCard({ countdown: settings.autoplayNextEpisode ? NEXT_EPISODE_COUNTDOWN_S : null });
       } else {

@@ -21,7 +21,7 @@ function TopNavNotificationsButton({
   userId: string | null;
 }) {
   // Re-renders on a language change, so the tray follows it (UX-NOTICE-13).
-  useTranslation();
+  const { i18n } = useTranslation();
   const navigate = useNavigate();
   const { token } = useAuth();
 
@@ -43,7 +43,7 @@ function TopNavNotificationsButton({
     return () => window.removeEventListener(OPEN_NOTIFICATIONS_EVENT, openTray);
   }, []);
 
-  return <NoticeBell history={history} t={translate} onOpenTarget={openTarget} open={open} onOpenChange={setOpen} />;
+  return <NoticeBell history={history} t={translate} language={i18n.language} onOpenTarget={openTarget} open={open} onOpenChange={setOpen} />;
 }
 
 export default memo(TopNavNotificationsButton);

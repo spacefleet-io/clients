@@ -8,6 +8,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Session } from "@space/shared/api";
+import { newDeviceSessions, sessionDeviceKind } from "@space/shared/deviceSessions";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,7 +45,7 @@ import NewDeviceNotifier, {
   DEVICES_SETTINGS_PATH,
   NEW_DEVICE_POLL_INTERVAL_MS,
 } from "../src/renderer/src/components/NewDeviceNotifier";
-import { announceNewDevices, DEVICES_CHANGED_EVENT, deviceKind, findNewDevices, readKnownDeviceIds, sortDevices } from "../src/renderer/src/lib/devices";
+import { announceNewDevices, DEVICES_CHANGED_EVENT, readKnownDeviceIds, sortDevices } from "../src/renderer/src/lib/devices";
 import { __resetAppWindowVisibilityForTests, __setAppWindowHiddenForTests } from "../src/renderer/src/lib/appWindowVisibility";
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
@@ -69,13 +70,13 @@ const memoryStorage = () => {
 
 describe("device helpers", () => {
   it("@req ACCT-DEV-01 tells the type from the declared type, else from the client", () => {
-    expect(deviceKind({ deviceType: "kodi", clientType: "badger-kodi" })).toBe("kodi");
-    expect(deviceKind({ deviceType: null, clientType: "badger-jellyfin" })).toBe("jellyfin");
-    expect(deviceKind({ deviceType: null, clientType: "client-mobile" })).toBe("mobile");
-    expect(deviceKind({ deviceType: null, clientType: "client-web" })).toBe("web");
-    expect(deviceKind({ deviceType: "web", clientType: "badger-web" })).toBe("web");
-    expect(deviceKind({ deviceType: null, clientType: "badger-web" })).toBe("web");
-    expect(deviceKind({ deviceType: undefined, clientType: "something-new" })).toBe("other");
+    expect(sessionDeviceKind({ deviceType: "kodi", clientType: "badger-kodi" })).toBe("kodi");
+    expect(sessionDeviceKind({ deviceType: null, clientType: "badger-jellyfin" })).toBe("jellyfin");
+    expect(sessionDeviceKind({ deviceType: null, clientType: "client-mobile" })).toBe("mobile");
+    expect(sessionDeviceKind({ deviceType: null, clientType: "client-web" })).toBe("web");
+    expect(sessionDeviceKind({ deviceType: "web", clientType: "badger-web" })).toBe("web");
+    expect(sessionDeviceKind({ deviceType: null, clientType: "badger-web" })).toBe("web");
+    expect(sessionDeviceKind({ deviceType: undefined, clientType: "something-new" })).toBe("other");
   });
 
   it("@req ACCT-DEV-01 lists this device first, then the most recently seen", () => {
@@ -88,7 +89,7 @@ describe("device helpers", () => {
   });
 
   it("@req ACCT-PAIR-03 finds sessions this computer has not seen, never the current one", () => {
-    const fresh = findNewDevices(new Set(["a"]), [session({ id: "a" }), session({ id: "b" }), session({ id: "me", current: true })]);
+    const fresh = newDeviceSessions(new Set(["a"]), [session({ id: "a" }), session({ id: "b", deviceName: "Den PC" }), session({ id: "me", current: true })]);
     expect(fresh.map((s) => s.id)).toEqual(["b"]);
   });
 
@@ -98,11 +99,15 @@ describe("device helpers", () => {
     expect(announceNewDevices("u1", [session({ id: "a" })], notify, storage)).toEqual([]);
     expect(notify).not.toHaveBeenCalled();
 
-    const announced = announceNewDevices("u1", [session({ id: "a" }), session({ id: "b" })], notify, storage);
+    const announced = announceNewDevices("u1", [session({ id: "a" }), session({ id: "b", deviceName: "Den PC" })], notify, storage);
     expect(announced.map((s) => s.id)).toEqual(["b"]);
     expect(notify).toHaveBeenCalledTimes(1);
 
-    announceNewDevices("u1", [session({ id: "a" }), session({ id: "b" })], notify, storage);
+    announceNewDevices("u1", [session({ id: "a" }), session({ id: "b", deviceName: "Den PC" })], notify, storage);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    // The computer already known signs in again: a new session, not a new device.
+    announceNewDevices("u1", [session({ id: "a" }), session({ id: "b", deviceName: "Den PC" }), session({ id: "a2" })], notify, storage);
     expect(notify).toHaveBeenCalledTimes(1);
   });
 });
@@ -276,7 +281,7 @@ describe("DevicesSection", () => {
   });
 
   it("@req ACCT-DEV-01 says when a device could not be signed out and keeps it listed", async () => {
-    api.listDevices.mockResolvedValue({ sessions: [session({ id: "me", current: true }), session({ id: "tv" })] });
+    api.listDevices.mockResolvedValue({ sessions: [session({ id: "me", current: true }), session({ id: "tv", deviceName: "Salon" })] });
     api.revokeDevice.mockRejectedValue(new Error("offline"));
     await mount(<DevicesSection />);
     await openList();
@@ -413,7 +418,7 @@ describe("NewDeviceNotifier", () => {
     await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(refresh).not.toHaveBeenCalled();
 
-    api.listDevices.mockResolvedValue({ sessions: [session({ id: "me", current: true }), session({ id: "kodi-1" })] });
+    api.listDevices.mockResolvedValue({ sessions: [session({ id: "me", current: true }), session({ id: "kodi-1", deviceName: "Living room" })] });
     await act(async () => vi.advanceTimersByTimeAsync(NEW_DEVICE_POLL_INTERVAL_MS));
     expect(refresh).toHaveBeenCalledTimes(1);
     window.removeEventListener(DEVICES_CHANGED_EVENT, refresh);

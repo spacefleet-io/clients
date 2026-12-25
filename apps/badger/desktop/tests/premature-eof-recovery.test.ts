@@ -319,12 +319,14 @@ describe("playback that stops before the end (PLAY-END-01)", () => {
     const src = readFileSync(resolve(__dirname, "../src/renderer/src/lib/useMpvPlaybackEngine.ts"), "utf8");
     const wiring = {
       oncePerSession: /const earlyEnd = new EarlyEndOnce\(\)/.test(src),
-      giveUp: /eofVerdict\.kind === "give-up"[\s\S]{0,300}reportEarlyEnd\("eof-jumped-to-end", eofVerdict\.position, eofVerdict\.attempts/.test(src),
+      giveUp: /eofVerdict\.kind === "give-up"[\s\S]{0,700}reportEarlyEnd\("eof-jumped-to-end", eofVerdict\.position, eofVerdict\.attempts/.test(src),
       stopped: /stopVerdict\.kind === "give-up"[\s\S]{0,300}reportEarlyEnd\("eof-before-end", stopVerdict\.position, stopVerdict\.attempts/.test(src),
       stopRecovers: /const recovery = eofVerdict\.kind === "recover" \? eofVerdict : stopVerdict\.kind === "recover" \? stopVerdict : null;[\s\S]{0,900}pendingStart\.arm\(recovery\.position\)[\s\S]{0,200}ensureExternalSeek\(recovery\.position\)/.test(src),
       errors: /mpvLog\.error\(\{ \.\.\.fields, \.\.\.earlyEndDiagnostics\([\s\S]{0,400}EARLY_END_MESSAGE\)/.test(src),
+      // PLAY-END-02: the jumped position is neither kept as the playhead nor saved.
+      notWatched: /eofVerdict\.kind === "give-up"\) \{[\s\S]{0,200}timeTrusted = false;[\s\S]{0,2500}\} else if \(timeTrusted\) \{\s*lastKnownTimeRef\.current = time;/.test(src),
     };
     console.info(`${LOG} phase=early-end-wiring ${JSON.stringify(wiring)}`);
-    expect(wiring).toEqual({ oncePerSession: true, giveUp: true, stopped: true, stopRecovers: true, errors: true });
+    expect(wiring).toEqual({ oncePerSession: true, giveUp: true, stopped: true, stopRecovers: true, errors: true, notWatched: true });
   });
 });

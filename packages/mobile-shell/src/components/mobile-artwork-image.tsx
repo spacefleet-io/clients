@@ -1,8 +1,9 @@
-import React, { memo, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type Ref } from "react";
+import React, { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type Ref } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  Image,
   StyleSheet,
   Text,
   View,
@@ -18,6 +19,8 @@ import { useMobileShellTheme } from "../theme";
 
 /** How long a loaded picture takes to fade in over the placeholder, on the native driver. */
 export const MOBILE_ARTWORK_FADE_MS = 200;
+/** When the cover over a loaded picture is taken off, whatever its fade did: the fade plus its start on the native side. */
+export const MOBILE_ARTWORK_COVER_MS = MOBILE_ARTWORK_FADE_MS + 100;
 
 // One reduced-motion subscription for every tile on screen (a grid holds hundreds), not one each. It starts at
 // "reduced" until the OS answers, so no spinner turns before the setting is known.
@@ -87,6 +90,28 @@ export const MobileArtworkSpinner = memo(function MobileArtworkSpinner() {
 });
 
 /**
+ * The placeholder's colour over a picture until it has loaded (`lifting`), then faded out: the picture fades in. The
+ * picture itself always stands at full opacity. React Native can report a native opacity fade as finished and leave the
+ * view at its first value (seen on tvOS: loaded posters left transparent), so the fade only ever runs on this cover,
+ * and a timer takes it off (`onLifted`). A lost fade costs the effect, never the picture.
+ */
+const ArtworkCover = ({ color, lifting, onLifted }: { color: string; lifting: boolean; onLifted: () => void }) => {
+  const opacity = useRef(new Animated.Value(1)).current;
+  const reduced = useSyncExternalStore(subscribeReduceMotion, readReduceMotion);
+  useEffect(() => {
+    if (!lifting) return undefined;
+    const fade = Animated.timing(opacity, { toValue: 0, duration: reduced ? 0 : MOBILE_ARTWORK_FADE_MS, useNativeDriver: true });
+    fade.start();
+    const timer = setTimeout(onLifted, reduced ? 0 : MOBILE_ARTWORK_COVER_MS);
+    return () => {
+      clearTimeout(timer);
+      fade.stop();
+    };
+  }, [lifting, reduced, opacity, onLifted]);
+  return <Animated.View style={[StyleSheet.absoluteFill, { opacity, backgroundColor: color }]} pointerEvents="none" testID="artwork-cover" />;
+};
+
+/**
  * One poster, still or face of the phone and TV apps (UX-WAIT-03): `MobileArtworkSpinner` on the placeholder while the
  * picture comes, the picture faded in once drawn, and an icon with the title when there is none, it would not load, or
  * it took too long; never a plain dark box. The image view stays inaccessible: the card around it names the title.
@@ -106,26 +131,17 @@ function MobileArtworkImageInner({
   const theme = useMobileShellTheme();
   const { state, onLoad, onError } = useArtworkState(source);
   const { phase, url } = state;
-  const opacity = useRef(new Animated.Value(phase === "loaded" ? 1 : 0)).current;
-  const reduced = useSyncExternalStore(subscribeReduceMotion, readReduceMotion);
-
-  useEffect(() => {
-    if (phase !== "loaded") {
-      opacity.setValue(0);
-      return undefined;
-    }
-    const fade = Animated.timing(opacity, { toValue: 1, duration: reduced ? 0 : MOBILE_ARTWORK_FADE_MS, useNativeDriver: true });
-    fade.start();
-    return () => fade.stop();
-  }, [phase, reduced, opacity]);
+  // The picture whose cover is off: another address in the same tile is covered again.
+  const [uncoveredUrl, setUncoveredUrl] = useState<string | null>(null);
+  const onLifted = useCallback(() => setUncoveredUrl(url), [url]);
 
   const Icon = icon === "person" ? UserRound : Film;
   return (
     <View ref={boxRef} style={[styles.box, !decorative && { backgroundColor: theme.colors.surface }, style]} testID={testID} accessible={false}>
       {url ? (
-        <Animated.Image
+        <Image
           source={{ uri: url }}
-          style={[StyleSheet.absoluteFill, { opacity }]}
+          style={StyleSheet.absoluteFill}
           resizeMode={resizeMode}
           // Android decodes at the tile's size, not the file's: a grid of full-size posters would fill the memory.
           resizeMethod="resize"
@@ -137,6 +153,9 @@ function MobileArtworkImageInner({
             onImageError?.(event);
           }}
         />
+      ) : null}
+      {url && url !== uncoveredUrl ? (
+        <ArtworkCover key={url} color={decorative ? theme.colors.bg : theme.colors.surface} lifting={phase === "loaded"} onLifted={onLifted} />
       ) : null}
       {phase === "loading" && !decorative ? <MobileArtworkSpinner /> : null}
       {phase === "failed" && !decorative ? (

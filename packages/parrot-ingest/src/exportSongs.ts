@@ -77,7 +77,8 @@ const namesOf = (db: ParrotLibraryDb, song: ParrotExportSong): ParrotCopyTags =>
     disc: song.disc,
     year: song.year,
     genre: song.genre,
-    lyrics: lyrics?.synced || lyrics?.plain ? { synced: lyrics.synced ? toLrc(lyrics.synced) : null, plain: lyrics.plain } : null,
+    // A file that came with plain words gets those back, not the synced ones found for it (PAR-LYR-01, PAR-META-04).
+    lyrics: lyrics?.synced || lyrics?.plain ? { synced: lyrics.synced && !lyrics.filePlain ? toLrc(lyrics.synced) : null, plain: lyrics.plain } : null,
   };
 };
 

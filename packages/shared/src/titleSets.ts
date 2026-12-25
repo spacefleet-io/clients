@@ -5,8 +5,10 @@
  * them, so no op-shape change):
  *   - `title_sets_v2:<media id>`  JSON `{v: 2, sets: {<lang>: {title, posterPath, backdropPath}}, fetchedAt}`: the
  *     catalogue's title, poster and backdrop per language. Facts, not choices: two devices write the same text.
- *   - `title_edit_v2:<media id>`  JSON `{v: 2, title, posterPath, backdropPath, updatedAt}`: the user's own edit;
- *     always wins. `""` clears it (restore from the catalogue).
+ *   - `title_edit_v2:<media id>`  JSON `{v: 2, title, posterPath, backdropPath, updatedAt, confirmed?}`: the user's
+ *     own edit; always wins. `""` clears it (restore from the catalogue). `confirmed: true` means the title was typed
+ *     by the user, or checked against the catalogue's names in every app language; an edit without it may be a
+ *     catalogue title kept by mistake, which `fillTitleSets` checks once.
  *   - `title_language_v2`         `"app"` | `"original"`: the account-wide "How should titles appear?" answer.
  * The media row is never rewritten for language: it stays what frozen and old apps show, and the fallback here.
  * Each device picks with the account language (server `users.ui_language`), never its own screen language, so the
@@ -50,7 +52,13 @@ export const mediaIdOfTitleKey = (key: string): string | null =>
 
 export type TitleSets = { sets: Record<string, TitleArt>; fetchedAt: string };
 
-export type TitleEdit = { title: string | null; posterPath: string | null; backdropPath: string | null; updatedAt: string };
+export type TitleEdit = {
+  title: string | null;
+  posterPath: string | null;
+  backdropPath: string | null;
+  updatedAt: string;
+  confirmed?: true;
+};
 
 const textOrNull = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
 
@@ -102,17 +110,25 @@ export const withTitleSet = (record: TitleSets | null, language: string, art: Ti
 });
 
 export const serializeTitleEdit = (edit: TitleEdit): string =>
-  JSON.stringify({ v: 2, title: edit.title, posterPath: edit.posterPath, backdropPath: edit.backdropPath, updatedAt: edit.updatedAt });
+  JSON.stringify({
+    v: 2,
+    title: edit.title,
+    posterPath: edit.posterPath,
+    backdropPath: edit.backdropPath,
+    updatedAt: edit.updatedAt,
+    ...(edit.confirmed ? { confirmed: true } : {}),
+  });
 
 /** The user's edit, or null for a missing, cleared (`""`), unreadable or empty value. */
 export const parseTitleEdit = (value: string | null | undefined): TitleEdit | null => {
   const raw = readJson(value);
   if (!raw || raw.v !== 2) return null;
-  const edit = {
+  const edit: TitleEdit = {
     title: textOrNull(raw.title),
     posterPath: textOrNull(raw.posterPath),
     backdropPath: textOrNull(raw.backdropPath),
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+    ...(raw.confirmed === true ? { confirmed: true } : {}),
   };
   return edit.title || edit.posterPath || edit.backdropPath ? edit : null;
 };

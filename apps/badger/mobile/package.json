@@ -22,7 +22,7 @@
     "@noble/curves": "^2.5.2",
     "@noble/hashes": "^2.5.1",
     "@react-native-async-storage/async-storage": "^2.2.1",
-    "@react-native-community/netinfo": "^12.1.2",
+    "@react-native-community/netinfo": "^12.1.5",
     "@react-native-documents/picker": "^12.1.0",
     "@react-native-firebase/app": "^26.4.2",
     "@react-native-firebase/messaging": "^26.4.2",
@@ -73,7 +73,7 @@
     "react-native-keychain": "^11.0.0",
     "react-native-nitro-modules": "^0.37.2",
     "react-native-quick-base64": "^3.0.3",
-    "react-native-quick-crypto": "^1.1.11",
+    "react-native-quick-crypto": "^1.1.12",
     "react-native-reanimated": "~4.9.0",
     "react-native-safe-area-context": "^5.11.1",
     "react-native-screens": "^4.31.0",
@@ -113,7 +113,7 @@
     "metro-resolver": "0.88.2",
     "prettier": "3.10.3",
     "react-test-renderer": "19.3.1",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
   },
   "engines": {

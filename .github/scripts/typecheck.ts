@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Type-checks every TypeScript project of this repository: each tsconfig*.json under apps/ and packages/
-// runs as `tsc -p <it> --noEmit` with the root typescript, a few at a time.
+// runs as `tsc -p <it> --noEmit` with the root @typescript/native, a few at a time.
 //
 //   bun .github/scripts/typecheck.ts
 //
@@ -43,7 +43,7 @@ export const diagnosticFile = (line: string): string | null => /^(.+?)\(\d+,\d+\
 
 if (import.meta.main) {
   const known = parseKnownTypeErrors(readFileSync(join(ROOT, KNOWN_TYPE_ERRORS), "utf8"));
-  const tsc = join(ROOT, "node_modules", "typescript", "bin", "tsc");
+  const tsc = join(ROOT, "node_modules", "@typescript", "native", "bin", "tsc");
   const queue = findProjects(ROOT);
   console.log(`[typecheck] ${queue.length} projects, ${known.size} files with known type errors`);
   const failed: string[] = [];

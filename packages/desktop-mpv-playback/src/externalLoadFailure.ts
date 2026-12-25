@@ -234,6 +234,42 @@ export const awaitHandoffLoadfile = async (input: {
 };
 
 /**
+ * After the handoff's `loadfile` was accepted, wait until mpv has opened the stream or failed to. mpv answers the
+ * command before it opens the URL, so an accepted reply says nothing about the load yet.
+ *
+ * @bugfix @regression-proof handoff-load-failure-after-idle-check: the track and video-output waits could return on
+ * mpv's state from before the swap, and `idle-active` still read `false` 32 ms after it. The handoff was reported as
+ * complete, nobody listened to the `end-file reason=error` that came next, and the user kept a black idle player.
+ *
+ * Past the deadline the load stays unconfirmed and the caller's `idle-active` check decides.
+ */
+export const awaitHandoffStreamOpened = async (input: {
+  fileLoaded: Promise<void>;
+  endFileFailure: Promise<ExternalLoadVerdict>;
+  deadlineMs?: number;
+}): Promise<ExternalLoadVerdict> => {
+  const deadlineMs = input.deadlineMs ?? HANDOFF_UNCONFIRMED_LOAD_DEADLINE_MS;
+  let cancelDeadline = () => {};
+  // Executor form: the desktop app's tsconfig lib predates Promise.withResolvers.
+  const deadline = new Promise<ExternalLoadVerdict>((resolve) => {
+    const timer = setTimeout(
+      () => resolve({ failed: false, unconfirmed: true, why: `no file-loaded / end-file within ${deadlineMs} ms` }),
+      deadlineMs,
+    );
+    cancelDeadline = () => clearTimeout(timer);
+  });
+  try {
+    return await Promise.race([
+      input.endFileFailure,
+      input.fileLoaded.then((): ExternalLoadVerdict => ({ failed: false, why: "mpv reported file-loaded" })),
+      deadline,
+    ]);
+  } finally {
+    cancelDeadline();
+  }
+};
+
+/**
  * Tells a `loadfile … replace`'s own `end-file` from the replaced file's.
  * The reload arms its listeners before sending, so an `end-file` of the file
  * still playing (an ABR step-down often runs because it is failing) can

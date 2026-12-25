@@ -5,7 +5,8 @@ import { bucketRelativeTime } from "@space/shared/format";
 import { Button } from "@space/ui";
 import { listDevices, revokeDevice } from "@/api";
 import { useAuth } from "@/auth";
-import { DEVICES_CHANGED_EVENT, deviceKind, sortDevices } from "@/lib/devices";
+import { sessionDeviceKind } from "@space/shared/deviceSessions";
+import { DEVICES_CHANGED_EVENT, sortDevices } from "@/lib/devices";
 import { useSignOutWithKeyCheck } from "@/components/SignOutKeyCheck";
 import { rendererLogger } from "@/logger";
 import SettingListDialog from "../SettingListDialog";
@@ -154,7 +155,7 @@ export default function DevicesSection() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate text-sm font-medium">{name}</span>
                   <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
-                    {t(`account.devices.type.${deviceKind(device)}`)}
+                    {t(`account.devices.type.${sessionDeviceKind(device)}`)}
                   </span>
                   {device.current ? (
                     <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">

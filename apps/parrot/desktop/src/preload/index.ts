@@ -151,7 +151,7 @@ const bridge: ParrotBridge = {
   },
   getCoversWaiting: () => ipcRenderer.invoke(PARROT_IPC.getCoversWaiting),
   onCoversWaiting: (listener) => {
-    const handler = (_event: unknown, albumIds: string[]) => listener(albumIds);
+    const handler = (_event: unknown, ids: string[]) => listener(ids);
     ipcRenderer.on(PARROT_IPC.coversWaitingEvent, handler);
     return () => ipcRenderer.off(PARROT_IPC.coversWaitingEvent, handler);
   },
