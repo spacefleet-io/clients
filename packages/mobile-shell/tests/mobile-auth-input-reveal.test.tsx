@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const platform = vi.hoisted(() => ({ isTV: false, OS: "android" }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
   Platform: platform,
   Modal: "Modal",
   Pressable: "Pressable",

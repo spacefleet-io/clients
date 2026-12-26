@@ -51,6 +51,7 @@ vi.mock("react-native", () => {
     },
     Easing: { inOut: () => undefined, ease: undefined },
     Image: "Image",
+    Platform: { isTV: false },
     StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
     Text: "Text",
     View: "View",

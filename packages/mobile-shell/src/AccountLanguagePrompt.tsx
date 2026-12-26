@@ -13,6 +13,7 @@ import {
 } from "@space/shared/accountLanguage";
 import type { AccountLanguage } from "@space/shared/i18n";
 import { useMobileShellTheme } from "./theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "./tv/tvScale";
 import { MobileButtonFace } from "./components/mobile-button-face";
 import { MobileRenderBoundary } from "./components/mobile-render-boundary";
 import { MobileFlag } from "./components/mobile-flag";
@@ -63,6 +64,8 @@ const answer = (language: AccountLanguage, how: "pick" | "dismiss") => {
 export const AccountLanguagePromptHost = () => {
   const ask = useSyncExternalStore(subscribe, () => pending);
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   React.useEffect(() => {
     hosts += 1;
     return () => {
@@ -92,14 +95,14 @@ export const AccountLanguagePromptHost = () => {
               <MobileButtonFace
                 testID="account-language-device"
                 label={accountLanguageNativeName(ask.device)}
-                leading={<MobileFlag code={ask.device} />}
+                leading={<MobileFlag code={ask.device} width={24 * scale} />}
                 onPress={() => answer(ask.device, "pick")}
               />
               <MobileButtonFace
                 testID="account-language-account"
                 variant="secondary"
                 label={accountLanguageNativeName(ask.account)}
-                leading={<MobileFlag code={ask.account} />}
+                leading={<MobileFlag code={ask.account} width={24 * scale} />}
                 onPress={() => answer(ask.account, "pick")}
               />
             </View>
@@ -110,7 +113,7 @@ export const AccountLanguagePromptHost = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",

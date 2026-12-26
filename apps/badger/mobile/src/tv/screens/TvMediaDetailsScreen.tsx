@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from "react-native";
+import { ActivityIndicator, AppState, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ScrollViewInstance } from "react-native";
 import { focusDestination, type TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
 import Svg, { Defs, Image as SvgImage, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
 import { ChevronLeft, Clapperboard, Ellipsis, ListPlus, Play, RotateCw, Tag } from "lucide-react-native";
@@ -30,6 +30,7 @@ import { TvDetailsEpisodes } from "../components/details/TvDetailsEpisodes";
 import { TvEpisodePanel } from "../components/details/TvEpisodePanel";
 import { TvTrailerQr, trailerShownAsQr } from "../components/details/TvTrailerQr";
 import { TvMediaTracksBlock } from "../components/details/TvMediaTracksBlock";
+import { TvGetSubtitlesButton, TvSubtitleFetch } from "../components/details/TvSubtitleFetch";
 import {
   episodeMediaBlocks,
   minutesLeft,
@@ -159,6 +160,10 @@ export const TvMediaDetailsScreen = () => {
   const [firstContentView, setFirstContentView] = useState<TvViewInstance | null>(null);
   const infoViews = useRef(new Map<string, TvViewInstance>());
   const closedPanelEpisodeId = useRef<string | null>(null);
+  // "Get subtitles" open for the movie (`episodeId` null) or the episode whose panel is open under it (PLAY-SUBGET-01).
+  const [subtitleFetch, setSubtitleFetch] = useState<{ episodeId: string | null } | null>(null);
+  const getSubtitlesButton = useRef<TvViewInstance | null>(null);
+  const pageScroll = useRef<ScrollViewInstance | null>(null);
 
   const backdrop = useMediaImage(details?.backdropPath ?? null, "backdrop");
   // Whether the title has a backdrop and whether its picture is on disk yet: tells "no data" from "not drawn".
@@ -363,6 +368,18 @@ export const TvMediaDetailsScreen = () => {
     console.info("tv.details.episodePanel.close", JSON.stringify({ episodeId, refocus: view !== undefined }));
     view?.requestTVFocus?.();
   }, [panelEpisodeId]);
+
+  // The search goes by catalog id (PLAY-SUBGET-14), like the phone's title page.
+  const canGetSubtitles = details?.catalogId != null;
+  const openMovieSubtitles = useCallback(() => setSubtitleFetch({ episodeId: null }), []);
+  const openEpisodeSubtitles = useCallback((episodeId: string) => setSubtitleFetch({ episodeId }), []);
+  // The page reads its tracks again and the focus returns to the button that opened the search.
+  const closeSubtitles = useCallback(() => {
+    console.info("tv.details.subtitles.close", JSON.stringify({ mediaId, refocus: getSubtitlesButton.current !== null }));
+    setSubtitleFetch(null);
+    refresh();
+    getSubtitlesButton.current?.requestTVFocus?.();
+  }, [mediaId, refresh]);
 
   const confirmDelete = useCallback(async () => {
     try {
@@ -576,7 +593,7 @@ export const TvMediaDetailsScreen = () => {
   return (
     <View style={styles.screen}>
       {backdrop ? <TvDetailsBackdrop uri={backdrop} /> : null}
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={pageScroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* The shell's top bar, its tab the section the page was opened from: another tab goes back and opens that section. */}
         <BadgerTvTopBar active={backSection} onSelect={openSection} />
         {/* An on-screen way back to the section the page was opened from (UX-TV-06), besides the remote's Back key.
@@ -735,9 +752,20 @@ export const TvMediaDetailsScreen = () => {
               firstRef={setFirstContentView}
             />
           ) : activeTab === "versions" ? (
-            <TvFocusable ref={setFirstContentView} scale={1} ring="inside" style={styles.versions} testID="tv-details-versions">
-              <TvMediaTracksBlock block={movieBlock} />
-            </TvFocusable>
+            <>
+              <TvFocusable ref={setFirstContentView} scale={1} ring="inside" style={styles.versions} testID="tv-details-versions">
+                <TvMediaTracksBlock block={movieBlock} />
+              </TvFocusable>
+              {canGetSubtitles ? (
+                <TvGetSubtitlesButton
+                  ref={getSubtitlesButton}
+                  onPress={openMovieSubtitles}
+                  scrollRef={pageScroll}
+                  style={styles.getSubtitles}
+                  testID="tv-details-get-subtitles"
+                />
+              ) : null}
+            </>
           ) : activeTab === "cast" ? (
             <TvDetailsCast cast={people} firstRef={setFirstContentView} />
           ) : activeTab === "similar" ? (
@@ -761,9 +789,12 @@ export const TvMediaDetailsScreen = () => {
           resumable={isEpisodeResumable(episodeResume[panelEpisode.id])}
           hasFile={episodeKeys.has(episodeFileKey(panelEpisode.seasonNumber, panelEpisode.episodeNumber))}
           onPlay={playEpisodeRow}
+          onGetSubtitles={canGetSubtitles ? openEpisodeSubtitles : null}
+          getSubtitlesRef={getSubtitlesButton}
           onClose={closePanel}
         />
       ) : null}
+      {subtitleFetch ? <TvSubtitleFetch mediaId={mediaId} episodeId={subtitleFetch.episodeId} onClose={closeSubtitles} /> : null}
       {trailerKey ? <TvTrailerQr mediaId={mediaId} videoKey={trailerKey} onClose={closeTrailer} /> : null}
       {youtubeOfferOpen ? (
         <TvListDialog
@@ -885,5 +916,6 @@ const baseStyles = StyleSheet.create({
   tabLabelSelected: { color: TV_COLOR.text },
   tabBody: { paddingTop: 15, paddingHorizontal: TV_SPACE.screenX, minHeight: 120 },
   versions: { borderRadius: TV_RADII.card },
+  getSubtitles: { alignSelf: "flex-start", marginTop: 12 },
   similar: { gap: TV_SPACE.posterGap, paddingVertical: 6 },
 });

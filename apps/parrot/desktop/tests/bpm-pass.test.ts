@@ -188,6 +188,21 @@ describe("@req PAR-FIELD-02 the background pass measures each song's tempo on th
     expect(app.detectors).toEqual([]);
   });
 
+  // A reload that stopped the pass after its last song left the tempo waiting 30 s for a fuller batch (CHECKED run 93150).
+  it("a reload right after the last song is measured keeps its tempo at once", async () => {
+    const library = { bpmDetector: TEMPO_DETECTOR_VERSION, tracks: [track("dance", "f-dance")] };
+    const app = await launch(library);
+    const stop = app.startLoudnessPass(library.tracks, library.bpmDetector, () => undefined);
+    for (let step = 0; step < 200 && analyzed.length === 0; step += 1) await vi.advanceTimersByTimeAsync(1);
+    expect(analyzed).toEqual(["f-dance"]);
+    expect(app.batches).toEqual([]);
+    log("phase: the library reloads before the pass ended");
+    stop();
+    app.startLoudnessPass([...library.tracks], library.bpmDetector, () => undefined);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(app.batches).toEqual([[{ trackId: "dance", bpm: 128 }]]);
+  });
+
   it("an older detector's library is measured again by itself, every non-typed tempo replaced whatever it reads, then records the new detector", async () => {
     const library = {
       bpmDetector: 1,

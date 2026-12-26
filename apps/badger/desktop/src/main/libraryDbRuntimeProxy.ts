@@ -1062,6 +1062,9 @@ export const registerLibraryDbRuntimeProxy = (
     if (next.hidden || heldWhileHidden === 0) return;
     logger.info({ event: "snapshot_emit_held_flush", held: heldWhileHidden, reason: next.reason, version: cachedSnapshotVersion ?? null });
     scheduleSnapshotEmit({ force: true });
+    // The held snapshot is seconds old, and the player's exit save follows within milliseconds: that one must not wait
+    // out the throttle this push would start, or a Resume click in between starts from the old spot (PLAY-RESUME-01).
+    lastEmitAt = 0;
   });
 
   ipc.handle("sf-library-db-open", async (_event, payload: OpenRemotePayload) => {

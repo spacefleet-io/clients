@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight, QrCode } from "lucide-react-native";
+import { scaleStyleSheet } from "@space/shared/uiScale";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale } from "../tv/tvScale";
 import { MobileOrDivider } from "./mobile-or-divider";
 
 /**
@@ -27,6 +29,8 @@ export const MobilePhoneSignInCard = ({
   compact?: boolean;
 }) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = scaleStyleSheet(baseStyles, scale);
   const { t } = useTranslation();
   const cardTitle = title ?? t("login.qr.title");
   const cardBody = body ?? t("login.qr.body");
@@ -45,7 +49,7 @@ export const MobilePhoneSignInCard = ({
         accessibilityHint={cardBody}
       >
         <View style={[styles.iconTile, compact && styles.iconTileCompact, { backgroundColor: `${theme.colors.accent}2e` }]}>
-          <QrCode size={compact ? 16 : 22} color={theme.colors.accent} />
+          <QrCode size={(compact ? 16 : 22) * scale} color={theme.colors.accent} />
         </View>
         <View style={styles.text}>
           <Text numberOfLines={compact ? 1 : undefined} style={[styles.title, { color: theme.colors.text }]}>
@@ -53,14 +57,14 @@ export const MobilePhoneSignInCard = ({
           </Text>
           {compact ? null : <Text style={[styles.body, { color: theme.colors.textMuted }]}>{cardBody}</Text>}
         </View>
-        <ChevronRight size={18} color={theme.colors.textMuted} />
+        <ChevronRight size={18 * scale} color={theme.colors.textMuted} />
         {focused ? <View pointerEvents="none" style={[styles.ring, { borderColor: theme.colors.text }]} /> : null}
       </Pressable>
     </>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   card: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1.5 },
   iconTile: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   cardCompact: { gap: 10, paddingVertical: 7, borderRadius: 12 },

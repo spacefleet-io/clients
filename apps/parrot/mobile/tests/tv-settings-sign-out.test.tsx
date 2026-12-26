@@ -14,6 +14,8 @@
  *
  * UX-NOTICE-04 / UX-NOTICE-12: Account carries the shared Notifications row (`@space/mobile-shell/tv/TvNoticeHistory`,
  * Badger TV's); OK opens the history dialog, and closing it or choosing an entry gives the focus back to the row.
+ *
+ * The language flags follow the TV's scale (#8003): on Apple TV they were drawn at half size.
  */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -29,6 +31,8 @@ const h = vi.hoisted(() => ({
   dialog: null as DialogProps | null,
   noticesRow: null as { history: unknown; hasTVPreferredFocus?: boolean; onPress: () => void } | null,
   noticesDialog: null as { history: unknown; onClose: () => void; onOpenTarget: (target: string) => void } | null,
+  scale: 1,
+  languages: [] as Array<{ value: string; lead: React.ReactElement<{ width?: number }> }>,
   /** Draws its children only: the layout views and text the test does not look at. */
   Pass: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
@@ -46,11 +50,16 @@ vi.mock("@space/mobile-shell/error-reports-offered", () => ({ errorReportsOffere
 vi.mock("@space/mobile-shell/flag", () => ({ MobileFlag: () => null }));
 vi.mock("@space/mobile-shell/i18n", () => ({
   getCurrentLanguage: () => "en",
-  MOBILE_UI_LANGUAGES: [],
+  MOBILE_UI_LANGUAGES: [{ code: "en", nativeName: "English" }],
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: () => {}, warn: () => {} }) }));
-vi.mock("@space/mobile-shell/tv/TvChip", () => ({ TvSegmented: () => null }));
+vi.mock("@space/mobile-shell/tv/TvChip", () => ({
+  TvSegmented: (props: { testID: string; options: typeof h.languages }) => {
+    if (props.testID === "tv-settings-language") h.languages = props.options;
+    return null;
+  },
+}));
 vi.mock("@space/mobile-shell/tv/TvFocusable", () => ({
   TvFocusable: ({ testID, onPress, children }: { testID: string; onPress?: () => void; children?: React.ReactNode }) => {
     h.groups.set(testID, { onPress });
@@ -85,7 +94,7 @@ vi.mock("@space/mobile-shell/tv/tokens", () => ({ TV_COLOR: {}, TV_SPACE: {}, TV
 vi.mock("@space/mobile-shell/account-plan-panel", () => ({ MobileAccountPlanPanel: "MobileAccountPlanPanel" }));
 vi.mock("@space/mobile-shell/tv/TvPlanGroup", () => ({ TvPlanGroup: h.Pass }));
 vi.mock("@space/mobile-shell/tv/tvViewInstance", () => ({ focusDestination: () => [] }));
-vi.mock("@space/mobile-shell/tv/tvScale", () => ({ useTvScale: () => 1, useTvStyles: <T,>(styles: T) => styles }));
+vi.mock("@space/mobile-shell/tv/tvScale", () => ({ useTvScale: () => h.scale, useTvStyles: <T,>(styles: T) => styles }));
 vi.mock("@space/mobile-media-proxy/app-info", () => ({ nativeAppInfo: () => ({ version: "1" }) }));
 vi.mock("@space/mobile-self-update", () => ({ SelfUpdateSettings: () => null }));
 vi.mock("@space/parrot-core", () => ({ PARROT_EVEN_VOLUME_LEVELS: [] }));
@@ -98,7 +107,7 @@ vi.mock("../src/lib/profiles", () => ({ useProfiles: () => ({ profiles: [], acti
 vi.mock("../src/lib/stores", () => ({ libraryKeyStore: { get: () => h.key() } }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ session: { token: "t", user: { email: "a@b.c" } }, signOut: () => h.signOut() }) }));
 // UX-SET-04: Settings opens on Account, the first group.
-vi.mock("../src/tv/tvModel", () => ({ TV_SETTINGS_FIRST_GROUP: "account", tvSettingsGroupIds: () => ["account", "profiles"] }));
+vi.mock("../src/tv/tvModel", () => ({ TV_SETTINGS_FIRST_GROUP: "account", tvSettingsGroupIds: () => ["account", "profiles", "language"] }));
 vi.mock("../src/tv/tvPages", () => ({ useTvPages: () => ({ push: () => {} }) }));
 
 import { TvSettingsSection } from "../src/tv/TvSettingsSection";
@@ -115,6 +124,8 @@ afterEach(() => {
   renderer = null;
   h.rows.clear();
   h.groups.clear();
+  h.scale = 1;
+  h.languages = [];
   h.dialog = null;
   h.noticesRow = null;
   h.noticesDialog = null;
@@ -216,5 +227,22 @@ describe(`${SUITE} Parrot TV notice history`, () => {
       act(() => renderer?.unmount());
       renderer = null;
     }
+  });
+});
+
+describe(`${SUITE} Parrot TV language flags`, () => {
+  // @bugfix @regression-proof
+  it.each([
+    { tv: "Android TV", scale: 1, width: 24 },
+    { tv: "Apple TV", scale: 2, width: 48 },
+  ])("draws them at $tv's scale", async ({ tv, scale, width }) => {
+    h.scale = scale;
+    await act(async () => {
+      renderer = create(<TvSettingsSection history={HISTORY} />);
+    });
+    await act(async () => h.groups.get("tv-settings-group-language")?.onPress?.());
+    const drawn = h.languages.map((option) => option.lead.props.width);
+    console.info(SUITE, "flags", { tv, drawn });
+    expect(drawn).toEqual([width]);
   });
 });

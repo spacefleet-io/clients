@@ -23,6 +23,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Pressable: "Pressable",
   Text: "Text",

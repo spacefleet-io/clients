@@ -46,6 +46,7 @@ vi.mock("react-native", () => {
       },
     },
     Image: "Image",
+    Platform: { isTV: false },
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, absoluteFillObject: {} },
     Text: "Text",
     View: "View",

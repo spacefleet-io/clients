@@ -75,7 +75,7 @@ describe("[@bugfix][@regression-proof] metadata batch: mpv_socket_missing while 
   it("a real mpv command error on a live socket still warns and is retryable", async () => {
     const { result, lines } = await runBatch(["ok", "failed", "ok", "ok"], () => true);
     console.info(`${TAG} real-error result=${JSON.stringify(result)}\n  ${lines.join("\n  ")}`);
-    expect(result).toEqual({ sent: 3, failed: 1, socketMissing: false });
+    expect(result).toEqual({ sent: 3, failed: 1, socketMissing: false, subtitlesDelivered: false });
     expect(lines.filter((line) => line.includes(".warn:"))).toHaveLength(2);
   });
 
@@ -92,7 +92,7 @@ describe("[@bugfix][@regression-proof] metadata batch: mpv_socket_missing while 
       { subPipeline: recordingLog("subPipeline", lines), playbackDebug: recordingLog("playbackDebug", lines) },
     );
     console.info(`${TAG} inactive result=${JSON.stringify(result)}\n  ${lines.join("\n  ")}`);
-    expect(result).toEqual({ sent: 0, failed: 1, socketMissing: true });
+    expect(result).toEqual({ sent: 0, failed: 1, socketMissing: true, subtitlesDelivered: false });
     expect(lines.filter((line) => line.includes(".warn:"))).toEqual([]);
   });
 });

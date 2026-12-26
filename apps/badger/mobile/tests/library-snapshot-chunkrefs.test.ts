@@ -72,7 +72,7 @@ const captureBody = async (): Promise<Record<string, unknown>> => {
   }
 };
 
-// @req LIB-SYNC-04
+// @req LIB-SYNC-04[badger-mobile,badger-tv]
 describe("mobile snapshot upload — chunkRefs in JSON body", () => {
   it("bootstrap path (libraryDb.ts:1375) sends chunkRefs in body", async () => {
     console.info("[library-snapshot-chunkrefs:bootstrap] putLibraryDb via bootstrap call shape (expectedVersion=0)");

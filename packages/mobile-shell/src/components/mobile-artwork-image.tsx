@@ -16,6 +16,7 @@ import { Film, UserRound } from "lucide-react-native";
 import { ARTWORK_SPINNER_DELAY_MS, type ArtworkSource } from "@space/shared/artworkImage";
 import { useArtworkState } from "@space/shared/useArtworkState";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 
 /** How long a loaded picture takes to fade in over the placeholder, on the native driver. */
 export const MOBILE_ARTWORK_FADE_MS = 200;
@@ -77,6 +78,7 @@ export const MobileArtworkSpinner = memo(function MobileArtworkSpinner() {
     const timer = setTimeout(() => setDue(true), ARTWORK_SPINNER_DELAY_MS);
     return () => clearTimeout(timer);
   }, []);
+  const styles = useTvOnlyStyles(baseStyles);
   if (!due) return null;
   return (
     <View style={styles.center} pointerEvents="none" testID="artwork-spinner">
@@ -111,6 +113,28 @@ const ArtworkCover = ({ color, lifting, onLifted }: { color: string; lifting: bo
   return <Animated.View style={[StyleSheet.absoluteFill, { opacity, backgroundColor: color }]} pointerEvents="none" testID="artwork-cover" />;
 };
 
+/** What stands in a tile whose picture will not come: the caller's own mark, else an icon with the title. */
+const ArtworkFallback = ({ icon, label, fallback }: Pick<MobileArtworkImageProps, "icon" | "label" | "fallback">) => {
+  const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
+  const Icon = icon === "person" ? UserRound : Film;
+  return (
+    <View style={[styles.center, styles.fallback]} pointerEvents="none" testID="artwork-fallback">
+      {fallback ?? (
+        <>
+          <Icon size={24 * scale} color={theme.colors.textMuted} strokeWidth={1.75} />
+          {label ? (
+            <Text style={[styles.label, { color: theme.colors.textMuted, fontFamily: theme.font.family.sans }]} numberOfLines={3}>
+              {label}
+            </Text>
+          ) : null}
+        </>
+      )}
+    </View>
+  );
+};
+
 /**
  * One poster, still or face of the phone and TV apps (UX-WAIT-03): `MobileArtworkSpinner` on the placeholder while the
  * picture comes, the picture faded in once drawn, and an icon with the title when there is none, it would not load, or
@@ -135,9 +159,8 @@ function MobileArtworkImageInner({
   const [uncoveredUrl, setUncoveredUrl] = useState<string | null>(null);
   const onLifted = useCallback(() => setUncoveredUrl(url), [url]);
 
-  const Icon = icon === "person" ? UserRound : Film;
   return (
-    <View ref={boxRef} style={[styles.box, !decorative && { backgroundColor: theme.colors.surface }, style]} testID={testID} accessible={false}>
+    <View ref={boxRef} style={[baseStyles.box, !decorative && { backgroundColor: theme.colors.surface }, style]} testID={testID} accessible={false}>
       {url ? (
         <Image
           source={{ uri: url }}
@@ -158,27 +181,14 @@ function MobileArtworkImageInner({
         <ArtworkCover key={url} color={decorative ? theme.colors.bg : theme.colors.surface} lifting={phase === "loaded"} onLifted={onLifted} />
       ) : null}
       {phase === "loading" && !decorative ? <MobileArtworkSpinner /> : null}
-      {phase === "failed" && !decorative ? (
-        <View style={[styles.center, styles.fallback]} pointerEvents="none" testID="artwork-fallback">
-          {fallback ?? (
-            <>
-              <Icon size={24} color={theme.colors.textMuted} strokeWidth={1.75} />
-              {label ? (
-                <Text style={[styles.label, { color: theme.colors.textMuted, fontFamily: theme.font.family.sans }]} numberOfLines={3}>
-                  {label}
-                </Text>
-              ) : null}
-            </>
-          )}
-        </View>
-      ) : null}
+      {phase === "failed" && !decorative ? <ArtworkFallback icon={icon} label={label} fallback={fallback} /> : null}
     </View>
   );
 }
 
 export const MobileArtworkImage = memo(MobileArtworkImageInner);
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   box: { overflow: "hidden" },
   center: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
   fallback: { padding: 8, gap: 6 },

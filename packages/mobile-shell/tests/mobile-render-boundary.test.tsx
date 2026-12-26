@@ -18,6 +18,7 @@ const stubs = vi.hoisted(() => {
 });
 
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   Pressable: stubs.PressableStub,
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: stubs.TextStub,

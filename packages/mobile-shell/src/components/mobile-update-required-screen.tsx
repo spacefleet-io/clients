@@ -12,6 +12,7 @@ import type { SpaceAppId } from "@space/shared/appScope";
 import { getAppUpdateRequired, onAppUpdateRequired, type AppUpdateRequiredPayload } from "@space/shared/appVersion";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { deviceUpdateSource, openUpdateSource } from "../updateSource";
 import { MobileButtonFace } from "./mobile-button-face";
 
@@ -25,6 +26,8 @@ export const useAppUpdateRequired = (): AppUpdateRequiredPayload | null =>
  */
 export const UpdateSourceHow = ({ app, lead }: { app: SpaceAppId; lead?: string }) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const { t, i18n } = useTranslation();
   const source = useMemo(() => deviceUpdateSource(app, i18n.language), [app, i18n.language]);
   const name = theme.brandName;
@@ -34,7 +37,7 @@ export const UpdateSourceHow = ({ app, lead }: { app: SpaceAppId; lead?: string 
     <>
       <Text
         testID="update-source-how"
-        style={[styles.body, { color: theme.colors.textMuted, fontSize: theme.font.size.md, fontFamily: theme.font.family.sans }]}
+        style={[styles.body, { color: theme.colors.textMuted, fontSize: theme.font.size.md * scale, fontFamily: theme.font.family.sans }]}
       >
         {lead ? `${lead} ${how}` : how}
       </Text>
@@ -49,14 +52,16 @@ export const UpdateSourceHow = ({ app, lead }: { app: SpaceAppId; lead?: string 
 
 export const MobileUpdateRequiredScreen = ({ app }: { app: SpaceAppId }) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const { t } = useTranslation();
   const name = theme.brandName;
   return (
-    <View testID="update-required" accessibilityRole="alert" style={[styles.root, { padding: theme.spacing.xl }]}>
+    <View testID="update-required" accessibilityRole="alert" style={[styles.root, { padding: theme.spacing.xl * scale }]}>
       <Image source={theme.mascotSource} style={styles.mascot} resizeMode="contain" accessible={false} />
       <Text
         accessibilityRole="header"
-        style={[styles.title, { color: theme.colors.text, fontSize: theme.font.size.xl, fontFamily: theme.font.family.display }]}
+        style={[styles.title, { color: theme.colors.text, fontSize: theme.font.size.xl * scale, fontFamily: theme.font.family.display }]}
       >
         {t("appUpdate.title", { app: name })}
       </Text>
@@ -65,7 +70,7 @@ export const MobileUpdateRequiredScreen = ({ app }: { app: SpaceAppId }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
   mascot: { width: 140, height: 140, marginBottom: 8 },
   title: { fontWeight: "700", textAlign: "center" },

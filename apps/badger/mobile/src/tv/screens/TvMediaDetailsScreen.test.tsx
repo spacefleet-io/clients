@@ -22,6 +22,8 @@ import { QrCode } from "@space/mobile-shell/pairing-qr";
 import { getStorageUnitBase, setStorageUnitBase } from "@space/shared/format";
 import type { MediaDetails, MediaFormat } from "@space/shared/libraryTypes";
 import type { EpisodeResume } from "@space/shared/playbackResume";
+import type { SubtitleFetchCandidate, SubtitleFetchRequest } from "@space/shared/subtitleFetch";
+import { subtitlePickPatch } from "@space/shared/trackPrefs";
 import { bumpLibraryRevision } from "../../lib/libraryRevision";
 import { TV_FOCUS, tvFocusRing } from "@space/mobile-shell/tv/tokens";
 import { setCurrentTvSection } from "@space/mobile-shell/tv/tvSection";
@@ -42,6 +44,8 @@ const ctl = vi.hoisted(() => ({
   wentBack: 0,
   openedUrls: [] as string[],
   focused: [] as string[],
+  /** How often a scroll view was sent to its end. */
+  scrolledToEnd: 0,
   failingUrls: new Set<string>(),
   youtubeAppInstalled: true,
   /** What the screen registered on AppState "change": the app leaving and coming back. */
@@ -68,6 +72,13 @@ const ctl = vi.hoisted(() => ({
   seasonDeletes: [] as Array<{ mediaId: string; seasonNumber: number }>,
   seasonDeleteError: null as Error | null,
   detailsReads: 0,
+  online: true,
+  /** What the metadata service answers a subtitle search with (PLAY-SUBGET-01). */
+  searchSubtitles: null as null | ((request: unknown) => Promise<unknown>),
+  subtitleSearches: [] as unknown[],
+  subtitleDownloads: [] as number[],
+  /** Every vault write of "Get subtitles", in order. */
+  stored: [] as Array<{ call: string; args: unknown[] }>,
 }));
 
 vi.mock("react-native", async () => {
@@ -128,6 +139,7 @@ vi.mock("react-native-svg", () => ({
 }));
 vi.mock("lucide-react-native", () => ({
   ArrowLeft: "ArrowLeftIcon",
+  Captions: "CaptionsIcon",
   Check: "CheckIcon",
   ChevronLeft: "ChevronLeftIcon",
   ChevronRight: "ChevronRightIcon",
@@ -218,7 +230,18 @@ vi.mock("../../lib/metadata/runtime", () => ({
     ctl.askedEpisodes.push(`${id}:${language}`);
     return ctl.catalogEpisodes[language] ?? [];
   },
+  metadataClient: {
+    subtitles: async (request: unknown) => {
+      ctl.subtitleSearches.push(request);
+      return ctl.searchSubtitles?.(request);
+    },
+    subtitleFile: async (fileId: number) => {
+      ctl.subtitleDownloads.push(fileId);
+      return { format: "srt", content: "1\n00:00:01,000 --> 00:00:02,000\nBonjour\n" };
+    },
+  },
 }));
+vi.mock("../../lib/networkListener", () => ({ useNetworkOnline: () => ctl.online }));
 vi.mock("../../lib/playback/playStartWarm", () => ({
   warmPlayStart: (input: { token: string | null; mediaId: string; episodeId: string | null }) => {
     ctl.warmed.push({ token: input.token, mediaId: input.mediaId, episodeId: input.episodeId });
@@ -397,7 +420,7 @@ const render = async (mediaId: string): Promise<ReactTestRenderer> => {
       createNodeMock: (element) => {
         const props: unknown = element.props;
         const testID = props && typeof props === "object" && "testID" in props && typeof props.testID === "string" ? props.testID : undefined;
-        return { testID, requestTVFocus: () => ctl.focused.push(String(testID)) };
+        return { testID, requestTVFocus: () => ctl.focused.push(String(testID)), scrollToEnd: () => (ctl.scrolledToEnd += 1) };
       },
     });
   });
@@ -425,6 +448,23 @@ beforeAll(async () => {
       ctl.seasonDeletes.push({ mediaId, seasonNumber });
       if (ctl.seasonDeleteError) throw ctl.seasonDeleteError;
     },
+    uploadSubtitleContent: async (...args: unknown[]) => {
+      ctl.stored.push({ call: "upload", args });
+      return "obj-new";
+    },
+    addSubtitleTrack: async (...args: unknown[]) => {
+      ctl.stored.push({ call: "addTrack", args });
+      return "track-new";
+    },
+    setTrackPrefs: async (...args: unknown[]) => {
+      ctl.stored.push({ call: "prefs", args });
+    },
+    writeSetting: async (...args: unknown[]) => {
+      ctl.stored.push({ call: "setting", args });
+    },
+    removeSubtitleTrack: async () => undefined,
+    subtitleObjectInUse: async () => false,
+    deleteStoredObjects: async () => undefined,
   };
 });
 
@@ -448,6 +488,11 @@ beforeEach(() => {
   ctl.sections.length = 0;
   ctl.seasonDeletes.length = 0;
   ctl.seasonDeleteError = null;
+  ctl.online = true;
+  ctl.searchSubtitles = null;
+  ctl.subtitleSearches.length = 0;
+  ctl.subtitleDownloads.length = 0;
+  ctl.stored.length = 0;
 });
 
 describe("TV details Play button after the player (TV-DETAILS-RESUME-001)", () => {
@@ -1664,5 +1709,256 @@ describe("TV details when the title is gone (TV-DETAILS-GONE-001)", () => {
     console.info("[TV-DETAILS-GONE-001] state", JSON.stringify({ wentBack: ctl.wentBack - wentBack }));
     expect(ctl.wentBack - wentBack).toBe(1);
     renderer.unmount();
+  });
+});
+
+/**
+ * TV-DETAILS-SUBGET-001: the TV title page had no "Get subtitles" button, only its player did, so a movie's or an
+ * episode's subtitles could not be fetched without starting it. The real panel and the real shared flow run here; only
+ * the metadata service and the vault are fakes.
+ */
+describe("Get subtitles on the TV title page (TV-DETAILS-SUBGET-001)", () => {
+  const log = (label: string, value: unknown) => console.info(`[TV-DETAILS-SUBGET-001] ${label}`, JSON.stringify(value));
+
+  const subMovie = {
+    ...movie,
+    id: "movie-sub",
+    catalogId: 45745,
+    files: [{ id: "mf", season: null, episode: null, filename: "The Orchard House (2005) 1080p WEB-DL-final.mkv" }],
+  } as unknown as MediaDetails;
+  const subShow = {
+    ...show,
+    id: "show-sub",
+    catalogId: 1399,
+    files: [
+      { id: "f1", season: 1, episode: 1, filename: "GoT.S01E01.mkv" },
+      { id: "f2", season: 1, episode: 2, filename: "GoT.S01E02.mkv" },
+    ],
+  } as unknown as MediaDetails;
+
+  const candidate = (fileId: number, language: string, extra: Partial<SubtitleFetchCandidate> = {}): SubtitleFetchCandidate => ({
+    fileId,
+    language,
+    hearingImpaired: false,
+    foreignPartsOnly: false,
+    release: `Release ${fileId} by uploader-z`,
+    fileName: `upload-${fileId}.srt`,
+    downloadCount: 10,
+    ready: true,
+    ...extra,
+  });
+  const answer = (...subtitles: SubtitleFetchCandidate[]) => {
+    ctl.searchSubtitles = async () => ({ reachable: true, subtitles });
+  };
+
+  const press = async (renderer: ReactTestRenderer, testID: string) => {
+    await act(async () => {
+      one(renderer, testID).props.onPress();
+    });
+    await settle();
+  };
+  const openMovie = async (): Promise<ReactTestRenderer> => {
+    ctl.details["movie-sub"] = subMovie;
+    const renderer = await render("movie-sub");
+    await act(async () => {
+      one(renderer, "tv-details-tab-versions").props.onFocus();
+    });
+    return renderer;
+  };
+  const openEpisode = async (): Promise<ReactTestRenderer> => {
+    ctl.details["show-sub"] = subShow;
+    const renderer = await render("show-sub");
+    await press(renderer, "tv-details-episode-info-1-2");
+    return renderer;
+  };
+  const entries = (renderer: ReactTestRenderer) => byId(renderer, "subtitle-fetch-entry");
+  const entryNames = (renderer: ReactTestRenderer) => entries(renderer).map(textOf);
+  const pick = async (renderer: ReactTestRenderer, name: string) => {
+    const entry = entries(renderer).find((node) => textOf(node) === name);
+    if (!entry) throw new Error(`no entry ${name} in ${JSON.stringify(entryNames(renderer))}`);
+    await act(async () => {
+      entry.props.onPress();
+    });
+    await settle();
+  };
+  const storedTracks = () => ctl.stored.filter(({ call }) => call === "addTrack").map(({ args }) => args[0]);
+
+  /**
+   * @req PLAY-SUBGET-01[badger-tv]
+   * @req PLAY-SUBGET-14[badger-tv]
+   * @req PLAY-SUBGET-17[badger-tv]
+   * @req PLAY-SUBGET-19[badger-tv]
+   */
+  it("fetches a movie's subtitles by catalog id, stores them under the entry's name and remembers the pick", async () => {
+    answer(candidate(11, "fr"));
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    log("searched", ctl.subtitleSearches);
+    expect(ctl.subtitleSearches).toEqual([{ type: "movie", id: 45745 } satisfies SubtitleFetchRequest]);
+    expect(entryNames(renderer)).toEqual(["French"]);
+    expect(allText(renderer)).not.toMatch(/uploader-z|upload-11/);
+
+    await pick(renderer, "French");
+    log("stored", ctl.stored);
+    expect(ctl.subtitleDownloads).toEqual([11]);
+    // The whole file, then its pieces (PLAY-TRACK-10): one upload or more, all before the track is added.
+    expect([...new Set(ctl.stored.map(({ call }) => call))]).toEqual(["upload", "setting", "addTrack", "prefs"]);
+    expect(storedTracks()).toMatchObject([
+      { mediaId: "movie-sub", episodeId: null, language: "fr", label: "French", objectKey: "obj-new", source: "fetched:11" },
+    ]);
+    expect(ctl.stored.at(-1)?.args).toContainEqual(subtitlePickPatch({ language: "fr", format: "srt", source: "fetched:11" }));
+    expect(allText(renderer)).toContain("French added");
+    renderer.unmount();
+  });
+
+  /**
+   * @why Seen on the Android TV emulator 2026-12-26: "Done" held the focus and nothing showed it. The amber ring was drawn
+   *   inside an amber button; only the gap of the outside ring keeps it visible there.
+   * @bugfix @regression-proof
+   * @req UX-TV-35[badger-tv]
+   */
+  it("shows the remote's focus on the filled Done button: the ring is outside it, with the gap", async () => {
+    answer(candidate(11, "fr"));
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    await pick(renderer, "French");
+    const [done] = byId(renderer, "subtitle-fetch-done").filter((node) => String(node.type) === "TvFocusable");
+    log("Done", { ring: done?.props.ring, preferred: done?.props.hasTVPreferredFocus });
+    expect(done?.props.hasTVPreferredFocus).toBe(true);
+    expect(done?.props.ring).toBe("outside");
+    renderer.unmount();
+  });
+
+  /**
+   * @why Seen on the Android TV emulator 2026-12-26: the fetched language took a new line above the button after the card
+   *   closed, and the focused button slid under the bottom edge.
+   * @bugfix @regression-proof
+   * @req PLAY-SUBGET-01[badger-tv]
+   */
+  it("keeps the focused button whole on screen when the subtitle list above it grows", async () => {
+    ctl.os = "android";
+    const renderer = await openMovie();
+    const button = () => one(renderer, "tv-details-get-subtitles").props;
+    const layout = () => act(async () => button().onLayout?.({ nativeEvent: {} }));
+    ctl.scrolledToEnd = 0;
+    await layout();
+    const unfocused = ctl.scrolledToEnd;
+    await act(async () => button().onFocus());
+    const onFocus = ctl.scrolledToEnd;
+    await layout();
+    const grown = ctl.scrolledToEnd;
+    await act(async () => button().onBlur?.());
+    await layout();
+    log("scrolls to the end", { unfocused, onFocus, grown, left: ctl.scrolledToEnd });
+    expect([unfocused, onFocus, grown, ctl.scrolledToEnd]).toEqual([0, 1, 2, 2]);
+    renderer.unmount();
+  });
+
+  /**
+   * @req PLAY-SUBGET-01[badger-tv]
+   * @req PLAY-SUBGET-14[badger-tv]
+   */
+  it("fetches one episode's subtitles from its panel, by the show's catalog id, season and episode", async () => {
+    answer(candidate(21, "es"));
+    const renderer = await openEpisode();
+    await press(renderer, "tv-details-episode-panel-get-subtitles");
+    log("searched", ctl.subtitleSearches);
+    expect(ctl.subtitleSearches).toEqual([{ type: "tv", id: 1399, season: 1, episode: 2 } satisfies SubtitleFetchRequest]);
+    await pick(renderer, "Spanish");
+    log("stored", storedTracks());
+    expect(storedTracks()).toMatchObject([{ mediaId: "show-sub", episodeId: "e2", language: "es", label: "Spanish" }]);
+    renderer.unmount();
+  });
+
+  /** @req PLAY-SUBGET-05[badger-tv] */
+  it("says it is looking, then lists only the languages found, with none chosen for the user", async () => {
+    const search = Promise.withResolvers<unknown>();
+    ctl.searchSubtitles = () => search.promise;
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    log("while searching", { looking: byId(renderer, "subtitle-fetch-looking").length, entries: entries(renderer).length });
+    expect(byId(renderer, "subtitle-fetch-looking")).toHaveLength(1);
+    expect(byId(renderer, "subtitle-fetch-list")).toHaveLength(0);
+
+    await act(async () => search.resolve({ reachable: true, subtitles: [candidate(1, "fr"), candidate(2, "es")] }));
+    await settle();
+    log("found", entryNames(renderer));
+    expect(byId(renderer, "subtitle-fetch-looking")).toHaveLength(0);
+    expect(entryNames(renderer).sort()).toEqual(["French", "Spanish"]);
+    expect(ctl.subtitleDownloads).toEqual([]);
+    expect(ctl.stored).toEqual([]);
+    renderer.unmount();
+  });
+
+  /** @req PLAY-SUBGET-05[badger-tv] */
+  it("shows no language list when nothing is found", async () => {
+    answer();
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    log("nothing found", { none: byId(renderer, "subtitle-fetch-none").length });
+    expect(byId(renderer, "subtitle-fetch-none")).toHaveLength(1);
+    expect(entries(renderer)).toHaveLength(0);
+    renderer.unmount();
+  });
+
+  /**
+   * @req PLAY-SUBGET-06[badger-tv]
+   * @req PLAY-SUBGET-15[badger-tv]
+   * @req PLAY-SUBGET-16[badger-tv]
+   */
+  it("lists one entry per language and kind, and takes the file made for this version over a more downloaded one", async () => {
+    answer(
+      candidate(31, "fr", { downloadCount: 9000, release: "The Orchard House (2005) 1080p BluRay-other" }),
+      candidate(32, "fr", { downloadCount: 5, release: "The Orchard House (2005) 1080p WEB-DL-final" }),
+      candidate(33, "fr", { hearingImpaired: true }),
+      candidate(34, "fr", { foreignPartsOnly: true }),
+    );
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    log("entries", entryNames(renderer));
+    expect(entryNames(renderer).sort()).toEqual(["French", "French (Foreign parts only)", "French (Hearing impaired)"]);
+    await pick(renderer, "French");
+    log("downloaded", ctl.subtitleDownloads);
+    expect(ctl.subtitleDownloads).toEqual([32]);
+    renderer.unmount();
+  });
+
+  /** @req PLAY-SUBGET-01[badger-tv] */
+  it("closes only the search on Back, reads the tracks again and gives the focus back to its button", async () => {
+    answer(candidate(41, "fr"));
+    const renderer = await openEpisode();
+    await press(renderer, "tv-details-episode-panel-get-subtitles");
+    expect(byId(renderer, "tv-details-subtitle-fetch")).toHaveLength(1);
+    const reads = ctl.detailsReads;
+    ctl.focused.length = 0;
+    // The later listener runs first, as on the device.
+    await act(async () => {
+      expect(ctl.backListeners.at(-1)?.()).toBe(true);
+    });
+    await settle();
+    log("after Back", { focused: ctl.focused, reads: ctl.detailsReads - reads });
+    expect(byId(renderer, "tv-details-subtitle-fetch")).toHaveLength(0);
+    expect(byId(renderer, "tv-details-episode-panel-get-subtitles")).toHaveLength(1);
+    expect(ctl.focused).toContain("tv-details-episode-panel-get-subtitles");
+    expect(ctl.detailsReads).toBeGreaterThan(reads);
+    renderer.unmount();
+  });
+
+  /** @req PLAY-SUBGET-01[badger-tv] */
+  it("greys the button offline, and has none for a title with no catalog id", async () => {
+    ctl.online = false;
+    const offline = await openMovie();
+    const button = one(offline, "tv-details-get-subtitles");
+    log("offline", { disabled: button.props.disabled, label: button.props.accessibilityLabel });
+    expect(button.props.disabled).toBe(true);
+    offline.unmount();
+
+    ctl.online = true;
+    const unidentified = await render("movie-1");
+    await act(async () => {
+      one(unidentified, "tv-details-tab-versions").props.onFocus();
+    });
+    expect(byId(unidentified, "tv-details-get-subtitles")).toHaveLength(0);
+    unidentified.unmount();
   });
 });
