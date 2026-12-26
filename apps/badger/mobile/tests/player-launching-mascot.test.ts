@@ -45,7 +45,7 @@ vi.mock("../src/theme/theme", () => {
 vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
 vi.mock("../src/lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
-vi.mock("../src/lib/useMediaImage", () => ({ useMediaImage: () => null }));
+vi.mock("../src/lib/useMediaImage", () => ({ useMediaImageSource: () => ({ kind: "none" }) }));
 
 import { LoadingModalProvider, useLoadingModal } from "../src/components/LoadingModalProvider";
 import { PlayerSpinner } from "../src/screens/player/PlayerOverlays";

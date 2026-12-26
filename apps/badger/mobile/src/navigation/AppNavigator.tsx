@@ -56,6 +56,7 @@ import { DeleteAccountScreen } from "../screens/DeleteAccountScreen";
 import { FeedbackScreen } from "../screens/FeedbackScreen";
 import { theme } from "../theme/theme";
 import { mobileNavigationTheme } from "@space/mobile-shell/components";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { ScreenLayout } from "./ScreenLayout";
 
 import { TvRemoteScreen } from "../screens/TvRemoteScreen";
@@ -78,11 +79,32 @@ import { setTvMenuKeyHold } from "@space/mobile-shell/tv/useTvMenuKey";
 // those desktops are below the minimum supported version (REL-CD-08).
 const pairLinks = createPendingPairLink({ legacy: true });
 
-const ScreenSuspenseFallback = () => (
-  <View style={styles.loadingWrap}>
-    <ActivityIndicator />
-  </View>
-);
+const ScreenSuspenseFallback = () => {
+  const styles = useTvOnlyStyles(baseStyles);
+  return (
+    <View style={styles.loadingWrap}>
+      <ActivityIndicator />
+    </View>
+  );
+};
+
+/** A full-screen message in place of a screen that cannot show, with a "Try again" button when `onRetry` is given. */
+const ScreenMessage = ({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) => {
+  const styles = useTvOnlyStyles(baseStyles);
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.loadingWrap}>
+        <Text style={styles.errorTitle}>{title}</Text>
+        <Text style={styles.errorText}>{message}</Text>
+        {onRetry ? (
+          <Pressable style={styles.retryButton} onPress={onRetry}>
+            <Text style={styles.retryButtonLabel}>{translate("nav.tryAgain")}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </SafeAreaView>
+  );
+};
 
 class LazyScreenErrorBoundary extends React.Component<
   { name: string; children: React.ReactNode },
@@ -105,17 +127,7 @@ class LazyScreenErrorBoundary extends React.Component<
 
   render() {
     if (this.state.error) {
-      return (
-        <SafeAreaView style={styles.safeArea}>
-          <View style={styles.loadingWrap}>
-            <Text style={styles.errorTitle}>{translate("nav.screenLoadFailed")}</Text>
-            <Text style={styles.errorText}>{this.state.error.message}</Text>
-            <Pressable style={styles.retryButton} onPress={this.retry}>
-              <Text style={styles.retryButtonLabel}>{translate("nav.tryAgain")}</Text>
-            </Pressable>
-          </View>
-        </SafeAreaView>
-      );
+      return <ScreenMessage title={translate("nav.screenLoadFailed")} message={this.state.error.message} onRetry={this.retry} />;
     }
     return this.props.children;
   }
@@ -279,19 +291,12 @@ export const AppNavigator = () => {
     // REL-CD-29: the refusal shows the screen shared with Parrot; an incompatible library contract keeps its message.
     if (updateRequired) {
       return (
-        <SafeAreaView style={styles.safeArea}>
+        <SafeAreaView style={baseStyles.safeArea}>
           <MobileUpdateRequiredScreen app="badger" />
         </SafeAreaView>
       );
     }
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.loadingWrap}>
-          <Text style={styles.errorTitle}>{t("nav.updateRequired")}</Text>
-          <Text style={styles.errorText}>{error ?? t("nav.unavailable", { issue: contractIssue })}</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <ScreenMessage title={t("nav.updateRequired")} message={error ?? t("nav.unavailable", { issue: contractIssue })} />;
   }
 
   if (screen === "format-too-new") {
@@ -427,7 +432,7 @@ const UpdateWindow = ({
     <WhatsNewModal feature={feature} profileName={profileName} onChoose={() => onChoose(feature)} onLater={() => void onLater(feature)} />
   );
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },

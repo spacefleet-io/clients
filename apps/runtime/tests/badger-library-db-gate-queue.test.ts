@@ -78,6 +78,11 @@ class FakeLibraryDb {
     this.calls.push("isAtServerHead");
     return this.atServerHead;
   }
+  caughtUp = true;
+  async isCaughtUp() {
+    this.calls.push("isCaughtUp");
+    return this.caughtUp;
+  }
   getVersion() {
     return this.version;
   }
@@ -316,6 +321,31 @@ describe("BadgerLibraryDbService op gate under a slow remote sync [#25 N4]", () 
     (service as unknown as { db: unknown }).db = null;
     expect(await service.syncToServerHead()).toBe(false);
     log("phase:syncToServerHead", { calls: fake.calls });
+  });
+
+  // @req LIB-SHOW-01[runtime]
+  it("catchUp syncs outside the gate first, then answers for the library that is still open", async () => {
+    const fake = new FakeLibraryDb();
+    const { service } = attach(fake);
+    const waiting = service.call("catchUp");
+    await drainMicrotasks();
+    expect(await service.call("setProgress", ["m1", 10]), "a write does not wait for the sync").toBe(true);
+    fake.network.resolve();
+    expect(await waiting).toBe(true);
+    expect(fake.calls.indexOf("isCaughtUp")).toBeGreaterThan(fake.calls.indexOf("prepareRemoteSync:done"));
+    fake.caughtUp = false;
+    expect(await service.call("catchUp")).toBe(false);
+
+    fake.caughtUp = true;
+    fake.network = deferred();
+    const replaced = service.call("catchUp");
+    await drainMicrotasks();
+    const next = new FakeLibraryDb();
+    next.network.resolve();
+    (service as unknown as { db: unknown }).db = next;
+    fake.network.resolve();
+    expect(await replaced, "another profile's library is open now").toBe(false);
+    log("phase:catchUp", { calls: fake.calls });
   });
 
   it("logs every slow gate op with wait, hold and queue depth", async () => {

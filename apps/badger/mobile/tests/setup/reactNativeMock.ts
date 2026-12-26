@@ -113,6 +113,16 @@ export function reactNativeBase(): Record<string, unknown> {
   };
 }
 
+/** react-native-safe-area-context loads the real react-native too: host views, and a screen without insets. */
+export function safeAreaBase(): Record<string, unknown> {
+  const insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  return {
+    SafeAreaProvider: host("SafeAreaProvider"),
+    SafeAreaView: host("SafeAreaView"),
+    useSafeAreaInsets: () => insets,
+  };
+}
+
 /** react-native-svg is CommonJS that `require`s the real react-native, out of vi.mock's reach: host stand-ins instead. */
 export function reactNativeSvgBase(): Record<string, unknown> {
   const names = [

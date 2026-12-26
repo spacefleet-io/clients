@@ -50,7 +50,7 @@ const Person = memo(({ member, viewRef }: { member: TvDetailsPerson; viewRef?: (
     >
       <View style={styles.tile}>
         {/* Initials while there is no photo, or for good when the library has none. */}
-        <MediaArtwork path={member.profilePath} kind="profile" style={styles.faceImage} fallback={<Text style={styles.initials}>{initials(member.name)}</Text>} />
+        <MediaArtwork path={member.profilePath} owner={member.id} kind="profile" style={styles.faceImage} fallback={<Text style={styles.initials}>{initials(member.name)}</Text>} />
       </View>
       <Text style={styles.name} numberOfLines={2}>
         {member.name}

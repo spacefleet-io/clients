@@ -280,6 +280,7 @@ import { PICTURE_SUBTITLE_FORMATS } from "@space/shared/libraryTypes";
 import { pickLibraryCrew } from "@space/shared/libraryCrew";
 import { parsePreviewSheets, previewSheetKeys, type MediaPreviewSheets } from "@space/shared/previewSheets";
 import { parseSubtitlePieces, subtitlePieceKeys, type SubtitlePieces } from "@space/shared/subtitlePieces";
+import { mergeShowEpisodes, showAnswer, splitByListing, type ShowAnswer, type ShowMerge } from "@space/shared/showEpisodes";
 import { mergeSkipMarkersByPriority } from "@space/shared/skipMarkers";
 import { LibraryLists, mapMediaRows, type ScopedPlaylist, type TvProgressState } from "./libraryLists";
 import { scopeLogger } from "./logger";
@@ -2992,6 +2993,10 @@ export class LibraryDb extends LibraryLists {
     return Boolean(this.pendingSync);
   }
 
+  getPendingOpsCount() {
+    return this.pendingOps.length;
+  }
+
   hasAnyMedia() {
     const row = this.core
       .select({ count: sql<number>`COUNT(*)`.as("count") })
@@ -3738,147 +3743,61 @@ export class LibraryDb extends LibraryLists {
   }
 
   /**
-   * LIB-SHOW-01: merges a show's catalog season + episode lists into its stored rows instead of replacing them.
-   * Rows are matched by (season number, episode number) and keep their id, because everything per episode is
-   * keyed by that id — resume progress (`episode_resume_v1:<episodeId>`), skip markers, subtitle and audio rows,
-   * and the same rows on the TV / phone / Kodi, which get the ids through the `media.upsert` op. New seasons and
-   * episodes are added; nothing stored is ever deleted. An episode or season missing from the catalog answer is not
-   * proof it is gone: both fetchers drop entries whose name is empty in the requested language, and a failed
-   * season fetch comes back empty. Whether a truly delisted episode should leave the library is LIB-SHOW-02.
-   * `mode: "ingest"` takes every catalog field the catalog filled in. `mode: "refresh"` (the background refresh and the
-   * Restore follow-up) always updates air dates and episode counts, replaces an episode's name, overview and
-   * still only while the episode is provisional (our own `Episode N` placeholder or an empty title, or an air
-   * date today or later), and otherwise only fills fields stored empty.
+   * LIB-SHOW-01: merges a show's catalog season + episode lists into its stored rows instead of replacing them
+   * (`mergeShowEpisodes`, the rules every client uses). Rows are matched by (season number, episode number) and keep
+   * their id, because everything per episode is keyed by that id: resume progress (`episode_resume_v1:<episodeId>`),
+   * skip markers, subtitle and audio rows, and the same rows on the TV / phone / Kodi.
    */
   private mergeShowSeasonsAndEpisodes(
     mediaId: string,
-    seasons: TitleDetails["seasons"],
-    episodes: TitleDetails["episodes"],
+    answer: ShowAnswer,
+    totalEpisodes: number | null,
     mode: "ingest" | "refresh"
-  ) {
-    const result = { addedSeasons: 0, updatedSeasons: 0, addedEpisodes: 0, updatedEpisodes: 0 };
-    const today = nowIso().slice(0, 10);
+  ): ShowMerge {
+    const merge = mergeShowEpisodes({
+      mediaId,
+      stored: { ...this.storedShowLists(mediaId), totalEpisodes },
+      answer,
+      mode,
+      today: nowIso().slice(0, 10),
+    });
+    const episodeRow = ({ name, ...row }: MediaEpisode) => ({ ...row, title: name });
+    const seasonRow = ({ name, ...row }: MediaSeason) => ({ ...row, title: name });
+    for (const row of merge.addedEpisodes) this.metadata.insert(mediaEpisodes).values({ ...episodeRow(row), mediaId }).run();
+    for (const row of merge.updatedEpisodes) {
+      this.metadata.update(mediaEpisodes).set(episodeRow(row)).where(eq(mediaEpisodes.id, row.id)).run();
+    }
+    for (const row of merge.addedSeasons) this.metadata.insert(mediaSeasons).values({ ...seasonRow(row), mediaId }).run();
+    for (const row of merge.updatedSeasons) {
+      this.metadata.update(mediaSeasons).set(seasonRow(row)).where(eq(mediaSeasons.id, row.id)).run();
+    }
+    return merge;
+  }
 
-    const storedEpisodes = this.metadata.select().from(mediaEpisodes).where(eq(mediaEpisodes.mediaId, mediaId)).all();
-    const storedByKey = new Map<string, (typeof storedEpisodes)[number]>();
-    for (const row of storedEpisodes) {
-      const key = `${row.seasonNumber}:${row.episodeNumber}`;
-      if (!storedByKey.has(key)) storedByKey.set(key, row);
-    }
-    const seenEpisodes = new Set<string>();
-    for (const episode of episodes) {
-      const key = `${episode.seasonNumber}:${episode.episodeNumber}`;
-      if (seenEpisodes.has(key)) continue;
-      seenEpisodes.add(key);
-      const stored = storedByKey.get(key);
-      if (!stored) {
-        this.metadata
-          .insert(mediaEpisodes)
-          .values({
-            id: randomUUID(),
-            mediaId,
-            seasonNumber: episode.seasonNumber,
-            episodeNumber: episode.episodeNumber,
-            title: episode.name,
-            overview: episode.overview,
-            stillPath: episode.stillPath,
-            airDate: episode.airDate,
-          })
-          .run();
-        result.addedEpisodes += 1;
-        continue;
-      }
-      const placeholderTitle = !stored.title || stored.title === `Episode ${stored.episodeNumber}`;
-      const provisional = mode === "ingest" || placeholderTitle || (stored.airDate !== null && stored.airDate >= today);
-      // An empty or missing catalog value never blanks a stored one.
-      const next = provisional
-        ? {
-            title: episode.name || stored.title,
-            overview: episode.overview ?? stored.overview,
-            stillPath: episode.stillPath ?? stored.stillPath,
-            airDate: episode.airDate ?? stored.airDate,
-          }
-        : {
-            title: stored.title,
-            overview: stored.overview ?? episode.overview,
-            stillPath: stored.stillPath ?? episode.stillPath,
-            airDate: episode.airDate ?? stored.airDate,
-          };
-      if (
-        next.title === stored.title &&
-        next.overview === stored.overview &&
-        next.stillPath === stored.stillPath &&
-        next.airDate === stored.airDate
-      ) {
-        continue;
-      }
-      this.metadata.update(mediaEpisodes).set(next).where(eq(mediaEpisodes.id, stored.id)).run();
-      result.updatedEpisodes += 1;
-    }
-
-    const storedSeasons = this.metadata.select().from(mediaSeasons).where(eq(mediaSeasons.mediaId, mediaId)).all();
-    const storedSeasonByNumber = new Map<number, (typeof storedSeasons)[number]>();
-    for (const row of storedSeasons) {
-      if (!storedSeasonByNumber.has(row.seasonNumber)) storedSeasonByNumber.set(row.seasonNumber, row);
-    }
-    const seenSeasons = new Set<number>();
-    for (const season of seasons) {
-      if (seenSeasons.has(season.seasonNumber)) continue;
-      seenSeasons.add(season.seasonNumber);
-      const stored = storedSeasonByNumber.get(season.seasonNumber);
-      if (!stored) {
-        this.metadata
-          .insert(mediaSeasons)
-          .values({
-            id: randomUUID(),
-            mediaId,
-            seasonNumber: season.seasonNumber,
-            title: season.name,
-            overview: season.overview,
-            posterPath: season.posterPath,
-            episodeCount: season.episodeCount,
-            airDate: season.airDate,
-          })
-          .run();
-        result.addedSeasons += 1;
-        continue;
-      }
-      const next =
-        mode === "ingest"
-          ? {
-              title: season.name || stored.title,
-              overview: season.overview ?? stored.overview,
-              posterPath: season.posterPath ?? stored.posterPath,
-              episodeCount: season.episodeCount,
-              airDate: season.airDate ?? stored.airDate,
-            }
-          : {
-              title: stored.title || season.name,
-              overview: stored.overview ?? season.overview,
-              posterPath: stored.posterPath ?? season.posterPath,
-              episodeCount: season.episodeCount,
-              airDate: season.airDate ?? stored.airDate,
-            };
-      if (
-        next.title === stored.title &&
-        next.overview === stored.overview &&
-        next.posterPath === stored.posterPath &&
-        next.episodeCount === stored.episodeCount &&
-        next.airDate === stored.airDate
-      ) {
-        continue;
-      }
-      this.metadata.update(mediaSeasons).set(next).where(eq(mediaSeasons.id, stored.id)).run();
-      result.updatedSeasons += 1;
-    }
-    return result;
+  private storedShowLists(mediaId: string): { seasons: MediaSeason[]; episodes: MediaEpisode[] } {
+    return {
+      seasons: this.metadata
+        .select()
+        .from(mediaSeasons)
+        .where(eq(mediaSeasons.mediaId, mediaId))
+        .orderBy(asc(mediaSeasons.seasonNumber))
+        .all()
+        .map(({ mediaId: _mediaId, title, episodeCount, ...row }) => ({ ...row, name: title, episodeCount: episodeCount ?? 0 })),
+      episodes: this.metadata
+        .select()
+        .from(mediaEpisodes)
+        .where(eq(mediaEpisodes.mediaId, mediaId))
+        .orderBy(asc(mediaEpisodes.seasonNumber), asc(mediaEpisodes.episodeNumber))
+        .all()
+        .map(({ mediaId: _mediaId, title, ...row }) => ({ ...row, name: title })),
+    };
   }
 
   /**
    * LIB-SHOW-01: the background refresh of a show still airing. Merges the fresh catalog season + episode lists
    * (`mergeShowSeasonsAndEpisodes`, refresh mode) and the episode total; the show's own title, artwork, cast and
    * the like are left alone (the user may have edited them). A change is published as one `media.upsert`, so the
-   * TV / phone / Kodi get the new episodes with the desktop's ids.
+   * other clients get the new episodes with the same ids. A local merge: the pass syncs first (`isCaughtUp`).
    */
   async refreshShowEpisodes(mediaId: string, item: TitleDetails): Promise<ShowEpisodeRefreshResult> {
     const mediaRow = this.core
@@ -3890,90 +3809,56 @@ export class LibraryDb extends LibraryLists {
     if (!mediaRow || mediaRow.type !== "tv") {
       return { changed: false, addedSeasons: 0, updatedSeasons: 0, addedEpisodes: 0, updatedEpisodes: 0, notListed: [] };
     }
-    const seasons = (Array.isArray(item.seasons) ? item.seasons : []).map((season) => ({
-      seasonNumber: Number.isFinite(Number(season.seasonNumber)) ? Number(season.seasonNumber) : 0,
-      name: season.name ?? "",
-      overview: season.overview ?? null,
-      posterPath: season.posterPath ?? null,
-      episodeCount: Number.isFinite(Number(season.episodeCount)) ? Number(season.episodeCount) : 0,
-      airDate: season.airDate ?? null,
-    }));
-    const episodes = (Array.isArray(item.episodes) ? item.episodes : []).map((episode) => ({
-      seasonNumber: Number.isFinite(Number(episode.seasonNumber)) ? Number(episode.seasonNumber) : 0,
-      episodeNumber: Number.isFinite(Number(episode.episodeNumber)) ? Number(episode.episodeNumber) : 0,
-      name: episode.name ?? "",
-      overview: episode.overview ?? null,
-      stillPath: episode.stillPath ?? null,
-      airDate: episode.airDate ?? null,
-    }));
-    const merged = this.mergeShowSeasonsAndEpisodes(mediaId, seasons, episodes, "refresh");
-    const total = Number(item.totalEpisodes);
-    const totalChanged = Number.isFinite(total) && total > 0 && total !== Number(mediaRow.totalEpisodes);
-    const timestamp = nowIso();
-    const changed = totalChanged || merged.addedSeasons + merged.updatedSeasons + merged.addedEpisodes + merged.updatedEpisodes > 0;
-    if (changed) {
+    const answer = showAnswer(item);
+    const merge = this.mergeShowSeasonsAndEpisodes(mediaId, answer, mediaRow.totalEpisodes, "refresh");
+    const counts = {
+      addedSeasons: merge.addedSeasons.length,
+      updatedSeasons: merge.updatedSeasons.length,
+      addedEpisodes: merge.addedEpisodes.length,
+      updatedEpisodes: merge.updatedEpisodes.length,
+    };
+    if (merge.changed) {
       this.core
         .update(mediaItems)
-        .set(totalChanged ? { totalEpisodes: total, updatedAt: timestamp } : { updatedAt: timestamp })
+        .set({ updatedAt: nowIso(), ...(merge.totalEpisodes === null ? {} : { totalEpisodes: merge.totalEpisodes }) })
         .where(eq(mediaItems.id, mediaId))
         .run();
-      this.queueMediaUpsert(mediaId);
+      // Only the lists changed: no file's playback goes out with it.
+      this.queueMediaUpsert(mediaId, []);
       await this.persist();
     }
-    const notListed = this.episodesNotListedByCatalog(mediaId, seasons, episodes);
-    logger.info({ mediaId, changed, totalChanged, ...merged, notListed: notListed.length }, "refreshShowEpisodes");
-    return { changed, ...merged, notListed };
+    const notListed = this.episodesNotListedByCatalog(mediaId, answer);
+    logger.info(
+      { mediaId, changed: merge.changed, totalChanged: merge.totalEpisodes !== null, ...counts, notListed: notListed.length },
+      "refreshShowEpisodes"
+    );
+    return { changed: merge.changed, ...counts, notListed };
   }
 
   /**
-   * LIB-SHOW-02 / LIB-SHOW-04: stored episodes that the catalog no longer lists, as far as the answer can prove it. The
-   * fetchers drop episodes whose name is empty in the requested language and a failed season fetch comes back
-   * empty, so an episode only counts when its season is in the answer and the answer holds exactly as many
-   * episodes for it as the catalog's own `episode_count` (language-independent): then the season list is complete. A
-   * season missing from the answer proves nothing (its name may be empty too). An episode with a file carries the
-   * change suggested for it (`suggestEpisodeMoves`); it is never offered for removal.
+   * LIB-SHOW-02 / LIB-SHOW-04: stored episodes that the catalog no longer lists, as far as the answer can prove it
+   * (`splitByListing`). An episode with a file carries the change suggested for it (`suggestEpisodeMoves`); it is
+   * never offered for removal.
    */
-  private episodesNotListedByCatalog(
-    mediaId: string,
-    seasons: TitleDetails["seasons"],
-    episodes: TitleDetails["episodes"]
-  ): ShowEpisodeNotListed[] {
-    const answered = new Map<number, Set<number>>();
-    for (const episode of episodes) {
-      const set = answered.get(episode.seasonNumber) ?? new Set<number>();
-      set.add(episode.episodeNumber);
-      answered.set(episode.seasonNumber, set);
-    }
-    const completeSeasons = new Set<number>();
-    for (const season of seasons) {
-      const count = answered.get(season.seasonNumber)?.size ?? 0;
-      if (season.episodeCount > 0 && count === season.episodeCount) completeSeasons.add(season.seasonNumber);
-    }
-    if (completeSeasons.size === 0) return [];
+  private episodesNotListedByCatalog(mediaId: string, answer: ShowAnswer): ShowEpisodeNotListed[] {
+    const { listed, notListed } = splitByListing(this.storedShowLists(mediaId).episodes, answer);
+    if (notListed.length === 0) return [];
     const fileKeys = this.episodeFileKeys(mediaId);
-    const stored: EpisodeForMatch[] = this.metadata
-      .select()
-      .from(mediaEpisodes)
-      .where(eq(mediaEpisodes.mediaId, mediaId))
-      .orderBy(asc(mediaEpisodes.seasonNumber), asc(mediaEpisodes.episodeNumber))
-      .all()
-      .map((row) => ({
-        id: row.id,
-        seasonNumber: row.seasonNumber,
-        episodeNumber: row.episodeNumber,
-        title: row.title,
-        airDate: row.airDate,
-        hasFile: fileKeys.has(`${row.seasonNumber}:${row.episodeNumber}`),
-      }));
-    const isListed = (row: EpisodeForMatch) => answered.get(row.seasonNumber)?.has(row.episodeNumber) === true;
-    const delisted = stored.filter((row) => completeSeasons.has(row.seasonNumber) && !isListed(row));
-    const moves = suggestEpisodeMoves(delisted, stored.filter(isListed));
-    return delisted.map((row) => {
+    const forMatch = (row: MediaEpisode): EpisodeForMatch => ({
+      id: row.id,
+      seasonNumber: row.seasonNumber,
+      episodeNumber: row.episodeNumber,
+      title: row.name,
+      airDate: row.airDate,
+      hasFile: fileKeys.has(`${row.seasonNumber}:${row.episodeNumber}`),
+    });
+    const moves = suggestEpisodeMoves(notListed.map(forMatch), listed.map(forMatch));
+    return notListed.map((row) => {
       const entry: ShowEpisodeNotListed = {
         id: row.id,
         seasonNumber: row.seasonNumber,
         episodeNumber: row.episodeNumber,
-        title: row.title,
+        title: row.name,
       };
       const move = moves.get(row.id);
       if (move) entry.move = move;
@@ -4375,8 +4260,18 @@ export class LibraryDb extends LibraryLists {
     });
 
     // Merge, never replace: a show added again (or restored) keeps its episode ids (LIB-SHOW-01).
-    const merged = this.mergeShowSeasonsAndEpisodes(id, normalized.seasons, normalized.episodes, "ingest");
-    logger.info({ mediaId: id, type: normalized.type, ...merged }, "addMediaFromCatalog: seasons + episodes merged");
+    const merge = this.mergeShowSeasonsAndEpisodes(id, showAnswer(normalized), normalized.totalEpisodes, "ingest");
+    logger.info(
+      {
+        mediaId: id,
+        type: normalized.type,
+        addedSeasons: merge.addedSeasons.length,
+        updatedSeasons: merge.updatedSeasons.length,
+        addedEpisodes: merge.addedEpisodes.length,
+        updatedEpisodes: merge.updatedEpisodes.length,
+      },
+      "addMediaFromCatalog: seasons + episodes merged"
+    );
 
     this.queueMediaUpsert(id);
     await this.persist();
@@ -9767,6 +9662,25 @@ export class LibraryDb extends LibraryLists {
     if (this.closed || !this.syncEnabled || this.serverCopyPending) return false;
     const meta = await getLibraryMeta(this.token);
     return meta.exists && !meta.syncUnavailable && meta.version <= this.remoteVersion && !this.closed;
+  }
+
+  /**
+   * LIB-SHOW-01: whether a whole title may be merged and published from this copy, asked right after a sync: it holds
+   * everything the server has, every remote row is written, and the server takes our changes (it refuses them when
+   * the account is over its quota, and after repeated failures we pause). Changes still on their way out are fine:
+   * they are based on this copy.
+   */
+  async isCaughtUp(): Promise<boolean> {
+    if (this.opsFlushQuotaExceeded || this.opsFlushCircuitOpen) return false;
+    if (!(await this.isAtServerHead())) return false;
+    while (this.secondaryOpsInFlight) await this.secondaryOpsInFlight;
+    return !this.closed;
+  }
+
+  /** LIB-SHOW-01: syncs, then answers `isCaughtUp`. */
+  async catchUp(): Promise<boolean> {
+    await this.syncFromRemoteIfNewer();
+    return this.isCaughtUp();
   }
 
   /**

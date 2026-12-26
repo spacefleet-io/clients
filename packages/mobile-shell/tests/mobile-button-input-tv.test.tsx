@@ -27,6 +27,7 @@ vi.mock("react", async () => {
   return { ...actual, default: { ...actual, useState }, useState };
 });
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
   ActivityIndicator: () => null,
   Platform: stubs.platform,
   Pressable: stubs.PressableStub,

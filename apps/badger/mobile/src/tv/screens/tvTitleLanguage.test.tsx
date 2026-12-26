@@ -5,9 +5,11 @@
  *   the description and its two examples under the label were cut off, worst in French ("Version originale" runs to
  *   four lines; Salon, 2026-11-18). The rows now grow with their text and the list may take what both need, still
  *   inside the 540 dp screen. Rendered in French with react-test-renderer: react-native is replaced by host-element
- *   stand-ins, the profile's settings by stubs.
+ *   stand-ins, the profile's settings by stubs. On Apple TV (1920x1080 points) the rows kept Android TV's numbers, so
+ *   their text showed at half the size of the title above (build 17539, 2026-12): they now take the TV's scale.
  *
  * @req UX-SETUP-08[badger-tv]
+ * @req UX-TV-13[badger-tv]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -15,6 +17,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { initI18n } from "@space/mobile-shell/i18n";
 import { TitleLanguageScreen } from "../../setup/TitleLanguageQuestion";
 
+const screen = vi.hoisted(() => ({ window: { width: 960, height: 540 } }));
 vi.hoisted(() => {
   // Metro turns `require("../assets/mascot.webp")` into an image reference; plain node would parse the bytes as JS.
   const { extensions } = process.getBuiltinModule("node:module").createRequire(import.meta.url);
@@ -34,7 +37,7 @@ vi.mock("react-native", async () => {
     ScrollView: host("ScrollView"),
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1, absoluteFillObject: {}, flatten: (s: unknown) => s },
     Platform: { isTV: true, OS: "android", constants: {}, select: (o: Record<string, unknown>) => o.android ?? o.default },
-    useWindowDimensions: () => ({ width: 960, height: 540 }),
+    useWindowDimensions: () => screen.window,
   };
 });
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -77,6 +80,7 @@ describe("Badger TV title language question", () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = null;
+    screen.window = { width: 960, height: 540 };
   });
 
   it("@req UX-SETUP-08[badger-tv] each row grows with its description and examples: none is clipped to a fixed height", () => {
@@ -98,6 +102,26 @@ describe("Badger TV title language question", () => {
       expect(Number(lines[1]!.style.fontSize)).toBeLessThan(Number(lines[0]!.style.fontSize));
     }
     expect(texts(one("setup-choice-original"))[0]!.text).toBe("Version originale");
+  });
+
+  it("@bugfix @regression-proof @req UX-TV-13[badger-tv] an Apple TV's 1920x1080 points take rows and text twice the size", async () => {
+    const measure = () => {
+      const row = one("setup-choice-app");
+      const [label, detail] = texts(row).map((line) => line.style.fontSize);
+      return { label, detail, paddingVertical: flat(row).paddingVertical, minHeight: flat(row).minHeight };
+    };
+    const androidTv = measure();
+    act(() => renderer?.unmount());
+    screen.window = { width: 1920, height: 1080 };
+    await act(async () => {
+      renderer = create(<TitleLanguageScreen />);
+    });
+    const appleTv = measure();
+    console.info("[TV-SETUP-TITLE-LANGUAGE-001] sizes", JSON.stringify({ androidTv, appleTv }));
+    for (const key of ["label", "detail", "paddingVertical", "minHeight"] as const) {
+      expect(Number(androidTv[key]), key).toBeGreaterThan(0);
+      expect(appleTv[key], key).toBe(2 * Number(androidTv[key]));
+    }
   });
 
   it("@req UX-SETUP-08[badger-tv] the list may take both grown rows, and the screen still fits 540 dp", () => {

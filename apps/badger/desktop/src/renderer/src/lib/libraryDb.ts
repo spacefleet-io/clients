@@ -681,6 +681,11 @@ export class LibraryDb {
     return call<boolean>(this.handle, "syncFromRemoteIfNewer", [metaOverride ?? null]);
   }
 
+  /** LIB-SHOW-01: syncs, then says whether this copy may publish a whole title. A change reaches the lists as a push. */
+  catchUp() {
+    return call<boolean>(this.handle, "catchUp");
+  }
+
   flushPending() {
     return call<boolean>(this.handle, "flushPending");
   }

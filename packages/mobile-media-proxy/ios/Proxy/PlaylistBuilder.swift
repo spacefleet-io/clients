@@ -117,6 +117,9 @@ enum PlaylistBuilder {
 
   static func buildMasterPlaylist(session: HlsSession, baseUrl: String, onlyVideoId: String? = nil) -> String {
     var lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
+    // Listed after the video: FFmpeg takes the film's start from the first packet it reads, and with the audio first an
+    // audio pick near the start drops the film's first keyframe (PLAY-TRACK-14).
+    var renditions: [String] = []
     let isMuxed = session.audio.isEmpty
     var audioCodecs: [String] = []
     for entry in session.audio {
@@ -125,7 +128,7 @@ enum PlaylistBuilder {
     if !isMuxed {
       for entry in session.audio {
         let url = "\(baseUrl)/playback/hls/\(session.id)/audio-\(entry.id).m3u8"
-        lines.append(
+        renditions.append(
           "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",LANGUAGE=\"\(attr(entry.language))\",NAME=\"\(attr(entry.label))\",DEFAULT=\(entry.isDefault ? "YES" : "NO"),AUTOSELECT=YES,URI=\"\(url)\""
         )
       }
@@ -133,7 +136,7 @@ enum PlaylistBuilder {
     let vttSubs = session.subtitles.filter { $0.format == "vtt" }
     for sub in vttSubs {
       let url = "\(baseUrl)/playback/hls/\(session.id)/subs-\(sub.id).m3u8"
-      lines.append(
+      renditions.append(
         "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",LANGUAGE=\"\(attr(sub.language))\",NAME=\"\(attr(sub.label))\",DEFAULT=\(sub.isDefault ? "YES" : "NO"),AUTOSELECT=YES,FORCED=NO,URI=\"\(url)\""
       )
     }
@@ -152,6 +155,6 @@ enum PlaylistBuilder {
       lines.append("#EXT-X-STREAM-INF:BANDWIDTH=\(bandwidth),AVERAGE-BANDWIDTH=\(bandwidth)\(codecAttr)\(audioRef)\(subsRef)\(resolution)")
       lines.append("\(baseUrl)/playback/hls/\(session.id)/video-\(video.id).m3u8")
     }
-    return lines.joined(separator: "\n") + "\n"
+    return (lines + renditions).joined(separator: "\n") + "\n"
   }
 }

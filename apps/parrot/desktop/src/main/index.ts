@@ -1761,7 +1761,14 @@ const metadataUrl = () =>
     apiBaseUrl,
     tickets: metadataTickets,
   });
+/**
+ * META-ANON-13: a dev build may shorten the random wait before the background lookups with
+ * `SF_PARROT_BACKGROUND_LOOKUP_DELAY_MS`; a release build never reads it.
+ */
+const backgroundDelayMs =
+  isDevBuild && process.env.SF_PARROT_BACKGROUND_LOOKUP_DELAY_MS ? Number(process.env.SF_PARROT_BACKGROUND_LOOKUP_DELAY_MS) : null;
 const metadata = createSessionMetadata({
+  ...(backgroundDelayMs === null ? {} : { backgroundDelayMs: { min: backgroundDelayMs, max: backgroundDelayMs } }),
   storage: createFileKeyValueStorage(join(userDataDir, "metadata-tickets")),
   // META-ANON-14: Node's fetch would otherwise send its own User-Agent.
   fetch: (url, init) => fetch(url, init),

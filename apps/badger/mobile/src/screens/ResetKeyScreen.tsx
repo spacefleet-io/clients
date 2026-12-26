@@ -25,6 +25,7 @@ import { keyChangeCountText, keyChangeEtaText, keyChangeText } from "@space/shar
 import { generateLibraryKeyWords, type NewLibraryKey } from "@space/shared/libraryKeyWords";
 import { LibraryKeyWordsGrid } from "@space/mobile-shell/libraryKeyWords";
 import { useTranslation } from "@space/mobile-shell/i18n";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { theme } from "../theme/theme";
 
 const APP = SPACE_APP_NAMES.badger;
@@ -38,6 +39,7 @@ const APP = SPACE_APP_NAMES.badger;
  */
 export const ResetKeyScreen = () => {
   const { i18n } = useTranslation();
+  const styles = useTvOnlyStyles(baseStyles);
   const language = isClientUiLanguage(i18n?.language) ? i18n.language : "en";
   const kt = useMemo(() => keyChangeText(language), [language]);
   const { token, user, logout } = useAuth();
@@ -371,7 +373,7 @@ export const ResetKeyScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   scroll: {
     gap: theme.spacing.lg,
   },
@@ -395,6 +397,7 @@ const styles = StyleSheet.create({
   },
   title: {
     color: theme.colors.text,
+    fontSize: 14,
     fontWeight: "600",
   },
   muted: {
@@ -426,8 +429,10 @@ const styles = StyleSheet.create({
   },
   notice: {
     color: theme.colors.accent,
+    fontSize: 14,
   },
   error: {
     color: theme.colors.danger,
+    fontSize: 14,
   },
 });

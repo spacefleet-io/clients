@@ -168,15 +168,12 @@ export const TvPlaylistCard = memo(
 );
 TvPlaylistCard.displayName = "TvPlaylistCard";
 
-/** The playing song's green bars, at the TV's size. */
-export const TvPlayingBars = ({ animated, color }: { animated: boolean; color?: string }) => {
-  const scale = useTvScale();
-  return (
-    <View style={{ transform: [{ scale: scale * 0.75 }] }}>
-      <ParrotEqualizer animated={animated} color={color} />
-    </View>
-  );
-};
+/** The playing song's green bars, a little smaller than a tile's: `ParrotEqualizer` follows the TV's scale itself. */
+export const TvPlayingBars = ({ animated, color }: { animated: boolean; color?: string }) => (
+  <View style={{ transform: [{ scale: 0.75 }] }}>
+    <ParrotEqualizer animated={animated} color={color} />
+  </View>
+);
 
 /** The song's wave (PAR-LOOK-01) with the played part in green, read only: the TV seeks with the remote's keys. */
 export const TvWave = ({ seed, progress, height, bars = 64, style }: { seed: string; progress: number; height: number; bars?: number; style?: StyleProp<ViewStyle> }) => {

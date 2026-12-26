@@ -5,6 +5,7 @@ import { reportCaughtError } from "@space/error-report/caught";
 
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import MobileAppBackdrop from "./mobile-app-backdrop";
 import { MobileAuthBrand } from "./mobile-auth-brand";
 
@@ -214,6 +215,7 @@ export const guardRenderItem =
 /** The placeholder of one list item that crashed. */
 const MobileItemFallback = ({ name, style }: { name: string; style?: StyleProp<ViewStyle> }) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const { i18n } = useTranslation();
   const copy = renderErrorCopyFor(i18n.language);
   return (
@@ -242,6 +244,7 @@ export const MobileRenderFallback = ({
   mascotSource?: ImageSourcePropType;
 }) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const { i18n } = useTranslation();
   const copy = renderErrorCopyFor(i18n.language);
   const retry = (
@@ -286,6 +289,7 @@ export const MobileRenderFallback = ({
 const MobilePopupCrashNotice = () => {
   const closed = React.useSyncExternalStore(popupCrashNotice.subscribe, popupCrashNotice.current, popupCrashNotice.current);
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const { i18n } = useTranslation();
   if (!closed) return null;
   const copy = renderErrorCopyFor(i18n.language);
@@ -308,7 +312,7 @@ const MobilePopupCrashNotice = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   box: { margin: 16, padding: 16, borderRadius: 12, borderWidth: 1, gap: 8 },
   window: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 12 },
   message: { fontSize: 16, fontWeight: "700" },

@@ -57,13 +57,13 @@ export const PhoneSearch = ({ visible, onClose }: { visible: boolean; onClose: (
               key: item.media.id,
               title: item.media.title,
               subtitle: item.media.year ?? undefined,
-              art: <MediaArtwork path={item.media.posterPath} kind="poster" style={styles.poster} />,
+              art: <MediaArtwork path={item.media.posterPath} owner={item.media.id} kind="poster" style={styles.poster} />,
             }
           : {
               key: item.episode.id,
               title: item.episode.title,
               subtitle: `${item.show.title} · ${episodeCode(item.episode)}`,
-              art: <MediaArtwork path={item.episode.stillPath ?? item.show.posterPath} kind={item.episode.stillPath ? "still" : "poster"} style={styles.still} />,
+              art: <MediaArtwork path={item.episode.stillPath ?? item.show.posterPath} owner={item.episode.id} kind={item.episode.stillPath ? "still" : "poster"} style={styles.still} />,
             }
       }
       onSelect={(item) => navigation.navigate("MediaDetails", { mediaId: item.kind === "title" ? item.media.id : item.show.id })}

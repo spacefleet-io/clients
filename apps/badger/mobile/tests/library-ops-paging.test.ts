@@ -3,7 +3,7 @@
  * @level unit
  * @bugfix
  * @regression-proof
- * @req LIB-SYNC-06
+ * @req LIB-SYNC-06[badger-mobile,badger-tv]
  * @req LIB-SYNC-11
  *
  * Why this exists (#663): the API pages a long op tail (`hasMore`; `version` of a partial page is its last op).
@@ -27,7 +27,7 @@ const TAG = "[library-ops-paging]";
 const log = (phase: string, data?: unknown) =>
   console.info(`${TAG} ${phase}${data === undefined ? "" : ` ${JSON.stringify(data)}`}`);
 
-vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: { OS: "ios" } }));
+vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: (await import("./setup/testPlatform")).testPlatform("ios") }));
 vi.mock("react-native-fs", async () => ({ default: (await import("./library-db-fixture")).fakeRnfs }));
 vi.mock("react-native-sqlite-storage", () => ({ default: { enablePromise: () => undefined } }));
 vi.mock("react-native-quick-crypto", async () => (await import("./library-db-fixture")).quickCryptoMock());

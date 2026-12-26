@@ -107,7 +107,8 @@ type BatchLog = {
   warn: (fields: Record<string, unknown>, message: string) => void;
 };
 
-export type MetadataBatchResult = { sent: number; failed: number; socketMissing: boolean };
+/** `subtitlesDelivered`: the batch's subtitle list reached sf.lua, whatever happened to the other commands. */
+export type MetadataBatchResult = { sent: number; failed: number; socketMissing: boolean; subtitlesDelivered: boolean };
 
 /**
  * Send one metadata batch command by command and classify the result for
@@ -154,5 +155,5 @@ export async function sendMetadataBatch(
     logs.subPipeline.info({ sent, subtitleCommandSent }, "sendMetadata: ok");
     logs.playbackDebug.debug({ sent }, "sendExternalMetadataUnchecked ok");
   }
-  return { sent, failed, socketMissing };
+  return { sent, failed, socketMissing, subtitlesDelivered: subtitleCommandSent };
 }

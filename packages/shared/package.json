@@ -94,6 +94,7 @@
     "./seasonName": "./src/seasonName.ts",
     "./showPlayEpisode": "./src/showPlayEpisode.ts",
     "./showProgress": "./src/showProgress.ts",
+    "./showEpisodes": "./src/showEpisodes.ts",
     "./storagePlacement": "./src/storagePlacement.ts",
     "./mediaPlacement": "./src/mediaPlacement.ts",
     "./overQuotaTitles": "./src/overQuotaTitles.ts",

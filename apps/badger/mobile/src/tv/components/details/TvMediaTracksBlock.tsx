@@ -1,6 +1,7 @@
 import React, { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
+import { trackTitle, type NamedTrack } from "@space/mobile-mpv-playback/trackRows";
 import { theme } from "../../../theme/theme";
 import { formatSizeMb, type MediaTracksBlock } from "../../lib/detailsMedia";
 import { TV_RADIUS } from "../../lib/tvLook";
@@ -27,6 +28,9 @@ export const TvMediaTracksBlock = memo(({ block, compact = false, testID }: Prop
       </View>
     );
   }
+  const naming = { uiLanguage: i18n.language, trackFallback: () => t("library.filters.undefinedLanguage") };
+  // Two tracks that read alike are one tag: the tags only say what the video offers.
+  const names = (tracks: readonly NamedTrack[]) => Array.from(new Set(tracks.map((track, index) => trackTitle(track, index, naming))));
   const head = [block.original.format, formatSizeMb(block.original.sizeMb, i18n.language)].filter(Boolean).join(" · ");
   return (
     <View style={styles.block} testID={testID}>
@@ -41,8 +45,8 @@ export const TvMediaTracksBlock = memo(({ block, compact = false, testID }: Prop
           tags={block.qualities.map((chip) => (chip.original ? t("tvShell.details.originalQuality", { quality: chip.label }) : chip.label))}
           none={t("tvShell.details.none")}
         />
-        <TagList compact={compact} title={t("tvShell.details.audio")} tags={block.audio} none={t("tvShell.details.none")} />
-        <TagList compact={compact} title={t("tvShell.details.subtitles")} tags={block.subtitles} none={t("tvShell.details.none")} />
+        <TagList compact={compact} title={t("tvShell.details.audio")} tags={names(block.audio)} none={t("tvShell.details.none")} />
+        <TagList compact={compact} title={t("tvShell.details.subtitles")} tags={names(block.subtitles)} none={t("tvShell.details.none")} />
       </View>
     </View>
   );

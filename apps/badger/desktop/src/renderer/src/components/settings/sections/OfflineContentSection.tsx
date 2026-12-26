@@ -85,7 +85,7 @@ export default function OfflineContentSection() {
       sizeText={(bytes) => formatLocalizedStorage(bytes, locale)}
       nameOf={nameOf}
       detailOf={detailOf}
-      imageOf={(row) => (row.imagePath ? <MediaImage path={row.imagePath} alt="" className="h-full w-full object-cover" /> : null)}
+      imageOf={(row) => (row.imagePath ? <MediaImage path={row.imagePath} owner={row.key} alt="" className="h-full w-full object-cover" /> : null)}
       labels={{
         total: t("settings.offlineContent.total"),
         empty: t("settings.offlineContent.empty"),

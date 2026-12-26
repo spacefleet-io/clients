@@ -12,6 +12,7 @@
  * @req UX-SETUP-04[badger-tv]
  * @req UX-TV-20[badger-tv]
  * @req UX-TV-32[badger-tv]
+ * @req UX-TV-13[badger-tv]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -20,6 +21,7 @@ import { initI18n, MOBILE_UI_LANGUAGES } from "@space/mobile-shell/i18n";
 import { setupMascotOverlap, TV_SETUP_MASCOT_SIZE } from "@space/mobile-shell/setup-step";
 import { TvLanguageScreen } from "./TvLanguageScreen";
 
+const screen = vi.hoisted(() => ({ window: { width: 960, height: 540 } }));
 const ctl = vi.hoisted(() => {
   // Metro turns `require("../../assets/mascot.webp")` into an image reference; plain node would parse the bytes as JS.
   const { extensions } = process.getBuiltinModule("node:module").createRequire(import.meta.url);
@@ -43,7 +45,7 @@ vi.mock("react-native", async () => {
     ScrollView: host("ScrollView"),
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1, absoluteFillObject: {}, flatten: (s: unknown) => s },
     Platform: { isTV: true, OS: "android", constants: {}, select: (o: Record<string, unknown>) => o.android ?? o.default },
-    useWindowDimensions: () => ({ width: 960, height: 540 }),
+    useWindowDimensions: () => screen.window,
   };
 });
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -95,6 +97,7 @@ describe("Badger TV language step", () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = null;
+    screen.window = { width: 960, height: 540 };
   });
 
   it("@req UX-SETUP-08[badger-tv] asks 'Choose your language' with no step count", () => {
@@ -195,6 +198,27 @@ describe("Badger TV language step", () => {
     expect(String(flat(fr).borderColor).toLowerCase()).not.toMatch(/^#ffb357/);
     expect(en.findAll((node) => (node.type as unknown) === "Check")).toHaveLength(1);
     expect(fr.findAll((node) => (node.type as unknown) === "Check")).toHaveLength(0);
+  });
+
+  it("@bugfix @regression-proof @req UX-TV-13[badger-tv] an Apple TV's 1920x1080 points take rows, text and flags twice the size", async () => {
+    const measure = () => {
+      const row = one("setup-choice-fr");
+      const label = row.find((node) => (node.type as unknown) === "Text");
+      const flag = row.find((node) => (node.type as unknown) === "SvgXml");
+      return { label: flat(label).fontSize, minHeight: flat(row).minHeight, flag: flag.props.width };
+    };
+    const androidTv = measure();
+    act(() => renderer?.unmount());
+    screen.window = { width: 1920, height: 1080 };
+    await act(async () => {
+      renderer = create(<TvLanguageScreen />);
+    });
+    const appleTv = measure();
+    console.info("[TV-SETUP-LANGUAGE-001] sizes", JSON.stringify({ androidTv, appleTv }));
+    for (const key of ["label", "minHeight", "flag"] as const) {
+      expect(Number(androidTv[key]), key).toBeGreaterThan(0);
+      expect(appleTv[key], key).toBe(2 * Number(androidTv[key]));
+    }
   });
 
   it("@req UX-SETUP-04[badger-tv] Next marks the language as chosen, so the sign-in shows", async () => {

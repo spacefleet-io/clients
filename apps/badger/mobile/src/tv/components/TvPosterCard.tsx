@@ -89,7 +89,7 @@ export const TvPosterCard = memo(({ item, width, onPress, showProgress, showType
       <View style={[styles.picture, { height: Math.round(width * POSTER_ASPECT) }, focused && styles.pictureFocused]} testID="tv-card-picture">
         <View style={styles.clip}>
           {/* Every row, Continue watching included, shows the poster (Chris 2026-10-28, UX-TV-05); a spinner while it comes (UX-WAIT-03). */}
-          <MediaArtwork path={item.posterPath ?? null} kind="poster" style={styles.image} label={item.title} onImageError={onPosterImageError} />
+          <MediaArtwork path={item.posterPath ?? null} owner={item.id} kind="poster" style={styles.image} label={item.title} onImageError={onPosterImageError} />
           {watching ? (
             <View style={styles.progressTrack} testID="tv-card-progress">
               <View style={[styles.progressFill, { width: `${progress}%` }]} />

@@ -105,6 +105,26 @@ extension XCTestCase {
     add(shot)
   }
 
+  /// A picture of a screen for the visual review (REL-VIS-07): `<name>.png` in SMOKE_SHOTS_DIR when the suite gives one
+  /// (the simulator's test runner writes the Mac's files), and always in the result bundle.
+  func look(_ name: String) {
+    Thread.sleep(forTimeInterval: 1)
+    let screenshot = XCUIScreen.main.screenshot()
+    let attachment = XCTAttachment(screenshot: screenshot)
+    attachment.name = "\(name).png"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    guard let dir = ParrotEnv.value("SMOKE_SHOTS_DIR") else { return }
+    let url = URL(fileURLWithPath: dir, isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+      try screenshot.pngRepresentation.write(to: url.appendingPathComponent("\(name).png"))
+      ParrotLog.line("screenshot \(name).png")
+    } catch {
+      ParrotLog.line("screenshot \(name).png not written: \(error.localizedDescription)")
+    }
+  }
+
   func byId(_ app: XCUIApplication, _ id: String) -> XCUIElement {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
   }
@@ -256,9 +276,9 @@ extension XCTestCase {
       let list = words.split(separator: " ").map(String.init)
       XCTAssertEqual(list.count, 12, "PARROT_KEY_WORDS must hold 12 words, has \(list.count)")
       waitFor(byId(app, "library-key-words-input"), "library key boxes", in: app)
-      // Each word goes into its own box at a person's pace and is read back: one fast `typeText` stream of the 12 words
-      // came out garbled on a loaded simulator (2026-11-13 04:23: two boxes held letters of other words, the key
-      // was refused and Continue stayed disabled).
+      // Each word goes into its own box in one go and is read back (REL-TEST-95). A word that arrived garbled is typed
+      // again letter by letter: one fast `typeText` stream of all 12 words mixed letters between boxes on a loaded
+      // simulator (2026-11-13 04:23: the key was refused and Continue stayed disabled).
       for (index, word) in list.enumerated() {
         let box = byId(app, "library-key-word-\(index + 1)")
         waitFor(box, "key box \(index + 1)", in: app)
@@ -268,9 +288,13 @@ extension XCTestCase {
           shown = keyBoxText(box)
           if shown == word { break }
           if !shown.isEmpty { box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: shown.count)) }
-          for letter in word {
-            app.typeText(String(letter))
-            RunLoop.current.run(until: Date().addingTimeInterval(0.12))
+          if attempt == 1 {
+            app.typeText(word)
+          } else {
+            for letter in word {
+              app.typeText(String(letter))
+              RunLoop.current.run(until: Date().addingTimeInterval(0.12))
+            }
           }
           shown = keyBoxText(box)
           if shown == word { break }

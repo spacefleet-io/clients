@@ -30,6 +30,8 @@ import { heroText, resumeClock, TvContinueHero } from "./TvContinueHero";
 const ctl = vi.hoisted(() => ({
   duration: null as number | null,
   detailsCalls: [] as unknown[][],
+  /** Where a poster stands when it is not simply on disk. */
+  sources: {} as Record<string, { kind: "pending" } | { kind: "failed" }>,
 }));
 const nav = vi.hoisted(() => ({ listeners: [] as ((event: { data: { closing: boolean } }) => void)[] }));
 
@@ -59,7 +61,9 @@ vi.mock("@space/mobile-shell/components", () => ({ SkyCover: "SkyCover" }));
 vi.mock("@space/mobile-shell/i18n", () => ({
   useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key}${JSON.stringify(options)}` : key) }),
 }));
-vi.mock("../../lib/useMediaImage", () => ({ useMediaImage: (path: string | null) => (path ? `https://img/${path}` : null) }));
+vi.mock("../../lib/useMediaImage", () => ({
+  useMediaImageSource: (path: string | null) => (path === null ? { kind: "none" } : ctl.sources[path] ?? { kind: "url", url: `https://img/${path}` }),
+}));
 vi.mock("../../components/MediaArtwork", () => ({ MediaArtwork: "MediaArtwork" }));
 vi.mock("../../lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../../lib/phoneHome", () => ({ unitDurationSeconds: () => ctl.duration }));
@@ -94,6 +98,7 @@ const render = async (item: MediaRow, onAction = vi.fn()) => {
 beforeEach(() => {
   ctl.duration = null;
   ctl.detailsCalls = [];
+  ctl.sources = {};
   nav.listeners.length = 0;
 });
 
@@ -162,11 +167,41 @@ describe("Continue watching card (UX-TV-05)", () => {
   it("@req UX-TV-05 the poster glows softly behind the card, and the bar shows how far the title is watched", async () => {
     const { tree } = await render(film());
     const glow = tree.root.findByProps({ testID: "tv-home-hero-glow" });
-    expect(glow.props.source).toEqual({ uri: "https://img//p.jpg" });
-    expect(glow.props.blurRadius).toBe(40);
+    const pictures = glow.findAll((node) => isType(node, "Image"));
+    expect(pictures.map((node) => node.props.source)).toEqual([{ uri: "https://img//p.jpg" }]);
+    expect(pictures[0]!.props.blurRadius).toBe(40);
     const track = tree.root.find((node) => isType(node, "View") && node.props.accessibilityLabel === 'tvShell.home.percentWatched{"percent":53}');
     const fill = track.children[0] as ReactTestInstance;
     expect(flat(fill.props.style).width).toBe("53%");
+  });
+
+  it("@bugfix @regression-proof @req UX-WAIT-08[badger-tv] a new poster of the same title takes the old glow's place once drawn; another title's glow never shows the old one", async () => {
+    const { tree, onAction } = await render(film());
+    const glow = () => tree.root.findAll((node) => isType(node, "View") && node.props.testID === "tv-home-hero-glow")[0];
+    const pictures = () => glow()?.findAll((node) => isType(node, "Image")) ?? [];
+    const update = (item: MediaRow) => act(async () => tree.update(<TvContinueHero item={item} onAction={onAction} />));
+    const step = (name: string) => {
+      const seen = {
+        uris: pictures().map((node) => String(node.props.source.uri).split("/").at(-1)),
+        together: glow()?.props.needsOffscreenAlphaCompositing ?? null,
+        card: flat(tree.root.findByProps({ testID: "tv-home-hero" }).props.style).backgroundColor,
+      };
+      console.info(`[UX-WAIT-08 tv glow] ${name}`, JSON.stringify(seen));
+      return seen;
+    };
+    await act(async () => pictures()[0]!.props.onLoad());
+    expect(step("old drawn")).toEqual({ uris: ["p.jpg"], together: false, card: "transparent" });
+    ctl.sources["/new.jpg"] = { kind: "pending" };
+    await update(film({ posterPath: "/new.jpg" }));
+    expect(step("new one downloads")).toEqual({ uris: ["p.jpg"], together: false, card: "transparent" });
+    delete ctl.sources["/new.jpg"];
+    await update(film({ posterPath: "/new.jpg" }));
+    expect(step("new one drawn under the old")).toEqual({ uris: ["new.jpg", "p.jpg"], together: true, card: "transparent" });
+    await act(async () => pictures()[0]!.props.onLoad());
+    expect(step("swapped")).toEqual({ uris: ["new.jpg"], together: false, card: "transparent" });
+    ctl.sources["/other.jpg"] = { kind: "pending" };
+    await update(film({ id: "m2", posterPath: "/other.jpg" }));
+    expect(step("another title")).toEqual({ uris: [], together: null, card: "rgba(36, 38, 56, 0.78)" });
   });
 
   // UX-HOME-04 (Chris 2026-11-19, a still of the YouTube promo video): a hard vertical line about 45 %
@@ -183,8 +218,8 @@ describe("Continue watching card (UX-TV-05)", () => {
     for (const side of ["left", "right", "top", "bottom"] as const) expect(box[side], side).toBeLessThan(0);
 
     const scrim = tree.root.findByProps({ testID: "tv-home-hero-scrim" });
-    const layers = card.children.filter((child): child is ReactTestInstance => typeof child !== "string");
-    expect(layers.indexOf(scrim), "scrim over the glow").toBe(layers.indexOf(glow) + 1);
+    const layers = card.findAll((node) => node === glow || node === scrim);
+    expect(layers, "scrim over the glow").toEqual([glow, scrim]);
     expect(flat(card.props.style).backgroundColor).toBe("transparent");
     const gradient = String(flat(scrim.props.style).experimental_backgroundImage);
     const stops = [...gradient.matchAll(/rgba\(36, 38, 56, ([\d.]+)\) (\d+)%/g)].map((match) => [Number(match[2]), Number(match[1])]);

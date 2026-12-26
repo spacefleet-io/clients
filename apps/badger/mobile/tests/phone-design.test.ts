@@ -124,9 +124,28 @@ describe("phone title page", () => {
 
   /** @req UX-PHONE-04 */
   it("the edge-to-edge hero uses the poster, the backdrop only when there is no poster", () => {
-    expect(heroArtwork("poster.jpg", "backdrop.jpg")).toBe("poster.jpg");
-    expect(heroArtwork(null, "backdrop.jpg")).toBe("backdrop.jpg");
-    expect(heroArtwork(null, null)).toBeNull();
+    const poster = { path: "/p", source: { kind: "url", url: "poster.jpg" } } as const;
+    const backdrop = { path: "/b", source: { kind: "url", url: "backdrop.jpg" } } as const;
+    const none = { path: null, source: { kind: "none" } } as const;
+    expect(heroArtwork(poster, backdrop, false)).toBe(poster);
+    expect(heroArtwork(none, backdrop, false)).toBe(backdrop);
+    expect(heroArtwork(none, none, false).source).toEqual({ kind: "none" });
+    // A first poster still on its way: the backdrop stands in when it is here, else the wait shows.
+    const pending = { path: "/p", source: { kind: "pending" } } as const;
+    expect(heroArtwork(pending, backdrop, false)).toBe(backdrop);
+    expect(heroArtwork(pending, none, false)).toBe(pending);
+  });
+
+  /** @req UX-WAIT-08[badger-mobile] */
+  it("@bugfix @regression-proof once the poster was shown, a new one on its way or failing never lets the backdrop in", () => {
+    const backdrop = { path: "/b", source: { kind: "url", url: "backdrop.jpg" } } as const;
+    for (const kind of ["pending", "failed"] as const) {
+      const poster = { path: "/new", source: { kind } } as const;
+      expect(heroArtwork(poster, backdrop, true), kind).toBe(poster);
+    }
+    const removed = { path: null, source: { kind: "none" } } as const;
+    expect(heroArtwork(removed, backdrop, true)).toBe(backdrop);
+    expect(heroArtwork(removed, { path: "/b", source: { kind: "pending" } }, true)).toBe(removed);
   });
 
   /** @req UX-PHONE-04 */

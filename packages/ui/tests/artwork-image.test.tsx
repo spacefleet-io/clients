@@ -3,6 +3,7 @@
  * @test-id UI-ARTWORK-IMAGE-001
  * @level unit
  * @req UX-WAIT-03
+ * @req UX-WAIT-08[badger-desktop,badger-web-player]
  * @why Chris 2026-11-16: a poster still loading showed as a plain black box, which "looks like something is broken and
  *   doesn't say something is happening". The web player and desktop tile shows a small spinner while it waits, fades
  *   the picture in, and falls back to an icon with the title, never a spinner forever.
@@ -91,5 +92,36 @@ describe("ArtworkImage (UX-WAIT-03)", () => {
     expect(look()).toEqual({ phase: "loading", spinner: false, fallback: null, img: null, shown: false });
     show({ kind: "none" }, true);
     expect(look()).toEqual({ phase: "failed", spinner: false, fallback: null, img: null, shown: false });
+  });
+});
+
+describe("[@bugfix][@regression-proof] ArtworkImage replacing a picture on screen (UX-WAIT-08)", () => {
+  const put = (source: ArtworkSource, reference: string) =>
+    act(() => root.render(<ArtworkImage source={source} reference={reference} alt="Heat" label="Heat" />));
+  const imgs = () => [...container.querySelectorAll("img")];
+  const step = (name: string) => {
+    const seen = { ...look(), imgs: imgs().map((img) => [img.getAttribute("src"), img.alt, img.classList.contains("opacity-100")]) };
+    console.info(`[UI-ARTWORK-IMAGE-001] replace: ${name}`, JSON.stringify(seen));
+    return seen;
+  };
+
+  it("@req UX-WAIT-08 keeps the old picture until the new one can be painted, not only loaded", async () => {
+    put({ kind: "url", url: "blob:old" }, "a");
+    act(() => imgs()[0]!.dispatchEvent(new Event("load")));
+    const old = imgs()[0];
+    put({ kind: "pending" }, "b");
+    act(() => vi.advanceTimersByTime(ARTWORK_LOAD_TIMEOUT_MS));
+    expect(step("downloading")).toMatchObject({ phase: "loaded", spinner: false, fallback: null, imgs: [["blob:old", "Heat", true]] });
+    put({ kind: "url", url: "blob:new" }, "b");
+    expect(step("drawn under the old")).toMatchObject({ phase: "loaded", spinner: false, imgs: [["blob:new", "", true], ["blob:old", "Heat", true]] });
+    expect(imgs()[1], "the old element is not drawn again").toBe(old);
+    const next = imgs()[0]!;
+    let painted!: () => void;
+    next.decode = () => new Promise<void>((resolve) => (painted = resolve));
+    act(() => next.dispatchEvent(new Event("load")));
+    expect(step("loaded, not decoded").imgs).toHaveLength(2);
+    await act(async () => painted());
+    expect(step("swapped")).toMatchObject({ phase: "loaded", imgs: [["blob:new", "Heat", true]] });
+    expect(imgs()[0], "the drawn element is the one kept").toBe(next);
   });
 });

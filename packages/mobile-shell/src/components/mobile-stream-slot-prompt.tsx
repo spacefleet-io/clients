@@ -27,6 +27,7 @@ import {
 } from "@space/stream-slots";
 import { DEFAULT_MOBILE_UI_LANGUAGE, useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 import { TV_FOCUS_SCALE } from "./tv-focus";
 
@@ -90,6 +91,8 @@ const StreamSlotPicker = ({
   onAnswer: (answer: StreamSlotAnswer) => void;
 }) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const tv = Platform.isTV === true;
   const prompt = useMemo(() => streamSlotPrompt(language, playingOn), [language, playingOn]);
   const [selected, setSelected] = useState<string | null>(prompt.defaultStreamId);
@@ -150,7 +153,7 @@ const StreamSlotPicker = ({
                   <View style={[styles.radio, { borderColor: theme.colors.accent }]}>
                     {checked ? <View style={[styles.radioDot, { backgroundColor: theme.colors.accent }]} /> : null}
                   </View>
-                  <Icon size={16} color={theme.colors.textMuted} />
+                  <Icon size={16 * scale} color={theme.colors.textMuted} />
                   <View style={styles.rowText}>
                     <Text numberOfLines={1} style={[styles.rowLabel, { color: theme.colors.text, fontFamily: theme.font.family.sans }]}>
                       {row.label}
@@ -184,9 +187,11 @@ const PromptCard = ({
   children?: React.ReactNode;
 }) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const tv = Platform.isTV === true;
   const { width } = useWindowDimensions();
-  const narrow = width < NARROW_WIDTH;
+  const narrow = width / scale < NARROW_WIDTH;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onDismiss}>
       <MobileRenderBoundary name="modal:stream-slot" onDismiss={onDismiss}>
@@ -198,7 +203,7 @@ const PromptCard = ({
           >
             <View style={styles.header}>
               <View style={styles.titleRow}>
-                <MonitorSmartphone size={20} color={theme.colors.accent} />
+                <MonitorSmartphone size={20 * scale} color={theme.colors.accent} />
                 <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text, fontFamily: theme.font.family.display }]}>
                   {title}
                 </Text>
@@ -224,7 +229,7 @@ const PromptCard = ({
                     hitSlop={8}
                     style={styles.closeButton}
                   >
-                    <X size={16} color={theme.colors.textMuted} />
+                    <X size={16 * scale} color={theme.colors.textMuted} />
                   </Pressable>
                 )}
               </FocusRing>
@@ -245,13 +250,15 @@ type FocusHandlers = { onFocus?: () => void; onBlur?: () => void };
  */
 const FocusRing = ({ tv, radius, children }: { tv: boolean; radius: number; children: (handlers: FocusHandlers) => React.ReactNode }) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const [focused, setFocused] = useState(false);
   if (!tv) return <>{children({})}</>;
   return (
     <View
       style={[
         styles.ring,
-        { borderRadius: radius + RING_OUTSET, borderColor: focused ? theme.colors.accent : "transparent" },
+        { borderRadius: (radius + RING_OUTSET) * scale, borderColor: focused ? theme.colors.accent : "transparent" },
         focused && { transform: [{ scale: TV_FOCUS_SCALE }] },
       ]}
     >
@@ -276,6 +283,7 @@ const PromptButton = ({
   preferredFocus?: boolean;
 }) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const tv = Platform.isTV === true;
   const filled = variant === "default";
   return (
@@ -312,7 +320,7 @@ const RADIUS_MD = 11.6;
 const RING_WIDTH = 2;
 const RING_OUTSET = 4;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", alignItems: "center", padding: 16 },
   card: {
     width: "100%",
