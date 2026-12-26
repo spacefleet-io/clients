@@ -165,7 +165,7 @@ const getImageResolver = (): MetadataImageResolver => {
 /**
  * Artwork for `path` from the metadata service, as a `data:` URI. Only the import, refresh and copy paths ask
  * (META-ART-01: the copy into the user's storage, the heal of a lost copy); browsing never does, it shows the
- * user's own copy (`useMediaImage`). The desktop never asks the catalog's image CDN itself (META-DIRECT-03). Never
+ * user's own copy (`useMediaImageSource`). The desktop never asks the catalog's image CDN itself (META-DIRECT-03). Never
  * rejects; the outcome says why an image is missing.
  */
 export const resolveArtwork = (kind: ImageKind, path: string): Promise<ImageOutcome> =>

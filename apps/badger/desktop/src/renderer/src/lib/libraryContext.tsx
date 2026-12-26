@@ -1,6 +1,7 @@
 import React, { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRuntimeInstanceId } from "@space/desktop-shell/services/runtime-status";
 import { checkKeptLibraryKey } from "@space/desktop-shell/library-kept-key";
+import { SHOW_CHECKS_SETTING_KEY, type ShowCheckDeps } from "@space/metadata-client";
 import { ApiError, deleteStorageObjects, getLibraryMeta, getMe, getMetadataDetails, TitleDetails, type RotationOwnLibrary } from "@/api";
 import { useAuth } from "@/auth";
 import { clearLibraryKey, getStoredLibraryKey, isLibraryKeyAcknowledged } from "@/lib/onboarding";
@@ -167,6 +168,8 @@ type LibraryContextValue = {
   copyMediaArtwork: (mediaId: string) => void;
   /** LIB-SHOW-01: merge a running show's fresh catalog season + episode lists, keeping every stored episode id. */
   refreshShowEpisodes: (mediaId: string, item: TitleDetails) => Promise<ShowEpisodeRefreshResult>;
+  /** LIB-SHOW-01: the open library as the show check reads it; a new object means another library. */
+  showCheckLibrary: Pick<ShowCheckDeps<MediaRow>, "listMedia" | "catchUp" | "readShared"> | null;
   /** LIB-SHOW-02: remove the episodes the user agreed to drop after the catalog stopped listing them. */
   removeEpisodesNotInCatalog: (mediaId: string, episodeIds: string[]) => Promise<DelistedEpisodeRemovalResult>;
   /** LIB-SHOW-04: move an episode the user has a file for to another episode slot, after they said yes. */
@@ -2907,6 +2910,16 @@ export const LibraryProvider = ({
     [db, requestSnapshotRefresh, copyMediaArtwork]
   );
 
+  const showCheckLibrary = useMemo<LibraryActionsValue["showCheckLibrary"]>(
+    () =>
+      db && {
+        listMedia: () => db.listMedia("tv"),
+        catchUp: () => db.catchUp(),
+        readShared: async () => (await db.getSetting(SHOW_CHECKS_SETTING_KEY))?.value ?? null,
+      },
+    [db]
+  );
+
   // LIB-CAST-01: once per opened library, titles whose cast the old code merged into one person get the catalog's cast
   // again, each title once (the marker is a synced setting). Only the cast is rewritten, unlike "Restore from
   // the catalog": titles, synopsis and artwork stay as the user has them. Cast photos keep catalog paths here and are copied
@@ -3064,7 +3077,7 @@ export const LibraryProvider = ({
 
   // STOR-PLACE-09: artwork whose stored copy is gone while its title is still in the library is fetched back. A
   // batched check runs shortly after the library opens and every 6 hours while it stays open (the runtime's storage
-  // clean-up runs in the background); a failed download reports to the same healer from `useMediaImage`.
+  // clean-up runs in the background); a failed download reports to the same healer from `useMediaImageSource`.
   useEffect(() => {
     if (!db || !token || systemIssue || !datasetStatus.metadata) return;
     const healer = createDesktopArtworkHealer({
@@ -3672,6 +3685,7 @@ export const LibraryProvider = ({
       updateMediaMetadata: guardLibraryChange("updateMediaMetadata", updateMediaMetadata),
       restoreMediaFromCatalog: guardLibraryChange("restoreMediaFromCatalog", restoreMediaFromCatalog),
       refreshShowEpisodes: guardLibraryChange("refreshShowEpisodes", refreshShowEpisodes),
+      showCheckLibrary,
       copyMediaArtwork,
       removeEpisodesNotInCatalog: guardLibraryChange("removeEpisodesNotInCatalog", removeEpisodesNotInCatalog),
       moveEpisodeToSlot: guardLibraryChange("moveEpisodeToSlot", moveEpisodeToSlot),
@@ -3738,6 +3752,7 @@ export const LibraryProvider = ({
       updateMediaMetadata,
       restoreMediaFromCatalog,
       refreshShowEpisodes,
+      showCheckLibrary,
       copyMediaArtwork,
       removeEpisodesNotInCatalog,
       moveEpisodeToSlot,

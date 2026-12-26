@@ -7,6 +7,7 @@ import export
 import localized_texts
 import playback
 import profiles
+import show_checks
 from api import ApiError, AppUpdateRequiredError, UnauthorizedError, UnpaidError
 from compat import CLIENT_VERSION, HAVE_KODI, UPDATE_REQUIRED_MESSAGE, get_prop, get_setting, localized, log, notify, ok_dialog, set_prop
 from library import KeyMismatchError
@@ -17,6 +18,8 @@ BOOT_DELAY_SECONDS = 20.0
 # state.json: the add-on version + library version of the last export, and pictures it still waits for.
 EXPORT_MARKER_KEY = "exportedLibrary"
 EXPORT_PENDING_KEY = "exportArtPending"
+# The languages an account can use Badger in (`uiLanguage` in GET /auth/me).
+ACCOUNT_LANGUAGES = ("en", "fr", "nl", "de", "es")
 
 
 def show_update_required(why, interactive=False):
@@ -98,7 +101,7 @@ def run_sync(ctx, interactive=False):
         return False, localized(30229, "Not signed in.")
     if not ctx.key:
         return False, localized(30230, "No media library key yet.")
-    refresh_access(ctx)
+    me = refresh_access(ctx)
     if get_prop("access") == "signedout":
         return False, localized(30231, "This device was signed out of Badger (its access was removed from another device or the account). Your library has been removed from Kodi. Open the Badger add-on to pair this device again.")
     ok, message = follow_profile(ctx)
@@ -128,6 +131,18 @@ def run_sync(ctx, interactive=False):
         return False, localized(30234, "Sync failed: %s") % exc
     log("sync ok in %.1fs, library version %s" % (time.time() - started, ctx.lib.version()))
     texts_written = 0
+    shows_changed = 0
+    if not interactive and isinstance(me, dict):
+        # LIB-SHOW-01: the episodes' texts are stored for every device, so they are asked in the account's language.
+        account_language = me.get("uiLanguage")
+        language = account_language if account_language in ACCOUNT_LANGUAGES else localized_texts.kodi_language()
+        try:
+            checked = show_checks.run(ctx, language)
+            if checked["stoppedBecause"] == "cancelled":
+                return False, ""  # signed out or Kodi is closing: nothing may touch the library any more
+            shows_changed = checked["changed"]
+        except Exception as exc:  # noqa: BLE001
+            log("[show-refresh] pass failed: %s" % exc, "error")
     if not interactive:
         # LIB-LANG-02: the background sync asks the texts no row keeps yet (a manual sync never waits on lookups).
         try:
@@ -136,7 +151,7 @@ def run_sync(ctx, interactive=False):
             log("texts refresh failed: %s" % exc, "error")
     if get_setting("auto_export") == "true":
         try:
-            export_after_sync(ctx, force=interactive or bool(texts_written))
+            export_after_sync(ctx, force=interactive or bool(texts_written or shows_changed))
         except Exception as exc:  # noqa: BLE001
             log("export after sync failed: %s" % exc, "error")
     return True, localized(30235, "Synced to version %s") % ctx.lib.version()

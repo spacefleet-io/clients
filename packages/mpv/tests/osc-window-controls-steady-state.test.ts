@@ -43,6 +43,9 @@ const WC_SECTION_LINE = /(enable|disable)-section.*name="window-controls"/;
 const SF_SECTION_LINE = /enable-section.*name="input_forced_sf"/;
 const SF_READY_LINE = /Run command: script-message,.*"sf-bindings-ready"/;
 const WC_ENABLE_LINE = /enable-section.*name="window-controls"/;
+const TOG_LOAD_LINE = /\[tog4in1\] Loading lua script/;
+const SF_ASKED_LINE = /\[sf\].*sf-bindings-query received/;
+const TOG_HANDLED_LINE = /\[tog4in1\].*sf\.lua bindings live; re-stacking/;
 
 const target = process.platform === "linux" ? resolveExternalMpvTarget() : null;
 const oscScript = resolveMpvOscScript();
@@ -224,25 +227,59 @@ const waitLine = async (h: Harness, re: RegExp, from: number, ms: number): Promi
 };
 
 /**
- * The input bindings once the section commands have stopped: no enable/disable-section line for 400 ms (at most 5 s).
- * A re-layout right after load can briefly disable and re-enable tog4in1's sections (run 47564: disable at 0.237 s,
- * enable at 0.255 s); a snapshot inside that gap reads window-controls as absent although the settled stack has it.
+ * Wait until startup's section commands are over (at most 5 s): sf.lua got tog4in1's question, tog4in1 handled every
+ * sf-bindings-ready sent to it (each one re-pushes window-controls once, by design: sf.lua's broadcast, and its answer
+ * when it was already live), and for 400 ms no enable/disable-section line came and no such message was handled (its
+ * re-push is logged just after it).
+ * - A loaded host can delay that re-push: run 98476 had sf-bindings-ready at 0.396 s and the re-push at 1.019 s.
+ * - A re-layout right after load can briefly disable and re-enable tog4in1's sections (run 47564: disable at 0.237 s,
+ *   enable at 0.255 s); a snapshot inside that gap reads window-controls as absent although the settled stack has it.
  */
-const settledBindings = async (h: Harness, ipc: (c: unknown[]) => Promise<Reply>): Promise<unknown> => {
-  const deadline = Date.now() + 5_000;
-  const count = () => readFileSync(h.logFile, "utf8").split("\n").filter((l) => /(enable|disable)-section/.test(l)).length;
-  let seen = count();
-  let quietSince = Date.now();
-  while (Date.now() < deadline && Date.now() - quietSince < 400) {
+const waitSectionsSettled = async (h: Harness): Promise<void> => {
+  const scan = () => {
+    const lines = readFileSync(h.logFile, "utf8").split("\n");
+    // mpv queues messages for a script from the moment it loads it; a broadcast from before never reaches it (late load).
+    const loaded = lines.findIndex((l) => TOG_LOAD_LINE.test(l));
+    const sinceLoaded = loaded < 0 ? [] : lines.slice(loaded);
+    const count = (re: RegExp) => sinceLoaded.filter((l) => re.test(l)).length;
+    return {
+      sections: lines.filter((l) => /(enable|disable)-section/.test(l)).length,
+      asked: count(SF_ASKED_LINE),
+      ready: count(SF_READY_LINE),
+      handled: count(TOG_HANDLED_LINE),
+    };
+  };
+  const start = Date.now();
+  let seen = scan();
+  let quietSince = start;
+  const settled = () => seen.asked > 0 && seen.ready > 0 && seen.handled >= seen.ready && Date.now() - quietSince >= 400;
+  while (Date.now() - start < 5_000 && !settled()) {
     await sleep(50);
-    const now = count();
-    if (now !== seen) {
-      seen = now;
-      quietSince = Date.now();
-    }
+    const now = scan();
+    if (now.sections !== seen.sections || now.handled !== seen.handled) quietSince = Date.now();
+    seen = now;
   }
-  console.info(`${TAG} section commands settled=${Date.now() - quietSince >= 400} after ${seen} lines`);
+  console.info(
+    `${TAG} section commands settled=${settled()} after ${Date.now() - start} ms: ${seen.sections} section lines, sf.lua asked=${seen.asked}, sf-bindings-ready sent=${seen.ready} handled=${seen.handled}`,
+  );
+};
+
+/** The input bindings once startup's section commands are over. */
+const settledBindings = async (h: Harness, ipc: (c: unknown[]) => Promise<Reply>): Promise<unknown> => {
+  await waitSectionsSettled(h);
   return (await ipc(["get_property", "input-bindings"])).data;
+};
+
+/** Poll until the video shows its first frames; a video that never starts fails the caller's own playing check. */
+const waitPlaying = async (ipc: (c: unknown[]) => Promise<Reply>): Promise<void> => {
+  const start = Date.now();
+  let frame: unknown;
+  while (Date.now() - start < 15_000) {
+    frame = (await ipc(["get_property", "estimated-frame-number"])).data;
+    if (typeof frame === "number" && frame > 0) break;
+    await sleep(50);
+  }
+  console.info(`${TAG} playing: frame=${String(frame)} after ${Date.now() - start} ms`);
 };
 
 afterEach(() => {
@@ -266,8 +303,9 @@ describe.skipIf(!runnable)("tog4in1 window-controls section while the OSC stays 
     const h = await launch(["--script-opts=osc-visibility=always"]);
     const ipc = await connect(h.sock);
     await waitWindowControlsLive(h, ipc);
-    // Let startup settle (first layout, sf.lua handshake) before measuring.
-    await sleep(500);
+    // Measure only once startup is over (first frame, sf.lua handshake, first layout), however slow the host is.
+    await waitPlaying(ipc);
+    await waitSectionsSettled(h);
     const before = readFileSync(h.logFile, "utf8");
     const beforeReply = await ipc(["get_property", "estimated-frame-number"]);
     const framesBefore = beforeReply.data;

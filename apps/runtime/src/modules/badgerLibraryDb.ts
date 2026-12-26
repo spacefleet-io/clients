@@ -418,6 +418,7 @@ export class BadgerLibraryDbService {
     if (method === "syncFromRemoteIfNewer") {
       return this.syncFromRemote((args[0] as LibraryMeta | null | undefined) ?? null);
     }
+    if (method === "catchUp") return this.catchUp();
     // A server call, then a read of every title: holding the gate would block every write meanwhile. It writes nothing.
     if (method === "getStorageByTitle") return this.invoke(method, args);
     if (Object.hasOwn(READ_ONLY_METHODS, method) && this.atomicDepth === 0) {
@@ -571,6 +572,15 @@ export class BadgerLibraryDbService {
     await this.syncFromRemote(null);
     const atHead = await db.isAtServerHead();
     return atHead && this.db === db;
+  }
+
+  /** LIB-SHOW-01: syncs, then answers whether the open library may publish a whole title (`LibraryDb.isCaughtUp`). */
+  private async catchUp(): Promise<boolean> {
+    const db = this.db;
+    if (!db) return false;
+    await this.syncFromRemote(null);
+    const caughtUp = await db.isCaughtUp();
+    return caughtUp && this.db === db;
   }
 
   // tla: LibrarySync/SyncStart

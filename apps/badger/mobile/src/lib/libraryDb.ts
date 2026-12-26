@@ -141,7 +141,9 @@ import type {
   MediaDetails,
   MediaEpisodeDraft,
   MediaSeasonDraft,
+  ShowEpisodeRefreshResult,
 } from "@space/shared/libraryTypes";
+import { mergeShowEpisodes, showAnswer, showRefreshResult } from "@space/shared/showEpisodes";
 import {
   readMediaRows,
   readPlaylistItems,
@@ -603,6 +605,8 @@ export class LibraryDb {
    * ops stay in pending_ops.json for the next signed-in library.
    */
   private opsFlushUnauthorized = false;
+  /** The server refused the last op upload because the account is over its quota; reset by an accepted op. */
+  private opsFlushQuotaExceeded = false;
   /** LIB-SYNC-16: op uploads in a row the server refused with 409; reset by an accepted op. */
   private opsFlushConsecutive409 = 0;
   /** LIB-SYNC-17: while stuck behind 409s, no op upload starts before this time (ms since epoch). */
@@ -2507,6 +2511,7 @@ export class LibraryDb {
           this.pendingOps.shift();
           this.opsFlushConsecutive409 = 0;
           this.opsFlushStuckUntil = 0;
+          this.opsFlushQuotaExceeded = false;
           sentOps.push(op);
           sentSizes.push(encrypted.length);
           if (sentOps.length >= OPS_FLUSH_PERSIST_EVERY) await persistSent();
@@ -2545,6 +2550,7 @@ export class LibraryDb {
             break;
           }
           if (isQuotaError(error)) {
+            this.opsFlushQuotaExceeded = true;
             debugLog("library.ops.flush.quota_exceeded");
             break;
           }
@@ -3294,6 +3300,85 @@ export class LibraryDb {
     // Artwork lives on the title, its seasons, episodes and people: no file's playback changed (LIB-SYNC-24).
     await this.queueMediaUpsert(mediaId, []);
     return outcome;
+  }
+
+  /**
+   * LIB-SHOW-01: syncs, then answers whether a whole title may be merged and published from this copy: it holds
+   * everything the server has, every remote row is written, and the server takes our changes. Changes still on their
+   * way out are fine: they are based on this copy.
+   */
+  async catchUp(): Promise<boolean> {
+    const meta = await readLibraryMeta(this.token);
+    if (!meta?.exists || meta.syncUnavailable) return false;
+    await this.syncFromRemoteIfNewer(meta);
+    // The call above may have joined a sync that started before `meta` was read.
+    if (this.remoteVersion < meta.version) await this.syncFromRemoteIfNewer(meta);
+    while (this.secondaryOpsInFlight) await this.secondaryOpsInFlight;
+    return (
+      !this.closed &&
+      this.syncEnabled &&
+      !this.pendingSync &&
+      !this.opsFlushUnauthorized &&
+      !this.opsFlushQuotaExceeded &&
+      Date.now() >= this.opsFlushStuckUntil &&
+      this.remoteVersion >= meta.version &&
+      this.durableVersion === this.remoteVersion
+    );
+  }
+
+  /**
+   * LIB-SHOW-01: adds the seasons and episodes the metadata service lists and this show lacks, and fills in what it
+   * changed, by the rules every client shares (`mergeShowEpisodes`). Published as one `media.upsert` of the complete
+   * title. A local merge: the pass syncs first (`catchUp`). Nothing is ever removed or moved here.
+   */
+  async refreshShowEpisodes(mediaId: string, item: TitleDetails): Promise<ShowEpisodeRefreshResult> {
+    const stored = await this.getMediaDetails(mediaId, { ownStorage: true });
+    if (this.closed || stored?.type !== "tv") {
+      return { changed: false, addedSeasons: 0, updatedSeasons: 0, addedEpisodes: 0, updatedEpisodes: 0, notListed: [] };
+    }
+    const answer = showAnswer(item);
+    const merge = mergeShowEpisodes({ mediaId, stored, answer, mode: "refresh", today: nowIso().slice(0, 10) });
+    if (merge.changed) {
+      const batch = new SqlBatcher();
+      // A sync may land between the read above and this write: a slot it filled keeps its row.
+      for (const row of merge.addedSeasons) {
+        batch.add(
+          `INSERT OR IGNORE INTO media_seasons (id, media_id, season_number, title, overview, poster_path, episode_count, air_date)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM media_seasons WHERE media_id = ? AND season_number = ?);`,
+          [row.id, mediaId, row.seasonNumber, row.name, row.overview, row.posterPath, row.episodeCount, row.airDate, mediaId, row.seasonNumber]
+        );
+      }
+      for (const row of merge.updatedSeasons) {
+        batch.add(
+          "UPDATE media_seasons SET title = ?, overview = ?, poster_path = ?, episode_count = ?, air_date = ? WHERE id = ? AND media_id = ?;",
+          [row.name, row.overview, row.posterPath, row.episodeCount, row.airDate, row.id, mediaId]
+        );
+      }
+      for (const row of merge.addedEpisodes) {
+        batch.add(
+          `INSERT OR IGNORE INTO media_episodes (id, media_id, season_number, episode_number, title, overview, still_path, air_date)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM media_episodes WHERE media_id = ? AND season_number = ? AND episode_number = ?);`,
+          [row.id, mediaId, row.seasonNumber, row.episodeNumber, row.name, row.overview, row.stillPath, row.airDate, mediaId, row.seasonNumber, row.episodeNumber]
+        );
+      }
+      for (const row of merge.updatedEpisodes) {
+        batch.add(
+          "UPDATE media_episodes SET title = ?, overview = ?, still_path = ?, air_date = ? WHERE id = ? AND media_id = ?;",
+          [row.name, row.overview, row.stillPath, row.airDate, row.id, mediaId]
+        );
+      }
+      await batch.flush(await this.getMetadataDb());
+      await this.coreDb.executeSql("UPDATE media_items SET total_episodes = COALESCE(?, total_episodes), updated_at = ? WHERE id = ?;", [
+        merge.totalEpisodes,
+        nowIso(),
+        mediaId,
+      ]);
+      // Only the lists changed: no file's playback goes out with it (LIB-SYNC-24).
+      await this.queueMediaUpsert(mediaId, []);
+    }
+    const result = showRefreshResult(stored, answer, merge);
+    console.info("library.show.refreshed", JSON.stringify({ mediaId, ...result, notListed: result.notListed.length }));
+    return result;
   }
 
   /**

@@ -5,6 +5,7 @@ export * from "./externalMpvController";
 export * from "./externalMpvState";
 export * from "./lateSubtitleSidecars";
 export * from "./latestMetadataPayload";
+export * from "./launchMetadataGate";
 export * from "./playbackPhase";
 export * from "./playbackPhaseStore";
 export * from "./preloadMpvClient";

@@ -475,6 +475,10 @@ class LibraryStore(object):
                 raise
 
     # ------------------------------------------------------------------ local ops (writes)
+    def has_pending(self):
+        """Whether a change made here still waits to be uploaded."""
+        return bool(self._load_pending())
+
     def _load_pending(self):
         if os.path.exists(self.pending_path):
             try:
@@ -641,6 +645,12 @@ class LibraryStore(object):
             (media_type,),
         )
         return self._with_title_language(self._with_profile_progress(rows))
+
+    def list_shows(self):
+        """Every show in the library, also one without a playable file yet: {id, catalog_id}."""
+        return self.q(
+            """SELECT m.id, (SELECT external_id FROM media_external_ids e WHERE e.media_id = m.id AND e.source IN (%s) LIMIT 1) AS catalog_id
+               FROM media_items m WHERE m.type = 'tv'""" % CATALOG_ID_SOURCES_SQL)
 
     def get_media(self, media_id):
         row = self.q1(

@@ -546,7 +546,7 @@ export default function Library() {
               onOpen={() => undefined}
               poster={
                 <>
-                  <MediaImage path={item.posterPath ?? null} alt={item.title} className="h-full w-full object-cover" />
+                  <MediaImage path={item.posterPath ?? null} owner={item.id} alt={item.title} className="h-full w-full object-cover" />
                   <span className="absolute inset-0 bg-[#0d1117]/70" />
                   <span className="absolute inset-x-3 bottom-3 flex items-center gap-1.5 text-white">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -595,6 +595,7 @@ export default function Library() {
               <>
                 <MediaImage
                   path={item.posterPath}
+                  owner={item.id}
                   alt={item.title}
                   className="h-full w-full object-cover transition group-hover:scale-[1.03]"
                 />

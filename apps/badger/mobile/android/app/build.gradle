@@ -136,6 +136,14 @@ android {
             // Google-free build takes the same NDK r27b libc++ from the media-deps bundle (@space/mobile-mpv-playback).
             if (fossBuild) jniLibs.srcDirs = []
         }
+        // `-PsfProfileDebuggable=true` (the weekly test APK, REL-TEST-10): the TV harness edits the app's storage through
+        // `run-as`, which Android allows on a debuggable app only. Set in the manifest, not with the build type's
+        // `debuggable`, which would also compile the native code as Debug against React Native's release libraries.
+        if (findProperty("sfProfileDebuggable")?.toString() == "true") {
+            profile {
+                manifest.srcFile "src/profileDebuggable/AndroidManifest.xml"
+            }
+        }
         // ChunkListCodecTest reads the shared packed chunk list vectors (LIB-FMT-11) straight from the definition package.
         test {
             resources.srcDirs += "../../../../../packages/library-db-definition/test-vectors"

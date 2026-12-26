@@ -17,6 +17,7 @@ import { chooseUiLanguage } from "../lib/uiLanguage";
 import type { MobileUiLanguage } from "@space/mobile-shell/i18n";
 import { useSetupLanguageReconcile } from "../lib/useAccountLanguageSync";
 import { getAppSettings, updateAppSettings } from "../lib/appSettings";
+import { PhoneSetupArea } from "./PhoneSetupArea";
 import { savePhoneSetup, usePhoneSetup } from "./phoneSetupStore";
 import { ProfileSetupPhoneStep } from "./ProfileSetupQuestion";
 import { TitleLanguageStep } from "./TitleLanguageQuestion";
@@ -47,19 +48,21 @@ export const BadgerSetupFlow = () => {
   // resolved, so Next and Back move from the screen on display.
   const progress = { ...saved, step: resolvePhoneSetupStep(saved, { hasKey: !needsKey, signedIn: !!user }) };
   return (
-    <PhoneSetupFlow
-      progress={progress}
-      save={savePhoneSetup}
-      // Signed out: the language lives on this phone. Right after the sign-in, sign-up or pairing, the setup settles it
-      // with the account's, asking "Which language do you want?" when they differ (UX-SETUP-08, UX-I18N-07); the
-      // navigator's `useAccountLanguageSync` leaves that session to the setup. A pick after that (the top-right
-      // language button of a numbered step) is the account's too (UX-I18N-01).
-      reconcileLanguage={reconcileLanguage}
-      onLanguage={(code) => chooseUiLanguage(code, { pushToAccount: Boolean(user) })}
-      notificationsBodyKey="setup.notifications.badgerBody"
-      errorReports={BADGER_ERROR_REPORTS}
-      screens={BADGER_SCREENS}
-    />
+    <PhoneSetupArea>
+      <PhoneSetupFlow
+        progress={progress}
+        save={savePhoneSetup}
+        // Signed out: the language lives on this phone. Right after the sign-in, sign-up or pairing, the setup settles it
+        // with the account's, asking "Which language do you want?" when they differ (UX-SETUP-08, UX-I18N-07); the
+        // navigator's `useAccountLanguageSync` leaves that session to the setup. A pick after that (the top-right
+        // language button of a numbered step) is the account's too (UX-I18N-01).
+        reconcileLanguage={reconcileLanguage}
+        onLanguage={(code) => chooseUiLanguage(code, { pushToAccount: Boolean(user) })}
+        notificationsBodyKey="setup.notifications.badgerBody"
+        errorReports={BADGER_ERROR_REPORTS}
+        screens={BADGER_SCREENS}
+      />
+    </PhoneSetupArea>
   );
 };
 

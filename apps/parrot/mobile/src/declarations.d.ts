@@ -29,6 +29,8 @@ declare const process: {
   env: {
     PARROT_API_BASE_URL?: string;
     PARROT_METADATA_TICKETS?: string;
+    /** Read by the shared logger (`packages/mobile-shell`); only Badger's builds set it. */
+    SF_DEV_TICKET_KEY?: string;
     EXPO_PUBLIC_METADATA_URL?: string;
     SF_SIMULATOR_BUILD?: string;
     /** Read by `@space/media-crypto`'s Node sealer, which only the tests import (the reference for ./lib/sfv1). */

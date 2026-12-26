@@ -1,13 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Image, StyleSheet, TVFocusGuideView, View } from "react-native";
 import { Info, Play, RotateCcw } from "lucide-react-native";
 import { SkyCover } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { formatClock } from "@space/shared/format";
+import { artworkLayers } from "@space/shared/artworkImage";
 import type { MediaRow } from "@space/shared/libraryTypes";
+import { useArtworkState } from "@space/shared/useArtworkState";
 import { unitDurationSeconds } from "../../lib/phoneHome";
 import { reportArtworkDrawFailed } from "../../lib/artworkReread";
-import { useMediaImage } from "../../lib/useMediaImage";
+import { useMediaImageSource } from "../../lib/useMediaImage";
 import { MediaArtwork } from "../../components/MediaArtwork";
 import { useLibraryActions } from "../../store/library";
 import { minutesLeft, runtimeParts } from "../lib/detailsMedia";
@@ -59,6 +61,48 @@ export const heroText = (
 };
 
 /**
+ * The poster's glow under the card and the scrim over it; `onGlowing` tells the card before it is painted whether there
+ * is one. Key it by the title: a new poster of the same title takes the old one's place once drawn (UX-WAIT-08).
+ */
+const TvHeroGlow = ({ path, onGlowing }: { path: string | null; onGlowing: (glowing: boolean) => void }) => {
+  const styles = useTvStyles(baseStyles);
+  const source = useMediaImageSource(path, "poster");
+  const { state, onLoad, onError } = useArtworkState(source, path);
+  const layers = artworkLayers(state);
+  const glowing = layers.length > 0;
+  useLayoutEffect(() => {
+    onGlowing(glowing);
+    return () => onGlowing(false);
+  }, [glowing, onGlowing]);
+  if (!glowing) return null;
+  return (
+    <>
+      {/* Android dims each picture on its own unless told to dim them together: the new one would shine through the old. */}
+      <View style={styles.glow} pointerEvents="none" needsOffscreenAlphaCompositing={layers.length > 1} testID="tv-home-hero-glow">
+        {layers.map((url) => (
+          <Image
+            key={url}
+            source={{ uri: url }}
+            style={StyleSheet.absoluteFill}
+            blurRadius={40}
+            resizeMode="cover"
+            // A replacement must be drawn in full when it takes the old picture's place, not half faded in.
+            fadeDuration={state.shown ? 0 : undefined}
+            accessible={false}
+            onLoad={() => onLoad(url)}
+            onError={() => {
+              onError(url);
+              if (source.kind === "url" && url === source.url) reportArtworkDrawFailed(path);
+            }}
+          />
+        ))}
+      </View>
+      <View style={styles.scrim} pointerEvents="none" testID="tv-home-hero-scrim" />
+    </>
+  );
+};
+
+/**
  * Home's Continue watching card (UX-TV-05): the last title started, its poster's colours glowing softly behind the card,
  * then the amber eyebrow, the title, "year · length · N min left", the amber bar and Resume (the first focus, named after
  * the point it resumes at), Start over and Details. The whole card sits in a focus guide with `autoFocus`
@@ -73,7 +117,7 @@ export const TvContinueHero = ({ item, onAction }: { item: MediaRow; onAction: (
   const styles = useTvStyles(baseStyles);
   const resumeRef = useRef<TvViewInstance>(null);
   const onResumeBlur = useFocusAfterScreenAppears(resumeRef, true);
-  const poster = useMediaImage(item.posterPath ?? null, "poster");
+  const [glowing, setGlowing] = useState(false);
   const { getMediaDetails } = useLibraryActions();
   const [duration, setDuration] = useState<number | null>(null);
   const percent = Math.round(Math.max(0, Math.min(100, item.progressPct)));
@@ -102,23 +146,10 @@ export const TvContinueHero = ({ item, onAction }: { item: MediaRow; onAction: (
 
   return (
     <TVFocusGuideView autoFocus testID="tv-home-hero-focus-guide">
-      <SkyCover style={poster ? [styles.hero, styles.heroUnderGlow] : styles.hero} testID="tv-home-hero">
-        {poster ? (
-          <>
-            <Image
-              source={{ uri: poster }}
-              style={styles.glow}
-              blurRadius={40}
-              resizeMode="cover"
-              accessible={false}
-              onError={() => reportArtworkDrawFailed(item.posterPath ?? null)}
-              testID="tv-home-hero-glow"
-            />
-            <View style={styles.scrim} pointerEvents="none" testID="tv-home-hero-scrim" />
-          </>
-        ) : null}
+      <SkyCover style={glowing ? [styles.hero, styles.heroUnderGlow] : styles.hero} testID="tv-home-hero">
+        <TvHeroGlow key={item.id} path={item.posterPath ?? null} onGlowing={setGlowing} />
         <View style={styles.poster}>
-          <MediaArtwork path={item.posterPath ?? null} kind="poster" style={styles.posterImage} label={item.title} />
+          <MediaArtwork path={item.posterPath ?? null} owner={item.id} kind="poster" style={styles.posterImage} label={item.title} />
         </View>
         <View style={styles.text}>
           <TvEyebrow>{t("home.sections.continueWatching")}</TvEyebrow>

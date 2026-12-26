@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@space/shared/api", () => api);
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   StyleSheet: { create: <T,>(styles: T) => styles },
   View: "View",
   Text: "Text",

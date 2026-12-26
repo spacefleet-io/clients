@@ -26,7 +26,7 @@ const log = (phase: string, data?: unknown) =>
   console.info(`${TAG} ${phase}${data === undefined ? "" : ` ${JSON.stringify(data)}`}`);
 
 type Internals = {
-  pendingOps: Array<{ type: string; payload: { details?: { id: string; episodes: Array<{ id: string; seasonNumber: number; episodeNumber: number }> } } }>;
+  pendingOps: Array<{ id: string; type: string; payload: { details?: { id: string; episodes: Array<{ id: string; seasonNumber: number; episodeNumber: number }> } } }>;
 };
 
 let root = "";
@@ -360,5 +360,88 @@ describe("episodes the catalog no longer lists are reported, never removed silen
     expect(sent).toEqual([before["1:1"]]);
     expect(markers.every((marker) => marker.episodeId !== before["1:2"])).toBe(true);
     db.close();
+  });
+
+  /** Copies what one device published into another device's library, as a sync does. */
+  const receive = async (to: LibraryDb, from: LibraryDb, already: ReadonlySet<string> = new Set()) => {
+    const ops = (from as unknown as Internals).pendingOps.filter((op) => !already.has(op.id));
+    const target = to as unknown as { applyLibraryOps: (ops: unknown[]) => Promise<void>; secondaryOpsInFlight: Promise<void> | null };
+    await target.applyLibraryOps(structuredClone(ops));
+    while (target.secondaryOpsInFlight) await target.secondaryOpsInFlight;
+    log("received", { ops: ops.map((op) => op.type) });
+  };
+  const queued = (db: LibraryDb) => new Set((db as unknown as Internals).pendingOps.map((op) => op.id));
+  const openSecondDevice = async () => {
+    process.env.SF_USER_DATA_PATH = join(root, "second-device");
+    const second = await LibraryDb.openLocal("token", "key");
+    second.setSyncEnabled(true);
+    return second;
+  };
+
+  it("@req LIB-SHOW-01[runtime,badger-desktop,badger-jellyfin] two devices that add the same episode before they sync end with one id, and a resume point saved in between stays attached", async () => {
+    const a = await LibraryDb.openLocal("token", "key");
+    a.setSyncEnabled(true);
+    const { mediaId, before } = await seedWatchedShow(a);
+    const b = await openSecondDevice();
+    await receive(b, a);
+    log("both devices hold the show", { a: episodeIds(a, mediaId), b: episodeIds(b, mediaId) });
+    expect(episodeIds(b, mediaId)).toEqual(before);
+
+    const answer = show([{ s: 1, e: 1 }, { s: 1, e: 2 }, { s: 1, e: 3 }, { s: 2, e: 1 }]);
+    const [sentA, sentB] = [queued(a), queued(b)];
+    await a.refreshShowEpisodes(mediaId, answer);
+    await b.refreshShowEpisodes(mediaId, answer);
+    const newId = episodeIds(b, mediaId)["1:3"]!;
+    b.setSetting(`episode_resume_v1:${newId}`, JSON.stringify({ positionSeconds: 600 }));
+    log("added apart", { a: episodeIds(a, mediaId), b: episodeIds(b, mediaId) });
+    await receive(a, b, sentB);
+    await receive(b, a, sentA);
+    const [onA, onB] = [episodeIds(a, mediaId), episodeIds(b, mediaId)];
+    log("after both synced", { onA, onB, seasons: a.getMediaDetails(mediaId)!.seasons.map((row) => row.id) });
+    expect(onA).toEqual(onB);
+    expect(onA["1:3"]).toBe(newId);
+    expect(a.getMediaDetails(mediaId)!.episodes).toHaveLength(4);
+    expect(a.getMediaDetails(mediaId)!.seasons.map((row) => row.id)).toEqual(b.getMediaDetails(mediaId)!.seasons.map((row) => row.id));
+    expect(a.getSetting(`episode_resume_v1:${newId}`)?.value).toContain("600");
+    a.close();
+    b.close();
+  });
+
+  it("@req LIB-SHOW-01[runtime] an episode added to a slot whose id left with a moved episode gets a new id", async () => {
+    const db = await LibraryDb.openLocal("token", "key");
+    db.setSyncEnabled(false);
+    const mediaId = await db.addMediaFromCatalog(show([{ s: 1, e: 1 }, { s: 1, e: 2 }]));
+    await db.linkFileToMedia(mediaId, "show.s01e01.mkv", 1, 1);
+    const before = episodeIds(db, mediaId);
+    await db.moveEpisodeToSlot(mediaId, before["1:1"]!, before["1:2"]!);
+    await db.refreshShowEpisodes(mediaId, show([{ s: 1, e: 1 }, { s: 1, e: 2 }]));
+    const after = episodeIds(db, mediaId);
+    log("slot 1:1 filled again after the move", { before, after });
+    expect(after["1:2"]).toBe(before["1:1"]!);
+    expect(after["1:1"]).toBeDefined();
+    expect(after["1:1"]).not.toBe(after["1:2"]);
+    db.close();
+  });
+
+  it("@req LIB-SHOW-01[runtime,badger-desktop,badger-jellyfin] adding an episode keeps the title's files, watched state and other edits on the device that receives it", async () => {
+    const a = await LibraryDb.openLocal("token", "key");
+    a.setSyncEnabled(true);
+    const { mediaId, e1 } = await seedWatchedShow(a);
+    const b = await openSecondDevice();
+    await receive(b, a);
+    const sent = queued(b);
+    await b.refreshShowEpisodes(mediaId, show([{ s: 1, e: 1 }, { s: 1, e: 2 }, { s: 1, e: 3 }]));
+    a.setProgress(mediaId, 55, e1);
+    const watchedBefore = a.getMediaDetails(mediaId)!;
+    await receive(a, b, sent);
+    const details = a.getMediaDetails(mediaId)!;
+    log("after the other device's check", { progressPct: details.progressPct, files: details.files.length, subtitles: details.subtitleTracks.length });
+    expect(details.episodes).toHaveLength(3);
+    expect(details.files.map((file) => file.id)).toEqual(watchedBefore.files.map((file) => file.id));
+    // The show's percentage counts the new, unwatched episode; the episode's own resume point does not move.
+    expect(details.progressPct).toBeCloseTo((watchedBefore.progressPct * 2) / 3);
+    expectEpisodeLinksIntact(a, mediaId, e1);
+    a.close();
+    b.close();
   });
 });

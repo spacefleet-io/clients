@@ -11,6 +11,7 @@ import { useActiveProfile } from "../lib/profileSetupQuestion";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { useTvProfileSetupPosition } from "../tv/lib/tvSetupStore";
 import { TvProfileSetupScreen } from "../tv/screens/TvProfileSetupScreen";
+import { PhoneSetupArea } from "./PhoneSetupArea";
 
 const log = scopeLogger("profile-setup");
 const logEvent = (event: string, data: Record<string, unknown>) => log.info(event, data);
@@ -30,7 +31,11 @@ export const ProfileSetupScreen = ({ onBack }: { onBack?: () => void }) => {
   if (!profile) return <View testID="profile-setup-wait" />;
   const done = () => logEvent("profile_setup.done", { profileId: profile.id, tv: IS_TV });
   if (IS_TV) return <TvProfileSetupStandalone key={profile.id} profile={profile} onBack={onBack} onDone={done} />;
-  return <ProfileSetupStep key={profile.id} profile={profile} onBack={onBack} onDone={done} log={logEvent} />;
+  return (
+    <PhoneSetupArea>
+      <ProfileSetupStep key={profile.id} profile={profile} onBack={onBack} onDone={done} log={logEvent} />
+    </PhoneSetupArea>
+  );
 };
 
 const TvProfileSetupStandalone = (props: Omit<React.ComponentProps<typeof TvProfileSetupScreen>, "stepPosition">) => (

@@ -127,7 +127,7 @@ const DATA_IMAGE_URI = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/isu;
 /**
  * The artwork copy's image fetch (META-ART-01/02): one picture from the metadata service, as bytes. Only the copy
  * (`lib/artworkCopy.ts`, run after a library change or for an existing library) calls it; screens never do, they show
- * the user's own stored copy (`useMediaImage`).
+ * the user's own stored copy (`useMediaImageSource`).
  */
 export const fetchArtworkImage = async (kind: ArtworkKind, path: string): Promise<ArtworkFetchOutcome> => {
   let url: string | null;

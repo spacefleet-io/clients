@@ -66,7 +66,7 @@ export default function LibraryListRows({
         id: row.id,
         title: row.title,
         year: row.year,
-        poster: <MediaImage path={row.posterPath} alt={row.title} className="h-full w-full object-cover" />,
+        poster: <MediaImage path={row.posterPath} owner={row.id} alt={row.title} className="h-full w-full object-cover" />,
         posterBadge: row.offlineFull ? <OfflineBadge state="full" size="sm" inline /> : undefined,
         meta: [
           row.year,

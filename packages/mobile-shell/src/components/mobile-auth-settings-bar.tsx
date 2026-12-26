@@ -3,6 +3,7 @@ import { Pressable, StyleSheet } from "react-native";
 import { Settings } from "lucide-react-native";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 
 type MobileAuthSettingsBarProps = {
   languageMenu: React.ReactNode;
@@ -15,6 +16,8 @@ export const MobileAuthSettingsBar = ({
   onApiHostPress,
 }: MobileAuthSettingsBarProps) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const { t } = useTranslation();
 
   return (
@@ -27,14 +30,14 @@ export const MobileAuthSettingsBar = ({
           accessibilityLabel={t("authApiHost.button")}
           accessibilityRole="button"
         >
-          <Settings size={16} color={theme.colors.textMuted} />
+          <Settings size={16 * scale} color={theme.colors.textMuted} />
         </Pressable>
       ) : null}
     </>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   iconBtn: {
     width: 36,
     height: 36,

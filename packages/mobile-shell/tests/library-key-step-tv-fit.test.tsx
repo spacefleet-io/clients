@@ -7,13 +7,18 @@
  *   on one line; a phone keeps its taller boxes and the card's line. Rendered with react-test-renderer: react-native
  *   is replaced by host-element stand-ins.
  *
+ *   Apple TV reports 1920x1080 points for the same screen: there the same boxes and card are twice as many points
+ *   (UX-TV-13), where build 17539 (2026-12) drew them at Android TV's numbers, half the size.
+ *
  * @req UX-SETUP-08[badger-tv]
+ * @req UX-TV-13[badger-tv]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const platform = vi.hoisted(() => ({ isTV: true, OS: "android" }));
+const screen = vi.hoisted(() => ({ window: { width: 960, height: 540 } }));
 vi.mock("react-native", () => ({
   Clipboard: { setString: () => undefined },
   Platform: platform,
@@ -22,6 +27,7 @@ vi.mock("react-native", () => ({
   Text: "Text",
   TextInput: "TextInput",
   View: "View",
+  useWindowDimensions: () => screen.window,
 }));
 vi.mock("lucide-react-native", () => ({ ChevronRight: "ChevronRight", QrCode: "QrCode" }));
 vi.mock("../src/components/mobile-button-face", () => ({ MobileButtonFace: "MobileButtonFace" }));
@@ -54,6 +60,7 @@ const byId = (root: ReactTestRenderer, id: string) => root.root.find((n) => type
 
 afterEach(() => {
   platform.isTV = true;
+  screen.window = { width: 960, height: 540 };
   act(() => tree?.unmount());
   tree = null;
 });
@@ -96,5 +103,22 @@ describe("the key step's boxes and other-device card fit a TV (UX-SETUP-08)", ()
     const full = mount(<MobilePhoneSignInCard testID="key-from-another-device" title="Get the key from another device" body="Scan a code" onPress={() => undefined} />);
     const fullTexts = byId(full, "key-from-another-device").findAll((n) => (n.type as unknown) === "Text");
     expect(fullTexts.map((n) => n.props.children)).toEqual(["Get the key from another device", "Scan a code"]);
+  });
+
+  it("@bugfix @regression-proof @req UX-TV-13[badger-tv] an Apple TV's 1920x1080 points take twice the size", () => {
+    screen.window = { width: 1920, height: 1080 };
+    const typed = mount(<LibraryKeyWordsInput tv onChangeText={() => undefined} />);
+    const typedBox = flat(byId(typed, "library-key-word-1"));
+    const typedGap = flat(byId(typed, "library-key-words-input")).rowGap;
+    act(() => tree?.unmount());
+    const shown = mount(<LibraryKeyWordsGrid words={Array.from({ length: 12 }, (_, i) => `w${i + 1}`)} />);
+    const shownBox = flat(byId(shown, "library-key-words-box-1"));
+    const shownGap = flat(byId(shown, "library-key-words-grid")).rowGap;
+    act(() => tree?.unmount());
+    const card = flat(byId(mount(<MobilePhoneSignInCard compact testID="card" title="Title" body="Body" onPress={() => undefined} />), "card"));
+    console.info(SUITE, "apple tv", JSON.stringify({ typed: typedBox.height, typedGap, shown: shownBox.height, shownGap, card: card.paddingVertical }));
+    expect([typedBox.height, typedGap]).toEqual([56, 14]);
+    expect([shownBox.height, shownGap]).toEqual([56, 12]);
+    expect(card.paddingVertical).toBe(14);
   });
 });

@@ -183,6 +183,7 @@ const DashboardCard = memo(function DashboardCard({
         <div className="absolute inset-0 overflow-hidden rounded-xl ring-1 ring-white/10 transition group-hover:ring-[#ffaa54]/60">
           <MediaImage
             path={item.posterPath}
+            owner={item.id}
             alt={item.title}
             className="h-full w-full object-cover transition group-hover:scale-[1.03]"
           />
@@ -302,7 +303,7 @@ const CarouselRow = ({ items, importing, onSelect, showProgress, renderActions, 
           >
             <div className="relative aspect-[2/3] rounded-xl bg-muted pointer-events-none shadow-[0_12px_28px_rgba(0,0,0,0.4)]">
               <div className="absolute inset-0 overflow-hidden rounded-xl ring-1 ring-white/10">
-                <MediaImage path={ghost.posterPath ?? null} alt={ghost.title} className="h-full w-full object-cover" />
+                <MediaImage path={ghost.posterPath ?? null} owner={ghost.id} alt={ghost.title} className="h-full w-full object-cover" />
                 <ImportProgressOverlay
                   label={ghost.statusLabel}
                   progress={ghost.progress}

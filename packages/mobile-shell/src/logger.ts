@@ -3,7 +3,8 @@
  *
  * In dev builds all levels are emitted: debug/info via console.log, warn/error via console.warn, so the on-device
  * LogBox (yellow "Open debugger to view warnings" banner) only shows real warnings. In production builds, only warn
- * and error are emitted.
+ * and error are emitted. A Badger profile build made for dev-stack testing (SF_DEV_TICKET_KEY=1, which a release build
+ * refuses) emits all levels too: the TV harness follows the app through its info lines.
  *
  * Every info/warn/error line, in production builds too, also goes to the app's feedback log (`readErrorLog`): the
  * newest lines, scrubbed as they are recorded, kept in memory only and sent with every feedback message (UX-SUP-02,
@@ -30,7 +31,8 @@ const LEVEL_RANK: Record<LogLevel, number> = {
 };
 
 // React Native defines `__DEV__` as a global; a test runner without it gets production behaviour.
-const minLevel: LogLevel = typeof __DEV__ !== "undefined" && __DEV__ ? "debug" : "warn";
+// `process.env.SF_DEV_TICKET_KEY` must stay spelled out: Badger's babel plugin replaces that exact expression.
+const minLevel: LogLevel = (typeof __DEV__ !== "undefined" && __DEV__) || process.env.SF_DEV_TICKET_KEY === "1" ? "debug" : "warn";
 
 const errorLog = createErrorLog();
 const reportTrail = createReportTrail();

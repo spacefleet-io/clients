@@ -49,6 +49,7 @@ vi.mock("react-native", () => {
     Easing: { linear: (t: number) => t },
     FlatList: "FlatList",
     Image: "Image",
+    Platform: { isTV: false },
     Pressable: "Pressable",
     StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {} },
     Text: "Text",

@@ -1253,7 +1253,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
             {preview ? (
               <img src={preview} alt={alt} className="h-full w-full object-cover" />
             ) : (
-              <MediaImage path={draftValue.current} alt={alt} className="h-full w-full object-cover" />
+              <MediaImage path={draftValue.current} owner={`${selectedDetails?.id}:${label}`} alt={alt} className="h-full w-full object-cover" />
             )}
           </div>
           <div className="flex flex-1 flex-col gap-2">
@@ -1339,7 +1339,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
             {preview ? (
               <img src={preview} alt={alt} className="h-full w-full object-cover" />
             ) : (
-              <MediaImage path={draftValue.current} alt={alt} className="h-full w-full object-cover" />
+              <MediaImage path={draftValue.current} owner={`${selectedDetails?.id}:${label}`} alt={alt} className="h-full w-full object-cover" />
             )}
           </div>
           <div className="flex flex-1 flex-col gap-2">
@@ -1922,8 +1922,8 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     <>
       {selectedDetails ? (
         <MediaDetailPage
-          poster={<MediaImage path={selectedDetails.posterPath} alt={selectedDetails.title} className="h-full w-full object-cover" />}
-          backdrop={selectedDetails.backdropPath ? <MediaImage path={selectedDetails.backdropPath} kind="backdrop" alt="" className="h-full w-full object-cover" /> : undefined}
+          poster={<MediaImage path={selectedDetails.posterPath} owner={selectedDetails.id} alt={selectedDetails.title} className="h-full w-full object-cover" />}
+          backdrop={selectedDetails.backdropPath ? <MediaImage path={selectedDetails.backdropPath} owner={selectedDetails.id} kind="backdrop" alt="" className="h-full w-full object-cover" /> : undefined}
           backLabel={t("library.detail.back")}
           onBack={onClose}
           kindLabel={selectedDetails.type === "movie" ? t("library.media.movie") : t("library.media.tv")}
@@ -2498,6 +2498,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
                                       poster={
                                         <MediaImage
                                           path={season.posterPath}
+                                          owner={season.id}
                                           alt={season.name}
                                           className="h-full w-full object-cover"
                                         />
@@ -2620,6 +2621,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
                                         thumbnail={
                                                 <MediaImage
                                                   path={episode.stillPath}
+                                                  owner={episode.id}
                                                   kind="still"
                                                   alt={
                                                     localizedEpisodes.get(`${episode.seasonNumber}:${episode.episodeNumber}`)?.name ??
