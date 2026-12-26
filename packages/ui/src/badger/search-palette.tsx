@@ -21,7 +21,7 @@ export type BadgerSearchPaletteProps = {
   language: string | undefined;
   onOpenTitle: (id: string) => void;
   /** Draws a poster from its `posterPath`. */
-  renderPoster?: (posterPath: string, title: string) => React.ReactNode;
+  renderPoster?: (posterPath: string, title: string, id: string) => React.ReactNode;
 };
 
 export function BadgerSearchPalette({ open, onOpenChange, media, peopleOf, language, onOpenTitle, renderPoster }: BadgerSearchPaletteProps) {
@@ -48,7 +48,7 @@ export function BadgerSearchPalette({ open, onOpenChange, media, peopleOf, langu
       items={items}
       labels={labels}
       onSelect={(item) => onOpenTitle(item.key)}
-      renderImage={renderPoster ? (item) => renderPoster(item.image!, item.title) : undefined}
+      renderImage={renderPoster ? (item) => renderPoster(item.image!, item.title, item.key) : undefined}
     />
   );
 }

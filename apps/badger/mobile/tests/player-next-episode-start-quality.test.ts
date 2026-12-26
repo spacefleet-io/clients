@@ -112,7 +112,7 @@ vi.mock("../src/components/PlayerCastPicker", () => ({ PlayerCastPicker: () => n
 vi.mock("../src/screens/player/PlayerSubtitleFetch", () => ({ PlayerSubtitleFetch: () => null }));
 vi.mock("../src/screens/player/PlayerSubtitleFile", () => ({ PlayerSubtitleFile: () => null }));
 // The lock-screen poster (PLAY-OSMEDIA-01) reads the image through the keychain-held library key; no poster here.
-vi.mock("../src/lib/useMediaImage", () => ({ useMediaImage: () => null }));
+vi.mock("../src/lib/useMediaImage", () => ({ useMediaImageSource: () => ({ kind: "none" }) }));
 const library = { setPlaybackProgress: async () => undefined, setTrackPrefs: async () => undefined };
 vi.mock("../src/store/library", () => ({ useLibraryActions: () => library }));
 vi.mock("../src/lib/playback/usePlaybackSnapshot", () => ({ usePlaybackSnapshot: () => noSnapshot }));

@@ -13,9 +13,10 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Film, UserRound } from "lucide-react-native";
-import { ARTWORK_SPINNER_DELAY_MS, type ArtworkSource } from "@space/shared/artworkImage";
+import { ARTWORK_SPINNER_DELAY_MS, artworkLayers, type ArtworkSource } from "@space/shared/artworkImage";
 import { useArtworkState } from "@space/shared/useArtworkState";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 
 /** How long a loaded picture takes to fade in over the placeholder, on the native driver. */
 export const MOBILE_ARTWORK_FADE_MS = 200;
@@ -44,8 +45,13 @@ const subscribeReduceMotion = (listener: () => void) => {
 const readReduceMotion = () => reduceMotion;
 
 export type MobileArtworkImageProps = {
-  /** Where the picture stands, from the app's artwork hook. Key the tile by the artwork path. */
+  /** Where the picture stands, from the app's artwork hook. */
   source: ArtworkSource;
+  /**
+   * The picture reference `source` is about. When it changes, the picture on screen stays until the new one is drawn
+   * (UX-WAIT-08), so key the tile by the title it belongs to.
+   */
+  reference?: string | null;
   /** The tile box (size, corners); the picture always fills it. */
   style?: StyleProp<ViewStyle>;
   resizeMode?: ImageResizeMode;
@@ -57,7 +63,7 @@ export type MobileArtworkImageProps = {
   decorative?: boolean;
   /** Drawn instead of the icon and label when there is no picture (a cast face's initials). */
   fallback?: React.ReactNode;
-  /** Also told when the picture fails to draw (the app's image-error log). */
+  /** Also told when the picture `source` names fails to draw (the app's image-error log), not one it replaces. */
   onImageError?: (event: ImageErrorEvent) => void;
   testID?: string;
   /** The tile box, for the cover queue (`useArtworkPlace`). */
@@ -77,6 +83,7 @@ export const MobileArtworkSpinner = memo(function MobileArtworkSpinner() {
     const timer = setTimeout(() => setDue(true), ARTWORK_SPINNER_DELAY_MS);
     return () => clearTimeout(timer);
   }, []);
+  const styles = useTvOnlyStyles(baseStyles);
   if (!due) return null;
   return (
     <View style={styles.center} pointerEvents="none" testID="artwork-spinner">
@@ -111,6 +118,28 @@ const ArtworkCover = ({ color, lifting, onLifted }: { color: string; lifting: bo
   return <Animated.View style={[StyleSheet.absoluteFill, { opacity, backgroundColor: color }]} pointerEvents="none" testID="artwork-cover" />;
 };
 
+/** What stands in a tile whose picture will not come: the caller's own mark, else an icon with the title. */
+const ArtworkFallback = ({ icon, label, fallback }: Pick<MobileArtworkImageProps, "icon" | "label" | "fallback">) => {
+  const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
+  const Icon = icon === "person" ? UserRound : Film;
+  return (
+    <View style={[styles.center, styles.fallback]} pointerEvents="none" testID="artwork-fallback">
+      {fallback ?? (
+        <>
+          <Icon size={24 * scale} color={theme.colors.textMuted} strokeWidth={1.75} />
+          {label ? (
+            <Text style={[styles.label, { color: theme.colors.textMuted, fontFamily: theme.font.family.sans }]} numberOfLines={3}>
+              {label}
+            </Text>
+          ) : null}
+        </>
+      )}
+    </View>
+  );
+};
+
 /**
  * One poster, still or face of the phone and TV apps (UX-WAIT-03): `MobileArtworkSpinner` on the placeholder while the
  * picture comes, the picture faded in once drawn, and an icon with the title when there is none, it would not load, or
@@ -118,6 +147,7 @@ const ArtworkCover = ({ color, lifting, onLifted }: { color: string; lifting: bo
  */
 function MobileArtworkImageInner({
   source,
+  reference,
   style,
   resizeMode = "cover",
   label,
@@ -129,17 +159,22 @@ function MobileArtworkImageInner({
   boxRef,
 }: MobileArtworkImageProps) {
   const theme = useMobileShellTheme();
-  const { state, onLoad, onError } = useArtworkState(source);
-  const { phase, url } = state;
-  // The picture whose cover is off: another address in the same tile is covered again.
-  const [uncoveredUrl, setUncoveredUrl] = useState<string | null>(null);
-  const onLifted = useCallback(() => setUncoveredUrl(url), [url]);
+  const { state, onLoad, onError } = useArtworkState(source, reference);
+  const { phase } = state;
+  const layers = artworkLayers(state);
+  const wanted = source.kind === "url" ? source.url : null;
+  // The cover fades in the first picture only: a replacement is already drawn when it takes the old one's place.
+  const [uncovered, setUncovered] = useState(false);
+  const onLifted = useCallback(() => setUncovered(true), []);
+  useEffect(() => {
+    if (phase !== "loaded") setUncovered(false);
+  }, [phase]);
 
-  const Icon = icon === "person" ? UserRound : Film;
   return (
-    <View ref={boxRef} style={[styles.box, !decorative && { backgroundColor: theme.colors.surface }, style]} testID={testID} accessible={false}>
-      {url ? (
+    <View ref={boxRef} style={[baseStyles.box, !decorative && { backgroundColor: theme.colors.surface }, style]} testID={testID} accessible={false}>
+      {layers.map((url) => (
         <Image
+          key={url}
           source={{ uri: url }}
           style={StyleSheet.absoluteFill}
           resizeMode={resizeMode}
@@ -150,35 +185,22 @@ function MobileArtworkImageInner({
           onLoad={() => onLoad(url)}
           onError={(event: ImageErrorEvent) => {
             onError(url);
-            onImageError?.(event);
+            if (url === wanted) onImageError?.(event);
           }}
         />
-      ) : null}
-      {url && url !== uncoveredUrl ? (
-        <ArtworkCover key={url} color={decorative ? theme.colors.bg : theme.colors.surface} lifting={phase === "loaded"} onLifted={onLifted} />
+      ))}
+      {layers.length > 0 && !(uncovered && phase === "loaded") ? (
+        <ArtworkCover color={decorative ? theme.colors.bg : theme.colors.surface} lifting={phase === "loaded"} onLifted={onLifted} />
       ) : null}
       {phase === "loading" && !decorative ? <MobileArtworkSpinner /> : null}
-      {phase === "failed" && !decorative ? (
-        <View style={[styles.center, styles.fallback]} pointerEvents="none" testID="artwork-fallback">
-          {fallback ?? (
-            <>
-              <Icon size={24} color={theme.colors.textMuted} strokeWidth={1.75} />
-              {label ? (
-                <Text style={[styles.label, { color: theme.colors.textMuted, fontFamily: theme.font.family.sans }]} numberOfLines={3}>
-                  {label}
-                </Text>
-              ) : null}
-            </>
-          )}
-        </View>
-      ) : null}
+      {phase === "failed" && !decorative ? <ArtworkFallback icon={icon} label={label} fallback={fallback} /> : null}
     </View>
   );
 }
 
 export const MobileArtworkImage = memo(MobileArtworkImageInner);
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   box: { overflow: "hidden" },
   center: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
   fallback: { padding: 8, gap: 6 },

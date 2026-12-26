@@ -42,7 +42,9 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1 },
   Text: "Text",
   View: "View",
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
 }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 vi.mock("react-native-svg", () => ({ SvgXml: "SvgXml" }));
 vi.mock("lucide-react-native", () => ({ ArrowLeft: "ArrowLeft", Check: "Check", ChevronDown: "ChevronDown", ChevronRight: "ChevronRight", ChevronUp: "ChevronUp", Globe: "Globe" }));
 vi.mock("../src/keyboard", () => ({ KeyboardAvoidingForm: "KeyboardAvoidingForm" }));

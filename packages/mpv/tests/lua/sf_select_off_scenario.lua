@@ -212,6 +212,35 @@ elseif scenario == "pieces" or scenario == "pieces-new-file" or scenario == "pie
     result.sidSets = sid_sets()
     result.picks = picks()
   end
+elseif scenario:sub(1, 6) == "early-" then
+  -- PLAY-TRACK-14: an audio pick before MPV_TRACK_SWITCH_SAFE_SECONDS (1.25 s) on an HLS film, English playing.
+  boot({
+    { id = 1, type = "audio", selected = true, lang = "en", title = "English" },
+    { id = 2, type = "audio", selected = false, lang = "fr", title = "French" },
+  }, false)
+  M.props.aid = 1
+  M.props["time-pos"] = 0.4
+  M.props["file-format"] = scenario == "early-local-file" and "matroska" or "hls"
+  open_menu("select-aid").submit(2) -- French
+  result.aidAtPick = M.props.aid
+  result.menu = describe_menu(open_menu("select-aid")) -- what the menu shows while the pick waits
+  if scenario == "early-back" then
+    M.menus[#M.menus].submit(1) -- English again
+  elseif scenario == "early-off" then
+    M.menus[#M.menus].submit(2) -- the waiting French again: off, as on any selected row
+  elseif scenario == "early-reload" then
+    M.fire_event("start-file")
+  end
+  M.play(0.8)
+  result.aidBeforeSafe = M.props.aid
+  M.play(0.5)
+  result.aid = M.props.aid
+  M.play(1)
+  result.aidSets = 0
+  for _, set in ipairs(M.property_sets) do
+    if set.name == "aid" then result.aidSets = result.aidSets + 1 end
+  end
+  result.picks = picks()
 else
   error("unknown scenario " .. scenario)
 end

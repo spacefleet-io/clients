@@ -1,7 +1,7 @@
 /**
  * @test-id MOBILE-LIB-FMT-V2-WRITER-001
  * @level unit
- * @req LIB-FMT-07
+ * @req LIB-FMT-07[badger-mobile,badger-tv]
  * @req LIB-SYNC-14
  * @bugfix @regression-proof
  *
@@ -29,7 +29,7 @@ const h = vi.hoisted(() => ({
   jsEncrypted: [] as Uint8Array[],
 }));
 
-vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
+vi.mock("react-native", async () => ({ Platform: (await import("./setup/testPlatform")).testPlatform("android") }));
 vi.mock("react-native-quick-crypto", () => ({ default: {} }));
 vi.mock("react-native-fs", () => ({
   default: {

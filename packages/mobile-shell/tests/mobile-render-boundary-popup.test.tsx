@@ -14,6 +14,7 @@ const lang = vi.hoisted(() => ({ value: "fr" }));
 
 // Host components: the test renderer draws them as plain nodes.
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   Pressable: "Pressable",
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: "Text",

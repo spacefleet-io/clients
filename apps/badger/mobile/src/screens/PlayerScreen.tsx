@@ -32,7 +32,7 @@ import {
 } from "./player/PlayerOverlays";
 import { usePlaybackSnapshot } from "../lib/playback/usePlaybackSnapshot";
 import { createMobileLag, type MobileLag } from "../lib/playback/playbackLagMobile";
-import { buildStartOptions, detectPlaybackFailure, shouldShowLoadingHint, shouldShowSpinner, trackLoading, type PlaybackFailureCode } from "../lib/playback/health";
+import { buildStartOptions, detectPlaybackFailure, shouldShowLoadingHint, shouldShowSpinner, trackIdle, trackLoading, type PlaybackFailureCode } from "../lib/playback/health";
 import { armStartOver, commitProgressSave, createProgressGate, planProgressSave } from "../lib/playback/progressSave";
 import { applyStartTracks, planStartTracks, rememberAudioPick, rememberSubtitlePick, resolveMpvAudioId, type StartTrackDefaults, type StartTrackPlan } from "../lib/playback/trackPrefs";
 import { playbackObjectUrl, sidecarSubtitleUrl } from "../lib/playback/sidecarSubtitle";
@@ -48,7 +48,8 @@ import { formatEpisodeLabel } from "../lib/playback/nextEpisode";
 import { localPlaybackMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
 import { streamUserPause } from "../lib/playback/streamSlot";
-import { useMediaImage } from "../lib/useMediaImage";
+import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
+import { useMediaImageSource } from "../lib/useMediaImage";
 import { formatNowPlaying } from "@space/shared/nowPlaying";
 import { subtitleFetchCopy, subtitleFetchNeedsTitle, subtitleFetchTarget } from "@space/shared/subtitleFetch";
 import { useNetworkOnline } from "../lib/networkListener";
@@ -587,6 +588,8 @@ const PlayerScreenInner = ({
 
   // --- Diagnostics ---------------------------------------------------------------------------
   const loadStartedAt = useRef<number | null>(null);
+  /** Start of the player's current run of idle readings, on the player's clock (`trackIdle`). */
+  const idleSince = useRef<number | null>(null);
   /** Start of the current uninterrupted loading stretch (PLAY-ABR-03: hint at 30 s, error at 60 s). */
   const loadingSince = useRef<number | null>(null);
   const [slowLoading, setSlowLoading] = useState(false);
@@ -939,7 +942,10 @@ const PlayerScreenInner = ({
   // --- Operating system media controls (PLAY-OSMEDIA-01, phone only: the TV app's remote keys reach the player) ----
   // The notification-shade and lock-screen card and the headset buttons drive this player while the app is in the
   // background; the card shows the decrypted poster once it is on the device.
-  const osPosterUrl = useMediaImage(IS_TV ? null : artwork.posterPath ?? session.details?.posterPath ?? null, "poster");
+  const osPosterUrl = useKeptArtworkUrl(
+    useMediaImageSource(IS_TV ? null : artwork.posterPath ?? session.details?.posterPath ?? null, "poster"),
+    mediaId,
+  );
   const osMediaState = useMemo(
     () =>
       localPlaybackMediaState({
@@ -1239,18 +1245,26 @@ const PlayerScreenInner = ({
     const creditsStart = current.markers.find((marker) => marker.type === "credits")?.startSeconds ?? null;
     // PLAY-END-02: an end well before the last seconds is mpv giving up (a failed fetch), not the title ending.
     const endedEarly = snapshot.eof && firstFrameAt.current !== null && isEarlyEnd({ position: positionBeforeEof.current, duration, creditsStart });
+    idleSince.current = trackIdle(idleSince.current, snapshot);
     const reason = endedEarly
       ? "stoppedUnexpectedly"
       : detectPlaybackFailure({
           snapshot,
-          msSinceLoad: loadStartedAt.current === null ? 0 : now - loadStartedAt.current,
+          idleForMs: idleSince.current === null ? 0 : snapshot.sampledAtMs - idleSince.current,
           firstFrameSeen: firstFrameAt.current !== null,
           stuckLoadingMs,
           switching: switcher.switching,
         });
     if (reason && !failing) {
       failing = true;
-      console.warn("playback.failure", JSON.stringify({ reason }));
+      console.warn(
+        "playback.failure",
+        JSON.stringify({
+          reason,
+          idleForMs: idleSince.current === null ? 0 : Math.round(snapshot.sampledAtMs - idleSince.current),
+          sinceLoadMs: loadStartedAt.current === null ? null : now - loadStartedAt.current,
+        }),
+      );
       setFailure(reason);
       // No native event explained it: ask the silo once. A stop it reports is its own flag, never a guess from the failure.
       void current.fetchTraffic?.().then((next) => {
@@ -1434,6 +1448,7 @@ const PlayerScreenInner = ({
     displacementRef.current = null;
     firstFrameAt.current = null;
     loadStartedAt.current = null;
+    idleSince.current = null;
     loadingSince.current = null;
     if (abrRef.current) noteLoadStarted(abrRef.current, Date.now());
     eofHandled.current = false;
@@ -1458,7 +1473,7 @@ const PlayerScreenInner = ({
   if (session.phase !== "ready" || !session.playUrl || !session.metadata) {
     return (
       <View style={styles.playerWrap} testID="player-root">
-        <PlayerLoadingBackdrop backdropPath={backdropPath} posterPath={posterPath}>
+        <PlayerLoadingBackdrop key={mediaId} backdropPath={backdropPath} posterPath={posterPath}>
           <PlayerSpinner launching />
         </PlayerLoadingBackdrop>
       </View>
@@ -1467,7 +1482,7 @@ const PlayerScreenInner = ({
   if (!playing) {
     return (
       <View style={styles.playerWrap} testID="player-root">
-        <PlayerLoadingBackdrop backdropPath={backdropPath} posterPath={posterPath}>
+        <PlayerLoadingBackdrop key={mediaId} backdropPath={backdropPath} posterPath={posterPath}>
           {needsPrompt && start === null && session.resumeCandidateSeconds !== null ? (
             <ResumePrompt
               title={formatEpisodeLabel(session.episode) ?? session.details?.title ?? ""}
@@ -1495,7 +1510,7 @@ const PlayerScreenInner = ({
         controlsInset={IS_TV && controlsVisible ? controlsInset : 0}
         uiScale={controlsScale}
       />
-      {firstFrameShown ? null : <PlayerLoadingBackdrop backdropPath={backdropPath} posterPath={posterPath} />}
+      {firstFrameShown ? null : <PlayerLoadingBackdrop key={mediaId} backdropPath={backdropPath} posterPath={posterPath} />}
       {IS_TV ? (
         <TvPlayerRemote
           controlsRef={controlsRef}

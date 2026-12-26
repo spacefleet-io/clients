@@ -48,6 +48,9 @@ type Result = {
   sid?: number | string;
   aid?: number | string;
   sidSets?: number;
+  aidAtPick?: number | string;
+  aidBeforeSafe?: number | string;
+  aidSets?: number;
   picks?: Array<[string, string]>;
   subPrompt?: string;
   audioPrompt?: string;
@@ -191,5 +194,40 @@ describe.skipIf(!lua)("sf-select.lua track menu asked for during a quality reloa
     const r = runScenario("reload-ends-idle");
     expect(r.menus).toBe(0);
     expect(JSON.stringify(r.osd)).toContain("No available audio tracks.");
+  });
+});
+
+// @bugfix early-audio-pick-loses-sound @regression-proof
+describe.skipIf(!lua)("sf-select.lua audio pick in a film's first second (#8001)", () => {
+  it("waits for 1.25 s of playback, then switches once; the app and the menu know at once @req PLAY-TRACK-14[badger-desktop]", () => {
+    const r = runScenario("early-pick");
+    expect(r.aidAtPick, "an early switch makes mpv seek before the start of the film").toBe(1);
+    expect(r.menu?.items).toEqual(["○ English", "● French"]);
+    expect(r.menu?.default_item).toBe(2);
+    expect(r.aidBeforeSafe).toBe(1);
+    expect(r.aid).toBe(2);
+    expect(r.aidSets).toBe(1);
+    expect(r.picks).toEqual([["aid", "2"]]);
+  });
+
+  it("going back to the playing track before then switches nothing @req PLAY-TRACK-14[badger-desktop]", () => {
+    const r = runScenario("early-back");
+    expect(r.aid).toBe(1);
+    expect(r.aidSets).toBe(0);
+    expect(r.picks).toEqual([["aid", "2"], ["aid", "1"]]);
+  });
+
+  it("turning the waiting track off turns the sound off at once, for good @req PLAY-TRACK-14[badger-desktop]", () => {
+    const r = runScenario("early-off");
+    expect(r.aidBeforeSafe).toBe("no");
+    expect(r.aid).toBe("no");
+  });
+
+  it("a new file drops the waiting pick: its track id belongs to the previous one @req PLAY-TRACK-14[badger-desktop]", () => {
+    expect(runScenario("early-reload").aidSets).toBe(0);
+  });
+
+  it("a local file switches at once @req PLAY-TRACK-14[badger-desktop]", () => {
+    expect(runScenario("early-local-file").aidAtPick).toBe(2);
   });
 });

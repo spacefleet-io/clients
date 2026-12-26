@@ -17,6 +17,7 @@
  */
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { LibraryFormatTooNewError } from "@space/library-db-definition";
 import type * as SharedApi from "@space/shared/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -44,10 +45,13 @@ const fakeDbState = {
   /** The stored key no longer opens the server's key probe (key rotated on another device). */
   keyRejected: false,
   logouts: 0,
+  /** What opening the library throws instead of a database (a library written by a newer app). */
+  openError: null as Error | null,
 };
 
 const makeFakeDb = () => {
   fakeDbState.opens += 1;
+  if (fakeDbState.openError) throw fakeDbState.openError;
   return {
     getDatasetStatus: () => ({ core: true, metadata: true, playback: true }),
     onDatasetStatus: (callback: (status: { core: boolean; metadata: boolean; playback: boolean }) => void) => {
@@ -83,7 +87,7 @@ const makeFakeDb = () => {
 
 vi.mock("react-native", async () => ({
   ...(await import("./setup/reactNativeMock")).reactNativeBase(),
-  Platform: { OS: "ios" },
+  Platform: (await import("./setup/testPlatform")).testPlatform("ios"),
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
 }));
 /** The library's live stream, so a test can deliver a server message as the API does when it answers again. */
@@ -209,6 +213,8 @@ const flush = async () => {
 let renderer: ReactTestRenderer | null = null;
 let refresh: (() => Promise<void>) | null = null;
 let loadStatusKind = "";
+/** What the update screen is told about a library this app cannot read. */
+let observedTooNew: unknown = null;
 /** The store's `error`: what Home and the Library draw as a line above their content. */
 let observedError: string | null = null;
 let observedMedia: Row[] = [];
@@ -219,6 +225,7 @@ const Probe = () => {
   const status = useLibraryStatus();
   refresh = status.refresh;
   loadStatusKind = status.loadStatus.kind;
+  observedTooNew = status.formatTooNew;
   observedError = status.error;
   const { media } = useLibraryData();
   observedMedia = media.map((item) => ({ id: item.id, title: item.title }));
@@ -251,6 +258,7 @@ beforeEach(() => {
   fakeDbState.metaDown = false;
   fakeDbState.keyRejected = false;
   fakeDbState.logouts = 0;
+  fakeDbState.openError = null;
   observedMedia = [];
   screens = [];
   refresh = null;
@@ -304,7 +312,7 @@ describe("pull to refresh keeps the user on the current page", () => {
     ]);
   });
 
-  // @req LIB-SYNC-03[badger-mobile]
+  // @req LIB-SYNC-03[badger-mobile,badger-tv]
   it("@bugfix @regression-proof syncs in place when the saved library is on screen but offline", async () => {
     fakeDbState.failingSyncs = 1;
     await act(async () => {
@@ -358,7 +366,7 @@ describe("pull to refresh keeps the user on the current page", () => {
     expect(fakeDbState.closed, "recovery happens in place").toBe(0);
   });
 
-  // @req LIB-SYNC-03[badger-mobile]
+  // @req LIB-SYNC-03[badger-mobile,badger-tv]
   it("stays offline when the pull cannot confirm the server's library", async () => {
     fakeDbState.failingSyncs = 1;
     await act(async () => {
@@ -411,6 +419,26 @@ describe("pull to refresh keeps the user on the current page", () => {
     expect(loadStatusKind).toBe("needs_key");
     expect(screens.at(-1), "the key entry screen takes over").toBe("onboarding");
     expect(fakeDbState.syncs, "nothing syncs with a key that no longer opens the library").toBe(syncsBefore);
+  });
+});
+
+describe("a library written by a newer app", () => {
+  // @req LIB-FMT-04[badger-mobile,badger-tv]
+  // @req LIB-FMT-06[badger-mobile,badger-tv]
+  it.each([
+    { name: "saved library", detail: { surface: "storage" as const, observed: 99, supported: 2, group: undefined } },
+    { name: "database group", detail: { surface: "schema" as const, observed: 42, supported: 6, group: "metadata" } },
+  ])("is refused with the update screen, naming the versions ($name)", async ({ detail }) => {
+    fakeDbState.openError = new LibraryFormatTooNewError(detail);
+    await act(async () => {
+      renderer = create(React.createElement(LibraryProvider, null, React.createElement(Probe)));
+    });
+    await flush();
+    log("after too-new open", { screen: screens.at(-1), status: loadStatusKind, detail: observedTooNew, opens: fakeDbState.opens });
+    expect(screens.at(-1)).toBe("format-too-new");
+    expect(observedTooNew).toEqual(detail);
+    expect(fakeDbState.opens, "the saved copy is not tried after the refusal").toBe(1);
+    expect(observedMedia).toEqual([]);
   });
 });
 

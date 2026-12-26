@@ -21,7 +21,7 @@ export const MediaDetailsCastCards = ({ cast }: { cast: readonly MediaCastMember
         name: member.name,
         roles: member.roles,
         avatar: member.profilePath ? (
-          <MediaImage path={member.profilePath} kind="profile" alt={member.name} className="h-full w-full object-cover" />
+          <MediaImage path={member.profilePath} owner={member.id} kind="profile" alt={member.name} className="h-full w-full object-cover" />
         ) : undefined,
       }))}
     />

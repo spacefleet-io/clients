@@ -5,6 +5,8 @@
  *   key step had none while the sign-in had one. Every phone and TV setup screen's header (Back, "STEP N OF M") now
  *   ends with the language button in its top-right corner, which switches the language at once; the sign-in screens,
  *   whose own corner already holds one, pass no handler and show none.
+ *   Badger iPhone, build 17539 (2026-12): that button was a grey globe in a grey outline over the sky, and its open
+ *   menu ignored the status bar. It is now the text colour on a filled tile, and the menu opens below the inset.
  */
 // @req UX-SETUP-08[badger-mobile,badger-tv,parrot]
 import React from "react";
@@ -13,6 +15,8 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const platform = vi.hoisted(() => ({ isTV: false }));
+const screen = vi.hoisted(() => ({ insetTop: 0, window: { width: 960, height: 540 } }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: screen.insetTop, right: 0, bottom: 0, left: 0 }) }));
 vi.mock("react-native", () => ({
   Platform: platform,
   ActivityIndicator: "ActivityIndicator",
@@ -24,6 +28,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles, hairlineWidth: 1 },
   Text: "Text",
   View: "View",
+  useWindowDimensions: () => screen.window,
 }));
 vi.mock("react-native-svg", () => ({ SvgXml: "SvgXml" }));
 vi.mock("lucide-react-native", () => ({ ArrowLeft: "ArrowLeft", Check: "Check", ChevronDown: "ChevronDown", ChevronRight: "ChevronRight", ChevronUp: "ChevronUp", Globe: "Globe" }));
@@ -69,6 +74,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 beforeEach(() => {
   platform.isTV = false;
+  screen.insetTop = 0;
+  screen.window = { width: 960, height: 540 };
 });
 
 const LOG = "[MOBILE-SHELL-SETUP-HEADER-LANGUAGE-001]";
@@ -84,6 +91,21 @@ const mount = async (element: React.ReactElement) => {
 const byTestID = (root: ReactTestRenderer, testID: string) => root.root.findAll((n) => n.props.testID === testID && typeof n.type === "string");
 
 describe("the setup header's language button", () => {
+  it("@bugfix @regression-proof stands out from the sky, and its menu opens below the status bar", async () => {
+    screen.insetTop = 59;
+    const root = await mount(<MobileSetupHeader step={1} total={3} onLanguage={() => undefined} />);
+    const trigger = flatStyle(byTestID(root, "language-menu-trigger")[0].props.style);
+    const globe = root.root.find((n) => (n.type as unknown) === "Globe");
+    const backdrop = flatStyle(byTestID(root, "language-menu-backdrop")[0].props.style);
+    console.info(LOG, "button", JSON.stringify({ trigger, globe: globe.props.color, menuTop: backdrop.paddingTop }));
+    // The theme's text colour on a filled tile, not the muted grey over whatever is behind.
+    expect(globe.props.color).toBe("#fff");
+    expect(trigger.backgroundColor).toBe("#111");
+    expect(trigger.borderColor).toBe("#444");
+    // 24 + 36 dp of button under the inset: the menu starts where the button ends.
+    expect(Number(backdrop.paddingTop)).toBe(59 + 60);
+  });
+
   it("sits after STEP N OF M at the end of the header row and switches the language", async () => {
     const picked: string[] = [];
     const root = await mount(<MobileSetupHeader step={1} total={3} onLanguage={(code) => picked.push(code)} />);

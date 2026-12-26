@@ -6,13 +6,13 @@
  * @req META-ANON-05[badger-mobile]
  * @req META-RELAY-01
  *
- * Why this exists: the phone asked the metadata service for a picture each time a screen drew one (`useMediaImage`
+ * Why this exists: the phone asked the metadata service for a picture each time a screen drew one (`useMediaImageSource`
  * -> the `image` op), so browsing a library spent tickets and loaded the service over and over (1,454 `image` lookups
  * for 468 pictures in three days on one router). Chris, 2026-11-16: pictures are fetched at import and stored in the
  * user's vault; "Display reads the local cache first, the vault only on a cache miss, and the metadata service never
  * while browsing. Bound it by bytes, clear it on sign-out, keep it across restarts."
  *
- * Real `useMediaImage`, real `assets.ts` and real decrypted-artwork cache; only the edges are fakes (the file system,
+ * Real `useMediaImageSource`, real `assets.ts` and real decrypted-artwork cache; only the edges are fakes (the file system,
  * the user's storage, the library key's decryption). The metadata runtime is a recording stand-in: any picture call a
  * display path makes is counted, and the count must stay zero. The copy that fills the library with stored copies
  * (`startArtworkCopy`) runs against a fake library: it is the one place the phone spends tickets on pictures.
@@ -119,15 +119,16 @@ vi.mock("../src/lib/metadata/runtime", () => {
 const MOBILE_ROOT = resolve(import.meta.dirname, "..");
 
 /**
- * Renders `useMediaImage(path, kind)` the way every phone screen does, and reads back what it would draw.
+ * Renders `useMediaImageSource(path, kind)` the way every phone screen does, and reads back what it would draw.
  * Imported per render on purpose: after `vi.resetModules()` this loads fresh modules, which is how the test models an
  * app restart (in-memory cache gone, files on disk kept).
  */
 const renderImage = async (path: string | null, kind: "poster" | "backdrop" | "still" | "profile" = "poster") => {
-  const { useMediaImage } = await import("../src/lib/useMediaImage");
+  const { useMediaImageSource } = await import("../src/lib/useMediaImage");
   const seen: Array<string | null> = [];
   const Probe = () => {
-    seen.push(useMediaImage(path, kind));
+    const source = useMediaImageSource(path, kind);
+    seen.push(source.kind === "url" ? source.url : null);
     return null;
   };
   let tree!: ReactTestRenderer;

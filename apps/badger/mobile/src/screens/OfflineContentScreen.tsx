@@ -83,7 +83,7 @@ export const OfflineContentScreen = () => {
   }, []);
   const renderArtwork = useCallback(
     (row: OfflineManageRow) =>
-      row.imagePath ? <MediaArtwork path={row.imagePath} kind="poster" label={row.title ?? undefined} style={styles.artwork} /> : null,
+      row.imagePath ? <MediaArtwork path={row.imagePath} owner={row.key} kind="poster" label={row.title ?? undefined} style={styles.artwork} /> : null,
     []
   );
 

@@ -5,6 +5,7 @@ import { BottomSheet } from "./BottomSheet";
 import { usePickerSheet } from "./usePickerSheet";
 import { SkyCover } from "@space/mobile-shell/components";
 import { MobileSheetScrollView } from "@space/mobile-shell/bottom-sheet";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { theme } from "../theme/theme";
 import { panelCardStyle } from "./Panel";
 import { RIPPLE } from "./PosterCard";
@@ -43,32 +44,36 @@ type SwitchRowProps = {
 };
 
 /** Whole row toggles; 56dp tall; announced as a switch. */
-export const SwitchRow = memo(({ title, description, extra, value, onValueChange, testID }: SwitchRowProps) => (
-  <Pressable
-    style={styles.row}
-    testID={testID}
-    onPress={() => onValueChange(!value)}
-    android_ripple={RIPPLE}
-    accessibilityRole="switch"
-    accessibilityLabel={title}
-    accessibilityHint={description}
-    accessibilityState={{ checked: value }}
-  >
-    <View style={styles.rowText}>
-      <Text style={styles.rowTitle}>{title}</Text>
-      {description ? <Text style={styles.rowDescription}>{description}</Text> : null}
-      {extra}
-    </View>
-    <Switch
-      value={value}
-      onValueChange={onValueChange}
-      trackColor={{ false: theme.colors.surfaceRaised, true: theme.colors.accentSoft }}
-      thumbColor={value ? theme.colors.accent : theme.colors.textDim}
-      accessible={false}
-      importantForAccessibility="no"
-    />
-  </Pressable>
-));
+export const SwitchRow = memo(({ title, description, extra, value, onValueChange, testID }: SwitchRowProps) => {
+  // The key-change screen, which the TV app has too, draws this row; the other rows are the phone's alone.
+  const rowStyles = useTvOnlyStyles(styles);
+  return (
+    <Pressable
+      style={rowStyles.row}
+      testID={testID}
+      onPress={() => onValueChange(!value)}
+      android_ripple={RIPPLE}
+      accessibilityRole="switch"
+      accessibilityLabel={title}
+      accessibilityHint={description}
+      accessibilityState={{ checked: value }}
+    >
+      <View style={rowStyles.rowText}>
+        <Text style={rowStyles.rowTitle}>{title}</Text>
+        {description ? <Text style={rowStyles.rowDescription}>{description}</Text> : null}
+        {extra}
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onValueChange}
+        trackColor={{ false: theme.colors.surfaceRaised, true: theme.colors.accentSoft }}
+        thumbColor={value ? theme.colors.accent : theme.colors.textDim}
+        accessible={false}
+        importantForAccessibility="no"
+      />
+    </Pressable>
+  );
+});
 SwitchRow.displayName = "SwitchRow";
 
 type ChoiceRowProps<T extends string> = {

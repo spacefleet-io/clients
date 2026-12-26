@@ -9,6 +9,9 @@
  *   and quality is one value row that opens a window (UX-TV-43). Rendered with react-test-renderer: react-native is
  *   replaced by host-element stand-ins, the stored settings by an in-memory store and the profiles by a fake snapshot.
  *
+ * The language flags follow the TV's scale (UX-TV-13, #8003): on Apple TV they were drawn at half size.
+ *
+ * @req UX-TV-13[badger-tv]
  * @req UX-TV-42[badger-tv]
  * @req UX-TV-43[badger-tv]
  * @req ACCT-SQUAD-03[badger-tv]
@@ -26,6 +29,7 @@ import { TvSettingsScreen } from "./TvSettingsScreen";
 const TAG = "[TV-SETTINGS-COLUMNS-001]";
 
 const ctl = vi.hoisted(() => ({
+  window: { width: 960, height: 540 },
   backHandlers: [] as Array<() => boolean>,
   patches: [] as Array<Record<string, unknown>>,
   events: [] as Array<{ event: string; payload: unknown }>,
@@ -52,7 +56,7 @@ vi.mock("react-native", async () => {
         return { remove: () => ctl.backHandlers.splice(ctl.backHandlers.indexOf(handler), 1) };
       },
     },
-    useWindowDimensions: () => ({ width: 960, height: 540 }),
+    useWindowDimensions: () => ctl.window,
   };
 });
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -230,6 +234,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  ctl.window = { width: 960, height: 540 };
   resetTvSettingsGroup();
   ctl.backHandlers = [];
   ctl.patches = [];
@@ -398,6 +403,18 @@ describe("every setting in its group (UX-TV-42)", () => {
     // Each language is a radio choice; the current one is checked.
     expect(one("tv-settings-app-language-en").props.accessibilityState).toMatchObject({ checked: true });
     expect(one("tv-settings-app-language-fr").props.accessibilityState).toMatchObject({ checked: false });
+  });
+
+  // @bugfix @regression-proof
+  it.each([
+    { tv: "Android TV", window: { width: 960, height: 540 }, flag: { width: 24, height: 16 } },
+    { tv: "Apple TV", window: { width: 1920, height: 1080 }, flag: { width: 48, height: 32 } },
+  ])("draws the language flags at $tv's scale (UX-TV-13)", async ({ tv, window, flag }) => {
+    ctl.window = window;
+    await render("language");
+    const style = one("flag-en").props.style;
+    phase("language flag", { tv, style });
+    expect(style).toEqual(flag);
   });
 
   it("flips a switch row with OK", async () => {

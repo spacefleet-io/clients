@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 
 type MobileAuthBrandProps = {
   iconSource: ImageSourcePropType;
@@ -20,6 +21,8 @@ export const MOBILE_AUTH_BRAND_FLOAT = { distance: -10, legMs: 3000 } as const;
 // idle. Still until the OS has answered, so no loop starts before it.
 export const MobileAuthBrand = ({ iconSource, subtitle, size = 80 }: MobileAuthBrandProps) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const translateY = useRef(new Animated.Value(0)).current;
   const [reduceMotion, setReduceMotion] = useState(true);
 
@@ -48,22 +51,22 @@ export const MobileAuthBrand = ({ iconSource, subtitle, size = 80 }: MobileAuthB
         easing: Easing.inOut(Easing.ease),
         useNativeDriver: true,
       });
-    const loop = Animated.loop(Animated.sequence([leg(MOBILE_AUTH_BRAND_FLOAT.distance), leg(0)]));
+    const loop = Animated.loop(Animated.sequence([leg(MOBILE_AUTH_BRAND_FLOAT.distance * scale), leg(0)]));
     loop.start();
     return () => loop.stop();
-  }, [translateY, reduceMotion]);
+  }, [translateY, reduceMotion, scale]);
 
   return (
     <View style={styles.brandWrap}>
       <Animated.View style={{ transform: [{ translateY }] }}>
-        <Image source={iconSource} style={[styles.brandIcon, { width: size, height: size, shadowColor: theme.colors.accent }]} resizeMode="contain" />
+        <Image source={iconSource} style={[styles.brandIcon, { width: size * scale, height: size * scale, shadowColor: theme.colors.accent }]} resizeMode="contain" />
       </Animated.View>
       {subtitle ? <Text style={[styles.brandSubtitle, { color: theme.colors.textMuted }]}>{subtitle}</Text> : null}
     </View>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   brandWrap: {
     alignItems: "center",
     gap: 6,

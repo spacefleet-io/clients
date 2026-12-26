@@ -54,10 +54,12 @@ type FakePlayer = {
   session: PlayerSession | null;
   /** Every `setKeepScreenOn` the screen sent, in order. */
   keepAwake: boolean[];
+  /** How long a snapshot takes to reach the screen after it was read: a busy device hands it over late. */
+  answerAfterMs: number;
 };
 
 /** The fake native player: what `getPlaybackSnapshot` reports, and every load / pause the screen sends. */
-const fake = vi.hoisted((): FakePlayer => ({ snapshot: null, afterLoad: null, loads: [], paused: [], traffic: null, objectFailed: null, reloads: 0, readAt: 0, progress: [], session: null, keepAwake: [] }));
+const fake = vi.hoisted((): FakePlayer => ({ snapshot: null, afterLoad: null, loads: [], paused: [], traffic: null, objectFailed: null, reloads: 0, readAt: 0, progress: [], session: null, keepAwake: [], answerAfterMs: 0 }));
 /** Signed-in token and the metadata service's episode names per language (LIB-LANG-01); signed out by default. */
 const metadata = vi.hoisted(() => ({ token: null as string | null, language: "en", episodes: {} as Record<string, { seasonNumber: number; episodeNumber: number; name: string | null; overview: string | null }[]> }));
 vi.mock("../src/lib/metadata/runtime", () => ({
@@ -125,6 +127,8 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       const next = snapshot.voConfigured && !snapshot.paused && !snapshot.idle ? { ...snapshot, position: snapshot.position + (now - fake.readAt) / 1000 } : snapshot;
       fake.snapshot = next;
       fake.readAt = now;
+      const lateMs = fake.answerAfterMs;
+      if (lateMs > 0) await new Promise((resolve) => setTimeout(resolve, lateMs));
       return { ...next, sampledAtMs: now };
     },
     getTrackList: async () => [],
@@ -168,7 +172,7 @@ vi.mock("@space/mobile-shell/i18n", () => {
 vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
 vi.mock("../src/lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../src/lib/useMediaImage", () => ({
-  useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
+  useMediaImageSource: (path: string | null, size: string) => (path ? { kind: "url", url: `https://img.test/${size}${path}` } : { kind: "none" }),
 }));
 vi.mock("../src/store/auth", () => ({ useAuth: () => ({ user: null, token: metadata.token, refresh: async () => undefined }) }));
 // The phone player under test: the TV runtime is off and its remote is not mounted.
@@ -232,6 +236,7 @@ beforeEach(() => {
   fake.readAt = Date.now();
   fake.progress = [];
   fake.keepAwake = [];
+  fake.answerAfterMs = 0;
   Object.assign(fake.session ?? {}, { episode: null, nextEpisode: null, previousEpisode: null, resumeCandidateSeconds: null });
 });
 
@@ -282,6 +287,50 @@ describe("player screen: title picture until the first frame (PLAY-OPEN-01)", ()
     expect(starting).toEqual({ player: 1, backdrop: true, images: [{ uri: "https://img.test/backdrop/backdrop.jpg" }] });
     expect(firstFrame).toBe(false);
     expect(noFrameLater).toBe(false);
+  });
+});
+
+/**
+ * @bugfix
+ * @regression-proof
+ * @req PLAY-OPEN-06[badger-mobile,badger-tv]
+ * @why On a slow Android TV the player was read once before it had the file (idle), and the screen judged that reading
+ *   more than 4 s later: "could not be opened" covered, and paused, a video that was opening normally.
+ */
+describe("player screen: a video that is only slow to open is not called a failure", () => {
+  const errorTexts = (tree: ReactTestRenderer) =>
+    hosts(tree, "View").some((node) => node.props.testID === "player-error")
+      ? hosts(tree, "Text").map((node) => node.props.children).filter((text) => typeof text === "string")
+      : [];
+
+  it("one idle reading from before the file was opened, delivered 6 s late, shows no error and does not pause", async () => {
+    fake.snapshot = snap({ idle: true, voConfigured: false });
+    // Between two polls: on a poll's own tick the fresh reading would replace it before the screen judged it.
+    fake.answerAfterMs = 6_100;
+    const tree = await mount();
+    await advance(3_000);
+    // The file opened meanwhile; the reading on its way is still the idle one.
+    fake.snapshot = snap({ position: 0 });
+    fake.answerAfterMs = 0;
+    await advance(4_000);
+    const late = errorTexts(tree);
+    await advance(5_000);
+    console.info(`${LOG} late idle reading: after=${JSON.stringify(late)} later=${JSON.stringify(errorTexts(tree))} paused=${JSON.stringify(fake.paused)}`);
+    expect(late).toEqual([]);
+    expect(errorTexts(tree)).toEqual([]);
+    expect(fake.paused).toEqual([]);
+  });
+
+  it("a player that stays idle is still reported as a video that could not be opened", async () => {
+    fake.snapshot = snap({ idle: true, voConfigured: false });
+    const tree = await mount();
+    await advance(2_000);
+    const early = errorTexts(tree);
+    await advance(6_000);
+    console.info(`${LOG} player stays idle: early=${JSON.stringify(early)} later=${JSON.stringify(errorTexts(tree))}`);
+    expect(early).toEqual([]);
+    expect(errorTexts(tree)).toContain("player.error.openFailed");
+    expect(fake.paused).toEqual([true]);
   });
 });
 

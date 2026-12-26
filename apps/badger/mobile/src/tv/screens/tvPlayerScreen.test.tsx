@@ -168,7 +168,7 @@ vi.mock("@space/mobile-shell/i18n", () => {
 vi.mock("../../lib/uiLanguage", () => ({ ensureI18n: async () => undefined }));
 vi.mock("../../lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../../lib/useMediaImage", () => ({
-  useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
+  useMediaImageSource: (path: string | null, size: string) => (path ? { kind: "url", url: `https://img.test/${size}${path}` } : { kind: "none" }),
 }));
 vi.mock("../../store/auth", () => ({ useAuth: () => ({ user: null, refresh: async () => undefined }) }));
 // The TV runtime is on: the remote is mounted and the controls take their TV form.

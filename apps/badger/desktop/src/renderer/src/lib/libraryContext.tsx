@@ -3064,7 +3064,7 @@ export const LibraryProvider = ({
 
   // STOR-PLACE-09: artwork whose stored copy is gone while its title is still in the library is fetched back. A
   // batched check runs shortly after the library opens and every 6 hours while it stays open (the runtime's storage
-  // clean-up runs in the background); a failed download reports to the same healer from `useMediaImage`.
+  // clean-up runs in the background); a failed download reports to the same healer from `useMediaImageSource`.
   useEffect(() => {
     if (!db || !token || systemIssue || !datasetStatus.metadata) return;
     const healer = createDesktopArtworkHealer({

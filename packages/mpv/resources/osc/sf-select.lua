@@ -306,8 +306,71 @@ local function menu_sub_tracks(tracks)
     return shown
 end
 
+-- PLAY-TRACK-14: an audio pick made before mpv can switch safely waits here.
+-- mpv refreshes a newly selected track with a demuxer seek to `time-pos - 1 s`;
+-- FFmpeg's HLS demuxer refuses a seek before the start of the film, and the
+-- new track is then read from the read-ahead position: the sound stops and the
+-- film ends or jumps ahead (#8001).
+-- A copy of MPV_TRACK_SWITCH_SAFE_SECONDS in @space/mpv-protocol: mpv scripts
+-- share no module path here.
+local TRACK_SWITCH_SAFE_SECONDS = 1.25
+local waiting_aid = nil
+
+local function apply_waiting_aid(_, time_pos)
+    if not waiting_aid or not time_pos or time_pos < TRACK_SWITCH_SAFE_SECONDS then
+        return
+    end
+    local aid = waiting_aid
+    waiting_aid = nil
+    mp.unobserve_property(apply_waiting_aid)
+    mp.msg.info("audio pick aid=" .. aid .. " applied at " .. time_pos .. " s")
+    mp.set_property("aid", aid)
+end
+
+local function drop_waiting_aid(reason)
+    if waiting_aid then
+        mp.msg.info("audio pick aid=" .. waiting_aid .. " no longer waits: " .. reason)
+        waiting_aid = nil
+        mp.unobserve_property(apply_waiting_aid)
+    end
+end
+
+-- The app's reload carries the pick as its own `aid`; another film has other ids.
+mp.register_event("start-file", function () drop_waiting_aid("a new file loads") end)
+
+-- Select track `value` ("no" or a track id) of `property` ("aid", "sid", …).
+local function set_track(property, value)
+    if property == "aid" then
+        if waiting_aid then
+            drop_waiting_aid("another audio pick")
+            -- Back to the track that still plays: nothing to switch.
+            if value == mp.get_property_native("aid") then
+                return
+            end
+        end
+        local time_pos = mp.get_property_number("time-pos")
+        if value ~= "no" and mp.get_property("file-format") == "hls"
+            and (not time_pos or time_pos < TRACK_SWITCH_SAFE_SECONDS) then
+            waiting_aid = value
+            mp.msg.info("audio pick aid=" .. value .. " waits for " .. TRACK_SWITCH_SAFE_SECONDS ..
+                        " s of playback (now " .. tostring(time_pos) .. ")")
+            mp.observe_property("time-pos", "number", apply_waiting_aid)
+            return
+        end
+    end
+    mp.set_property(property, value)
+end
+
+-- Whether the user has `track` selected; a waiting audio pick counts as selected.
+local function track_is_selected(track)
+    if waiting_aid and track.type == "audio" then
+        return track.id == waiting_aid
+    end
+    return track.selected
+end
+
 local function format_track(track)
-    return (track.selected and "●" or "○") .. " " .. format_track_label(track)
+    return (track_is_selected(track) and "●" or "○") .. " " .. format_track_label(track)
 end
 
 -- Tell the app which track the user picked (issue #25 P18). mpv's IPC turns
@@ -347,9 +410,10 @@ mp.add_key_binding(nil, "select-track", function ()
         submit = function (id)
             local track = mp.get_property_native("track-list/" .. id - 1)
             if track then
-                local value = track.selected and "no" or track.id
-                mp.set_property(track.type, value)
-                emit_track_picked(track_property_for_type[track.type], value)
+                local value = track_is_selected(track) and "no" or track.id
+                local property = track_property_for_type[track.type]
+                set_track(property, value)
+                emit_track_picked(property, value)
             end
         end,
     })
@@ -429,7 +493,7 @@ local function open_track_menu(property, type, prompt, warning)
     local with_off = property == "sid"
     local with_fetch = with_off and get_more_subtitles_label ~= ""
     local tracks = {}
-    local track_id = mp.get_property_native(property)
+    local track_id = property == "aid" and waiting_aid or mp.get_property_native(property)
 
     for _, track in ipairs(mp.get_property_native("track-list")) do
         if track.type == type then
@@ -519,14 +583,14 @@ local function open_track_menu(property, type, prompt, warning)
                 -- Explicit pick: submitting the current subtitle keeps it on.
                 value = row.id
             else
-                value = row.selected and "no" or row.id
+                value = track_is_selected(row) and "no" or row.id
             end
             -- Re-setting the value mpv already has makes it refresh-seek (the
             -- replay loop sf.lua's "select" sub-add avoids): skip it, but still
             -- report the pick so the app records it.
             if not (with_off and ((row == OFF_ROW and track_property_is_off(mp.get_property_native(property)))
                                   or (row ~= OFF_ROW and row.selected))) then
-                mp.set_property(property, value)
+                set_track(property, value)
             end
             emit_track_picked(property, value)
         end,

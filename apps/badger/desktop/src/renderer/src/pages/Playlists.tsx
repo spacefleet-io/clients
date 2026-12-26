@@ -160,6 +160,7 @@ export function PlaylistsManager({ playback }: { playback: InlinePlaybackControl
                     <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-muted">
                       <MediaImage
                         path={item.posterPath}
+                        owner={item.id}
                         alt={item.title}
                         className="h-full w-full object-cover transition group-hover:scale-[1.03]"
                       />

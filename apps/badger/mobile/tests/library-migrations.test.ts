@@ -108,7 +108,7 @@ const dumpMigrationSnapshot = (
 };
 
 describe("runMigrations", () => {
-  // @req LIB-FMT-01
+  // @req LIB-FMT-01[badger-mobile,badger-tv]
   it("applies all migrations on a fresh DB and writes user_version", async () => {
     const db = makeFakeDb(0);
     const log = vi.fn();

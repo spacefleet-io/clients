@@ -10,6 +10,7 @@ import type { ClientUiLanguage } from "@space/shared/i18n";
 import type { KeySavedWarningApp } from "@space/shared/keySavedWarning";
 import { unpaidLibrarySetupText } from "@space/shared/unpaidLibrarySetup";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileSetupStep } from "./mobile-setup-step";
 
 export type MobileUnpaidSetupStepProps = {
@@ -41,6 +42,7 @@ export const MobileUnpaidSetupStep = ({
   message,
 }: MobileUnpaidSetupStepProps) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const text = unpaidLibrarySetupText(language, app, "phone");
   return (
     <MobileSetupStep
@@ -64,7 +66,7 @@ export const MobileUnpaidSetupStep = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   message: {
     fontSize: 14,
     lineHeight: 20,
