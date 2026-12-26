@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp } from "lucide-react-native";
 import type { StorageByTitleView } from "@space/shared/useStorageByTitle";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 
 /** What the remote can stop on: a TV hands its `TvFocusable`, a phone needs none. */
 export type StorageFocusable = React.ComponentType<
@@ -51,14 +52,16 @@ const Button = ({
 };
 
 /** One line of the list. A TV scrolls by moving the focus, so there every line can hold it. */
-const Row = ({ Focusable, children }: { Focusable: StorageFocusable | undefined; children: React.ReactNode }) =>
-  Focusable ? (
+const Row = ({ Focusable, children }: { Focusable: StorageFocusable | undefined; children: React.ReactNode }) => {
+  const styles = useTvOnlyStyles(baseStyles);
+  return Focusable ? (
     <Focusable style={styles.row} ring="inside" scale={1} accessibilityRole="text">
       {children}
     </Focusable>
   ) : (
     <View style={styles.row}>{children}</View>
   );
+};
 
 /** The row of the app that can name its titles: it opens and closes the list (STOR-USE-01). */
 export const MobileStorageByTitleToggle = ({
@@ -76,6 +79,8 @@ export const MobileStorageByTitleToggle = ({
 }) => {
   const { t } = useTranslation();
   const { colors } = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
+  const scale = useTvOnlyScale();
   const Chevron = open ? ChevronUp : ChevronDown;
   return (
     <Button
@@ -87,7 +92,7 @@ export const MobileStorageByTitleToggle = ({
     >
       <Text style={[styles.toggleLabel, { color: colors.textMuted }]}>{label}</Text>
       <Text style={[styles.value, { color: colors.text }]}>{value}</Text>
-      <Chevron size={16} color={colors.textMuted} />
+      <Chevron size={16 * scale} color={colors.textMuted} />
     </Button>
   );
 };
@@ -104,6 +109,7 @@ export const MobileStorageByTitleList = ({
 }) => {
   const { t } = useTranslation();
   const { colors } = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   if (view.phase === "closed") return null;
   const button = [styles.button, { backgroundColor: colors.surfaceRaised }];
   return (
@@ -152,7 +158,7 @@ export const MobileStorageByTitleList = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   toggle: { flexDirection: "row", alignItems: "center", minHeight: 48, gap: 8, borderRadius: 12, overflow: "hidden" },
   toggleLabel: { fontSize: 13, flex: 1 },
   value: { fontSize: 14, fontWeight: "700", textAlign: "right" },

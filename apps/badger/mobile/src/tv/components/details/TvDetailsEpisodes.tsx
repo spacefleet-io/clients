@@ -163,7 +163,7 @@ const TvSeasonCard = memo(({ season, available, selected, episodeCountText, stat
     >
       <View style={[styles.seasonContent, !available && UNAVAILABLE_LOOK]} testID={`tv-details-season-content-${season.seasonNumber}`}>
         <View style={styles.seasonPoster}>
-          <MediaArtwork path={season.posterPath} kind="poster" style={styles.seasonPosterImage} label={season.name} />
+          <MediaArtwork path={season.posterPath} owner={season.id} kind="poster" style={styles.seasonPosterImage} label={season.name} />
         </View>
         <View style={styles.seasonText}>
           <Text style={[styles.seasonName, selected && styles.seasonNameSelected]} numberOfLines={1}>

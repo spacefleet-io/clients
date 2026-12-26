@@ -46,9 +46,16 @@ class CastSupport(private val activity: Activity, private val television: Boolea
    * without asking for discovery (its startDiscovery does nothing on Android), and the app has no Cast button that
    * would ask. The active scan keeps the device list fresh instead of a cached one; the route that vanished at session
    * start is fixed by [useClassicCastRoutes]. Stopped in [onStop], as Google advises.
+   *
+   * A test build (application id suffix) never asks, so an automated run cannot cast to a real device nearby
+   * (REL-TEST-94).
    */
   fun onStart() {
     if (television) return
+    if (activity.packageName != RELEASE_APPLICATION_ID) {
+      Log.i("BadgerCast", "no Cast discovery in the test build ${activity.packageName}")
+      return
+    }
     val selector = RNGCCastContext.getSharedInstance(activity)?.mergedSelector ?: return
     MediaRouter.getInstance(activity).addCallback(
       selector,
@@ -59,5 +66,9 @@ class CastSupport(private val activity: Activity, private val television: Boolea
 
   fun onStop() {
     if (!television) MediaRouter.getInstance(activity).removeCallback(castDiscovery)
+  }
+
+  private companion object {
+    const val RELEASE_APPLICATION_ID = "com.spacebadger.mobile"
   }
 }

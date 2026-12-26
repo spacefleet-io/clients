@@ -15,6 +15,7 @@ import type { ProviderSignInNotice } from "../provider-sign-in";
 import { useTranslation } from "../i18n";
 import { scopeLogger } from "../logger";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MobileAuthButton, MobileAuthInput, MobileAuthLink } from "./mobile-auth-form";
 
 const log = scopeLogger("login");
@@ -111,6 +112,7 @@ export const useMobilePasswordSignIn = ({
 export const MobileSignInNoticeBox = ({ notice }: { notice: ProviderSignInNotice }) => {
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const error = notice.kind === "error";
   return (
     <View
@@ -131,6 +133,8 @@ export type MobilePasswordSignInFormProps = {
 export const MobilePasswordSignInForm = ({ form, onForgot }: MobilePasswordSignInFormProps) => {
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
+  const scale = useTvOnlyScale();
   const passwordRef = useRef<TextInputInstance>(null);
   const codeRef = useRef<TextInputInstance>(null);
   const signIn = () => void form.submit();
@@ -184,14 +188,14 @@ export const MobilePasswordSignInForm = ({ form, onForgot }: MobilePasswordSignI
         label={form.working ? t("login.signingIn") : t("login.button")}
         onPress={signIn}
         disabled={form.working}
-        icon={<ArrowRight size={18} color={theme.accentTextHex} />}
+        icon={<ArrowRight size={18 * scale} color={theme.accentTextHex} />}
       />
       <MobileAuthLink testID="login-forgot" label={t("login.reset.button").toUpperCase()} color={theme.colors.textMuted} style={styles.link} onPress={onForgot} />
     </>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   fields: { gap: 10, alignSelf: "stretch" },
   notice: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, alignSelf: "stretch" },
   errorNotice: { borderColor: "rgba(255,99,99,0.4)", backgroundColor: "rgba(255,99,99,0.1)" },

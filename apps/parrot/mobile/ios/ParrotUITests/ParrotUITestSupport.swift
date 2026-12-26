@@ -256,9 +256,9 @@ extension XCTestCase {
       let list = words.split(separator: " ").map(String.init)
       XCTAssertEqual(list.count, 12, "PARROT_KEY_WORDS must hold 12 words, has \(list.count)")
       waitFor(byId(app, "library-key-words-input"), "library key boxes", in: app)
-      // Each word goes into its own box at a person's pace and is read back: one fast `typeText` stream of the 12 words
-      // came out garbled on a loaded simulator (2026-11-13 04:23: two boxes held letters of other words, the key
-      // was refused and Continue stayed disabled).
+      // Each word goes into its own box in one go and is read back (REL-TEST-95). A word that arrived garbled is typed
+      // again letter by letter: one fast `typeText` stream of all 12 words mixed letters between boxes on a loaded
+      // simulator (2026-11-13 04:23: the key was refused and Continue stayed disabled).
       for (index, word) in list.enumerated() {
         let box = byId(app, "library-key-word-\(index + 1)")
         waitFor(box, "key box \(index + 1)", in: app)
@@ -268,9 +268,13 @@ extension XCTestCase {
           shown = keyBoxText(box)
           if shown == word { break }
           if !shown.isEmpty { box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: shown.count)) }
-          for letter in word {
-            app.typeText(String(letter))
-            RunLoop.current.run(until: Date().addingTimeInterval(0.12))
+          if attempt == 1 {
+            app.typeText(word)
+          } else {
+            for letter in word {
+              app.typeText(String(letter))
+              RunLoop.current.run(until: Date().addingTimeInterval(0.12))
+            }
           }
           shown = keyBoxText(box)
           if shown == word { break }

@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { KeyboardAvoidingForm } from "../keyboard";
 import MobileAppBackdrop from "./mobile-app-backdrop";
 import MobilePosterWaterfall from "./mobile-poster-waterfall";
@@ -27,6 +28,8 @@ type MobileStartupPageProps = {
 
 export const MobileStartupPage = ({ backgroundSource, waterfallPosters, controls, footer, children }: MobileStartupPageProps) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const [input] = useState(createUserInputSignal);
   const [covers] = useState(createSkyCoverRegistry);
@@ -49,7 +52,7 @@ export const MobileStartupPage = ({ backgroundSource, waterfallPosters, controls
             <View style={[styles.backgroundOverlay, { backgroundColor: "rgba(13,17,23,0.84)" }]} />
           </View>
         ) : null}
-        {controls ? <SkyCover style={[styles.controls, { top: insets.top + 8 }]}>{controls}</SkyCover> : null}
+        {controls ? <SkyCover style={[styles.controls, { top: insets.top + 8 * scale }]}>{controls}</SkyCover> : null}
 
         <KeyboardAvoidingForm style={styles.keyboardWrap}>
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" {...formScroll}>
@@ -62,7 +65,7 @@ export const MobileStartupPage = ({ backgroundSource, waterfallPosters, controls
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },

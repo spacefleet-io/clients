@@ -17,6 +17,7 @@ import type { PhoneSetupStepProps } from "@space/mobile-shell/setup-flow";
 import { MobileChoiceList, MobileSetupChoices, MobileSetupMascot, MobileSetupStep, TV_SETUP_CARD_TOP, TV_SETUP_MASCOT_SIZE } from "@space/mobile-shell/setup-step";
 import { useAccountTitleLanguageRead } from "../lib/accountTitleLanguage";
 import { answerTitleLanguage } from "../lib/titleLanguageQuestion";
+import { PhoneSetupArea } from "./PhoneSetupArea";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { useTvScale, useTvStyles } from "@space/mobile-shell/tv/tvScale";
 import { tvCardStyle } from "../tv/ui/tokens";
@@ -79,16 +80,18 @@ const PhoneTitleLanguageScreen = () => {
   const { t } = useTranslation();
   const [answer, setAnswer] = useState<TitleLanguage>(DEFAULT_TITLE_LANGUAGE);
   return (
-    <MobileSetupStep
-      step={0}
-      total={0}
-      header={null}
-      title={t("titleLanguage.question")}
-      body={t("titleLanguage.intro")}
-      onNext={() => saveTitleLanguage(answer, "screen")}
-    >
-      <MobileSetupChoices choices={titleLanguageChoices(t)} selected={answer} onSelect={setAnswer} />
-    </MobileSetupStep>
+    <PhoneSetupArea>
+      <MobileSetupStep
+        step={0}
+        total={0}
+        header={null}
+        title={t("titleLanguage.question")}
+        body={t("titleLanguage.intro")}
+        onNext={() => saveTitleLanguage(answer, "screen")}
+      >
+        <MobileSetupChoices choices={titleLanguageChoices(t)} selected={answer} onSelect={setAnswer} />
+      </MobileSetupStep>
+    </PhoneSetupArea>
   );
 };
 

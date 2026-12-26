@@ -33,6 +33,7 @@
     "@space/mobile-media-proxy": "workspace:*",
     "@space/playback-abr": "workspace:*",
     "@space/mobile-media-volume": "workspace:*",
+    "@space/mpv-protocol": "workspace:*",
     "@space/shared": "workspace:*"
   },
   "peerDependencies": {

@@ -20,6 +20,7 @@ import { armStartOver, commitProgressSave, createProgressGate, planProgressSave 
 import { selectMarkersForPlayback } from "../../lib/playback/nextEpisode";
 import type { PlayerErrorCode } from "../player/usePlayerSession";
 import { acquireStream, onStreamTakenOver, streamSlots, streamUserPause } from "../../lib/playback/streamSlot";
+import { notePlaybackOpen } from "../../lib/playback/openPlayback";
 
 const POLL_MS = 1000;
 const SAVE_INTERVAL_MS = 5000;
@@ -275,6 +276,7 @@ export const useCastPlayback = (mediaId: string, episodeId: string | null, targe
     console.info("[cast] stopped");
   }, [save]);
 
+  useEffect(notePlaybackOpen, []);
   useEffect(() => {
     stopped.current = false;
     let alive = true;

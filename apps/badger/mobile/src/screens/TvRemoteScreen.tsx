@@ -15,7 +15,8 @@ import { remoteStatusKey } from "../lib/playOnTv/remoteStatus";
 import type { StartCommand, TvTrack } from "../lib/playOnTv/protocol";
 import { tvRemoteMediaHandlers, tvRemoteMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
-import { useMediaImage } from "../lib/useMediaImage";
+import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
+import { useMediaImageSource } from "../lib/useMediaImage";
 import { formatClock } from "@space/shared/format";
 import { theme } from "../theme/theme";
 
@@ -76,7 +77,7 @@ export const TvRemoteScreen = () => {
 
   // The phone's notification-shade and lock-screen card and its headset buttons control what the TV plays
   // (PLAY-OSMEDIA-01 item 4), from the TV's own state; leaving this screen releases the card.
-  const posterUrl = useMediaImage(posterPath ?? null, "poster");
+  const posterUrl = useKeptArtworkUrl(useMediaImageSource(posterPath ?? null, "poster"), start.mediaId);
   const osMediaState = useMemo(() => tvRemoteMediaState(view, title, posterUrl), [view, title, posterUrl]);
   useOsMediaSession(osMediaState, tvRemoteMediaHandlers(send));
 

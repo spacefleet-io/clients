@@ -128,6 +128,7 @@ vi.mock("@space/mobile-media-proxy/reachability", () => ({
 }));
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
 vi.mock("../src/lib/libraryLeftoverCleanup", () => ({ startLibraryLeftoverCleanup: () => ({ stop: () => undefined }) }));
+vi.mock("../src/lib/libraryShowChecks", () => ({ startLibraryShowChecks: () => ({ stop: () => undefined, idle: async () => undefined }) }));
 vi.mock("../src/lib/libraryTitleSets", () => ({
   startLibraryTitleSets: (args: { accountLanguage: () => string }) => {
     state.runnerArgs = args;

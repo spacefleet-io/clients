@@ -20,6 +20,7 @@ export const vaultArtworkCacheKey = (assetRef: string) => `vault|${assetRef}`;
 
 const PENDING: ArtworkSource = { kind: "pending" };
 const NONE: ArtworkSource = { kind: "none" };
+const FAILED: ArtworkSource = { kind: "failed" };
 
 /**
  * What browsing shows (META-ART-01/02): the user's own copy of a title's artwork, never the metadata service.
@@ -27,7 +28,7 @@ const NONE: ArtworkSource = { kind: "none" };
  * sign-out), so it is read from the user's storage once per device. Answers where the picture stands for the tile
  * (UX-WAIT-03): `pending` while it is read, decrypted or fetched back, and for a title whose copy is not made yet (a
  * provider path: the copy queue makes it and the path becomes an asset reference); `url` once it is here; `none`
- * for a title with no picture, or while a read that failed waits to be tried again. A failed read (a flaky network, a
+ * for a title with no picture; `failed` while a read that failed waits to be tried again. A failed read (a flaky network, a
  * timeout) is tried again with growing waits and once more when the device comes back online, so a cover lost to a
  * blip comes back. `kind` is kept for callers; a copy already has its size.
  */
@@ -35,15 +36,15 @@ export const useMediaImageSource = (path: string | null, _kind: ImageKind = "pos
   const { token } = useAuth();
   // The answer is kept with the path it is for, so a tile handed another title never draws the previous picture.
   const [answer, setAnswer] = useState<{ path: string | null; source: ArtworkSource }>({ path, source: path ? PENDING : NONE });
-  // Bumped when the device comes back online while this tile shows no picture: the read starts over.
+  // Bumped when the device comes back online after a failed read: the read starts over.
   const [wake, setWake] = useState(0);
-  const showsNone = useRef(false);
-  showsNone.current = answer.path === path && answer.source.kind === "none";
+  const hasFailed = useRef(false);
+  hasFailed.current = answer.path === path && answer.source.kind === "failed";
 
   useEffect(() => {
     if (!path || artworkDisplaySource(path) !== "vault") return () => undefined;
     const onOnline = () => {
-      if (!showsNone.current) return;
+      if (!hasFailed.current) return;
       artworkLog.info({ path }, "artwork.vault.wake_online");
       setWake((n) => n + 1);
     };
@@ -94,7 +95,7 @@ export const useMediaImageSource = (path: string | null, _kind: ImageKind = "pos
             { path, attempt, waitMs, wake, error: error instanceof Error ? error.message : String(error) },
             "artwork.vault.read_failed_retrying",
           );
-          setSource(NONE);
+          setSource(FAILED);
         },
       });
       run = current;
@@ -102,7 +103,7 @@ export const useMediaImageSource = (path: string | null, _kind: ImageKind = "pos
       if (cancelled) return;
       if (!objectUrl) {
         artworkLog.info({ path, wake }, "artwork.vault.no_picture");
-        setSource(NONE);
+        setSource(FAILED);
         return;
       }
       setSource({ kind: "url", url: objectUrl });
@@ -119,10 +120,4 @@ export const useMediaImageSource = (path: string | null, _kind: ImageKind = "pos
   }, [path, token, wake]);
 
   return answer.path === path ? answer.source : path ? PENDING : NONE;
-};
-
-/** The picture's address alone, for a layer that has no loading look (the blurred glow behind the hero). */
-export const useMediaImage = (path: string | null, kind: ImageKind = "poster"): string | null => {
-  const source = useMediaImageSource(path, kind);
-  return source.kind === "url" ? source.url : null;
 };

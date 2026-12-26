@@ -16,7 +16,7 @@ export const DetailsCastCards = memo(({ cast }: { cast: readonly MediaCastMember
     <View key={person.id} style={styles.card} testID={`details-person-${person.id}`}>
       <View style={styles.avatarWrap}>
         {/* Initials while there is no photo, or for good when the library has none (UX-PHONE-04). */}
-        <MediaArtwork path={person.profilePath} kind="profile" style={styles.avatar} fallback={<Text style={styles.initials}>{initials(person.name)}</Text>} />
+        <MediaArtwork path={person.profilePath} owner={person.id} kind="profile" style={styles.avatar} fallback={<Text style={styles.initials}>{initials(person.name)}</Text>} />
       </View>
       <View style={styles.words}>
         <Text style={styles.name} numberOfLines={1}>

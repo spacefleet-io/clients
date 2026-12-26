@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, Platform, StyleSheet, View } from "react-native";
 import { StackActions, useNavigation, useRoute } from "@react-navigation/native";
-import { MpvControl, MpvPlayer, PlaybackBridge, PlayerControls, subtitleFollower, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
+import { MpvControl, mpvAudioSwitch, MpvPlayer, PlaybackBridge, PlayerControls, subtitleFollower, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
 import { directRenderOf, loadsOcrTwin } from "@space/mobile-mpv-playback/ocrTwin";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions } from "../store/library";
@@ -32,7 +32,7 @@ import {
 } from "./player/PlayerOverlays";
 import { usePlaybackSnapshot } from "../lib/playback/usePlaybackSnapshot";
 import { createMobileLag, type MobileLag } from "../lib/playback/playbackLagMobile";
-import { buildStartOptions, detectPlaybackFailure, shouldShowLoadingHint, shouldShowSpinner, trackLoading, type PlaybackFailureCode } from "../lib/playback/health";
+import { buildStartOptions, detectPlaybackFailure, shouldShowLoadingHint, shouldShowSpinner, trackIdle, trackLoading, type PlaybackFailureCode } from "../lib/playback/health";
 import { armStartOver, commitProgressSave, createProgressGate, planProgressSave } from "../lib/playback/progressSave";
 import { applyStartTracks, planStartTracks, rememberAudioPick, rememberSubtitlePick, resolveMpvAudioId, type StartTrackDefaults, type StartTrackPlan } from "../lib/playback/trackPrefs";
 import { playbackObjectUrl, sidecarSubtitleUrl } from "../lib/playback/sidecarSubtitle";
@@ -48,7 +48,8 @@ import { formatEpisodeLabel } from "../lib/playback/nextEpisode";
 import { localPlaybackMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
 import { streamUserPause } from "../lib/playback/streamSlot";
-import { useMediaImage } from "../lib/useMediaImage";
+import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
+import { useMediaImageSource } from "../lib/useMediaImage";
 import { formatNowPlaying } from "@space/shared/nowPlaying";
 import { subtitleFetchCopy, subtitleFetchNeedsTitle, subtitleFetchTarget } from "@space/shared/subtitleFetch";
 import { useNetworkOnline } from "../lib/networkListener";
@@ -415,9 +416,27 @@ const PlayerScreenInner = ({
   }, [variants]);
 
   const playing = session.phase === "ready" && start !== null && quality !== null;
+  // --- Remembered tracks (PLAY-TRACK-04) + default audio language (PLAY-TRACK-01) ----------------
+  // The title's synced audio/subtitle choice, else the device's default audio language: the audio is named in the first
+  // load, the rest is applied once after the first frame. Nothing here writes: a missing track or no record leaves mpv's
+  // own defaults, and only a user pick (below) updates the record. Under direct rendering (known only at that frame) the
+  // plan is redone so a picture subtitle without an OCR twin is never started (PLAY-TRACK-05); the controls' selected
+  // row follows the plan applied.
+  const startTracks = useMemo(
+    () =>
+      session.metadata
+        ? planStartTracks(
+            session.trackPrefs,
+            session.metadata.audioTracks,
+            session.metadata.subtitleTracks,
+            startTrackDefaults(session.details?.originalLanguage),
+          )
+        : null,
+    [session.metadata, session.trackPrefs, session.details?.originalLanguage],
+  );
   // Only the first load uses these (rule 1: the first frame is the Settings rung); later switches go through MpvControl.
   const startOptions = useMemo(
-    () => (playing ? buildStartOptions({ startSeconds: start!.seconds }) : null),
+    () => (playing ? buildStartOptions({ startSeconds: start!.seconds, audioIdx: startTracks?.audioIdx ?? null }) : null),
     [playing, start],
   );
   const startSource = useMemo(
@@ -462,23 +481,6 @@ const PlayerScreenInner = ({
 
   const { snapshot, latest } = usePlaybackSnapshot(playing, controlsVisible);
 
-  // --- Remembered tracks (PLAY-TRACK-04) + default audio language (PLAY-TRACK-01) ----------------
-  // The title's synced audio/subtitle choice, else the device's default audio language, applied once after the first
-  // frame. Nothing here writes: a missing track or no record leaves mpv's own defaults, and only a user pick (below)
-  // updates the record. Under direct rendering (known only at that frame) the plan is redone so a picture subtitle
-  // without an OCR twin is never started (PLAY-TRACK-05); the controls' selected row follows the plan applied.
-  const startTracks = useMemo(
-    () =>
-      session.metadata
-        ? planStartTracks(
-            session.trackPrefs,
-            session.metadata.audioTracks,
-            session.metadata.subtitleTracks,
-            startTrackDefaults(session.details?.originalLanguage),
-          )
-        : null,
-    [session.metadata, session.trackPrefs, session.details?.originalLanguage],
-  );
   const [appliedStartTracks, setAppliedStartTracks] = useState<StartTrackPlan | null>(null);
   const shownStartTracks = appliedStartTracks ?? startTracks;
   const startTracksApplied = useRef(false);
@@ -499,7 +501,7 @@ const PlayerScreenInner = ({
       directRender,
       player: {
         getTrackList: () => MpvControl.getTrackList(),
-        setAudioTrack: (id) => MpvControl.setAudioTrack(id),
+        pickAudio: (id) => mpvAudioSwitch.pick(id),
         showSubtitle: (sub, url) => subtitleFollower.show(sub, url),
       },
     })
@@ -549,10 +551,13 @@ const PlayerScreenInner = ({
     })().catch((err) => console.warn("[mpv-subtitles] render_switch_failed", JSON.stringify({ error: String(err) })));
   }, [directRender, session.playUrl]);
 
-  // One playback's subtitle pieces never leak into the next: the follower starts empty for every play URL.
+  // One playback's subtitle pieces and waiting audio pick never leak into the next: both start empty for every play URL.
   useEffect(() => {
     subtitleFollower.reset();
-    return () => subtitleFollower.reset();
+    return () => {
+      subtitleFollower.reset();
+      mpvAudioSwitch.cancel();
+    };
   }, [session.playUrl]);
 
   // Seek-bar preview pictures (MPV-PREV-01): one source per playback, so each sheet is fetched at most once and kept in
@@ -587,6 +592,8 @@ const PlayerScreenInner = ({
 
   // --- Diagnostics ---------------------------------------------------------------------------
   const loadStartedAt = useRef<number | null>(null);
+  /** Start of the player's current run of idle readings, on the player's clock (`trackIdle`). */
+  const idleSince = useRef<number | null>(null);
   /** Start of the current uninterrupted loading stretch (PLAY-ABR-03: hint at 30 s, error at 60 s). */
   const loadingSince = useRef<number | null>(null);
   const [slowLoading, setSlowLoading] = useState(false);
@@ -939,7 +946,10 @@ const PlayerScreenInner = ({
   // --- Operating system media controls (PLAY-OSMEDIA-01, phone only: the TV app's remote keys reach the player) ----
   // The notification-shade and lock-screen card and the headset buttons drive this player while the app is in the
   // background; the card shows the decrypted poster once it is on the device.
-  const osPosterUrl = useMediaImage(IS_TV ? null : artwork.posterPath ?? session.details?.posterPath ?? null, "poster");
+  const osPosterUrl = useKeptArtworkUrl(
+    useMediaImageSource(IS_TV ? null : artwork.posterPath ?? session.details?.posterPath ?? null, "poster"),
+    mediaId,
+  );
   const osMediaState = useMemo(
     () =>
       localPlaybackMediaState({
@@ -1239,18 +1249,26 @@ const PlayerScreenInner = ({
     const creditsStart = current.markers.find((marker) => marker.type === "credits")?.startSeconds ?? null;
     // PLAY-END-02: an end well before the last seconds is mpv giving up (a failed fetch), not the title ending.
     const endedEarly = snapshot.eof && firstFrameAt.current !== null && isEarlyEnd({ position: positionBeforeEof.current, duration, creditsStart });
+    idleSince.current = trackIdle(idleSince.current, snapshot);
     const reason = endedEarly
       ? "stoppedUnexpectedly"
       : detectPlaybackFailure({
           snapshot,
-          msSinceLoad: loadStartedAt.current === null ? 0 : now - loadStartedAt.current,
+          idleForMs: idleSince.current === null ? 0 : snapshot.sampledAtMs - idleSince.current,
           firstFrameSeen: firstFrameAt.current !== null,
           stuckLoadingMs,
           switching: switcher.switching,
         });
     if (reason && !failing) {
       failing = true;
-      console.warn("playback.failure", JSON.stringify({ reason }));
+      console.warn(
+        "playback.failure",
+        JSON.stringify({
+          reason,
+          idleForMs: idleSince.current === null ? 0 : Math.round(snapshot.sampledAtMs - idleSince.current),
+          sinceLoadMs: loadStartedAt.current === null ? null : now - loadStartedAt.current,
+        }),
+      );
       setFailure(reason);
       // No native event explained it: ask the silo once. A stop it reports is its own flag, never a guess from the failure.
       void current.fetchTraffic?.().then((next) => {
@@ -1434,6 +1452,7 @@ const PlayerScreenInner = ({
     displacementRef.current = null;
     firstFrameAt.current = null;
     loadStartedAt.current = null;
+    idleSince.current = null;
     loadingSince.current = null;
     if (abrRef.current) noteLoadStarted(abrRef.current, Date.now());
     eofHandled.current = false;
@@ -1458,7 +1477,7 @@ const PlayerScreenInner = ({
   if (session.phase !== "ready" || !session.playUrl || !session.metadata) {
     return (
       <View style={styles.playerWrap} testID="player-root">
-        <PlayerLoadingBackdrop backdropPath={backdropPath} posterPath={posterPath}>
+        <PlayerLoadingBackdrop key={mediaId} backdropPath={backdropPath} posterPath={posterPath}>
           <PlayerSpinner launching />
         </PlayerLoadingBackdrop>
       </View>
@@ -1467,7 +1486,7 @@ const PlayerScreenInner = ({
   if (!playing) {
     return (
       <View style={styles.playerWrap} testID="player-root">
-        <PlayerLoadingBackdrop backdropPath={backdropPath} posterPath={posterPath}>
+        <PlayerLoadingBackdrop key={mediaId} backdropPath={backdropPath} posterPath={posterPath}>
           {needsPrompt && start === null && session.resumeCandidateSeconds !== null ? (
             <ResumePrompt
               title={formatEpisodeLabel(session.episode) ?? session.details?.title ?? ""}
@@ -1495,7 +1514,7 @@ const PlayerScreenInner = ({
         controlsInset={IS_TV && controlsVisible ? controlsInset : 0}
         uiScale={controlsScale}
       />
-      {firstFrameShown ? null : <PlayerLoadingBackdrop backdropPath={backdropPath} posterPath={posterPath} />}
+      {firstFrameShown ? null : <PlayerLoadingBackdrop key={mediaId} backdropPath={backdropPath} posterPath={posterPath} />}
       {IS_TV ? (
         <TvPlayerRemote
           controlsRef={controlsRef}

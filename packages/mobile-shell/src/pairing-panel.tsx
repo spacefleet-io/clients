@@ -6,6 +6,7 @@ import React, { useEffect, useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { PairingClientCore } from "@space/pairing-crypto";
 import { RATE_LIMIT_DEFAULT_MINUTES, TOO_MANY_ATTEMPTS_KEY } from "@space/shared/signInError";
+import { scaleStyleSheet } from "@space/shared/uiScale";
 import { MobileAuthButton } from "./components/mobile-auth-form";
 import { useTranslation } from "./i18n";
 import { formatCountdown } from "./pairing/countdown";
@@ -15,6 +16,7 @@ import { usePairing, type UsePairingOptions } from "./pairing-hook";
 import { QrCode } from "./pairing-qr";
 import { ShortCodeTiles } from "./short-code";
 import { useMobileShellTheme } from "./theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "./tv/tvScale";
 
 /** How a line of the panel reads: `muted` for the steps and hints, `code` for the short code, `error` for a failure. */
 export type MobilePairingTextTone = "body" | "muted" | "code" | "error";
@@ -22,6 +24,7 @@ export type MobilePairingTextTone = "body" | "muted" | "code" | "error";
 /** One line of the panel, centred like its QR tile; the short code is large, spaced and selectable. */
 export const MobilePairingText = ({ tone, testID, children }: { tone: MobilePairingTextTone; testID?: string; children: ReactNode }) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const color = tone === "error" ? theme.colors.danger : tone === "muted" ? theme.colors.textMuted : theme.colors.text;
   return (
     <Text
@@ -64,6 +67,8 @@ export type MobilePairingPanelViewProps = {
 /** The panel for a given pairing state; stateless so it can be checked phase by phase. */
 export const MobilePairingPanelView = ({ state, restart, now, deviceName, heading, app, testIDPrefix, purpose }: MobilePairingPanelViewProps) => {
   const { t } = useTranslation();
+  const scale = useTvOnlyScale();
+  const styles = scaleStyleSheet(baseStyles, scale);
   const id = (suffix: string) => (testIDPrefix ? `${testIDPrefix}-${suffix}` : undefined);
   // A 429 says "Too many attempts. Try again in N minutes." with the API's wait (ACCT-AUTH-11).
   const rateLimitMinutes = (state.phase === "error" ? state.retryAfterMinutes : undefined) ?? RATE_LIMIT_DEFAULT_MINUTES;
@@ -76,12 +81,12 @@ export const MobilePairingPanelView = ({ state, restart, now, deviceName, headin
       {state.phase === "waiting" ? (
         <View style={styles.codeBlock}>
           <View style={styles.qrTile} testID={id("qr")}>
-            <QrCode payload={state.request.qrPayload} size={200} label={t("phonePairing.qrAccessibility")} />
+            <QrCode payload={state.request.qrPayload} size={200 * scale} label={t("phonePairing.qrAccessibility")} />
           </View>
           <MobilePairingText tone="muted">{t("phonePairing.codeLabel")}</MobilePairingText>
           {/* ACCT-PAIR-01: two groups of 4 boxes, never a dash (Chris 2026-11-18). */}
           <ShortCodeTiles code={state.request.shortCode} testID={id("code")} />
-          {state.checkCode ? <PairingCheckCode checkCode={state.checkCode} testID={id("check-code") ?? "pairing-check-code"} /> : null}
+          {state.checkCode ? <PairingCheckCode checkCode={state.checkCode} testID={id("check-code") ?? "pairing-check-code"} scale={scale} /> : null}
           <MobilePairingText tone="muted">
             {t("phonePairing.expiresIn", { time: formatCountdown(Math.max(0, state.expiresAtMs - now)) })}
           </MobilePairingText>
@@ -144,7 +149,7 @@ export const MobilePairingPanel = ({ createClient, complete, logTag, ...view }: 
   return <MobilePairingPanelView state={state} restart={restart} now={now} {...view} />;
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   panel: { gap: 10, alignSelf: "stretch" },
   codeBlock: { alignItems: "center", gap: 8 },
   qrTile: { backgroundColor: "#ffffff", padding: 12, borderRadius: 12 },

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * @test-id META-ART-DISPLAY-DESKTOP-001
- * @level component (real MediaImage + useMediaImage; storage, keys and the metadata client are fakes)
+ * @level component (real MediaImage + useMediaImageSource; storage, keys and the metadata client are fakes)
  * @req META-ART-01
  * @req META-ART-02
  *
@@ -59,7 +59,7 @@ let root: Root;
 
 const show = async (path: string | null) => {
   await act(async () => {
-    root.render(<MediaImage path={path} alt="art" />);
+    root.render(<MediaImage path={path} owner="title" alt="art" />);
   });
   for (let i = 0; i < 5; i += 1) {
     await act(async () => {
@@ -149,7 +149,7 @@ describe("[@bugfix][@regression-proof] a cover whose read failed on a flaky netw
   it("@req UX-WAIT-05 shows the fallback after a failed read, then the cover once a later read gets through", async () => {
     fakes.getDecryptedAssetUrl.mockRejectedValueOnce(new Error("Failed to fetch"));
     await act(async () => {
-      root.render(<MediaImage path={REF} alt="art" />);
+      root.render(<MediaImage path={REF} owner="title" alt="art" />);
     });
     await settle(50);
     log("phase: first read failed", { look: look(), src: src(), reads: fakes.getDecryptedAssetUrl.mock.calls.length });
@@ -165,7 +165,7 @@ describe("[@bugfix][@regression-proof] a cover whose read failed on a flaky netw
   it("@req UX-WAIT-05 reads again as soon as the device is back online, while it waits a minute between reads", async () => {
     fakes.getDecryptedAssetUrl.mockRejectedValue(new Error("Failed to fetch"));
     await act(async () => {
-      root.render(<MediaImage path={REF} alt="art" />);
+      root.render(<MediaImage path={REF} owner="title" alt="art" />);
     });
     await settle(10 * 60_000);
     const readsOffline = fakes.getDecryptedAssetUrl.mock.calls.length;
@@ -190,7 +190,7 @@ describe("[@bugfix][@regression-proof] a cover whose read failed on a flaky netw
     // the object still there (`artworkHeal.not_missing`), so nothing was healed; pre-fix the tile kept its fallback.
     fakes.getDecryptedAssetUrl.mockRejectedValueOnce(new Error("download_source_missing"));
     await act(async () => {
-      root.render(<MediaImage path={REF} alt="art" />);
+      root.render(<MediaImage path={REF} owner="title" alt="art" />);
     });
     await settle(50);
     log("phase: stream cut", { look: look(), reads: fakes.getDecryptedAssetUrl.mock.calls.length });

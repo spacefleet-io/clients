@@ -143,8 +143,13 @@ export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], detecto
   startBpmPass(tracks, detector);
   const todo = tracks.filter((track) => needsMeasuring(track, detector));
   let stopped = false;
+  // Keeps what this pass, or one a reload stopped, measured last: no later song will fill that batch.
+  const finish = async () => {
+    await Promise.all([save(), keepMeasuredBpm()]);
+    if (!stopped) await finishBpmDetector(tracks, detector);
+  };
   if (todo.length === 0) {
-    void finishBpmDetector(tracks, detector);
+    void finish();
     return () => undefined;
   }
   const alreadyReading = todo.filter((track) => reading.has(track.fileId!)).length;
@@ -170,9 +175,7 @@ export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], detecto
       // Leave the renderer room between songs.
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    if (stopped) return;
-    await Promise.all([save(), keepMeasuredBpm()]);
-    await finishBpmDetector(tracks, detector);
+    await finish();
   })();
   return () => {
     stopped = true;

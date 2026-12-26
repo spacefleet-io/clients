@@ -110,8 +110,8 @@ const root = (): ReactTestInstance => {
 // The first Animated.View is the controls overlay (top bar with the back arrow, centre buttons, seek bar).
 const overlayTouches = (): string => String(root().findAll((node) => String(node.type) === "AnimatedView")[0]?.props.pointerEvents);
 const dump = (phase: string) => {
-  const backArrow = root().find((node) => node.props.testID === "player-close" && typeof node.type === "string");
-  console.info(TAG, phase, JSON.stringify({ overlayPointerEvents: overlayTouches(), backArrowLabel: backArrow.props.accessibilityLabel }));
+  const backArrow = root().findAll((node) => node.props.testID === "player-close" && typeof node.type === "string")[0];
+  console.info(TAG, phase, JSON.stringify({ overlayPointerEvents: overlayTouches(), backArrowLabel: backArrow?.props.accessibilityLabel ?? "(not drawn)" }));
 };
 
 const mount = async () => {
@@ -155,6 +155,46 @@ it("hidden controls ignore touches until a tap brings them back", async () => {
   await tapSurface(10_000, 10_050);
   dump("after reveal tap");
   expect(overlayTouches()).toBe("box-none");
+});
+
+// On the iPhone, faded controls stayed in the accessibility tree for as long as the film played (iOS 27.2 simulator,
+// a film opened with a saved position): VoiceOver could stop on buttons nobody sees.
+it("hidden controls are out of reach of VoiceOver until they show again", async () => {
+  const hiddenFromVoiceOver = () => root().findAll((node) => String(node.type) === "AnimatedView")[0]?.props.accessibilityElementsHidden;
+  await mount();
+  expect(hiddenFromVoiceOver()).toBe(false);
+
+  await act(async () => {
+    vi.advanceTimersByTime(4000 + 300);
+  });
+  dump("after auto-hide");
+  expect(hiddenFromVoiceOver()).toBe(true);
+
+  await tapSurface(10_000, 10_050);
+  dump("after reveal tap");
+  expect(hiddenFromVoiceOver()).toBe(false);
+});
+
+// iOS kept the faded buttons in the accessibility tree although the overlay said it was hidden (iOS 27.2 simulator), so
+// on a phone hidden controls are not drawn at all.
+it("hidden controls are not drawn on a phone, and a tap draws them again", async () => {
+  const drawn = () =>
+    ["player-close", "player-play-pause", "player-timeline"].filter(
+      (id) => root().findAll((node) => node.props.testID === id && typeof node.type === "string").length > 0,
+    );
+  const all = ["player-close", "player-play-pause", "player-timeline"];
+  await mount();
+  expect(drawn()).toEqual(all);
+
+  await act(async () => {
+    vi.advanceTimersByTime(4000 + 300);
+  });
+  dump("after auto-hide");
+  expect(drawn()).toEqual([]);
+
+  await tapSurface(10_000, 10_050);
+  dump("after reveal tap");
+  expect(drawn()).toEqual(all);
 });
 
 it("a double-tap seek during the fade-out leaves the back arrow pressable", async () => {

@@ -20,6 +20,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { MpvControl } from "../MpvControl";
+import { mpvAudioSwitch } from "../mpvAudioSwitch";
 import { subtitleFollower } from "../subtitleFollower";
 
 /** A mounted react-native-tvos View or Pressable: react-native-tvos adds `requestTVFocus()` to it at runtime. */
@@ -376,7 +377,9 @@ export const PlayerControls = (
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   useEffect(() => {
-    if (tv) console.info("tv.player.controls.visible", JSON.stringify({ visible }));
+    // Logged on phones as on TVs, under the one name the TV scenarios read: a screenshot alone cannot tell faded controls
+    // the app still holds as shown from ones the system failed to drop.
+    console.info("tv.player.controls.visible", JSON.stringify({ visible }));
     onVisibilityChange?.(visible);
   }, [visible, onVisibilityChange]);
   const [seeking, setSeeking] = useState(false);
@@ -456,7 +459,7 @@ export const PlayerControls = (
         Animated.timing(fadeAnim, { toValue: 0, duration: 300, useNativeDriver: true })
           // A fade cut short by show() (setValue stops it, finished: false) must not hide the controls it just showed.
           .start(({ finished }) => {
-            if (tv) console.info("tv.player.controls.auto_hide_end", JSON.stringify({ finished }));
+            console.info("tv.player.controls.auto_hide_end", JSON.stringify({ finished }));
             if (finished) {
               visibleRef.current = false;
               setVisible(false);
@@ -464,7 +467,7 @@ export const PlayerControls = (
           });
       }
     }, AUTO_HIDE_MS);
-  }, [fadeAnim, clearHide, tv]);
+  }, [fadeAnim, clearHide]);
   /** TV: a remote key while the controls are up; one that comes during the fade-out cuts it short (finished: false). */
   const keepVisible = useCallback(() => {
     fadeAnim.setValue(1);
@@ -538,14 +541,14 @@ export const PlayerControls = (
   }, [tv, hasChapters, askFocus]);
 
   const show = useCallback((focus?: ChromeFocus) => {
-    if (tv) console.info("tv.player.controls.show", JSON.stringify({ focus: focus ?? null }));
+    console.info("tv.player.controls.show", JSON.stringify({ focus: focus ?? null }));
     setVisible(true);
     fadeAnim.setValue(1);
     // After setValue: a hide fade it cut short ends there (finished: false), and the controls are up from here on.
     visibleRef.current = true;
     scheduleHide();
     if (focus) askFocus(focus);
-  }, [fadeAnim, scheduleHide, askFocus, tv]);
+  }, [fadeAnim, scheduleHide, askFocus]);
   useEffect(() => {
     if (!tv) return undefined;
     // Hidden: the next showing places the focus again (on the last control asked for). An open menu holds the focus
@@ -729,7 +732,9 @@ export const PlayerControls = (
       windowWidth,
     );
     const { side } = tap;
-    if (isDoubleTap(lastTap.current, tap)) {
+    const double = isDoubleTap(lastTap.current, tap);
+    console.info("player.surface.press", JSON.stringify({ ...tap, sincePreviousUp: lastTap.current ? tap.downAt - lastTap.current.upAt : null, double }));
+    if (double) {
       lastTap.current = null;
       const delta = side === "left" ? -SEEK_STEP_SECONDS : SEEK_STEP_SECONDS;
       void seekBy(delta);
@@ -742,7 +747,10 @@ export const PlayerControls = (
     if (visible) {
       clearHide();
       Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true })
-        .start(({ finished }) => { if (finished) setVisible(false); });
+        .start(({ finished }) => {
+          console.info("tv.player.controls.tap_hide_end", JSON.stringify({ finished }));
+          if (finished) setVisible(false);
+        });
     } else {
       show();
     }
@@ -764,12 +772,12 @@ export const PlayerControls = (
     Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true })
       // A fade cut short by show() (setValue stops it, finished: false) must not hide the controls it just showed.
       .start(({ finished }) => {
-        if (tv) console.info("tv.player.controls.hide_end", JSON.stringify({ finished }));
+        console.info("tv.player.controls.hide_end", JSON.stringify({ finished }));
         if (!finished) return;
         visibleRef.current = false;
         setVisible(false);
       });
-  }, [clearHide, fadeAnim, tv]);
+  }, [clearHide, fadeAnim]);
 
   // TV (MPV-PREV-01): a step aims the preview picture at where the seeks are taking the video. With the controls up the
   // picture shows above the focused bar; with them hidden the progress bar alone comes up with the aimed time and its
@@ -933,8 +941,7 @@ export const PlayerControls = (
       mpvId,
       mpvAudio: tracks.filter((t) => t.type === "audio").map((t) => ({ id: t.id, lang: t.lang ?? null, title: t.title ?? null })),
     }));
-    try { await MpvControl.setAudioTrack(mpvId); }
-    catch (e: unknown) { console.error("[controls] setAudioTrack error", e); }
+    mpvAudioSwitch.pick(mpvId);
     setSheet("none");
   }, [audioTracks, activeAudioIdx, mpvTracks, onAudioPick, resolveAudioId]);
 
@@ -1004,6 +1011,8 @@ export const PlayerControls = (
     setSeeking(true);
     setSeekPos(getRatio(evt) * seekBarDuration);
     clearHide();
+    // A drag that starts during the fade-out cuts it short: its end would take the bar away under the finger.
+    fadeAnim.setValue(1);
   };
   const onSeekMove = (evt: GestureResponderEvent) => {
     setSeekPos(getRatio(evt) * seekBarDuration);
@@ -1164,15 +1173,23 @@ export const PlayerControls = (
           testID="player-surface"
           accessibilityLabel={labels.videoSurface}
           focusable={!tv}
-          onPressIn={(evt) => { pressInAt.current = evt.nativeEvent.timestamp; }}
+          onPressIn={(evt) => {
+            pressInAt.current = evt.nativeEvent.timestamp;
+            console.info("player.surface.press_in", JSON.stringify({ at: evt.nativeEvent.timestamp }));
+          }}
           onPress={onSurfacePress}
         />
       </View>
       <Animated.View
         style={[styles.overlay, { opacity: fadeAnim }]}
         pointerEvents={visible ? "box-none" : "none"}
+        // iOS can keep a view faded by the native driver in the accessibility tree: VoiceOver would stop on it.
+        accessibilityElementsHidden={!visible}
         onLayout={(e) => { overlayHeight.current = e.nativeEvent.layout.height; reportBottomInset(); }}
       >
+        {/* accessibilityElementsHidden alone left the faded buttons in iOS's tree, so a phone does not draw hidden
+            controls. A TV keeps them mounted: the remote's selected button must survive the fade. */}
+        {(tv || visible) && (<>
         <View style={styles.topBarLayer} pointerEvents="box-none">
           <RowWrap style={styles.topBar} pointerEvents="box-none" testID="player-top-bar" {...topRowGuide}>
             <ChromeIconButton ref={closeRef} theme={theme} testID="player-close" label={labels.closePlayer} onPress={onBackPress ?? (() => {})} {...chromeFocus}>
@@ -1263,6 +1280,7 @@ export const PlayerControls = (
             <Text style={styles.timeText}>{formatTime(seekBarDuration)}</Text>
           </View>
         </View>
+        </>)}
       </Animated.View>
 
       {scrubShown && tvAim !== null && (() => {

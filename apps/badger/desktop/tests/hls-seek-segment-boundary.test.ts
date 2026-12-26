@@ -26,14 +26,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { createConnection } from "node:net";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requireMediaBinary, writeToneWav } from "@space/media-deps";
 import { buildExternalMpvArgs, MPV_HR_SEEK_DEMUXER_OFFSET_SECONDS, resolveExternalMpvTarget } from "@space/mpv";
 import { buildLoadfileCommand } from "@space/mpv-protocol";
-import { timelineDurations } from "./_helpers/dashTimeline";
+import { mpvEnv, mpvIpc, packageDashTrack, sleep } from "./_helpers/realMpvHls";
 
 vi.mock("../src/main/api", () => ({
   downloadStorageObjectViaTunnelToSink: vi.fn(),
@@ -149,55 +148,6 @@ if (!liveRunnable) {
   );
 }
 
-// Real-clock waits are deliberate: this polls a separate mpv process (demuxer,
-// decoder, IPC) whose clock fake timers cannot control. Every wait is a bounded
-// poll on an observable condition.
-const sleep = (ms: number) => {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  setTimeout(resolve, ms);
-  return promise;
-};
-
-const ipc = (sock: string, command: unknown[]) => {
-  const { promise, resolve, reject } = Promise.withResolvers<{ data?: unknown; error?: string }>();
-  const client = createConnection(sock);
-  let buf = "";
-  const timer = setTimeout(() => {
-    client.destroy();
-    reject(new Error(`${TAG} ipc timeout ${JSON.stringify(command)}`));
-  }, 5_000);
-  client.on("connect", () => client.write(`${JSON.stringify({ command, request_id: 7 })}\n`));
-  client.on("data", (chunk) => {
-    buf += chunk.toString();
-    for (const line of buf.split("\n")) {
-      if (!line.trim()) continue;
-      const msg = JSON.parse(line) as { request_id?: number; data?: unknown; error?: string };
-      if (msg.request_id === 7) {
-        clearTimeout(timer);
-        client.end();
-        resolve(msg);
-        return;
-      }
-    }
-  });
-  client.on("error", (err) => {
-    clearTimeout(timer);
-    reject(err);
-  });
-  return promise;
-};
-
-const dash = (args: string[], outDir: string) => {
-  mkdirSync(outDir, { recursive: true });
-  const res = spawnSync("ffmpeg", [
-    "-v", "error", "-y", ...args,
-    "-f", "dash", "-seg_duration", String(SEGMENT_SECONDS), "-use_timeline", "1", "-use_template", "1",
-    "-init_seg_name", "init-$RepresentationID$.mp4", "-media_seg_name", "seg-$Number%05d$.m4s",
-    join(outDir, "manifest.mpd"),
-  ]);
-  if (res.status !== 0) throw new Error(`${TAG} ffmpeg dash failed: ${res.stderr?.toString()}`);
-};
-
 describe.skipIf(!liveRunnable)("hr-seek to an HLS segment boundary (real mpv + PlaybackServer)", () => {
   let dir = "";
   let server: PlaybackServer | null = null;
@@ -236,40 +186,27 @@ describe.skipIf(!liveRunnable)("hr-seek to an HLS segment boundary (real mpv + P
       "-c:a", "aac", "-b:a", "64k", src,
     ]);
     if (enc.status !== 0) throw new Error(`${TAG} fixture encode failed: ${enc.stderr?.toString()}`);
-    dash(["-i", src, "-map", "0:v:0", "-an", "-sn", "-dn", "-map_chapters", "-1", "-c:v", "copy"], join(objects, "v"));
-    dash(["-i", src, "-map", "0:a:0", "-c:a", "copy", "-vn", "-sn", "-dn", "-map_chapters", "-1"], join(objects, "a"));
-    const track = (kind: "v" | "a") => {
-      const durations = timelineDurations(readFileSync(join(objects, kind, "manifest.mpd"), "utf8"));
-      const files = readdirSync(join(objects, kind)).filter((f) => f.startsWith("seg-")).sort();
-      expect(files.length).toBe(durations.length);
-      return {
-        initKey: `${kind}/init-0.mp4`,
-        codecString: null,
-        segments: files.map((f, i) => ({ key: `${kind}/${f}`, durationSeconds: durations[i]! })),
-      };
-    };
+    const videoTrack = packageDashTrack(
+      ["-i", src, "-map", "0:v:0", "-an", "-sn", "-dn", "-map_chapters", "-1", "-c:v", "copy"], objects, "v", SEGMENT_SECONDS,
+    );
+    const audioTrack = packageDashTrack(
+      ["-i", src, "-map", "0:a:0", "-c:a", "copy", "-vn", "-sn", "-dn", "-map_chapters", "-1"], objects, "a", SEGMENT_SECONDS,
+    );
     process.env.SF_PLAYBACK_LOCAL_OBJECTS = "1";
     process.env.SF_PLAYBACK_LOCAL_OBJECTS_DIR = objects;
     server = new PlaybackServer();
     await server.start();
     server.setToken("test-token");
-    const videoTrack = track("v");
     console.info(`${TAG} video segment durations head=${JSON.stringify(videoTrack.segments.slice(0, 3).map((s) => s.durationSeconds))}`);
     const { url } = server.createHlsSession({
       videos: [{ id: "v0", quality: "source", bitrateKbps: 300, width: 64, height: 36, track: videoTrack }],
-      audio: [{ id: "a0", language: "en", label: "English", isDefault: true, track: track("a") }],
+      audio: [{ id: "a0", language: "en", label: "English", isDefault: true, track: audioTrack }],
     });
     streamUrl = url;
 
     if (mpvTarget === null) throw new Error(`${TAG} live mpv part requires a resolved mpv target`);
     sock = join(dir, "mpv.sock");
     logFile = join(dir, "mpv.log");
-    const env = {
-      ...process.env,
-      ...(mpvTarget.kind === "bundle" && mpvTarget.libDirs.length > 0
-        ? { LD_LIBRARY_PATH: [mpvTarget.libDirs.join(":"), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") }
-        : {}),
-    };
     const args = [
       "--no-config", "--idle=yes", "--keep-open=yes", "--pause", "--vo=null", "--ao=null", "--no-terminal",
       "--load-scripts=no", "--msg-level=all=v,ffmpeg/demuxer=debug",
@@ -282,7 +219,7 @@ describe.skipIf(!liveRunnable)("hr-seek to an HLS segment boundary (real mpv + P
     ];
     console.info(`${TAG} mpv bin=${mpvTarget.bin} kind=${mpvTarget.kind} url=${url}`);
     console.info(`${TAG} mpv log file: ${logFile}`);
-    mpv = spawn(mpvTarget.bin, args, { stdio: "ignore", detached: true, env });
+    mpv = spawn(mpvTarget.bin, args, { stdio: "ignore", detached: true, env: mpvEnv(mpvTarget) });
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline && !(existsSync(logFile) && readFileSync(logFile, "utf8").includes("playback restart complete"))) {
       if (mpv.exitCode !== null) throw new Error(`${TAG} mpv exited early code=${mpv.exitCode}\n${dumpLog()}`);
@@ -310,7 +247,7 @@ describe.skipIf(!liveRunnable)("hr-seek to an HLS segment boundary (real mpv + P
   /** hr-seek like a chapter jump / resume, return where playback restarted. */
   const seekAndLand = async (target: number) => {
     const before = readFileSync(logFile, "utf8").length;
-    await ipc(sock, ["seek", String(target), "absolute+exact"]);
+    await mpvIpc(sock, ["seek", String(target), "absolute+exact"]);
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       const tail = readFileSync(logFile, "utf8").slice(before);
@@ -326,7 +263,7 @@ describe.skipIf(!liveRunnable)("hr-seek to an HLS segment boundary (real mpv + P
   // controls that already landed exactly.
   it.each([180, 181, 168.5, 179.9, 200, 150])("hr-seek to %s s lands on target (within one frame)", async (target) => {
     const landed = await seekAndLand(target);
-    const timePos = (await ipc(sock, ["get_property", "time-pos"])).data;
+    const timePos = (await mpvIpc(sock, ["get_property", "time-pos"])).data;
     console.info(`${TAG} seek target=${target} restart@${landed} time-pos=${String(timePos)}`);
     // mpv's timeline carries the AAC priming offset (+0.021 s); one frame = 0.042 s.
     if (Math.abs(landed - target) > 0.1) console.error(`${TAG} FAIL dump target=${target}\n${dumpLog()}`);
@@ -355,7 +292,7 @@ describe.skipIf(!liveRunnable)("hr-seek to an HLS segment boundary (real mpv + P
     const perLoad = [...cacheOpts, "demuxer-seekable-cache=auto", String(load.command[4] ?? "")].join(",");
     console.info(`${TAG} resume loadfile per-load options=${perLoad}`);
     const before = readFileSync(logFile, "utf8").length;
-    const res = await ipc(sock, ["loadfile", streamUrl, "replace", -1, perLoad]);
+    const res = await mpvIpc(sock, ["loadfile", streamUrl, "replace", -1, perLoad]);
     console.info(`${TAG} resume loadfile ipc reply=${JSON.stringify(res)}`);
     let landed: number | null = null;
     const deadline = Date.now() + 20_000;

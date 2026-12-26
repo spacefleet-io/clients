@@ -30,12 +30,8 @@ import { MobileRailScroll, MobileSkeletonBlock, MobileSkeletonPulse, MobileSkyLa
 import type { MediaDetails, MediaEpisode } from "@space/shared/libraryTypes";
 import { subtitleFetchCopy } from "@space/shared/subtitleFetch";
 import { crewLines as toCrewLines } from "@space/shared/libraryCrew";
-import { artworkAwaitsSource } from "@space/shared/artworkImage";
-import { useArtworkState } from "@space/shared/useArtworkState";
-import { MobileArtworkSpinner } from "@space/mobile-shell/artwork-image";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { usePlaylistMembership } from "../lib/usePlaylistMembership";
-import { useMediaImageSource } from "../lib/useMediaImage";
 import { MediaArtwork } from "../components/MediaArtwork";
 import { DetailsCastCards } from "../components/DetailsCastCards";
 import { theme } from "../theme/theme";
@@ -68,7 +64,6 @@ import {
   episodeRowMark,
   filmPlayLabelKey,
   filmRuntime,
-  heroArtwork,
   versionChips,
 } from "../lib/phoneDetails";
 
@@ -155,23 +150,6 @@ export const MediaDetailsScreen = () => {
   // Only at the top of the page: further down, a downward drag on the hero means "scroll up".
   const heroDismissPan = useMemo(() => makeDismissPan(scrollAtTop), [makeDismissPan, scrollAtTop]);
   const pageScrollGesture = useMemo(() => Gesture.Native().requireExternalGestureToFail(heroDismissPan), [heroDismissPan]);
-
-  const posterSource = useMediaImageSource(details?.posterPath ?? null, "poster");
-  const backdropSource = useMediaImageSource(details?.backdropPath ?? null, "backdrop");
-  const heroImage = heroArtwork(
-    posterSource.kind === "url" ? posterSource.url : null,
-    backdropSource.kind === "url" ? backdropSource.url : null,
-  );
-  // UX-WAIT-03: a small spinner on the hero while the details or its picture are on their way; the plain fade once
-  // there is none or it stalled.
-  const heroArt = useArtworkState(
-    heroImage
-      ? { kind: "url", url: heroImage }
-      : !details || posterSource.kind === "pending" || backdropSource.kind === "pending"
-        ? { kind: "pending" }
-        : { kind: "none" },
-  );
-  const heroWaiting = artworkAwaitsSource(heroArt.state);
 
   const isTv = details?.type === "tv";
   // "Get subtitles" (PLAY-SUBGET-01): a film's action cell, an episode row's captions button; searchable only with a catalog id.
@@ -438,8 +416,7 @@ export const MediaDetailsScreen = () => {
               <GestureDetector gesture={heroDismissPan}>
               {/* UX-PHONE-04: the artwork edge to edge, fading out at the bottom into the sky, with the title over the fade. */}
               <View style={styles.heroWrap} testID="details-hero">
-                <DetailsHeroArt uri={heroImage} />
-                {heroWaiting ? <MobileArtworkSpinner /> : null}
+                <DetailsHeroArt key={details.id} posterPath={details.posterPath ?? null} backdropPath={details.backdropPath ?? null} />
                 <View style={styles.heroTopRow}>
                   <Pressable
                     testID="details-back"
@@ -925,7 +902,7 @@ const EpisodeRow = ({
       android_ripple={RIPPLE_LIGHT}
     >
       <View style={styles.episodeStillWrap}>
-        <MediaArtwork path={episode.stillPath} kind="still" style={styles.episodeStill} />
+        <MediaArtwork path={episode.stillPath} owner={episode.id} kind="still" style={styles.episodeStill} />
         <View style={styles.episodePlayPill}>
           <Play size={10} color={theme.colors.text} fill={theme.colors.text} />
         </View>

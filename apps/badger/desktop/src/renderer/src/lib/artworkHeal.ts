@@ -1,7 +1,7 @@
 /**
  * STOR-PLACE-09 on the desktop: artwork of a title still in the library whose stored copy is gone is fetched back
  * from the metadata service, encrypted, stored again and swapped into the library (shared logic:
- * `@space/library-db-definition/artworkHeal`). One healer per open library; `useMediaImage` reports a failed
+ * `@space/library-db-definition/artworkHeal`). One healer per open library; `useMediaImageSource` reports a failed
  * download to it, the library context runs the background sweep.
  */
 import { createArtworkHealer, type ArtworkHealer, type ArtworkRefChange } from "@space/library-db-definition/artworkHeal";

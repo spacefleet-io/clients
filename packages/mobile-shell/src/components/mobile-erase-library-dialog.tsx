@@ -3,6 +3,7 @@ import { Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "
 import { tooManyAttemptsText } from "@space/shared/signInError";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MobileButtonFace } from "./mobile-button-face";
 import { MOBILE_PASSWORD_REVEAL_INSET, MobilePasswordRevealOverlay } from "./mobile-password-reveal";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
@@ -53,6 +54,8 @@ export type MobileEraseLibraryDialogProps = {
 export const MobileEraseLibraryDialog = ({ visible, onCancel, onConfirm, onOtherDevice, hasPassword = true }: MobileEraseLibraryDialogProps) => {
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const [confirmWord, setConfirmWord] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -112,7 +115,7 @@ export const MobileEraseLibraryDialog = ({ visible, onCancel, onConfirm, onOther
     styles.input,
     { color: theme.colors.text, borderColor: theme.colors.controlBorder, backgroundColor: theme.colors.surfaceRaised },
     tv && styles.inputTv,
-    tv && { borderWidth: TV_FOCUS_RING_WIDTH },
+    tv && { borderWidth: TV_FOCUS_RING_WIDTH * scale },
     tv && focusedField === field && { borderColor: theme.colors.accent },
   ];
   const bodyStyle = [styles.body, tv && styles.bodyTv];
@@ -270,7 +273,7 @@ export const MobileEraseLibraryDialog = ({ visible, onCancel, onConfirm, onOther
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",
