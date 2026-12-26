@@ -69,7 +69,6 @@ import {
   TV_SETUP_CARD_TOP,
   TV_SETUP_MASCOT_SIZE,
 } from "../src/components/mobile-setup-step";
-import { STARTUP_PAGE_SIDE } from "../src/components/startup-page-side";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -255,8 +254,6 @@ describe("the phone setup's one Back (UX-SETUP-08)", () => {
     console.info(LOG, "sign-in footer", JSON.stringify(pills), "top", byTestID(root, "setup-back").length);
     expect(pills).toEqual(["setup-footer-back"]);
     expect(flatStyle(byTestID(root, "setup-footer-back")[0].props.style).flex).toBe(1);
-    // The same side margin as the sign-in form above it, so the pill is not wider than the form.
-    expect(flatStyle(byTestID(root, "setup-footer")[0].props.style).paddingHorizontal).toBe(STARTUP_PAGE_SIDE);
     expect(byTestID(root, "setup-back")).toHaveLength(0);
     await act(async () => byTestID(root, "setup-footer-back")[0].props.onPress());
     expect(back).toHaveBeenCalledTimes(1);

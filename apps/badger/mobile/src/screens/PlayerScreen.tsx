@@ -10,7 +10,6 @@ import { playerFailureMessage } from "@space/mobile-shell/unpaid-access";
 import { getAppSettings } from "../lib/appSettings";
 import { theme } from "../theme/theme";
 import { usePlayerSession } from "./player/usePlayerSession";
-import { useLandscapePlayer } from "./player/useLandscapePlayer";
 import { useLocalizedPlayback } from "../lib/useLocalizedShowDetails";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { episodeSwitchStartAt } from "@space/shared/playbackResume";
@@ -234,10 +233,9 @@ const PlayerScreenInner = ({
       qualityAuto: t("player.controls.qualityAuto"),
       subtitlesOff: t("player.controls.subtitlesOff"),
       subtitleLoadFailed: t("player.controls.subtitleLoadFailed"),
-      uiLanguage: i18n.language,
       trackFallback: (position) => t("player.controls.trackFallback", { n: position }),
     }),
-    [t, i18n.language],
+    [t],
   );
 
   /**
@@ -446,15 +444,17 @@ const PlayerScreenInner = ({
     [playing, start],
   );
 
-  // Keep screen on for the lifetime of the screen.
+  // Immersive landscape + keep screen on for the lifetime of the screen.
   useEffect(() => {
+    void MpvControl.setImmersiveLandscape(true).catch(() => undefined);
     void MpvControl.setKeepScreenOn(true).catch(() => undefined);
     return () => {
+      void MpvControl.setImmersiveLandscape(false).catch(() => undefined);
       void MpvControl.setKeepScreenOn(false).catch(() => undefined);
     };
   }, []);
 
-  const leaveScreen = useCallback(() => {
+  const handleBackPress = useCallback(() => {
     if (navigation.canGoBack()) {
       navigation.goBack();
       return;
@@ -462,7 +462,6 @@ const PlayerScreenInner = ({
     // Empty stack (e.g. NavigationContainer remount during playback): Main, not an activity close.
     navigation.navigate("Main" as never);
   }, [navigation]);
-  const handleBackPress = useLandscapePlayer(leaveScreen);
 
   // ACCT-STREAM-02: Cancel at "Play here instead?", or another device took the place: the player closes (the alert
   // says why), never an error screen.
@@ -1506,9 +1505,6 @@ const PlayerScreenInner = ({
     );
   }
 
-  // The subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
-  const promptOpen = Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen);
-
   return (
     <View style={styles.playerWrap} testID="player-root">
       <MpvPlayer
@@ -1525,7 +1521,8 @@ const PlayerScreenInner = ({
           context={{
             overlayVisible: controlsVisible,
             sheetOpen,
-            promptOpen,
+            // The subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
+            promptOpen: Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen),
             nextCardOpen: nextCard !== null && !failure,
             noticeOpen: Boolean(tooWeak || capNotice) && !nextCard && !failure,
             pillVisible: pill !== null && !nextCard && !pillDismissed && !sheetOpen,
@@ -1542,7 +1539,6 @@ const PlayerScreenInner = ({
         handleRef={controlsRef}
         seekPreview={seekPreview}
         onSheetOpenChange={IS_TV ? setSheetOpen : undefined}
-        promptOpen={promptOpen}
         labels={controlLabels}
         hlsUrl={session.playUrl}
         fullDuration={session.durationSeconds}
@@ -1573,8 +1569,7 @@ const PlayerScreenInner = ({
         onBackPress={handleBackPress}
         onTogglePause={pauseControl.toggle}
       />
-      {/* An open TV menu has the screen to itself: the spinner would be drawn over its rows. */}
-      {shouldShowSpinner(snapshot) && !failure && !sheetOpen ? <PlayerSpinner slow={slowLoading} launching={!firstFrameShown} /> : null}
+      {shouldShowSpinner(snapshot) && !failure ? <PlayerSpinner slow={slowLoading} launching={!firstFrameShown} /> : null}
       {tooWeak ? <DeviceTooWeakNotice pinned={tooWeak.pinned} onKeepWatching={keepWatchingTooWeak} /> : null}
       {capNotice ? <TrafficCapNotice quality={capNotice} onKeepWatching={() => setCapNotice(null)} /> : null}
       {pill && !nextCard && !pillDismissed && !(IS_TV && sheetOpen) ? <SkipPill action={pill} onPress={() => performPill(pill)} /> : null}

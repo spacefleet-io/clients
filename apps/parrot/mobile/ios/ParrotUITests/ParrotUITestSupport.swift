@@ -105,26 +105,6 @@ extension XCTestCase {
     add(shot)
   }
 
-  /// A picture of a screen for the visual review (REL-VIS-07): `<name>.png` in SMOKE_SHOTS_DIR when the suite gives one
-  /// (the simulator's test runner writes the Mac's files), and always in the result bundle.
-  func look(_ name: String) {
-    Thread.sleep(forTimeInterval: 1)
-    let screenshot = XCUIScreen.main.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = "\(name).png"
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard let dir = ParrotEnv.value("SMOKE_SHOTS_DIR") else { return }
-    let url = URL(fileURLWithPath: dir, isDirectory: true)
-    do {
-      try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-      try screenshot.pngRepresentation.write(to: url.appendingPathComponent("\(name).png"))
-      ParrotLog.line("screenshot \(name).png")
-    } catch {
-      ParrotLog.line("screenshot \(name).png not written: \(error.localizedDescription)")
-    }
-  }
-
   func byId(_ app: XCUIApplication, _ id: String) -> XCUIElement {
     app.descendants(matching: .any).matching(identifier: id).firstMatch
   }

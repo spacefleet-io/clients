@@ -369,27 +369,6 @@ describe("TV player: title picture until the first frame (PLAY-OPEN-01)", () => 
   });
 });
 
-describe("TV player: an open menu while the film loads", () => {
-  // @bugfix @regression-proof
-  it("draws the spinner only while no menu is open", async () => {
-    fake.snapshot = snap({ position: 600 });
-    const tree = await mount();
-    await advance(2_000);
-    fake.snapshot = snap({ position: 600, seeking: true, pausedForCache: true });
-    await advance(2_000);
-    const spinners = () => byTestId(tree, "player-loading").length;
-    const seen = [spinners()];
-    for (const open of [true, false]) {
-      await act(async () => {
-        controls(tree).onSheetOpenChange(open);
-      });
-      seen.push(spinners());
-    }
-    console.info(`${LOG} spinner before, during and after an open menu: ${JSON.stringify(seen)}`);
-    expect(seen).toEqual([1, 0, 1]);
-  });
-});
-
 describe("TV player: a quality picked on the TV (PLAY-ABR-04, PLAY-QUAL-04)", () => {
   /** @req PLAY-ABR-04[badger-tv] @req PLAY-QUAL-04[badger-tv] */
   it("reloads at the spot the viewer was at, completes, stays pinned through a slow network, and Auto unpins it", async () => {
@@ -608,7 +587,6 @@ describe("TV player: a device that can't keep up (PLAY-QUAL-03, PLAY-CODEC-03)",
     expect(notice).toEqual({ shown: true, message: "player.deviceTooWeak.messageTv", hint: "player.deviceTooWeak.pinnedHint" });
     expect(byTestId(tree, "player-device-too-weak-keep")).toHaveLength(1);
     expect(context).toMatchObject({ noticeOpen: true, promptOpen: true });
-    expect(controls(tree)?.promptOpen).toBe(true);
     expect(fake.loads).toEqual([]);
     expect(playingNow(tree)).toMatchObject({ activeVideoId: "1080p", qualityMode: "manual" });
     expect(fake.paused).toEqual([]);

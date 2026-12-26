@@ -58,9 +58,8 @@ export const MobileAuthBrand = ({ iconSource, subtitle, size = 80 }: MobileAuthB
 
   return (
     <View style={styles.brandWrap}>
-      {/* The glow is on the wrapper: iOS clips an Image to its box, which cut the glow into a visible square. */}
-      <Animated.View style={[styles.brandGlow, { shadowColor: theme.colors.accent, transform: [{ translateY }] }]}>
-        <Image source={iconSource} style={{ width: size * scale, height: size * scale }} resizeMode="contain" />
+      <Animated.View style={{ transform: [{ translateY }] }}>
+        <Image source={iconSource} style={[styles.brandIcon, { width: size * scale, height: size * scale, shadowColor: theme.colors.accent }]} resizeMode="contain" />
       </Animated.View>
       {subtitle ? <Text style={[styles.brandSubtitle, { color: theme.colors.textMuted }]}>{subtitle}</Text> : null}
     </View>
@@ -73,7 +72,7 @@ const baseStyles = StyleSheet.create({
     gap: 6,
     marginBottom: 8,
   },
-  brandGlow: {
+  brandIcon: {
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.3,
     shadowRadius: 30,

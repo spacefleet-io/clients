@@ -15,7 +15,6 @@ import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiL
 import { useMobileShellTheme } from "../theme";
 import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MobileLanguageMenu } from "./mobile-language-menu";
-import { STARTUP_PAGE_SIDE } from "./startup-page-side";
 
 /** Fill of a step bar segment not reached yet. */
 const SEGMENT_OFF = "#ffffff1f";
@@ -290,7 +289,7 @@ export const MobileSetupBackFooter = ({ onBack }: { onBack: () => void }) => {
   const { t } = useTranslation();
   useSetupHardwareBack(onBack);
   return (
-    <View testID="setup-footer" style={[styles.footer, { paddingHorizontal: STARTUP_PAGE_SIDE, paddingBottom: theme.spacing.lg }]}>
+    <View testID="setup-footer" style={[styles.footer, { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.lg }]}>
       <SetupPill
         testID="setup-footer-back"
         accessibilityRole="button"

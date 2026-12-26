@@ -288,12 +288,12 @@ const format = (id: string, fileId: string, quality: string, codec: string, extr
   ...extra,
 });
 
-const track = (id: string, label: string, scope: { fileId?: string; episodeId?: string }, language = "en") => ({
+const track = (id: string, label: string, scope: { fileId?: string; episodeId?: string }) => ({
   id,
   mediaId: "x",
   fileId: scope.fileId ?? null,
   episodeId: scope.episodeId ?? null,
-  language,
+  language: "en",
   label,
   isDefault: false,
   source: "ingest",
@@ -338,7 +338,7 @@ const show = {
     format("e2-1080", "f2", "1080p", "h264"),
   ],
   audioTracks: [track("a1", "English 5.1", { episodeId: "e1" }), track("a2", "English 5.1 Atmos", { episodeId: "e2" })],
-  subtitleTracks: [track("s2", "French", { episodeId: "e2" }, "fr")],
+  subtitleTracks: [track("s2", "French", { episodeId: "e2" })],
   progressPct: 0,
 } as unknown as MediaDetails;
 
@@ -374,7 +374,7 @@ const movie = {
     format("m-src", "mf", "2160p", "hevc", { isSource: true, codecString: "dvh1.05.06", sizeMb: 18841.6, durationSeconds: 7740 }),
     format("m-1080", "mf", "1080p", "h264", { durationSeconds: 7740 }),
   ],
-  audioTracks: [track("ma1", "English 5.1", { fileId: "mf" }), track("ma2", "French 5.1", { fileId: "mf" }, "fr")],
+  audioTracks: [track("ma1", "English 5.1", { fileId: "mf" }), track("ma2", "French 5.1", { fileId: "mf" })],
   subtitleTracks: [track("ms1", "English SDH", { fileId: "mf" })],
   progressPct: 40,
 } as unknown as MediaDetails;
@@ -1028,8 +1028,8 @@ describe("TV qualities and tracks per movie and per episode (TV-DETAILS-TRACKS-0
     expect(block).toContain("HEVC · Dolby Vision · 18.4 GB");
     expect(block.indexOf("2160p HDR (original)")).toBeLessThan(block.indexOf("1080p"));
     expect(block.indexOf("1080p")).toBeLessThan(block.indexOf("720p"));
-    expect(block).toContain("French - 5.1");
-    expect(block).toContain("English - SDH");
+    expect(block).toContain("French 5.1");
+    expect(block).toContain("English SDH");
   });
 
   // @req STOR-UNIT-02[badger-tv]
@@ -1090,7 +1090,7 @@ describe("TV qualities and tracks per movie and per episode (TV-DETAILS-TRACKS-0
     expect(one(renderer, "tv-details-episode-panel-play").props.accessibilityLabel).toBe("Resume");
     const tracks = textOf(one(renderer, "tv-details-episode-panel-tracks"));
     expect(tracks).toContain("2160p HDR (original)");
-    expect(tracks).toContain("English - 5.1 Atmos");
+    expect(tracks).toContain("English 5.1 Atmos");
     expect(tracks).toContain("French");
     expect(allText(renderer)).not.toMatch(/version|edition/i);
 

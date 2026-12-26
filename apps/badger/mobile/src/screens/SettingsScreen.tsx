@@ -157,7 +157,6 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
                   <>
                     <LinkRow
                       title={t("profiles.switch")}
-                      testID="settings-switch-profile"
                       description={activeProfile ? t("profiles.watchingAs", { name: activeProfile.name }) : undefined}
                       onPress={() => navigation.navigate("SwitchProfile", { mode: "pick" })}
                     />
@@ -382,7 +381,6 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
                 <ChoiceRow
                   title={t("settings.language.appLanguage")}
                   description={t("settings.language.accountWide")}
-                  testID="settings-app-language"
                   options={LANGUAGE_OPTIONS}
                   value={language}
                   onChange={(code) => void onLanguage(code)}

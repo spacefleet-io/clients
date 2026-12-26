@@ -23,7 +23,6 @@ const Button = ({
   style,
   label,
   expanded,
-  ringed = false,
   onPress,
   children,
 }: {
@@ -31,12 +30,9 @@ const Button = ({
   style: StyleProp<ViewStyle>;
   label: string;
   expanded?: boolean;
-  /** Its text starts at its own edge: on a TV it needs room for the ring. */
-  ringed?: boolean;
   onPress: () => void;
   children: React.ReactNode;
 }) => {
-  const styles = useTvOnlyStyles(baseStyles);
   const shared = {
     style,
     onPress,
@@ -45,7 +41,7 @@ const Button = ({
     ...(expanded === undefined ? {} : { accessibilityState: { expanded } }),
   } as const;
   return Focusable ? (
-    <Focusable {...shared} style={[style, ringed && styles.ringed]} ring="inside" scale={1}>
+    <Focusable {...shared} ring="inside" scale={1}>
       {children}
     </Focusable>
   ) : (
@@ -59,7 +55,7 @@ const Button = ({
 const Row = ({ Focusable, children }: { Focusable: StorageFocusable | undefined; children: React.ReactNode }) => {
   const styles = useTvOnlyStyles(baseStyles);
   return Focusable ? (
-    <Focusable style={[styles.row, styles.ringed]} ring="inside" scale={1} accessibilityRole="text">
+    <Focusable style={styles.row} ring="inside" scale={1} accessibilityRole="text">
       {children}
     </Focusable>
   ) : (
@@ -92,7 +88,6 @@ export const MobileStorageByTitleToggle = ({
       style={styles.toggle}
       label={`${t("subscription.storage.titles", { app: label })}, ${value}`}
       expanded={open}
-      ringed
       onPress={onToggle}
     >
       <Text style={[styles.toggleLabel, { color: colors.textMuted }]}>{label}</Text>
@@ -169,8 +164,6 @@ const baseStyles = StyleSheet.create({
   value: { fontSize: 14, fontWeight: "700", textAlign: "right" },
   list: { gap: 6, paddingLeft: 12, borderLeftWidth: 1 },
   row: { flexDirection: "row", alignItems: "center", minHeight: 32, gap: 12, paddingVertical: 2 },
-  // The ring is drawn inside the line: it widens past its text, which stays aligned with the lines around it.
-  ringed: { paddingHorizontal: 10, marginHorizontal: -10, borderRadius: 12 },
   name: { flex: 1 },
   title: { fontSize: 13 },
   hint: { fontSize: 12, lineHeight: 16 },

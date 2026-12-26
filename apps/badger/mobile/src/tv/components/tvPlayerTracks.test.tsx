@@ -125,7 +125,6 @@ const labels: PlayerControlsLabels = {
   qualityAuto: "Auto",
   subtitlesOff: "Aucun",
   subtitleLoadFailed: "Les sous-titres n'ont pas pu être chargés",
-  uiLanguage: "en",
   trackFallback: (position: number) => `Track ${position}`,
 };
 
@@ -292,7 +291,7 @@ describe("TV player: subtitles can always be turned off (PLAY-TRACK-02)", () => 
     await openMenu("player-audio-button");
     const audioMenu = rows("player-audio-option");
     console.info(TAG, "TRACK-02 phase=audio-menu", JSON.stringify(audioMenu));
-    expect(audioMenu.map((r) => r.title)).toEqual(["English", "French"]);
+    expect(audioMenu.map((r) => r.title)).toEqual(["English", "Français"]);
   });
 });
 

@@ -81,7 +81,6 @@ const labels: PlayerControlsLabels = {
   qualityAuto: "Auto",
   subtitlesOff: "Off",
   subtitleLoadFailed: "Subtitles couldn't load",
-  uiLanguage: "en",
   trackFallback: (position: number) => `Track ${position}`,
 };
 

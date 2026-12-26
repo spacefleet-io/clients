@@ -38,7 +38,7 @@ export const TvLyricsPage = () => {
   if (!state?.mediaId) {
     return (
       <View style={styles.empty} testID="tv-lyrics-empty">
-        {state ? <TvBody muted>{t("parrot.player.nothing")}</TvBody> : null}
+        <TvBody muted>{t("parrot.player.nothing")}</TvBody>
       </View>
     );
   }

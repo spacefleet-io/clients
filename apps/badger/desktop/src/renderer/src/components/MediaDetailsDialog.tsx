@@ -2184,7 +2184,6 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
                               <div className="my-1 h-px bg-border/50" />
                               <button
                                 className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive hover:bg-destructive/10 transition text-left"
-                                data-testid="media-detail-delete"
                                 onClick={() => {
                                   void handleDeleteMedia();
                                   setMoreMenuOpen(false);

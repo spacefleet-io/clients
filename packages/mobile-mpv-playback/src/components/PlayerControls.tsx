@@ -35,7 +35,6 @@ import {
   buildAudioRows,
   buildQualityRows,
   buildSubtitleRows,
-  type TrackNaming,
   chapterRowTitle,
   pickerRowAccessibilityLabel,
   selectedRowScrollY,
@@ -86,7 +85,7 @@ const formatTime = (seconds: number) => {
 
 export type PlayerControlsProps = {
   /**
-   * The play / pause button and the handle's `togglePause` (ACCT-STREAM-08): given the player's paused state now, the
+   * The play / pause button and the handle's `togglePause` (ACCT-STREAM-08): given the paused state shown now, the
    * app pauses or plays through the stream limit (pausing gives the place back, playing asks first). Without it the
    * button toggles mpv directly.
    */
@@ -157,8 +156,6 @@ export type PlayerControlsProps = {
   onProgressFocusChange?: (focused: boolean) => void;
   /** Fires when a menu (audio, subtitles, quality, chapters) opens or closes, so the owner can route remote keys. */
   onSheetOpenChange?: (open: boolean) => void;
-  /** TV: a notice or prompt drawn over the controls holds the D-pad focus; no control takes it until the prompt goes. */
-  promptOpen?: boolean;
   /** Imperative remote control of the overlay and playback for the owner's key handler (TV). */
   handleRef?: React.Ref<PlayerControlsHandle>;
   /**
@@ -258,7 +255,9 @@ export type PlayerControlsLabels = {
   subtitlesOff: string;
   /** Notice shown when a picked subtitle cannot be loaded; the previous subtitle is put back (PLAY-TRACK-06). */
   subtitleLoadFailed: string;
-} & TrackNaming;
+  /** Row title for an audio/subtitle track with neither label nor language (1-based). */
+  trackFallback: (position: number) => string;
+};
 
 type SheetKind = "none" | "chapters" | "video" | "audio" | "subtitles";
 
@@ -348,7 +347,6 @@ export const PlayerControls = (
     onSubtitlePick,
     tv = false,
     onSheetOpenChange,
-    promptOpen = false,
     handleRef,
     seekPreview,
     getMoreSubtitles,
@@ -519,13 +517,10 @@ export const PlayerControls = (
    * told to close (before any re-render), so an arrow pressed right after Back steps from it instead of being lost.
    */
   const restoreOpener = useRef<ChromeFocus | null>(null);
-  /** A key placed the focus itself since the menu was told to close: the late re-render must not take it to the opener. */
-  const restoreOverruled = useRef(false);
   const sheetNow = useRef(sheet);
   sheetNow.current = sheet;
   const closeSheet = useCallback(() => {
     const open = sheetNow.current;
-    restoreOverruled.current = false;
     if (tv && open !== "none") restoreOpener.current = SHEET_OPENER[open];
     setSheet("none");
   }, [tv]);
@@ -552,11 +547,7 @@ export const PlayerControls = (
     // After setValue: a hide fade it cut short ends there (finished: false), and the controls are up from here on.
     visibleRef.current = true;
     scheduleHide();
-    if (focus) {
-      restoreOpener.current = null;
-      restoreOverruled.current = true;
-      askFocus(focus);
-    }
+    if (focus) askFocus(focus);
   }, [fadeAnim, scheduleHide, askFocus]);
   useEffect(() => {
     if (!tv) return undefined;
@@ -567,8 +558,7 @@ export const PlayerControls = (
       restoreOpener.current = null;
     }
     if (sheet !== "none") placedSeq.current = askSeq.current;
-    // A prompt over the controls holds the focus: what was asked meanwhile is placed when it goes.
-    if (!visible || sheet !== "none" || promptOpen || placedSeq.current === focusAsk.seq) return undefined;
+    if (!visible || sheet !== "none" || placedSeq.current === focusAsk.seq) return undefined;
     const id = setTimeout(() => {
       if (placedSeq.current === focusAsk.seq) return; // dropped by a D-pad press while waiting
       if (askSeq.current !== focusAsk.seq) return; // a newer ask (an arrow stepped it) re-renders and places itself
@@ -580,7 +570,7 @@ export const PlayerControls = (
       ref.current?.requestTVFocus();
     }, TV_FOCUS_DELAY_MS);
     return () => clearTimeout(id);
-  }, [tv, visible, sheet, promptOpen, focusAsk, hasChapters]);
+  }, [tv, visible, sheet, focusAsk, hasChapters]);
 
   // A focus move is the user navigating: the controls stay up while they do.
   const onChromeFocus = useCallback(() => {
@@ -608,7 +598,6 @@ export const PlayerControls = (
   useEffect(() => {
     if (sheet !== "none") {
       restoreOpener.current = null;
-      restoreOverruled.current = false;
       clearHide();
       setVisible(true);
       fadeAnim.setValue(1);
@@ -626,10 +615,8 @@ export const PlayerControls = (
       });
       scheduleHide();
       // Back to the menu's button, or wherever an arrow pressed since the close took it from there.
-      if (!restoreOverruled.current) {
-        if (!restoreOpener.current) restoreOpener.current = SHEET_OPENER[mountedSheet];
-        askFocus(restoreOpener.current);
-      }
+      if (!restoreOpener.current) restoreOpener.current = SHEET_OPENER[mountedSheet];
+      askFocus(restoreOpener.current);
     }
   }, [sheet]);
 
@@ -771,11 +758,8 @@ export const PlayerControls = (
 
   const togglePause = async () => {
     try {
-      if (onTogglePause) {
-        // Asked of the player itself: `snapshot` is up to a second old, so a quick second press would pause again.
-        const { paused } = await MpvControl.getPlaybackState().catch(() => ({ paused: pausedRef.current }));
-        await onTogglePause(paused);
-      } else await MpvControl.togglePause();
+      if (onTogglePause) await onTogglePause(pausedRef.current);
+      else await MpvControl.togglePause();
     } catch (error) {
       console.warn("player.controls.toggle_pause_failed", JSON.stringify({ paused: pausedRef.current, error: String(error) }));
     }
@@ -1141,12 +1125,12 @@ export const PlayerControls = (
     : Math.round(windowWidth * 0.92);
 
   const videoRows: PickerRow[] = buildQualityRows(videos, activeVideoId, qualityMode, labels.qualityAuto, selectQuality);
-  const audioRows: PickerRow[] = buildAudioRows(audioTracks, activeAudioIdx, labels, selectAudio);
+  const audioRows: PickerRow[] = buildAudioRows(audioTracks, activeAudioIdx, labels.trackFallback, selectAudio);
   const subtitleRows: PickerRow[] = buildSubtitleRows(
     subtitleTracks,
     activeSubIdx,
     labels.subtitlesOff,
-    labels,
+    labels.trackFallback,
     selectSubtitle,
     (sub) => unplayableUnderDirectRender(sub, directRender),
     getMoreSubtitles

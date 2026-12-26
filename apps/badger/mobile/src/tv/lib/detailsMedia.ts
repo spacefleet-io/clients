@@ -7,7 +7,6 @@
  * qualities. A show never has qualities of its own: each episode has its own.
  */
 import type { MediaDetails, MediaEpisode, MediaFile, MediaFormat, MediaRow, MediaTrailer, MediaType } from "@space/shared/libraryTypes";
-import type { NamedTrack } from "@space/mobile-mpv-playback/trackRows";
 import { isOcrTwin } from "@space/shared/subtitleTwins";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { selectFileTracks } from "../../lib/downloads/planner";
@@ -85,9 +84,8 @@ export type MediaTracksBlock = {
   original: { quality: string; format: string; sizeMb: number } | null;
   /** Every quality to play: the original first, then the copies, highest first. One chip per quality. */
   qualities: readonly MediaQualityChip[];
-  /** The tracks as the file has them; like the size, their names are written by the screen in the language shown now. */
-  audio: readonly NamedTrack[];
-  subtitles: readonly NamedTrack[];
+  audio: readonly string[];
+  subtitles: readonly string[];
   /** Length of the video, from its formats; null when none knows it. */
   durationSeconds: number | null;
 };
@@ -130,6 +128,8 @@ const qualityHeight = (quality: string): number => {
   return match ? Number(match[1]) : 0;
 };
 
+const unique = (labels: readonly string[]): string[] => Array.from(new Set(labels.filter((label) => label.length > 0)));
+
 /** The qualities, audio and subtitles of one video file (a movie's, or one episode's). */
 export const mediaBlockForFile = (details: MediaDetails, fileId: string, episodeId: string | null): MediaTracksBlock => {
   const formats = details.formats.filter((format) => format.fileId === fileId);
@@ -152,9 +152,9 @@ export const mediaBlockForFile = (details: MediaDetails, fileId: string, episode
     fileId,
     original: head ? { quality: qualityLabel(head), format: codecLabel(head), sizeMb: head.sizeMb } : null,
     qualities,
-    audio: audioTracks,
+    audio: unique(audioTracks.map((track) => track.label || track.language)),
     // An OCR twin (PLAY-TRACK-05) is the text copy of a picture track the player loads in its place: never listed.
-    subtitles: subtitleTracks.filter((track) => !isOcrTwin(track)),
+    subtitles: unique(subtitleTracks.filter((track) => !isOcrTwin(track)).map((track) => track.label || track.language)),
     durationSeconds: durations.length > 0 ? Math.max(...durations) : null,
   };
 };
