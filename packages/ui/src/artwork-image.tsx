@@ -1,6 +1,6 @@
 import { memo, type Ref } from "react";
 import { Film, UserRound } from "lucide-react";
-import type { ArtworkSource } from "@space/shared/artworkImage";
+import { artworkLayers, type ArtworkSource } from "@space/shared/artworkImage";
 import { useArtworkState } from "@space/shared/useArtworkState";
 import { cn } from "./utils";
 
@@ -18,8 +18,13 @@ const ARTWORK_CSS = `
 `;
 
 export type ArtworkImageProps = {
-  /** Where the picture stands, from the app's artwork hook. Key the tile by the artwork path. */
+  /** Where the picture stands, from the app's artwork hook. */
   source: ArtworkSource;
+  /**
+   * The picture reference `source` is about. When it changes, the picture on screen stays until the new one is drawn
+   * (UX-WAIT-08), so key the tile by the title it belongs to.
+   */
+  reference?: string | null;
   alt: string;
   /** Classes of the tile box (it fills its parent by default); the picture always covers it. */
   className?: string;
@@ -34,14 +39,21 @@ export type ArtworkImageProps = {
   boxRef?: Ref<HTMLSpanElement>;
 };
 
+/** Calls `done` once `img` can be painted: a replacement decoded late (`decoding="async"`) would leave a blank frame. */
+const whenPaintable = (img: HTMLImageElement, done: () => void) => {
+  if (typeof img.decode === "function") img.decode().then(done, done);
+  else done();
+};
+
 /**
  * One poster, still or face of the web player and the desktop app (UX-WAIT-03): a small spinner on the placeholder
  * while the picture comes, the picture faded in once drawn, and an icon with the title when there is none, it would
  * not load, or it took too long; never a plain dark box. `data-artwork` names the look (`loading`, `loaded`, `failed`).
  */
-function ArtworkImageInner({ source, alt, className, label, icon = "film", decorative = false, testId = "artwork-image", boxRef }: ArtworkImageProps) {
-  const { state, onLoad, onError } = useArtworkState(source);
-  const { phase, url } = state;
+function ArtworkImageInner({ source, reference, alt, className, label, icon = "film", decorative = false, testId = "artwork-image", boxRef }: ArtworkImageProps) {
+  const { state, onLoad, onError } = useArtworkState(source, reference);
+  const { phase, shown } = state;
+  const layers = artworkLayers(state);
   const Icon = icon === "person" ? UserRound : Film;
   return (
     <span
@@ -50,17 +62,19 @@ function ArtworkImageInner({ source, alt, className, label, icon = "film", decor
       data-testid={testId}
       data-artwork={phase}
     >
-      {url ? (
+      {layers.map((url) => (
         <img
+          key={url}
           src={url}
-          alt={alt}
+          // One picture is read out while two are drawn: the one on top.
+          alt={url === layers.at(-1) ? alt : ""}
           loading="lazy"
           decoding="async"
-          onLoad={() => onLoad(url)}
+          onLoad={({ currentTarget }) => (shown ? whenPaintable(currentTarget, () => onLoad(url)) : onLoad(url))}
           onError={() => onError(url)}
-          className={cn("absolute inset-0 h-full w-full object-cover transition-opacity duration-200", phase === "loaded" ? "opacity-100" : "opacity-0")}
+          className={cn("absolute inset-0 h-full w-full object-cover transition-opacity duration-200", shown ? "opacity-100" : "opacity-0")}
         />
-      ) : null}
+      ))}
       {decorative ? null : (
         <>
           <style href="sf-artwork-image" precedence="default">

@@ -24,6 +24,7 @@ const native = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
   Image: "Image",
   Text: "Text",
   View: "View",
@@ -103,7 +104,7 @@ describe("Badger iPhone and Apple TV: the per-channel update screen, never the r
     const shared = navigator.indexOf('<MobileUpdateRequiredScreen app="badger" />');
     const rawText = navigator.indexOf('t("nav.updateRequired")');
     say("AppNavigator order", { shared, rawText });
-    expect(navigator).toMatch(/if \(updateRequired\) \{\s*return \(\s*<SafeAreaView style=\{styles\.safeArea\}>\s*<MobileUpdateRequiredScreen app="badger" \/>/);
+    expect(navigator).toMatch(/if \(updateRequired\) \{\s*return \(\s*<SafeAreaView style=\{baseStyles\.safeArea\}>\s*<MobileUpdateRequiredScreen app="badger" \/>/);
     expect(shared).toBeGreaterThan(0);
     expect(shared).toBeLessThan(rawText);
   });

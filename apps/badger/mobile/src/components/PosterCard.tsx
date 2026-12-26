@@ -79,7 +79,7 @@ export const PosterCard = memo(({ item, width, onPress, showProgress }: PosterCa
       testID={unavailable ? "poster-unavailable" : undefined}
     >
       <View style={[styles.poster, { width, height: posterHeight }, unavailable && UNAVAILABLE_LOOK]}>
-        <MediaArtwork path={item.posterPath ?? null} kind="poster" label={item.title} style={styles.image} onImageError={onPosterImageError} />
+        <MediaArtwork path={item.posterPath ?? null} owner={item.id} kind="poster" label={item.title} style={styles.image} onImageError={onPosterImageError} />
         {downloaded ? (
           <View style={styles.downloadedBadge} accessible={false} testID="poster-downloaded">
             <ArrowDownToLine size={13} color={theme.accentTextHex} strokeWidth={2.5} />

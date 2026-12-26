@@ -14,6 +14,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VideoFormat } from "@space/mobile-mpv-playback";
 import type * as FollowerModule from "../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower";
+import type * as AudioSwitchModule from "../../../../packages/mobile-mpv-playback/src/audioTrackSwitch";
 import { __resetAppSettingsForTests, updateAppSettings } from "../src/lib/appSettings";
 import { PlayerScreen } from "../src/screens/PlayerScreen";
 import type { PlayerSession } from "../src/screens/player/usePlayerSession";
@@ -66,6 +67,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
   // The real follower over the fake mpv below: the screen loads every subtitle through it (PLAY-TRACK-07). These
   // episodes play no subtitle: the follower only resets between them, and a subtitle load would be a test bug.
   const { SubtitlePieceFollower } = await vi.importActual<typeof FollowerModule>("../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower");
+  const { AudioTrackSwitch } = await vi.importActual<typeof AudioSwitchModule>("../../../../packages/mobile-mpv-playback/src/audioTrackSwitch");
   const mocked = {
     PlaybackBridge: { onTraffic: () => () => undefined, onObjectFailed: () => () => undefined, setBufferCap: async () => true, warmRung: () => null },
     MpvControl: {
@@ -82,6 +84,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       removeAllSubtitles: async () => undefined,
       setSubtitleTrack: async () => undefined,
       getTimePos: async () => 0,
+      setAudioTrack: async () => true,
     },
     MpvPlayer: (props: { source: string | null }) => {
       screen.playerSource = props.source;
@@ -92,7 +95,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       return null;
     },
   };
-  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl) };
+  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl), mpvAudioSwitch: new AudioTrackSwitch(mocked.MpvControl) };
 });
 // The shell package ships its own copy of React, so react-i18next's hook cannot run inside this app's renderer; the
 // real i18next instance stays, only the hook is bound to it directly.
@@ -112,7 +115,7 @@ vi.mock("../src/components/PlayerCastPicker", () => ({ PlayerCastPicker: () => n
 vi.mock("../src/screens/player/PlayerSubtitleFetch", () => ({ PlayerSubtitleFetch: () => null }));
 vi.mock("../src/screens/player/PlayerSubtitleFile", () => ({ PlayerSubtitleFile: () => null }));
 // The lock-screen poster (PLAY-OSMEDIA-01) reads the image through the keychain-held library key; no poster here.
-vi.mock("../src/lib/useMediaImage", () => ({ useMediaImage: () => null }));
+vi.mock("../src/lib/useMediaImage", () => ({ useMediaImageSource: () => ({ kind: "none" }) }));
 const library = { setPlaybackProgress: async () => undefined, setTrackPrefs: async () => undefined };
 vi.mock("../src/store/library", () => ({ useLibraryActions: () => library }));
 vi.mock("../src/lib/playback/usePlaybackSnapshot", () => ({ usePlaybackSnapshot: () => noSnapshot }));

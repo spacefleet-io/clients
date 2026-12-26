@@ -64,7 +64,9 @@ export type TvSegmentedProps<T extends string> = {
 
 /**
  * A segmented control (mockup `.seg`, UX-TV-34): choices side by side in one rounded tray, the chosen one in the accent
- * ("Films | Series", "Light | Dark"). Left and right move between the choices; OK picks one.
+ * ("Films | Series", "Light | Dark"). Left and right move between the choices; OK picks one. The choices stand closer
+ * than the outside ring is wide, so the ring sits inside a plain choice; on the chosen one it stays outside, as it would
+ * not show on its own colour.
  */
 function TvSegmentedInner<T extends string>({ options, value, onChange, testID, preferredValue, onFocusOption, style }: TvSegmentedProps<T>) {
   const scale = useTvScale();
@@ -83,6 +85,8 @@ function TvSegmentedInner<T extends string>({ options, value, onChange, testID, 
             accessibilityRole="radio"
             accessibilityLabel={option.label}
             accessibilityState={{ checked: chosen }}
+            ring={chosen ? "outside" : "inside"}
+            scale={1}
             hasTVPreferredFocus={preferredValue === option.value}
             onPress={() => onChange(option.value)}
             onFocus={onFocusOption ? () => onFocusOption(option.value) : undefined}

@@ -142,6 +142,7 @@ const guard = <T extends (...args: never[]) => unknown>(name: string, fn: T): T 
 export const reactNativeFake = {
   View: ViewStub,
   Image: ImageStub,
+  Platform: { isTV: false },
   StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 } },
   Animated: {
     View: AnimatedViewStub,

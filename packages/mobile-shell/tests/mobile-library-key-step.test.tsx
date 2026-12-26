@@ -37,6 +37,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: "Text",
   View: "View",
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
 }));
 vi.mock("../src/logger", () => ({
   scopeLogger: () => ({ info: (...args: unknown[]) => console.info("[MOBILE-SHELL-LIBRARY-KEY-STEP-001] log", ...args) }),

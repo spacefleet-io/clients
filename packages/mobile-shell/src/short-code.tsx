@@ -4,7 +4,9 @@
 import React, { forwardRef, useState } from "react";
 import { Platform, StyleSheet, Text, TextInput, View, useWindowDimensions, type StyleProp, type TextInputInstance, type ViewStyle } from "react-native";
 import { SHORT_CODE_LENGTH, shortCodeGroups, shortCodeInput } from "@space/pairing-crypto";
+import { scaleStyleSheet } from "@space/shared/uiScale";
 import { useMobileShellTheme } from "./theme";
+import { useTvOnlyScale } from "./tv/tvScale";
 
 const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
 /** Space between the boxes, and between the code and the page's edges. */
@@ -34,11 +36,16 @@ type TilesProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-/** 8 boxes in two groups of 4 with a gap; empty boxes for characters not there yet. Read out character by character. */
+/**
+ * 8 boxes in two groups of 4 with a gap; empty boxes for characters not there yet. Read out character by character.
+ * Drawn at the TV's scale on a TV (UX-TV-13).
+ */
 export const ShortCodeTiles = ({ code, testID, activeIndex = null, size, style }: TilesProps) => {
   const { colors } = useMobileShellTheme();
   const { width: windowWidth } = useWindowDimensions();
-  const tile = size ?? codeTileSize(windowWidth, SHORT_CODE_LENGTH);
+  const scale = useTvOnlyScale();
+  const styles = scaleStyleSheet(baseStyles, scale);
+  const tile = size ?? codeTileSize(windowWidth / scale, SHORT_CODE_LENGTH);
   const [first, second] = shortCodeGroups(code);
   const chars = (first + second).padEnd(SHORT_CODE_LENGTH, " ").split("");
   const half = SHORT_CODE_LENGTH / 2;
@@ -55,15 +62,15 @@ export const ShortCodeTiles = ({ code, testID, activeIndex = null, size, style }
                 style={[
                   styles.char,
                   {
-                    width: tile.width,
-                    height: tile.height,
+                    width: tile.width * scale,
+                    height: tile.height * scale,
                     backgroundColor: colors.surface,
                     borderColor: active ? colors.accent : colors.border,
-                    borderWidth: active ? 2 : 1,
+                    borderWidth: (active ? 2 : 1) * scale,
                   },
                 ]}
               >
-                <Text style={[styles.charText, { fontSize: tile.fontSize, color: colors.text }]}>{char.trim()}</Text>
+                <Text style={[styles.charText, { fontSize: tile.fontSize * scale, color: colors.text }]}>{char.trim()}</Text>
               </View>
             );
           })}
@@ -97,7 +104,7 @@ export const ShortCodeInput = forwardRef<TextInputInstance, InputProps>(function
 ) {
   const [focused, setFocused] = useState(false);
   return (
-    <View style={[styles.field, style]}>
+    <View style={[baseStyles.field, style]}>
       <ShortCodeTiles code={value} size={size} activeIndex={focused && value.length < SHORT_CODE_LENGTH ? value.length : null} />
       <TextInput
         ref={ref}
@@ -120,13 +127,13 @@ export const ShortCodeInput = forwardRef<TextInputInstance, InputProps>(function
         // The tiles draw the code: the field's own text, caret and selection stay invisible.
         selectionColor="transparent"
         focusable
-        style={styles.overlay}
+        style={baseStyles.overlay}
       />
     </View>
   );
 });
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   code: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GROUP_GAP },
   group: { flexDirection: "row", gap: TILE_GAP },
   char: { borderRadius: 12, alignItems: "center", justifyContent: "center" },

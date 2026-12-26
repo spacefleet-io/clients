@@ -1,3 +1,4 @@
+import type { ArtworkSource } from "@space/shared/artworkImage";
 import type { MediaDetails } from "@space/shared/libraryTypes";
 import { COMPLETED_PCT_THRESHOLD, RESUME_PROMPT_MIN_PCT, isEpisodeCompleted, type EpisodeResume } from "@space/shared/playbackResume";
 import { movieMediaBlock, runtimeParts } from "../tv/lib/detailsMedia";
@@ -46,8 +47,21 @@ export const filmRuntime = (details: MediaDetails): { hours: number; minutes: nu
 /**
  * The picture behind the top of the title page: the poster, cropped to fill the screen's width (Chris kept the poster
  * over the backdrop, which belongs to playback's loading); the backdrop only for a title without a poster.
+ * `posterDrawn`: the page has shown the poster, so while a new one comes the hero waits for it (UX-WAIT-08) instead of
+ * passing by the backdrop.
  */
-export const heroArtwork = (posterUri: string | null, backdropUri: string | null): string | null => posterUri ?? backdropUri;
+export const heroArtwork = (poster: HeroPicture, backdrop: HeroPicture, posterDrawn: boolean): HeroPicture => {
+  if (poster.source.kind === "url") return poster;
+  if (posterDrawn && poster.source.kind !== "none") return poster;
+  if (backdrop.source.kind === "url") return backdrop;
+  // A poster taken away leaves at once, even if the backdrop is still on its way.
+  if (posterDrawn) return poster;
+  if (poster.source.kind === "pending") return poster;
+  return backdrop.source.kind === "none" ? poster : backdrop;
+};
+
+/** A picture of the title and where its local copy stands. */
+export type HeroPicture = { path: string | null; source: ArtworkSource };
 
 /**
  * How the edge-to-edge hero fades from the top (solid) to its bottom edge (see-through). The picture itself fades,

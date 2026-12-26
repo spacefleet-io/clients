@@ -1,7 +1,8 @@
 // Map between the app's formats (quality rungs) and mpv's video tracks.
 //
 // @bugfix @regression-proof issue #25 P19 (c004): the HLS master lists every
-// rung as a `#EXT-X-STREAM-INF` variant (playbackServer, in `formats` order),
+// rung as a `#EXT-X-STREAM-INF` variant (playbackServer, in `formats` order,
+// except that the rung starting earliest may go first: hlsFirstKeyframe.ts),
 // and mpv exposes each one as a video track with its `hls-bitrate` = the
 // variant's BANDWIDTH. A reload that does not name its rung lands on the one
 // the launch-time `--hls-bitrate` picks; an OSC video pick only knows the

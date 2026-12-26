@@ -33,6 +33,7 @@ import {
 } from "@space/shared/subtitleFetchFlow";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
+import { useTvOnlyScale, useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { theme } from "../theme/theme";
 
 export type SubtitleFetchPanelProps = {
@@ -47,17 +48,39 @@ export type SubtitleFetchPanelProps = {
 
 /**
  * A button of the subtitle panels: a plain Pressable on phones; on TV a focus-ringed `TvFocusable` the remote's D-pad
- * reaches, `preferFocus` taking the focus when it appears (PLAY-SUBGET-02 on the TV player).
+ * reaches, `preferFocus` taking the focus when it appears (PLAY-SUBGET-02 on the TV player). `filled`: an accent-coloured
+ * button, whose ring sits outside with a gap; inside, it would be accent on accent and show nothing (UX-TV-35).
  */
 export const SubtitlePanelButton = ({
   preferFocus,
+  filled = false,
   style,
   ...rest
-}: Omit<PressableProps, "style" | "children"> & { style?: StyleProp<ViewStyle>; preferFocus?: boolean; children?: React.ReactNode }) =>
+}: Omit<PressableProps, "style" | "children"> & {
+  style?: StyleProp<ViewStyle>;
+  preferFocus?: boolean;
+  filled?: boolean;
+  children?: React.ReactNode;
+}) =>
   IS_TV ? (
-    <TvFocusable {...rest} style={style} scale={1} ring="inside" hasTVPreferredFocus={preferFocus} />
+    <TvFocusable {...rest} style={style} scale={1} ring={filled ? "outside" : "inside"} hasTVPreferredFocus={preferFocus} />
   ) : (
     <Pressable {...rest} style={style} />
+  );
+
+/**
+ * A step with nothing to press (searching, saving). On TV the row holds the focus, so the remote cannot reach the page
+ * behind, and OK on it does nothing.
+ */
+const BusyRow = ({ testID, style, children }: { testID: string; style: StyleProp<ViewStyle>; children: React.ReactNode }) =>
+  IS_TV ? (
+    <TvFocusable testID={testID} style={style} scale={1} ring="inside" hasTVPreferredFocus accessibilityLiveRegion="polite">
+      {children}
+    </TvFocusable>
+  ) : (
+    <View testID={testID} style={style} accessibilityLiveRegion="polite">
+      {children}
+    </View>
   );
 
 /**
@@ -68,6 +91,8 @@ export const SubtitlePanelButton = ({
  * in place of the old one, which ends like "added" (PLAY-SUBGET-18).
  */
 export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, autoCloseAfterAddedMs }: SubtitleFetchPanelProps) => {
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(subtitlePanelStyles);
   const { view, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done, credit } = useSubtitleFetchFlow({
     ...input,
     offline,
@@ -122,10 +147,10 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
     );
   } else if (view.step === "looking") {
     body = (
-      <View testID="subtitle-fetch-looking" style={styles.busy}>
+      <BusyRow testID="subtitle-fetch-looking" style={styles.busy}>
         <ActivityIndicator color={theme.colors.accent} />
         <Text style={styles.text}>{copy.looking}</Text>
-      </View>
+      </BusyRow>
     );
   } else if (view.step === "title") {
     body = (
@@ -142,6 +167,7 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
         {otherTitle ? (
           <SubtitlePanelButton
             testID="subtitle-fetch-other-title"
+            filled
             style={styles.primary}
             onPress={() => findTitle(lastTitle.current)}
             accessibilityRole="button"
@@ -242,6 +268,7 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
           </SubtitlePanelButton>
           <SubtitlePanelButton
             testID="subtitle-fetch-replace-confirm"
+            filled
             style={styles.primary}
             onPress={() => {
               console.info("subtitle_fetch.replace.confirmed", JSON.stringify({ language }));
@@ -257,16 +284,16 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
   } else if (view.step === "progress") {
     const line = subtitleFetchProgressLine(copy, view.entry, view.stage);
     body = (
-      <View testID="subtitle-fetch-progress" style={styles.busy} accessibilityLiveRegion="polite">
+      <BusyRow testID="subtitle-fetch-progress" style={styles.busy}>
         <ActivityIndicator color={theme.colors.accent} />
         <Text style={styles.text}>{line}</Text>
-      </View>
+      </BusyRow>
     );
   } else {
     body = (
       <>
         <View testID={`subtitle-fetch-${view.step}`} style={styles.busy} accessibilityLiveRegion="polite">
-          <Check size={20} color={theme.colors.accent} />
+          <Check size={20 * scale} color={theme.colors.accent} />
           <Text style={styles.text}>
             {view.step === "replaced"
               ? subtitleReplaceLine(copy, "replaced", view.entry)
@@ -274,7 +301,7 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
           </Text>
         </View>
         {autoCloseAfterAddedMs === undefined ? (
-          <SubtitlePanelButton testID="subtitle-fetch-done" style={styles.primary} onPress={done} accessibilityRole="button" preferFocus>
+          <SubtitlePanelButton testID="subtitle-fetch-done" filled style={styles.primary} onPress={done} accessibilityRole="button" preferFocus>
             <Text style={styles.primaryText}>{copy.done}</Text>
           </SubtitlePanelButton>
         ) : null}
@@ -313,6 +340,7 @@ const SubtitleTitleStep = ({
   onPick: (match: SubtitleTitleMatch) => void;
   back: (preferFocus: boolean) => React.ReactNode;
 }) => {
+  const styles = useTvOnlyStyles(subtitlePanelStyles);
   const [text, setText] = useState(query);
   const [fieldFocused, setFieldFocused] = useState(false);
   const find = () => {
@@ -341,6 +369,7 @@ const SubtitleTitleStep = ({
         />
         <SubtitlePanelButton
           testID="subtitle-fetch-title-search"
+          filled
           style={styles.primary}
           onPress={find}
           accessibilityRole="button"
@@ -445,4 +474,3 @@ export const subtitlePanelStyles = StyleSheet.create({
   },
   fieldFocused: { borderColor: theme.colors.accent, borderWidth: 2 },
 });
-const styles = subtitlePanelStyles;

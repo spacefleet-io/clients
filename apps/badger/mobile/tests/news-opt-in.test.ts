@@ -15,6 +15,7 @@ import { NewsOptInRow } from "../src/components/NewsOptInRow";
 const api = vi.hoisted(() => ({ updateSettings: vi.fn() }));
 
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   StyleSheet: { create: <T>(styles: T) => styles, hairlineWidth: 1, absoluteFill: {} },
   View: "View",
   Text: "Text",

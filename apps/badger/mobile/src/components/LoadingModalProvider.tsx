@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 import { Modal, StyleSheet, Text, View } from "react-native";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { theme } from "../theme/theme";
 import { LaunchingMascot } from "./LaunchingMascot";
 
@@ -25,6 +26,7 @@ type LoadingModalState = {
 const LoadingModalContext = createContext<LoadingModalContextValue | undefined>(undefined);
 
 export const LoadingModalProvider = ({ children }: { children: React.ReactNode }) => {
+  const styles = useTvOnlyStyles(baseStyles);
   const [state, setState] = useState<LoadingModalState>({
     visible: false,
     title: "",
@@ -86,7 +88,7 @@ export const useLoadingModal = () => {
   return ctx;
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0, 0, 0, 0.45)",

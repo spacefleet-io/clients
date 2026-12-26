@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 
 type MobileApiHostModalProps = {
@@ -36,6 +37,7 @@ export const MobileApiHostModal = ({
   labels,
 }: MobileApiHostModalProps) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const [host, setHost] = useState(currentHost);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -135,7 +137,7 @@ export const MobileApiHostModal = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",

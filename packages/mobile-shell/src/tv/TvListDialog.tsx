@@ -94,7 +94,8 @@ export const TvListDialog = ({ title, message, error, items, initialFocusKey, on
             <TvFocusable
               key={item.key}
               style={[styles.row, item.selected && { backgroundColor: colors.accentSoft }]}
-              scale={1.02}
+              ring="inside"
+              scale={1}
               hasTVPreferredFocus={index === focusIndex}
               onPress={item.onPress}
               testID={item.testID}

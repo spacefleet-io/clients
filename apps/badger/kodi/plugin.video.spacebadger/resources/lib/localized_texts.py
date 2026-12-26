@@ -153,7 +153,7 @@ def _lacking(record):
     return record["overview"] is None or any(e["name"] is None or e["overview"] is None for e in record["episodes"])
 
 
-def _catalog_id(media):
+def catalog_id_of(media):
     try:
         value = int(media.get("catalog_id"))
     except (TypeError, ValueError):
@@ -189,7 +189,7 @@ class Localizer(object):
         self._kept = {}
 
     def _texts(self, media):
-        catalog_id = _catalog_id(media)
+        catalog_id = catalog_id_of(media)
         if not catalog_id or media.get("type") not in ("movie", "tv"):
             return None
         cache_key = (media["type"], catalog_id)
@@ -222,6 +222,18 @@ class _Stop(Exception):
     pass
 
 
+def lookups_paused_for(now):
+    """Seconds left of the pause the metadata service asked for, 0 when there is none (kept across restarts)."""
+    return max(0, (core.load_state().get(PAUSED_UNTIL_KEY) or 0) - now)
+
+
+def pause_lookups(exc, now):
+    """Holds every background lookup back for as long as the service asked, or a default when it named no time."""
+    pause = exc.retry_after if exc.retry_after is not None else PAUSE_DEFAULT_SECONDS if exc.status else PAUSE_NETWORK_SECONDS
+    core.save_state(**{PAUSED_UNTIL_KEY: now + min(max(pause, 1), PAUSE_MAX_SECONDS)})
+    log("texts: service asked for a pause (%s, %ss)" % (exc.status or "unreachable", pause), "warning")
+
+
 def refresh(ctx, language, count_tickets=None, sleep=time.sleep, clock=time.time, max_lookups=MAX_LOOKUPS_PER_RUN, now=None):
     """Asks the texts no row holds yet for `language` (and English where that language lacks some), one title at a
     time, and keeps each answer as its row. Never raises for the service; returns counts and why it stopped early
@@ -230,10 +242,10 @@ def refresh(ctx, language, count_tickets=None, sleep=time.sleep, clock=time.time
     count_tickets = count_tickets or (lambda: core.ticket_store().count())
     lib = ctx.lib
     stats = {"titles": 0, "kept": 0, "asked": 0, "written": 0, "failed": 0, "stopped": None, "language": language}
-    paused_until = core.load_state().get(PAUSED_UNTIL_KEY) or 0
-    if clock() < paused_until:
+    paused_for = lookups_paused_for(clock())
+    if paused_for > 0:
         stats["stopped"] = "paused"
-        log("texts: lookups paused for %ds more" % int(paused_until - clock()))
+        log("texts: lookups paused for %ds more" % int(paused_for))
         return stats
 
     def ask(media_type, catalog_id, lang, episode_keys):
@@ -249,9 +261,7 @@ def refresh(ctx, language, count_tickets=None, sleep=time.sleep, clock=time.time
         except NoTicketError:
             raise _Stop("no_ticket")
         except MetadataUnavailableError as exc:
-            pause = exc.retry_after if exc.retry_after is not None else PAUSE_DEFAULT_SECONDS if exc.status else PAUSE_NETWORK_SECONDS
-            core.save_state(**{PAUSED_UNTIL_KEY: clock() + min(max(pause, 1), PAUSE_MAX_SECONDS)})
-            log("texts: service asked for a pause (%s, %ss)" % (exc.status or "unreachable", pause), "warning")
+            pause_lookups(exc, clock())
             raise _Stop("paused")
         except (TicketRejectedError, MetadataRequestError) as exc:
             stats["failed"] += 1
@@ -274,7 +284,7 @@ def refresh(ctx, language, count_tickets=None, sleep=time.sleep, clock=time.time
     try:
         for media_type in ("movie", "tv"):
             for media in lib.list_media(media_type):
-                catalog_id = _catalog_id(media)
+                catalog_id = catalog_id_of(media)
                 if not catalog_id:
                     continue
                 stats["titles"] += 1

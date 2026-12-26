@@ -865,6 +865,38 @@ describe("PR #143 — desktop publishes vouched chunkRefs only (@bugfix @regress
   }, 30_000);
 });
 
+describe("isCaughtUp: may a whole title be merged and published from this copy? (LIB-SHOW-01)", () => {
+  // @req LIB-SHOW-01[runtime,badger-desktop,badger-jellyfin]
+  it("only at the server's version and while the server takes our changes; a change on its way out is fine", async () => {
+    const { db, mediaId } = await bootstrapWithMovie();
+    const internals = db as unknown as { opsFlushQuotaExceeded: boolean; opsFlushCircuitOpen: boolean; pendingOps: unknown[] };
+    const answers: Record<string, boolean> = { current: await db.isCaughtUp() };
+    await pushRemoteProgress(mediaId, 40);
+    answers.oldCopy = await db.isCaughtUp();
+    await db.syncFromRemoteIfNewer(null);
+    db.setSetting("ui.pref.pending", "1");
+    log("phase:isCaughtUp own change queued", { pendingOps: internals.pendingOps.length });
+    answers.ownChangeQueued = await db.isCaughtUp();
+    internals.opsFlushQuotaExceeded = true;
+    answers.overQuota = await db.isCaughtUp();
+    internals.opsFlushQuotaExceeded = false;
+    internals.opsFlushCircuitOpen = true;
+    answers.uploadsPaused = await db.isCaughtUp();
+    internals.opsFlushCircuitOpen = false;
+    db.close();
+    answers.closed = await db.isCaughtUp();
+    log("isCaughtUp", answers);
+    expect(answers).toEqual({
+      current: true,
+      oldCopy: false,
+      ownChangeQueued: true,
+      overQuota: false,
+      uploadsPaused: false,
+      closed: false,
+    });
+  }, 30_000);
+});
+
 describe("STOR-BW-09 — library reads open `library` sessions", () => {
   it("a fresh device downloading the remote manifest and chunks opens only `library` sessions", async () => {
     const seeded = await bootstrapWithMovie();

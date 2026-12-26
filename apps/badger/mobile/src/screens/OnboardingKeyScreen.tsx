@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text } from "react-native";
 import { MobileScreen } from "@space/mobile-shell/components";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { useAuth } from "../store/auth";
 import { useLibrary } from "../store/library";
 import { getLibraryMetaForKeyStep, resetLibrary } from "@space/shared/api";
@@ -12,6 +13,7 @@ import { getStoredLibraryKey, setStoredLibraryKey, clearLibraryKey } from "../li
 import { generateLibraryKeyWords, readLibraryKeyInput } from "@space/shared/libraryKeyWords";
 import { useSignOut } from "../lib/useSignOut";
 import { SetupStepBar } from "../setup/BadgerSetupFlow";
+import { PhoneSetupArea } from "../setup/PhoneSetupArea";
 import { decryptBase64ToBytes } from "../lib/crypto";
 import { LibraryDb } from "../lib/libraryDb";
 import { accountKeyState, generatedKeyAction, keyOnboardingStart } from "../lib/libraryMetaState";
@@ -60,6 +62,7 @@ const createOwnLibrary = async (token: string, keyBase64: string) => {
 };
 
 export const OnboardingKeyScreen = () => {
+  const styles = useTvOnlyStyles(baseStyles);
   const { t, i18n } = useTranslation();
   const uiLanguage = i18n?.language;
   const lang = isClientUiLanguage(uiLanguage) ? uiLanguage : "en";
@@ -339,27 +342,31 @@ export const OnboardingKeyScreen = () => {
 
   if (loadFailed) {
     return (
-      <MobileKeyLoadFailedStep
-        language={lang}
-        errorClass={loadFailed}
-        header={<SetupStepBar />}
-        onBack={() => void signOut()}
-        onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
-      />
+      <PhoneSetupArea>
+        <MobileKeyLoadFailedStep
+          language={lang}
+          errorClass={loadFailed}
+          header={<SetupStepBar />}
+          onBack={() => void signOut()}
+          onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
+        />
+      </PhoneSetupArea>
     );
   }
 
   if (unpaidKey) {
     return (
-      <MobileUnpaidSetupStep
-        language={lang}
-        app="badger"
-        header={<SetupStepBar />}
-        onBack={() => void signOut()}
-        onTryAgain={() => void retryUnpaid()}
-        tryingAgain={continuing}
-        message={unpaidNote}
-      />
+      <PhoneSetupArea>
+        <MobileUnpaidSetupStep
+          language={lang}
+          app="badger"
+          header={<SetupStepBar />}
+          onBack={() => void signOut()}
+          onTryAgain={() => void retryUnpaid()}
+          tryingAgain={continuing}
+          message={unpaidNote}
+        />
+      </PhoneSetupArea>
     );
   }
 
@@ -373,43 +380,46 @@ export const OnboardingKeyScreen = () => {
   return (
     // Back signs out: the setup's previous step is the sign-in (UX-SETUP-03). The header is Badger's: "step N of M"
     // with the language button while the phone's setup is open, the TV's own steps on the TV, nothing after.
-    <MobileLibraryKeyStep
-      mode={show ? "show" : "enter"}
-      title={show ? t("onboarding.showTitle") : t("onboarding.enterTitle")}
-      body={show ? keyWarningText.stepLine : t("onboarding.subtitle")}
-      header={<SetupStepBar />}
-      onBack={() => void signOut()}
-      words={newWords}
-      onRegenerate={() => void handleRegenerate()}
-      onKeyChange={(text) => setEnteredKey(text)}
-      // Only an existing library has a key another device can send; a new one gets its key made here (ACCT-PAIR-01).
-      renderOtherDevice={show ? undefined : () => <KeyFromAnotherDevice />}
-      // Show mode: "I've written it down" opens the warning; only its "Yes, I understand" creates the library.
-      // Enter mode: the shared "Continue", as in Parrot (Main 2026-11-12: Continue bottom-right for both apps).
-      continueLabel={show ? keyWarningText.saved : undefined}
-      canContinue={show || enteredRead.status === "ok"}
-      onContinue={show ? () => setKeyWarningOpen(true) : () => void handleContinue()}
-      busy={continuing}
-      error={errorText}
-      onErase={show ? undefined : handleErase}
-      hasPassword={user?.hasPassword !== false}
-      overlay={
-        <MobileKeySavedWarning
-          visible={keyWarningOpen}
-          text={keyWarningText}
-          onBack={() => setKeyWarningOpen(false)}
-          onConfirm={() => {
-            setKeyWarningOpen(false);
-            void handleContinue();
-          }}
-        />
-      }
-    />
+    <PhoneSetupArea>
+      <MobileLibraryKeyStep
+        mode={show ? "show" : "enter"}
+        title={show ? t("onboarding.showTitle") : t("onboarding.enterTitle")}
+        body={show ? keyWarningText.stepLine : t("onboarding.subtitle")}
+        header={<SetupStepBar />}
+        onBack={() => void signOut()}
+        words={newWords}
+        onRegenerate={() => void handleRegenerate()}
+        onKeyChange={(text) => setEnteredKey(text)}
+        // Only an existing library has a key another device can send; a new one gets its key made here (ACCT-PAIR-01).
+        renderOtherDevice={show ? undefined : () => <KeyFromAnotherDevice />}
+        // Show mode: "I've written it down" opens the warning; only its "Yes, I understand" creates the library.
+        // Enter mode: the shared "Continue", as in Parrot (Main 2026-11-12: Continue bottom-right for both apps).
+        continueLabel={show ? keyWarningText.saved : undefined}
+        canContinue={show || enteredRead.status === "ok"}
+        onContinue={show ? () => setKeyWarningOpen(true) : () => void handleContinue()}
+        busy={continuing}
+        error={errorText}
+        onErase={show ? undefined : handleErase}
+        hasPassword={user?.hasPassword !== false}
+        overlay={
+          <MobileKeySavedWarning
+            visible={keyWarningOpen}
+            text={keyWarningText}
+            onBack={() => setKeyWarningOpen(false)}
+            onConfirm={() => {
+              setKeyWarningOpen(false);
+              void handleContinue();
+            }}
+          />
+        }
+      />
+    </PhoneSetupArea>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   muted: {
     color: theme.colors.textMuted,
+    fontSize: 14,
   },
 });

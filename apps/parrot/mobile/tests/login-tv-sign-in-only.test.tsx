@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
   Platform: h.platform,
   Pressable: "Pressable",
   Text: "Text",

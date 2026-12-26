@@ -292,15 +292,14 @@ export type SubtitleFetchView = z.infer<typeof subtitleFetchViewSchema>;
 
 /**
  * sf-subtitle-pieces-json — PLAY-TRACK-07/10: a subtitle cut into 5-minute pieces is in mpv as one track per piece
- * it holds; this tells the subtitle menu which of those tracks to hide and where each shown one sits.
+ * it holds; this tells the subtitle menu which files are pieces of one subtitle, so it lists that subtitle once.
  *
- * Lua side (sf-select.lua: apply_subtitle_pieces_json): `hidden` lists track ids the menu leaves out; `order` maps a
- * shown track id (as a string key) to its sort key (the id of its subtitle's first track in the file). A malformed
- * payload, or a new file, clears both.
+ * Lua side (sf-select.lua: apply_subtitle_pieces_json): `files` maps a piece's path (the track's `external-filename`)
+ * to its subtitle's sort key, the id of that subtitle's first track in the file; pieces with the same key are one row.
+ * Sent before the `sub-add` of a piece: a track id exists only after it. A malformed payload, or a new file, clears it.
  */
 export const subtitlePiecesMenuSchema = z.object({
-  hidden: z.array(z.number().int()),
-  order: z.record(z.string(), z.number().int()),
+  files: z.record(z.string(), z.number().int()),
 });
 
 export type SubtitlePiecesMenu = z.infer<typeof subtitlePiecesMenuSchema>;

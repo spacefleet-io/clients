@@ -4,6 +4,7 @@ import { founderCopy } from "@space/shared/founder";
 import { founderBadgeText, founderNoticeText, useFounderStatus } from "../founder";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileNoticeToast } from "./mobile-notice-toast";
 
 type MobileFounderNoticeProps = {
@@ -41,6 +42,7 @@ export const MobileFounderBadge = ({ showPriceLabel = false, style }: { showPric
   const { i18n } = useTranslation();
   const language = i18n.language;
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const status = useFounderStatus();
   if (!status?.founder) return null;
   return (
@@ -55,7 +57,7 @@ export const MobileFounderBadge = ({ showPriceLabel = false, style }: { showPric
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   badge: { gap: 2 },
   label: { fontSize: 13, fontWeight: "700" },
   price: { fontSize: 12 },

@@ -17,7 +17,7 @@ import { useTvScale, useTvStyles } from "@space/mobile-shell/tv/tvScale";
 import { albumPageRows, parrotCoverThumbKey, type ParrotCoverKeys, type TrackRow } from "@space/parrot-core";
 import { albumHeader, listAlbumTracklist, listAlbumTracks, listPlaylistSongs, playlistExists } from "../lib/library";
 import { isLikedPlaylist } from "../lib/playlists";
-import { ParrotArt } from "../screens/art";
+import { PARROT_ART_RING, ParrotArt } from "../screens/art";
 import { useSession } from "../state/session";
 import { useNowPlaying } from "../state/usePlayerState";
 import { useQuery } from "../state/useQuery";
@@ -99,6 +99,7 @@ export const TvAlbumPage = ({ source, shown }: { source: TvAlbumSource; shown: b
     void play(songs, index, albumInfo, { shuffle });
   };
   const firstOwned = rows.findIndex((row) => row.kind === "owned");
+  const playing = !playlist && now?.albumId === id;
   const coverSeed = playlist ? (songs[0]?.albumId ?? id) : id;
   const coverKey = playlist ? (songs[0] ? parrotCoverThumbKey(songs[0] as ParrotCoverKeys) : null) : header ? parrotCoverThumbKey(header) : null;
 
@@ -108,7 +109,14 @@ export const TvAlbumPage = ({ source, shown }: { source: TvAlbumSource; shown: b
         {playlist && coverKey === null ? (
           <TvPlaylistFace playlistId={id} size={COVER * scale} radius={10 * scale} />
         ) : (
-          <ParrotArt seed={coverSeed} size={COVER * scale} radius={10 * scale} coverKey={coverKey} playing={!playlist && now?.albumId === id} />
+          <ParrotArt
+            seed={coverSeed}
+            size={COVER * scale}
+            radius={10 * scale}
+            coverKey={coverKey}
+            playing={playing}
+            style={playing ? { borderWidth: PARROT_ART_RING * scale } : undefined}
+          />
         )}
         <View style={styles.sideText}>
           <TvEyebrow>{playlist ? (isLikedPlaylist(id) ? t("shell.playlists.liked") : t("shell.playlists.kicker")) : t("shell.manage.field.album")}</TvEyebrow>

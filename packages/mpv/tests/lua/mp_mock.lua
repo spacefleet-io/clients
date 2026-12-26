@@ -199,6 +199,17 @@ function mp.observe_property(name, _kind, fn)
   table.insert(M.observers[name], fn)
 end
 
+function mp.unobserve_property(fn)
+  for name, fns in pairs(M.observers) do
+    -- A new list: `notify` may be walking the old one.
+    local kept = {}
+    for _, f in ipairs(fns) do
+      if f ~= fn then kept[#kept + 1] = f end
+    end
+    M.observers[name] = kept
+  end
+end
+
 function mp.register_event(name, fn)
   M.events[name] = M.events[name] or {}
   table.insert(M.events[name], fn)

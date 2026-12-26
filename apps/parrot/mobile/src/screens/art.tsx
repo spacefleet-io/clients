@@ -9,10 +9,14 @@ import { SEEK_SETTLE_MS, SeekScrub, seekFractionAt } from "@space/parrot-core/se
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { phoneCoverFace, phoneCoverSource } from "../lib/covers";
 import { MobileSkeletonPulse } from "@space/mobile-shell/components";
+import { useTvOnlyScale } from "@space/mobile-shell/tv/tvScale";
 import { colors, spacing } from "../theme";
 
 /** How long a cover that just arrived takes to fade in over the drawn picture. */
 export const COVER_FADE_MS = 220;
+
+/** How thick the green ring of the playing album is; the TV passes it at its own size through `style`. */
+export const PARROT_ART_RING = 2;
 
 type ArtProps = {
   /** The album id: the same album always gets the same picture. */
@@ -277,11 +281,12 @@ export const useWaveSeekScrub = (onSeek?: (fraction: number) => void): SeekScrub
 export const WaveBars = ({ seed, progress, bars, height }: { seed: string; progress: number; bars: number; height: number }) => {
   const heights = useMemo(() => parrotWaveBars(seed, bars), [seed, bars]);
   const played = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  const scale = useTvOnlyScale();
   return <>{heights.map((h, i) => (
     <View
       key={i}
       pointerEvents="none"
-      style={[styles.waveBar, { height: Math.max(3, h * height), backgroundColor: (i + 0.5) / heights.length <= played ? colors.accent : colors.surfaceRaised }]}
+      style={[styles.waveBar, { height: Math.max(3 * scale, h * height), borderRadius: 2 * scale, backgroundColor: (i + 0.5) / heights.length <= played ? colors.accent : colors.surfaceRaised }]}
     />
   ))}</>;
 };
@@ -345,9 +350,9 @@ export const HomeWave = ({ seed, progress, bars = 36, height = 30 }: { seed: str
 
 const styles = StyleSheet.create({
   art: { overflow: "hidden", backgroundColor: colors.surface },
-  playing: { borderWidth: 2, borderColor: colors.accent },
+  playing: { borderWidth: PARROT_ART_RING, borderColor: colors.accent },
   label: { position: "absolute", left: "9%", right: "9%", bottom: "7%", color: "#ffffff", fontWeight: "700" },
   wave: { flexDirection: "row", alignItems: "center", gap: 2 },
   homeWave: { opacity: 0.5, marginTop: spacing.sm },
-  waveBar: { flex: 1, borderRadius: 2 },
+  waveBar: { flex: 1 },
 });

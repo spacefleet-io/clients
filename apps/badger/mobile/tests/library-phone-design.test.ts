@@ -79,7 +79,7 @@ vi.mock("../src/lib/downloads/downloadsStore", () => ({
   useDownloadedMediaIds: () => new Set<string>(),
   useIsMediaDownloaded: () => state.downloaded,
 }));
-vi.mock("../src/lib/useMediaImage", () => ({ useMediaImage: () => "https://img.test/poster.jpg" }));
+vi.mock("../src/lib/useMediaImage", () => ({ useMediaImageSource: () => ({ kind: "url", url: "https://img.test/poster.jpg" }) }));
 vi.mock("../src/components/MediaArtwork", () => ({ MediaArtwork: () => null }));
 vi.mock("../src/lib/imageLog", () => ({ logImageError: () => () => undefined }));
 vi.mock("../src/lib/appSettings", () => ({

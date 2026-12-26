@@ -10,6 +10,7 @@ import { onReachable } from "@space/mobile-media-proxy/reachability";
 
 const PENDING: ArtworkSource = { kind: "pending" };
 const NONE: ArtworkSource = { kind: "none" };
+const FAILED: ArtworkSource = { kind: "failed" };
 
 /** Sync seed: a picture already shown this session paints without a spinner flash. */
 const seed = (path: string | null): ArtworkSource => {
@@ -21,7 +22,7 @@ const seed = (path: string | null): ArtworkSource => {
 /**
  * Where a poster, backdrop, still or profile picture stands for its tile (UX-WAIT-03), from the user's own encrypted
  * copy only (META-ART-01/02): the decrypted file on this device first, the user's storage on a miss. `url` is a local
- * `file://` URL; `none` means no picture, or a failed read waiting to be tried again; `pending` covers the read and a
+ * `file://` URL; `none` means the title has no picture; `failed` a failed read waiting to be tried again; `pending` covers the read and a
  * picture whose copy is not made yet (a metadata-service path still in the library): screens never ask the metadata
  * service for a picture, the artwork copy (`lib/artworkCopy.ts`) fills the library in and the tile follows, and the
  * tile's stall clock shows the fallback meanwhile. A failed read (a flaky network) is tried again with growing waits and
@@ -32,19 +33,19 @@ export const useMediaImageSource = (path: string | null, _kind: ArtworkKind): Ar
   const { token } = useAuth();
   // Kept with the path it is for, so a tile handed another title never draws the previous picture.
   const [answer, setAnswer] = useState<{ path: string | null; source: ArtworkSource }>(() => ({ path, source: seed(path) }));
-  // Bumped when the server becomes reachable again while the tile shows no picture: the read starts over.
+  // Bumped when the server becomes reachable again after a failed read: the read starts over.
   const [wake, setWake] = useState(0);
-  const showsNone = answer.path === path && answer.source.kind === "none" && !!path && artworkDisplaySource(path) === "vault";
+  const hasFailed = answer.path === path && answer.source.kind === "failed";
 
-  // Only a tile with no picture listens. `onReachable` (OFFL-NET-01) fires on every return, so a train with many
+  // Only a tile whose read failed listens. `onReachable` (OFFL-NET-01) fires on every return, so a train with many
   // tunnels retries after each one, including a weak link that never drops the device network.
   useEffect(() => {
-    if (!showsNone) return undefined;
+    if (!hasFailed) return undefined;
     return onReachable(() => {
       console.info("[artwork] artwork.vault.wake_online", { path });
       setWake((n) => n + 1);
     });
-  }, [showsNone, path]);
+  }, [hasFailed, path]);
 
   // The picture's file left the device or could not be drawn: read it again. The new file has the same URL, so the tile
   // goes through `pending` first, or the image view would keep its failed draw.
@@ -83,13 +84,13 @@ export const useMediaImageSource = (path: string | null, _kind: ArtworkKind): Ar
           wake,
           error: error instanceof Error ? error.message : String(error),
         });
-        if (!cancelled) setAnswer({ path, source: NONE });
+        if (!cancelled) setAnswer({ path, source: FAILED });
       },
     });
     void run.done.then((assetUrl) => {
       if (cancelled) return;
       if (!assetUrl) console.info("[artwork] artwork.vault.no_picture", { path, wake });
-      setAnswer({ path, source: assetUrl ? { kind: "url", url: assetUrl } : NONE });
+      setAnswer({ path, source: assetUrl ? { kind: "url", url: assetUrl } : FAILED });
     });
     return () => {
       cancelled = true;
@@ -98,10 +99,4 @@ export const useMediaImageSource = (path: string | null, _kind: ArtworkKind): Ar
   }, [path, token, wake]);
 
   return answer.path === path ? answer.source : seed(path);
-};
-
-/** The picture's local URL alone, or null: for layers with no loading look (a hero glow, the player backdrop, the OS media panel). */
-export const useMediaImage = (path: string | null, kind: ArtworkKind): string | null => {
-  const source = useMediaImageSource(path, kind);
-  return source.kind === "url" ? source.url : null;
 };

@@ -4,8 +4,8 @@
  * keeps, for the subtitle being shown, only the piece for the current moment and the next one in mpv, each as its own
  * external track: it downloads the next piece ahead of time, shows it when its window starts and removes the pieces
  * already passed. After a seek, the subtitle shows once its piece arrives. A subtitle not being shown keeps a single
- * track in mpv, so the subtitle menu can still switch to it. The subtitle menu (sf-select.lua) hides every other piece
- * track and lists each subtitle once, at the place of its first track (`sf-subtitle-pieces-json`).
+ * track in mpv, so the subtitle menu can still switch to it. The subtitle menu (sf-select.lua) lists each subtitle
+ * once, at the place of its first track: `sf-subtitle-pieces-json` names the piece files, before they are added.
  *
  * mpv cannot swap the file behind a track (`sub-reload` re-adds and reselects), hence one track per piece.
  */
@@ -75,11 +75,12 @@ export type PiecedSubtitlePlan = {
   select: number | null;
   /** Piece tracks to remove: passed, left behind by a seek, duplicates, or extra tracks of a subtitle not shown. */
   remove: number[];
+  /** Every piece file in mpv or in `add`: the menu must know a piece before mpv lists its track. */
   menu: SubtitlePiecesMenu;
   firstIds: Map<string, number>;
 };
 
-type HeldTrack = { id: number; index: number };
+type HeldTrack = { id: number; index: number; path: string };
 
 /**
  * What the follower does now (PLAY-TRACK-07), from mpv's tracks. Apply in order: add, select, remove. A track is a
@@ -98,22 +99,23 @@ export const planPiecedSubtitles = (state: PiecedSubtitleState): PiecedSubtitleP
   let activeSlot: string | null = null;
   for (const track of tracks) {
     if (track?.type !== "sub" || typeof track.id !== "number") continue;
-    const owner = owners.get(track["external-filename"] ?? "");
+    const path = track["external-filename"] ?? "";
+    const owner = owners.get(path);
     if (!owner) continue;
     const list = held.get(owner.slot.trackId) ?? [];
-    list.push({ id: track.id, index: owner.index });
+    list.push({ id: track.id, index: owner.index, path });
     held.set(owner.slot.trackId, list);
     if (track.id === sid) activeSlot = owner.slot.trackId;
   }
 
   const firstIds = new Map(state.firstIds);
-  const plan: PiecedSubtitlePlan = { fetch: [], add: [], select: null, remove: [], menu: { hidden: [], order: {} }, firstIds };
+  const plan: PiecedSubtitlePlan = { fetch: [], add: [], select: null, remove: [], menu: { files: {} }, firstIds };
   for (const slot of slots) {
     const slotTracks = (held.get(slot.trackId) ?? []).sort((a, b) => a.id - b.id);
     if (slotTracks.length === 0) continue;
     const lowest = Math.min(slotTracks[0].id, firstIds.get(slot.trackId) ?? Number.POSITIVE_INFINITY);
     firstIds.set(slot.trackId, lowest);
-    let visible: number;
+    for (const track of slotTracks) plan.menu.files[track.path] = lowest;
     if (slot.trackId === activeSlot && sid !== null) {
       // One track per piece: the shown one wins a duplicate (sf.lua re-adds its launch piece on a late list re-send).
       const byIndex = new Map<number, number>();
@@ -124,8 +126,10 @@ export const planPiecedSubtitles = (state: PiecedSubtitleState): PiecedSubtitleP
       const window = planSubtitlePieces(slot.pieces, byIndex.keys(), seconds);
       for (const piece of window.add) {
         const path = paths.get(piece.objectKey);
-        if (path) plan.add.push({ slot, piece, path, select: piece.index === window.show });
-        else plan.fetch.push({ slot, piece });
+        if (path) {
+          plan.add.push({ slot, piece, path, select: piece.index === window.show });
+          plan.menu.files[path] = lowest;
+        } else plan.fetch.push({ slot, piece });
       }
       const showId = window.show === null ? undefined : byIndex.get(window.show);
       // Until the piece to show is in mpv, the shown track stays: removing it would turn the subtitle off.
@@ -134,18 +138,11 @@ export const planPiecedSubtitles = (state: PiecedSubtitleState): PiecedSubtitleP
         if (id !== undefined && (showId !== undefined || id !== sid)) plan.remove.push(id);
       }
       if (showId !== undefined && showId !== sid) plan.select = showId;
-      visible = showId ?? sid;
     } else {
       // Not shown: one track is enough for the menu to switch to it; the follower moves it along once picked.
-      visible = slotTracks[0].id;
       for (const track of slotTracks.slice(1)) plan.remove.push(track.id);
     }
-    for (const track of slotTracks) {
-      if (track.id !== visible) plan.menu.hidden.push(track.id);
-    }
-    plan.menu.order[String(visible)] = lowest;
   }
-  plan.menu.hidden.sort((a, b) => a - b);
   return plan;
 };
 
@@ -245,6 +242,7 @@ export class SubtitlePieceFollower {
     });
     this.firstIds = plan.firstIds;
     for (const ref of plan.fetch) this.download(ref);
+    await this.sendMenu(plan.menu);
     const changes = plan.add.length > 0 || plan.select !== null || plan.remove.length > 0;
     if (changes) {
       const sid = await this.deps.readSid();
@@ -273,15 +271,17 @@ export class SubtitlePieceFollower {
         removed: plan.remove,
         fetching: plan.fetch.map((ref) => `${ref.slot.trackId}#${ref.piece.index}`),
       });
-      // Added tracks get their ids only now: the next pass hides them in the menu.
+      // The next pass reads the tracks these changes left.
       this.again = true;
-      return;
     }
-    const menu = JSON.stringify(plan.menu);
-    if (menu === this.lastMenu) return;
-    const result = await this.deps.send(buildScriptMessageCommand(LUA_CHANNELS.SUBTITLE_PIECES_JSON, plan.menu));
-    this.lastMenu = menu;
-    this.deps.log("menu list sent", { ...plan.menu, result });
+  }
+
+  private async sendMenu(menu: SubtitlePiecesMenu): Promise<void> {
+    const json = JSON.stringify(menu);
+    if (json === this.lastMenu) return;
+    const result = await this.deps.send(buildScriptMessageCommand(LUA_CHANNELS.SUBTITLE_PIECES_JSON, menu));
+    this.lastMenu = json;
+    this.deps.log("menu list sent", { ...menu, result });
   }
 
   /** The launch pieces are in mpv under their file on disk (sf.lua got them from the payload): learn those paths. */

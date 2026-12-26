@@ -176,13 +176,16 @@ object PlaylistBuilder {
     onlyVideoId: String? = null,
   ): String {
     val lines = mutableListOf("#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS")
+    // Listed after the video: FFmpeg takes the film's start from the first packet it reads, and with the audio first an
+    // audio pick near the start drops the film's first keyframe (PLAY-TRACK-14).
+    val renditions = mutableListOf<String>()
     val isMuxed = session.audio.isEmpty()
     val primaryAudio = session.audio.firstOrNull { it.isDefault } ?: session.audio.firstOrNull()
     if (!isMuxed) {
       session.audio.forEach { entry ->
         val audioUrl = "$baseUrl/playback/hls/${session.id}/audio-${entry.id}.m3u8"
         val default = if (entry.isDefault) "YES" else "NO"
-        lines.add(
+        renditions.add(
           "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",LANGUAGE=\"${entry.language}\",NAME=\"${entry.label}\",DEFAULT=$default,AUTOSELECT=YES,URI=\"$audioUrl\""
         )
       }
@@ -193,7 +196,7 @@ object PlaylistBuilder {
       vttSubs.forEach { sub ->
         val subUrl = "$baseUrl/playback/hls/${session.id}/subs-${sub.id}.m3u8"
         val default = if (sub.isDefault) "YES" else "NO"
-        lines.add(
+        renditions.add(
           "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",LANGUAGE=\"${sub.language}\",NAME=\"${sub.label}\",DEFAULT=$default,AUTOSELECT=YES,FORCED=NO,URI=\"$subUrl\""
         )
       }
@@ -216,6 +219,6 @@ object PlaylistBuilder {
       )
       lines.add("$baseUrl/playback/hls/${session.id}/video-${video.id}.m3u8")
     }
-    return lines.joinToString("\n") + "\n"
+    return (lines + renditions).joinToString("\n") + "\n"
   }
 }

@@ -9,10 +9,13 @@ import React, { useCallback, useContext, useEffect, useRef, useState, type React
 import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp } from "lucide-react-native";
 import { ActivityIndicator, BackHandler, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import type { ChoiceTone } from "@space/shared/choiceTone";
+import { scaleStyleSheet } from "@space/shared/uiScale";
 import { KeyboardAvoidingForm } from "../keyboard";
 import { isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation, type MobileUiLanguage } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MobileLanguageMenu } from "./mobile-language-menu";
+import { STARTUP_PAGE_SIDE } from "./startup-page-side";
 
 /** Fill of a step bar segment not reached yet. */
 const SEGMENT_OFF = "#ffffff1f";
@@ -235,6 +238,7 @@ const SetupPill = ({
   const theme = useMobileShellTheme();
   const [focused, setFocused] = useState(false);
   const tv = Platform.isTV === true;
+  const tvStyles = useTvOnlyStyles(styles);
   return (
     <Pressable
       {...pressable}
@@ -249,7 +253,7 @@ const SetupPill = ({
           pointerEvents="none"
           testID={pressable.testID ? `${pressable.testID}-focus` : undefined}
           // TV (UX-TV-33): the app's colour, with a gap around the pill.
-          style={tv ? [styles.focusRingTv, styles.pillRing, { borderColor: theme.colors.accent }] : [styles.focusRing, styles.pillRing, { borderColor: theme.colors.text }]}
+          style={tv ? [tvStyles.focusRingTv, tvStyles.pillRing, { borderColor: theme.colors.accent }] : [styles.focusRing, styles.pillRing, { borderColor: theme.colors.text }]}
         />
       ) : null}
     </Pressable>
@@ -286,7 +290,7 @@ export const MobileSetupBackFooter = ({ onBack }: { onBack: () => void }) => {
   const { t } = useTranslation();
   useSetupHardwareBack(onBack);
   return (
-    <View testID="setup-footer" style={[styles.footer, { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.lg }]}>
+    <View testID="setup-footer" style={[styles.footer, { paddingHorizontal: STARTUP_PAGE_SIDE, paddingBottom: theme.spacing.lg }]}>
       <SetupPill
         testID="setup-footer-back"
         accessibilityRole="button"
@@ -416,40 +420,44 @@ const MobileSetupStepPhone = ({ step, total, title, body, children, secondary, o
  * top, the title, the line, the step's content, then Back (a dark pill with an arrow) and the main button (an amber
  * pill with a chevron) at its bottom; the language button alone at the screen's top right. The mascot floats over the
  * card's top border as on the phone (UX-SETUP-08, Chris 2026-11-18), at the TV's size. Sizes are the mockup's pixels
- * halved (one dp is two pixels on a 1080p TV).
+ * halved (one dp is two pixels on a 1080p TV), scaled with the TV (UX-TV-13).
  */
 const MobileSetupStepTv = ({ step, total, title, body, children, secondary, onBack, onNext, nextDisabled, busy, last, onLanguage, header, nextLabel, afterCard, mascot = true, nextPreferredFocus }: MobileSetupStepProps) => {
   const theme = useMobileShellTheme();
   const { t } = useTranslation();
+  const scale = useTvOnlyScale();
+  const tvStyles = scaleStyleSheet(styles, scale);
   const nextOff = !onNext || nextDisabled || busy;
   const headerNode = header === undefined ? <MobileSetupHeader step={step} total={total} onLanguage={onLanguage} /> : header;
   const label = nextLabel ?? (last ? t("setup.finish") : t("setup.next"));
   return (
     <View style={styles.fill}>
-      <ScrollView contentContainerStyle={styles.scrollTv}>
-        {mascot ? <MobileSetupMascot size={TV_SETUP_MASCOT_SIZE} /> : null}
+      <ScrollView contentContainerStyle={tvStyles.scrollTv}>
+        {mascot ? <MobileSetupMascot size={TV_SETUP_MASCOT_SIZE * scale} /> : null}
         <View
-          style={[styles.cardTv, { backgroundColor: `${theme.colors.surface}c7`, borderColor: `${theme.colors.border}99` }, mascot && { paddingTop: TV_STEP_CARD_TOP }]}
+          style={[tvStyles.cardTv, { backgroundColor: `${theme.colors.surface}c7`, borderColor: `${theme.colors.border}99` }, mascot && { paddingTop: TV_STEP_CARD_TOP * scale }]}
           testID="setup-card"
         >
-          <MobileSetupTvHeaderPart part="steps">{headerNode}</MobileSetupTvHeaderPart>
-          <Text accessibilityRole="header" style={[styles.titleTv, { color: theme.colors.text, fontFamily: theme.font.family.display }]}>
+          <MobileSetupTvHeaderPart part="steps" scale={scale}>
+            {headerNode}
+          </MobileSetupTvHeaderPart>
+          <Text accessibilityRole="header" style={[tvStyles.titleTv, { color: theme.colors.text, fontFamily: theme.font.family.display }]}>
             {title}
           </Text>
-          {body ? <Text style={[styles.bodyTv, { color: theme.colors.textMuted }]}>{body}</Text> : null}
-          <View style={styles.contentTv}>{children}</View>
-          {secondary ? <View style={styles.secondary}>{secondary}</View> : null}
-          <View style={styles.footerTv} testID="setup-footer">
+          {body ? <Text style={[tvStyles.bodyTv, { color: theme.colors.textMuted }]}>{body}</Text> : null}
+          <View style={tvStyles.contentTv}>{children}</View>
+          {secondary ? <View style={tvStyles.secondary}>{secondary}</View> : null}
+          <View style={tvStyles.footerTv} testID="setup-footer">
             {onBack ? (
               <SetupPill
                 testID="setup-footer-back"
                 accessibilityRole="button"
                 accessibilityLabel={t("setup.back")}
                 onPress={onBack}
-                style={[styles.pillTv, { backgroundColor: `${theme.colors.surfaceRaised}8c`, borderColor: theme.colors.border, borderWidth: 0.75 }]}
+                style={[tvStyles.pillTv, { backgroundColor: `${theme.colors.surfaceRaised}8c`, borderColor: theme.colors.border, borderWidth: 0.75 * scale }]}
               >
-                <ArrowLeft size={14} color={theme.colors.text} />
-                <Text style={[styles.pillLabelTv, { color: theme.colors.text }]}>{t("setup.back")}</Text>
+                <ArrowLeft size={14 * scale} color={theme.colors.text} />
+                <Text style={[tvStyles.pillLabelTv, { color: theme.colors.text }]}>{t("setup.back")}</Text>
               </SetupPill>
             ) : (
               <View />
@@ -462,22 +470,22 @@ const MobileSetupStepTv = ({ step, total, title, body, children, secondary, onBa
               disabled={nextOff}
               onPress={onNext}
               preferredFocus={nextPreferredFocus}
-              style={[styles.pillTv, { backgroundColor: theme.colors.accent, opacity: !onNext || nextDisabled ? 0.5 : 1 }]}
+              style={[tvStyles.pillTv, { backgroundColor: theme.colors.accent, opacity: !onNext || nextDisabled ? 0.5 : 1 }]}
             >
               {busy ? (
                 <ActivityIndicator color={theme.accentTextHex} />
               ) : (
                 <>
-                  <Text style={[styles.pillLabelTv, { color: theme.accentTextHex }]}>{label}</Text>
-                  <ChevronRight size={14} color={theme.accentTextHex} />
+                  <Text style={[tvStyles.pillLabelTv, { color: theme.accentTextHex }]}>{label}</Text>
+                  <ChevronRight size={14 * scale} color={theme.accentTextHex} />
                 </>
               )}
             </SetupPill>
           </View>
         </View>
-        {afterCard ? <View style={styles.afterCardTv}>{afterCard}</View> : null}
+        {afterCard ? <View style={tvStyles.afterCardTv}>{afterCard}</View> : null}
       </ScrollView>
-      <View style={styles.cornerTv} testID="setup-corner">
+      <View style={tvStyles.cornerTv} testID="setup-corner">
         <MobileSetupTvHeaderPart part="language">{headerNode}</MobileSetupTvHeaderPart>
       </View>
     </View>
@@ -576,7 +584,8 @@ type ListChoice<T extends string> = Choice<T> & { lead?: ReactNode };
  * Badger TV's language step); a touch screen never shows the ring. Down from the last row leaves the list for the
  * control under it, Up from the first for the one above (UX-TV-20): the frame's border is drawn by a plain view around
  * the scrolling view, never by the scrolling view itself, whose rows a border would shift so that Android's ScrollView
- * never believes it reached its end and keeps the remote's Down.
+ * never believes it reached its end and keeps the remote's Down. On TV the rows are drawn at the TV's scale (UX-TV-13);
+ * `height` is the caller's, already scaled.
  */
 export const MobileChoiceList = <T extends string>({
   choices,
@@ -595,6 +604,7 @@ export const MobileChoiceList = <T extends string>({
   const scroll = useRef<ScrollViewInstance | null>(null);
   const shown = useRef(false);
   const tv = Platform.isTV === true;
+  const scale = useTvOnlyScale();
   return (
     <View
       style={[
@@ -610,7 +620,7 @@ export const MobileChoiceList = <T extends string>({
         nestedScrollEnabled
         style={[styles.list, { maxHeight: height - (tv ? 0 : 2 * LIST_FRAME_WIDTH) }]}
         // TV: room around the rows for the remote's ring, which sits outside the focused row.
-        contentContainerStyle={tv ? styles.listContentTv : undefined}
+        contentContainerStyle={tv ? scaleStyleSheet(styles, scale).listContentTv : undefined}
       >
         {choices.map((choice) => {
           const on = choice.value === selected;
@@ -620,11 +630,12 @@ export const MobileChoiceList = <T extends string>({
               choice={choice}
               on={on}
               tv={tv}
+              scale={scale}
               onSelect={onSelect}
               onLayout={(y) => {
                 if (!on || shown.current) return;
                 shown.current = true;
-                scroll.current?.scrollTo({ y: Math.max(0, y - height / 2 + 26), animated: false });
+                scroll.current?.scrollTo({ y: Math.max(0, y - height / 2 + 26 * scale), animated: false });
               }}
             />
           );
@@ -638,16 +649,20 @@ const ChoiceListRow = <T extends string>({
   choice,
   on,
   tv,
+  scale,
   onSelect,
   onLayout,
 }: {
   choice: ListChoice<T>;
   on: boolean;
   tv: boolean;
+  /** The TV's scale; 1 on a phone. */
+  scale: number;
   onSelect: (value: T) => void;
   onLayout: (y: number) => void;
 }) => {
   const theme = useMobileShellTheme();
+  const tvStyles = scaleStyleSheet(styles, scale);
   const [focused, setFocused] = useState(false);
   const accent = theme.colors.accent;
   return (
@@ -667,34 +682,34 @@ const ChoiceListRow = <T extends string>({
       style={
         tv
           ? // TV (UX-TV-32): each row a rounded card; the picked one outlined and tinted in the app's colour.
-            [styles.rowTv, { borderColor: on ? `${accent}b3` : `${theme.colors.border}cc`, backgroundColor: on ? `${accent}1a` : `${theme.colors.bg}73` }]
+            [tvStyles.rowTv, { borderColor: on ? `${accent}b3` : `${theme.colors.border}cc`, backgroundColor: on ? `${accent}1a` : `${theme.colors.bg}73` }]
           : [styles.row, { backgroundColor: on ? `${accent}1f` : "transparent", borderBottomColor: theme.colors.border, gap: theme.spacing.md }]
       }
     >
       {choice.lead ?? null}
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, gap: 2 * scale }}>
         <Text
           style={
             tv
-              ? [styles.rowLabelTv, { color: theme.colors.text }]
+              ? [tvStyles.rowLabelTv, { color: theme.colors.text }]
               : { color: on ? accent : theme.colors.text, fontSize: theme.font.size.md, fontWeight: on ? "700" : "500" }
           }
         >
           {choice.label}
         </Text>
         {choice.detail ? (
-          <Text style={tv ? [styles.detailTv, { color: theme.colors.textMuted }] : { color: theme.colors.textMuted, fontSize: theme.font.size.sm }}>
+          <Text style={tv ? [tvStyles.detailTv, { color: theme.colors.textMuted }] : { color: theme.colors.textMuted, fontSize: theme.font.size.sm }}>
             {choice.detail}
           </Text>
         ) : null}
       </View>
-      {on ? <Check size={tv ? 16 : 18} color={accent} /> : null}
+      {on ? <Check size={tv ? 16 * scale : 18} color={accent} /> : null}
       {/* Drawn over the row, so focusing never moves the rows; on TV the app's colour, with a gap around the row. */}
       {focused ? (
         <View
           testID={`setup-choice-${choice.value}-focus`}
           pointerEvents="none"
-          style={tv ? [styles.focusRingTv, { borderColor: accent }] : [styles.focusRing, { borderColor: theme.colors.text }]}
+          style={tv ? [tvStyles.focusRingTv, { borderColor: accent }] : [styles.focusRing, { borderColor: theme.colors.text }]}
         />
       ) : null}
     </Pressable>

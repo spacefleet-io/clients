@@ -1,7 +1,7 @@
 /**
  * @test-id MOBILE-LIB-FMT-V2-READER-001
  * @level unit
- * @req LIB-FMT-07
+ * @req LIB-FMT-07[badger-mobile,badger-tv]
  *
  * @why Storage format v2 compresses the plaintext inside the AES-GCM envelope (a 3-byte frame header
  *   `00 5A 01` plus raw DEFLATE). The phone must read both: a saved copy is decrypted AND inflated by the native
@@ -18,7 +18,7 @@ const log = (phase: string, data?: unknown) =>
 
 const fs = vi.hoisted(() => ({ jsReads: [] as string[], nativeCalls: [] as string[][] }));
 
-vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
+vi.mock("react-native", async () => ({ Platform: (await import("./setup/testPlatform")).testPlatform("android") }));
 vi.mock("react-native-quick-crypto", () => ({ default: {} }));
 vi.mock("react-native-fs", () => ({
   default: {

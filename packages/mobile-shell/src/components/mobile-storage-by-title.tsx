@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp } from "lucide-react-native";
 import type { StorageByTitleView } from "@space/shared/useStorageByTitle";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 
 /** What the remote can stop on: a TV hands its `TvFocusable`, a phone needs none. */
 export type StorageFocusable = React.ComponentType<
@@ -22,6 +23,7 @@ const Button = ({
   style,
   label,
   expanded,
+  ringed = false,
   onPress,
   children,
 }: {
@@ -29,9 +31,12 @@ const Button = ({
   style: StyleProp<ViewStyle>;
   label: string;
   expanded?: boolean;
+  /** Its text starts at its own edge: on a TV it needs room for the ring. */
+  ringed?: boolean;
   onPress: () => void;
   children: React.ReactNode;
 }) => {
+  const styles = useTvOnlyStyles(baseStyles);
   const shared = {
     style,
     onPress,
@@ -40,7 +45,7 @@ const Button = ({
     ...(expanded === undefined ? {} : { accessibilityState: { expanded } }),
   } as const;
   return Focusable ? (
-    <Focusable {...shared} ring="inside" scale={1}>
+    <Focusable {...shared} style={[style, ringed && styles.ringed]} ring="inside" scale={1}>
       {children}
     </Focusable>
   ) : (
@@ -51,14 +56,16 @@ const Button = ({
 };
 
 /** One line of the list. A TV scrolls by moving the focus, so there every line can hold it. */
-const Row = ({ Focusable, children }: { Focusable: StorageFocusable | undefined; children: React.ReactNode }) =>
-  Focusable ? (
-    <Focusable style={styles.row} ring="inside" scale={1} accessibilityRole="text">
+const Row = ({ Focusable, children }: { Focusable: StorageFocusable | undefined; children: React.ReactNode }) => {
+  const styles = useTvOnlyStyles(baseStyles);
+  return Focusable ? (
+    <Focusable style={[styles.row, styles.ringed]} ring="inside" scale={1} accessibilityRole="text">
       {children}
     </Focusable>
   ) : (
     <View style={styles.row}>{children}</View>
   );
+};
 
 /** The row of the app that can name its titles: it opens and closes the list (STOR-USE-01). */
 export const MobileStorageByTitleToggle = ({
@@ -76,6 +83,8 @@ export const MobileStorageByTitleToggle = ({
 }) => {
   const { t } = useTranslation();
   const { colors } = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
+  const scale = useTvOnlyScale();
   const Chevron = open ? ChevronUp : ChevronDown;
   return (
     <Button
@@ -83,11 +92,12 @@ export const MobileStorageByTitleToggle = ({
       style={styles.toggle}
       label={`${t("subscription.storage.titles", { app: label })}, ${value}`}
       expanded={open}
+      ringed
       onPress={onToggle}
     >
       <Text style={[styles.toggleLabel, { color: colors.textMuted }]}>{label}</Text>
       <Text style={[styles.value, { color: colors.text }]}>{value}</Text>
-      <Chevron size={16} color={colors.textMuted} />
+      <Chevron size={16 * scale} color={colors.textMuted} />
     </Button>
   );
 };
@@ -104,6 +114,7 @@ export const MobileStorageByTitleList = ({
 }) => {
   const { t } = useTranslation();
   const { colors } = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   if (view.phase === "closed") return null;
   const button = [styles.button, { backgroundColor: colors.surfaceRaised }];
   return (
@@ -152,12 +163,14 @@ export const MobileStorageByTitleList = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   toggle: { flexDirection: "row", alignItems: "center", minHeight: 48, gap: 8, borderRadius: 12, overflow: "hidden" },
   toggleLabel: { fontSize: 13, flex: 1 },
   value: { fontSize: 14, fontWeight: "700", textAlign: "right" },
   list: { gap: 6, paddingLeft: 12, borderLeftWidth: 1 },
   row: { flexDirection: "row", alignItems: "center", minHeight: 32, gap: 12, paddingVertical: 2 },
+  // The ring is drawn inside the line: it widens past its text, which stays aligned with the lines around it.
+  ringed: { paddingHorizontal: 10, marginHorizontal: -10, borderRadius: 12 },
   name: { flex: 1 },
   title: { fontSize: 13 },
   hint: { fontSize: 12, lineHeight: 16 },

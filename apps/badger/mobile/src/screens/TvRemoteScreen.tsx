@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, AudioLines, Captions, Check, Pause, Play, RotateCcw, RotateCw, Square } from "lucide-react-native";
 import { MobileSheetScrollView } from "@space/mobile-shell/bottom-sheet";
 import { useTranslation } from "@space/mobile-shell/i18n";
+import { trackTitle } from "@space/mobile-mpv-playback/trackRows";
 import { useAuth } from "../store/auth";
 import { MobileIconButton } from "@space/mobile-shell/components";
 import { BottomSheet } from "../components/BottomSheet";
@@ -15,7 +16,8 @@ import { remoteStatusKey } from "../lib/playOnTv/remoteStatus";
 import type { StartCommand, TvTrack } from "../lib/playOnTv/protocol";
 import { tvRemoteMediaHandlers, tvRemoteMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
-import { useMediaImage } from "../lib/useMediaImage";
+import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
+import { useMediaImageSource } from "../lib/useMediaImage";
 import { formatClock } from "@space/shared/format";
 import { theme } from "../theme/theme";
 
@@ -29,7 +31,7 @@ const log = (event: string, data: Record<string, unknown> = {}) => console.info(
  * sealed relay, so the phone and the TV need not share a network.
  */
 export const TvRemoteScreen = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const { tvPeerId, tvName, title, start, posterPath } = useRoute().params as Params;
   const { token } = useAuth();
@@ -76,7 +78,7 @@ export const TvRemoteScreen = () => {
 
   // The phone's notification-shade and lock-screen card and its headset buttons control what the TV plays
   // (PLAY-OSMEDIA-01 item 4), from the TV's own state; leaving this screen releases the card.
-  const posterUrl = useMediaImage(posterPath ?? null, "poster");
+  const posterUrl = useKeptArtworkUrl(useMediaImageSource(posterPath ?? null, "poster"), start.mediaId);
   const osMediaState = useMemo(() => tvRemoteMediaState(view, title, posterUrl), [view, title, posterUrl]);
   useOsMediaSession(osMediaState, tvRemoteMediaHandlers(send));
 
@@ -94,7 +96,8 @@ export const TvRemoteScreen = () => {
   const controlsEnabled = view.status === "connected" && (tv?.phase === "playing" || tv?.phase === "paused");
   const busy = !noKey && (view.status === "connecting" || view.status === "waiting" || tv?.phase === "loading");
   const canRetry = noKey ? false : view.status === "unreachable" || tv?.phase === "failed";
-  const trackLabel = (track: TvTrack, index: number) => track.label ?? track.language ?? t("playOnTv.remote.trackFallback", { n: index + 1 });
+  const trackLabel = (track: TvTrack, index: number) =>
+    trackTitle(track, index, { uiLanguage: i18n.language, trackFallback: (n) => t("playOnTv.remote.trackFallback", { n }) });
 
   const pickTrack = (kind: "audio" | "subtitle", idx: number) => {
     const sheet = kind === "audio" ? audioSheet : subtitleSheet;

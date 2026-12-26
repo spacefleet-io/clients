@@ -9,6 +9,7 @@ import { vi } from "vitest";
 vi.mock("react-native", async () => (await import("./reactNativeMock")).reactNativeBase());
 vi.mock("react-native-svg", async () => (await import("./reactNativeMock")).reactNativeSvgBase());
 vi.mock("lucide-react-native", async () => (await import("./reactNativeMock")).lucideBase());
+vi.mock("react-native-safe-area-context", async () => (await import("./reactNativeMock")).safeAreaBase());
 
 // Metro turns `require("../assets/mascot.webp")` into an image reference; plain node would parse the bytes as JS. The
 // player's launching wait (LaunchingMascot) draws the mascot, so every player test loads one.

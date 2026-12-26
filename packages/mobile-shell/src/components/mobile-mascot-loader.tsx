@@ -10,6 +10,7 @@ import {
   mascotLoaderPhase,
   type MascotLoaderApp,
 } from "@space/shared/mascotLoader";
+import { useTvOnlyScale } from "../tv/tvScale";
 
 type MobileMascotLoaderProps = {
   app: MascotLoaderApp;
@@ -31,7 +32,8 @@ const INPUT_RANGE = Array.from({ length: MASCOT_LOADER_SAMPLES + 1 }, (_, i) => 
  */
 export const MobileMascotLoader = ({ app, source, size = 120 }: MobileMascotLoaderProps) => {
   const spec = MASCOT_LOADERS[app];
-  const k = size / MASCOT_LOADER_BOX;
+  const side = size * useTvOnlyScale();
+  const k = side / MASCOT_LOADER_BOX;
   const progress = useRef(new Animated.Value(0)).current;
   const phase = useMemo(() => mascotLoaderPhase(app), [app]);
 
@@ -83,7 +85,7 @@ export const MobileMascotLoader = ({ app, source, size = 120 }: MobileMascotLoad
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
-      style={{ width: size, height: size }}
+      style={{ width: side, height: side }}
     >
       {spec.layers.map((layer, i) => {
         // Each layer is centred on (0, 0) and moved to its pose; React Native turns and stretches about the centre.

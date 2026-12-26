@@ -205,7 +205,8 @@ export const MobileTabBar = ({ tabs, activeTab, onTabChange, disabledTabs = [], 
       indicatorX.setValue(target);
       return undefined;
     }
-    const slide = spring(indicatorX, target, MOBILE_TAB_BAR_SPRINGS.indicator);
+    // Driven from JS: with the native driver a later render of the bar put the dot back above the previous tab.
+    const slide = Animated.spring(indicatorX, { toValue: target, ...MOBILE_TAB_BAR_SPRINGS.indicator, useNativeDriver: false });
     slide.start();
     return () => slide.stop();
   }, [actionSlot, activeTab, barWidth, halfX, halves, indicatorX, look, tabSpans, tabs]);

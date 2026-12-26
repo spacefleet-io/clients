@@ -27,6 +27,7 @@ final class ParrotFlowTests: XCTestCase {
         waitFor(byId(app, "empty-library-step-\(index)"), "empty-library step \(index)", timeout: 5, in: app)
       }
       XCTAssertFalse(byId(app, "key-error").exists, "no key error once the library shows")
+      look("empty-library")
     }
   }
 
@@ -39,13 +40,17 @@ final class ParrotFlowTests: XCTestCase {
       let tile = byId(app, "album-tile")
       waitFor(tile, "an album tile", in: app)
       ParrotLog.line("album tile label=\"\(tile.label)\"")
+      look("home")
       tile.tap()
-      return waitFor(byId(app, "album-play"), "the album's Play", in: app)
+      let play = waitFor(byId(app, "album-play"), "the album's Play", in: app)
+      look("album")
+      return play
     }
     step("play the album: the full player opens, playing") {
       album.tap()
       waitFor(byId(app, "player-close"), "the full player", in: app)
       waitFor(byLabel(app, "Pause"), "Pause in the full player (playing)", timeout: 30, in: app)
+      look("player")
     }
     let remaining = byId(app, "player-remaining")
     let before = step("time runs in the full player") { () -> Int in
@@ -81,12 +86,14 @@ final class ParrotFlowTests: XCTestCase {
       waitFor(mini.descendants(matching: .any).matching(identifier: "mini-player-toggle")
                 .matching(NSPredicate(format: "label == %@", "Pause")).firstMatch,
               "Pause on the mini player's play/pause (playing)", timeout: 10, in: app)
+      look("home-mini-player")
     }
     step("open the settings") {
       byLabel(app, "Settings").tap()
       let signedIn = waitFor(byId(app, "settings-signed-in"), "the signed-in row", in: app)
       ParrotLog.line("signed-in row label=\"\(signedIn.label)\"")
       waitFor(byId(app, "settings-language-list"), "the language list", in: app)
+      look("settings")
     }
   }
 
@@ -104,6 +111,7 @@ final class ParrotFlowTests: XCTestCase {
       waitFor(byLabel(app, "Réglages"), "the Réglages tab", timeout: 10, in: app)
       waitFor(byLabel(app, "Accueil"), "the Accueil tab", timeout: 5, in: app)
       XCTAssertFalse(byLabel(app, "Settings").exists, "no English tab left")
+      look("settings-french")
     }
     step("back to English") {
       let english = byId(app, "setup-choice-en")
@@ -122,7 +130,9 @@ final class ParrotFlowTests: XCTestCase {
     }
     step("keep it on this phone") {
       byId(app, "album-more").tap()
-      waitFor(byId(app, "album-menu-keep"), "Save offline", timeout: 10, in: app).tap()
+      let keep = waitFor(byId(app, "album-menu-keep"), "Save offline", timeout: 10, in: app)
+      look("album-menu")
+      keep.tap()
       let choice = byId(app, "keep-choice-option")
       if choice.waitForExistence(timeout: 3) {
         ParrotLog.line("copy choice offered: taking the first (\"\(choice.label)\")")
@@ -135,6 +145,7 @@ final class ParrotFlowTests: XCTestCase {
       waitUntil(line, "every song downloaded", timeout: 120, in: app) { element in
         !element.label.hasPrefix("Downloading") && !element.label.isEmpty
       }
+      look("album-kept")
     }
   }
 

@@ -50,8 +50,6 @@ const GROUPS: Record<TvSettingsGroupId, { labelKey: string; icon: LucideIcon }> 
   about: { labelKey: "tvShell.settings.about", icon: Info },
 };
 
-const LANGUAGE_OPTIONS = MOBILE_UI_LANGUAGES.map((option) => ({ value: option.code as string, label: option.nativeName, lead: <MobileFlag code={option.code} /> }));
-
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const useEvenVolume = (): [ParrotEvenVolume, (next: ParrotEvenVolume) => void] => {
@@ -96,6 +94,10 @@ export const TvSettingsSection = ({ history }: { history: NoticeHistory | null }
     setNoticesFocus(true);
   }, []);
   const scale = useTvScale();
+  const languageOptions = useMemo(
+    () => MOBILE_UI_LANGUAGES.map((option) => ({ value: option.code as string, label: option.nativeName, lead: <MobileFlag code={option.code} width={24 * scale} /> })),
+    [scale],
+  );
   const styles = useTvStyles(baseStyles);
   const accent = useTvAccent().color;
   const skyScroll = useSkyScroll();
@@ -240,7 +242,7 @@ export const TvSettingsSection = ({ history }: { history: NoticeHistory | null }
             <TvBody muted>{t("shell.settings.languageBody")}</TvBody>
             <TvSegmented
               testID="tv-settings-language"
-              options={LANGUAGE_OPTIONS}
+              options={languageOptions}
               value={language}
               onChange={(code) => {
                 log.info("language", { from: i18n.language, to: code });

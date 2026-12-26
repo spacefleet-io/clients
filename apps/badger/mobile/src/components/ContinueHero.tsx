@@ -64,7 +64,7 @@ export const ContinueHero = memo(({ item, onOpen, onResume }: ContinueHeroProps)
   return (
     <SkyCover style={styles.card} testID="home-hero">
       <Pressable onPress={() => onOpen(item.id)} accessibilityRole="button" accessibilityLabel={item.title} testID="home-hero-poster">
-        <MediaArtwork path={item.posterPath} kind="poster" style={styles.poster} />
+        <MediaArtwork path={item.posterPath} owner={item.id} kind="poster" style={styles.poster} />
       </Pressable>
       <View style={styles.body}>
         <Text style={styles.eyebrow}>{t("home.sections.continueWatching").toUpperCase()}</Text>

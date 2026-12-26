@@ -1,8 +1,11 @@
 import React, { useCallback, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Globe } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scaleStyleSheet } from "@space/shared/uiScale";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale } from "../tv/tvScale";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 import { MobileFlag } from "./mobile-flag";
 
@@ -11,6 +14,9 @@ type LanguageOption = {
   nativeName: string;
 };
 
+/** The open menu's distance from the top of the screen, under a phone's status bar. */
+const MENU_TOP = 60;
+
 type MobileLanguageMenuProps = {
   current: string;
   onSelect: (code: string) => void;
@@ -18,6 +24,10 @@ type MobileLanguageMenuProps = {
   languages: readonly LanguageOption[];
 };
 
+/**
+ * The round-the-corner language button of the sign-in and setup screens: the globe in the text colour on a filled,
+ * outlined tile, so it stands out from the sky behind it. The screen around it keeps it below the status bar.
+ */
 export const MobileLanguageMenu = ({
   current,
   onSelect,
@@ -26,6 +36,10 @@ export const MobileLanguageMenu = ({
   const theme = useMobileShellTheme();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const insets = useSafeAreaInsets();
+  const scale = useTvOnlyScale();
+  const styles = scaleStyleSheet(baseStyles, scale);
+  const menuTop = Platform.isTV === true ? MENU_TOP * scale : insets.top + MENU_TOP;
 
   const handleSelect = useCallback(
     (code: string) => {
@@ -38,17 +52,18 @@ export const MobileLanguageMenu = ({
   return (
     <>
       <Pressable
-        style={[styles.trigger, { borderColor: theme.colors.border }]}
+        testID="language-menu-trigger"
+        style={[styles.trigger, { borderColor: theme.colors.controlBorder, backgroundColor: theme.colors.surface }]}
         onPress={() => setOpen(true)}
         accessibilityLabel={t("shell.language")}
       >
-        <Globe size={16} color={theme.colors.textMuted} />
+        <Globe size={16 * scale} color={theme.colors.text} />
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         {/* UX-CRASH-01: a crash inside the menu closes it; the window guard says why. */}
         <MobileRenderBoundary name="modal:language" onDismiss={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+        <Pressable testID="language-menu-backdrop" style={[styles.backdrop, { paddingTop: menuTop }]} onPress={() => setOpen(false)}>
           <View style={[styles.dropdown, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             {languages.map((lang) => {
               const isActive = lang.code === current;
@@ -64,7 +79,7 @@ export const MobileLanguageMenu = ({
                   accessibilityRole="button"
                   accessibilityLabel={lang.nativeName}
                 >
-                  <MobileFlag code={lang.code} width={21} />
+                  <MobileFlag code={lang.code} width={21 * scale} />
                   <Text
                     style={[
                       styles.itemLabel,
@@ -84,7 +99,7 @@ export const MobileLanguageMenu = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   trigger: {
     width: 36,
     height: 36,
@@ -98,7 +113,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.4)",
     justifyContent: "flex-start",
     alignItems: "flex-end",
-    paddingTop: 60,
     paddingRight: 16,
   },
   dropdown: {

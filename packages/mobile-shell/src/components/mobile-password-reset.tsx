@@ -9,6 +9,7 @@ import { confirmPasswordReset, requestPasswordReset } from "@space/shared/api";
 import { isRateLimited, signInErrorValues, TOO_MANY_ATTEMPTS_KEY } from "@space/shared/signInError";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MobileAuthButton, MobileAuthInput } from "./mobile-auth-form";
 
 type Props = {
@@ -19,6 +20,8 @@ type Props = {
 
 export const MobilePasswordReset = ({ initialEmail, onDone }: Props) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const { t } = useTranslation();
   const [step, setStep] = useState<"request" | "confirm">("request");
   const [email, setEmail] = useState(initialEmail);
@@ -77,8 +80,8 @@ export const MobilePasswordReset = ({ initialEmail, onDone }: Props) => {
     <View style={styles.overlay} testID="password-reset">
       <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
         <Text style={[styles.title, { color: theme.colors.text }]}>{t("login.reset.title")}</Text>
-        <Text style={{ color: theme.colors.textMuted, fontSize: 14 }}>{t("login.reset.subtitle")}</Text>
-        {message ? <Text style={{ color: message.includes("error") ? theme.colors.danger : theme.colors.accent, fontSize: 13 }}>{t(message, messageValues)}</Text> : null}
+        <Text style={{ color: theme.colors.textMuted, fontSize: 14 * scale }}>{t("login.reset.subtitle")}</Text>
+        {message ? <Text style={{ color: message.includes("error") ? theme.colors.danger : theme.colors.accent, fontSize: 13 * scale }}>{t(message, messageValues)}</Text> : null}
         {step === "request" ? (
           <>
             <MobileAuthInput icon={Mail} value={email} onChangeText={setEmail} placeholder={t("login.reset.emailLabel")} keyboardType="email-address" autoCapitalize="none" textContentType="emailAddress" autoComplete="email" />
@@ -100,7 +103,7 @@ export const MobilePasswordReset = ({ initialEmail, onDone }: Props) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 20, zIndex: 10 },
   card: { borderRadius: 16, borderWidth: 1, padding: 20, gap: 12 },
   title: { fontSize: 20, fontWeight: "700" },

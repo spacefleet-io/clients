@@ -1,7 +1,7 @@
 /**
  * @test-id MOBILE-LIB-SNAPSHOT-NATIVE-002
  * @level unit
- * @req LIB-FMT-07
+ * @req LIB-FMT-07[badger-mobile,badger-tv]
  * @req LIB-SYNC-14
  * @bugfix @regression-proof
  *

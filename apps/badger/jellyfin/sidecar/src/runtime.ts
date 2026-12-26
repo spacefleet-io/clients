@@ -35,11 +35,15 @@ import {
   NEUTRAL_USER_AGENT,
   NoTicketError,
   resolveMetadataUrl,
+  SHOW_CHECKS_SETTING_KEY,
+  startShowChecks,
   TicketRejectedError,
   type MetadataClient,
+  type ShowChecks,
   type TicketReserve,
 } from "@space/metadata-client";
 import { ticketKeysForBuild } from "@space/privacy-pass";
+import { accountLanguageOf } from "@space/shared/accountLanguage";
 import type { ApiProfile } from "@space/shared/profiles";
 import { createUserStorageTunnelClient } from "@space/shared/storageTunnel";
 import { withPlaybackProfile } from "./playbackProfile";
@@ -142,6 +146,13 @@ export class IntegrationRuntime {
   private artworkQueue: ArtworkCopyQueue | null = null;
   /** LIB-LANG-02: asks the synopses and episode texts no library row keeps yet, one title at a time; null until a library opens. */
   private textsQueue: ArtworkCopyQueue | null = null;
+  /** LIB-SHOW-01: looks for new episodes of running shows; null until a library opens. */
+  private showChecks: ShowChecks | null = null;
+  /**
+   * The language new episode texts are looked up in: the account's, since every device shares them; Jellyfin's own
+   * when the account has none. Null until `/auth/me` answered.
+   */
+  private episodeLanguage: string | null = null;
   /** Decrypted artwork on disk by file base name (size, last shown); scanned from disk on the first write after a start. */
   private imageCacheIndex: Map<string, { size: number; shownAt: number }> | null = null;
   private imageCacheGeneration = 0;
@@ -192,6 +203,7 @@ export class IntegrationRuntime {
         if (result.added > 0) {
           void this.startArtworkCopies("tickets-refilled");
           this.startTexts("tickets-refilled");
+          this.showChecks?.request();
         }
       },
     });
@@ -223,11 +235,17 @@ export class IntegrationRuntime {
     this.lastError = `update_required: ${state.reason}`;
     this.log(`update required: ${state.message}`, { reason: state.reason, minVersion: state.minVersion, version: this.config.version, source });
     this.tickets.stop();
+    this.stopBackgroundLookups();
+    this.bump();
+  }
+
+  private stopBackgroundLookups() {
     this.artworkQueue?.stop();
     this.artworkQueue = null;
     this.textsQueue?.stop();
     this.textsQueue = null;
-    this.bump();
+    this.showChecks?.stop();
+    this.showChecks = null;
   }
 
   private get apiUrl() {
@@ -289,10 +307,7 @@ export class IntegrationRuntime {
     this.stopped = true;
     this.stopUpdateWatch();
     this.tickets.stop();
-    this.artworkQueue?.stop();
-    this.artworkQueue = null;
-    this.textsQueue?.stop();
-    this.textsQueue = null;
+    this.stopBackgroundLookups();
     this.timers.forEach((timer) => clearInterval(timer));
     this.timers = [];
     this.db?.close();
@@ -562,6 +577,8 @@ export class IntegrationRuntime {
       this.log("library opened", { version: db.getVersion(), ms: Date.now() - started });
       void this.startArtworkCopies("library-open");
       this.startTexts("library-open");
+      this.showChecks?.stop();
+      this.showChecks = this.checkShows(db);
       await this.refreshAccess();
     } catch (error) {
       if (this.noteTooNew(error, "open")) return;
@@ -641,7 +658,7 @@ export class IntegrationRuntime {
         return;
       }
       const body = (await res.json()) as {
-        user?: { id?: string; email?: string };
+        user?: { id?: string; email?: string; uiLanguage?: string | null };
         access?: { state?: string; paidUntil?: string | null; wipeAt?: string | null };
       };
       const state = body.access?.state;
@@ -650,6 +667,7 @@ export class IntegrationRuntime {
         paidUntil: body.access?.paidUntil ?? null,
         wipeAt: body.access?.wipeAt ?? null,
       };
+      this.episodeLanguage = accountLanguageOf(body.user) ?? this.config.uiLanguage;
       if (body.user?.id && auth.userId !== body.user.id) {
         auth.userId = body.user.id;
         auth.email = body.user.email ?? auth.email;
@@ -669,10 +687,8 @@ export class IntegrationRuntime {
     // No refill may write tickets back once the state is gone (it would survive the sign-out).
     await this.ticketStorage.close();
     this.metadataPausedUntil = 0;
-    this.artworkQueue?.stop();
-    this.artworkQueue = null;
-    this.textsQueue?.stop();
-    this.textsQueue = null;
+    this.episodeLanguage = null;
+    this.stopBackgroundLookups();
     this.imageCacheIndex = null;
     // A picture still downloading or being written for the old session must not recreate the cache after the wipe.
     this.imageCacheGeneration += 1;
@@ -1174,6 +1190,58 @@ export class IntegrationRuntime {
     return pause;
   }
 
+  /** Pauses lookups when the service said "slow down" (429/503) or could not be reached; false for any other failure. */
+  private pauseAfterFailure(lookup: string, error: unknown): boolean {
+    if (error instanceof NoTicketError || error instanceof TicketRejectedError || error instanceof MetadataRequestError) return false;
+    const unavailable = error instanceof MetadataUnavailableError;
+    const retryAfterMs = this.pauseMetadata(
+      unavailable ? (error.retryAfterSeconds !== undefined ? error.retryAfterSeconds * 1000 : METADATA_PAUSE_DEFAULT_MS) : METADATA_PAUSE_NETWORK_MS
+    );
+    this.log(`${lookup} lookup paused`, { status: unavailable ? error.status : "unreachable", retryAfterMs });
+    return true;
+  }
+
+  /**
+   * LIB-SHOW-01: the daily check for new episodes, for as long as `db` is the open library. It waits while the owner
+   * has to pick a profile and until the account's language is known.
+   */
+  private checkShows(db: LibraryDb): ShowChecks {
+    const current = () => this.db === db && !this.stopped && !this.updateRequired;
+    const details = pacedDetails({
+      details: (type, id, language) => this.metadata.details(type, id, language),
+      countTickets: () => this.tickets.count(),
+      pausedForMs: () => this.metadataPausedUntil - Date.now(),
+      alive: current,
+      onFailure: (error) => this.pauseAfterFailure("show", error),
+    });
+    return startShowChecks({
+      listMedia: () => db.listMedia(),
+      fetchDetails: async (catalogId) => (await details("tv", catalogId, this.episodeLanguage ?? this.config.uiLanguage)).item,
+      refreshShowEpisodes: async (mediaId, item) => {
+        const result = await db.refreshShowEpisodes(mediaId, item);
+        if (!result.changed || !current()) return result;
+        await this.flush("show-check");
+        this.localRevision += 1;
+        this.bump();
+        if (result.addedEpisodes > 0) this.startTexts("show-check");
+        return result;
+      },
+      catchUp: async () => {
+        await this.syncOnce("show-check");
+        return current() && (await db.isCaughtUp());
+      },
+      readShared: () => db.getSetting(SHOW_CHECKS_SETTING_KEY)?.value ?? null,
+      writeShared: async (value) => {
+        db.setSetting(SHOW_CHECKS_SETTING_KEY, value);
+        await this.flush("show-check");
+      },
+      canSpend: async () => (await this.tickets.count()) > ARTWORK_COPY_TICKET_FLOOR,
+      isLibraryBusy: () => this.profileNeeded !== null || this.episodeLanguage === null,
+      isCancelled: () => !current(),
+      log: this.log,
+    });
+  }
+
   /**
    * LIB-LANG-02: schedules every title whose synopsis or episode texts in Jellyfin's interface language (and English
    * where that language lacks some) no library row keeps yet. Runs at library open, after a sync brought changes (new
@@ -1222,15 +1290,7 @@ export class IntegrationRuntime {
       countTickets: () => this.tickets.count(),
       pausedForMs: () => this.metadataPausedUntil - Date.now(),
       alive: current,
-      onFailure: (error) => {
-        if (error instanceof NoTicketError || error instanceof TicketRejectedError || error instanceof MetadataRequestError) return false;
-        const unavailable = error instanceof MetadataUnavailableError;
-        const retryAfterMs = this.pauseMetadata(
-          unavailable ? (error.retryAfterSeconds !== undefined ? error.retryAfterSeconds * 1000 : METADATA_PAUSE_DEFAULT_MS) : METADATA_PAUSE_NETWORK_MS
-        );
-        this.log("texts lookup paused", { status: unavailable ? error.status : "unreachable", retryAfterMs });
-        return true;
-      },
+      onFailure: (error) => this.pauseAfterFailure("texts", error),
     });
     // One shared texts per title run: an answer of an earlier run never stands for an episode a later sync brought
     // (the shared texts treat a lacking episode of an answer under a minute old as absent upstream).

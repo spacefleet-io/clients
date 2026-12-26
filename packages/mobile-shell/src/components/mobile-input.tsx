@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MOBILE_PASSWORD_REVEAL_INSET, MobilePasswordRevealOverlay } from "./mobile-password-reveal";
 import { TV_FOCUS_RING_WIDTH } from "./tv-focus";
 
@@ -22,6 +23,8 @@ export const MobileInput = ({
   autoCapitalize = "none",
 }: MobileInputProps) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const tv = Platform.isTV === true;
   const [focused, setFocused] = useState(false);
   // A phone password field has its eye (UX-PHONE-14); the TV's remote walk keeps none (UX-TV-16).
@@ -43,7 +46,7 @@ export const MobileInput = ({
               backgroundColor: theme.colors.surfaceRaised,
             },
             // TV: the remote's ring in the accent colour, as on the sign-in fields (UX-TV-17).
-            tv && { borderWidth: TV_FOCUS_RING_WIDTH },
+            tv && { borderWidth: TV_FOCUS_RING_WIDTH * scale },
             tv && focused && { borderColor: theme.colors.accent },
             revealable && { paddingRight: MOBILE_PASSWORD_REVEAL_INSET },
           ]}
@@ -64,7 +67,7 @@ export const MobileInput = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrap: {
     gap: 6,
   },

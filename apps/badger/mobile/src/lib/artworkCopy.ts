@@ -1,7 +1,7 @@
 /**
  * META-ART-01 on the phone and the TV: artwork still stored in the library as metadata-service paths is copied into
  * the user's storage, encrypted, and the library is pointed at the copies (`media.upsert`, so every device shows the
- * copy). Screens never ask the metadata service for a picture (`useMediaImage`); this copy is the one place this
+ * copy). Screens never ask the metadata service for a picture (`useMediaImageSource`); this copy is the one place this
  * device spends tickets on pictures.
  *
  * The shared runtime (`@space/library-db-definition/artworkCopy`) decides what to copy, paces the titles and swaps the

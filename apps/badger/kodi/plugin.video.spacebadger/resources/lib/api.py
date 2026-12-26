@@ -324,6 +324,7 @@ class ApiClient(object):
             "email": user.get("email"),
             "userId": user.get("id"),
             "isAdmin": bool(user.get("isAdmin")),
+            "uiLanguage": user.get("uiLanguage") or (user.get("preferences") or {}).get("uiLanguage"),
         }
 
     def profiles(self):

@@ -21,6 +21,7 @@
 		A1B2C3D4E5F60718293A4B5F /* LibrarySync.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5E /* LibrarySync.m */; };
 		BD2B22418FA5442EC48040DA /* SpaceBadgerTVUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69896722A7685A3196E3584B /* SpaceBadgerTVUITests.swift */; };
 		E74D62D9C3E9456EEA680DB7 /* SpaceBadgerMobileUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7DD03A96EAA19BCED3C6060 /* SpaceBadgerMobileUITests.swift */; };
+		5B7F10C2D4E64A1F9C3B0A71 /* BadgerFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B7F10C2D4E64A1F9C3B0A70 /* BadgerFlowTests.swift */; };
 		CB1360AE074A8490092A1BE3 /* LibrarySync.m in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5E /* LibrarySync.m */; };
 		E8809EED1122F1ED285DD293 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BBD28A893D8462BAB519F430 /* Foundation.framework */; };
 		DD0A1B2C3D4E5F6071829313 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = DD0A1B2C3D4E5F6071829312 /* InfoPlist.strings */; };
@@ -102,6 +103,7 @@
 		69896722A7685A3196E3584B /* SpaceBadgerTVUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SpaceBadgerTVUITests.swift; sourceTree = "<group>"; };
 		95C6D14FE5AC4DFD09513CC6 /* SpaceBadgerMobileUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpaceBadgerMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D7DD03A96EAA19BCED3C6060 /* SpaceBadgerMobileUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SpaceBadgerMobileUITests.swift; sourceTree = "<group>"; };
+		5B7F10C2D4E64A1F9C3B0A70 /* BadgerFlowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BadgerFlowTests.swift; sourceTree = "<group>"; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = SpaceBadgerMobile/AppDelegate.swift; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = SpaceBadgerMobile/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		86B49074676C1264A88BD1C0 /* SpaceBadgerTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpaceBadgerTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -235,6 +237,7 @@
 			isa = PBXGroup;
 			children = (
 				D7DD03A96EAA19BCED3C6060 /* SpaceBadgerMobileUITests.swift */,
+				5B7F10C2D4E64A1F9C3B0A70 /* BadgerFlowTests.swift */,
 			);
 			name = SpaceBadgerMobileUITests;
 			path = "../e2e-phone/apple-ios/SpaceBadgerMobileUITests";
@@ -778,6 +781,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E74D62D9C3E9456EEA680DB7 /* SpaceBadgerMobileUITests.swift in Sources */,
+				5B7F10C2D4E64A1F9C3B0A71 /* BadgerFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

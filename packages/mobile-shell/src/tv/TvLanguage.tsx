@@ -48,7 +48,7 @@ export const TvLanguageView = ({ onPick, onNext }: TvLanguageViewProps) => {
           <MobileChoiceList
             testID="setup-language-list"
             height={LIST_HEIGHT * scale}
-            choices={MOBILE_UI_LANGUAGES.map((option) => ({ value: option.code, label: option.nativeName, lead: <MobileFlag code={option.code} /> }))}
+            choices={MOBILE_UI_LANGUAGES.map((option) => ({ value: option.code, label: option.nativeName, lead: <MobileFlag code={option.code} width={24 * scale} /> }))}
             selected={language}
             onSelect={(code) => {
               setLanguage(code);

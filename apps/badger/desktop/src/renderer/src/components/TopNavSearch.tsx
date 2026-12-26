@@ -38,7 +38,7 @@ export default function TopNavSearch() {
         peopleOf={peopleOf}
         language={i18n.language}
         onOpenTitle={(id) => navigate(mediaDetailPath(id))}
-        renderPoster={(path, title) => <MediaImage path={path} alt={title} className="h-full w-full object-cover" />}
+        renderPoster={(path, title, id) => <MediaImage path={path} owner={id} alt={title} className="h-full w-full object-cover" />}
       />
     </>
   );

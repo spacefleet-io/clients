@@ -18,9 +18,11 @@
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
+import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackSnapshot } from "@space/mobile-mpv-playback";
 import type * as FollowerModule from "../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower";
+import type * as AudioSwitchModule from "../../../../packages/mobile-mpv-playback/src/audioTrackSwitch";
 import type { StorageTraffic } from "@space/shared/storageTunnel";
 import type { PlayerSession } from "../src/screens/player/usePlayerSession";
 import { PlayerScreen } from "../src/screens/PlayerScreen";
@@ -54,10 +56,12 @@ type FakePlayer = {
   session: PlayerSession | null;
   /** Every `setKeepScreenOn` the screen sent, in order. */
   keepAwake: boolean[];
+  /** How long a snapshot takes to reach the screen after it was read: a busy device hands it over late. */
+  answerAfterMs: number;
 };
 
 /** The fake native player: what `getPlaybackSnapshot` reports, and every load / pause the screen sends. */
-const fake = vi.hoisted((): FakePlayer => ({ snapshot: null, afterLoad: null, loads: [], paused: [], traffic: null, objectFailed: null, reloads: 0, readAt: 0, progress: [], session: null, keepAwake: [] }));
+const fake = vi.hoisted((): FakePlayer => ({ snapshot: null, afterLoad: null, loads: [], paused: [], traffic: null, objectFailed: null, reloads: 0, readAt: 0, progress: [], session: null, keepAwake: [], answerAfterMs: 0 }));
 /** Signed-in token and the metadata service's episode names per language (LIB-LANG-01); signed out by default. */
 const metadata = vi.hoisted(() => ({ token: null as string | null, language: "en", episodes: {} as Record<string, { seasonNumber: number; episodeNumber: number; name: string | null; overview: string | null }[]> }));
 vi.mock("../src/lib/metadata/runtime", () => ({
@@ -69,6 +73,8 @@ vi.mock("../src/components/PlayerCastPicker", () => ({ PlayerCastPicker: "Player
 // "Get subtitles" (PLAY-SUBGET) loads the metadata client and lucide icons (native modules, Flow sources): a stand-in.
 vi.mock("../src/screens/player/PlayerSubtitleFetch", () => ({ PlayerSubtitleFetch: "PlayerSubtitleFetch" }));
 vi.mock("../src/screens/player/PlayerSubtitleFile", () => ({ PlayerSubtitleFile: "PlayerSubtitleFile" }));
+/** The window's size and, in order, what closing the player asked for: the way the phone is held, and leaving the screen. */
+const closing = vi.hoisted(() => ({ window: { width: 960, height: 540 }, calls: [] as string[] }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T>(styles: T) => styles, absoluteFill: {} },
   View: "View",
@@ -76,9 +82,9 @@ vi.mock("react-native", () => ({
   Image: "Image",
   Pressable: "Pressable",
   ActivityIndicator: "ActivityIndicator",
-  AppState: { addEventListener: () => ({ remove: () => undefined }) },
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
-  useWindowDimensions: () => ({ width: 960, height: 540 }),
+  useWindowDimensions: () => closing.window,
   // The phone is Android: the media session package registers its keep-alive headless task at load (PLAY-OSMEDIA-01).
   Platform: { OS: "android", select: <T>(choices: { android?: T; default?: T }) => choices.android ?? choices.default },
   AppRegistry: { registerHeadlessTask: () => undefined },
@@ -92,13 +98,14 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("@react-navigation/native", () => {
-  const navigation = { canGoBack: () => true, goBack: () => undefined, navigate: () => undefined, setParams: (params: unknown) => console.info("[player-screen] setParams", JSON.stringify(params)) };
+  const navigation = { canGoBack: () => true, goBack: () => void closing.calls.push("leave"), navigate: () => undefined, setParams: (params: unknown) => console.info("[player-screen] setParams", JSON.stringify(params)) };
   const route = { params: { mediaId: "media-1", episodeId: null, backdropPath: "/backdrop.jpg", posterPath: "/poster.jpg" } };
   return { useNavigation: () => navigation, useRoute: () => route };
 });
 vi.mock("@space/mobile-mpv-playback", async () => {
   // The real follower over the fake mpv below: the screen loads every subtitle through it (PLAY-TRACK-07).
   const { SubtitlePieceFollower } = await vi.importActual<typeof FollowerModule>("../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower");
+  const { AudioTrackSwitch } = await vi.importActual<typeof AudioSwitchModule>("../../../../packages/mobile-mpv-playback/src/audioTrackSwitch");
   const mocked = {
   MpvPlayer: "MpvPlayer",
   PlayerControls: "PlayerControls",
@@ -125,6 +132,8 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       const next = snapshot.voConfigured && !snapshot.paused && !snapshot.idle ? { ...snapshot, position: snapshot.position + (now - fake.readAt) / 1000 } : snapshot;
       fake.snapshot = next;
       fake.readAt = now;
+      const lateMs = fake.answerAfterMs;
+      if (lateMs > 0) await new Promise((resolve) => setTimeout(resolve, lateMs));
       return { ...next, sampledAtMs: now };
     },
     getTrackList: async () => [],
@@ -141,7 +150,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       fake.paused.push(paused);
       if (fake.snapshot) fake.snapshot = { ...fake.snapshot, paused };
     },
-    setAudioTrack: async () => undefined,
+    setAudioTrack: async () => true,
     addSubtitle: async () => undefined,
     removeAllSubtitles: async () => undefined,
     // A pieced subtitle (PLAY-TRACK-10) never plays here: these tests' tracks load whole.
@@ -151,13 +160,15 @@ vi.mock("@space/mobile-mpv-playback", async () => {
     removeSubtitle: async () => true,
     setSubtitleTrack: async () => undefined,
     getTimePos: async () => fake.snapshot?.position ?? 0,
-    setImmersiveLandscape: async () => undefined,
+    setImmersiveLandscape: async (enabled: boolean) => {
+      closing.calls.push(enabled ? "landscape" : "upright");
+    },
     setKeepScreenOn: async (enabled: boolean) => {
       fake.keepAwake.push(enabled);
     },
   },
   };
-  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl) };
+  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl), mpvAudioSwitch: new AudioTrackSwitch(mocked.MpvControl) };
 });
 // The badger of the launching wait (UX-WAIT-02) is its own component, tested in mobile-shell; here it is a stand-in.
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
@@ -168,7 +179,7 @@ vi.mock("@space/mobile-shell/i18n", () => {
 vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
 vi.mock("../src/lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../src/lib/useMediaImage", () => ({
-  useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
+  useMediaImageSource: (path: string | null, size: string) => (path ? { kind: "url", url: `https://img.test/${size}${path}` } : { kind: "none" }),
 }));
 vi.mock("../src/store/auth", () => ({ useAuth: () => ({ user: null, token: metadata.token, refresh: async () => undefined }) }));
 // The phone player under test: the TV runtime is off and its remote is not mounted.
@@ -232,6 +243,9 @@ beforeEach(() => {
   fake.readAt = Date.now();
   fake.progress = [];
   fake.keepAwake = [];
+  fake.answerAfterMs = 0;
+  closing.window = { width: 960, height: 540 };
+  closing.calls = [];
   Object.assign(fake.session ?? {}, { episode: null, nextEpisode: null, previousEpisode: null, resumeCandidateSeconds: null });
 });
 
@@ -241,6 +255,7 @@ afterEach(async () => {
   });
   renderer = null;
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const mount = async () => {
@@ -264,6 +279,74 @@ const hosts = (tree: ReactTestRenderer, name: string): ReactTestInstance[] => tr
 
 const backdropShown = (tree: ReactTestRenderer) => hosts(tree, "View").some((node) => node.props.testID === "player-backdrop");
 
+/**
+ * @bugfix
+ * @regression-proof
+ * @req UX-ORIENT-01[badger-mobile]
+ * @why On the iPhone the player was taken away while the phone was still turning: the film's page came back during the
+ *   turn, and the library lay sideways over half a black screen.
+ */
+describe("player screen: Close turns the iPhone upright before the player goes away", () => {
+  const close = async (tree: ReactTestRenderer) => {
+    await act(async () => {
+      (hosts(tree, "PlayerControls")[0]?.props.onBackPress as () => void)();
+    });
+  };
+  const turnUpright = async (tree: ReactTestRenderer) => {
+    closing.window = { width: 540, height: 960 };
+    await act(async () => {
+      tree.update(React.createElement(PlayerScreen));
+    });
+  };
+  const open = async (os: "ios" | "android") => {
+    vi.spyOn(Platform, "OS", "get").mockReturnValue(os);
+    fake.snapshot = snap({ position: 1200 });
+    const tree = await mount();
+    await advance(1_000);
+    return tree;
+  };
+
+  it("leaves once, only after the turn, however often Close is pressed", async () => {
+    const tree = await open("ios");
+    await close(tree);
+    await close(tree);
+    const asked = [...closing.calls];
+    await turnUpright(tree);
+    await advance(1_500);
+    console.info(`${LOG} iPhone close: asked=${JSON.stringify(asked)} all=${JSON.stringify(closing.calls)} paused=${JSON.stringify(fake.paused)}`);
+    expect(asked).toEqual(["landscape", "upright"]);
+    expect(closing.calls).toEqual(["landscape", "upright", "leave"]);
+    expect(fake.paused).toEqual([true]);
+  });
+
+  it("still leaves when the turn never comes", async () => {
+    const tree = await open("ios");
+    await close(tree);
+    await advance(1_500);
+    console.info(`${LOG} iPhone close without a turn: ${JSON.stringify(closing.calls)}`);
+    expect(closing.calls).toEqual(["landscape", "upright", "leave"]);
+  });
+
+  it("asks upright once when the screen goes away after Close", async () => {
+    const tree = await open("ios");
+    await close(tree);
+    await turnUpright(tree);
+    await advance(1_500);
+    await act(async () => {
+      tree.unmount();
+    });
+    renderer = null;
+    expect(closing.calls).toEqual(["landscape", "upright", "leave"]);
+  });
+
+  it("on Android leaves at once, as before", async () => {
+    const tree = await open("android");
+    await close(tree);
+    console.info(`${LOG} Android close: ${JSON.stringify(closing.calls)}`);
+    expect(closing.calls).toEqual(["landscape", "leave"]);
+  });
+});
+
 describe("player screen: title picture until the first frame (PLAY-OPEN-01)", () => {
   /** @req PLAY-OPEN-01[badger-mobile] */
   it("covers the starting player with the title's picture, removes it at the first frame and never shows it again", async () => {
@@ -282,6 +365,50 @@ describe("player screen: title picture until the first frame (PLAY-OPEN-01)", ()
     expect(starting).toEqual({ player: 1, backdrop: true, images: [{ uri: "https://img.test/backdrop/backdrop.jpg" }] });
     expect(firstFrame).toBe(false);
     expect(noFrameLater).toBe(false);
+  });
+});
+
+/**
+ * @bugfix
+ * @regression-proof
+ * @req PLAY-OPEN-06[badger-mobile,badger-tv]
+ * @why On a slow Android TV the player was read once before it had the file (idle), and the screen judged that reading
+ *   more than 4 s later: "could not be opened" covered, and paused, a video that was opening normally.
+ */
+describe("player screen: a video that is only slow to open is not called a failure", () => {
+  const errorTexts = (tree: ReactTestRenderer) =>
+    hosts(tree, "View").some((node) => node.props.testID === "player-error")
+      ? hosts(tree, "Text").map((node) => node.props.children).filter((text) => typeof text === "string")
+      : [];
+
+  it("one idle reading from before the file was opened, delivered 6 s late, shows no error and does not pause", async () => {
+    fake.snapshot = snap({ idle: true, voConfigured: false });
+    // Between two polls: on a poll's own tick the fresh reading would replace it before the screen judged it.
+    fake.answerAfterMs = 6_100;
+    const tree = await mount();
+    await advance(3_000);
+    // The file opened meanwhile; the reading on its way is still the idle one.
+    fake.snapshot = snap({ position: 0 });
+    fake.answerAfterMs = 0;
+    await advance(4_000);
+    const late = errorTexts(tree);
+    await advance(5_000);
+    console.info(`${LOG} late idle reading: after=${JSON.stringify(late)} later=${JSON.stringify(errorTexts(tree))} paused=${JSON.stringify(fake.paused)}`);
+    expect(late).toEqual([]);
+    expect(errorTexts(tree)).toEqual([]);
+    expect(fake.paused).toEqual([]);
+  });
+
+  it("a player that stays idle is still reported as a video that could not be opened", async () => {
+    fake.snapshot = snap({ idle: true, voConfigured: false });
+    const tree = await mount();
+    await advance(2_000);
+    const early = errorTexts(tree);
+    await advance(6_000);
+    console.info(`${LOG} player stays idle: early=${JSON.stringify(early)} later=${JSON.stringify(errorTexts(tree))}`);
+    expect(early).toEqual([]);
+    expect(errorTexts(tree)).toContain("player.error.openFailed");
+    expect(fake.paused).toEqual([true]);
   });
 });
 

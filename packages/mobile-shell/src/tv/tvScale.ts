@@ -1,4 +1,4 @@
-import { useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { scaleStyleSheet } from "@space/shared/uiScale";
 
 /**
@@ -29,3 +29,17 @@ export const tvScaled = (value: number, scale: number): number => value * scale;
 
 /** The current window's version of a design-dp style sheet (`scaleStyleSheet` at the window's TV scale). */
 export const useTvStyles = <T extends object>(styles: T): T => scaleStyleSheet(styles, useTvScale());
+
+/**
+ * The TV scale for a component phones draw too (the setup steps, the key boxes, the language menu): the window's scale
+ * on a TV, always 1 on a phone, which never follows the window's size.
+ */
+export const useTvOnlyScale = (): number => {
+  if (Platform.isTV !== true) return 1;
+  // `Platform.isTV` never changes while the app runs, so the hooks keep their order.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useTvScale();
+};
+
+/** `useTvStyles` for a component phones draw too: a phone gets the sheet itself. */
+export const useTvOnlyStyles = <T extends object>(styles: T): T => scaleStyleSheet(styles, useTvOnlyScale());

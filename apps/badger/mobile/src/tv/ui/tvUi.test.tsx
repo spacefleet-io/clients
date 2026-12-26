@@ -15,6 +15,7 @@ import type { LucideIcon } from "lucide-react-native";
 import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
 import { TvChip, TvSegmented } from "@space/mobile-shell/tv/TvChip";
 import { TvIconButton, TvPillButton } from "@space/mobile-shell/tv/TvPillButton";
+import { TvListDialog } from "@space/mobile-shell/tv/TvListDialog";
 import { TvRow, TvRowList } from "@space/mobile-shell/tv/TvRow";
 import { TvEyebrow } from "@space/mobile-shell/tv/TvText";
 import { TV_COLOR, TV_FOCUS, TV_RADII } from "./tokens";
@@ -178,6 +179,34 @@ describe("chips and the segmented control (TV-UI-PRIMITIVES-001)", () => {
     expect(onFocusOption).toHaveBeenCalledWith("tv");
     act(() => series.props.onPress());
     expect(onChange).toHaveBeenCalledWith("tv");
+  });
+
+  it("@req UX-TV-35 @bugfix @regression-proof the outline on a choice never runs over the choice beside it", () => {
+    const options = [
+      { value: "movie", label: "Films" },
+      { value: "tv", label: "Series" },
+    ] as const;
+    const [films, series] = pressables(render(<TvSegmented options={options} value="movie" onChange={vi.fn()} />));
+    // The choices stand closer together than an outside outline is wide: it would cross the amber one.
+    expect(styleOf(series, true).outlineOffset).toBe(-TV_FOCUS.width);
+    // Amber inside the amber fill would not show, so the chosen one keeps it outside.
+    expect(styleOf(films, true).outlineOffset).toBe(TV_FOCUS.offset);
+    for (const choice of [films, series]) expect(styleOf(choice, true).transform).toBeUndefined();
+  });
+});
+
+describe("the list window (UX-LIST-01)", () => {
+  it("@req UX-TV-35 @bugfix @regression-proof the outline sits inside a row, which does not grow, so the list never cuts its sides", () => {
+    const items = [
+      { key: "trailer", label: "Trailer", onPress: vi.fn() },
+      { key: "delete", label: "Delete", danger: true, onPress: vi.fn() },
+    ];
+    const rows = pressables(render(<TvListDialog title="More" items={items} onClose={vi.fn()} testID="more" />)).slice(0, items.length);
+    expect(rows.map((row) => row.props.accessibilityLabel)).toEqual(["Trailer", "Delete"]);
+    for (const row of rows) {
+      expect(styleOf(row, true).outlineOffset).toBe(-TV_FOCUS.width);
+      expect(styleOf(row, true).transform).toBeUndefined();
+    }
   });
 });
 

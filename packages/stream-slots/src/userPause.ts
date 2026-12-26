@@ -23,34 +23,53 @@ export type UserPause = {
   pause: () => Promise<void>;
   /** The user pressed play: ask for a place first. `"cancel"`: Cancel at the limit, the player stays paused. */
   play: () => Promise<"play" | "cancel">;
-  /** The play / pause button: `paused` is the state the player shows now. */
+  /**
+   * The play / pause button: `paused` is the state the player is in now. While an earlier press is under way the
+   * player may not show it yet, so the press turns that one around instead.
+   */
   toggle: (paused: boolean) => Promise<"play" | "cancel" | "paused">;
 };
 
 export const userPause = (options: UserPauseOptions): UserPause => {
   const log = options.log ?? (() => undefined);
+  /** The last press while it is under way: a newer one takes over from it. */
+  let underWay: { paused: boolean } | null = null;
   const pause = async (): Promise<void> => {
+    const press = { paused: true };
+    underWay = press;
     const streamed = options.streamed();
     log("stream_slot.user.pause", { owner: options.owner, streamed });
-    await options.setPaused(true);
-    if (streamed) await options.gate.pause(options.owner);
+    try {
+      await options.setPaused(true);
+      // Play pressed meanwhile keeps the place it plays with.
+      if (streamed && underWay === press) await options.gate.pause(options.owner);
+    } finally {
+      if (underWay === press) underWay = null;
+    }
   };
   const play = async (): Promise<"play" | "cancel"> => {
+    const press = { paused: false };
+    underWay = press;
     const streamed = options.streamed();
     log("stream_slot.user.play", { owner: options.owner, streamed });
-    if (streamed) {
-      const answer = await options.gate.resume();
-      log("stream_slot.user.play_answer", { owner: options.owner, answer });
-      if (answer === "cancel") return "cancel";
+    try {
+      if (streamed) {
+        const answer = await options.gate.resume();
+        log("stream_slot.user.play_answer", { owner: options.owner, answer, superseded: underWay !== press });
+        // Pause pressed while the place was asked for: stay paused.
+        if (answer === "cancel" || underWay !== press) return "cancel";
+      }
+      await options.setPaused(false);
+      return "play";
+    } finally {
+      if (underWay === press) underWay = null;
     }
-    await options.setPaused(false);
-    return "play";
   };
   return {
     pause,
     play,
     toggle: async (paused) => {
-      if (paused) return play();
+      if (underWay?.paused ?? paused) return play();
       await pause();
       return "paused";
     },

@@ -158,7 +158,7 @@ describe("resolveNavigatorScreen", () => {
   });
 
   // Part D3: format-too-new gate
-  // @req LIB-FMT-04
+  // @req LIB-FMT-04[badger-mobile,badger-tv]
   it("shows format-too-new when formatTooNew is true", () => {
     expectScreen("format-too-new-gate", { ...base, formatTooNew: true }, "format-too-new");
   });

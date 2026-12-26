@@ -3,6 +3,7 @@
 // tile of the album that plays. React Native's own Animated (native driver); still when the phone asks for less motion.
 import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { useTvOnlyScale, useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { colors } from "../theme";
 
 /** The bars' heights and bounce, as in `@space/ui/parrot`'s CSS (a test fails when the two differ). */
@@ -48,6 +49,8 @@ const useReduceMotion = () => {
 };
 
 export const ParrotEqualizer = ({ animated = false, color = colors.accent }: { animated?: boolean; color?: string }) => {
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const clock = useRef(new Animated.Value(0)).current;
   const reduceMotion = useReduceMotion();
   const moving = animated && !reduceMotion;
@@ -65,7 +68,7 @@ export const ParrotEqualizer = ({ animated = false, color = colors.accent }: { a
           key={i}
           style={[
             styles.bar,
-            { height, backgroundColor: color },
+            { height: height * scale, backgroundColor: color },
             moving ? { transform: [{ scaleY: clock.interpolate(equalizerKeyframes((i * PARROT_EQUALIZER.stepMs) / PARROT_EQUALIZER.periodMs)) }] } : null,
           ]}
         />
@@ -76,7 +79,9 @@ export const ParrotEqualizer = ({ animated = false, color = colors.accent }: { a
 
 /** The green round badge in the bottom-right corner of the playing album's tile (the mockup's Low Orbit). */
 export const PlayingBadge = ({ size, animated, style }: { size: number; animated: boolean; style?: StyleProp<ViewStyle> }) => {
-  const badge = Math.min(32, Math.max(20, Math.round(size * 0.18)));
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
+  const badge = Math.min(32 * scale, Math.max(20 * scale, Math.round(size * 0.18)));
   return (
     <View testID="playing-badge" pointerEvents="none" style={[styles.badge, { width: badge, height: badge, borderRadius: badge / 2 }, style]}>
       <ParrotEqualizer animated={animated} color={colors.accentText} />
@@ -84,7 +89,7 @@ export const PlayingBadge = ({ size, animated, style }: { size: number; animated
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   eq: { flexDirection: "row", alignItems: "flex-end", gap: 2, height: 12 },
   bar: { width: 3, borderRadius: 1, transformOrigin: "bottom" },
   badge: {

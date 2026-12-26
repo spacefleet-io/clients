@@ -22,11 +22,13 @@ import {
   type LibraryKeyInput,
   type LibraryKeyWordList,
 } from "@space/shared/libraryKeyWords";
+import { scaleStyleSheet } from "@space/shared/uiScale";
 import { MobileButtonFace } from "./components/mobile-button-face";
 import { TV_FOCUS_RING_WIDTH } from "./components/tv-focus";
 import { useTranslation } from "./i18n";
 import { scopeLogger } from "./logger";
 import { useMobileShellTheme } from "./theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "./tv/tvScale";
 
 const log = scopeLogger("library-key-words");
 
@@ -192,6 +194,7 @@ const useBoxLayout = (tv: boolean) => {
 export const LibraryKeyWordsGrid = ({ words, action }: { words: readonly string[]; action?: React.ReactNode }) => {
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const tv = Platform.isTV === true;
   const [copied, setCopied] = useState(false);
   const { cellWidth } = useBoxLayout(tv);
@@ -263,6 +266,7 @@ export const LibraryKeyWordsInput = ({
 }) => {
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const { cellWidth } = useBoxLayout(tv);
   const [boxes, setBoxes] = useState<string[]>(() => [...EMPTY_BOXES]);
   // The latest boxes for handlers that run after another one in the same tick (a box's blur after a move).
@@ -498,6 +502,8 @@ const LibraryKeyBox = memo(function LibraryKeyBox({
 }) {
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = scaleStyleSheet(baseStyles, scale);
   const last = index === LIBRARY_KEY_WORD_COUNT - 1;
   const ref = useCallback((input: TextInputInstance | null) => actions.register(index, input), [actions, index]);
   return (
@@ -522,7 +528,7 @@ const LibraryKeyBox = memo(function LibraryKeyBox({
             borderColor:
               state === "unknown" ? theme.colors.danger : state === "ok" ? theme.colors.success : theme.colors.controlBorder,
           },
-          tv && { borderWidth: TV_FOCUS_RING_WIDTH },
+          tv && { borderWidth: TV_FOCUS_RING_WIDTH * scale },
           ringed && { borderColor: theme.colors.accent },
         ]}
         value={word || (marked ? LIBRARY_KEY_EMPTY_BOX_MARK : "")}
@@ -547,7 +553,7 @@ const LibraryKeyBox = memo(function LibraryKeyBox({
   );
 });
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrap: { gap: 12 },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 10 },
   cell: { flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 8 },

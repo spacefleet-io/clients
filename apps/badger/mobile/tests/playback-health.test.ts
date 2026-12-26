@@ -8,6 +8,7 @@ import {
   detectPlaybackFailure,
   shouldShowLoadingHint,
   shouldShowSpinner,
+  trackIdle,
   trackLoading,
 } from "../src/lib/playback/health";
 
@@ -19,9 +20,15 @@ const snap = (over: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot => ({
 });
 
 describe("buildStartOptions", () => {
-  it("carries only the resume position", () => {
-    expect(buildStartOptions({ startSeconds: 123 })).toBe("start=123.000");
-    expect(buildStartOptions({ startSeconds: 0 })).toBeNull();
+  it("carries the resume position", () => {
+    expect(buildStartOptions({ startSeconds: 123, audioIdx: null })).toBe("start=123.000");
+    expect(buildStartOptions({ startSeconds: 0, audioIdx: null })).toBeNull();
+  });
+
+  /** @bugfix @regression-proof #8033 @req PLAY-TRACK-14[badger-mobile,badger-tv] */
+  it("names the remembered audio track, so the film starts in it with no switch", () => {
+    expect(buildStartOptions({ startSeconds: 0, audioIdx: 1 })).toBe("aid=2");
+    expect(buildStartOptions({ startSeconds: 123, audioIdx: 0 })).toBe("start=123.000,aid=1");
   });
 });
 
@@ -51,13 +58,24 @@ const quiet = { stuckLoadingMs: 0, switching: false };
 
 describe("detectPlaybackFailure", () => {
   it("is quiet while healthy or starting", () => {
-    expect(detectPlaybackFailure({ snapshot: snap(), msSinceLoad: 1000, firstFrameSeen: true, ...quiet })).toBeNull();
-    expect(detectPlaybackFailure({ snapshot: snap({ idle: true, voConfigured: false }), msSinceLoad: 500, firstFrameSeen: false, ...quiet })).toBeNull();
+    expect(detectPlaybackFailure({ snapshot: snap(), idleForMs: 1000, firstFrameSeen: true, ...quiet })).toBeNull();
+    expect(detectPlaybackFailure({ snapshot: snap({ idle: true, voConfigured: false }), idleForMs: 500, firstFrameSeen: false, ...quiet })).toBeNull();
   });
   it("detects idle after the grace period and unexpected stops", () => {
-    expect(detectPlaybackFailure({ snapshot: snap({ idle: true, voConfigured: false }), msSinceLoad: IDLE_FAILURE_GRACE_MS, firstFrameSeen: false, ...quiet })).toBe("openFailed");
-    expect(detectPlaybackFailure({ snapshot: snap({ idle: true }), msSinceLoad: 99999, firstFrameSeen: true, ...quiet })).toBe("stoppedUnexpectedly");
-    expect(detectPlaybackFailure({ snapshot: snap({ idle: true, eof: true }), msSinceLoad: 99999, firstFrameSeen: true, ...quiet })).toBeNull();
+    expect(detectPlaybackFailure({ snapshot: snap({ idle: true, voConfigured: false }), idleForMs: IDLE_FAILURE_GRACE_MS, firstFrameSeen: false, ...quiet })).toBe("openFailed");
+    expect(detectPlaybackFailure({ snapshot: snap({ idle: true }), idleForMs: 99999, firstFrameSeen: true, ...quiet })).toBe("stoppedUnexpectedly");
+    expect(detectPlaybackFailure({ snapshot: snap({ idle: true, eof: true }), idleForMs: 99999, firstFrameSeen: true, ...quiet })).toBeNull();
+  });
+  /** @req PLAY-OPEN-06[badger-mobile,badger-tv] */
+  it("counts idleness between the player's own readings, from the first idle one, and starts over once it is not idle", () => {
+    const steps: [atMs: number, idle: boolean][] = [[1_000, true], [3_000, true], [5_000, true], [6_000, false], [9_000, true]];
+    let since: number | null = null;
+    const idleFor = steps.map(([sampledAtMs, idle]) => {
+      since = trackIdle(since, snap({ sampledAtMs, idle }));
+      return since === null ? null : sampledAtMs - since;
+    });
+    console.info(`[health] idle for: ${JSON.stringify(idleFor)}`);
+    expect(idleFor).toEqual([0, 2_000, 4_000, null, 0]);
   });
   /** @req PLAY-ABR-04[badger-mobile] */
   it("a quality switch in flight owns its own idle blips: no error while it loads, before or after the first frame", () => {
@@ -66,7 +84,7 @@ describe("detectPlaybackFailure", () => {
     const cases: [switching: boolean, firstFrameSeen: boolean][] = [[true, false], [true, true], [false, false], [false, true]];
     const outcomes = cases.map(([switching, firstFrameSeen]) => [
       `switching=${switching} firstFrame=${firstFrameSeen}`,
-      detectPlaybackFailure({ snapshot: idle, msSinceLoad: 99999, firstFrameSeen, stuckLoadingMs: 2000, switching }),
+      detectPlaybackFailure({ snapshot: idle, idleForMs: 99999, firstFrameSeen, stuckLoadingMs: 2000, switching }),
     ]);
     console.info(`[health] idle rung: ${JSON.stringify(outcomes)}`);
     // The switch machine retries an idle rung itself: only once it gave up (switching over) is the idle player a failure.
@@ -84,7 +102,7 @@ describe("stuck-loading timers (PLAY-ABR-03)", () => {
   it("the first start hints at 30 s and only errors at 60 s, never at the old 45 s", () => {
     const starting = snap({ voConfigured: false });
     const log = (ms: number) => {
-      const failure = detectPlaybackFailure({ snapshot: starting, msSinceLoad: ms, firstFrameSeen: false, stuckLoadingMs: ms, switching: false });
+      const failure = detectPlaybackFailure({ snapshot: starting, idleForMs: ms, firstFrameSeen: false, stuckLoadingMs: ms, switching: false });
       console.info(`[loading-timers] first start t=${ms}ms hint=${shouldShowLoadingHint(ms)} failure=${failure}`);
       return failure;
     };
@@ -100,13 +118,13 @@ describe("stuck-loading timers (PLAY-ABR-03)", () => {
 
   it("a stall after the first frame follows the same 30 s hint / 60 s error", () => {
     const stalled = snap({ pausedForCache: true });
-    const failure = (ms: number) => detectPlaybackFailure({ snapshot: stalled, msSinceLoad: 600_000, firstFrameSeen: true, stuckLoadingMs: ms, switching: false });
+    const failure = (ms: number) => detectPlaybackFailure({ snapshot: stalled, idleForMs: 600_000, firstFrameSeen: true, stuckLoadingMs: ms, switching: false });
     expect(failure(LOADING_FAILURE_MS - 1)).toBeNull();
     expect(failure(LOADING_FAILURE_MS)).toBe("loadingTimeout");
   });
 
   it("a quality switch that never loads follows the same timers", () => {
-    const failure = (ms: number) => detectPlaybackFailure({ snapshot: snap({ voConfigured: false, seeking: true }), msSinceLoad: 600_000, firstFrameSeen: true, stuckLoadingMs: ms, switching: true });
+    const failure = (ms: number) => detectPlaybackFailure({ snapshot: snap({ voConfigured: false, seeking: true }), idleForMs: 600_000, firstFrameSeen: true, stuckLoadingMs: ms, switching: true });
     expect(failure(LOADING_FAILURE_MS - 1)).toBeNull();
     expect(failure(LOADING_FAILURE_MS)).toBe("loadingTimeout");
   });
@@ -137,7 +155,7 @@ describe("stuck-loading timers (PLAY-ABR-03)", () => {
     const outputs = new Set<unknown>();
     for (const ms of [0, 29_000, 30_000, 45_000, 59_999, 60_000, 600_000]) {
       for (const switching of [false, true]) {
-        outputs.add(detectPlaybackFailure({ snapshot: snap({ voConfigured: false }), msSinceLoad: ms, firstFrameSeen: false, stuckLoadingMs: ms, switching }));
+        outputs.add(detectPlaybackFailure({ snapshot: snap({ voConfigured: false }), idleForMs: ms, firstFrameSeen: false, stuckLoadingMs: ms, switching }));
         outputs.add(shouldShowLoadingHint(ms));
       }
     }

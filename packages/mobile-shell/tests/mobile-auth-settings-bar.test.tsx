@@ -11,6 +11,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   Pressable: "Pressable",
   StyleSheet: { create: <T,>(s: T) => s },
 }));

@@ -4,6 +4,7 @@ import { getAccountStorage, getSubscription, type AccountStorageSummary, type Su
 import { formatLocalizedStorage, formatLocalizedStorageUsage, storageUsedPercent } from "@space/shared/format";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileFounderBadge } from "./mobile-founder";
 import { reportShownError } from "@space/error-report/caught";
 import { isNetworkFailure } from "@space/shared/signInError";
@@ -44,6 +45,7 @@ const warningColor = (colors: MobileShellTheme["colors"], level: AccountStorageS
 
 const Line = ({ label, value, valueColor }: { label: string; value: string; valueColor?: string }) => {
   const { colors } = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   return (
     <View style={styles.line}>
       <Text style={[styles.lineLabel, { color: colors.textMuted }]}>{label}</Text>
@@ -62,6 +64,7 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null, byTit
   const { t, i18n } = useTranslation();
   const language = i18n.language;
   const { colors } = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
   const [storage, setStorage] = useState<AccountStorageSummary | null>(null);
   const [error, setError] = useState(false);
@@ -236,7 +239,7 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null, byTit
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   body: { gap: 10 },
   line: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 24, gap: 12 },
   lineLabel: { fontSize: 13 },

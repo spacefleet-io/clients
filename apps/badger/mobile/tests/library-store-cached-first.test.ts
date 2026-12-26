@@ -86,7 +86,7 @@ const makeFakeDb = (rows: Row[]) => ({
 
 vi.mock("react-native", async () => ({
   ...(await import("./setup/reactNativeMock")).reactNativeBase(),
-  Platform: { OS: "android" },
+  Platform: (await import("./setup/testPlatform")).testPlatform("android"),
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
 }));
 vi.mock("react-native-sse", () => ({
@@ -145,6 +145,7 @@ vi.mock("@space/mobile-media-proxy/reachability", () => ({
 // The artwork copy (META-ART-01) talks to the metadata service and the storage tunnel: a no-op stand-in here.
 vi.mock("../src/lib/libraryArtworkCopy", () => ({ startLibraryArtworkCopy: () => ({ migrate: () => undefined, stop: () => undefined }) }));
 vi.mock("../src/lib/libraryLeftoverCleanup", () => ({ startLibraryLeftoverCleanup: () => ({ stop: () => undefined }) }));
+vi.mock("../src/lib/libraryShowChecks", () => ({ startLibraryShowChecks: () => ({ stop: () => undefined, idle: async () => undefined }) }));
 vi.mock("../src/lib/libraryTitleSets", () => ({
   startLibraryTitleSets: () => ({ request: () => undefined, stop: () => undefined, idle: async () => undefined }),
 }));
@@ -448,7 +449,7 @@ describe("the library says when it is updating (LIB-SYNC-13)", () => {
 const NO_BADGER_LIBRARY = { exists: false, bootstrapRequired: true, version: 0, snapshotVersion: 0, updatedAt: null, keyProbe: "probe" };
 
 describe("a server with no library never wipes the saved library", () => {
-  // @req LIB-SYNC-03[badger-mobile]
+  // @req LIB-SYNC-03[badger-mobile,badger-tv]
   it("@bugfix @regression-proof keeps the saved library on screen when meta reports no library on the server", async () => {
     ctl.cachedRows = [{ id: "m1", title: "Saved movie" }];
     ctl.meta = Promise.resolve(NO_BADGER_LIBRARY);
@@ -462,7 +463,7 @@ describe("a server with no library never wipes the saved library", () => {
     expect(ctl.keyCleared + ctl.cacheCleared, "the account still has this key").toBe(0);
   });
 
-  // @req LIB-SYNC-03[badger-mobile]
+  // @req LIB-SYNC-03[badger-mobile,badger-tv]
   it("@bugfix @regression-proof keeps a library saved in the older combined format when meta reports no library", async () => {
     // openCachedSplit only reads the split format, so the saved library is not painted before meta answers.
     ctl.localRows = [{ id: "old", title: "Saved before the split format" }];

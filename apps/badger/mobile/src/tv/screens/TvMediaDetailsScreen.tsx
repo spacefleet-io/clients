@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from "react-native";
+import { ActivityIndicator, AppState, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ScrollViewInstance } from "react-native";
 import { focusDestination, type TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
-import Svg, { Defs, Image as SvgImage, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
 import { ChevronLeft, Clapperboard, Ellipsis, ListPlus, Play, RotateCw, Tag } from "lucide-react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { crewPeople } from "@space/shared/libraryCrew";
 import { castPeople } from "@space/shared/libraryCast";
+import { useArtworkState } from "@space/shared/useArtworkState";
 import { useMediaDetailsState } from "../../lib/useMediaDetailsState";
 import { usePlaylistMembership } from "../../lib/usePlaylistMembership";
 import { genreLabelKey } from "../../lib/genreLabels";
@@ -17,8 +18,10 @@ import { episodeFileKey, playEpisode, uploadedEpisodeKeys, uploadedSeasonNumbers
 import { useAppSettings } from "../../lib/appSettings";
 import { COMPLETED_PCT_THRESHOLD } from "@space/shared/playbackResume";
 import { isEpisodeResumable } from "../../lib/playback/resume";
-import { useMediaImage } from "../../lib/useMediaImage";
+import { reportArtworkDrawFailed } from "../../lib/artworkReread";
+import { useMediaImageSource } from "../../lib/useMediaImage";
 import { MediaArtwork } from "../../components/MediaArtwork";
+import { SvgArtworkLayers, SvgArtworkPreload } from "../../components/SvgArtwork";
 import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { useLibraryActions, useLibraryData } from "../../store/library";
 import { theme } from "../../theme/theme";
@@ -30,6 +33,7 @@ import { TvDetailsEpisodes } from "../components/details/TvDetailsEpisodes";
 import { TvEpisodePanel } from "../components/details/TvEpisodePanel";
 import { TvTrailerQr, trailerShownAsQr } from "../components/details/TvTrailerQr";
 import { TvMediaTracksBlock } from "../components/details/TvMediaTracksBlock";
+import { TvGetSubtitlesButton, TvSubtitleFetch } from "../components/details/TvSubtitleFetch";
 import {
   episodeMediaBlocks,
   minutesLeft,
@@ -74,9 +78,20 @@ const formatDate = (iso: string | null | undefined, language: string): string | 
  * instead of a dark band being painted over the stars: white fading in from the left, with black rising from the bottom
  * drawn over it. TV-DETAILS-BACKDROP-001: react-native-svg on Android draws nothing for a masked image inside a masked
  * group, so the two fades share one mask; the 72 % lives on a View because the Svg's own width prop overrides its style.
+ * Key it by the title: a new picture of the same title takes the old one's place once drawn (UX-WAIT-08).
  */
-const TvDetailsBackdrop = ({ uri }: { uri: string }) => {
+const TvDetailsBackdrop = ({ mediaId, path }: { mediaId: string; path: string | null }) => {
   const styles = useTvStyles(baseStyles);
+  const source = useMediaImageSource(path, "backdrop");
+  const { state, onLoad, onError } = useArtworkState(source, path);
+  const hasPath = path !== null;
+  const loaded = source.kind === "url";
+  // Whether the title has a backdrop and whether its picture is on disk yet: tells "no data" from "not drawn".
+  useEffect(() => {
+    console.info("tv.details.backdrop", JSON.stringify({ mediaId, hasPath, loaded }));
+  }, [hasPath, loaded, mediaId]);
+  const { next } = state;
+  if (next === null && state.shown === null) return null;
   return (
     <View style={styles.backdrop} pointerEvents="none" testID="tv-details-backdrop">
       <Svg width="100%" height="100%">
@@ -94,8 +109,9 @@ const TvDetailsBackdrop = ({ uri }: { uri: string }) => {
             <Rect x="0" y="0" width="100%" height="100%" fill="url(#tvDetailsShadeY)" />
           </Mask>
         </Defs>
-        <SvgImage
-          href={{ uri }}
+        <SvgArtworkLayers
+          state={state}
+          onLoad={onLoad}
           x="0"
           y="0"
           width="100%"
@@ -105,6 +121,17 @@ const TvDetailsBackdrop = ({ uri }: { uri: string }) => {
           mask="url(#tvDetailsMask)"
         />
       </Svg>
+      {next ? (
+        <SvgArtworkPreload
+          key={next}
+          url={next}
+          onLoad={onLoad}
+          onError={(url) => {
+            onError(url);
+            reportArtworkDrawFailed(path);
+          }}
+        />
+      ) : null}
     </View>
   );
 };
@@ -159,13 +186,11 @@ export const TvMediaDetailsScreen = () => {
   const [firstContentView, setFirstContentView] = useState<TvViewInstance | null>(null);
   const infoViews = useRef(new Map<string, TvViewInstance>());
   const closedPanelEpisodeId = useRef<string | null>(null);
+  // "Get subtitles" open for the movie (`episodeId` null) or the episode whose panel is open under it (PLAY-SUBGET-01).
+  const [subtitleFetch, setSubtitleFetch] = useState<{ episodeId: string | null } | null>(null);
+  const getSubtitlesButton = useRef<TvViewInstance | null>(null);
+  const pageScroll = useRef<ScrollViewInstance | null>(null);
 
-  const backdrop = useMediaImage(details?.backdropPath ?? null, "backdrop");
-  // Whether the title has a backdrop and whether its picture is on disk yet: tells "no data" from "not drawn".
-  useEffect(() => {
-    if (!details) return;
-    console.info("tv.details.backdrop", JSON.stringify({ mediaId, hasPath: Boolean(details.backdropPath), loaded: backdrop !== null }));
-  }, [backdrop, details, mediaId]);
   const episodeKeys = useMemo(() => uploadedEpisodeKeys(details), [details]);
   const seasonsWithFiles = useMemo(() => uploadedSeasonNumbers(episodeKeys), [episodeKeys]);
   const episodes = useMemo(
@@ -363,6 +388,18 @@ export const TvMediaDetailsScreen = () => {
     console.info("tv.details.episodePanel.close", JSON.stringify({ episodeId, refocus: view !== undefined }));
     view?.requestTVFocus?.();
   }, [panelEpisodeId]);
+
+  // The search goes by catalog id (PLAY-SUBGET-14), like the phone's title page.
+  const canGetSubtitles = details?.catalogId != null;
+  const openMovieSubtitles = useCallback(() => setSubtitleFetch({ episodeId: null }), []);
+  const openEpisodeSubtitles = useCallback((episodeId: string) => setSubtitleFetch({ episodeId }), []);
+  // The page reads its tracks again and the focus returns to the button that opened the search.
+  const closeSubtitles = useCallback(() => {
+    console.info("tv.details.subtitles.close", JSON.stringify({ mediaId, refocus: getSubtitlesButton.current !== null }));
+    setSubtitleFetch(null);
+    refresh();
+    getSubtitlesButton.current?.requestTVFocus?.();
+  }, [mediaId, refresh]);
 
   const confirmDelete = useCallback(async () => {
     try {
@@ -575,8 +612,8 @@ export const TvMediaDetailsScreen = () => {
 
   return (
     <View style={styles.screen}>
-      {backdrop ? <TvDetailsBackdrop uri={backdrop} /> : null}
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      {details ? <TvDetailsBackdrop key={details.id} mediaId={details.id} path={details.backdropPath ?? null} /> : null}
+      <ScrollView ref={pageScroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* The shell's top bar, its tab the section the page was opened from: another tab goes back and opens that section. */}
         <BadgerTvTopBar active={backSection} onSelect={openSection} />
         {/* An on-screen way back to the section the page was opened from (UX-TV-06), besides the remote's Back key.
@@ -599,7 +636,7 @@ export const TvMediaDetailsScreen = () => {
             into it to its last focused button, Play at first (TV-DETAILS-FOCUS-001). */}
         <TVFocusGuideView autoFocus style={styles.main}>
           <View style={styles.poster}>
-            <MediaArtwork path={details?.posterPath ?? null} kind="poster" style={styles.fill} label={details?.title} />
+            <MediaArtwork path={details?.posterPath ?? null} owner={details?.id ?? mediaId} kind="poster" style={styles.fill} label={details?.title} />
           </View>
           <View style={styles.info}>
             {versionChips.length > 0 ? (
@@ -735,9 +772,20 @@ export const TvMediaDetailsScreen = () => {
               firstRef={setFirstContentView}
             />
           ) : activeTab === "versions" ? (
-            <TvFocusable ref={setFirstContentView} scale={1} ring="inside" style={styles.versions} testID="tv-details-versions">
-              <TvMediaTracksBlock block={movieBlock} />
-            </TvFocusable>
+            <>
+              <TvFocusable ref={setFirstContentView} scale={1} ring="inside" style={styles.versions} testID="tv-details-versions">
+                <TvMediaTracksBlock block={movieBlock} />
+              </TvFocusable>
+              {canGetSubtitles ? (
+                <TvGetSubtitlesButton
+                  ref={getSubtitlesButton}
+                  onPress={openMovieSubtitles}
+                  scrollRef={pageScroll}
+                  style={styles.getSubtitles}
+                  testID="tv-details-get-subtitles"
+                />
+              ) : null}
+            </>
           ) : activeTab === "cast" ? (
             <TvDetailsCast cast={people} firstRef={setFirstContentView} />
           ) : activeTab === "similar" ? (
@@ -761,9 +809,12 @@ export const TvMediaDetailsScreen = () => {
           resumable={isEpisodeResumable(episodeResume[panelEpisode.id])}
           hasFile={episodeKeys.has(episodeFileKey(panelEpisode.seasonNumber, panelEpisode.episodeNumber))}
           onPlay={playEpisodeRow}
+          onGetSubtitles={canGetSubtitles ? openEpisodeSubtitles : null}
+          getSubtitlesRef={getSubtitlesButton}
           onClose={closePanel}
         />
       ) : null}
+      {subtitleFetch ? <TvSubtitleFetch mediaId={mediaId} episodeId={subtitleFetch.episodeId} onClose={closeSubtitles} /> : null}
       {trailerKey ? <TvTrailerQr mediaId={mediaId} videoKey={trailerKey} onClose={closeTrailer} /> : null}
       {youtubeOfferOpen ? (
         <TvListDialog
@@ -885,5 +936,6 @@ const baseStyles = StyleSheet.create({
   tabLabelSelected: { color: TV_COLOR.text },
   tabBody: { paddingTop: 15, paddingHorizontal: TV_SPACE.screenX, minHeight: 120 },
   versions: { borderRadius: TV_RADII.card },
+  getSubtitles: { alignSelf: "flex-start", marginTop: 12 },
   similar: { gap: TV_SPACE.posterGap, paddingVertical: 6 },
 });

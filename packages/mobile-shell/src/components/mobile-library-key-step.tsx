@@ -29,6 +29,7 @@ import { useTranslation, type MobileUiLanguage } from "../i18n";
 import { LibraryKeyWordsGrid, LibraryKeyWordsInput } from "../libraryKeyWords";
 import { scopeLogger } from "../logger";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileButtonFace } from "./mobile-button-face";
 import { MobileEraseLibraryDialog } from "./mobile-erase-library-dialog";
 import { MobilePhoneSignInCard } from "./mobile-phone-sign-in-card";
@@ -101,6 +102,7 @@ export const MobileLibraryKeyStep = ({
 }: MobileLibraryKeyStepProps) => {
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const [otherDevice, setOtherDevice] = useState(false);
   const [eraseOpen, setEraseOpen] = useState(false);
   const [lostFocused, setLostFocused] = useState(false);
@@ -281,7 +283,7 @@ export const MobileLibraryKeyStep = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   block: { gap: 14 },
   // TV: closer, so the 12 boxes, the other-device card and the buttons fit 540 dp under the mascot (UX-SETUP-08).
   blockTv: { gap: 10 },

@@ -115,12 +115,11 @@ export const PlayerScreen = () => {
   }, []);
   const scrub = useWaveSeekScrub(seekToFraction);
 
-  if (!state || !state.mediaId) {
+  if (!state?.mediaId) {
+    // No state yet: the player has not answered, which a busy phone can take seconds to do while a song plays.
     return (
       <ParrotSky tint={PLAYER_TINT}>
-        <Centered>
-          <Body muted>{t("parrot.player.nothing")}</Body>
-        </Centered>
+        <Centered>{state ? <Body muted>{t("parrot.player.nothing")}</Body> : null}</Centered>
       </ParrotSky>
     );
   }

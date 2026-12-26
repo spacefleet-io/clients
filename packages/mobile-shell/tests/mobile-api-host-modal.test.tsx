@@ -35,6 +35,7 @@ vi.mock("react", async () => {
   return { ...actual, default: { ...actual, useState, useCallback }, useState, useCallback };
 });
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   Modal: stubs.ModalStub,
   Pressable: stubs.PressableStub,
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },

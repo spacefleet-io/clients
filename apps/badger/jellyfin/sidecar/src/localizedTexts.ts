@@ -1,4 +1,4 @@
-import { OVERVIEW_FALLBACK_LANGUAGE, type AskDetails, type DetailsTexts } from "@space/metadata-client";
+import { OVERVIEW_FALLBACK_LANGUAGE, type DetailsTexts } from "@space/metadata-client";
 import { localizedTextKey, parseLocalizedText, type LocalizedTextRecord } from "@space/shared/localizedTexts";
 
 // LIB-LANG-01/02 in the Jellyfin sidecar: a title's synopsis and its episodes' names and synopses in Jellyfin's
@@ -78,6 +78,9 @@ export const keptTexts = (reader: TextsReader, type: TextsMediaType, catalogId: 
   };
 };
 
+/** One `details` lookup of the metadata service; `Item` is what the caller reads of the answer. */
+type Lookup<Item> = (type: TextsMediaType, catalogId: number, language: string) => Promise<{ item: Item }>;
+
 /** Why a background lookup was not sent: the run stopped (sign-out, stop) or the ticket reserve is at its floor. */
 export class TextsHeldError extends Error {}
 
@@ -90,14 +93,14 @@ export const TEXTS_LOOKUP_TRIES = 3;
  * paused lookups ("slow down", unreachable): the lookup is then tried again once the pause is over, up to
  * {@link TEXTS_LOOKUP_TRIES} times; any other failure ends the title's run.
  */
-export const pacedDetails = (deps: {
-  details: AskDetails;
+export const pacedDetails = <Item>(deps: {
+  details: Lookup<Item>;
   countTickets: () => Promise<number>;
   pausedForMs: () => number;
   alive: () => boolean;
   onFailure: (error: unknown) => boolean;
   sleep?: (ms: number) => Promise<void>;
-}): AskDetails => {
+}): Lookup<Item> => {
   const sleep =
     deps.sleep ??
     ((ms: number) => {

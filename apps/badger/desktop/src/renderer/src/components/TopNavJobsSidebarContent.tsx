@@ -463,7 +463,7 @@ function GroupCard({
       removing={isRemoving}
       expanded={expanded}
       onToggle={onToggle}
-      artwork={<MediaImage path={group.posterPath ?? null} alt={group.title} className="h-full w-full object-cover" />}
+      artwork={<MediaImage path={group.posterPath ?? null} owner={group.id} alt={group.title} className="h-full w-full object-cover" />}
       title={group.title}
       kindLabel={
         group.type === "tv" ? t("lab.queue.typeTv") : group.type === "movie" ? t("lab.queue.typeMovie") : undefined

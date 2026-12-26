@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { X } from "lucide-react-native";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 
 type MobileNoticeToastProps = {
   title: string;
@@ -30,9 +31,11 @@ export const MobileNoticeToast = ({
   testID = "notice-toast",
 }: MobileNoticeToastProps) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const insets = useSafeAreaInsets();
   return (
-    <View pointerEvents="box-none" style={[styles.layer, { top: insets.top + 8 }]} testID={`${testID}-layer`}>
+    <View pointerEvents="box-none" style={[styles.layer, { top: insets.top + 8 * scale }]} testID={`${testID}-layer`}>
       <View
         style={[styles.card, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.accent }]}
         testID={testID}
@@ -55,14 +58,14 @@ export const MobileNoticeToast = ({
           hitSlop={8}
           testID={`${testID}-close`}
         >
-          <X size={18} color={theme.colors.textMuted} />
+          <X size={18 * scale} color={theme.colors.textMuted} />
         </Pressable>
       </View>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   layer: { position: "absolute", left: 12, right: 12, zIndex: 20, elevation: 20 },
   card: {
     flexDirection: "row",

@@ -199,8 +199,8 @@ describe("TV details media mapping (TV-DETAILS-MEDIA-001)", () => {
   it("keeps only the movie file's own and unscoped tracks, as the player does", () => {
     const block = mediaBlockForFile(movie, "f1", null);
     log("movie tracks", { audio: block.audio, subtitles: block.subtitles });
-    expect(block.audio).toEqual(["English 5.1", "French 5.1"]);
-    expect(block.subtitles).toEqual(["English"]);
+    expect(block.audio.map((track) => track.label)).toEqual(["English 5.1", "French 5.1"]);
+    expect(block.subtitles.map((track) => track.label)).toEqual(["English"]);
   });
 
   it("never lists an OCR twin, whatever its label (PLAY-TRACK-05)", () => {
@@ -212,7 +212,7 @@ describe("TV details media mapping (TV-DETAILS-MEDIA-001)", () => {
         { ...subtitle("t1", "English (OCR)", { fileId: "f1" }), source: "ocr", format: "srt", derivedFromSubtitleId: "s1" },
       ],
     } as unknown as MediaDetails;
-    expect(mediaBlockForFile(withTwin, "f1", null).subtitles).toEqual(["English"]);
+    expect(mediaBlockForFile(withTwin, "f1", null).subtitles.map((track) => track.label)).toEqual(["English"]);
   });
 
   it("shows the first file of a movie with several files, and logs it", () => {
@@ -233,9 +233,9 @@ describe("TV details media mapping (TV-DETAILS-MEDIA-001)", () => {
     log("episode blocks", Object.fromEntries(blocks));
     expect(qualitiesLine(blocks.get("e1")!)).toBe("1080p · 720p");
     expect(qualitiesLine(blocks.get("e2")!)).toBe("2160p HDR · 1080p · 720p");
-    expect(blocks.get("e1")!.audio).toEqual(["English 5.1"]);
-    expect(blocks.get("e2")!.audio).toEqual(["English 5.1 Atmos"]);
-    expect(blocks.get("e2")!.subtitles).toEqual(["French"]);
+    expect(blocks.get("e1")!.audio.map((track) => track.label)).toEqual(["English 5.1"]);
+    expect(blocks.get("e2")!.audio.map((track) => track.label)).toEqual(["English 5.1 Atmos"]);
+    expect(blocks.get("e2")!.subtitles.map((track) => track.label)).toEqual(["French"]);
     expect(blocks.get("e1")!.subtitles).toEqual([]);
     expect(blocks.has("e3")).toBe(false);
     expect(episodeMediaBlocks(movie).size).toBe(0);

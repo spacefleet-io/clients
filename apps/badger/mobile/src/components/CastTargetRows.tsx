@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useState } from "react";
+import React, { memo, useEffect, useState, type RefObject } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Cast } from "lucide-react-native";
 import { AirPlayPlayer, AirPlayRoutePickerView, type AirPlayRoute } from "@space/mobile-mpv-playback";
@@ -6,6 +6,7 @@ import { useTranslation } from "@space/mobile-shell/i18n";
 import { theme } from "../theme/theme";
 import { castTargetEntries, type CastDeviceInfo } from "../lib/cast/castPicker";
 import type { CastTarget } from "../lib/cast/castFlow";
+import { useRowShiftGuard } from "./useRowShiftGuard";
 
 const ROUTE_POLL_MS = 1500;
 
@@ -14,6 +15,8 @@ type Props = {
   visible: boolean;
   /** Cast devices found on the Wi-Fi (`useDevices()`). */
   devices: readonly CastDeviceInfo[];
+  /** When the rows of the sheet last moved (`useRowShiftGuard`), shared with the sheet's other rows. */
+  shiftedAt: RefObject<number>;
   onTarget: (target: CastTarget) => void;
 };
 
@@ -21,7 +24,7 @@ type Props = {
  * The Google Cast and AirPlay rows (UX-TV-03), one component for both the Play picker and the "Play on TV" sheet so the
  * two lists cannot drift. Renders a fragment: the parent sheet spaces the rows.
  */
-export const CastTargetRows = memo(({ visible, devices, onTarget }: Props) => {
+export const CastTargetRows = memo(({ visible, devices, shiftedAt, onTarget }: Props) => {
   const { t } = useTranslation();
   const platform = Platform.OS === "ios" ? "ios" : "android";
   const [route, setRoute] = useState<AirPlayRoute | null>(null);
@@ -42,9 +45,15 @@ export const CastTargetRows = memo(({ visible, devices, onTarget }: Props) => {
     };
   }, [visible, platform]);
 
+  const entries = castTargetEntries({ devices, platform, airPlayRoute: route });
+  const unlessMoved = useRowShiftGuard(
+    entries.map((entry) => (entry.kind === "google-cast" ? entry.target.deviceId : entry.kind)).join("|"),
+    shiftedAt,
+  );
+
   return (
     <>
-      {castTargetEntries({ devices, platform, airPlayRoute: route }).map((entry) => {
+      {entries.map((entry) => {
         switch (entry.kind) {
           case "google-cast":
             return (
@@ -52,7 +61,7 @@ export const CastTargetRows = memo(({ visible, devices, onTarget }: Props) => {
                 key={entry.target.deviceId}
                 testID={`cast-target-${entry.target.deviceId}`}
                 style={castRowStyles.row}
-                onPress={() => onTarget(entry.target)}
+                onPress={() => unlessMoved(() => onTarget(entry.target))}
                 accessibilityRole="button"
                 accessibilityLabel={entry.target.name}
               >
@@ -91,7 +100,7 @@ export const CastTargetRows = memo(({ visible, devices, onTarget }: Props) => {
                 key="airplay-route"
                 testID="cast-target-airplay"
                 style={[castRowStyles.row, styles.rowActive]}
-                onPress={() => onTarget(entry.target)}
+                onPress={() => unlessMoved(() => onTarget(entry.target))}
                 accessibilityRole="button"
                 accessibilityLabel={t("cast.airplayActive", { name: entry.target.name })}
               >

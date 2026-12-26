@@ -22,6 +22,7 @@ import { resolveResumeCandidateSeconds } from "@space/shared/playbackResume";
 import type { SkipMarkerLike } from "../../lib/playback/skipMarkers";
 import { getViewingScope } from "../../lib/profiles/activeViewingScope";
 import { acquireStream, onStreamTakenOver, streamSlots } from "../../lib/playback/streamSlot";
+import { notePlaybackOpen } from "../../lib/playback/openPlayback";
 import { noteHelloPlay } from "@space/shared/dailyHello";
 
 const APP_ID = "badger";
@@ -110,6 +111,8 @@ export const usePlayerSession = (mediaId: string, episodeId: string | null): Pla
   const proxyStarted = useRef(false);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
+
+  useEffect(notePlaybackOpen, []);
 
   // ACCT-STREAM-02/04: the place is held across reloads and episodes, given back when the player closes, and a
   // takeover by another device closes the player.

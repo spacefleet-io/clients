@@ -41,7 +41,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
  * volume keys also move while casting.
  */
 export const CastScreen = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigation = useNavigation<Nav>();
   const { height } = useWindowDimensions();
   const { mediaId, episodeId, target } = useRoute().params as RootStackParamList["Cast"];
@@ -154,25 +154,25 @@ export const CastScreen = () => {
   const { audioRows, subtitleRows } = useMemo(() => {
     const tracks = view.tracks;
     if (!tracks) return { audioRows: [] as TrackRow[], subtitleRows: [] as TrackRow[] };
-    const fallback = (n: number) => t("cast.trackN", { n });
+    const naming = { uiLanguage: i18n.language, trackFallback: (n: number) => t("cast.trackN", { n }) };
     const pick = (kind: "audio" | "subtitle", idx: number) => sheet.close(() => void selectTrack({ kind, idx }));
     return {
       audioRows: buildAudioRows(
         tracks.audio.map((c) => c.track),
         tracks.audio.findIndex((c) => c.idx === view.active.audioIdx),
-        fallback,
+        naming,
         (i) => pick("audio", tracks.audio[i]!.idx),
       ),
       subtitleRows: buildSubtitleRows(
         tracks.subtitles.map((c) => c.track),
         view.active.subtitleIdx,
         t("cast.subtitlesOff"),
-        fallback,
+        naming,
         (idx) => pick("subtitle", idx),
         (track) => track.format !== "vtt",
       ),
     };
-  }, [view.tracks, view.active, t, sheet, selectTrack]);
+  }, [view.tracks, view.active, t, i18n.language, sheet, selectTrack]);
   const audioLabel = audioRows.find((r) => r.selected)?.title ?? "-";
   const subtitleLabel = subtitleRows.find((r) => r.selected)?.title ?? t("cast.subtitlesOff");
   const tracksEnabled = view.phase === "casting" && !view.switching;

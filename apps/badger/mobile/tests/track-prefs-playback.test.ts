@@ -193,15 +193,15 @@ describe("a subtitle language changed after the title's choice wins (PLAY-TRACK-
 });
 
 describe("the plan is applied to the player once (PLAY-TRACK-04)", () => {
-  const fakePlayer = () => {
+  const fakePlayer = (playing = 1) => {
     const calls: Array<{ call: string; args: unknown[] }> = [];
     const player: StartTrackPlayer = {
       getTrackList: async () =>
         [
-          { id: 1, type: "audio", lang: "eng" },
-          { id: 2, type: "audio", lang: "fre" },
+          { id: 1, type: "audio", lang: "eng", selected: playing === 1 },
+          { id: 2, type: "audio", lang: "fre", selected: playing === 2 },
         ] as MpvTrack[],
-      setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
+      pickAudio: (...args) => void calls.push({ call: "pickAudio", args }),
       showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
     };
     return { player, calls };
@@ -215,9 +215,17 @@ describe("the plan is applied to the player once (PLAY-TRACK-04)", () => {
     await applyStartTracks({ plan: planStartTracks(prefs, audioTracks, subtitleTracks), audioTracks, subtitleTracks, playUrl: PLAY_URL, directRender: false, player });
     log("player calls", calls);
     expect(calls).toEqual([
-      { call: "setAudioTrack", args: [2] },
+      { call: "pickAudio", args: [2] },
       { call: "addSubtitle", args: ["http://127.0.0.1:5000/playback/object/subs%2Fs-fr", "fre", "fre"] },
     ]);
+  });
+
+  // @bugfix @regression-proof #8033 @req PLAY-TRACK-14[badger-mobile,badger-tv]
+  it("the film already started in the remembered French: no switch, which would make it jump", async () => {
+    const prefs = mergeTrackPrefs(null, { audioLanguage: "fr" }, NOW);
+    const { player, calls } = fakePlayer(2);
+    await applyStartTracks({ plan: planStartTracks(prefs, audioTracks, subtitleTracks), audioTracks, subtitleTracks, playUrl: PLAY_URL, directRender: false, player });
+    expect(calls).toEqual([]);
   });
 
   // @req PLAY-TRACK-04[badger-mobile,badger-tv]
@@ -366,15 +374,15 @@ describe("track prefs sync through the library (PLAY-TRACK-04)", () => {
 
 describe("the Settings default audio language is the fallback of the start plan (PLAY-TRACK-01, PLAY-TRACK-04)", () => {
   const PLAY_URL = "http://127.0.0.1:5000/playback/master.m3u8";
-  const fakePlayer = () => {
+  const fakePlayer = (playing = 1) => {
     const calls: Array<{ call: string; args: unknown[] }> = [];
     const player: StartTrackPlayer = {
       getTrackList: async () =>
         [
-          { id: 1, type: "audio", lang: "eng" },
-          { id: 2, type: "audio", lang: "fre" },
+          { id: 1, type: "audio", lang: "eng", selected: playing === 1 },
+          { id: 2, type: "audio", lang: "fre", selected: playing === 2 },
         ] as MpvTrack[],
-      setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
+      pickAudio: (...args) => void calls.push({ call: "pickAudio", args }),
       showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
     };
     return { player, calls };
@@ -433,7 +441,7 @@ describe("the Settings default audio language is the fallback of the start plan 
       player: original.player,
     });
     log("player calls (Original fr)", original.calls);
-    expect(original.calls).toEqual([{ call: "setAudioTrack", args: [2] }]);
+    expect(original.calls).toEqual([{ call: "pickAudio", args: [2] }]);
   });
 
   // @req PLAY-TRACK-04[badger-mobile,badger-tv]
@@ -464,7 +472,7 @@ describe("the Settings default audio language is the fallback of the start plan 
       player: withDefault.player,
     });
     log("player calls (default fr)", withDefault.calls);
-    expect(withDefault.calls).toEqual([{ call: "setAudioTrack", args: [2] }]);
+    expect(withDefault.calls).toEqual([{ call: "pickAudio", args: [2] }]);
 
     const original = fakePlayer();
     await applyStartTracks({
@@ -522,7 +530,7 @@ describe("the profile's Subtitle language is the subtitle fallback of the start 
     const calls: Array<{ call: string; args: unknown[] }> = [];
     const player: StartTrackPlayer = {
       getTrackList: async () => [] as MpvTrack[],
-      setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
+      pickAudio: (...args) => void calls.push({ call: "pickAudio", args }),
       showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
     };
     await applyStartTracks({
@@ -628,7 +636,7 @@ describe("picture subtitles on the TV's direct rendering start on their OCR twin
     const calls: Array<{ call: string; args: unknown[] }> = [];
     const player: StartTrackPlayer = {
       getTrackList: async () => [] as MpvTrack[],
-      setAudioTrack: async (...args) => void calls.push({ call: "setAudioTrack", args }),
+      pickAudio: (...args) => void calls.push({ call: "pickAudio", args }),
       showSubtitle: async (sub, url) => void calls.push({ call: "addSubtitle", args: [url, sub.language, sub.label] }),
     };
     return { player, calls };

@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 const INSETS = { top: 47, bottom: 34, left: 0, right: 0 };
 
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   Keyboard: { addListener: () => ({ remove: () => undefined }) },
   Pressable: "Pressable",
   ScrollView: "ScrollView",

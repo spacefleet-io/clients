@@ -452,6 +452,18 @@ describe("library write snapshot churn (#25) @bugfix @regression-proof", () => {
       expect(snapshotSends().length).toBe(beforeReshow);
     });
 
+    // ultimate-stress run 97591, c065: the exit save reached the window 200 ms after the held snapshot, a Resume click in
+    // between started 3.8 s before the spot the user had reached (PLAY-RESUME-01).
+    it("the save made as the player exits follows the held snapshot at once, not after the 200 ms throttle", async () => {
+      await setup({ frameDelivery: "before-response" });
+      hide();
+      await setProgress(30);
+      show();
+      await setProgress(31);
+      await settle(20);
+      expect(lastSentProgress()).toBe("31");
+    });
+
     it("a non-progress frame while hidden still reaches the renderer (only progress-only frames are held)", async () => {
       await setup({ frameDelivery: "before-response" });
       hide();

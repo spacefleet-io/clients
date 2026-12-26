@@ -10,6 +10,11 @@ import { useMediaImageSource } from "../lib/useMediaImage";
 
 type MediaArtworkProps = {
   path: string | null;
+  /**
+   * Whose picture it is (the title's, season's, episode's or person's id). A new `path` for the same owner keeps the
+   * picture on screen until the new one is drawn (UX-WAIT-08); another owner starts over.
+   */
+  owner: string;
   kind: ArtworkKind;
   /** The tile box (size, corners); the picture always fills it. */
   style?: StyleProp<ViewStyle>;
@@ -28,7 +33,7 @@ const artworkPlaceInWindow = (box: ComponentRef<typeof View> | null) => artworkP
  * A library title's poster, still or cast face from the user's own copy (`useMediaImageSource`, META-ART-01/02) with
  * UX-WAIT-03's looks: a small spinner while it comes, the picture faded in, an icon with the title when there is none.
  */
-export const MediaArtwork = ({ path, kind, style, label, fallback, onImageError, testID }: MediaArtworkProps) => {
+export const MediaArtwork = ({ path, owner, kind, style, label, fallback, onImageError, testID }: MediaArtworkProps) => {
   // Before the read, so the queue knows where the tile stands when its download is asked for.
   const boxRef = useArtworkPlace(artworkQueue, kind === "backdrop" ? null : path, artworkPlaceInWindow);
   const source = useMediaImageSource(path, kind);
@@ -41,8 +46,9 @@ export const MediaArtwork = ({ path, kind, style, label, fallback, onImageError,
   );
   return (
     <MobileArtworkImage
-      key={path ?? ""}
+      key={owner}
       source={source}
+      reference={path}
       style={style}
       label={kind === "profile" ? undefined : label}
       icon={kind === "profile" ? "person" : "film"}

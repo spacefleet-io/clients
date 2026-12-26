@@ -36,6 +36,7 @@ vi.mock("react", async () => {
   return { ...actual, default: { ...actual, useState, useRef, useCallback }, useState, useRef, useCallback };
 });
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
   Image: () => null,
   Platform: stubs.platform,
   Pressable: stubs.PressableStub,

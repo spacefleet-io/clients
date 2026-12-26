@@ -64,8 +64,6 @@ import { TV_COLOR, TV_RADII, TV_SPACE, TV_TYPE } from "../ui/tokens";
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-// UX-I18N-10: each language's flag and its own name.
-const LANGUAGE_OPTIONS = MOBILE_UI_LANGUAGES.map((l) => ({ value: l.code as string, label: l.nativeName, lead: <MobileFlag code={l.code} /> }));
 const AUDIO_LANGUAGE_OPTIONS = AUDIO_LANGUAGE_CHOICES.map((code) => ({ value: code as string, label: formatMediaLanguageOptionLabel(code) }));
 const QUALITY_OPTIONS: readonly { value: DefaultQuality; label: string }[] = [
   { value: "2160p", label: "4K" },
@@ -117,6 +115,11 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
   const skyScroll = useSkyScroll();
   const styles = useTvStyles(baseStyles);
   const scale = useTvScale();
+  // UX-I18N-10: each language's flag and its own name.
+  const languageOptions = useMemo(
+    () => MOBILE_UI_LANGUAGES.map((l) => ({ value: l.code as string, label: l.nativeName, lead: <MobileFlag code={l.code} width={24 * scale} /> })),
+    [scale],
+  );
   const [dialog, setDialog] = useState<SettingsDialog>(null);
   // The row a closed dialog hands the focus back to.
   const [returnFocus, setReturnFocus] = useState<
@@ -580,7 +583,7 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
               </View>
               <TvSegmented
                 testID="tv-settings-app-language"
-                options={LANGUAGE_OPTIONS}
+                options={languageOptions}
                 value={language}
                 preferredValue={first ? language : undefined}
                 onChange={(code) => void onLanguage(code)}

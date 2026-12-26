@@ -3,9 +3,11 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useMobileShellTheme } from "@space/mobile-shell/theme";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 
 export const SectionHeader = ({ title, subtitle }: { title: string; subtitle?: string }) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   return (
     <View style={styles.sectionHeader}>
       <Text
@@ -26,7 +28,7 @@ export const SectionHeader = ({ title, subtitle }: { title: string; subtitle?: s
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   sectionHeader: {
     gap: 6,
     marginBottom: 16,

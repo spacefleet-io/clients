@@ -132,7 +132,7 @@ export default function MediaDetailsActionDialogs({
             <Button type="button" variant="ghost" onClick={() => onDeleteTargetChange(null)} disabled={deletingMedia}>
               {t("library.deleteCancel")}
             </Button>
-            <Button type="button" variant="destructive" onClick={onConfirmDelete} disabled={deletingMedia}>
+            <Button type="button" variant="destructive" data-testid="delete-title-confirm" onClick={onConfirmDelete} disabled={deletingMedia}>
               {deletingMedia ? (
                 <span className="inline-flex items-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />

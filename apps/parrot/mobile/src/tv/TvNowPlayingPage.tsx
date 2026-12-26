@@ -100,7 +100,7 @@ export const TvNowPlayingPage = ({ shown }: { shown: boolean }) => {
   if (!state?.mediaId) {
     return (
       <View style={styles.empty} testID="tv-now-empty">
-        <TvBody muted>{t("parrot.player.nothing")}</TvBody>
+        {state ? <TvBody muted>{t("parrot.player.nothing")}</TvBody> : null}
       </View>
     );
   }

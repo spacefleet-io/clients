@@ -1,13 +1,11 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, StyleSheet, View } from "react-native";
-import { useTranslation } from "@space/mobile-shell/i18n";
+import React, { memo, useEffect, useRef, useState } from "react";
+import { BackHandler } from "react-native";
 import type { MediaDetails } from "@space/shared/libraryTypes";
-import { SubtitleFetchPanel } from "../../components/SubtitleFetchPanel";
+import { SubtitleFetchOverlay } from "../../components/SubtitleFetchOverlay";
 import { useLibraryActions } from "../../store/library";
-import { metadataClient } from "../../lib/metadata/runtime";
 import { useNetworkOnline } from "../../lib/networkListener";
-import { subtitleFetchPhoneInput, type FetchedSubtitleTrack } from "../../lib/subtitleFetchStore";
-import { theme } from "../../theme/theme";
+import type { FetchedSubtitleTrack } from "../../lib/subtitleFetchStore";
+import { useSubtitleFetchInput } from "../../lib/useSubtitleFetchInput";
 
 /** How long the "added" panel stays before playback resumes (PLAY-SUBGET-02, same as the computer app). */
 export const PLAYER_SUBTITLE_ADDED_MS = 1500;
@@ -31,18 +29,7 @@ export const PlayerSubtitleFetch = memo(
     onClose: (added: FetchedSubtitleTrack | null, replacesId?: string | null) => void;
   }) => {
     const online = useNetworkOnline();
-    const { i18n } = useTranslation();
-    const language = i18n.language;
-    const {
-      getMediaDetails,
-      uploadSubtitleContent,
-      addSubtitleTrack,
-      setTrackPrefs,
-      writeSetting,
-      removeSubtitleTrack,
-      subtitleObjectInUse,
-      deleteStoredObjects,
-    } = useLibraryActions();
+    const { getMediaDetails } = useLibraryActions();
     const [media, setMedia] = useState<MediaDetails | null>(null);
     /**
      * Set once the track is in the library (the save can no longer be abandoned); switched on when the panel closes,
@@ -77,76 +64,19 @@ export const PlayerSubtitleFetch = memo(
       return () => sub.remove();
     }, []);
 
-    const input = useMemo(
-      () =>
-        media
-          ? subtitleFetchPhoneInput({
-              media,
-              episodeId,
-              uiLanguage: language,
-              client: metadataClient,
-              actions: {
-                uploadSubtitleContent,
-                addSubtitleTrack,
-                setTrackPrefs,
-                writeSetting,
-                removeSubtitleTrack,
-                subtitleObjectInUse,
-                deleteStoredObjects,
-              },
-              onTrackAdded: (track, replacesId) => {
-                stored.current = { track, replacesId };
-              },
-            })
-          : null,
-      [
-        addSubtitleTrack,
-        deleteStoredObjects,
-        episodeId,
-        language,
-        media,
-        removeSubtitleTrack,
-        setTrackPrefs,
-        subtitleObjectInUse,
-        uploadSubtitleContent,
-        writeSetting,
-      ],
-    );
+    const input = useSubtitleFetchInput(media, episodeId, (track, replacesId) => {
+      stored.current = { track, replacesId };
+    });
 
     return (
-      <View testID="player-subtitle-fetch" style={styles.backdrop}>
-        <View style={styles.card}>
-          {input ? (
-            <SubtitleFetchPanel
-              input={input}
-              offline={!online}
-              autoCloseAfterAddedMs={PLAYER_SUBTITLE_ADDED_MS}
-              onClose={close}
-            />
-          ) : (
-            <ActivityIndicator color={theme.colors.text} />
-          )}
-        </View>
-      </View>
+      <SubtitleFetchOverlay
+        testID="player-subtitle-fetch"
+        input={input}
+        offline={!online}
+        autoCloseAfterAddedMs={PLAYER_SUBTITLE_ADDED_MS}
+        onClose={close}
+      />
     );
   },
 );
 PlayerSubtitleFetch.displayName = "PlayerSubtitleFetch";
-
-const styles = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-  },
-  card: {
-    width: "100%",
-    maxWidth: 480,
-    maxHeight: "90%",
-    backgroundColor: theme.colors.surfaceRaised,
-    borderRadius: 16,
-    padding: 18,
-  },
-});

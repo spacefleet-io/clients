@@ -24,7 +24,7 @@ vi.mock("../src/lib/uiLanguage", () => ({ ensureI18n: () => undefined }));
 // Resolves a stored picture path to a URL the way the real hook does once signed in: size + path, or nothing.
 vi.mock("../src/lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../src/lib/useMediaImage", () => ({
-  useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
+  useMediaImageSource: (path: string | null, size: string) => (path ? { kind: "url", url: `https://img.test/${size}${path}` } : { kind: "none" }),
 }));
 
 let renderer: ReactTestRenderer | null = null;
@@ -61,6 +61,17 @@ const imageUris = (tree: ReactTestRenderer) =>
     });
 
 describe("player loading backdrop", () => {
+  it("@bugfix @regression-proof @req UX-WAIT-08[badger-mobile,badger-tv] keeps the picture until its replacement is drawn", async () => {
+    const tree = await mount("/old.jpg", "/poster.jpg");
+    const images = () => tree.root.findAll((node) => hostName(node) === "Image");
+    await act(async () => images()[0]!.props.onLoad());
+    await act(async () => tree.update(React.createElement(PlayerLoadingBackdrop, { backdropPath: "/new.jpg", posterPath: "/poster.jpg" })));
+    console.info("[backdrop] replacing", JSON.stringify(imageUris(tree)));
+    expect(imageUris(tree)).toEqual(["https://img.test/backdrop/new.jpg", "https://img.test/backdrop/old.jpg"]);
+    await act(async () => images()[0]!.props.onLoad());
+    expect(imageUris(tree)).toEqual(["https://img.test/backdrop/new.jpg"]);
+  });
+
   it("shows the title's background picture with the spinner over it", async () => {
     const tree = await mount("/backdrop.jpg", "/poster.jpg");
     expect(imageUris(tree)).toEqual(["https://img.test/backdrop/backdrop.jpg"]);

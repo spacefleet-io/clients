@@ -48,6 +48,9 @@ type Result = {
   sid?: number | string;
   aid?: number | string;
   sidSets?: number;
+  aidAtPick?: number | string;
+  aidBeforeSafe?: number | string;
+  aidSets?: number;
   picks?: Array<[string, string]>;
   subPrompt?: string;
   audioPrompt?: string;
@@ -158,6 +161,20 @@ describe.skipIf(!lua)("sf-select.lua subtitle menu with a subtitle cut into piec
     expect(r.picks).toEqual([["sid", "3"]]);
   });
 
+  // @bugfix osc-subtitle-listed-twice-as-piece-lands @regression-proof
+  it("a piece added a moment ago is not listed as a second subtitle (#8061) @req PLAY-TRACK-07[badger-desktop]", () => {
+    console.info(`${TAG} PLAY-TRACK-07 phase=menu-piece-just-added`);
+    const r = runScenario("pieces-just-added");
+    expect(r.menu?.items).toEqual(["○ Off", "● French", "○ English"]);
+    expect(r.menu?.default_item).toBe(2);
+  });
+
+  it("subtitles off: the pieced subtitle is still listed once, at its place @req PLAY-TRACK-07[badger-desktop]", () => {
+    const r = runScenario("pieces-off");
+    expect(r.menu?.items).toEqual(["● Off", "○ French", "○ English"]);
+    expect(r.menu?.default_item).toBe(1);
+  });
+
   it("a new file, or a malformed list, shows every track again (track ids restart on each file)", () => {
     console.info(`${TAG} PLAY-TRACK-07 phase=menu-pieces-reset`);
     const all = ["○ Off", "○ French", "○ English", "● French", "○ French"];
@@ -181,6 +198,18 @@ describe.skipIf(!lua)("sf-select.lua track menu asked for during a quality reloa
     expect(r.immediate, "after the load the menu opens at the click").toBe(true);
   });
 
+  // @bugfix osc-track-menu-empty-before-start-file @regression-proof
+  it("a click after the old file closed but before mpv announces the new one opens the menu once it plays (#8060) @req PLAY-TRACK-13[badger-desktop]", () => {
+    console.info(`${TAG} PLAY-TRACK-13 phase=click-before-start-file`);
+    const r = runScenario("audio-before-start-file");
+    expect(r.menuDuringLoad, "nothing opens while track-list is empty").toBeUndefined();
+    expect(JSON.stringify(r.osd), "no empty-state line on a file with tracks").not.toContain("No available");
+    expect(r.menuAtFileLoaded, "not before the file plays").toBe(0);
+    expect(r.menus).toBe(1);
+    expect(r.menu?.items).toEqual(["○ English - Stereo", "○ French - 5.1", "● Spanish - Stereo"]);
+    expect(r.menusAfterSeek, "a seek's playback-restart opens nothing more").toBe(1);
+  });
+
   it("the subtitle menu opens once the file plays, with the sidecar added on file-loaded @req PLAY-TRACK-13[badger-desktop]", () => {
     const r = runScenario("sub-during-reload");
     expect(r.menuDuringLoad, "not an Off-only menu during the load").toBeUndefined();
@@ -191,5 +220,40 @@ describe.skipIf(!lua)("sf-select.lua track menu asked for during a quality reloa
     const r = runScenario("reload-ends-idle");
     expect(r.menus).toBe(0);
     expect(JSON.stringify(r.osd)).toContain("No available audio tracks.");
+  });
+});
+
+// @bugfix early-audio-pick-loses-sound @regression-proof
+describe.skipIf(!lua)("sf-select.lua audio pick in a film's first second (#8001)", () => {
+  it("waits for 1.25 s of playback, then switches once; the app and the menu know at once @req PLAY-TRACK-14[badger-desktop]", () => {
+    const r = runScenario("early-pick");
+    expect(r.aidAtPick, "an early switch makes mpv seek before the start of the film").toBe(1);
+    expect(r.menu?.items).toEqual(["○ English", "● French"]);
+    expect(r.menu?.default_item).toBe(2);
+    expect(r.aidBeforeSafe).toBe(1);
+    expect(r.aid).toBe(2);
+    expect(r.aidSets).toBe(1);
+    expect(r.picks).toEqual([["aid", "2"]]);
+  });
+
+  it("going back to the playing track before then switches nothing @req PLAY-TRACK-14[badger-desktop]", () => {
+    const r = runScenario("early-back");
+    expect(r.aid).toBe(1);
+    expect(r.aidSets).toBe(0);
+    expect(r.picks).toEqual([["aid", "2"], ["aid", "1"]]);
+  });
+
+  it("turning the waiting track off turns the sound off at once, for good @req PLAY-TRACK-14[badger-desktop]", () => {
+    const r = runScenario("early-off");
+    expect(r.aidBeforeSafe).toBe("no");
+    expect(r.aid).toBe("no");
+  });
+
+  it("a new file drops the waiting pick: its track id belongs to the previous one @req PLAY-TRACK-14[badger-desktop]", () => {
+    expect(runScenario("early-reload").aidSets).toBe(0);
+  });
+
+  it("a local file switches at once @req PLAY-TRACK-14[badger-desktop]", () => {
+    expect(runScenario("early-local-file").aidAtPick).toBe(2);
   });
 });

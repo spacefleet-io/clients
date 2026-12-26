@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from "react-native-reanimated";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { MobilePasswordRevealButton } from "./mobile-password-reveal";
 import { TV_FOCUS_RING_WIDTH, TV_FOCUS_SCALE } from "./tv-focus";
 
@@ -41,6 +42,8 @@ export const MobileAuthInput = ({
   testID,
 }: MobileAuthInputProps) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const [focused, setFocused] = useState(false);
   // The phone's password field shows its eye (UX-PHONE-14); the TV's remote-walked form keeps none (UX-TV-16).
   const [revealed, setRevealed] = useState(false);
@@ -62,14 +65,14 @@ export const MobileAuthInput = ({
       style={[
         styles.inputWrap,
         { borderColor: theme.colors.controlBorder },
-        tv && { borderWidth: TV_FOCUS_RING_WIDTH },
+        tv && { borderWidth: TV_FOCUS_RING_WIDTH * scale },
         focused && {
           borderColor: theme.colors.accent,
           backgroundColor: "rgba(18,25,38,1)",
         },
       ]}
     >
-      {Icon ? <Icon size={17} color={focused ? theme.colors.accent : theme.colors.textDim} /> : null}
+      {Icon ? <Icon size={17 * scale} color={focused ? theme.colors.accent : theme.colors.textDim} /> : null}
       <TextInput
         ref={inputRef}
         testID={testID}
@@ -117,6 +120,7 @@ const PRESS_SPRING = { damping: 15, stiffness: 350, mass: 0.3 };
 
 export const MobileAuthButton = ({ label, onPress, disabled, icon, bgColor, textColor, testID }: MobileAuthButtonProps) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const scale = useSharedValue(1);
   const bg = bgColor ?? theme.colors.accent;
   const fg = textColor ?? theme.accentTextHex;
@@ -174,6 +178,7 @@ type MobileAuthLinkProps = {
 /** A text link under the form ("Forgot password?"). On TV it carries the remote's ring in the text colour (UX-TV-16). */
 export const MobileAuthLink = ({ label, onPress, color, style, testID }: MobileAuthLinkProps) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   const tv = Platform.isTV === true;
   const [focused, setFocused] = useState(false);
   return (
@@ -189,7 +194,7 @@ export const MobileAuthLink = ({ label, onPress, color, style, testID }: MobileA
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   inputWrap: {
     height: 56,
     borderRadius: 18,

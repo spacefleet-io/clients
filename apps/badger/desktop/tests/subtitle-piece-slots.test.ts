@@ -67,6 +67,7 @@ describe("planPiecedSubtitles", () => {
     phase("plan.ahead");
     const ahead = planPiecedSubtitles({ ...base, tracks: [piece(3, 0, true), ENGLISH], sid: 3, seconds: 291, paths: pathsFor(0, 1) });
     expect(ahead.add.map((add) => [add.piece.index, add.select, add.path])).toEqual([[1, false, path(1)]]);
+    expect(ahead.menu, "the piece about to be added is already named").toEqual({ files: { [path(0)]: 3, [path(1)]: 3 } });
     expect(ahead.select).toBeNull();
     expect(ahead.remove).toEqual([]);
     expect(ahead.fetch).toEqual([]);
@@ -83,7 +84,7 @@ describe("planPiecedSubtitles", () => {
     expect(next.remove).toEqual([3]);
     expect(next.add).toEqual([]);
     expect(next.fetch.map((ref) => ref.piece.index)).toEqual([2]);
-    expect(next.menu).toEqual({ hidden: [3], order: { "4": 3 } });
+    expect(next.menu).toEqual({ files: { [path(0)]: 3, [path(1)]: 3 } });
   });
 
   it("after a seek keeps the shown track until the new piece is in mpv, removing the other passed ones", () => {
@@ -98,7 +99,7 @@ describe("planPiecedSubtitles", () => {
     expect(plan.fetch.map((ref) => ref.piece.index)).toEqual([3]);
     expect(plan.select).toBeNull();
     expect(plan.remove).toEqual([3, 5]);
-    expect(plan.menu).toEqual({ hidden: [3, 5], order: { "4": 3 } });
+    expect(plan.menu).toEqual({ files: { [path(0)]: 3, [path(1)]: 3, [path(2)]: 3 } });
   });
 
   it("keeps one track of a subtitle not shown, and the English whole file is left alone", () => {
@@ -113,7 +114,7 @@ describe("planPiecedSubtitles", () => {
     expect(plan.remove).toEqual([4]);
     expect(plan.add).toEqual([]);
     expect(plan.fetch).toEqual([]);
-    expect(plan.menu).toEqual({ hidden: [4], order: { "3": 3 } });
+    expect(plan.menu).toEqual({ files: { [path(0)]: 3, [path(1)]: 3 } });
 
     phase("plan.english_shown");
     const english = planPiecedSubtitles({ ...base, tracks: [ENGLISH, piece(3, 0)], sid: 2, seconds: 305, paths: pathsFor(0) });
@@ -132,7 +133,7 @@ describe("planPiecedSubtitles", () => {
     });
     expect(plan.remove).toEqual([3]);
     expect(plan.select).toBeNull();
-    expect(plan.menu).toEqual({ hidden: [3, 4], order: { "6": 3 } });
+    expect(plan.menu).toEqual({ files: { [path(0)]: 3, [path(1)]: 3 } });
   });
 
   it("lists the subtitle at its first place in the file, even once that track is gone", () => {
@@ -145,7 +146,7 @@ describe("planPiecedSubtitles", () => {
       paths: pathsFor(1, 2),
       firstIds: new Map([["sub-fr", 3]]),
     });
-    expect(plan.menu.order).toEqual({ "7": 3 });
+    expect(plan.menu).toEqual({ files: { [path(1)]: 3, [path(2)]: 3 } });
     expect(plan.firstIds.get("sub-fr")).toBe(3);
   });
 });
@@ -254,7 +255,7 @@ describe("SubtitlePieceFollower", () => {
     await follower.settled();
     expect(mpv.heldIndexes()).toEqual([0, 1]);
     expect(mpv.shownIndex()).toBe(0);
-    expect(mpv.menus().at(-1)).toEqual({ hidden: [3], order: { "2": 2 } });
+    expect(mpv.menus().at(-1)).toEqual({ files: { [path(0)]: 2, [path(1)]: 2 } });
 
     phase("follow.window_1");
     mpv.seconds = 301;
@@ -271,7 +272,29 @@ describe("SubtitlePieceFollower", () => {
     expect(mpv.shownIndex()).toBe(3);
     expect(fetched).toEqual(["subs/fr.srt.pieces/1.srt", "subs/fr.srt.pieces/2.srt", "subs/fr.srt.pieces/3.srt"]);
     expect(fetched).not.toContain(FRENCH.sourceKey);
-    expect(mpv.menus().at(-1)).toEqual({ hidden: [], order: { [String(mpv.sid)]: 2 } });
+    expect(mpv.menus().at(-1)).toEqual({ files: { [path(3)]: 2 } });
+  });
+
+  // @bugfix osc-subtitle-listed-twice-as-piece-lands @regression-proof
+  // macos-ultimate c060 (run 98029, #8061): the subtitle menu opened 1 ms after the piece ahead was added listed the
+  // subtitle twice, because the menu list left only once the new track's id was known.
+  it("names every piece file to the menu before adding it to mpv", async () => {
+    const { mpv, follower } = harness(10);
+    for (const seconds of [10, 301, 910]) {
+      mpv.seconds = seconds;
+      await follower.tick();
+      await follower.settled();
+    }
+    const adds: string[] = [];
+    let named: string[] = [];
+    for (const { command } of mpv.sent) {
+      if (command[0] === "script-message") named = Object.keys(JSON.parse(String(command[2])).files ?? {});
+      if (command[0] !== "sub-add") continue;
+      phase("menu.before_add", { adding: command[1], named });
+      adds.push(String(command[1]));
+      expect(named).toContain(command[1]);
+    }
+    expect(adds).toEqual([path(1), path(2), path(3)]);
   });
 
   it("sends the menu list only when it changes, and again after a new file", async () => {

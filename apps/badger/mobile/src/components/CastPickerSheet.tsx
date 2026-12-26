@@ -1,4 +1,4 @@
-import React, { memo } from "react";
+import React, { memo, useRef } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Smartphone } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
@@ -25,6 +25,7 @@ export const CastPickerSheet = memo(({ sheet, devices, onPhone, onTarget }: Prop
   const { t } = useTranslation();
   const platform = Platform.OS === "ios" ? "ios" : "android";
   const hasDevices = devices.length > 0;
+  const shiftedAt = useRef(0);
 
   return (
     <BottomSheet sheet={sheet} testID="cast-picker">
@@ -38,7 +39,7 @@ export const CastPickerSheet = memo(({ sheet, devices, onPhone, onTarget }: Prop
           <Text style={castRowStyles.rowHint}>{t("cast.thisPhoneHint")}</Text>
         </View>
       </Pressable>
-      <CastTargetRows visible={sheet.visible} devices={devices} onTarget={onTarget} />
+      <CastTargetRows visible={sheet.visible} devices={devices} shiftedAt={shiftedAt} onTarget={onTarget} />
       {platform === "android" && !hasDevices ? <Text style={styles.note}>{t("cast.searching")}</Text> : null}
       {platform === "ios" && !hasDevices ? <Text style={styles.note}>{t("cast.noDevices")}</Text> : null}
     </BottomSheet>

@@ -71,7 +71,7 @@ export const TvEpisodeRow = memo(
           accessibilityLabel={[`${episode.episodeNumber} ${episode.name}`, durationText, watchedText, qualitiesText].filter(Boolean).join(", ")}
         >
           <View style={[styles.still, !hasFile && UNAVAILABLE_LOOK]} testID={`tv-details-episode-still-${testKey}`}>
-            <MediaArtwork path={episode.stillPath} kind="still" style={styles.stillImage} />
+            <MediaArtwork path={episode.stillPath} owner={episode.id} kind="still" style={styles.stillImage} />
             {progressPct > 0 ? (
               <View style={styles.bar}>
                 <View style={[styles.barFill, { width: `${Math.min(100, progressPct)}%` }]} />

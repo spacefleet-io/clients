@@ -67,10 +67,10 @@ const config = {
     })),
     nodeModulesPaths: [path.resolve(__dirname, 'node_modules'), path.resolve(repoRoot, 'node_modules')],
   },
-  // The inlined PARROT_API_BASE_URL, PARROT_METADATA_TICKETS, EXPO_PUBLIC_METADATA_URL and SF_SIMULATOR_BUILD
+  // The inlined PARROT_API_BASE_URL, PARROT_METADATA_TICKETS, EXPO_PUBLIC_METADATA_URL, SF_DEV_TICKET_KEY and SF_SIMULATOR_BUILD
   // (babel-plugin-api-base-url.js, which also reads SF_LOCAL_METADATA and Xcode's PLATFORM_NAME) change the transformed
   // code: a device archive must never reuse a simulator bundle's module, which honours the release smoke's lane.
-  cacheVersion: `api-base-url:${(process.env.PARROT_API_BASE_URL ?? '').trim()}:tickets:${(process.env.PARROT_METADATA_TICKETS ?? '').trim()}:metadata:${(process.env.EXPO_PUBLIC_METADATA_URL ?? '').trim()}:local:${(process.env.SF_LOCAL_METADATA ?? '').trim()}:platform:${(process.env.PLATFORM_NAME ?? '').trim()}`,
+  cacheVersion: `api-base-url:${(process.env.PARROT_API_BASE_URL ?? '').trim()}:tickets:${(process.env.PARROT_METADATA_TICKETS ?? '').trim()}:metadata:${(process.env.EXPO_PUBLIC_METADATA_URL ?? '').trim()}:local:${(process.env.SF_LOCAL_METADATA ?? '').trim()}:dev:${(process.env.SF_DEV_TICKET_KEY ?? '').trim()}:platform:${(process.env.PLATFORM_NAME ?? '').trim()}`,
   serializer: {
     getModulesRunBeforeMainModule: () => [
       require.resolve('react-native/setup-env', { paths: [__dirname] }),

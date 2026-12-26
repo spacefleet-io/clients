@@ -1,7 +1,7 @@
 /**
  * @test-id MOBILE-LIBRARY-UPDATED-AT-GUARDS-001
  * @level unit
- * @req LIB-SYNC-08
+ * @req LIB-SYNC-08[badger-mobile,badger-tv]
  *
  * Why this exists (#663): a media's details were re-sent whole, including an old progress value, and the
  * change that arrived last won even when it was older, so progress could jump back (LIB-SYNC-08).
@@ -27,7 +27,7 @@ const TAG = "[library-updated-at-guards]";
 const log = (phase: string, data?: unknown) =>
   console.info(`${TAG} ${phase}${data === undefined ? "" : ` ${JSON.stringify(data)}`}`);
 
-vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: { OS: "ios" } }));
+vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: (await import("./setup/testPlatform")).testPlatform("ios") }));
 vi.mock("react-native-fs", async () => ({ default: (await import("./library-db-fixture")).fakeRnfs }));
 vi.mock("react-native-sqlite-storage", () => ({ default: { enablePromise: () => undefined } }));
 vi.mock("react-native-quick-crypto", async () => (await import("./library-db-fixture")).quickCryptoMock());
@@ -173,6 +173,7 @@ describe("LIB-SYNC-08: the core statements ignore an older change", () => {
       payload: { mediaId, progressPct, lastWatchedAt: at, updatedAt: at },
     }) as unknown as LibraryOp;
 
+  // @req LIB-SYNC-02[badger-mobile,badger-tv]
   it("@req LIB-SYNC-08 an older media.upsert, media.progress or setting.set is ignored; a re-save never carries progress", () => {
     const db = openCore();
     apply(db, upsert("u1", "m1", "2026-10-15T00:00:00.000Z"));

@@ -12,6 +12,7 @@ import { setCaughtErrorSink, type CaughtErrorGuard } from "@space/error-report/c
 import { popupCrashNotice } from "@space/shared/renderError";
 
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   Pressable: "Pressable",
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: "Text",

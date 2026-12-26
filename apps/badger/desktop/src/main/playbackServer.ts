@@ -11,6 +11,7 @@ import {
   type OfflinePieceTrack,
 } from "@space/library-db-runtime/offlinePieceStore";
 import { decryptMediaObject, isEncryptedPayload, readKeyFromEnv } from "./mediaCrypto";
+import { alignFirstKeyframe, leadRungIndex } from "./hlsFirstKeyframe";
 import { ProgressiveMediaObject, type MediaObjectResult } from "./progressiveMediaObject";
 import { downloadStorageObjectViaTunnelToSink } from "./api";
 import { runWithRetries } from "./retry";
@@ -307,6 +308,23 @@ export const buildMasterPlaylist = (session: HlsSession, baseUrl: string) => {
     const key = (entry.label ?? "").trim().toLowerCase();
     labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
   });
+  // Video before audio: FFmpeg reads the playlists in the order of this file and takes the film's start from the first
+  // packet. The first keyframe's DTS is negative (B-frame delay); with audio (0) first, a seek back into the first
+  // segment drops that keyframe and the picture jumps to the next one (PLAY-TRACK-14). `orderVideosForMaster` and
+  // hlsFirstKeyframe.ts cover the rungs' order and the rounding of that DTS.
+  session.videos.forEach((video) => {
+    const codecString = [video.track.codecString, primaryAudio?.track.codecString]
+      .filter(Boolean)
+      .join(",");
+    const bandwidth = Math.max(1, (video.bitrateKbps ?? 5000) * 1000);
+    const resolution = video.width && video.height ? `,RESOLUTION=${video.width}x${video.height}` : "";
+    const audioAttr = hasAudio ? ',AUDIO="audio"' : "";
+    lines.push(
+      `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},CODECS="${codecString}"${audioAttr}${resolution}`
+    );
+    lines.push(`${baseUrl}/playback/hls/${session.id}/video-${video.id}.m3u8`);
+  });
+
   const seenLabelCounts = new Map<string, number>();
   audioEntries.forEach((entry) => {
     const audioUrl = `${baseUrl}/playback/hls/${session.id}/audio-${entry.id}.m3u8`;
@@ -330,18 +348,6 @@ export const buildMasterPlaylist = (session: HlsSession, baseUrl: string) => {
     lines.push(
       `#EXT-X-MEDIA:${mediaAttrs.join(",")}`
     );
-  });
-  session.videos.forEach((video) => {
-    const codecString = [video.track.codecString, primaryAudio?.track.codecString]
-      .filter(Boolean)
-      .join(",");
-    const bandwidth = Math.max(1, (video.bitrateKbps ?? 5000) * 1000);
-    const resolution = video.width && video.height ? `,RESOLUTION=${video.width}x${video.height}` : "";
-    const audioAttr = hasAudio ? ',AUDIO="audio"' : "";
-    lines.push(
-      `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},CODECS="${codecString}"${audioAttr}${resolution}`
-    );
-    lines.push(`${baseUrl}/playback/hls/${session.id}/video-${video.id}.m3u8`);
   });
   return `${lines.join("\n")}\n`;
 };
@@ -1203,6 +1209,7 @@ export class PlaybackServer {
           }
         : null,
     });
+    const isVideoInit = hlsMeta?.kind === "video" && hlsMeta.isInit;
     const localOnly = shouldUseLocalObjects();
     if (localOnly) {
       const localObjectsDir = resolveLocalObjectsDir();
@@ -1219,7 +1226,7 @@ export class PlaybackServer {
             await handle.close();
           }
           const encrypted = isEncryptedPayload(header);
-          if (!encrypted) {
+          if (!encrypted && !isVideoInit) {
             const { start, end, isRange, invalid } = parseRangeHeader(req.headers.range, totalSize);
             if (invalid) {
               res.writeHead(416).end("range_invalid");
@@ -1250,13 +1257,14 @@ export class PlaybackServer {
             return;
           }
 
-          if (!readKeyFromEnv()) {
+          if (encrypted && !readKeyFromEnv()) {
             logPlayback("object.error", { key, error: "media_key_missing" });
             res.writeHead(500).end("media_key_missing");
             return;
           }
-          const raw = await fs.readFile(localPath);
-          const { plaintext } = await decryptMediaObject(raw);
+          const plaintext = isVideoInit
+            ? (await this.readVideoInit(key)).init
+            : (await decryptMediaObject(await fs.readFile(localPath))).plaintext;
           const decodedSize = plaintext.length;
           const { start, end, isRange, invalid } = parseRangeHeader(req.headers.range, decodedSize);
           if (invalid) {
@@ -1299,8 +1307,10 @@ export class PlaybackServer {
     }
     try {
       const epoch = this.objectPayloadEpoch;
-      const whole = this.getObjectPayload(key, this.burstTracker.note(this.hlsKeyIndex.get(key)));
-      const progressive = req.method === "HEAD" ? undefined : this.progressiveObjects.get(key);
+      const whole = isVideoInit
+        ? this.readVideoInit(key).then(({ init }) => init)
+        : this.getObjectPayload(key, this.burstTracker.note(hlsMeta));
+      const progressive = req.method === "HEAD" || isVideoInit ? undefined : this.progressiveObjects.get(key);
       // Prefetch once this object is whole, so the next HLS segments never compete with the one mpv waits for.
       // Not when mpv playback closed while this request waited: nothing is left to play.
       // A failure is reported by the race below, or by the reader once bytes are flowing.
@@ -1351,6 +1361,48 @@ export class PlaybackServer {
     }
   }
 
+  /** A video init segment as mpv gets it: its first keyframe survives a seek back into the first segment (PLAY-TRACK-14). */
+  private async readVideoInit(key: string) {
+    let stored: Buffer;
+    if (shouldUseLocalObjects()) {
+      const raw = await fs.readFile(joinPath(resolveLocalObjectsDir(), key));
+      stored = isEncryptedPayload(raw) ? (await decryptMediaObject(raw)).plaintext : raw;
+    } else {
+      stored = await this.getObjectPayload(key);
+    }
+    const aligned = alignFirstKeyframe(stored);
+    logPlayback("hls.video_init.aligned", {
+      key,
+      timescale: aligned.dts?.timescale ?? null,
+      storedMediaTime: aligned.storedMediaTime,
+      mediaTime: aligned.dts?.mediaTime ?? null,
+    });
+    return aligned;
+  }
+
+  /**
+   * PLAY-TRACK-14: the rung that starts earliest goes first, because FFmpeg takes the film's start from it. FFmpeg
+   * opens every rung's init right after the master, so reading them here only moves those fetches earlier.
+   */
+  private async orderVideosForMaster(session: HlsSession): Promise<HlsVideoVariant[]> {
+    if (session.videos.length < 2) return session.videos;
+    const rungs = await Promise.all(session.videos.map(async ({ bitrateKbps, track }) => {
+      try {
+        return { bitrateKbps, dts: (await this.readVideoInit(track.initKey)).dts };
+      } catch (error) {
+        logPlayback("hls.video_init.unreadable", {
+          key: track.initKey,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { bitrateKbps, dts: null };
+      }
+    }));
+    const lead = leadRungIndex(rungs);
+    logPlayback("hls.master.order", { sessionId: session.id, lead: session.videos[lead].id, rungs });
+    if (lead === 0) return session.videos;
+    return [session.videos[lead], ...session.videos.filter((_, index) => index !== lead)];
+  }
+
   private async handleHlsRequest(
     _req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -1368,9 +1420,10 @@ export class PlaybackServer {
     }
     const baseUrl = this.getBaseUrl();
     if (file === "master.m3u8") {
-    logPlayback("hls.request", { sessionId, file });
+      logPlayback("hls.request", { sessionId, file });
+      const videos = await this.orderVideosForMaster(session);
       res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" });
-      res.end(buildMasterPlaylist(session, baseUrl ?? ""));
+      res.end(buildMasterPlaylist({ ...session, videos }, baseUrl ?? ""));
       return;
     }
     if (file.startsWith("video-") && file.endsWith(".m3u8")) {

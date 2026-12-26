@@ -22,6 +22,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from "rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioTrack, DecoderProbe, MpvTrack, PlaybackSnapshot, SubtitleTrack } from "@space/mobile-mpv-playback";
 import type * as FollowerModule from "../../../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower";
+import type * as AudioSwitchModule from "../../../../../../packages/mobile-mpv-playback/src/audioTrackSwitch";
 import type { StorageTraffic } from "@space/shared/storageTunnel";
 import type { TrackPrefs, TrackPrefsPatch } from "@space/shared/trackPrefs";
 import type { PlayerSession } from "../../screens/player/usePlayerSession";
@@ -106,6 +107,7 @@ vi.mock("@react-navigation/native", () => {
 vi.mock("@space/mobile-mpv-playback", async () => {
   // The real follower over the fake mpv below: the screen loads every subtitle through it (PLAY-TRACK-07).
   const { SubtitlePieceFollower } = await vi.importActual<typeof FollowerModule>("../../../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower");
+  const { AudioTrackSwitch } = await vi.importActual<typeof AudioSwitchModule>("../../../../../../packages/mobile-mpv-playback/src/audioTrackSwitch");
   const mocked = {
   MpvPlayer: "MpvPlayer",
   PlayerControls: "PlayerControls",
@@ -140,6 +142,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
     },
     setAudioTrack: async (id: number) => {
       fake.audioSet.push(id);
+      return true;
     },
     addSubtitle: async (url: string) => {
       fake.subtitlesAdded.push(url);
@@ -156,7 +159,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
     setKeepScreenOn: async () => undefined,
   },
   };
-  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl) };
+  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl), mpvAudioSwitch: new AudioTrackSwitch(mocked.MpvControl) };
 });
 // The badger of the launching wait (UX-WAIT-02) is its own component, tested in mobile-shell; here it is a stand-in.
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
@@ -168,7 +171,7 @@ vi.mock("@space/mobile-shell/i18n", () => {
 vi.mock("../../lib/uiLanguage", () => ({ ensureI18n: async () => undefined }));
 vi.mock("../../lib/artworkReread", () => ({ reportArtworkDrawFailed: () => undefined }));
 vi.mock("../../lib/useMediaImage", () => ({
-  useMediaImage: (path: string | null, size: string) => (path ? `https://img.test/${size}${path}` : null),
+  useMediaImageSource: (path: string | null, size: string) => (path ? { kind: "url", url: `https://img.test/${size}${path}` } : { kind: "none" }),
 }));
 vi.mock("../../store/auth", () => ({ useAuth: () => ({ user: null, refresh: async () => undefined }) }));
 // The TV runtime is on: the remote is mounted and the controls take their TV form.
@@ -363,6 +366,27 @@ describe("TV player: title picture until the first frame (PLAY-OPEN-01)", () => 
     expect(fake.remoteAttached).toBe(1);
     expect(firstFrame).toBe(false);
     expect(noFrameLater).toBe(false);
+  });
+});
+
+describe("TV player: an open menu while the film loads", () => {
+  // @bugfix @regression-proof
+  it("draws the spinner only while no menu is open", async () => {
+    fake.snapshot = snap({ position: 600 });
+    const tree = await mount();
+    await advance(2_000);
+    fake.snapshot = snap({ position: 600, seeking: true, pausedForCache: true });
+    await advance(2_000);
+    const spinners = () => byTestId(tree, "player-loading").length;
+    const seen = [spinners()];
+    for (const open of [true, false]) {
+      await act(async () => {
+        controls(tree).onSheetOpenChange(open);
+      });
+      seen.push(spinners());
+    }
+    console.info(`${LOG} spinner before, during and after an open menu: ${JSON.stringify(seen)}`);
+    expect(seen).toEqual([1, 0, 1]);
   });
 });
 
@@ -584,6 +608,7 @@ describe("TV player: a device that can't keep up (PLAY-QUAL-03, PLAY-CODEC-03)",
     expect(notice).toEqual({ shown: true, message: "player.deviceTooWeak.messageTv", hint: "player.deviceTooWeak.pinnedHint" });
     expect(byTestId(tree, "player-device-too-weak-keep")).toHaveLength(1);
     expect(context).toMatchObject({ noticeOpen: true, promptOpen: true });
+    expect(controls(tree)?.promptOpen).toBe(true);
     expect(fake.loads).toEqual([]);
     expect(playingNow(tree)).toMatchObject({ activeVideoId: "1080p", qualityMode: "manual" });
     expect(fake.paused).toEqual([]);
@@ -677,6 +702,8 @@ describe("TV player: remembered tracks (PLAY-TRACK-04)", () => {
     const props = controls(tree);
     console.info(`${LOG} TRACK-04 phase=start: beforeFrame=${JSON.stringify(beforeFrame)} audioSet=${JSON.stringify(fake.audioSet)} subtitlesAdded=${JSON.stringify(fake.subtitlesAdded)} initialAudioIdx=${props.initialAudioIdx} initialSubtitleIdx=${props.initialSubtitleIdx}`);
     expect(beforeFrame).toEqual({ audioSet: [], subtitlesAdded: [] });
+    // The load names the remembered French; mpv is made to play English anyway, which the start then corrects.
+    expect(hosts(tree, "MpvPlayer")[0]?.props.startOptions).toBe("aid=2");
     expect(fake.audioSet).toEqual([2]);
     expect(fake.subtitlesAdded).toHaveLength(1);
     expect(fake.subtitlesAdded[0]).toContain("/playback/object/");

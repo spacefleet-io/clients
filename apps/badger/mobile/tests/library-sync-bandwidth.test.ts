@@ -1,10 +1,11 @@
 /**
  * @test-id MOBILE-LIBRARY-SYNC-BANDWIDTH-001
  * @level unit
- * @req LIB-SYNC-06
- * @req LIB-SYNC-07
- * @req LIB-SYNC-28
- * @req LIB-STORE-05
+ * @req LIB-SYNC-06[badger-mobile,badger-tv]
+ * @req LIB-SYNC-07[badger-mobile,badger-tv]
+ * @req LIB-SYNC-12[badger-mobile,badger-tv]
+ * @req LIB-SYNC-28[badger-mobile,badger-tv]
+ * @req LIB-STORE-05[badger-mobile,badger-tv]
  *
  * Why this exists (#663): the library is a per-user encrypted database and bandwidth is the
  * dominant cost, so the mobile client must not
@@ -61,7 +62,7 @@ const seedCombinedCache = () => {
   fx.files.set(`${LIB_DIR}/cache.blob`, "blob");
 };
 
-vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: { OS: "ios" } }));
+vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: (await import("./setup/testPlatform")).testPlatform("ios") }));
 vi.mock("react-native-fs", async () => ({ default: (await import("./library-db-fixture")).fakeRnfs }));
 vi.mock("react-native-sqlite-storage", () => ({ default: { enablePromise: () => undefined } }));
 vi.mock("react-native-quick-crypto", async () => (await import("./library-db-fixture")).quickCryptoMock());

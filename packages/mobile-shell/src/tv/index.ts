@@ -16,6 +16,7 @@ export * from "./tvSection";
 export * from "./pairingClient";
 export * from "./TvText";
 export * from "./TvFocusable";
+export * from "./TvTextField";
 export * from "./TvPillButton";
 export * from "./TvChip";
 export * from "./TvRow";

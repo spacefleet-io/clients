@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { UpdateSourceHow } from "@space/mobile-shell/update-required";
 import { MobileScreen } from "@space/mobile-shell/components";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { theme } from "../theme/theme";
 
 /**
@@ -17,6 +18,7 @@ import { theme } from "../theme/theme";
  */
 export const LibraryFormatTooNewScreen = () => {
   const { t } = useTranslation();
+  const styles = useTvOnlyStyles(baseStyles);
   return (
     <MobileScreen>
       <View style={styles.container}>
@@ -27,7 +29,7 @@ export const LibraryFormatTooNewScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     alignItems: "center",

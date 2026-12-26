@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { scaleStyle } from "@space/shared/uiScale";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
 import { TV_FOCUS_RING_WIDTH, TV_FOCUS_SCALE } from "./tv-focus";
 
 export type MobileButtonFaceProps = {
@@ -36,6 +38,8 @@ export const MobileButtonFace = ({
   hasTVPreferredFocus,
 }: MobileButtonFaceProps) => {
   const theme = useMobileShellTheme();
+  const scale = useTvOnlyScale();
+  const styles = useTvOnlyStyles(baseStyles);
   const tv = Platform.isTV === true;
   const [focused, setFocused] = useState(false);
 
@@ -79,7 +83,7 @@ export const MobileButtonFace = ({
       hasTVPreferredFocus={tv && hasTVPreferredFocus === true ? true : undefined}
       style={[
         styles.button,
-        bgStyles[variant],
+        scaleStyle(bgStyles[variant], scale),
         // TV: the remote's ring in the text colour, laid out while idle so focusing never shifts the screen (UX-TV-17).
         tv && styles.tvRing,
         tv && focused && { borderColor: theme.colors.text, transform: [{ scale: TV_FOCUS_SCALE }] },
@@ -107,7 +111,7 @@ export const MobileButtonFace = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   button: {
     paddingVertical: 14,
     borderRadius: 18,

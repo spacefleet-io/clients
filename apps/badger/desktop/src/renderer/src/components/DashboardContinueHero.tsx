@@ -5,7 +5,6 @@ import MediaImage from "@/components/MediaImage";
 import { useLibraryActions } from "@/lib/libraryContext";
 import type { MediaRow } from "@/lib/libraryDb";
 import { getGenreName } from "@/lib/genres";
-import { useMediaImage } from "@/lib/useMediaImage";
 import { formatClock } from "@space/shared/format";
 import { buildBadgerContinueHeroText } from "@space/ui/badger/continue-hero";
 import { rendererLogger } from "@/logger";
@@ -29,7 +28,6 @@ export default function DashboardContinueHero({
   const { getMediaDetails, fetchMediaDetails } = useLibraryActions();
   const cached = getMediaDetails(item.id);
   const [details, setDetails] = useState(cached);
-  const glowSrc = useMediaImage(item.posterPath);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,8 +63,8 @@ export default function DashboardContinueHero({
       title={item.title}
       meta={meta}
       progressPct={item.progressPct || 0}
-      poster={<MediaImage path={item.posterPath} alt={item.title} className="h-full w-full object-cover" />}
-      glowSrc={glowSrc}
+      poster={<MediaImage path={item.posterPath} owner={item.id} alt={item.title} className="h-full w-full object-cover" />}
+      glow={item.posterPath ? <MediaImage path={item.posterPath} owner={item.id} kind="backdrop" alt="" /> : undefined}
       resumeLabel={
         resumeAtSeconds !== null
           ? t("dashboard.hero.resume", { time: formatClock(resumeAtSeconds) })

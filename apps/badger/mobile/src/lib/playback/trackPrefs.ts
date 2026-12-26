@@ -136,18 +136,19 @@ export const resolveMpvAudioId = (
 };
 
 /**
- * What the start plan needs of the player (a fake in tests): `MpvControl`'s audio calls, and `subtitleFollower.show`
- * for the subtitle, which loads a pieced track piece by piece (PLAY-TRACK-07).
+ * What the start plan needs of the player (a fake in tests): the track list, `mpvAudioSwitch.pick`, and
+ * `subtitleFollower.show` for the subtitle, which loads a pieced track piece by piece (PLAY-TRACK-07).
  */
 export type StartTrackPlayer = {
   getTrackList: () => Promise<MpvTrack[]>;
-  setAudioTrack: (id: number) => Promise<unknown>;
+  pickAudio: (id: number) => void;
   showSubtitle: (sub: SubtitleTrack, url: string) => Promise<unknown>;
 };
 
 /**
  * Apply the plan to the running player once, after the first frame. `null` audio / `off` / `default` change
  * nothing (mpv keeps its default audio, subtitles start off), so a title with no usable record plays exactly as before.
+ * The load already named the planned audio track (`buildStartOptions`): it is switched only if mpv plays another one.
  * `directRender` (Android TV `vo=mediacodec_embed`): a picture subtitle with an OCR twin starts on the twin's SRT
  * (PLAY-TRACK-05); the plan, the title in mpv and the remembered choice stay the picture track's.
  */
@@ -162,7 +163,9 @@ export const applyStartTracks = async (input: {
   const { plan, audioTracks, subtitleTracks, playUrl, directRender, player } = input;
   if (plan.audioIdx !== null) {
     if (audioTracks[plan.audioIdx]) {
-      await player.setAudioTrack(resolveMpvAudioId(await player.getTrackList(), audioTracks, plan.audioIdx));
+      const tracks = await player.getTrackList();
+      const id = resolveMpvAudioId(tracks, audioTracks, plan.audioIdx);
+      if (!tracks.some((track) => track.type === "audio" && track.id === id && track.selected)) player.pickAudio(id);
     }
   }
   if (plan.subtitle.mode === "track") {

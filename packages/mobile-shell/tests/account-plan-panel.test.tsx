@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@space/shared/api", () => api);
 vi.mock("react-native", () => ({
+  Platform: { isTV: false },
   StyleSheet: { create: <T,>(styles: T) => styles },
   View: "View",
   Text: "Text",
@@ -209,6 +210,36 @@ describe("the phones' plan panel", () => {
       const list = r.root.find((node) => node.props.testID === "account-storage-by-title");
       // Ten titles, "Show more" and everything else.
       expect(list.findAll((node) => (node.type as unknown) === "Focusable")).toHaveLength(12);
+    });
+
+    // @bugfix @regression-proof
+    it("keeps the TV ring off the text of a storage line, and leaves phones as they were", async () => {
+      const source = byTitle(async () => ({ totalBytes: used + 1, titles: TITLES, otherBytes: 1 }));
+      const flat = (style: unknown): Record<string, unknown> =>
+        Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : ((style || {}) as Record<string, unknown>);
+      const paddings = (r: ReactTestRenderer) =>
+        r.root
+          .findAll((node) => typeof node.type === "string" && node.props.style)
+          .map((node) => ({ label: String(node.props.accessibilityLabel ?? node.props.accessibilityRole ?? ""), ...flat(node.props.style) }) as Record<string, unknown>)
+          .filter((style) => style.marginHorizontal !== undefined)
+          .map((style) => ({ label: style.label, inside: style.paddingHorizontal, outside: style.marginHorizontal }));
+
+      const Focusable = "Focusable" as unknown as NonNullable<MobileAccountPlanPanelProps["Focusable"]>;
+      const tv = await mount({ Focusable, byTitle: source });
+      await press(tv, OPEN);
+      const onTv = paddings(tv);
+      console.info("[MOBILE-SHELL-ACCOUNT-PLAN-PANEL-002] TV lines", JSON.stringify(onTv));
+      // The opening line, ten titles and everything else.
+      expect(onTv).toHaveLength(12);
+      for (const line of onTv) {
+        expect(line.inside).toBeGreaterThan(0);
+        // Widened by as much as it is padded: the text stays aligned with the lines around it.
+        expect(line.outside).toBe(-(line.inside as number));
+      }
+
+      const phone = await mount({ byTitle: source });
+      await press(phone, OPEN);
+      expect(paddings(phone)).toEqual([]);
     });
   });
 

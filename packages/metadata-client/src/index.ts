@@ -73,6 +73,20 @@ export type { AskDetails, DetailsTextItem, DetailsTexts, DetailsTextsDeps, Local
 export { reconcileTitleVariants, TITLE_VARIANTS_PAUSE_MS } from "./titleVariants";
 export { fillTitleSets } from "./titleSets";
 export type { FillTitleSetsDeps, FillTitleSetsResult, TitleSetsLibrary, TitleSetsMedia } from "./titleSets";
+export {
+  isPassWideFailure,
+  parseSharedShowChecks,
+  runShowCheckPass,
+  SHOW_CHECK_FAILURE_RETRY_MS,
+  SHOW_CHECK_INTERVAL_MS,
+  SHOW_CHECK_MAX_AGE_MS,
+  SHOW_CHECK_REQUEST_GAP_MS,
+  SHOW_CHECK_START_DELAY_MS,
+  SHOW_CHECKS_SETTING_KEY,
+  showCheckDueReason,
+  startShowChecks,
+} from "./showChecks";
+export type { NotListedSighting, ShowCheckDeps, ShowCheckEntry, ShowChecks, ShowCheckState, ShowCheckSummary, SharedShowCheck } from "./showChecks";
 export type {
   AskTitleArt,
   ReconcileTitleVariantsDeps,

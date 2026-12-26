@@ -17,13 +17,13 @@ import { STORAGE_FORMAT_VERSION } from "@space/library-db-definition/storageForm
 import { LibraryDb } from "../src/lib/libraryDb";
 import { decodeCompressedFrame, isCompressedFrame } from "@space/library-db-definition/payloadCompression";
 import { fflateCodec } from "@space/mobile-shell/libraryOps";
-import { fx, resetFixture, seedSplitCache, setServer, settingOp } from "./library-db-fixture";
+import { fx, LIB_DIR, resetFixture, seedSplitCache, setServer, settingOp } from "./library-db-fixture";
 
 const TAG = "[library-writer-formats]";
 const log = (phase: string, data?: unknown) =>
   console.info(`${TAG} ${phase}${data === undefined ? "" : ` ${JSON.stringify(data)}`}`);
 
-vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: { OS: "ios" } }));
+vi.mock("react-native", async () => ({ ...(await import("./setup/reactNativeMock")).reactNativeBase(), Platform: (await import("./setup/testPlatform")).testPlatform("ios") }));
 vi.mock("react-native-fs", async () => ({ default: (await import("./library-db-fixture")).fakeRnfs }));
 vi.mock("react-native-sqlite-storage", () => ({ default: { enablePromise: () => undefined } }));
 vi.mock("react-native-quick-crypto", async () => (await import("./library-db-fixture")).quickCryptoMock());
@@ -37,9 +37,9 @@ vi.mock("../src/lib/library/snapshot", async () => (await import("./library-db-f
 vi.mock("../src/lib/crypto", async () => (await import("./library-db-fixture")).cryptoMock());
 vi.mock("../src/lib/librarySchema", () => ({}));
 
-const PENDING_JSON = "/docs/library/pending.json";
-const PENDING_SNAPSHOT = "/docs/library/pending.snapshot";
-const PENDING_MANIFEST = "/docs/library/pending.manifest";
+const PENDING_JSON = `${LIB_DIR}/pending.json`;
+const PENDING_SNAPSHOT = `${LIB_DIR}/pending.snapshot`;
+const PENDING_MANIFEST = `${LIB_DIR}/pending.manifest`;
 
 // Pick<…, keyof …> drops the private members, which the seam below re-declares as public for the test.
 type LibraryDbSeam = Pick<LibraryDb, keyof LibraryDb> & {
@@ -103,7 +103,8 @@ describe("mobile declares the library formats it writes", () => {
     }
   });
 
-  it("@req LIB-FMT-07 an op upload sends the op compressed before encryption, even a tiny one", async () => {
+  // @req LIB-FMT-07[badger-mobile,badger-tv]
+  it("an op upload sends the op compressed before encryption, even a tiny one", async () => {
     log("phase:open");
     setServer({ version: 10, snapshotVersion: 10 });
     seedSplitCache({ version: 10 });

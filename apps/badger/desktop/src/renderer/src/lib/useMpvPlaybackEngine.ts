@@ -83,6 +83,7 @@ import {
   shouldTeardownExternalPlayback,
   shouldTreatRecoveredExternalStateAsReady,
   createLatestMetadataPayload,
+  createLaunchMetadataGate,
   fillLateSidecars,
   resolveSubtitlePick,
   splitLaunchSidecars,
@@ -878,7 +879,7 @@ export const useMpvPlaybackEngine = ({
   // The launch's background sidecar fill, and the launch payload it must wait for: sf.lua's `start-file` wipes its
   // pending list, and a later launch send would overwrite a list the fill already re-sent.
   const lateSidecarsRef = useRef<LateSubtitleSidecars | null>(null);
-  const launchMetadataSentRef = useRef<{ payload: ExternalPlaybackMetadataPayload; resolve: () => void } | null>(null);
+  const launchMetadataGateRef = useRef(createLaunchMetadataGate<ExternalPlaybackMetadataPayload>());
   // The newest payload built: a send of an older one carries it instead, so a payload built before a newer one never
   // lands last and wipes its subtitles (the launch's pre-spawn payload after the skip-marker re-send's; desktop-e2e 0.1.182).
   const latestMetadataPayloadRef = useRef(createLatestMetadataPayload<ExternalPlaybackMetadataPayload>());
@@ -1317,8 +1318,7 @@ export const useMpvPlaybackEngine = ({
       autoSkipCredits,
     });
     if (cache && pendingSubtitles.length > 0) {
-      const launchSent = Promise.withResolvers<void>();
-      launchMetadataSentRef.current = { payload, resolve: launchSent.resolve };
+      const launchSent = launchMetadataGateRef.current.arm(payload);
       lateSidecarsRef.current = fillLateSidecars({
         ready: launchSubtitles,
         pending: pendingSubtitles,
@@ -1326,7 +1326,7 @@ export const useMpvPlaybackEngine = ({
         stillSelected: (entry) => selectedSubtitleIdRef.current === trackIdByUrl.get(entry.url),
         isCurrent: () => mpvFlagsRef.current.externalPlayer,
         send: async (list) => {
-          await launchSent.promise;
+          await launchSent;
           if (!isExternalActive(lifecycleRef.current)) {
             subPipelineLog.info({ count: list.length }, "late sidecars: skip send (no active session)");
             return;
@@ -1360,12 +1360,9 @@ export const useMpvPlaybackEngine = ({
   ]);
 
   // Opens the late sidecar fill's gate once the payload it extends has reached sf.lua (PLAY-TRACK-07 interim).
-  const markLaunchMetadataSent = useCallback((resolved: ExternalPlaybackMetadataPayload) => {
-    const pending = launchMetadataSentRef.current;
-    if (pending?.payload !== resolved) return;
-    launchMetadataSentRef.current = null;
+  const markLaunchMetadataSent = useCallback((resolved: ExternalPlaybackMetadataPayload, subtitlesDelivered: boolean) => {
+    if (!launchMetadataGateRef.current.sent(resolved, subtitlesDelivered)) return;
     subPipelineLog.info({ subtitleCount: resolved.subtitles.length }, "late sidecars: launch payload sent, gate open");
-    pending.resolve();
   }, []);
 
   // The payload a send carries: the one it was handed, unless a newer one was built since (see latestMetadataPayloadRef).
@@ -1388,10 +1385,12 @@ export const useMpvPlaybackEngine = ({
         return;
       }
       const resolved = newestMetadataPayload(payload ?? (await buildExternalMetadataPayload()));
+      let subtitlesDelivered = false;
       for (const command of buildExternalMetadataCommands(resolved)) {
-        await sendExternalCommand(command);
+        const ok = await sendExternalCommand(command);
+        if (command.command[1] === LUA_CHANNELS.SUBTITLES_JSON) subtitlesDelivered = ok;
       }
-      markLaunchMetadataSent(resolved);
+      markLaunchMetadataSent(resolved, subtitlesDelivered);
     },
     [buildExternalMetadataPayload, markLaunchMetadataSent, newestMetadataPayload, sendExternalCommand]
   );
@@ -1428,7 +1427,7 @@ export const useMpvPlaybackEngine = ({
         () => isExternalActive(lifecycleRef.current),
         { subPipeline: subPipelineLog, playbackDebug: playbackDebugLog },
       );
-      markLaunchMetadataSent(resolved);
+      markLaunchMetadataSent(resolved, outcome.subtitlesDelivered);
       return outcome;
     },
     [buildExternalMetadataPayload, markLaunchMetadataSent, missingPreviews, newestMetadataPayload, previewSheets, previewSheetsHandoff, sendExternalCommandUnchecked]
@@ -2835,6 +2834,24 @@ export const useMpvPlaybackEngine = ({
               liveAid,
               liveSid,
             }, "loadStream: mpv did not apply the OSC track pick on reload — setting it again");
+            if (pick.property === "aid" && pick.value !== "no") {
+              // PLAY-TRACK-14: too early in the film, the switch cuts the sound (#8001). Not awaited: it can wait
+              // for playback to go on, and the load must not. A newer pick, another file or a stop drops it.
+              const aid = pick.value;
+              void enforceAppAudioTrack({
+                aid,
+                readAid: () => getProperty(sendExternalRequest, "aid"),
+                readTimePos: () => getProperty(sendExternalRequest, "time-pos"),
+                cancelled: () => playerClosed() || oscTrackPicksRef.current.reloadOptions(editionKeyRef.current).audioTrack !== aid,
+                oscPickHeld: () => false,
+                setAid: () => sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid)),
+              }).then(({ outcome, liveAid: aidNow }) => {
+                mpvLog.info({ outcome, aid, liveAid: aidNow }, "loadStream: OSC audio pick after the reload");
+              }).catch((error: unknown) => {
+                mpvLog.warn({ aid, error: error instanceof Error ? error.message : String(error) }, "loadStream: setting the OSC audio pick after the reload failed");
+              });
+              continue;
+            }
             await sendExternalCommandUnchecked(buildSetPropertyCommand(pick.property, pick.value));
           }
         }

@@ -15,6 +15,8 @@ import {
   buildSubtitleRows,
   chapterRowTitle,
   pickerRowAccessibilityLabel,
+  trackTitle,
+  type NamedTrack,
 } from "../src/trackRows";
 import type { AudioTrack, SubtitleTrack, VideoFormat } from "../src/types";
 
@@ -27,7 +29,7 @@ const audios = [
   { id: "a2", label: "fr", language: "fr" },
 ] as unknown as AudioTrack[];
 
-const fallback = (n: number) => `Track ${n}`;
+const naming = { uiLanguage: "en", trackFallback: (n: number) => `Track ${n}` };
 const dump = (label: string, value: unknown) => console.info(`MPV-TRACKROWS ${label}: ${JSON.stringify(value)}`);
 
 const translation = (lang: "en" | "fr"): string => {
@@ -39,7 +41,7 @@ const translation = (lang: "en" | "fr"): string => {
 describe("subtitle menu rows", () => {
   /** @req PLAY-TRACK-02[badger-mobile,badger-tv] */
   it("lists Off first, then every track, with the label it is given", () => {
-    const rows = buildSubtitleRows(subs, 1, "Aucun", fallback, () => {}, () => false);
+    const rows = buildSubtitleRows(subs, 1, "Aucun", naming, () => {}, () => false);
     dump("subtitle rows", rows.map((r) => ({ key: r.key, title: r.title, selected: r.selected })));
     expect(rows.map((r) => r.key)).toEqual(["__off__", "s1", "s2"]);
     expect(rows[0]!.title).toBe("Aucun");
@@ -49,7 +51,7 @@ describe("subtitle menu rows", () => {
 
   /** @req PLAY-TRACK-02[badger-mobile,badger-tv] */
   it("Off is the selected row when no subtitle is showing", () => {
-    const rows = buildSubtitleRows(subs, -1, "Off", fallback, () => {}, () => false);
+    const rows = buildSubtitleRows(subs, -1, "Off", naming, () => {}, () => false);
     dump("off selected", rows.map((r) => ({ key: r.key, selected: r.selected })));
     expect(rows.filter((r) => r.selected).map((r) => r.key)).toEqual(["__off__"]);
   });
@@ -57,7 +59,7 @@ describe("subtitle menu rows", () => {
   /** @req PLAY-TRACK-02[badger-mobile,badger-tv] */
   it("choosing Off selects index -1, choosing a track selects its index", () => {
     const select = vi.fn();
-    const rows = buildSubtitleRows(subs, 0, "Off", fallback, select, () => false);
+    const rows = buildSubtitleRows(subs, 0, "Off", naming, select, () => false);
     rows[0]!.onPress();
     rows[2]!.onPress();
     dump("select calls", select.mock.calls);
@@ -80,7 +82,7 @@ describe("the subtitle menu's \"Get more subtitles…\" row (PLAY-SUBGET-02, -12
   it("is the last row, and picking it opens the search without selecting a track", () => {
     const select = vi.fn();
     const open = vi.fn();
-    const rows = buildSubtitleRows(subs, 0, "Off", fallback, select, () => false, {
+    const rows = buildSubtitleRows(subs, 0, "Off", naming, select, () => false, {
       title: "Get more subtitles…",
       unavailableReason: null,
       onPress: open,
@@ -98,7 +100,7 @@ describe("the subtitle menu's \"Get more subtitles…\" row (PLAY-SUBGET-02, -12
 
   /** @req PLAY-SUBGET-12[badger-mobile] */
   it("is greyed out with the reason while offline", () => {
-    const rows = buildSubtitleRows(subs, 0, "Off", fallback, () => {}, () => false, {
+    const rows = buildSubtitleRows(subs, 0, "Off", naming, () => {}, () => false, {
       title: "Get more subtitles…",
       unavailableReason: "Needs an internet connection",
       onPress: () => {},
@@ -109,7 +111,7 @@ describe("the subtitle menu's \"Get more subtitles…\" row (PLAY-SUBGET-02, -12
   });
 
   it("is absent without the option", () => {
-    expect(buildSubtitleRows(subs, 0, "Off", fallback, () => {}, () => false).map((r) => r.key)).not.toContain("__get_more__");
+    expect(buildSubtitleRows(subs, 0, "Off", naming, () => {}, () => false).map((r) => r.key)).not.toContain("__get_more__");
   });
 });
 
@@ -120,7 +122,7 @@ describe("the subtitle menu with no subtitle track (PLAY-SUBGET-23, -24)", () =>
   it("phone: Off, Get more subtitles…, then Add a subtitle file…, which opens the picker without selecting a track", () => {
     const select = vi.fn();
     const addFile = vi.fn();
-    const rows = buildSubtitleRows([], -1, "Off", fallback, select, () => false, getMore, {
+    const rows = buildSubtitleRows([], -1, "Off", naming, select, () => false, getMore, {
       title: "Add a subtitle file…",
       unavailableReason: null,
       onPress: addFile,
@@ -138,14 +140,14 @@ describe("the subtitle menu with no subtitle track (PLAY-SUBGET-23, -24)", () =>
 
   /** @req PLAY-SUBGET-24[badger-tv] */
   it("TV: Off and Get more subtitles…, no file row", () => {
-    const rows = buildSubtitleRows([], -1, "Off", fallback, () => {}, () => false, getMore, null);
+    const rows = buildSubtitleRows([], -1, "Off", naming, () => {}, () => false, getMore, null);
     dump("tv 0 tracks rows", rows.map((r) => r.key));
     expect(rows.map((r) => r.key)).toEqual(["__off__", "__get_more__"]);
   });
 
   /** @req PLAY-SUBGET-23[badger-mobile] @req PLAY-SUBGET-12[badger-mobile] */
   it("phone offline: Add a subtitle file… is greyed out with the reason", () => {
-    const rows = buildSubtitleRows([], -1, "Off", fallback, () => {}, () => false, getMore, {
+    const rows = buildSubtitleRows([], -1, "Off", naming, () => {}, () => false, getMore, {
       title: "Add a subtitle file…",
       unavailableReason: "Needs an internet connection",
       onPress: () => {},
@@ -162,7 +164,7 @@ describe("the subtitle menu with no subtitle track (PLAY-SUBGET-23, -24)", () =>
       [{ id: "s1", label: "French", language: "fr", source: "fetched:9" }] as unknown as SubtitleTrack[],
       0,
       "Off",
-      fallback,
+      naming,
       () => {},
       () => false,
       getMore,
@@ -179,7 +181,7 @@ describe("the subtitle menu while a fetched subtitle is on (PLAY-SUBGET-18)", ()
       { id: "s1", label: "French", language: "fr", source: "fetched:9" },
       { id: "s2", label: "English", language: "en", source: "srt" },
     ] as unknown as SubtitleTrack[];
-    const rows = buildSubtitleRows(subs, 0, "Off", fallback, () => {}, () => false, {
+    const rows = buildSubtitleRows(subs, 0, "Off", naming, () => {}, () => false, {
       title: "Get more subtitles…",
       unavailableReason: null,
       onPress: () => {},
@@ -194,7 +196,7 @@ describe("the subtitle menu of a video with no subtitle (PLAY-SUBGET-24)", () =>
   /** @req PLAY-SUBGET-24[badger-mobile,badger-tv] */
   it("is Off then Get more subtitles…, which searches only when picked", () => {
     const onPress = vi.fn();
-    const rows = buildSubtitleRows([], -1, "Off", fallback, () => {}, () => false, { title: "Get more subtitles…", unavailableReason: null, onPress });
+    const rows = buildSubtitleRows([], -1, "Off", naming, () => {}, () => false, { title: "Get more subtitles…", unavailableReason: null, onPress });
     dump("no tracks", rows.map((row) => row.title));
     expect(rows.map((row) => row.testID)).toEqual(["player-subtitle-option-off", "player-subtitle-option-get-more"]);
     expect(onPress).not.toHaveBeenCalled();
@@ -204,17 +206,42 @@ describe("the subtitle menu of a video with no subtitle (PLAY-SUBGET-24)", () =>
 describe("subtitle rows the TV can't show (PLAY-TRACK-05)", () => {
   // @req PLAY-TRACK-05
   it("keeps an unplayable track listed but disabled, and every other row enabled", () => {
-    const rows = buildSubtitleRows(subs, -1, "Off", fallback, () => {}, (track) => track.id === "s2");
+    const rows = buildSubtitleRows(subs, -1, "Off", naming, () => {}, (track) => track.id === "s2");
     dump("disabled rows", rows.map((r) => ({ key: r.key, disabled: r.disabled })));
     expect(rows.map((r) => r.key)).toEqual(["__off__", "s1", "s2"]);
     expect(rows.map((r) => r.disabled === true)).toEqual([false, false, true]);
   });
 });
 
+describe("track names (INGS-NAME-02)", () => {
+  it("names the language in the app's language, then the rest of the file's label", () => {
+    const track = (label: string | null, language: string | null): NamedTrack => ({ label, language });
+    const cases: [NamedTrack, string, string][] = [
+      [track("English 5.1", "eng"), "en", "English - 5.1"],
+      [track("FRE", "fre"), "en", "French"],
+      [track("Français", "fr"), "en", "French"],
+      [track("French", "fr"), "fr", "Français"],
+      [track("sdh", "en"), "en", "English - SDH"],
+      [track("Spanish (Hearing impaired)", "es"), "en", "Spanish (Hearing impaired)"],
+      [track("Spanish 2", "es"), "en", "Spanish 2"],
+      [track(null, "de"), "en", "German"],
+      [track("Director's commentary", "und"), "en", "Director's commentary"],
+      [track("Director's commentary", null), "en", "Director's commentary"],
+      [track("", "und"), "en", "Track 3"],
+      [track(null, null), "en", "Track 3"],
+    ];
+    for (const [input, uiLanguage, expected] of cases) {
+      const title = trackTitle(input, 2, { ...naming, uiLanguage });
+      dump("track name", { ...input, uiLanguage, title });
+      expect(title).toBe(expected);
+    }
+  });
+});
+
 describe("audio menu rows", () => {
   /** @req PLAY-TRACK-02[badger-mobile,badger-tv] */
   it("has one row per audio track and no Off row", () => {
-    const rows = buildAudioRows(audios, 0, fallback, () => {});
+    const rows = buildAudioRows(audios, 0, naming, () => {});
     dump("audio rows", rows.map((r) => ({ key: r.key, title: r.title, testID: r.testID })));
     expect(rows.map((r) => r.key)).toEqual(["a1", "a2"]);
     expect(rows.some((r) => r.key === "__off__" || /off/.test(r.testID ?? ""))).toBe(false);
@@ -224,7 +251,7 @@ describe("audio menu rows", () => {
 
 describe("screen reader labels of the player sheets (UX-A11Y-04)", () => {
   it("a track row is announced by its visible text, never by its testID", () => {
-    const rows = [...buildSubtitleRows(subs, 1, "Off", fallback, vi.fn(), () => false), ...buildAudioRows(audios, 0, fallback, vi.fn())];
+    const rows = [...buildSubtitleRows(subs, 1, "Off", naming, vi.fn(), () => false), ...buildAudioRows(audios, 0, naming, vi.fn())];
     const spoken = rows.map((row) => ({ testID: row.testID, label: pickerRowAccessibilityLabel(row) }));
     dump("a11y.rows", spoken);
     for (const { testID, label } of spoken) {
@@ -233,7 +260,7 @@ describe("screen reader labels of the player sheets (UX-A11Y-04)", () => {
       expect(label.length).toBeGreaterThan(0);
     }
     expect(spoken.map((s) => s.label)).toContain("Off");
-    expect(spoken.map((s) => s.label)).toContain("English 5.1, EN");
+    expect(spoken.map((s) => s.label)).toContain("English - 5.1, EN");
   });
 
   it("a chapter row is announced by its number, name and start time", () => {
@@ -242,7 +269,7 @@ describe("screen reader labels of the player sheets (UX-A11Y-04)", () => {
     expect(pickerRowAccessibilityLabel({ title: chapterRowTitle(1, "Act II"), subtitle: "12:03" })).toBe("#2: Act II, 12:03");
   });
 
-  it("PlayerControls passes the human label to every row and button (no testID fallback left)", () => {
+  it("PlayerControls passes the human label to every row and button (no testID naming left)", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../src/components/PlayerControls.tsx"), "utf8");
     const offenders = source.split("\n").filter((line) => /accessibilityLabel=\{[^}]*testID/u.test(line));
     dump("a11y.offenders", offenders);

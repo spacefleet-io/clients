@@ -1,11 +1,9 @@
-import React, { memo, useEffect, useMemo, useState } from "react";
+import React, { memo, useEffect, useState } from "react";
 import { useMobileSheetClose } from "@space/mobile-shell/bottom-sheet";
-import { useTranslation } from "@space/mobile-shell/i18n";
 import type { MediaDetails } from "@space/shared/libraryTypes";
 import { useLibraryActions } from "../store/library";
-import { metadataClient } from "../lib/metadata/runtime";
 import { useNetworkOnline } from "../lib/networkListener";
-import { subtitleFetchPhoneInput } from "../lib/subtitleFetchStore";
+import { useSubtitleFetchInput } from "../lib/useSubtitleFetchInput";
 import { BottomSheet } from "./BottomSheet";
 import { SubtitleFetchPanel, type SubtitleFetchPanelProps } from "./SubtitleFetchPanel";
 import { usePickerSheet } from "./usePickerSheet";
@@ -26,19 +24,9 @@ const SheetPanel = ({ input, offline }: Pick<SubtitleFetchPanelProps, "input" | 
 export const SubtitleFetchSheet = memo(({ request, onClosed }: { request: SubtitleFetchRequest | null; onClosed: () => void }) => {
   const sheet = usePickerSheet();
   const online = useNetworkOnline();
-  const { i18n } = useTranslation();
-  const language = i18n.language;
-  const {
-    getMediaDetails,
-    uploadSubtitleContent,
-    addSubtitleTrack,
-    setTrackPrefs,
-    writeSetting,
-    removeSubtitleTrack,
-    subtitleObjectInUse,
-    deleteStoredObjects,
-  } = useLibraryActions();
+  const { getMediaDetails } = useLibraryActions();
   const [media, setMedia] = useState<MediaDetails | null>(null);
+  const input = useSubtitleFetchInput(media, request?.episodeId ?? null);
 
   useEffect(() => {
     if (!request) return undefined;
@@ -56,39 +44,6 @@ export const SubtitleFetchSheet = memo(({ request, onClosed }: { request: Subtit
     };
     // Opens once per request; `online` is only logged.
   }, [request]);
-
-  const input = useMemo(
-    () =>
-      media && request
-        ? subtitleFetchPhoneInput({
-            media,
-            episodeId: request.episodeId,
-            uiLanguage: language,
-            client: metadataClient,
-            actions: {
-              uploadSubtitleContent,
-              addSubtitleTrack,
-              setTrackPrefs,
-              writeSetting,
-              removeSubtitleTrack,
-              subtitleObjectInUse,
-              deleteStoredObjects,
-            },
-          })
-        : null,
-    [
-      addSubtitleTrack,
-      deleteStoredObjects,
-      language,
-      media,
-      removeSubtitleTrack,
-      request,
-      setTrackPrefs,
-      subtitleObjectInUse,
-      uploadSubtitleContent,
-      writeSetting,
-    ],
-  );
 
   // Closed by the backdrop, the handle, Android Back or the flow itself, once slid out: the flow unmounts and a running
   // save is abandoned.

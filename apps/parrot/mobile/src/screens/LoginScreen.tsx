@@ -30,6 +30,7 @@ import {
 import type { MobileSignInProviderId } from "@space/mobile-shell/components";
 import { getCurrentLanguage, isMobileUiLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
 import { useMobileShellTheme } from "@space/mobile-shell/theme";
+import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { MobileSetupBackFooter } from "@space/mobile-shell/setup-step";
 import { useMobileProviderSignIn } from "@space/mobile-shell/provider-sign-in";
 import type { ProviderSignInNotice } from "@space/mobile-shell/provider-sign-in";
@@ -53,6 +54,7 @@ const SignInNoticeText = () => {
   const { signInNotice } = useSession();
   const { t } = useTranslation();
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   return signInNotice === "sessionRejected" ? <Text style={[styles.notice, { color: theme.colors.danger }]}>{t("setup.signIn.sessionRejected")}</Text> : null;
 };
 
@@ -203,7 +205,7 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
           <MobileAuthLink
             label={`${t("login.noAccountPrompt")} ${t("login.createAccount")}`.toUpperCase()}
             color={theme.colors.accent}
-            style={styles.link}
+            style={baseStyles.link}
             onPress={() => {
               setNotice(null);
               setMode("signup");
@@ -227,7 +229,7 @@ export const LoginScreen = ({ onPaired, onBack }: { onPaired?: () => Promise<voi
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   notice: { fontSize: 13, textAlign: "center" },
   link: { fontSize: 12, fontWeight: "700", letterSpacing: 1.5, textAlign: "center" },
 });

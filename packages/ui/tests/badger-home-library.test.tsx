@@ -48,9 +48,9 @@ describe("[badger] home and library pieces", () => {
   // (blurred only to a band) crossed the card at every width wider than the box.
   it("@bugfix @regression-proof @req UX-HOME-04[badger-desktop] @req UX-HOME-04[badger-web-player] the glow's left edge fades in from nothing, so no line crosses the hero", () => {
     const html = renderToStaticMarkup(
-      <BadgerContinueHero eyebrow="Continue watching" title="The General" meta="1926" progressPct={53} poster={null} glowSrc="glow.jpg" resumeLabel="Resume" detailsLabel="Details" onResume={() => undefined} onDetails={() => undefined} />,
+      <BadgerContinueHero eyebrow="Continue watching" title="The General" meta="1926" progressPct={53} poster={null} glow={<img src="glow.jpg" alt="" />} resumeLabel="Resume" detailsLabel="Details" onResume={() => undefined} onDetails={() => undefined} />,
     );
-    const glow = html.match(/<img[^>]*data-testid="continue-hero-glow"[^>]*>/)?.[0] ?? "";
+    const glow = html.match(/<div[^>]*data-testid="continue-hero-glow"[^>]*>/)?.[0] ?? "";
     console.info("[UX-HOME-04 web] glow", glow);
     // Its right, top and bottom edges lie outside the card (which clips it); only the left edge is inside.
     expect(glow).toContain("-right-20");

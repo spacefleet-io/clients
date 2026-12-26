@@ -43,7 +43,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, SpaceSceneReactHost {
     // Google Cast (UX-TV-03): discovery + default media receiver, created before JS asks for devices. The Bonjour
     // services Cast looks for are declared in Info.plist (NSBonjourServices). The Apple TV app does not cast.
 #if os(iOS)
-    let castCriteria = GCKDiscoveryCriteria(applicationID: kGCKDefaultMediaReceiverApplicationID)
+    // A UI test launch (SF_SILENT) looks for a receiver app that does not exist, so it finds none of the real devices
+    // around the machine and cannot cast to them (REL-TEST-94).
+    let testLaunch = ProcessInfo.processInfo.environment["SF_SILENT"] == "1"
+    let castCriteria = GCKDiscoveryCriteria(applicationID: testLaunch ? "00000000" : kGCKDefaultMediaReceiverApplicationID)
     GCKCastContext.setSharedInstanceWith(GCKCastOptions(discoveryCriteria: castCriteria))
 #endif
 

@@ -2,6 +2,7 @@
  * @test-id MOBILE-SHELL-ARTWORK-IMAGE-001
  * @level unit
  * @req UX-WAIT-03
+ * @req UX-WAIT-08[badger-mobile,badger-tv]
  * @why Chris 2026-11-16: a poster still loading showed as a plain black box, which "looks like something is broken and
  *   doesn't say something is happening". The phone and TV tile shows the platform's small spinner while it waits (a
  *   still ring under reduced motion), fades the picture in on the native driver, and falls back to an icon with the
@@ -46,6 +47,7 @@ vi.mock("react-native", () => {
       },
     },
     Image: "Image",
+    Platform: { isTV: false },
     StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, absoluteFillObject: {} },
     Text: "Text",
     View: "View",
@@ -149,7 +151,8 @@ describe("MobileArtworkImage (UX-WAIT-03)", () => {
     console.info("[MOBILE-SHELL-ARTWORK-IMAGE-001] lost fade", JSON.stringify({ decorative, lost, shown, next, nextShown }));
     expect(lost).toEqual({ own: 1, cover: 1 });
     expect(shown).toEqual({ own: 1, cover: null });
-    expect(next, "another picture in the same tile is covered again").toEqual({ own: 1, cover: 1 });
+    expect(next, "a replacement goes in under the picture on screen, with no cover (UX-WAIT-08)").toEqual({ own: 1, cover: null });
+    expect(all("Image").map((node) => node.props.source.uri), "and is the one left once drawn").toEqual(["file:///heat-2.jpg"]);
     expect(nextShown).toEqual({ own: 1, cover: null });
   });
 

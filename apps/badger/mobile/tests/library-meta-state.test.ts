@@ -13,7 +13,7 @@ import { classifyLibraryMeta } from "@space/shared/libraryMetaState";
 import { accountKeyState, generatedKeyAction, keyOnboardingStart } from "../src/lib/libraryMetaState";
 
 describe("classifyLibraryMeta", () => {
-  // @req LIB-SYNC-03[badger-mobile]
+  // @req LIB-SYNC-03[badger-mobile,badger-tv]
   it("treats a transient missing snapshot on an existing library as unavailable, not empty", () => {
     expect(classifyLibraryMeta({ exists: false, bootstrapRequired: false })).toBe("unavailable");
   });

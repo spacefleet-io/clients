@@ -6,7 +6,9 @@ import { ensureI18n } from "../../lib/uiLanguage";
 import { formatClock } from "@space/shared/format";
 import type { PillAction } from "../../lib/playback/skipMarkers";
 import { reportArtworkDrawFailed } from "../../lib/artworkReread";
-import { useMediaImage } from "../../lib/useMediaImage";
+import { artworkLayers } from "@space/shared/artworkImage";
+import { useArtworkState } from "@space/shared/useArtworkState";
+import { useMediaImageSource } from "../../lib/useMediaImage";
 import { IS_TV } from "../../tv/lib/tvRuntime";
 import { TvFocusable } from "@space/mobile-shell/tv/TvFocusable";
 import { useTvScale } from "@space/mobile-shell/tv/tvScale";
@@ -67,7 +69,8 @@ export const PlayerSpinner = ({ slow = false, launching = false }: { slow?: bool
 
 /**
  * What the player shows from the moment it opens until the first video frame (PLAY-OPEN-01): the title's background
- * picture (else its poster, else the app's dark background) under a dark scrim, with the loading spinner on top.
+ * picture (else its poster, else the app's dark background) under a dark scrim, with the loading spinner on top. A
+ * picture on screen stays until its replacement is drawn (UX-WAIT-08): key it by the title.
  */
 export const PlayerLoadingBackdrop = ({
   backdropPath,
@@ -79,20 +82,27 @@ export const PlayerLoadingBackdrop = ({
   children?: React.ReactNode;
 }) => {
   const styles = useOverlayStyles();
-  const backdrop = useMediaImage(backdropPath, "backdrop");
-  const poster = useMediaImage(backdropPath ? null : posterPath, "poster");
-  const uri = backdrop ?? poster;
+  const path = backdropPath ?? posterPath;
+  const source = useMediaImageSource(path, backdropPath ? "backdrop" : "poster");
+  const { state, onLoad, onError } = useArtworkState(source, path);
   return (
     <View style={styles.backdropWrap} testID="player-backdrop">
-      {uri ? (
+      {artworkLayers(state).map((url) => (
         <Image
-          source={{ uri }}
+          key={url}
+          source={{ uri: url }}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
-          onError={() => reportArtworkDrawFailed(backdrop ? backdropPath : posterPath)}
+          // A replacement must be drawn in full when it takes the old picture's place, not half faded in.
+          fadeDuration={state.shown ? 0 : undefined}
+          onLoad={() => onLoad(url)}
+          onError={() => {
+            onError(url);
+            if (source.kind === "url" && url === source.url) reportArtworkDrawFailed(path);
+          }}
           testID="player-backdrop-image"
         />
-      ) : null}
+      ))}
       <View style={styles.backdropScrim} />
       {children}
     </View>

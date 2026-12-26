@@ -45,8 +45,8 @@ type ContinueWatchingHeroProps = {
   progressPct: number;
   /** The poster element, already sized to fill its 2:3 box. */
   poster: ReactNode;
-  /** The same picture again, blurred behind the card; absent = no glow. */
-  glowSrc?: string | null;
+  /** The same picture again, filling its parent, blurred behind the card; absent = no glow. */
+  glow?: ReactNode;
   resumeLabel: string;
   detailsLabel: string;
   onResume: () => void;
@@ -62,21 +62,21 @@ const HERO_GLOW_MASK = easedMask("to right", 0, 60);
 const heroGlowMaskStyle = { maskImage: HERO_GLOW_MASK, WebkitMaskImage: HERO_GLOW_MASK };
 
 /** The first thing on Home: the title the viewer was last watching, with Resume and Details (UX-HOME-01). */
-export function BadgerContinueHero({ eyebrow, title, meta, progressPct, poster, glowSrc, resumeLabel, detailsLabel, onResume, onDetails, testId = "continue-hero" }: ContinueWatchingHeroProps) {
+export function BadgerContinueHero({ eyebrow, title, meta, progressPct, poster, glow, resumeLabel, detailsLabel, onResume, onDetails, testId = "continue-hero" }: ContinueWatchingHeroProps) {
   return (
     <section
       className="relative overflow-hidden rounded-[var(--radius)] border border-[hsl(var(--border)/0.55)] bg-[linear-gradient(100deg,hsl(var(--card)/0.96)_0%,hsl(var(--card)/0.82)_45%,hsl(var(--card)/0.55)_100%)] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.35)]"
       data-testid={testId}
     >
-      {glowSrc ? (
-        <img
-          src={glowSrc}
-          alt=""
+      {glow ? (
+        <div
           aria-hidden
-          className="pointer-events-none absolute -right-20 -top-[120px] h-[560px] w-[760px] object-cover opacity-35 blur-[60px] saturate-[1.3]"
+          className="pointer-events-none absolute -right-20 -top-[120px] h-[560px] w-[760px] opacity-35 blur-[60px] saturate-[1.3]"
           style={heroGlowMaskStyle}
           data-testid={`${testId}-glow`}
-        />
+        >
+          {glow}
+        </div>
       ) : null}
       <div className="relative flex items-center gap-7">
         <div className="relative aspect-[2/3] w-[150px] flex-none overflow-hidden rounded-lg bg-muted shadow-[0_12px_28px_rgba(0,0,0,0.4)]">{poster}</div>

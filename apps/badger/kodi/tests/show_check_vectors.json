@@ -1,0 +1,728 @@
+{
+  "today": "2026-12-26",
+  "now": "2026-12-26T12:00:00.000Z",
+  "mediaId": "8f0e7a52-5b8e-4a53-9a30-0f6f3c1f7d11",
+  "merge": [
+    {
+      "name": "adds a season and its episodes to an empty show",
+      "stored": {
+        "seasons": [],
+        "episodes": [],
+        "totalEpisodes": null
+      },
+      "item": {
+        "totalEpisodes": 2,
+        "seasons": [
+          {
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 2,
+            "airDate": null
+          }
+        ],
+        "episodes": [
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "Été — « fin »",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ]
+      },
+      "merge": {
+        "addedSeasons": [
+          {
+            "id": "e145c63d-606f-58e9-bc39-062f0f838e0e",
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 2,
+            "airDate": null
+          }
+        ],
+        "updatedSeasons": [],
+        "addedEpisodes": [
+          {
+            "id": "ad96ae08-ecbb-5ab3-b383-1307168ee719",
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "1b25ce57-40cf-5936-b479-262680871998",
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "Été — « fin »",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ],
+        "updatedEpisodes": [],
+        "totalEpisodes": 2,
+        "changed": true
+      },
+      "listed": [],
+      "notListed": []
+    },
+    {
+      "name": "keeps stored rows and fills only what they lack",
+      "stored": {
+        "seasons": [
+          {
+            "id": "s1",
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 1,
+            "airDate": null
+          }
+        ],
+        "episodes": [
+          {
+            "id": "aired",
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "empty",
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "L'hiver",
+            "overview": null,
+            "stillPath": null,
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "placeholder",
+            "seasonNumber": 1,
+            "episodeNumber": 3,
+            "name": "Episode 3",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "today",
+            "seasonNumber": 1,
+            "episodeNumber": 4,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2026-12-26"
+          },
+          {
+            "id": "untitled",
+            "seasonNumber": 1,
+            "episodeNumber": 5,
+            "name": "",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ],
+        "totalEpisodes": 5
+      },
+      "item": {
+        "totalEpisodes": 6,
+        "seasons": [
+          {
+            "seasonNumber": 1,
+            "name": "Season 1",
+            "overview": "New",
+            "posterPath": "/p.jpg",
+            "episodeCount": 6,
+            "airDate": "2024-01-01"
+          }
+        ],
+        "episodes": [
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "New 1",
+            "overview": "Text 1",
+            "stillPath": "/new1.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "New 2",
+            "overview": "Text 2",
+            "stillPath": "/new2.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 3,
+            "name": "New 3",
+            "overview": "Text 3",
+            "stillPath": "/new3.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 4,
+            "name": "New 4",
+            "overview": "Text 4",
+            "stillPath": "/new4.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 5,
+            "name": "New 5",
+            "overview": "Text 5",
+            "stillPath": "/new5.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 6,
+            "name": "New 6",
+            "overview": "Text 6",
+            "stillPath": "/new6.jpg",
+            "airDate": "2024-02-02"
+          }
+        ]
+      },
+      "merge": {
+        "addedSeasons": [],
+        "updatedSeasons": [
+          {
+            "id": "s1",
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": "New",
+            "posterPath": "/p.jpg",
+            "episodeCount": 6,
+            "airDate": "2024-01-01"
+          }
+        ],
+        "addedEpisodes": [
+          {
+            "id": "93df1216-c256-5190-bc8c-77a45eb11c5b",
+            "seasonNumber": 1,
+            "episodeNumber": 6,
+            "name": "New 6",
+            "overview": "Text 6",
+            "stillPath": "/new6.jpg",
+            "airDate": "2024-02-02"
+          }
+        ],
+        "updatedEpisodes": [
+          {
+            "id": "aired",
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "id": "empty",
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "L'hiver",
+            "overview": "Text 2",
+            "stillPath": "/new2.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "id": "placeholder",
+            "seasonNumber": 1,
+            "episodeNumber": 3,
+            "name": "New 3",
+            "overview": "Text 3",
+            "stillPath": "/new3.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "id": "today",
+            "seasonNumber": 1,
+            "episodeNumber": 4,
+            "name": "New 4",
+            "overview": "Text 4",
+            "stillPath": "/new4.jpg",
+            "airDate": "2024-02-02"
+          },
+          {
+            "id": "untitled",
+            "seasonNumber": 1,
+            "episodeNumber": 5,
+            "name": "New 5",
+            "overview": "Text 5",
+            "stillPath": "/new5.jpg",
+            "airDate": "2024-02-02"
+          }
+        ],
+        "totalEpisodes": 6,
+        "changed": true
+      },
+      "listed": [
+        "aired",
+        "empty",
+        "placeholder",
+        "today",
+        "untitled"
+      ],
+      "notListed": []
+    },
+    {
+      "name": "an answer without texts, dates or total blanks nothing",
+      "stored": {
+        "seasons": [
+          {
+            "id": "s1",
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": "S",
+            "posterPath": null,
+            "episodeCount": 1,
+            "airDate": "2024-01-01"
+          }
+        ],
+        "episodes": [
+          {
+            "id": "e1",
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2027-01-01"
+          }
+        ],
+        "totalEpisodes": 1
+      },
+      "item": {
+        "totalEpisodes": null,
+        "seasons": [
+          {
+            "seasonNumber": 1,
+            "name": "",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 1,
+            "airDate": null
+          }
+        ],
+        "episodes": [
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "",
+            "overview": null,
+            "stillPath": null,
+            "airDate": null
+          }
+        ]
+      },
+      "merge": {
+        "addedSeasons": [],
+        "updatedSeasons": [],
+        "addedEpisodes": [],
+        "updatedEpisodes": [],
+        "totalEpisodes": null,
+        "changed": false
+      },
+      "listed": [
+        "e1"
+      ],
+      "notListed": []
+    },
+    {
+      "name": "takes the next id when a moved episode holds the slot's own",
+      "stored": {
+        "seasons": [
+          {
+            "id": "s0",
+            "seasonNumber": 0,
+            "name": "Saison 0",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 1,
+            "airDate": null
+          }
+        ],
+        "episodes": [
+          {
+            "id": "1b25ce57-40cf-5936-b479-262680871998",
+            "seasonNumber": 0,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ],
+        "totalEpisodes": 1
+      },
+      "item": {
+        "totalEpisodes": 1,
+        "seasons": [],
+        "episodes": [
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ]
+      },
+      "merge": {
+        "addedSeasons": [],
+        "updatedSeasons": [],
+        "addedEpisodes": [
+          {
+            "id": "b88f1c73-d056-58ae-8f3b-fed46a2abe82",
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ],
+        "updatedEpisodes": [],
+        "totalEpisodes": null,
+        "changed": true
+      },
+      "listed": [],
+      "notListed": []
+    },
+    {
+      "name": "tells which stored episodes a complete season no longer lists",
+      "stored": {
+        "seasons": [
+          {
+            "id": "s1",
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 3,
+            "airDate": null
+          },
+          {
+            "id": "s2",
+            "seasonNumber": 2,
+            "name": "Saison 2",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 2,
+            "airDate": null
+          }
+        ],
+        "episodes": [
+          {
+            "id": "kept",
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "gone",
+            "seasonNumber": 1,
+            "episodeNumber": 3,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "unproven",
+            "seasonNumber": 2,
+            "episodeNumber": 2,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "absent-season",
+            "seasonNumber": 3,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ],
+        "totalEpisodes": 4
+      },
+      "item": {
+        "totalEpisodes": 4,
+        "seasons": [
+          {
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 2,
+            "airDate": null
+          },
+          {
+            "seasonNumber": 2,
+            "name": "Saison 2",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 2,
+            "airDate": null
+          }
+        ],
+        "episodes": [
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "seasonNumber": 2,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ]
+      },
+      "merge": {
+        "addedSeasons": [],
+        "updatedSeasons": [
+          {
+            "id": "s1",
+            "seasonNumber": 1,
+            "name": "Saison 1",
+            "overview": null,
+            "posterPath": null,
+            "episodeCount": 2,
+            "airDate": null
+          }
+        ],
+        "addedEpisodes": [
+          {
+            "id": "1b25ce57-40cf-5936-b479-262680871998",
+            "seasonNumber": 1,
+            "episodeNumber": 2,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          },
+          {
+            "id": "abba8d75-c17b-5159-b8a9-aeafb321fc17",
+            "seasonNumber": 2,
+            "episodeNumber": 1,
+            "name": "L'hiver",
+            "overview": "Vu.",
+            "stillPath": "/s.jpg",
+            "airDate": "2024-01-01"
+          }
+        ],
+        "updatedEpisodes": [],
+        "totalEpisodes": null,
+        "changed": true
+      },
+      "listed": [
+        "kept"
+      ],
+      "notListed": [
+        "gone"
+      ]
+    }
+  ],
+  "due": [
+    {
+      "entry": null,
+      "reason": "never"
+    },
+    {
+      "entry": {
+        "refreshedAt": "2026-12-26T11:00:00.000Z",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": null
+      },
+      "reason": null
+    },
+    {
+      "entry": {
+        "refreshedAt": "2026-12-25T12:00:00.000Z",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": null
+      },
+      "reason": "stale"
+    },
+    {
+      "entry": {
+        "refreshedAt": "2026-12-25T12:00:00.001Z",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": null
+      },
+      "reason": null
+    },
+    {
+      "entry": {
+        "refreshedAt": "2026-12-25T23:00:00.000Z",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": "2026-12-26"
+      },
+      "reason": "air-day"
+    },
+    {
+      "entry": {
+        "refreshedAt": "2026-12-26T01:00:00.000Z",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": "2026-12-26"
+      },
+      "reason": null
+    },
+    {
+      "entry": {
+        "refreshedAt": "garbage",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": null
+      },
+      "reason": "stale"
+    },
+    {
+      "entry": {
+        "refreshedAt": "2025-01-01T00:00:00.000Z",
+        "status": "Ended",
+        "nextEpisodeAirDate": null
+      },
+      "reason": null
+    },
+    {
+      "entry": {
+        "refreshedAt": "2025-01-01T00:00:00.000Z",
+        "status": " CANCELED",
+        "nextEpisodeAirDate": null
+      },
+      "reason": null
+    },
+    {
+      "entry": {
+        "refreshedAt": "",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": null,
+        "lastFailedAt": "2026-12-26T00:00:00.000Z"
+      },
+      "reason": null
+    },
+    {
+      "entry": {
+        "refreshedAt": "",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": null,
+        "lastFailedAt": "2026-12-25T12:00:00.000Z"
+      },
+      "reason": "never"
+    },
+    {
+      "entry": {
+        "refreshedAt": "2026-12-20T00:00:00.000Z",
+        "status": "Returning Series",
+        "nextEpisodeAirDate": null,
+        "lastFailedAt": "2026-12-26T00:00:00.000Z"
+      },
+      "reason": null
+    }
+  ],
+  "shared": [
+    {
+      "value": "",
+      "checks": {}
+    },
+    {
+      "value": "{",
+      "checks": {}
+    },
+    {
+      "value": "null",
+      "checks": {}
+    },
+    {
+      "value": "[]",
+      "checks": {}
+    },
+    {
+      "value": "{\"v\":2,\"shows\":{}}",
+      "checks": {}
+    },
+    {
+      "value": "{\"v\":1,\"shows\":[]}",
+      "checks": {}
+    },
+    {
+      "value": "{\"v\":1,\"shows\":{\"good\":{\"checkedAt\":\"2026-12-26T10:00:00.000Z\",\"status\":\"Returning Series\",\"nextEpisodeAirDate\":\"2027-01-02\"},\"missing\":{\"checkedAt\":\"2026-12-26T10:00:00.000Z\",\"status\":\"Returning Series\",\"nextEpisodeAirDate\":\"2027-01-02\",\"missing\":true},\"failed\":{\"checkedAt\":\"2026-12-26T10:00:00.000Z\",\"status\":\"Returning Series\",\"nextEpisodeAirDate\":\"2027-01-02\",\"failedAt\":\"2026-12-26T11:00:00.000Z\"},\"future\":{\"checkedAt\":\"2027-01-26T10:00:00.000Z\",\"status\":\"Returning Series\",\"nextEpisodeAirDate\":\"2027-01-02\"},\"soon\":{\"checkedAt\":\"2026-12-26T13:00:00.000Z\",\"status\":\"Returning Series\",\"nextEpisodeAirDate\":\"2027-01-02\"},\"odd\":{\"checkedAt\":\"garbage\",\"status\":3,\"missing\":\"yes\",\"failedAt\":4},\"unreadable\":\"nope\",\"undated\":{\"status\":\"Ended\"}}}",
+      "checks": {
+        "good": {
+          "checkedAt": "2026-12-26T10:00:00.000Z",
+          "status": "Returning Series",
+          "nextEpisodeAirDate": "2027-01-02"
+        },
+        "missing": {
+          "checkedAt": "2026-12-26T10:00:00.000Z",
+          "status": "Returning Series",
+          "nextEpisodeAirDate": "2027-01-02",
+          "missing": true
+        },
+        "failed": {
+          "checkedAt": "2026-12-26T10:00:00.000Z",
+          "status": "Returning Series",
+          "nextEpisodeAirDate": "2027-01-02",
+          "failedAt": "2026-12-26T11:00:00.000Z"
+        },
+        "soon": {
+          "checkedAt": "2026-12-26T13:00:00.000Z",
+          "status": "Returning Series",
+          "nextEpisodeAirDate": "2027-01-02"
+        },
+        "odd": {
+          "checkedAt": "garbage",
+          "status": null,
+          "nextEpisodeAirDate": null
+        }
+      }
+    }
+  ]
+}

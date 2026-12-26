@@ -111,6 +111,7 @@
     "./tv/pairingClient": "./src/tv/pairingClient.ts",
     "./tv/TvText": "./src/tv/TvText.tsx",
     "./tv/TvFocusable": "./src/tv/TvFocusable.tsx",
+    "./tv/TvTextField": "./src/tv/TvTextField.tsx",
     "./tv/TvPillButton": "./src/tv/TvPillButton.tsx",
     "./tv/TvChip": "./src/tv/TvChip.tsx",
     "./tv/TvRow": "./src/tv/TvRow.tsx",

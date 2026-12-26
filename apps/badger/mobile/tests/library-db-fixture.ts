@@ -24,8 +24,18 @@ import type { LibraryOp } from "@space/shared/libraryOps";
 import { declaredSplitColumns } from "../src/lib/library/libraryCopy";
 import type * as OpsPage from "../src/lib/library/opsPage";
 import type { LibraryOpsPage } from "../src/lib/library/opsPage";
+import { TEST_IS_TV } from "./setup/testPlatform";
 
-export const DOCS = "/docs";
+const DOCUMENTS = "/docs";
+const CACHES = "/caches";
+/** Where the library's files belong: an iPhone's Documents, or Caches on Apple TV (the `tv` project). */
+export const DOCS = TEST_IS_TV ? CACHES : DOCUMENTS;
+/** Apple TV refuses a write outside Caches; an iPhone or Android phone takes both folders. */
+const refuseOutsideTvFolder = (path: string) => {
+  if (TEST_IS_TV && !path.startsWith(`${CACHES}/`)) {
+    throw new Error(`You don't have permission to save the file in the folder "Documents". (${path})`);
+  }
+};
 
 /** setTimeout-based sleep built on Promise.withResolvers. */
 export const sleep = (ms: number) => {
@@ -458,8 +468,8 @@ export const sqliteRows = (name: string, sql: string, ...params: SQLInputValue[]
   sqliteFile(name).prepare(sql).all(...params);
 
 export const fakeRnfs = {
-  DocumentDirectoryPath: DOCS,
-  CachesDirectoryPath: "/caches",
+  DocumentDirectoryPath: DOCUMENTS,
+  CachesDirectoryPath: CACHES,
   exists: async (path: string) => fx.files.has(path) || path === LIB_DIR,
   mkdir: async () => undefined,
   readFile: async (path: string) => {
@@ -468,12 +478,14 @@ export const fakeRnfs = {
     return value;
   },
   writeFile: async (path: string, data: string) => {
+    refuseOutsideTvFolder(path);
     fx.files.set(path, data);
   },
   unlink: async (path: string) => {
     fx.files.delete(path);
   },
   moveFile: async (from: string, to: string) => {
+    refuseOutsideTvFolder(to);
     const value = fx.files.get(from);
     if (value === undefined) throw new Error(`ENOENT ${from}`);
     fx.files.set(to, value);
@@ -754,7 +766,7 @@ export const snapshotMock = () => ({
   encryptDbToBinaryFile: async (_db: string, _key: string, target: string) => {
     fx.encryptTargets.push(target);
     if (fx.encryptShouldFail) throw new Error("PERSIST_INTERRUPTED");
-    // The app sandbox: like iOS, a path outside today's Documents folder cannot be written.
+    // The app sandbox: like iOS, a path outside today's Documents folder (Caches on Apple TV) cannot be written.
     if (!target.startsWith(`${DOCS}/`)) {
       throw new Error(`ENCRYPT_FAILED You don't have permission to save the file "library" in the folder "Documents". (${target})`);
     }

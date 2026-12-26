@@ -102,6 +102,7 @@ const labels: PlayerControlsLabels = {
   qualityAuto: "Auto",
   subtitlesOff: "Off",
   subtitleLoadFailed: "Subtitles couldn't load",
+  uiLanguage: "en",
   trackFallback: (position: number) => `Track ${position}`,
 };
 
@@ -318,6 +319,36 @@ describe("TV player: the four buttons stay on the D-pad, in order (PLAY-OVL-02, 
     const walked: (string | undefined)[] = [];
     for (const { button } of ROW) walked.push(await okBackArrow(button, "right"));
     expect(walked).toEqual(["player-subtitles-button", "player-audio-button", "player-quality-button", "player-quality-button"]);
+  });
+
+  /** @req UX-TV-01[badger-tv] @req PLAY-CODEC-03[badger-tv] */
+  it("[@bugfix][@regression-proof] a notice over the controls keeps the selection, and the controls get it when it goes", async () => {
+    await mount();
+    const phase = async (name: string, run: () => void) => {
+      focusRequests = [];
+      await act(async () => run());
+      await settle(400);
+      console.info(TAG, `notice phase=${name}`, JSON.stringify(focusRequests));
+      return focusRequests;
+    };
+    const props = root().findByType(PlayerControls).props as PlayerControlsProps;
+    const promptOpen = (open: boolean) => () => renderer!.update(React.createElement(PlayerControls, { ...props, promptOpen: open }));
+
+    // Up is pressed as the notice arrives.
+    await phase("hidden", () => handle.current!.hide());
+    expect(
+      await phase("up-and-notice", () => {
+        handle.current!.show("top");
+        promptOpen(true)();
+      }),
+    ).toEqual([]);
+    expect(await phase("notice-gone", promptOpen(false))).toEqual(["player-chapters-button"]);
+
+    // The notice arrives over the open audio menu, which then closes under it.
+    await phase("audio-menu", () => one("player-audio-button").props.onPress());
+    await phase("notice-over-menu", promptOpen(true));
+    expect(await phase("menu-closed-under-notice", () => handle.current!.closeSheet())).toEqual([]);
+    expect(await phase("notice-gone-after-menu", promptOpen(false))).toEqual(["player-audio-button"]);
   });
 
   /** @req UX-TV-01[badger-tv] */

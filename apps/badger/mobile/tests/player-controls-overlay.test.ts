@@ -72,8 +72,18 @@ vi.mock("react-native", () => {
     NativeModules: {},
   };
 });
+/** What the player itself answers when asked for its state. */
+const mpv = vi.hoisted(() => ({ paused: false, dead: false }));
 vi.mock("@space/mobile-mpv-playback/MpvControl", () => ({
-  MpvControl: new Proxy({}, { get: () => () => Promise.resolve([]) }),
+  MpvControl: new Proxy(
+    {},
+    {
+      get: (_target, method) => () => {
+        if (method !== "getPlaybackState") return Promise.resolve([]);
+        return mpv.dead ? Promise.reject(new Error("mpv core is not live")) : Promise.resolve({ position: 30, duration: 600, paused: mpv.paused, cacheEnd: 60 });
+      },
+    },
+  ),
 }));
 
 const labels: PlayerControlsLabels = {
@@ -96,6 +106,7 @@ const labels: PlayerControlsLabels = {
   qualityAuto: "Auto",
   subtitlesOff: "Off",
   subtitleLoadFailed: "Subtitles couldn't load",
+  uiLanguage: "en",
   trackFallback: (position: number) => `Track ${position}`,
 };
 
@@ -113,6 +124,8 @@ beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   focusRequests = [];
+  mpv.paused = false;
+  mpv.dead = false;
 });
 
 afterEach(async () => {
@@ -472,6 +485,34 @@ describe("TV: the controls are on the D-pad", () => {
     expect(focusRequests).toEqual(["player-close"]);
   });
 
+  // @bugfix @regression-proof: weekly Android TV run 20261226-091858, tv-player. On a slow device the menu closed four
+  // seconds after Back; Down had already brought the controls up on the progress bar, then the closing menu took the
+  // focus to its own button.
+  // @req UX-TV-01[badger-tv]
+  it("[UX-TV-01] a key that places the focus before the closing menu re-rendered wins over the menu's button", async () => {
+    await mount(tvProps());
+    await openChaptersFromTop();
+    await act(async () => {
+      handle.current!.closeSheet();
+      handle.current!.show("progress");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    console.info(TAG, "close then show progress in one go", JSON.stringify(focusRequests));
+    expect(focusRequests).toEqual(["player-timeline"]);
+    // The next menu that closes gives the focus back to its button as usual.
+    await openChaptersFromTop();
+    await act(async () => {
+      handle.current!.closeSheet();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    console.info(TAG, "next menu closed", JSON.stringify(focusRequests));
+    expect(focusRequests).toEqual(["player-chapters-button"]);
+  });
+
   // @req UX-TV-01[badger-tv]
   it("[UX-TV-01] at human speed the menu's button gets the focus once and later arrows are left to the native focus", async () => {
     await mount(tvProps());
@@ -585,6 +626,39 @@ describe("TV: the controls are on the D-pad", () => {
     expect(afterFade).toBe(false);
     expect(onVisibilityChange.mock.calls.at(-1)?.[0]).toBe(false);
     expect(handle.current!.isVisible()).toBe(false);
+  });
+
+  const pressPlayPause = () =>
+    act(async () => {
+      handle.current!.togglePause();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+  // @req UX-TV-01[badger-tv]
+  // @req ACCT-STREAM-08[badger-mobile,badger-tv]
+  it("@bugfix @regression-proof [UX-TV-01] play / pause pressed twice before the screen's next reading pauses, then plays", async () => {
+    const onTogglePause = vi.fn(async (paused: boolean) => {
+      mpv.paused = !paused;
+    });
+    // The snapshot given to the controls never changes here: it is read once a second while they are hidden.
+    await mount(tvProps({ onTogglePause }));
+    await pressPlayPause();
+    await pressPlayPause();
+    console.info(TAG, "states handed over", JSON.stringify(onTogglePause.mock.calls));
+    expect(onTogglePause.mock.calls).toEqual([[false], [true]]);
+    expect(mpv.paused).toBe(false);
+    // Paused from elsewhere (a headset, a sheet): the next press plays.
+    mpv.paused = true;
+    await pressPlayPause();
+    expect(mpv.paused).toBe(false);
+  });
+
+  it("[UX-TV-01] a player that does not answer: play / pause follows the state on screen", async () => {
+    mpv.dead = true;
+    const onTogglePause = vi.fn(async () => undefined);
+    await mount(tvProps({ onTogglePause }));
+    await pressPlayPause();
+    expect(onTogglePause.mock.calls).toEqual([[false]]);
   });
 
   // @req UX-TV-01[badger-tv]

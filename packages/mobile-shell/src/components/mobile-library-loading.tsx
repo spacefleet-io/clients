@@ -2,6 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import type { MascotLoaderApp } from "@space/shared/mascotLoader";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileMascotLoader } from "./mobile-mascot-loader";
 
 type MobileLibraryLoadingProps = {
@@ -21,6 +22,7 @@ type MobileLibraryLoadingProps = {
  */
 export const MobileLibraryLoading = ({ app, source, label, size = 120 }: MobileLibraryLoadingProps) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   return (
     <View style={styles.wrap} testID="library-loading" accessibilityRole="progressbar" accessibilityLabel={label}>
       <MobileMascotLoader app={app} source={source} size={size} />
@@ -29,7 +31,7 @@ export const MobileLibraryLoading = ({ app, source, label, size = 120 }: MobileL
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, paddingHorizontal: 24 },
-  label: { textAlign: "center" },
+  label: { fontSize: 14, textAlign: "center" },
 });

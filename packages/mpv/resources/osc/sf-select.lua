@@ -260,54 +260,119 @@ end)
 mp.register_script_message("sf-audio-json", apply_audio_json)
 
 -- PLAY-TRACK-07: a subtitle cut into 5-minute pieces (PLAY-TRACK-10) is in mpv as one track per piece it holds (the
--- piece for now and the one ahead); the app lists, on `sf-subtitle-pieces-json`, the piece tracks the menu hides
--- (`hidden`: track ids) and the place each shown piece track takes (`order`: track id -> sort key, the id of the
--- subtitle's first track in this file), so the menu shows each subtitle once, where it was. Cleared on every new
--- file: track ids restart there, and the app re-sends its list once it sees the new file's tracks.
-local sub_pieces = { hidden = {}, order = {} }
+-- piece for now and the one ahead). The app names the piece files on `sf-subtitle-pieces-json` (`files`: path -> sort
+-- key, the id of the subtitle's first track in this file) before it adds them, so the menu shows each subtitle once,
+-- where it was, even when it opens the moment a piece lands (#8061). Cleared on every new file: track ids restart
+-- there, and the app re-sends its list once it sees the new file's tracks.
+local piece_files = {}
 
 local function apply_subtitle_pieces_json(payload)
     local ok, view = pcall(utils.parse_json, payload or "")
-    local hidden, order = {}, {}
-    if ok and type(view) == "table" then
-        for _, id in ipairs(type(view.hidden) == "table" and view.hidden or {}) do
-            hidden[tonumber(id) or -1] = true
-        end
-        for id, key in pairs(type(view.order) == "table" and view.order or {}) do
-            if tonumber(id) and tonumber(key) then
-                order[tonumber(id)] = tonumber(key)
-            end
+    piece_files = {}
+    if ok and type(view) == "table" and type(view.files) == "table" then
+        for path, key in pairs(view.files) do
+            piece_files[path] = tonumber(key)
         end
     end
-    sub_pieces = { hidden = hidden, order = order }
     mp.msg.info("subtitle pieces: menu list " .. (payload or ""))
 end
 
 mp.register_script_message("sf-subtitle-pieces-json", apply_subtitle_pieces_json)
 mp.register_event("start-file", function ()
-    sub_pieces = { hidden = {}, order = {} }
+    piece_files = {}
 end)
 
--- The subtitle tracks the menu lists: every one but the hidden piece tracks, each at its subtitle's place.
-local function menu_sub_tracks(tracks)
+-- The subtitle tracks the menu lists, each at its subtitle's place: of a subtitle's pieces, the current track
+-- (`current_id`) when it is one of them, else the first.
+local function menu_sub_tracks(tracks, current_id)
+    local function piece_key(track)
+        return piece_files[track["external-filename"] or ""]
+    end
     local shown = {}
+    local row_of = {}
     for _, track in ipairs(tracks) do
-        if not sub_pieces.hidden[track.id] then
+        local key = piece_key(track)
+        local row = key and row_of[key]
+        if not row then
             shown[#shown + 1] = track
+            if key then row_of[key] = #shown end
+        elseif track.id == current_id then
+            shown[row] = track
         end
     end
-    local function key(track)
-        return sub_pieces.order[track.id] or track.id
-    end
     table.sort(shown, function (a, b)
-        if key(a) ~= key(b) then return key(a) < key(b) end
+        local place_a, place_b = piece_key(a) or a.id, piece_key(b) or b.id
+        if place_a ~= place_b then return place_a < place_b end
         return a.id < b.id
     end)
     return shown
 end
 
+-- PLAY-TRACK-14: an audio pick made before mpv can switch safely waits here.
+-- mpv refreshes a newly selected track with a demuxer seek to `time-pos - 1 s`;
+-- FFmpeg's HLS demuxer refuses a seek before the start of the film, and the
+-- new track is then read from the read-ahead position: the sound stops and the
+-- film ends or jumps ahead (#8001).
+-- A copy of MPV_TRACK_SWITCH_SAFE_SECONDS in @space/mpv-protocol: mpv scripts
+-- share no module path here.
+local TRACK_SWITCH_SAFE_SECONDS = 1.25
+local waiting_aid = nil
+
+local function apply_waiting_aid(_, time_pos)
+    if not waiting_aid or not time_pos or time_pos < TRACK_SWITCH_SAFE_SECONDS then
+        return
+    end
+    local aid = waiting_aid
+    waiting_aid = nil
+    mp.unobserve_property(apply_waiting_aid)
+    mp.msg.info("audio pick aid=" .. aid .. " applied at " .. time_pos .. " s")
+    mp.set_property("aid", aid)
+end
+
+local function drop_waiting_aid(reason)
+    if waiting_aid then
+        mp.msg.info("audio pick aid=" .. waiting_aid .. " no longer waits: " .. reason)
+        waiting_aid = nil
+        mp.unobserve_property(apply_waiting_aid)
+    end
+end
+
+-- The app's reload carries the pick as its own `aid`; another film has other ids.
+mp.register_event("start-file", function () drop_waiting_aid("a new file loads") end)
+
+-- Select track `value` ("no" or a track id) of `property` ("aid", "sid", …).
+local function set_track(property, value)
+    if property == "aid" then
+        if waiting_aid then
+            drop_waiting_aid("another audio pick")
+            -- Back to the track that still plays: nothing to switch.
+            if value == mp.get_property_native("aid") then
+                return
+            end
+        end
+        local time_pos = mp.get_property_number("time-pos")
+        if value ~= "no" and mp.get_property("file-format") == "hls"
+            and (not time_pos or time_pos < TRACK_SWITCH_SAFE_SECONDS) then
+            waiting_aid = value
+            mp.msg.info("audio pick aid=" .. value .. " waits for " .. TRACK_SWITCH_SAFE_SECONDS ..
+                        " s of playback (now " .. tostring(time_pos) .. ")")
+            mp.observe_property("time-pos", "number", apply_waiting_aid)
+            return
+        end
+    end
+    mp.set_property(property, value)
+end
+
+-- Whether the user has `track` selected; a waiting audio pick counts as selected.
+local function track_is_selected(track)
+    if waiting_aid and track.type == "audio" then
+        return track.id == waiting_aid
+    end
+    return track.selected
+end
+
 local function format_track(track)
-    return (track.selected and "●" or "○") .. " " .. format_track_label(track)
+    return (track_is_selected(track) and "●" or "○") .. " " .. format_track_label(track)
 end
 
 -- Tell the app which track the user picked (issue #25 P18). mpv's IPC turns
@@ -347,9 +412,10 @@ mp.add_key_binding(nil, "select-track", function ()
         submit = function (id)
             local track = mp.get_property_native("track-list/" .. id - 1)
             if track then
-                local value = track.selected and "no" or track.id
-                mp.set_property(track.type, value)
-                emit_track_picked(track_property_for_type[track.type], value)
+                local value = track_is_selected(track) and "no" or track.id
+                local property = track_property_for_type[track.type]
+                set_track(property, value)
+                emit_track_picked(property, value)
             end
         end,
     })
@@ -429,7 +495,7 @@ local function open_track_menu(property, type, prompt, warning)
     local with_off = property == "sid"
     local with_fetch = with_off and get_more_subtitles_label ~= ""
     local tracks = {}
-    local track_id = mp.get_property_native(property)
+    local track_id = property == "aid" and waiting_aid or mp.get_property_native(property)
 
     for _, track in ipairs(mp.get_property_native("track-list")) do
         if track.type == type then
@@ -437,7 +503,7 @@ local function open_track_menu(property, type, prompt, warning)
         end
     end
     if type == "sub" then
-        tracks = menu_sub_tracks(tracks)
+        tracks = menu_sub_tracks(tracks, track_id)
     end
 
     -- The subtitle menu always opens, with nothing searched: Off, every subtitle
@@ -519,14 +585,14 @@ local function open_track_menu(property, type, prompt, warning)
                 -- Explicit pick: submitting the current subtitle keeps it on.
                 value = row.id
             else
-                value = row.selected and "no" or row.id
+                value = track_is_selected(row) and "no" or row.id
             end
             -- Re-setting the value mpv already has makes it refresh-seek (the
             -- replay loop sf.lua's "select" sub-add avoids): skip it, but still
             -- report the pick so the app records it.
             if not (with_off and ((row == OFF_ROW and track_property_is_off(mp.get_property_native(property)))
                                   or (row ~= OFF_ROW and row.selected))) then
-                mp.set_property(property, value)
+                set_track(property, value)
             end
             emit_track_picked(property, value)
         end,
@@ -539,14 +605,22 @@ local function open_track_menu(property, type, prompt, warning)
 end
 
 -- PLAY-TRACK-13: a `loadfile … replace` (a quality or ABR reload) empties
--- track-list from start-file until the new file is loaded, so a menu built then
+-- track-list until the new file is loaded, so a menu built then
 -- would say "No available audio tracks." on a file with three (#5930, c002 run
 -- 65897: click 17 ms before an ABR reload). A menu asked for during a load opens
 -- once the file plays (playback-restart, after the app's file-loaded sub-adds),
 -- from the file's own track-list; the last one asked for wins. A load that ends
 -- with nothing playing (idle) opens it on what is there.
+-- start-file comes late: mpv empties track-list as it closes the old file, and
+-- sends the event only once that is done (260 ms on a loaded Mac, #8060). So an
+-- empty track-list while mpv is not idle is a load too.
 local file_loading = false
 local deferred_menu = nil
+
+local function is_file_loading()
+    return file_loading
+        or (mp.get_property_native("idle-active") == false and #mp.get_property_native("track-list", {}) == 0)
+end
 
 local function open_deferred_menu()
     file_loading = false
@@ -569,7 +643,7 @@ mp.observe_property("idle-active", "bool", function (_, idle)
 end)
 
 local function select_track(property, type, prompt, warning)
-    if file_loading then
+    if is_file_loading() then
         mp.msg.info("the " .. property .. " menu was asked for during a file load: it opens once the file plays")
         deferred_menu = { property = property, type = type, prompt = prompt, warning = warning }
         return

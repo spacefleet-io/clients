@@ -32,6 +32,28 @@ const SOURCE_PACKAGES = [
   "@space/notify-core",
 ];
 
+// The library is the same code on the phone and on the TV apps, apart from where it keeps its files. These files run a
+// second time as the TV (tests/setup/testPlatform.ts), which is what their `[badger-tv]` tags stand on.
+const LIBRARY_TESTS_ALSO_RUN_AS_TV = [
+  "tests/library-meta-state.test.ts",
+  "tests/library-migrations.test.ts",
+  "tests/library-no-column-lost.test.ts",
+  "tests/library-open-migrates-every-db.test.ts",
+  "tests/library-ops-paging.test.ts",
+  "tests/library-show-checks-runner.test.ts",
+  "tests/library-show-episode-check.test.ts",
+  "tests/library-snapshot-chunkrefs.test.ts",
+  "tests/library-snapshot-native-compat.test.ts",
+  "tests/library-storage-format-v2-reader.test.ts",
+  "tests/library-storage-format-v2-writer.test.ts",
+  "tests/library-store-cached-first.test.ts",
+  "tests/library-store-pull-refresh.test.ts",
+  "tests/library-sync-bandwidth.test.ts",
+  "tests/library-updated-at-guards.test.ts",
+  "tests/library-writer-formats.test.ts",
+  "tests/navigator-transitions.test.ts",
+];
+
 function workspaceExportAliases(): { find: RegExp; replacement: string }[] {
   const aliases: { find: RegExp; replacement: string }[] = [];
   for (const name of SOURCE_PACKAGES) {
@@ -66,10 +88,19 @@ export default defineConfig({
     clearMocks: true,
     mockReset: true,
     restoreMocks: true,
-    include: ["tests/**/*.test.ts", "src/tv/**/*.test.{ts,tsx}"],
-    exclude: ["tests/**/*-perf.test.ts"],
     // Shared react-native / react-native-svg stand-ins, so no file fails to load on an export its own mock forgot.
     setupFiles: ["tests/setup/vitest.setup.ts"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "app",
+          include: ["tests/**/*.test.ts", "src/tv/**/*.test.{ts,tsx}"],
+          exclude: ["tests/**/*-perf.test.ts"],
+        },
+      },
+      { extends: true, test: { name: "tv", include: LIBRARY_TESTS_ALSO_RUN_AS_TV, env: { BADGER_TEST_TV: "1" } } },
+    ],
   },
   resolve: {
     alias: [

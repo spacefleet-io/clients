@@ -2,6 +2,7 @@ import React from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 import type { KeySavedWarningText } from "@space/shared/keySavedWarning";
 import { useMobileShellTheme } from "../theme";
+import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileButtonFace } from "./mobile-button-face";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 
@@ -22,6 +23,7 @@ export const MobileKeySavedWarning = ({
   onBack: () => void;
 }) => {
   const theme = useMobileShellTheme();
+  const styles = useTvOnlyStyles(baseStyles);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onBack}>
       {/* UX-CRASH-01: a crash inside the dialog closes it; the window guard says why. */}
@@ -48,7 +50,7 @@ export const MobileKeySavedWarning = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",
