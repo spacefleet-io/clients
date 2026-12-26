@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, type TextInputInstance, View } from "react-native";
+import { StyleSheet, Text, TextInput, type TextInputInstance, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useMobileShellTheme } from "@space/mobile-shell/theme";
 import { useTranslation } from "@space/mobile-shell/i18n";
@@ -20,7 +20,6 @@ import {
 import { rememberSession } from "../../lib/pairing/deviceWatch";
 import { useAuth } from "../../store/auth";
 import { PairingButton } from "@space/mobile-shell/tv/PairingButton";
-import { TvTextField } from "@space/mobile-shell/tv/TvTextField";
 import { TV_RADIUS } from "../lib/tvLook";
 import { useTvStyles } from "@space/mobile-shell/tv/tvScale";
 
@@ -159,17 +158,15 @@ export const TvApprovePairingScreen = () => {
     [token],
   );
 
-  // The confirmation has the most text of all the steps: smaller, it fits on the TV whole in every language. The step
-  // before it shows the same question, so it takes the same sizes and the question does not jump.
-  const compact = stage.name === "checking" || stage.name === "confirm";
-  const heading = (text: string) => <Text style={[styles.title, compact && styles.compactTitle, { color: theme.colors.text }]}>{text}</Text>;
+  const heading = (text: string) => <Text style={[styles.title, { color: theme.colors.text }]}>{text}</Text>;
   const body = (text: string, tone: "muted" | "danger" = "muted") => (
-    <Text style={[styles.body, compact && styles.compactBody, { color: tone === "danger" ? theme.colors.danger : theme.colors.textMuted }]}>{text}</Text>
+    <Text style={[styles.body, { color: tone === "danger" ? theme.colors.danger : theme.colors.textMuted }]}>{text}</Text>
   );
-  const input = (props: React.ComponentProps<typeof TvTextField>) => (
-    <TvTextField
+  const input = (props: React.ComponentProps<typeof TextInput>) => (
+    <TextInput
       {...props}
       ref={inputRef}
+      focusable
       placeholderTextColor={theme.colors.textDim}
       style={[styles.input, { color: theme.colors.text, backgroundColor: theme.colors.surfaceRaised }]}
     />
@@ -254,15 +251,13 @@ export const TvApprovePairingScreen = () => {
         {heading(approvalQuestion(request))}
         {body(t("tvPairing.approve.warning"))}
         {request.check ? (
-          <View style={styles.check}>
+          <>
+            {body(t("pairing.check.question", { name: request.deviceName }))}
             <Text testID="tv-approve-check-code" style={[styles.checkCode, { color: theme.colors.text }]}>
               {formatCheckCode(request.check.code)}
             </Text>
-            <View style={styles.checkText}>
-              {body(t("pairing.check.question", { name: request.deviceName }))}
-              {body(t("pairing.check.hint"))}
-            </View>
-          </View>
+            {body(t("pairing.check.hint"))}
+          </>
         ) : null}
         {body(hasPassword ? t("tvPairing.approve.passwordNotice") : t("tvPairing.approve.codeNotice"))}
         <View style={styles.actions}>
@@ -300,19 +295,14 @@ export const TvApprovePairingScreen = () => {
     );
   }
 
-  return <View style={[styles.screen, compact && styles.compactScreen]}>{content}</View>;
+  return <View style={styles.screen}>{content}</View>;
 };
 
 const baseStyles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: 120, paddingVertical: 64, gap: 20, justifyContent: "center" },
   title: { fontSize: 40, fontWeight: "800" },
   body: { fontSize: 24, lineHeight: 34 },
-  compactScreen: { paddingHorizontal: 80, paddingVertical: 32, gap: 12 },
-  compactTitle: { fontSize: 28, lineHeight: 34 },
-  compactBody: { fontSize: 18, lineHeight: 25 },
-  check: { flexDirection: "row", alignItems: "center", gap: 28 },
-  checkText: { flex: 1, gap: 4 },
-  checkCode: { fontSize: 44, fontWeight: "800", letterSpacing: 6, fontVariant: ["tabular-nums"] },
+  checkCode: { fontSize: 56, fontWeight: "800", letterSpacing: 8, fontVariant: ["tabular-nums"] },
   input: { fontSize: 32, paddingVertical: 14, paddingHorizontal: 20, borderRadius: TV_RADIUS.button, maxWidth: 700, letterSpacing: 4 },
   actions: { flexDirection: "row", gap: 24, marginTop: 8 },
   code: { alignSelf: "flex-start" },

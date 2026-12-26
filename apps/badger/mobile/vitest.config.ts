@@ -40,8 +40,6 @@ const LIBRARY_TESTS_ALSO_RUN_AS_TV = [
   "tests/library-no-column-lost.test.ts",
   "tests/library-open-migrates-every-db.test.ts",
   "tests/library-ops-paging.test.ts",
-  "tests/library-show-checks-runner.test.ts",
-  "tests/library-show-episode-check.test.ts",
   "tests/library-snapshot-chunkrefs.test.ts",
   "tests/library-snapshot-native-compat.test.ts",
   "tests/library-storage-format-v2-reader.test.ts",

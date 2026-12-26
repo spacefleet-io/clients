@@ -141,10 +141,8 @@ describe("MobileAuthBrand", () => {
     const renderer = await mount(false);
     const image = renderer.root.find((node) => (node.type as unknown) === "Image");
     expect(image.props.source).toEqual({ uri: "mascot" });
-    // iOS clips an Image to its box: a glow on the Image itself shows as a square behind the mascot.
-    expect(JSON.stringify(image.props.style)).not.toContain("shadow");
-    const float = renderer.root.find((node) => (node.type as unknown) === "AnimatedView");
-    expect(float.props.style).toContainEqual(expect.objectContaining({ shadowColor: "#40dd8f" }));
+    // The mascot's size (UX-PHONE-05) rides in the same style object as the glow colour.
+    expect(image.props.style).toContainEqual(expect.objectContaining({ shadowColor: "#40dd8f" }));
     act(() => renderer.unmount());
   });
 

@@ -15,7 +15,6 @@ import MobilePosterWaterfall from "./mobile-poster-waterfall";
 import { SkyCover, SkyCoversProvider } from "./mobile-sky-cover";
 import { createSkyCoverRegistry, createSkyScrollHandlers } from "./mobile-sky-covers";
 import { createUserInputSignal } from "./mobile-user-input";
-import { STARTUP_PAGE_SIDE } from "./startup-page-side";
 import { useSkyRemoteInput } from "./use-sky-remote-input";
 
 type MobileStartupPageProps = {
@@ -94,7 +93,7 @@ const baseStyles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
     justifyContent: "center",
-    paddingHorizontal: STARTUP_PAGE_SIDE,
+    paddingHorizontal: 28,
     paddingVertical: 28,
   },
   formShell: {

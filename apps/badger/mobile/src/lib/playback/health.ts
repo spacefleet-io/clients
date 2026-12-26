@@ -13,17 +13,9 @@ export const LOADING_FAILURE_MS = 60_000;
 /** `idle-active` over readings this far apart (and no first frame) means libmpv gave up on the source. */
 export const IDLE_FAILURE_GRACE_MS = 4_000;
 
-/**
- * Per-file mpv options for the first `loadfile`: the resume position and the planned audio track (the rung is chosen by
- * the master url). Named here, the track plays from the first frame; a switch after it would have to wait
- * (PLAY-TRACK-14). The master lists the audio in the metadata's order, so mpv's id is the index + 1.
- */
-export const buildStartOptions = (input: { startSeconds: number; audioIdx: number | null }): string | null => {
-  const options: string[] = [];
-  if (Number.isFinite(input.startSeconds) && input.startSeconds > 0.5) options.push(`start=${input.startSeconds.toFixed(3)}`);
-  if (input.audioIdx !== null) options.push(`aid=${input.audioIdx + 1}`);
-  return options.length > 0 ? options.join(",") : null;
-};
+/** Per-file mpv options for the first `loadfile` (resume position; the rung is chosen by the master url). */
+export const buildStartOptions = (input: { startSeconds: number }): string | null =>
+  Number.isFinite(input.startSeconds) && input.startSeconds > 0.5 ? `start=${input.startSeconds.toFixed(3)}` : null;
 
 /**
  * Loading spinner: before the first frame, while rebuffering, and while a seek is in flight. With the picture switched

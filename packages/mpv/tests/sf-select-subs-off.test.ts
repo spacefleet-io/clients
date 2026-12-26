@@ -161,20 +161,6 @@ describe.skipIf(!lua)("sf-select.lua subtitle menu with a subtitle cut into piec
     expect(r.picks).toEqual([["sid", "3"]]);
   });
 
-  // @bugfix osc-subtitle-listed-twice-as-piece-lands @regression-proof
-  it("a piece added a moment ago is not listed as a second subtitle (#8061) @req PLAY-TRACK-07[badger-desktop]", () => {
-    console.info(`${TAG} PLAY-TRACK-07 phase=menu-piece-just-added`);
-    const r = runScenario("pieces-just-added");
-    expect(r.menu?.items).toEqual(["○ Off", "● French", "○ English"]);
-    expect(r.menu?.default_item).toBe(2);
-  });
-
-  it("subtitles off: the pieced subtitle is still listed once, at its place @req PLAY-TRACK-07[badger-desktop]", () => {
-    const r = runScenario("pieces-off");
-    expect(r.menu?.items).toEqual(["● Off", "○ French", "○ English"]);
-    expect(r.menu?.default_item).toBe(1);
-  });
-
   it("a new file, or a malformed list, shows every track again (track ids restart on each file)", () => {
     console.info(`${TAG} PLAY-TRACK-07 phase=menu-pieces-reset`);
     const all = ["○ Off", "○ French", "○ English", "● French", "○ French"];
@@ -196,18 +182,6 @@ describe.skipIf(!lua)("sf-select.lua track menu asked for during a quality reloa
     expect(r.menu?.default_item).toBe(3);
     expect(r.menusAfterSeek, "a seek's playback-restart opens nothing more").toBe(1);
     expect(r.immediate, "after the load the menu opens at the click").toBe(true);
-  });
-
-  // @bugfix osc-track-menu-empty-before-start-file @regression-proof
-  it("a click after the old file closed but before mpv announces the new one opens the menu once it plays (#8060) @req PLAY-TRACK-13[badger-desktop]", () => {
-    console.info(`${TAG} PLAY-TRACK-13 phase=click-before-start-file`);
-    const r = runScenario("audio-before-start-file");
-    expect(r.menuDuringLoad, "nothing opens while track-list is empty").toBeUndefined();
-    expect(JSON.stringify(r.osd), "no empty-state line on a file with tracks").not.toContain("No available");
-    expect(r.menuAtFileLoaded, "not before the file plays").toBe(0);
-    expect(r.menus).toBe(1);
-    expect(r.menu?.items).toEqual(["○ English - Stereo", "○ French - 5.1", "● Spanish - Stereo"]);
-    expect(r.menusAfterSeek, "a seek's playback-restart opens nothing more").toBe(1);
   });
 
   it("the subtitle menu opens once the file plays, with the sidecar added on file-loaded @req PLAY-TRACK-13[badger-desktop]", () => {

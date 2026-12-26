@@ -224,13 +224,6 @@ describe("TvProfilesScreen avatars (ACCT-PROF-05)", () => {
     await press(renderer, "profile-edit-1");
     expect(one(renderer, "profile-edit").props.children).toBe("profiles.editTitle");
     expect(one(renderer, "profile-name-input").props.value).toBe("Sam");
-    // @req UX-TV-35 @bugfix the name field shows the ring while the remote is on it.
-    const ring = () => Object.assign({}, ...[one(renderer, "profile-name-input").props.style].flat(5).filter(Boolean)).outlineWidth;
-    expect(ring()).toBeUndefined();
-    act(() => one(renderer, "profile-name-input").props.onFocus?.({}));
-    expect(ring()).toBeGreaterThan(0);
-    act(() => one(renderer, "profile-name-input").props.onBlur?.({}));
-    expect(ring()).toBeUndefined();
     const options = renderer.root.findAll((node) => typeof node.type === "string" && node.props.accessibilityRole === "radio");
     expect(options.map((node) => String(node.props.testID).replace("avatar-option-", ""))).toEqual([...PROFILE_AVATAR_IDS]);
     // Two rows of 11: the grid is as wide as 11 cells and their gaps.

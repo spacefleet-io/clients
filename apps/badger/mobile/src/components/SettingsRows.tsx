@@ -151,7 +151,6 @@ const PickerRow = <T extends string>({ title, description, options, value, onCha
             return (
               <Pressable
                 key={option.value}
-                testID={testID ? `${testID}-${option.value}` : undefined}
                 style={styles.optionRow}
                 onPress={() => sheet.close(() => onChange(option.value))}
                 android_ripple={RIPPLE}

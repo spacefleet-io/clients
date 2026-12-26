@@ -20,7 +20,6 @@ import {
   type ViewInstance,
 } from "react-native";
 import { MpvControl } from "../MpvControl";
-import { mpvAudioSwitch } from "../mpvAudioSwitch";
 import { subtitleFollower } from "../subtitleFollower";
 
 /** A mounted react-native-tvos View or Pressable: react-native-tvos adds `requestTVFocus()` to it at runtime. */
@@ -35,7 +34,6 @@ import {
   buildAudioRows,
   buildQualityRows,
   buildSubtitleRows,
-  type TrackNaming,
   chapterRowTitle,
   pickerRowAccessibilityLabel,
   selectedRowScrollY,
@@ -86,7 +84,7 @@ const formatTime = (seconds: number) => {
 
 export type PlayerControlsProps = {
   /**
-   * The play / pause button and the handle's `togglePause` (ACCT-STREAM-08): given the player's paused state now, the
+   * The play / pause button and the handle's `togglePause` (ACCT-STREAM-08): given the paused state shown now, the
    * app pauses or plays through the stream limit (pausing gives the place back, playing asks first). Without it the
    * button toggles mpv directly.
    */
@@ -157,8 +155,6 @@ export type PlayerControlsProps = {
   onProgressFocusChange?: (focused: boolean) => void;
   /** Fires when a menu (audio, subtitles, quality, chapters) opens or closes, so the owner can route remote keys. */
   onSheetOpenChange?: (open: boolean) => void;
-  /** TV: a notice or prompt drawn over the controls holds the D-pad focus; no control takes it until the prompt goes. */
-  promptOpen?: boolean;
   /** Imperative remote control of the overlay and playback for the owner's key handler (TV). */
   handleRef?: React.Ref<PlayerControlsHandle>;
   /**
@@ -258,7 +254,9 @@ export type PlayerControlsLabels = {
   subtitlesOff: string;
   /** Notice shown when a picked subtitle cannot be loaded; the previous subtitle is put back (PLAY-TRACK-06). */
   subtitleLoadFailed: string;
-} & TrackNaming;
+  /** Row title for an audio/subtitle track with neither label nor language (1-based). */
+  trackFallback: (position: number) => string;
+};
 
 type SheetKind = "none" | "chapters" | "video" | "audio" | "subtitles";
 
@@ -348,7 +346,6 @@ export const PlayerControls = (
     onSubtitlePick,
     tv = false,
     onSheetOpenChange,
-    promptOpen = false,
     handleRef,
     seekPreview,
     getMoreSubtitles,
@@ -379,9 +376,7 @@ export const PlayerControls = (
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   useEffect(() => {
-    // Logged on phones as on TVs, under the one name the TV scenarios read: a screenshot alone cannot tell faded controls
-    // the app still holds as shown from ones the system failed to drop.
-    console.info("tv.player.controls.visible", JSON.stringify({ visible }));
+    if (tv) console.info("tv.player.controls.visible", JSON.stringify({ visible }));
     onVisibilityChange?.(visible);
   }, [visible, onVisibilityChange]);
   const [seeking, setSeeking] = useState(false);
@@ -461,7 +456,7 @@ export const PlayerControls = (
         Animated.timing(fadeAnim, { toValue: 0, duration: 300, useNativeDriver: true })
           // A fade cut short by show() (setValue stops it, finished: false) must not hide the controls it just showed.
           .start(({ finished }) => {
-            console.info("tv.player.controls.auto_hide_end", JSON.stringify({ finished }));
+            if (tv) console.info("tv.player.controls.auto_hide_end", JSON.stringify({ finished }));
             if (finished) {
               visibleRef.current = false;
               setVisible(false);
@@ -469,7 +464,7 @@ export const PlayerControls = (
           });
       }
     }, AUTO_HIDE_MS);
-  }, [fadeAnim, clearHide]);
+  }, [fadeAnim, clearHide, tv]);
   /** TV: a remote key while the controls are up; one that comes during the fade-out cuts it short (finished: false). */
   const keepVisible = useCallback(() => {
     fadeAnim.setValue(1);
@@ -519,13 +514,10 @@ export const PlayerControls = (
    * told to close (before any re-render), so an arrow pressed right after Back steps from it instead of being lost.
    */
   const restoreOpener = useRef<ChromeFocus | null>(null);
-  /** A key placed the focus itself since the menu was told to close: the late re-render must not take it to the opener. */
-  const restoreOverruled = useRef(false);
   const sheetNow = useRef(sheet);
   sheetNow.current = sheet;
   const closeSheet = useCallback(() => {
     const open = sheetNow.current;
-    restoreOverruled.current = false;
     if (tv && open !== "none") restoreOpener.current = SHEET_OPENER[open];
     setSheet("none");
   }, [tv]);
@@ -546,18 +538,14 @@ export const PlayerControls = (
   }, [tv, hasChapters, askFocus]);
 
   const show = useCallback((focus?: ChromeFocus) => {
-    console.info("tv.player.controls.show", JSON.stringify({ focus: focus ?? null }));
+    if (tv) console.info("tv.player.controls.show", JSON.stringify({ focus: focus ?? null }));
     setVisible(true);
     fadeAnim.setValue(1);
     // After setValue: a hide fade it cut short ends there (finished: false), and the controls are up from here on.
     visibleRef.current = true;
     scheduleHide();
-    if (focus) {
-      restoreOpener.current = null;
-      restoreOverruled.current = true;
-      askFocus(focus);
-    }
-  }, [fadeAnim, scheduleHide, askFocus]);
+    if (focus) askFocus(focus);
+  }, [fadeAnim, scheduleHide, askFocus, tv]);
   useEffect(() => {
     if (!tv) return undefined;
     // Hidden: the next showing places the focus again (on the last control asked for). An open menu holds the focus
@@ -567,8 +555,7 @@ export const PlayerControls = (
       restoreOpener.current = null;
     }
     if (sheet !== "none") placedSeq.current = askSeq.current;
-    // A prompt over the controls holds the focus: what was asked meanwhile is placed when it goes.
-    if (!visible || sheet !== "none" || promptOpen || placedSeq.current === focusAsk.seq) return undefined;
+    if (!visible || sheet !== "none" || placedSeq.current === focusAsk.seq) return undefined;
     const id = setTimeout(() => {
       if (placedSeq.current === focusAsk.seq) return; // dropped by a D-pad press while waiting
       if (askSeq.current !== focusAsk.seq) return; // a newer ask (an arrow stepped it) re-renders and places itself
@@ -580,7 +567,7 @@ export const PlayerControls = (
       ref.current?.requestTVFocus();
     }, TV_FOCUS_DELAY_MS);
     return () => clearTimeout(id);
-  }, [tv, visible, sheet, promptOpen, focusAsk, hasChapters]);
+  }, [tv, visible, sheet, focusAsk, hasChapters]);
 
   // A focus move is the user navigating: the controls stay up while they do.
   const onChromeFocus = useCallback(() => {
@@ -608,7 +595,6 @@ export const PlayerControls = (
   useEffect(() => {
     if (sheet !== "none") {
       restoreOpener.current = null;
-      restoreOverruled.current = false;
       clearHide();
       setVisible(true);
       fadeAnim.setValue(1);
@@ -626,10 +612,8 @@ export const PlayerControls = (
       });
       scheduleHide();
       // Back to the menu's button, or wherever an arrow pressed since the close took it from there.
-      if (!restoreOverruled.current) {
-        if (!restoreOpener.current) restoreOpener.current = SHEET_OPENER[mountedSheet];
-        askFocus(restoreOpener.current);
-      }
+      if (!restoreOpener.current) restoreOpener.current = SHEET_OPENER[mountedSheet];
+      askFocus(restoreOpener.current);
     }
   }, [sheet]);
 
@@ -745,9 +729,7 @@ export const PlayerControls = (
       windowWidth,
     );
     const { side } = tap;
-    const double = isDoubleTap(lastTap.current, tap);
-    console.info("player.surface.press", JSON.stringify({ ...tap, sincePreviousUp: lastTap.current ? tap.downAt - lastTap.current.upAt : null, double }));
-    if (double) {
+    if (isDoubleTap(lastTap.current, tap)) {
       lastTap.current = null;
       const delta = side === "left" ? -SEEK_STEP_SECONDS : SEEK_STEP_SECONDS;
       void seekBy(delta);
@@ -760,10 +742,7 @@ export const PlayerControls = (
     if (visible) {
       clearHide();
       Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true })
-        .start(({ finished }) => {
-          console.info("tv.player.controls.tap_hide_end", JSON.stringify({ finished }));
-          if (finished) setVisible(false);
-        });
+        .start(({ finished }) => { if (finished) setVisible(false); });
     } else {
       show();
     }
@@ -771,11 +750,8 @@ export const PlayerControls = (
 
   const togglePause = async () => {
     try {
-      if (onTogglePause) {
-        // Asked of the player itself: `snapshot` is up to a second old, so a quick second press would pause again.
-        const { paused } = await MpvControl.getPlaybackState().catch(() => ({ paused: pausedRef.current }));
-        await onTogglePause(paused);
-      } else await MpvControl.togglePause();
+      if (onTogglePause) await onTogglePause(pausedRef.current);
+      else await MpvControl.togglePause();
     } catch (error) {
       console.warn("player.controls.toggle_pause_failed", JSON.stringify({ paused: pausedRef.current, error: String(error) }));
     }
@@ -788,12 +764,12 @@ export const PlayerControls = (
     Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true })
       // A fade cut short by show() (setValue stops it, finished: false) must not hide the controls it just showed.
       .start(({ finished }) => {
-        console.info("tv.player.controls.hide_end", JSON.stringify({ finished }));
+        if (tv) console.info("tv.player.controls.hide_end", JSON.stringify({ finished }));
         if (!finished) return;
         visibleRef.current = false;
         setVisible(false);
       });
-  }, [clearHide, fadeAnim]);
+  }, [clearHide, fadeAnim, tv]);
 
   // TV (MPV-PREV-01): a step aims the preview picture at where the seeks are taking the video. With the controls up the
   // picture shows above the focused bar; with them hidden the progress bar alone comes up with the aimed time and its
@@ -957,7 +933,8 @@ export const PlayerControls = (
       mpvId,
       mpvAudio: tracks.filter((t) => t.type === "audio").map((t) => ({ id: t.id, lang: t.lang ?? null, title: t.title ?? null })),
     }));
-    mpvAudioSwitch.pick(mpvId);
+    try { await MpvControl.setAudioTrack(mpvId); }
+    catch (e: unknown) { console.error("[controls] setAudioTrack error", e); }
     setSheet("none");
   }, [audioTracks, activeAudioIdx, mpvTracks, onAudioPick, resolveAudioId]);
 
@@ -1027,8 +1004,6 @@ export const PlayerControls = (
     setSeeking(true);
     setSeekPos(getRatio(evt) * seekBarDuration);
     clearHide();
-    // A drag that starts during the fade-out cuts it short: its end would take the bar away under the finger.
-    fadeAnim.setValue(1);
   };
   const onSeekMove = (evt: GestureResponderEvent) => {
     setSeekPos(getRatio(evt) * seekBarDuration);
@@ -1141,12 +1116,12 @@ export const PlayerControls = (
     : Math.round(windowWidth * 0.92);
 
   const videoRows: PickerRow[] = buildQualityRows(videos, activeVideoId, qualityMode, labels.qualityAuto, selectQuality);
-  const audioRows: PickerRow[] = buildAudioRows(audioTracks, activeAudioIdx, labels, selectAudio);
+  const audioRows: PickerRow[] = buildAudioRows(audioTracks, activeAudioIdx, labels.trackFallback, selectAudio);
   const subtitleRows: PickerRow[] = buildSubtitleRows(
     subtitleTracks,
     activeSubIdx,
     labels.subtitlesOff,
-    labels,
+    labels.trackFallback,
     selectSubtitle,
     (sub) => unplayableUnderDirectRender(sub, directRender),
     getMoreSubtitles
@@ -1189,23 +1164,15 @@ export const PlayerControls = (
           testID="player-surface"
           accessibilityLabel={labels.videoSurface}
           focusable={!tv}
-          onPressIn={(evt) => {
-            pressInAt.current = evt.nativeEvent.timestamp;
-            console.info("player.surface.press_in", JSON.stringify({ at: evt.nativeEvent.timestamp }));
-          }}
+          onPressIn={(evt) => { pressInAt.current = evt.nativeEvent.timestamp; }}
           onPress={onSurfacePress}
         />
       </View>
       <Animated.View
         style={[styles.overlay, { opacity: fadeAnim }]}
         pointerEvents={visible ? "box-none" : "none"}
-        // iOS can keep a view faded by the native driver in the accessibility tree: VoiceOver would stop on it.
-        accessibilityElementsHidden={!visible}
         onLayout={(e) => { overlayHeight.current = e.nativeEvent.layout.height; reportBottomInset(); }}
       >
-        {/* accessibilityElementsHidden alone left the faded buttons in iOS's tree, so a phone does not draw hidden
-            controls. A TV keeps them mounted: the remote's selected button must survive the fade. */}
-        {(tv || visible) && (<>
         <View style={styles.topBarLayer} pointerEvents="box-none">
           <RowWrap style={styles.topBar} pointerEvents="box-none" testID="player-top-bar" {...topRowGuide}>
             <ChromeIconButton ref={closeRef} theme={theme} testID="player-close" label={labels.closePlayer} onPress={onBackPress ?? (() => {})} {...chromeFocus}>
@@ -1296,7 +1263,6 @@ export const PlayerControls = (
             <Text style={styles.timeText}>{formatTime(seekBarDuration)}</Text>
           </View>
         </View>
-        </>)}
       </Animated.View>
 
       {scrubShown && tvAim !== null && (() => {

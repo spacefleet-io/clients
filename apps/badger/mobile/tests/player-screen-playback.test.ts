@@ -18,11 +18,9 @@
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
-import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackSnapshot } from "@space/mobile-mpv-playback";
 import type * as FollowerModule from "../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower";
-import type * as AudioSwitchModule from "../../../../packages/mobile-mpv-playback/src/audioTrackSwitch";
 import type { StorageTraffic } from "@space/shared/storageTunnel";
 import type { PlayerSession } from "../src/screens/player/usePlayerSession";
 import { PlayerScreen } from "../src/screens/PlayerScreen";
@@ -73,8 +71,6 @@ vi.mock("../src/components/PlayerCastPicker", () => ({ PlayerCastPicker: "Player
 // "Get subtitles" (PLAY-SUBGET) loads the metadata client and lucide icons (native modules, Flow sources): a stand-in.
 vi.mock("../src/screens/player/PlayerSubtitleFetch", () => ({ PlayerSubtitleFetch: "PlayerSubtitleFetch" }));
 vi.mock("../src/screens/player/PlayerSubtitleFile", () => ({ PlayerSubtitleFile: "PlayerSubtitleFile" }));
-/** The window's size and, in order, what closing the player asked for: the way the phone is held, and leaving the screen. */
-const closing = vi.hoisted(() => ({ window: { width: 960, height: 540 }, calls: [] as string[] }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T>(styles: T) => styles, absoluteFill: {} },
   View: "View",
@@ -82,9 +78,9 @@ vi.mock("react-native", () => ({
   Image: "Image",
   Pressable: "Pressable",
   ActivityIndicator: "ActivityIndicator",
-  AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
+  AppState: { addEventListener: () => ({ remove: () => undefined }) },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
-  useWindowDimensions: () => closing.window,
+  useWindowDimensions: () => ({ width: 960, height: 540 }),
   // The phone is Android: the media session package registers its keep-alive headless task at load (PLAY-OSMEDIA-01).
   Platform: { OS: "android", select: <T>(choices: { android?: T; default?: T }) => choices.android ?? choices.default },
   AppRegistry: { registerHeadlessTask: () => undefined },
@@ -98,14 +94,13 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("@react-navigation/native", () => {
-  const navigation = { canGoBack: () => true, goBack: () => void closing.calls.push("leave"), navigate: () => undefined, setParams: (params: unknown) => console.info("[player-screen] setParams", JSON.stringify(params)) };
+  const navigation = { canGoBack: () => true, goBack: () => undefined, navigate: () => undefined, setParams: (params: unknown) => console.info("[player-screen] setParams", JSON.stringify(params)) };
   const route = { params: { mediaId: "media-1", episodeId: null, backdropPath: "/backdrop.jpg", posterPath: "/poster.jpg" } };
   return { useNavigation: () => navigation, useRoute: () => route };
 });
 vi.mock("@space/mobile-mpv-playback", async () => {
   // The real follower over the fake mpv below: the screen loads every subtitle through it (PLAY-TRACK-07).
   const { SubtitlePieceFollower } = await vi.importActual<typeof FollowerModule>("../../../../packages/mobile-mpv-playback/src/subtitlePieceFollower");
-  const { AudioTrackSwitch } = await vi.importActual<typeof AudioSwitchModule>("../../../../packages/mobile-mpv-playback/src/audioTrackSwitch");
   const mocked = {
   MpvPlayer: "MpvPlayer",
   PlayerControls: "PlayerControls",
@@ -150,7 +145,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       fake.paused.push(paused);
       if (fake.snapshot) fake.snapshot = { ...fake.snapshot, paused };
     },
-    setAudioTrack: async () => true,
+    setAudioTrack: async () => undefined,
     addSubtitle: async () => undefined,
     removeAllSubtitles: async () => undefined,
     // A pieced subtitle (PLAY-TRACK-10) never plays here: these tests' tracks load whole.
@@ -160,15 +155,13 @@ vi.mock("@space/mobile-mpv-playback", async () => {
     removeSubtitle: async () => true,
     setSubtitleTrack: async () => undefined,
     getTimePos: async () => fake.snapshot?.position ?? 0,
-    setImmersiveLandscape: async (enabled: boolean) => {
-      closing.calls.push(enabled ? "landscape" : "upright");
-    },
+    setImmersiveLandscape: async () => undefined,
     setKeepScreenOn: async (enabled: boolean) => {
       fake.keepAwake.push(enabled);
     },
   },
   };
-  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl), mpvAudioSwitch: new AudioTrackSwitch(mocked.MpvControl) };
+  return { ...mocked, subtitleFollower: new SubtitlePieceFollower(mocked.MpvControl) };
 });
 // The badger of the launching wait (UX-WAIT-02) is its own component, tested in mobile-shell; here it is a stand-in.
 vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
@@ -244,8 +237,6 @@ beforeEach(() => {
   fake.progress = [];
   fake.keepAwake = [];
   fake.answerAfterMs = 0;
-  closing.window = { width: 960, height: 540 };
-  closing.calls = [];
   Object.assign(fake.session ?? {}, { episode: null, nextEpisode: null, previousEpisode: null, resumeCandidateSeconds: null });
 });
 
@@ -255,7 +246,6 @@ afterEach(async () => {
   });
   renderer = null;
   vi.useRealTimers();
-  vi.restoreAllMocks();
 });
 
 const mount = async () => {
@@ -278,74 +268,6 @@ const advance = async (ms: number) => {
 const hosts = (tree: ReactTestRenderer, name: string): ReactTestInstance[] => tree.root.findAll((node) => node.type === name);
 
 const backdropShown = (tree: ReactTestRenderer) => hosts(tree, "View").some((node) => node.props.testID === "player-backdrop");
-
-/**
- * @bugfix
- * @regression-proof
- * @req UX-ORIENT-01[badger-mobile]
- * @why On the iPhone the player was taken away while the phone was still turning: the film's page came back during the
- *   turn, and the library lay sideways over half a black screen.
- */
-describe("player screen: Close turns the iPhone upright before the player goes away", () => {
-  const close = async (tree: ReactTestRenderer) => {
-    await act(async () => {
-      (hosts(tree, "PlayerControls")[0]?.props.onBackPress as () => void)();
-    });
-  };
-  const turnUpright = async (tree: ReactTestRenderer) => {
-    closing.window = { width: 540, height: 960 };
-    await act(async () => {
-      tree.update(React.createElement(PlayerScreen));
-    });
-  };
-  const open = async (os: "ios" | "android") => {
-    vi.spyOn(Platform, "OS", "get").mockReturnValue(os);
-    fake.snapshot = snap({ position: 1200 });
-    const tree = await mount();
-    await advance(1_000);
-    return tree;
-  };
-
-  it("leaves once, only after the turn, however often Close is pressed", async () => {
-    const tree = await open("ios");
-    await close(tree);
-    await close(tree);
-    const asked = [...closing.calls];
-    await turnUpright(tree);
-    await advance(1_500);
-    console.info(`${LOG} iPhone close: asked=${JSON.stringify(asked)} all=${JSON.stringify(closing.calls)} paused=${JSON.stringify(fake.paused)}`);
-    expect(asked).toEqual(["landscape", "upright"]);
-    expect(closing.calls).toEqual(["landscape", "upright", "leave"]);
-    expect(fake.paused).toEqual([true]);
-  });
-
-  it("still leaves when the turn never comes", async () => {
-    const tree = await open("ios");
-    await close(tree);
-    await advance(1_500);
-    console.info(`${LOG} iPhone close without a turn: ${JSON.stringify(closing.calls)}`);
-    expect(closing.calls).toEqual(["landscape", "upright", "leave"]);
-  });
-
-  it("asks upright once when the screen goes away after Close", async () => {
-    const tree = await open("ios");
-    await close(tree);
-    await turnUpright(tree);
-    await advance(1_500);
-    await act(async () => {
-      tree.unmount();
-    });
-    renderer = null;
-    expect(closing.calls).toEqual(["landscape", "upright", "leave"]);
-  });
-
-  it("on Android leaves at once, as before", async () => {
-    const tree = await open("android");
-    await close(tree);
-    console.info(`${LOG} Android close: ${JSON.stringify(closing.calls)}`);
-    expect(closing.calls).toEqual(["landscape", "leave"]);
-  });
-});
 
 describe("player screen: title picture until the first frame (PLAY-OPEN-01)", () => {
   /** @req PLAY-OPEN-01[badger-mobile] */

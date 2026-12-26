@@ -21,7 +21,6 @@ import { pickTitleArt } from "@space/shared/titleSets";
 import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { startLibraryTitleSets } from "../lib/libraryTitleSets";
-import { startLibraryShowChecks } from "../lib/libraryShowChecks";
 import type { TitleSetsRunner } from "../lib/titleSetsRunner";
 import { EMPTY_TITLE_SETTINGS, type LibraryTitleSettings } from "../lib/titleSettings";
 import { attachAccountTitleLanguage, useAccountTitleLanguage } from "../lib/accountTitleLanguage";
@@ -762,11 +761,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             onChanged: () => void refreshListsFrom(nextDb),
           });
           titleSetsRunnerRef.current = titleSetsRunner;
-          const showChecks = startLibraryShowChecks({
-            db: nextDb,
-            accountLanguage: () => accountLanguageRef.current,
-            onChanged: () => void refreshListsFrom(nextDb),
-          });
           const leftoverCleanup = startLibraryLeftoverCleanup(nextDb);
           const unsubscribeData = nextDb.onDataChanged(() => {
             void refreshListsFrom(nextDb);
@@ -789,7 +783,6 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             artworkCopy.stop();
             leftoverCleanup.stop();
             titleSetsRunner.stop();
-            showChecks.stop();
             if (titleSetsRunnerRef.current === titleSetsRunner) titleSetsRunnerRef.current = null;
             detachTitleLanguage();
             detachProfileSettings();

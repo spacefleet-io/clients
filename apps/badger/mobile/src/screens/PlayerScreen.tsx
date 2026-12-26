@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, Platform, StyleSheet, View } from "react-native";
 import { StackActions, useNavigation, useRoute } from "@react-navigation/native";
-import { MpvControl, mpvAudioSwitch, MpvPlayer, PlaybackBridge, PlayerControls, subtitleFollower, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
+import { MpvControl, MpvPlayer, PlaybackBridge, PlayerControls, subtitleFollower, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
 import { directRenderOf, loadsOcrTwin } from "@space/mobile-mpv-playback/ocrTwin";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { useLibraryActions } from "../store/library";
@@ -10,7 +10,6 @@ import { playerFailureMessage } from "@space/mobile-shell/unpaid-access";
 import { getAppSettings } from "../lib/appSettings";
 import { theme } from "../theme/theme";
 import { usePlayerSession } from "./player/usePlayerSession";
-import { useLandscapePlayer } from "./player/useLandscapePlayer";
 import { useLocalizedPlayback } from "../lib/useLocalizedShowDetails";
 import { IS_TV } from "../tv/lib/tvRuntime";
 import { episodeSwitchStartAt } from "@space/shared/playbackResume";
@@ -234,10 +233,9 @@ const PlayerScreenInner = ({
       qualityAuto: t("player.controls.qualityAuto"),
       subtitlesOff: t("player.controls.subtitlesOff"),
       subtitleLoadFailed: t("player.controls.subtitleLoadFailed"),
-      uiLanguage: i18n.language,
       trackFallback: (position) => t("player.controls.trackFallback", { n: position }),
     }),
-    [t, i18n.language],
+    [t],
   );
 
   /**
@@ -418,27 +416,9 @@ const PlayerScreenInner = ({
   }, [variants]);
 
   const playing = session.phase === "ready" && start !== null && quality !== null;
-  // --- Remembered tracks (PLAY-TRACK-04) + default audio language (PLAY-TRACK-01) ----------------
-  // The title's synced audio/subtitle choice, else the device's default audio language: the audio is named in the first
-  // load, the rest is applied once after the first frame. Nothing here writes: a missing track or no record leaves mpv's
-  // own defaults, and only a user pick (below) updates the record. Under direct rendering (known only at that frame) the
-  // plan is redone so a picture subtitle without an OCR twin is never started (PLAY-TRACK-05); the controls' selected
-  // row follows the plan applied.
-  const startTracks = useMemo(
-    () =>
-      session.metadata
-        ? planStartTracks(
-            session.trackPrefs,
-            session.metadata.audioTracks,
-            session.metadata.subtitleTracks,
-            startTrackDefaults(session.details?.originalLanguage),
-          )
-        : null,
-    [session.metadata, session.trackPrefs, session.details?.originalLanguage],
-  );
   // Only the first load uses these (rule 1: the first frame is the Settings rung); later switches go through MpvControl.
   const startOptions = useMemo(
-    () => (playing ? buildStartOptions({ startSeconds: start!.seconds, audioIdx: startTracks?.audioIdx ?? null }) : null),
+    () => (playing ? buildStartOptions({ startSeconds: start!.seconds }) : null),
     [playing, start],
   );
   const startSource = useMemo(
@@ -446,15 +426,17 @@ const PlayerScreenInner = ({
     [playing, start],
   );
 
-  // Keep screen on for the lifetime of the screen.
+  // Immersive landscape + keep screen on for the lifetime of the screen.
   useEffect(() => {
+    void MpvControl.setImmersiveLandscape(true).catch(() => undefined);
     void MpvControl.setKeepScreenOn(true).catch(() => undefined);
     return () => {
+      void MpvControl.setImmersiveLandscape(false).catch(() => undefined);
       void MpvControl.setKeepScreenOn(false).catch(() => undefined);
     };
   }, []);
 
-  const leaveScreen = useCallback(() => {
+  const handleBackPress = useCallback(() => {
     if (navigation.canGoBack()) {
       navigation.goBack();
       return;
@@ -462,7 +444,6 @@ const PlayerScreenInner = ({
     // Empty stack (e.g. NavigationContainer remount during playback): Main, not an activity close.
     navigation.navigate("Main" as never);
   }, [navigation]);
-  const handleBackPress = useLandscapePlayer(leaveScreen);
 
   // ACCT-STREAM-02: Cancel at "Play here instead?", or another device took the place: the player closes (the alert
   // says why), never an error screen.
@@ -482,6 +463,23 @@ const PlayerScreenInner = ({
 
   const { snapshot, latest } = usePlaybackSnapshot(playing, controlsVisible);
 
+  // --- Remembered tracks (PLAY-TRACK-04) + default audio language (PLAY-TRACK-01) ----------------
+  // The title's synced audio/subtitle choice, else the device's default audio language, applied once after the first
+  // frame. Nothing here writes: a missing track or no record leaves mpv's own defaults, and only a user pick (below)
+  // updates the record. Under direct rendering (known only at that frame) the plan is redone so a picture subtitle
+  // without an OCR twin is never started (PLAY-TRACK-05); the controls' selected row follows the plan applied.
+  const startTracks = useMemo(
+    () =>
+      session.metadata
+        ? planStartTracks(
+            session.trackPrefs,
+            session.metadata.audioTracks,
+            session.metadata.subtitleTracks,
+            startTrackDefaults(session.details?.originalLanguage),
+          )
+        : null,
+    [session.metadata, session.trackPrefs, session.details?.originalLanguage],
+  );
   const [appliedStartTracks, setAppliedStartTracks] = useState<StartTrackPlan | null>(null);
   const shownStartTracks = appliedStartTracks ?? startTracks;
   const startTracksApplied = useRef(false);
@@ -502,7 +500,7 @@ const PlayerScreenInner = ({
       directRender,
       player: {
         getTrackList: () => MpvControl.getTrackList(),
-        pickAudio: (id) => mpvAudioSwitch.pick(id),
+        setAudioTrack: (id) => MpvControl.setAudioTrack(id),
         showSubtitle: (sub, url) => subtitleFollower.show(sub, url),
       },
     })
@@ -552,13 +550,10 @@ const PlayerScreenInner = ({
     })().catch((err) => console.warn("[mpv-subtitles] render_switch_failed", JSON.stringify({ error: String(err) })));
   }, [directRender, session.playUrl]);
 
-  // One playback's subtitle pieces and waiting audio pick never leak into the next: both start empty for every play URL.
+  // One playback's subtitle pieces never leak into the next: the follower starts empty for every play URL.
   useEffect(() => {
     subtitleFollower.reset();
-    return () => {
-      subtitleFollower.reset();
-      mpvAudioSwitch.cancel();
-    };
+    return () => subtitleFollower.reset();
   }, [session.playUrl]);
 
   // Seek-bar preview pictures (MPV-PREV-01): one source per playback, so each sheet is fetched at most once and kept in
@@ -1506,9 +1501,6 @@ const PlayerScreenInner = ({
     );
   }
 
-  // The subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
-  const promptOpen = Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen);
-
   return (
     <View style={styles.playerWrap} testID="player-root">
       <MpvPlayer
@@ -1525,7 +1517,8 @@ const PlayerScreenInner = ({
           context={{
             overlayVisible: controlsVisible,
             sheetOpen,
-            promptOpen,
+            // The subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
+            promptOpen: Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen),
             nextCardOpen: nextCard !== null && !failure,
             noticeOpen: Boolean(tooWeak || capNotice) && !nextCard && !failure,
             pillVisible: pill !== null && !nextCard && !pillDismissed && !sheetOpen,
@@ -1542,7 +1535,6 @@ const PlayerScreenInner = ({
         handleRef={controlsRef}
         seekPreview={seekPreview}
         onSheetOpenChange={IS_TV ? setSheetOpen : undefined}
-        promptOpen={promptOpen}
         labels={controlLabels}
         hlsUrl={session.playUrl}
         fullDuration={session.durationSeconds}
@@ -1573,8 +1565,7 @@ const PlayerScreenInner = ({
         onBackPress={handleBackPress}
         onTogglePause={pauseControl.toggle}
       />
-      {/* An open TV menu has the screen to itself: the spinner would be drawn over its rows. */}
-      {shouldShowSpinner(snapshot) && !failure && !sheetOpen ? <PlayerSpinner slow={slowLoading} launching={!firstFrameShown} /> : null}
+      {shouldShowSpinner(snapshot) && !failure ? <PlayerSpinner slow={slowLoading} launching={!firstFrameShown} /> : null}
       {tooWeak ? <DeviceTooWeakNotice pinned={tooWeak.pinned} onKeepWatching={keepWatchingTooWeak} /> : null}
       {capNotice ? <TrafficCapNotice quality={capNotice} onKeepWatching={() => setCapNotice(null)} /> : null}
       {pill && !nextCard && !pillDismissed && !(IS_TV && sheetOpen) ? <SkipPill action={pill} onPress={() => performPill(pill)} /> : null}

@@ -43,8 +43,6 @@ const ctl = vi.hoisted(() => {
     /** sf-pair-v2: what the waiting device committed to, and the approver's number the TV sent on connect (PRIV-PAIR-01). */
     device: null as { publicKey: string; commitment: string; requesterNonce: string } | null,
     approverNonce: null as string | null,
-    /** The name of the device that asks to sign in. */
-    deviceName: "Living room Kodi",
   };
 });
 
@@ -108,7 +106,7 @@ vi.mock("../../lib/pairing/pairingDeps", async () => {
       lookup: async () => ({
         requestId: "req-1",
         deviceType: "kodi",
-        deviceName: ctl.deviceName,
+        deviceName: "Living room Kodi",
         publicKey,
         expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
         protocol: 2,
@@ -163,7 +161,6 @@ beforeEach(() => {
   ctl.backHandlers.length = 0;
   ctl.focused.length = 0;
   ctl.hasPassword = true;
-  ctl.deviceName = "Living room Kodi";
   ctl.codesSent.length = 0;
   ctl.window = { width: 960, height: 540 };
   ctl.goBack = vi.fn();
@@ -230,55 +227,6 @@ const type = async (id: string, value: string) => {
     one(id).props.onChangeText(value);
   });
 };
-
-type LayoutStyle = Record<string, unknown>;
-
-const styleOf = (node: ReactTestInstance): LayoutStyle => {
-  const flat = (style: unknown): LayoutStyle =>
-    Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : typeof style === "object" && style !== null ? { ...style } : {};
-  return flat(node.props.style);
-};
-
-/**
- * The height a rendered screen needs at `width`, from its styles: node lays nothing out. Letters are counted at 0.56 of
- * the font size (a little wide for Roboto and San Francisco) and lines at their `lineHeight`, or 1.2 of the font size.
- */
-const neededHeight = (node: ReactTestInstance, width: number): number => {
-  const style = styleOf(node);
-  const n = (key: string, fallback = 0): number => (typeof style[key] === "number" ? style[key] : fallback);
-  const padX = n("paddingHorizontal");
-  const margins = n("marginTop") + n("marginBottom");
-  if (String(node.type) === "Text") {
-    const size = n("fontSize", 14);
-    const lines = Math.ceil((textOf(node).length * (size * 0.56 + n("letterSpacing"))) / (width - 2 * padX));
-    return lines * n("lineHeight", size * 1.2) + margins;
-  }
-  const children = node.children.flatMap((child) => (typeof child === "string" ? [] : hostsUnder(child)));
-  const inner = width - 2 * padX;
-  const gap = n("gap");
-  // In a row, a text that may shrink gets what the fixed-width children leave.
-  const heights =
-    style.flexDirection === "row"
-      ? [
-          Math.max(
-            0,
-            ...children.map((child) =>
-              neededHeight(
-                child,
-                styleOf(child).flex === 1
-                  ? inner - children.filter((c) => c !== child).reduce((sum, c) => sum + gap + textOf(c).length * (Number(styleOf(c).fontSize ?? 0) * 0.56 + Number(styleOf(c).letterSpacing ?? 0)), 0)
-                  : inner,
-              ),
-            ),
-          ),
-        ]
-      : children.map((child) => neededHeight(child, inner));
-  return heights.reduce((sum, h) => sum + h, 0) + gap * Math.max(0, heights.length - 1) + 2 * n("paddingVertical") + margins;
-};
-
-/** The host elements nearest under `node`, itself included. */
-const hostsUnder = (node: ReactTestInstance): ReactTestInstance[] =>
-  typeof node.type === "string" ? [node] : node.children.flatMap((child) => (typeof child === "string" ? [] : hostsUnder(child)));
 
 const waiting = (expiresInMs: number): PairingState => ({
   phase: "waiting",
@@ -512,47 +460,6 @@ describe("TV approver screen", () => {
     expect(ctl.sent).toEqual(["wrong", "hunter2"]);
     expect(ctl.events).toEqual(["approve", "remember:s1"]);
     expect(byTestId("tv-approve-done")).toHaveLength(1);
-  });
-
-  // The visual review of the Android TV pictures (#8137, #8138): the question was cut at the top and Approve / Deny
-  // at the bottom of the TV.
-  it.each(["en", "de", "es", "fr", "nl"])("@bugfix @regression-proof @req UX-TV-13 the whole confirmation fits on the TV (%s)", async (language) => {
-    console.info("[tv-screens:phase] confirmation height", { language });
-    await initI18n(language);
-    try {
-      ctl.deviceName = "Fire TV Stick 4K im Schlafzimmer oben";
-      for (const hasPassword of [true, false]) {
-        ctl.hasPassword = hasPassword;
-        await mount(<TvApprovePairingScreen />);
-        await type("tv-approve-code", "abcd-efgh");
-        await press("tv-approve-lookup");
-        expect(byTestId("tv-approve-deny")).toHaveLength(1);
-        expect(byTestId("tv-approve-check-code")).toHaveLength(1);
-        const [screen] = hostsUnder(renderer!.root);
-        const height = neededHeight(screen!, ctl.window.width);
-        console.info("[tv-screens:state]", { language, hasPassword, height, text: allText() });
-        expect(height).toBeLessThanOrEqual(ctl.window.height);
-        await act(async () => renderer?.unmount());
-        renderer = null;
-      }
-    } finally {
-      await initI18n("en");
-    }
-  });
-
-  // The same review (#8141): nothing showed that the password field was the selected control.
-  it("@bugfix @regression-proof @req UX-TV-35 the password field shows the ring while the remote is on it", async () => {
-    await mount(<TvApprovePairingScreen />);
-    await type("tv-approve-code", "abcd-efgh");
-    await press("tv-approve-lookup");
-    await press("tv-approve-approve");
-    const ring = () => styleOf(one("tv-approve-secret")).outlineWidth;
-    expect(ring()).toBeUndefined();
-    act(() => one("tv-approve-secret").props.onFocus?.({}));
-    console.info("[tv-screens:state]", { focusedRing: ring() });
-    expect(ring()).toBeGreaterThan(0);
-    act(() => one("tv-approve-secret").props.onBlur?.({}));
-    expect(ring()).toBeUndefined();
   });
 
   it("sends nothing when the password prompt is cancelled, and goes back to the confirmation", async () => {

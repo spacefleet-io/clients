@@ -289,19 +289,6 @@ describe("the player", () => {
     state.player = null;
   });
 
-  // @bugfix @regression-proof
-  it("says nothing is playing only once the player has answered so", () => {
-    const sentences = () => all(PlayerScreen() as unknown as Element, (el) => el.props?.children === "parrot.player.nothing").length;
-    state.player = null;
-    const waiting = sentences();
-    state.player = { ...playing, mediaId: null };
-    const answered = sentences();
-    log("player-empty", { waiting, answered });
-    expect(waiting).toBe(0);
-    expect(answered).toBe(1);
-    state.player = null;
-  });
-
   it("shows the time left as minus the rest of the song", () => {
     expect(remainingLabel(61_000, 200_000)).toBe("\u22122:19");
     expect(remainingLabel(250_000, 200_000)).toBe("\u22120:00");

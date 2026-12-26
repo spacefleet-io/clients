@@ -35,7 +35,7 @@ export const TvQueuePage = () => {
   if (!state?.mediaId) {
     return (
       <View style={styles.empty} testID="tv-queue-empty">
-        {state ? <TvBody muted>{t("parrot.player.nothing")}</TvBody> : null}
+        <TvBody muted>{t("parrot.player.nothing")}</TvBody>
       </View>
     );
   }

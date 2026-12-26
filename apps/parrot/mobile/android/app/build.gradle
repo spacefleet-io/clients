@@ -103,31 +103,17 @@ android {
             manifestPlaceholders = [networkSecurityConfig: System.getenv("PARROT_DEV_CLEARTEXT") == "1"
                 ? "@xml/network_security_config_dev" : "@xml/network_security_config"]
         }
-        // Bundled JS (no Metro), signed with the debug key: the all-clients run's test build (REL-TEST-10). Cleartext
-        // allowed: the dev stack is plain http.
-        profile {
-            initWith release
-            signingConfig signingConfigs.debug
-            matchingFallbacks = ["release"]
-            manifestPlaceholders = [networkSecurityConfig: "@xml/network_security_config_dev"]
-        }
     }
 }
 
-// SF_DEV_TICKET_KEY=1 makes the shared logger print its info lines (babel-plugin-api-base-url.js). It is for a profile
-// build made for dev-stack testing only.
 gradle.taskGraph.whenReady { graph ->
-    if (System.getenv("SF_DEV_TICKET_KEY")?.trim() == "1" &&
-        graph.allTasks.any { it.project == project && it.name.toLowerCase().contains("release") }) {
-        throw new GradleException("SF_DEV_TICKET_KEY=1 is for dev-testing profile builds only; unset it for a release build")
-    }
     def releaseTasks = graph.allTasks.findAll { it.project == project && it.name ==~ /(assemble|bundle|package|sign|install)Release.*/ }
     // A release artifact is only ever signed with the Play upload key: no silent debug-signed fallback. The Google-free
     // build is signed with it when it is set, and is otherwise left unsigned for F-Droid to sign.
     if (!fossBuild && !uploadKeyMissing.isEmpty() && !releaseTasks.isEmpty()) {
         throw new GradleException("Release build needs the Play upload key; missing: ${uploadKeyMissing.join(', ')}. " +
             "Set them as gradle properties or env (see ~/.local/share/spacefleet-keys/parrot-upload.README.md), " +
-            "or build the debug/profile variant instead.")
+            "or build the debug variant instead.")
     }
 }
 

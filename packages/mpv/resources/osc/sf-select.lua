@@ -260,49 +260,47 @@ end)
 mp.register_script_message("sf-audio-json", apply_audio_json)
 
 -- PLAY-TRACK-07: a subtitle cut into 5-minute pieces (PLAY-TRACK-10) is in mpv as one track per piece it holds (the
--- piece for now and the one ahead). The app names the piece files on `sf-subtitle-pieces-json` (`files`: path -> sort
--- key, the id of the subtitle's first track in this file) before it adds them, so the menu shows each subtitle once,
--- where it was, even when it opens the moment a piece lands (#8061). Cleared on every new file: track ids restart
--- there, and the app re-sends its list once it sees the new file's tracks.
-local piece_files = {}
+-- piece for now and the one ahead); the app lists, on `sf-subtitle-pieces-json`, the piece tracks the menu hides
+-- (`hidden`: track ids) and the place each shown piece track takes (`order`: track id -> sort key, the id of the
+-- subtitle's first track in this file), so the menu shows each subtitle once, where it was. Cleared on every new
+-- file: track ids restart there, and the app re-sends its list once it sees the new file's tracks.
+local sub_pieces = { hidden = {}, order = {} }
 
 local function apply_subtitle_pieces_json(payload)
     local ok, view = pcall(utils.parse_json, payload or "")
-    piece_files = {}
-    if ok and type(view) == "table" and type(view.files) == "table" then
-        for path, key in pairs(view.files) do
-            piece_files[path] = tonumber(key)
+    local hidden, order = {}, {}
+    if ok and type(view) == "table" then
+        for _, id in ipairs(type(view.hidden) == "table" and view.hidden or {}) do
+            hidden[tonumber(id) or -1] = true
+        end
+        for id, key in pairs(type(view.order) == "table" and view.order or {}) do
+            if tonumber(id) and tonumber(key) then
+                order[tonumber(id)] = tonumber(key)
+            end
         end
     end
+    sub_pieces = { hidden = hidden, order = order }
     mp.msg.info("subtitle pieces: menu list " .. (payload or ""))
 end
 
 mp.register_script_message("sf-subtitle-pieces-json", apply_subtitle_pieces_json)
 mp.register_event("start-file", function ()
-    piece_files = {}
+    sub_pieces = { hidden = {}, order = {} }
 end)
 
--- The subtitle tracks the menu lists, each at its subtitle's place: of a subtitle's pieces, the current track
--- (`current_id`) when it is one of them, else the first.
-local function menu_sub_tracks(tracks, current_id)
-    local function piece_key(track)
-        return piece_files[track["external-filename"] or ""]
-    end
+-- The subtitle tracks the menu lists: every one but the hidden piece tracks, each at its subtitle's place.
+local function menu_sub_tracks(tracks)
     local shown = {}
-    local row_of = {}
     for _, track in ipairs(tracks) do
-        local key = piece_key(track)
-        local row = key and row_of[key]
-        if not row then
+        if not sub_pieces.hidden[track.id] then
             shown[#shown + 1] = track
-            if key then row_of[key] = #shown end
-        elseif track.id == current_id then
-            shown[row] = track
         end
     end
+    local function key(track)
+        return sub_pieces.order[track.id] or track.id
+    end
     table.sort(shown, function (a, b)
-        local place_a, place_b = piece_key(a) or a.id, piece_key(b) or b.id
-        if place_a ~= place_b then return place_a < place_b end
+        if key(a) ~= key(b) then return key(a) < key(b) end
         return a.id < b.id
     end)
     return shown
@@ -503,7 +501,7 @@ local function open_track_menu(property, type, prompt, warning)
         end
     end
     if type == "sub" then
-        tracks = menu_sub_tracks(tracks, track_id)
+        tracks = menu_sub_tracks(tracks)
     end
 
     -- The subtitle menu always opens, with nothing searched: Off, every subtitle
@@ -605,22 +603,14 @@ local function open_track_menu(property, type, prompt, warning)
 end
 
 -- PLAY-TRACK-13: a `loadfile … replace` (a quality or ABR reload) empties
--- track-list until the new file is loaded, so a menu built then
+-- track-list from start-file until the new file is loaded, so a menu built then
 -- would say "No available audio tracks." on a file with three (#5930, c002 run
 -- 65897: click 17 ms before an ABR reload). A menu asked for during a load opens
 -- once the file plays (playback-restart, after the app's file-loaded sub-adds),
 -- from the file's own track-list; the last one asked for wins. A load that ends
 -- with nothing playing (idle) opens it on what is there.
--- start-file comes late: mpv empties track-list as it closes the old file, and
--- sends the event only once that is done (260 ms on a loaded Mac, #8060). So an
--- empty track-list while mpv is not idle is a load too.
 local file_loading = false
 local deferred_menu = nil
-
-local function is_file_loading()
-    return file_loading
-        or (mp.get_property_native("idle-active") == false and #mp.get_property_native("track-list", {}) == 0)
-end
 
 local function open_deferred_menu()
     file_loading = false
@@ -643,7 +633,7 @@ mp.observe_property("idle-active", "bool", function (_, idle)
 end)
 
 local function select_track(property, type, prompt, warning)
-    if is_file_loading() then
+    if file_loading then
         mp.msg.info("the " .. property .. " menu was asked for during a file load: it opens once the file plays")
         deferred_menu = { property = property, type = type, prompt = prompt, warning = warning }
         return

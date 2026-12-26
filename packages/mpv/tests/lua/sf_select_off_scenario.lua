@@ -152,8 +152,7 @@ elseif scenario == "prompts-default" or scenario == "prompts-fr" then
   M.props["vo-configured"] = true -- the warning reaches the OSD only with a video output
   open_menu("select-vid") -- no video track: the empty-state line instead of a menu
   result.osd = M.osd_messages
-elseif scenario == "audio-during-reload" or scenario == "sub-during-reload" or scenario == "reload-ends-idle"
-    or scenario == "audio-before-start-file" then
+elseif scenario == "audio-during-reload" or scenario == "sub-during-reload" or scenario == "reload-ends-idle" then
   -- PLAY-TRACK-13 (#5930, c002 run 65897): the button is clicked just after a quality
   -- reload (`loadfile … replace`) started, while track-list is empty.
   local audio = {
@@ -164,23 +163,12 @@ elseif scenario == "audio-during-reload" or scenario == "sub-during-reload" or s
   boot(audio, false)
   M.props.aid = 3
   M.props["vo-configured"] = true
-  M.props["idle-active"] = false
+  M.fire_event("end-file")
+  M.fire_event("start-file")
+  M.set_prop("track-list", {})
+  M.props.aid = false
   local binding = scenario == "sub-during-reload" and "select-sid" or "select-aid"
-  if scenario == "audio-before-start-file" then
-    -- #8060 (c042 run 98029): `loadfile` closed the old file, whose tracks are gone, and the click lands before
-    -- mpv sends end-file / start-file for the new one (260 ms later on a loaded Mac).
-    M.set_prop("track-list", {})
-    M.props.aid = false
-    result.menuDuringLoad = describe_menu(open_menu(binding))
-    M.fire_event("end-file")
-    M.fire_event("start-file")
-  else
-    M.fire_event("end-file")
-    M.fire_event("start-file")
-    M.set_prop("track-list", {})
-    M.props.aid = false
-    result.menuDuringLoad = describe_menu(open_menu(binding))
-  end
+  result.menuDuringLoad = describe_menu(open_menu(binding))
   if scenario == "reload-ends-idle" then
     M.set_prop("idle-active", true)
   else
@@ -200,8 +188,7 @@ elseif scenario == "audio-during-reload" or scenario == "sub-during-reload" or s
   M.fire_event("playback-restart")
   result.menusAfterSeek = #M.menus
   result.immediate = open_menu(binding) ~= nil
-elseif scenario == "pieces" or scenario == "pieces-new-file" or scenario == "pieces-garbage" or scenario == "pieces-just-added"
-    or scenario == "pieces-off" then
+elseif scenario == "pieces" or scenario == "pieces-new-file" or scenario == "pieces-garbage" then
   -- PLAY-TRACK-07: French is cut into pieces (PLAY-TRACK-10). sf.lua added its launch piece as id 1, English is id 2,
   -- and the app has since added French's current piece (id 3, shown) and the one ahead (id 4); its launch piece is
   -- kept until the app drops it.
@@ -209,22 +196,10 @@ elseif scenario == "pieces" or scenario == "pieces-new-file" or scenario == "pie
     return { id = id, type = "sub", external = true, title = "French", lang = "fr", selected = selected,
              ["external-filename"] = "/cache/fr-" .. id .. ".srt" }
   end
-  local all = { french_piece(1, false), track(ENGLISH, false), french_piece(3, true), french_piece(4, false) }
-  if scenario == "pieces-just-added" then
-    boot({ french_piece(1, false), track(ENGLISH, false), french_piece(3, true) }, 3)
-  elseif scenario == "pieces-off" then
-    boot({ french_piece(1, false), track(ENGLISH, false), french_piece(3, false) }, false)
-  else
-    boot(all, 3)
-  end
-  local view = scenario == "pieces-garbage" and "{not json" or M.json.encode({
-    files = { ["/cache/fr-1.srt"] = 1, ["/cache/fr-3.srt"] = 1, ["/cache/fr-4.srt"] = 1 },
-  })
+  boot({ french_piece(1, false), track(ENGLISH, false), french_piece(3, true), french_piece(4, false) }, 3)
+  local view = scenario == "pieces-garbage" and "{not json" or M.json.encode({ hidden = { 1, 4 }, order = { ["3"] = 1 } })
   M.script_message("sf-subtitle-pieces-json", view)
-  if scenario == "pieces-just-added" then
-    -- #8061 (c060 run 98029): the menu opens right after the sub-add of the piece ahead, before the app has read its id.
-    M.set_prop("track-list", all)
-  elseif scenario == "pieces-new-file" then
+  if scenario == "pieces-new-file" then
     M.fire_event("start-file")
     M.fire_event("file-loaded")
     M.fire_event("playback-restart")

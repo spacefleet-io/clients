@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, Text, type TextInputInstance, View } from "react-native";
+import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, Text, TextInput, type TextInputInstance, View } from "react-native";
 import { Plus } from "lucide-react-native";
 import { PROFILE_NAME_MAX } from "@space/shared/profiles";
 import type { ProfileLibraryMoves, ProfileStore } from "@space/shared/profileStore";
@@ -10,7 +10,6 @@ import { useProfilesFlow } from "../profiles/useProfilesFlow";
 import { PairingButton } from "./PairingButton";
 import { TV_AVATAR_GRID_LAYOUT, TvAvatarGrid } from "./TvAvatarGrid";
 import { TvFocusable } from "./TvFocusable";
-import { TvTextField } from "./TvTextField";
 import { TV_SAFE_MARGIN_X, TV_SAFE_MARGIN_Y } from "./layout";
 import { TV_FONT, TV_RADII, useTvAccent } from "./tokens";
 import { useTvScale, useTvStyles } from "./tvScale";
@@ -124,9 +123,10 @@ export const TvProfilesView = ({ store, moves, startMode, inApp, audience, onPic
           <View accessible accessibilityLabel={t("profiles.avatarLabel", { name: t(`profiles.avatars.${flow.draftAvatarId}`) })}>
             <ProfileAvatarImage avatarId={flow.draftAvatarId} size={TV_PREVIEW_AVATAR * scale} testID="profile-avatar-preview" />
           </View>
-          <TvTextField
+          <TextInput
             ref={inputRef}
             testID="profile-name-input"
+            focusable
             value={flow.draftName}
             onChangeText={flow.setDraftName}
             maxLength={PROFILE_NAME_MAX * 2}

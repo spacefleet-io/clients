@@ -20,15 +20,9 @@ const snap = (over: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot => ({
 });
 
 describe("buildStartOptions", () => {
-  it("carries the resume position", () => {
-    expect(buildStartOptions({ startSeconds: 123, audioIdx: null })).toBe("start=123.000");
-    expect(buildStartOptions({ startSeconds: 0, audioIdx: null })).toBeNull();
-  });
-
-  /** @bugfix @regression-proof #8033 @req PLAY-TRACK-14[badger-mobile,badger-tv] */
-  it("names the remembered audio track, so the film starts in it with no switch", () => {
-    expect(buildStartOptions({ startSeconds: 0, audioIdx: 1 })).toBe("aid=2");
-    expect(buildStartOptions({ startSeconds: 123, audioIdx: 0 })).toBe("start=123.000,aid=1");
+  it("carries only the resume position", () => {
+    expect(buildStartOptions({ startSeconds: 123 })).toBe("start=123.000");
+    expect(buildStartOptions({ startSeconds: 0 })).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Tv } from "lucide-react-native";
 import { CastContext } from "react-native-google-cast";
@@ -14,7 +14,6 @@ import { theme } from "../theme/theme";
 import { BottomSheet } from "./BottomSheet";
 import { CastTargetRows } from "./CastTargetRows";
 import type { PickerSheet } from "./usePickerSheet";
-import { useRowShiftGuard } from "./useRowShiftGuard";
 
 export type TvTarget = { peerId: string; name: string };
 
@@ -49,8 +48,6 @@ export const PlayOnTvSheet = memo(({ sheet, devices, onPick, onCast }: Props) =>
   const { t } = useTranslation();
   const { token } = useAuth();
   const [listing, setListing] = useState<Listing>({ state: "searching" });
-  const shiftedAt = useRef(0);
-  const unlessMoved = useRowShiftGuard(listing.state === "ready" ? listing.tvs.map((tv) => tv.peerId).join("|") : listing.state, shiftedAt);
 
   const search = useCallback(async () => {
     setListing({ state: "searching" });
@@ -85,7 +82,7 @@ export const PlayOnTvSheet = memo(({ sheet, devices, onPick, onCast }: Props) =>
         {t("playOnTv.pickerTitle")}
       </Text>
       <MobileSheetScrollView contentContainerStyle={styles.list}>
-        <CastTargetRows visible={sheet.visible} devices={devices} shiftedAt={shiftedAt} onTarget={onCast} />
+        <CastTargetRows visible={sheet.visible} devices={devices} onTarget={onCast} />
         {listing.state === "searching" ? (
           <View style={styles.status}>
             <ActivityIndicator color={theme.colors.accent} />
@@ -107,7 +104,7 @@ export const PlayOnTvSheet = memo(({ sheet, devices, onPick, onCast }: Props) =>
             <Pressable
               key={tv.peerId}
               style={styles.row}
-              onPress={() => unlessMoved(() => sheet.close(() => onPick(tv)))}
+              onPress={() => sheet.close(() => onPick(tv))}
               accessibilityRole="button"
               accessibilityLabel={tv.name}
             >
