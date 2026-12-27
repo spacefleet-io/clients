@@ -3,7 +3,7 @@
  * (UX-NOTICE-08), never a strip that pushes the page down. While `user.access.overQuota` runs, the chip's accessible
  * label and tooltip say the phase and its date (grace until, frozen until the deletion, deletion running); a click
  * opens the titles the deletion would remove, each with a download button, and the upgrade (`OverQuotaTitlesDialog`),
- * or the upgrade window straight away when there is no title to name (Settings → Account if the storage is unreadable). Once the server removed titles the chip
+ * or the plan screen (Settings → Account) when there is no title to name. Once the server removed titles the chip
  * says so, opens the removed titles, and carries a dismiss. Auto-scale (ACCT-SCALE-01) is not built, so it is not
  * offered. `GET /account/over-quota` is read when the timeline changes and once per session.
  */
@@ -15,11 +15,10 @@ import { DesktopStatusChip } from "@space/desktop-shell/components";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { useAuth } from "@/auth";
-import { getAccountOverQuotaTitles, getAccountStorage, type AccountOverQuotaTitles, type AccountStorageSummary } from "@/api";
+import { getAccountOverQuotaTitles, type AccountOverQuotaTitles } from "@/api";
 import { rendererLogger } from "@/logger";
 
 const OverQuotaTitlesDialog = lazy(() => import("@/components/OverQuotaTitlesDialog"));
-const StorageUpgradeDialog = lazy(() => import("@/components/StorageUpgradeDialog"));
 
 const log = rendererLogger.child({ scope: "over-quota" });
 /** Newest `deletedAt` the user dismissed, so the removed-titles notice shows again only for a later removal. */
@@ -32,7 +31,6 @@ export function OverQuotaSign() {
   const overQuota = user?.access?.overQuota ?? null;
   const [titles, setTitles] = useState<AccountOverQuotaTitles | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [upgradeStorage, setUpgradeStorage] = useState<AccountStorageSummary | null>(null);
   const [removedSeen, setRemovedSeen] = useState(() => window.localStorage.getItem(REMOVED_SEEN_KEY));
 
   const timelineKey = overQuota ? `${overQuota.phase}|${overQuota.deletionAt}|${overQuota.deleting}` : "none";
@@ -55,36 +53,7 @@ export function OverQuotaSign() {
 
   const newestRemoved = titles?.removed[0]?.deletedAt ?? null;
   const showRemoved = !overQuota && newestRemoved !== null && newestRemoved !== removedSeen;
-
-  const openUpgrade = async () => {
-    setDialogOpen(false);
-    try {
-      const storage = token ? await getAccountStorage(token) : null;
-      log.info({ plan: storage?.plan, usedBytes: storage?.usedBytes, limitBytes: storage?.limitBytes }, "over-quota upgrade");
-      if (storage && storage.limitBytes !== null) {
-        setUpgradeStorage(storage);
-        return;
-      }
-    } catch (error) {
-      log.warn({ error: error instanceof Error ? error.message : String(error) }, "over-quota storage unavailable");
-    }
-    navigate("/settings?section=account");
-  };
-
-  // Paying takes the account back under its plan: the window stays until it is closed, the chip goes at once.
-  const upgradeWindow = upgradeStorage ? (
-    <Suspense fallback={null}>
-      <StorageUpgradeDialog
-        kind="video"
-        items={[]}
-        storage={upgradeStorage}
-        pendingLocalBytes={0}
-        onContinue={() => setUpgradeStorage(null)}
-        onCancel={() => setUpgradeStorage(null)}
-      />
-    </Suspense>
-  ) : null;
-  if (!overQuota && !showRemoved) return upgradeWindow;
+  if (!overQuota && !showRemoved) return null;
 
   const excess = formatLocalizedStorage(titles?.excessBytes ?? 0, i18n.language);
   const message = !overQuota
@@ -103,7 +72,7 @@ export function OverQuotaSign() {
         data={{ "data-phase": overQuota ? (overQuota.deleting ? "deleting" : overQuota.phase) : "removed" }}
         sign={t(overQuota ? "account.overQuota.sign" : "account.overQuota.removedSign")}
         message={message}
-        onClick={() => (hasTitles ? setDialogOpen(true) : void openUpgrade())}
+        onClick={() => (hasTitles ? setDialogOpen(true) : navigate("/settings?section=account"))}
         trailing={
           showRemoved ? (
             <button
@@ -129,11 +98,13 @@ export function OverQuotaSign() {
             onOpenChange={setDialogOpen}
             titles={titles}
             deletionAt={overQuota?.deletionAt ?? null}
-            onUpgrade={() => void openUpgrade()}
+            onUpgrade={() => {
+              setDialogOpen(false);
+              navigate("/settings?section=account");
+            }}
           />
         </Suspense>
       )}
-      {upgradeWindow}
     </>
   );
 }

@@ -64,9 +64,8 @@ export type ParrotImportSelection = Array<Omit<ParrotImportEdit, "lyrics"> & { f
 export type ParrotImportLyricsChoice = { lyricsFile: string; song: { file: string } | { trackId: string } };
 /** Settings › Manage offline content (OFFL-MANAGE-01): each kept item's song files, and the bytes each kept file takes here. */
 export type ParrotKeptSizes = { entries: Array<{ kind: KeptKind; id: string; fileIds: string[] }>; bytes: Record<string, number> };
-import type { BillingStatus, CheckoutAnswer, CheckoutConsentTicks, PaidPlanId, PaymentResultAnswer, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
-import type { PaymentViewBridge } from "@space/desktop-shell/payment-view-preload";
-import type { CheckoutQuote, MusicAlbum, MusicAlbumTrack, MusicGenres, ScheduledPlanChange } from "@space/shared/api";
+import type { BillingStatus, CheckoutConsentTicks, PaidPlanId, PaymentOutcome, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
+import type { MusicAlbum, MusicAlbumTrack, MusicGenres, ScheduledPlanChange } from "@space/shared/api";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
 import type { BillingPeriod } from "@space/shared/storagePlans";
 import type { ApprovePairingProof, ApprovePairingResult, PairingRequestView } from "@space/pairing-crypto";
@@ -391,11 +390,10 @@ export type ParrotBillingResult<T> =
   | { ok: false; code: string; excessBytes?: number; unreachable?: true };
 
 /**
- * The figures an import is checked against (PAR-QUOTA-01), read after the scan and again at the confirm: the account's
- * storage, the bytes this computer still has to upload from earlier imports (the server does not count them yet), and
- * the period the account pays by, for the plans offered (monthly when it has none, or it cannot be read).
+ * The figures the import's confirm checks the import against (PAR-QUOTA-01), read when it is clicked: the account's
+ * storage, and the bytes this computer still has to upload from earlier imports (the server does not count them yet).
  */
-export type ParrotImportQuotaFigures = { storage: AccountStorageSummary; pendingLocalBytes: number; billingPeriod: BillingPeriod };
+export type ParrotImportQuotaFigures = { storage: AccountStorageSummary; pendingLocalBytes: number };
 
 /** The account's plan, as `GET /account/subscription` gives it, with a booked change and a held renewal (ACCT-PLAN-07/11). */
 export type ParrotSubscription = {
@@ -411,9 +409,7 @@ export type ParrotSubscription = {
 };
 
 export type ParrotPlanOptions = { billingPeriod: BillingPeriod; addonCount: number };
-export type ParrotQuoteInput = ParrotPlanOptions & { plan: PaidPlanId };
-/** `savedCardAmountCents` charges the saved card the amount the window showed (ACCT-PAY-14). */
-export type ParrotCheckoutInput = ParrotQuoteInput & CheckoutConsentTicks & { lang: string; savedCardAmountCents?: number };
+export type ParrotCheckoutInput = ParrotPlanOptions & CheckoutConsentTicks & { plan: PaidPlanId; lang: string };
 
 /**
  * A profile call made by main with the session token (ACCT-PROF-01, ACCT-PROF-02). A refusal keeps the API's `status`
@@ -709,11 +705,9 @@ export type ParrotBridge = {
   getBillingStatus(): Promise<ParrotBillingResult<BillingStatus>>;
   /** The server applies, books (`effectiveAt`), drops a booking, or refuses the plan (ACCT-PLAN-07/08/12). */
   updateSubscription(plan: string, options: ParrotPlanOptions): Promise<ParrotBillingResult<SubscriptionChangeAnswer>>;
-  /** `GET /billing/quote`: what the plan costs today and afterwards, and the saved card. Charges nothing. */
-  getCheckoutQuote(input: ParrotQuoteInput): Promise<ParrotBillingResult<CheckoutQuote>>;
-  /** Stancer: the payment page to show and the payment to complete, or the answer of the saved card. */
-  startCheckout(input: ParrotCheckoutInput): Promise<ParrotBillingResult<CheckoutAnswer>>;
-  completePayment(paymentId: string): Promise<ParrotBillingResult<PaymentResultAnswer>>;
+  /** Stancer: the hosted payment page to open in the system browser, and the payment to complete. */
+  startCheckout(input: ParrotCheckoutInput): Promise<ParrotBillingResult<{ url: string; paymentId: string; paid: boolean }>>;
+  completePayment(paymentId: string): Promise<ParrotBillingResult<{ outcome: PaymentOutcome }>>;
   /** ACCT-PAY-05: the browser came back through `parrot://billing/return?payment=<id>`; returns the unsubscribe. */
   onPaymentReturn(listener: (paymentId: string) => void): () => void;
   /**
@@ -739,8 +733,6 @@ export type ParrotBridge = {
   onKept(listener: (status: KeptStatus) => void): () => void;
   /** UX-NOTICE-06: the hidden-window job notification's setting, and the Jobs request its click left. */
   hiddenJobNotices?: HiddenJobNoticesBridge;
-  /** ACCT-PAY-01: Stancer's card form, laid over the place the window keeps for it. */
-  paymentView?: PaymentViewBridge;
   /** The account's profiles (`GET/POST /profiles`, `PATCH/DELETE /profiles/{id}`), asked by main with the token. */
   listProfiles(): Promise<ParrotProfilesResult<ProfilesResponse>>;
   createProfile(body: { name: string; avatarId?: ProfileAvatarId; features?: ProfileFeatures }): Promise<ParrotProfilesResult<ParrotProfileAnswer>>;
@@ -885,7 +877,6 @@ export const PARROT_IPC = {
   getBillingStatus: "parrot:billing:status",
   sourceCredits: "parrot:credits:get",
   updateSubscription: "parrot:billing:update",
-  getCheckoutQuote: "parrot:billing:quote",
   startCheckout: "parrot:billing:checkout",
   completePayment: "parrot:billing:complete",
   paymentReturnEvent: "parrot:billing:payment-return",

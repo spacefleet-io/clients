@@ -54,11 +54,12 @@ import { notify, notifyError, notifySuccess } from "@/lib/notify";
 import type { AccountStorageSummary } from "@space/shared/api";
 import { estimateImportItemBytes, estimatePendingLocalBytes } from "@/lib/importQuota";
 import { evaluateImportQuota, storageWarningLevel } from "@space/shared/importQuota";
+import { loadBillingPeriod } from "@space/shared/storagePlans";
 import { sidecarSubtitleFileId } from "@space/shared/libraryTypes";
 import { fileUriPath } from "@space/desktop-shell/window-drop";
 import { fetchJobsSnapshot, getSnapshot as getRuntimeJobsSnapshot } from "@/lib/runtimeJobsStore";
 import type { IngestJobRecord } from "@/lib/runtimeIngestJobs";
-import type { StorageUpgradeItem } from "@/components/StorageUpgradeDialog";
+import type { QuotaDialogItem } from "@/components/FileIngestionQuotaDialog";
 import type { BrokenTimestampsItem } from "@/components/FileIngestionBrokenTimestampsDialog";
 
 const subtitleDetectLog = rendererLogger.child({ scope: "subtitle-detect" });
@@ -134,8 +135,6 @@ import type { BadgerIngestShowSkipCache } from "@space/runtime-contracts/badger/
 type FileIngestionDialogProps = {
   paths: string[];
   pathsNonce: number;
-  /** INGS-QUOTA-02: the upgrade window was already answered for these files, at the drop. */
-  storageAnswered?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -254,16 +253,10 @@ type E2eSeedCandidate = {
 
 const FileIngestionDummyDialog = lazy(() => import("@/components/FileIngestionDummyDialog"));
 const FileIngestionTrailerDialogs = lazy(() => import("@/components/FileIngestionTrailerDialogs"));
-const StorageUpgradeDialog = lazy(() => import("@/components/StorageUpgradeDialog"));
+const FileIngestionQuotaDialog = lazy(() => import("@/components/FileIngestionQuotaDialog"));
 const FileIngestionBrokenTimestampsDialog = lazy(() => import("@/components/FileIngestionBrokenTimestampsDialog"));
 
-export default function FileIngestionDialog({
-  paths: initialPaths,
-  pathsNonce,
-  storageAnswered = false,
-  open,
-  onOpenChange,
-}: FileIngestionDialogProps) {
+export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, open, onOpenChange }: FileIngestionDialogProps) {
   const { t, i18n } = useTranslation();
   const { token, user } = useAuth();
   const clientConfig = useClientConfig();
@@ -343,8 +336,7 @@ export default function FileIngestionDialog({
   const [storageSummary, setStorageSummary] = useState<AccountStorageSummary | null>(null);
   // The upsell window raised by Add, with the figures it was judged on; null when no gate is open.
   const [quotaGate, setQuotaGate] = useState<{
-    items: StorageUpgradeItem[];
-    kind: "film" | "video";
+    items: QuotaDialogItem[];
     pendingLocalBytes: number;
     storage: AccountStorageSummary;
   } | null>(null);
@@ -2845,9 +2837,8 @@ export default function FileIngestionDialog({
   };
 
   /** INGS-QUOTA-01: what each movie/episode of this import adds to the account's storage. */
-  const buildQuotaItems = (candidateIds: ReadonlySet<string>): { items: StorageUpgradeItem[]; kind: "film" | "video" } => {
-    const items: StorageUpgradeItem[] = [];
-    let hasEpisode = false;
+  const buildQuotaItems = (candidateIds: ReadonlySet<string>): QuotaDialogItem[] => {
+    const items: QuotaDialogItem[] = [];
     for (const group of mergedGroups) {
       const match = group.match;
       if (!match) continue;
@@ -2867,15 +2858,14 @@ export default function FileIngestionDialog({
           outputs: ingestOutputs,
           mediaType: match.type,
         });
-        hasEpisode ||= match.type === "tv";
         const label =
           match.type === "tv" && episodeGroup.season !== null && episodeGroup.episode !== null
             ? `${match.title} – S${String(episodeGroup.season).padStart(2, "0")}E${String(episodeGroup.episode).padStart(2, "0")}`
             : match.title;
-        items.push({ id: episodeGroup.id, label, name: label, bytes });
+        items.push({ id: episodeGroup.id, label, bytes });
       }
     }
-    return { items, kind: hasEpisode ? "video" : "film" };
+    return items;
   };
 
   /**
@@ -2939,18 +2929,17 @@ export default function FileIngestionDialog({
       }
       setStorageSummary(fresh);
       setStorageWarning(storageWarningLevel(fresh));
-      const { items, kind } = buildQuotaItems(new Set(readyCandidates.map((candidate) => candidate.id)));
+      const items = buildQuotaItems(new Set(readyCandidates.map((candidate) => candidate.id)));
       const pendingLocalBytes = estimatePendingLocalBytes(freshJobs ?? getRuntimeJobsSnapshot().byId.values());
       const verdict = evaluateImportQuota({
         items,
         storage: fresh,
         pendingLocalBytes,
-        billingPeriod: user?.access?.billingPeriod ?? "monthly",
+        billingPeriod: loadBillingPeriod(),
       });
       ingestLog.info(
         {
           verdict: verdict.verdict,
-          storageAnswered,
           items: items.length,
           neededBytes: verdict.neededBytes,
           spaceLeftBytes: verdict.spaceLeftBytes,
@@ -2965,11 +2954,9 @@ export default function FileIngestionDialog({
         },
         "import-quota.checked",
       );
-      // Nearly full was already accepted at the drop; an import that does not fit is always asked about.
-      const accepted = verdict.verdict === "fits" || (verdict.verdict === "high-usage" && storageAnswered);
-      if (!accepted && items.length > 0) {
+      if (verdict.verdict !== "fits" && items.length > 0) {
         ingestLog.info({ verdict: verdict.verdict, items: items.length }, "import-quota.shown");
-        setQuotaGate({ items, kind, pendingLocalBytes, storage: fresh });
+        setQuotaGate({ items, pendingLocalBytes, storage: fresh });
         return;
       }
     }
@@ -5093,11 +5080,11 @@ export default function FileIngestionDialog({
 
       {open && quotaGate ? (
         <Suspense fallback={null}>
-          <StorageUpgradeDialog
-            kind={quotaGate.kind}
+          <FileIngestionQuotaDialog
             items={quotaGate.items}
             storage={quotaGate.storage}
             pendingLocalBytes={quotaGate.pendingLocalBytes}
+            billingPeriod={loadBillingPeriod()}
             onContinue={(itemIds, reason, storage) => {
               ingestLog.info({ reason, items: itemIds.length, of: quotaGate.items.length }, "import-quota.continue");
               if (storage) {

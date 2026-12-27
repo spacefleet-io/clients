@@ -508,7 +508,7 @@ describe("terms of service and sale", () => {
   it("asks for the terms and an immediate start before paying, keeps the full refund, and words the sign-up line", () => {
     for (const lang of LEGAL_LANGUAGES) {
       const { consent } = LEGAL_CONTENT[lang];
-      expect(Object.keys(consent).sort()).toEqual(["heading", "news", "newsBox", "newsHint", "required", "requiredShort", "signup", "startNow", "terms"]);
+      expect(Object.keys(consent).sort()).toEqual(["heading", "news", "newsBox", "newsHint", "required", "signup", "startNow", "terms"]);
       expect(consent.terms).toContain("(page:terms)");
       expect(consent.signup).toContain("(page:terms)");
       expect(consent.signup).toContain("(page:privacy)");

@@ -23,7 +23,7 @@ import type { RootStackParamList } from "../../navigation/AppNavigator";
 import { theme } from "../../theme/theme";
 import { BottomSheet } from "../../components/BottomSheet";
 import { usePickerSheet } from "../../components/usePickerSheet";
-import { formatClock, formatTimeLeft } from "@space/shared/format";
+import { formatClock } from "@space/shared/format";
 import { castMediaHandlers, castMediaState } from "../../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../../lib/playback/useOsMediaSession";
 import { castPadTap } from "../../lib/cast/castGestures";
@@ -259,7 +259,7 @@ export const CastScreen = () => {
                 </View>
                 <View style={styles.times}>
                   <Text style={styles.time}>{formatClock(view.positionSeconds)}</Text>
-                  <Text style={styles.time}>{formatTimeLeft(view.positionSeconds, view.durationSeconds)}</Text>
+                  <Text style={styles.time}>{formatClock(view.durationSeconds)}</Text>
                 </View>
                 <View style={styles.controls}>
                   <Pressable

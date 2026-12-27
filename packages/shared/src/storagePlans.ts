@@ -171,3 +171,20 @@ export const cheapestFittingPlan = (usageBytes: number, period: BillingPeriod): 
   }
   return best!.choice;
 };
+
+const BILLING_PERIOD_KEY = "sf_billing_period";
+
+type BrowserGlobal = { window?: { localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } } };
+/** `window` is absent off a browser, and the server tsconfigs have no DOM lib to declare it, so the global is typed here. */
+const browserGlobal: BrowserGlobal = globalThis as BrowserGlobal;
+const browserStorage = () => browserGlobal.window?.localStorage;
+
+/** The billing period the user last picked in Settings → Account; annual until they choose. */
+export const loadBillingPeriod = (): BillingPeriod => {
+  const stored = browserStorage()?.getItem(BILLING_PERIOD_KEY);
+  return stored === "monthly" || stored === "annual" ? stored : "annual";
+};
+
+export const persistBillingPeriod = (value: BillingPeriod): void => {
+  browserStorage()?.setItem(BILLING_PERIOD_KEY, value);
+};

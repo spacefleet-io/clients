@@ -23,15 +23,12 @@ export const useDesktopCheckoutConsent = ({
   billing,
   paid,
   testIdPrefix,
-  plain,
 }: {
   language: string | undefined;
   billing: BillingStatus | null;
   /** The screen offers a paid choice right now. */
   paid: boolean;
   testIdPrefix: string;
-  /** Boxes without a frame, in the app's colour: for a window built around them. */
-  plain?: boolean;
 }): DesktopCheckoutConsent => {
   const [consent, setConsent] = useState(NO_CHECKOUT_CONSENT);
   const reset = useCallback(() => setConsent(NO_CHECKOUT_CONSENT), []);
@@ -49,7 +46,6 @@ export const useDesktopCheckoutConsent = ({
         }}
         baseUrl={LEGAL_WEBSITE}
         testIdPrefix={testIdPrefix}
-        plain={plain}
       />
     ) : null,
     reset,

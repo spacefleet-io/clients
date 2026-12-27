@@ -13,9 +13,6 @@ export const desktopShellComponents: DesktopShellComponentBoundary[] = [
   { id: "DesktopAuthForm", description: "Shared auth-form field, button, and prompt chrome for desktop apps." },
   { id: "DesktopAppTopNav", description: "Shared desktop app top-nav shell with brand, nav, and action slots." },
   { id: "DesktopStatusChip", description: "Shared top-bar status chip for a lasting account state: unpaid, over storage (UX-NOTICE-08)." },
-  { id: "StorageUpgradeWindow", description: "Shared upgrade window for an import that needs more room, payment included (INGS-QUOTA-01, PAR-QUOTA-01)." },
-  { id: "PlanCards", description: "Shared plans page: usage, period switch and the five plan cards (ACCT-PAY-16, ACCT-PLAN-04)." },
-  { id: "PlanMoveDialog", description: "Shared short confirmation of a plan change that costs nothing today (ACCT-PLAN-07, ACCT-PLAN-12)." },
   { id: "DesktopUnpaidSetupStep", description: "Shared setup step shown in place of the library creation for an unpaid account (ACCT-UNPAID-06)." },
   { id: "useDesktopCheckoutConsent", description: "Shared two boxes ticked before any payment, with the state that keeps the paid button closed (WEB-LEGAL-18)." },
   { id: "DesktopKeyLoadFailedStep", description: "Shared key step shown in place of \"Loading key…\" when the library meta read failed, with Retry (UX-KEY-02)." },
@@ -59,17 +56,6 @@ export { DesktopStartupControls } from "./components/desktop-startup-controls";
 export { DesktopStartupCard } from "./components/desktop-startup-card";
 export { DesktopStartupPage } from "./components/desktop-startup-page";
 export { useDesktopCheckoutConsent, type DesktopCheckoutConsent } from "./components/desktop-checkout-consent";
-export {
-  StorageUpgradeWindow,
-  type StorageUpgradeChoice,
-  type StorageUpgradeItem,
-  type StorageUpgradeWindowProps,
-} from "./components/storage-upgrade-window";
-export { PlanCards, yearlySavingText, type PlanCardsProps } from "./components/plan-cards";
-export { planBookingText } from "./components/plan-booking-text";
-export { PlanMoveDialog, type PlanMoveDialogProps } from "./components/plan-move-dialog";
-export { opensPaymentWindow, planMoveStartsAt, type PlanPick } from "./planPick";
-export type { StorageUpgradeKind } from "./components/storage-upgrade-strings";
 export { DesktopUnpaidSetupStep } from "./components/desktop-unpaid-setup-step";
 export { DesktopKeyLoadFailedRetry, DesktopKeyLoadFailedStep } from "./components/desktop-key-load-failed-step";
 export { DesktopStatusChip } from "./components/desktop-status-chip";

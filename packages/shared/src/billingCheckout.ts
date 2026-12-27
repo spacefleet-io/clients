@@ -87,11 +87,6 @@ export type PlanChangeRequest = {
   lang: string;
   /** WEB-LEGAL-18: the two boxes as ticked on the screen; sent with the checkout when the change is paid. */
   consent: CheckoutConsentTicks;
-  /**
-   * ACCT-PAY-14: charge the saved card this amount, the one the screen shows (`GET /billing/quote`), instead of opening
-   * Stancer's page. The API answers `amount_changed` when the price is no longer that one. Left out, the page opens.
-   */
-  savedCardAmountCents?: number;
 };
 
 /** The two boxes ticked before any payment (WEB-LEGAL-18): the terms accepted, and the immediate start asked for. */
@@ -99,21 +94,6 @@ export type CheckoutConsentTicks = { acceptTerms: boolean; startNow: boolean };
 
 /** What `PATCH /account/subscription` answers: what it did, and for a booking when it takes effect. */
 export type SubscriptionChangeAnswer = { outcome: SubscriptionChangeOutcome; effectiveAt?: string | null };
-
-/**
- * What became of the saved card's charge (ACCT-PAY-14): `refused` means the bank said no and Stancer's page is the way to
- * pay, `pending` that no answer came yet, null that the card was not charged. An older API leaves it out.
- */
-export type SavedCardAnswer = "paid" | "refused" | "pending" | null;
-
-/**
- * What `POST /billing/checkout` answers. `refusedAttemptId`: the page was already open and a card was refused on it
- * (ACCT-PAY-08); `PaymentResultAnswer` repeats that refusal, with the same id, until another card is tried.
- */
-export type CheckoutAnswer = { url: string; paymentId: string; paid: boolean; savedCard?: SavedCardAnswer; refusedAttemptId?: string };
-
-/** A payment's result. `refusedAttemptId` is set while its page still takes another card. */
-export type PaymentResultAnswer = { outcome: PaymentOutcome; refusedAttemptId?: string };
 
 /** The API calls a plan change needs, already bound to the signed-in account. */
 export type PlanChangeApi = {
@@ -125,9 +105,8 @@ export type PlanChangeApi = {
     lang: string;
     acceptTerms: boolean;
     startNow: boolean;
-    savedCardAmountCents?: number;
-  }) => Promise<CheckoutAnswer>;
-  completePayment: (paymentId: string) => Promise<PaymentResultAnswer>;
+  }) => Promise<{ url: string; paymentId: string; paid: boolean }>;
+  completePayment: (paymentId: string) => Promise<{ outcome: PaymentOutcome }>;
 };
 
 /**
@@ -205,11 +184,8 @@ export const paymentPageLang = (language: string | undefined): "fr" | "en" => (l
 export type PlanChangeState =
   | { phase: "idle" }
   | { phase: "working"; plan: string }
-  /**
-   * The app checks the payment's result every `intervalMs`. `url` is the open hosted page, null while the saved card's
-   * charge has no answer yet (no page to open). `savedCardRefused`: the page opened because the bank refused that card.
-   */
-  | { phase: "waiting"; plan: string; paymentId: string; url: string | null; savedCardRefused: boolean; checks: number }
+  /** The hosted page is open in the browser; the app checks the result every `intervalMs`. */
+  | { phase: "waiting"; plan: string; paymentId: string; url: string; checks: number }
   | { phase: "done"; plan: string; result: PlanChangeResult };
 
 type Logger = {
@@ -304,8 +280,6 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
   let state: PlanChangeState = { phase: "idle" };
   let wait: {
     paymentId: string;
-    /** The refusal the page already had when it was opened: not an answer to this wait. */
-    refusedBefore: string | null;
     deadline: number;
     timer: ReturnType<typeof setTimeout> | null;
     inFlight: boolean;
@@ -341,10 +315,9 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
     current.inFlight = true;
     let settled: PlanChangeResult | null = null;
     try {
-      const { outcome, refusedAttemptId } = await options.api.completePayment(current.paymentId);
-      const oldRefusal = refusedAttemptId !== undefined && refusedAttemptId === current.refusedBefore;
-      log.info("payment check", { paymentId: current.paymentId, outcome, oldRefusal });
-      if (outcome !== "pending" && !oldRefusal) settled = { kind: outcome };
+      const { outcome } = await options.api.completePayment(current.paymentId);
+      log.info("payment check", { paymentId: current.paymentId, outcome });
+      if (outcome !== "pending") settled = { kind: outcome };
     } catch (error) {
       const code = errorCode(error);
       log.warn("payment check failed", { paymentId: current.paymentId, code });
@@ -361,17 +334,11 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
     current.timer = setTimeout(() => void check(), intervalMs);
   };
 
-  const waitForPayment = (
-    plan: string,
-    { paymentId, refusedAttemptId }: CheckoutAnswer,
-    url: string | null,
-    savedCardRefused: boolean
-  ): Promise<PlanChangeResult> => {
+  const waitForPayment = (plan: string, paymentId: string, url: string): Promise<PlanChangeResult> => {
     const { promise, resolve } = Promise.withResolvers<PlanChangeResult>();
-    setState({ phase: "waiting", plan, paymentId, url, savedCardRefused, checks: 0 });
+    setState({ phase: "waiting", plan, paymentId, url, checks: 0 });
     wait = {
       paymentId,
-      refusedBefore: refusedAttemptId ?? null,
       deadline: now() + timeoutMs,
       timer: null,
       inFlight: false,
@@ -403,46 +370,39 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
       if (action.kind === "unavailable") return finish(plan, { kind: "unavailable", reason: action.reason });
       setState({ phase: "working", plan });
       const addonCount = plan === "tier3" ? request.addonCount : 0;
-      const pay = async (): Promise<PlanChangeResult> => {
-        const answer = await options.api.startCheckout({
+      const payOnHostedPage = async (): Promise<PlanChangeResult> => {
+        const { url, paymentId, paid } = await options.api.startCheckout({
           plan: plan as PaidPlanId,
           billingPeriod: request.billingPeriod,
           addonCount,
           lang: request.lang,
           acceptTerms: request.consent.acceptTerms,
           startNow: request.consent.startNow,
-          ...(request.savedCardAmountCents === undefined ? {} : { savedCardAmountCents: request.savedCardAmountCents }),
         });
-        const { url, paymentId, paid, savedCard } = answer;
         if (paid) {
-          // The saved card was charged (ACCT-PAY-14) or the account's grants cover it all (ACCT-GRANT-01): the plan is given.
-          log.info("checkout paid, no hosted page", { plan, paymentId, savedCard: savedCard ?? null });
+          // The account's grants cover the whole charge (ACCT-GRANT-01): the server already gave the plan.
+          log.info("checkout paid by grants, no hosted page", { plan, paymentId });
           return finish(plan, { kind: "paid" });
-        }
-        if (savedCard === "pending") {
-          // The charge may have gone through: ask for its result, never open a page that could take the money twice.
-          log.info("saved card charge has no answer yet", { plan, paymentId });
-          return await waitForPayment(plan, answer, null, false);
         }
         if (!isStancerPaymentUrl(url)) {
           // Only Stancer's own https page is ever opened; anything else (a compromised or misconfigured API) is not.
           log.warn("checkout url refused", { plan, paymentId, url });
           return finish(plan, { kind: "error", code: "invalid_checkout_url" });
         }
-        log.info("hosted payment opened", { plan, paymentId, savedCard: savedCard ?? null });
+        log.info("hosted payment opened", { plan, paymentId });
         options.openUrl(url);
-        return await waitForPayment(plan, answer, url, savedCard === "refused");
+        return await waitForPayment(plan, paymentId, url);
       };
       try {
-        if (action.kind === "checkout") return await pay();
+        if (action.kind === "checkout") return await payOnHostedPage();
         let res: SubscriptionChangeAnswer;
         try {
           res = await options.api.updateSubscription(plan, { billingPeriod: request.billingPeriod, addonCount });
         } catch (error) {
-          // A move up (or a first payment the status did not foresee) is paid through the checkout (ACCT-PLAN-07).
+          // A move up (or a first payment the status did not foresee) is paid on the hosted page (ACCT-PLAN-07).
           if (plan === "free" || errorCode(error) !== "checkout_required") throw error;
           log.info("checkout required", { plan });
-          return await pay();
+          return await payOnHostedPage();
         }
         log.info("change answered", { plan, outcome: res.outcome, effectiveAt: res.effectiveAt ?? null });
         return finish(plan, changeResult(plan, res));
@@ -472,7 +432,7 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
     },
 
     reopen: () => {
-      if (state.phase !== "waiting" || state.url === null) return;
+      if (state.phase !== "waiting") return;
       if (!isStancerPaymentUrl(state.url)) {
         log.warn("checkout url refused on reopen", { paymentId: state.paymentId, url: state.url });
         wait?.finish({ kind: "error", code: "invalid_checkout_url" });

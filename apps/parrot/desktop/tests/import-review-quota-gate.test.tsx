@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * @test-id PARROT-DESKTOP-IMPORT-QUOTA-001
- * @level integration (real ImportReview dialog, real upgrade window, shared verdict and plan change; `window.parrot` mocked)
+ * @level integration (real ImportReview dialog, real quota window, shared verdict and plan change; `window.parrot` mocked)
  * @why 2026-12-13: a Free 20 GB account imported far more than 20 GB from a desktop app and was never stopped at the
  *   import's confirm. Parrot's "Import n songs" must check, on figures read at that click, that the import fits the
  *   account (with what this computer still has to upload), and offer the plan that holds it, or fewer albums.
@@ -54,7 +54,7 @@ const storage = (limitBytes: number | null, usedBytes = 0): AccountStorageSummar
 });
 const figures = (limitBytes: number | null, pendingLocalBytes = 0, usedBytes = 0): ParrotBillingResult<ParrotImportQuotaFigures> => ({
   ok: true,
-  value: { storage: storage(limitBytes, usedBytes), pendingLocalBytes, billingPeriod: "monthly" },
+  value: { storage: storage(limitBytes, usedBytes), pendingLocalBytes },
 });
 const STANDIN = { provider: "standin", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 
@@ -86,7 +86,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
   const confirmButton = () => one("import-review-confirm") as HTMLButtonElement;
   const importedFiles = () => parrot.confirmImport.mock.calls.map((call) => (call[0] as ParrotImportSelection).map((item) => item.file));
 
-  const show = async (answers: Array<ParrotBillingResult<ParrotImportQuotaFigures> | Promise<ParrotBillingResult<ParrotImportQuotaFigures>>>, room: { leftOut?: ReadonlySet<string>; storageAnswered?: boolean } = {}) => {
+  const show = async (answers: Array<ParrotBillingResult<ParrotImportQuotaFigures> | Promise<ParrotBillingResult<ParrotImportQuotaFigures>>>) => {
     const queue = [...answers];
     parrot = {
       importCover: vi.fn(async () => null),
@@ -105,7 +105,6 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
       }),
       getBillingStatus: vi.fn(async () => ({ ok: true, value: STANDIN })),
       updateSubscription: vi.fn(async () => ({ ok: true, value: { outcome: "applied" } })),
-      getCheckoutQuote: vi.fn(),
       startCheckout: vi.fn(),
       completePayment: vi.fn(),
       onPaymentReturn: vi.fn(() => () => undefined),
@@ -118,7 +117,6 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
           language="en"
           scan={SCAN}
           tracks={[]}
-          {...room}
           onDone={() => {
             done += 1;
           }}
@@ -160,14 +158,14 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     expect(done).toBe(1);
   });
 
-  it("@req PAR-QUOTA-01 an import that does not fit shows the upgrade window and imports nothing; closing it keeps it that way", async () => {
+  it("@req PAR-QUOTA-01 an import that does not fit shows the upgrade window and imports nothing; Cancel keeps it that way", async () => {
     await show([figures(5_000_000)]);
     await click(confirmButton());
     report("does not fit");
     expect(one("import-quota-dialog").dataset.mode).toBe("batch");
     expect(one("import-quota-offer").textContent).toContain("Mini");
     expect(parrot.confirmImport).not.toHaveBeenCalled();
-    await click(one("import-quota-close"));
+    await click(one("import-quota-cancel"));
     report("cancelled");
     expect(byTestId("import-quota-dialog")).toHaveLength(0);
     expect(parrot.confirmImport).not.toHaveBeenCalled();
@@ -178,18 +176,18 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
   it("@req PAR-QUOTA-01 'import only these' imports only the ticked albums, once they fit", async () => {
     await show([figures(5_000_000)]);
     await click(confirmButton());
-    await click(one("import-quota-choose"));
     const items = byTestId("import-quota-item");
     console.info(SUITE, "items", items.map((item) => item.dataset.itemId));
     expect(items).toHaveLength(2);
     const importSelected = () => one("import-quota-import-selected") as HTMLButtonElement;
-    // Every album starts ticked, and both together do not fit: the only way on is the plan.
-    expect(byTestId("import-quota-import-selected")).toHaveLength(0);
-    expect(byTestId("import-quota-see-plan")).toHaveLength(1);
+    expect(importSelected().disabled).toBe(true);
+    // Both albums together do not fit: the choice stays greyed.
+    for (const item of items) await click(item);
+    expect(importSelected().disabled).toBe(true);
     // Hollow Signal alone (4.88 MB of 5 MB) fits.
-    const meltway = byTestId("import-quota-item").find((item) => item.textContent?.includes("Meltway"));
+    const meltway = byTestId("import-quota-item").find((item) => item.closest("label")?.textContent?.includes("Meltway"));
     expect(meltway).toBeTruthy();
-    await click(meltway!.querySelector<HTMLElement>("input,button,[role=checkbox]") ?? meltway!);
+    await click(meltway!);
     expect(importSelected().disabled).toBe(false);
     await click(importSelected());
     report("only these");
@@ -251,29 +249,6 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     await click(one("import-quota-continue"));
     report("continued");
     expect(importedFiles()).toEqual([ALL_FILES]);
-  });
-
-  it("@req PAR-QUOTA-01 over 90% full is not asked twice: answered before the review, the confirm imports", async () => {
-    await show([figures(8_000_000)], { storageAnswered: true });
-    await click(confirmButton());
-    report("already answered, high usage");
-    expect(byTestId("import-quota-dialog")).toHaveLength(0);
-    expect(importedFiles()).toEqual([ALL_FILES]);
-  });
-
-  it("@req PAR-QUOTA-01 an import that does not fit is stopped at the confirm even after an answer", async () => {
-    await show([figures(5_000_000)], { storageAnswered: true });
-    await click(confirmButton());
-    report("already answered, does not fit");
-    expect(one("import-quota-dialog").dataset.mode).toBe("batch");
-    expect(parrot.confirmImport).not.toHaveBeenCalled();
-  });
-
-  it("@req PAR-QUOTA-01 albums left out before the review start unticked and are not imported", async () => {
-    await show([figures(100_000_000)], { leftOut: new Set(["/music/mw/1.flac"]) });
-    await click(confirmButton());
-    report("left out");
-    expect(importedFiles()).toEqual([["/music/hs/1.flac", "/music/hs/2.flac"]]);
   });
 
   it("@req PAR-QUOTA-01 an unlimited account is never asked", async () => {

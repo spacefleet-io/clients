@@ -95,7 +95,7 @@ vi.mock("../src/renderer/src/components/MediaImage", () => ({
  * takes longer than a few event-loop turns. Its first load is held back here so every run sees
  * that order, and the tests below wait for the window itself (`waitForQuotaWindow`).
  */
-vi.mock("../src/renderer/src/components/StorageUpgradeDialog", async (importOriginal) => {
+vi.mock("../src/renderer/src/components/FileIngestionQuotaDialog", async (importOriginal) => {
   console.info("[file-ingestion-quota-gate]:quota window chunk load held back 50ms");
   const { promise, resolve } = Promise.withResolvers<void>();
   setTimeout(resolve, 50);
@@ -169,7 +169,7 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
 const byTestId = <T extends HTMLElement = HTMLElement>(id: string) =>
-  document.body.querySelector<T>(`[data-testid="${id}"]`);
+  container?.querySelector<T>(`[data-testid="${id}"]`) ?? null;
 const quotaDialog = () => byTestId("import-quota-dialog");
 const addButton = () =>
   Array.from(container?.querySelectorAll<HTMLButtonElement>("button") ?? []).find((button) =>
@@ -230,10 +230,10 @@ const waitForQuotaWindow = async (label: string) => {
 };
 
 /** Drops `paths`, waits for them to be probed and matched, and returns once Add is clickable. */
-const dropAndWaitForAdd = async (paths: string[], storageAnswered = false) => {
+const dropAndWaitForAdd = async (paths: string[]) => {
   console.info(`${P}:drop paths=${JSON.stringify(paths)} size=${fileSize}`);
   await act(async () => {
-    root?.render(<FileIngestionDialog open paths={paths} pathsNonce={1} storageAnswered={storageAnswered} onOpenChange={vi.fn()} />);
+    root?.render(<FileIngestionDialog open paths={paths} pathsNonce={1} onOpenChange={vi.fn()} />);
   });
   try {
     await vi.waitFor(() => expect(probeMedia).toHaveBeenCalledTimes(paths.length), { timeout: 5_000 });
@@ -347,8 +347,7 @@ describe("FileIngestionDialog — storage check on Add", () => {
     await dropAndWaitForAdd([LANTERN, ORCHARD]);
     await click(addButton(), "add");
     await waitForQuotaWindow("batch");
-    await click(byTestId("import-quota-choose"), "choose");
-    const items = Array.from(document.body.querySelectorAll<HTMLElement>('[data-testid="import-quota-item"]'));
+    const items = Array.from(container?.querySelectorAll<HTMLInputElement>('[data-testid="import-quota-item"]') ?? []);
     console.info(`${P}:batch items=${JSON.stringify(items.map((item) => item.getAttribute("data-item-id")))} text=${quotaDialog()?.textContent}`);
     try {
       expect(quotaDialog()?.getAttribute("data-mode")).toBe("batch");
@@ -357,10 +356,10 @@ describe("FileIngestionDialog — storage check on Add", () => {
       dump("batch-gate");
       throw err;
     }
-    // Every movie starts ticked. Keep the SECOND one: an add that ignored the selection would start with Lantern Harbor
+    // Tick the SECOND movie: an add that ignored the selection would start with Lantern Harbor
     // (the harness stops every add at its first metadata call, so only the first one shows).
-    const lanternRow = items.find((item) => item.textContent?.includes("Lantern Harbor"));
-    await click(lanternRow ?? null, "untick Lantern Harbor");
+    const orchardRow = items.find((item) => (item.parentElement?.textContent ?? "").includes("Quiet Orchard"));
+    await click(orchardRow ?? null, "tick Quiet Orchard");
     await click(byTestId("import-quota-import-selected"), "import selected");
     await flush();
     console.info(`${P}:batch added=${JSON.stringify(addedIds())}`);
@@ -387,7 +386,7 @@ describe("FileIngestionDialog — storage check on Add", () => {
       throw err;
     });
     console.info(`${P}:upgrade added=${JSON.stringify(addedIds())}`);
-    expect(updateSubscription).toHaveBeenCalledWith("token", "mini", { billingPeriod: "monthly", addonCount: 0 });
+    expect(updateSubscription).toHaveBeenCalledWith("token", "mini", { billingPeriod: "annual", addonCount: 0 });
     // No window again: the fresh storage figures were taken, and the add runs over both movies from the first one
     // (each stops at its rejected metadata call, which no longer ends the whole import).
     expect(quotaDialog()).toBeNull();
@@ -415,24 +414,6 @@ describe("FileIngestionDialog — storage check on Add", () => {
     expect(quotaDialog()).toBeNull();
     expect(getTitleDetailsForLibrary).toHaveBeenCalledTimes(1);
     expect(updateSubscription).not.toHaveBeenCalled();
-  });
-
-  it("@req INGS-QUOTA-02 an answer given at the drop is not asked again when it still fits", async () => {
-    getAccountStorage.mockResolvedValue(storage("tier1", 100, 85));
-    fileSize = 8 * GIB;
-    await dropAndWaitForAdd([LANTERN], true);
-    await click(addButton(), "add");
-    expect(quotaDialog()).toBeNull();
-    expect(getTitleDetailsForLibrary).toHaveBeenCalledTimes(1);
-  });
-
-  it("@req INGS-QUOTA-01 an import that does not fit is stopped at Add even after an answer at the drop", async () => {
-    getAccountStorage.mockResolvedValue(storage("free", 20, 15));
-    fileSize = 8 * GIB;
-    await dropAndWaitForAdd([LANTERN], true);
-    await click(addButton(), "add");
-    await waitForQuotaWindow("answered-too-big");
-    expect(getTitleDetailsForLibrary).not.toHaveBeenCalled();
   });
 
   // Chris 2026-12-13: a Free 20 GB account imported more than 20 GB and Add let it through.

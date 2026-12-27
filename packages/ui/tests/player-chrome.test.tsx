@@ -100,19 +100,7 @@ describe("[player-chrome] layout", () => {
     expect(html).toContain('aria-label="Pause"');
     expect(renderToStaticMarkup(<PlayerChrome {...base} playing={false} />)).toContain('aria-label="Play"');
     expect(html).toMatch(/data-testid="player-chrome-time"[^>]*>1:05</);
-    expect(html).toMatch(/data-testid="player-chrome-time-left"[^>]*>\u221238:55</);
-  });
-
-  // @req PLAY-OVL-06[badger-web-player]
-  it.each([
-    ["at the start", 0, 2400, "\u221240:00"],
-    ["at the end", 2400, 2400, "\u22120:00"],
-    ["before the video is loaded", 0, 0, "0:00"],
-  ])("[PLAY-OVL-06] right of the seek bar: the time left %s", (name, currentSeconds, durationSeconds, want) => {
-    const html = renderToStaticMarkup(<PlayerChrome {...base} currentSeconds={currentSeconds} durationSeconds={durationSeconds} />);
-    const shown = /data-testid="player-chrome-time-left"[^>]*>([^<]*)</.exec(html)?.[1];
-    console.info("[player-chrome] time left", { name, currentSeconds, durationSeconds, shown });
-    expect(shown).toBe(want);
+    expect(html).toMatch(/data-testid="player-chrome-duration"[^>]*>40:00</);
   });
 
   it("shows the Chapters chip only with a chapters menu, before subtitles, audio, quality and full screen", () => {

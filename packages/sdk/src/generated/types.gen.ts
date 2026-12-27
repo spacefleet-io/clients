@@ -6870,173 +6870,10 @@ export type GetBillingStatusResponses = {
          * Whether the account is a founder (WAIT-FOUND-01), read from the API's own founder places: the plan step and Plan & billing show the founder price, and the prelaunch plan confirmation says the discount is kept (ACCT-PAY-07).
          */
         founder: boolean;
-        /**
-         * Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off.
-         */
-        autoScale: {
-            /**
-             * The period the automatic plan is paid by.
-             */
-            billingPeriod: 'monthly' | 'annual';
-            enabledAt: string;
-            /**
-             * ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed.
-             */
-            declined: {
-                at: string;
-                reason: 'insufficient_funds' | 'do_not_honor' | 'lost_card' | 'stolen_card' | 'security_check' | 'other';
-                /**
-                 * When the card is charged again; null: not until another card is saved.
-                 */
-                retryAt: string | null;
-            } | null;
-        } | null;
     };
 };
 
 export type GetBillingStatusResponse = GetBillingStatusResponses[keyof GetBillingStatusResponses];
-
-export type SetAutoScaleData = {
-    body: {
-        enabled: boolean;
-        /**
-         * Required when `enabled` is true.
-         */
-        billingPeriod?: 'monthly' | 'annual';
-        /**
-         * WEB-LEGAL-18: both boxes are required, once, when it is switched on.
-         */
-        acceptTerms?: boolean;
-        startNow?: boolean;
-    };
-    path?: never;
-    query?: never;
-    url: '/billing/auto-scale';
-};
-
-export type SetAutoScaleErrors = {
-    /**
-     * The request was refused. `consent_required`: `acceptTerms` and `startNow` are not both true (WEB-LEGAL-18).
-     */
-    400: {
-        error: 'invalid_request' | 'invalid_billing_period' | 'consent_required';
-    };
-    /**
-     * Missing or unknown token.
-     */
-    401: {
-        error: 'unauthorized';
-    };
-    /**
-     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
-     */
-    403: {
-        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
-    };
-    /**
-     * It cannot be switched on. `card_required`: no card is saved; a first paid plan saves one.
-     */
-    409: {
-        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin' | 'card_required';
-    };
-    /**
-     * Billing is not available.
-     */
-    503: {
-        error: 'billing_unavailable';
-    };
-};
-
-export type SetAutoScaleError = SetAutoScaleErrors[keyof SetAutoScaleErrors];
-
-export type SetAutoScaleResponses = {
-    /**
-     * The setting as it is now.
-     */
-    200: {
-        /**
-         * Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off.
-         */
-        autoScale: {
-            /**
-             * The period the automatic plan is paid by.
-             */
-            billingPeriod: 'monthly' | 'annual';
-            enabledAt: string;
-            /**
-             * ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed.
-             */
-            declined: {
-                at: string;
-                reason: 'insufficient_funds' | 'do_not_honor' | 'lost_card' | 'stolen_card' | 'security_check' | 'other';
-                /**
-                 * When the card is charged again; null: not until another card is saved.
-                 */
-                retryAt: string | null;
-            } | null;
-        } | null;
-    };
-};
-
-export type SetAutoScaleResponse = SetAutoScaleResponses[keyof SetAutoScaleResponses];
-
-export type MakeAutoScaleRoomData = {
-    body: {
-        bytes: number;
-    };
-    path?: never;
-    query?: never;
-    url: '/billing/auto-scale/room';
-};
-
-export type MakeAutoScaleRoomErrors = {
-    /**
-     * The request was refused.
-     */
-    400: {
-        error: 'invalid_request';
-    };
-    /**
-     * Missing or unknown token.
-     */
-    401: {
-        error: 'unauthorized';
-    };
-    /**
-     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
-     */
-    403: {
-        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
-    };
-    /**
-     * The account is never billed, or payments are not open.
-     */
-    409: {
-        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin';
-    };
-    /**
-     * Billing is not available.
-     */
-    503: {
-        error: 'billing_unavailable';
-    };
-};
-
-export type MakeAutoScaleRoomError = MakeAutoScaleRoomErrors[keyof MakeAutoScaleRoomErrors];
-
-export type MakeAutoScaleRoomResponses = {
-    /**
-     * What was done.
-     */
-    200: {
-        /**
-         * `off`: auto-scale is off. `fits`: there is room. `moved`: the plan moved up and there is room now. `declined`: the bank refused (ACCT-SCALE-03). `busy`: another move of this account is being paid, ask again. `pending`: a payment has no answer yet. `unavailable`: nothing can be charged.
-         */
-        result: 'off' | 'fits' | 'moved' | 'declined' | 'busy' | 'pending' | 'unavailable';
-    };
-};
-
-export type MakeAutoScaleRoomResponse = MakeAutoScaleRoomResponses[keyof MakeAutoScaleRoomResponses];
 
 export type GetCheckoutQuoteData = {
     body?: never;
@@ -7278,10 +7115,6 @@ export type CreateCheckoutSessionResponses = {
          * ACCT-PAY-14: what became of the saved card's charge. `paid`: the plan is given. `refused`: the bank said no, `url` is Stancer's page to pay with another card. `pending`: no answer yet; ask `POST /billing/checkout/{paymentId}/complete` again and open no page. Null when the saved card was not charged.
          */
         savedCard: 'paid' | 'refused' | 'pending' | null;
-        /**
-         * Set when this page was already open and a card was refused on it (ACCT-PAY-08): completing the payment answers that same refusal, with this id, until another card is tried.
-         */
-        refusedAttemptId?: string;
     };
 };
 
@@ -7337,10 +7170,6 @@ export type CompleteStancerPaymentResponses = {
      */
     200: {
         outcome: 'paid' | 'refused' | 'canceled' | 'pending';
-        /**
-         * Which attempt was refused, while the hosted page still takes another card (ACCT-PAY-08). Compare it with the checkout's own `refusedAttemptId`.
-         */
-        refusedAttemptId?: string;
     };
 };
 

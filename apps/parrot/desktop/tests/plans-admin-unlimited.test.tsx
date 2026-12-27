@@ -21,14 +21,6 @@ vi.mock("@space/ui", () => ({
     return <button {...rest}>{children}</button>;
   },
   Spinner: () => <span />,
-  cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
-  // Content only while open, like the real one; no portal in jsdom.
-  Dialog: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
-  DialogContent: ({ children, ...props }: { children?: React.ReactNode }) => <div {...props}>{children}</div>,
-  DialogHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  DialogFooter: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  DialogTitle: ({ children }: { children?: React.ReactNode }) => <h2>{children}</h2>,
-  DialogDescription: ({ children, ...props }: { children?: React.ReactNode }) => <p {...props}>{children}</p>,
 }));
 
 import Plans from "../src/renderer/src/Plans";
@@ -116,8 +108,8 @@ describe("Parrot plan screen for an unlimited (admin) account (ACCT-PLAN-14)", (
       dump(`unlimited-${language}`);
       expect(label).toBe(expected);
       expect(chooseButtons()).toEqual([]);
-      expect(container.querySelector("[data-testid='plan-period-annual']")).toBeNull();
-      expect(container.querySelector("[data-testid='plan-card-free']")).toBeNull();
+      expect(container.querySelector("[role='radiogroup']")).toBeNull();
+      expect(container.querySelector("[data-testid='plan-confirm']")).toBeNull();
       expect(parrot.startCheckout).not.toHaveBeenCalled();
     });
   }
@@ -127,7 +119,7 @@ describe("Parrot plan screen for an unlimited (admin) account (ACCT-PLAN-14)", (
     await mount("en");
     dump("limited");
     expect(container.querySelector("[data-testid='plan-unlimited']")).toBeNull();
-    expect(container.querySelector("[data-testid='plan-usage']")?.textContent).toContain("12.0 GB of 20.0 GB");
+    expect(container.querySelector("[data-testid='plan-current']")?.textContent).toContain("12.0 GB of 20.0 GB used");
     expect(chooseButtons().length).toBeGreaterThan(0);
   });
 });
