@@ -227,19 +227,28 @@ export const startProviderSignIn = (
   input: { returnTo: string; surface: "web" | "desktop" | "phone"; clientChallenge: string; uiLanguage?: AccountLanguage }
 ): Promise<{ url: string }> => unwrap(sdk.startProviderSignIn({ ...scoped(), path: { provider }, body: input }));
 
-/** ACCT-SIGNIN-05: trades the returned `signinCode` and the app's secret for a session (two-factor as in {@link login}). */
+/**
+ * ACCT-SIGNIN-05: trades the returned `signinCode` and the app's secret for a session (two-factor as in {@link login}).
+ * Gives up after `timeoutMs` (default {@link SIGN_IN_TIMEOUT_MS}, ACCT-AUTH-11).
+ */
 export const completeProviderSignIn = (
   code: string,
   clientVerifier: string,
   twoFactorCode?: string,
   resendTwoFactor?: boolean,
-  device?: LoginDevice
+  device?: LoginDevice,
+  timeoutMs: number = SIGN_IN_TIMEOUT_MS
 ): Promise<{ token: string; user: User }> =>
-  unwrap(
-    sdk.completeProviderSignIn({
-      ...scoped(),
-      body: { code, clientVerifier, clientType: apiClientType, twoFactorCode, resendTwoFactor, ...deviceFields(device) },
-    })
+  withRequestTimeout(
+    (signal) =>
+      unwrap(
+        sdk.completeProviderSignIn({
+          ...scoped(),
+          signal,
+          body: { code, clientVerifier, clientType: apiClientType, twoFactorCode, resendTwoFactor, ...deviceFields(device) },
+        })
+      ),
+    timeoutMs
   );
 
 export const verifyEmail = (email: string, code: string, device?: LoginDevice): Promise<{ token: string; user: User }> =>

@@ -21,10 +21,12 @@ export type LabJob = {
   uploadSpeedMbps?: number;
   /**
    * Optional human-readable label for the current step's micro-stage (e.g.
-   * "Extracting", "Uploading", "Committing"). Surfaced by the V2 ingest
-   * pipeline only; legacy V1 records leave this undefined.
+   * "Extracting", "Uploading", "Committing"), in the app's language. Surfaced
+   * by the V2 ingest pipeline only; legacy V1 records leave this undefined.
    */
   stageLabel?: string;
+  /** The current step is the conversion itself: a conversion job's title already says it. */
+  stageIsConversion?: boolean;
   /**
    * 1-based place in the runtime's queue while the job waits (status
    * "waiting"): new, or between two steps waiting for a lane slot (#2499).

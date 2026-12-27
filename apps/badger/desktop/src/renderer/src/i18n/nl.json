@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} afleveringsbestanden",
       "episodeShort": "{{count}} afl."
     },
+    "stage": {
+      "extracting": "Extraheren",
+      "uploading": "Uploaden",
+      "transcoding": "Transcoderen {{variant}}",
+      "committing": "Opslaan",
+      "identifying": "Herkennen",
+      "probing": "Analyseren",
+      "downloading": "Downloaden",
+      "finalizing": "Afronden",
+      "onHold": "Gepauzeerd",
+      "slowed": "Vertraagd"
+    },
     "status": {
       "waiting": "Wachten",
       "waitingInLine": "Wachten · #{{position}} in de wachtrij",
@@ -1776,8 +1788,8 @@
       "prelaunchConfirm": {
         "title": "Gratis tot betalen mogelijk is",
         "free": "Betalen kan nog niet op SpaceFleet, dus je {{plan}}-abonnement is voorlopig gratis, met alles erbij.",
-        "emailMonth": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 14 dagen om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt, niet eerder.",
-        "emailYear": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 14 dagen om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt, niet eerder.",
+        "emailMonth": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 2 maanden om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt, niet eerder.",
+        "emailYear": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 2 maanden om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt, niet eerder.",
         "founder": "Founders houden hun korting.",
         "unpaid": "Als je niet betaalt, stoppen afspelen en uploaden. Je kunt je bestanden nog 60 dagen downloaden.",
         "confirm": "Start mijn gratis {{plan}}-abonnement",
@@ -1785,8 +1797,8 @@
       },
       "prelaunchNote": {
         "free": "Betalen kan nog niet: je {{plan}}-abonnement is voorlopig gratis, met alles erbij.",
-        "emailMonth": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 14 dagen om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt.",
-        "emailYear": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 14 dagen om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt.",
+        "emailMonth": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 2 maanden om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt.",
+        "emailYear": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 2 maanden om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt.",
         "unpaid": "Als je niet betaalt, stoppen afspelen en uploaden; je kunt je bestanden nog 60 dagen downloaden."
       },
       "freeUntilMonth": "Gratis tot {{date}}. Betaal nu om je {{plan}}-abonnement te houden; je eerste betaalde maand begint op de dag dat je betaalt.",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Beantwoord {{count}} vraag over edities.",
       "blockerAnswerQuestions_other": "Beantwoord {{count}} vragen over edities.",
       "blockerAnswerQuestions_many": "Beantwoord {{count}} vragen over edities.",
-      "sidebarWhichEdition": "Welke editie?",
+      "sidebarWhichEdition": "Welke editie? ·",
       "sidebarSameQuality": "Zelfde kwaliteit al opgeslagen ·",
+      "sidebarSameQualityDropped": "Meerdere bestanden van dezelfde kwaliteit ·",
       "sameEditionAs": "Zelfde editie als {{name}}",
       "nameNowOrLater": "geef nu of later een naam",
       "ready": "Klaar",

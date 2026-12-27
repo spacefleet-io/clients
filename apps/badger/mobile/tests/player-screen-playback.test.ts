@@ -151,6 +151,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       if (fake.snapshot) fake.snapshot = { ...fake.snapshot, paused };
     },
     setAudioTrack: async () => true,
+    seekRelative: async () => true,
     addSubtitle: async () => undefined,
     removeAllSubtitles: async () => undefined,
     // A pieced subtitle (PLAY-TRACK-10) never plays here: these tests' tracks load whole.

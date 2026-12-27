@@ -319,6 +319,46 @@ describe(`[${SUITE}] Google, Apple and Microsoft on the Badger phone`, () => {
     expect(byTestId(tree, "provider-sign-in-divider")).toHaveLength(0);
     expect(h.listSignInProviders).not.toHaveBeenCalled();
   });
+
+  // @bugfix @regression-proof
+  // @req ACCT-SIGNIN-09[badger-mobile]
+  it("ACCT-SIGNIN-09[badger-mobile]: a completion that fails on the network is sent again, then Retry finishes the same sign-in", async () => {
+    vi.useFakeTimers();
+    try {
+      h.completeProviderSignIn.mockReset().mockImplementation(async () => {
+        throw new TypeError("Network request failed");
+      });
+      const tree = await render();
+      h.store.set(PROVIDER_VERIFIER_KEY, "stored-verifier");
+      await deliver(`spacebadger://auth/provider?signinCode=${CODE}`);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      console.info(`[${SUITE}] retries used up`, h.completeProviderSignIn.mock.calls.length, texts(tree));
+      expect(h.completeProviderSignIn.mock.calls.length).toBeGreaterThan(2);
+      expect(texts(tree)).toContain(h.i18n!.t("login.errors.unreachable"));
+      expect(h.store.get(PROVIDER_VERIFIER_KEY)).toBe("stored-verifier");
+
+      h.completeProviderSignIn
+        .mockReset()
+        .mockRejectedValueOnce(new TypeError("Network request failed"))
+        .mockResolvedValueOnce({ token: "session-token", user: USER });
+      await act(async () => {
+        tree.root.find((n) => n.props.testID === "login-notice-retry" && typeof n.props.onPress === "function").props.onPress();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      console.info(`[${SUITE}] after Retry`, h.completeProviderSignIn.mock.calls.length, texts(tree));
+      expect(h.completeProviderSignIn).toHaveBeenCalledTimes(2);
+      expect(h.completeProviderSignIn.mock.calls[1]!.slice(0, 2)).toEqual([CODE, "stored-verifier"]);
+      expect(h.setSession).toHaveBeenCalledWith("session-token", USER);
+      expect(byTestId(tree, "login-notice-retry")).toHaveLength(0);
+      expect(h.store.has(PROVIDER_VERIFIER_KEY)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe(`[${SUITE}] creating an account on the Badger phone (ACCT-AUTH-10)`, () => {

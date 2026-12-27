@@ -16,10 +16,13 @@
  * Tests live at `tests/runtime-ingest-jobs.test.tsx`.
  */
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import i18n, { type TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import type { IngestJobRecordZ } from "@space/runtime-contracts/runtime/jobs";
 import type { MediaRow } from "@space/shared/libraryTypes";
 import type { LabJob } from "../../../shared/labQueueShared";
 import type { LabJobGroup } from "@/components/labQueueGroups";
+import { jobStageLabel } from "./jobStageLabel";
 import {
   acquire as acquireStore,
   release as releaseStore,
@@ -192,7 +195,8 @@ export const computeQueuePositions = (
 const toLabJob = (
   rec: IngestJobRecord,
   mediaById: Map<string, MediaRow>,
-  queuePositions: Map<string, number>
+  queuePositions: Map<string, number>,
+  t: TFunction
 ): LabJob => {
   const payload = (rec.payload ?? {}) as IngestPayloadHints;
   // Offline-download metadata snapshot. Only consulted for download jobs —
@@ -270,14 +274,8 @@ const toLabJob = (
         ? rec.uploadSpeedBytesPerSec / 1024 / 1024
         : 0,
     sourceQuality: rec.variant ?? undefined,
-    // `runtime.jobs.started` flips a job to running without a stage, so until
-    // the step's first progress event the record still says "Queued" or
-    // "Waiting" — which the running badge printed beside its % bar (#2499
-    // hand try). No stage yet: the badge falls back to its status word.
-    stageLabel:
-      rec.status === "running" && (rec.stageCode === "queued" || rec.stageCode === "waiting")
-        ? undefined
-        : rec.stageLabel ?? undefined,
+    stageLabel: jobStageLabel(rec, t),
+    stageIsConversion: rec.stageCode === "transcoding",
     queuePosition: queuePositions.get(rec.jobId),
     createdAt: rec.createdAt,
   } satisfies LabJob;
@@ -288,11 +286,12 @@ const toLabJob = (
 // ghost posters, Processes tab gate) with V2-derived data in legacy shape.
 export const ingestJobsToLabJobs = (
   jobs: IngestJobRecord[],
-  media?: MediaRow[] | Map<string, MediaRow>
+  media?: MediaRow[] | Map<string, MediaRow>,
+  t: TFunction = i18n.t
 ): LabJob[] => {
   const idx = buildMediaByIdIndex(media);
   const queuePositions = computeQueuePositions(jobs);
-  return jobs.map((rec) => toLabJob(rec, idx, queuePositions));
+  return jobs.map((rec) => toLabJob(rec, idx, queuePositions, t));
 };
 
 // A job is "terminal" when it can no longer change state without an explicit
@@ -362,7 +361,8 @@ export const pickMostActiveJob = (jobs: LabJob[]): LabJob | null => {
 // bulk cleanup via cancelByGroup.
 export const buildIngestJobGroups = (
   jobs: IngestJobRecord[],
-  media?: MediaRow[] | Map<string, MediaRow>
+  media?: MediaRow[] | Map<string, MediaRow>,
+  t: TFunction = i18n.t
 ): LabJobGroup[] => {
   const mediaById = buildMediaByIdIndex(media);
   const queuePositions = computeQueuePositions(jobs);
@@ -370,7 +370,7 @@ export const buildIngestJobGroups = (
   for (const rec of jobs) {
     const key = rec.groupId ?? rec.mediaId ?? rec.jobId;
     const entry = groups.get(key) ?? { jobs: [], rawJobs: [] };
-    entry.jobs.push(toLabJob(rec, mediaById, queuePositions));
+    entry.jobs.push(toLabJob(rec, mediaById, queuePositions, t));
     entry.rawJobs.push(rec);
     groups.set(key, entry);
   }
@@ -649,6 +649,7 @@ export function useRuntimeIngestJobs(filter?: {
   mediaId?: string;
   media?: MediaRow[] | Map<string, MediaRow>;
 }): UseRuntimeIngestJobsResult {
+  const { t } = useTranslation();
   // Refcounted lifecycle: every consumer acquires on mount and releases on
   // unmount. The store only opens one EventSource for the renderer regardless
   // of how many hook instances are active.
@@ -676,8 +677,8 @@ export function useRuntimeIngestJobs(filter?: {
   }, [snapshot.byId, filter?.mediaId]);
 
   const groups = useMemo(
-    () => buildIngestJobGroups(jobs, filter?.media),
-    [jobs, filter?.media],
+    () => buildIngestJobGroups(jobs, filter?.media, t),
+    [jobs, filter?.media, t],
   );
 
   return {

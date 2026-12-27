@@ -16,7 +16,7 @@ const STEPS: Record<AccountDeletionApp, readonly Step[]> = {
   mobile: [
     {
       key: "settings.title",
-      labels: { en: "Settings", fr: "Paramètres", nl: "Instellingen", de: "Einstellungen", es: "Ajustes" },
+      labels: { en: "Settings", fr: "Réglages", nl: "Instellingen", de: "Einstellungen", es: "Ajustes" },
     },
     { key: "settings.account.title", labels: { en: "Account", fr: "Compte", nl: "Account", de: "Konto", es: "Cuenta" } },
     {
@@ -34,7 +34,7 @@ const STEPS: Record<AccountDeletionApp, readonly Step[]> = {
   desktop: [
     {
       key: "settings.title",
-      labels: { en: "Settings", fr: "Paramètres", nl: "Instellingen", de: "Einstellungen", es: "Ajustes" },
+      labels: { en: "Settings", fr: "Réglages", nl: "Instellingen", de: "Einstellungen", es: "Ajustes" },
     },
     {
       key: "account.deletion.title",

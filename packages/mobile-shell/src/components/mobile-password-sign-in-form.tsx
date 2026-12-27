@@ -120,6 +120,9 @@ export const MobileSignInNoticeBox = ({ notice }: { notice: ProviderSignInNotice
       style={[styles.notice, error ? styles.errorNotice : [styles.infoNotice, { borderColor: `${theme.colors.accent}44` }]]}
     >
       <Text style={[styles.noticeText, { color: error ? "#ff7f7f" : theme.colors.accent }]}>{t(notice.key, notice.values)}</Text>
+      {notice.onRetry ? (
+        <MobileAuthLink testID="login-notice-retry" label={t("subscription.retry")} color={theme.colors.text} style={styles.noticeRetry} onPress={notice.onRetry} />
+      ) : null}
     </View>
   );
 };
@@ -201,5 +204,7 @@ const baseStyles = StyleSheet.create({
   errorNotice: { borderColor: "rgba(255,99,99,0.4)", backgroundColor: "rgba(255,99,99,0.1)" },
   infoNotice: { backgroundColor: "rgba(255,170,84,0.08)" },
   noticeText: { fontSize: 12, textAlign: "center" },
+  // Padding, not margin: it is part of the tap target.
+  noticeRetry: { fontSize: 14, fontWeight: "700", textAlign: "center", textDecorationLine: "underline", paddingTop: 12, paddingBottom: 6 },
   link: { fontSize: 11, fontWeight: "900", letterSpacing: 1.8, textAlign: "center", marginTop: 4 },
 });

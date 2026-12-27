@@ -31,6 +31,8 @@ export type MpvChapter = {
 export type MpvDemuxerCacheState = {
   "cache-duration"?: number;
   underrun?: boolean;
+  /** The demuxer has read the film to its end (not: playback reached it, that is `eof-reached`). */
+  eof?: boolean;
   [key: string]: unknown;
 };
 

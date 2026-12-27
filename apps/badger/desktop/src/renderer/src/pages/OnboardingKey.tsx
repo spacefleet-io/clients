@@ -358,7 +358,7 @@ export default function OnboardingKey() {
             <SetupLanguageMenu />
           </DesktopStartupControls>
         }
-        mainClassName="pb-8 pt-32 [@media(max-height:700px)]:pb-4 [@media(max-height:700px)]:pt-16"
+        mainClassName="pb-8 pt-32 [@media(max-height:820px)]:pb-4 [@media(max-height:820px)]:pt-16"
       >
         <DesktopKeyLoadFailedStep
           language={pairLanguage}
@@ -650,7 +650,7 @@ export default function OnboardingKey() {
             <SetupLanguageMenu />
           </DesktopStartupControls>
         }
-        mainClassName="pb-8 pt-32 [@media(max-height:700px)]:pb-4 [@media(max-height:700px)]:pt-16"
+        mainClassName="pb-8 pt-32 [@media(max-height:820px)]:pb-4 [@media(max-height:820px)]:pt-16"
       >
         <UnpaidSetupStep
           language={pairLanguage}
@@ -684,7 +684,7 @@ export default function OnboardingKey() {
       }
       // UX-SETUP-08: framed like the other setup steps (no top bar, the mascot on the card); the shared tighter
       // spacing and less room around the card in a short window fit the smallest window (1200x600) with no scrolling.
-      mainClassName="pb-8 pt-32 [@media(max-height:700px)]:pb-4 [@media(max-height:700px)]:pt-16"
+      mainClassName="pb-8 pt-32 [@media(max-height:820px)]:pb-4 [@media(max-height:820px)]:pt-16"
     >
         <div className={`w-full max-w-2xl ${LIBRARY_KEY_STEP_FIT}`}>
           {/* UX-KEY-01: the step itself is the one Parrot desktop shows too; the page only frames it and does the calls.
