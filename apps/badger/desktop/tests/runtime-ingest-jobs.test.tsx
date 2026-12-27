@@ -1307,6 +1307,8 @@ describe("buildIngestJobGroups + ingestJobsToLabJobs (media-aware converter)", (
       "lab.queue.help.transcode": "Transcode to selected formats",
       "lab.queue.help.tracks": "Audio + subtitle tracks",
       "lab.queue.help.job": "Job",
+      "lab.stage.extracting": "Extracting",
+      "lab.stage.uploading": "Uploading",
     };
     return dict[key] ?? fallback ?? key;
   }) as any;
@@ -1314,20 +1316,21 @@ describe("buildIngestJobGroups + ingestJobsToLabJobs (media-aware converter)", (
   it("[@bugfix][@regression-proof] source job renders 'Source ingest' label end to end", async () => {
     const { ingestJobsToLabJobs } = await import("../src/renderer/src/lib/runtimeIngestJobs");
     const [labJob] = ingestJobsToLabJobs(
-      [sampleRecord({ kind: "source", variant: null, status: "running" }) as any],
-      [mediaRow()]
+      [sampleRecord({ kind: "source", variant: null, status: "running", stageCode: "uploading" }) as any],
+      [mediaRow()],
+      mockT
     );
     const { outputLabel } = buildActiveLabJobPresentation(labJob, false, mockT);
     console.info(`[runtime-ingest-jobs:label-source-e2e] outputLabel=${JSON.stringify(outputLabel)}`);
-    // Running jobs surface the runtime-emitted stageLabel ("Init") so the
+    // Running jobs surface the text of their stage code ("Uploading") so the
     // user sees which micro-stage of the source pipeline is active. See the
     // V2 sidebar stage-progress fix in lab-job-presentation.test.ts. A queued
     // job carries no stage suffix: it reads "Waiting · #N in line" (#2499).
     try {
-      expect(outputLabel).toBe("Source ingest · Init");
+      expect(outputLabel).toBe("Source ingest · Uploading");
     } catch (err) {
       dumpRuntimeIngestJobsSnapshot("label-source-e2e:fail", {
-        expected: "Source ingest · Init",
+        expected: "Source ingest · Uploading",
         observed: outputLabel,
         extra: { labJob },
       });
@@ -1338,17 +1341,18 @@ describe("buildIngestJobGroups + ingestJobsToLabJobs (media-aware converter)", (
   it("[@bugfix][@regression-proof] format job renders 'Transcode · 360p' label end to end", async () => {
     const { ingestJobsToLabJobs } = await import("../src/renderer/src/lib/runtimeIngestJobs");
     const [labJob] = ingestJobsToLabJobs(
-      [sampleRecord({ kind: "format", variant: "360p", status: "running" }) as any],
-      [mediaRow()]
+      [sampleRecord({ kind: "format", variant: "360p", status: "running", stageCode: "uploading" }) as any],
+      [mediaRow()],
+      mockT
     );
     const { outputLabel } = buildActiveLabJobPresentation(labJob, false, mockT);
     console.info(`[runtime-ingest-jobs:label-format-e2e] outputLabel=${JSON.stringify(outputLabel)}`);
-    // Running format jobs include the runtime stageLabel ("Init") suffix.
+    // Running format jobs include their stage ("Uploading") as a suffix.
     try {
-      expect(outputLabel).toBe("Transcode · 360p · Init");
+      expect(outputLabel).toBe("Transcode · 360p · Uploading");
     } catch (err) {
       dumpRuntimeIngestJobsSnapshot("label-format-e2e:fail", {
-        expected: "Transcode · 360p · Init",
+        expected: "Transcode · 360p · Uploading",
         observed: outputLabel,
         extra: { labJob },
       });
@@ -1371,11 +1375,12 @@ describe("buildIngestJobGroups + ingestJobsToLabJobs (media-aware converter)", (
           jobId: "j-src",
           kind: "source",
           status: "running",
-          stageLabel: "Extracting",
+          stageCode: "extracting",
           progressPct: 99,
         }) as any,
       ],
       [mediaRow()],
+      mockT,
     );
     try {
       expect(groups).toHaveLength(1);
@@ -1443,7 +1448,7 @@ describe("buildIngestJobGroups + ingestJobsToLabJobs (media-aware converter)", (
           jobId: "j-src",
           kind: "source",
           status: "running",
-          stageLabel: "Uploading chunks",
+          stageCode: "uploading",
           progressPct: 60,
         }) as any,
         sampleRecord({
@@ -1451,17 +1456,17 @@ describe("buildIngestJobGroups + ingestJobsToLabJobs (media-aware converter)", (
           kind: "format",
           variant: "360p",
           status: "queued",
-          stageLabel: "Init",
           progressPct: 0,
         }) as any,
       ],
       [mediaRow()],
+      mockT,
     );
     try {
-      expect(groups[0].stageLabel).toBe("Uploading chunks");
+      expect(groups[0].stageLabel).toBe("Uploading");
     } catch (err) {
       dumpRuntimeIngestJobsSnapshot("group-picker-prefers-active:fail", {
-        expected: "Uploading chunks",
+        expected: "Uploading",
         observed: groups[0]?.stageLabel,
         extra: { groups },
       });

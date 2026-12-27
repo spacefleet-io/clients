@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} afleveringsbestanden",
       "episodeShort": "{{count}} afl."
     },
+    "stage": {
+      "extracting": "Extraheren",
+      "uploading": "Uploaden",
+      "transcoding": "Transcoderen {{variant}}",
+      "committing": "Opslaan",
+      "identifying": "Herkennen",
+      "probing": "Analyseren",
+      "downloading": "Downloaden",
+      "finalizing": "Afronden",
+      "onHold": "Gepauzeerd",
+      "slowed": "Vertraagd"
+    },
     "status": {
       "waiting": "Wachten",
       "waitingInLine": "Wachten · #{{position}} in de wachtrij",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Beantwoord {{count}} vraag over edities.",
       "blockerAnswerQuestions_other": "Beantwoord {{count}} vragen over edities.",
       "blockerAnswerQuestions_many": "Beantwoord {{count}} vragen over edities.",
-      "sidebarWhichEdition": "Welke editie?",
+      "sidebarWhichEdition": "Welke editie? ·",
       "sidebarSameQuality": "Zelfde kwaliteit al opgeslagen ·",
+      "sidebarSameQualityDropped": "Meerdere bestanden van dezelfde kwaliteit ·",
       "sameEditionAs": "Zelfde editie als {{name}}",
       "nameNowOrLater": "geef nu of later een naam",
       "ready": "Klaar",

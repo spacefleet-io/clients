@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} episode files",
       "episodeShort": "{{count}} eps"
     },
+    "stage": {
+      "extracting": "Extracting",
+      "uploading": "Uploading",
+      "transcoding": "Transcoding {{variant}}",
+      "committing": "Committing",
+      "identifying": "Identifying",
+      "probing": "Probing",
+      "downloading": "Downloading",
+      "finalizing": "Finalizing",
+      "onHold": "On hold",
+      "slowed": "Slowed down"
+    },
     "status": {
       "waiting": "Waiting",
       "waitingInLine": "Waiting · #{{position}} in line",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Answer {{count}} question about editions.",
       "blockerAnswerQuestions_other": "Answer {{count}} questions about editions.",
       "blockerAnswerQuestions_many": "Answer {{count}} questions about editions.",
-      "sidebarWhichEdition": "Which edition?",
+      "sidebarWhichEdition": "Which edition? ·",
       "sidebarSameQuality": "Same quality already stored ·",
+      "sidebarSameQualityDropped": "Several files of the same quality ·",
       "sameEditionAs": "Same edition as {{name}}",
       "nameNowOrLater": "name it now or later",
       "ready": "Ready",
