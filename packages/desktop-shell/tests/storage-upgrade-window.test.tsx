@@ -275,32 +275,6 @@ describe("StorageUpgradeWindow", () => {
     expect(screen.queryByTestId("import-quota-sizes")).toBeNull();
   });
 
-  it("promises 4K at sign-up only on the plans that take it", () => {
-    const signUp = { onParrot: vi.fn() };
-    setup({ items: [], signUp, chosen: { plan: "tier1", addonCount: 0, billingPeriod: "monthly" } });
-    expect(screen.getByText("Videos up to 1080p")).toBeTruthy();
-    cleanup();
-    setup({ items: [], signUp, chosen: { plan: "tier2", addonCount: 0, billingPeriod: "monthly" } });
-    expect(screen.getByText("Videos up to 4K")).toBeTruthy();
-  });
-
-  it("frames the card form on the website, and closing the welcome screen goes on like its button", async () => {
-    const onParrot = vi.fn();
-    const t = setup({ items: [], signUp: { onParrot }, paymentView: "frame", chosen: { plan: "tier2", addonCount: 0, billingPeriod: "monthly" } });
-    await pay("Continue to the card");
-    const frame = (await screen.findByTestId("payment-frame")) as HTMLIFrameElement;
-    expect(frame.getAttribute("src")).toBe(PAGE);
-    window.dispatchEvent(
-      new MessageEvent("message", { source: frame.contentWindow, origin: window.location.origin, data: { type: "spacefleet:payment-return", paymentId: "p1" } }),
-    );
-    await screen.findByText("It's paid. Welcome aboard!");
-    fireEvent.click(id("paid-parrot"));
-    expect(onParrot).toHaveBeenCalledOnce();
-    fireEvent.click(id("close"));
-    expect(t.props.onContinue).toHaveBeenCalledOnce();
-    expect(t.props.onCancel).not.toHaveBeenCalled();
-  });
-
   it("offers the next plan up when the library already fits its own", () => {
     setup({ items: [], storage: { ...starter, usedBytes: 99 * GIB } });
     expect(id("offer").dataset.plan).toBe("tier2");

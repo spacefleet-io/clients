@@ -65,7 +65,7 @@ export {
   type StorageUpgradeItem,
   type StorageUpgradeWindowProps,
 } from "./components/storage-upgrade-window";
-export { PlanCards, yearlySavingText, type PlanCardsProps } from "./components/plan-cards";
+export { PlanCards, type PlanCardsProps } from "./components/plan-cards";
 export { planBookingText } from "./components/plan-booking-text";
 export { PlanMoveDialog, type PlanMoveDialogProps } from "./components/plan-move-dialog";
 export { opensPaymentWindow, planMoveStartsAt, type PlanPick } from "./planPick";

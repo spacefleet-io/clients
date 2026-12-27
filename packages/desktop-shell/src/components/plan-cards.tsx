@@ -28,10 +28,6 @@ const MAX_YEARLY_SAVING_PERCENT = Math.max(
   }),
 );
 
-/** "save up to 32%", next to every monthly / yearly switch (WEB-PRICE-02). */
-export const yearlySavingText = (language: ClientUiLanguage) =>
-  planCardsText(language)("saveUpTo", { percent: MAX_YEARLY_SAVING_PERCENT });
-
 export type PlanCardsProps = {
   app: "badger" | "parrot";
   language: ClientUiLanguage;
@@ -215,7 +211,7 @@ export function PlanCards({
                 windowText("monthly")
               ) : (
                 <>
-                  {windowText("yearly")} <b>{yearlySavingText(language)}</b>
+                  {windowText("yearly")} <b>{text("saveUpTo", { percent: MAX_YEARLY_SAVING_PERCENT })}</b>
                 </>
               )}
             </button>
@@ -223,10 +219,7 @@ export function PlanCards({
         </div>
       </div>
       {children}
-      {/* Five in a row when they fit, else three then two: never one card alone under four. */}
-      <div className="@container pt-1">
-        <div className="grid grid-cols-2 gap-4 @min-[540px]:grid-cols-3 @min-[889px]:grid-cols-5">{PLAN_ORDER.map(renderCard)}</div>
-      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(165px,1fr))] gap-4 pt-1">{PLAN_ORDER.map(renderCard)}</div>
     </div>
   );
 }

@@ -33,12 +33,6 @@ export type GaplessEvents = {
    * wait; a hand-over to them, a pause or a new song ends the wait too.
    */
   onBuffering?: (waiting: boolean) => void;
-  /**
-   * The current song is meant to play and its samples are not here yet (true): it still needs the connection. False
-   * once they are, or when it is paused, ended, failed or dropped. A song too long to decode whole stays true as long
-   * as it plays.
-   */
-  onFilling?: (filling: boolean) => void;
   /** A seek was asked: the wait for data after it is the refill, not lag. */
   onSeek?: () => void;
   log?: (line: string) => void;
@@ -143,8 +137,6 @@ export class GaplessEngine {
   private paused = true;
   /** The element is waiting for data mid-song (`onBuffering(true)` sent and not yet ended). */
   private waiting = false;
-  /** The current song still needs the connection (`onFilling(true)` sent and not yet ended). */
-  private filling = false;
   private volume = 1;
   private limiting = false;
   private limiter: GaplessLimiter | null = null;
@@ -301,7 +293,6 @@ export class GaplessEngine {
     slot.sounded = false;
     this.setWaiting(false);
     this.paused = !autoplay;
-    this.syncFilling();
     const { ctx } = this.context();
     if (autoplay) void ctx.resume();
     this.log(`load ${track.key} at ${startMs} ms${slot.buffer ? " (already decoded)" : ""}`);
@@ -325,7 +316,6 @@ export class GaplessEngine {
     }, GAPLESS_START_WAIT_MS);
     void this.decode(slot).then((buffer) => {
       if (slot !== this.current || slot.disposed) return;
-      this.syncFilling();
       if (!settled) {
         settled = true;
         this.clearTimer(fallback);
@@ -367,7 +357,6 @@ export class GaplessEngine {
     }
     this.log(`${slot.track.key}: could not be played at ${this.position().toFixed(3)} s (${reason})`);
     slot.failed = true;
-    this.syncFilling();
     this.options.events.onError(error);
     this.options.events.onPlaying(false);
   }
@@ -399,16 +388,6 @@ export class GaplessEngine {
     this.waiting = on;
     this.log(on ? "the element waits for data" : "the element has data again");
     this.options.events.onBuffering?.(on);
-  }
-
-  /** Tells `onFilling`, on a change only; called wherever the current song, its samples or the pause change. */
-  private syncFilling() {
-    const slot = this.current;
-    const on = slot !== null && !this.paused && !slot.buffer && !slot.failed && !slot.ended;
-    if (this.filling === on) return;
-    this.filling = on;
-    this.log(on ? "the song still loads" : "the song needs the connection no more");
-    this.options.events.onFilling?.(on);
   }
 
   private playSource(slot: Slot, buffer: GaplessBuffer, at: number, offset: number, into: GaplessNode = slot.gain) {
@@ -611,7 +590,6 @@ export class GaplessEngine {
     const current = this.current;
     if (!current || current.ended) return;
     current.ended = true;
-    this.syncFilling();
     const next = this.next;
     if (next && next.buffer && !next.source) {
       // The current song played from the element (or the next was not ready in time): start the next one now.
@@ -636,7 +614,6 @@ export class GaplessEngine {
     this.dispose(this.current);
     this.current = next;
     this.next = null;
-    this.syncFilling();
     this.log(`now playing ${next.track.key}`);
     if (next.buffer) this.options.events.onDuration(next.buffer.duration);
     this.options.events.onAdvance(next.track.key);
@@ -679,7 +656,6 @@ export class GaplessEngine {
       return;
     }
     this.paused = false;
-    this.syncFilling();
     const { ctx } = this.context();
     void ctx.resume();
     if (current.mode === "buffer" && !current.source && current.buffer) {
@@ -702,7 +678,6 @@ export class GaplessEngine {
     if (!this.current) return;
     this.paused = true;
     this.setWaiting(false);
-    this.syncFilling();
     if (this.ctx?.state === "running") void this.ctx.suspend();
     this.current.element?.pause();
     this.options.events.onPlaying(false);
@@ -714,7 +689,6 @@ export class GaplessEngine {
     if (!current || !this.ctx) return;
     this.options.events.onSeek?.();
     current.ended = false;
-    this.syncFilling();
     if (current.mode === "element" && current.element) {
       current.element.currentTime = Math.max(0, seconds);
       current.pendingOffset = Math.max(0, seconds);
@@ -765,7 +739,6 @@ export class GaplessEngine {
     this.current = null;
     this.next = null;
     this.paused = true;
-    this.syncFilling();
     if (this.ticker !== null) this.clearRepeating(this.ticker);
     this.ticker = null;
     if (this.ctx?.state === "running") void this.ctx.suspend();

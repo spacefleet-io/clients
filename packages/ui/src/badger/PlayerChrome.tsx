@@ -2,10 +2,9 @@
  * Badger's player controls drawn over the picture (MPV-OSC-04, PLAY-OVL-03, PLAY-LOOK-01), from the approved design
  * (`badger-design-web/screens/desktop-player-{centre,episode}.html`): back arrow, title and meta line top left; play /
  * pause in the middle with the previous / next episode buttons beside it, each only when the app passes its handler;
- * the seek bar with the position and the time left (PLAY-OVL-06); volume bottom left; Chapters (only with chapters),
- * subtitles, audio, quality and fullscreen chips bottom right. The desktop draws the same layout inside mpv
- * (`tog4in1.lua`); the web player uses this component. Texts arrive translated; every action goes back to the app,
- * which owns the video.
+ * the seek bar with both times; volume bottom left; Chapters (only with chapters), subtitles, audio, quality and
+ * fullscreen chips bottom right. The desktop draws the same layout inside mpv (`tog4in1.lua`); the web player uses
+ * this component. Texts arrive translated; every action goes back to the app, which owns the video.
  */
 import { useState, type ReactNode } from "react";
 import {
@@ -24,7 +23,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { formatClock, formatTimeLeft } from "@space/shared/format";
+import { formatClock } from "@space/shared/format";
 import { cn } from "../utils";
 
 /**
@@ -204,7 +203,7 @@ export function PlayerChrome({
         <div className="flex items-center gap-[26px] text-base tabular-nums">
           <span data-testid={`${testId}-time`}>{formatClock(currentSeconds)}</span>
           <BarSlider value={currentSeconds} max={durationSeconds} step={1} label={labels.seek} valueText={formatClock(currentSeconds)} onChange={onSeek} size="seek" testId={`${testId}-seek`} />
-          <span data-testid={`${testId}-time-left`}>{formatTimeLeft(currentSeconds, durationSeconds)}</span>
+          <span data-testid={`${testId}-duration`}>{formatClock(durationSeconds)}</span>
         </div>
         <div className="mt-[22px] flex items-center gap-4">
           <button type="button" className={cn(chip, "size-[54px]")} aria-label={muted ? labels.unmute : labels.mute} title={muted ? labels.unmute : labels.mute} onClick={onToggleMute} data-testid={`${testId}-mute`}>

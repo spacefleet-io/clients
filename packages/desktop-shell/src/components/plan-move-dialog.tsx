@@ -48,7 +48,7 @@ export function PlanMoveDialog({ language, testIdPrefix, pick, current, founder,
   );
   return (
     <Dialog open onOpenChange={(open) => !open && !working && onCancel()}>
-      <DialogContent overlayClassName="z-110" className="z-110 max-w-md" data-testid={`${testIdPrefix}-move`} data-plan={pick.plan}>
+      <DialogContent className="max-w-md" data-testid={`${testIdPrefix}-move`} data-plan={pick.plan}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription data-testid={`${testIdPrefix}-move-body`}>{body}</DialogDescription>
