@@ -13,6 +13,7 @@
  */
 
 import { ENVELOPE_SCHEMAS, type EnvelopeChannel, type EnvelopePayload } from "./envelopes";
+import { getProperty, setProperty, type MpvSend, type MpvTrackId } from "./properties";
 
 export type ScriptMessageCommand<C extends EnvelopeChannel = EnvelopeChannel> = {
   command: ["script-message", C, string];
@@ -98,6 +99,24 @@ export const MPV_TRACK_SWITCH_SAFE_SECONDS = 1.25;
 /** True when an `aid` switch now would send mpv's refresh seek before the stream start (#2762). */
 export const trackSwitchSeeksBeforeStart = (timePos: unknown): boolean =>
   typeof timePos !== "number" || !Number.isFinite(timePos) || timePos < MPV_TRACK_SWITCH_SAFE_SECONDS;
+
+/**
+ * Set `aid` while a film plays (PLAY-TRACK-14). Once mpv has read the film to its end, a plain set can stall playback
+ * for good: mpv 0.41's refresh seek (demux.c initiate_refresh_seek) keeps the "end reached" flag until its demuxer
+ * thread runs the seek, and when the decoders ask for packets before that, nothing makes the thread read again. A
+ * normal seek to the same place clears the flag and restarts reading, whatever the order.
+ * Returns whether mpv took the `aid`. sf-select.lua `switch_audio` is the same rule for the player's own menu.
+ *
+ * @bugfix @regression-proof #8181
+ */
+export const switchAudioTrack = async (send: MpvSend, aid: MpvTrackId): Promise<boolean> => {
+  const readToEnd = aid !== "no" && (await getProperty(send, "demuxer-cache-state"))?.eof === true;
+  const applied = await setProperty(send, "aid", aid);
+  if (applied && readToEnd && (await getProperty(send, "eof-reached")) !== true) {
+    await send(buildSeekCommand(0, "relative", "exact"));
+  }
+  return applied;
+};
 
 export type SubAddCommand = { command: ["sub-add", ...string[]] };
 export type SubRemoveCommand = { command: ["sub-remove", number] };

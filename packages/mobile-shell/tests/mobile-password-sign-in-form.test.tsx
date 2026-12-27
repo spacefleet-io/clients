@@ -53,7 +53,12 @@ vi.mock("@space/shared/api", async () => ({
 }));
 
 import { ApiError } from "@space/shared/api";
-import { MobilePasswordSignInForm, useMobilePasswordSignIn, type UseMobilePasswordSignInInput } from "../src/components/mobile-password-sign-in-form";
+import {
+  MobilePasswordSignInForm,
+  MobileSignInNoticeBox,
+  useMobilePasswordSignIn,
+  type UseMobilePasswordSignInInput,
+} from "../src/components/mobile-password-sign-in-form";
 import { MobilePasswordReset } from "../src/components/mobile-password-reset";
 
 const SUITE = "MOBILE-SHELL-PASSWORD-SIGN-IN-FORM-001";
@@ -129,6 +134,27 @@ describe(`[${SUITE}] the phones' shared email-and-password sign-in`, () => {
     expect(login).toHaveBeenCalledWith("pilot@example.test", "pw", undefined);
     expect(byTestId(tree, "login-two-factor")).toHaveLength(0);
     expect(byTestId(tree, "login-forgot")).toHaveLength(1);
+  });
+
+  // @req ACCT-SIGNIN-09[badger-mobile]
+  // @req ACCT-SIGNIN-09[parrot]
+  it("a notice that can be retried draws Retry, any other draws none", async () => {
+    const onRetry = vi.fn();
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(createElement(MobileSignInNoticeBox, { notice: { kind: "error", key: "login.errors.unreachable", onRetry } }));
+    });
+    const retry = one(tree, "login-notice-retry");
+    console.info(`[${SUITE}] retry label`, retry.props.label);
+    expect(retry.props.label).toBe("subscription.retry");
+    await act(async () => {
+      retry.props.onPress();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      tree.update(createElement(MobileSignInNoticeBox, { notice: { kind: "error", key: "login.errors.unreachable" } }));
+    });
+    expect(byTestId(tree, "login-notice-retry")).toHaveLength(0);
   });
 
   // @req UX-PHONE-08[badger-mobile]

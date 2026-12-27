@@ -30,7 +30,7 @@ export default function LanguageFirstGate({ children }: { children: ReactNode })
       <DesktopStartupPage
         nebula="badger"
         // A short window (the 600 px minimum) gets less room around the card, so the 5 languages show whole there too.
-        mainClassName="pb-12 pt-32 [@media(max-height:700px)]:pb-4 [@media(max-height:700px)]:pt-20"
+        mainClassName="pb-12 pt-32 [@media(max-height:820px)]:pb-4 [@media(max-height:820px)]:pt-20"
         controls={
           <DesktopStartupControls>
             <SetupLanguageMenu onPicked={setLanguage} />

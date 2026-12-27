@@ -126,9 +126,9 @@ export default function FirstSetup({ device, steps, onDone, stepOffset = 0 }: Fi
           mascotSrc={mascotWebp}
           mascotAlt={t("brand.mascotAlt")}
           maxWidthClassName={SETUP_CARD_FIT}
-          contentClassName="space-y-4 pb-6 pt-0 [@media(max-height:700px)]:pb-4"
+          contentClassName="space-y-4 pb-6 pt-0 [@media(max-height:820px)]:pb-4"
           footer={
-            <CardFooter className="justify-between gap-3 [@media(max-height:700px)]:pb-4">
+            <CardFooter className="justify-between gap-3 [@media(max-height:820px)]:pb-4">
               {index > 0 && !locked ? (
                 <Button
                   variant="outline"
@@ -156,7 +156,7 @@ export default function FirstSetup({ device, steps, onDone, stepOffset = 0 }: Fi
             </CardFooter>
           }
         >
-          <div className="space-y-4 text-sm [@media(max-height:700px)]:space-y-2.5" data-testid={`first-setup-step-${step.id}`}>
+          <div className="space-y-4 text-sm [@media(max-height:820px)]:space-y-2.5" data-testid={`first-setup-step-${step.id}`}>
             {hardware ? (
               // UX-SETUP-08: the smallest window (1200x600) leaves the hardware line out; the recommendation under it says why.
               <p className="rounded-md border border-border bg-muted/40 px-3 py-2 [@media(max-height:640px)]:hidden" data-testid="first-setup-computer">
@@ -189,14 +189,14 @@ export default function FirstSetup({ device, steps, onDone, stepOffset = 0 }: Fi
                 return (
                   <div
                     key={value}
-                    className={`flex items-start gap-3 rounded-md border px-3 py-2.5 [@media(max-height:700px)]:py-2 ${
+                    className={`flex items-start gap-3 rounded-md border px-3 py-2.5 [@media(max-height:820px)]:py-2 ${
                       tone ? CHOICE_TONE_CLASS[tone] : "border-border has-[[data-state=checked]]:border-primary"
                     }`}
                     data-tone={tone}
                     data-testid={`first-setup-row-${value}`}
                   >
                     <RadioGroupItem value={value} id={id} className="mt-0.5" data-testid={`first-setup-option-${value}`} />
-                    <Label htmlFor={id} className="grid cursor-pointer gap-1 font-normal [@media(max-height:700px)]:gap-0.5">
+                    <Label htmlFor={id} className="grid cursor-pointer gap-1 font-normal [@media(max-height:820px)]:gap-0.5">
                       <span className="font-medium">
                         {t(`${ns}.options.${value}.label`)}
                         {value === recommended ? (

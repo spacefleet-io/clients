@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} archivos de episodios",
       "episodeShort": "{{count}} ep."
     },
+    "stage": {
+      "extracting": "Extrayendo",
+      "uploading": "Subiendo",
+      "transcoding": "Transcodificando {{variant}}",
+      "committing": "Guardando",
+      "identifying": "Identificando",
+      "probing": "Analizando",
+      "downloading": "Descargando",
+      "finalizing": "Finalizando",
+      "onHold": "En pausa",
+      "slowed": "Ralentizado"
+    },
     "status": {
       "waiting": "En espera",
       "waitingInLine": "En espera · n.º {{position}} en la cola",
@@ -1776,8 +1788,8 @@
       "prelaunchConfirm": {
         "title": "Gratis hasta que se abran los pagos",
         "free": "Los pagos aún no están abiertos en SpaceFleet, así que tu plan {{plan}} es gratuito por ahora, con todo incluido.",
-        "emailMonth": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 14 días para pagar, y tu primer mes de pago empezará el día en que pagues, no antes.",
-        "emailYear": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 14 días para pagar, y tu primer año de pago empezará el día en que pagues, no antes.",
+        "emailMonth": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 2 meses para pagar, y tu primer mes de pago empezará el día en que pagues, no antes.",
+        "emailYear": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 2 meses para pagar, y tu primer año de pago empezará el día en que pagues, no antes.",
         "founder": "Los fundadores conservan su descuento.",
         "unpaid": "Si no pagas, la reproducción y las subidas se detienen. Podrás seguir descargando tus archivos durante 60 días.",
         "confirm": "Empezar mi plan {{plan}} gratis",
@@ -1785,8 +1797,8 @@
       },
       "prelaunchNote": {
         "free": "Los pagos aún no están abiertos: tu plan {{plan}} es gratuito por ahora, con todo incluido.",
-        "emailMonth": "Cuando se abran los pagos, te escribiremos. Tendrás 14 días para pagar, y tu primer mes de pago empezará el día en que pagues.",
-        "emailYear": "Cuando se abran los pagos, te escribiremos. Tendrás 14 días para pagar, y tu primer año de pago empezará el día en que pagues.",
+        "emailMonth": "Cuando se abran los pagos, te escribiremos. Tendrás 2 meses para pagar, y tu primer mes de pago empezará el día en que pagues.",
+        "emailYear": "Cuando se abran los pagos, te escribiremos. Tendrás 2 meses para pagar, y tu primer año de pago empezará el día en que pagues.",
         "unpaid": "Si no pagas, la reproducción y las subidas se detienen; podrás seguir descargando tus archivos durante 60 días."
       },
       "freeUntilMonth": "Gratis hasta el {{date}}. Paga ahora para conservar tu plan {{plan}}; tu primer mes de pago empezará el día en que pagues.",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Responde {{count}} pregunta sobre ediciones.",
       "blockerAnswerQuestions_other": "Responde {{count}} preguntas sobre ediciones.",
       "blockerAnswerQuestions_many": "Responde {{count}} preguntas sobre ediciones.",
-      "sidebarWhichEdition": "¿Qué edición?",
+      "sidebarWhichEdition": "¿Qué edición? ·",
       "sidebarSameQuality": "Misma calidad ya guardada ·",
+      "sidebarSameQualityDropped": "Varios archivos de la misma calidad ·",
       "sameEditionAs": "Misma edición que {{name}}",
       "nameNowOrLater": "ponle nombre ahora o más tarde",
       "ready": "Listo",

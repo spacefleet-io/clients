@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} Folgendateien",
       "episodeShort": "{{count}} Folgen"
     },
+    "stage": {
+      "extracting": "Wird extrahiert",
+      "uploading": "Wird hochgeladen",
+      "transcoding": "{{variant}} wird transkodiert",
+      "committing": "Wird gespeichert",
+      "identifying": "Wird erkannt",
+      "probing": "Wird analysiert",
+      "downloading": "Wird heruntergeladen",
+      "finalizing": "Wird abgeschlossen",
+      "onHold": "Pausiert",
+      "slowed": "Verlangsamt"
+    },
     "status": {
       "waiting": "Wartet",
       "waitingInLine": "Wartet · Nr. {{position}} in der Warteschlange",
@@ -1776,8 +1788,8 @@
       "prelaunchConfirm": {
         "title": "Kostenlos, bis Zahlungen möglich sind",
         "free": "Auf SpaceFleet sind noch keine Zahlungen möglich, deshalb ist dein Tarif {{plan}} vorerst kostenlos, mit allem inklusive.",
-        "emailMonth": "Sobald Zahlungen möglich sind, schicken wir dir eine E-Mail. Du hast dann 14 Tage Zeit zum Bezahlen, und dein erster bezahlter Monat beginnt an dem Tag, an dem du bezahlst, nicht früher.",
-        "emailYear": "Sobald Zahlungen möglich sind, schicken wir dir eine E-Mail. Du hast dann 14 Tage Zeit zum Bezahlen, und dein erstes bezahltes Jahr beginnt an dem Tag, an dem du bezahlst, nicht früher.",
+        "emailMonth": "Sobald Zahlungen möglich sind, schicken wir dir eine E-Mail. Du hast dann 2 Monate Zeit zum Bezahlen, und dein erster bezahlter Monat beginnt an dem Tag, an dem du bezahlst, nicht früher.",
+        "emailYear": "Sobald Zahlungen möglich sind, schicken wir dir eine E-Mail. Du hast dann 2 Monate Zeit zum Bezahlen, und dein erstes bezahltes Jahr beginnt an dem Tag, an dem du bezahlst, nicht früher.",
         "founder": "Founder behalten ihren Rabatt.",
         "unpaid": "Wenn du nicht bezahlst, werden Wiedergabe und Uploads gestoppt. Du kannst deine Dateien noch 60 Tage lang herunterladen.",
         "confirm": "Meinen kostenlosen Tarif {{plan}} starten",
@@ -1785,8 +1797,8 @@
       },
       "prelaunchNote": {
         "free": "Zahlungen sind noch nicht möglich: Dein Tarif {{plan}} ist vorerst kostenlos, mit allem inklusive.",
-        "emailMonth": "Sobald Zahlungen möglich sind, schreiben wir dir. Du hast dann 14 Tage Zeit zum Bezahlen, und dein erster bezahlter Monat beginnt an dem Tag, an dem du bezahlst.",
-        "emailYear": "Sobald Zahlungen möglich sind, schreiben wir dir. Du hast dann 14 Tage Zeit zum Bezahlen, und dein erstes bezahltes Jahr beginnt an dem Tag, an dem du bezahlst.",
+        "emailMonth": "Sobald Zahlungen möglich sind, schreiben wir dir. Du hast dann 2 Monate Zeit zum Bezahlen, und dein erster bezahlter Monat beginnt an dem Tag, an dem du bezahlst.",
+        "emailYear": "Sobald Zahlungen möglich sind, schreiben wir dir. Du hast dann 2 Monate Zeit zum Bezahlen, und dein erstes bezahltes Jahr beginnt an dem Tag, an dem du bezahlst.",
         "unpaid": "Wenn du nicht bezahlst, werden Wiedergabe und Uploads gestoppt; du kannst deine Dateien noch 60 Tage lang herunterladen."
       },
       "freeUntilMonth": "Kostenlos bis {{date}}. Bezahle jetzt, um deinen Tarif {{plan}} zu behalten; dein erster bezahlter Monat beginnt an dem Tag, an dem du bezahlst.",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Beantworte {{count}} Frage zu Fassungen.",
       "blockerAnswerQuestions_other": "Beantworte {{count}} Fragen zu Fassungen.",
       "blockerAnswerQuestions_many": "Beantworte {{count}} Fragen zu Fassungen.",
-      "sidebarWhichEdition": "Welche Fassung?",
+      "sidebarWhichEdition": "Welche Fassung? ·",
       "sidebarSameQuality": "Gleiche Qualität schon gespeichert ·",
+      "sidebarSameQualityDropped": "Mehrere Dateien gleicher Qualität ·",
       "sameEditionAs": "Gleiche Fassung wie {{name}}",
       "nameNowOrLater": "jetzt oder später benennen",
       "ready": "Bereit",

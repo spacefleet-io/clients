@@ -60,7 +60,9 @@ export const buildActiveLabJobPresentation = (
     job.status !== "failed" &&
     job.status !== "waiting" &&
     // A skip job's step is already its badge (MPV-PREV-07).
-    job.jobType !== "skip-detect";
+    job.jobType !== "skip-detect" &&
+    // "Converting · 360p" already says it (#8160).
+    !(job.jobType === "transcode" && job.stageIsConversion);
   const outputLabel =
     showsStage && job.stageLabel ? `${baseOutputLabel} · ${job.stageLabel}` : baseOutputLabel;
   const outputHelp =

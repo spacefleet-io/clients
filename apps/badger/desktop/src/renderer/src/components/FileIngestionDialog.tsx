@@ -90,10 +90,12 @@ import {
 } from "@/components/fileIngestionGroups";
 import {
   editionFileHints,
+  editionQuestionsReasonKey,
   editionTrackCheckGroups,
   planEditionSlot,
   type EditionFileHint,
   type EditionPlanAnswer,
+  type EditionPlanQuestion,
   type EditionPlanSlot,
 } from "@/components/fileIngestionEditionPlan";
 import { formatImportLength, type DroppedFileFacts } from "@/components/fileIngestionVersionCompare";
@@ -1413,17 +1415,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     }
   }, [editionSlotState.detailsPending, fetchMediaDetails]);
 
-  /** Open questions per title: "Which edition?" and Keep mine / Replace, counted apart for the list's sub-line. */
+  /** Open questions per title, for the list's sub-line. */
   const editionQuestionsByGroup = useMemo(() => {
-    const byGroup = new Map<string, { edition: number; version: number }>();
+    const byGroup = new Map<string, EditionPlanQuestion[]>();
     editionSlots.forEach(({ groupId, plan }) => {
       if (plan.questions.length === 0) return;
-      const entry = byGroup.get(groupId) ?? { edition: 0, version: 0 };
-      plan.questions.forEach((question) => {
-        if (question.kind === "edition") entry.edition += 1;
-        else entry.version += 1;
-      });
-      byGroup.set(groupId, entry);
+      byGroup.set(groupId, [...(byGroup.get(groupId) ?? []), ...plan.questions]);
     });
     return byGroup;
   }, [editionSlots]);
@@ -1454,7 +1451,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     return editions > 1 ? `${files} · ${t("ingestion.editions.editionsCount", { count: editions })}` : files;
   };
   const openEditionQuestionCount = useMemo(
-    () => [...editionQuestionsByGroup.values()].reduce((total, entry) => total + entry.edition + entry.version, 0),
+    () => [...editionQuestionsByGroup.values()].reduce((total, questions) => total + questions.length, 0),
     [editionQuestionsByGroup]
   );
 
@@ -3641,7 +3638,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                     ) : null}
                     {groupsNeedingDecision.map((group) => {
                       const i = groupIndexById.get(group.id) ?? 0;
-                      const questions = editionQuestionsByGroup.get(group.id) ?? { edition: 0, version: 0 };
+                      const questions = editionQuestionsByGroup.get(group.id) ?? [];
                       const fileCount = group.candidates.length;
                       const episodeCount = group.episodeGroups?.length ?? 0;
                       return (
@@ -3671,13 +3668,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   : movieFilesLine(group.id, fileCount)}
                               </div>
                               <div className="mt-2 text-[11px] text-amber-300">
-                                {questions.edition > 0
-                                  ? `${t("ingestion.editions.sidebarWhichEdition")} · ${t("ingestion.editions.questions", {
-                                      count: questions.edition + questions.version,
-                                    })}`
-                                  : `${t("ingestion.editions.sidebarSameQuality")} ${t("ingestion.editions.questions", {
-                                      count: questions.version,
-                                    })}`}
+                                {`${t(editionQuestionsReasonKey(questions))} ${t("ingestion.editions.questions", { count: questions.length })}`}
                               </div>
                             </div>
                             <div className="shrink-0 flex items-center gap-2">

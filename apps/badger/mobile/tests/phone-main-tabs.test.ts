@@ -19,7 +19,7 @@ import { tabBarHalfFits, tabBarHalfWidth } from "@space/mobile-shell/tab-bar-geo
 /**
  * Each shipped tab label's width in points as the bar draws it (Inter semibold 11 pt, as written), measured on an iOS
  * simulator with the real MobileTabBar (2026-11-20); Android draws the same bundled Inter, and the font file gives the
- * same widths within 0.5 pt. A label not in this table fails the fit test until it is measured.
+ * same widths within 0.5 pt (Réglages is measured from the font file, 2026-12-27). A label not in this table fails the fit test until it is measured.
  */
 const BADGER_TAB_LABEL_WIDTHS: Record<string, number> = {
   Home: 31.3,
@@ -28,7 +28,7 @@ const BADGER_TAB_LABEL_WIDTHS: Record<string, number> = {
   Settings: 44.0,
   Accueil: 40.0,
   Bibliothèque: 67.0,
-  Paramètres: 61.3,
+  Réglages: 49.4,
   Bibliotheek: 59.7,
   Afspeellijsten: 73.0,
   Instellingen: 62.0,

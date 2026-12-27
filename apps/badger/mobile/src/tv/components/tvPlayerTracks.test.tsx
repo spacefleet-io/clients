@@ -89,6 +89,8 @@ vi.mock("@space/mobile-mpv-playback/MpvControl", () => ({
       { id: 2, type: "audio", selected: false, lang: "fre", title: null },
     ],
     getTimePos: async () => 60,
+    getPlaybackSnapshot: async () => ({ position: 60, duration: 1200, cacheEnd: 76, eof: false }),
+    seekRelative: async () => true,
     setAudioTrack: async (id: number) => {
       mpv.calls.push(`setAudioTrack ${id}`);
     },

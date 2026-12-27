@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} episode files",
       "episodeShort": "{{count}} eps"
     },
+    "stage": {
+      "extracting": "Extracting",
+      "uploading": "Uploading",
+      "transcoding": "Transcoding {{variant}}",
+      "committing": "Committing",
+      "identifying": "Identifying",
+      "probing": "Probing",
+      "downloading": "Downloading",
+      "finalizing": "Finalizing",
+      "onHold": "On hold",
+      "slowed": "Slowed down"
+    },
     "status": {
       "waiting": "Waiting",
       "waitingInLine": "Waiting · #{{position}} in line",
@@ -1776,8 +1788,8 @@
       "prelaunchConfirm": {
         "title": "Free until payments open",
         "free": "Payments aren't open on SpaceFleet yet, so your {{plan}} plan is free for now, with everything included.",
-        "emailMonth": "When payments open, we'll send you an email. You'll then have 14 days to pay, and your first paid month starts the day you pay, not before.",
-        "emailYear": "When payments open, we'll send you an email. You'll then have 14 days to pay, and your first paid year starts the day you pay, not before.",
+        "emailMonth": "When payments open, we'll send you an email. You'll then have 2 months to pay, and your first paid month starts the day you pay, not before.",
+        "emailYear": "When payments open, we'll send you an email. You'll then have 2 months to pay, and your first paid year starts the day you pay, not before.",
         "founder": "Founders keep their discount.",
         "unpaid": "If you don't pay, playback and uploads stop. You can still download your files for 60 days.",
         "confirm": "Start my free {{plan}} plan",
@@ -1785,8 +1797,8 @@
       },
       "prelaunchNote": {
         "free": "Payments aren't open yet: your {{plan}} plan is free for now, with everything included.",
-        "emailMonth": "When payments open, we'll email you. You'll have 14 days to pay, and your first paid month starts the day you pay.",
-        "emailYear": "When payments open, we'll email you. You'll have 14 days to pay, and your first paid year starts the day you pay.",
+        "emailMonth": "When payments open, we'll email you. You'll have 2 months to pay, and your first paid month starts the day you pay.",
+        "emailYear": "When payments open, we'll email you. You'll have 2 months to pay, and your first paid year starts the day you pay.",
         "unpaid": "If you don't pay, playback and uploads stop; you can still download your files for 60 days."
       },
       "freeUntilMonth": "Free until {{date}}. Pay now to keep your {{plan}} plan; your first paid month starts the day you pay.",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Answer {{count}} question about editions.",
       "blockerAnswerQuestions_other": "Answer {{count}} questions about editions.",
       "blockerAnswerQuestions_many": "Answer {{count}} questions about editions.",
-      "sidebarWhichEdition": "Which edition?",
+      "sidebarWhichEdition": "Which edition? ·",
       "sidebarSameQuality": "Same quality already stored ·",
+      "sidebarSameQualityDropped": "Several files of the same quality ·",
       "sameEditionAs": "Same edition as {{name}}",
       "nameNowOrLater": "name it now or later",
       "ready": "Ready",
