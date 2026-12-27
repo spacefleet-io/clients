@@ -9,13 +9,20 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioTrackSwitch } from "../src/audioTrackSwitch";
+import type { PlaybackSnapshot } from "../src/types";
 
 const player = (position: number) => {
-  const state = { position, failReads: false, calls: [] as number[] };
+  const state = { position, cacheEnd: position + 16, failReads: false, calls: [] as number[], seeks: [] as Array<[number, string | null]> };
   const audio = new AudioTrackSwitch({
     getTimePos: async () => {
       if (state.failReads) throw new Error("no file loaded");
       return state.position;
+    },
+    getPlaybackSnapshot: async () => ({ position: state.position, duration: 1200, cacheEnd: state.cacheEnd, eof: false }) as PlaybackSnapshot,
+    seekRelative: async (seconds, mode) => {
+      console.info(`[audio-track-switch] seek ${seconds} ${mode} after aids=${JSON.stringify(state.calls)}`);
+      state.seeks.push([seconds, mode]);
+      return true;
     },
     setAudioTrack: async (id: number) => {
       console.info(`[audio-track-switch] set aid=${id} at ${state.position}s`);
@@ -52,6 +59,17 @@ describe("an audio pick at the start of a film waits until 1.25 s", () => {
     audio.pick(3);
     await wait(0);
     expect(state.calls).toEqual([3]);
+    expect(state.seeks, "mpv still reads ahead: nothing to restart").toEqual([]);
+  });
+
+  /** @bugfix audio-switch-stalls-after-read-to-end @regression-proof #8181 @req PLAY-TRACK-14[badger-mobile,badger-tv] */
+  it("seeks in place after a switch once mpv has read the film to its end", async () => {
+    const { state, audio } = player(1190);
+    state.cacheEnd = 1199.98;
+    audio.pick(3);
+    await wait(0);
+    expect(state.calls).toEqual([3]);
+    expect(state.seeks).toEqual([[0, "relative+exact"]]);
   });
 
   /** @req PLAY-TRACK-14[badger-mobile,badger-tv] */

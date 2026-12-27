@@ -171,7 +171,8 @@ export const NO_CHECKOUT_CONSENT: CheckoutConsentState = { acceptTerms: false, s
 /**
  * The two boxes ticked before any payment (WEB-LEGAL-18): the terms of service and sale accepted, and the express
  * request to start at once while the 14-day money-back guarantee still applies (L221-25). Unticked at first; until
- * both are ticked, a line says so and the app keeps its paid choices closed.
+ * both are ticked, a line says so and the app keeps its paid choices closed. `plain`: no frame, small text and the app's
+ * own colour, for a window whose own button follows the boxes.
  */
 export const CheckoutConsentBoxes = ({
   language,
@@ -179,23 +180,27 @@ export const CheckoutConsentBoxes = ({
   onChange,
   baseUrl,
   testIdPrefix = "checkout",
+  plain = false,
 }: {
   language: string | undefined;
   value: CheckoutConsentState;
   onChange: (next: CheckoutConsentState) => void;
   baseUrl?: string;
   testIdPrefix?: string;
+  plain?: boolean;
 }) => {
   const consent = LEGAL_CONTENT[resolveLegalLanguage(language)].consent;
   const box = (key: keyof CheckoutConsentState, text: string) => (
-    <label className="flex items-start gap-3 text-left text-sm leading-relaxed text-foreground/90 cursor-pointer">
+    <label
+      className={`flex items-start text-left cursor-pointer ${plain ? "gap-2 text-[12.5px] leading-normal text-foreground/80" : "gap-3 text-sm leading-relaxed text-foreground/90"}`}
+    >
       <input
         type="checkbox"
         required
         data-testid={`${testIdPrefix}-consent-${key === "acceptTerms" ? "terms" : "start-now"}`}
         checked={value[key]}
         onChange={(event) => onChange({ ...value, [key]: event.target.checked })}
-        className="mt-1 h-4 w-4 shrink-0 accent-[#ffaa54] cursor-pointer"
+        className={`h-4 w-4 shrink-0 cursor-pointer ${plain ? "mt-0.5 accent-primary" : "mt-1 accent-[#ffaa54]"}`}
       />
       <span>
         <ConsentText text={text} language={language} baseUrl={baseUrl} />
@@ -207,14 +212,19 @@ export const CheckoutConsentBoxes = ({
     <fieldset
       data-testid={`${testIdPrefix}-consent`}
       data-given={String(given)}
-      className="mx-auto w-full max-w-3xl space-y-3 rounded-xl border border-border bg-background px-4 py-4"
+      className={plain ? "w-full space-y-2" : "mx-auto w-full max-w-3xl space-y-3 rounded-xl border border-border bg-background px-4 py-4"}
     >
-      <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground/80">{consent.heading}</legend>
+      <legend className={plain ? "sr-only" : "px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground/80"}>
+        {consent.heading}
+      </legend>
       {box("acceptTerms", consent.terms)}
       {box("startNow", consent.startNow)}
       {!given && (
-        <p data-testid={`${testIdPrefix}-consent-required`} className="text-left text-xs text-[#ffaa54]">
-          {consent.required}
+        <p
+          data-testid={`${testIdPrefix}-consent-required`}
+          className={plain ? "pt-1 text-center text-[13px] text-primary" : "text-left text-xs text-[#ffaa54]"}
+        >
+          {plain ? consent.requiredShort : consent.required}
         </p>
       )}
     </fieldset>

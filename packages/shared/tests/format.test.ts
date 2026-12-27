@@ -5,6 +5,7 @@ import {
   formatRelativeTimeEnglish,
   formatStorageBytes,
   formatStorageUsage,
+  formatTimeLeft,
   formatLocalizedStorage,
   formatLocalizedStorageUsage,
   getStorageUnitBase,
@@ -424,6 +425,30 @@ describe("formatClock", () => {
     expect(formatClock(-5)).toBe("0:00");
     expect(formatClock(Number.NaN)).toBe("0:00");
     expect(formatClock(Number.POSITIVE_INFINITY)).toBe("0:00");
+  });
+});
+
+// @req PLAY-OVL-06[badger-mobile,badger-tv,badger-web-player]
+describe("[PLAY-OVL-06] formatTimeLeft", () => {
+  it.each([
+    ["at the start", 0, 2400, "\u221240:00"],
+    ["while playing", 65, 2400, "\u221238:55"],
+    ["over an hour left", 65, 7265, "\u22122:00:00"],
+    ["at the end", 2400, 2400, "\u22120:00"],
+    ["a position past the end", 2401.2, 2400, "\u22120:00"],
+    ["no position yet", Number.NaN, 600, "\u221210:00"],
+    ["unknown duration", 30, 0, "0:00"],
+    ["duration not a number", 30, Number.NaN, "0:00"],
+    ["endless stream", 30, Number.POSITIVE_INFINITY, "0:00"],
+  ])("%s", (name, position, duration, want) => {
+    const got = formatTimeLeft(position, duration);
+    console.info("[format:time-left]", { name, position, duration, got });
+    expect(got).toBe(want);
+  });
+
+  it("position and time left add up to the duration at any fraction of a second", () => {
+    expect([formatClock(59.9), formatTimeLeft(59.9, 120.4)]).toEqual(["0:59", "\u22121:01"]);
+    expect([formatClock(60), formatTimeLeft(60, 120.4)]).toEqual(["1:00", "\u22121:00"]);
   });
 });
 

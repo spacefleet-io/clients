@@ -1079,7 +1079,8 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
     expect.soft(els.title?.font, "title in Space Grotesk (MPV-OSC-04)").toBe("Space Grotesk");
     expect.soft(els.tc_left?.font, "timecodes in Inter").toBe("Inter");
     expect.soft(els.tc_left?.content, "current time as m:ss like the phone (formatTime)").toBe("1:00");
-    expect.soft(els.tc_right?.content, "duration as m:ss like the phone (formatTime)").toBe("2:00");
+    // @req PLAY-OVL-06[badger-desktop]
+    expect.soft(els.tc_right?.content, "time left, like the phone (formatTimeLeft)").toBe("\u22121:00");
     expect.soft(els.cy_sub?.content, "subtitles button draws an icon (ASS vector)").toContain("\\p1");
     // PLAY-OVL-05: lucide captions, a rounded box and 4 text lines (5 sub-paths), never an empty box or "CC".
     const subPaths = (els.cy_sub?.content ?? "").match(/(?:^|[ }])m /g)?.length ?? 0;
@@ -1295,7 +1296,8 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
    * without a duration) the phone shows its whole track unplayed; the desktop
    * seek track does the same instead of leaving the bar blank.
    */
-  it("no play position: the seekbar shows the whole track unplayed, like the phone", async () => {
+  // @req PLAY-OVL-06[badger-desktop]
+  it("no play position: the seekbar shows the whole track unplayed, like the phone, and the time left reads 0:00", async () => {
     const theme = mobileTheme();
     // Next file is a pipe nobody writes to: the window stays up while mpv waits to open it
     // (before file-loaded), so there is no percent-pos.
@@ -1310,6 +1312,7 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
     const percent = await ipc(["get_property", "percent-pos"]);
     console.info(`${TAG} no-position: percent-pos=${JSON.stringify(percent)}`);
     expect(percent.data ?? null, "no play position before the file loads").toBeNull();
+    expect(visible(layout, "tc_right")?.content, "no known length: no time left").toBe("0:00");
     const shot = await grab(h, ipc, "theme-seekbar-no-position");
     const sy = layout.virt_per_osd_y ?? 1;
     const bar = layout.elements.seekbar!;
@@ -1323,6 +1326,32 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
     }
     rmSync(fifoDir, { recursive: true, force: true });
   }, 60_000);
+
+  // @req PLAY-OVL-06[badger-desktop]
+  it("[PLAY-OVL-06] right of the seek bar: the time left, clear of the bar on a video over an hour", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sf-osc-long-"));
+    const source = join(dir, "long.mkv"); // 2:48:48, wide digits
+    const enc = spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=64x36:r=1:d=10128", "-c:v", "libx264", "-preset", "ultrafast", "-g", "60", source]);
+    if (enc.status !== 0) throw new Error(`${TAG} long fixture encode failed: ${enc.stderr?.toString()}`);
+    const h = await launch({ source, fullscreen: false });
+    const ipc = await connect(h.sock);
+    const start = await waitLayout(h, ipc, "time left at the start", (l) => visible(l, "tc_right")?.content === "\u22122:48:48");
+    const shot = await grab(h, ipc, "time-left-over-an-hour");
+
+    // The first white pixel right of the bar's middle is where the label's minus sign starts (the unplayed track is grey).
+    const label = visible(start, "tc_right")!;
+    const barEnd = Math.round(visible(start, "seekbar")!.x2);
+    const rows = Array.from({ length: Math.round(label.y2 - label.y1) }, (_, i) => Math.round(label.y1) + i);
+    let textStart = Math.round((visible(start, "seekbar")!.x1 + barEnd) / 2);
+    while (textStart < shot.w && !rows.some((y) => px(shot, textStart, y).every((c) => c > 200))) textStart++;
+    console.info(`${TAG} time left: label=${box(label)} barEnd=${barEnd}px textStart=${textStart}px gap=${textStart - barEnd}px`);
+    expect(textStart, "the label is drawn").toBeLessThan(label.x2);
+    expect(textStart - barEnd, "px between the bar's end and the time left").toBeGreaterThanOrEqual(12);
+
+    await ipc(["seek", 10128, "absolute", "exact"]);
+    await waitLayout(h, ipc, "time left near the end", (l) => /^\u22120:0\d$/.test(visible(l, "tc_right")?.content ?? ""));
+    rmSync(dir, { recursive: true, force: true });
+  }, 90_000);
 });
 
 /**

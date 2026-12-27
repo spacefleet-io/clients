@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// @req ACCT-PAY-01[parrot] (also covers ACCT-PLAN-07/08/11/12, whose applies list does not hold parrot)
+// @req WEB-LEGAL-18[parrot] @req ACCT-PAY-01[parrot] @req ACCT-PAY-16[parrot] (also covers ACCT-PLAN-07/08/11/12, whose applies list does not hold parrot)
 /**
  * Parrot's plan screen takes payment the way Badger does (ACCT-PAY-01): the same plans and prices
  * (`@space/shared/storagePlans`), paid plans greyed with the server's reason when `checkoutAllowed` is
@@ -27,6 +27,14 @@ vi.mock("@space/ui", () => ({
     return <button {...rest}>{children}</button>;
   },
   Spinner: () => <span />,
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+  // Content only while open, like the real one; no portal in jsdom.
+  Dialog: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
+  DialogContent: ({ children, ...props }: { children?: React.ReactNode }) => <div {...props}>{children}</div>,
+  DialogHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DialogFooter: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children?: React.ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children, ...props }: { children?: React.ReactNode }) => <p {...props}>{children}</p>,
 }));
 
 import Plans from "../src/renderer/src/Plans";
@@ -75,6 +83,8 @@ const parrot = {
   updateSubscription: vi.fn(),
   startCheckout: vi.fn(),
   completePayment: vi.fn(),
+  getCheckoutQuote: vi.fn(),
+  importQuotaFigures: vi.fn(),
   /** ACCT-PAY-05: main forwards the `parrot://payment-return` link; the screen subscribes and gets an unsubscribe back. */
   onPaymentReturn: vi.fn((_listener: (paymentId: string) => void) => () => {}),
 };
@@ -120,13 +130,30 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     });
     await flush();
   };
+  const payButton = () => byTestId("import-quota-upgrade") as HTMLButtonElement | null;
+  /** WEB-LEGAL-18: ticks the two boxes when the window shows them, then pays. */
+  const pay = async () => {
+    if (byTestId("import-quota-consent-terms")) {
+      await click("import-quota-consent-terms");
+      await click("import-quota-consent-start-now");
+    }
+    await click("import-quota-upgrade");
+  };
+  /** Chooses the plan, then goes through what opens: the payment window or the small confirmation. */
   const choose = async (plan: string) => {
     await click(`plan-choose-${plan}`);
-    await click("plan-confirm");
+    if (payButton()) await pay();
+    else if (byTestId("plan-move-confirm")) await click("plan-move-confirm");
+  };
+  /** The user comes back from the browser: the payment is checked again. */
+  const backFromBrowser = async () => {
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await flush();
   };
 
   beforeEach(() => {
-    window.localStorage.setItem("sf_billing_period", "annual");
     Object.values(parrot).forEach((fn) => fn.mockReset());
     (window as unknown as { parrot: typeof parrot }).parrot = parrot;
     openSpy = vi.fn(() => null);
@@ -136,6 +163,8 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     parrot.startCheckout.mockResolvedValue(ok({ url: HOSTED_URL, paymentId: "pay_1" }));
     parrot.completePayment.mockResolvedValue(ok({ outcome: "pending" }));
     parrot.updateSubscription.mockResolvedValue(ok({ outcome: "applied" }));
+    parrot.getCheckoutQuote.mockResolvedValue({ ok: false, code: "no_quote" });
+    parrot.importQuotaFigures.mockResolvedValue(null);
   });
   afterEach((context) => {
     if (context.task.result?.state === "fail") dump("failure");
@@ -146,52 +175,126 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
   it("shows Badger's plans at the catalog's prices, in both billing periods", async () => {
     await mount();
     const money = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" });
+    // An account with no paid period opens on monthly.
+    expect(byTestId("plan-price-tier1")?.textContent).toBe("€2.99 a month");
+    await click("plan-period-annual");
     for (const plan of PLAN_ORDER) {
       const yearly = byTestId(`plan-price-${plan}`)?.textContent;
       console.info(`[${SUITE}] ${plan} yearly=${yearly} billed=${byTestId(`plan-billed-${plan}`)?.textContent ?? "-"}`);
-      expect(yearly).toBe(`${money.format(planMonthlyPrice({ plan, addonCount: 0 }, "annual"))} / month`);
+      expect(yearly).toBe(`${money.format(planMonthlyPrice({ plan, addonCount: 0 }, "annual"))} a month`);
       if (plan !== "free") {
-        expect(byTestId(`plan-billed-${plan}`)?.textContent).toBe(`Billed yearly (${money.format(planYearlyPrice({ plan, addonCount: 0 }))} / year)`);
+        expect(byTestId(`plan-billed-${plan}`)?.textContent).toBe(`${money.format(planYearlyPrice({ plan, addonCount: 0 }))} a year`);
       }
     }
-    expect(byTestId("plan-billed-tier1")?.textContent).toBe("Billed yearly (€29.90 / year)");
+    expect(byTestId("plan-billed-tier1")?.textContent).toBe("€29.90 a year");
     await click("plan-period-monthly");
-    expect(byTestId("plan-price-tier1")?.textContent).toBe("€2.99 / month");
-    expect(byTestId("plan-price-tier3")?.textContent).toBe("€13.99 / month");
-    expect(window.localStorage.getItem("sf_billing_period")).toBe("monthly");
+    expect(byTestId("plan-price-tier1")?.textContent).toBe("€2.99 a month");
+    expect(byTestId("plan-price-tier3")?.textContent).toBe("€13.99 a month");
+  });
+
+  it("WEB-LEGAL-18: paying stays closed until both boxes are ticked, and a move to Free has none", async () => {
+    parrot.getSubscription.mockResolvedValue(subscription("tier1"));
+    parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
+    await mount();
+    expect(byTestId("import-quota-consent")).toBeNull();
+    await click("plan-choose-tier2");
+    dump("unticked");
+    expect(byTestId("import-quota-consent")?.querySelector("a")?.getAttribute("href")).toMatch(/^https:\/\/.+\/en\/terms\/$/);
+    expect(payButton()?.disabled).toBe(true);
+    await click("import-quota-consent-terms");
+    expect(payButton()?.disabled).toBe(true);
+    await click("import-quota-consent-start-now");
+    expect(payButton()?.disabled).toBe(false);
+    await click("import-quota-consent-terms");
+    expect(payButton()?.disabled).toBe(true);
+    await click("import-quota-cancel");
+    expect(byTestId("import-quota-dialog")).toBeNull();
+    await click("plan-choose-free");
+    expect(byTestId("plan-move")?.dataset.plan).toBe("free");
+    expect(byTestId("plan-move")?.querySelector("input")).toBeNull();
+    expect((byTestId("plan-move-confirm") as HTMLButtonElement).disabled).toBe(false);
+    expect(parrot.startCheckout).not.toHaveBeenCalled();
+    expect(parrot.updateSubscription).not.toHaveBeenCalled();
+  });
+
+  it("WEB-LEGAL-18: before payments open no box shows", async () => {
+    parrot.getBillingStatus.mockResolvedValue(ok({ ...STATUS_STANDIN, provider: "prelaunch", checkoutBlockedReason: "payments_not_open" }));
+    await mount();
+    await click("plan-choose-tier2");
+    dump("prelaunch");
+    expect(byTestId("plan-prelaunch-confirm")).not.toBeNull();
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
+  });
+
+  // @req ACCT-PAY-14[parrot]
+  it("ACCT-PAY-14: a move up charges the saved card at once, for the amount shown, with no card page", async () => {
+    parrot.getSubscription.mockResolvedValue(subscription("tier1", { billingPeriod: "monthly" }));
+    parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
+    parrot.updateSubscription.mockResolvedValue({ ok: false, code: "checkout_required" });
+    parrot.getCheckoutQuote.mockResolvedValue(
+      ok({
+        kind: "upgrade",
+        amountCents: 150,
+        listPriceCents: 599,
+        discountCents: 0,
+        creditUsedCents: 0,
+        currency: "eur",
+        renewal: { billingPeriod: "monthly", amountCents: 599 },
+        card: { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 },
+      }),
+    );
+    parrot.startCheckout.mockResolvedValue(ok({ url: "", paymentId: "pay_1", paid: true, savedCard: "paid" }));
+    await mount();
+    await click("plan-choose-tier2");
+    dump("saved-card");
+    expect(byTestId("import-quota-today")?.textContent).toContain("€1.50");
+    expect(payButton()?.textContent).toContain("4242");
+    await pay();
+    dump("saved-card-paid");
+    expect(parrot.startCheckout).toHaveBeenCalledTimes(1);
+    expect(parrot.startCheckout).toHaveBeenCalledWith({
+      plan: "tier2",
+      billingPeriod: "monthly",
+      addonCount: 0,
+      lang: "en",
+      acceptTerms: true,
+      startNow: true,
+      savedCardAmountCents: 150,
+    });
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(byTestId("import-quota-paid-import")).not.toBeNull();
   });
 
   it("opens Stancer's hosted page in the browser, waits, and shows the paid plan", async () => {
     await mount();
     await choose("tier2");
     dump("waiting");
-    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier2", billingPeriod: "annual", addonCount: 0, lang: "en" });
+    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier2", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true });
     expect(parrot.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
-    expect(byTestId("plan-waiting")).not.toBeNull();
-    expect((byTestId("plan-choose-tier1") as HTMLButtonElement).disabled).toBe(true);
+    expect(byTestId("import-quota-payment-waiting")).not.toBeNull();
 
     parrot.completePayment.mockResolvedValue(ok({ outcome: "paid" }));
     parrot.getSubscription.mockResolvedValue(subscription("tier2"));
     parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
-    await click("plan-check-now");
+    await backFromBrowser();
     dump("paid");
     expect(parrot.completePayment).toHaveBeenCalledWith("pay_1");
-    expect(byTestId("plan-waiting")).toBeNull();
-    expect(byTestId("plan-message")?.textContent).toBe("Payment received. Your plan is now active.");
-    expect(byTestId("plan-current")?.textContent).toContain("Current plan: Standard");
+    expect(byTestId("import-quota-payment-waiting")).toBeNull();
+    expect(byTestId("import-quota-paid-import")?.textContent).toBe("Back to my account");
+    // The page behind already follows.
+    expect(byTestId("plan-usage")?.textContent).toContain("on Standard");
+    await click("import-quota-paid-import");
+    expect(byTestId("import-quota-dialog")).toBeNull();
   });
 
   it("says a refused card was not charged when the window gets the focus back", async () => {
     await mount();
     await choose("tier1");
     parrot.completePayment.mockResolvedValue(ok({ outcome: "refused" }));
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-    });
-    await flush();
-    expect(byTestId("plan-message")?.textContent).toBe("Your card was refused. Nothing was charged; try another card.");
-    expect(byTestId("plan-current")?.textContent).toContain("Current plan: Free");
+    await backFromBrowser();
+    expect(byTestId("import-quota-error")?.textContent).toBe("Your card was refused. Nothing was charged; try another card.");
+    expect(byTestId("plan-choose-free")?.textContent).toBe("Current plan");
   });
 
   it("never opens a checkout page that is not Stancer's", async () => {
@@ -199,7 +302,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     await mount();
     await choose("tier1");
     expect(openSpy).not.toHaveBeenCalled();
-    expect(byTestId("plan-message")?.textContent).toBe("Something went wrong. Please try again.");
+    expect(byTestId("import-quota-error")?.textContent).toBe("Something went wrong. Please try again.");
   });
 
   it("greys the paid plans with the server's reason when it refuses a checkout", async () => {
@@ -232,7 +335,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     expect(parrot.startCheckout).not.toHaveBeenCalled();
     expect(byTestId("plan-message")?.textContent).toBe(t("plan.booked", { date: date! }));
     expect(byTestId("plan-scheduled-change")?.dataset.fits).toBe("true");
-    expect(byTestId("plan-scheduled-change")?.textContent).toContain(t("plan.scheduledChange", { plan: "Starter", date: date! }));
+    expect(byTestId("plan-scheduled-change")?.textContent).toBe(`Your plan changes to Starter on ${date}, at your next payment.${t("plan.keepCurrent")}`);
     expect(byTestId("plan-scheduled-too-large")).toBeNull();
 
     parrot.updateSubscription.mockResolvedValueOnce(ok({ outcome: "booking_cancelled" }));
@@ -252,7 +355,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     dump("too-large");
     expect(byTestId("plan-message")?.textContent).toBe(t("plan.tooLarge", { excess: formatLocalizedStorage(5_000_000_000, "en") }));
     expect(parrot.startCheckout).not.toHaveBeenCalled();
-    expect(byTestId("plan-current")?.textContent).toContain("Current plan: Standard");
+    expect(byTestId("plan-usage")?.textContent).toContain("on Standard");
   });
 
   it("ACCT-PLAN-08, ACCT-PLAN-11: warns that a booked plan does not fit, and shows a held renewal's charge date", async () => {
@@ -281,9 +384,9 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     await choose("tier3");
     dump("move-up");
     expect(parrot.updateSubscription).toHaveBeenCalledWith("tier3", { billingPeriod: "annual", addonCount: 0 });
-    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier3", billingPeriod: "annual", addonCount: 0, lang: "en" });
+    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier3", billingPeriod: "annual", addonCount: 0, lang: "en", acceptTerms: true, startNow: true });
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
-    expect(byTestId("plan-waiting")).not.toBeNull();
+    expect(byTestId("import-quota-payment-waiting")).not.toBeNull();
   });
 
   it("ACCT-PLAN-12: the current plan on the other billing period is a switch the server books", async () => {
@@ -291,9 +394,11 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
     parrot.updateSubscription.mockResolvedValue(ok({ outcome: "booked", effectiveAt: BOOKED.effectiveAt }));
     await mount();
-    expect(byTestId("plan-choose-tier2")).toBeNull();
+    expect((byTestId("plan-choose-tier2") as HTMLButtonElement).disabled).toBe(true);
+    expect(byTestId("plan-choose-tier2")?.textContent).toBe("Current plan");
     await click("plan-period-monthly");
     expect((byTestId("plan-choose-tier2") as HTMLButtonElement).disabled).toBe(false);
+    expect(byTestId("plan-choose-tier2")?.textContent).toBe("Switch to monthly");
     await choose("tier2");
     expect(parrot.updateSubscription).toHaveBeenCalledWith("tier2", { billingPeriod: "monthly", addonCount: 0 });
     expect(byTestId("plan-message")?.textContent).toBe(t("plan.booked", { date: formatAccessDate(BOOKED.effectiveAt, "en")! }));
@@ -313,11 +418,11 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     expect(byTestId("plan-unavailable")).toBeNull();
     parrot.getSubscription.mockResolvedValue(subscription("tier1"));
     await choose("tier1");
-    expect(parrot.updateSubscription).toHaveBeenCalledWith("tier1", { billingPeriod: "annual", addonCount: 0 });
+    expect(parrot.updateSubscription).toHaveBeenCalledWith("tier1", { billingPeriod: "monthly", addonCount: 0 });
     expect(parrot.startCheckout).not.toHaveBeenCalled();
     expect(openSpy).not.toHaveBeenCalled();
-    expect(byTestId("plan-message")?.textContent).toBe("Plan updated.");
-    expect(byTestId("plan-current")?.textContent).toContain("Current plan: Starter");
+    expect(byTestId("import-quota-paid-import")).not.toBeNull();
+    expect(byTestId("plan-usage")?.textContent).toContain("on Starter");
   });
 
   const STATUS_PRELAUNCH = { ...STATUS_STANDIN, provider: "prelaunch", renewNow: null, paymentDeadline: null, founder: false };
@@ -331,19 +436,19 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     await choose("tier2");
     const dialog = byTestId("plan-prelaunch-confirm");
     console.info("[plans-checkout:prelaunch] dialog", dialog?.textContent);
-    expect(dialog?.getAttribute("role")).toBe("dialog");
+    expect(dialog?.closest('[role="dialog"]')).not.toBeNull();
     expect(dialog?.textContent).toContain("Free until payments open");
     expect(byTestId("plan-prelaunch-confirm-free")?.textContent).toBe(
       "Payments aren't open on SpaceFleet yet, so your Standard plan is free for now, with everything included.",
     );
-    expect(byTestId("plan-prelaunch-confirm-email")?.textContent).toBe(t("plan.prelaunchConfirm.emailYear"));
+    expect(byTestId("plan-prelaunch-confirm-email")?.textContent).toBe(t("plan.prelaunchConfirm.emailMonth"));
     expect(byTestId("plan-prelaunch-confirm-start")?.textContent).toBe("Start my free Standard plan");
     expect(parrot.updateSubscription).not.toHaveBeenCalled();
     parrot.getSubscription.mockResolvedValue(subscription("tier2"));
     await click("plan-prelaunch-confirm-start");
     console.info("[plans-checkout:prelaunch] update", parrot.updateSubscription.mock.calls[0]);
     expect(byTestId("plan-prelaunch-confirm")).toBeNull();
-    expect(parrot.updateSubscription).toHaveBeenCalledWith("tier2", { billingPeriod: "annual", addonCount: 0 });
+    expect(parrot.updateSubscription).toHaveBeenCalledWith("tier2", { billingPeriod: "monthly", addonCount: 0 });
     expect(parrot.startCheckout).not.toHaveBeenCalled();
     expect(openSpy).not.toHaveBeenCalled();
   });
@@ -360,7 +465,6 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     );
     await click("plan-prelaunch-confirm-cancel");
     expect(byTestId("plan-prelaunch-confirm")).toBeNull();
-    expect(byTestId("plan-confirm")).toBeNull();
     expect(parrot.updateSubscription).not.toHaveBeenCalled();
     expect(parrot.startCheckout).not.toHaveBeenCalled();
     act(() => root.unmount());
@@ -374,7 +478,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
   });
 
   // @req ACCT-PAY-07
-  it("before payments open: a paid plan reads the three-line note, never paid until, and moving to Free applies at once", async () => {
+  it("before payments open: a paid plan reads the three-line note, never paid until, and moving to Free asks once, with no word of paying", async () => {
     parrot.getBillingStatus.mockResolvedValue(ok(STATUS_PRELAUNCH));
     parrot.getSubscription.mockResolvedValue(subscription("tier2", { paidUntil: null }));
     await mount();
@@ -433,9 +537,12 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     const button = byTestId("plan-pay-now") as HTMLButtonElement | null;
     console.info("[plans-checkout:grace-pay] button", button?.textContent, "disabled", button?.disabled);
     expect(button?.textContent).toBe("Pay now");
+    expect(button?.disabled).toBe(false);
     await click("plan-pay-now");
+    expect(payButton()?.disabled).toBe(true);
+    await pay();
     dump("grace-pay");
-    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en" });
+    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true });
     expect(parrot.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
   });
@@ -452,7 +559,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     parrot.startCheckout.mockResolvedValue({ ok: false, code: "billing_unavailable" });
     await mount();
     await choose("tier1");
-    expect(byTestId("plan-message")?.textContent).toBe(t("plan.error.paymentsUnavailable"));
+    expect(byTestId("import-quota-error")?.textContent).toBe(t("plan.error.paymentsUnavailable"));
   });
 
   // @req WAIT-FOUND-01
@@ -460,6 +567,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
   it("a founder sees the founder price on every paid plan: the plan −30%, extra Scale blocks at full price", async () => {
     parrot.getBillingStatus.mockResolvedValue(ok({ ...STATUS_FREE, founder: true }));
     await mount();
+    await click("plan-period-annual");
     const snapshot = () =>
       PLAN_ORDER.map((plan) => ({
         plan,
@@ -470,15 +578,15 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
       }));
     console.info(`[${SUITE}:founder] annual`, JSON.stringify(snapshot()));
     // Standard yearly: list €4.99 a month; founder 59.90 − 17.97 = €41.93 a year, €3.49 a month.
-    expect(byTestId("plan-list-price-tier2")?.textContent).toBe("€4.99");
+    expect(byTestId("plan-list-price-tier2")?.textContent).toBe("€4.99 a month");
     expect(byTestId("plan-list-price-tier2")?.className).toContain("line-through");
-    expect(byTestId("plan-price-tier2")?.textContent).toBe("€4.99€3.49 / month");
-    expect(byTestId("plan-billed-tier2")?.textContent).toBe("Billed yearly (€41.93 / year)");
+    expect(byTestId("plan-price-tier2")?.textContent).toBe("€3.49 a month");
+    expect(byTestId("plan-billed-tier2")?.textContent).toBe("€41.93 a year");
     expect(byTestId("plan-founder-tier2")?.textContent).toBe("Founder price, −30% for life");
     expect(byTestId("plan-founder-free")).toBeNull();
     // Mini yearly: 12.00 − 3.60 = €8.40 a year, €0.70 a month.
-    expect(byTestId("plan-price-mini")?.textContent).toBe("€1.00€0.70 / month");
-    expect(byTestId("plan-billed-mini")?.textContent).toBe("Billed yearly (€8.40 / year)");
+    expect(byTestId("plan-price-mini")?.textContent).toBe("€0.70 a month");
+    expect(byTestId("plan-billed-mini")?.textContent).toBe("€8.40 a year");
     expect(byTestId("plan-list-price-free")).toBeNull();
     expect(byTestId("plan-billed-free")).toBeNull();
     // Scale with 2 extra blocks: only the plan is discounted (131.88 − 39.56), the blocks stay at full price.
@@ -491,21 +599,22 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     const money = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" });
     const listYearly = planYearlyPrice({ plan: "tier3", addonCount: 2 });
     console.info(`[${SUITE}:founder] scale + 2 blocks`, listYearly, byTestId("plan-billed-tier3")?.textContent);
-    expect(byTestId("plan-billed-tier3")?.textContent).toBe(`Billed yearly (${money.format(Math.round(listYearly * 100 - 3956) / 100)} / year)`);
+    expect(byTestId("plan-billed-tier3")?.textContent).toBe(`${money.format(Math.round(listYearly * 100 - 3956) / 100)} a year`);
     await click("plan-period-monthly");
     console.info(`[${SUITE}:founder] monthly`, JSON.stringify(snapshot()));
-    expect(byTestId("plan-price-mini")?.textContent).toBe("€1.49€1.04 / month");
-    expect(byTestId("plan-price-tier1")?.textContent).toBe("€2.99€2.09 / month");
-    expect(byTestId("plan-price-tier2")?.textContent).toBe("€5.99€4.19 / month");
+    expect(byTestId("plan-price-mini")?.textContent).toBe("€1.04 a month");
+    expect(byTestId("plan-price-tier1")?.textContent).toBe("€2.09 a month");
+    expect(byTestId("plan-price-tier2")?.textContent).toBe("€4.19 a month");
   });
 
   // @req WAIT-FOUND-01
   it("a non-founder sees the list price, with no founder line", async () => {
     parrot.getBillingStatus.mockResolvedValue(ok({ ...STATUS_FREE, founder: false }));
     await mount();
+    await click("plan-period-annual");
     console.info(`[${SUITE}:non-founder]`, byTestId("plan-price-tier2")?.textContent, byTestId("plan-billed-tier2")?.textContent);
-    expect(byTestId("plan-price-tier2")?.textContent).toBe("€4.99 / month");
-    expect(byTestId("plan-billed-tier2")?.textContent).toBe("Billed yearly (€59.90 / year)");
+    expect(byTestId("plan-price-tier2")?.textContent).toBe("€4.99 a month");
+    expect(byTestId("plan-billed-tier2")?.textContent).toBe("€59.90 a year");
     expect(byTestId("plan-list-price-tier2")).toBeNull();
     expect(byTestId("plan-founder-tier2")).toBeNull();
   });

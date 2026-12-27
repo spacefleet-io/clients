@@ -27,7 +27,7 @@ const log = (event: string, data: Record<string, unknown>) => logger.info(data, 
 const SetupFrame = ({ numbered, children }: { numbered: boolean; children: ReactNode }) => (
   <DesktopStartupPage
     nebula="badger"
-    mainClassName="pb-12 pt-32 [@media(max-height:700px)]:pb-4 [@media(max-height:700px)]:pt-16"
+    mainClassName="pb-12 pt-32 [@media(max-height:820px)]:pb-4 [@media(max-height:820px)]:pt-16"
     controls={
       numbered ? (
         <DesktopStartupControls>

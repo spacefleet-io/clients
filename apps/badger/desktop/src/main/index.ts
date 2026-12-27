@@ -13,6 +13,7 @@ import {
   powerMonitor,
   powerSaveBlocker,
   session as electronSession,
+  WebContentsView,
 } from "electron";
 import { NEUTRAL_USER_AGENT } from "@space/metadata-client";
 import { existsSync } from "node:fs";
@@ -101,6 +102,7 @@ import {
   createOpenJobsRequest,
   HIDDEN_JOB_NOTICE_CHANNELS,
   registerHiddenJobNoticesIpc,
+  registerPaymentView,
   createKeepAwake,
   watchJobsForKeepAwake,
   systemNoticeShower,
@@ -718,6 +720,12 @@ const hiddenJobNotices = createHiddenJobNotices({
   log: (line) => logger.info(line),
 });
 registerHiddenJobNoticesIpc(ipcMain, hiddenJobNotices, openJobsRequest);
+registerPaymentView(ipcMain, {
+  createView: (webPreferences) => new WebContentsView({ webPreferences }),
+  windowOf: (sender) => BrowserWindow.fromWebContents(sender),
+  openExternal: (url) => void shell.openExternal(url),
+  log: (line) => logger.info(line),
+});
 const hiddenRuntimeJobs = watchHiddenRuntimeJobs({
   isHidden: isMainWindowUnseen,
   list: async () => (await import("./runtimeJobsIpc")).listRuntimeJobsForMain(),

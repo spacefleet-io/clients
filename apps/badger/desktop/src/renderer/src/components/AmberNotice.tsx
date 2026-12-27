@@ -10,7 +10,7 @@ export default function AmberNotice({ testId, children }: { testId: string; chil
       className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
     >
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>{children}</span>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }

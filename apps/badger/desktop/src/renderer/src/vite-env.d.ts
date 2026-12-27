@@ -411,6 +411,8 @@ interface Window {
     };
     /** UX-NOTICE-06: the hidden-window job notification's setting, and the Jobs request its click left. */
     hiddenJobNotices?: import("@space/desktop-shell/hidden-job-notices-preload").HiddenJobNoticesBridge;
+    /** ACCT-PAY-01: Stancer's card form, laid over the place the window keeps for it. */
+    paymentView?: import("@space/desktop-shell/payment-view-preload").PaymentViewBridge;
     /**
      * REL-LOG-06: whether this computer sends error reports to SpaceFleet (@space/error-report/desktop-main,
      * `<userData>/error-reports.json`), never synced to the account. Off until the user opts in.

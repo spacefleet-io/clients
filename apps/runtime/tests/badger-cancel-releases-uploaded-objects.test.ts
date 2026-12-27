@@ -564,17 +564,19 @@ describe(`[${SUITE}] boot restart of a job that is not cancelled`, () => {
     // The upload step's `succeeded` write landed; the job CAS back to queued
     // did not (SIGKILL / power loss between the two writes).
     const disk = createSqliteRuntimeJobsStore(dbPath);
-    const upload = disk.steps.getSteps(FORMAT).find((s) => s.kind === "upload");
-    expect(upload).toBeDefined();
-    disk.steps.updateStepStatus(upload!.stepId, "succeeded", {});
-    const atCrash = await crashed.get(FORMAT);
+    const readUpload = () => disk.steps.getSteps(FORMAT).find((s) => s.kind === "upload");
+    // The engine writes its file from a worker, just behind the handler.
+    await vi.waitFor(() => expect(readUpload()?.status).toBe("running"), { timeout: 3000 });
+    disk.steps.updateStepStatus(readUpload()!.stepId, "succeeded", {});
+    const atCrash = { job: disk.getJob(FORMAT), steps: disk.steps.getSteps(FORMAT) };
+    disk.close();
     console.info(
-      `[${SUITE}:${label}] at crash: status=${atCrash?.job.status} steps=${JSON.stringify(
-        atCrash?.steps.map((s) => `${s.kind}=${s.status}`)
+      `[${SUITE}:${label}] at crash: status=${atCrash.job?.status} steps=${JSON.stringify(
+        atCrash.steps.map((s) => `${s.kind}=${s.status}`)
       )} dir=${existsSync(jobDir)}`
     );
-    expect(atCrash?.job.status).toBe("running");
-    expect(atCrash?.steps.some((s) => s.status === "running")).toBe(false);
+    expect(atCrash.job?.status).toBe("running");
+    expect(atCrash.steps.some((s) => s.status === "running")).toBe(false);
 
     // Process 2 boots on the same DB with the real adapter cleanup.
     const library = libraryWith();

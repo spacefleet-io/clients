@@ -57,7 +57,6 @@ local user_opts = {
 	minmousemove = 1,						-- min amount of pixels for OSC to show up (Don't show < 0, show >= 0)
 	layout = "modernx",						-- set thumbnail layout
 	title = "${media-title}",				-- what's playing line (PLAY-OVL-01): the desktop app sets force-media-title via sf.lua
-	timetotal = false,						-- display total time instead of remaining time?
 	visibility = "auto",					-- only used at init to set visibility_mode(...)
 	-- (SpaceBadger, MPV-OSC-04) no window controls: the top-left back chip closes the player
 	livemarkers = true,						-- update seekbar chapter markers on duration change
@@ -714,6 +713,16 @@ function format_time(seconds)
 		return string.format("%d:%02d:%02d", h, m, s)
 	end
 	return string.format("%d:%02d", m, s)
+end
+
+-- Time left right of the seek bar (PLAY-OVL-06), like formatTimeLeft in
+-- packages/shared/src/format.ts: whole seconds are subtracted, so it changes
+-- together with tc_left; "0:00" while the duration is unknown.
+function format_time_left(position, duration)
+	if not duration or duration ~= duration or duration <= 0 or duration == math.huge then
+		return "0:00"
+	end
+	return "−" .. format_time(math.floor(duration) - math.floor(math.max(0, position or 0)))
 end
 
 -- Runtime for the meta line (MPV-OSC-04): "2h 33m", "2h", "42m"; nil until
@@ -1992,7 +2001,7 @@ end
 -- window is too narrow for them. The title and meta line also go below
 -- SF_FIT.titleMin of room, the whole top band when the seek row would reach it.
 SF_FIT = {
-	margin = 22, chip = 27, gap = 6, volume = 9 + 90, tc = 28 + 13, seekMin = 48,
+	margin = 22, chip = 27, gap = 6, volume = 9 + 90, tc = 36 + 13, seekMin = 48,
 	backRight = 40, titleX = 48, titleMin = 40, bandBottom = 36, seekRowTop = 66, play = 43,
 	episodeHalfW = 21.5 + 20 + 2 * 15.5,
 }
@@ -2130,7 +2139,7 @@ function layout()
 	local chipGap = 6
 	local rowY = refY - 15 - chipSmall
 	local seekY = rowY - chipSmall - 11 - 9
-	local tcW = 28
+	local tcW = 36 -- "−2:48:48" (PLAY-OVL-06) stays clear of the seek track; SF_FIT.tc is this plus the gap
 	local seekbarHeight = 11 + user_opts.seekbarHeight
 	local seekTrackH = 5 + user_opts.seekbarHeight
 
@@ -2469,19 +2478,13 @@ function osc_init()
 	ne.visible = false
 	ne.content = function () return "/" end
 
-	-- tc_right (total/remaining time)
+	-- tc_right (time left, PLAY-OVL-06)
 
 	ne = new_element("tc_right", "button")
 	ne.hoverable = false
 	ne.styledown = false
 	ne.content = function ()
-		if user_opts.timetotal then
-			return format_time(mp.get_property_number("playtime-remaining", 0))
-		end
-		return format_time(mp.get_property_number("duration", 0))
-	 end
-	ne.eventresponder["mbtn_left_up"] = function ()
-		user_opts.timetotal = not user_opts.timetotal
+		return format_time_left(mp.get_property_number("playback-time", 0), mp.get_property_number("duration", 0))
 	end
 	ne.eventresponder["mbtn_right_up"] = function () -- right clic : switch UI minimal / default
 		request_init()

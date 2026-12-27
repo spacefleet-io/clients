@@ -228,6 +228,18 @@ describe("phone and TV layout", () => {
     expect(textsUnder(root())).toContain("#2: The heist");
   });
 
+  // @req PLAY-OVL-06[badger-mobile,badger-tv]
+  it.each([
+    ["phone", { tv: false }, "\u22129:30"],
+    ["TV", { tv: true }, "\u22129:30"],
+    ["length not known yet", { fullDuration: 0, snapshot: null }, "0:00"],
+  ] as const)("[PLAY-OVL-06] right of the seek bar: the time left (%s)", async (name, props, want) => {
+    await mount(props);
+    const shown = textsUnder(one("player-time-left"));
+    console.info(TAG, "time left", JSON.stringify({ name, shown }));
+    expect(shown).toEqual([want]);
+  });
+
   // @req PLAY-OVL-02[badger-mobile,badger-tv]
   it("[PLAY-OVL-02] no Chapters button on a file without chapters", async () => {
     await mount({ chapters: [] });

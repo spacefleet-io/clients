@@ -44,3 +44,16 @@ export const parsePaymentReturnLink = (app: CheckoutReturnApp, value: unknown): 
   const paymentId = url.searchParams.get("payment");
   return isPaymentId(paymentId) ? paymentId : null;
 };
+
+/**
+ * True for the website address Stancer sends a finished payment to. An app showing the card form in its own window
+ * stops there and checks the payment itself, so the host does not matter: nothing is loaded from it.
+ */
+export const isPaymentReturnPage = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return url.pathname.split("/").at(-1) === PAYMENT_RETURN_PAGE && isPaymentId(url.searchParams.get("payment"));
+  } catch {
+    return false;
+  }
+};

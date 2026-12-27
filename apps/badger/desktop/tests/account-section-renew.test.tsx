@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   getMe: vi.fn(),
   getBillingStatus: vi.fn(),
   startCheckout: vi.fn(),
+  getCheckoutQuote: vi.fn(),
   completeStancerPayment: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ setUser: vi.fn() }));
@@ -37,20 +38,24 @@ vi.mock("@/auth", () => ({
 const i18n = vi.hoisted(() => ({ t: (key: string) => key, i18n: { language: "en" } }));
 vi.mock("react-i18next", () => ({ useTranslation: () => i18n }));
 vi.mock("@space/ui", () => ({
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props}>{children}</button>,
   // A Switch stand-in that can be clicked, for the News switch (ACCT-NEWS-01).
   Switch: ({ checked, disabled, onCheckedChange, ...props }: { checked?: boolean; disabled?: boolean; onCheckedChange?: (on: boolean) => void; "data-testid"?: string }) => (
     <button type="button" role="switch" aria-checked={checked === true} disabled={disabled} data-testid={props["data-testid"]} onClick={() => onCheckedChange?.(!checked)} />
   ),
-  // The prelaunch confirmation (ACCT-PAY-07) stays closed here; content only while open, no portal in jsdom.
+  // Content only while open, like the real one; no portal in jsdom.
   Dialog: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
-  DialogContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DialogContent: ({ children, ...props }: { children?: React.ReactNode }) => <div {...props}>{children}</div>,
   DialogHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DialogFooter: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children?: React.ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
-vi.mock("@space/desktop-shell/components", () => ({ AccountStorageCard: () => <div /> }));
+vi.mock("@space/desktop-shell/components", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/desktop-shell/components")>()),
+  AccountStorageCard: () => <div />,
+}));
 vi.mock("../src/renderer/src/components/settings/kit", () => ({
   SettingHint: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   SettingPanel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -93,7 +98,7 @@ describe("AccountSection renew (#145)", () => {
     }
   };
   const planButton = (plan: string) =>
-    container.querySelector<HTMLButtonElement>(`[data-testid="account-plan-button-${plan}"]`);
+    container.querySelector<HTMLButtonElement>(`[data-testid="account-plan-choose-${plan}"]`);
   const dump = (label: string) =>
     console.info(
       `[${SUITE}:${label}] buttons`,
@@ -101,7 +106,6 @@ describe("AccountSection renew (#145)", () => {
     );
 
   beforeEach(() => {
-    window.localStorage.setItem("sf_billing_period", "monthly");
     Object.values(api).forEach((fn) => fn.mockReset());
     auth.setUser.mockReset();
     api.getAccountStorage.mockResolvedValue(null);
@@ -123,6 +127,8 @@ describe("AccountSection renew (#145)", () => {
     expect(button?.textContent).toBe("account.subscription.renew");
     expect(button?.disabled).toBe(false);
     await act(async () => void button!.click());
+    expect(api.updateSubscription).not.toHaveBeenCalled();
+    await act(async () => void container.querySelector<HTMLButtonElement>('[data-testid="account-plan-move-confirm"]')!.click());
     expect(api.updateSubscription).toHaveBeenCalledWith("tok-1", "tier1", { billingPeriod: "monthly", addonCount: 0 });
   });
 
@@ -130,7 +136,7 @@ describe("AccountSection renew (#145)", () => {
     await mount("paid");
     dump("paid");
     const button = planButton("tier1");
-    expect(button?.textContent).toBe("account.subscription.currentPlan");
+    expect(button?.textContent).toBe("Current plan");
     expect(button?.disabled).toBe(true);
   });
 });

@@ -21,6 +21,7 @@
     "terms": "I accept the [Terms of service and sale](page:terms).",
     "startNow": "I ask for my subscription to start right away, before the 14-day withdrawal period ends. The 14-day money-back guarantee still applies: within 14 days of this payment, I can get a full refund, even if I have used the service.",
     "required": "Tick both boxes to choose a paid plan.",
+    "requiredShort": "Tick both boxes to continue",
     "signup": "By creating an account, you accept the [Terms of service and sale](page:terms) and confirm you have read the [Privacy policy](page:privacy).",
     "newsBox": "Send me SpaceFleet news: new features and announcements, a few times a year. I can turn it off at any time. SpaceFleet counts the opens and clicks of its News emails.",
     "news": "News",

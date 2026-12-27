@@ -37,6 +37,31 @@ describe("TV pairing completion", () => {
     expect(deps.setSession).toHaveBeenCalledWith("tok-1", fullUser);
   });
 
+  it("@bugfix @regression-proof checks the key and reads the account at the same time", async () => {
+    const calls: string[] = [];
+    const started: string[] = [];
+    const keyCheck = Promise.withResolvers<"ok">();
+    const deps = makeDeps(calls, {
+      verifyKey: vi.fn(() => {
+        started.push("key_check");
+        return keyCheck.promise;
+      }),
+      fetchUser: vi.fn(async () => {
+        started.push("account");
+        return fullUser;
+      }),
+    });
+    const done = completePairing(deps, approved);
+    await Promise.resolve();
+    console.info("[tv-pairing-completion:state]", { started, calls });
+    expect(started.toSorted()).toEqual(["account", "key_check"]);
+    // Nothing is stored before the key is known to be the right one.
+    expect(calls).toEqual([]);
+    keyCheck.resolve("ok");
+    expect(await done).toEqual({ ok: true });
+    expect(calls).toEqual(["key", "ack", "session"]);
+  });
+
   it("falls back to the pairing user when /auth/me cannot be read", async () => {
     const calls: string[] = [];
     console.info("[tv-pairing-completion:phase] /auth/me unreadable");

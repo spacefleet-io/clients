@@ -26,15 +26,15 @@ const CONTAINER_OF: Readonly<Record<string, string>> = {
 
 export type TempoSection = { numberOfChannels: 1; sampleRate: number; getChannelData: (channel: number) => Float32Array; fromMs: number };
 
-const fetchRange = async (url: string, start: number, end: number): Promise<Response> => {
-  const response = await fetch(url, { headers: { Range: `bytes=${start}-${end}` } });
+const fetchRange = async (url: string, start: number, end: number, signal: AbortSignal): Promise<Response> => {
+  const response = await fetch(url, { headers: { Range: `bytes=${start}-${end}` }, signal });
   if (response.status !== 206) throw new Error(`HTTP ${response.status} for bytes ${start}-${end}`);
   return response;
 };
 
-/** The middle TEMPO_SECTION_MS of the song at `url` (a song of `durationMs` by the library), decoded to mono. */
-export const readTempoSection = async (url: string, durationMs: number): Promise<TempoSection> => {
-  const first = await fetchRange(url, 0, 0);
+/** The middle TEMPO_SECTION_MS of the song at `url` (a song of `durationMs` by the library), decoded to mono; `signal` stops its reads. */
+export const readTempoSection = async (url: string, durationMs: number, signal: AbortSignal): Promise<TempoSection> => {
+  const first = await fetchRange(url, 0, 0, signal);
   await first.arrayBuffer();
   const size = Number(first.headers.get("Content-Range")?.split("/")[1]);
   const mime = (first.headers.get("Content-Type") ?? "").split(";")[0]!.trim().toLowerCase();
@@ -42,7 +42,7 @@ export const readTempoSection = async (url: string, durationMs: number): Promise
   if (!container) throw new Error(`no frame reader for ${mime || "a file of no type"}`);
   if (!(size > 0)) throw new Error("the file's size is unknown");
   const { track, packets } = await openParrotAudioStream({
-    read: async (start, end) => new Uint8Array(await (await fetchRange(url, start, end)).arrayBuffer()),
+    read: async (start, end) => new Uint8Array(await (await fetchRange(url, start, end, signal)).arrayBuffer()),
     size,
     container,
     codec: container === "mp4" ? "aac" : "",

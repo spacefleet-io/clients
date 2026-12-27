@@ -185,6 +185,8 @@ const memDeps = (): EventLogDeps & { rows: EventRow[] } => {
 const stubEngine = (jobs: IngestJobRecord[]) => {
   const subscribers = new Set<(e: RuntimeJobEvent) => void>();
   const engine: EngineV2 = {
+    // The handler under test replays from its own `eventLog`.
+    events: createEventLog(memDeps()),
     async start() {},
     async stop() {},
     async submit(job) {

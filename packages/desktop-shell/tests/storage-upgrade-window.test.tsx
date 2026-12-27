@@ -1,0 +1,315 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CheckoutQuote } from "@space/shared/api";
+import type { BillingStatus } from "@space/shared/billingCheckout";
+import { PlanChangeRefusal } from "@space/shared/billingCheckout";
+import type { PaymentViewEvent } from "../src/main-shell/paymentViewBridge";
+import { StorageUpgradeWindow, type StorageUpgradeWindowProps } from "../src/components/storage-upgrade-window";
+
+const GIB = 1024 ** 3;
+const PAGE = "https://payment.stancer.com/pi_1";
+
+const billing = (over: Partial<BillingStatus> = {}): BillingStatus =>
+  ({ provider: "stancer", subscription: null, checkoutAllowed: true, checkoutBlockedReason: null, renewNow: null, paymentDeadline: null, founder: false, ...over }) as BillingStatus;
+
+const quote = (over: Partial<CheckoutQuote> = {}): CheckoutQuote => ({
+  kind: "first",
+  amountCents: 299,
+  listPriceCents: 299,
+  discountCents: 0,
+  creditUsedCents: 0,
+  currency: "eur",
+  renewal: { billingPeriod: "monthly", amountCents: 299 },
+  card: null,
+  ...over,
+});
+const savedCard = { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 };
+const upgradeQuote = (over: Partial<CheckoutQuote> = {}) =>
+  quote({ kind: "upgrade", amountCents: 150, renewal: { billingPeriod: "monthly", amountCents: 599 }, card: savedCard, ...over });
+
+const free = { plan: "free", storageAddonCount: 0, limitBytes: 10 * GIB, usedBytes: 0.5 * GIB, reservedBytes: 0 };
+const starter = { plan: "tier1", storageAddonCount: 0, limitBytes: 100 * GIB, usedBytes: 26.5 * GIB, reservedBytes: 0 };
+const film = { id: "a", label: "Interstellar.mkv", name: "Interstellar", bytes: 31.7 * GIB };
+const films = [
+  { id: "a", label: "Dune.mkv", name: "Dune", bytes: 60 * GIB },
+  { id: "b", label: "Gravity.mkv", name: "Gravity", bytes: 45 * GIB },
+  { id: "c", label: "Arrival.mkv", name: "Arrival", bytes: 40 * GIB },
+];
+
+const setup = (over: Partial<StorageUpgradeWindowProps> = {}) => {
+  let emit: (event: PaymentViewEvent) => void = () => {};
+  const paymentView = {
+    open: vi.fn(async () => true),
+    move: vi.fn(),
+    close: vi.fn(),
+    onEvent: vi.fn((listener: (event: PaymentViewEvent) => void) => {
+      emit = listener;
+      return () => {};
+    }),
+  };
+  const startCheckout = vi.fn(async () => ({ url: PAGE, paymentId: "p1", paid: false, savedCard: null }) as Awaited<ReturnType<StorageUpgradeWindowProps["api"]["startCheckout"]>>);
+  const completePayment = vi.fn(async () => ({ outcome: "paid" as const }) as Awaited<ReturnType<StorageUpgradeWindowProps["api"]["completePayment"]>>);
+  const updateSubscription = vi.fn(async () => ({ outcome: "applied" as const, effectiveAt: null }));
+  const fresh = { ...starter, usageRatio: 0, warningLevel: "ok" as const, apps: [], lastReconciledAt: null };
+  const props: StorageUpgradeWindowProps = {
+    app: "badger",
+    language: "en",
+    kind: "film",
+    items: [film],
+    storage: free,
+    pendingLocalBytes: 0,
+    billingPeriod: "monthly",
+    billing: billing(),
+    billingLoaded: true,
+    api: { startCheckout, completePayment, updateSubscription },
+    getQuote: vi.fn(async () => quote()),
+    readStorage: vi.fn(async () => fresh),
+    openInBrowser: vi.fn(),
+    paymentView,
+    resultMessage: (result) => `message:${result.kind}`,
+    unavailableMessage: (reason) => `unavailable:${reason}`,
+    onContinue: vi.fn(),
+    onCancel: vi.fn(),
+    ...over,
+  };
+  render(<StorageUpgradeWindow {...props} />);
+  return { props, paymentView, startCheckout, completePayment, updateSubscription, fresh, emit: (event: PaymentViewEvent) => emit(event) };
+};
+
+const id = (name: string) => screen.getByTestId(`import-quota-${name}`);
+const button = () => id("upgrade") as HTMLButtonElement;
+const tickBoth = () => {
+  fireEvent.click(id("consent-terms"));
+  fireEvent.click(id("consent-start-now"));
+};
+const pay = async (label: string) => {
+  await screen.findByText(label);
+  tickBoth();
+  await waitFor(() => expect(button().disabled).toBe(false));
+  fireEvent.click(button());
+};
+/** Paid from an account with a running paid period: the server asks for a prorated checkout. */
+const running = () => billing({ subscription: { live: true, cancelAtPeriodEnd: false } as BillingStatus["subscription"] });
+
+beforeEach(() => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("StorageUpgradeWindow", () => {
+  it("@req ACCT-PAY-15[badger-desktop] @req ACCT-PAY-15[parrot] sells the first plan through the card form, then imports from the paid screen", async () => {
+    const t = setup();
+    expect(screen.getByText("Interstellar needs a bigger home")).toBeTruthy();
+    await screen.findByText("Upgrade for €2.99 a month");
+    expect(button().disabled).toBe(true);
+    expect(id("consent-required").textContent).toBe("Tick both boxes to continue");
+    await pay("Upgrade for €2.99 a month");
+
+    await waitFor(() => expect(t.paymentView.open).toHaveBeenCalledWith(PAGE, expect.anything()));
+    expect(t.props.openInBrowser).not.toHaveBeenCalled();
+    expect(t.startCheckout.mock.calls[0]).toEqual([
+      expect.not.objectContaining({ savedCardAmountCents: expect.anything() }),
+    ]);
+    t.emit("loaded");
+    expect(await screen.findByText("€2.99 a month. Your card is asked once.")).toBeTruthy();
+    t.emit("bank-check");
+    expect(await screen.findByText("Your bank confirms it is really you.")).toBeTruthy();
+    t.emit("returned");
+    await screen.findByText("It's paid. Interstellar fits now!");
+    expect(t.props.onContinue).not.toHaveBeenCalled();
+    fireEvent.click(id("paid-import"));
+    expect(t.props.onContinue).toHaveBeenCalledWith(["a"], "upgraded", t.fresh);
+  });
+
+  it("@req ACCT-PAY-14[badger-desktop] @req ACCT-PAY-14[parrot] charges the saved card the amount shown and goes straight on", async () => {
+    const t = setup({ items: films, storage: starter, billing: running(), getQuote: async () => upgradeQuote() });
+    t.startCheckout.mockResolvedValue({ url: "", paymentId: "p1", paid: true, savedCard: "paid" });
+    expect(screen.getByText("Three great films, one small gap")).toBeTruthy();
+    await screen.findByText("Pay €1.50 now with card •••• 4242");
+    expect(id("offer").textContent).toContain("€5.99");
+    expect(id("today").textContent).toContain("€1.50");
+    expect(screen.queryByTestId("import-quota-period-annual")).toBeNull();
+    await pay("Pay €1.50 now with card •••• 4242");
+    await waitFor(() => expect(t.props.onContinue).toHaveBeenCalledWith(["a", "b", "c"], "upgraded", t.fresh));
+    expect(t.startCheckout).toHaveBeenCalledWith(expect.objectContaining({ plan: "tier2", savedCardAmountCents: 150 }));
+    expect(t.paymentView.open).not.toHaveBeenCalled();
+  });
+
+  it("@req ACCT-PAY-14[badger-desktop] @req ACCT-PAY-14[parrot] opens the card form in the same click when the bank refuses the saved card late", async () => {
+    const t = setup({ storage: starter, items: films, getQuote: async () => upgradeQuote() });
+    t.startCheckout.mockResolvedValueOnce({ url: "", paymentId: "p1", paid: false, savedCard: "pending" });
+    t.completePayment.mockResolvedValueOnce({ outcome: "refused" });
+    await pay("Pay €1.50 now with card •••• 4242");
+    await screen.findByTestId("import-quota-checking");
+    fireEvent.focus(window);
+    await waitFor(() => expect(t.paymentView.open).toHaveBeenCalled());
+    expect(id("card-refused").textContent).toContain("4242");
+    expect(t.startCheckout).toHaveBeenLastCalledWith(expect.not.objectContaining({ savedCardAmountCents: expect.anything() }));
+  });
+
+  it("@req ACCT-PAY-14[badger-desktop] @req ACCT-PAY-14[parrot] shows the new price when it changed, and charges nothing", async () => {
+    const getQuote = vi.fn(async () => upgradeQuote({ amountCents: 200 }));
+    getQuote.mockResolvedValueOnce(upgradeQuote());
+    const t = setup({ storage: starter, items: films, getQuote });
+    t.startCheckout.mockRejectedValueOnce(new PlanChangeRefusal("amount_changed"));
+    await pay("Pay €1.50 now with card •••• 4242");
+    await screen.findByText("Pay €2.00 now with card •••• 4242");
+    expect(id("error").textContent).toBe("The price has changed. Here is the new one.");
+    expect(t.props.onContinue).not.toHaveBeenCalled();
+  });
+
+  it("@req ACCT-PAY-15[badger-desktop] @req ACCT-PAY-15[parrot] offers the browser when the card form cannot open, and Back returns to the offer", async () => {
+    const t = setup();
+    t.paymentView.open.mockResolvedValue(false);
+    await pay("Upgrade for €2.99 a month");
+    fireEvent.click(await screen.findByTestId("import-quota-pay-in-browser"));
+    expect(t.props.openInBrowser).toHaveBeenCalledWith(PAGE);
+    expect(id("payment-waiting")).toBeTruthy();
+    fireEvent.click(id("payment-stop"));
+    await waitFor(() => expect(button()).toBeTruthy());
+    expect(screen.queryByTestId("import-quota-error")).toBeNull();
+    expect(t.props.onCancel).not.toHaveBeenCalled();
+  });
+
+  it("imports only the ticked films when they fit, and offers a plan for them when they do not", async () => {
+    const t = setup({ items: films, storage: starter });
+    fireEvent.click(id("choose"));
+    const boxes = screen.getAllByRole("checkbox");
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(id("see-plan"));
+    expect(screen.getByText("Two great films, one small gap")).toBeTruthy();
+    fireEvent.click(id("choose"));
+    fireEvent.click(screen.getAllByRole("checkbox")[1]!);
+    expect(id("import-selected").textContent).toBe("Import Arrival");
+    fireEvent.click(id("import-selected"));
+    expect(t.props.onContinue).toHaveBeenCalledWith(["c"], "selection");
+  });
+
+  it("lets a nearly full account go on with its plan", () => {
+    const t = setup({ storage: { ...starter, usedBytes: 60 * GIB }, items: [{ ...film, bytes: 33 * GIB }] });
+    expect(screen.getByText("Interstellar fits, but it's getting tight")).toBeTruthy();
+    expect(id("continue").textContent).toBe("Continue with Starter");
+    fireEvent.click(id("continue"));
+    expect(t.props.onContinue).toHaveBeenCalledWith(["a"], "current-plan");
+  });
+
+  it("changes the plan with no boxes and no quote while payments are closed", async () => {
+    const getQuote = vi.fn();
+    const t = setup({ billing: billing({ provider: "prelaunch" }), getQuote });
+    expect(screen.queryByTestId("import-quota-consent")).toBeNull();
+    fireEvent.click(button());
+    await waitFor(() => expect(t.props.onContinue).toHaveBeenCalledWith(["a"], "upgraded", t.fresh));
+    expect(getQuote).not.toHaveBeenCalled();
+    expect(t.updateSubscription).toHaveBeenCalled();
+  });
+
+  it("@req ACCT-PAY-16[badger-desktop] @req ACCT-PAY-16[parrot] asks for the yearly price when yearly is chosen", async () => {
+    const getQuote = vi.fn(async (input: { billingPeriod: "monthly" | "annual" }) =>
+      input.billingPeriod === "annual" ? quote({ amountCents: 2990, renewal: { billingPeriod: "annual", amountCents: 2990 } }) : quote(),
+    );
+    setup({ getQuote });
+    fireEvent.click(id("period-annual"));
+    await screen.findByText("Upgrade for €29.90 a year");
+    expect(id("offer").textContent).toContain("€2.49 a month, paid once a year");
+  });
+
+  it("sells room for the library itself when nothing is being imported", async () => {
+    const t = setup({ items: [], storage: { ...free, usedBytes: 9.5 * GIB }, pendingLocalBytes: 40 * GIB });
+    expect(screen.getByText("Your library needs more room")).toBeTruthy();
+    expect(screen.getByText("Everything you have takes about 53.2 GB, and Starter holds 100 GB.")).toBeTruthy();
+    await pay("Upgrade for €2.99 a month");
+    await waitFor(() => expect(t.paymentView.open).toHaveBeenCalled());
+    t.emit("returned");
+    await screen.findByText("It's paid. Your library has room now!");
+    fireEvent.click(id("paid-import"));
+    expect(t.props.onContinue).toHaveBeenCalledWith([], "upgraded", t.fresh);
+  });
+
+  it("@req ACCT-PAY-14[badger-desktop] @req ACCT-PAY-14[parrot] @req ACCT-PAY-16[badger-desktop] @req ACCT-PAY-16[parrot] pays the plan picked on the plans page with the saved card, then says what the account now holds", async () => {
+    const onPaid = vi.fn();
+    const t = setup({
+      items: [],
+      storage: starter,
+      chosen: { plan: "tier2", addonCount: 0, billingPeriod: "monthly" },
+      billing: running(),
+      getQuote: async () => upgradeQuote(),
+      onPaid,
+    });
+    t.startCheckout.mockResolvedValue({ url: "", paymentId: "p1", paid: true, savedCard: "paid" });
+    expect(screen.getByText("Four times the room")).toBeTruthy();
+    expect(id("sizes").textContent).toMatch(/100 GB.*400 GB/);
+    expect(id("offer").textContent).toContain("€5.99");
+    await waitFor(() => expect(id("today").textContent).toContain("€1.50"));
+    expect(screen.queryByTestId("import-quota-period-annual")).toBeNull();
+    await pay("Pay €1.50 now with card •••• 4242");
+    await screen.findByText("Back to my account");
+    expect(t.startCheckout).toHaveBeenCalledWith(expect.objectContaining({ plan: "tier2", savedCardAmountCents: 150 }));
+    expect(t.paymentView.open).not.toHaveBeenCalled();
+    expect(onPaid).toHaveBeenCalledTimes(1);
+    fireEvent.click(id("paid-import"));
+    expect(t.props.onContinue).toHaveBeenCalledWith([], "upgraded", t.fresh);
+  });
+
+  it("@req ACCT-PAY-16[badger-desktop] @req ACCT-PAY-16[parrot] says a monthly account pays for the rest of the month when it picks a yearly plan", async () => {
+    setup({
+      items: [],
+      storage: starter,
+      billingPeriod: "monthly",
+      chosen: { plan: "tier2", addonCount: 0, billingPeriod: "annual" },
+      billing: running(),
+      getQuote: async () => upgradeQuote({ renewal: { billingPeriod: "annual", amountCents: 5990 } }),
+    });
+    expect((await screen.findByTestId("import-quota-today")).textContent).toContain("for the rest of this month");
+    expect(id("offer").textContent).toContain("€59.90");
+  });
+
+  it("asks to pay for the plan the account already has without promising more room", () => {
+    setup({ items: [], storage: starter, chosen: { plan: "tier1", addonCount: 0, billingPeriod: "monthly" } });
+    expect(screen.getByText("Pay for Starter")).toBeTruthy();
+    expect(screen.queryByTestId("import-quota-sizes")).toBeNull();
+  });
+
+  it("promises 4K at sign-up only on the plans that take it", () => {
+    const signUp = { onParrot: vi.fn() };
+    setup({ items: [], signUp, chosen: { plan: "tier1", addonCount: 0, billingPeriod: "monthly" } });
+    expect(screen.getByText("Videos up to 1080p")).toBeTruthy();
+    cleanup();
+    setup({ items: [], signUp, chosen: { plan: "tier2", addonCount: 0, billingPeriod: "monthly" } });
+    expect(screen.getByText("Videos up to 4K")).toBeTruthy();
+  });
+
+  it("frames the card form on the website, and closing the welcome screen goes on like its button", async () => {
+    const onParrot = vi.fn();
+    const t = setup({ items: [], signUp: { onParrot }, paymentView: "frame", chosen: { plan: "tier2", addonCount: 0, billingPeriod: "monthly" } });
+    await pay("Continue to the card");
+    const frame = (await screen.findByTestId("payment-frame")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(PAGE);
+    window.dispatchEvent(
+      new MessageEvent("message", { source: frame.contentWindow, origin: window.location.origin, data: { type: "spacefleet:payment-return", paymentId: "p1" } }),
+    );
+    await screen.findByText("It's paid. Welcome aboard!");
+    fireEvent.click(id("paid-parrot"));
+    expect(onParrot).toHaveBeenCalledOnce();
+    fireEvent.click(id("close"));
+    expect(t.props.onContinue).toHaveBeenCalledOnce();
+    expect(t.props.onCancel).not.toHaveBeenCalled();
+  });
+
+  it("offers the next plan up when the library already fits its own", () => {
+    setup({ items: [], storage: { ...starter, usedBytes: 99 * GIB } });
+    expect(id("offer").dataset.plan).toBe("tier2");
+    fireEvent.click(id("cancel"));
+  });
+
+  it("keeps the button closed while the billing state is unknown", () => {
+    setup({ billing: billing({ checkoutAllowed: false, checkoutBlockedReason: "renewal_pending" }) });
+    expect(button().disabled).toBe(true);
+    expect(id("upgrade-unavailable").textContent).toBe("unavailable:renewal_pending");
+  });
+});

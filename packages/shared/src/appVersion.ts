@@ -105,6 +105,9 @@ export const LIBRARY_OP_STREAM_REASON = "library_op_stream";
  */
 export const LIBRARY_SCHEMA_REASON = "library_schema";
 
+/** Why a desktop build from before the two consent boxes must update before it can start a payment (WEB-LEGAL-18). */
+export const CHECKOUT_CONSENT_REASON = "checkout_consent";
+
 /** True when an API error is the "please update" refusal. */
 export const isAppUpdateRequired = (error: unknown): error is ApiError =>
   error instanceof ApiError &&

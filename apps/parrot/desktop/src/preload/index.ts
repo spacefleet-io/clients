@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createErrorReportsBridge } from "@space/error-report/desktop";
 import { createUpdaterBridge } from "@space/desktop-shell/updater-preload";
 import { createHiddenJobNoticesBridge } from "@space/desktop-shell/hidden-job-notices-preload";
+import { createPaymentViewBridge } from "@space/desktop-shell/payment-view-preload";
 import { readStorageUnitBase } from "@space/desktop-shell/storage-units";
 import { SIBLING_IPC } from "@space/desktop-shell/sibling";
 import { PARROT_IPC, type KeyChangeState, type ParrotBackgroundWork, type ParrotBridge, type ParrotCoverCutRequest, type ParrotExportJob, type ParrotImportJob, type ParrotImportStatus } from "../shared/ipc";
@@ -15,6 +16,7 @@ import type { AppUpdateRequiredPayload } from "@space/shared/appVersion";
 const bridge: ParrotBridge = {
   getState: () => ipcRenderer.invoke(PARROT_IPC.getState),
   hiddenJobNotices: createHiddenJobNoticesBridge(ipcRenderer),
+  paymentView: createPaymentViewBridge(ipcRenderer),
   saveSetup: (patch) => ipcRenderer.invoke(PARROT_IPC.saveSetup, patch),
   getAccountLanguage: () => ipcRenderer.invoke(PARROT_IPC.getAccountLanguage),
   saveAccountLanguage: (language) => ipcRenderer.invoke(PARROT_IPC.saveAccountLanguage, language),
@@ -211,6 +213,7 @@ const bridge: ParrotBridge = {
   listAccountNotices: () => ipcRenderer.invoke(PARROT_IPC.listAccountNotices),
   getBillingStatus: () => ipcRenderer.invoke(PARROT_IPC.getBillingStatus),
   updateSubscription: (plan, options) => ipcRenderer.invoke(PARROT_IPC.updateSubscription, plan, options),
+  getCheckoutQuote: (input) => ipcRenderer.invoke(PARROT_IPC.getCheckoutQuote, input),
   startCheckout: (input) => ipcRenderer.invoke(PARROT_IPC.startCheckout, input),
   completePayment: (paymentId) => ipcRenderer.invoke(PARROT_IPC.completePayment, paymentId),
   listProfiles: () => ipcRenderer.invoke(PARROT_IPC.listProfiles),

@@ -42,7 +42,10 @@ const i18n = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => i18n }));
 vi.mock("@space/ui", async (importOriginal) => ({ ...(await importOriginal<typeof import("@space/ui")>()), toast: vi.fn() }));
-vi.mock("@space/desktop-shell/components", () => ({ AccountStorageCard: () => <div /> }));
+vi.mock("@space/desktop-shell/components", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/desktop-shell/components")>()),
+  AccountStorageCard: () => <div />,
+}));
 vi.mock("@/lib/settings/useClientSettings", () => ({ useClientSettings: () => settings }));
 vi.mock("@/lib/libraryContext", () => ({
   useLibraryActions: () => ({ setSharedSetting: vi.fn(async () => undefined) }),

@@ -2,7 +2,7 @@
 // feedback) plus Parrot's own (`src/i18n/*.json`, the `parrot.*` keys), in English, French, Dutch, German and Spanish.
 // App.tsx starts it before the first render: a screen that mounts first without it (Settings, after a restart with a
 // saved session) showed the raw keys while only LoginScreen started it.
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { durableStorage } from "@space/mobile-shell/durable-storage";
 import { addAppTranslations, changeLanguage, initI18n, isMobileUiLanguage, setKeyStepWords } from "@space/mobile-shell/i18n";
 import { pickStartLanguage, readDeviceLocale } from "@space/mobile-shell/i18n/deviceLanguage";
 import { SHELL_DE, SHELL_EN, SHELL_ES, SHELL_FR, SHELL_NL } from "@space/parrot-core/shell-strings";
@@ -45,7 +45,7 @@ export const PARROT_TRANSLATIONS = {
 };
 
 const readSavedLanguage = async (): Promise<string | null> => {
-  const saved = await AsyncStorage.getItem(PARROT_LANGUAGE_KEY).catch(() => null);
+  const saved = await durableStorage.getItem(PARROT_LANGUAGE_KEY).catch(() => null);
   return isMobileUiLanguage(saved) ? saved : null;
 };
 
@@ -60,5 +60,5 @@ export const startI18n = async (): Promise<void> => {
 export const setParrotLanguage = async (code: string): Promise<void> => {
   if (!isMobileUiLanguage(code)) return;
   await changeLanguage(code);
-  await AsyncStorage.setItem(PARROT_LANGUAGE_KEY, code);
+  await durableStorage.setItem(PARROT_LANGUAGE_KEY, code);
 };

@@ -7,6 +7,7 @@ export * from "./appLinks";
 export * from "./hiddenJobNotices";
 export * from "./keepAwake";
 export * from "./menu";
+export * from "./paymentView";
 export * from "./protocolClient";
 export * from "./providerReturnDrop";
 export * from "./silentAudio";

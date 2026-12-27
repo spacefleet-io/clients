@@ -21,6 +21,7 @@ import { getDesktopPlatform } from "@space/desktop-platform";
 import {
   buildLaunchTrackArgs,
   buildScriptMessageCommand,
+  switchAudioTrack,
   type LoadfileTrackSelection,
   LUA_OUTBOUND_CHANNELS,
   type MpvExternalMessage,
@@ -710,7 +711,7 @@ export const registerExternalMpv = (
       const audioStallLog = scopeLogger("mpv-audio-stall");
       const audioStall = createMpvAudioStallWatch({
         now: () => Date.now(),
-        setAid: (value) => client.setProperty("aid", value),
+        setAid: (value) => switchAudioTrack((command) => client.command(command), value),
         reloadAo: () => client.command({ command: ["ao-reload"] }),
         intentionalNullAo: requestsNullAo(args),
         notify: (payload) => {

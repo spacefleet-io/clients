@@ -5,7 +5,7 @@ import type { LoginDevice, SignInProvider, User } from "@space/shared/api";
 import type { AccountLanguage } from "@space/shared/i18n";
 import { newProviderClientSecret, parseProviderReturnLink, providerReturnAddress, providerSignInErrorKey } from "@space/shared/providerSignIn";
 import type { ProviderReturn } from "@space/shared/providerSignIn";
-import { isRateLimited, signInErrorMessageKey, signInErrorValues, TOO_MANY_ATTEMPTS_KEY } from "@space/shared/signInError";
+import { classifySignInError, isRateLimited, signInErrorMessageKey, signInErrorValues, TOO_MANY_ATTEMPTS_KEY } from "@space/shared/signInError";
 import type { SignInErrorValues } from "@space/shared/signInError";
 import { scopeLogger } from "./logger";
 
@@ -24,6 +24,12 @@ const log = scopeLogger("provider-sign-in");
  * person was at the provider still finishes. Worth nothing without the code, and dropped once used or refused.
  */
 export const PROVIDER_VERIFIER_KEY = "sf_provider_sign_in_verifier";
+
+/**
+ * The waits before a completion that did not reach the server is sent again (ACCT-SIGNIN-09): a phone coming back from
+ * the browser can fail its first requests. The API takes the same code for 5 minutes.
+ */
+const RETRY_DELAYS_MS = [500, 1_000, 2_000, 3_000];
 
 export type ProviderVerifierStorage = {
   getItem: (key: string) => Promise<string | null>;
@@ -51,7 +57,13 @@ export const handOffProviderReturn = (scheme: string, url: string | null | undef
 };
 
 /** A line for the sign-in screen's notice: an i18n key, translated at render so it follows a language switch. */
-export type ProviderSignInNotice = { kind: "error" | "info"; key: string; values?: SignInErrorValues };
+export type ProviderSignInNotice = {
+  kind: "error" | "info";
+  key: string;
+  values?: SignInErrorValues;
+  /** Draws "Retry" under the line: finishes the same provider sign-in, no new trip to the provider (ACCT-SIGNIN-09). */
+  onRetry?: () => void;
+};
 
 type UseMobileProviderSignInInput = {
   /** The app's link scheme: `spacebadger`, `parrot`. */
@@ -76,6 +88,9 @@ export const useMobileProviderSignIn = ({ scheme, enabled, storage, device, uiLa
   const [secondStep, setSecondStep] = useState<{ code: string; method: "totp" | "email" } | null>(null);
   const latest = useRef({ storage, device, setSession, onNotice });
   latest.current = { storage, device, setSession, onNotice };
+  // The completion that may still change this screen. A new one, a new start or leaving the screen replaces it, and the
+  // old one then stops without touching the stored secret, the notice or the session.
+  const current = useRef<{ code: string; active: boolean } | null>(null);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -102,25 +117,62 @@ export const useMobileProviderSignIn = ({ scheme, enabled, storage, device, uiLa
   const finish = useCallback(
     async (code: string, twoFactorCode?: string) => {
       const { storage: store, device: thisDevice, onNotice: notify } = latest.current;
-      const verifier = await store.getItem(PROVIDER_VERIFIER_KEY);
-      if (!verifier) {
-        // Started on another device or before a reinstall: its secret is not here.
-        log.warn("return.noSecret");
-        setSecondStep(null);
-        notify({ kind: "error", key: providerSignInErrorKey("invalid_code") });
-        return;
-      }
+      const run = { code, active: true };
+      current.current = run;
       setFinishing(true);
+
+      const complete = async (verifier: string) => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await completeProviderSignIn(code, verifier, twoFactorCode, undefined, thisDevice);
+          } catch (err) {
+            const delayMs = RETRY_DELAYS_MS[attempt];
+            if (current.current !== run || delayMs === undefined || classifySignInError(err) !== "unreachable") throw err;
+            log.warn("complete.retrying", { attempt: attempt + 1, delayMs, error: err instanceof Error ? err.name : typeof err });
+            // Executor form: Hermes does not guarantee `Promise.withResolvers`.
+            await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+            if (current.current !== run) throw err;
+          }
+        }
+      };
+
       try {
-        const result = await completeProviderSignIn(code, verifier, twoFactorCode, undefined, thisDevice);
+        const verifier = await store.getItem(PROVIDER_VERIFIER_KEY);
+        if (current.current !== run) return;
+        if (!verifier) {
+          // Started on another device or before a reinstall: its secret is not here.
+          log.warn("return.noSecret");
+          setSecondStep(null);
+          notify({ kind: "error", key: providerSignInErrorKey("invalid_code") });
+          return;
+        }
+        const result = await complete(verifier);
+        if (current.current !== run) {
+          log.info("complete.superseded");
+          return;
+        }
         await drop();
         log.info("complete.signedIn");
         notify(null);
-        await latest.current.setSession(result.token, result.user);
+        try {
+          await latest.current.setSession(result.token, result.user);
+        } catch (err) {
+          // The code is spent: only a new sign-in helps, so no Retry.
+          log.error("session.failed", { error: err instanceof Error ? err.name : typeof err });
+          notify({ kind: "error", key: providerSignInErrorKey("provider_failed") });
+        }
       } catch (err) {
         const apiError = err instanceof ApiError ? err : null;
         const apiCode = typeof apiError?.payload.error === "string" ? apiError.payload.error : null;
-        log.warn("complete.failed", { error: apiCode ?? (err instanceof Error ? err.name : typeof err), status: apiError?.status ?? null });
+        const failure = classifySignInError(err);
+        const superseded = current.current !== run;
+        log.warn("complete.failed", {
+          error: apiCode ?? (err instanceof Error ? err.name : typeof err),
+          status: apiError?.status ?? null,
+          failure,
+          superseded,
+        });
+        if (superseded) return;
         if (isRateLimited(err)) {
           notify({ kind: "error", key: TOO_MANY_ATTEMPTS_KEY, values: signInErrorValues(err) });
         } else if (apiCode === "two_factor_required") {
@@ -129,6 +181,18 @@ export const useMobileProviderSignIn = ({ scheme, enabled, storage, device, uiLa
           notify({ kind: "info", key: method === "totp" ? "login.infoTotp" : "login.infoEmail" });
         } else if (apiCode === "two_factor_invalid") {
           notify({ kind: "error", key: signInErrorMessageKey("twoFactorInvalid"), values: signInErrorValues(err) });
+        } else if (failure === "unreachable" || failure === "timeout" || failure === "serverError" || apiCode === "invalid_response") {
+          // The API did not refuse the code: keep it and the secret, and let the person send them again.
+          notify({
+            kind: "error",
+            key: signInErrorMessageKey(failure),
+            onRetry: () => {
+              if (current.current !== run || run.active) return;
+              log.info("complete.retryPressed");
+              notify(null);
+              void finish(code, twoFactorCode);
+            },
+          });
         } else {
           await drop();
           notify({
@@ -137,7 +201,8 @@ export const useMobileProviderSignIn = ({ scheme, enabled, storage, device, uiLa
           });
         }
       } finally {
-        setFinishing(false);
+        run.active = false;
+        if (current.current === run) setFinishing(false);
       }
     },
     [drop]
@@ -148,8 +213,14 @@ export const useMobileProviderSignIn = ({ scheme, enabled, storage, device, uiLa
   onReturn.current = (outcome) => {
     if ("error" in outcome) {
       log.info("return.error", { error: outcome.error });
+      current.current = null;
+      setFinishing(false);
       void drop();
       latest.current.onNotice({ kind: "error", key: providerSignInErrorKey(outcome.error) });
+      return;
+    }
+    if (current.current?.active && current.current.code === outcome.code) {
+      log.info("return.duplicate");
       return;
     }
     void finish(outcome.code);
@@ -164,6 +235,7 @@ export const useMobileProviderSignIn = ({ scheme, enabled, storage, device, uiLa
       listener(waiting);
     }
     return () => {
+      current.current = null;
       if (listeners.get(scheme) === listener) listeners.delete(scheme);
     };
   }, [enabled, scheme]);
@@ -171,6 +243,8 @@ export const useMobileProviderSignIn = ({ scheme, enabled, storage, device, uiLa
   const start = useCallback(
     async (provider: SignInProvider) => {
       const { storage: store, onNotice: notify } = latest.current;
+      current.current = null;
+      setFinishing(false);
       setBusy(provider);
       setSecondStep(null);
       notify(null);

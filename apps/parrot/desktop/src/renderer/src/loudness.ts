@@ -101,6 +101,39 @@ const needsLoudness = (track: ParrotDesktopTrack) =>
  */
 const reading = new Map<string, Promise<Decoded>>();
 
+/** Set while the player's song still loads (PAR-PLAY-18): no song is read for measuring until it resolves. */
+let hold: { promise: Promise<void>; resolve: () => void } | null = null;
+/** Stops the reads under way when a hold begins; replaced each time. */
+let reads = new AbortController();
+
+/**
+ * PAR-PLAY-18: the song the user plays still loads (true), or no longer needs the connection (false). A read for
+ * measuring that is under way stops, and its song is read again after the hold.
+ */
+export const holdMeasuring = (on: boolean) => {
+  if (on === (hold !== null)) return;
+  if (on) {
+    console.info(`[loudness] waits while the playing song loads, ${reading.size} read(s) under way`);
+    hold = Promise.withResolvers<void>();
+    reads.abort();
+    reads = new AbortController();
+  } else {
+    console.info("[loudness] the playing song has loaded or stopped, measuring may go on");
+    hold?.resolve();
+    hold = null;
+  }
+};
+
+/** Resolves when `fileId` may be read: no hold, and no other song being read (one a stopped pass started included). */
+const clearToRead = async (fileId: string) => {
+  for (;;) {
+    const other = [...reading].find(([id]) => id !== fileId)?.[1];
+    if (hold) await hold.promise;
+    else if (other) await other.catch(() => undefined);
+    else return;
+  }
+};
+
 /**
  * The song decoded whole, or, when it is longer than the decoder takes whole (only its tempo is measured then), the
  * section of its middle the tempo is measured from (PAR-FIELD-02).
@@ -109,16 +142,17 @@ const readDecoded = (track: ParrotDesktopTrack, context: OfflineAudioContext): P
   const fileId = track.fileId!;
   const running = reading.get(fileId);
   if (running) return running;
+  const { signal } = reads;
   const read = (async (): Promise<Decoded> => {
     const url = await window.parrot.measureUrl(fileId);
     if ((track.durationMs ?? 0) > GAPLESS_MAX_DECODED_MS) {
-      const section = await readTempoSection(url, track.durationMs!);
+      const section = await readTempoSection(url, track.durationMs!, signal);
       console.info(
         `[bpm] song ${track.id}: ${Math.round(section.getChannelData(0).length / section.sampleRate / 60)} min of its middle (from ${Math.round(section.fromMs / 60_000)} min of ${Math.round(track.durationMs! / 60_000)}) decoded for its tempo`
       );
       return section;
     }
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return context.decodeAudioData(await response.arrayBuffer());
   })().finally(() => reading.delete(fileId));
@@ -135,13 +169,16 @@ const needsMeasuring = (track: ParrotDesktopTrack, detector: number) => needsLou
 /**
  * Measures, one at a time in the background, every song of the library that has no loudness or no tempo yet. Returns a
  * stop function; a later call with the refreshed library carries on where this one stopped, reusing a song the stopped
- * pass was still reading.
+ * pass was still reading. It reads nothing while the player's song loads (`holdMeasuring`).
  */
 export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], detector: number, saved: (library: ParrotLibrary) => void): (() => void) => {
   onSaved = saved;
   keepBpmWith(saved);
   startBpmPass(tracks, detector);
-  const todo = tracks.filter((track) => needsMeasuring(track, detector));
+  const needed = tracks.filter((track) => needsMeasuring(track, detector));
+  // The song a stopped pass is still reading goes first: its reading is used, not thrown away and made again later.
+  const underWay = needed.filter((track) => reading.has(track.fileId!));
+  const todo = underWay.length === 0 ? needed : [...underWay, ...needed.filter((track) => !reading.has(track.fileId!))];
   let stopped = false;
   // Keeps what this pass, or one a reload stopped, measured last: no later song will fill that batch.
   const finish = async () => {
@@ -152,7 +189,7 @@ export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], detecto
     void finish();
     return () => undefined;
   }
-  const alreadyReading = todo.filter((track) => reading.has(track.fileId!)).length;
+  const alreadyReading = underWay.length;
   const tempos = todo.filter((track) => needsBpm(track, detector)).length;
   console.info(
     `[loudness] measuring ${todo.length} song(s) in the background${tempos > 0 ? ` (${tempos} for their tempo${detector < TEMPO_DETECTOR_VERSION ? `, measured again by detector v${TEMPO_DETECTOR_VERSION}` : ""})` : ""}${alreadyReading > 0 ? `, ${alreadyReading} of them already being read by an earlier pass` : ""}`
@@ -160,18 +197,26 @@ export const startLoudnessPass = (tracks: readonly ParrotDesktopTrack[], detecto
   void (async () => {
     // One decoder for the pass; decoded audio keeps its channels, resampled to this rate.
     const context = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: 48000 });
-    for (const track of todo) {
+    // A song whose read a hold stopped is tried again: `at` moves on only once a song is done.
+    for (let at = 0; at < todo.length; ) {
+      const track = todo[at]!;
+      await clearToRead(track.fileId!);
       if (stopped) return;
-      if (!needsMeasuring(track, detector)) continue;
+      if (!needsMeasuring(track, detector)) {
+        at += 1;
+        continue;
+      }
       try {
         const decoded = await readDecoded(track, context);
         if (!stopped && needsLoudness(track)) measureDecodedLoudness(track.id, decoded);
         if (!stopped && needsBpm(track, detector)) await measureDecodedBpm(track.id, decoded);
       } catch (error) {
+        if ((error as { name?: unknown } | null)?.name === "AbortError") continue;
         failed.add(track.id);
         skipBpm(track.id);
         console.warn(`[loudness] song ${track.id} could not be measured: ${error instanceof Error ? error.message : String(error)}`);
       }
+      at += 1;
       // Leave the renderer room between songs.
       await new Promise((resolve) => setTimeout(resolve, 50));
     }

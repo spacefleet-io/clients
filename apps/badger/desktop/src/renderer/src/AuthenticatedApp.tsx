@@ -211,7 +211,7 @@ function AuthenticatedRoutes() {
     },
     onDrop: (paths) => {
       openIngestion(paths);
-      // The drop overlay stays visible until the lazy-loaded FileIngestionDialog signals it has mounted (via the
+      // The drop overlay stays visible until the import window, or the upgrade window before it, signals it shows (via the
       // `sf:ingestion-dialog-ready` window event — see the listener below). The hook's 10s safety timeout only fires
       // if the dialog never mounts (e.g. a chunk load failure) so the user is never left staring at a stuck overlay.
     },

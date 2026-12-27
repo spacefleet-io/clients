@@ -47,6 +47,8 @@ export type LegalConsent = {
   terms: string;
   startNow: string;
   required: string;
+  /** The same line in a window whose button follows the boxes. */
+  requiredShort: string;
   signup: string;
   newsBox: string;
   news: string;

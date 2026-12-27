@@ -61,6 +61,7 @@
     "./androidRepo": "./src/androidRepo.ts",
     "./libraryView": "./src/libraryView.ts",
     "./libraryFacets": "./src/libraryFacets.ts",
+    "./above1080p": "./src/above1080p.ts",
     "./fuzzySearch": "./src/fuzzySearch.ts",
     "./slices": "./src/slices.ts",
     "./searchPaletteStrings": "./src/searchPaletteStrings.ts",

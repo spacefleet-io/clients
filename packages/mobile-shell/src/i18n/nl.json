@@ -1409,6 +1409,12 @@
       "obtainium": "Obtainium openen",
       "apk": "Nieuwe versie downloaden",
       "store": "Winkel openen"
+    },
+    "offer": {
+      "title": "{{app}} bijwerken",
+      "body": "{{app}} {{version}} is beschikbaar. Bijwerken?",
+      "update": "Bijwerken",
+      "later": "Later"
     }
   },
   "sibling": {

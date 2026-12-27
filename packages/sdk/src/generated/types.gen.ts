@@ -1256,6 +1256,30 @@ export type GetSystemContractResponses = {
 
 export type GetSystemContractResponse = GetSystemContractResponses[keyof GetSystemContractResponses];
 
+export type GetLatestStoreVersionData = {
+    body?: never;
+    path?: never;
+    query: {
+        app: 'badger' | 'parrot';
+        /**
+         * Where the app runs.
+         */
+        platform: 'ios' | 'tvos' | 'android' | 'android-tv';
+    };
+    url: '/system/latest-version';
+};
+
+export type GetLatestStoreVersionResponses = {
+    /**
+     * The latest version.
+     */
+    200: {
+        version: string | null;
+    };
+};
+
+export type GetLatestStoreVersionResponse = GetLatestStoreVersionResponses[keyof GetLatestStoreVersionResponses];
+
 export type GetOpenApiDocumentData = {
     body?: never;
     path?: never;
@@ -6846,10 +6870,276 @@ export type GetBillingStatusResponses = {
          * Whether the account is a founder (WAIT-FOUND-01), read from the API's own founder places: the plan step and Plan & billing show the founder price, and the prelaunch plan confirmation says the discount is kept (ACCT-PAY-07).
          */
         founder: boolean;
+        /**
+         * Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off.
+         */
+        autoScale: {
+            /**
+             * The period the automatic plan is paid by.
+             */
+            billingPeriod: 'monthly' | 'annual';
+            enabledAt: string;
+            /**
+             * ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed.
+             */
+            declined: {
+                at: string;
+                reason: 'insufficient_funds' | 'do_not_honor' | 'lost_card' | 'stolen_card' | 'security_check' | 'other';
+                /**
+                 * When the card is charged again; null: not until another card is saved.
+                 */
+                retryAt: string | null;
+            } | null;
+        } | null;
     };
 };
 
 export type GetBillingStatusResponse = GetBillingStatusResponses[keyof GetBillingStatusResponses];
+
+export type SetAutoScaleData = {
+    body: {
+        enabled: boolean;
+        /**
+         * Required when `enabled` is true.
+         */
+        billingPeriod?: 'monthly' | 'annual';
+        /**
+         * WEB-LEGAL-18: both boxes are required, once, when it is switched on.
+         */
+        acceptTerms?: boolean;
+        startNow?: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/billing/auto-scale';
+};
+
+export type SetAutoScaleErrors = {
+    /**
+     * The request was refused. `consent_required`: `acceptTerms` and `startNow` are not both true (WEB-LEGAL-18).
+     */
+    400: {
+        error: 'invalid_request' | 'invalid_billing_period' | 'consent_required';
+    };
+    /**
+     * Missing or unknown token.
+     */
+    401: {
+        error: 'unauthorized';
+    };
+    /**
+     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
+     */
+    403: {
+        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
+    };
+    /**
+     * It cannot be switched on. `card_required`: no card is saved; a first paid plan saves one.
+     */
+    409: {
+        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin' | 'card_required';
+    };
+    /**
+     * Billing is not available.
+     */
+    503: {
+        error: 'billing_unavailable';
+    };
+};
+
+export type SetAutoScaleError = SetAutoScaleErrors[keyof SetAutoScaleErrors];
+
+export type SetAutoScaleResponses = {
+    /**
+     * The setting as it is now.
+     */
+    200: {
+        /**
+         * Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off.
+         */
+        autoScale: {
+            /**
+             * The period the automatic plan is paid by.
+             */
+            billingPeriod: 'monthly' | 'annual';
+            enabledAt: string;
+            /**
+             * ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed.
+             */
+            declined: {
+                at: string;
+                reason: 'insufficient_funds' | 'do_not_honor' | 'lost_card' | 'stolen_card' | 'security_check' | 'other';
+                /**
+                 * When the card is charged again; null: not until another card is saved.
+                 */
+                retryAt: string | null;
+            } | null;
+        } | null;
+    };
+};
+
+export type SetAutoScaleResponse = SetAutoScaleResponses[keyof SetAutoScaleResponses];
+
+export type MakeAutoScaleRoomData = {
+    body: {
+        bytes: number;
+    };
+    path?: never;
+    query?: never;
+    url: '/billing/auto-scale/room';
+};
+
+export type MakeAutoScaleRoomErrors = {
+    /**
+     * The request was refused.
+     */
+    400: {
+        error: 'invalid_request';
+    };
+    /**
+     * Missing or unknown token.
+     */
+    401: {
+        error: 'unauthorized';
+    };
+    /**
+     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
+     */
+    403: {
+        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
+    };
+    /**
+     * The account is never billed, or payments are not open.
+     */
+    409: {
+        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin';
+    };
+    /**
+     * Billing is not available.
+     */
+    503: {
+        error: 'billing_unavailable';
+    };
+};
+
+export type MakeAutoScaleRoomError = MakeAutoScaleRoomErrors[keyof MakeAutoScaleRoomErrors];
+
+export type MakeAutoScaleRoomResponses = {
+    /**
+     * What was done.
+     */
+    200: {
+        /**
+         * `off`: auto-scale is off. `fits`: there is room. `moved`: the plan moved up and there is room now. `declined`: the bank refused (ACCT-SCALE-03). `busy`: another move of this account is being paid, ask again. `pending`: a payment has no answer yet. `unavailable`: nothing can be charged.
+         */
+        result: 'off' | 'fits' | 'moved' | 'declined' | 'busy' | 'pending' | 'unavailable';
+    };
+};
+
+export type MakeAutoScaleRoomResponse = MakeAutoScaleRoomResponses[keyof MakeAutoScaleRoomResponses];
+
+export type GetCheckoutQuoteData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Required: `mini`, `tier1`, `tier2` or `tier3`; otherwise 400 `invalid_plan`.
+         */
+        plan?: string;
+        /**
+         * Required: `monthly` or `annual`; otherwise 400 `invalid_billing_period`.
+         */
+        billingPeriod?: string;
+        /**
+         * Extra storage blocks (tier3 only). 0 by default.
+         */
+        addonCount?: string;
+    };
+    url: '/billing/quote';
+};
+
+export type GetCheckoutQuoteErrors = {
+    /**
+     * The request was refused.
+     */
+    400: {
+        error: 'invalid_request' | 'invalid_plan' | 'invalid_billing_period' | 'invalid_addon';
+    };
+    /**
+     * Missing or unknown token.
+     */
+    401: {
+        error: 'unauthorized';
+    };
+    /**
+     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
+     */
+    403: {
+        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
+    };
+    /**
+     * The account was not found.
+     */
+    404: {
+        error: 'user_not_found';
+    };
+    /**
+     * This plan cannot be paid now, for the same reasons as `POST /billing/checkout`.
+     */
+    409: {
+        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin' | 'subscription_active' | 'library_too_large' | 'renew_unavailable';
+        excessBytes?: number;
+    };
+    /**
+     * Billing is unavailable.
+     */
+    503: {
+        error: 'billing_unavailable';
+    };
+};
+
+export type GetCheckoutQuoteError = GetCheckoutQuoteErrors[keyof GetCheckoutQuoteErrors];
+
+export type GetCheckoutQuoteResponses = {
+    /**
+     * The price.
+     */
+    200: {
+        /**
+         * `upgrade`: a move up inside the running period, prorated for the months left.
+         */
+        kind: 'first' | 'upgrade';
+        /**
+         * To pay today, after the discounts and the account credit.
+         */
+        amountCents: number;
+        listPriceCents: number;
+        discountCents: number;
+        /**
+         * The part paid with the account credit (ACCT-PLAN-10).
+         */
+        creditUsedCents: number;
+        currency: string;
+        /**
+         * The lasting price: what each renewal costs.
+         */
+        renewal: {
+            billingPeriod: 'monthly' | 'annual';
+            amountCents: number;
+        };
+        /**
+         * The saved card `savedCardAmountCents` charges; null when the user pays on Stancer's page.
+         */
+        card: {
+            brand: string;
+            last4: string;
+            expMonth: number;
+            expYear: number;
+        } | null;
+    };
+};
+
+export type GetCheckoutQuoteResponse = GetCheckoutQuoteResponses[keyof GetCheckoutQuoteResponses];
 
 export type CreateCheckoutSessionData = {
     body: {
@@ -6878,7 +7168,7 @@ export type CreateCheckoutSessionData = {
          */
         returnApp?: string;
         /**
-         * WEB-LEGAL-18: the user ticked "I accept the Terms of service and sale" before paying.
+         * WEB-LEGAL-18: required `true`, otherwise 400 `consent_required`: the user ticked "I accept the Terms of service and sale" before paying.
          */
         acceptTerms?: boolean;
         /**
@@ -6886,9 +7176,13 @@ export type CreateCheckoutSessionData = {
          */
         renew?: boolean;
         /**
-         * WEB-LEGAL-18: the user ticked the express request that the subscription start at once, before the 14-day withdrawal period ends (Code de la consommation art. L221-25); the 14-day money-back guarantee still applies. With `acceptTerms` also true, the payment records the terms version and the time.
+         * WEB-LEGAL-18: required `true`, otherwise 400 `consent_required`: the user ticked the express request that the subscription start at once, before the 14-day withdrawal period ends (Code de la consommation art. L221-25); the 14-day money-back guarantee still applies. The payment records the terms version and the time.
          */
         startNow?: boolean;
+        /**
+         * ACCT-PAY-14: the amount shown to the user (`amountCents` of `GET /billing/quote`), who agreed to pay it with the saved card. The card is then charged at once and `savedCard` says what became of it; if the amount is no longer this one, nothing is charged and the answer is 409 `amount_changed`. Absent, or without a card in the quote: Stancer's page.
+         */
+        savedCardAmountCents?: number;
         attribution?: Attribution;
     };
     path?: never;
@@ -6898,10 +7192,10 @@ export type CreateCheckoutSessionData = {
 
 export type CreateCheckoutSessionErrors = {
     /**
-     * The request was refused.
+     * The request was refused. `consent_required`: `acceptTerms` and `startNow` are not both true (WEB-LEGAL-18).
      */
     400: {
-        error: 'invalid_request' | 'invalid_plan' | 'invalid_billing_period' | 'invalid_addon' | 'invalid_return_to' | 'invalid_return_app';
+        error: 'invalid_request' | 'invalid_plan' | 'invalid_billing_period' | 'invalid_addon' | 'invalid_return_to' | 'invalid_return_app' | 'consent_required';
     };
     /**
      * Missing or unknown token.
@@ -6922,11 +7216,28 @@ export type CreateCheckoutSessionErrors = {
         error: 'user_not_found';
     };
     /**
-     * Checkout is not available: an admin account, which has no plan and is never billed (`admin_has_no_plan`, ACCT-PLAN-14), a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03), the stand-in provider, a running period that is not a move up (`subscription_active`), another payment under way, or a library too large for the plan (`library_too_large`, ACCT-PLAN-08).
+     * Checkout is not available: an admin account, which has no plan and is never billed (`admin_has_no_plan`, ACCT-PLAN-14), a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03), the stand-in provider, a running period that is not a move up (`subscription_active`), another payment under way, an amount that is no longer the one the user agreed to pay with the saved card (`amount_changed`, ACCT-PAY-14: nothing was charged), or a library too large for the plan (`library_too_large`, ACCT-PLAN-08).
      */
     409: {
-        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin' | 'subscription_active' | 'checkout_in_progress' | 'library_too_large' | 'renew_unavailable';
+        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin' | 'subscription_active' | 'checkout_in_progress' | 'library_too_large' | 'renew_unavailable' | 'amount_changed';
         excessBytes?: number;
+    };
+    /**
+     * A desktop app from before the two consent boxes (WEB-LEGAL-18): it sends `returnApp` and neither `acceptTerms` nor `startNow`, so it must update before it can pay.
+     */
+    426: {
+        error: 'app_update_required';
+        app: string;
+        platform: string;
+        /**
+         * The calling build's version from `x-space-client`.
+         */
+        version: string;
+        /**
+         * The version floor for that app and platform; empty when none is set.
+         */
+        minVersion: string;
+        reason: 'checkout_consent';
     };
     /**
      * The payment provider is unavailable.
@@ -6940,11 +7251,11 @@ export type CreateCheckoutSessionError = CreateCheckoutSessionErrors[keyof Creat
 
 export type CreateCheckoutSessionResponses = {
     /**
-     * The hosted payment.
+     * The payment.
      */
     200: {
         /**
-         * Where to send the browser: Stancer's hosted page, or the return page when `paid` is true.
+         * Where to send the browser: Stancer's hosted page, or the return page when `paid` is true or `savedCard` is `pending`.
          */
         url: string;
         /**
@@ -6956,13 +7267,21 @@ export type CreateCheckoutSessionResponses = {
          */
         kind: 'first' | 'upgrade';
         /**
-         * What the hosted page charges, after the account's grants (ACCT-GRANT-01); 0 when `paid` is true.
+         * What the hosted page or the saved card is charged, after the account's grants (ACCT-GRANT-01); 0 when nothing had to be charged.
          */
         amountCents: number;
         /**
-         * True when nothing had to be charged (the account's grants cover it, ACCT-GRANT-01): the plan is already given and no Stancer page is opened.
+         * True when the plan is already given and no Stancer page is opened: nothing had to be charged (the account's grants cover it, ACCT-GRANT-01) or the saved card was charged (ACCT-PAY-14).
          */
         paid: boolean;
+        /**
+         * ACCT-PAY-14: what became of the saved card's charge. `paid`: the plan is given. `refused`: the bank said no, `url` is Stancer's page to pay with another card. `pending`: no answer yet; ask `POST /billing/checkout/{paymentId}/complete` again and open no page. Null when the saved card was not charged.
+         */
+        savedCard: 'paid' | 'refused' | 'pending' | null;
+        /**
+         * Set when this page was already open and a card was refused on it (ACCT-PAY-08): completing the payment answers that same refusal, with this id, until another card is tried.
+         */
+        refusedAttemptId?: string;
     };
 };
 
@@ -7018,6 +7337,10 @@ export type CompleteStancerPaymentResponses = {
      */
     200: {
         outcome: 'paid' | 'refused' | 'canceled' | 'pending';
+        /**
+         * Which attempt was refused, while the hosted page still takes another card (ACCT-PAY-08). Compare it with the checkout's own `refusedAttemptId`.
+         */
+        refusedAttemptId?: string;
     };
 };
 

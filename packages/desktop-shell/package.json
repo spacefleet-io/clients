@@ -37,6 +37,8 @@
     "./updater-main": "./src/updater/main.ts",
     "./updater-preload": "./src/updater/preload.ts",
     "./hidden-job-notices-preload": "./src/main-shell/hiddenJobNoticesBridge.ts",
+    "./payment-view-preload": "./src/main-shell/paymentViewBridge.ts",
+    "./payment-frame-return": "./src/paymentFrameReturn.ts",
     "./updater-react": "./src/updater/useUpdater.ts",
     "./updater-section": "./src/updater/UpdateSection.tsx",
     "./updater-required": "./src/updater/UpdateRequiredScreen.tsx",

@@ -194,6 +194,19 @@ describe("phone: the picture follows the finger on the seek bar (MPV-PREV-01)", 
     expect(preview()).toBeNull();
   });
 
+  // @req PLAY-OVL-06[badger-mobile]
+  it("[PLAY-OVL-06] while the finger drags, the time left follows the dragged-to moment", async () => {
+    const timeLeft = () => hostById("player-time-left")[0]?.props.children;
+    await mount({ seekPreview: null, snapshot: { position: 30, duration: 600, paused: false, cacheEnd: 0 } as PlaybackSnapshot });
+    const playing = timeLeft();
+    await drag("onResponderGrant", 500);
+    const grabbed = timeLeft();
+    await drag("onResponderMove", 770);
+    const moved = timeLeft();
+    console.info(TAG, "time left", JSON.stringify({ playing, grabbed, moved }));
+    expect({ playing, grabbed, moved }).toEqual({ playing: "\u22129:30", grabbed: "\u22125:00", moved: "\u22122:18" });
+  });
+
   // @req MPV-PREV-01[badger-mobile]
   it("near the bar's ends the picture stays over the bar", async () => {
     const { source } = fakeSource();
@@ -302,7 +315,8 @@ describe("TV: the picture follows left / right while the seek bar is up (MPV-PRE
     expect(thumbLeft).toBeCloseTo((260 / 600) * BAR_WIDTH - 3);
     expect(shown).toMatchObject({ width: 208, height: 117 });
     expect(shown?.image).toMatchObject({ left: -2 * 160 * 1.3, top: -5 * 90 * 1.3 });
-    expect(texts(), "the aimed time and the bar's length").toEqual(expect.arrayContaining(["4:20", "10:00"]));
+    // @req PLAY-OVL-06[badger-tv]
+    expect(texts(), "the aimed time and the time left from there").toEqual(expect.arrayContaining(["4:20", "\u22125:40"]));
     expect(texts(), "no bare toast").not.toContain("-30 s");
     expect(texts()).not.toContain("-10 s");
 

@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   getBillingStatus: vi.fn(),
   startCheckout: vi.fn(),
   completeStancerPayment: vi.fn(),
+  getGuarantee: vi.fn(async () => null),
 }));
 const cardProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
 
@@ -41,6 +42,7 @@ const i18n = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => i18n }));
 vi.mock("@space/ui", () => ({
+  cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { size?: string; variant?: string }) => {
     const { size: _size, variant: _variant, ...rest } = props;
     return <button {...rest}>{children}</button>;
@@ -54,7 +56,8 @@ vi.mock("@space/ui", () => ({
   DialogDescription: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
 // The card records what the section hands it (its own unlimited rendering is tested in @space/desktop-shell).
-vi.mock("@space/desktop-shell/components", () => ({
+vi.mock("@space/desktop-shell/components", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/desktop-shell/components")>()),
   AccountStorageCard: (props: Record<string, unknown>) => {
     cardProps.last = props;
     return <div data-testid="storage-card" />;
@@ -110,7 +113,7 @@ describe("AccountSection for an unlimited (admin) account (ACCT-PLAN-14)", () =>
     });
     await flush();
   };
-  const planButtons = () => Array.from(container.querySelectorAll<HTMLElement>("[data-testid^='account-plan-button-']"));
+  const planButtons = () => Array.from(container.querySelectorAll<HTMLElement>("[data-testid^='account-plan-choose-']"));
   const dump = (label: string) => {
     console.info(`[${SUITE}:${label}] text=${container.textContent}`);
     console.info(
@@ -176,11 +179,11 @@ describe("AccountSection for an unlimited (admin) account (ACCT-PLAN-14)", () =>
     expect(text).toContain("account.plans.free.title (10 GB)");
     expect(text).toContain('account.subscription.used {"used":"1.0 GB","limit":"10.0 GB"}');
     expect(planButtons().map((b) => b.dataset.testid)).toEqual([
-      "account-plan-button-free",
-      "account-plan-button-mini",
-      "account-plan-button-tier1",
-      "account-plan-button-tier2",
-      "account-plan-button-tier3",
+      "account-plan-choose-free",
+      "account-plan-choose-mini",
+      "account-plan-choose-tier1",
+      "account-plan-choose-tier2",
+      "account-plan-choose-tier3",
     ]);
   });
 });

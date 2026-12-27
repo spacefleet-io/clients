@@ -54,12 +54,11 @@ import { notify, notifyError, notifySuccess } from "@/lib/notify";
 import type { AccountStorageSummary } from "@space/shared/api";
 import { estimateImportItemBytes, estimatePendingLocalBytes } from "@/lib/importQuota";
 import { evaluateImportQuota, storageWarningLevel } from "@space/shared/importQuota";
-import { loadBillingPeriod } from "@space/shared/storagePlans";
 import { sidecarSubtitleFileId } from "@space/shared/libraryTypes";
 import { fileUriPath } from "@space/desktop-shell/window-drop";
 import { fetchJobsSnapshot, getSnapshot as getRuntimeJobsSnapshot } from "@/lib/runtimeJobsStore";
 import type { IngestJobRecord } from "@/lib/runtimeIngestJobs";
-import type { QuotaDialogItem } from "@/components/FileIngestionQuotaDialog";
+import type { StorageUpgradeItem } from "@/components/StorageUpgradeDialog";
 import type { BrokenTimestampsItem } from "@/components/FileIngestionBrokenTimestampsDialog";
 
 const subtitleDetectLog = rendererLogger.child({ scope: "subtitle-detect" });
@@ -90,10 +89,12 @@ import {
 } from "@/components/fileIngestionGroups";
 import {
   editionFileHints,
+  editionQuestionsReasonKey,
   editionTrackCheckGroups,
   planEditionSlot,
   type EditionFileHint,
   type EditionPlanAnswer,
+  type EditionPlanQuestion,
   type EditionPlanSlot,
 } from "@/components/fileIngestionEditionPlan";
 import { formatImportLength, type DroppedFileFacts } from "@/components/fileIngestionVersionCompare";
@@ -133,6 +134,8 @@ import type { BadgerIngestShowSkipCache } from "@space/runtime-contracts/badger/
 type FileIngestionDialogProps = {
   paths: string[];
   pathsNonce: number;
+  /** INGS-QUOTA-02: the upgrade window was already answered for these files, at the drop. */
+  storageAnswered?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -251,10 +254,16 @@ type E2eSeedCandidate = {
 
 const FileIngestionDummyDialog = lazy(() => import("@/components/FileIngestionDummyDialog"));
 const FileIngestionTrailerDialogs = lazy(() => import("@/components/FileIngestionTrailerDialogs"));
-const FileIngestionQuotaDialog = lazy(() => import("@/components/FileIngestionQuotaDialog"));
+const StorageUpgradeDialog = lazy(() => import("@/components/StorageUpgradeDialog"));
 const FileIngestionBrokenTimestampsDialog = lazy(() => import("@/components/FileIngestionBrokenTimestampsDialog"));
 
-export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, open, onOpenChange }: FileIngestionDialogProps) {
+export default function FileIngestionDialog({
+  paths: initialPaths,
+  pathsNonce,
+  storageAnswered = false,
+  open,
+  onOpenChange,
+}: FileIngestionDialogProps) {
   const { t, i18n } = useTranslation();
   const { token, user } = useAuth();
   const clientConfig = useClientConfig();
@@ -334,7 +343,8 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   const [storageSummary, setStorageSummary] = useState<AccountStorageSummary | null>(null);
   // The upsell window raised by Add, with the figures it was judged on; null when no gate is open.
   const [quotaGate, setQuotaGate] = useState<{
-    items: QuotaDialogItem[];
+    items: StorageUpgradeItem[];
+    kind: "film" | "video";
     pendingLocalBytes: number;
     storage: AccountStorageSummary;
   } | null>(null);
@@ -1413,17 +1423,12 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     }
   }, [editionSlotState.detailsPending, fetchMediaDetails]);
 
-  /** Open questions per title: "Which edition?" and Keep mine / Replace, counted apart for the list's sub-line. */
+  /** Open questions per title, for the list's sub-line. */
   const editionQuestionsByGroup = useMemo(() => {
-    const byGroup = new Map<string, { edition: number; version: number }>();
+    const byGroup = new Map<string, EditionPlanQuestion[]>();
     editionSlots.forEach(({ groupId, plan }) => {
       if (plan.questions.length === 0) return;
-      const entry = byGroup.get(groupId) ?? { edition: 0, version: 0 };
-      plan.questions.forEach((question) => {
-        if (question.kind === "edition") entry.edition += 1;
-        else entry.version += 1;
-      });
-      byGroup.set(groupId, entry);
+      byGroup.set(groupId, [...(byGroup.get(groupId) ?? []), ...plan.questions]);
     });
     return byGroup;
   }, [editionSlots]);
@@ -1454,7 +1459,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
     return editions > 1 ? `${files} · ${t("ingestion.editions.editionsCount", { count: editions })}` : files;
   };
   const openEditionQuestionCount = useMemo(
-    () => [...editionQuestionsByGroup.values()].reduce((total, entry) => total + entry.edition + entry.version, 0),
+    () => [...editionQuestionsByGroup.values()].reduce((total, questions) => total + questions.length, 0),
     [editionQuestionsByGroup]
   );
 
@@ -2840,8 +2845,9 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
   };
 
   /** INGS-QUOTA-01: what each movie/episode of this import adds to the account's storage. */
-  const buildQuotaItems = (candidateIds: ReadonlySet<string>): QuotaDialogItem[] => {
-    const items: QuotaDialogItem[] = [];
+  const buildQuotaItems = (candidateIds: ReadonlySet<string>): { items: StorageUpgradeItem[]; kind: "film" | "video" } => {
+    const items: StorageUpgradeItem[] = [];
+    let hasEpisode = false;
     for (const group of mergedGroups) {
       const match = group.match;
       if (!match) continue;
@@ -2861,14 +2867,15 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
           outputs: ingestOutputs,
           mediaType: match.type,
         });
+        hasEpisode ||= match.type === "tv";
         const label =
           match.type === "tv" && episodeGroup.season !== null && episodeGroup.episode !== null
             ? `${match.title} – S${String(episodeGroup.season).padStart(2, "0")}E${String(episodeGroup.episode).padStart(2, "0")}`
             : match.title;
-        items.push({ id: episodeGroup.id, label, bytes });
+        items.push({ id: episodeGroup.id, label, name: label, bytes });
       }
     }
-    return items;
+    return { items, kind: hasEpisode ? "video" : "film" };
   };
 
   /**
@@ -2932,17 +2939,18 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
       }
       setStorageSummary(fresh);
       setStorageWarning(storageWarningLevel(fresh));
-      const items = buildQuotaItems(new Set(readyCandidates.map((candidate) => candidate.id)));
+      const { items, kind } = buildQuotaItems(new Set(readyCandidates.map((candidate) => candidate.id)));
       const pendingLocalBytes = estimatePendingLocalBytes(freshJobs ?? getRuntimeJobsSnapshot().byId.values());
       const verdict = evaluateImportQuota({
         items,
         storage: fresh,
         pendingLocalBytes,
-        billingPeriod: loadBillingPeriod(),
+        billingPeriod: user?.access?.billingPeriod ?? "monthly",
       });
       ingestLog.info(
         {
           verdict: verdict.verdict,
+          storageAnswered,
           items: items.length,
           neededBytes: verdict.neededBytes,
           spaceLeftBytes: verdict.spaceLeftBytes,
@@ -2957,9 +2965,11 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
         },
         "import-quota.checked",
       );
-      if (verdict.verdict !== "fits" && items.length > 0) {
+      // Nearly full was already accepted at the drop; an import that does not fit is always asked about.
+      const accepted = verdict.verdict === "fits" || (verdict.verdict === "high-usage" && storageAnswered);
+      if (!accepted && items.length > 0) {
         ingestLog.info({ verdict: verdict.verdict, items: items.length }, "import-quota.shown");
-        setQuotaGate({ items, pendingLocalBytes, storage: fresh });
+        setQuotaGate({ items, kind, pendingLocalBytes, storage: fresh });
         return;
       }
     }
@@ -3641,7 +3651,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                     ) : null}
                     {groupsNeedingDecision.map((group) => {
                       const i = groupIndexById.get(group.id) ?? 0;
-                      const questions = editionQuestionsByGroup.get(group.id) ?? { edition: 0, version: 0 };
+                      const questions = editionQuestionsByGroup.get(group.id) ?? [];
                       const fileCount = group.candidates.length;
                       const episodeCount = group.episodeGroups?.length ?? 0;
                       return (
@@ -3671,13 +3681,7 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
                                   : movieFilesLine(group.id, fileCount)}
                               </div>
                               <div className="mt-2 text-[11px] text-amber-300">
-                                {questions.edition > 0
-                                  ? `${t("ingestion.editions.sidebarWhichEdition")} · ${t("ingestion.editions.questions", {
-                                      count: questions.edition + questions.version,
-                                    })}`
-                                  : `${t("ingestion.editions.sidebarSameQuality")} ${t("ingestion.editions.questions", {
-                                      count: questions.version,
-                                    })}`}
+                                {`${t(editionQuestionsReasonKey(questions))} ${t("ingestion.editions.questions", { count: questions.length })}`}
                               </div>
                             </div>
                             <div className="shrink-0 flex items-center gap-2">
@@ -5089,11 +5093,11 @@ export default function FileIngestionDialog({ paths: initialPaths, pathsNonce, o
 
       {open && quotaGate ? (
         <Suspense fallback={null}>
-          <FileIngestionQuotaDialog
+          <StorageUpgradeDialog
+            kind={quotaGate.kind}
             items={quotaGate.items}
             storage={quotaGate.storage}
             pendingLocalBytes={quotaGate.pendingLocalBytes}
-            billingPeriod={loadBillingPeriod()}
             onContinue={(itemIds, reason, storage) => {
               ingestLog.info({ reason, items: itemIds.length, of: quotaGate.items.length }, "import-quota.continue");
               if (storage) {

@@ -123,6 +123,8 @@ const stubEngine = (
   let subscribeCount = 0;
   let unsubscribeCount = 0;
   const engine: EngineV2 = {
+    // The handler under test replays from its own `eventLog`.
+    events: createEventLog(memDeps()),
     async start() {},
     async stop() {},
     async submit(job) {

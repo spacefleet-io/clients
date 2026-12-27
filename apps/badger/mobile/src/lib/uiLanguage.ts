@@ -1,7 +1,7 @@
 // Badger's language on phone and TV (UX-I18N-01): the start language, and Badger's instance of the shared
 // account-language chain (UX-I18N-07, `@space/mobile-shell/account-language-sync`), wired to the session by
 // `useAccountLanguageSync`.
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { durableStorage } from "@space/mobile-shell/durable-storage";
 import { changeLanguage, getCurrentLanguage, initI18n } from "@space/mobile-shell/i18n";
 import { pickStartLanguage, readDeviceLocale } from "@space/mobile-shell/i18n/deviceLanguage";
 import { createAccountLanguageSync } from "@space/mobile-shell/account-language-sync";
@@ -9,14 +9,14 @@ import { scopeLogger } from "@space/mobile-shell/logger";
 
 const log = scopeLogger("i18n");
 
-/** AsyncStorage key of the language the user picked (or the account's language once applied after sign-in). */
+/** Storage key of the language the user picked (or the account's language once applied after sign-in). */
 export const UI_LANGUAGE_KEY = "sf_ui_language";
-/** AsyncStorage key of the push marker: a pick made on this signed-in phone that has not reached the account yet. */
+/** Storage key of the push marker: a pick made on this signed-in phone that has not reached the account yet. */
 export const UI_LANGUAGE_UNSYNCED_KEY = "sf_ui_language_unsynced";
 
 /** Makes sure i18next runs in the start language (idempotent): every screen that may mount first calls it. */
 export const ensureI18n = async (): Promise<void> => {
-  const saved = await AsyncStorage.getItem(UI_LANGUAGE_KEY).catch(() => null);
+  const saved = await durableStorage.getItem(UI_LANGUAGE_KEY).catch(() => null);
   const deviceLocale = readDeviceLocale();
   const language = pickStartLanguage(saved, deviceLocale);
   log.info("start_language", { saved, deviceLocale, language });
@@ -36,7 +36,7 @@ export const {
   reconcileAfterSignIn: reconcileSignedInLanguage,
   forget: forgetAccountLanguage,
 } = createAccountLanguageSync({
-  asyncStorage: AsyncStorage,
+  asyncStorage: durableStorage,
   languageKey: UI_LANGUAGE_KEY,
   unsyncedKey: UI_LANGUAGE_UNSYNCED_KEY,
   currentLanguage: getCurrentLanguage,

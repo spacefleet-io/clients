@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, login, setApiBaseUrl } from "../src/api";
+import { ApiError, completeProviderSignIn, login, setApiBaseUrl } from "../src/api";
 import {
   classifySignInError,
   isRateLimited,
@@ -127,7 +127,7 @@ describe("sign-in errors say the real cause (ACCT-AUTH-11)", () => {
   });
 });
 
-describe("login() gives up when the server never answers (ACCT-AUTH-11)", () => {
+describe("sign-in gives up when the server never answers (ACCT-AUTH-11)", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     setApiBaseUrl("https://api.test");
@@ -137,7 +137,10 @@ describe("login() gives up when the server never answers (ACCT-AUTH-11)", () => 
   });
 
   // @req ACCT-AUTH-11
-  it("rejects with the timeout error and aborts the request", async () => {
+  it.each([
+    ["login", () => login("alex@example.com", "hunter2", undefined, undefined, undefined, 50)],
+    ["completeProviderSignIn", () => completeProviderSignIn("code", "verifier", undefined, undefined, undefined, 50)],
+  ])("%s rejects with the timeout error and aborts the request", async (_name, signIn) => {
     let seenSignal: AbortSignal | undefined;
     fetchMock.mockImplementation((input: Request) => {
       seenSignal = input.signal;
@@ -147,7 +150,7 @@ describe("login() gives up when the server never answers (ACCT-AUTH-11)", () => 
       return promise;
     });
     const startedAt = Date.now();
-    const err = await login("alex@example.com", "hunter2", undefined, undefined, undefined, 50).catch((e: unknown) => e);
+    const err = await signIn().catch((e: unknown) => e);
     console.info("[sign-in-timeout] aborts:", JSON.stringify({ ms: Date.now() - startedAt, err: describeErr(err), aborted: seenSignal?.aborted }));
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).payload.error).toBe(REQUEST_TIMEOUT_ERROR);
