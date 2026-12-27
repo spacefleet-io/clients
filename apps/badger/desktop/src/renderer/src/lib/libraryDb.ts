@@ -17,6 +17,7 @@ import type {
 } from "@space/shared/libraryTypes";
 import type { LibraryTitleFacts } from "@space/shared/libraryFacets";
 import type { StorageByTitle } from "@space/shared/storageByTitle";
+import type { Above1080pTitle } from "@space/shared/above1080p";
 import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 import type { TrackPrefsPatch } from "@space/shared/trackPrefs";
 import type { ArtworkApplyResult, ArtworkCopy, ArtworkSlot } from "@space/library-db-definition/artworkCopy";
@@ -625,6 +626,10 @@ export class LibraryDb {
 
   getStorageByTitle() {
     return call<StorageByTitle>(this.handle, "getStorageByTitle");
+  }
+
+  getTitlesAbove1080p() {
+    return call<Above1080pTitle[]>(this.handle, "getTitlesAbove1080p");
   }
 
   purgeMissingObjects(missingKeys: string[]) {

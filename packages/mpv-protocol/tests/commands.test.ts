@@ -7,6 +7,7 @@ import {
   buildSeekCommand,
   buildSubAddCommand,
   MPV_TRACK_SWITCH_SAFE_SECONDS,
+  switchAudioTrack,
   trackSwitchSeeksBeforeStart,
 } from "../src/commands";
 import type { ChaptersPayload, SubtitlesPayload } from "../src/envelopes";
@@ -265,5 +266,31 @@ describe("trackSwitchSeeksBeforeStart (#2762)", () => {
     expect(trackSwitchSeeksBeforeStart(Number.NaN)).toBe(true);
     expect(trackSwitchSeeksBeforeStart(MPV_TRACK_SWITCH_SAFE_SECONDS)).toBe(false);
     expect(trackSwitchSeeksBeforeStart(1.5)).toBe(false);
+  });
+});
+
+/** @bugfix audio-switch-stalls-after-read-to-end @regression-proof */
+describe("switchAudioTrack (#8181)", () => {
+  const run = async (aid: number | "no", mpv: { eof: boolean; ended?: boolean; refuses?: boolean }) => {
+    const sent: unknown[][] = [];
+    const applied = await switchAudioTrack(async ({ command }) => {
+      sent.push([...command]);
+      if (command[0] !== "get_property") return { error: mpv.refuses ? "property unavailable" : "success" };
+      return { error: "success", data: command[1] === "eof-reached" ? mpv.ended === true : { eof: mpv.eof } };
+    }, aid);
+    const writes = sent.filter(([name]) => name !== "get_property");
+    console.info(`[commands:switch-audio] aid=${aid} mpv=${JSON.stringify(mpv)} applied=${applied} sent=${JSON.stringify(sent)}`);
+    return { applied, writes };
+  };
+
+  it("film read to its end: seeks in place after the set @req PLAY-TRACK-14[badger-desktop]", async () => {
+    expect(await run(3, { eof: true })).toEqual({ applied: true, writes: [["set_property", "aid", 3], ["seek", 0, "relative", "exact"]] });
+  });
+
+  it("only sets the track when mpv still reads, playback ended, the sound goes off or mpv refuses it", async () => {
+    expect((await run(3, { eof: false })).writes).toEqual([["set_property", "aid", 3]]);
+    expect((await run(3, { eof: true, ended: true })).writes).toEqual([["set_property", "aid", 3]]);
+    expect((await run("no", { eof: true })).writes).toEqual([["set_property", "aid", "no"]]);
+    expect(await run(3, { eof: true, refuses: true })).toEqual({ applied: false, writes: [["set_property", "aid", 3]] });
   });
 });

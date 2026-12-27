@@ -41,7 +41,7 @@ export default function QuotaUploadsNotice({ onRoomChange }: { onRoomChange?: (h
   const { t } = useTranslation();
   const { token } = useAuth();
   const offerText = usePlanOfferText();
-  const quota = useQuotaUpgrade("uploads-notice");
+  const quota = useQuotaUpgrade("uploads-notice", "quota-uploads-notice");
   const [storage, setStorage] = useState<AccountStorageSummary | null>(null);
   const [upgrading, setUpgrading] = useState(false);
   const [upgraded, setUpgraded] = useState(false);
@@ -98,6 +98,7 @@ export default function QuotaUploadsNotice({ onRoomChange }: { onRoomChange?: (h
           {quota.unavailableMessage}
         </span>
       ) : null}
+      {!upgraded && offer && !quota.waiting && quota.consentBoxes ? <div className="mt-2">{quota.consentBoxes}</div> : null}
       {quota.waiting ? (
         <span className="mt-1 block" data-testid="quota-uploads-notice-payment-waiting">
           {t("account.subscription.paymentWaiting")}{" "}
@@ -120,7 +121,7 @@ export default function QuotaUploadsNotice({ onRoomChange }: { onRoomChange?: (h
           variant="secondary"
           className="mt-2 h-6 text-[11px]"
           data-testid="quota-uploads-notice-upgrade"
-          disabled={upgrading}
+          disabled={upgrading || !quota.consentReady}
           onClick={() => void handleUpgrade()}
         >
           {upgrading ? t("ingestion.quota.upgrading") : t("ingestion.quota.upgrade", { plan: t(`account.plans.${offer.plan}.title`) })}

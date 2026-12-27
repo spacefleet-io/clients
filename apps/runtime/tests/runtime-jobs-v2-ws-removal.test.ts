@@ -104,6 +104,8 @@ const memDeps = (): EventLogDeps => {
 const stubEngine = (initialJobs: IngestJobRecord[] = []): EngineV2 => {
   let jobs = [...initialJobs];
   return {
+    // The handler under test replays from its own `eventLog`.
+    events: createEventLog(memDeps()),
     async start() {},
     async stop() {},
     async submit(job) {

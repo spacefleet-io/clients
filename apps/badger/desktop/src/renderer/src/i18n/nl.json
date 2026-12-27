@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} afleveringsbestanden",
       "episodeShort": "{{count}} afl."
     },
+    "stage": {
+      "extracting": "Extraheren",
+      "uploading": "Uploaden",
+      "transcoding": "Transcoderen {{variant}}",
+      "committing": "Opslaan",
+      "identifying": "Herkennen",
+      "probing": "Analyseren",
+      "downloading": "Downloaden",
+      "finalizing": "Afronden",
+      "onHold": "Gepauzeerd",
+      "slowed": "Vertraagd"
+    },
     "status": {
       "waiting": "Wachten",
       "waitingInLine": "Wachten · #{{position}} in de wachtrij",
@@ -1769,6 +1781,25 @@
         "title": "Scale"
       }
     },
+    "above1080p": {
+      "refused": "Het abonnement {{plan}} kan geen video's boven 1080p bewaren. Verwijder eerst deze en wijzig dan je abonnement:",
+      "unreadable": "Het abonnement {{plan}} kan geen video's boven 1080p bewaren, en je mediatheek kon niet worden gecontroleerd. Wacht tot die geladen is en probeer het opnieuw."
+    },
+    "backToFree": {
+      "title": "Terug naar het gratis abonnement",
+      "open": "Je aanvraag om terug te gaan naar het gratis abonnement staat open. Je krijgt je terugbetaling uiterlijk op {{date}}.",
+      "uploadsPaused": "Tot de terugbetaling kun je je mediatheek nog afspelen, maar niets toevoegen. Verwijderen en downloaden kan nog steeds.",
+      "remove": "Verwijder {{amount}} om binnen de gratis {{limit}} te passen. Staat het er op {{date}} nog, dan worden de meest recent geüploade stukken boven {{limit}} verwijderd.",
+      "above1080p": "Video's boven 1080p moeten ook weg: het gratis abonnement kan ze niet bewaren. Verwijder deze:",
+      "unreadable": "Je mediatheek kon niet worden gecontroleerd op video's boven 1080p. Wacht tot die geladen is en controleer opnieuw.",
+      "checkAgain": "Opnieuw controleren",
+      "lastError": "De laatste poging tot terugbetaling is mislukt. We proberen het automatisch opnieuw.",
+      "ready": "Je mediatheek past in het gratis abonnement: je kunt je terugbetaling nu afronden.",
+      "finish": "Mijn mediatheek is opgeruimd, rond mijn terugbetaling af",
+      "done": "Klaar: de terugbetaling gaat naar je kaart en je account staat op het gratis abonnement.",
+      "failed": "Er ging iets mis. Probeer het opnieuw.",
+      "finishRetry": "De terugbetaling kon nu niet worden uitgevoerd. We proberen het automatisch opnieuw."
+    },
     "subscription": {
       "title": "Abonnement",
       "subtitle": "Beheer je opslagabonnement.",
@@ -1776,8 +1807,8 @@
       "prelaunchConfirm": {
         "title": "Gratis tot betalen mogelijk is",
         "free": "Betalen kan nog niet op SpaceFleet, dus je {{plan}}-abonnement is voorlopig gratis, met alles erbij.",
-        "emailMonth": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 14 dagen om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt, niet eerder.",
-        "emailYear": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 14 dagen om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt, niet eerder.",
+        "emailMonth": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 2 maanden om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt, niet eerder.",
+        "emailYear": "Zodra betalen mogelijk is, sturen we je een e-mail. Je hebt dan 2 maanden om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt, niet eerder.",
         "founder": "Founders houden hun korting.",
         "unpaid": "Als je niet betaalt, stoppen afspelen en uploaden. Je kunt je bestanden nog 60 dagen downloaden.",
         "confirm": "Start mijn gratis {{plan}}-abonnement",
@@ -1785,8 +1816,8 @@
       },
       "prelaunchNote": {
         "free": "Betalen kan nog niet: je {{plan}}-abonnement is voorlopig gratis, met alles erbij.",
-        "emailMonth": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 14 dagen om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt.",
-        "emailYear": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 14 dagen om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt.",
+        "emailMonth": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 2 maanden om te betalen, en je eerste betaalde maand begint op de dag dat je betaalt.",
+        "emailYear": "Zodra betalen mogelijk is, mailen we je. Je hebt dan 2 maanden om te betalen, en je eerste betaalde jaar begint op de dag dat je betaalt.",
         "unpaid": "Als je niet betaalt, stoppen afspelen en uploaden; je kunt je bestanden nog 60 dagen downloaden."
       },
       "freeUntilMonth": "Gratis tot {{date}}. Betaal nu om je {{plan}}-abonnement te houden; je eerste betaalde maand begint op de dag dat je betaalt.",
@@ -1879,8 +1910,8 @@
     },
     "billing": {
       "title": "Facturering",
-      "subtitle": "Facturen verschijnen hier zodra facturering is gekoppeld.",
-      "empty": "Nog geen facturen."
+      "subtitle": "Je facturen en de geld-terug-garantie van 14 dagen staan op de SpaceFleet-website.",
+      "open": "Facturering openen op de website"
     },
     "security": {
       "title": "Wachtwoord wijzigen",
@@ -2154,8 +2185,9 @@
       "blockerAnswerQuestions_one": "Beantwoord {{count}} vraag over edities.",
       "blockerAnswerQuestions_other": "Beantwoord {{count}} vragen over edities.",
       "blockerAnswerQuestions_many": "Beantwoord {{count}} vragen over edities.",
-      "sidebarWhichEdition": "Welke editie?",
+      "sidebarWhichEdition": "Welke editie? ·",
       "sidebarSameQuality": "Zelfde kwaliteit al opgeslagen ·",
+      "sidebarSameQualityDropped": "Meerdere bestanden van dezelfde kwaliteit ·",
       "sameEditionAs": "Zelfde editie als {{name}}",
       "nameNowOrLater": "geef nu of later een naam",
       "ready": "Klaar",

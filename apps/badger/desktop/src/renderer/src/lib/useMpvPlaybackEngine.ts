@@ -105,6 +105,7 @@ import {
   buildSubRemoveCommand,
   getProperty,
   LUA_CHANNELS,
+  switchAudioTrack,
   type LifecycleState,
   type MpvTrack,
 } from "@space/mpv-protocol";
@@ -2844,7 +2845,7 @@ export const useMpvPlaybackEngine = ({
                 readTimePos: () => getProperty(sendExternalRequest, "time-pos"),
                 cancelled: () => playerClosed() || oscTrackPicksRef.current.reloadOptions(editionKeyRef.current).audioTrack !== aid,
                 oscPickHeld: () => false,
-                setAid: () => sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid)),
+                setAid: () => switchAudioTrack(sendExternalRequest, aid),
               }).then(({ outcome, liveAid: aidNow }) => {
                 mpvLog.info({ outcome, aid, liveAid: aidNow }, "loadStream: OSC audio pick after the reload");
               }).catch((error: unknown) => {
@@ -3759,7 +3760,7 @@ export const useMpvPlaybackEngine = ({
       readTimePos: () => getProperty(sendExternalRequest, "time-pos"),
       cancelled: () => cancelled,
       oscPickHeld: () => oscTrackPicksRef.current.reloadOptions(editionKeyRef.current).audioTrack !== null,
-      setAid: () => sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid)),
+      setAid: () => switchAudioTrack(sendExternalRequest, aid),
     }).then(({ outcome, liveAid }) => {
       if (outcome === "set") {
         mpvLog.info({ selectedAudioId, aid, liveAid, mpvFileLoads, fileId: fileIdRef.current }, "audio apply: mpv plays another rendition than the app's audio choice — setting aid");

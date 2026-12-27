@@ -50,7 +50,10 @@ vi.mock("@space/ui", () => ({
   DialogTitle: ({ children }: { children?: React.ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
-vi.mock("@space/desktop-shell/components", () => ({ AccountStorageCard: () => <div /> }));
+vi.mock("@space/desktop-shell/components", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/desktop-shell/components")>()),
+  AccountStorageCard: () => <div />,
+}));
 vi.mock("../src/renderer/src/components/settings/kit", () => ({
   SettingHint: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   SettingPanel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,

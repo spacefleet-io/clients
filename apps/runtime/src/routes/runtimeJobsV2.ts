@@ -31,8 +31,7 @@
  * Engine seam:
  *   - `engine` is the {@link EngineV2} instance — its `subscribe(listener)`
  *     delivers FUTURE events only.
- *   - `eventLog` is a separate dep because engineV2 does not expose its event
- *     log publicly. Both are owned by whoever wires Phase D.
+ *   - `eventLog` replays past events: the engine's own `events`.
  */
 
 import type { Hono } from "hono";
@@ -109,12 +108,10 @@ export interface RuntimeJobsV2HandlerDeps {
   /** EngineV2 instance — required when the handler is enabled. */
   engine: EngineV2;
   /**
-   * Event log seam used for replay. EngineV2 keeps its event log private and
-   * its `subscribe()` only delivers future events; the route reads past
-   * events from this seam. Phase D wires both `engine` and `eventLog`
-   * pointing at the same SQLite-backed store.
+   * Event log seam used for replay: `engine.events`. `engine.subscribe()`
+   * only delivers future events; the route reads past ones here.
    */
-  eventLog: EventLog;
+  eventLog: Pick<EventLog, "replay">;
   /** Cap for replay queries; defaults to the `EventLog`'s built-in default. */
   eventReplayLimit?: number;
   /**
@@ -887,16 +884,14 @@ export const registerRuntimeJobsV2Routes = (
 //
 // To activate `runtime.jobs.v2` end-to-end:
 //
-//   1. Construct EngineV2 + a SqliteEventLogDeps-backed EventLog pointing at
-//      the same DB:
+//   1. Construct EngineV2:
 //        const engine = createEngineV2({ dbPath: "<runtimeDataDir>/runtime_jobs.db" });
 //        await engine.start();
-//        const eventLogForRoute = createEventLog(createSqliteEventLogDeps(engine._dbHandle));
 //
 //   2. Build the handler:
 //        const v2Handler = createRuntimeJobsV2Handler({
 //          engine,
-//          eventLog: eventLogForRoute,
+//          eventLog: engine.events,
 //        });
 //
 //   3. Hand the handler to the SSE branch in apps/runtime/src/index.ts via

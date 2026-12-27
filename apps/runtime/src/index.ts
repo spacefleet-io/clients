@@ -25,15 +25,6 @@ import {
   releaseRuntimePidFile,
 } from "./runtimePidGuard";
 import {
-  createEventLog,
-  type EventLog,
-} from "@space/runtime-jobs-engine/eventLog";
-import { createSqliteEventLogDeps } from "@space/runtime-jobs-engine/sqliteEventLogDeps";
-import {
-  createSqliteRuntimeJobsStore,
-  type SqliteRuntimeJobsStore,
-} from "@space/runtime-jobs-engine/sqliteStore";
-import {
   createRuntimeJobsV2Handler,
   type RuntimeJobsV2Handler,
 } from "./routes/runtimeJobsV2";
@@ -88,8 +79,6 @@ const isEngineV2Enabled = (): boolean => {
 };
 
 let engineV2: EngineV2 | null = null;
-let v2EventLog: EventLog | null = null;
-let v2EventLogStore: SqliteRuntimeJobsStore | null = null;
 let v2Handler: RuntimeJobsV2Handler | null = null;
 
 const logBootBanner = (lines: string[]): void => {
@@ -154,20 +143,13 @@ if (isEngineV2Enabled()) {
     setEngineV2ForBadgerIngest(engineV2);
     await engineV2.start();
 
-    // Sibling SQLite handle for the v2 WS handler's replay reads. EngineV2's
-    // event log is internal; opening a second store at the same path gives the
-    // handler access via the same migrated schema (WAL mode allows shared
-    // readers; both connections see committed events).
-    v2EventLogStore = createSqliteRuntimeJobsStore(v2DbPath);
-    v2EventLog = createEventLog(createSqliteEventLogDeps(v2EventLogStore.db));
-
     // UX-JOBS-03 / INGS-KEEP-01: the failed imports' actions, and the sweep of
     // their kept processed copies (boot, then hourly).
     const failedJobs = createBadgerFailedJobs({ engine: engineV2 });
     failedJobs.startSweeper();
     v2Handler = createRuntimeJobsV2Handler({
       engine: engineV2,
-      eventLog: v2EventLog,
+      eventLog: engineV2.events,
       failedJobs,
     });
     setRuntimeJobsV2Handler(v2Handler);
@@ -190,8 +172,6 @@ if (isEngineV2Enabled()) {
       stack,
     ]);
     engineV2 = null;
-    v2EventLog = null;
-    v2EventLogStore = null;
     v2Handler = null;
     setRuntimeJobsV2Handler(null);
     setEngineV2BootStatus({ state: "boot_failed", message });
@@ -328,7 +308,6 @@ const shutdown = (signal: string) => {
       // RT-SEC-05: the secret dies with the process. Only if the file is still
       // ours (remove() compares content), so a relaunched runtime keeps its own.
       { name: "ownerSecret.remove", run: () => ownerSecretFile?.remove() },
-      { name: "v2EventLogStore.close", run: () => v2EventLogStore?.close() },
       // Round-11 K3: drop the PID file so the next runtime boot doesn't see a
       // stale PID and waste a liveness probe. Best-effort — friendly cleanup,
       // not a correctness requirement (the next boot's `process.kill(pid, 0)`

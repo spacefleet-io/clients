@@ -8,6 +8,7 @@ module.exports = {
     "./src/renderer/src/**/*.{ts,tsx}",
     "../../../packages/ui/src/**/*.{ts,tsx}",
     "../../../packages/desktop-shell/src/**/*.{ts,tsx}",
+    "../../../packages/legal/src/**/*.{ts,tsx}",
   ],
   theme: {
     ...defaultTheme,

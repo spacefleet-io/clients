@@ -100,8 +100,8 @@ const DEFAULT_AUTOCHECKPOINT_PAGES = 1000;
  * switch and the first WAL frame): on a loaded disk each one takes 0.5-1.8 s, and
  * `LibraryDb` prepares its five group files at once. One worker ran them back to
  * back (0.8-5.7 s for five, measured); one thread per file in flight lets the
- * disk share its journal commits (0.25-0.37 s for the same five). Six covers the
- * library group plus the runtime jobs file; an idle worker costs ~3 MiB.
+ * disk share its journal commits (0.25-0.37 s for the same five). An idle worker
+ * costs ~3 MiB.
  */
 const MAX_WORKERS = 6;
 

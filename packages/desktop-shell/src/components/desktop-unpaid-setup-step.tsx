@@ -15,6 +15,9 @@ type DesktopUnpaidSetupStepProps = {
   /** Renews the plan (ACCT-UNPAID-04); the computer always offers it. */
   onRenew: () => void;
   renewing?: boolean;
+  /** The boxes ticked before a payment (WEB-LEGAL-18); Renew stays closed until `consentReady`. */
+  consentBoxes?: ReactNode;
+  consentReady?: boolean;
   /** Runs the library step again; setup goes on from it once the plan is renewed. */
   onTryAgain: () => void;
   tryingAgain?: boolean;
@@ -39,6 +42,8 @@ export const DesktopUnpaidSetupStep = ({
   mascotGlowClassName,
   onRenew,
   renewing = false,
+  consentBoxes,
+  consentReady = true,
   onTryAgain,
   tryingAgain = false,
   message,
@@ -65,11 +70,12 @@ export const DesktopUnpaidSetupStep = ({
             {message}
           </p>
         ) : null}
+        {consentBoxes}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" disabled={busy} onClick={onTryAgain} data-testid="unpaid-setup-try-again">
             {text.tryAgain}
           </Button>
-          <Button type="button" disabled={busy} onClick={onRenew} data-testid="unpaid-setup-renew">
+          <Button type="button" disabled={busy || !consentReady} onClick={onRenew} data-testid="unpaid-setup-renew">
             {renewing ? text.renewing : text.renew}
           </Button>
         </div>

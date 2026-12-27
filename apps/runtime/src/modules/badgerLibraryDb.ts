@@ -63,6 +63,7 @@ const READ_ONLY_METHODS: Record<string, true> = {
   listPlaylists: true,
   getMediaObjectKeys: true,
   getMediaStorageBytes: true,
+  getTitlesAbove1080p: true,
   getVersion: true,
   hasPendingSync: true,
   getDatasetStatus: true,

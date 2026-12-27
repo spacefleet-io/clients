@@ -323,8 +323,8 @@ const baseStyles = StyleSheet.create({
   },
   chooserLabel: { fontSize: 20, fontWeight: "600", color: palette.textMuted },
   manageList: { maxHeight: 520, alignSelf: "stretch" },
-  // Rows fill the safe area (960 − 2 × 48 dp); the padding keeps the focus ring of the last button inside the list.
-  manageListContent: { gap: 16, paddingHorizontal: 8 },
+  // Rows fill the safe area (960 − 2 × 48 dp); the padding keeps the focus ring of the outer buttons inside the list on every side.
+  manageListContent: { gap: 16, padding: 8 },
   manageRow: { flexDirection: "row", alignItems: "center", gap: 20, alignSelf: "stretch" },
   manageName: { flex: 1, fontSize: 24, fontWeight: "700", color: palette.text },
   smallButton: { paddingHorizontal: 22, paddingVertical: 10, borderRadius: TV_RADII.control, backgroundColor: palette.surfaceRaised },

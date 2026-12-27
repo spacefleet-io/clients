@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Spinner } from "@space/ui";
+import { useDesktopCheckoutConsent } from "@space/desktop-shell/components";
 import { usePlanChange } from "@space/desktop-shell/hooks";
 import {
   PlanChangeRefusal,
@@ -185,7 +186,7 @@ export default function Plans({ t, language, onClose }: Props) {
   const runChange = async (request: { plan: PlanId; billingPeriod: BillingPeriod; addonCount: number }, reason: string) => {
     setMessage(null);
     log.info("requested", { ...request, reason, provider: billing?.provider ?? null });
-    const result = await planChange.run({ ...request, lang: paymentPageLang(language) }, billing);
+    const result = await planChange.run({ ...request, lang: paymentPageLang(language), consent: checkoutConsent.consent }, billing);
     log.info("result", { plan: request.plan, result });
     // Applied, booked, or a booking dropped: reload the plan and the booked change.
     if (
@@ -196,6 +197,7 @@ export default function Plans({ t, language, onClose }: Props) {
       result.kind === "bookingCancelled"
     ) {
       setPending(null);
+      checkoutConsent.reset();
       await refresh();
     }
     setMessage(planResultText(t, result, language));
@@ -232,6 +234,9 @@ export default function Plans({ t, language, onClose }: Props) {
   const paidUntil = subscription && subscription.plan !== "free" ? formatAccessDate(subscription.paidUntil, language) : null;
   // Payments just opened (ACCT-PAY-07): the plan is free until the deadline, never "paid until".
   const deadline = formatAccessDate(billing?.paymentDeadline ?? null, language);
+  const canPayNow = deadline !== null && subscription !== null && subscription.plan !== "free";
+  const paidPending = pending !== null && pending.plan !== "free";
+  const checkoutConsent = useDesktopCheckoutConsent({ language, billing, paid: canPayNow || paidPending, testIdPrefix: "plan" });
   const currentTitle = subscription ? (PLAN_CONFIG[subscription.plan as PlanId]?.title ?? subscription.plan) : "";
   const currentYearly = (subscription?.billingPeriod ?? period) === "annual";
   const waiting = planChange.state.phase === "waiting";
@@ -278,11 +283,12 @@ export default function Plans({ t, language, onClose }: Props) {
                 <p className="text-muted-foreground" data-testid="plan-payment-deadline">
                   {t(currentYearly ? "plan.freeUntilYear" : "plan.freeUntilMonth", { date: deadline, plan: currentTitle })}
                 </p>
-                {subscription.plan !== "free" && (
-                  <Button size="sm" disabled={busy} onClick={() => void payNow()} data-testid="plan-pay-now">
+                {canPayNow && (
+                  <Button size="sm" disabled={busy || !checkoutConsent.ready} onClick={() => void payNow()} data-testid="plan-pay-now">
                     {t("plan.payNow")}
                   </Button>
                 )}
+                {canPayNow && !paidPending && !waiting && checkoutConsent.boxes ? <div className="basis-full">{checkoutConsent.boxes}</div> : null}
               </div>
             ) : (
               paidUntil && (
@@ -440,9 +446,10 @@ export default function Plans({ t, language, onClose }: Props) {
               })}
             </div>
 
+            {paidPending && !waiting && checkoutConsent.boxes}
             {pending && !waiting && !prelaunchAsk && (
               <Button
-                disabled={busy}
+                disabled={busy || (paidPending && !checkoutConsent.ready)}
                 onClick={() => {
                   // Before payments open a paid plan asks first; Free applies at once (ACCT-PAY-07).
                   if (pending.plan !== "free" && paymentsNotOpen(billing)) {

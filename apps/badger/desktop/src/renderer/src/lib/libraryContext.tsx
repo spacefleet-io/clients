@@ -43,6 +43,7 @@ import { startCrewBackfill } from "@/lib/crewBackfill";
 import { startTitleSetsFill } from "@/lib/titleSetsPass";
 import { accountTitleOptionOf, displayedTitleArt, profileSettingsOf } from "@/lib/titleSetsDisplay";
 import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
+import { above1080pWithShownTitles, type Above1080pTitle } from "@space/shared/above1080p";
 import type { SubtitlePieces } from "@space/shared/subtitlePieces";
 import { titleEditKey } from "@space/shared/titleSets";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
@@ -274,6 +275,8 @@ type LibraryContextValue = {
   getMediaObjectKeys: (mediaId: string) => Promise<string[]>;
   /** STOR-USE-01: what each title takes of the account's storage, under the titles the app shows. */
   getStorageByTitle: () => Promise<StorageByTitle>;
+  /** ACCT-PLAN-09: the titles holding a video above 1080p; throws while the library is not fully read. */
+  getTitlesAbove1080p: () => Promise<Above1080pTitle[]>;
   removeAudioTrack: (trackId: string) => Promise<void>;
   updateAudioTrack: (trackId: string, language: string, label: string) => Promise<void>;
   updateSubtitleTrack: (trackId: string, language: string, label: string) => Promise<void>;
@@ -3609,6 +3612,10 @@ export const LibraryProvider = ({
     if (!db) throw new Error("LIBRARY_NOT_READY");
     return withShownTitles(await db.getStorageByTitle(), shownMedia);
   }, [db, shownMedia]);
+  const getTitlesAbove1080p = useCallback(async () => {
+    if (!db) throw new Error("LIBRARY_NOT_READY");
+    return above1080pWithShownTitles(await db.getTitlesAbove1080p(), shownMedia);
+  }, [db, shownMedia]);
   const dataValue = useMemo<LibraryDataValue>(
     () => ({
       loading: loading || !datasetStatus.core,
@@ -3706,6 +3713,7 @@ export const LibraryProvider = ({
       removeSubtitleTrackNow: guardLibraryChange("removeSubtitleTrackNow", removeSubtitleTrackNow),
       getMediaObjectKeys,
       getStorageByTitle,
+      getTitlesAbove1080p,
       removeAudioTrack: guardLibraryChange("removeAudioTrack", removeAudioTrack),
       updateAudioTrack: guardLibraryChange("updateAudioTrack", updateAudioTrack),
       updateSubtitleTrack: guardLibraryChange("updateSubtitleTrack", updateSubtitleTrack),
@@ -3773,6 +3781,7 @@ export const LibraryProvider = ({
       removeSubtitleTrackNow,
       getMediaObjectKeys,
       getStorageByTitle,
+      getTitlesAbove1080p,
       removeAudioTrack,
       updateAudioTrack,
       updateSubtitleTrack,

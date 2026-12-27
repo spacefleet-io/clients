@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// @req ACCT-PAY-01 @req ACCT-PLAN-08 @req ACCT-PLAN-11 (also covers ACCT-PLAN-07/12, whose applies list does not hold badger-desktop)
+// @req ACCT-PLAN-09[badger-desktop] @req WEB-LEGAL-18[badger-desktop] @req ACCT-INV-03[badger-desktop] @req ACCT-PAY-01 @req ACCT-PLAN-08 @req ACCT-PLAN-11 (also covers ACCT-PLAN-07/12, whose applies list does not hold badger-desktop)
 /**
  * Settings → Account takes payment through the API and Stancer's hosted page (ACCT-PAY-01): a paid
  * plan opens the hosted page in the system browser (the main process turns `window.open` into
@@ -32,11 +32,16 @@ const api = vi.hoisted(() => ({
   getBillingStatus: vi.fn(),
   startCheckout: vi.fn(),
   completeStancerPayment: vi.fn(),
+  getGuarantee: vi.fn(),
+  finishGuaranteeFree: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ setUser: vi.fn() }));
+/** Stable, like the real context value: the panels read again whenever a function changes. */
+const library = vi.hoisted(() => ({ getTitlesAbove1080p: vi.fn() }));
 
-vi.mock("@/lib/libraryContext", () => ({ useOptionalLibraryActions: () => null }));
-vi.mock("@/api", () => api);
+vi.mock("@/lib/libraryContext", () => ({ useOptionalLibraryActions: () => library }));
+// Imported here because vi.mock runs before the static imports below are ready.
+vi.mock("@/api", async () => ({ ...api, ApiError: (await import("@space/sdk")).ApiError }));
 vi.mock("@/auth", () => ({
   useAuth: () => ({ token: "tok-1", user: { id: "u1", preferences: {} }, setUser: auth.setUser }),
 }));
@@ -60,13 +65,17 @@ vi.mock("@space/ui", () => ({
   DialogTitle: ({ children }: { children?: React.ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children, ...props }: { children?: React.ReactNode }) => <p {...props}>{children}</p>,
 }));
-vi.mock("@space/desktop-shell/components", () => ({ AccountStorageCard: () => <div /> }));
+vi.mock("@space/desktop-shell/components", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/desktop-shell/components")>()),
+  AccountStorageCard: () => <div />,
+}));
 vi.mock("../src/renderer/src/components/settings/kit", () => ({
   SettingHint: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   SettingPanel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   SettingRow: ({ title, control }: { title?: React.ReactNode; control?: React.ReactNode }) => <div>{title}{control}</div>,
 }));
 
+import { ApiError } from "@space/sdk";
 import AccountSection from "../src/renderer/src/components/settings/sections/AccountSection";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
@@ -117,6 +126,22 @@ const subscription = (plan: string, access?: typeof PAID_ACCESS) => ({
   ...(access ? { access } : {}),
 });
 
+const GIB = 1024 ** 3;
+const guarantee = (over: Record<string, unknown> = {}) => ({
+  covered: [],
+  withdrawal: null,
+  usedBytes: 0,
+  freeLimitBytes: 10 * GIB,
+  bytesToRemove: 0,
+  creditCents: 0,
+  ...over,
+});
+const OPEN_REQUEST = { id: "wd_1", requestedAt: "2026-12-20T10:00:00.000Z", deadlineAt: PAID_UNTIL, finishedAt: null, lastError: null };
+const ABOVE_1080P = [
+  { id: "m1", title: "Dune", episodes: [] },
+  { id: "m2", title: "Lodgers", episodes: [{ season: 1, episode: 2 }, { season: 1, episode: 3 }] },
+];
+
 describe("AccountSection checkout (ACCT-PAY-01)", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -149,8 +174,15 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     await act(async () => element.click());
     await flush();
   };
+  /** WEB-LEGAL-18: ticks the two boxes when the screen shows them. */
+  const giveConsent = async () => {
+    if (!byTestId("account-consent")) return;
+    await click(byTestId("account-consent-terms"), "terms box");
+    await click(byTestId("account-consent-start-now"), "start-now box");
+  };
   const choosePlan = async (plan: string) => {
     await click(planButton(plan), `${plan} (select)`);
+    await giveConsent();
     await click(planButton(plan), `${plan} (confirm)`);
   };
   const dump = (label: string) => {
@@ -179,6 +211,9 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     api.getBillingStatus.mockResolvedValue(STATUS_FREE);
     api.startCheckout.mockResolvedValue({ url: HOSTED_URL, paymentId: "pay_1" });
     api.completeStancerPayment.mockResolvedValue({ outcome: "pending" });
+    api.getGuarantee.mockResolvedValue(guarantee());
+    library.getTitlesAbove1080p.mockReset();
+    library.getTitlesAbove1080p.mockResolvedValue([]);
   });
   afterEach((context) => {
     if (context.task.result?.state === "fail") dump("failure");
@@ -186,11 +221,164 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     container.remove();
   });
 
+  it("ACCT-INV-03: the Billing block opens the website's Plan & billing page, where the invoices and the guarantee are", async () => {
+    await mount();
+    expect(openSpy).not.toHaveBeenCalled();
+    await click(byTestId("account-billing-website"), "billing on the website");
+    expect(openSpy.mock.calls).toEqual([["https://spacefleet.io/en/account/billing", "_blank", "noopener,noreferrer"]]);
+  });
+
+  it("WEB-LEGAL-18: the paid plan stays closed until both boxes are ticked, Free stays open, and the ticks are asked again next time", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier1", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.updateSubscription.mockResolvedValue({ user: { id: "u1" }, outcome: "booked", effectiveAt: PAID_UNTIL });
+    await mount();
+    expect(byTestId("account-consent")).toBeNull();
+    await click(planButton("tier2"), "tier2 (select)");
+    dump("unticked");
+    const terms = () => byTestId("account-consent-terms") as HTMLInputElement;
+    const startNow = () => byTestId("account-consent-start-now") as HTMLInputElement;
+    expect([terms().checked, startNow().checked]).toEqual([false, false]);
+    expect(byTestId("account-consent")?.querySelector("a")?.getAttribute("href")).toMatch(/^https:\/\/.+\/en\/terms\/$/);
+    expect(planButton("tier2")?.disabled).toBe(true);
+    await click(terms(), "terms box");
+    expect(planButton("tier2")?.disabled).toBe(true);
+    await click(startNow(), "start-now box");
+    expect(planButton("tier2")?.disabled).toBe(false);
+    await click(terms(), "terms box (untick)");
+    expect(planButton("tier2")?.disabled).toBe(true);
+    await click(planButton("free"), "free (select)");
+    expect(byTestId("account-consent")).toBeNull();
+    expect(planButton("free")?.disabled).toBe(false);
+    expect(api.updateSubscription).not.toHaveBeenCalled();
+    await click(planButton("tier2"), "tier2 (select again)");
+    await click(terms(), "terms box");
+    await click(planButton("tier2"), "tier2 (confirm)");
+    expect(api.updateSubscription).toHaveBeenCalledTimes(1);
+    await click(planButton("tier3"), "tier3 (select)");
+    dump("next change");
+    expect([terms().checked, startNow().checked]).toEqual([false, false]);
+  });
+
+  it.each(["free", "mini", "tier1"])("ACCT-PLAN-09: a move down to %s is refused with the videos above 1080p, and goes on once they are gone", async (plan) => {
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.updateSubscription.mockResolvedValue({ user: { id: "u1" }, outcome: "booked", effectiveAt: PAID_UNTIL });
+    library.getTitlesAbove1080p.mockResolvedValue(ABOVE_1080P);
+    await mount();
+    await choosePlan(plan);
+    dump("refused");
+    expect(byTestId("account-plan-message")?.textContent).toBe(`account.above1080p.refused {"plan":"account.plans.${plan}.title"}`);
+    expect(Array.from(byTestId("above-1080p-list")?.querySelectorAll("li") ?? []).map((li) => li.textContent)).toEqual([
+      "Dune",
+      "Lodgers S01E02, S01E03",
+    ]);
+    expect(api.updateSubscription).not.toHaveBeenCalled();
+
+    library.getTitlesAbove1080p.mockResolvedValue([]);
+    await choosePlan(plan);
+    dump("cleared");
+    expect(byTestId("above-1080p-list")).toBeNull();
+    expect(api.updateSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it("ACCT-PLAN-09: a move down is refused while the library cannot be read", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    library.getTitlesAbove1080p.mockRejectedValue(new Error("library still loading"));
+    await mount();
+    await choosePlan("free");
+    expect(byTestId("account-plan-message")?.textContent).toBe('account.above1080p.unreadable {"plan":"account.plans.free.title"}');
+    expect(api.updateSubscription).not.toHaveBeenCalled();
+  });
+
+  it("ACCT-PLAN-09: Scale to Standard, and a move up from Free, are not checked", async () => {
+    library.getTitlesAbove1080p.mockResolvedValue(ABOVE_1080P);
+    await mount();
+    await choosePlan("mini");
+    expect(api.startCheckout).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+    container.remove();
+
+    api.getSubscription.mockResolvedValue(subscription("tier3", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.updateSubscription.mockResolvedValue({ user: { id: "u1" }, outcome: "booked", effectiveAt: PAID_UNTIL });
+    await mount();
+    await choosePlan("tier2");
+    expect(api.updateSubscription).toHaveBeenCalledTimes(1);
+    expect(library.getTitlesAbove1080p).not.toHaveBeenCalled();
+  });
+
+  it("back to free under the guarantee: lists what must go, and offers the refund only once size and quality are clear", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST, bytesToRemove: 5 * GIB }));
+    await mount();
+    expect(byTestId("back-to-free-remove")).not.toBeNull();
+    expect(byTestId("back-to-free-finish")).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST }));
+    library.getTitlesAbove1080p.mockResolvedValue(ABOVE_1080P);
+    await mount();
+    expect(byTestId("back-to-free-above-1080p")?.textContent).toContain("Dune");
+    expect(byTestId("back-to-free-finish")).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+
+    library.getTitlesAbove1080p.mockRejectedValue(new Error("library still loading"));
+    await mount();
+    expect(byTestId("back-to-free-unreadable")).not.toBeNull();
+    expect(byTestId("back-to-free-finish")).toBeNull();
+    library.getTitlesAbove1080p.mockResolvedValue([]);
+    await click(byTestId("back-to-free-unreadable")?.querySelector("button") ?? null, "check again");
+    api.finishGuaranteeFree.mockResolvedValue({ completed: true, guarantee: guarantee() });
+    await click(byTestId("back-to-free-finish"), "finish");
+    dump("finished");
+    expect(api.finishGuaranteeFree).toHaveBeenCalledWith("tok-1");
+    expect(byTestId("back-to-free-done")).not.toBeNull();
+  });
+
+  it("back to free: a 4K video added since stops the refund, a refusal for size shows the size, an unreachable bank says it retries", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST }));
+    await mount();
+    api.finishGuaranteeFree.mockRejectedValueOnce(new ApiError(503, { error: "billing_unavailable" }));
+    await click(byTestId("back-to-free-finish"), "finish (bank down)");
+    expect(byTestId("back-to-free-message")?.textContent).toBe("account.backToFree.finishRetry");
+
+    api.finishGuaranteeFree.mockRejectedValueOnce(new ApiError(409, { error: "library_too_big" }));
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST, bytesToRemove: 5 * GIB }));
+    await click(byTestId("back-to-free-finish"), "finish (too big)");
+    expect(byTestId("back-to-free-remove")).not.toBeNull();
+    expect(byTestId("back-to-free-finish")).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST }));
+    await mount();
+    api.finishGuaranteeFree.mockClear();
+    library.getTitlesAbove1080p.mockResolvedValue(ABOVE_1080P);
+    await click(byTestId("back-to-free-finish"), "finish (4K added)");
+    expect(api.finishGuaranteeFree).not.toHaveBeenCalled();
+    expect(byTestId("above-1080p-list")?.textContent).toContain("Dune");
+  });
+
+  it("WEB-LEGAL-18: before payments open no box shows and a paid plan stays open", async () => {
+    api.getBillingStatus.mockResolvedValue({ ...STATUS_STANDIN, provider: "prelaunch", checkoutBlockedReason: "payments_not_open" });
+    await mount();
+    await click(planButton("tier2"), "tier2 (select)");
+    expect(byTestId("account-consent")).toBeNull();
+    expect(planButton("tier2")?.disabled).toBe(false);
+  });
+
   it("opens Stancer's hosted page, waits, and shows the paid plan without a restart", async () => {
     await mount();
     await choosePlan("tier2");
     dump("waiting");
-    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier2", billingPeriod: "monthly", addonCount: 0, lang: "en", returnApp: "badger" });
+    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier2", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger" });
     expect(api.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
     expect(byTestId("account-payment-waiting")).not.toBeNull();
@@ -366,10 +554,12 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     const button = planButton("tier1");
     console.info("[account-section-checkout:grace-pay] button", button?.textContent, "disabled", button?.disabled);
     expect(button?.textContent).toBe("account.subscription.payNow");
-    expect(button?.disabled).toBe(false);
-    await click(button, "tier1-pay-now");
+    expect(button?.disabled).toBe(true);
+    await giveConsent();
+    expect(planButton("tier1")?.disabled).toBe(false);
+    await click(planButton("tier1"), "tier1-pay-now");
     dump("grace-pay");
-    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", returnApp: "badger" });
+    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger" });
     expect(api.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
   });
@@ -504,7 +694,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     await choosePlan("tier3");
     dump("move-up");
     expect(api.updateSubscription).toHaveBeenCalledWith("tok-1", "tier3", { billingPeriod: "monthly", addonCount: 0 });
-    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier3", billingPeriod: "monthly", addonCount: 0, lang: "en", returnApp: "badger" });
+    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier3", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger" });
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
     expect(byTestId("account-payment-waiting")).not.toBeNull();
   });

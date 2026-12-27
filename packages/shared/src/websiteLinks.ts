@@ -11,7 +11,7 @@ export const websiteUrl = (page: WebsitePage, language: string): string => {
 };
 
 /** The legal pages (privacy policy, terms) live on spacefleet.io, in the same four languages (WEB-LEGAL-13). */
-const LEGAL_WEBSITE = "https://spacefleet.io";
+export const LEGAL_WEBSITE = "https://spacefleet.io";
 
 /**
  * REL-LOG-06: the "What's in a report?" link next to the error-reports line in every app's settings and first-launch
@@ -32,6 +32,12 @@ export const legalPageUrl = (language: string, slug: string): string => {
   const lang = (WEBSITE_LANGUAGES as readonly string[]).includes(base) ? base : "en";
   return `${LEGAL_WEBSITE}/${lang}/${slug}`;
 };
+
+/**
+ * The website's Plan & billing page in the app's language: invoices (ACCT-INV-03) and the 14-day money-back guarantee
+ * (ACCT-PLAN-05) are handled there, and the desktop apps link to it. A signed-out visitor signs in first.
+ */
+export const billingPageUrl = (language: string): string => legalPageUrl(language, "account/billing");
 
 /**
  * REL-CD-29: the downloads page's Android window with "Without Google Play" open (`#android-repo`, WEB-DL-05), on

@@ -318,6 +318,23 @@ end
 local TRACK_SWITCH_SAFE_SECONDS = 1.25
 local waiting_aid = nil
 
+-- PLAY-TRACK-14: once mpv has read the film to its end, a switched track can
+-- stall playback for good. mpv 0.41's refresh seek (demux.c
+-- initiate_refresh_seek) keeps the "end reached" flag until its demuxer thread
+-- runs the seek; when the decoders ask for packets before that, nothing makes
+-- the thread read again. A normal seek to the same place clears the flag and
+-- restarts reading, whatever the order (#8181).
+-- Same rule as `switchAudioTrack` in @space/mpv-protocol.
+local function switch_audio(aid)
+    local cache = mp.get_property_native("demuxer-cache-state")
+    local read_to_end = type(cache) == "table" and cache.eof == true
+    mp.set_property("aid", aid)
+    if aid ~= "no" and read_to_end and not mp.get_property_native("eof-reached") then
+        mp.msg.info("audio switch aid=" .. aid .. ": film read to its end, seeking in place to keep reading")
+        mp.commandv("no-osd", "seek", "0", "relative+exact")
+    end
+end
+
 local function apply_waiting_aid(_, time_pos)
     if not waiting_aid or not time_pos or time_pos < TRACK_SWITCH_SAFE_SECONDS then
         return
@@ -326,7 +343,7 @@ local function apply_waiting_aid(_, time_pos)
     waiting_aid = nil
     mp.unobserve_property(apply_waiting_aid)
     mp.msg.info("audio pick aid=" .. aid .. " applied at " .. time_pos .. " s")
-    mp.set_property("aid", aid)
+    switch_audio(aid)
 end
 
 local function drop_waiting_aid(reason)
@@ -359,6 +376,8 @@ local function set_track(property, value)
             mp.observe_property("time-pos", "number", apply_waiting_aid)
             return
         end
+        switch_audio(value)
+        return
     end
     mp.set_property(property, value)
 end

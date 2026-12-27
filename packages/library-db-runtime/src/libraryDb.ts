@@ -80,6 +80,7 @@ import { defaultEditionId, editionResumeValue } from "@space/shared/mediaEdition
 import { titleSettingKeys } from "@space/shared/titleSets";
 import type { LibraryTitleFacts } from "@space/shared/libraryFacets";
 import { startStorageByTitle, type StorageByTitle } from "@space/shared/storageByTitle";
+import { groupAbove1080p, isAbove1080p, type Above1080pTitle } from "@space/shared/above1080p";
 import { LIBRARY_SYNC_STUCK_AFTER_409S, libraryRefusalFields } from "@space/shared/apiFailure";
 import { createOrm, MainSqliteDatabase, openDatabase } from "./db";
 import { abandonPreparedOffLoopWals, enableOffLoopWal, prepareOffLoopWal, registerOffLoopWal, releaseOffLoopWals } from "./walCheckpointer";
@@ -9703,6 +9704,41 @@ export class LibraryDb extends LibraryLists {
       if (this.closed) throw new Error("library closed");
     }
     return counter.result();
+  }
+
+  /**
+   * ACCT-PLAN-09: the titles holding a video above 1080p, read on the device only. Throws while the library is still
+   * loading: a part-loaded library would read as clear.
+   */
+  getTitlesAbove1080p(): Above1080pTitle[] {
+    const { core, metadata, playback } = this.getDatasetStatus();
+    if (!core || !metadata || !playback) throw new Error("library still loading");
+    const formats = this.playbackSqlite.prepare("SELECT DISTINCT file_id, quality FROM media_formats;").all() as Array<{
+      file_id: string;
+      quality: string | null;
+    }>;
+    const aboveFileIds = new Set(formats.filter((row) => isAbove1080p(row.quality)).map((row) => row.file_id));
+    const files = this.metadataSqlite
+      .prepare("SELECT id, media_id, season, episode, template_id FROM media_files;")
+      .all() as Array<{ id: string; media_id: string; season: number | null; episode: number | null; template_id: string | null }>;
+    // A file made from a template has its versions on the template, not in media_formats.
+    const templateIds = [...new Set(files.flatMap((file) => (file.template_id ? [file.template_id] : [])))];
+    const aboveTemplateIds = new Set<string>();
+    for (const [templateId, versions] of this.loadTemplateFormats(templateIds)) {
+      if (versions.some((version) => isAbove1080p(version.quality))) aboveTemplateIds.add(templateId);
+    }
+    const above = files.filter(
+      (file) => aboveFileIds.has(file.id) || (file.template_id !== null && aboveTemplateIds.has(file.template_id))
+    );
+    if (above.length === 0) return [];
+    const titles = this.coreSqlite.prepare("SELECT id, title FROM media_items;").all() as Array<{ id: string; title: string }>;
+    const titleById = new Map(titles.map(({ id, title }) => [id, title]));
+    return groupAbove1080p(
+      above.flatMap((file) => {
+        const title = titleById.get(file.media_id);
+        return title === undefined ? [] : [{ mediaId: file.media_id, title, season: file.season, episode: file.episode }];
+      })
+    );
   }
 
   /** Puts back skip analysis rows for every title the library still has, unless it holds a newer row of its own. */

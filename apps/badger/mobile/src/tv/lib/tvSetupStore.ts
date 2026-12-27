@@ -4,7 +4,7 @@
  * under the TV's own key; the order and the numbering are `./tvSetup`.
  */
 import { useEffect } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { durableStorage } from "@space/mobile-shell/durable-storage";
 import { createPhoneSetupStore, INITIAL_PHONE_SETUP, type PhoneSetupProgress } from "@space/mobile-shell/setup";
 import { createLivePhoneSetup } from "@space/mobile-shell/setup-live";
 import { scopeLogger } from "@space/mobile-shell/logger";
@@ -20,7 +20,7 @@ export const TV_SETUP_STORAGE_KEY = "sf:tv-setup:v1";
  * counts as having chosen its language.
  */
 const tvSetup = createLivePhoneSetup({
-  store: createPhoneSetupStore({ asyncStorage: AsyncStorage, key: TV_SETUP_STORAGE_KEY }),
+  store: createPhoneSetupStore({ asyncStorage: durableStorage, key: TV_SETUP_STORAGE_KEY }),
   unsaved: async () => ((await loadAppSettings()).errorReportsDecided ? { ...INITIAL_PHONE_SETUP, step: "signIn" } : INITIAL_PHONE_SETUP),
 });
 

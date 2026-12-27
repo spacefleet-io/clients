@@ -84,6 +84,11 @@ jest.mock('@space/mobile-self-update', () => ({
   startSelfUpdate: jest.fn(async () => undefined),
 }));
 
+// REL-UPD-09: the store update prompt reads AsyncStorage and native modules; a shell module like the others above.
+jest.mock('@space/mobile-shell/store-update-prompt', () => ({
+  MobileStoreUpdatePrompt: () => null,
+}));
+
 jest.mock('../src/lib/skyMode', () => ({
   loadLowRamDevice: jest.fn(async () => false),
   useSkyMode: () => 'animated',

@@ -1412,6 +1412,12 @@
       "obtainium": "Abrir Obtainium",
       "apk": "Descargar la nueva versión",
       "store": "Abrir la tienda"
+    },
+    "offer": {
+      "title": "Actualizar {{app}}",
+      "body": "{{app}} {{version}} está disponible. ¿Actualizar?",
+      "update": "Actualizar",
+      "later": "Más tarde"
     }
   },
   "sibling": {

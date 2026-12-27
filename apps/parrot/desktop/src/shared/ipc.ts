@@ -64,7 +64,7 @@ export type ParrotImportSelection = Array<Omit<ParrotImportEdit, "lyrics"> & { f
 export type ParrotImportLyricsChoice = { lyricsFile: string; song: { file: string } | { trackId: string } };
 /** Settings › Manage offline content (OFFL-MANAGE-01): each kept item's song files, and the bytes each kept file takes here. */
 export type ParrotKeptSizes = { entries: Array<{ kind: KeptKind; id: string; fileIds: string[] }>; bytes: Record<string, number> };
-import type { BillingStatus, PaidPlanId, PaymentOutcome, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
+import type { BillingStatus, CheckoutConsentTicks, PaidPlanId, PaymentOutcome, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
 import type { MusicAlbum, MusicAlbumTrack, MusicGenres, ScheduledPlanChange } from "@space/shared/api";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
 import type { BillingPeriod } from "@space/shared/storagePlans";
@@ -409,7 +409,7 @@ export type ParrotSubscription = {
 };
 
 export type ParrotPlanOptions = { billingPeriod: BillingPeriod; addonCount: number };
-export type ParrotCheckoutInput = ParrotPlanOptions & { plan: PaidPlanId; lang: string };
+export type ParrotCheckoutInput = ParrotPlanOptions & CheckoutConsentTicks & { plan: PaidPlanId; lang: string };
 
 /**
  * A profile call made by main with the session token (ACCT-PROF-01, ACCT-PROF-02). A refusal keeps the API's `status`

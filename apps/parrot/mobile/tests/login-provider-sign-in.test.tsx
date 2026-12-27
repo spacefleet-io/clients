@@ -324,6 +324,193 @@ describe(`[${SUITE}] Google, Apple and Microsoft on the Parrot phone`, () => {
   });
 });
 
+/**
+ * @bugfix #8205
+ * @regression-proof before the fix, the first completion that failed on the network dropped the secret and showed the
+ *   generic failure: every test here that keeps, retries or offers Retry failed.
+ */
+describe(`[${SUITE}] a completion that fails on the network keeps the sign-in (ACCT-SIGNIN-09)`, () => {
+  const LINK = `parrot://auth/provider?signinCode=${CODE}`;
+  /** What the phone's fetch threw in the report: the request never left. */
+  const offline = () => new TypeError("Network request failed");
+  /** Longer than all the automatic retries together. */
+  const ALL_RETRIES_MS = 30_000;
+  const wait = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  const retryLink = (tree: ReactTestRenderer) => byTestId(tree, "login-notice-retry")[0];
+  const pressRetry = async (tree: ReactTestRenderer) => {
+    await act(async () => {
+      retryLink(tree)!.props.onPress();
+    });
+  };
+  const arrive = async () => {
+    const tree = await render();
+    h.store.set(PROVIDER_VERIFIER_KEY, "stored-verifier");
+    await deliver(LINK);
+    return tree;
+  };
+  const report = (step: string, tree: ReactTestRenderer) =>
+    console.info(`[${SUITE}] ${step}`, { calls: h.completeProviderSignIn.mock.calls.length, stored: h.store.has(PROVIDER_VERIFIER_KEY), texts: texts(tree) });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    h.store.clear();
+    h.signIn.mockReset().mockResolvedValue(undefined);
+    h.completeProviderSignIn.mockReset();
+    h.startProviderSignIn.mockReset().mockResolvedValue({ url: "https://accounts.google.test/o/oauth2/auth?state=s" });
+    h.listSignInProviders.mockResolvedValue({ providers: ["microsoft", "apple", "google"] });
+    h.openURL.mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it("@req ACCT-SIGNIN-09[parrot] sends the same code and secret again by itself, and signs in", async () => {
+    h.completeProviderSignIn.mockRejectedValueOnce(offline()).mockResolvedValueOnce({ token: "session-token", user: USER });
+    const tree = await arrive();
+    report("after the failed request", tree);
+    expect(h.signIn).not.toHaveBeenCalled();
+    expect(h.store.get(PROVIDER_VERIFIER_KEY)).toBe("stored-verifier");
+    await wait(ALL_RETRIES_MS);
+    report("after the wait", tree);
+    expect(h.completeProviderSignIn).toHaveBeenCalledTimes(2);
+    expect(h.completeProviderSignIn.mock.calls[1]!.slice(0, 2)).toEqual([CODE, "stored-verifier"]);
+    expect(h.signIn).toHaveBeenCalledWith(SESSION);
+    expect(h.store.has(PROVIDER_VERIFIER_KEY)).toBe(false);
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it("@req ACCT-SIGNIN-09[parrot] still offline: says the server cannot be reached and Retry finishes the same sign-in", async () => {
+    h.completeProviderSignIn.mockImplementation(async () => {
+      throw offline();
+    });
+    const tree = await arrive();
+    await wait(ALL_RETRIES_MS);
+    report("retries used up", tree);
+    expect(h.completeProviderSignIn.mock.calls.length).toBeGreaterThan(2);
+    expect(texts(tree)).toContain(h.i18n!.t("login.errors.unreachable"));
+    expect(retryLink(tree)?.props.label).toBe("Retry");
+    expect(h.store.get(PROVIDER_VERIFIER_KEY)).toBe("stored-verifier");
+
+    h.completeProviderSignIn.mockReset().mockResolvedValue({ token: "session-token", user: USER });
+    await pressRetry(tree);
+    report("after Retry", tree);
+    expect(h.completeProviderSignIn.mock.calls[0]!.slice(0, 2)).toEqual([CODE, "stored-verifier"]);
+    expect(h.signIn).toHaveBeenCalledWith(SESSION);
+    expect(retryLink(tree)).toBeUndefined();
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it.each([
+    ["no answer in time", new ApiError(0, { error: "timeout" }), "login.errors.timeout"],
+    ["a server error", new ApiError(500, { error: "login_failed" }), "login.errors.serverError"],
+    ["an answer that is not the API", new ApiError(200, { error: "invalid_response" }), "login.errors.unreachable"],
+  ])("@req ACCT-SIGNIN-09[parrot] %s: names the cause and offers Retry at once", async (_name, error, key) => {
+    h.completeProviderSignIn.mockRejectedValue(error);
+    const tree = await arrive();
+    await wait(ALL_RETRIES_MS);
+    report(key, tree);
+    expect(h.completeProviderSignIn).toHaveBeenCalledTimes(1);
+    expect(texts(tree)).toContain(h.i18n!.t(key));
+    expect(retryLink(tree)).toBeDefined();
+    expect(h.store.has(PROVIDER_VERIFIER_KEY)).toBe(true);
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it("@req ACCT-SIGNIN-09[parrot] a refused code ends the sign-in, on the first try and on Retry", async () => {
+    const refused = new ApiError(401, { error: "invalid_code" });
+    h.completeProviderSignIn.mockRejectedValueOnce(refused);
+    const first = await arrive();
+    report("refused at once", first);
+    expect(texts(first)).toContain(providerSignInTexts.en.errors.invalid_code);
+    expect(retryLink(first)).toBeUndefined();
+    expect(h.store.has(PROVIDER_VERIFIER_KEY)).toBe(false);
+
+    h.completeProviderSignIn.mockRejectedValueOnce(new ApiError(0, { error: "timeout" })).mockRejectedValueOnce(refused);
+    h.store.set(PROVIDER_VERIFIER_KEY, "stored-verifier");
+    await deliver(LINK);
+    await pressRetry(first);
+    report("refused on Retry", first);
+    expect(texts(first)).toContain(providerSignInTexts.en.errors.invalid_code);
+    expect(retryLink(first)).toBeUndefined();
+    expect(h.store.has(PROVIDER_VERIFIER_KEY)).toBe(false);
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it("@req ACCT-SIGNIN-09[parrot] Retry after the second step sends the same second-step code", async () => {
+    h.completeProviderSignIn
+      .mockRejectedValueOnce(new ApiError(401, { error: "two_factor_required", method: "totp" }))
+      .mockRejectedValueOnce(new ApiError(0, { error: "timeout" }))
+      .mockResolvedValueOnce({ token: "session-token", user: USER });
+    const tree = await arrive();
+    await act(async () => {
+      byTestId(tree, "login-two-factor")[0]!.props.onChangeText("123456");
+    });
+    await act(async () => {
+      byTestId(tree, "login-submit")[0]!.props.onPress();
+    });
+    await pressRetry(tree);
+    report("after Retry", tree);
+    expect(h.completeProviderSignIn.mock.calls[2]!.slice(0, 3)).toEqual([CODE, "stored-verifier", "123456"]);
+    expect(h.signIn).toHaveBeenCalledWith(SESSION);
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it("@req ACCT-SIGNIN-09[parrot] another provider tapped meanwhile: the old sign-in stops and leaves the new secret alone", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    h.completeProviderSignIn.mockRejectedValueOnce(offline()).mockImplementationOnce(() => pending.promise);
+    const tree = await arrive();
+    await wait(1_000);
+    expect(h.completeProviderSignIn).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      byTestId(tree, "provider-sign-in-apple")[0]!.props.onPress();
+    });
+    const secret = h.store.get(PROVIDER_VERIFIER_KEY);
+    await act(async () => {
+      pending.resolve({ token: "session-token", user: USER });
+    });
+    await wait(ALL_RETRIES_MS);
+    report("after the late answer", tree);
+    expect(secret).not.toBe("stored-verifier");
+    expect(h.store.get(PROVIDER_VERIFIER_KEY)).toBe(secret);
+    expect(h.signIn).not.toHaveBeenCalled();
+    expect(texts(tree)).toContain(en.login.provider.continueInBrowser);
+    expect(byTestId(tree, "login-submit")[0]!.props.disabled).toBeFalsy();
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it("@req ACCT-SIGNIN-09[parrot] leaving the screen stops the retries", async () => {
+    h.completeProviderSignIn.mockImplementation(async () => {
+      throw offline();
+    });
+    const tree = await arrive();
+    await act(async () => {
+      tree.unmount();
+    });
+    await wait(ALL_RETRIES_MS);
+    console.info(`[${SUITE}] calls after leaving`, h.completeProviderSignIn.mock.calls.length);
+    expect(h.completeProviderSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  // @req ACCT-SIGNIN-09[parrot]
+  it("@req ACCT-SIGNIN-09[parrot] the same link handed over twice signs in once", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    h.completeProviderSignIn.mockImplementation(() => pending.promise);
+    const tree = await arrive();
+    await deliver(LINK);
+    await act(async () => {
+      pending.resolve({ token: "session-token", user: USER });
+    });
+    report("after the answer", tree);
+    expect(h.completeProviderSignIn).toHaveBeenCalledTimes(1);
+    expect(h.signIn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe(`[${SUITE}] creating an account on the Parrot phone (ACCT-AUTH-10)`, () => {
   beforeEach(() => {
     h.signIn.mockReset().mockResolvedValue(undefined);

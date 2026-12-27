@@ -4,7 +4,8 @@
  * app cannot replace itself, so the screen names the one place the update comes from and its one button opens it:
  *
  * - Apple: the App Store, for a leftover TestFlight install too: no build goes out through TestFlight (REL-MOB-05).
- *   The Apple TV gets no button (no store page opens from an app there); the sentence names where to go.
+ *   The Apple TV has its own store address (`com.apple.TVAppStore`); the sentence still names where to go if it does
+ *   not open.
  * - Android, from the installer package (`SpaceAppInfo.installer`, never sent raw): Google Play, the Amazon Appstore,
  *   an F-Droid client (our repository, REL-DIST-21), Obtainium, any other store ("the store you installed it from"),
  *   or nobody / the system package installer / this app's own self-update: a hand-installed APK, whose download page
@@ -41,6 +42,8 @@ export type UpdateSource = {
 export const APPLE_APP_IDS: Readonly<Record<SpaceAppId, string>> = { badger: "6834213191", parrot: "6834212693" };
 /** The app's App Store page, opened in the App Store app (the update screen). */
 export const appStoreUrl = (app: SpaceAppId): string => `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
+/** The same page in the Apple TV's App Store, which does not answer `itms-apps`. */
+export const tvAppStoreUrl = (app: SpaceAppId): string => `com.apple.TVAppStore://itunes.apple.com/app/id${APPLE_APP_IDS[app]}?mt=8`;
 
 /** Installer names that mean "installed by hand": the shell, OnePlus's `pc`, `adb` (none at all counts too). */
 const HAND_INSTALLERS: Readonly<Record<string, true>> = { "com.android.shell": true, pc: true, adb: true };
@@ -58,8 +61,7 @@ export type UpdateSourceInput = {
 export const updateSourceFor = ({ app, platform, build, androidBuild, language }: UpdateSourceInput): UpdateSource => {
   if (platform.OS === "ios") {
     if (!build.appleDistribution) return { kind: "unknown", url: null, viaInstaller: false };
-    // iPhone and Apple TV always update from the App Store; only the iPhone can open the store page.
-    return { kind: "appstore", url: platform.isTV ? null : appStoreUrl(app), viaInstaller: false };
+    return { kind: "appstore", url: platform.isTV ? tvAppStoreUrl(app) : appStoreUrl(app), viaInstaller: false };
   }
   if (platform.OS !== "android") return { kind: "unknown", url: null, viaInstaller: false };
   const pkg = ANDROID_PACKAGE_NAMES[app];

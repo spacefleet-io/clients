@@ -6,8 +6,9 @@
  * waits for the payment. Then the fresh storage figures, so the caller can carry on with
  * what the user was doing.
  */
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useDesktopCheckoutConsent } from "@space/desktop-shell/components";
 import type { AccountStorageSummary } from "@space/shared/api";
 import { paymentPageLang, resolvePlanAction, type PlanChangeResult } from "@space/shared/billingCheckout";
 import { getAccountStorage, getMe } from "@/api";
@@ -39,6 +40,10 @@ export type QuotaUpgrade = {
   available: boolean;
   /** Said in place of the upgrade button when it is not available (null while loading). */
   unavailableMessage: string | null;
+  /** WEB-LEGAL-18: the two boxes to show with the upgrade button, null when nothing is charged. */
+  consentBoxes: ReactNode;
+  /** False until both boxes are ticked: the upgrade button stays closed. */
+  consentReady: boolean;
   /** Stancer's payment page is open in the browser and the app waits for the payment. */
   waiting: boolean;
   /** Opens the payment page again. */
@@ -50,12 +55,13 @@ export type QuotaUpgrade = {
   failureMessage: (error: unknown) => string;
 };
 
-export const useQuotaUpgrade = (source: string): QuotaUpgrade => {
+export const useQuotaUpgrade = (source: string, testIdPrefix: string): QuotaUpgrade => {
   const { t, i18n } = useTranslation();
   const { token, setUser } = useAuth();
   const { billing, loaded } = useBillingStatus();
   const planChange = useAccountPlanChange();
   const run = planChange.run;
+  const { consent, ready, boxes } = useDesktopCheckoutConsent({ language: i18n.language, billing, paid: true, testIdPrefix });
   // Every offer is a paid plan, so one check covers them all.
   const action = loaded ? resolvePlanAction("tier1", billing) : null;
   const unavailableReason = action?.kind === "unavailable" ? action.reason : null;
@@ -79,6 +85,7 @@ export const useQuotaUpgrade = (source: string): QuotaUpgrade => {
           billingPeriod: offer.billingPeriod,
           addonCount: offer.addonCount,
           lang: paymentPageLang(i18n.language),
+          consent,
         },
         billing,
       );
@@ -94,7 +101,7 @@ export const useQuotaUpgrade = (source: string): QuotaUpgrade => {
       );
       return storage;
     },
-    [billing, i18n.language, run, setUser, source, token],
+    [billing, consent, i18n.language, run, setUser, source, token],
   );
 
   const failureMessage = useCallback(
@@ -110,6 +117,8 @@ export const useQuotaUpgrade = (source: string): QuotaUpgrade => {
   return {
     available: loaded && !unavailableReason,
     unavailableMessage: unavailableReason ? planUnavailableMessage(t, unavailableReason) : null,
+    consentBoxes: boxes,
+    consentReady: ready,
     waiting: planChange.state.phase === "waiting",
     reopen: planChange.reopen,
     stop: planChange.stop,
