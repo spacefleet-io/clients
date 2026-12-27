@@ -14,12 +14,12 @@ import SetupLanguageMenu from "@/components/SetupLanguageMenu";
 import mascotWebp from "@/assets/mascot.webp";
 import { SETUP_CARD_FIT, SETUP_PAGE_FIT } from "@/components/setupFit";
 
-// UX-SETUP-08: in a window under 700 px high (1200x600) the two options draw closer and each one's examples share a line.
+// UX-SETUP-08: in a window under 820 px high (1200x600, or 1285x730 on a Mac) the two options draw closer and each one's examples share a line.
 const SHORT_WINDOW_CHOICE = [
-  "[@media(max-height:700px)]:[&_[role=radiogroup]]:gap-2",
-  "[@media(max-height:700px)]:[&_[role=radio]]:p-3",
-  "[@media(max-height:700px)]:[&_[data-testid$=-examples]]:flex-row",
-  "[@media(max-height:700px)]:[&_[data-testid$=-examples]]:gap-4",
+  "[@media(max-height:820px)]:[&_[role=radiogroup]]:gap-2",
+  "[@media(max-height:820px)]:[&_[role=radio]]:p-3",
+  "[@media(max-height:820px)]:[&_[data-testid$=-examples]]:flex-row",
+  "[@media(max-height:820px)]:[&_[data-testid$=-examples]]:gap-4",
 ].join(" ");
 
 type TitleLanguageQuestionProps = {
@@ -61,7 +61,7 @@ export default function TitleLanguageQuestion({ step, onAnswer }: TitleLanguageQ
           mascotSrc={mascotWebp}
           mascotAlt={t("brand.mascotAlt")}
           maxWidthClassName={SETUP_CARD_FIT}
-          contentClassName={`space-y-5 [@media(max-height:700px)]:pb-4 ${SHORT_WINDOW_CHOICE}`}
+          contentClassName={`space-y-5 [@media(max-height:820px)]:pb-4 ${SHORT_WINDOW_CHOICE}`}
           footer={
             <CardFooter className="justify-end gap-3">
               <Button data-testid="title-language-continue" onClick={() => onAnswer(choice)}>

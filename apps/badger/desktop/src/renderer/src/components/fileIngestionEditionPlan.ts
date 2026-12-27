@@ -74,6 +74,14 @@ export type EditionPlanQuestion =
   | { kind: "version"; groupKey: string; quality: string; formatId: string }
   | { kind: "keep"; groupKey: string; keepKey: string; quality: string; candidateIds: string[] };
 
+/** The text that says why a title waits for an answer: the edition first, then a stored version, then the dropped files. */
+export const editionQuestionsReasonKey = (questions: ReadonlyArray<EditionPlanQuestion>) => {
+  if (questions.some((question) => question.kind === "edition")) return "ingestion.editions.sidebarWhichEdition";
+  return questions.some((question) => question.kind === "version")
+    ? "ingestion.editions.sidebarSameQuality"
+    : "ingestion.editions.sidebarSameQualityDropped";
+};
+
 export type EditionPlanGroup = {
   /** The candidate id of the group's first file. */
   key: string;

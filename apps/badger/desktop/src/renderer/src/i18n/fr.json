@@ -11,7 +11,7 @@
     "playlists": "Playlists",
     "lab": "Gestion des fichiers",
     "subscription": "Abonnement",
-    "settings": "Paramètres",
+    "settings": "Réglages",
     "search": "Rechercher",
     "addMedia": "Ajouter des médias",
     "signOut": "Se déconnecter",
@@ -1077,7 +1077,7 @@
       "errorToastTitle": "Erreur"
     },
     "nav": {
-      "aria": "Sections des paramètres",
+      "aria": "Sections des réglages",
       "searchPlaceholder": "Rechercher un paramètre",
       "noResults": "Aucune section correspondante",
       "group": {
@@ -1581,6 +1581,18 @@
       "fileCount": "{{count}} fichier",
       "episodeFileCount": "{{count}} fichiers épisode",
       "episodeShort": "{{count}} ép."
+    },
+    "stage": {
+      "extracting": "Extraction",
+      "uploading": "Transfert",
+      "transcoding": "Conversion {{variant}}",
+      "committing": "Enregistrement",
+      "identifying": "Identification",
+      "probing": "Analyse",
+      "downloading": "Téléchargement",
+      "finalizing": "Finalisation",
+      "onHold": "En pause",
+      "slowed": "Ralenti"
     },
     "status": {
       "waiting": "En attente",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Répondez à {{count}} question sur les éditions.",
       "blockerAnswerQuestions_other": "Répondez à {{count}} questions sur les éditions.",
       "blockerAnswerQuestions_many": "Répondez à {{count}} questions sur les éditions.",
-      "sidebarWhichEdition": "Quelle édition\u202f?",
+      "sidebarWhichEdition": "Quelle édition\u202f? ·",
       "sidebarSameQuality": "Même qualité déjà enregistrée ·",
+      "sidebarSameQualityDropped": "Plusieurs fichiers de la même qualité ·",
       "sameEditionAs": "Même édition que {{name}}",
       "nameNowOrLater": "nommez-la maintenant ou plus tard",
       "ready": "Prêt",

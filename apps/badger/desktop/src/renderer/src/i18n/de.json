@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} Folgendateien",
       "episodeShort": "{{count}} Folgen"
     },
+    "stage": {
+      "extracting": "Wird extrahiert",
+      "uploading": "Wird hochgeladen",
+      "transcoding": "{{variant}} wird transkodiert",
+      "committing": "Wird gespeichert",
+      "identifying": "Wird erkannt",
+      "probing": "Wird analysiert",
+      "downloading": "Wird heruntergeladen",
+      "finalizing": "Wird abgeschlossen",
+      "onHold": "Pausiert",
+      "slowed": "Verlangsamt"
+    },
     "status": {
       "waiting": "Wartet",
       "waitingInLine": "Wartet · Nr. {{position}} in der Warteschlange",
@@ -2154,8 +2166,9 @@
       "blockerAnswerQuestions_one": "Beantworte {{count}} Frage zu Fassungen.",
       "blockerAnswerQuestions_other": "Beantworte {{count}} Fragen zu Fassungen.",
       "blockerAnswerQuestions_many": "Beantworte {{count}} Fragen zu Fassungen.",
-      "sidebarWhichEdition": "Welche Fassung?",
+      "sidebarWhichEdition": "Welche Fassung? ·",
       "sidebarSameQuality": "Gleiche Qualität schon gespeichert ·",
+      "sidebarSameQualityDropped": "Mehrere Dateien gleicher Qualität ·",
       "sameEditionAs": "Gleiche Fassung wie {{name}}",
       "nameNowOrLater": "jetzt oder später benennen",
       "ready": "Bereit",

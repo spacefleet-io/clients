@@ -108,6 +108,8 @@ const homePartOf = (path: string) => {
   const copy = tempFile();
   writeFileSync(copy, readFileSync(path));
   const db = new DatabaseSync(copy);
+  // As in wholeLibrary: each statement commits on its own here (VACUUM refuses a transaction), so each would wait on the disk.
+  db.exec("PRAGMA synchronous = OFF;");
   for (const statement of homePartStatements(tablesOf(db))) db.exec(statement);
   return { db, bytes: () => new Uint8Array(readFileSync(copy)) };
 };
