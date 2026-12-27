@@ -22,7 +22,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const state = vi.hoisted(() => ({
   user: null as { id: string; access?: AccountAccess } | null,
   titles: null as unknown,
-  storage: null as { plan: string; limitBytes: number; usedBytes: number } | null,
   media: [] as Array<{ id: string }>,
   details: {} as Record<string, unknown>,
   offline: [] as Array<{ scope: unknown; title: string }>,
@@ -34,16 +33,6 @@ vi.mock("@/auth", () => ({
 
 vi.mock("@/api", () => ({
   getAccountOverQuotaTitles: vi.fn(async () => state.titles),
-  getAccountStorage: vi.fn(async () => {
-    if (!state.storage) throw new Error("offline");
-    return state.storage;
-  }),
-}));
-
-vi.mock("@/components/StorageUpgradeDialog", () => ({
-  default: ({ items, storage, onCancel }: { items: unknown[]; storage: { plan: string }; onCancel: () => void }) => (
-    <button data-testid="upgrade-window" onClick={onCancel}>{`${storage.plan}:${items.length}`}</button>
-  ),
 }));
 
 vi.mock("@/lib/libraryContext", () => {
@@ -231,18 +220,16 @@ describe("OverQuotaSign (ACCT-OVER-01/04, UX-NOTICE-08)", () => {
     document.body.innerHTML = "";
     state.user = null;
     state.titles = null;
-    state.storage = null;
     state.media = [];
     state.details = {};
     state.offline = [];
     window.localStorage.clear();
   });
 
-  it("@req ACCT-OVER-01 @req UX-NOTICE-08 shows the grace phase with its end date and the excess as a top-bar chip, which opens the upgrade window with no title to name", async () => {
+  it("@req ACCT-OVER-01 @req UX-NOTICE-08 shows the grace phase with its end date and the excess as a top-bar chip, which opens the plan screen with no title to name", async () => {
     const overQuota = timeline("grace");
     state.user = { id: "u1", access: accessWith(overQuota) };
     state.titles = titlesOf({ overQuota, excessBytes: 20 * GB });
-    state.storage = { plan: "tier1", limitBytes: 100 * GB, usedBytes: 120 * GB };
     await render();
     const sign = byTestId("over-quota-sign");
     try {
@@ -257,10 +244,7 @@ describe("OverQuotaSign (ACCT-OVER-01/04, UX-NOTICE-08)", () => {
       expect(text).toContain(String(new Date(overQuota.graceUntil).getFullYear()));
       expect(text).toContain("playback and uploads pause");
       await click("over-quota-sign");
-      expect(byTestId("upgrade-window")?.textContent).toBe("tier1:0");
-      expect(byTestId("location")?.textContent).toBe("/library");
-      await click("upgrade-window");
-      expect(byTestId("upgrade-window")).toBeNull();
+      expect(byTestId("location")?.textContent).toBe("/settings?section=account");
     } catch (err) {
       dump("grace");
       throw err;
@@ -347,20 +331,8 @@ describe("OverQuotaSign (ACCT-OVER-01/04, UX-NOTICE-08)", () => {
     await named();
     await click("over-quota-download-pl-movie");
     await vi.waitFor(() => expect(state.offline.at(-1)).toEqual({ title: "Arrival", scope: { kind: "movie" } }), { timeout: 10_000 });
-    state.storage = { plan: "tier1", limitBytes: 100 * GB, usedBytes: 120 * GB };
     await click("over-quota-dialog-upgrade");
-    expect(byTestId("over-quota-dialog")).toBeNull();
-    expect(byTestId("upgrade-window")?.textContent).toBe("tier1:0");
-  });
-
-  it("@req ACCT-OVER-01 opens the plan screen when the storage figures cannot be read", async () => {
-    const overQuota = timeline("grace");
-    state.user = { id: "u1", access: accessWith(overQuota) };
-    state.titles = titlesOf({ overQuota });
-    await render();
-    await click("over-quota-sign");
     expect(byTestId("location")?.textContent).toBe("/settings?section=account");
-    expect(byTestId("upgrade-window")).toBeNull();
   });
 
   it("@req ACCT-OVER-04 lists the removed titles under “Removed for exceeding storage” with their date", async () => {

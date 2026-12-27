@@ -148,8 +148,6 @@ const stubEngine = (
   let maxEventId = 0;
   let jobs = [...initialJobs];
   const engine: EngineV2 = {
-    // The handler under test replays from its own `eventLog`.
-    events: createEventLog(memDeps()),
     async start() {},
     async stop() {},
     async submit(job) {

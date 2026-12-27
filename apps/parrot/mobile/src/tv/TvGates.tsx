@@ -63,7 +63,7 @@ export const TvGates = ({ setup, save, spinner }: TvGatesProps) => {
     );
   }
   if (screen === "signIn") {
-    return <TvSignInScreen app="parrot" usePairing={useTvPairing} passwordForm={<LoginScreen />} onLanguage={() => setChoosingLanguage(true)} />;
+    return <TvSignInScreen usePairing={useTvPairing} passwordForm={<LoginScreen />} onLanguage={() => setChoosingLanguage(true)} />;
   }
   if (screen === "libraryKey") return <LibraryKeyScreen />;
   return <TvProfileGate spinner={spinner} />;

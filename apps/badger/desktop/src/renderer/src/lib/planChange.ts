@@ -32,7 +32,7 @@ const log = rendererLogger.child({ scope: "plan-change" });
  * user's own browser. The shared plan change already refuses any page that is not Stancer's; this
  * check keeps that true for any other caller.
  */
-export const openInSystemBrowser = (url: string) => {
+const openInSystemBrowser = (url: string) => {
   if (!isStancerPaymentUrl(url)) {
     log.warn({ url }, "plan-change.open-hosted-page-refused");
     return;
@@ -42,12 +42,12 @@ export const openInSystemBrowser = (url: string) => {
 };
 
 /** ACCT-PAY-05: main hands over `badger://billing/return` links (absent outside Electron: nothing to listen to). */
-export const subscribePaymentReturn = (listener: (paymentId: string) => void) => window.sf?.billing?.onPaymentReturn(listener) ?? (() => {});
+const subscribePaymentReturn = (listener: (paymentId: string) => void) => window.sf?.billing?.onPaymentReturn(listener) ?? (() => {});
 
-/** The three billing calls of a plan change, for the signed-in account. */
-export const useAccountPlanChangeApi = (): PlanChangeApi => {
+/** The plan change for the signed-in account. */
+export const useAccountPlanChange = (): UsePlanChangeResult => {
   const { token } = useAuth();
-  return useMemo<PlanChangeApi>(
+  const api = useMemo<PlanChangeApi>(
     () => ({
       updateSubscription: (plan, options) => {
         if (!token) return Promise.reject(new Error("auth_required"));
@@ -65,11 +65,6 @@ export const useAccountPlanChangeApi = (): PlanChangeApi => {
     }),
     [token],
   );
-};
-
-/** The plan change for the signed-in account. */
-export const useAccountPlanChange = (): UsePlanChangeResult => {
-  const api = useAccountPlanChangeApi();
   return usePlanChange({
     api,
     openUrl: openInSystemBrowser,

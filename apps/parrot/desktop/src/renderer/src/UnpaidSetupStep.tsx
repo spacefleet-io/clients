@@ -13,7 +13,7 @@ import { isAccessUnpaid } from "@space/shared/effectiveAccess";
 import { unpaidLibrarySetupText } from "@space/shared/unpaidLibrarySetup";
 import type { ParrotLanguage } from "../../shared/ipc";
 import type { Translate } from "./i18n";
-import { planResultText, useParrotPlanChange } from "./planChange";
+import { planResultText, useParrotPlanChange } from "./Plans";
 const log = (message: string, details?: Record<string, unknown>) => console.info(`[parrot:unpaid-setup] ${message}`, details ?? {});
 
 const useParrotUnpaidSetupRenew = (t: Translate, language: ParrotLanguage) => {

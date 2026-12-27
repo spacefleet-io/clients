@@ -1,9 +1,9 @@
 /**
  * Parrot's opt-in error reports (REL-LOG-06), on the phone app basis shared with Badger (REL-FAM-03,
  * `@space/mobile-shell/errorReporting`). Parrot supplies its DSN, its version and where the answer is stored: this
- * phone only (`parrot.errorReports`), never synced. Off until the user turns the Settings switch on.
+ * phone only (AsyncStorage `parrot.errorReports`), never synced. Off until the user turns the Settings switch on.
  */
-import { durableStorage } from "@space/mobile-shell/durable-storage";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { startErrorReporting, type ErrorReportsSetting } from "@space/mobile-shell/errorReporting";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import packageJson from "../../package.json";
@@ -24,7 +24,7 @@ export const subscribeErrorReportsSetting = (listener: () => void): (() => void)
 
 /** Reads the stored answer; anything unreadable or unrecognised stays "never asked" (off). */
 export const loadErrorReportsSetting = async (): Promise<ErrorReportsSetting> => {
-  const raw = await durableStorage.getItem(KEY);
+  const raw = await AsyncStorage.getItem(KEY);
   const stored: unknown = raw ? JSON.parse(raw) : null;
   if (stored && typeof stored === "object" && "errorReports" in stored && typeof stored.errorReports === "boolean") {
     setting = { errorReports: stored.errorReports, errorReportsDecided: true };
@@ -35,7 +35,7 @@ export const loadErrorReportsSetting = async (): Promise<ErrorReportsSetting> =>
 
 /** Stores the user's answer; reporting follows at once, without a restart. */
 export const setErrorReports = async (on: boolean): Promise<void> => {
-  await durableStorage.setItem(KEY, JSON.stringify({ errorReports: on }));
+  await AsyncStorage.setItem(KEY, JSON.stringify({ errorReports: on }));
   setting = { errorReports: on, errorReportsDecided: true };
   log.info("answer.stored", { on });
   for (const listener of listeners) listener();

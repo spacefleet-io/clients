@@ -37,19 +37,15 @@ export const completePairing = async (
   const { token, user, libraryKey } = approved;
   const tag = `[${deps.logTag ?? "pairing"}]`;
   try {
-    // Both reads at once: the user is looking at a waiting screen. `/auth/me` carries the plan, storage and preferences
-    // the shell shows; the pairing answer has id + email only.
-    const [check, account] = await Promise.all([
-      deps.verifyKey(token, libraryKey).catch((): KeyCheck => "unchecked"),
-      deps.fetchUser(token).catch(() => null),
-    ]);
+    const check = await deps.verifyKey(token, libraryKey).catch((): KeyCheck => "unchecked");
     console.info(`${tag} complete.key_check`, { userId: user.id, check });
     if (check === "mismatch") {
       // The approver sealed a key this account's library does not open with: keep nothing, drop the session.
       await deps.discardSession(token).catch(() => undefined);
       return { ok: false, reason: "key_mismatch" };
     }
-    const fullUser = account ?? (user as unknown as User);
+    // `/auth/me` carries the plan, storage and preferences the shell shows; the pairing answer has id + email only.
+    const fullUser = (await deps.fetchUser(token).catch(() => null)) ?? (user as unknown as User);
     await deps.setStoredLibraryKey(libraryKey);
     await deps.setLibraryKeyAcknowledged();
     await deps.setSession(token, fullUser);

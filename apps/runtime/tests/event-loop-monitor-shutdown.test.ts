@@ -131,7 +131,7 @@ describe("@bugfix @regression-proof runtime shutdown drain deadline (#25 P1)", (
     void runShutdownDrain(
       [
         { name: "engineV2.stop", run: () => new Promise(() => { ran.push("engineV2.stop"); }) },
-        { name: "ownerSecret.remove", run: () => { ran.push("close"); } },
+        { name: "v2EventLogStore.close", run: () => { ran.push("close"); } },
       ],
       {
         signal: "SIGTERM",
@@ -182,7 +182,7 @@ describe("@bugfix @regression-proof runtime shutdown drain deadline (#25 P1)", (
       [
         { name: "engineV2.stop", run: () => { ran.push("engineV2.stop"); clock += 100; } },
         // Blocks past the deadline without yielding: no timer can run inside.
-        { name: "ownerSecret.remove", run: () => { ran.push("close"); clock += 8_000; } },
+        { name: "v2EventLogStore.close", run: () => { ran.push("close"); clock += 8_000; } },
         { name: "releaseRuntimePidFile", run: () => { ran.push("release"); } },
       ],
       {
@@ -200,7 +200,7 @@ describe("@bugfix @regression-proof runtime shutdown drain deadline (#25 P1)", (
     expect(exit).toHaveBeenCalledWith(1);
     const exitLog = logs.find((l) => l.message === "shutdown exit");
     expect(exitLog?.data).toMatchObject({ reason: "deadline", code: 1, elapsedMs: 8_100 });
-    expect(logs.find((l) => l.message.startsWith("shutdown drain exceeded deadline"))?.data).toMatchObject({ stuckStep: "ownerSecret.remove" });
+    expect(logs.find((l) => l.message.startsWith("shutdown drain exceeded deadline"))?.data).toMatchObject({ stuckStep: "v2EventLogStore.close" });
     // The budget is spent: exit now, like the timer path, skipping later steps.
     expect(ran).toEqual(["engineV2.stop", "close"]);
   });

@@ -133,7 +133,6 @@ const setup = (
       onStarted: () => events.push("started"),
       onBuffering: (waiting) => events.push(`buffering ${waiting ? "on" : "off"}`),
       onSeek: () => events.push("seek"),
-      onFilling: (filling) => events.push(`filling ${filling ? "on" : "off"}`),
       log: (line) => console.info(SUITE, line),
     },
   });
@@ -570,45 +569,6 @@ describe("GaplessEngine start and buffering events (PLAY-LAG-01)", () => {
     expect(t.events.filter((e) => e === "started" || e.startsWith("buffering"))).toEqual(["started", "buffering on", "buffering off"]);
     t.engine.seek(40);
     expect(t.events.at(-1)).toBe("seek");
-  });
-
-  // @req PAR-PLAY-18[parrot]
-  it("a song needs the connection from its load until its samples are here, except while paused", async () => {
-    const t = setup({ a: 100, b: 50 }, { slowDecode: new Set(["a"]) });
-    const filling = () => t.events.filter((e) => e.startsWith("filling"));
-    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
-    await t.flush();
-    t.runTimers(1000);
-    t.fire("playing");
-    expect(filling()).toEqual(["filling on"]);
-    t.engine.pause();
-    t.engine.play();
-    expect(filling()).toEqual(["filling on", "filling off", "filling on"]);
-    t.pendingDecodes.splice(0).forEach((resolve) => resolve());
-    await t.flush();
-    await t.flush();
-    console.info(SUITE, "events", t.events);
-    expect(filling()).toEqual(["filling on", "filling off", "filling on", "filling off"]);
-    t.engine.setNext({ key: 2, url: "b", durationMs: 50_000, gainDb: 0 });
-    await t.flush();
-    t.ctx.currentTime = t.started.at(-1)!.at;
-    t.engine.tick();
-    expect(t.events).toContain("advance 2");
-    expect(filling()).toHaveLength(4);
-  });
-
-  // @req PAR-PLAY-18[parrot]
-  it("a song that fails or is stopped while it loads needs the connection no more", async () => {
-    const t = setup({ a: 100 }, { slowDecode: new Set(["a"]) });
-    const filling = () => t.events.filter((e) => e.startsWith("filling"));
-    t.engine.load({ key: 1, url: "a", durationMs: 100_000, gainDb: 0 });
-    await t.flush();
-    t.runTimers(1000);
-    t.breakStream();
-    expect(filling()).toEqual(["filling on", "filling off"]);
-    t.engine.play();
-    t.engine.stop();
-    expect(filling()).toEqual(["filling on", "filling off", "filling on", "filling off"]);
   });
 
   // @req PLAY-LAG-01[parrot]

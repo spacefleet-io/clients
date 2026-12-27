@@ -173,7 +173,6 @@ import Home, { EmptyMusicLibrary } from "./Home";
 import { countText, type ParrotStringKey, type Translate } from "./i18n";
 import { editLyricsLabels, useEditLyrics } from "./editLookups";
 import { editSuggestLabels, useEditSuggest } from "./editSuggest";
-import ImportQuotaCheck from "./ImportQuotaCheck";
 import ImportReview, { coverFrameLabels } from "./ImportReview";
 import Plans from "./Plans";
 import Player from "./Player";
@@ -2248,22 +2247,7 @@ export default function Library({ t, state, onState }: Props) {
           onSubmit={(name, picture) => void saveArtist(name, picture)}
         />
       ) : null}
-      {importScan && importStatus?.phase === "review" ? (
-        <ImportQuotaCheck t={t} language={language} scan={importScan} onCancel={() => void window.parrot.cancelImport().then(() => setImportScan(null))}>
-          {({ leftOut, answered }) => (
-            <ImportReview
-              t={t}
-              language={language}
-              scan={importScan}
-              tracks={tracks}
-              suggest={editSuggest}
-              leftOut={leftOut}
-              storageAnswered={answered}
-              onDone={() => setImportScan(null)}
-            />
-          )}
-        </ImportQuotaCheck>
-      ) : null}
+      {importScan && importStatus?.phase === "review" ? <ImportReview t={t} language={language} scan={importScan} tracks={tracks} suggest={editSuggest} onDone={() => setImportScan(null)} /> : null}
       <span className="hidden" data-testid="signed-in-user">
         {state.user?.email}
       </span>

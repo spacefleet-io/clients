@@ -81,7 +81,6 @@ vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
 });
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Rect: "Rect", Circle: "Circle" }));
 vi.mock("lucide-react-native", () => ({ Mail: "MailIcon", Globe: "GlobeIcon" }));
-vi.mock("@space/mobile-shell/mascot-loader", () => ({ MobileMascotLoader: "MobileMascotLoader" }));
 // The TV's setup progress: the sign-in's language button saves the step back to "language" (UX-TV-31).
 vi.mock("../lib/tvSetupStore", () => ({
   getTvSetup: () => ({ step: "signIn", pairedKey: false }),
@@ -247,19 +246,15 @@ const styleOf = (node: ReactTestInstance): LayoutStyle => {
 const neededHeight = (node: ReactTestInstance, width: number): number => {
   const style = styleOf(node);
   const n = (key: string, fallback = 0): number => (typeof style[key] === "number" ? style[key] : fallback);
-  const padX = n("paddingHorizontal", n("padding"));
+  const padX = n("paddingHorizontal");
   const margins = n("marginTop") + n("marginBottom");
-  // A picture or a drawing says its own height.
-  const ownHeight = typeof style.height === "number" ? style.height : typeof node.props.height === "number" ? node.props.height : null;
-  if (ownHeight !== null) return ownHeight + margins;
   if (String(node.type) === "Text") {
     const size = n("fontSize", 14);
-    const available = Math.min(width, n("maxWidth", width)) - 2 * padX;
-    const lines = Math.ceil((textOf(node).length * (size * 0.56 + n("letterSpacing"))) / available);
+    const lines = Math.ceil((textOf(node).length * (size * 0.56 + n("letterSpacing"))) / (width - 2 * padX));
     return lines * n("lineHeight", size * 1.2) + margins;
   }
   const children = node.children.flatMap((child) => (typeof child === "string" ? [] : hostsUnder(child)));
-  const inner = Math.min(width, n("width", width)) - 2 * padX;
+  const inner = width - 2 * padX;
   const gap = n("gap");
   // In a row, a text that may shrink gets what the fixed-width children leave.
   const heights =
@@ -278,23 +273,7 @@ const neededHeight = (node: ReactTestInstance, width: number): number => {
           ),
         ]
       : children.map((child) => neededHeight(child, inner));
-  const padBottom = n("paddingVertical", n("padding"));
-  return heights.reduce((sum, h) => sum + h, 0) + gap * Math.max(0, heights.length - 1) + n("paddingTop", padBottom) + padBottom + margins;
-};
-
-/** The width a node takes when nothing limits it: a text on one line, unless it or a parent has a fixed width. */
-const naturalWidth = (node: ReactTestInstance): number => {
-  const style = styleOf(node);
-  const n = (key: string, fallback = 0): number => (typeof style[key] === "number" ? style[key] : fallback);
-  if (typeof style.width === "number") return style.width;
-  if (typeof node.props.width === "number") return node.props.width;
-  const padX = 2 * n("paddingHorizontal", n("padding"));
-  if (String(node.type) === "Text") {
-    return Math.min(n("maxWidth", Infinity), textOf(node).length * (n("fontSize", 14) * 0.56 + n("letterSpacing")) + padX);
-  }
-  const widths = node.children.flatMap((child) => (typeof child === "string" ? [] : hostsUnder(child))).map(naturalWidth);
-  if (style.flexDirection !== "row") return Math.max(0, ...widths) + padX;
-  return widths.reduce((sum, w) => sum + w, 0) + n("gap") * Math.max(0, widths.length - 1) + padX;
+  return heights.reduce((sum, h) => sum + h, 0) + gap * Math.max(0, heights.length - 1) + 2 * n("paddingVertical") + margins;
 };
 
 /** The host elements nearest under `node`, itself included. */
@@ -317,7 +296,7 @@ const waiting = (expiresInMs: number): PairingState => ({
 describe("TV sign-in screen", () => {
   it("shows the QR code, the typed code, the countdown and the TV's name", async () => {
     console.info("[tv-screens:phase] sign-in waiting");
-    await mount(<TvSignInView app="badger" state={waiting(4 * 60_000 + 7_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={waiting(4 * 60_000 + 7_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     const text = allText();
     console.info("[tv-screens:state]", { text });
 
@@ -331,7 +310,7 @@ describe("TV sign-in screen", () => {
 
   it("counts down every second while the code is on screen", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-10-20T10:00:00Z") });
-    await mount(<TvSignInView app="badger" state={waiting(125_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={waiting(125_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     expect(textOf(one("tv-pairing-countdown"))).toContain("2:05");
     await act(async () => {
       vi.advanceTimersByTime(5_000);
@@ -344,37 +323,8 @@ describe("TV sign-in screen", () => {
     ["starting", { phase: "starting" } as PairingState, "Getting a pairing code"],
     ["completing", { phase: "completing" } as PairingState, "Signing in"],
   ])("says what is happening while %s", async (_label, state, expected) => {
-    await mount(<TvSignInView app="badger" state={state} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={state} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     expect(textOf(one("tv-pairing-progress"))).toContain(expected);
-  });
-
-  // Chris 2026-12-27: after approving on the phone, the TV looked frozen for seconds behind one small line.
-  it.each(["completing", "done"] as const)("@bugfix @regression-proof @req UX-TV-31 the app's loading screen replaces the sign-in once approved (%s)", async (phase) => {
-    await mount(<TvSignInView app="badger" state={{ phase } as PairingState} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
-    console.info("[tv-screens:state]", { phase, text: allText() });
-    const loader = renderer!.root.findAll((node) => String(node.type) === "MobileMascotLoader");
-    expect(loader.map((node) => node.props.app)).toEqual(["badger"]);
-    expect(byTestId("tv-pairing-card")).toHaveLength(0);
-    expect(byTestId("tv-pairing-use-password")).toHaveLength(0);
-  });
-
-  // Chris 2026-12-27: once the QR was scanned, the sign-in stretched outside the TV.
-  it.each(["en", "de", "es", "fr", "nl"])("@bugfix @regression-proof @req UX-TV-13 the check code fits on the TV (%s)", async (language) => {
-    await initI18n(language);
-    try {
-      const state = { ...waiting(300_000), checkCode: "123456" } as PairingState;
-      await mount(<TvSignInView app="badger" state={state} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
-      const [screen] = hostsUnder(renderer!.root);
-      const size = { width: naturalWidth(one("tv-pairing-card")), height: neededHeight(screen!, ctl.window.width) };
-      console.info("[tv-screens:state]", { language, ...size });
-      expect(textOf(one("tv-pairing-check-code")).replace(/\D/g, "")).toBe("123456");
-      expect(size.width).toBeLessThanOrEqual(ctl.window.width - 2 * 48);
-      expect(size.height).toBeLessThanOrEqual(ctl.window.height);
-      // The digits to compare take the place of the code nobody types any more.
-      expect(byTestId("tv-pairing-short-code")).toHaveLength(0);
-    } finally {
-      await initI18n("en");
-    }
   });
 
   it.each([
@@ -386,7 +336,7 @@ describe("TV sign-in screen", () => {
   ])("explains a %s pairing and offers a new code and the password form", async (_label, state, expected) => {
     const onRetry = vi.fn();
     const onUsePassword = vi.fn();
-    await mount(<TvSignInView app="badger" state={state} onRetry={onRetry} onUsePassword={onUsePassword} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={state} onRetry={onRetry} onUsePassword={onUsePassword} onLanguage={noLanguage} />);
     console.info("[tv-screens:state]", { text: allText() });
     expect(allText()).toContain(expected);
     await press("tv-pairing-retry");
@@ -396,7 +346,7 @@ describe("TV sign-in screen", () => {
   });
 
   it("@req UX-TV-31 shows the badger, the title, one line, then one card with the QR and the code side by side", async () => {
-    await mount(<TvSignInView app="badger" state={waiting(4 * 60_000 + 7_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={waiting(4 * 60_000 + 7_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     const text = allText();
     console.info("[tv-screens:state] tv redesign", { text });
     // No numbered steps and no logo or app name at the top left: the badger alone, over the title.
@@ -418,7 +368,7 @@ describe("TV sign-in screen", () => {
     expect(halves(one("tv-pairing-short-code"))).toEqual(["ABCD", "EFGH"]);
     expect(one("tv-pairing-short-code").props.accessibilityLabel).toBe("A B C D E F G H");
     const legacy = waiting(300_000) as Extract<PairingState, { phase: "waiting" }>;
-    await mount(<TvSignInView app="badger" state={{ ...legacy, request: { ...legacy.request, shortCode: "ABCD-EFGH" } }} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={{ ...legacy, request: { ...legacy.request, shortCode: "ABCD-EFGH" } }} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     expect(halves(one("tv-pairing-short-code"))).toEqual(["ABCD", "EFGH"]);
     expect(textOf(one("tv-pairing-short-code"))).not.toContain("-");
     // Under the card, one pill with the mail icon; the language button alone, with a globe.
@@ -430,7 +380,7 @@ describe("TV sign-in screen", () => {
 
   it("@req UX-TV-31 the ring empties as the code ages", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-11-12T10:00:00Z") });
-    await mount(<TvSignInView app="badger" state={waiting(240_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={waiting(240_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     const arc = () => {
       const circles = one("tv-pairing-code-life").findAll((node) => String(node.type) === "Circle");
       const [shown, length] = String(circles[1]?.props.strokeDasharray).split(" ").map(Number);
@@ -477,7 +427,7 @@ describe("TV sign-in layout and Back", () => {
 
   it("keeps the short code on one line and draws the QR at the TV's scale", async () => {
     ctl.window = { width: 1920, height: 1080 };
-    await mount(<TvSignInView app="badger" state={waiting(300_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={waiting(300_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     const halves = one("tv-pairing-short-code").findAll((node) => String(node.type) === "Text");
     console.info("[tv-screens:state]", { halves: halves.map((half) => [half.props.numberOfLines, half.props.adjustsFontSizeToFit]) });
     expect(halves).toHaveLength(2);
@@ -499,7 +449,7 @@ describe("TV sign-in focus (remote)", () => {
     );
 
   it("@req UX-TV-31 starts on \"Use email and password instead\"; the language button is the only other stop", async () => {
-    await mount(<TvSignInView app="badger" state={waiting(300_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={waiting(300_000)} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     console.info("[tv-screens:focus]", { focusable: focusable(), preferred: preferred() });
     expect(preferred()).toEqual(["tv-pairing-use-password"]);
     expect(focusable()).toEqual(["tv-pairing-use-password", "tv-pairing-language"]);
@@ -509,7 +459,7 @@ describe("TV sign-in focus (remote)", () => {
     ["denied", { phase: "denied" } as PairingState],
     ["rate limited", { phase: "error", reason: "rate_limited", retryAfterMinutes: 4 } as PairingState],
   ])("@req UX-TV-31 starts on \"Get a new code\" when %s, next to the password", async (_label, state) => {
-    await mount(<TvSignInView app="badger" state={state} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
+    await mount(<TvSignInView state={state} onRetry={() => undefined} onUsePassword={() => undefined} onLanguage={noLanguage} />);
     console.info("[tv-screens:focus]", { focusable: focusable(), preferred: preferred() });
     expect(preferred()).toEqual(["tv-pairing-retry"]);
     expect(focusable()).toEqual(["tv-pairing-retry", "tv-pairing-use-password", "tv-pairing-language"]);

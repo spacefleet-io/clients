@@ -23,8 +23,6 @@ const phone = vi.hoisted(() => ({
   storage: new Map<string, string>(),
 }));
 
-// The durable storage (ACCT-DEV-05) asks the platform where to write: a phone keeps to AsyncStorage.
-vi.mock("react-native", () => ({ Platform: { OS: "ios", isTV: false } }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
     getItem: async (key: string) => phone.storage.get(key) ?? null,

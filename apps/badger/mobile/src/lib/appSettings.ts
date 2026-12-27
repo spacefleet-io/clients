@@ -4,7 +4,7 @@
  * Where each setting belongs (ACCT-SQUAD-03): the playback settings in `PROFILE_APP_SETTING_KEYS` belong to the
  * active PROFILE and live in its `[p:<pid>:]profile_settings_v1` library value (`profileSettings.ts` loads them on
  * attach, profile switch and library sync, and saves edits there); every other setting stays on this device. The
- * saved blob keeps the last values shown, so the app starts with them before the library opens.
+ * AsyncStorage blob keeps the last values shown, so the app starts with them before the library opens.
  *
  * Contract (shared with the Player / Downloads code):
  *   getAppSettings()      sync read of the last loaded value (defaults until loaded)
@@ -14,7 +14,7 @@
  *   applyProfileAppSettings()  shows the active profile's stored values (never written back to the profile)
  */
 import { useSyncExternalStore } from "react";
-import { durableStorage } from "@space/mobile-shell/durable-storage";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   DEFAULT_LIBRARY_VIEW_PREFS,
   sanitizeLibraryViewPrefs,
@@ -220,7 +220,7 @@ const notify = () => {
 
 const persist = (snapshot: AppSettings) => {
   writeChain = writeChain
-    .then(() => durableStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(snapshot)))
+    .then(() => AsyncStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(snapshot)))
     .then(() => log.debug("persisted", { ...snapshot }))
     .catch((error) => {
       log.warn("persist.failed", { message: error instanceof Error ? error.message : String(error) });
@@ -234,7 +234,7 @@ export const loadAppSettings = (): Promise<AppSettings> => {
   loadPromise = (async () => {
     let stored: Partial<AppSettings> = {};
     try {
-      const text = await durableStorage.getItem(APP_SETTINGS_STORAGE_KEY);
+      const text = await AsyncStorage.getItem(APP_SETTINGS_STORAGE_KEY);
       if (text) stored = sanitize(JSON.parse(text));
     } catch (error) {
       log.warn("load.failed", { message: error instanceof Error ? error.message : String(error) });

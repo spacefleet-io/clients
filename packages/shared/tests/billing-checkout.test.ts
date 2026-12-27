@@ -27,8 +27,8 @@ const SUITE = "billing-checkout";
 // Every fixture is a state `GET /billing/status` can answer: `checkoutAllowed` is the server's own
 // checkout rule (no running paid period, no renewal being charged), never derived from `live`.
 const CARD = { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 };
-/** The fields every fixture leaves at their plain value: no renew-now offer, no prelaunch deadline, not a founder, auto-scale off. */
-const PLAIN = { renewNow: null, paymentDeadline: null, founder: false, autoScale: null } as const;
+/** The fields every fixture leaves at their plain value: no renew-now offer, no prelaunch deadline, not a founder. */
+const PLAIN = { renewNow: null, paymentDeadline: null, founder: false } as const;
 const STANDIN: BillingStatus = { ...PLAIN, provider: "standin", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 const PRELAUNCH: BillingStatus = { ...PLAIN, provider: "prelaunch", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 /** Free account that never paid. */
@@ -252,44 +252,6 @@ describe("createPlanChangeController", () => {
     expect(h.controller.getState()).toEqual({ phase: "done", plan: "tier2", result: { kind: "paid" } });
   });
 
-  // ACCT-PAY-14
-  it("charges the saved card the amount shown, with no page, and waits without one while the bank has not answered", async () => {
-    const paid = setup();
-    paid.api.startCheckout.mockResolvedValue({ url: "https://web.test/return", paymentId: "pay_card", paid: true, savedCard: "paid" });
-    const request = { ...REQUEST, savedCardAmountCents: 150 };
-    expect(await paid.controller.run(request, STANCER_NONE)).toEqual({ kind: "paid" });
-    expect(paid.api.startCheckout.mock.calls[0]?.[0]).toMatchObject({ plan: "tier2", savedCardAmountCents: 150 });
-    expect(paid.openUrl).not.toHaveBeenCalled();
-
-    const pending = setup(["pending", "paid"]);
-    pending.api.startCheckout.mockResolvedValue({ url: "https://web.test/return", paymentId: "pay_slow", paid: false, savedCard: "pending" });
-    const done = pending.controller.run(request, STANCER_NONE);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(pending.controller.getState()).toMatchObject({ phase: "waiting", url: null, savedCardRefused: false });
-    pending.controller.reopen();
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await done).toEqual({ kind: "paid" });
-    expect(pending.openUrl).not.toHaveBeenCalled();
-    expect(pending.api.startCheckout).toHaveBeenCalledTimes(1);
-  });
-
-  // ACCT-PAY-14
-  it("opens the card page and says so when the bank refuses the saved card, and hands back a changed price", async () => {
-    const refused = setup(["paid"]);
-    refused.api.startCheckout.mockResolvedValue({ url: "https://payment.stancer.com/test/pi_2", paymentId: "pay_2", paid: false, savedCard: "refused" });
-    const done = refused.controller.run({ ...REQUEST, savedCardAmountCents: 150 }, STANCER_NONE);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(refused.openUrl).toHaveBeenCalledWith("https://payment.stancer.com/test/pi_2");
-    expect(refused.controller.getState()).toMatchObject({ phase: "waiting", savedCardRefused: true });
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(await done).toEqual({ kind: "paid" });
-
-    const changed = setup();
-    changed.api.startCheckout.mockRejectedValue(new Error("amount_changed"));
-    expect(await changed.controller.run({ ...REQUEST, savedCardAmountCents: 150 }, STANCER_NONE)).toEqual({ kind: "error", code: "amount_changed" });
-    expect(changed.openUrl).not.toHaveBeenCalled();
-  });
-
   // @req ACCT-GRANT-01
   it("finishes paid without opening a page when the account's grants paid the checkout", async () => {
     const h = setup();
@@ -310,30 +272,6 @@ describe("createPlanChangeController", () => {
       const result = await done;
       console.info(`[${SUITE}] ${outcome} result=${JSON.stringify(result)}`);
       expect(result).toEqual({ kind: outcome });
-      h.controller.dispose();
-    }
-  });
-
-  // @bugfix
-  // @regression-proof
-  // @req ACCT-PAY-08
-  it("keeps waiting on a page handed out again after a refusal, until another card is tried on it", async () => {
-    for (const [answer, kind] of [
-      [{ outcome: "paid" }, "paid"],
-      [{ outcome: "refused", refusedAttemptId: "paym_2" }, "refused"],
-      // The page closed after that refusal: no card can be tried on it any more.
-      [{ outcome: "refused" }, "refused"],
-    ] as const) {
-      const h = setup();
-      h.api.startCheckout.mockResolvedValue({ url: "https://payment.stancer.com/test/pi_1", paymentId: "pay_1", paid: false, refusedAttemptId: "paym_1" });
-      h.api.completePayment.mockResolvedValue({ outcome: "refused", refusedAttemptId: "paym_1" });
-      const done = h.controller.run(REQUEST, STANCER_NONE);
-      await vi.advanceTimersByTimeAsync(3_000);
-      expect(h.controller.getState()).toMatchObject({ phase: "waiting", checks: 3 });
-      h.api.completePayment.mockResolvedValue(answer);
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(h.controller.getState()).toMatchObject({ phase: "done" });
-      expect(await done).toEqual({ kind });
       h.controller.dispose();
     }
   });

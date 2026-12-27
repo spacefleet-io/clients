@@ -17,7 +17,6 @@ import { MobileShellThemeProvider } from "@space/mobile-shell/theme";
 import { MobileRenderBoundary } from "@space/mobile-shell/render-boundary";
 import { AccountLanguagePromptHost } from "@space/mobile-shell/account-language-prompt";
 import { SelfUpdateConsent, SelfUpdateDialog, startSelfUpdate } from "@space/mobile-self-update";
-import { MobileStoreUpdatePrompt } from "@space/mobile-shell/store-update-prompt";
 import { MobileStreamSlotPrompt } from "@space/mobile-shell/stream-slot-prompt";
 import { streamSlots } from "./src/lib/playback/streamSlot";
 import { badgerShellTheme, theme } from "./src/theme/theme";
@@ -26,9 +25,6 @@ import { badgerShellTheme, theme } from "./src/theme/theme";
 const MASCOT = require("./src/assets/mascot.webp");
 // The shell's screens show it too: over the setup card (UX-SETUP-08).
 const SHELL_THEME = { ...badgerShellTheme, mascotSource: MASCOT };
-
-// REL-UPD-09: a playing title, or the stream limit question over it, keeps the update question away.
-const isPlaying = () => streamSlots.getState().kind !== "idle";
 
 enableScreens();
 
@@ -82,8 +78,6 @@ function App() {
                   {/* REL-UPD-06: "Keep Badger up to date?" once on a hand install, then the update dialog. */}
                   <SelfUpdateConsent />
                   <SelfUpdateDialog />
-                  {/* REL-UPD-09: a store install hears about a new version and gets the store's page in one press. */}
-                  <MobileStoreUpdatePrompt app="badger" isPlaying={isPlaying} />
                   {/* ACCT-STREAM-02: at the stream limit, which device to stop; drawn like the desktop update modal. */}
                   <MobileStreamSlotPrompt gate={streamSlots} />
                 </GestureHandlerRootView>

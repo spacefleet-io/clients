@@ -53,7 +53,6 @@ import { MobileUpdateRequiredScreen, useAppUpdateRequired } from "@space/mobile-
 import { SelfUpdateConsent, SelfUpdateDialog, startSelfUpdate } from "@space/mobile-self-update";
 import { MobileStreamSlotPrompt } from "@space/mobile-shell/stream-slot-prompt";
 import { streamSlots } from "./src/lib/streamSlot";
-import { MobileStoreUpdatePrompt } from "@space/mobile-shell/store-update-prompt";
 import { MobileSkyLayer, mobileNavigationTheme } from "@space/mobile-shell/components";
 import { ScreenLayout } from "./src/navigation/ScreenLayout";
 import { colors, parrotShellTheme } from "./src/theme";
@@ -66,9 +65,6 @@ import { TvGates } from "./src/tv/TvGates";
 const i18nStarted = startI18n();
 // ACCT-PAIR-06: a pairing link held until the library's navigator is up (a cold start through the link, or signed out).
 const pairLinks = createPendingPairLink();
-
-// REL-UPD-09: a playing song, or the stream limit question over it, keeps the update question away.
-const isPlaying = () => streamSlots.getState().kind !== "idle";
 
 const Stack = createNativeStackNavigator<RootStack>();
 const navigationRef = createNavigationContainerRef<RootStack>();
@@ -325,8 +321,6 @@ const App = () => (
           {/* REL-UPD-06: "Keep Parrot up to date?" once on a hand install, then the update dialog. */}
           <SelfUpdateConsent />
           <SelfUpdateDialog />
-          {/* REL-UPD-09: a store install hears about a new version and gets the store's page in one press. */}
-          <MobileStoreUpdatePrompt app="parrot" isPlaying={isPlaying} />
           {/* ACCT-STREAM-02: at the stream limit, which device to stop; drawn like the desktop update modal. */}
           <MobileStreamSlotPrompt gate={streamSlots} />
           {/* UX-CRASH-02/03, phone and TV: "no longer in your library", "this page couldn't be shown". */}

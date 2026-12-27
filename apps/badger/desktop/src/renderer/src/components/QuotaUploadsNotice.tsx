@@ -1,11 +1,11 @@
 /**
  * Jobs-sidebar notice for uploads the server refused because the account is full
- * (spec INGS-QUOTA-01: never a bare "Failed"). Says it in plain words and opens the
- * upgrade window, sized for what was refused. Only
+ * (spec INGS-QUOTA-01: never a bare "Failed"). Says it in plain words and offers the
+ * next plan up with its price, switched in place like the import window does. Only
  * mounted when a job failed with `upload_quota_exceeded`, so the sidebar stays
  * auth-free otherwise.
  */
-import { Suspense, lazy, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@space/ui";
 import type { AccountStorageSummary } from "@space/shared/api";
@@ -13,11 +13,9 @@ import { getAccountStorage } from "@/api";
 import { useAuth } from "@/auth";
 import AmberNotice from "@/components/AmberNotice";
 import { evaluateImportQuota } from "@space/shared/importQuota";
-import { estimatePendingLocalBytes } from "@/lib/importQuota";
-import { getSnapshot } from "@/lib/runtimeJobsStore";
+import { loadBillingPeriod } from "@space/shared/storagePlans";
+import { usePlanOfferText, useQuotaUpgrade } from "@/lib/quotaUpgrade";
 import { rendererLogger } from "@/logger";
-
-const StorageUpgradeDialog = lazy(() => import("@/components/StorageUpgradeDialog"));
 
 const log = rendererLogger.child({ scope: "quota-uploads-notice" });
 
@@ -41,11 +39,13 @@ export const isUploadQuotaExceededJobError = (error: string | null | undefined):
  */
 export default function QuotaUploadsNotice({ onRoomChange }: { onRoomChange?: (hasRoom: boolean) => void } = {}) {
   const { t } = useTranslation();
-  const { token, user } = useAuth();
+  const { token } = useAuth();
+  const offerText = usePlanOfferText();
+  const quota = useQuotaUpgrade("uploads-notice", "quota-uploads-notice");
   const [storage, setStorage] = useState<AccountStorageSummary | null>(null);
+  const [upgrading, setUpgrading] = useState(false);
   const [upgraded, setUpgraded] = useState(false);
-  /** Bytes the refused uploads and the queue still need, read when the window opens; null while it is closed. */
-  const [neededBytes, setNeededBytes] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -63,12 +63,7 @@ export default function QuotaUploadsNotice({ onRoomChange }: { onRoomChange?: (h
   }, [token]);
 
   const offer = storage
-    ? evaluateImportQuota({
-        items: [],
-        storage,
-        pendingLocalBytes: 0,
-        billingPeriod: user?.access?.billingPeriod ?? "monthly",
-      }).nextPlan
+    ? evaluateImportQuota({ items: [], storage, pendingLocalBytes: 0, billingPeriod: loadBillingPeriod() }).nextPlan
     : null;
   const hasRoom = upgraded || (storage !== null && storage.warningLevel !== "blocked");
   useEffect(() => {
@@ -76,49 +71,61 @@ export default function QuotaUploadsNotice({ onRoomChange }: { onRoomChange?: (h
     onRoomChange?.(hasRoom);
   }, [hasRoom, onRoomChange, upgraded, storage?.warningLevel]);
 
-  const openUpgrade = () => {
-    const jobs = [...getSnapshot().byId.values()];
-    // A refused upload needs its whole size again once it is restarted.
-    const bytes = estimatePendingLocalBytes(
-      jobs.map((job) =>
-        job.status === "failed" && (isUploadQuotaExceededJobError(job.errorMessage) || isUploadQuotaExceededJobError(job.errorCode))
-          ? { ...job, status: "queued" as const }
-          : job,
-      ),
-    );
-    log.info({ jobs: jobs.length, neededBytes: bytes }, "quota-uploads-notice.open");
-    setNeededBytes(bytes);
+  const handleUpgrade = async () => {
+    if (!offer || upgrading) return;
+    setUpgrading(true);
+    setError(null);
+    try {
+      setStorage(await quota.upgrade(offer));
+      setUpgraded(true);
+    } catch (err) {
+      setError(quota.failureMessage(err));
+    } finally {
+      setUpgrading(false);
+    }
   };
 
   return (
     <AmberNotice testId="quota-uploads-notice">
       <span className="block">{t(upgraded ? "ingestion.quota.uploadRefusedUpgraded" : "ingestion.quota.uploadRefused")}</span>
       {!upgraded && offer ? (
+        <span className="mt-1 block" data-testid="quota-uploads-notice-offer">
+          {t("ingestion.quota.offerNext", { plan: offerText.name(offer), price: offerText.price(offer) })}
+        </span>
+      ) : null}
+      {!upgraded && offer && quota.unavailableMessage ? (
+        <span className="mt-1 block" data-testid="quota-uploads-notice-unavailable">
+          {quota.unavailableMessage}
+        </span>
+      ) : null}
+      {!upgraded && offer && !quota.waiting && quota.consentBoxes ? <div className="mt-2">{quota.consentBoxes}</div> : null}
+      {quota.waiting ? (
+        <span className="mt-1 block" data-testid="quota-uploads-notice-payment-waiting">
+          {t("account.subscription.paymentWaiting")}{" "}
+          <button type="button" className="underline" data-testid="quota-uploads-notice-payment-reopen" onClick={quota.reopen}>
+            {t("account.subscription.paymentReopen")}
+          </button>{" "}
+          <button type="button" className="underline" data-testid="quota-uploads-notice-payment-stop" onClick={quota.stop}>
+            {t("account.subscription.paymentStop")}
+          </button>
+        </span>
+      ) : null}
+      {error ? (
+        <span className="mt-1 block text-destructive" data-testid="quota-uploads-notice-error">
+          {error}
+        </span>
+      ) : null}
+      {!upgraded && offer && quota.available ? (
         <Button
           size="sm"
           variant="secondary"
           className="mt-2 h-6 text-[11px]"
           data-testid="quota-uploads-notice-upgrade"
-          onClick={openUpgrade}
+          disabled={upgrading || !quota.consentReady}
+          onClick={() => void handleUpgrade()}
         >
-          {t("ingestion.quota.upgrade", { plan: t(`account.plans.${offer.plan}.title`) })}
+          {upgrading ? t("ingestion.quota.upgrading") : t("ingestion.quota.upgrade", { plan: t(`account.plans.${offer.plan}.title`) })}
         </Button>
-      ) : null}
-      {storage && neededBytes !== null ? (
-        <Suspense fallback={null}>
-          <StorageUpgradeDialog
-            kind="video"
-            items={[]}
-            storage={storage}
-            pendingLocalBytes={neededBytes}
-            onContinue={(_ids, _choice, fresh) => {
-              if (fresh) setStorage(fresh);
-              setUpgraded(true);
-              setNeededBytes(null);
-            }}
-            onCancel={() => setNeededBytes(null)}
-          />
-        </Suspense>
       ) : null}
     </AmberNotice>
   );

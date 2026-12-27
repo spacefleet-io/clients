@@ -55,18 +55,24 @@ const rowToEvent = (row: EventDbRow): EventRow => ({
 export function createSqliteEventLogDeps(db: EventLogSqliteDb): EventLogDeps {
   return {
     insert(row) {
-      // The id is chosen here (the next AUTOINCREMENT value) and written
-      // explicitly, so the in-memory copy and the file always agree on it.
-      const sequence = db
-        .prepare(`SELECT seq FROM sqlite_sequence WHERE name = 'runtime_job_events';`)
-        .all() as Array<{ seq: number }>;
-      const eventId = (sequence[0]?.seq ?? 0) + 1;
+      // INSERT then read-back via last_insert_rowid() to capture the
+      // autoincrement event_id. Both node:sqlite and bun:sqlite expose
+      // `last_insert_rowid()` as a SQL function; we use it rather than the
+      // driver-specific `lastInsertRowid` so this stays portable.
       db.prepare(
         `INSERT INTO runtime_job_events
-           (event_id, job_id, channel, event, payload_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?);`
-      ).run(eventId, row.jobId, row.channel, row.event, row.payloadJson, row.createdAt);
-      return { eventId, ...row };
+           (job_id, channel, event, payload_json, created_at)
+         VALUES (?, ?, ?, ?, ?);`
+      ).run(row.jobId, row.channel, row.event, row.payloadJson, row.createdAt);
+      const rows = db
+        .prepare(
+          `SELECT * FROM runtime_job_events WHERE event_id = last_insert_rowid() LIMIT 1;`
+        )
+        .all() as EventDbRow[];
+      if (rows.length === 0) {
+        throw new Error("sqliteEventLogDeps.insert: row not found after insert");
+      }
+      return rowToEvent(rows[0]);
     },
 
     selectAfter(lastEventId, limit) {
@@ -96,7 +102,7 @@ export function createSqliteEventLogDeps(db: EventLogSqliteDb): EventLogDeps {
           : db
               .prepare(
                 `DELETE FROM runtime_job_events WHERE event_id IN (
-                   SELECT event_id FROM runtime_job_events WHERE created_at < ? ORDER BY created_at, event_id LIMIT ?
+                   SELECT event_id FROM runtime_job_events WHERE created_at < ? LIMIT ?
                  );`
               )
               .run(beforeIso, limit)

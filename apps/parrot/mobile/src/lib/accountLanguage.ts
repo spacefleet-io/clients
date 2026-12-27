@@ -5,7 +5,7 @@
 // language at start and on coming back to the app, and a language picked in setup or Settings is saved to the account.
 // The rules are the shared chain Badger's phone runs too (`@space/mobile-shell/account-language-sync`, REL-FAM-03): a
 // pick the account could not save stays pending and is pushed by the next `/auth/me`, never reverted by it.
-import { durableStorage } from "@space/mobile-shell/durable-storage";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { PhoneSetupProgress } from "@space/mobile-shell/setup";
 import { changeLanguage, getCurrentLanguage, isMobileUiLanguage } from "@space/mobile-shell/i18n";
 import { askAccountLanguage } from "@space/mobile-shell/account-language-prompt";
@@ -16,7 +16,7 @@ import type { AccountLanguage } from "@space/shared/i18n";
 import { PARROT_LANGUAGE_KEY } from "./i18n";
 
 const accountLanguage = createAccountLanguageSync({
-  asyncStorage: durableStorage,
+  asyncStorage: AsyncStorage,
   languageKey: PARROT_LANGUAGE_KEY,
   unsyncedKey: "parrot.uiLanguageUnsynced",
   currentLanguage: getCurrentLanguage,

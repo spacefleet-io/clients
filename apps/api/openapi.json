@@ -3408,69 +3408,6 @@
         }
       }
     },
-    "/system/latest-version": {
-      "get": {
-        "operationId": "getLatestStoreVersion",
-        "tags": [
-          "System"
-        ],
-        "summary": "Latest version in the store",
-        "description": "The version of an app everyone can install today from its official store: the App Store on iPhone, iPad and Apple TV, Google Play on Android phones and Android TV. Null when the store has no public version, is still rolling one out to part of its users, or could not be read. No sign-in needed. Use case: an app tells its user that a newer version is ready and opens the store.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "badger",
-                "parrot"
-              ]
-            },
-            "required": true,
-            "name": "app",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "ios",
-                "tvos",
-                "android",
-                "android-tv"
-              ],
-              "description": "Where the app runs."
-            },
-            "required": true,
-            "description": "Where the app runs.",
-            "name": "platform",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The latest version.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "version": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "version"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/openapi.json": {
       "get": {
         "operationId": "getOpenApiDocument",
@@ -18107,72 +18044,6 @@
                     "founder": {
                       "type": "boolean",
                       "description": "Whether the account is a founder (WAIT-FOUND-01), read from the API's own founder places: the plan step and Plan & billing show the founder price, and the prelaunch plan confirmation says the discount is kept (ACCT-PAY-07)."
-                    },
-                    "autoScale": {
-                      "type": [
-                        "object",
-                        "null"
-                      ],
-                      "properties": {
-                        "billingPeriod": {
-                          "type": "string",
-                          "enum": [
-                            "monthly",
-                            "annual"
-                          ],
-                          "description": "The period the automatic plan is paid by."
-                        },
-                        "enabledAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "example": "2026-10-19T12:00:00.000Z"
-                        },
-                        "declined": {
-                          "type": [
-                            "object",
-                            "null"
-                          ],
-                          "properties": {
-                            "at": {
-                              "type": "string",
-                              "format": "date-time",
-                              "example": "2026-10-19T12:00:00.000Z"
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "insufficient_funds",
-                                "do_not_honor",
-                                "lost_card",
-                                "stolen_card",
-                                "security_check",
-                                "other"
-                              ]
-                            },
-                            "retryAt": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
-                              "format": "date-time",
-                              "example": "2026-10-19T12:00:00.000Z",
-                              "description": "When the card is charged again; null: not until another card is saved."
-                            }
-                          },
-                          "required": [
-                            "at",
-                            "reason",
-                            "retryAt"
-                          ],
-                          "description": "ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed."
-                        }
-                      },
-                      "required": [
-                        "billingPeriod",
-                        "enabledAt",
-                        "declined"
-                      ],
-                      "description": "Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off."
                     }
                   },
                   "required": [
@@ -18182,8 +18053,7 @@
                     "checkoutBlockedReason",
                     "renewNow",
                     "paymentDeadline",
-                    "founder",
-                    "autoScale"
+                    "founder"
                   ]
                 }
               }
@@ -18257,704 +18127,6 @@
         }
       }
     },
-    "/billing/auto-scale": {
-      "put": {
-        "operationId": "setAutoScale",
-        "tags": [
-          "Billing"
-        ],
-        "summary": "Switch auto-scale on or off",
-        "description": "ACCT-SCALE-01: when it is on, the plan moves up on the saved card as soon as an import needs more room, and down to the smallest plan that fits at the next payment. Switching it on drops a booked plan change. When it is already on, only the billing period changes.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "billingPeriod": {
-                    "type": "string",
-                    "enum": [
-                      "monthly",
-                      "annual"
-                    ],
-                    "description": "Required when `enabled` is true."
-                  },
-                  "acceptTerms": {
-                    "type": "boolean",
-                    "description": "WEB-LEGAL-18: both boxes are required, once, when it is switched on."
-                  },
-                  "startNow": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "enabled"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The setting as it is now.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "autoScale": {
-                      "type": [
-                        "object",
-                        "null"
-                      ],
-                      "properties": {
-                        "billingPeriod": {
-                          "type": "string",
-                          "enum": [
-                            "monthly",
-                            "annual"
-                          ],
-                          "description": "The period the automatic plan is paid by."
-                        },
-                        "enabledAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "example": "2026-10-19T12:00:00.000Z"
-                        },
-                        "declined": {
-                          "type": [
-                            "object",
-                            "null"
-                          ],
-                          "properties": {
-                            "at": {
-                              "type": "string",
-                              "format": "date-time",
-                              "example": "2026-10-19T12:00:00.000Z"
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "insufficient_funds",
-                                "do_not_honor",
-                                "lost_card",
-                                "stolen_card",
-                                "security_check",
-                                "other"
-                              ]
-                            },
-                            "retryAt": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
-                              "format": "date-time",
-                              "example": "2026-10-19T12:00:00.000Z",
-                              "description": "When the card is charged again; null: not until another card is saved."
-                            }
-                          },
-                          "required": [
-                            "at",
-                            "reason",
-                            "retryAt"
-                          ],
-                          "description": "ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed."
-                        }
-                      },
-                      "required": [
-                        "billingPeriod",
-                        "enabledAt",
-                        "declined"
-                      ],
-                      "description": "Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off."
-                    }
-                  },
-                  "required": [
-                    "autoScale"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request was refused. `consent_required`: `acceptTerms` and `startNow` are not both true (WEB-LEGAL-18).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "invalid_request",
-                        "invalid_billing_period",
-                        "consent_required"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or unknown token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "unauthorized"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "account_blocked",
-                        "account_deleted",
-                        "personal_token_not_allowed"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "It cannot be switched on. `card_required`: no card is saved; a first paid plan saves one.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "admin_has_no_plan",
-                        "account_type_no_payments",
-                        "billing_provider_standin",
-                        "card_required"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Billing is not available.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "billing_unavailable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/billing/auto-scale/room": {
-      "post": {
-        "operationId": "makeAutoScaleRoom",
-        "tags": [
-          "Billing"
-        ],
-        "summary": "Make room for an import",
-        "description": "ACCT-SCALE-01: called with the size of a whole import before it starts, so that the plan moves up once and the card is charged once. Does nothing when auto-scale is off or the import fits.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "bytes": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "bytes"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "What was done.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "result": {
-                      "type": "string",
-                      "enum": [
-                        "off",
-                        "fits",
-                        "moved",
-                        "declined",
-                        "busy",
-                        "pending",
-                        "unavailable"
-                      ],
-                      "description": "`off`: auto-scale is off. `fits`: there is room. `moved`: the plan moved up and there is room now. `declined`: the bank refused (ACCT-SCALE-03). `busy`: another move of this account is being paid, ask again. `pending`: a payment has no answer yet. `unavailable`: nothing can be charged."
-                    }
-                  },
-                  "required": [
-                    "result"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request was refused.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "invalid_request"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or unknown token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "unauthorized"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "account_blocked",
-                        "account_deleted",
-                        "personal_token_not_allowed"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The account is never billed, or payments are not open.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "admin_has_no_plan",
-                        "account_type_no_payments",
-                        "billing_provider_standin"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Billing is not available.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "billing_unavailable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/billing/quote": {
-      "get": {
-        "operationId": "getCheckoutQuote",
-        "tags": [
-          "Billing"
-        ],
-        "summary": "Price a checkout",
-        "description": "What `POST /billing/checkout` would charge now for a plan, period and blocks, the lasting price of each renewal, and the saved card that can be charged at once (ACCT-PAY-14). Opens no payment and changes nothing.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "description": "Required: `mini`, `tier1`, `tier2` or `tier3`; otherwise 400 `invalid_plan`."
-            },
-            "required": false,
-            "description": "Required: `mini`, `tier1`, `tier2` or `tier3`; otherwise 400 `invalid_plan`.",
-            "name": "plan",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "Required: `monthly` or `annual`; otherwise 400 `invalid_billing_period`."
-            },
-            "required": false,
-            "description": "Required: `monthly` or `annual`; otherwise 400 `invalid_billing_period`.",
-            "name": "billingPeriod",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "description": "Extra storage blocks (tier3 only). 0 by default."
-            },
-            "required": false,
-            "description": "Extra storage blocks (tier3 only). 0 by default.",
-            "name": "addonCount",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The price.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "first",
-                        "upgrade"
-                      ],
-                      "description": "`upgrade`: a move up inside the running period, prorated for the months left."
-                    },
-                    "amountCents": {
-                      "type": "integer",
-                      "description": "To pay today, after the discounts and the account credit."
-                    },
-                    "listPriceCents": {
-                      "type": "integer"
-                    },
-                    "discountCents": {
-                      "type": "integer"
-                    },
-                    "creditUsedCents": {
-                      "type": "integer",
-                      "description": "The part paid with the account credit (ACCT-PLAN-10)."
-                    },
-                    "currency": {
-                      "type": "string"
-                    },
-                    "renewal": {
-                      "type": "object",
-                      "properties": {
-                        "billingPeriod": {
-                          "type": "string",
-                          "enum": [
-                            "monthly",
-                            "annual"
-                          ]
-                        },
-                        "amountCents": {
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "billingPeriod",
-                        "amountCents"
-                      ],
-                      "description": "The lasting price: what each renewal costs."
-                    },
-                    "card": {
-                      "type": [
-                        "object",
-                        "null"
-                      ],
-                      "properties": {
-                        "brand": {
-                          "type": "string"
-                        },
-                        "last4": {
-                          "type": "string"
-                        },
-                        "expMonth": {
-                          "type": "integer"
-                        },
-                        "expYear": {
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "brand",
-                        "last4",
-                        "expMonth",
-                        "expYear"
-                      ],
-                      "description": "The saved card `savedCardAmountCents` charges; null when the user pays on Stancer's page."
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "amountCents",
-                    "listPriceCents",
-                    "discountCents",
-                    "creditUsedCents",
-                    "currency",
-                    "renewal",
-                    "card"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request was refused.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "invalid_request",
-                        "invalid_plan",
-                        "invalid_billing_period",
-                        "invalid_addon"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or unknown token.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "unauthorized"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "account_blocked",
-                        "account_deleted",
-                        "personal_token_not_allowed"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The account was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "user_not_found"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "This plan cannot be paid now, for the same reasons as `POST /billing/checkout`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "admin_has_no_plan",
-                        "account_type_no_payments",
-                        "billing_provider_standin",
-                        "subscription_active",
-                        "library_too_large",
-                        "renew_unavailable"
-                      ]
-                    },
-                    "excessBytes": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Billing is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "billing_unavailable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/billing/checkout": {
       "post": {
         "operationId": "createCheckoutSession",
@@ -18962,7 +18134,7 @@
           "Billing"
         ],
         "summary": "Start checkout",
-        "description": "Starts the payment of a paid plan and returns where to send the browser: Stancer's hosted payment page (the return lands on the website page named by `returnTo`, the settings page by default, with `?billing=return&payment=<paymentId>`, always on the website origin `WEB_BASE_URL`). The account's admin grants are taken off the amount; when they leave nothing, or less than 0.50 EUR, nothing is charged: the period is given at once without Stancer, `paid` is true and `url` is that return page directly. `plan` is `mini`, `tier1`, `tier2` or `tier3`; `billingPeriod` is `monthly` or `annual`; `addonCount` (extra storage blocks) is only valid on `tier3`; `lang` (`en` | `fr` | `nl` | `de`, the language of the return page) defaults to the account language. One hosted page per account at a time: while an unpaid page for the same plan, period, blocks and amount is still open, the same `url` and `paymentId` are returned again; an open page for anything else is closed at Stancer first, or, if a card was already entered on it, the answer is 409 `checkout_in_progress`. With `savedCardAmountCents` the account's saved card is charged at once, without that page (ACCT-PAY-14). With the stand-in provider the answer is 409 `billing_provider_standin`; while `GET /billing/status` reports `checkoutAllowed: false` the answer is 409 `subscription_active`.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Starts the payment of a paid plan and returns where to send the browser: Stancer's hosted payment page (the return lands on the website page named by `returnTo`, the settings page by default, with `?billing=return&payment=<paymentId>`, always on the website origin `WEB_BASE_URL`). The account's admin grants are taken off the amount; when they leave nothing, or less than 0.50 EUR, nothing is charged: the period is given at once without Stancer, `paid` is true and `url` is that return page directly. `plan` is `mini`, `tier1`, `tier2` or `tier3`; `billingPeriod` is `monthly` or `annual`; `addonCount` (extra storage blocks) is only valid on `tier3`; `lang` (`en` | `fr` | `nl` | `de`, the language of the return page) defaults to the account language. One hosted page per account at a time: while an unpaid page for the same plan, period, blocks and amount is still open, the same `url` and `paymentId` are returned again; an open page for anything else is closed at Stancer first, or, if a card was already entered on it, the answer is 409 `checkout_in_progress`. With the stand-in provider the answer is 409 `billing_provider_standin`; while `GET /billing/status` reports `checkoutAllowed: false` the answer is 409 `subscription_active`.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -19024,11 +18196,6 @@
                     "type": "boolean",
                     "description": "WEB-LEGAL-18: required `true`, otherwise 400 `consent_required`: the user ticked the express request that the subscription start at once, before the 14-day withdrawal period ends (Code de la consommation art. L221-25); the 14-day money-back guarantee still applies. The payment records the terms version and the time."
                   },
-                  "savedCardAmountCents": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "description": "ACCT-PAY-14: the amount shown to the user (`amountCents` of `GET /billing/quote`), who agreed to pay it with the saved card. The card is then charged at once and `savedCard` says what became of it; if the amount is no longer this one, nothing is charged and the answer is 409 `amount_changed`. Absent, or without a card in the quote: Stancer's page."
-                  },
                   "attribution": {
                     "$ref": "#/components/schemas/Attribution"
                   }
@@ -19039,7 +18206,7 @@
         },
         "responses": {
           "200": {
-            "description": "The payment.",
+            "description": "The hosted payment.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19047,7 +18214,7 @@
                   "properties": {
                     "url": {
                       "type": "string",
-                      "description": "Where to send the browser: Stancer's hosted page, or the return page when `paid` is true or `savedCard` is `pending`."
+                      "description": "Where to send the browser: Stancer's hosted page, or the return page when `paid` is true."
                     },
                     "paymentId": {
                       "type": "string",
@@ -19063,28 +18230,11 @@
                     },
                     "amountCents": {
                       "type": "integer",
-                      "description": "What the hosted page or the saved card is charged, after the account's grants (ACCT-GRANT-01); 0 when nothing had to be charged."
+                      "description": "What the hosted page charges, after the account's grants (ACCT-GRANT-01); 0 when `paid` is true."
                     },
                     "paid": {
                       "type": "boolean",
-                      "description": "True when the plan is already given and no Stancer page is opened: nothing had to be charged (the account's grants cover it, ACCT-GRANT-01) or the saved card was charged (ACCT-PAY-14)."
-                    },
-                    "savedCard": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "enum": [
-                        "paid",
-                        "refused",
-                        "pending",
-                        null
-                      ],
-                      "description": "ACCT-PAY-14: what became of the saved card's charge. `paid`: the plan is given. `refused`: the bank said no, `url` is Stancer's page to pay with another card. `pending`: no answer yet; ask `POST /billing/checkout/{paymentId}/complete` again and open no page. Null when the saved card was not charged."
-                    },
-                    "refusedAttemptId": {
-                      "type": "string",
-                      "description": "Set when this page was already open and a card was refused on it (ACCT-PAY-08): completing the payment answers that same refusal, with this id, until another card is tried."
+                      "description": "True when nothing had to be charged (the account's grants cover it, ACCT-GRANT-01): the plan is already given and no Stancer page is opened."
                     }
                   },
                   "required": [
@@ -19092,8 +18242,7 @@
                     "paymentId",
                     "kind",
                     "amountCents",
-                    "paid",
-                    "savedCard"
+                    "paid"
                   ]
                 }
               }
@@ -19192,7 +18341,7 @@
             }
           },
           "409": {
-            "description": "Checkout is not available: an admin account, which has no plan and is never billed (`admin_has_no_plan`, ACCT-PLAN-14), a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03), the stand-in provider, a running period that is not a move up (`subscription_active`), another payment under way, an amount that is no longer the one the user agreed to pay with the saved card (`amount_changed`, ACCT-PAY-14: nothing was charged), or a library too large for the plan (`library_too_large`, ACCT-PLAN-08).",
+            "description": "Checkout is not available: an admin account, which has no plan and is never billed (`admin_has_no_plan`, ACCT-PLAN-14), a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03), the stand-in provider, a running period that is not a move up (`subscription_active`), another payment under way, or a library too large for the plan (`library_too_large`, ACCT-PLAN-08).",
             "content": {
               "application/json": {
                 "schema": {
@@ -19207,8 +18356,7 @@
                         "subscription_active",
                         "checkout_in_progress",
                         "library_too_large",
-                        "renew_unavailable",
-                        "amount_changed"
+                        "renew_unavailable"
                       ]
                     },
                     "excessBytes": {
@@ -19332,10 +18480,6 @@
                         "canceled",
                         "pending"
                       ]
-                    },
-                    "refusedAttemptId": {
-                      "type": "string",
-                      "description": "Which attempt was refused, while the hosted page still takes another card (ACCT-PAY-08). Compare it with the checkout's own `refusedAttemptId`."
                     }
                   },
                   "required": [

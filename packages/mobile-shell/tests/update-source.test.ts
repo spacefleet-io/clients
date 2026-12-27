@@ -102,7 +102,7 @@ describe("REL-CD-29: where this install's update comes from", () => {
     expect(badgerSelf.url).toBe("https://spacefleet.io/en/downloads?app=badger#android-repo");
   });
 
-  it("Apple: the App Store on iPhone and Apple TV (TestFlight installs too), each with its own store address, nothing known without the module", () => {
+  it("Apple: the App Store on iPhone and Apple TV (TestFlight installs too), with no button on the TV, nothing known without the module", () => {
     const ios = (appleDistribution: "appstore" | "testflight" | undefined, isTV = false, app: "badger" | "parrot" = "badger") =>
       updateSourceFor({ app, platform: { OS: "ios", isTV }, build: { version: "0.3.1", installer: null, appleDistribution }, androidBuild: "play", language: "en" });
     const cases = {
@@ -124,9 +124,9 @@ describe("REL-CD-29: where this install's update comes from", () => {
       testflight: { kind: "appstore", url: "itms-apps://apps.apple.com/app/id6834213191", viaInstaller: false },
       parrotAppstore: { kind: "appstore", url: "itms-apps://apps.apple.com/app/id6834212693", viaInstaller: false },
       parrotTestflight: { kind: "appstore", url: "itms-apps://apps.apple.com/app/id6834212693", viaInstaller: false },
-      tvAppstore: { kind: "appstore", url: "com.apple.TVAppStore://itunes.apple.com/app/id6834213191?mt=8", viaInstaller: false },
-      tvTestflight: { kind: "appstore", url: "com.apple.TVAppStore://itunes.apple.com/app/id6834213191?mt=8", viaInstaller: false },
-      parrotTvTestflight: { kind: "appstore", url: "com.apple.TVAppStore://itunes.apple.com/app/id6834212693?mt=8", viaInstaller: false },
+      tvAppstore: { kind: "appstore", url: null, viaInstaller: false },
+      tvTestflight: { kind: "appstore", url: null, viaInstaller: false },
+      parrotTvTestflight: { kind: "appstore", url: null, viaInstaller: false },
       oldNative: { kind: "unknown", url: null, viaInstaller: false },
       web: { kind: "unknown", url: null, viaInstaller: false },
     });

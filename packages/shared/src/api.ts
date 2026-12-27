@@ -7,7 +7,7 @@ import { clientIdentityHeaders } from "./appVersion";
 import { parseLibraryOpsResponse, type ChunkRefsSource, type LibraryHomePartUpload, type LibraryOpsResponse } from "./contracts/library";
 import { postLibraryOp, type LibraryOpLineage, type LibraryWriterFormats } from "./libraryOpUpload";
 import type { AccountAccess, BillingPeriod } from "./accountAccess";
-import type { BillingStatus, CheckoutAnswer, CheckoutConsentTicks, PaidPlanId, PaymentResultAnswer, SubscriptionChangeOutcome } from "./billingCheckout";
+import type { BillingStatus, CheckoutConsentTicks, PaidPlanId, PaymentOutcome, SubscriptionChangeOutcome } from "./billingCheckout";
 import type { CheckoutReturnApp } from "./checkoutReturn";
 import type { ApiProfile, ProfilesResponse } from "./profiles";
 import type { ProfileAvatarId } from "./profileAvatars";
@@ -386,38 +386,16 @@ export const finishGuaranteeFree = (token: string): Promise<{ completed: true; g
 /**
  * Starts paying a paid plan: `url` is Stancer's hosted payment page, `paymentId` what to complete it with. A desktop
  * app names itself in `returnApp` so the payment page comes back to it (ACCT-PAY-05); the website leaves it out. The two
- * ticks are the boxes of WEB-LEGAL-18. `savedCardAmountCents` charges the saved card that amount, as `getCheckoutQuote`
- * gave it, with no page (ACCT-PAY-14).
+ * ticks are the boxes of WEB-LEGAL-18.
  */
 export const startCheckout = (
   token: string,
-  input: {
-    plan: PaidPlanId;
-    billingPeriod: BillingPeriod;
-    addonCount: number;
-    lang: string;
-    returnApp?: CheckoutReturnApp;
-    savedCardAmountCents?: number;
-  } & CheckoutConsentTicks
-): Promise<CheckoutAnswer> =>
+  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number; lang: string; returnApp?: CheckoutReturnApp } & CheckoutConsentTicks
+): Promise<{ url: string; paymentId: string; paid: boolean }> =>
   unwrap(sdk.createCheckoutSession({ ...scoped(token), body: input }));
 
-export type CheckoutQuote = sdk.GetCheckoutQuoteResponse;
-
-/** What a paid plan costs today and at each renewal, and the card it can be charged to; charges nothing (ACCT-PAY-14). */
-export const getCheckoutQuote = (
-  token: string,
-  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number }
-): Promise<CheckoutQuote> =>
-  unwrap(
-    sdk.getCheckoutQuote({
-      ...scoped(token),
-      query: { plan: input.plan, billingPeriod: input.billingPeriod, addonCount: String(input.addonCount) },
-    })
-  );
-
 /** The payment's result; the API asks Stancer. Safe to repeat; `pending` until Stancer settles it. */
-export const completeStancerPayment = (token: string, paymentId: string): Promise<PaymentResultAnswer> =>
+export const completeStancerPayment = (token: string, paymentId: string): Promise<{ outcome: PaymentOutcome }> =>
   unwrap(sdk.completeStancerPayment({ ...scoped(token), path: { paymentId } }));
 
 export const listDevices = (token: string): Promise<{ sessions: Session[] }> =>
@@ -1515,12 +1493,6 @@ export type SystemContract = {
 
 export const getSystemContract = (): Promise<SystemContract> =>
   unwrap(sdk.getSystemContract(scoped()));
-
-/** REL-UPD-09: the version everyone can install from this platform's official store; null when not known. */
-export const getLatestStoreVersion = (
-  app: SpaceAppId,
-  platform: "ios" | "tvos" | "android" | "android-tv"
-): Promise<{ version: string | null }> => unwrap(sdk.getLatestStoreVersion({ ...scoped(null, app), query: { app, platform } }));
 
 export const getSystemContractIssue = (
   contract: SystemContract | null | undefined,

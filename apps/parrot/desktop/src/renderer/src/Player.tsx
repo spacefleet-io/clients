@@ -26,7 +26,7 @@ import type { ParrotDesktopAlbum } from "../../shared/ipc";
 import { coverArtwork } from "./coverArtwork";
 import { useEvenVolume, type EvenVolumeOwner } from "./evenVolume";
 import limiterWorkletUrl from "./limiterWorklet?worker&url";
-import { holdMeasuring, measureDecodedLoudness, useMeasuredLoudness, withMeasuredLoudness } from "./loudness";
+import { measureDecodedLoudness, useMeasuredLoudness, withMeasuredLoudness } from "./loudness";
 import type { Translate } from "./i18n";
 
 /** Ten seconds of silence (8 kHz, 8-bit mono WAV) for the media session's anchor element: long enough for Chromium to treat it as a real player. */
@@ -177,8 +177,6 @@ export default function Player({ t, userId, profile, queue, onQueue, onPlaying, 
           window.parrot.songStartWaiting?.(false, "sounded");
         },
         onBuffering: (waiting) => lag.buffering(waiting, Date.now()),
-        // PAR-PLAY-18: the background measuring leaves the connection to a song that is still loading.
-        onFilling: holdMeasuring,
         onSeek: () => lag.seeked(Date.now()),
         log: (line) => console.info(line),
       },

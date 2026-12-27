@@ -27,7 +27,8 @@ import { ParrotPhotoCreditLine } from "@space/ui/parrot/library";
 import { ParrotEditSuggestList, suggestionName, type ParrotEditSuggest } from "@space/ui/parrot/manage";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { evaluateImportQuota } from "@space/shared/importQuota";
-import type { StorageUpgradeItem } from "@space/desktop-shell/components";
+import { loadBillingPeriod, type BillingPeriod } from "@space/shared/storagePlans";
+import type { AccountStorageSummary } from "@space/shared/api";
 import {
   cleanParrotTitles,
   isParrotCopyId,
@@ -48,7 +49,6 @@ import type {
   ParrotImportEdit,
   ParrotImportFoundAlbum,
   ParrotImportPicture,
-  ParrotImportQuotaFigures,
   ParrotImportScan,
   ParrotLanguage,
   ParrotScanEntry,
@@ -58,7 +58,7 @@ import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import { editSuggestLabels } from "./editSuggest";
 import { ImportLyricsLine, ImportLyricsList, useImportLyrics } from "./ImportReviewLyrics";
 import { countText, pluralForm, type Translate } from "./i18n";
-import StorageUpgradeDialog from "./StorageUpgradeDialog";
+import ImportQuotaWindow, { type ImportQuotaItem } from "./ImportQuotaWindow";
 
 /** "Frame the cover" (PAR-META-22) in the window's language, for the import dialog and Edit details. */
 export const coverFrameLabels = (t: Translate): ParrotCoverFrameLabels => ({
@@ -72,18 +72,7 @@ export const coverFrameLabels = (t: Translate): ParrotCoverFrameLabels => ({
 });
 
 /** `tracks`: the library's songs, which the drop's lyrics files can go on too (PAR-LYR-09). */
-type Props = {
-  t: Translate;
-  language: ParrotLanguage;
-  scan: ParrotImportScan;
-  tracks: readonly ParrotLibraryTrack[];
-  onDone: () => void;
-  suggest?: ParrotEditSuggest;
-  /** PAR-QUOTA-01: the songs of the albums the user left out in the upgrade window before the review: they start unticked. */
-  leftOut?: ReadonlySet<string>;
-  /** PAR-QUOTA-01: they saw that window and went on. */
-  storageAnswered?: boolean;
-};
+type Props = { t: Translate; language: ParrotLanguage; scan: ParrotImportScan; tracks: readonly ParrotLibraryTrack[]; onDone: () => void; suggest?: ParrotEditSuggest };
 
 /** An album of our music library songs are placed on, with whether its tracklist is whole (false: the album lookup failed). */
 type FoundAlbum = ParrotImportFoundAlbum & { tracklistKnown: boolean };
@@ -406,7 +395,7 @@ function ArtistField({
  * PAR-META-22); a file album's songs reorder by dragging and their numbers follow. Import turns on once no album is
  * looking up; it uploads only the ticked songs, Cancel nothing. Built on the family's import review (REL-FAM-02).
  */
-export default function ImportReview({ t, language, scan, tracks, onDone, suggest, leftOut, storageAnswered = false }: Props) {
+export default function ImportReview({ t, language, scan, tracks, onDone, suggest }: Props) {
   const fileAlbums = useMemo(() => parrotFileAlbums(scan.entries), [scan]);
   /** PAR-META-23: the clean-ups each file album proposes for its names, by its key, and the ones the user undid. */
   const [undone, setUndone] = useState<Record<string, ReadonlySet<ParrotTitleCleanupRule>>>({});
@@ -448,7 +437,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
   const [lost, setLost] = useState<ReadonlySet<string>>(new Set());
   /** Albums whose "Check" the user answered with "Looks right". */
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
-  const [unticked, setUnticked] = useState<ReadonlySet<string>>(() => leftOut ?? new Set());
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   /** Only the song names the user typed: a typed name (even emptied) wins over the match and the tags. */
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [albumTyped, setAlbumTyped] = useState<Record<string, AlbumTyped>>({});
@@ -467,7 +456,12 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
   /** PAR-QUOTA-01: the account's storage could not be read at the last click: nothing went in; the button retries. */
   const [quotaCheckFailed, setQuotaCheckFailed] = useState(false);
   /** PAR-QUOTA-01: the import does not fit, or fills the account: the quota window asks what to do. */
-  const [quotaAsk, setQuotaAsk] = useState<(ParrotImportQuotaFigures & { items: StorageUpgradeItem[] }) | null>(null);
+  const [quotaAsk, setQuotaAsk] = useState<{
+    items: ImportQuotaItem[];
+    storage: AccountStorageSummary;
+    pendingLocalBytes: number;
+    billingPeriod: BillingPeriod;
+  } | null>(null);
   /** The matched artists' photos (PAR-UP-06), by their id in the metadata; an artist not in it yet is still being asked. */
   const [photos, setPhotos] = useState<Record<string, ParrotImportArtistPhoto>>({});
   const askedPhotos = useRef(new Set<string>());
@@ -920,7 +914,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
       setBusy(false);
       return;
     }
-    const { storage, pendingLocalBytes, billingPeriod } = figures.value;
+    const { storage, pendingLocalBytes } = figures.value;
     // Each song adds its file and its light copy (PAR-FMT-02: every song gets one), counted per album.
     const bytesOf = new Map<string, number>();
     for (const entry of importing) {
@@ -931,13 +925,13 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
       const bytes = bytesOf.get(card.key);
       return bytes === undefined ? [] : [{ id: card.key, label: `${cardTitle(card)} – ${cardArtist(card)}`, bytes }];
     });
+    const billingPeriod = loadBillingPeriod();
     const verdict = evaluateImportQuota({ items, storage, pendingLocalBytes, billingPeriod });
     console.info(
       `[import-quota] checked: verdict=${verdict.verdict} neededBytes=${verdict.neededBytes} spaceLeftBytes=${verdict.spaceLeftBytes} pendingLocalBytes=${pendingLocalBytes} plan=${storage.plan} limitBytes=${storage.limitBytes ?? "unlimited"}`,
     );
-    // "Your account is nearly full" was answered before the review: not asked twice for the same import.
-    if (verdict.verdict === "fits" || (verdict.verdict === "high-usage" && storageAnswered)) return submit();
-    setQuotaAsk({ ...figures.value, items });
+    if (verdict.verdict === "fits") return submit();
+    setQuotaAsk({ items, storage, pendingLocalBytes, billingPeriod });
     setBusy(false);
   };
 
@@ -1646,10 +1640,9 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
         />
       ) : null}
       {quotaAsk ? (
-        <StorageUpgradeDialog
+        <ImportQuotaWindow
           t={t}
           language={language}
-          kind={importing.length === 1 ? "song" : "album"}
           items={quotaAsk.items}
           storage={quotaAsk.storage}
           pendingLocalBytes={quotaAsk.pendingLocalBytes}

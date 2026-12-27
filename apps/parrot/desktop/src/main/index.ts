@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, shell, Tray, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, shell, Tray } from "electron";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, release } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -14,7 +14,6 @@ import {
   connectPairing,
   denyPairing,
   getBillingStatus,
-  getCheckoutQuote,
   getFounderStatus,
   getMe,
   markFounderNoticeSeen,
@@ -75,7 +74,6 @@ import {
   HIDDEN_JOB_NOTICE_CHANNELS,
   MAIN_SHELL_STRINGS,
   registerHiddenJobNoticesIpc,
-  registerPaymentView,
   systemNoticeShower,
   registerTrayTestIpc,
   resolveAppIdentity,
@@ -298,7 +296,6 @@ import {
   type ParrotBillingResult,
   type ParrotImportQuotaFigures,
   type ParrotCheckoutInput,
-  type ParrotQuoteInput,
   type ParrotCreateKeyResult,
   type ParrotCoverCutRequest,
   type ParrotImportAlbumSearch,
@@ -621,12 +618,6 @@ const hiddenJobNotices = createHiddenJobNotices({
   log,
 });
 registerHiddenJobNoticesIpc(ipcMain, hiddenJobNotices, openJobsRequest);
-registerPaymentView(ipcMain, {
-  createView: (webPreferences) => new WebContentsView({ webPreferences }),
-  windowOf: (sender) => BrowserWindow.fromWebContents(sender),
-  openExternal: (url) => void shell.openExternal(url),
-  log,
-});
 const appTray = createAppTray({
   createTray: (iconPath) => new Tray(iconPath),
   buildMenu: (items) => Menu.buildFromTemplate(items),
@@ -3630,9 +3621,8 @@ const billingCall = async <T>(name: string, call: (token: string) => Promise<T>)
 };
 
 /**
- * PAR-QUOTA-01: the figures an import is checked against, read now: the account's storage (once more when the first
- * read fails), what this computer still has to upload from earlier imports (`pendingImportBytes`) and the period the
- * account pays by.
+ * PAR-QUOTA-01: the figures the import's confirm checks the import against, read now: the account's storage (once more
+ * when the first read fails) and what this computer still has to upload from earlier imports (`pendingImportBytes`).
  */
 const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuotaFigures>> => {
   const token = store.token();
@@ -3650,7 +3640,7 @@ const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuo
       durationOf: (file) => importDurations.get(file) ?? null,
     });
   })();
-  const [read, pending, billingPeriod] = await Promise.all([
+  const [read, pending] = await Promise.all([
     readImportStorage(
       () => getAccountStorage(token),
       (attempt, error) => log(`[import-quota] storage-fetch-failed attempt=${attempt}: ${errorText(error)}`),
@@ -3659,14 +3649,6 @@ const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuo
       log(`[import-quota] check-failed: the unfinished imports could not be read: ${errorText(error)}`);
       return null;
     }),
-    // Only picks the prices shown: an unreadable one never holds the import.
-    getSubscription(token).then(
-      (sub): BillingPeriod => sub.billingPeriod ?? "monthly",
-      (error: unknown): BillingPeriod => {
-        log(`[import-quota] billing period unreadable, monthly shown: ${errorText(error)}`);
-        return "monthly";
-      },
-    ),
   ]);
   if (!read.ok) {
     const failure = billingFailure("import quota storage", read.error);
@@ -3678,7 +3660,7 @@ const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuo
   log(
     `[import-quota] figures pendingBytes=${pending.bytes} pendingSongs=${pending.songs} pendingLightCopies=${pending.lightCopies} unknownDurations=${pending.unknownDurations} plan=${storage.plan} usedBytes=${storage.usedBytes} reservedBytes=${storage.reservedBytes} limitBytes=${storage.limitBytes ?? "unlimited"}`,
   );
-  return { ok: true, value: { storage, pendingLocalBytes: pending.bytes, billingPeriod } };
+  return { ok: true, value: { storage, pendingLocalBytes: pending.bytes } };
 };
 
 const billingPeriodOf = (value: unknown): BillingPeriod => (value === "monthly" ? "monthly" : "annual");
@@ -3754,17 +3736,6 @@ const registerBillingIpc = () => {
       return { outcome: result.outcome, effectiveAt: result.effectiveAt ?? null };
     });
   });
-  ipcMain.handle(PARROT_IPC.getCheckoutQuote, (_event, input: Partial<ParrotQuoteInput> | undefined) => {
-    const plan: unknown = input?.plan;
-    if (!isPlanId(plan) || plan === "free") return { ok: false, code: "invalid_plan" };
-    const billingPeriod = billingPeriodOf(input?.billingPeriod);
-    const addonCount = plan === "tier3" ? addonCountOf(input?.addonCount) : 0;
-    return billingCall("quote", async (token) => {
-      const quote = await getCheckoutQuote(token, { plan, billingPeriod, addonCount });
-      log(`[billing] quote: ${plan} ${billingPeriod} +${addonCount} kind=${quote.kind} amountCents=${quote.amountCents} savedCard=${quote.card !== null}`);
-      return quote;
-    });
-  });
   ipcMain.handle(PARROT_IPC.startCheckout, (_event, input: Partial<ParrotCheckoutInput> | undefined) => {
     const plan: unknown = input?.plan;
     if (!isPlanId(plan) || plan === "free") return { ok: false, code: "invalid_plan" };
@@ -3774,16 +3745,9 @@ const registerBillingIpc = () => {
     // WEB-LEGAL-18: only a box really ticked in the window counts as accepted.
     const acceptTerms = input?.acceptTerms === true;
     const startNow = input?.startNow === true;
-    // ACCT-PAY-14: the amount the window showed for the saved card; without it the bank's page asks for the card.
-    const agreed: unknown = input?.savedCardAmountCents;
-    if (agreed !== undefined && !(typeof agreed === "number" && Number.isSafeInteger(agreed) && agreed > 0)) return { ok: false, code: "invalid_amount" };
-    log(`[billing] checkout: ${plan} ${billingPeriod} +${addonCount} terms=${acceptTerms} startNow=${startNow} savedCardAmountCents=${agreed ?? "none"}`);
+    log(`[billing] checkout: ${plan} ${billingPeriod} +${addonCount} terms=${acceptTerms} startNow=${startNow}`);
     // ACCT-PAY-05: the payment page comes back to Parrot (`parrot://billing/return`), not to the website.
-    return billingCall("checkout", async (token) => {
-      const answer = await startCheckout(token, { plan, billingPeriod, addonCount, lang, acceptTerms, startNow, returnApp: "parrot", savedCardAmountCents: agreed });
-      log(`[billing] checkout answered: paid=${answer.paid} savedCard=${answer.savedCard ?? "none"}`);
-      return answer;
-    });
+    return billingCall("checkout", (token) => startCheckout(token, { plan, billingPeriod, addonCount, lang, acceptTerms, startNow, returnApp: "parrot" }));
   });
   ipcMain.handle(PARROT_IPC.completePayment, (_event, paymentId: unknown) => {
     if (typeof paymentId !== "string" || !paymentId) return { ok: false, code: "payment_not_found" };
