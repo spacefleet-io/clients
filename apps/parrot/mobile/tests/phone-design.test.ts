@@ -10,6 +10,8 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+// The durable storage (ACCT-DEV-05) asks the platform where to write: a phone keeps to AsyncStorage.
+vi.mock("react-native", () => ({ Platform: { OS: "ios", isTV: false } }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: { getItem: async () => null, setItem: async () => undefined } }));
 vi.mock("@space/mobile-shell/i18n", () => ({ addAppTranslations: () => undefined, changeLanguage: async () => undefined, initI18n: async () => undefined, isMobileUiLanguage: () => true }));
 vi.mock("@space/mobile-shell/i18n/deviceLanguage", () => ({ pickStartLanguage: () => "en", readDeviceLocale: () => "en" }));

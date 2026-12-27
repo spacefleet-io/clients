@@ -3742,9 +3742,12 @@ const registerBillingIpc = () => {
     const billingPeriod = billingPeriodOf(input?.billingPeriod);
     const addonCount = plan === "tier3" ? addonCountOf(input?.addonCount) : 0;
     const lang = paymentPageLang(typeof input?.lang === "string" ? input.lang : undefined);
-    log(`[billing] checkout: ${plan} ${billingPeriod} +${addonCount}`);
+    // WEB-LEGAL-18: only a box really ticked in the window counts as accepted.
+    const acceptTerms = input?.acceptTerms === true;
+    const startNow = input?.startNow === true;
+    log(`[billing] checkout: ${plan} ${billingPeriod} +${addonCount} terms=${acceptTerms} startNow=${startNow}`);
     // ACCT-PAY-05: the payment page comes back to Parrot (`parrot://billing/return`), not to the website.
-    return billingCall("checkout", (token) => startCheckout(token, { plan, billingPeriod, addonCount, lang, returnApp: "parrot" }));
+    return billingCall("checkout", (token) => startCheckout(token, { plan, billingPeriod, addonCount, lang, acceptTerms, startNow, returnApp: "parrot" }));
   });
   ipcMain.handle(PARROT_IPC.completePayment, (_event, paymentId: unknown) => {
     if (typeof paymentId !== "string" || !paymentId) return { ok: false, code: "payment_not_found" };

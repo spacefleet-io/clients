@@ -5,7 +5,7 @@
  * @why REL-CD-29: Badger iOS/tvOS 0.1.2 met the vault v4 refusal with a text-only "Update Required … app_update_required"
  *   (the raw code, no button). The current iPhone and Apple TV builds must show the per-channel screen instead: a
  *   refused call latches, the navigator's gate puts the shared screen first, and the screen names where the update
- *   comes from with one button on the iPhone, none on the Apple TV, and never the raw code. Since 2026-12-13 an iPhone
+ *   comes from with one button to the app's store page, Apple TV included, and never the raw code. Since 2026-12-13 an iPhone
  *   TestFlight install is sent to the App Store (public TestFlight testers get no new iPhone builds, REL-MOB-05/06):
  *   before, Badger iPhone below the 0.1.144 floor from TestFlight was sent to a TestFlight link with nothing newer.
  *   React Native is stubbed as host elements; the real API client, i18n and screen run.
@@ -136,12 +136,18 @@ describe("Badger iPhone and Apple TV: the per-channel update screen, never the r
     expect(native.openURL).toHaveBeenLastCalledWith("itms-apps://apps.apple.com/app/id6834213191");
   });
 
-  it("Apple TV: names the App Store whether installed from TestFlight or the App Store, no button (a TV opens no links), never the raw code", async () => {
+  it("Apple TV: names the App Store whether installed from TestFlight or the App Store, one button to Badger's page in the TV's App Store, never the raw code", async () => {
     for (const distribution of ["testflight", "appstore"] as const) {
       const { texts, buttons } = await render(true, distribution);
-      say(`apple tv ${distribution}`, { texts });
+      say(`apple tv ${distribution}`, { texts, buttons: buttons.map((b) => b.props.testID) });
       expect(texts[1]).toBe("This version of Badger is too old to connect. Update Badger in the App Store, then open it again.");
-      expect(buttons).toHaveLength(0);
+      expect(buttons.map((b) => b.props.testID)).toEqual(["update-source-open-appstore"]);
+      native.openURL.mockClear();
+      await act(async () => {
+        buttons[0]!.props.onPress();
+      });
+      say(`apple tv ${distribution} opened`, native.openURL.mock.calls);
+      expect(native.openURL).toHaveBeenLastCalledWith("com.apple.TVAppStore://itunes.apple.com/app/id6834213191?mt=8");
       expect(texts.join(" ")).not.toMatch(/app_update_required|appUpdate\.|Update Required/);
     }
   });

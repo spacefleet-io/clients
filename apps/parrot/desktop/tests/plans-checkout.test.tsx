@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// @req ACCT-PAY-01[parrot] (also covers ACCT-PLAN-07/08/11/12, whose applies list does not hold parrot)
+// @req WEB-LEGAL-18[parrot] @req ACCT-PAY-01[parrot] (also covers ACCT-PLAN-07/08/11/12, whose applies list does not hold parrot)
 /**
  * Parrot's plan screen takes payment the way Badger does (ACCT-PAY-01): the same plans and prices
  * (`@space/shared/storagePlans`), paid plans greyed with the server's reason when `checkoutAllowed` is
@@ -120,8 +120,15 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     });
     await flush();
   };
+  /** WEB-LEGAL-18: ticks the two boxes when the screen shows them. */
+  const giveConsent = async () => {
+    if (!byTestId("plan-consent")) return;
+    await click("plan-consent-terms");
+    await click("plan-consent-start-now");
+  };
   const choose = async (plan: string) => {
     await click(`plan-choose-${plan}`);
+    await giveConsent();
     await click("plan-confirm");
   };
 
@@ -161,11 +168,40 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     expect(window.localStorage.getItem("sf_billing_period")).toBe("monthly");
   });
 
+  it("WEB-LEGAL-18: the paid confirm stays closed until both boxes are ticked, and Free stays open without them", async () => {
+    parrot.getSubscription.mockResolvedValue(subscription("tier1"));
+    parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
+    await mount();
+    expect(byTestId("plan-consent")).toBeNull();
+    const confirm = () => byTestId("plan-confirm") as HTMLButtonElement;
+    await click("plan-choose-tier2");
+    dump("unticked");
+    expect(byTestId("plan-consent")?.querySelector("a")?.getAttribute("href")).toMatch(/^https:\/\/.+\/en\/terms\/$/);
+    expect(confirm().disabled).toBe(true);
+    await click("plan-consent-terms");
+    expect(confirm().disabled).toBe(true);
+    await click("plan-consent-start-now");
+    expect(confirm().disabled).toBe(false);
+    await click("plan-consent-terms");
+    expect(confirm().disabled).toBe(true);
+    await click("plan-choose-free");
+    expect(byTestId("plan-consent")).toBeNull();
+    expect(confirm().disabled).toBe(false);
+  });
+
+  it("WEB-LEGAL-18: before payments open no box shows", async () => {
+    parrot.getBillingStatus.mockResolvedValue(ok({ ...STATUS_STANDIN, provider: "prelaunch", checkoutBlockedReason: "payments_not_open" }));
+    await mount();
+    await click("plan-choose-tier2");
+    dump("prelaunch");
+    expect(byTestId("plan-consent")).toBeNull();
+  });
+
   it("opens Stancer's hosted page in the browser, waits, and shows the paid plan", async () => {
     await mount();
     await choose("tier2");
     dump("waiting");
-    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier2", billingPeriod: "annual", addonCount: 0, lang: "en" });
+    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier2", billingPeriod: "annual", addonCount: 0, lang: "en", acceptTerms: true, startNow: true });
     expect(parrot.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
     expect(byTestId("plan-waiting")).not.toBeNull();
@@ -281,7 +317,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     await choose("tier3");
     dump("move-up");
     expect(parrot.updateSubscription).toHaveBeenCalledWith("tier3", { billingPeriod: "annual", addonCount: 0 });
-    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier3", billingPeriod: "annual", addonCount: 0, lang: "en" });
+    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier3", billingPeriod: "annual", addonCount: 0, lang: "en", acceptTerms: true, startNow: true });
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
     expect(byTestId("plan-waiting")).not.toBeNull();
   });
@@ -433,9 +469,12 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     const button = byTestId("plan-pay-now") as HTMLButtonElement | null;
     console.info("[plans-checkout:grace-pay] button", button?.textContent, "disabled", button?.disabled);
     expect(button?.textContent).toBe("Pay now");
+    expect(button?.disabled).toBe(true);
+    await giveConsent();
+    expect(button?.disabled).toBe(false);
     await click("plan-pay-now");
     dump("grace-pay");
-    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en" });
+    expect(parrot.startCheckout).toHaveBeenCalledWith({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true });
     expect(parrot.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
   });

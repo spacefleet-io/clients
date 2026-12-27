@@ -15,5 +15,5 @@ const openLanguageStep = () => {
  * its phone sign-in as the password form and its language step.
  */
 export const TvSignInScreen = () => (
-  <SharedTvSignInScreen usePairing={useTvPairing} passwordForm={<LoginScreen />} onLanguage={openLanguageStep} />
+  <SharedTvSignInScreen app="badger" usePairing={useTvPairing} passwordForm={<LoginScreen />} onLanguage={openLanguageStep} />
 );

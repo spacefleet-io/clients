@@ -106,7 +106,7 @@ describe("the engine hands the app's audio choice to mpv (source guards, PLAY-TR
     expect(start).toBeGreaterThan(0);
     const effect = engine.slice(start, engine.indexOf("}, [open, lifecycle, isReadyToReveal, audioOptions, selectedAudioId", start));
     expect(effect).toContain('getProperty(sendExternalRequest, "aid")');
-    expect(effect).toContain('buildSetPropertyCommand("aid", aid)');
+    expect(effect).toContain("switchAudioTrack(sendExternalRequest, aid)");
     expect(effect).toContain("offlineSessionRef.current !== null");
     expect(effect).toContain("reloadOptions(editionKeyRef.current).audioTrack !== null");
   });
@@ -120,7 +120,7 @@ describe("the engine hands the app's audio choice to mpv (source guards, PLAY-TR
     const effect = engine.slice(start, engine.indexOf("}, [open, lifecycle, isReadyToReveal, audioOptions, selectedAudioId", start));
     // The wait-then-set order lives in enforceAppAudioTrack (behaviour covered below and in next-episode-audio-after-reload).
     expect(effect).toContain("enforceAppAudioTrack({");
-    expect(effect).toContain('setAid: () => sendExternalCommandUnchecked(buildSetPropertyCommand("aid", aid))');
+    expect(effect).toContain("setAid: () => switchAudioTrack(sendExternalRequest, aid)");
     expect(effect).toContain('getProperty(sendExternalRequest, "time-pos")');
     expect(effect).toContain("cancelled = true;");
   });

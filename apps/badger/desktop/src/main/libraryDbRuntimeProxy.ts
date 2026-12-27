@@ -337,6 +337,7 @@ export const LIBRARY_REPLAYABLE_METHODS: Record<string, "read" | "idempotent-wri
   getMediaObjectKeys: "read",
   getMediaStorageBytes: "read",
   getStorageByTitle: "read",
+  getTitlesAbove1080p: "read",
   getSetting: "read",
   getSnapshot: "read",
   getSystemPlaylistId: "read",

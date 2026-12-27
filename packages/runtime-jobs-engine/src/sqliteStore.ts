@@ -1,10 +1,6 @@
 /**
  * SQLite-backed implementation of the durable runtime jobs store.
  *
- * Phase B scaffolding: this file is additive and is NOT yet wired into the
- * runtime. The legacy JSON-backed `RuntimeJobsStore` (./store.ts) remains the
- * source of truth until the cutover later in Phase B.
- *
  * Built against `bun:sqlite` (already a runtime dep) but only relies on the
  * structural surface that better-sqlite3 satisfies — see `StepStoreDb` in
  * `./stepStore.ts` for the same shape. JSON columns are decoded/encoded at
@@ -12,14 +8,6 @@
  */
 
 import { createRequire } from "node:module";
-import {
-  abandonPreparedOffLoopWal,
-  enableOffLoopWal,
-  prepareOffLoopWal,
-  registerOffLoopWal,
-  releaseOffLoopWal,
-  type SqliteDriverModule,
-} from "@space/library-db-runtime/walCheckpointer";
 import {
   runRuntimeJobsDbMigrations,
   type SqliteDb as MigrationDb,
@@ -34,26 +22,15 @@ import {
 import type { SpaceAppId } from "@space/shared/appScope";
 import { createStepStore, type StepStore, type StepStoreDb } from "./stepStore";
 import { scrubPersistedJobSecrets } from "./secretScrub";
+import { openJobsFile, type JobsDb } from "./jobsFileWriter";
 
 // Lazy driver resolution: prefer node:sqlite (Node 22+), fall back to
 // bun:sqlite when running under Bun. Mirrors apps/runtime/src/modules/
 // sqliteCompat.ts so test runners that resolve modules via the node algorithm
 // (e.g. vitest under bunx) don't choke on the literal `bun:sqlite` import.
-type SqliteStatement = {
-  all: (...params: unknown[]) => unknown[];
-  run: (...params: unknown[]) => unknown;
-  get: (...params: unknown[]) => unknown;
-};
-
-type SqliteDatabase = {
-  exec: (sql: string) => unknown;
-  close: () => void;
-  prepare: (sql: string) => SqliteStatement;
-};
-
 const requireNative = createRequire(import.meta.url);
 
-type SqliteDriver = { driver: SqliteDriverModule; open: (path: string) => SqliteDatabase };
+type SqliteDriver = { driver: "node:sqlite" | "bun:sqlite"; open: (path: string) => JobsDb };
 
 /**
  * Pick the first available SQLite driver. Preference order:
@@ -61,12 +38,12 @@ type SqliteDriver = { driver: SqliteDriverModule; open: (path: string) => Sqlite
  *  2. `bun:sqlite` (production runtime under Bun)
  * Mirrors apps/runtime/src/modules/sqliteCompat.ts so test runners that
  * resolve via the node algorithm don't choke on `bun:sqlite`. Names the
- * driver too: the off-loop checkpointer must open the file with the same one.
+ * driver too: the worker that owns the file must open it with the same one.
  */
 const resolveDriver = (): SqliteDriver => {
   try {
     const nodeSqlite = requireNative("node:sqlite") as {
-      DatabaseSync?: new (p: string, opts?: Record<string, unknown>) => SqliteDatabase;
+      DatabaseSync?: new (p: string, opts?: Record<string, unknown>) => JobsDb;
     };
     const DatabaseSync = nodeSqlite.DatabaseSync;
     if (DatabaseSync) {
@@ -76,28 +53,9 @@ const resolveDriver = (): SqliteDriver => {
     // fall through to bun:sqlite
   }
   const bunSqlite = requireNative("bun:sqlite") as {
-    Database: new (p: string) => SqliteDatabase;
+    Database: new (p: string) => JobsDb;
   };
   return { driver: "bun:sqlite", open: (path) => new bunSqlite.Database(path) };
-};
-
-const RUNTIME_JOBS_WAL_LABEL = "runtime-jobs";
-
-/**
- * #25 P10: call (and await) before {@link createSqliteRuntimeJobsStore} for a
- * file-backed store: the checkpoint worker creates the file, switches it to
- * WAL and writes its first WAL frame, so those fsyncs (DB, journal,
- * runtime-data dir, WAL header) stay off the event loop. Optional: without it
- * the store still works and its checkpoints still move to the worker, but
- * opening a new file syncs on the loop.
- */
-export const prepareSqliteRuntimeJobsStore = async (dbPath: string): Promise<void> => {
-  await prepareOffLoopWal(dbPath, { driver: resolveDriver().driver, label: RUNTIME_JOBS_WAL_LABEL });
-};
-
-/** Call when {@link createSqliteRuntimeJobsStore} threw after a prepare: the worker lets the file go. */
-export const abandonPreparedSqliteRuntimeJobsStore = (dbPath: string): void => {
-  abandonPreparedOffLoopWal(dbPath);
 };
 
 type JobRow = {
@@ -156,7 +114,7 @@ export type UpdateStatusOpts = {
 
 export type SqliteRuntimeJobsStore = {
   /** Underlying DB; exposed so callers can wire the step store / event log. */
-  readonly db: SqliteDatabase;
+  readonly db: JobsDb;
   readonly steps: StepStore;
   upsertJob(record: IngestJobRecord): IngestJobRecord;
   getJob(jobId: string): IngestJobRecord | null;
@@ -244,7 +202,7 @@ const rowToRecord = (row: JobRow): IngestJobRecord => {
   };
 };
 
-const wrap = (raw: SqliteDatabase): StepStoreDb & MigrationDb => ({
+const wrap = (raw: JobsDb): StepStoreDb & MigrationDb => ({
   exec: (sql: string) => {
     raw.exec(sql);
   },
@@ -261,31 +219,66 @@ const wrap = (raw: SqliteDatabase): StepStoreDb & MigrationDb => ({
   },
 });
 
+/** A store whose writes reach the file through a worker thread, see `jobsFileWriter.ts`. */
+export type RuntimeJobsStore = Omit<SqliteRuntimeJobsStore, "close"> & {
+  /**
+   * Resolves once every write made so far is in the file, or at once when the
+   * file cannot be written now (the writes stay queued and are retried).
+   */
+  flush(): Promise<void>;
+  close(): Promise<void>;
+};
+
 /**
- * Create (and migrate) a SQLite-backed runtime jobs store at `dbPath`.
- * Pass `:memory:` for tests. The factory pattern keeps callers in charge of
- * lifecycle (no module-load instantiation).
+ * Open (and migrate) the runtime jobs store at `dbPath` without ever touching
+ * the disk on the event loop (RT-JOBS-08). `:memory:` has no file to keep off
+ * the loop, so it needs no worker.
+ */
+export async function openRuntimeJobsStore(dbPath: string): Promise<RuntimeJobsStore> {
+  if (dbPath === ":memory:") {
+    const store = createSqliteRuntimeJobsStore(dbPath);
+    return { ...store, flush: () => Promise.resolve(), close: async () => store.close() };
+  }
+  const { driver, open } = resolveDriver();
+  const memory = open(":memory:");
+  const migrations: string[] = [];
+  runRuntimeJobsDbMigrations({
+    exec: (sql) => {
+      migrations.push(sql);
+      memory.exec(sql);
+    },
+    prepare: (sql) => memory.prepare(sql),
+  });
+  const file = await openJobsFile({ path: dbPath, driver, migrations, memory });
+  try {
+    const store = createStore(file.db);
+    await file.flush();
+    return { ...store, flush: file.flush, close: file.close };
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+}
+
+/**
+ * Create (and migrate) a SQLite-backed runtime jobs store that runs every
+ * statement on the calling thread. For tests and `:memory:`; the runtime opens
+ * its file with {@link openRuntimeJobsStore}.
  */
 export function createSqliteRuntimeJobsStore(dbPath: string): SqliteRuntimeJobsStore {
-  const { driver, open } = resolveDriver();
-  const raw = open(dbPath);
-  // #25 P1: bun:sqlite commits on the event loop. With the default
-  // synchronous=FULL every job/progress commit fsynced the WAL, and on a busy
-  // disk one fsync takes seconds — the runtime stopped answering health and
-  // the guardian killed it. #25 P10: WAL + NORMAL still fsynced on the event
-  // loop (WAL header + runtime-data dir on each new WAL generation,
-  // autocheckpoints), so the file is set up by a worker thread
-  // ({@link prepareSqliteRuntimeJobsStore}) and, once migrated, its
-  // checkpoints run there too (walCheckpointer.ts). NORMAL stays: consistent
-  // after a crash or power loss (only the newest commits may roll back).
-  enableOffLoopWal(raw, { path: dbPath, driver, label: RUNTIME_JOBS_WAL_LABEL });
+  const raw = resolveDriver().open(dbPath);
+  raw.exec("PRAGMA journal_mode=WAL;");
+  raw.exec("PRAGMA synchronous=NORMAL;");
   raw.exec("PRAGMA foreign_keys=ON;");
-  const wrapped = wrap(raw);
-  runRuntimeJobsDbMigrations(wrapped);
+  runRuntimeJobsDbMigrations(wrap(raw));
+  return createStore(raw);
+}
+
+/** The store over a migrated database handle. */
+const createStore = (raw: JobsDb): SqliteRuntimeJobsStore => {
   // RT-SEC-05: rows written by older builds carry the library key / backend token in their payload.
   scrubPersistedJobSecrets(raw);
-  registerOffLoopWal(raw, { path: dbPath, driver, label: RUNTIME_JOBS_WAL_LABEL });
-  const steps = createStepStore(wrapped);
+  const steps = createStepStore(wrap(raw));
 
   const upsertSql = `
     INSERT INTO runtime_jobs (
@@ -614,6 +607,7 @@ export function createSqliteRuntimeJobsStore(dbPath: string): SqliteRuntimeJobsS
                SELECT p.value FROM runtime_jobs c, json_each(c.parent_job_ids) p
                WHERE c.status NOT IN ('succeeded', 'failed', 'cancelled')
              )
+           ORDER BY j.job_id
            LIMIT ?
          );`
       )
@@ -634,9 +628,6 @@ export function createSqliteRuntimeJobsStore(dbPath: string): SqliteRuntimeJobsS
     findChildren,
     dismissJob,
     purgeFinishedBefore,
-    close: () => {
-      releaseOffLoopWal(raw);
-      raw.close();
-    },
+    close: () => raw.close(),
   };
-}
+};

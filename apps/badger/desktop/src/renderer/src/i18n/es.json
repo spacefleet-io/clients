@@ -1582,6 +1582,18 @@
       "episodeFileCount": "{{count}} archivos de episodios",
       "episodeShort": "{{count}} ep."
     },
+    "stage": {
+      "extracting": "Extrayendo",
+      "uploading": "Subiendo",
+      "transcoding": "Transcodificando {{variant}}",
+      "committing": "Guardando",
+      "identifying": "Identificando",
+      "probing": "Analizando",
+      "downloading": "Descargando",
+      "finalizing": "Finalizando",
+      "onHold": "En pausa",
+      "slowed": "Ralentizado"
+    },
     "status": {
       "waiting": "En espera",
       "waitingInLine": "En espera · n.º {{position}} en la cola",
@@ -1769,6 +1781,25 @@
         "title": "Scale"
       }
     },
+    "above1080p": {
+      "refused": "El plan {{plan}} no puede conservar videos de más de 1080p. Elimina primero estos y luego cambia de plan:",
+      "unreadable": "El plan {{plan}} no puede conservar videos de más de 1080p, y no se ha podido comprobar tu biblioteca. Espera a que se cargue e inténtalo de nuevo."
+    },
+    "backToFree": {
+      "title": "Volver al plan gratuito",
+      "open": "Tu solicitud para volver al plan gratuito está abierta. Recibirás tu reembolso como muy tarde el {{date}}.",
+      "uploadsPaused": "Hasta el reembolso, tu biblioteca se sigue reproduciendo pero no puedes añadir nada. Puedes seguir eliminando y descargando.",
+      "remove": "Elimina {{amount}} para caber en los {{limit}} gratuitos. Si siguen ahí el {{date}}, se eliminarán los elementos subidos más recientemente que superen los {{limit}}.",
+      "above1080p": "Los videos de más de 1080p también tienen que desaparecer: el plan gratuito no puede conservarlos. Elimina estos:",
+      "unreadable": "No se ha podido comprobar si tu biblioteca tiene videos de más de 1080p. Espera a que se cargue y vuelve a comprobarlo.",
+      "checkAgain": "Volver a comprobar",
+      "lastError": "El último intento de reembolso ha fallado. Lo volvemos a intentar automáticamente.",
+      "ready": "Tu biblioteca cabe en el plan gratuito: ya puedes completar tu reembolso.",
+      "finish": "Mi biblioteca ya está lista, completar mi reembolso",
+      "done": "Hecho: el reembolso vuelve a tu tarjeta y tu cuenta está en el plan gratuito.",
+      "failed": "Algo ha fallado. Inténtalo de nuevo.",
+      "finishRetry": "No se ha podido hacer el reembolso ahora mismo. Lo volveremos a intentar automáticamente."
+    },
     "subscription": {
       "title": "Suscripción",
       "subtitle": "Gestiona tu plan de almacenamiento.",
@@ -1776,8 +1807,8 @@
       "prelaunchConfirm": {
         "title": "Gratis hasta que se abran los pagos",
         "free": "Los pagos aún no están abiertos en SpaceFleet, así que tu plan {{plan}} es gratuito por ahora, con todo incluido.",
-        "emailMonth": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 14 días para pagar, y tu primer mes de pago empezará el día en que pagues, no antes.",
-        "emailYear": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 14 días para pagar, y tu primer año de pago empezará el día en que pagues, no antes.",
+        "emailMonth": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 2 meses para pagar, y tu primer mes de pago empezará el día en que pagues, no antes.",
+        "emailYear": "Cuando se abran los pagos, te enviaremos un correo. Tendrás entonces 2 meses para pagar, y tu primer año de pago empezará el día en que pagues, no antes.",
         "founder": "Los fundadores conservan su descuento.",
         "unpaid": "Si no pagas, la reproducción y las subidas se detienen. Podrás seguir descargando tus archivos durante 60 días.",
         "confirm": "Empezar mi plan {{plan}} gratis",
@@ -1785,8 +1816,8 @@
       },
       "prelaunchNote": {
         "free": "Los pagos aún no están abiertos: tu plan {{plan}} es gratuito por ahora, con todo incluido.",
-        "emailMonth": "Cuando se abran los pagos, te escribiremos. Tendrás 14 días para pagar, y tu primer mes de pago empezará el día en que pagues.",
-        "emailYear": "Cuando se abran los pagos, te escribiremos. Tendrás 14 días para pagar, y tu primer año de pago empezará el día en que pagues.",
+        "emailMonth": "Cuando se abran los pagos, te escribiremos. Tendrás 2 meses para pagar, y tu primer mes de pago empezará el día en que pagues.",
+        "emailYear": "Cuando se abran los pagos, te escribiremos. Tendrás 2 meses para pagar, y tu primer año de pago empezará el día en que pagues.",
         "unpaid": "Si no pagas, la reproducción y las subidas se detienen; podrás seguir descargando tus archivos durante 60 días."
       },
       "freeUntilMonth": "Gratis hasta el {{date}}. Paga ahora para conservar tu plan {{plan}}; tu primer mes de pago empezará el día en que pagues.",
@@ -1879,8 +1910,8 @@
     },
     "billing": {
       "title": "Facturación",
-      "subtitle": "Las facturas aparecerán aquí cuando la facturación esté conectada.",
-      "empty": "Aún no hay facturas."
+      "subtitle": "Tus facturas y la garantía de devolución de 14 días están en el sitio web de SpaceFleet.",
+      "open": "Abrir la facturación en el sitio web"
     },
     "security": {
       "title": "Cambiar la contraseña",
@@ -2154,8 +2185,9 @@
       "blockerAnswerQuestions_one": "Responde {{count}} pregunta sobre ediciones.",
       "blockerAnswerQuestions_other": "Responde {{count}} preguntas sobre ediciones.",
       "blockerAnswerQuestions_many": "Responde {{count}} preguntas sobre ediciones.",
-      "sidebarWhichEdition": "¿Qué edición?",
+      "sidebarWhichEdition": "¿Qué edición? ·",
       "sidebarSameQuality": "Misma calidad ya guardada ·",
+      "sidebarSameQualityDropped": "Varios archivos de la misma calidad ·",
       "sameEditionAs": "Misma edición que {{name}}",
       "nameNowOrLater": "ponle nombre ahora o más tarde",
       "ready": "Listo",

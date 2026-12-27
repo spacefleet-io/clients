@@ -281,8 +281,7 @@ describe("[@bugfix][@regression-proof] hydration requeues interrupted rows on bo
     await engine2.start();
 
     try {
-      const verifyStore = createSqliteRuntimeJobsStore(dbPath);
-      const stepsAfter = verifyStore.steps.getSteps("src-3");
+      const stepsAfter = (await engine2.get("src-3"))?.steps ?? [];
       const resetStep = stepsAfter.find((s) => s.stepId === firstStep.stepId);
       console.info(
         `[engine-v2-interrupted-resume:step-reset] stepsAfter.count=${stepsAfter.length} resetStep.status=${resetStep?.status}`,
@@ -291,7 +290,6 @@ describe("[@bugfix][@regression-proof] hydration requeues interrupted rows on bo
       // Step must NOT still be `running` — hydration should have moved it
       // back to `queued` (or the engine moved it forward; both acceptable).
       expect(resetStep!.status).not.toBe("running");
-      verifyStore.close();
     } catch (err) {
       await dumpInterruptedSnapshot("step-reset-failure", {
         engine: engine2,

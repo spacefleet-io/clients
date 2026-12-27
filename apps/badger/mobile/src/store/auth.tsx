@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { durableStorage } from "@space/mobile-shell/durable-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, getMe, isSessionRejected, login as apiLogin, logout as apiLogout, type LoginDevice, User } from "@space/shared/api";
 import { isNetworkFailure } from "@space/shared/signInError";
@@ -45,7 +45,7 @@ const dropKeptKeyOfAnotherAccount = async (signedInUserId: string) => {
 };
 
 const loadStoredUser = async () => {
-  const raw = await AsyncStorage.getItem(USER_KEY);
+  const raw = await durableStorage.getItem(USER_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as User;
@@ -70,15 +70,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const persistUser = useCallback(async (next: User | null) => {
     if (!next) {
-      await AsyncStorage.removeItem(USER_KEY);
+      await durableStorage.removeItem(USER_KEY);
       return;
     }
-    await AsyncStorage.setItem(USER_KEY, JSON.stringify(next));
+    await durableStorage.setItem(USER_KEY, JSON.stringify(next));
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const storedToken = await AsyncStorage.getItem(TOKEN_KEY);
+    const storedToken = await durableStorage.getItem(TOKEN_KEY);
     const storedUser = await loadStoredUser();
     if (!storedToken) {
       sessionTokenRef.current = null;
@@ -109,8 +109,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           sessionTokenRef.current = null;
           setToken(null);
           setUserState(null);
-          await AsyncStorage.removeItem(TOKEN_KEY);
-          await AsyncStorage.removeItem(USER_KEY);
+          await durableStorage.removeItem(TOKEN_KEY);
+          await durableStorage.removeItem(USER_KEY);
           // The refused session keeps the key (`keyAfterSignedOut`), for its own account only.
           if (storedUser?.id) await keptKeyOwnerStore.write(storedUser.id).catch(() => undefined);
         } else {
@@ -154,7 +154,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       sessionTokenRef.current = response.token;
       setToken(response.token);
       setUserState(response.user);
-      await AsyncStorage.setItem(TOKEN_KEY, response.token);
+      await durableStorage.setItem(TOKEN_KEY, response.token);
       await persistUser(response.user);
       log.info("login.success", { userId: response.user?.id ?? null });
     },
@@ -168,7 +168,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       sessionTokenRef.current = nextToken;
       setToken(nextToken);
       setUserState(nextUser);
-      await AsyncStorage.setItem(TOKEN_KEY, nextToken);
+      await durableStorage.setItem(TOKEN_KEY, nextToken);
       await persistUser(nextUser);
       log.info("setSession.success", { userId: nextUser.id ?? null });
     },
@@ -186,8 +186,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     sessionTokenRef.current = null;
     setToken(null);
     setUserState(null);
-    await AsyncStorage.removeItem(TOKEN_KEY);
-    await AsyncStorage.removeItem(USER_KEY);
+    await durableStorage.removeItem(TOKEN_KEY);
+    await durableStorage.removeItem(USER_KEY);
     await forgetKnownSessions().catch(() => undefined);
     await LibraryDb.clearLocalCache().catch(() => undefined);
     if (key === "clear") {

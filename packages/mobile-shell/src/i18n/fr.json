@@ -483,7 +483,7 @@
     "home": "Accueil",
     "library": "Bibliothèque",
     "playlists": "Playlists",
-    "settings": "Paramètres",
+    "settings": "Réglages",
     "loading": "Chargement…",
     "loadingLibrary": "Chargement de la bibliothèque…",
     "updateRequired": "Mise à jour requise",
@@ -510,7 +510,7 @@
       "body": "Les rapports sont anonymes et nous aident beaucoup à corriger les bugs 🙂",
       "send": "Envoyer les rapports",
       "decline": "Ne pas envoyer",
-      "footer": "Vous pouvez changer ce choix à tout moment dans les Paramètres."
+      "footer": "Vous pouvez changer ce choix à tout moment dans les Réglages."
     },
     "details": {
       "deleteFailed": "Impossible de supprimer ce titre.",
@@ -1412,6 +1412,12 @@
       "obtainium": "Ouvrir Obtainium",
       "apk": "Télécharger la nouvelle version",
       "store": "Ouvrir la boutique"
+    },
+    "offer": {
+      "title": "Mettre à jour {{app}}",
+      "body": "{{app}} {{version}} est disponible. Mettre à jour ?",
+      "update": "Mettre à jour",
+      "later": "Plus tard"
     }
   },
   "sibling": {

@@ -140,6 +140,7 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       fake.paused.push(paused);
       if (fake.snapshot) fake.snapshot = { ...fake.snapshot, paused };
     },
+    seekRelative: async () => true,
     setAudioTrack: async (id: number) => {
       fake.audioSet.push(id);
       return true;

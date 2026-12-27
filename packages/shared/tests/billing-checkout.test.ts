@@ -70,7 +70,7 @@ const STANCER_RENEWAL: BillingStatus = {
 /** An API from before `checkoutAllowed`: it cannot say, so nothing payable is offered. */
 const STANCER_OLD_SERVER = { provider: "stancer", subscription: null } as unknown as BillingStatus;
 
-const REQUEST = { plan: "tier2", billingPeriod: "monthly" as const, addonCount: 0, lang: "en" };
+const REQUEST = { plan: "tier2", billingPeriod: "monthly" as const, addonCount: 0, lang: "en", consent: { acceptTerms: true, startNow: true } };
 
 type Harness = {
   controller: PlanChangeController;
@@ -237,7 +237,7 @@ describe("createPlanChangeController", () => {
     const h = setup(["pending", "paid"]);
     const done = h.controller.run(REQUEST, STANCER_NONE);
     await vi.advanceTimersByTimeAsync(0);
-    expect(h.api.startCheckout).toHaveBeenCalledWith({ plan: "tier2", billingPeriod: "monthly", addonCount: 0, lang: "en" });
+    expect(h.api.startCheckout).toHaveBeenCalledWith({ plan: "tier2", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true });
     expect(h.openUrl).toHaveBeenCalledWith("https://payment.stancer.com/test/pi_1");
     expect(h.controller.getState()).toMatchObject({ phase: "waiting", paymentId: "pay_1", checks: 0 });
     await vi.advanceTimersByTimeAsync(1_000);
@@ -402,7 +402,7 @@ describe("createPlanChangeController", () => {
     const done = h.controller.run({ ...REQUEST, plan: "tier3", addonCount: 1 }, STANCER_LIVE);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await done).toEqual({ kind: "paid" });
-    expect(h.api.startCheckout).toHaveBeenCalledWith({ plan: "tier3", billingPeriod: "monthly", addonCount: 1, lang: "en" });
+    expect(h.api.startCheckout).toHaveBeenCalledWith({ plan: "tier3", billingPeriod: "monthly", addonCount: 1, lang: "en", acceptTerms: true, startNow: true });
     expect(h.openUrl).toHaveBeenCalledWith("https://payment.stancer.com/test/pi_1");
   });
 

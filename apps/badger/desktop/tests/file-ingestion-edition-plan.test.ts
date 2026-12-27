@@ -14,6 +14,7 @@
 import { describe, expect, it } from "vitest";
 import {
   editionFileHints,
+  editionQuestionsReasonKey,
   joinGroupAnswer,
   planEditionSlot,
   type EditionPlanStoredEdition,
@@ -161,6 +162,8 @@ describe("planEditionSlot (INGS-EDIT-09 several files of one movie)", () => {
     expect(plan.questions).toEqual([
       { kind: "keep", groupKey: "x", keepKey: "group:x|1080p", quality: "1080p", candidateIds: ["x", "y"] },
     ]);
+    // Nothing is stored yet: the list must not say "Same quality already stored" (#8163).
+    expect(editionQuestionsReasonKey(plan.questions)).toBe("ingestion.editions.sidebarSameQualityDropped");
 
     const answered = planEditionSlot(input, { keep: { "group:x|1080p": "y" } });
     expect(answered.groups[0]?.files.map((entry) => entry.status)).toEqual([
@@ -178,6 +181,8 @@ describe("planEditionSlot (INGS-EDIT-09 several files of one movie)", () => {
     const plan = planEditionSlot(input, { keep: { "edition:ed-th|1080p": "x" } });
     expect(plan.groups[0]?.files[0]?.status).toEqual({ kind: "sameQuality", formatId: "fmt-th-1080", answer: null });
     expect(plan.questions).toEqual([{ kind: "version", groupKey: "x", quality: "1080p", formatId: "fmt-th-1080" }]);
+    expect(editionQuestionsReasonKey(plan.questions)).toBe("ingestion.editions.sidebarSameQuality");
+    expect(editionQuestionsReasonKey([...plan.questions, { kind: "edition", groupKey: "z" }])).toBe("ingestion.editions.sidebarWhichEdition");
   });
 
   it("files joined into one edition across groups also ask which to keep", () => {

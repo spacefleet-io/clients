@@ -152,7 +152,7 @@ export const profilesTexts = {
       "title": "Votre profil",
       "lead": "Votre apparence dans toutes les apps. Vous pourrez la changer plus tard.",
       "name": "Nom",
-      "tvRename": "Renommez-le sur votre téléphone ou dans Paramètres"
+      "tvRename": "Renommez-le sur votre téléphone ou dans les Réglages"
     },
     "whatsNew": {
       "badge": "Nouveau dans cette mise à jour",

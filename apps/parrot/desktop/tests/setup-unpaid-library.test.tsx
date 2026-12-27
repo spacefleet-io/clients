@@ -125,4 +125,31 @@ describe("ACCT-UNPAID-06: Parrot desktop's key step for an unpaid account", () =
     expect(q("unpaid-setup-step")).not.toBeNull();
     expect(q("unpaid-setup-message")?.textContent).toBe("Your plan is not renewed yet.");
   });
+
+  // @req WEB-LEGAL-18[parrot]
+  it("with payments open, Renew waits for the two boxes, even when the billing status only comes back on the press", async () => {
+    const parrot = (window as unknown as { parrot: Record<string, unknown> }).parrot;
+    const startCheckout = vi.fn(async (_input: unknown) => ({ ok: true as const, value: { url: "https://payment.stancer.com/ptest_1/pi_setup", paymentId: "pay_1" } }));
+    parrot.startCheckout = startCheckout;
+    parrot.completePayment = vi.fn(async () => ({ ok: true, value: { outcome: "pending" } }));
+    parrot.getSubscription = vi.fn(async () => ({
+      ok: true,
+      value: { plan: "tier1", storageLimitGb: 100, storageUsedGb: 1, storageAddonCount: 0, paidUntil: null, billingPeriod: "monthly", scheduledChange: null, renewalHold: null },
+    }));
+    parrot.getBillingStatus = vi.fn(async () => ({ ok: true, value: { provider: "stancer", checkoutAllowed: true, checkoutBlockedReason: null, subscription: null } }));
+    window.open = vi.fn(() => null) as unknown as typeof window.open;
+    const renew = () => q("unpaid-setup-renew") as HTMLButtonElement;
+    expect(q("unpaid-setup-consent")).toBeNull();
+    await click("unpaid-setup-renew");
+    dump("boxes asked");
+    expect(startCheckout).not.toHaveBeenCalled();
+    expect(renew().disabled).toBe(true);
+    await click("unpaid-setup-consent-terms");
+    expect(renew().disabled).toBe(true);
+    await click("unpaid-setup-consent-start-now");
+    expect(renew().disabled).toBe(false);
+    await click("unpaid-setup-renew");
+    console.info(`${SUITE} checkout`, startCheckout.mock.calls);
+    expect(startCheckout).toHaveBeenCalledWith(expect.objectContaining({ plan: "tier1", acceptTerms: true, startNow: true }));
+  });
 });

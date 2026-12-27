@@ -85,6 +85,10 @@ vi.mock("@space/mobile-mpv-playback", async () => {
       setSubtitleTrack: async () => undefined,
       getTimePos: async () => 0,
       setAudioTrack: async () => true,
+      seekRelative: async () => true,
+      getPlaybackSnapshot: async (): Promise<never> => {
+        throw new Error("no snapshot in these tests");
+      },
     },
     MpvPlayer: (props: { source: string | null }) => {
       screen.playerSource = props.source;

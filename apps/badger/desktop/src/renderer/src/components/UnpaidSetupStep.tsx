@@ -6,7 +6,7 @@
  */
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { DesktopUnpaidSetupStep } from "@space/desktop-shell/components";
+import { DesktopUnpaidSetupStep, useDesktopCheckoutConsent } from "@space/desktop-shell/components";
 import type { ClientUiLanguage } from "@space/shared/i18n";
 import { paymentPageLang } from "@space/shared/billingCheckout";
 import { resolveEffectiveAccess } from "@space/shared/effectiveAccess";
@@ -24,6 +24,8 @@ const useUnpaidSetupRenew = (notRenewed: string) => {
   const { t, i18n } = useTranslation();
   const planChange = useAccountPlanChange();
   const { billing } = useBillingStatus();
+  // An unpaid account always renews a paid plan.
+  const { consent, ready, boxes } = useDesktopCheckoutConsent({ language: i18n.language, billing, paid: true, testIdPrefix: "unpaid-setup" });
   const [renewing, setRenewing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ const useUnpaidSetupRenew = (notRenewed: string) => {
         addonCount: subscription.plan === "tier3" ? subscription.storageAddonCount : 0,
       } as const;
       log.info({ ...request, provider: billing?.provider ?? null }, "renew.requested");
-      const result = await planChange.run({ ...request, lang: paymentPageLang(i18n.language) }, billing);
+      const result = await planChange.run({ ...request, lang: paymentPageLang(i18n.language), consent }, billing);
       log.info({ result }, "renew.result");
       // Applied or booked: read the account again to see whether it is paid. Anything else is said as Settings says it.
       const applied =
@@ -68,7 +70,7 @@ const useUnpaidSetupRenew = (notRenewed: string) => {
     }
   };
 
-  return { renew, renewing, message };
+  return { renew, renewing, message, consentBoxes: boxes, consentReady: ready };
 };
 
 type Props = {
@@ -84,7 +86,7 @@ type Props = {
 export function UnpaidSetupStep({ language, progress, onTryAgain, tryingAgain, refusedAgain }: Props) {
   const { t } = useTranslation();
   const notRenewed = unpaidLibrarySetupText(language, "badger", "computer").notRenewed;
-  const { renew, renewing, message } = useUnpaidSetupRenew(notRenewed);
+  const { renew, renewing, message, consentBoxes, consentReady } = useUnpaidSetupRenew(notRenewed);
   const onRenew = async () => {
     if (await renew()) onTryAgain();
   };
@@ -97,6 +99,8 @@ export function UnpaidSetupStep({ language, progress, onTryAgain, tryingAgain, r
       mascotAlt={t("brand.mascotAlt")}
       onRenew={() => void onRenew()}
       renewing={renewing}
+      consentBoxes={consentBoxes}
+      consentReady={consentReady}
       onTryAgain={onTryAgain}
       tryingAgain={tryingAgain}
       message={message ?? (refusedAgain ? notRenewed : null)}

@@ -3,8 +3,10 @@ import { BackHandler, Image, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { Globe, Mail } from "lucide-react-native";
 import { RATE_LIMIT_DEFAULT_MINUTES, TOO_MANY_ATTEMPTS_KEY } from "@space/shared/signInError";
+import type { MascotLoaderApp } from "@space/shared/mascotLoader";
 import { shortCodeGroups } from "@space/pairing-crypto";
 import { useTranslation } from "../i18n";
+import { MobileMascotLoader } from "../components/mobile-mascot-loader";
 import { scopeLogger } from "../logger";
 import { PairingCheckCode } from "../pairing/check-code";
 import { QrCode } from "../pairing-qr";
@@ -83,6 +85,8 @@ const ShortCode = ({ code }: { code: string }) => {
 };
 
 export type TvSignInViewProps = {
+  /** Whose mascot moves on the loading screen after an approval (UX-WAIT-02). */
+  app: MascotLoaderApp;
   state: PairingState;
   onRetry: () => void;
   onUsePassword: () => void;
@@ -94,10 +98,11 @@ export type TvSignInViewProps = {
  * The TV's sign-in (UX-TV-31, ACCT-PAIR-01, PAR-TV-02): the app's mascot (the shell theme's `mascotSource`), "Sign in to
  * <app>" and one line, then one card with the QR code and, past a divider, the short code, its renewal and the TV's name;
  * "Use email and password instead" under the card, where the remote starts. The language button alone at the top right
- * reopens the language step. When a code is being fetched, completes, was declined or failed, the card says so, with
- * "Get a new code" next to the password.
+ * reopens the language step. Once a phone connected, the digits to compare take the short code's place (PRIV-PAIR-01).
+ * Once approved, the app's loading screen replaces everything until the app opens. When a code is being fetched, was
+ * declined or failed, the card says so, with "Get a new code" next to the password.
  */
-export const TvSignInView = ({ state, onRetry, onUsePassword, onLanguage }: TvSignInViewProps) => {
+export const TvSignInView = ({ app, state, onRetry, onUsePassword, onLanguage }: TvSignInViewProps) => {
   const { t } = useTranslation();
   const { brandName, mascotSource } = useMobileShellTheme();
   const scale = useTvScale();
@@ -106,6 +111,16 @@ export const TvSignInView = ({ state, onRetry, onUsePassword, onLanguage }: TvSi
   const remainingMs = useRemainingMs(waiting ? waiting.expiresAtMs : null);
   const lifeLeft = useLifeLeft(waiting ? waiting.request.requestId : null, remainingMs);
   const failed = state.phase === "denied" || state.phase === "error";
+  if (state.phase === "completing" || state.phase === "done") {
+    return (
+      <View style={styles.loading} testID="tv-signin">
+        <MobileMascotLoader app={app} source={mascotSource} size={180} />
+        <TvBody muted testID="tv-pairing-progress" style={styles.messageText}>
+          {t("tvPairing.signIn.completing")}
+        </TvBody>
+      </View>
+    );
+  }
 
   let card: React.ReactNode;
   if (waiting) {
@@ -121,11 +136,19 @@ export const TvSignInView = ({ state, onRetry, onUsePassword, onLanguage }: TvSi
         </View>
         <View style={styles.divider} />
         <View style={styles.codeSide}>
-          <TvBody muted style={[styles.label, styles.codeLabel]}>
-            {t("tvPairing.signIn.codeLabel")}
-          </TvBody>
-          <ShortCode code={waiting.request.shortCode} />
-          {waiting.checkCode ? <PairingCheckCode checkCode={waiting.checkCode} testID="tv-pairing-check-code" scale={1.4 * scale} /> : null}
+          {waiting.checkCode ? (
+            // A fixed width: the box's hint is a sentence, and an unlimited card grew past the TV's edges.
+            <View style={styles.checkCode}>
+              <PairingCheckCode checkCode={waiting.checkCode} testID="tv-pairing-check-code" scale={1.1 * scale} />
+            </View>
+          ) : (
+            <>
+              <TvBody muted style={[styles.label, styles.codeLabel]}>
+                {t("tvPairing.signIn.codeLabel")}
+              </TvBody>
+              <ShortCode code={waiting.request.shortCode} />
+            </>
+          )}
           <View style={styles.timer}>
             <CodeLifeRing left={lifeLeft} />
             <TvBody muted style={styles.timerText} testID="tv-pairing-countdown">
@@ -161,7 +184,7 @@ export const TvSignInView = ({ state, onRetry, onUsePassword, onLanguage }: TvSi
     card = (
       <View style={[tvCardStyle, styles.message]} testID="tv-pairing-card">
         <TvBody muted testID="tv-pairing-progress" style={styles.messageText}>
-          {state.phase === "completing" || state.phase === "done" ? t("tvPairing.signIn.completing") : t("tvPairing.signIn.starting")}
+          {t("tvPairing.signIn.starting")}
         </TvBody>
       </View>
     );
@@ -196,6 +219,7 @@ export const TvSignInView = ({ state, onRetry, onUsePassword, onLanguage }: TvSi
 };
 
 export type TvSignInScreenProps = {
+  app: MascotLoaderApp;
   /** The app's pairing: the shared hook with its client (`appId`) and its completion (session, library key, setup). */
   usePairing: () => { state: PairingState; restart: () => void };
   /** The app's own email and password form (ACCT-AUTH-10: the phone's sign-in screen). */
@@ -204,9 +228,9 @@ export type TvSignInScreenProps = {
 };
 
 /** Owns one pairing request: asks for the code on mount, cancels it on unmount (also when switching to password). */
-const TvPairingPane = ({ usePairing, onUsePassword, onLanguage }: Omit<TvSignInScreenProps, "passwordForm"> & { onUsePassword: () => void }) => {
+const TvPairingPane = ({ app, usePairing, onUsePassword, onLanguage }: Omit<TvSignInScreenProps, "passwordForm"> & { onUsePassword: () => void }) => {
   const { state, restart } = usePairing();
-  return <TvSignInView state={state} onRetry={restart} onUsePassword={onUsePassword} onLanguage={onLanguage} />;
+  return <TvSignInView app={app} state={state} onRetry={restart} onUsePassword={onUsePassword} onLanguage={onLanguage} />;
 };
 
 /**
@@ -214,7 +238,7 @@ const TvPairingPane = ({ usePairing, onUsePassword, onLanguage }: Omit<TvSignInS
  * approves; the TV then holds the account session and library key without anyone typing on the remote. The password
  * form stays one focusable button away. Badger TV and Parrot TV pass their pairing and their password form.
  */
-export const TvSignInScreen = ({ usePairing, passwordForm, onLanguage }: TvSignInScreenProps) => {
+export const TvSignInScreen = ({ app, usePairing, passwordForm, onLanguage }: TvSignInScreenProps) => {
   const { t } = useTranslation();
   const [passwordMode, setPasswordMode] = useState(false);
 
@@ -248,6 +272,7 @@ export const TvSignInScreen = ({ usePairing, passwordForm, onLanguage }: TvSignI
   }
   return (
     <TvPairingPane
+      app={app}
       usePairing={usePairing}
       onLanguage={() => {
         log.info("language.reopen");
@@ -265,6 +290,7 @@ export const TvSignInScreen = ({ usePairing, passwordForm, onLanguage }: TvSignI
 const baseStyles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1 },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   column: { flex: 1, alignItems: "center", paddingTop: 30 },
   mascot: { width: 70, height: 70 },
   title: { marginTop: 8, fontSize: 32, lineHeight: 38 },
@@ -278,6 +304,7 @@ const baseStyles = StyleSheet.create({
   codeLabel: { marginTop: 0, marginBottom: 10 },
   code: { fontFamily: TV_FONT.display, fontSize: 48, lineHeight: 52, fontWeight: "700", letterSpacing: 3.8, color: TV_COLOR.text },
   codeRow: { flexDirection: "row", gap: 24 },
+  checkCode: { width: 320 },
   timer: { marginTop: 13, flexDirection: "row", alignItems: "center", gap: 6 },
   timerText: { fontSize: 10.5, lineHeight: 14 },
   deviceName: { marginTop: 5, fontSize: 10, lineHeight: 14 },

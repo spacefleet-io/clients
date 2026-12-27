@@ -85,7 +85,12 @@ export type PlanChangeRequest = {
   addonCount: number;
   /** `en` | `fr`: the hosted page's language. */
   lang: string;
+  /** WEB-LEGAL-18: the two boxes as ticked on the screen; sent with the checkout when the change is paid. */
+  consent: CheckoutConsentTicks;
 };
+
+/** The two boxes ticked before any payment (WEB-LEGAL-18): the terms accepted, and the immediate start asked for. */
+export type CheckoutConsentTicks = { acceptTerms: boolean; startNow: boolean };
 
 /** What `PATCH /account/subscription` answers: what it did, and for a booking when it takes effect. */
 export type SubscriptionChangeAnswer = { outcome: SubscriptionChangeOutcome; effectiveAt?: string | null };
@@ -98,6 +103,8 @@ export type PlanChangeApi = {
     billingPeriod: BillingPeriod;
     addonCount: number;
     lang: string;
+    acceptTerms: boolean;
+    startNow: boolean;
   }) => Promise<{ url: string; paymentId: string; paid: boolean }>;
   completePayment: (paymentId: string) => Promise<{ outcome: PaymentOutcome }>;
 };
@@ -369,6 +376,8 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
           billingPeriod: request.billingPeriod,
           addonCount,
           lang: request.lang,
+          acceptTerms: request.consent.acceptTerms,
+          startNow: request.consent.startNow,
         });
         if (paid) {
           // The account's grants cover the whole charge (ACCT-GRANT-01): the server already gave the plan.

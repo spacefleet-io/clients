@@ -4,8 +4,8 @@
  * there through the same plan change as the plan screen, reads the account's access again and, once it is paid, goes
  * on with the kept key (Try again). Mounted only on that screen, so setup never listens for payments otherwise.
  */
-import { useState, type ComponentProps, type ReactNode } from "react";
-import { DesktopUnpaidSetupStep } from "@space/desktop-shell/components";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { DesktopUnpaidSetupStep, useDesktopCheckoutConsent } from "@space/desktop-shell/components";
 import { MASCOT_GLOW } from "@space/ui/floating-mascot";
 import mascotUrl from "@space/parrot-core/mascot.webp";
 import { paymentPageLang, type BillingStatus } from "@space/shared/billingCheckout";
@@ -18,6 +18,22 @@ const log = (message: string, details?: Record<string, unknown>) => console.info
 
 const useParrotUnpaidSetupRenew = (t: Translate, language: ParrotLanguage) => {
   const planChange = useParrotPlanChange();
+  // WEB-LEGAL-18: read as the step opens, so the boxes show before Renew is pressed. Unpaid = a paid plan to renew.
+  const [shownBilling, setShownBilling] = useState<BillingStatus | null>(null);
+  const { consent, ready, boxes } = useDesktopCheckoutConsent({ language, billing: shownBilling, paid: true, testIdPrefix: "unpaid-setup" });
+  useEffect(() => {
+    let live = true;
+    void window.parrot.getBillingStatus().then(
+      (status) => {
+        log("billing status", { provider: status.ok ? status.value.provider : null });
+        if (live && status.ok) setShownBilling(status.value);
+      },
+      (error: unknown) => log("billing status unreadable", { error: String(error) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   const [renewing, setRenewing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const notRenewed = unpaidLibrarySetupText(language, "parrot", "computer").notRenewed;
@@ -34,13 +50,19 @@ const useParrotUnpaidSetupRenew = (t: Translate, language: ParrotLanguage) => {
         return false;
       }
       const billing: BillingStatus | null = status.ok ? status.value : null;
+      if (billing?.provider === "stancer" && shownBilling?.provider !== "stancer") {
+        // The first read had not come back: show the boxes now, pay on the next press.
+        log("renew held for the consent boxes");
+        setShownBilling(billing);
+        return false;
+      }
       const request = {
         plan: sub.value.plan,
         billingPeriod: sub.value.billingPeriod ?? "monthly",
         addonCount: sub.value.plan === "tier3" ? sub.value.storageAddonCount : 0,
       } as const;
       log("renew requested", { ...request, provider: billing?.provider ?? null });
-      const result = await planChange.run({ ...request, lang: paymentPageLang(language) }, billing);
+      const result = await planChange.run({ ...request, lang: paymentPageLang(language), consent }, billing);
       log("renew result", { result });
       // Applied or booked: read the access again. Anything else is said as the plan screen says it.
       const applied =
@@ -67,7 +89,7 @@ const useParrotUnpaidSetupRenew = (t: Translate, language: ParrotLanguage) => {
     }
   };
 
-  return { renew, renewing, message };
+  return { renew, renewing, message, consentBoxes: boxes, consentReady: ready };
 };
 
 type Props = {
@@ -83,7 +105,7 @@ type Props = {
 };
 
 export const ParrotUnpaidSetupStep = ({ t, language, progress, secondary, onTryAgain, tryingAgain, refusedAgain }: Props) => {
-  const { renew, renewing, message } = useParrotUnpaidSetupRenew(t, language);
+  const { renew, renewing, message, consentBoxes, consentReady } = useParrotUnpaidSetupRenew(t, language);
   const onRenew = async () => {
     if (await renew()) onTryAgain();
   };
@@ -96,6 +118,8 @@ export const ParrotUnpaidSetupStep = ({ t, language, progress, secondary, onTryA
       mascotGlowClassName={MASCOT_GLOW.parrot}
       onRenew={() => void onRenew()}
       renewing={renewing}
+      consentBoxes={consentBoxes}
+      consentReady={consentReady}
       onTryAgain={onTryAgain}
       tryingAgain={tryingAgain}
       message={message ?? (refusedAgain ? unpaidLibrarySetupText(language, "parrot", "computer").notRenewed : null)}

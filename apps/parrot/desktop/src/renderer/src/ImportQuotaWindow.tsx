@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { HardDrive } from "lucide-react";
 import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@space/ui";
+import { useDesktopCheckoutConsent } from "@space/desktop-shell/components";
 import type { AccountStorageSummary } from "@space/shared/api";
 import { paymentPageLang, resolvePlanAction, type BillingStatus } from "@space/shared/billingCheckout";
 import { formatLocalizedStorage, formatLocalizedStorageUsage, storageUsedPercent } from "@space/shared/format";
@@ -41,6 +42,8 @@ export default function ImportQuotaWindow({ t, language, items, storage, pending
   const planChange = useParrotPlanChange();
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [billingLoaded, setBillingLoaded] = useState(false);
+  // Every offer is a paid plan.
+  const checkoutConsent = useDesktopCheckoutConsent({ language, billing, paid: true, testIdPrefix: "import-quota" });
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [upgrading, setUpgrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +107,7 @@ export default function ImportQuotaWindow({ t, language, items, storage, pending
     setError(null);
     const request = { plan: offer.plan, billingPeriod: offer.billingPeriod, addonCount: offer.addonCount };
     log("upgrade-requested", { mode, ...request, provider: billing?.provider ?? null });
-    const result = await planChange.run({ ...request, lang: paymentPageLang(language) }, billing);
+    const result = await planChange.run({ ...request, lang: paymentPageLang(language), consent: checkoutConsent.consent }, billing);
     setUpgrading(false);
     if (result.kind === "changed" || result.kind === "paid") {
       log("upgraded", { mode, ...request, result: result.kind, items: items.length });
@@ -196,6 +199,7 @@ export default function ImportQuotaWindow({ t, language, items, storage, pending
               {planResultText(t, action, language)}
             </p>
           ) : null}
+          {offer && !waiting ? checkoutConsent.boxes : null}
           {waiting ? (
             <div data-testid="import-quota-payment-waiting" className="space-y-2 text-xs">
               <p>{t("plan.waiting")}</p>
@@ -251,7 +255,7 @@ export default function ImportQuotaWindow({ t, language, items, storage, pending
             </Button>
           ) : null}
           {offer && action && action.kind !== "unavailable" ? (
-            <Button data-testid="import-quota-upgrade" disabled={upgrading} onClick={() => void upgrade()}>
+            <Button data-testid="import-quota-upgrade" disabled={upgrading || !checkoutConsent.ready} onClick={() => void upgrade()}>
               {upgrading ? t("import.quota.upgrading") : t("import.quota.upgrade", { plan: PLAN_CONFIG[offer.plan].title })}
             </Button>
           ) : null}

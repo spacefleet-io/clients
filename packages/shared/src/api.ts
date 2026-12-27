@@ -7,7 +7,7 @@ import { clientIdentityHeaders } from "./appVersion";
 import { parseLibraryOpsResponse, type ChunkRefsSource, type LibraryHomePartUpload, type LibraryOpsResponse } from "./contracts/library";
 import { postLibraryOp, type LibraryOpLineage, type LibraryWriterFormats } from "./libraryOpUpload";
 import type { AccountAccess, BillingPeriod } from "./accountAccess";
-import type { BillingStatus, PaidPlanId, PaymentOutcome, SubscriptionChangeOutcome } from "./billingCheckout";
+import type { BillingStatus, CheckoutConsentTicks, PaidPlanId, PaymentOutcome, SubscriptionChangeOutcome } from "./billingCheckout";
 import type { CheckoutReturnApp } from "./checkoutReturn";
 import type { ApiProfile, ProfilesResponse } from "./profiles";
 import type { ProfileAvatarId } from "./profileAvatars";
@@ -227,19 +227,28 @@ export const startProviderSignIn = (
   input: { returnTo: string; surface: "web" | "desktop" | "phone"; clientChallenge: string; uiLanguage?: AccountLanguage }
 ): Promise<{ url: string }> => unwrap(sdk.startProviderSignIn({ ...scoped(), path: { provider }, body: input }));
 
-/** ACCT-SIGNIN-05: trades the returned `signinCode` and the app's secret for a session (two-factor as in {@link login}). */
+/**
+ * ACCT-SIGNIN-05: trades the returned `signinCode` and the app's secret for a session (two-factor as in {@link login}).
+ * Gives up after `timeoutMs` (default {@link SIGN_IN_TIMEOUT_MS}, ACCT-AUTH-11).
+ */
 export const completeProviderSignIn = (
   code: string,
   clientVerifier: string,
   twoFactorCode?: string,
   resendTwoFactor?: boolean,
-  device?: LoginDevice
+  device?: LoginDevice,
+  timeoutMs: number = SIGN_IN_TIMEOUT_MS
 ): Promise<{ token: string; user: User }> =>
-  unwrap(
-    sdk.completeProviderSignIn({
-      ...scoped(),
-      body: { code, clientVerifier, clientType: apiClientType, twoFactorCode, resendTwoFactor, ...deviceFields(device) },
-    })
+  withRequestTimeout(
+    (signal) =>
+      unwrap(
+        sdk.completeProviderSignIn({
+          ...scoped(),
+          signal,
+          body: { code, clientVerifier, clientType: apiClientType, twoFactorCode, resendTwoFactor, ...deviceFields(device) },
+        })
+      ),
+    timeoutMs
   );
 
 export const verifyEmail = (email: string, code: string, device?: LoginDevice): Promise<{ token: string; user: User }> =>
@@ -365,13 +374,23 @@ export const updateSubscription = (
 export const getBillingStatus = (token: string): Promise<BillingStatus> =>
   unwrap(sdk.getBillingStatus(scoped(token)));
 
+export type { Guarantee } from "@space/sdk";
+
+/** What the 14-day guarantee covers now, and the open back-to-free request with what is left to remove (ACCT-PLAN-13). */
+export const getGuarantee = (token: string): Promise<sdk.Guarantee> => unwrap(sdk.getGuarantee(scoped(token)));
+
+/** Finishes the open back-to-free request: refund to the card, then the free plan. 409 `library_too_big` when it does not fit. */
+export const finishGuaranteeFree = (token: string): Promise<{ completed: true; guarantee: sdk.Guarantee }> =>
+  unwrap(sdk.finishGuaranteeFree(scoped(token)));
+
 /**
  * Starts paying a paid plan: `url` is Stancer's hosted payment page, `paymentId` what to complete it with. A desktop
- * app names itself in `returnApp` so the payment page comes back to it (ACCT-PAY-05); the website leaves it out.
+ * app names itself in `returnApp` so the payment page comes back to it (ACCT-PAY-05); the website leaves it out. The two
+ * ticks are the boxes of WEB-LEGAL-18.
  */
 export const startCheckout = (
   token: string,
-  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number; lang: string; returnApp?: CheckoutReturnApp }
+  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number; lang: string; returnApp?: CheckoutReturnApp } & CheckoutConsentTicks
 ): Promise<{ url: string; paymentId: string; paid: boolean }> =>
   unwrap(sdk.createCheckoutSession({ ...scoped(token), body: input }));
 
@@ -1474,6 +1493,12 @@ export type SystemContract = {
 
 export const getSystemContract = (): Promise<SystemContract> =>
   unwrap(sdk.getSystemContract(scoped()));
+
+/** REL-UPD-09: the version everyone can install from this platform's official store; null when not known. */
+export const getLatestStoreVersion = (
+  app: SpaceAppId,
+  platform: "ios" | "tvos" | "android" | "android-tv"
+): Promise<{ version: string | null }> => unwrap(sdk.getLatestStoreVersion({ ...scoped(null, app), query: { app, platform } }));
 
 export const getSystemContractIssue = (
   contract: SystemContract | null | undefined,

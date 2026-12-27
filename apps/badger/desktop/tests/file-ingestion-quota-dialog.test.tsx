@@ -137,6 +137,16 @@ const click = async (el: HTMLElement | null, label: string) => {
   await flush();
 };
 
+/** WEB-LEGAL-18: the upgrade stays closed until both boxes are ticked. */
+const giveConsent = async () => {
+  const upgrade = () => byTestId<HTMLButtonElement>("import-quota-upgrade");
+  expect(upgrade()?.disabled).toBe(true);
+  await click(byTestId("import-quota-consent-terms"), "terms box");
+  expect(upgrade()?.disabled).toBe(true);
+  await click(byTestId("import-quota-consent-start-now"), "start-now box");
+  expect(upgrade()?.disabled).toBe(false);
+};
+
 const render = async (props: {
   items: QuotaDialogItem[];
   storage: AccountStorageSummary;
@@ -376,7 +386,7 @@ describe("FileIngestionQuotaDialog", () => {
     expect(onContinue).toHaveBeenCalledWith(["movie"], "current-plan");
     expect(updateSubscription).not.toHaveBeenCalled();
   });
-  it("@req ACCT-PAY-01 with Stancer, upgrading opens the hosted payment page and carries on once paid", async () => {
+  it("@req WEB-LEGAL-18[badger-desktop] @req ACCT-PAY-01 with Stancer, upgrading opens the hosted payment page and carries on once paid", async () => {
     const after = storage("tier3", 2500, 390);
     // A Standard period that ended unrenewed: no paid period runs, so the server allows a new checkout.
     getBillingStatus.mockResolvedValue(STATUS_LAPSED);
@@ -391,9 +401,10 @@ describe("FileIngestionQuotaDialog", () => {
       storage: storage("tier2", 400, 390),
       billingPeriod: "monthly",
     });
+    await giveConsent();
     await click(byTestId("import-quota-upgrade"), "upgrade");
     try {
-      expect(startCheckout).toHaveBeenCalledWith("token", { plan: "tier3", billingPeriod: "monthly", addonCount: 1, lang: "en", returnApp: "badger" });
+      expect(startCheckout).toHaveBeenCalledWith("token", { plan: "tier3", billingPeriod: "monthly", addonCount: 1, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger" });
       expect(openSpy).toHaveBeenCalledWith("https://payment.stancer.com/ptest_1/pi_quota", "_blank", "noopener,noreferrer");
       expect(byTestId("import-quota-payment-waiting")).not.toBeNull();
       expect(updateSubscription).not.toHaveBeenCalled();
@@ -423,6 +434,7 @@ describe("FileIngestionQuotaDialog", () => {
       items: [{ id: "movie", label: "Lantern Harbor", bytes: 30 * GIB }],
       storage: storage("free", 20, 15),
     });
+    await giveConsent();
     await click(byTestId("import-quota-upgrade"), "upgrade");
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
@@ -448,6 +460,7 @@ describe("FileIngestionQuotaDialog", () => {
     });
     try {
       expect(byTestId("import-quota-upgrade-unavailable")).toBeNull();
+      await giveConsent();
       await click(byTestId("import-quota-upgrade"), "upgrade");
       await vi.waitFor(() => expect(window.open).toHaveBeenCalled(), { timeout: 2_000 });
       expect(updateSubscription).toHaveBeenCalledTimes(1);

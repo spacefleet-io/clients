@@ -14,6 +14,7 @@ export const desktopShellComponents: DesktopShellComponentBoundary[] = [
   { id: "DesktopAppTopNav", description: "Shared desktop app top-nav shell with brand, nav, and action slots." },
   { id: "DesktopStatusChip", description: "Shared top-bar status chip for a lasting account state: unpaid, over storage (UX-NOTICE-08)." },
   { id: "DesktopUnpaidSetupStep", description: "Shared setup step shown in place of the library creation for an unpaid account (ACCT-UNPAID-06)." },
+  { id: "useDesktopCheckoutConsent", description: "Shared two boxes ticked before any payment, with the state that keeps the paid button closed (WEB-LEGAL-18)." },
   { id: "DesktopKeyLoadFailedStep", description: "Shared key step shown in place of \"Loading key…\" when the library meta read failed, with Retry (UX-KEY-02)." },
   { id: "DesktopKeyLoadFailedRetry", description: "Shared Retry row of the failed key load, for a setup card that already shows its title and sentence (UX-KEY-02)." },
   { id: "DesktopTopNav", description: "Shared desktop top navigation frame that measures its fit: labels, icons, or the burger (UX-TOP-04)." },
@@ -54,6 +55,7 @@ export { DesktopAppTopNav } from "./components/desktop-app-top-nav";
 export { DesktopStartupControls } from "./components/desktop-startup-controls";
 export { DesktopStartupCard } from "./components/desktop-startup-card";
 export { DesktopStartupPage } from "./components/desktop-startup-page";
+export { useDesktopCheckoutConsent, type DesktopCheckoutConsent } from "./components/desktop-checkout-consent";
 export { DesktopUnpaidSetupStep } from "./components/desktop-unpaid-setup-step";
 export { DesktopKeyLoadFailedRetry, DesktopKeyLoadFailedStep } from "./components/desktop-key-load-failed-step";
 export { DesktopStatusChip } from "./components/desktop-status-chip";

@@ -45,7 +45,7 @@ export default function FileIngestionQuotaDialog({
 }: FileIngestionQuotaDialogProps) {
   const { t, i18n } = useTranslation();
   const offerText = usePlanOfferText();
-  const quota = useQuotaUpgrade("import-dialog");
+  const quota = useQuotaUpgrade("import-dialog", "import-quota");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [upgrading, setUpgrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -170,6 +170,7 @@ export default function FileIngestionQuotaDialog({
               {quota.unavailableMessage}
             </p>
           ) : null}
+          {offer && !quota.waiting ? quota.consentBoxes : null}
           {quota.waiting ? (
             <div data-testid="import-quota-payment-waiting" className="space-y-2 text-xs">
               <p>{t("account.subscription.paymentWaiting")}</p>
@@ -215,7 +216,7 @@ export default function FileIngestionQuotaDialog({
             </Button>
           ) : null}
           {offer && quota.available ? (
-            <Button data-testid="import-quota-upgrade" disabled={upgrading} onClick={() => void handleUpgrade()}>
+            <Button data-testid="import-quota-upgrade" disabled={upgrading || !quota.consentReady} onClick={() => void handleUpgrade()}>
               {upgrading
                 ? t("ingestion.quota.upgrading")
                 : t("ingestion.quota.upgrade", { plan: t(`account.plans.${offer.plan}.title`) })}

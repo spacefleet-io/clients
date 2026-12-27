@@ -82,6 +82,8 @@ afterEach((context) => {
   setApiBaseUrl("/api");
 });
 
+const CONSENT = { acceptTerms: true, startNow: true };
+
 describe("plan change over the wire", () => {
   it("Stancer: reads the provider, starts checkout, opens the hosted page, completes until paid", async () => {
     setApiBaseUrl(BASE);
@@ -91,7 +93,7 @@ describe("plan change over the wire", () => {
     const controller = createPlanChangeController({ api: boundApi, openUrl: (url) => opened.push(url), intervalMs: 5 });
 
     const billing = await getBillingStatus(TOKEN);
-    const result = await controller.run({ plan: "tier3", billingPeriod: "annual", addonCount: 2, lang: "fr" }, billing);
+    const result = await controller.run({ plan: "tier3", billingPeriod: "annual", addonCount: 2, lang: "fr", consent: CONSENT }, billing);
     console.info(`[${SUITE}] stancer result=${JSON.stringify(result)} opened=${JSON.stringify(opened)}`);
 
     expect(result).toEqual({ kind: "paid" });
@@ -102,7 +104,7 @@ describe("plan change over the wire", () => {
       "POST /billing/payments/pay_wire/complete",
       "POST /billing/payments/pay_wire/complete",
     ]);
-    expect(calls[1]!.body).toEqual({ plan: "tier3", billingPeriod: "annual", addonCount: 2, lang: "fr" });
+    expect(calls[1]!.body).toEqual({ plan: "tier3", billingPeriod: "annual", addonCount: 2, lang: "fr", acceptTerms: true, startNow: true });
     for (const call of calls) expect(call.auth).toBe(`Bearer ${TOKEN}`);
   });
 
@@ -112,7 +114,7 @@ describe("plan change over the wire", () => {
     lastCalls = calls;
     const controller = createPlanChangeController({ api: boundApi, openUrl: () => undefined });
     const billing = await getBillingStatus(TOKEN);
-    const result = await controller.run({ plan: "free", billingPeriod: "monthly", addonCount: 0, lang: "en" }, billing);
+    const result = await controller.run({ plan: "free", billingPeriod: "monthly", addonCount: 0, lang: "en", consent: CONSENT }, billing);
     console.info(`[${SUITE}] back-to-free result=${JSON.stringify(result)}`);
     expect(result).toEqual({ kind: "endsAt", effectiveAt: "2026-12-07T00:00:00.000Z" });
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /billing/status", expect.stringMatching(/^PATCH .*\/subscription$/)]);
@@ -126,7 +128,7 @@ describe("plan change over the wire", () => {
     const opened: string[] = [];
     const controller = createPlanChangeController({ api: boundApi, openUrl: (url) => opened.push(url) });
     const billing = await getBillingStatus(TOKEN);
-    const result = await controller.run({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en" }, billing);
+    const result = await controller.run({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", consent: CONSENT }, billing);
     console.info(`[${SUITE}] standin result=${JSON.stringify(result)}`);
     expect(result).toEqual({ kind: "changed" });
     expect(opened).toEqual([]);
@@ -140,7 +142,7 @@ describe("plan change over the wire", () => {
     const opened: string[] = [];
     const controller = createPlanChangeController({ api: boundApi, openUrl: (url) => opened.push(url) });
     const billing = await getBillingStatus(TOKEN);
-    const result = await controller.run({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en" }, billing);
+    const result = await controller.run({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", consent: CONSENT }, billing);
     console.info(`[${SUITE}] too-large result=${JSON.stringify(result)}`);
     expect(result).toEqual({ kind: "tooLarge", excessBytes: 5_000_000_000 });
     expect(opened).toEqual([]);
@@ -153,7 +155,7 @@ describe("plan change over the wire", () => {
     lastCalls = calls;
     const controller = createPlanChangeController({ api: boundApi, openUrl: () => undefined });
     const billing = await getBillingStatus(TOKEN);
-    const result = await controller.run({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en" }, billing);
+    const result = await controller.run({ plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", consent: CONSENT }, billing);
     expect(result).toEqual({ kind: "booked", effectiveAt: "2026-12-07T00:00:00.000Z" });
     expect(calls[1]!.body).toEqual({ plan: "tier1", billingPeriod: "monthly", addonCount: 0 });
   });

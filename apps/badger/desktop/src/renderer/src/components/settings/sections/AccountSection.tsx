@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Sponsorship,
@@ -13,6 +13,8 @@ import type { AccountStorageSummary, SubscriptionSummary } from "@space/shared/a
 import { formatAccessDate, resolveEffectiveAccess } from "@space/shared/effectiveAccess";
 import { paymentPageLang, paymentsNotOpen, resolvePlanAction, type PlanUnavailableReason } from "@space/shared/billingCheckout";
 import { bucketRelativeTime, formatLocalizedStorage, formatLocalizedStorageUsage, planGbToBytes } from "@space/shared/format";
+import { billingPageUrl } from "@space/shared/websiteLinks";
+import { needsAbove1080pCheck, type Above1080pTitle } from "@space/shared/above1080p";
 import { planSizeLabel } from "@/lib/sizeLabel";
 import { useAuth } from "@/auth";
 import { useOptionalLibraryActions } from "@/lib/libraryContext";
@@ -26,9 +28,11 @@ import {
   DialogTitle,
   Switch,
 } from "@space/ui";
-import { AccountStorageCard } from "@space/desktop-shell/components";
+import { AccountStorageCard, useDesktopCheckoutConsent } from "@space/desktop-shell/components";
 import { newsOptInText } from "@space/legal";
 import SettingListDialog from "../SettingListDialog";
+import { Above1080pList } from "../Above1080pList";
+import { BackToFreePanel } from "./BackToFreePanel";
 import { SettingHint, SettingPanel, SettingRow } from "../kit";
 import { FounderSettingsBadge } from "@/components/FounderNotice";
 import { rendererLogger } from "@/logger";
@@ -87,11 +91,14 @@ export default function AccountSection() {
   const [pendingPlan, setPendingPlan] = useState<string | null>(null);
   const [pendingAddonCount, setPendingAddonCount] = useState<number>(0);
   const [planMessage, setPlanMessage] = useState<string | null>(null);
+  /** ACCT-PLAN-09: the videos above 1080p that stopped the last move down, shown under its message. */
+  const [planAbove1080p, setPlanAbove1080p] = useState<Above1080pTitle[]>([]);
+  const [checkingLibrary, setCheckingLibrary] = useState(false);
   /** Launch without payments (ACCT-PAY-07): the paid plan waiting for the "free until payments open" confirmation. */
   const [prelaunchPlan, setPrelaunchPlan] = useState<string | null>(null);
   const { billing, loaded: billingLoaded, refresh: refreshBilling } = useBillingStatus();
   const planChange = useAccountPlanChange();
-  const planBusy = planChange.state.phase === "working" || planChange.state.phase === "waiting";
+  const planBusy = checkingLibrary || planChange.state.phase === "working" || planChange.state.phase === "waiting";
   const waitingPayment = planChange.state.phase === "waiting" ? planChange.state : null;
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
   const [sponsorshipsOpen, setSponsorshipsOpen] = useState(false);
@@ -235,8 +242,10 @@ export default function AccountSection() {
     [t]
   );
 
-  /** STOR-USE-01: what each title takes; absent on a screen drawn without a library. */
-  const getStorageByTitle = useOptionalLibraryActions()?.getStorageByTitle;
+  /** Absent on a screen drawn without a library. */
+  const library = useOptionalLibraryActions();
+  /** STOR-USE-01: what each title takes. */
+  const getStorageByTitle = library?.getStorageByTitle;
   const byTitle = useMemo(
     () => (getStorageByTitle ? { appId: "badger" as const, load: getStorageByTitle } : undefined),
     [getStorageByTitle]
@@ -282,6 +291,31 @@ export default function AccountSection() {
   };
 
   /**
+   * ACCT-PLAN-09: whether a move down may go on. It stops, with the list, while the library holds videos above 1080p, and
+   * stops too when the library cannot be read. The check stays on this computer: the server is never told about quality.
+   */
+  const clearedAbove1080p = async (plan: string): Promise<boolean> => {
+    setCheckingLibrary(true);
+    try {
+      if (!library) throw new Error("no library");
+      const titles = await library.getTitlesAbove1080p();
+      rendererLogger.info({ scope: "account-section", plan, above1080p: titles.length }, "plan-change.above-1080p");
+      if (titles.length === 0) return true;
+      setPlanAbove1080p(titles);
+      setPlanMessage(t("account.above1080p.refused", { plan: t(`account.plans.${plan}.title`) }));
+    } catch (err) {
+      rendererLogger.warn(
+        { scope: "account-section", plan, err: err instanceof Error ? err.message : String(err) },
+        "plan-change.above-1080p-unreadable"
+      );
+      setPlanMessage(t("account.above1080p.unreadable", { plan: t(`account.plans.${plan}.title`) }));
+    } finally {
+      setCheckingLibrary(false);
+    }
+    return false;
+  };
+
+  /**
    * Sends one plan change through the shared plan change (ACCT-PAY-01, ACCT-PLAN-07/08): the stand-in
    * provider applies it; under Stancer a first payment or a move up opens the hosted payment page and this
    * screen waits for the payment's result, a move down or a period switch is booked for the next payment,
@@ -290,11 +324,13 @@ export default function AccountSection() {
   const runPlanChange = async (request: { plan: string; billingPeriod: BillingPeriod; addonCount: number }, reason: string) => {
     if (!token || !subscription) return;
     setPlanMessage(null);
+    setPlanAbove1080p([]);
     rendererLogger.info(
       { scope: "account-section", ...request, reason, provider: billing?.provider ?? null },
       "plan-change.requested"
     );
-    const result = await planChange.run({ ...request, lang: paymentPageLang(i18n?.language) }, billing);
+    if (needsAbove1080pCheck(subscription.plan, request.plan) && !(await clearedAbove1080p(request.plan))) return;
+    const result = await planChange.run({ ...request, lang: paymentPageLang(i18n?.language), consent: checkoutConsent.consent }, billing);
     rendererLogger.info({ scope: "account-section", plan: request.plan, result }, "plan-change.result");
     // Applied, booked, or a booking dropped: reload the account's figures and the booked change.
     if (
@@ -304,6 +340,7 @@ export default function AccountSection() {
       result.kind === "booked" ||
       result.kind === "bookingCancelled"
     ) {
+      checkoutConsent.reset();
       try {
         await refreshAfterPlanChange();
       } catch (err) {
@@ -345,6 +382,30 @@ export default function AccountSection() {
   const isPeriodSwitch = (plan: string): boolean =>
     Boolean(subscription && plan === subscription.plan && plan !== "free" && subscription.billingPeriod && subscription.billingPeriod !== billingPeriod);
 
+  // WEB-LEGAL-18: a paid choice is on screen: a paid plan picked, or the current one to renew or pay for the first time.
+  const canPayCurrent =
+    subscription !== null &&
+    subscription.plan !== "free" &&
+    pendingPlan !== subscription.plan &&
+    (effectiveAccess?.state === "unpaid" || (Boolean(billing?.paymentDeadline) && !isPeriodSwitch(subscription.plan)));
+  const checkoutConsent = useDesktopCheckoutConsent({
+    language: i18n?.language,
+    billing,
+    paid: !unlimited && !waitingPayment && (canPayCurrent || (pendingPlan !== null && pendingPlan !== "free")),
+    testIdPrefix: "account",
+  });
+  // The boxes sit under two rows of plans: bring them into view when a plan is picked, or its button looks dead.
+  const consentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (pendingPlan) consentRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [pendingPlan]);
+  // The waiting notice sits above the plans, out of view once the boxes were scrolled to.
+  const waitingRef = useRef<HTMLDivElement>(null);
+  const isWaitingPayment = waitingPayment !== null;
+  useEffect(() => {
+    if (isWaitingPayment) waitingRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [isWaitingPayment]);
+
   const onSelectPlan = (plan: string) => {
     if (!subscription) return;
     if (plan === subscription.plan && !isPeriodSwitch(plan)) {
@@ -379,6 +440,10 @@ export default function AccountSection() {
           <div className="font-semibold text-destructive">{t("account.loadErrorTitle")}</div>
           <SettingHint>{pageError}</SettingHint>
         </SettingPanel>
+      ) : null}
+
+      {token && billing?.provider === "stancer" ? (
+        <BackToFreePanel token={token} getTitlesAbove1080p={library?.getTitlesAbove1080p} onFinished={refreshAfterPlanChange} />
       ) : null}
 
       {/* Subscription */}
@@ -429,6 +494,7 @@ export default function AccountSection() {
 
         {waitingPayment ? (
           <div
+            ref={waitingRef}
             data-testid="account-payment-waiting"
             className="mt-3 space-y-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-3 text-sm"
           >
@@ -634,7 +700,12 @@ export default function AccountSection() {
                         variant={isCurrent || isPending ? "default" : "secondary"}
                         className={isCurrent ? "w-full bg-primary text-primary-foreground" : "w-full"}
                         data-testid={`account-plan-button-${plan}`}
-                        disabled={planBusy || unavailable || (isCurrent && !isPending && !isRenewal && !periodSwitch)}
+                        disabled={
+                          planBusy ||
+                          unavailable ||
+                          ((isRenewal || (isPending && plan !== "free")) && !checkoutConsent.ready) ||
+                          (isCurrent && !isPending && !isRenewal && !periodSwitch)
+                        }
                         onClick={() => {
                           if (isRenewal) {
                             void confirmPlanChange(plan);
@@ -660,8 +731,20 @@ export default function AccountSection() {
                 );
               })}
             </div>
+            {checkoutConsent.boxes ? (
+              <div ref={consentRef} className="scroll-mb-4">
+                {checkoutConsent.boxes}
+              </div>
+            ) : null}
             </>
             )}
+
+            {planMessage ? (
+              <div data-testid="account-plan-message" className="text-sm text-muted-foreground">
+                {planMessage}
+              </div>
+            ) : null}
+            {planAbove1080p.length > 0 ? <Above1080pList titles={planAbove1080p} /> : null}
 
             <div className="rounded-xl border border-border bg-muted/10 p-4">
               <div className="text-sm font-semibold">{t("account.subscription.currentPlan")}</div>
@@ -758,11 +841,6 @@ export default function AccountSection() {
                   </>
                 )}
               </div>
-              {planMessage ? (
-                <div data-testid="account-plan-message" className="mt-3 text-sm text-muted-foreground">
-                  {planMessage}
-                </div>
-              ) : null}
             </div>
           </div>
         )}
@@ -915,7 +993,19 @@ export default function AccountSection() {
           <div className="font-semibold">{t("account.billing.title")}</div>
           <SettingHint>{t("account.billing.subtitle")}</SettingHint>
         </div>
-        <div className="mt-3 text-sm text-muted-foreground">{t("account.billing.empty")}</div>
+        <Button
+          className="mt-3"
+          size="sm"
+          variant="secondary"
+          data-testid="account-billing-website"
+          onClick={() => {
+            const url = billingPageUrl(i18n.language);
+            rendererLogger.info({ scope: "account-section", url }, "billing-website.open");
+            window.open(url, "_blank", "noopener,noreferrer");
+          }}
+        >
+          {t("account.billing.open")}
+        </Button>
       </SettingPanel>
     </div>
   );

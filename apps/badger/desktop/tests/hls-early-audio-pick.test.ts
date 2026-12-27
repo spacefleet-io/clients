@@ -19,6 +19,12 @@
  * Fix: buildMasterPlaylist lists the video before the audio; the PlaybackServer lists the rung that starts earliest
  * first and serves init segments whose first DTS rounds one way (hlsFirstKeyframe.ts).
  *
+ * Third cause (#8181): mpv had read the film to its end. Its refresh seek leaves the "end reached" flag set until the
+ * demuxer thread runs it; decoders asking for packets before that never made the thread read again, and playback stalled
+ * for good (seen when that thread woke up late on a busy host).
+ *
+ * Fix: a switch after the film was read to its end also seeks to the same place, which clears the flag.
+ *
  * Drives the bundled mpv with the real sf-select.lua menu against the real PlaybackServer. Skips loudly without them.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -224,6 +230,23 @@ describe.skipIf(!runnable)("an audio pick in a film's first seconds (real mpv + 
     await mpvIpc(sock, ["set_property", "pause", true]);
     const from = (await prop("time-pos")) as number;
     await pickFrench();
+    await mpvIpc(sock, ["set_property", "pause", false]);
+    await expectPlaysOnInFrench(from);
+  }, 60_000);
+
+  /** @bugfix audio-switch-stalls-after-read-to-end @regression-proof #8181 */
+  it("picked once mpv has read the film to its end: reading restarts and playback goes on @req PLAY-TRACK-14[badger-desktop]", async () => {
+    await launch("read-to-end");
+    await mpvIpc(sock, ["set_property", "pause", false]);
+    await until("3 s played", "time-pos", (t) => typeof t === "number" && t >= 3);
+    await until("film read to its end", "demuxer-cache-state", (cache) => (cache as { eof?: boolean } | undefined)?.eof === true);
+    await mpvIpc(sock, ["set_property", "pause", true]);
+    const from = (await prop("time-pos")) as number;
+    await pickFrench();
+    // Whether mpv's own refresh seek stalls depends on when its demuxer thread wakes up; the seek in place never does.
+    const seeks = readFileSync(logFile, "utf8").split("\n").filter((line) => line.includes("queuing seek to"));
+    console.info(`${TAG} seeks after the switch: ${JSON.stringify(seeks)}`);
+    expect(seeks).toHaveLength(1);
     await mpvIpc(sock, ["set_property", "pause", false]);
     await expectPlaysOnInFrench(from);
   }, 60_000);

@@ -4,7 +4,7 @@
  * of the runtime until Phase D cuts over Badger ingest.
  *
  * Composition:
- *   - {@link createSqliteRuntimeJobsStore}  durable jobs + steps
+ *   - {@link openRuntimeJobsStore}  durable jobs + steps, written to disk by a worker
  *   - {@link createEventLog} + {@link createSqliteEventLogDeps}  event ring buffer
  *   - {@link cancelJobCascade} + per-job AbortController registry  cancellation
  *   - {@link tryReserveLane}  lane semaphore (source/format/upload)
@@ -28,14 +28,12 @@ import {
   cancelJobCascade,
   type CancelDeps,
 } from "./cancellation";
-import { createEventLog, type EventRow } from "./eventLog";
+import { createEventLog, type EventLog, type EventRow } from "./eventLog";
 import { createSqliteEventLogDeps } from "./sqliteEventLogDeps";
 import {
-  abandonPreparedSqliteRuntimeJobsStore,
-  createSqliteRuntimeJobsStore,
-  prepareSqliteRuntimeJobsStore,
+  openRuntimeJobsStore,
+  type RuntimeJobsStore,
   type SqliteJobFilter,
-  type SqliteRuntimeJobsStore,
 } from "./sqliteStore";
 import type { StoredStepRecord } from "./stepStore";
 import {
@@ -174,6 +172,8 @@ export type RetryOptions = {
 export type RetryRefusal = "not-found" | "not-retryable" | "duplicate-running";
 
 export interface EngineV2 {
+  /** Past events, for a client that reconnects; `subscribe()` only delivers new ones. */
+  readonly events: Pick<EventLog, "replay">;
   start(): Promise<void>;
   stop(): Promise<void>;
   submit(job: IngestJobRecord): Promise<{ jobId: string }>;
@@ -417,7 +417,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
   const validateEvents =
     config.validateEvents ?? process.env.NODE_ENV !== "production";
 
-  let store: SqliteRuntimeJobsStore | null = null;
+  let store: RuntimeJobsStore | null = null;
   let eventLog: ReturnType<typeof createEventLog> | null = null;
   let started = false;
   let stopping = false;
@@ -453,7 +453,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
   let tickRequested = false;
   const tickCounters = { passes: 0, coalesced: 0 };
 
-  const requireStore = (): SqliteRuntimeJobsStore => {
+  const requireStore = (): RuntimeJobsStore => {
     if (!store) throw new Error("engineV2: not started — call start() first");
     return store;
   };
@@ -897,7 +897,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
    * after a pass threw: the ids the pass had already taken out of the set would
    * otherwise never be looked at again.
    */
-  const resyncRunnable = (s: SqliteRuntimeJobsStore): void => {
+  const resyncRunnable = (s: RuntimeJobsStore): void => {
     runnable.clear();
     for (const job of s.listJobs({ status: ["queued"] })) runnable.enqueue(job.jobId);
   };
@@ -913,7 +913,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
     }
   };
 
-  const runPass = (store: SqliteRuntimeJobsStore) => {
+  const runPass = (store: RuntimeJobsStore) => {
     cascadeFailedParents();
     for (const jobId of runnable.drainIncoming()) classifyJob(jobId);
 
@@ -1324,17 +1324,21 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
   // -------------------------------------------------------------------------
 
   return {
+    events: {
+      replay: (lastEventId, limit) => {
+        if (!eventLog) throw new Error("engineV2: not started — call start() first");
+        return eventLog.replay(lastEventId, limit);
+      },
+    },
+
     async start() {
       if (started) return;
-      // #25 P10: the file's WAL setup syncs on the checkpoint worker.
-      await prepareSqliteRuntimeJobsStore(config.dbPath);
-      if (started) return;
-      try {
-        store = createSqliteRuntimeJobsStore(config.dbPath);
-      } catch (error) {
-        abandonPreparedSqliteRuntimeJobsStore(config.dbPath);
-        throw error;
+      const openedStore = await openRuntimeJobsStore(config.dbPath);
+      if (started) {
+        await openedStore.close();
+        return;
       }
+      store = openedStore;
       eventLog = createEventLog(createSqliteEventLogDeps(store.db));
       started = true;
       runnable.clear();
@@ -1460,7 +1464,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
       lastProgressAt.clear();
       if (store) {
         try {
-          store.close();
+          await store.close();
         } catch {
           // best-effort close
         }
@@ -1495,6 +1499,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
             existingStatus: stored.status,
           })
         );
+        await s.flush();
         return { jobId: stored.jobId };
       }
       const steps = seedStepsForJob(job);
@@ -1506,12 +1511,16 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
       runnable.wake(job.jobId);
       emit(job.jobId, "runtime.jobs.created", { job: fresh });
       tick();
+      // An accepted job is on disk before its caller hears so (RT-JOBS-08).
+      await s.flush();
       return { jobId: job.jobId };
     },
 
     async updateJobPayload(jobId, patch) {
       const s = requireStore();
-      return s.updateJobPayload(jobId, patch);
+      const updated = s.updateJobPayload(jobId, patch);
+      await s.flush();
+      return updated;
     },
 
     async cancel(jobId, reason) {
@@ -1522,6 +1531,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
         if (!fresh) continue;
         emit(id, "runtime.jobs.cancelled", { job: fresh, reason });
       }
+      await s.flush();
       return { cancelledIds: result.cancelledIds };
     },
 
@@ -1539,6 +1549,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
         groupId: job.groupId,
         dismissedAt,
       });
+      await s.flush();
       return { dismissed: true };
     },
 
@@ -1582,6 +1593,7 @@ export function createEngineV2(config: EngineV2Config): EngineV2 {
         })
       );
       tick();
+      await s.flush();
       return { retried: true, newJobId: jobId };
     },
 

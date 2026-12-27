@@ -58,8 +58,10 @@ export const openInstallerListing = async (modules: Record<string, unknown> | un
   }
 };
 
+export type MobileClientPlatform = Extract<ClientPlatform, "ios" | "tvos" | "android" | "android-tv">;
+
 /** Where a build runs, in the API's platform names: a phone or a TV, Android or Apple. */
-export const mobileClientPlatform = (platform: { OS: string; isTV?: boolean }): ClientPlatform => {
+export const mobileClientPlatform = (platform: { OS: string; isTV?: boolean }): MobileClientPlatform => {
   const apple = platform.OS === "ios";
   if (platform.isTV) return apple ? "tvos" : "android-tv";
   return apple ? "ios" : "android";

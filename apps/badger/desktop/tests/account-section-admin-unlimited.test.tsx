@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   getBillingStatus: vi.fn(),
   startCheckout: vi.fn(),
   completeStancerPayment: vi.fn(),
+  getGuarantee: vi.fn(async () => null),
 }));
 const cardProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
 
@@ -54,7 +55,8 @@ vi.mock("@space/ui", () => ({
   DialogDescription: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
 // The card records what the section hands it (its own unlimited rendering is tested in @space/desktop-shell).
-vi.mock("@space/desktop-shell/components", () => ({
+vi.mock("@space/desktop-shell/components", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@space/desktop-shell/components")>()),
   AccountStorageCard: (props: Record<string, unknown>) => {
     cardProps.last = props;
     return <div data-testid="storage-card" />;

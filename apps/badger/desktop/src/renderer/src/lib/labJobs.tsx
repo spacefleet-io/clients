@@ -18,6 +18,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { useAppBusyMark } from "@space/ui/app-busy-mark";
 import { useLibraryData } from "@/lib/libraryContext";
 import {
@@ -91,6 +92,7 @@ export const LabJobsProvider = ({ children }: { children: ReactNode; defer?: boo
   // Mount the runtime ingest stream once at the provider level so every
   // consumer sees the same live job set without each mounting a separate
   // stream.
+  const { t } = useTranslation();
   const { media } = useLibraryData();
   const { jobs: rawRecords, groups, runtimeError } = useRuntimeIngestJobs({ media });
   const { cancelJob, dismissJob, retryJob } = useRuntimeIngestActions();
@@ -100,7 +102,7 @@ export const LabJobsProvider = ({ children }: { children: ReactNode; defer?: boo
   // with media metadata. Re-derive whenever raw records OR media change
   // so jobs that arrived before media settled still pick up
   // matchedTo/posterPath/title once media loads.
-  const jobs = useMemo(() => ingestJobsToLabJobs(rawRecords, media), [rawRecords, media]);
+  const jobs = useMemo(() => ingestJobsToLabJobs(rawRecords, media, t), [rawRecords, media, t]);
   const { activeJobs, completedJobs } = useMemo(() => splitLabJobsByCompletion(jobs), [jobs]);
   // UX-HOME-05 diagnostics: failed jobs are left out of `activeJobs` (no Home overlay). Log their ids and
   // media ids once per change so a stuck-looking title can be traced to its failed job. No titles or paths.
