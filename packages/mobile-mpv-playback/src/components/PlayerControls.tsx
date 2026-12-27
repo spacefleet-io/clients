@@ -41,7 +41,6 @@ import {
   selectedRowScrollY,
   type SubtitleGetMoreRow,
 } from "../trackRows";
-import { formatTimeLeft } from "@space/shared/format";
 import { scaleStyle, scaleStyleSheet } from "@space/shared/uiScale";
 import type { AudioTrack, Chapter, MpvTrack, PlaybackSnapshot, PlaybackState, SubtitleTrack, VideoFormat } from "../types";
 import { SeekPreviewPicture } from "./SeekPreviewPicture";
@@ -1294,7 +1293,7 @@ export const PlayerControls = (
                 {!scrubShown && previewPicture}
               </View>
             </SeekWrap>
-            <Text style={styles.timeText} testID="player-time-left">{formatTimeLeft(displayTime, seekBarDuration)}</Text>
+            <Text style={styles.timeText}>{formatTime(seekBarDuration)}</Text>
           </View>
         </View>
         </>)}
@@ -1322,7 +1321,7 @@ export const PlayerControls = (
                   <View testID="player-scrub-thumb" style={[styles.seekThumb, { left: aimPx - (SEEK_THUMB_WIDTH * uiScale) / 2 }]} />
                   {previewPicture}
                 </View>
-                <Text style={styles.timeText} testID="player-scrub-time-left">{formatTimeLeft(tvAim, seekBarDuration)}</Text>
+                <Text style={styles.timeText}>{formatTime(seekBarDuration)}</Text>
               </View>
             </View>
           </View>

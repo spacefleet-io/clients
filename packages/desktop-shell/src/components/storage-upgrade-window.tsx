@@ -18,7 +18,6 @@ import { evaluateImportQuota, type PlanOffer } from "@space/shared/importQuota";
 import {
   PLAN_CONFIG,
   isPlanId,
-  planLimitBytes,
   planMonthlyPrice,
   planStorageGb,
   planYearlyPrice,
@@ -30,7 +29,6 @@ import parrotSit from "../assets/parrot-sit.webp";
 import { usePlanChange } from "../hooks/usePlanChange";
 import type { PaymentViewBridge, PaymentViewEvent } from "../main-shell/paymentViewBridge";
 import { useDesktopCheckoutConsent } from "./desktop-checkout-consent";
-import { PaymentFrame } from "./payment-frame";
 import { PaymentViewArea } from "./payment-view-area";
 import { storageUpgradeNoun, storageUpgradeNumber, storageUpgradeText, type StorageUpgradeKind } from "./storage-upgrade-strings";
 
@@ -54,13 +52,9 @@ export type StorageUpgradeWindowProps = {
   kind: StorageUpgradeKind;
   /** What is being imported; empty when the library itself needs more room (a refused upload, a library over its plan). */
   items: StorageUpgradeItem[];
-  /** The plan picked on a plans page, offered as it is: without it the window picks the plan from the storage. */
-  chosen?: { plan: PaidPlanId; addonCount: number; billingPeriod: BillingPeriod };
-  /** The `chosen` plan is a new account's first one: the window welcomes, and the paid screen leads to the apps (Badger through `onContinue`). */
-  signUp?: { onParrot: () => void };
   storage: Storage;
   pendingLocalBytes: number;
-  /** The account's own period: yearly when it already pays by the year, else monthly. */
+  /** Monthly, or yearly for an account already paying by the year. */
   billingPeriod: BillingPeriod;
   billing: BillingStatus | null;
   billingLoaded: boolean;
@@ -70,46 +64,17 @@ export type StorageUpgradeWindowProps = {
   readStorage: () => Promise<AccountStorageSummary>;
   onPaymentReturn?: (listener: (paymentId: string) => void) => () => void;
   openInBrowser: (url: string) => void;
-  /**
-   * Draws Stancer's card form inside this window: the desktop apps' native view, or `"frame"` on the website. Without it
-   * the form opens in the browser.
-   */
-  paymentView?: PaymentViewBridge | "frame";
+  /** Draws Stancer's card form inside this window; without it the form opens in the browser. */
+  paymentView?: PaymentViewBridge;
   resultMessage: (result: PlanChangeResult) => string | null;
   unavailableMessage: (reason: PlanUnavailableReason) => string;
   /** `storage` is left out when it could not be read again after the upgrade. */
   onContinue: (ids: string[], choice: StorageUpgradeChoice, storage?: AccountStorageSummary) => void;
-  /** The plan is active, the paid screen may still show: the page behind can already follow. */
-  onPaid?: () => void;
   onCancel: () => void;
 };
 
 /** What was bought, kept as it was when paying: the account's own figures change under the window right after. */
-type Purchase = {
-  ids: string[];
-  offer: PlanOffer;
-  fromPlan: PlanId;
-  fromSize: string;
-  committedBytes: number;
-  neededBytes: number;
-};
-
-/** The room before and after, side by side. */
-const SizeBoxes = ({ from, to }: { from: { label: string; size: string }; to: { label: string; size: string } }) => (
-  <div data-testid="import-quota-sizes" className="mb-[18px] flex items-stretch gap-3">
-    <div className="flex-1 rounded-2xl bg-[hsl(231_18%_24%)] p-[18px]">
-      <div className="text-[13.5px] text-[hsl(228_20%_80%)]">{from.label}</div>
-      <div className="text-[30px] font-bold">{from.size}</div>
-    </div>
-    <div className="self-center text-2xl text-primary" aria-hidden>
-      →
-    </div>
-    <div className="flex-1 rounded-2xl border border-primary/50 bg-primary/[0.12] p-[18px]">
-      <div className="text-[13.5px] text-[hsl(228_20%_80%)]">{to.label}</div>
-      <div className="text-[38px] font-bold leading-tight text-primary">{to.size}</div>
-    </div>
-  </div>
-);
+type Purchase = { ids: string[]; offer: PlanOffer; fromPlan: PlanId; fromSize: string; committedBytes: number; neededBytes: number };
 
 const Bar = ({ label, used, added, tone, text }: { label: string; used: number; added: number; tone: "over" | "good"; text: string }) => (
   <>
@@ -155,21 +120,18 @@ const SecondButton = ({ testId, disabled, onClick, children }: { testId: string;
 );
 
 /**
- * The upgrade offered when an import needs more room (INGS-QUOTA-01/02, PAR-QUOTA-01) or a plan is picked, for both
- * desktop apps and the website: what is missing, the plan that fixes it, the two boxes (WEB-LEGAL-18), and the payment
- * in the same window. A saved card is charged in one click (ACCT-PAY-14); otherwise Stancer's card form takes the
- * window's place for the offer.
+ * The upgrade offered when an import needs more room (INGS-QUOTA-01/02, PAR-QUOTA-01), for both desktop apps: what is
+ * missing, the plan that fixes it, the two boxes (WEB-LEGAL-18), and the payment in the same window. A saved card is
+ * charged in one click (ACCT-PAY-14); otherwise Stancer's card form takes the window's place for the offer.
  */
 export const StorageUpgradeWindow = ({
   app,
   language,
   kind,
   items,
-  chosen,
-  signUp,
   storage,
   pendingLocalBytes,
-  billingPeriod: accountPeriod,
+  billingPeriod: initialPeriod,
   billing,
   billingLoaded,
   api,
@@ -181,7 +143,6 @@ export const StorageUpgradeWindow = ({
   resultMessage,
   unavailableMessage,
   onContinue,
-  onPaid,
   onCancel,
 }: StorageUpgradeWindowProps) => {
   const text = storageUpgradeText(language);
@@ -190,7 +151,7 @@ export const StorageUpgradeWindow = ({
   const planSize = (choice: { plan: PlanId; addonCount: number }) => `${planStorageGb(choice)} ${storageUnitName("GB", language)}`;
   const money = (euros: number) => new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(euros);
 
-  const [billingPeriod, setBillingPeriod] = useState(chosen?.billingPeriod ?? accountPeriod);
+  const [billingPeriod, setBillingPeriod] = useState(initialPeriod);
   const [activeIds, setActiveIds] = useState(() => new Set(items.map((item) => item.id)));
   /** The tick list's ticks; null while the offer shows. */
   const [ticked, setTicked] = useState<Set<string> | null>(null);
@@ -219,11 +180,7 @@ export const StorageUpgradeWindow = ({
   const tight = !room && quota.verdict === "high-usage";
   // With nothing to import, a library that already fits is still offered more room than it has.
   const fitting = room && (quota.smallestFittingPlan?.limitBytes ?? 0) <= (storage.limitBytes ?? Infinity) ? null : quota.smallestFittingPlan;
-  const offer: PlanOffer | null = chosen
-    ? { ...chosen, limitBytes: planLimitBytes(chosen), monthlyPrice: planMonthlyPrice(chosen, billingPeriod), billingPeriod }
-    : tight
-      ? quota.nextPlan
-      : (fitting ?? (room ? quota.nextPlan : null));
+  const offer = tight ? quota.nextPlan : (fitting ?? (room ? quota.nextPlan : null));
 
   const action = offer ? resolvePlanAction(offer.plan, billing) : null;
   const canQuote = billing?.provider === "stancer" && action !== null && action.kind !== "unavailable";
@@ -269,13 +226,6 @@ export const StorageUpgradeWindow = ({
   const currentPlan: PlanId = isPlanId(storage.plan) ? storage.plan : "free";
   const currentChoice = { plan: currentPlan, addonCount: currentPlan === "tier3" ? storage.storageAddonCount : 0 };
   const planName = PLAN_CONFIG[offer.plan].title;
-  // An account opened before Free went to 10 GB keeps its 20 GB (ACCT-FREE-01): Free's size is the account's own.
-  const currentGb =
-    currentPlan === "free" && storage.limitBytes !== null
-      ? Math.round(storage.limitBytes / (planLimitBytes(currentChoice) / planStorageGb(currentChoice)))
-      : planStorageGb(currentChoice);
-  const currentSize = `${currentGb} ${storageUnitName("GB", language)}`;
-  const grows = planStorageGb(offer) > currentGb;
 
   const names = (of: StorageUpgradeItem[]) => {
     const known = of.flatMap((item) => (item.name ? [item.name] : []));
@@ -287,12 +237,6 @@ export const StorageUpgradeWindow = ({
   const one = active.length === 1;
 
   const title = (() => {
-    if (signUp) return text("signUpTitle", { plan: planName });
-    if (chosen) {
-      if (!grows) return text("payTitle", { plan: planName });
-      const times = planStorageGb(offer) / currentGb;
-      return Number.isInteger(times) ? text("timesRoom", { n: storageUpgradeNumber(language, times) }) : text("moreRoom");
-    }
     if (room) return text(app === "parrot" ? "titleMusic" : "titleRoom");
     if (app === "parrot") return text(tight ? "titleTightMusic" : "titleMusic");
     if (tight) return text(one ? "titleTightOne" : "titleTightMany", { names: names(active) });
@@ -300,8 +244,6 @@ export const StorageUpgradeWindow = ({
     return text("titleGap", { n: storageUpgradeNumber(language, active.length), great: noun("great", active.length) });
   })();
   const body = (() => {
-    if (signUp) return text("signUpBody", { size: planSize(offer) });
-    if (chosen) return grows ? text("fromTo", { from: currentSize, to: planSize(offer) }) : text("holds", { plan: planName, size: planSize(offer) });
     if (room) return text("bodyRoom", { used: size(committedBytes), plan: planName, limit: planSize(offer) });
     if (tight) {
       return text(one ? "bodyTightOne" : "bodyTightMany", {
@@ -326,14 +268,9 @@ export const StorageUpgradeWindow = ({
   // Rounded down, so the saving is never overstated.
   const savePercent = Math.floor((1 - planYearlyPrice(offer) / (planMonthlyPrice(offer, "monthly") * 12)) * 100);
 
-  // Only Standard and Scale take videos above 1080p (INGS-QUAL-06).
-  const takes4k = offer.plan === "tier2" || offer.plan === "tier3";
-  const firstPerk = signUp ? text(takes4k ? "perk4k" : "perk1080p") : room ? text("perkRoom") : noun(one ? "roomOne" : "roomMany");
-
   const payLabel = (() => {
     if (billing?.provider !== "stancer" || quote?.amountCents === 0) return text("upgradeTo", { plan: planName });
     if (quote && chargedCard) return text("payCard", { price: money(quote.amountCents / 100), last4: chargedCard.last4 });
-    if (signUp) return text("toCard");
     return text(yearly ? "upgradeYear" : "upgradeMonth", { price: money(lasting) });
   })();
 
@@ -342,7 +279,7 @@ export const StorageUpgradeWindow = ({
       ids: active.map((item) => item.id),
       offer,
       fromPlan: currentPlan,
-      fromSize: currentSize,
+      fromSize: planSize(currentChoice),
       committedBytes,
       neededBytes: quota.neededBytes,
     };
@@ -375,8 +312,7 @@ export const StorageUpgradeWindow = ({
       }
       setFinishing(false);
       consent.reset();
-      onPaid?.();
-      if (chosen || pageOpened.current) setPaid({ purchase, storage: fresh });
+      if (pageOpened.current) setPaid({ purchase, storage: fresh });
       else onContinue(purchase.ids, "upgraded", fresh);
       return;
     }
@@ -401,33 +337,23 @@ export const StorageUpgradeWindow = ({
 
   const renderOffer = () => (
     <>
-      {chosen ? (
-        grows &&
-        !signUp && (
-          <SizeBoxes
-            from={{ label: text("now", { plan: PLAN_CONFIG[currentPlan].title }), size: currentSize }}
-            to={{ label: text("onPlan", { plan: planName }), size: planSize(offer) }}
-          />
-        )
-      ) : (
-        <div data-testid="import-quota-summary" className="mb-[18px] grid grid-cols-[70px_1fr_145px] items-center gap-x-3 gap-y-2.5 text-[13.5px]">
-          <Bar
-            label={PLAN_CONFIG[currentPlan].title}
-            used={share(committedBytes, storage.limitBytes ?? 1)}
-            added={tight ? share(quota.neededBytes, storage.limitBytes ?? 1) : 100 - share(committedBytes, storage.limitBytes ?? 1)}
-            tone="over"
-            text={text("left", { size: size(tight ? quota.spaceLeftAfterBytes : quota.spaceLeftBytes) })}
-          />
-          <Bar
-            label={planName}
-            used={share(committedBytes, offer.limitBytes)}
-            added={share(quota.neededBytes, offer.limitBytes)}
-            tone="good"
-            text={text(room ? "left" : one ? "leftAfterOne" : "leftAfterMany", { size: size(offer.limitBytes - committedBytes - quota.neededBytes) })}
-          />
-        </div>
-      )}
-      {firstPurchase && !chosen && (
+      <div data-testid="import-quota-summary" className="mb-[18px] grid grid-cols-[70px_1fr_145px] items-center gap-x-3 gap-y-2.5 text-[13.5px]">
+        <Bar
+          label={PLAN_CONFIG[currentPlan].title}
+          used={share(committedBytes, storage.limitBytes ?? 1)}
+          added={tight ? share(quota.neededBytes, storage.limitBytes ?? 1) : 100 - share(committedBytes, storage.limitBytes ?? 1)}
+          tone="over"
+          text={text("left", { size: size(tight ? quota.spaceLeftAfterBytes : quota.spaceLeftBytes) })}
+        />
+        <Bar
+          label={planName}
+          used={share(committedBytes, offer.limitBytes)}
+          added={share(quota.neededBytes, offer.limitBytes)}
+          tone="good"
+          text={text(room ? "left" : one ? "leftAfterOne" : "leftAfterMany", { size: size(offer.limitBytes - committedBytes - quota.neededBytes) })}
+        />
+      </div>
+      {firstPurchase && (
         <div className="mx-auto mb-3.5 flex w-fit rounded-xl bg-[hsl(231_18%_26%)] p-1 text-sm">
           {(["monthly", "annual"] as const).map((value) => (
             <button
@@ -464,15 +390,14 @@ export const StorageUpgradeWindow = ({
         </div>
         {todayCents !== null && quote && (
           <div data-testid="import-quota-today" className="mt-3 flex justify-between gap-4 border-t border-primary/30 pt-3 text-[14.5px]">
-            {/* A move up is paid for the rest of the period already running, even when the plan picked is billed by the other one (ACCT-PLAN-12). */}
-            <span>{text(quote.kind !== "upgrade" ? "today" : accountPeriod === "annual" ? "todayYear" : "todayMonth")}</span>
+            <span>{text(quote.kind !== "upgrade" ? "today" : yearly ? "todayYear" : "todayMonth")}</span>
             <b>{money(todayCents / 100)}</b>
           </div>
         )}
       </div>
       {app === "badger" && firstPurchase && (
         <ul className="mt-3.5 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[13.5px]">
-          {[firstPerk, text("perkProfiles"), text("perkGuarantee")].map((perk) => (
+          {[room ? text("perkRoom") : noun(one ? "roomOne" : "roomMany"), text("perkProfiles"), text("perkGuarantee")].map((perk) => (
             <li key={perk} className="flex items-center gap-1.5">
               <Check className="h-3.5 w-3.5 text-primary" aria-hidden />
               {perk}
@@ -510,7 +435,7 @@ export const StorageUpgradeWindow = ({
         </SecondButton>
       ) : (
         <SecondButton testId="import-quota-cancel" disabled={working} onClick={onCancel}>
-          {text(signUp ? "otherPlan" : "notNow")}
+          {text("notNow")}
         </SecondButton>
       )}
     </>
@@ -570,24 +495,10 @@ export const StorageUpgradeWindow = ({
 
   const renderCard = (url: string | null, savedCardRefused: boolean) => {
     const checking = url === null || viewEvent === "returned";
-    const onViewEvent = (event: PaymentViewEvent) => {
-      console.info("[storage-upgrade] card form", { event });
-      setViewEvent(event);
-      if (event === "returned") change.checkNow();
-      if (event === "failed") setViewMode("failed");
-    };
-    const viewClass =
-      "h-[min(660px,calc(100vh-390px))] w-full bg-[hsl(231_18%_24%)] [@media(max-height:1049px)]:h-[min(660px,calc(100vh-211px))]";
-    const loading = viewEvent === null && (
-      <span className="flex items-center gap-3 text-sm">
-        <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />
-        {text("loadingCard")}
-      </span>
-    );
     return (
       <>
         {(savedCardRefused || cardRefused) && (
-          <p role="alert" data-testid="import-quota-card-refused" className="-mt-3 mb-2 text-[13.5px] text-[hsl(0_80%_76%)]">
+          <p role="alert" data-testid="import-quota-card-refused" className="mb-3 text-[13.5px] text-[hsl(0_80%_76%)]">
             {quote?.card ? text("cardRefused", { last4: quote.card.last4 }) : text("cardRefusedPlain")}
           </p>
         )}
@@ -597,15 +508,24 @@ export const StorageUpgradeWindow = ({
             {text("checking")}
           </div>
         ) : paymentView && viewMode === "in-window" ? (
-          paymentView === "frame" ? (
-            <PaymentFrame url={url} title={text("payTitle", { plan: planName })} onEvent={onViewEvent} className={viewClass}>
-              {loading}
-            </PaymentFrame>
-          ) : (
-            <PaymentViewArea bridge={paymentView} url={url} onEvent={onViewEvent} className={viewClass}>
-              {loading}
-            </PaymentViewArea>
-          )
+          <PaymentViewArea
+            bridge={paymentView}
+            url={url}
+            onEvent={(event) => {
+              console.info("[storage-upgrade] card form", { event });
+              setViewEvent(event);
+              if (event === "returned") change.checkNow();
+              if (event === "failed") setViewMode("failed");
+            }}
+            className="h-[min(600px,calc(100vh-390px))] w-full bg-[hsl(231_18%_24%)] [@media(max-height:959px)]:h-[min(600px,calc(100vh-250px))]"
+          >
+            {viewEvent === null && (
+              <span className="flex items-center gap-3 text-sm">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />
+                {text("loadingCard")}
+              </span>
+            )}
+          </PaymentViewArea>
         ) : viewMode === "failed" ? (
           <>
             <p role="alert" className="py-6 text-[15px]">
@@ -642,30 +562,26 @@ export const StorageUpgradeWindow = ({
   const renderPaid = ({ purchase, storage: fresh }: { purchase: Purchase; storage?: AccountStorageSummary }) => {
     const bought = items.filter((item) => purchase.ids.includes(item.id));
     const { limitBytes } = purchase.offer;
-    const before = { label: text("before", { plan: PLAN_CONFIG[purchase.fromPlan].title }), size: purchase.fromSize };
-    const now = { label: text("now", { plan: PLAN_CONFIG[purchase.offer.plan].title }), size: planSize(purchase.offer) };
-    if (signUp) {
-      return (
-        <>
-          <SizeBoxes from={before} to={now} />
-          <MainButton testId="import-quota-paid-import" onClick={() => onContinue(purchase.ids, "upgraded", fresh)}>
-            {text("getBadger")}
-          </MainButton>
-          <SecondButton testId="import-quota-paid-parrot" onClick={signUp.onParrot}>
-            {text("getParrot")}
-          </SecondButton>
-        </>
-      );
-    }
     return (
       <>
-        {!chosen && <SizeBoxes from={before} to={now} />}
+        <div className="mb-[18px] flex items-stretch gap-3">
+          <div className="flex-1 rounded-2xl bg-[hsl(231_18%_24%)] p-[18px]">
+            <div className="text-[13.5px] text-[hsl(228_20%_80%)]">{text("before", { plan: PLAN_CONFIG[purchase.fromPlan].title })}</div>
+            <div className="text-[30px] font-bold">{purchase.fromSize}</div>
+          </div>
+          <div className="self-center text-2xl text-primary" aria-hidden>
+            →
+          </div>
+          <div className="flex-1 rounded-2xl border border-primary/50 bg-primary/[0.12] p-[18px]">
+            <div className="text-[13.5px] text-[hsl(228_20%_80%)]">{text("now", { plan: PLAN_CONFIG[purchase.offer.plan].title })}</div>
+            <div className="text-[38px] font-bold leading-tight text-primary">{planSize(purchase.offer)}</div>
+          </div>
+        </div>
         <div className="flex h-3.5 overflow-hidden rounded-[9px] bg-[hsl(231_18%_28%)]">
           <span className="h-full bg-[hsl(228_20%_62%)]" style={{ width: `${share(purchase.committedBytes, limitBytes)}%` }} />
           <span className="h-full bg-primary" style={{ width: `${share(purchase.neededBytes, limitBytes)}%` }} />
         </div>
-        <div className={cn("mt-2 flex gap-4 text-[13.5px]", room && !chosen ? "justify-end" : "justify-between")}>
-          {chosen && <span>{text("used", { size: size(purchase.committedBytes) })}</span>}
+        <div className={cn("mt-2 flex gap-4 text-[13.5px]", room ? "justify-end" : "justify-between")}>
           {!room && <span className="truncate">{`${names(bought)}, ${size(purchase.neededBytes)}`}</span>}
           <span className="shrink-0 text-[hsl(150_60%_65%)]">
             {text(room ? "left" : bought.length === 1 ? "leftAfterOne" : "leftAfterMany", {
@@ -674,7 +590,7 @@ export const StorageUpgradeWindow = ({
           </span>
         </div>
         <MainButton testId="import-quota-paid-import" onClick={() => onContinue(purchase.ids, "upgraded", fresh)}>
-          {chosen ? text("backToAccount") : room ? text("done") : importLabel(bought)}
+          {room ? text("done") : importLabel(bought)}
         </MainButton>
       </>
     );
@@ -684,8 +600,6 @@ export const StorageUpgradeWindow = ({
     if (paid) {
       const bought = items.filter((item) => paid.purchase.ids.includes(item.id));
       const plan = { plan: PLAN_CONFIG[paid.purchase.offer.plan].title, size: planSize(paid.purchase.offer) };
-      if (signUp) return { title: text("welcomeTitle"), body: text("welcomeBody", plan) };
-      if (chosen) return { title: text("ready", plan), body: text("readyBody") };
       if (app === "parrot") return { title: text("paidMusic"), body: text("paidBodyMusic", plan) };
       if (room) return { title: text("paidRoom"), body: text("paidBodyFilms", plan) };
       return {
@@ -709,7 +623,6 @@ export const StorageUpgradeWindow = ({
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         hideCloseButton
-        overlayClassName="z-110"
         data-testid="import-quota-dialog"
         data-mode={room ? "room" : tight ? "high-usage" : one ? "single" : "batch"}
         data-step={step}
@@ -717,8 +630,8 @@ export const StorageUpgradeWindow = ({
           if (locked) event.preventDefault();
         }}
         className={cn(
-          "z-110 mt-10 block max-w-[560px] overflow-visible rounded-3xl border border-[hsl(231_14%_31%)] bg-[linear-gradient(hsl(232_22%_21%),hsl(232_24%_15%))] p-0 text-center shadow-[0_30px_80px_#000a,0_0_0_1px_hsl(var(--primary)/0.15)]",
-          card ? "[@media(max-height:1049px)]:mt-0" : "[@media(max-height:759px)]:mt-0",
+          "mt-10 block max-w-[560px] overflow-visible rounded-3xl border border-[hsl(231_14%_31%)] bg-[linear-gradient(hsl(232_22%_21%),hsl(232_24%_15%))] p-0 text-center shadow-[0_30px_80px_#000a,0_0_0_1px_hsl(var(--primary)/0.15)]",
+          card ? "[@media(max-height:959px)]:mt-0" : "[@media(max-height:759px)]:mt-0",
         )}
       >
         <img
@@ -726,7 +639,7 @@ export const StorageUpgradeWindow = ({
           alt=""
           className={cn(
             "pointer-events-none absolute -top-[98px] left-1/2 h-44 -translate-x-1/2 drop-shadow-[0_10px_20px_#0008]",
-            card ? "[@media(max-height:1049px)]:hidden" : "[@media(max-height:759px)]:hidden",
+            card ? "[@media(max-height:959px)]:hidden" : "[@media(max-height:759px)]:hidden",
           )}
         />
         <button
@@ -743,7 +656,7 @@ export const StorageUpgradeWindow = ({
           className={cn(
             "max-h-[calc(100vh-132px)] overflow-y-auto [scrollbar-color:hsl(231_14%_40%)_transparent] [scrollbar-width:thin] px-9 pb-6 pt-[92px]",
             card
-              ? "[@media(max-height:1049px)]:max-h-[calc(100vh-32px)] [@media(max-height:1049px)]:pt-9"
+              ? "[@media(max-height:959px)]:max-h-[calc(100vh-32px)] [@media(max-height:959px)]:pt-9"
               : "[@media(max-height:759px)]:max-h-[calc(100vh-32px)] [@media(max-height:759px)]:pt-9",
           )}
         >

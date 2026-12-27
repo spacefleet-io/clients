@@ -19,12 +19,12 @@ export type { StorageUpgradeItem } from "@space/desktop-shell/components";
 
 type StorageUpgradeDialogProps = Pick<
   StorageUpgradeWindowProps,
-  "kind" | "items" | "chosen" | "storage" | "pendingLocalBytes" | "onContinue" | "onPaid" | "onCancel"
+  "kind" | "items" | "storage" | "pendingLocalBytes" | "onContinue" | "onCancel"
 >;
 
 /**
  * The shared upgrade window (INGS-QUOTA-01/02) for the account signed in to Badger: opened by a drop, by Add, by a
- * refused upload, by a library over its plan and by the plans page.
+ * refused upload and by a library over its plan.
  */
 export default function StorageUpgradeDialog(props: StorageUpgradeDialogProps) {
   const { t, i18n } = useTranslation();

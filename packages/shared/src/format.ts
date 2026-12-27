@@ -285,14 +285,3 @@ export const formatClock = (seconds: number): string => {
   const ss = String(s).padStart(2, "0");
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 };
-
-/**
- * The time left in a video, "−1:23", drawn right of the seek bar (PLAY-OVL-06; the desktop's copy is
- * `format_time_left` in `tog4in1.lua`). Whole seconds are subtracted, so it changes together with the position on the
- * left and the two add up to the duration. "0:00" while the duration is unknown.
- */
-export const formatTimeLeft = (positionSeconds: number, durationSeconds: number): string => {
-  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return "0:00";
-  const position = Number.isFinite(positionSeconds) ? Math.max(0, Math.floor(positionSeconds)) : 0;
-  return `\u2212${formatClock(Math.floor(durationSeconds) - position)}`;
-};

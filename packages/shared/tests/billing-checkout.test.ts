@@ -27,8 +27,8 @@ const SUITE = "billing-checkout";
 // Every fixture is a state `GET /billing/status` can answer: `checkoutAllowed` is the server's own
 // checkout rule (no running paid period, no renewal being charged), never derived from `live`.
 const CARD = { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 };
-/** The fields every fixture leaves at their plain value: no renew-now offer, no prelaunch deadline, not a founder, auto-scale off. */
-const PLAIN = { renewNow: null, paymentDeadline: null, founder: false, autoScale: null } as const;
+/** The fields every fixture leaves at their plain value: no renew-now offer, no prelaunch deadline, not a founder. */
+const PLAIN = { renewNow: null, paymentDeadline: null, founder: false } as const;
 const STANDIN: BillingStatus = { ...PLAIN, provider: "standin", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 const PRELAUNCH: BillingStatus = { ...PLAIN, provider: "prelaunch", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 /** Free account that never paid. */
