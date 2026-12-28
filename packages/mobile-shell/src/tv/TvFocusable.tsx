@@ -2,7 +2,7 @@ import React, { forwardRef, memo, useMemo, type ReactNode } from "react";
 import { Pressable, StyleSheet, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 import type { TvViewInstance } from "./tvViewInstance";
 import { useTvStyles } from "./tvScale";
-import { TV_FOCUS, TV_RADII, tvFocusRing, useTvAccent } from "./tokens";
+import { TV_COLOR, TV_FOCUS, TV_RADII, tvFocusRing, useTvAccent } from "./tokens";
 
 /** Default grow factor of the focused element (mockup `scale(1.05)`). */
 export const FOCUS_SCALE = TV_FOCUS.scale;
@@ -15,24 +15,28 @@ export type TvFocusableProps = Omit<PressableProps, "style" | "children"> & {
   focusedStyle?: StyleProp<ViewStyle>;
   /** Grow factor while focused; 1 keeps the size (rows that span the screen). */
   scale?: number;
-  /** Where the accent ring sits: `outside` with a gap (buttons, chips, tabs), `inside` the edge (rows that fill a list), or `none` (the element draws its own focus, e.g. a poster's picture). */
+  /** Where the focus ring sits: `outside` with a gap (buttons, chips, tabs), `inside` the edge (rows that fill a list), or `none` (the element draws its own focus, e.g. a poster's picture). */
   ring?: "outside" | "inside" | "none";
+  /** `accent` (default) on dark controls; `light` (soft white) on accent-filled controls so the ring stays visible against the fill (UX-TV-35). */
+  ringTone?: "accent" | "light";
   /** Optional: a bare overlay (the trailer's play/pause surface) has nothing to render. */
   children?: ReactNode;
 };
 
 /**
- * The remote's focus target of the TV apps (UX-A11Y-04, UX-TV-35): a Pressable with the app's accent focus ring (an
- * outline with a gap, so it takes no room and nothing moves when the focus arrives) and a slight lift while focused.
- * `hasTVPreferredFocus` and the other focus props of react-native-tvos pass straight through, and the ref reaches the
- * native view (`requestTVFocus`). Apple's own focus effect is turned off so the look is the same on every TV.
+ * The remote's focus target of the TV apps (UX-A11Y-04, UX-TV-35): a Pressable with a focus ring (the app's accent on
+ * dark controls, soft white on accent-filled controls, with a gap so it takes no room and nothing moves when focus
+ * arrives) and a slight lift while focused. `hasTVPreferredFocus` and the other focus props of react-native-tvos pass
+ * straight through, and the ref reaches the native view (`requestTVFocus`). Apple's own focus effect is turned off so
+ * the look is the same on every TV.
  */
 export const TvFocusable = memo(
   forwardRef<TvViewInstance, TvFocusableProps>(
-    ({ style, focusedStyle, scale = FOCUS_SCALE, ring = "outside", children, ...rest }, ref) => {
+    ({ style, focusedStyle, scale = FOCUS_SCALE, ring = "outside", ringTone = "accent", children, ...rest }, ref) => {
       const styles = useTvStyles(baseStyles);
       const accent = useTvAccent().color;
-      const rings = useTvStyles(useMemo(() => tvFocusRings(accent), [accent]));
+      const ringColor = ringTone === "light" ? TV_COLOR.text : accent;
+      const rings = useTvStyles(useMemo(() => tvFocusRings(ringColor), [ringColor]));
       return (
         <Pressable
           ref={ref}

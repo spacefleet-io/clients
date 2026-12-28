@@ -83,6 +83,7 @@ export const TvEpisodePanel = ({
             <TvFocusable
               style={styles.play}
               focusedStyle={styles.playFocused}
+              ringTone="light"
               hasTVPreferredFocus
               onPress={() => onPlay(episode.id)}
               testID="tv-details-episode-panel-play"

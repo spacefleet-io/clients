@@ -180,6 +180,12 @@ export const TvPlayerRemote = ({ controlsRef, context, onDismissPrompt, onLeave,
       console.info("tv.player.scrub.pan_unavailable", JSON.stringify({ os: Platform.OS, isTV: Platform.isTV, control: !!control }));
       return undefined;
     }
+    if (context.promptOpen) {
+      panEnabled.current = false;
+      control.disableTVPanGesture?.();
+      console.info("tv.player.scrub.pan_paused_for_prompt");
+      return undefined;
+    }
     control.enableTVPanGesture();
     panEnabled.current = true;
     console.info("tv.player.scrub.pan_enabled");
@@ -188,7 +194,7 @@ export const TvPlayerRemote = ({ controlsRef, context, onDismissPrompt, onLeave,
       control.disableTVPanGesture?.();
       console.info("tv.player.scrub.pan_disabled");
     };
-  }, []);
+  }, [context.promptOpen]);
 
   const scrub = useRef<TouchScrub>(IDLE_SCRUB);
   const scrubTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

@@ -14,7 +14,16 @@ vi.mock("react-native", () => ({
   },
 }));
 
-import { deviceClientIdentity, mobileClientIdentity, mobileClientPlatform, nativeAppInfo, openInstallerListing } from "../src/appInfo";
+import {
+  deviceClientIdentity,
+  isAndroidAppInstalled,
+  mobileClientIdentity,
+  mobileClientPlatform,
+  nativeAppInfo,
+  openAndroidAppUri,
+  openAndroidStoreListing,
+  openInstallerListing,
+} from "../src/appInfo";
 import { formatClientHeader, type ClientIdentity } from "@space/shared/appVersion";
 
 const SUITE = "app-info";
@@ -144,6 +153,51 @@ describe("REL-CD-29 update screen: where the update comes from", () => {
     });
     log(testId, "results", { opened, nothing, missing, noModules, thrown });
     expect([opened, nothing, missing, noModules, thrown]).toEqual([true, false, false, false, false]);
+    log(testId, "done");
+  });
+
+  it("checks and opens Android TV apps and store listings, returning false when unavailable @req UX-TV-06", async () => {
+    const testId = "android-app-helpers";
+    const calls: string[] = [];
+    const okModules = {
+      SpaceAppInfo: {
+        isAppInstalled: async (pkg: string) => {
+          calls.push(`installed:${pkg}`);
+          return pkg === "com.google.android.youtube.tv";
+        },
+        openAppUri: async (pkg: string, uri: string) => {
+          calls.push(`open:${pkg}:${uri}`);
+          return true;
+        },
+        openStoreListing: async (pkg: string) => {
+          calls.push(`store:${pkg}`);
+          return true;
+        },
+      },
+    };
+    const results = [
+      await isAndroidAppInstalled("com.google.android.youtube.tv", okModules),
+      await isAndroidAppInstalled("com.amazon.firetv.youtube", okModules),
+      await isAndroidAppInstalled("com.google.android.youtube.tv", {}),
+      await openAndroidAppUri("com.google.android.youtube.tv", "https://www.youtube.com/watch?v=abc", okModules),
+      await openAndroidAppUri("com.google.android.youtube.tv", "https://www.youtube.com/watch?v=abc", undefined),
+      await openAndroidStoreListing("com.google.android.youtube.tv", okModules),
+      await openAndroidStoreListing("com.google.android.youtube.tv", {
+        SpaceAppInfo: {
+          openStoreListing: async () => {
+            throw new Error("no store");
+          },
+        },
+      }),
+    ];
+    log(testId, "results", { calls, results });
+    expect(results).toEqual([true, false, false, true, false, true, false]);
+    expect(calls).toEqual([
+      "installed:com.google.android.youtube.tv",
+      "installed:com.amazon.firetv.youtube",
+      "open:com.google.android.youtube.tv:https://www.youtube.com/watch?v=abc",
+      "store:com.google.android.youtube.tv",
+    ]);
     log(testId, "done");
   });
 });

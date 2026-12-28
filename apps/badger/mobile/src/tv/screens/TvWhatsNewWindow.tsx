@@ -133,6 +133,7 @@ export const TvWhatsNewWindow = ({ feature, profileName, onChoose, onLater }: Tv
             ref={chooseRef}
             testID="whats-new-choose"
             accessibilityLabel={t(copy.ctaKey)}
+            ringTone="light"
             hasTVPreferredFocus
             onFocus={() => focusIn("choose")}
             onBlur={() => focusOut("choose")}

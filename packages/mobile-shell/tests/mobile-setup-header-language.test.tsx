@@ -151,8 +151,8 @@ describe("the setup footer on TV (key step, UX-TV-17)", () => {
     await act(async () => next.props.onFocus());
     expect(rings()).toHaveLength(1);
     expect(byTestID(root, "setup-next")[0].findAll((n) => String(n.type) === "View" && n.props.pointerEvents === "none")).toHaveLength(1);
-    // UX-TV-33: the ring is the app's amber.
-    expect([byTestID(root, "setup-next-focus")[0].props.style].flat().find((s: { borderColor?: string }) => s?.borderColor)?.borderColor).toBe("#ffb357");
+    // UX-TV-35: the ring is light on the accent-filled main button.
+    expect([byTestID(root, "setup-next-focus")[0].props.style].flat().find((s: { borderColor?: string }) => s?.borderColor)?.borderColor).toBe("#fff");
     await act(async () => next.props.onBlur());
     expect(rings()).toHaveLength(0);
   });

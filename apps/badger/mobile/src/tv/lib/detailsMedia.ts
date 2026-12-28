@@ -199,13 +199,21 @@ export const qualitiesLine = (block: Pick<MediaTracksBlock, "qualities">): strin
 
 /** YouTube's page in the Apple TV App Store, where Trailer sends a viewer who does not have the app (UX-TV-06). */
 export const YOUTUBE_APP_STORE_URL = "com.apple.TVAppStore://itunes.apple.com/app/id544007664?mt=8";
+/** Android TV / Google TV / Fire TV YouTube app packages checked in preference order (UX-TV-06). */
+export const ANDROID_TV_YOUTUBE_PACKAGES = [
+  "com.google.android.youtube.tv",
+  "com.google.android.youtube",
+  "com.amazon.firetv.youtube",
+] as const;
+/** Play Store listing opened when no YouTube app is installed on Android TV (UX-TV-06). */
+export const ANDROID_TV_YOUTUBE_STORE_PACKAGE = "com.google.android.youtube.tv";
 
 export type TrailerLink = { key: string; appUrl: string };
 
 /**
  * The first YouTube trailer and the tvOS YouTube app's link to it; null when the title has none (UX-TV-06).
- * `youtube://watch/<id>` is the tvOS app's form; Apple TV has no browser, so there is no web fallback. Android TV shows
- * a QR code instead: Android's `vnd.youtube:` form crashed the YouTube app on an Android TV box.
+ * `youtube://watch/<id>` is the tvOS app's form; Android TV opens `https://www.youtube.com/watch?v=<id>` directly in
+ * the installed YouTube package via `openAndroidAppUri`.
  */
 export const youtubeTrailer = (trailers: readonly MediaTrailer[] | null | undefined): TrailerLink | null => {
   const trailer = (trailers ?? []).find((item) => item.provider === "youtube" && item.key.trim().length > 0);

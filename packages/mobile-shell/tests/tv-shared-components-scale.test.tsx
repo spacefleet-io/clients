@@ -47,6 +47,8 @@ vi.mock("react-native", () => {
     Text: "Text",
     TextInput: "TextInput",
     TouchableOpacity: "TouchableOpacity",
+    TVEventControl: undefined,
+    TVFocusGuideView: "TVFocusGuideView",
     View: "View",
     useWindowDimensions: () => screen.window,
   };

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, BackHandler, Platform, StyleSheet, View } from "react-native";
 import { StackActions, useNavigation, useRoute } from "@react-navigation/native";
 import { MpvControl, mpvAudioSwitch, MpvPlayer, PlaybackBridge, PlayerControls, subtitleFollower, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
@@ -48,7 +48,7 @@ import {
 import { formatEpisodeLabel } from "../lib/playback/nextEpisode";
 import { localPlaybackMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
-import { streamUserPause } from "../lib/playback/streamSlot";
+import { streamSlots, streamUserPause } from "../lib/playback/streamSlot";
 import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
 import { useMediaImageSource } from "../lib/useMediaImage";
 import { formatNowPlaying } from "@space/shared/nowPlaying";
@@ -245,6 +245,11 @@ const PlayerScreenInner = ({
    * (PLAY-SUBGET-18): the menu lists them, and a quality switch reloads them.
    */
   const [addedSubtitles, setAddedSubtitles] = useState<{ fetched: SubtitleTrack[]; replaced: ReplacedSubtitles }>({ fetched: [], replaced: {} });
+  const streamSlotKind = useSyncExternalStore(
+    streamSlots.subscribe,
+    () => streamSlots.getState().kind,
+    () => streamSlots.getState().kind,
+  );
   const online = useNetworkOnline();
   const onlineRef = useRef(online);
   onlineRef.current = online;
@@ -1506,8 +1511,8 @@ const PlayerScreenInner = ({
     );
   }
 
-  // The subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
-  const promptOpen = Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen);
+  // The stream-slot prompt and subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
+  const promptOpen = Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen || streamSlotKind === "asking" || streamSlotKind === "takenOver");
 
   return (
     <View style={styles.playerWrap} testID="player-root">

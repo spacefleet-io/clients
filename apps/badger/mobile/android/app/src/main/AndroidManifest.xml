@@ -21,10 +21,17 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
-    <!-- Same-device sign-in (ACCT-PAIR-07): Badger reads Parrot's status and asks Parrot for approval. Android 11+
-         hides other apps unless they are named here. -->
+    <!-- Same-device sign-in (ACCT-PAIR-07) and TV trailers in the YouTube app / Play Store (UX-TV-06).
+         Android 11+ hides other apps and intent handlers unless they are named here. -->
     <queries>
         <package android:name="io.spacefleet.parrot${sfApplicationIdSuffix}" />
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.amazon.firetv.youtube" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" />
+        </intent>
     </queries>
 
     <application

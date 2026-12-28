@@ -32,6 +32,7 @@ export const TvChip = memo(
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ selected: selected === true }}
+        ringTone={selected ? "light" : "accent"}
         {...rest}
         style={[styles.chip, selected && [styles.chipSelected, { backgroundColor: accent.color }], style]}
       >
@@ -86,6 +87,7 @@ function TvSegmentedInner<T extends string>({ options, value, onChange, testID, 
             accessibilityLabel={option.label}
             accessibilityState={{ checked: chosen }}
             ring={chosen ? "outside" : "inside"}
+            ringTone={chosen ? "light" : "accent"}
             scale={1}
             hasTVPreferredFocus={preferredValue === option.value}
             onPress={() => onChange(option.value)}
