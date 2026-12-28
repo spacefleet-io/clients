@@ -130,7 +130,7 @@ const makeHarness = (
     autoInstallOnAppQuit: true,
     forceDevUpdateConfig: false,
     disableDifferentialDownload: false,
-    logger: null as unknown,
+    logger: null as { warn: (m: unknown) => void } | null,
     setFeedURL: vi.fn((_options: { provider: "generic"; url: string }) => undefined),
     checkForUpdates: vi.fn(async (): Promise<Awaited<ReturnType<AutoUpdaterLike["checkForUpdates"]>>> => ({
       isUpdateAvailable: false,
@@ -968,6 +968,28 @@ describe("createDesktopUpdater — check / download / install IPC", () => {
 });
 
 describe("createDesktopUpdater — events and state", () => {
+  // Bugsink BADGER-DESKTOP-63: an Intel Mac has no `sysctl.proc_translated`, so electron-updater's Rosetta probe
+  // fails there before every update download, and a warning line is sent as an error report.
+  // @req REL-LOG-06[badger-desktop,parrot] @regression-proof
+  it.each<[string, string, "info" | "warn"]>([
+    [
+      "Intel Mac, no Rosetta key",
+      "sysctl shell command to check for macOS Rosetta environment failed: Error: Command failed: sysctl sysctl.proc_translated\nsysctl: unknown oid 'sysctl.proc_translated'\n",
+      "info",
+    ],
+    ["probe broken another way", "sysctl shell command to check for macOS Rosetta environment failed: Error: spawnSync sysctl EAGAIN", "warn"],
+    ["any other electron-updater warning", "Unable to copy file for caching for future differential downloads: ENOSPC", "warn"],
+  ])("electron-updater warning, %s: logged with its text (%#)", async (label, line, level) => {
+    const h = makeHarness();
+    h.register();
+    h.au.logger?.warn(line);
+    await checked(h, `library-warning:${label}`, () => {
+      const call = [{ msg: line }, "autoUpdater"];
+      expect(h.logger.warn.mock.calls).toEqual(level === "warn" ? [call] : []);
+      expect(h.logger.info.mock.calls.filter(([, m]) => m === "autoUpdater")).toEqual(level === "info" ? [call] : []);
+    });
+  });
+
   it("forwards autoUpdater events to the window and folds them into the state IPC", async () => {
     const h = makeHarness();
     h.register();

@@ -28,7 +28,7 @@
     },
     "apps/badger/desktop": {
       "name": "@space/badger-desktop",
-      "version": "0.1.219",
+      "version": "0.1.221",
       "dependencies": {
         "better-sqlite3": "^13.2.0",
         "drizzle-orm": "^0.45.3",
@@ -230,7 +230,7 @@
     },
     "apps/parrot/desktop": {
       "name": "@space/parrot-desktop",
-      "version": "0.1.180",
+      "version": "0.1.181",
       "devDependencies": {
         "@playwright/test": "~1.66.1",
         "@rolldown/plugin-babel": "^0.3.2",

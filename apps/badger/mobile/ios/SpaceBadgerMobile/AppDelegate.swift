@@ -43,11 +43,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate, SpaceSceneReactHost {
     // Google Cast (UX-TV-03): discovery + default media receiver, created before JS asks for devices. The Bonjour
     // services Cast looks for are declared in Info.plist (NSBonjourServices). The Apple TV app does not cast.
 #if os(iOS)
-    // A UI test launch (SF_SILENT) looks for a receiver app that does not exist, so it finds none of the real devices
-    // around the machine and cannot cast to them (REL-TEST-94).
+    // A UI test launch (SF_SILENT) never searches, so it lists none of the real devices around the machine and cannot
+    // cast to them (REL-TEST-94): the SDK does not start by itself, and JS reads SFTestLaunch before it asks for a
+    // search (castDiscovery.ts). An unknown receiver id is not enough: a real TV was still listed with one (#8335).
     let testLaunch = ProcessInfo.processInfo.environment["SF_SILENT"] == "1"
-    let castCriteria = GCKDiscoveryCriteria(applicationID: testLaunch ? "00000000" : kGCKDefaultMediaReceiverApplicationID)
-    GCKCastContext.setSharedInstanceWith(GCKCastOptions(discoveryCriteria: castCriteria))
+    let castCriteria = GCKDiscoveryCriteria(applicationID: kGCKDefaultMediaReceiverApplicationID)
+    let castOptions = GCKCastOptions(discoveryCriteria: castCriteria)
+    if testLaunch {
+      castOptions.disableDiscoveryAutostart = true
+      // The registration domain: in memory for this launch only, so a later normal launch searches again.
+      UserDefaults.standard.register(defaults: ["SFTestLaunch": true])
+    }
+    GCKCastContext.setSharedInstanceWith(castOptions)
 #endif
 
     delegate.dependencyProvider = RCTAppDependencyProvider()
