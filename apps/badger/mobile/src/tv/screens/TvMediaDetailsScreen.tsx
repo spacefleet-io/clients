@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, AppState, Linking, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ScrollViewInstance } from "react-native";
 import { focusDestination, type TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
 import Svg, { Defs, LinearGradient, Mask, Rect, Stop } from "react-native-svg";
 import { ChevronLeft, Clapperboard, Ellipsis, ListPlus, Play, RotateCw, Tag } from "lucide-react-native";
@@ -31,10 +31,13 @@ import { TvPosterCard } from "../components/TvPosterCard";
 import { TvDetailsCast, type TvDetailsPerson } from "../components/details/TvDetailsCast";
 import { TvDetailsEpisodes } from "../components/details/TvDetailsEpisodes";
 import { TvEpisodePanel } from "../components/details/TvEpisodePanel";
-import { TvTrailerQr, trailerShownAsQr } from "../components/details/TvTrailerQr";
 import { TvMediaTracksBlock } from "../components/details/TvMediaTracksBlock";
 import { TvGetSubtitlesButton, TvSubtitleFetch } from "../components/details/TvSubtitleFetch";
+import { isAndroidAppInstalled, openAndroidAppUri, openAndroidStoreListing } from "@space/mobile-media-proxy/app-info";
+import { youtubeWatchUrl } from "../../lib/youtubeWatchUrl";
 import {
+  ANDROID_TV_YOUTUBE_PACKAGES,
+  ANDROID_TV_YOUTUBE_STORE_PACKAGE,
   episodeMediaBlocks,
   minutesLeft,
   movieMediaBlock,
@@ -173,7 +176,6 @@ export const TvMediaDetailsScreen = () => {
   const [deleteFailed, setDeleteFailed] = useState(false);
   const [confirmingSeasonDelete, setConfirmingSeasonDelete] = useState(false);
   const [seasonDeleteFailed, setSeasonDeleteFailed] = useState(false);
-  const [trailerKey, setTrailerKey] = useState<string | null>(null);
   const [trailerFailed, setTrailerFailed] = useState(false);
   const [youtubeOfferOpen, setYoutubeOfferOpen] = useState(false);
   const [appStoreFailed, setAppStoreFailed] = useState(false);
@@ -214,24 +216,33 @@ export const TvMediaDetailsScreen = () => {
   const movieBlock = useMemo(() => (details?.type === "movie" ? movieMediaBlock(details) : null), [details]);
   const versionChips = useMemo(() => (details ? tvVersionChips(details, movieBlock) : []), [details, movieBlock]);
   const episodeBlocks = useMemo(() => episodeMediaBlocks(details), [details]);
-  // UX-TV-06: Apple TV hands the trailer to the YouTube app, or offers to install it. Asked again each time Badger comes
-  // back to the front, since the viewer may have just installed it. Android TV shows a QR code and never asks. Null until
-  // canOpenURL first answers: Trailer waits for it, so a press always knows which of the two to do.
-  const [youtubeAppInstalled, setYoutubeAppInstalled] = useState<boolean | null>(null);
+  // UX-TV-06: both Apple TV and Android TV hand the trailer to the YouTube app, or offer to install it from the device's
+  // store when missing. Asked again each time Badger comes back to the front, since the viewer may have just installed it.
+  // `youtubeApp` is undefined until the first check finishes, null when missing, or the target ("youtube://" on tvOS,
+  // installed package name on Android TV). Trailer waits for the first answer so a press always knows which path to take.
+  const [youtubeApp, setYoutubeApp] = useState<string | null | undefined>(undefined);
+  const youtubeAppInstalled = typeof youtubeApp === "string";
   useEffect(() => {
-    if (trailerShownAsQr()) return;
     let live = true;
-    const check = (when: "mount" | "foreground") => {
-      void Linking.canOpenURL("youtube://")
-        .catch(() => false)
-        .then((installed) => {
-          console.info("tv.details.trailer.youtubeApp", JSON.stringify({ installed, when }));
-          if (live) setYoutubeAppInstalled(installed);
-        });
+    const check = async (when: "mount" | "foreground") => {
+      let target: string | null = null;
+      if (Platform.OS === "android") {
+        for (const pkg of ANDROID_TV_YOUTUBE_PACKAGES) {
+          if (await isAndroidAppInstalled(pkg)) {
+            target = pkg;
+            break;
+          }
+        }
+      } else {
+        const installed = await Linking.canOpenURL("youtube://").catch(() => false);
+        target = installed ? "youtube://" : null;
+      }
+      console.info("tv.details.trailer.youtubeApp", JSON.stringify({ os: Platform.OS, installed: target !== null, target, when }));
+      if (live) setYoutubeApp(target);
     };
-    check("mount");
+    void check("mount");
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") check("foreground");
+      if (state === "active") void check("foreground");
     });
     return () => {
       live = false;
@@ -239,8 +250,8 @@ export const TvMediaDetailsScreen = () => {
     };
   }, []);
   const trailer = useMemo(
-    () => (trailerShownAsQr() || youtubeAppInstalled !== null ? youtubeTrailer(details?.trailers) : null),
-    [details?.trailers, youtubeAppInstalled],
+    () => (youtubeApp !== undefined ? youtubeTrailer(details?.trailers) : null),
+    [details?.trailers, youtubeApp],
   );
   const show = details?.type === "tv";
   const canPlay = !show || nextEpisode !== null;
@@ -282,35 +293,46 @@ export const TvMediaDetailsScreen = () => {
   );
   const playEpisodeRow = useCallback((episodeId: string) => play(episodeId), [play]);
 
-  // UX-TV-06: Android TV shows the trailer's YouTube page as a QR code for a phone. Apple TV has no WebView, so it hands
-  // the trailer to the YouTube app, or offers to install that app when it is missing.
+  // UX-TV-06: both Apple TV and Android TV hand the trailer to the YouTube app, or offer to install it from the store.
   const openTrailer = useCallback(async () => {
     if (!trailer) return;
     setTrailerFailed(false);
-    if (trailerShownAsQr()) {
-      console.info("tv.details.trailer.press", JSON.stringify({ mediaId, key: trailer.key, via: "qr" }));
-      setTrailerKey(trailer.key);
-      return;
-    }
-    if (!youtubeAppInstalled) {
-      console.info("tv.details.trailer.press", JSON.stringify({ mediaId, key: trailer.key, via: "install" }));
+    if (!youtubeApp) {
+      console.info("tv.details.trailer.press", JSON.stringify({ mediaId, key: trailer.key, via: "install", os: Platform.OS }));
       setAppStoreFailed(false);
       setYoutubeOfferOpen(true);
       return;
     }
-    console.info("tv.details.trailer.open", JSON.stringify({ mediaId, key: trailer.key, via: "app" }));
+    console.info("tv.details.trailer.open", JSON.stringify({ mediaId, key: trailer.key, via: "app", os: Platform.OS, target: youtubeApp }));
     try {
-      await Linking.openURL(trailer.appUrl);
+      if (Platform.OS === "android") {
+        const opened = await openAndroidAppUri(youtubeApp, youtubeWatchUrl(trailer.key));
+        if (!opened) {
+          console.warn("tv.details.trailer.failed", JSON.stringify({ mediaId, os: "android", target: youtubeApp }));
+          setTrailerFailed(true);
+        }
+      } else {
+        await Linking.openURL(trailer.appUrl);
+      }
     } catch (error) {
       console.warn("tv.details.trailer.failed", JSON.stringify({ mediaId, error: String(error) }));
       setTrailerFailed(true);
     }
-  }, [mediaId, trailer, youtubeAppInstalled]);
+  }, [mediaId, trailer, youtubeApp]);
   const openAppStore = useCallback(async () => {
     setAppStoreFailed(false);
     try {
-      await Linking.openURL(YOUTUBE_APP_STORE_URL);
-      console.info("tv.details.youtubeOffer.store", JSON.stringify({ mediaId }));
+      if (Platform.OS === "android") {
+        const opened = await openAndroidStoreListing(ANDROID_TV_YOUTUBE_STORE_PACKAGE);
+        if (!opened) {
+          console.warn("tv.details.youtubeOffer.storeFailed", JSON.stringify({ mediaId, os: "android" }));
+          setAppStoreFailed(true);
+          return;
+        }
+      } else {
+        await Linking.openURL(YOUTUBE_APP_STORE_URL);
+      }
+      console.info("tv.details.youtubeOffer.store", JSON.stringify({ mediaId, os: Platform.OS }));
     } catch (error) {
       console.warn("tv.details.youtubeOffer.storeFailed", JSON.stringify({ mediaId, error: String(error) }));
       setAppStoreFailed(true);
@@ -326,16 +348,10 @@ export const TvMediaDetailsScreen = () => {
     setYoutubeOfferOpen(false);
     trailerButton.current?.requestTVFocus?.();
   }, []);
-  // Back from the App Store with YouTube installed: the offer has done its job, Trailer is the next press.
+  // Back from the store with YouTube installed: the offer has done its job, Trailer is the next press.
   useEffect(() => {
     if (youtubeOfferOpen && youtubeAppInstalled) closeYoutubeOffer();
   }, [closeYoutubeOffer, youtubeAppInstalled, youtubeOfferOpen]);
-  // Closing the trailer gives the focus back to the Trailer button.
-  const closeTrailer = useCallback(() => {
-    setTrailerKey(null);
-    console.info("tv.details.trailer.close", JSON.stringify({ mediaId, refocus: trailerButton.current !== null }));
-    trailerButton.current?.requestTVFocus?.();
-  }, [mediaId]);
 
   // Another tab of the top bar: the shell under this page switches to it, then the page closes onto it.
   const openSection = useCallback(
@@ -815,12 +831,15 @@ export const TvMediaDetailsScreen = () => {
         />
       ) : null}
       {subtitleFetch ? <TvSubtitleFetch mediaId={mediaId} episodeId={subtitleFetch.episodeId} onClose={closeSubtitles} /> : null}
-      {trailerKey ? <TvTrailerQr mediaId={mediaId} videoKey={trailerKey} onClose={closeTrailer} /> : null}
       {youtubeOfferOpen ? (
         <TvListDialog
           title={t("tvShell.details.youtubeTitle")}
-          message={t("tvShell.details.youtubeBody")}
-          error={appStoreFailed ? t("tvShell.details.youtubeStoreFailed") : null}
+          message={t(Platform.OS === "android" ? "tvShell.details.youtubeBodyAndroid" : "tvShell.details.youtubeBody")}
+          error={
+            appStoreFailed
+              ? t(Platform.OS === "android" ? "tvShell.details.youtubeStoreFailedAndroid" : "tvShell.details.youtubeStoreFailed")
+              : null
+          }
           items={youtubeOfferItems}
           onClose={closeYoutubeOffer}
           testID="tv-details-youtube-dialog"

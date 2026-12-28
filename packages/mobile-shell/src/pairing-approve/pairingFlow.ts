@@ -318,7 +318,10 @@ export const approveDevice = async (
       await requireUnlock();
     } catch (error) {
       const mapped = error instanceof PairingFlowError ? error : new PairingFlowError("unlock_failed");
-      log.warn("approve.unlock_refused", { requestId: request.requestId, kind: mapped.kind });
+      const refusal = { requestId: request.requestId, kind: mapped.kind };
+      // The user closed the prompt or ran out of tries: not a fault to report (REL-LOG-06).
+      if (mapped.kind === "unlock_cancelled") log.info("approve.unlock_refused", refusal);
+      else log.warn("approve.unlock_refused", refusal);
       throw mapped;
     }
   } else if (!proof || ("password" in proof && !proof.password)) {

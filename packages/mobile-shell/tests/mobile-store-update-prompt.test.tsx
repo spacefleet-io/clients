@@ -18,12 +18,25 @@ const device = vi.hoisted(() => ({
   forcedUpdate: null as object | null,
   opened: [] as string[],
   onAppState: null as ((state: string) => void) | null,
+  onBack: null as (() => boolean) | null,
   memory: new Map<string, string>(),
 }));
 const getLatestStoreVersion = vi.hoisted(() => vi.fn());
 vi.mock("react-native", () => ({
   Platform: device.platform,
   Modal: "Modal",
+  TVFocusGuideView: "TVFocusGuideView",
+  TVEventControl: undefined,
+  BackHandler: {
+    addEventListener: (_event: string, listener: () => boolean) => {
+      device.onBack = listener;
+      return {
+        remove: () => {
+          if (device.onBack === listener) device.onBack = null;
+        },
+      };
+    },
+  },
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: "Text",
   View: "View",
@@ -160,7 +173,10 @@ describe("REL-UPD-09: a store install offers the store's newer version", () => {
     await launch();
     if (how === "button") await press("store-update-later");
     else {
-      act(() => renderer!.root.findByType("Modal" as never).props.onRequestClose());
+      act(() => {
+        if (device.platform.isTV) expect(device.onBack?.()).toBe(true);
+        else renderer!.root.findByType("Modal" as never).props.onRequestClose();
+      });
       await settle();
     }
     expect(isOpen()).toBe(false);

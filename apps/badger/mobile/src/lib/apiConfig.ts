@@ -1,4 +1,4 @@
-import { Platform, Settings } from "react-native";
+import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { setApiBaseUrl, setApiClientType, setStorageTunnelOptions } from "@space/shared/api";
 import { setClientIdentity, setLibraryReadOpStreamVersion } from "@space/shared/appVersion";
@@ -7,6 +7,7 @@ import { deviceClientIdentity } from "@space/mobile-media-proxy/app-info";
 import { PRODUCTION_API_BASE_URL } from "@space/shared/productionApi";
 import { createAsyncStoragePlatformBridge, type MobilePlatformBridge } from "@space/mobile-shell/platform";
 import { currentMobileBuildEnv, isMobileDevBuild, type MobileBuildEnv } from "./devBuild";
+import { readLaunchSetting } from "./launchSettings";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { logApiFailuresOnDevice } from "@space/mobile-shell/apiFailureLog";
 
@@ -49,19 +50,10 @@ const metroServerUrl = (): string | null => {
  */
 export const SMOKE_API_LAUNCH_ARGUMENT = "SFSmokeApiBaseUrl";
 
-const readLaunchArgument = (name: string): unknown => {
-  if (Platform.OS !== "ios") return undefined;
-  try {
-    return Settings.get(name);
-  } catch {
-    return undefined;
-  }
-};
-
 /** The release smoke's lane API (see SMOKE_API_LAUNCH_ARGUMENT), or null. */
 export const smokeApiBaseUrl = (
   env: MobileBuildEnv = currentMobileBuildEnv(),
-  read: (name: string) => unknown = readLaunchArgument,
+  read: (name: string) => unknown = readLaunchSetting,
 ): string | null => {
   if (env.simulatorBuild !== "1") return null;
   const value = read(SMOKE_API_LAUNCH_ARGUMENT);
@@ -78,7 +70,7 @@ export const smokeApiBaseUrl = (
  */
 export const defaultApiBaseUrl = (
   env: MobileBuildEnv = currentMobileBuildEnv(),
-  read: (name: string) => unknown = readLaunchArgument,
+  read: (name: string) => unknown = readLaunchSetting,
 ): string => {
   if (env.devApiBaseUrl && isMobileDevBuild(env)) return env.devApiBaseUrl;
   if (env.dev === true) return devStackApiBaseUrl(metroServerUrl());

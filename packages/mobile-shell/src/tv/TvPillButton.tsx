@@ -23,7 +23,8 @@ export type TvPillButtonProps = Omit<TvFocusableProps, "style" | "children" | "r
 
 /**
  * The family's button on TV (mockup `.btn`, UX-TV-34): a pill with an icon before the label. The focus ring sits outside
- * with a gap, so it shows on the accent pill too (UX-A11Y-04), and the focused button lifts slightly.
+ * with a gap — soft white on the accent-filled primary pill so it stands out against the fill (UX-TV-35, UX-A11Y-04) —
+ * and the focused button lifts slightly.
  */
 export const TvPillButton = memo(
   forwardRef<TvViewInstance, TvPillButtonProps>(({ label, icon: Icon, filledIcon, iconEnd: IconEnd, variant = "secondary", style, ...rest }, ref) => {
@@ -37,6 +38,7 @@ export const TvPillButton = memo(
         ref={ref}
         accessibilityRole="button"
         accessibilityLabel={label}
+        ringTone={primary ? "light" : "accent"}
         {...rest}
         style={[styles.button, primary ? { backgroundColor: accent.color, boxShadow: accent.glow } : styles.secondary, style]}
       >

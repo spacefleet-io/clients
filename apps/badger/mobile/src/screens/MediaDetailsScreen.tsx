@@ -19,7 +19,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DetailsHeroArt } from "../components/DetailsHeroArt";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { CastContext, useDevices } from "react-native-google-cast";
+import { useDevices } from "react-native-google-cast";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Captions, Cast, Check, ChevronLeft, Clapperboard, Download, ListPlus, Play, X } from "lucide-react-native";
 import YoutubePlayer from "react-native-youtube-iframe";
@@ -49,6 +49,7 @@ import { useNetworkOnline } from "../lib/networkListener";
 import { useLibraryOnline } from "../lib/useLibraryOnline";
 import { useDownloadsById, useIsMediaDownloaded } from "../lib/downloads/downloadsStore";
 import { episodeKeysOnDevice, playableEpisodeKeysNow, unavailableOffline } from "@space/shared/offlineReach";
+import { startCastDiscovery } from "../lib/cast/castDiscovery";
 import { playButtonAsksTarget } from "../lib/cast/castPicker";
 import type { CastTarget } from "../lib/cast/castFlow";
 import { markCastPress } from "../lib/cast/castTiming";
@@ -218,7 +219,7 @@ export const MediaDetailsScreen = () => {
     // show: start it when the picker opens (also the moment iOS asks for Local Network access), so Cast devices appear in it
     // as they are found. It is left running: the Cast screen starts its session by device id, which needs the device still
     // known. On Android the library's call does nothing, and the picker only opens once a device is already listed.
-    void CastContext.getDiscoveryManager().startDiscovery().catch(() => undefined);
+    startCastDiscovery();
     castPicker.open();
   };
 

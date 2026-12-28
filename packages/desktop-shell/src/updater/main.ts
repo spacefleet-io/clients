@@ -262,6 +262,13 @@ const releaseNotesToText = (notes: UpdaterUpdateInfo["releaseNotes"]): string | 
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/**
+ * Before each download on a Mac, electron-updater asks `sysctl` whether the app runs under Rosetta. An Intel Mac has no
+ * such key, so the probe always fails there and the updater rightly goes on with the Intel build: not a fault, so not
+ * a warning, which would be sent as an error report (REL-LOG-06). A probe that fails any other way still warns.
+ */
+const isIntelMacRosettaProbe = (line: string): boolean => /unknown oid.*proc_translated/.test(line);
+
 export const createDesktopUpdater = ({
   app: appId,
   electron: { app, ipcMain },
@@ -709,7 +716,10 @@ export const createDesktopUpdater = ({
     }
     au.logger = {
       info: (m: unknown) => logger.info({ msg: String(m) }, "autoUpdater"),
-      warn: (m: unknown) => logger.warn({ msg: String(m) }, "autoUpdater"),
+      warn: (m: unknown) => {
+        const msg = String(m);
+        logger[isIntelMacRosettaProbe(msg) ? "info" : "warn"]({ msg }, "autoUpdater");
+      },
       error: (m: unknown) => logger.error({ msg: String(m) }, "autoUpdater"),
       debug: () => undefined,
     };

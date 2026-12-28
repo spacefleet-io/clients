@@ -63,7 +63,14 @@ export const SubtitlePanelButton = ({
   children?: React.ReactNode;
 }) =>
   IS_TV ? (
-    <TvFocusable {...rest} style={style} scale={1} ring={filled ? "outside" : "inside"} hasTVPreferredFocus={preferFocus} />
+    <TvFocusable
+      {...rest}
+      style={style}
+      scale={1}
+      ring={filled ? "outside" : "inside"}
+      ringTone={filled ? "light" : "accent"}
+      hasTVPreferredFocus={preferFocus}
+    />
   ) : (
     <Pressable {...rest} style={style} />
   );
@@ -148,7 +155,7 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
   } else if (view.step === "looking") {
     body = (
       <BusyRow testID="subtitle-fetch-looking" style={styles.busy}>
-        <ActivityIndicator color={theme.colors.accent} />
+        <ActivityIndicator style={styles.spinner} color={theme.colors.accent} />
         <Text style={styles.text}>{copy.looking}</Text>
       </BusyRow>
     );
@@ -285,7 +292,7 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
     const line = subtitleFetchProgressLine(copy, view.entry, view.stage);
     body = (
       <BusyRow testID="subtitle-fetch-progress" style={styles.busy}>
-        <ActivityIndicator color={theme.colors.accent} />
+        <ActivityIndicator style={styles.spinner} color={theme.colors.accent} />
         <Text style={styles.text}>{line}</Text>
       </BusyRow>
     );
@@ -380,7 +387,7 @@ const SubtitleTitleStep = ({
       </View>
       {matches === null ? (
         <View testID="subtitle-fetch-title-finding" style={styles.busy}>
-          <ActivityIndicator color={theme.colors.accent} />
+          <ActivityIndicator style={styles.spinner} color={theme.colors.accent} />
           <Text style={styles.text}>{fillSubtitleFetchCopy(copy.findingTitle, { title: query })}</Text>
         </View>
       ) : matches.length === 0 ? (
@@ -422,7 +429,9 @@ export const subtitlePanelStyles = StyleSheet.create({
   text: { color: theme.colors.text, fontSize: 14, lineHeight: 20 },
   muted: { color: theme.colors.textMuted, fontSize: 13, lineHeight: 19 },
   error: { color: theme.colors.danger, fontSize: 13, lineHeight: 19 },
-  busy: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 18 },
+  // Side padding and an explicit spinner box keep tvOS's 40 pt native ActivityIndicator inside the focus ring.
+  busy: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 14, paddingVertical: 14 },
+  spinner: { width: 24, height: 24 },
   listScroll: { maxHeight: 360 },
   list: { gap: 8, paddingBottom: 4 },
   row: {

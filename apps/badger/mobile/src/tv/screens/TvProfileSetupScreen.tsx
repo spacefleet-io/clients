@@ -152,6 +152,7 @@ export const TvProfileSetupScreen = ({ profile, stepPosition, onBack, onDone }: 
               accessibilityLabel={t("setup.next")}
               accessibilityState={{ disabled: busy, busy }}
               disabled={busy}
+              ringTone="light"
               onFocus={() => setFocusedAvatar(null)}
               onPress={() => void next()}
               style={[styles.button, styles.next, busy && styles.disabled]}

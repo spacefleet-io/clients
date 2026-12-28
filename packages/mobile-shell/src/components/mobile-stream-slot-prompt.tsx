@@ -15,8 +15,8 @@
  * `@space/stream-slots` (`streamSlotPrompt`, `streamSlotText`) but the Close label (the app's own). On a TV the remote
  * starts on the preselected row and moves through the rows and the buttons, with the accent focus ring.
  */
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { BackHandler, Modal, Platform, Pressable, StyleSheet, TVFocusGuideView, Text, View, useWindowDimensions } from "react-native";
 import { Globe, Monitor, MonitorSmartphone, Smartphone, Tv, X } from "lucide-react-native";
 import {
   streamSlotPrompt,
@@ -28,8 +28,11 @@ import {
 import { DEFAULT_MOBILE_UI_LANGUAGE, useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
+import { useTvMenuKeyHold } from "../tv/useTvMenuKey";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
 import { TV_FOCUS_SCALE } from "./tv-focus";
+
+const NO_PARALLAX = { enabled: false } as const;
 
 /** The slice of `StreamSlotGate` the prompt follows and answers. */
 export type StreamSlotPromptGate = {
@@ -138,6 +141,7 @@ const StreamSlotPicker = ({
                   accessibilityState={{ checked }}
                   accessibilityLabel={`${row.label}, ${row.since}`}
                   hasTVPreferredFocus={tv && row.streamId === prompt.defaultStreamId ? true : undefined}
+                  tvParallaxProperties={tv ? NO_PARALLAX : undefined}
                   onFocus={focused.onFocus}
                   onBlur={focused.onBlur}
                   onPress={() => {
@@ -192,6 +196,86 @@ const PromptCard = ({
   const tv = Platform.isTV === true;
   const { width } = useWindowDimensions();
   const narrow = width / scale < NARROW_WIDTH;
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
+  // On TV, render in-tree with TVFocusGuideView trapping focus + hardware Back/Menu handling (same pattern as
+  // TvListDialog): a native Modal on tvOS can leave the remote stuck on the first row unable to reach the footer.
+  useTvMenuKeyHold("stream-slot-prompt", tv);
+  useEffect(() => {
+    if (!tv) return undefined;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      dismissRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [tv]);
+
+  const cardBody = (
+    <>
+      <View style={styles.header}>
+        <View style={styles.titleRow}>
+          <MonitorSmartphone size={20 * scale} color={theme.colors.accent} />
+          <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text, fontFamily: theme.font.family.display }]}>
+            {title}
+          </Text>
+        </View>
+        {message === undefined ? null : (
+          <Text testID="stream-slot-message" style={[styles.message, { color: theme.colors.text, fontFamily: theme.font.family.sans }]}>
+            {message}
+          </Text>
+        )}
+      </View>
+      {children}
+      {tv ? (
+        <TVFocusGuideView autoFocus style={narrow ? styles.footerNarrow : styles.footerWide}>
+          {footer}
+        </TVFocusGuideView>
+      ) : (
+        <View style={narrow ? styles.footerNarrow : styles.footerWide}>{footer}</View>
+      )}
+      <View style={styles.closeCorner}>
+        <FocusRing radius={RADIUS_MD} tv={tv}>
+          {(focused) => (
+            <Pressable
+              testID="stream-slot-x"
+              accessibilityRole="button"
+              accessibilityLabel={closeLabel}
+              tvParallaxProperties={tv ? NO_PARALLAX : undefined}
+              onFocus={focused.onFocus}
+              onBlur={focused.onBlur}
+              onPress={onDismiss}
+              hitSlop={8}
+              style={styles.closeButton}
+            >
+              <X size={16 * scale} color={theme.colors.textMuted} />
+            </Pressable>
+          )}
+        </FocusRing>
+      </View>
+    </>
+  );
+
+  if (tv) {
+    return (
+      <MobileRenderBoundary name="modal:stream-slot" onDismiss={onDismiss}>
+        <View style={styles.tvBackdrop}>
+          <TVFocusGuideView
+            testID="stream-slot-prompt"
+            autoFocus
+            trapFocusUp
+            trapFocusDown
+            trapFocusLeft
+            trapFocusRight
+            accessibilityViewIsModal
+            style={[styles.card, { backgroundColor: theme.colors.bg, borderColor: theme.colors.border }]}
+          >
+            {cardBody}
+          </TVFocusGuideView>
+        </View>
+      </MobileRenderBoundary>
+    );
+  }
+
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onDismiss}>
       <MobileRenderBoundary name="modal:stream-slot" onDismiss={onDismiss}>
@@ -201,39 +285,7 @@ const PromptCard = ({
             accessibilityViewIsModal
             style={[styles.card, { backgroundColor: theme.colors.bg, borderColor: theme.colors.border }]}
           >
-            <View style={styles.header}>
-              <View style={styles.titleRow}>
-                <MonitorSmartphone size={20 * scale} color={theme.colors.accent} />
-                <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text, fontFamily: theme.font.family.display }]}>
-                  {title}
-                </Text>
-              </View>
-              {message === undefined ? null : (
-                <Text testID="stream-slot-message" style={[styles.message, { color: theme.colors.text, fontFamily: theme.font.family.sans }]}>
-                  {message}
-                </Text>
-              )}
-            </View>
-            {children}
-            <View style={narrow ? styles.footerNarrow : styles.footerWide}>{footer}</View>
-            <View style={styles.closeCorner}>
-              <FocusRing radius={RADIUS_MD} tv={tv}>
-                {(focused) => (
-                  <Pressable
-                    testID="stream-slot-x"
-                    accessibilityRole="button"
-                    accessibilityLabel={closeLabel}
-                    onFocus={focused.onFocus}
-                    onBlur={focused.onBlur}
-                    onPress={onDismiss}
-                    hitSlop={8}
-                    style={styles.closeButton}
-                  >
-                    <X size={16 * scale} color={theme.colors.textMuted} />
-                  </Pressable>
-                )}
-              </FocusRing>
-            </View>
+            {cardBody}
           </View>
         </View>
       </MobileRenderBoundary>
@@ -244,21 +296,33 @@ const PromptCard = ({
 type FocusHandlers = { onFocus?: () => void; onBlur?: () => void };
 
 /**
- * The desktop `focus-visible:ring-2 ring-ring ring-offset-2`, for the TV remote only: a 2 dp ring in the accent colour
- * 2 dp outside the control, laid outside its box (negative margin) so it never moves the layout; the focused control
- * also grows slightly like every TV button (UX-TV-17). A phone has no ring.
+ * The desktop `focus-visible:ring-2 ring-ring ring-offset-2`, for the TV remote only: a 2 dp ring 2 dp outside the
+ * control (soft white on accent-filled buttons so it stands out against the fill, accent on dark controls, UX-TV-35),
+ * laid outside its box (negative margin) so it never moves the layout; the focused control also grows slightly like
+ * every TV button (UX-TV-17). A phone has no ring.
  */
-const FocusRing = ({ tv, radius, children }: { tv: boolean; radius: number; children: (handlers: FocusHandlers) => React.ReactNode }) => {
+const FocusRing = ({
+  tv,
+  radius,
+  filled = false,
+  children,
+}: {
+  tv: boolean;
+  radius: number;
+  filled?: boolean;
+  children: (handlers: FocusHandlers) => React.ReactNode;
+}) => {
   const theme = useMobileShellTheme();
   const scale = useTvOnlyScale();
   const styles = useTvOnlyStyles(baseStyles);
   const [focused, setFocused] = useState(false);
   if (!tv) return <>{children({})}</>;
+  const ringColor = filled ? theme.colors.text : theme.colors.accent;
   return (
     <View
       style={[
         styles.ring,
-        { borderRadius: (radius + RING_OUTSET) * scale, borderColor: focused ? theme.colors.accent : "transparent" },
+        { borderRadius: (radius + RING_OUTSET) * scale, borderColor: focused ? ringColor : "transparent" },
         focused && { transform: [{ scale: TV_FOCUS_SCALE }] },
       ]}
     >
@@ -287,13 +351,14 @@ const PromptButton = ({
   const tv = Platform.isTV === true;
   const filled = variant === "default";
   return (
-    <FocusRing radius={RADIUS_MD} tv={tv}>
+    <FocusRing radius={RADIUS_MD} tv={tv} filled={filled}>
       {(focused) => (
         <Pressable
           testID={testID}
           accessibilityRole="button"
           accessibilityLabel={label}
           hasTVPreferredFocus={tv && preferredFocus ? true : undefined}
+          tvParallaxProperties={tv ? NO_PARALLAX : undefined}
           onFocus={focused.onFocus}
           onBlur={focused.onBlur}
           onPress={onPress}
@@ -322,6 +387,7 @@ const RING_OUTSET = 4;
 
 const baseStyles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", alignItems: "center", padding: 16 },
+  tvBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", alignItems: "center", padding: 16 },
   card: {
     width: "100%",
     maxWidth: 512,

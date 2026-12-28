@@ -309,6 +309,7 @@ export const TvRoundButton = memo(
         testID={testID}
         accessibilityLabel={label}
         accessibilityState={{ selected: active === true }}
+        ringTone={primary ? "light" : "accent"}
         hasTVPreferredFocus={hasTVPreferredFocus}
         onPress={onPress}
         style={{
