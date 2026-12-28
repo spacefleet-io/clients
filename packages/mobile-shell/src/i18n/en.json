@@ -121,6 +121,7 @@
     },
     "trafficCap": {
       "message": "Too much traffic on the server holding this title: quality is limited to {{quality}} until traffic eases.",
+      "stutter": "There is high traffic right now, so this video may stutter.",
       "keepWatching": "Keep watching"
     },
     "loading": "Preparing playback…",
@@ -526,12 +527,12 @@
       "more": "More",
       "trailer": "Trailer",
       "trailerFailed": "Could not open the trailer.",
-      "trailerOnYouTube": "Watch on YouTube",
-      "trailerQrHint": "Scan with your phone to watch the trailer on YouTube.",
       "youtubeTitle": "Trailers play in the YouTube app",
       "youtubeBody": "It isn't on this Apple TV yet. Install it from the App Store, then come back to Badger.",
+      "youtubeBodyAndroid": "It isn't on this TV yet. Install it from Google Play, then come back to Badger.",
       "youtubeGet": "Get YouTube",
       "youtubeStoreFailed": "Could not open the App Store.",
+      "youtubeStoreFailedAndroid": "Could not open Google Play.",
       "playlist": "Playlist",
       "playlistTitle": "Add to a playlist",
       "playlistEmpty": "No playlists yet.",

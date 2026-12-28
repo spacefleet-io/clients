@@ -20,8 +20,9 @@ import type { LibraryMeta } from "@space/library-db-runtime/api";
 import { scopeLogger } from "../main/logger";
 import type { AppWindowVisibility as AppWindowVisibilityState } from "../main/appWindowVisibility";
 import { initTestIpcRecorder } from "./testIpcRecorder";
-import type { UploadsDuringPlayback, UploadsFirstRunAnswer } from "../shared/uploadPlaybackDefault";
+import type { UploadActivity, UploadsDuringPlayback, UploadsFirstRunAnswer } from "../shared/uploadPlaybackDefault";
 import type { DeviceCapacityValues } from "../shared/deviceCapacity";
+import type { Above1080pChoice } from "../shared/above1080pChoice";
 import type { PlaybackSaturationState } from "../shared/playbackSaturation";
 import { METADATA_TICKETS_IPC } from "../shared/metadataTicketsIpc";
 import { SESSION_REPLACE_CHANNEL, SESSION_SNAPSHOT_CHANNEL, sanitizeSessionEntries } from "../shared/sessionKeys";
@@ -941,7 +942,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.219",
+  version: "0.1.222",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {
@@ -1094,6 +1095,7 @@ contextBridge.exposeInMainWorld("sf", {
   stopExternalMpv: () => {
     return ipcRenderer.invoke("sf-mpv-external-stop");
   },
+  getUploadActivity: () => ipcRenderer.invoke("sf-playback-upload-activity") as Promise<UploadActivity | null>,
   isExternalMpvAlive: () => {
     return ipcRenderer.invoke("sf-mpv-external-alive") as Promise<boolean>;
   },
@@ -1242,6 +1244,8 @@ contextBridge.exposeInMainWorld("sf", {
       ipcRenderer.invoke("sf-device-uploads-playback-set", value),
     adoptCapacity: (seed: DeviceCapacityValues) => ipcRenderer.invoke("sf-device-capacity-adopt", seed),
     setCapacity: (values: DeviceCapacityValues) => ipcRenderer.invoke("sf-device-capacity-set", values),
+    getAbove1080pChoice: () => ipcRenderer.invoke("sf-device-above-1080p-get"),
+    setAbove1080pChoice: (value: Above1080pChoice) => ipcRenderer.invoke("sf-device-above-1080p-set", value),
   },
   /** UX-NOTICE-06: the hidden-window job notification's setting, and the Jobs request its click left. */
   hiddenJobNotices: createHiddenJobNoticesBridge(ipcRenderer),
@@ -1356,6 +1360,8 @@ contextBridge.exposeInMainWorld("sf", {
   decodeSupSubtitles,
   probeMedia,
   checkVideoTimestamps,
+  estimate1080pVersion: (path: string, options: { version: "instead" | "beside"; laneCap: number }) =>
+    ipcRenderer.invoke("sf-above-1080p-estimate", path, options.version, options.laneCap),
   sampleAudioTrack,
   sampleSubtitleText,
   scanFiles: (paths: string[]) => ipcRenderer.invoke("sf-fs-scan", paths),

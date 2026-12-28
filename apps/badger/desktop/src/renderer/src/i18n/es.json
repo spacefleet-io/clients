@@ -1003,6 +1003,15 @@
           "throttle": "Ambos siguen, pero usan menos la computadora: el procesamiento de video usa un solo núcleo del procesador y las subidas envían menos datos a la vez.",
           "pause": "Las subidas y el procesamiento de video esperan mientras se reproduce un video y continúan donde se quedaron cuando termina."
         }
+      },
+      "above1080p": {
+        "title": "Versión 1080p de los videos en 2K y 4K",
+        "subtitle": "Con el plan Standard, esta computadora también puede crear una versión 1080p de cada video en 2K o 4K que importes, para cuando nuestros servidores estén muy ocupados. Este ajuste solo se aplica a esta computadora.",
+        "options": {
+          "ask": "Preguntar cada vez",
+          "add": "Añadirla siempre",
+          "without": "No añadirla nunca"
+        }
       }
     },
     "trailerLanguages": {
@@ -1311,7 +1320,16 @@
       "title": "Reproducción detenida: mucho tráfico",
       "body": "La reproducción se detuvo por el exceso de tráfico. Vuelve a intentarlo más tarde. Los planes de pago mantienen la prioridad en los periodos de mucha actividad."
     },
+    "slowed480p": {
+      "title": "¿Quieres una imagen más nítida?",
+      "body": "Nuestros servidores están ocupados, así que las cuentas gratuitas reproducen hasta 480p por ahora. Los planes de pago llegan a 1080p, incluso ahora."
+    },
+    "slowed1080p": {
+      "title": "¿Quieres toda la calidad?",
+      "body": "Nuestros servidores están ocupados, así que tu plan reproduce hasta 1080p por ahora. Scale sigue reproduciendo hasta 4K, incluso ahora."
+    },
     "upgrade": "Mejorar el plan",
+    "upgradeScale": "Pasar a Scale",
     "close": "Cerrar"
   },
   "player": {
@@ -1362,6 +1380,7 @@
     "abrToastTitle": "Reproducción",
     "capToast480p": "Demasiado tráfico en este momento: se reproduce hasta 480p.",
     "capToast1080p": "Mucho tráfico: tu plan reproduce hasta 1080p en este momento.",
+    "trafficStutterToast": "Mucho tráfico: este video puede entrecortarse en este momento.",
     "abrDownshift": "Cambiando a {{quality}}: el ancho de banda es de {{mbps}} Mbps.",
     "abrUpshift": "La red se recuperó: volviendo a subir a {{quality}}.",
     "abrDecodeFallback": "Esta computadora no puede reproducir esta versión con fluidez: cambiando a una más ligera ({{quality}}).",
@@ -2214,6 +2233,24 @@
       "drop": "No importar",
       "reencode": "Recodificar para arreglar"
     },
+    "above1080p": {
+      "title_one": "Este video está en {{resolution}}",
+      "title_other": "{{count}} videos están en {{resolution}}",
+      "body_one": "Con tu plan Standard, este video se reproduce en {{resolution}}. Cuando nuestros servidores están muy ocupados, puede verse borroso o detenerse para cargar.",
+      "body_other": "Con tu plan Standard, estos videos se reproducen en {{resolution}}. Cuando nuestros servidores están muy ocupados, pueden verse borrosos o detenerse para cargar.",
+      "offer_one": "Para evitarlo, esta computadora también puede crear una versión 1080p mientras importa.",
+      "offer_other": "Para evitarlo, esta computadora también puede crear una versión 1080p de cada uno mientras importa.",
+      "cost": "Tarda {{time}} y usa {{size}} más de tu almacenamiento.",
+      "estimating": "Calculando el tiempo y el espacio necesarios…",
+      "costUnknown": "Tarda un rato en esta computadora y usa más de tu almacenamiento.",
+      "scale": "Con Scale, tus videos siempre se reproducen con la máxima calidad, incluso en los momentos de más carga.",
+      "scaleTitle": "Máxima calidad, siempre",
+      "seeScale": "Ver el plan Scale →",
+      "remember": "Recordar mi elección (puedes cambiarla en Ajustes)",
+      "without": "Importar sin ella",
+      "add_one": "Añadir una versión 1080p",
+      "add_other": "Añadir versiones 1080p"
+    },
     "quota": {
       "upgrade": "Cambiar a {{plan}}",
       "uploadRefused": "Algunas subidas se detuvieron porque tu espacio de almacenamiento está lleno. No se perdió nada: tus archivos siguen en esta computadora.",
@@ -2247,6 +2284,9 @@
       "dummyStartFailed": "No se pudo iniciar la importación de prueba.",
       "audioSampleFailed": "No se pudo generar la muestra de audio.",
       "setTrackLanguages": "Define un idioma para cada pista o usa «Ignorar y dejar las pistas sin definir».",
+      "leftOut1080pStored_one": "Se omitió {{count}} vídeo: ya hay una versión en 1080p.",
+      "leftOut1080pStored_other": "Se omitieron {{count}} vídeos: ya hay una versión en 1080p.",
+      "leftOut1080pStored_many": "Se omitieron {{count}} vídeos: ya hay una versión en 1080p.",
       "removedDuplicates_one": "Se quitó {{count}} archivo duplicado.",
       "removedDuplicates_other": "Se quitaron {{count}} archivos duplicados.",
       "removedDuplicates_many": "Se quitaron {{count}} archivos duplicados.",

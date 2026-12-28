@@ -72,6 +72,8 @@ export interface ExtractInput {
   subtitleTrackIndexes?: number[];
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it (user chose the fix). */
   reencodeSource?: boolean;
+  /** INGS-QUAL-06: store a 1080p version instead of the original. */
+  cap1080p?: boolean;
   signal: AbortSignal;
   /**
    * Progress callback. `stage` mirrors the legacy `processMediaJob` stage

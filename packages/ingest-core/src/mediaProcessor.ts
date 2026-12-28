@@ -19,6 +19,7 @@ import {
 // Subpath for the same reason: the gate singleton must be the real one.
 import { encodePlaybackGate } from "@space/ffmpeg/playbackGate";
 
+import { heightFitting1080p } from "@space/shared/above1080p";
 import { SUBTITLE_PIECE_SECONDS } from "@space/shared/subtitlePieces";
 import { cutSubtitlePieces } from "./subtitlePieces";
 import { estimateBitrateKbps, guessQualityLabel } from "./labQueueShared";
@@ -625,9 +626,10 @@ const NVENC_DEVICE_ARGS = ["-init_hw_device", `cuda=${NVENC_DEVICE_NAME}`, "-fil
 export const buildVideoEncoderArgs = (
   encoder: VideoEncoder,
   vaapiDevice: string | null,
-  quality: QualityPreset = "360p"
+  quality: QualityPreset = "360p",
+  /** INGS-QUAL-06: a height other than the preset's own, for a picture that must also fit its width. */
+  height: number = qualityHeight(quality)
 ): { preArgs: string[]; encoderArgs: string[] } => {
-  const height = qualityHeight(quality);
   const codec = defaultCodecForQuality(quality);
   const codecLib = codecLibForEncoder(codec, encoder);
   // INGS-FALLBK-02: the 360p fallback copy trades encode speed for size.
@@ -920,6 +922,8 @@ export const buildDashVideoArgs = (options: {
    * with `buildFreshTimestampArgs` added (any encoder but `copy`).
    */
   freshTimestamps?: { frameRate: number | null; original: boolean };
+  /** INGS-QUAL-06: see `buildVideoEncoderArgs` `height`. Defaults to the preset's own height. */
+  targetHeight?: number;
 }): string[] => {
   const { encoder, quality = "360p", freshTimestamps } = options;
   if (freshTimestamps?.original && encoder !== "cpu") {
@@ -938,7 +942,7 @@ export const buildDashVideoArgs = (options: {
   const fresh = freshTimestamps && !freshTimestamps.original ? buildFreshTimestampArgs(freshTimestamps.frameRate) : null;
   const { preArgs, encoderArgs } = reencode
     ? { preArgs: [], encoderArgs: reencode.output }
-    : buildVideoEncoderArgs(encoder, options.vaapiDevice ?? null, quality);
+    : buildVideoEncoderArgs(encoder, options.vaapiDevice ?? null, quality, options.targetHeight);
   const threadArgs = reencode
     ? { input: reencode.input, output: [] }
     : encoder === "copy"
@@ -998,7 +1002,8 @@ const encodeDashVideo = async (
    */
   inputStream?: AsyncIterable<Uint8Array> | null,
   /** INGS-SOURCE-04: see `buildDashVideoArgs` `freshTimestamps`. */
-  freshTimestamps?: { frameRate: number | null; original: boolean }
+  freshTimestamps?: { frameRate: number | null; original: boolean },
+  targetHeight?: number
 ) => {
   await ensureDir(outputDir);
   const mpdPath = joinPath(outputDir, "manifest.mpd");
@@ -1013,6 +1018,7 @@ const encodeDashVideo = async (
     vaapiDevice,
     fromStdin: Boolean(inputStream),
     freshTimestamps,
+    targetHeight,
   });
   console.info("[mediaProcessor] video encode resource policy", {
     encoder,
@@ -1101,7 +1107,8 @@ const encodeDashVideoWithFallback = async (
   inputStream?: AsyncIterable<Uint8Array> | null,
   reopenInputStream?: (() => AsyncIterable<Uint8Array>) | null,
   /** INGS-SOURCE-04: see `buildDashVideoArgs` `freshTimestamps`; kept on the CPU retry. */
-  freshTimestamps?: { frameRate: number | null; original: boolean }
+  freshTimestamps?: { frameRate: number | null; original: boolean },
+  targetHeight?: number
 ) => {
   try {
     return await encodeDashVideo(
@@ -1114,7 +1121,8 @@ const encodeDashVideoWithFallback = async (
       progress,
       quality,
       inputStream ?? null,
-      freshTimestamps
+      freshTimestamps,
+      targetHeight
     );
   } catch (err) {
     // A user cancel is not an encoder failure — never silently restart it.
@@ -1146,7 +1154,8 @@ const encodeDashVideoWithFallback = async (
       progress,
       quality,
       retryStream,
-      freshTimestamps
+      freshTimestamps,
+      targetHeight
     );
   }
 };
@@ -1162,16 +1171,20 @@ type DashAudioTrack = {
 };
 
 /**
- * INGS-AUDIO-02: bitrate args of a sound track converted to AAC. A track with more than 2 full-range channels gets
+ * INGS-AUDIO-02: bitrate of a sound track converted to AAC. A track with more than 2 full-range channels gets
  * 48 kbps per full-range channel plus 16 kbps for its LFE (5.1 → 256 kbps, 7.1 → 352 kbps) instead of ffmpeg's
- * default (5.1 → 341 kbps, 7.1 → 469 kbps); mono and stereo (with or without LFE) keep ffmpeg's default.
+ * default (5.1 → 341 kbps, 7.1 → 469 kbps); mono and stereo (with or without LFE) keep ffmpeg's default (null).
  */
-const aacBitrateArgs = (channels: number | null, channelLayout: string | null): string[] => {
-  if (!channels) return [];
+export const aacBitrateKbps = (channels: number | null, channelLayout: string | null): number | null => {
+  if (!channels) return null;
   const lfe = channelLayout !== null && /\.1\b/.test(channelLayout) ? 1 : 0;
   const fullRange = channels - lfe;
-  if (fullRange <= 2) return [];
-  return ["-b:a", `${fullRange * 48 + lfe * 16}k`];
+  return fullRange <= 2 ? null : fullRange * 48 + lfe * 16;
+};
+
+const aacBitrateArgs = (channels: number | null, channelLayout: string | null): string[] => {
+  const kbps = aacBitrateKbps(channels, channelLayout);
+  return kbps === null ? [] : ["-b:a", `${kbps}k`];
 };
 
 /** Per-output ffmpeg args of one DASH audio track. */
@@ -1609,6 +1622,12 @@ type ProcessMediaJobPayload = {
    * (fresh timestamps) instead of being copied as-is.
    */
   reencodeSource?: boolean;
+  /**
+   * INGS-QUAL-06: store at most 1080p. The original is encoded to a picture
+   * that fits 1920×1080 instead of being copied; it is stored as the title's
+   * main version, named 1080p. Ignored with `inputStream`.
+   */
+  cap1080p?: boolean;
   includeFallback: boolean;
   /**
    * Explicit list of transcode variants to produce. When provided and
@@ -1725,7 +1744,8 @@ export const produceMediaOutputs = async (
   const sourceCodec: SourceCodec = streamingMode
     ? defaultCodecForQuality((overrideQuality ?? "1080p") as QualityPreset)
     : normalizeSourceCodec(rawCodec);
-  const sourceQuality = overrideQuality ?? guessQualityLabel(sourceHeight, sourceWidth) ?? "1080p";
+  const cap1080p = payload.cap1080p === true && !streamingMode;
+  const sourceQuality = cap1080p ? "1080p" : overrideQuality ?? guessQualityLabel(sourceHeight, sourceWidth) ?? "1080p";
   if (overrideQuality) {
     payload.onLog?.(`[probe] using UI quality override → ${overrideQuality}`);
   }
@@ -1869,32 +1889,54 @@ export const produceMediaOutputs = async (
     const sourceOutput = stateStore.ensureOutput(sourceOutputId, "video", SEGMENT_SECONDS_SOURCE);
     sourceOutput.quality = sourceQuality;
     // A re-encoded original is our own encode: it carries the codec we produced, not the file's.
-    sourceOutput.codec = reencodeSource ? defaultCodecForQuality(sourceQuality as QualityPreset) : sourceCodec;
+    sourceOutput.codec =
+      reencodeSource || cap1080p ? defaultCodecForQuality(sourceQuality as QualityPreset) : sourceCodec;
     sourceOutput.durationSeconds = durationSeconds;
     sourceOutput.frameRate = sourceFrameRate;
+    if (cap1080p) sourceOutput.replacesOriginal = true;
 
     const needsSourceEncode = !sourceOutput.encodingComplete || (await ensureDashOutput(sourceOutput));
     if (needsSourceEncode) {
       startTranscodeStep();
       sourceOutput.encodingComplete = false;
       throwIfAborted(payload.signal);
-      if (reencodeSource) {
+      const targetHeight = heightFitting1080p(sourceWidth, sourceHeight);
+      if (cap1080p) {
+        payload.onLog?.(
+          `[source] storing a 1080p version instead of the original (${sourceWidth}x${sourceHeight} → height ${targetHeight}, ${sourceOutput.codec}, fresh timestamps ${reencodeSource})`
+        );
+      } else if (reencodeSource) {
         payload.onLog?.(
           `[source] re-encoding the original with fresh timestamps (${sourceOutput.codec}, fps ${sourceFrameRate})`
         );
       }
-      const mpdPath = await encodeDashVideo(
-        payload.inputPath,
-        sourceOutput.outputDir,
-        SEGMENT_SECONDS_SOURCE,
-        reencodeSource ? "cpu" : "copy",
-        payload.signal,
-        logLine("video-source"),
-        makeProgressHandler(),
-        sourceQuality as QualityPreset,
-        null,
-        reencodeSource ? { frameRate: sourceFrameRate, original: true } : undefined
-      );
+      const mpdPath = cap1080p
+        ? await encodeDashVideoWithFallback(
+            payload.inputPath,
+            sourceOutput.outputDir,
+            SEGMENT_SECONDS_SOURCE,
+            encoder,
+            payload.signal,
+            logLine("video-source"),
+            makeProgressHandler(),
+            "1080p",
+            null,
+            null,
+            reencodeSource ? { frameRate: sourceFrameRate, original: false } : undefined,
+            targetHeight
+          )
+        : await encodeDashVideo(
+            payload.inputPath,
+            sourceOutput.outputDir,
+            SEGMENT_SECONDS_SOURCE,
+            reencodeSource ? "cpu" : "copy",
+            payload.signal,
+            logLine("video-source"),
+            makeProgressHandler(),
+            sourceQuality as QualityPreset,
+            null,
+            reencodeSource ? { frameRate: sourceFrameRate, original: true } : undefined
+          );
       const mpd = await fs.readFile(mpdPath, "utf8");
       sourceOutput.codecString = extractCodecStringFromMpd(mpd, "video");
       const timeline = parseSegmentTimeline(mpd);
@@ -1952,7 +1994,9 @@ export const produceMediaOutputs = async (
         variant,
         payload.inputStream ?? null,
         payload.reopenInputStream ?? null,
-        reencodeSource ? { frameRate: sourceFrameRate, original: false } : undefined
+        reencodeSource ? { frameRate: sourceFrameRate, original: false } : undefined,
+        // INGS-QUAL-06: an ultra-wide picture is 1080p by its width, not by its height.
+        variant === "1080p" ? heightFitting1080p(sourceWidth, sourceHeight) : undefined
       );
       const mpd = await fs.readFile(mpdPath, "utf8");
       variantOutput.codecString = extractCodecStringFromMpd(mpd, "video");

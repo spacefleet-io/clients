@@ -478,6 +478,7 @@ type ObjectFailureReason =
   | "media_key_missing"
   | "media_payload_invalid"
   | "media_payload_truncated"
+  | "decrypt_failed"
   | "token_missing"
   | "local_object_missing"
   | "unknown";
@@ -486,6 +487,8 @@ const CODED_FAILURES: Record<string, ObjectFailureReason> = {
   media_key_missing: "media_key_missing",
   media_payload_invalid: "media_payload_invalid",
   media_payload_truncated: "media_payload_truncated",
+  // Node's text for an AES-GCM tag that does not match: the bytes received are not the object's.
+  "Unsupported state or unable to authenticate data": "decrypt_failed",
   token_missing: "token_missing",
   local_object_missing: "local_object_missing",
 };
@@ -503,7 +506,8 @@ const objectFailureReason = (error: unknown): ObjectFailureReason => {
 /**
  * PLAY-END-01: a piece mpv asked for and did not get (fully) is the cause of an early end, so it is a warning in the
  * main log, which is a Bugsink report when error reports are on (REL-LOG-06): the status mpv got, whether the body was
- * cut, and a coded reason. A refusal the app shows the viewer (unpaid, free refused, stopped, profile) is not a fault.
+ * cut, and a coded reason (`code`: a report keeps only the log's code fields, `LOG_CODE_FIELDS`). A refusal the app shows
+ * the viewer (unpaid, free refused, stopped, profile) is not a fault.
  */
 const warnObjectFailure = (route: "object" | "stream", status: number, cut: boolean, error: unknown) => {
   if (isSubscriptionUnpaidError(error) || isFreePlaybackRefusedError(error) || isPlaybackStoppedError(error) || isPlaybackProfileError(error)) return;
@@ -511,7 +515,7 @@ const warnObjectFailure = (route: "object" | "stream", status: number, cut: bool
     route,
     status,
     ...(cut ? { cut } : {}),
-    reason: objectFailureReason(error),
+    code: objectFailureReason(error),
     ...(error instanceof StorageTunnelError ? { upstreamStatus: error.status } : {}),
   }, "playback object failed");
 };

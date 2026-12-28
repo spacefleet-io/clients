@@ -3,6 +3,7 @@ import {
   PlanChangeRefusal,
   isStancerPaymentUrl,
   planChangeMessage,
+  type AutoScaleApi,
   type PlanChangeApi,
   type PlanChangeResult,
   type PlanUnavailableReason,
@@ -28,6 +29,11 @@ export const planChangeApi: PlanChangeApi = {
   updateSubscription: (plan, options) => unwrapBilling(window.parrot.updateSubscription(plan, options)),
   startCheckout: (input) => unwrapBilling(window.parrot.startCheckout(input)),
   completePayment: (paymentId) => unwrapBilling(window.parrot.completePayment(paymentId)),
+};
+
+export const autoScaleApi: AutoScaleApi = {
+  setAutoScale: (input) => unwrapBilling(window.parrot.setAutoScale(input)),
+  makeAutoScaleRoom: (bytes) => unwrapBilling(window.parrot.makeAutoScaleRoom(bytes)),
 };
 
 /** `window.open` goes to the system browser (main's window-open handler); only Stancer's page is opened as a checkout. */

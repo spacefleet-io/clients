@@ -63,6 +63,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
   let root: Root;
   let parrot: Record<string, Mock>;
   let done = 0;
+  const started = vi.fn<(name: string | null) => void>();
 
   const flush = async () => {
     await act(async () => {
@@ -119,6 +120,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
           scan={SCAN}
           tracks={[]}
           {...room}
+          onStarted={started}
           onDone={() => {
             done += 1;
           }}
@@ -139,6 +141,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
 
   beforeEach(() => {
     done = 0;
+    started.mockReset();
     localStorage.clear();
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -150,7 +153,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     vi.restoreAllMocks();
   });
 
-  it("@req PAR-QUOTA-01 an import that fits goes ahead at once, on figures read at the click", async () => {
+  it("@req PAR-QUOTA-01 @req ACCT-SCALE-02 an import that fits goes ahead at once, on figures read at the click", async () => {
     await show([figures(100_000_000)]);
     await click(confirmButton());
     report("fits");
@@ -158,6 +161,8 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     expect(byTestId("import-quota-dialog")).toHaveLength(0);
     expect(importedFiles()).toEqual([ALL_FILES]);
     expect(done).toBe(1);
+    // The automatic plan is suggested from here, once the import runs. Two albums: no one name to say.
+    expect(started.mock.calls).toEqual([[null]]);
   });
 
   it("@req PAR-QUOTA-01 an import that does not fit shows the upgrade window and imports nothing; closing it keeps it that way", async () => {
@@ -172,6 +177,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     expect(byTestId("import-quota-dialog")).toHaveLength(0);
     expect(parrot.confirmImport).not.toHaveBeenCalled();
     expect(done).toBe(0);
+    expect(started).not.toHaveBeenCalled();
     expect(confirmButton().disabled).toBe(false);
   });
 
@@ -226,6 +232,44 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
     report("pending bytes");
     expect(one("import-quota-dialog").dataset.mode).toBe("batch");
     expect(parrot.confirmImport).not.toHaveBeenCalled();
+  });
+
+  const AUTO_SCALE = { billingPeriod: "monthly" as const, enabledAt: "2026-12-01T00:00:00.000Z", mayStoreAbove1080p: false, declined: null };
+  const withAutoScale = (): ParrotBillingResult<ParrotImportQuotaFigures> => {
+    const full = figures(5_000_000);
+    return full.ok ? { ok: true, value: { ...full.value, autoScale: AUTO_SCALE } } : full;
+  };
+
+  it("@req ACCT-SCALE-01 with the automatic plan on, an import that does not fit moves the plan up and goes ahead with no window", async () => {
+    await show([withAutoScale()]);
+    parrot.makeAutoScaleRoom = vi.fn(async () => ({ ok: true, value: { result: "moved" } }));
+    await click(confirmButton());
+    report("moved up");
+    expect(parrot.makeAutoScaleRoom.mock.calls[0]?.[0]).toBeGreaterThan(5_000_000);
+    expect(byTestId("import-quota-dialog")).toHaveLength(0);
+    expect(importedFiles()).toEqual([ALL_FILES]);
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("@req ACCT-SCALE-03 a card refused for the automatic move imports nothing and asks for another card", async () => {
+    await show([withAutoScale()]);
+    parrot.makeAutoScaleRoom = vi.fn(async () => ({ ok: true, value: { result: "declined" } }));
+    parrot.getBillingStatus.mockResolvedValue({
+      ok: true,
+      value: {
+        provider: "stancer",
+        checkoutAllowed: true,
+        checkoutBlockedReason: null,
+        subscription: null,
+        autoScale: { ...AUTO_SCALE, declined: { at: "2026-12-28T00:00:00.000Z", reason: "refused", retryAt: "2026-12-29T00:00:00.000Z" } },
+      },
+    });
+    await click(confirmButton());
+    report("card refused");
+    expect(importedFiles()).toEqual([]);
+    expect(started).not.toHaveBeenCalled();
+    expect(byTestId("import-quota-dialog")).toHaveLength(1);
+    expect(one("import-quota-card-refused").textContent).toBeTruthy();
   });
 
   it("@req PAR-QUOTA-01 upgrading to the offered plan carries the import on by itself", async () => {

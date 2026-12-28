@@ -106,6 +106,9 @@ export const badgerPlaybackResetSignedUrlMetrics = defineCommand({
  * the last few seconds; a separate lease of the same length. Uploads ignore it;
  * on a host with no hardware encoder, software transcodes freeze while it holds
  * (INGS-LANE-04).
+ *
+ * `uploadsInFlight` in the answer: pieces the ingest pool is sending (PLAY-LAG-01);
+ * absent from an older runtime another app started.
  */
 export const badgerPlaybackSetUploadPolicy = defineCommand({
   name: "badger.playback.set_upload_policy" as const,
@@ -120,5 +123,6 @@ export const badgerPlaybackSetUploadPolicy = defineCommand({
     mode: z.enum(["full", "throttle", "pause"]),
     playbackActive: z.boolean(),
     effective: z.enum(["full", "throttle", "pause"]),
+    uploadsInFlight: z.number().int().min(0).optional(),
   }),
 });

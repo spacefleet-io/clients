@@ -6,8 +6,8 @@
  * this module answers how much space is left, whether the import fits, how full the account
  * would be afterwards, and which plan to offer. Nothing here talks to the server.
  *
- * Auto-scale (ACCT-SCALE-01) would exempt an account from the gate; it does not exist yet,
- * so every account is checked.
+ * An account on the automatic plan (ACCT-SCALE-01) is checked too, but its plan moves instead of
+ * the user being asked (`autoScaleTakesImport` in `billingCheckout`).
  */
 import type { AccountStorageSummary } from "./api";
 import {

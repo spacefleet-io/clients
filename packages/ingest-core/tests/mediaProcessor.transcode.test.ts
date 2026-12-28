@@ -557,4 +557,34 @@ describe("produceMediaOutputs — targetVariants drives per-variant DASH outputs
     expect(codecIdx).toBeGreaterThanOrEqual(0);
     expect(args[codecIdx + 1]).toMatch(/^(libx264|h264_(nvenc|qsv|vaapi|amf|videotoolbox))$/);
   });
+
+  it("@req INGS-QUAL-06[runtime] fits the 1080p version of an ultra-wide film in 1920x1080", async () => {
+    runFfprobeMock.mockResolvedValue({
+      streams: [
+        { codec_type: "video", codec_name: "h264", width: 3840, height: 1600 },
+        { codec_type: "audio", codec_name: "aac", tags: { language: "eng" } },
+      ],
+      data: { format: { duration: "120" }, chapters: [] },
+    });
+    const { configureMediaIngestRuntime, produceMediaOutputs } = await import("../src/mediaProcessor");
+    configureMediaIngestRuntime({
+      resolveJobDir: (userId, jobId) => join(root, "jobs", userId, jobId),
+      encryptMediaObject: vi.fn(() => Buffer.alloc(0)),
+      uploadStorageObject: vi.fn(async () => "would-not-run"),
+    });
+    await produceMediaOutputs({
+      userId: "u1",
+      jobId: "j-1080p-ultra-wide",
+      inputPath: "/tmp/movie.mkv",
+      includeSource: false,
+      includeFallback: false,
+      targetVariants: ["1080p"],
+      includeAudio: false,
+      includeSubtitles: false,
+      includeChapters: false,
+    });
+    const scales = createFfmpegTaskMock.mock.calls.map(([args]) => (args as string[]).find((arg) => /scale[_a-z]*=/.test(arg)));
+    expect(scales).toHaveLength(1);
+    expect(scales[0]).toMatch(/scale[_a-z]*=.*\b800\b/);
+  });
 });

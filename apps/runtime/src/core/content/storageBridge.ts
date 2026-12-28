@@ -5,6 +5,7 @@ import {
   type TunnelClientFrame,
   type TunnelGatewayFrame,
 } from "@space/shared/storageTunnel";
+import { uploadLinkWindow } from "@space/content-core/storageTransport";
 import type { StorageObjectCounting } from "@space/shared/storageCounting";
 
 export type RuntimeContentStorageApp = "badger" | "parrot";
@@ -20,6 +21,7 @@ export const createRuntimeContentStorageBridge = (appId: RuntimeContentStorageAp
   const client = createUserStorageTunnelClient({
     getApiBaseUrl: resolveRuntimeContentApiBaseUrl,
     getAppId: () => appId,
+    uploadPacing: uploadLinkWindow,
   });
 
   return {

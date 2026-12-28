@@ -17,6 +17,7 @@ import {
   startPlayAfterStreamSlot,
   type SentPause,
 } from "@/lib/mpvPlaybackResilience";
+import { PLANS_PATH, askTrafficOffer } from "@/lib/trafficOffer";
 import { usePlaybackSaturation } from "@/lib/usePlaybackSaturation";
 import { offlineManifestPathForFile } from "@/lib/offlineState";
 import {
@@ -52,6 +53,7 @@ import {
 import { createPreviewSheetsHandoff } from "@/lib/previewSheetsHandoff";
 import { readMetadataCounts, watchMetadataApplied } from "@/lib/metadataAppliedWatch";
 import { waitForPicture } from "@/lib/pictureGate";
+import { useLoadWatch } from "@/lib/useLoadWatch";
 import { sendMetadataBatch, sendMetadataWithBackoff } from "@/lib/mpvMetadataBackoff";
 import {
   buildPlaybackChapters,
@@ -406,8 +408,8 @@ export const useMpvPlaybackEngine = ({
   // PLAY-ABR-06: how many mpv processes went away (lifecycle back to idle). A reload reads it when it starts; a
   // different count later means the player it was reloading closed, even if a newer mpv is alive by then.
   const mpvPlayersGoneRef = useRef(0);
-  // The latest load's metadata watch (`watchMetadataApplied`); a newer load ends an older watch quietly.
-  const metadataWatchRef = useRef(0);
+  // Whether a load is still the one in mpv, for the watches that go on past its ready gate.
+  const beginLoadWatch = useLoadWatch(lifecycleRef, mpvPlayersGoneRef);
 
   // Synchronous lifecycle mirror — subscribe directly to the shared mpv
   // client so `lifecycleRef.current` reflects the latest cached state
@@ -506,6 +508,8 @@ export const useMpvPlaybackEngine = ({
   const seenRefusalsRef = useRef(0);
   const seenStopsRef = useRef(0);
   const capRequestedRef = useRef<string | null>(null);
+  /** The version the "may stutter" notice was shown for, while the traffic cap lasts. */
+  const stutterNoticeRef = useRef<string | null>(null);
   // A manual quality pick (app menu or OSC video menu) pins the rung: ABR
   // only warns until the user picks Auto again or the file changes.
   // @bugfix @regression-proof issue #25 P19
@@ -547,6 +551,7 @@ export const useMpvPlaybackEngine = ({
   // down in the hook (it depends on state that hasn't been declared yet at
   // this point in source order), but the ABR poll loop needs to call it. The
   // ref is populated immediately after selectFixedFormat is declared.
+  const pausePlaybackRef = useRef<() => void>(() => undefined);
   const selectFixedFormatRef = useRef<
     (formatId: string, source?: "user" | "abr") => void
   >(() => undefined);
@@ -1860,13 +1865,7 @@ export const useMpvPlaybackEngine = ({
       path: "launch" | "loadfile",
       startedAtMs: number,
     ): (() => boolean) => {
-      metadataWatchRef.current += 1;
-      const watchId = metadataWatchRef.current;
-      const playersGoneAtStart = mpvPlayersGoneRef.current;
-      const active = () =>
-        metadataWatchRef.current === watchId &&
-        mpvPlayersGoneRef.current === playersGoneAtStart &&
-        isExternalActive(lifecycleRef.current);
+      const active = beginLoadWatch();
       void watchMetadataApplied({
         expected: { expectedExternalSubtitles: payload.subtitles.length, expectedChapters: payload.chapters.length },
         wait: waitForMetadataApplied,
@@ -1878,7 +1877,7 @@ export const useMpvPlaybackEngine = ({
       });
       return active;
     },
-    [sendExternalRequestRaw, waitForMetadataApplied],
+    [beginLoadWatch, sendExternalRequestRaw, waitForMetadataApplied],
   );
 
   const loadStream = useCallback(
@@ -4168,6 +4167,9 @@ export const useMpvPlaybackEngine = ({
         const advancing = lagTime !== null && lagLastTime !== null && lagTime > lagLastTime
           && pausedForCache === false && paused === false;
         if (lagTime !== null) lagLastTime = lagTime;
+        // Read before the poll that may report, so the detail line says what uploads were doing (PLAY-LAG-01).
+        const uploads = await window.sf?.getUploadActivity?.().catch(() => null);
+        if (uploads) lag.uploads(uploads);
         lag.poll({
           nowMs: Date.now(),
           started: advancing,
@@ -4300,21 +4302,43 @@ export const useMpvPlaybackEngine = ({
         // under a free account's 480p cap: playback stops. A Starter / Standard 1080p cap never stops (capTarget).
         const cap = saturationRef.current.qualityCap;
         if (currentFmt.id === capRequestedRef.current) capRequestedRef.current = null;
+        if (cap === null) stutterNoticeRef.current = null;
         if (cap !== null && variants.length > 0) {
           const target = capTarget(variants, currentFmt.id, cap);
           if (target?.kind === "stop") {
             void window.sf?.reportPlaybackStopped?.();
             return;
           }
-          if (target?.kind === "switch" && target.id !== capRequestedRef.current) {
-            capRequestedRef.current = target.id;
+          const switchTo = target?.kind === "switch" && target.id !== capRequestedRef.current ? target.id : null;
+          // INGS-QUAL-06: nothing lower to step down to. Said once per video while the cap lasts.
+          const mayStutter = target?.kind === "stutter" && stutterNoticeRef.current !== currentFmt.id;
+          if (switchTo !== null || mayStutter) {
+            if (mayStutter) abrLog.info({ cap, quality: currentFmt.quality }, "no version under the traffic cap — may stutter");
+            // STOR-BW-10: the notice offers the plan that is not slowed; the video waits while the offer is read.
+            const upgradeKey = cap === "480p" ? "saturation.upgrade" : "saturation.upgradeScale";
+            const message = mayStutter ? "player.trafficStutterToast" : cap === "480p" ? "player.capToast480p" : "player.capToast1080p";
             notify({
               key: ABR_SWITCH_NOTICE_KEY,
               title: t("player.abrToastTitle"),
-              message: t(cap === "480p" ? "player.capToast480p" : "player.capToast1080p"),
+              message: t(message),
               level: "info",
+              action: { label: { key: upgradeKey }, target: PLANS_PATH },
+              toastOptions: {
+                action: {
+                  label: t(upgradeKey),
+                  onClick: () => {
+                    abrLog.info({ cap }, "upgrade asked from the traffic notice — pausing");
+                    pausePlaybackRef.current();
+                    askTrafficOffer(cap);
+                  },
+                },
+              },
             });
-            selectFixedFormatRef.current(target.id, "abr");
+          }
+          if (mayStutter) stutterNoticeRef.current = currentFmt.id;
+          if (switchTo !== null) {
+            capRequestedRef.current = switchTo;
+            selectFixedFormatRef.current(switchTo, "abr");
             return;
           }
         }
@@ -4610,6 +4634,18 @@ export const useMpvPlaybackEngine = ({
     if (!next) void pauseDesktopStreamSlot();
   };
 
+  // STOR-BW-10: unlike togglePlay it also pauses while buffering, when the quality change is still loading.
+  const pausePlayback = () => {
+    userPausedRef.current = true;
+    autoPlayRef.current = false;
+    noteUserPause();
+    holdManualState(400);
+    void sendPauseCommand(true);
+    setIsPlaying(false);
+    // ACCT-STREAM-08: a user pause gives the stream place back at once.
+    void pauseDesktopStreamSlot();
+  };
+
   const toggleMute = () => {
     void sendExternalCommand(buildSetPropertyCommand("mute", !isMuted));
     setIsMuted(!isMuted);
@@ -4757,6 +4793,7 @@ export const useMpvPlaybackEngine = ({
   // poll loop reads. Writing to a ref during render is OK (refs are React's
   // explicit escape hatch from the purity rules).
   selectFixedFormatRef.current = selectFixedFormat;
+  pausePlaybackRef.current = pausePlayback;
   // Same pattern for formats / effectiveFormat / playbackQuality — the ABR
   // poll loop runs on a long-lived setInterval and reads these every tick
   // through refs, so changes don't have to restart the timer.

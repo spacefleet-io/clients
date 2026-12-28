@@ -357,5 +357,14 @@ export const listStorageObjects = (token: string, appId: SpaceAppId = DEFAULT_SP
 export const listStorageObjectsByApp = (token: string, appId: SpaceAppId = DEFAULT_SPACE_APP_ID) =>
   unwrap(sdk.listStorageObjectsByApp(accountCall(token, appId)));
 
+/** The account behind the token, with what its plan allows right now. */
+export const getMe = (token: string) => unwrap(sdk.getMe(accountCall(token, DEFAULT_SPACE_APP_ID)));
+
+export const getBillingStatus = (token: string) => unwrap(sdk.getBillingStatus(accountCall(token, DEFAULT_SPACE_APP_ID)));
+
+/** ACCT-SCALE-01: whether the library holds videos above 1080p; kept only while the automatic plan is on. */
+export const reportAbove1080p = (token: string, stored: boolean) =>
+  unwrap(sdk.reportAbove1080p({ ...accountCall(token, DEFAULT_SPACE_APP_ID), body: { stored } }));
+
 export const deleteStorageObjects = (token: string, keys: string[], appId: SpaceAppId = DEFAULT_SPACE_APP_ID) =>
   unwrap(sdk.deleteStorageObjects({ ...accountCall(token, appId), body: { keys } }));

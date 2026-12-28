@@ -15,6 +15,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAN_ORDER, planMonthlyPrice, planYearlyPrice } from "@space/shared/storagePlans";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
+import { announcePlanChanged } from "@space/shared/billingCheckout";
 import { formatLocalizedStorage } from "@space/shared/format";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -190,6 +191,18 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     await click("plan-period-monthly");
     expect(byTestId("plan-price-tier1")?.textContent).toBe("€2.99 a month");
     expect(byTestId("plan-price-tier3")?.textContent).toBe("€13.99 a month");
+  });
+
+  it("ACCT-SCALE-01: shows the new plan when the plan moved outside this page, during an import", async () => {
+    parrot.getSubscription.mockResolvedValue(subscription("tier1"));
+    parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
+    await mount();
+    const current = () => ["tier1", "tier2"].map((plan) => (byTestId(`plan-choose-${plan}`) as HTMLButtonElement | null)?.disabled);
+    expect(current()).toEqual([true, false]);
+    parrot.getSubscription.mockResolvedValue(subscription("tier2"));
+    await act(async () => announcePlanChanged());
+    await flush();
+    expect(current()).toEqual([false, true]);
   });
 
   it("WEB-LEGAL-18: paying stays closed until both boxes are ticked, and a move to Free has none", async () => {

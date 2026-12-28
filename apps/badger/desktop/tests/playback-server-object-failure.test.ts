@@ -2,6 +2,8 @@
 // give mpv is the cause of an early end, so it is a warning in the main log (and, with error reports on, a Bugsink
 // report through the logger's sink), with the status mpv got and a coded reason only: never the object key.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomBytes } from "node:crypto";
+import { logReportLineOf } from "@space/error-report/log-reports";
 import { StorageTunnelError, STORAGE_PLAYBACK_STOPPED_CODE } from "@space/shared/storageTunnel";
 
 const hoisted = vi.hoisted(() => ({
@@ -23,6 +25,7 @@ vi.mock("../src/main/logger", () => ({
 
 import { PlaybackServer } from "../src/main/playbackServer";
 import { setActivePlaybackProfileId } from "../src/main/activePlaybackProfile";
+import { encryptMediaObject, setMediaMasterKey } from "../src/main/mediaCrypto";
 
 const TAG = "[playback-server-object-failure]";
 const KEY = "users/u-secret/objects/episode-title-seg-1";
@@ -63,8 +66,8 @@ describe("playback server: a piece mpv could not get is a warning (PLAY-END-01)"
     console.info(`${TAG} statuses=${networkStatus},${upstreamStatus} warnings=${JSON.stringify(hoisted.warnings)}`);
     expect([networkStatus, upstreamStatus]).toEqual([500, 500]);
     expect(hoisted.warnings).toEqual([
-      { fields: { route: "object", status: 500, reason: "network" }, message: "playback object failed" },
-      { fields: { route: "object", status: 500, reason: "upstream_status", upstreamStatus: 404 }, message: "playback object failed" },
+      { fields: { route: "object", status: 500, code: "network" }, message: "playback object failed" },
+      { fields: { route: "object", status: 500, code: "upstream_status", upstreamStatus: 404 }, message: "playback object failed" },
     ]);
     expect(JSON.stringify(hoisted.warnings)).not.toContain("secret");
   });
@@ -84,7 +87,26 @@ describe("playback server: a piece mpv could not get is a warning (PLAY-END-01)"
     console.info(`${TAG} stream body=${body} warnings=${JSON.stringify(hoisted.warnings)}`);
     expect(body).toBe("cut");
     expect(hoisted.warnings).toEqual([
-      { fields: { route: "stream", status: 200, cut: true, reason: "network" }, message: "playback object failed" },
+      { fields: { route: "stream", status: 200, cut: true, code: "network" }, message: "playback object failed" },
+    ]);
+  });
+
+  /** @bugfix @regression-proof BADGER-DESKTOP-65: the report said `status=206` and nothing about why. */
+  it("a piece that fails its verification says so in the report", async () => {
+    setMediaMasterKey(randomBytes(32));
+    const sealed = encryptMediaObject(randomBytes(3 * 1024 * 1024));
+    sealed[sealed.length - 1] ^= 1;
+    hoisted.download.mockImplementation(async (_token: string, _key: string, sink: (chunk: Uint8Array) => Promise<void>) => {
+      await sink(new Uint8Array(sealed.subarray(0, 1024 * 1024)));
+      await sink(new Uint8Array(sealed.subarray(1024 * 1024)));
+    });
+    const body = await fetch(`${server.getBaseUrl()}/playback/object/${encodeURIComponent(KEY)}`, { headers: { range: "bytes=100-1099" } })
+      .then((res) => res.arrayBuffer())
+      .then(() => "complete", () => "cut");
+    console.info(`${TAG} verification body=${body} warnings=${JSON.stringify(hoisted.warnings)}`);
+    expect(body).toBe("cut");
+    expect(hoisted.warnings.map(({ fields, message }) => logReportLineOf(message, fields as object))).toEqual([
+      "playback object failed code=decrypt_failed status=206",
     ]);
   });
 

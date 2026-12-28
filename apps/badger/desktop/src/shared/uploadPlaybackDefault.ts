@@ -22,6 +22,9 @@ import type { TranscodeHardware, UploadsDuringPlaybackReason } from "@space/shar
 
 export type UploadsDuringPlayback = "full" | "throttle" | "pause";
 
+/** The runtime's answer to a policy message: the mode it applies and the pieces it is sending (PLAY-LAG-01). */
+export type UploadActivity = { mode: UploadsDuringPlayback; uploadsInFlight?: number };
+
 export const UPLOADS_DURING_PLAYBACK_VALUES: readonly UploadsDuringPlayback[] = ["full", "throttle", "pause"];
 
 export const isUploadsDuringPlayback = (value: unknown): value is UploadsDuringPlayback =>

@@ -62,6 +62,7 @@
     "./libraryView": "./src/libraryView.ts",
     "./libraryFacets": "./src/libraryFacets.ts",
     "./above1080p": "./src/above1080p.ts",
+    "./above1080pReport": "./src/above1080pReport.ts",
     "./fuzzySearch": "./src/fuzzySearch.ts",
     "./slices": "./src/slices.ts",
     "./searchPaletteStrings": "./src/searchPaletteStrings.ts",

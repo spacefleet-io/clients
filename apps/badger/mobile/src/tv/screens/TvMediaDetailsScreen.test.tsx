@@ -18,7 +18,6 @@ import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { changeLanguage, initI18n } from "@space/mobile-shell/i18n";
-import { QrCode } from "@space/mobile-shell/pairing-qr";
 import { getStorageUnitBase, setStorageUnitBase } from "@space/shared/format";
 import type { MediaDetails, MediaFormat } from "@space/shared/libraryTypes";
 import type { EpisodeResume } from "@space/shared/playbackResume";
@@ -48,6 +47,13 @@ const ctl = vi.hoisted(() => ({
   scrolledToEnd: 0,
   failingUrls: new Set<string>(),
   youtubeAppInstalled: true,
+  /** Android packages reported as installed by `isAndroidAppInstalled`. */
+  androidInstalledPackages: new Set<string>(["com.google.android.youtube.tv"]),
+  androidCheckedPackages: [] as string[],
+  androidOpenedAppUris: [] as Array<{ pkg: string; uri: string }>,
+  androidOpenedStores: [] as string[],
+  androidOpenAppFails: false,
+  androidOpenStoreFails: false,
   /** What the screen registered on AppState "change": the app leaving and coming back. */
   appStateListeners: [] as Array<(state: string) => void>,
   queriedUrls: [] as string[],
@@ -158,6 +164,20 @@ vi.mock("lucide-react-native", () => ({
 }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async () => null, setItem: async () => undefined, removeItem: async () => undefined },
+}));
+vi.mock("@space/mobile-media-proxy/app-info", () => ({
+  isAndroidAppInstalled: async (pkg: string) => {
+    ctl.androidCheckedPackages.push(pkg);
+    return ctl.androidInstalledPackages.has(pkg);
+  },
+  openAndroidAppUri: async (pkg: string, uri: string) => {
+    ctl.androidOpenedAppUris.push({ pkg, uri });
+    return !ctl.androidOpenAppFails;
+  },
+  openAndroidStoreListing: async (pkg: string) => {
+    ctl.androidOpenedStores.push(pkg);
+    return !ctl.androidOpenStoreFails;
+  },
 }));
 vi.mock("@space/mobile-shell/i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@space/mobile-shell/i18n")>();
@@ -479,6 +499,12 @@ beforeEach(() => {
   ctl.focused.length = 0;
   ctl.failingUrls.clear();
   ctl.youtubeAppInstalled = true;
+  ctl.androidInstalledPackages = new Set(["com.google.android.youtube.tv"]);
+  ctl.androidCheckedPackages.length = 0;
+  ctl.androidOpenedAppUris.length = 0;
+  ctl.androidOpenedStores.length = 0;
+  ctl.androidOpenAppFails = false;
+  ctl.androidOpenStoreFails = false;
   ctl.queriedUrls.length = 0;
   ctl.os = "android";
   ctl.resume = {};
@@ -764,59 +790,33 @@ describe("TV title page tabs and buttons (TV-DETAILS-TABS-001)", () => {
     ]);
   });
 
-  /**
-   * Chris 2026-10-29 (TV testing): "the trailer button not working"; an Android TV box's YouTube app crashed on every
-   * link and Chrome showed a cookie wall. Chris 2026-11-18: no Invidious and no referrer spoof on the TV; YouTube's embed
-   * loaded from its real page never started on the Android TV emulator and ignored OK (2026-11-18), so the TV shows the
-   * trailer's YouTube page as a QR code for a phone and opens nothing itself.
-   */
-  it("@req UX-TV-06 shows the trailer as Watch on YouTube with a QR code, opening nothing, and OK or Back returns to the page", async () => {
+  // Chris 2026-12-27: Android TV matches Apple TV — open the trailer directly in the YouTube app (never a QR code or browser).
+  it("@req UX-TV-06 @bugfix on Android TV hands the trailer directly to the installed YouTube app, and shows an error if it fails", async () => {
     const renderer = await render("movie-1");
-    expect(byId(renderer, "tv-details-trailer-qr")).toHaveLength(0);
-    const openQr = async () => {
-      await act(async () => {
-        one(renderer, "tv-details-trailer").props.onPress();
-      });
-      await settle();
-      return one(renderer, "tv-details-trailer-qr");
-    };
+    await settle();
+    console.info("[TV-DETAILS-TABS-001] android checked", JSON.stringify(ctl.androidCheckedPackages));
+    expect(ctl.androidCheckedPackages).toEqual(["com.google.android.youtube.tv"]);
 
-    const screen = await openQr();
-    const qr = screen.findByType(QrCode);
-    console.info("[TV-DETAILS-TABS-001] after Trailer", JSON.stringify({ opened: ctl.openedUrls, text: textOf(screen), qr: qr.props.payload }));
-    expect(ctl.openedUrls).toEqual([]);
-    expect(textOf(screen)).toContain("Watch on YouTube");
-    expect(textOf(screen)).toContain("Scan with your phone to watch the trailer on YouTube.");
-    expect(qr.props.payload).toBe("https://www.youtube.com/watch?v=abcDEF12345");
-    // No YouTube player at all on the TV: nothing to load under a borrowed origin.
-    expect(screen.findAll((node) => (node.type as unknown) === "YoutubePlayer")).toHaveLength(0);
-
-    // The remote's OK lands on the overlay's own focus target (never the page behind) and closes it.
-    const close = one(renderer, "tv-details-trailer-close");
-    expect(close.props.hasTVPreferredFocus).toBe(true);
-    ctl.focused.length = 0;
     await act(async () => {
-      close.props.onPress();
+      one(renderer, "tv-details-trailer").props.onPress();
     });
-    console.info("[TV-DETAILS-TABS-001] after OK", JSON.stringify({ qr: byId(renderer, "tv-details-trailer-qr").length, focused: ctl.focused }));
-    expect(byId(renderer, "tv-details-trailer-qr")).toHaveLength(0);
-    expect(ctl.focused).toEqual(["tv-details-trailer"]);
-
-    // The remote's Back closes the QR only (the newest Back listener is the QR's) and refocuses Trailer.
-    await openQr();
-    ctl.focused.length = 0;
-    let handled = false;
-    await act(async () => {
-      handled = ctl.backListeners[ctl.backListeners.length - 1]!();
-    });
-    console.info("[TV-DETAILS-TABS-001] after Back", JSON.stringify({ handled, focused: ctl.focused, navigated: ctl.navigated }));
-    expect(handled).toBe(true);
-    expect(byId(renderer, "tv-details-trailer-qr")).toHaveLength(0);
-    expect(ctl.focused).toEqual(["tv-details-trailer"]);
-    expect(ctl.navigated).toEqual([]);
+    await settle();
+    console.info("[TV-DETAILS-TABS-001] android opened", JSON.stringify(ctl.androidOpenedAppUris));
+    expect(ctl.androidOpenedAppUris).toEqual([
+      { pkg: "com.google.android.youtube.tv", uri: "https://www.youtube.com/watch?v=abcDEF12345" },
+    ]);
     expect(ctl.openedUrls).toEqual([]);
+    expect(byId(renderer, "tv-details-youtube-dialog")).toHaveLength(0);
+
+    ctl.androidOpenAppFails = true;
+    await act(async () => {
+      one(renderer, "tv-details-trailer").props.onPress();
+    });
+    await settle();
+    expect(textOf(renderer.root)).toContain("Could not open the trailer.");
 
     const showRenderer = await render("show-1");
+    await settle();
     expect(byId(showRenderer, "tv-details-trailer")).toHaveLength(0);
   });
 
@@ -902,14 +902,57 @@ describe("TV title page tabs and buttons (TV-DETAILS-TABS-001)", () => {
     expect(dialogs()).toHaveLength(0);
   });
 
-  it("Android TV shows Trailer without asking for the YouTube app", async () => {
-    ctl.youtubeAppInstalled = false;
+  // Chris 2026-12-27: same as Apple TV, if YouTube isn't installed on Android TV, offer its Google Play page.
+  it("@req UX-TV-06 @bugfix on Android TV without YouTube, Trailer offers Google Play, then opens the trailer once installed", async () => {
     ctl.os = "android";
-    ctl.queriedUrls.length = 0;
-    const android = await render("movie-1");
+    ctl.androidInstalledPackages.clear();
+    const renderer = await render("movie-1");
     await settle();
-    expect(byId(android, "tv-details-trailer")).toHaveLength(1);
-    expect(ctl.queriedUrls).toEqual([]);
+    const dialogs = () => byId(renderer, "tv-details-youtube-dialog");
+    const pressTrailer = async () => {
+      await act(async () => {
+        one(renderer, "tv-details-trailer").props.onPress();
+      });
+      await settle();
+    };
+    const backToApp = async () => {
+      await act(async () => {
+        for (const state of ["background", "active"]) for (const listener of [...ctl.appStateListeners]) listener(state);
+      });
+      await settle();
+    };
+
+    await pressTrailer();
+    const dialog = one(renderer, "tv-details-youtube-dialog").props;
+    console.info("[TV-DETAILS-TABS-001] android no app", JSON.stringify({ checked: ctl.androidCheckedPackages, title: dialog.title, message: dialog.message }));
+    expect(ctl.androidOpenedAppUris).toEqual([]);
+    expect(dialog.title).toBe("Trailers play in the YouTube app");
+    expect(dialog.message).toContain("Google Play");
+    expect(dialog.items.map((item: { label: string }) => item.label)).toEqual(["Get YouTube"]);
+
+    // Store failure shows the Android store error.
+    ctl.androidOpenStoreFails = true;
+    await act(async () => dialog.items[0].onPress());
+    await settle();
+    expect(ctl.androidOpenedStores).toEqual(["com.google.android.youtube.tv"]);
+    expect(one(renderer, "tv-details-youtube-dialog").props.error).toBe("Could not open Google Play.");
+    ctl.androidOpenStoreFails = false;
+
+    // Back in Badger without installing: offer stays.
+    await act(async () => one(renderer, "tv-details-youtube-dialog").props.items[0].onPress());
+    await backToApp();
+    expect(dialogs()).toHaveLength(1);
+
+    // Back in Badger with YouTube installed: offer closes, Trailer is refocused and opens YouTube.
+    ctl.androidInstalledPackages.add("com.google.android.youtube.tv");
+    ctl.focused.length = 0;
+    await backToApp();
+    expect(dialogs()).toHaveLength(0);
+    expect(ctl.focused).toEqual(["tv-details-trailer"]);
+    await pressTrailer();
+    expect(ctl.androidOpenedAppUris).toEqual([
+      { pkg: "com.google.android.youtube.tv", uri: "https://www.youtube.com/watch?v=abcDEF12345" },
+    ]);
   });
 
   it("@req UX-TV-06 @req META-SRC-05[badger-tv] shows the year, runtime and language on one line, never the rating, the genres as pills and the synopsis", async () => {

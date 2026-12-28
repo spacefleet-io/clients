@@ -122,7 +122,7 @@ export const PlayerSubtitleFile = memo(
               {copy.addFile}
             </Text>
             <View style={subtitlePanelStyles.busy} accessibilityLiveRegion="polite">
-              {step === "adding" ? <ActivityIndicator color={theme.colors.accent} /> : null}
+              {step === "adding" ? <ActivityIndicator style={subtitlePanelStyles.spinner} color={theme.colors.accent} /> : null}
               {step === "added" ? <Check size={20} color={theme.colors.accent} /> : null}
               <Text
                 testID={`player-subtitle-file-${step}`}

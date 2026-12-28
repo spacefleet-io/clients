@@ -5,6 +5,7 @@ import crypto from "react-native-quick-crypto";
 import {
   ApiError,
   deleteStorageObjects,
+  getMe,
   listStorageObjects,
   listStorageObjectsByApp,
   putLibraryDb,
@@ -118,6 +119,8 @@ import {
   readMediaDetails,
 } from "@space/library-db-definition/mediaDetails";
 import { startLeftoverPlan } from "@space/library-db-definition/leftoverCleanup";
+import { planAbove1080pDeletion } from "@space/library-db-definition/above1080pDeletion";
+import { isAbove1080p } from "@space/shared/above1080p";
 import { mediaFilesAndEditionsStatements } from "@space/library-db-definition/editionDdl";
 import { titleSettingKeys } from "@space/shared/titleSets";
 import { startStorageByTitle, type StorageByTitle } from "@space/shared/storageByTitle";
@@ -3382,6 +3385,20 @@ export class LibraryDb {
   }
 
   /**
+   * Syncs, then proves this copy is the server's current one. Null when it is not; otherwise whether that still holds,
+   * to ask again after each read: a delete may only follow a copy nothing has changed since.
+   */
+  private async proveCurrent(): Promise<(() => boolean) | null> {
+    await this.syncFromRemoteIfNewer();
+    // A sync that is off, waiting on a pending snapshot, or answered "no library" also returns without an error.
+    const meta = await readLibraryMeta(this.token);
+    const version = this.durableVersion;
+    const current = () =>
+      !this.closed && this.syncEnabled && !this.pendingSync && this.remoteVersion === version && this.durableVersion === version;
+    return meta?.exists && !meta.syncUnavailable && meta.version <= version && current() ? current : null;
+  }
+
+  /**
    * STOR-PLACE-06 / STOR-PLACE-08: deletes the stored pieces no title of the library uses any more. Null, and nothing
    * deleted, unless this copy is proven to be the server's current one: an older copy would take another device's new
    * titles for leftovers.
@@ -3390,13 +3407,8 @@ export class LibraryDb {
     if (this.closed) return null;
     // Listed before the sync: a piece the library starts using in between is then in the library.
     const { objects: stored } = await listStorageObjectsByApp(this.token);
-    await this.syncFromRemoteIfNewer();
-    // A sync that is off, waiting on a pending snapshot, or answered "no library" also returns without an error.
-    const meta = await readLibraryMeta(this.token);
-    const version = this.durableVersion;
-    const current = () =>
-      !this.closed && this.syncEnabled && !this.pendingSync && this.remoteVersion === version && this.durableVersion === version;
-    if (!meta?.exists || meta.syncUnavailable || meta.version > version || !current()) return null;
+    const current = await this.proveCurrent();
+    if (!current) return null;
 
     const planner = startLeftoverPlan(stored);
     const titles = await queryAll<{ id: string }>(this.coreDb, "SELECT id FROM media_items;");
@@ -3418,6 +3430,94 @@ export class LibraryDb {
       protectedCount: plan.protectedCount,
       missing: plan.missingKeys.length,
     };
+  }
+
+  /** ACCT-SCALE-01: whether any video is stored above 1080p. Null when this copy is not proven to be the server's current one. */
+  async storesAbove1080p(): Promise<boolean | null> {
+    if (this.closed) return null;
+    const current = await this.proveCurrent();
+    if (!current) return null;
+    const rows = await queryAll<{ quality: string | null }>(await this.getPlaybackDb(), "SELECT DISTINCT quality FROM media_formats;");
+    return current() ? rows.some((row) => isAbove1080p(row.quality)) : null;
+  }
+
+  /**
+   * ACCT-PLAN-13: deletes every version above 1080p, when the server says the account's guarantee refund reached its
+   * deadline with the library uncleared (`playbackSpeedCap`). Titles, episodes and lower versions stay. The server is
+   * asked again before each title: a payment for Standard in the middle of a run stops it. False when the run could not
+   * finish; a failed answer or storage delete throws, and that title keeps everything.
+   */
+  async deleteVideosAbove1080p(): Promise<boolean> {
+    if (this.closed) return false;
+    const rows = await queryAll<{ media_id: string; quality: string | null }>(
+      await this.getPlaybackDb(),
+      "SELECT DISTINCT media_id, quality FROM media_formats;"
+    );
+    const mediaIds = [...new Set(rows.filter((row) => isAbove1080p(row.quality)).map((row) => String(row.media_id)))];
+    let deleted = 0;
+    for (const mediaId of mediaIds) {
+      const { playbackSpeedCap } = await getMe(this.token);
+      if (playbackSpeedCap !== "1080p") {
+        console.info("library.above1080p.not_due", JSON.stringify({ titles: mediaIds.length, deleted }));
+        return true;
+      }
+      const current = await this.proveCurrent();
+      const details = current && (await this.getMediaDetails(mediaId, { ownStorage: true }));
+      if (!current?.()) {
+        console.info("library.above1080p.not_current", JSON.stringify({ titles: mediaIds.length, deleted }));
+        return false;
+      }
+      if (details && (await this.deleteVersionsAbove1080p(details))) deleted += 1;
+    }
+    if (mediaIds.length > 0) console.info("library.above1080p.done", JSON.stringify({ titles: mediaIds.length, deleted }));
+    return true;
+  }
+
+  private async deleteVersionsAbove1080p(details: MediaDetails): Promise<boolean> {
+    const mediaId = details.id;
+    const plan = planAbove1080pDeletion(details);
+    if (plan.kind === "none") return false;
+    if (plan.kind === "unreadable") {
+      console.warn("library.above1080p.unreadable", JSON.stringify({ mediaId, trackId: plan.trackId }));
+      return false;
+    }
+    await this.deleteStoredObjects(plan.keys);
+    const playback = new SqlBatcher();
+    const metadata = new SqlBatcher();
+    for (const formatId of plan.formatIds) {
+      if (this.packedPlayback) playback.add("DELETE FROM media_chunk_lists WHERE owner_id = ?;", [formatId]);
+      playback.add("DELETE FROM media_format_chunks WHERE format_id = ?;", [formatId]);
+      playback.add("DELETE FROM media_chapters WHERE format_id = ?;", [formatId]);
+      playback.add("DELETE FROM media_formats WHERE id = ?;", [formatId]);
+    }
+    for (const trackId of plan.audioTrackIds) {
+      if (this.packedPlayback) playback.add("DELETE FROM media_chunk_lists WHERE owner_id = ?;", [trackId]);
+      playback.add("DELETE FROM media_audio_chunks WHERE track_id = ?;", [trackId]);
+      playback.add("DELETE FROM media_audio_tracks WHERE id = ?;", [trackId]);
+    }
+    for (const trackId of plan.subtitleTrackIds) playback.add("DELETE FROM media_subtitles WHERE id = ?;", [trackId]);
+    for (const { fileId, heirFileId } of plan.heirs) {
+      playback.add("UPDATE media_audio_tracks SET file_id = ? WHERE file_id = ?;", [heirFileId, fileId]);
+      playback.add("UPDATE media_subtitles SET file_id = ? WHERE file_id = ?;", [heirFileId, fileId]);
+    }
+    for (const fileId of plan.emptiedFiles) {
+      playback.add("DELETE FROM media_local_downloads WHERE file_id = ?;", [fileId]);
+      metadata.add("DELETE FROM media_file_desired_formats WHERE file_id = ?;", [fileId]);
+      metadata.add("DELETE FROM media_files WHERE id = ?;", [fileId]);
+    }
+    await playback.flush(await this.getPlaybackDb());
+    await metadata.flush(await this.getMetadataDb());
+    const hasFiles = details.files.length > plan.emptiedFiles.length ? 1 : 0;
+    // A new clock on the title, so the upsert below wins over any older copy on the other devices.
+    await this.coreDb.executeSql("UPDATE media_items SET has_files = ?, updated_at = ? WHERE id = ?;", [hasFiles, nowIso(), mediaId]);
+    await removeDownloadsOfDeletedFiles(new Set(plan.emptiedFiles));
+    await this.queueMediaUpsert(mediaId);
+    console.info(
+      "library.above1080p.deleted",
+      JSON.stringify({ mediaId, versions: plan.formatIds.length, files: plan.emptiedFiles.length, keys: plan.keys.length })
+    );
+    this.emitDataChanged("ops");
+    return true;
   }
 
   /** STOR-USE-01: what each title takes of the account's storage, one title read at a time. */

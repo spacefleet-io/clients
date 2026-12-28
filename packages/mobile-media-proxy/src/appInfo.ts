@@ -58,6 +58,52 @@ export const openInstallerListing = async (modules: Record<string, unknown> | un
   }
 };
 
+/** UX-TV-06, Android only: whether `packageName` is installed and enabled. False on Apple or when missing. */
+export const isAndroidAppInstalled = async (
+  packageName: string,
+  modules: Record<string, unknown> | undefined = NativeModules,
+): Promise<boolean> => {
+  const check = (modules?.SpaceAppInfo as { isAppInstalled?: (pkg: string) => Promise<boolean> } | undefined)?.isAppInstalled;
+  if (typeof check !== "function") return false;
+  try {
+    return (await check(packageName)) === true;
+  } catch (error) {
+    console.warn("[app-info] isAppInstalled failed", error);
+    return false;
+  }
+};
+
+/** UX-TV-06, Android only: opens `uri` directly in `packageName` (never a browser). */
+export const openAndroidAppUri = async (
+  packageName: string,
+  uri: string,
+  modules: Record<string, unknown> | undefined = NativeModules,
+): Promise<boolean> => {
+  const open = (modules?.SpaceAppInfo as { openAppUri?: (pkg: string, uri: string) => Promise<boolean> } | undefined)?.openAppUri;
+  if (typeof open !== "function") return false;
+  try {
+    return (await open(packageName, uri)) === true;
+  } catch (error) {
+    console.warn("[app-info] openAppUri failed", error);
+    return false;
+  }
+};
+
+/** UX-TV-06, Android only: opens `packageName`'s page in the device's app store (`market://details?id=...`). */
+export const openAndroidStoreListing = async (
+  packageName: string,
+  modules: Record<string, unknown> | undefined = NativeModules,
+): Promise<boolean> => {
+  const open = (modules?.SpaceAppInfo as { openStoreListing?: (pkg: string) => Promise<boolean> } | undefined)?.openStoreListing;
+  if (typeof open !== "function") return false;
+  try {
+    return (await open(packageName)) === true;
+  } catch (error) {
+    console.warn("[app-info] openStoreListing failed", error);
+    return false;
+  }
+};
+
 export type MobileClientPlatform = Extract<ClientPlatform, "ios" | "tvos" | "android" | "android-tv">;
 
 /** Where a build runs, in the API's platform names: a phone or a TV, Android or Apple. */

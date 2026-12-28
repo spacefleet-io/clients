@@ -13,6 +13,7 @@ import {
 } from "./deviceSettings";
 import { isUploadsDuringPlayback, type UploadsFirstRunAnswer } from "../shared/uploadPlaybackDefault";
 import { coerceDeviceCapacity } from "../shared/deviceCapacity";
+import { isAbove1080pChoice } from "../shared/above1080pChoice";
 import { scopeLogger } from "./logger";
 import { probeTranscodeHardware } from "./transcodeHardware";
 
@@ -48,6 +49,11 @@ export const registerDeviceSettingsIpc = (): DeviceSettingsStore => {
   // ACCT-SQUAD-03: capacity settings are this computer's; values are clamped by the store.
   ipcMain.handle("sf-device-capacity-adopt", (_event, seed: unknown) => store.adoptCapacity(coerceDeviceCapacity(seed)));
   ipcMain.handle("sf-device-capacity-set", (_event, values: unknown) => store.setCapacity(coerceDeviceCapacity(values)));
+  ipcMain.handle("sf-device-above-1080p-get", () => store.getAbove1080pChoice());
+  ipcMain.handle("sf-device-above-1080p-set", (_event, value: unknown) => {
+    if (!isAbove1080pChoice(value)) throw new Error(`invalid above-1080p choice: ${String(value)}`);
+    return store.setAbove1080pChoice(value);
+  });
   return store;
 };
 

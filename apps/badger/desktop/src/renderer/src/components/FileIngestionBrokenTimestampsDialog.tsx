@@ -1,7 +1,7 @@
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@space/ui";
 import { Clock } from "lucide-react";
+import { formatReencodeDuration } from "@/components/fileIngestionReencodeDuration";
 
 export type BrokenTimestampsItem = {
   /** Candidate id. */
@@ -25,20 +25,6 @@ type FileIngestionBrokenTimestampsDialogProps = {
   onDrop: () => void;
   /** Closed without a choice: nothing is imported. */
   onCancel: () => void;
-};
-
-/** "about 25 minutes", "about 1 h 05 min", "less than a minute". */
-export const formatReencodeDuration = (seconds: number, t: TFunction): string => {
-  if (seconds < 60) return t("ingestion.brokenTimestamps.lessThanMinute");
-  const minutes = Math.ceil(seconds / 60);
-  const time =
-    minutes < 60
-      ? t("ingestion.brokenTimestamps.minutes", { count: minutes })
-      : t("ingestion.brokenTimestamps.hoursMinutes", {
-          hours: Math.floor(minutes / 60),
-          minutes: String(minutes % 60).padStart(2, "0"),
-        });
-  return t("ingestion.brokenTimestamps.about", { time });
 };
 
 /**

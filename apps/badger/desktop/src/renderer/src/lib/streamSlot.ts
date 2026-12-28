@@ -17,7 +17,7 @@
  * API base URL is read at every request (the API host can change at sign-in).
  */
 import { getApiBaseUrl } from "@space/shared/api";
-import { createStreamSlotsClient, StreamSlotGate, type StreamSlotsClient } from "@space/stream-slots";
+import { createStreamSlotsClient, StreamSlotGate, StreamSlotsError, type StreamSlotsClient } from "@space/stream-slots";
 import { profileStore } from "@/lib/profileStore";
 import { rendererLogger } from "@/logger";
 
@@ -53,7 +53,13 @@ export const createDesktopStreamSlot = (deps: DesktopStreamSlotDeps): DesktopStr
       log.info({ deviceType: by.deviceType }, "stream_slot.taken_over: closing playback");
       deps.closePlayback();
     },
-    onError: (error) => log.warn({ err: error instanceof Error ? error.message : String(error) }, "stream_slot.request_failed"),
+    onError: (error) => {
+      const err = error instanceof Error ? error.message : String(error);
+      const status = error instanceof StreamSlotsError ? error.status : undefined;
+      // No answer at all is the user's connection, not a fault: info, so it files no error report (REL-LOG-06).
+      if (status === 0) log.info({ err }, "stream_slot.request_unanswered");
+      else log.warn({ err, status }, "stream_slot.request_failed");
+    },
     log: (event, fields) => log.info(fields, event),
     ...(deps.timers ? { timers: deps.timers } : {}),
   });

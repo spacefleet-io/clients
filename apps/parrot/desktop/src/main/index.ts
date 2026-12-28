@@ -45,14 +45,17 @@ import {
   sendFeedback,
   setApiBaseUrl,
   setApiClientType,
+  claimAutoScaleOffer,
+  makeAutoScaleRoom,
   resetLibrary,
+  setAutoScale,
   startCheckout,
   updateSettings,
   updateSubscription,
 } from "@space/shared/api";
 import type { MusicGenres } from "@space/shared/api";
 import { keyOpensProbe } from "@space/pairing-crypto";
-import { paymentPageLang } from "@space/shared/billingCheckout";
+import { paymentPageLang, type AutoScaleInput } from "@space/shared/billingCheckout";
 import { createProviderReturnMailbox, providerReturnAddress, type ProviderReturn } from "@space/shared/providerSignIn";
 import { generateLibraryKeyWords } from "@space/shared/libraryKeyWords";
 import { keyStepMetaReadLine, type KeyStepMetaRead } from "@space/shared/keyStepMetaRead";
@@ -3650,7 +3653,7 @@ const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuo
       durationOf: (file) => importDurations.get(file) ?? null,
     });
   })();
-  const [read, pending, billingPeriod] = await Promise.all([
+  const [read, pending, billingPeriod, autoScale] = await Promise.all([
     readImportStorage(
       () => getAccountStorage(token),
       (attempt, error) => log(`[import-quota] storage-fetch-failed attempt=${attempt}: ${errorText(error)}`),
@@ -3667,6 +3670,13 @@ const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuo
         return "monthly";
       },
     ),
+    getBillingStatus(token).then(
+      (status) => status.autoScale,
+      (error: unknown) => {
+        log(`[import-quota] automatic plan unreadable, checked as without it: ${errorText(error)}`);
+        return null;
+      },
+    ),
   ]);
   if (!read.ok) {
     const failure = billingFailure("import quota storage", read.error);
@@ -3676,9 +3686,9 @@ const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuo
   if (!pending) return { ok: false, code: "request_failed" };
   const { storage } = read;
   log(
-    `[import-quota] figures pendingBytes=${pending.bytes} pendingSongs=${pending.songs} pendingLightCopies=${pending.lightCopies} unknownDurations=${pending.unknownDurations} plan=${storage.plan} usedBytes=${storage.usedBytes} reservedBytes=${storage.reservedBytes} limitBytes=${storage.limitBytes ?? "unlimited"}`,
+    `[import-quota] figures pendingBytes=${pending.bytes} pendingSongs=${pending.songs} pendingLightCopies=${pending.lightCopies} unknownDurations=${pending.unknownDurations} plan=${storage.plan} usedBytes=${storage.usedBytes} reservedBytes=${storage.reservedBytes} limitBytes=${storage.limitBytes ?? "unlimited"} autoScale=${autoScale ? (autoScale.declined ? "declined" : "on") : "off"}`,
   );
-  return { ok: true, value: { storage, pendingLocalBytes: pending.bytes, billingPeriod } };
+  return { ok: true, value: { storage, pendingLocalBytes: pending.bytes, billingPeriod, autoScale } };
 };
 
 const billingPeriodOf = (value: unknown): BillingPeriod => (value === "monthly" ? "monthly" : "annual");
@@ -3754,6 +3764,23 @@ const registerBillingIpc = () => {
       return { outcome: result.outcome, effectiveAt: result.effectiveAt ?? null };
     });
   });
+  ipcMain.handle(PARROT_IPC.setAutoScale, (_event, input: Partial<AutoScaleInput> | undefined) => {
+    const enabled = input?.enabled === true;
+    const billingPeriod = billingPeriodOf(input?.billingPeriod);
+    // WEB-LEGAL-18: only a box really ticked in the window counts as accepted.
+    const ticks = { acceptTerms: input?.acceptTerms === true, startNow: input?.startNow === true };
+    log(`[billing] auto-scale: enabled=${enabled} ${billingPeriod} terms=${ticks.acceptTerms} startNow=${ticks.startNow}`);
+    return billingCall("auto-scale", (token) => setAutoScale(token, enabled ? { enabled, billingPeriod, ...ticks } : { enabled }));
+  });
+  ipcMain.handle(PARROT_IPC.makeAutoScaleRoom, (_event, bytes: unknown) => {
+    if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return { ok: false, code: "invalid_bytes" };
+    return billingCall("auto-scale room", async (token) => {
+      const answer = await makeAutoScaleRoom(token, bytes);
+      log(`[billing] auto-scale room: bytes=${bytes} result=${answer.result}`);
+      return answer;
+    });
+  });
+  ipcMain.handle(PARROT_IPC.claimAutoScaleOffer, () => billingCall("auto-scale offer", (token) => claimAutoScaleOffer(token)));
   ipcMain.handle(PARROT_IPC.getCheckoutQuote, (_event, input: Partial<ParrotQuoteInput> | undefined) => {
     const plan: unknown = input?.plan;
     if (!isPlanId(plan) || plan === "free") return { ok: false, code: "invalid_plan" };

@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Loader2, X } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, cn } from "@space/ui";
+import { useEffect, useRef, useState } from "react";
+import { Check, Loader2 } from "lucide-react";
+import { cn } from "@space/ui";
+import { planTakesAbove1080p } from "@space/shared/storagePlans";
 import type { AccountStorageSummary, CheckoutQuote } from "@space/shared/api";
 import {
+  announcePlanChanged,
+  autoScaleAvailable,
   paymentPageLang,
   paymentsNotOpen,
   resolvePlanAction,
+  type AutoScaleApi,
   type BillingStatus,
   type PaidPlanId,
   type PlanChangeApi,
@@ -25,14 +29,14 @@ import {
   type BillingPeriod,
   type PlanId,
 } from "@space/shared/storagePlans";
-import badgerWave from "../assets/badger-wave.webp";
-import parrotSit from "../assets/parrot-sit.webp";
 import { usePlanChange } from "../hooks/usePlanChange";
 import type { PaymentViewBridge, PaymentViewEvent } from "../main-shell/paymentViewBridge";
+import { autoPlanText } from "./auto-plan-strings";
 import { useDesktopCheckoutConsent } from "./desktop-checkout-consent";
 import { PaymentFrame } from "./payment-frame";
 import { PaymentViewArea } from "./payment-view-area";
 import { storageUpgradeNoun, storageUpgradeNumber, storageUpgradeText, type StorageUpgradeKind } from "./storage-upgrade-strings";
+import { MainButton, SecondButton, UpgradeWindowFrame } from "./upgrade-window-frame";
 
 export type StorageUpgradeItem = {
   id: string;
@@ -52,12 +56,33 @@ export type StorageUpgradeWindowProps = {
   app: "badger" | "parrot";
   language: ClientUiLanguage;
   kind: StorageUpgradeKind;
-  /** What is being imported; empty when the library itself needs more room (a refused upload, a library over its plan). */
+  /** What is being imported; empty when the library itself needs more room (a refused upload, a library over its plan) and with `busy`. */
   items: StorageUpgradeItem[];
-  /** The plan picked on a plans page, offered as it is: without it the window picks the plan from the storage. */
-  chosen?: { plan: PaidPlanId; addonCount: number; billingPeriod: BillingPeriod };
+  /**
+   * The plan picked on a plans page, offered as it is: without it the window picks the plan from the storage. With
+   * `quality` the plan was picked for its playback at the busiest times, and the window says so instead of the room.
+   */
+  chosen?: { plan: PaidPlanId; addonCount: number; billingPeriod: BillingPeriod; quality?: { title: string; body: string } };
   /** The `chosen` plan is a new account's first one: the window welcomes, and the paid screen leads to the apps (Badger through `onContinue`). */
   signUp?: { onParrot: () => void };
+  /**
+   * Busy servers refused, stopped or slowed a playback (STOR-BW-10): the window says so in the app's own words and offers
+   * `plan`, or without it the cheapest paid plan that holds the library.
+   */
+  busy?: { title: string; body: string; plan?: PaidPlanId; onSeePlans: () => void };
+  /**
+   * Some of the `items` are videos above 1080p, which the account's plan does not take (INGS-QUAL-06): the window offers
+   * the plan that does, Standard at least, or their 1080p version with the time this computer needs to make it.
+   */
+  above1080p?: {
+    itemIds: string[];
+    /** "4K", "2K", or both. */
+    resolution: string;
+    /** Ready to show ("about 25 minutes"); null when it could not be measured. */
+    time: string | null;
+    estimating: boolean;
+    onImport1080p: () => void;
+  };
   storage: Storage;
   pendingLocalBytes: number;
   /** The account's own period: yearly when it already pays by the year, else monthly. */
@@ -65,6 +90,8 @@ export type StorageUpgradeWindowProps = {
   billing: BillingStatus | null;
   billingLoaded: boolean;
   api: PlanChangeApi;
+  /** Offers the automatic plan (ACCT-SCALE-01) as the other way out, to an account with a saved card. */
+  autoScale?: AutoScaleApi;
   getQuote: (input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number }) => Promise<CheckoutQuote>;
   /** The storage once the plan changed. */
   readStorage: () => Promise<AccountStorageSummary>;
@@ -130,35 +157,12 @@ const Bar = ({ label, used, added, tone, text }: { label: string; used: number; 
   </>
 );
 
-const MainButton = ({ testId, disabled, onClick, children }: { testId: string; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
-  <button
-    type="button"
-    data-testid={testId}
-    disabled={disabled}
-    onClick={onClick}
-    className="mt-4 flex w-full items-center justify-center gap-2 rounded-[14px] bg-primary p-[15px] text-[17px] font-bold text-[hsl(231_40%_10%)] shadow-[0_8px_26px_hsl(var(--primary)/0.3)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default disabled:opacity-[0.38] disabled:hover:brightness-100"
-  >
-    {children}
-  </button>
-);
-
-const SecondButton = ({ testId, disabled, onClick, children }: { testId: string; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
-  <button
-    type="button"
-    data-testid={testId}
-    disabled={disabled}
-    onClick={onClick}
-    className="mx-auto mt-3.5 block rounded px-3 text-[14.5px] text-[hsl(228_20%_80%)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
-  >
-    {children}
-  </button>
-);
-
 /**
- * The upgrade offered when an import needs more room (INGS-QUOTA-01/02, PAR-QUOTA-01) or a plan is picked, for both
- * desktop apps and the website: what is missing, the plan that fixes it, the two boxes (WEB-LEGAL-18), and the payment
- * in the same window. A saved card is charged in one click (ACCT-PAY-14); otherwise Stancer's card form takes the
- * window's place for the offer.
+ * The upgrade offered when an import needs more room (INGS-QUOTA-01/02, PAR-QUOTA-01) or a plan that takes 4K
+ * (INGS-QUAL-06), busy servers limit a playback (STOR-BW-10) or a plan is picked, for both desktop apps and the
+ * website: what is missing, the plan that fixes it, the two boxes (WEB-LEGAL-18), and the payment in the same window.
+ * A saved card is charged in one click (ACCT-PAY-14); otherwise Stancer's card form takes the window's place for the
+ * offer.
  */
 export const StorageUpgradeWindow = ({
   app,
@@ -167,12 +171,15 @@ export const StorageUpgradeWindow = ({
   items,
   chosen,
   signUp,
+  busy,
+  above1080p,
   storage,
   pendingLocalBytes,
   billingPeriod: accountPeriod,
   billing,
   billingLoaded,
   api,
+  autoScale,
   getQuote,
   readStorage,
   onPaymentReturn,
@@ -195,12 +202,15 @@ export const StorageUpgradeWindow = ({
   /** The tick list's ticks; null while the offer shows. */
   const [ticked, setTicked] = useState<Set<string> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The bank refused the saved card in this window. */
   const [cardRefused, setCardRefused] = useState(false);
   const [viewMode, setViewMode] = useState<"in-window" | "failed" | "external">("in-window");
   const [viewEvent, setViewEvent] = useState<PaymentViewEvent | null>(null);
   /** The plan is paid and the storage is being read again. */
   const [finishing, setFinishing] = useState(false);
   const [paid, setPaid] = useState<{ purchase: Purchase; storage?: AccountStorageSummary } | null>(null);
+  /** The automatic plan was turned on from this window; `billing` still says off. */
+  const [autoScaleOn, setAutoScaleOn] = useState(false);
   /** This payment went through the card form, not straight to the saved card. */
   const pageOpened = useRef(false);
 
@@ -219,8 +229,13 @@ export const StorageUpgradeWindow = ({
   const tight = !room && quota.verdict === "high-usage";
   // With nothing to import, a library that already fits is still offered more room than it has.
   const fitting = room && (quota.smallestFittingPlan?.limitBytes ?? 0) <= (storage.limitBytes ?? Infinity) ? null : quota.smallestFittingPlan;
-  const offer: PlanOffer | null = chosen
-    ? { ...chosen, limitBytes: planLimitBytes(chosen), monthlyPrice: planMonthlyPrice(chosen, billingPeriod), billingPeriod }
+  const enoughRoomAnd4k = quota.smallestFittingPlan && planTakesAbove1080p(quota.smallestFittingPlan.plan) ? quota.smallestFittingPlan : null;
+  const picked =
+    chosen ??
+    (busy?.plan ? { plan: busy.plan, addonCount: 0 } : null) ??
+    (above1080p ? (enoughRoomAnd4k ?? { plan: "tier2" as const, addonCount: 0 }) : null);
+  const offer: PlanOffer | null = picked
+    ? { ...picked, limitBytes: planLimitBytes(picked), monthlyPrice: planMonthlyPrice(picked, billingPeriod), billingPeriod }
     : tight
       ? quota.nextPlan
       : (fitting ?? (room ? quota.nextPlan : null));
@@ -285,9 +300,18 @@ export const StorageUpgradeWindow = ({
   const importLabel = (of: StorageUpgradeItem[]) =>
     text("import", { names: of.length === 1 ? (of[0]?.name ?? noun("one")) : noun("many", of.length) });
   const one = active.length === 1;
+  const over1080p = active.filter((item) => above1080p?.itemIds.includes(item.id));
 
   const title = (() => {
+    if (busy) return busy.title;
+    if (above1080p) {
+      return text(over1080p.length === 1 ? "titleAbove1080pOne" : "titleAbove1080pMany", {
+        names: names(over1080p),
+        resolution: above1080p.resolution,
+      });
+    }
     if (signUp) return text("signUpTitle", { plan: planName });
+    if (chosen?.quality) return chosen.quality.title;
     if (chosen) {
       if (!grows) return text("payTitle", { plan: planName });
       const times = planStorageGb(offer) / currentGb;
@@ -300,7 +324,15 @@ export const StorageUpgradeWindow = ({
     return text("titleGap", { n: storageUpgradeNumber(language, active.length), great: noun("great", active.length) });
   })();
   const body = (() => {
+    if (busy) return busy.body;
+    if (above1080p) {
+      return text(over1080p.length === 1 ? "bodyAbove1080pOne" : "bodyAbove1080pMany", {
+        current: PLAN_CONFIG[currentPlan].title,
+        plan: planName,
+      });
+    }
     if (signUp) return text("signUpBody", { size: planSize(offer) });
+    if (chosen?.quality) return chosen.quality.body;
     if (chosen) return grows ? text("fromTo", { from: currentSize, to: planSize(offer) }) : text("holds", { plan: planName, size: planSize(offer) });
     if (room) return text("bodyRoom", { used: size(committedBytes), plan: planName, limit: planSize(offer) });
     if (tight) {
@@ -322,13 +354,21 @@ export const StorageUpgradeWindow = ({
   const founder = Boolean(billing?.founder);
   const lasting = quote ? quote.renewal.amountCents / 100 : yearly ? planYearlyPrice(offer, founder) : planMonthlyPrice(offer, "monthly", founder);
   const todayCents = quote && (quote.kind === "upgrade" || quote.amountCents !== quote.renewal.amountCents) ? quote.amountCents : null;
-  const chargedCard = quote?.card && quote.amountCents > 0 ? quote.card : null;
+  // A card the bank refused, here or for the automatic plan (ACCT-SCALE-03), is not charged again: the card form opens.
+  const needsOtherCard = cardRefused || Boolean(billing?.autoScale?.declined);
+  const refusedCard = quote?.card ?? billing?.subscription?.card;
+  const refusedText = refusedCard ? text("cardRefused", { last4: refusedCard.last4 }) : text("cardRefusedPlain");
+  const chargedCard = !needsOtherCard && quote?.card && quote.amountCents > 0 ? quote.card : null;
   // Rounded down, so the saving is never overstated.
   const savePercent = Math.floor((1 - planYearlyPrice(offer) / (planMonthlyPrice(offer, "monthly") * 12)) * 100);
 
-  // Only Standard and Scale take videos above 1080p (INGS-QUAL-06).
-  const takes4k = offer.plan === "tier2" || offer.plan === "tier3";
-  const firstPerk = signUp ? text(takes4k ? "perk4k" : "perk1080p") : room ? text("perkRoom") : noun(one ? "roomOne" : "roomMany");
+  const firstPerk = busy || chosen?.quality
+    ? text("perkBusy")
+    : signUp || above1080p
+      ? text(planTakesAbove1080p(offer.plan) ? "perk4k" : "perk1080p")
+      : room
+        ? text("perkRoom")
+        : noun(one ? "roomOne" : "roomMany");
 
   const payLabel = (() => {
     if (billing?.provider !== "stancer" || quote?.amountCents === 0) return text("upgradeTo", { plan: planName });
@@ -354,7 +394,6 @@ export const StorageUpgradeWindow = ({
       consent: consent.consent,
     };
     setNotice(null);
-    setCardRefused(false);
     setViewMode(paymentView ? "in-window" : "external");
     setViewEvent(null);
     pageOpened.current = false;
@@ -375,8 +414,8 @@ export const StorageUpgradeWindow = ({
       }
       setFinishing(false);
       consent.reset();
-      onPaid?.();
-      if (chosen || pageOpened.current) setPaid({ purchase, storage: fresh });
+      (onPaid ?? announcePlanChanged)();
+      if (chosen || busy || pageOpened.current) setPaid({ purchase, storage: fresh });
       else onContinue(purchase.ids, "upgraded", fresh);
       return;
     }
@@ -387,6 +426,49 @@ export const StorageUpgradeWindow = ({
       return;
     }
     setNotice(result.kind === "unavailable" ? unavailableMessage(result.reason) : resultMessage(result));
+  };
+
+  const offersAutoScale =
+    autoScale !== undefined &&
+    !chosen &&
+    !busy &&
+    !above1080p &&
+    !autoScaleOn &&
+    autoScaleAvailable(billing) &&
+    billing?.autoScale === null &&
+    Boolean(billing.subscription?.card) &&
+    action?.kind !== "unavailable";
+
+  const turnOnAutoScale = async (auto: AutoScaleApi) => {
+    const ids = active.map((item) => item.id);
+    setNotice(null);
+    setFinishing(true);
+    try {
+      console.info("[storage-upgrade] turning the automatic plan on", { billingPeriod, items: ids.length });
+      await auto.setAutoScale({ enabled: true, billingPeriod, ...consent.consent });
+      setAutoScaleOn(true);
+      const { result } = await auto.makeAutoScaleRoom(quota.neededBytes + Math.max(0, pendingLocalBytes));
+      console.info("[storage-upgrade] automatic plan on", { result });
+      (onPaid ?? announcePlanChanged)();
+      if (result === "declined") {
+        setCardRefused(true);
+        return;
+      }
+      if (result === "unavailable" || result === "off") {
+        setNotice(text("autoScaleNoRoom"));
+        return;
+      }
+      const fresh = await readStorage().catch((error: unknown) => {
+        console.warn("[storage-upgrade] storage unreadable after the automatic plan", { error: String(error) });
+        return undefined;
+      });
+      onContinue(ids, "upgraded", fresh);
+    } catch (error) {
+      console.warn("[storage-upgrade] automatic plan not turned on", { error: error instanceof Error ? error.message : String(error) });
+      setNotice(autoPlanText(language)("failed"));
+    } finally {
+      setFinishing(false);
+    }
   };
 
   const close = () => {
@@ -409,7 +491,7 @@ export const StorageUpgradeWindow = ({
             to={{ label: text("onPlan", { plan: planName }), size: planSize(offer) }}
           />
         )
-      ) : (
+      ) : busy || above1080p ? null : (
         <div data-testid="import-quota-summary" className="mb-[18px] grid grid-cols-[70px_1fr_145px] items-center gap-x-3 gap-y-2.5 text-[13.5px]">
           <Bar
             label={PLAN_CONFIG[currentPlan].title}
@@ -487,6 +569,11 @@ export const StorageUpgradeWindow = ({
           {unavailableMessage(action.reason)}
         </p>
       )}
+      {needsOtherCard && (
+        <p role="alert" data-testid="import-quota-card-refused" className="mt-3 text-[13.5px] text-[hsl(0_80%_76%)]">
+          {refusedText}
+        </p>
+      )}
       {notice && (
         <p role="alert" data-testid="import-quota-error" className="mt-3 text-[13.5px] text-[hsl(0_80%_76%)]">
           {notice}
@@ -500,7 +587,29 @@ export const StorageUpgradeWindow = ({
         {working && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
         {working ? text("working") : payLabel}
       </MainButton>
-      {tight ? (
+      {offersAutoScale && (
+        <SecondButton testId="import-quota-auto-scale" disabled={working || !consent.ready} onClick={() => void turnOnAutoScale(autoScale)}>
+          {text("autoScale")}
+        </SecondButton>
+      )}
+      {busy ? (
+        <div className="mx-auto flex w-fit gap-4">
+          <SecondButton testId="import-quota-cancel" disabled={working} onClick={onCancel}>
+            {text("notNow")}
+          </SecondButton>
+          <SecondButton testId="import-quota-see-plans" disabled={working} onClick={busy.onSeePlans}>
+            {text("seePlans")}
+          </SecondButton>
+        </div>
+      ) : above1080p ? (
+        <SecondButton testId="import-quota-1080p" disabled={working} onClick={above1080p.onImport1080p}>
+          {above1080p.estimating
+            ? `${text("import1080p")} · ${text("estimating")}`
+            : above1080p.time
+              ? `${text("import1080p")} · ${above1080p.time}`
+              : text("import1080p")}
+        </SecondButton>
+      ) : tight ? (
         <SecondButton testId="import-quota-continue" disabled={working} onClick={() => onContinue(active.map((item) => item.id), "current-plan")}>
           {text("continueWith", { plan: PLAN_CONFIG[currentPlan].title })}
         </SecondButton>
@@ -586,9 +695,9 @@ export const StorageUpgradeWindow = ({
     );
     return (
       <>
-        {(savedCardRefused || cardRefused) && (
+        {(savedCardRefused || needsOtherCard) && (
           <p role="alert" data-testid="import-quota-card-refused" className="-mt-3 mb-2 text-[13.5px] text-[hsl(0_80%_76%)]">
-            {quote?.card ? text("cardRefused", { last4: quote.card.last4 }) : text("cardRefusedPlain")}
+            {refusedText}
           </p>
         )}
         {checking ? (
@@ -657,6 +766,16 @@ export const StorageUpgradeWindow = ({
         </>
       );
     }
+    if (busy) {
+      return (
+        <>
+          <SizeBoxes from={before} to={now} />
+          <MainButton testId="import-quota-paid-import" onClick={() => onContinue(purchase.ids, "upgraded", fresh)}>
+            {text("done")}
+          </MainButton>
+        </>
+      );
+    }
     return (
       <>
         {!chosen && <SizeBoxes from={before} to={now} />}
@@ -674,7 +793,7 @@ export const StorageUpgradeWindow = ({
           </span>
         </div>
         <MainButton testId="import-quota-paid-import" onClick={() => onContinue(purchase.ids, "upgraded", fresh)}>
-          {chosen ? text("backToAccount") : room ? text("done") : importLabel(bought)}
+          {room ? text(chosen ? "backToAccount" : "done") : importLabel(bought)}
         </MainButton>
       </>
     );
@@ -685,6 +804,7 @@ export const StorageUpgradeWindow = ({
       const bought = items.filter((item) => paid.purchase.ids.includes(item.id));
       const plan = { plan: PLAN_CONFIG[paid.purchase.offer.plan].title, size: planSize(paid.purchase.offer) };
       if (signUp) return { title: text("welcomeTitle"), body: text("welcomeBody", plan) };
+      if (busy) return { title: text("paidBusy"), body: text("paidBusyBody", plan) };
       if (chosen) return { title: text("ready", plan), body: text("readyBody") };
       if (app === "parrot") return { title: text("paidMusic"), body: text("paidBodyMusic", plan) };
       if (room) return { title: text("paidRoom"), body: text("paidBodyFilms", plan) };
@@ -702,62 +822,28 @@ export const StorageUpgradeWindow = ({
     return { title, body };
   };
   const { title: headTitle, body: headBody } = heading();
-  // The card form is a native view: it cannot scroll with the window, so the mascot gives way sooner there.
-  const card = step === "card";
 
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent
-        hideCloseButton
-        overlayClassName="z-110"
-        data-testid="import-quota-dialog"
-        data-mode={room ? "room" : tight ? "high-usage" : one ? "single" : "batch"}
-        data-step={step}
-        onInteractOutside={(event) => {
-          if (locked) event.preventDefault();
-        }}
-        className={cn(
-          "z-110 mt-10 block max-w-[560px] overflow-visible rounded-3xl border border-[hsl(231_14%_31%)] bg-[linear-gradient(hsl(232_22%_21%),hsl(232_24%_15%))] p-0 text-center shadow-[0_30px_80px_#000a,0_0_0_1px_hsl(var(--primary)/0.15)]",
-          card ? "[@media(max-height:1049px)]:mt-0" : "[@media(max-height:759px)]:mt-0",
-        )}
-      >
-        <img
-          src={app === "badger" ? badgerWave : parrotSit}
-          alt=""
-          className={cn(
-            "pointer-events-none absolute -top-[98px] left-1/2 h-44 -translate-x-1/2 drop-shadow-[0_10px_20px_#0008]",
-            card ? "[@media(max-height:1049px)]:hidden" : "[@media(max-height:759px)]:hidden",
-          )}
-        />
-        <button
-          type="button"
-          aria-label={text("close")}
-          data-testid="import-quota-close"
-          disabled={working}
-          onClick={close}
-          className="absolute right-4 top-3.5 z-10 text-[hsl(228_20%_76%)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
-        >
-          <X className="h-6 w-6" aria-hidden />
-        </button>
-        <div
-          className={cn(
-            "max-h-[calc(100vh-132px)] overflow-y-auto [scrollbar-color:hsl(231_14%_40%)_transparent] [scrollbar-width:thin] px-9 pb-6 pt-[92px]",
-            card
-              ? "[@media(max-height:1049px)]:max-h-[calc(100vh-32px)] [@media(max-height:1049px)]:pt-9"
-              : "[@media(max-height:759px)]:max-h-[calc(100vh-32px)] [@media(max-height:759px)]:pt-9",
-          )}
-        >
-          <DialogTitle className="mb-2 text-[26px] font-bold leading-[1.2] tracking-[-0.01em]">{headTitle}</DialogTitle>
-          <DialogDescription className="mb-5 text-[15px] text-[hsl(228_20%_80%)]">{headBody}</DialogDescription>
-          {paid
-            ? renderPaid(paid)
-            : waiting
-              ? renderCard(waiting.url, waiting.savedCardRefused)
-              : ticked
-                ? renderChoose(ticked)
-                : renderOffer()}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <UpgradeWindowFrame
+      app={app}
+      testIdPrefix="import-quota"
+      mode={room ? "room" : tight ? "high-usage" : one ? "single" : "batch"}
+      step={step}
+      title={headTitle}
+      body={headBody}
+      closeLabel={text("close")}
+      closeDisabled={working}
+      locked={locked}
+      card={step === "card"}
+      onClose={close}
+    >
+      {paid
+        ? renderPaid(paid)
+        : waiting
+          ? renderCard(waiting.url, waiting.savedCardRefused)
+          : ticked
+            ? renderChoose(ticked)
+            : renderOffer()}
+    </UpgradeWindowFrame>
   );
 };

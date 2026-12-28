@@ -7,7 +7,7 @@ import { clientIdentityHeaders } from "./appVersion";
 import { parseLibraryOpsResponse, type ChunkRefsSource, type LibraryHomePartUpload, type LibraryOpsResponse } from "./contracts/library";
 import { postLibraryOp, type LibraryOpLineage, type LibraryWriterFormats } from "./libraryOpUpload";
 import type { AccountAccess, BillingPeriod } from "./accountAccess";
-import type { BillingStatus, CheckoutAnswer, CheckoutConsentTicks, PaidPlanId, PaymentResultAnswer, SubscriptionChangeOutcome } from "./billingCheckout";
+import type { AutoScaleInput, AutoScaleRoom, AutoScaleState, BillingStatus, CheckoutAnswer, CheckoutConsentTicks, PaidPlanId, PaymentResultAnswer, SubscriptionChangeOutcome } from "./billingCheckout";
 import type { CheckoutReturnApp } from "./checkoutReturn";
 import type { ApiProfile, ProfilesResponse } from "./profiles";
 import type { ProfileAvatarId } from "./profileAvatars";
@@ -262,7 +262,7 @@ export const logout = (token: string): Promise<{ ok: boolean }> =>
 
 export const getMe = (
   token: string
-): Promise<{ user: User; access?: AccountAccess; qosTier?: "free" | "paid"; maxProfiles?: number }> =>
+): Promise<{ user: User; access?: AccountAccess; qosTier?: "free" | "paid"; maxProfiles?: number; playbackSpeedCap?: "1080p" | null }> =>
   unwrap(sdk.getMe(scoped(token)));
 
 /** The account's profiles, oldest (main) first, and the plan's limit (ACCT-PROF-01, ACCT-SQUAD-02). */
@@ -415,6 +415,22 @@ export const getCheckoutQuote = (
       query: { plan: input.plan, billingPeriod: input.billingPeriod, addonCount: String(input.addonCount) },
     })
   );
+
+/** ACCT-SCALE-01: turns the automatic plan on, off, or changes its period. 409 `card_required` without a saved card. */
+export const setAutoScale = (token: string, input: AutoScaleInput): Promise<{ autoScale: AutoScaleState | null }> =>
+  unwrap(sdk.setAutoScale({ ...scoped(token), body: input }));
+
+/** ACCT-SCALE-01: asked with a whole import's size before it starts, so the plan moves up once. */
+export const makeAutoScaleRoom = (token: string, bytes: number): Promise<{ result: AutoScaleRoom }> =>
+  unwrap(sdk.makeAutoScaleRoom({ ...scoped(token), body: { bytes } }));
+
+/** ACCT-SCALE-01: says whether the library holds videos above 1080p, which the server cannot see; kept only while the automatic plan is on. */
+export const reportAbove1080p = (token: string, stored: boolean): Promise<{ kept: boolean }> =>
+  unwrap(sdk.reportAbove1080p({ ...scoped(token), body: { stored } }));
+
+/** ACCT-SCALE-02: true once per account, when the app may suggest the automatic plan. */
+export const claimAutoScaleOffer = (token: string): Promise<{ offer: boolean }> =>
+  unwrap(sdk.claimAutoScaleOffer(scoped(token)));
 
 /** The payment's result; the API asks Stancer. Safe to repeat; `pending` until Stancer settles it. */
 export const completeStancerPayment = (token: string, paymentId: string): Promise<PaymentResultAnswer> =>

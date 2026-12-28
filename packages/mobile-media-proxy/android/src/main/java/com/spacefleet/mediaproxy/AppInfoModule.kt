@@ -79,4 +79,64 @@ class AppInfoModule(private val context: ReactApplicationContext) : ReactContext
       promise.resolve(false)
     }
   }
+
+  /**
+   * UX-TV-06: checks whether `packageName` is installed and enabled (the app's `<queries>` must list it on Android 11+).
+   */
+  @ReactMethod
+  fun isAppInstalled(packageName: String, promise: Promise) {
+    try {
+      val info = context.packageManager.getPackageInfo(packageName, 0)
+      val enabled = info.applicationInfo?.enabled != false
+      Log.i(tag, "isAppInstalled package=$packageName installed=$enabled")
+      promise.resolve(enabled)
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  /**
+   * UX-TV-06: opens `uri` directly in `packageName` (never a browser). Resolves false if the package cannot handle it.
+   */
+  @ReactMethod
+  fun openAppUri(packageName: String, uri: String, promise: Promise) {
+    try {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        .setPackage(packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      if (intent.resolveActivity(context.packageManager) == null) {
+        Log.i(tag, "openAppUri.unresolved package=$packageName")
+        promise.resolve(false)
+        return
+      }
+      context.startActivity(intent)
+      Log.i(tag, "openAppUri.opened package=$packageName")
+      promise.resolve(true)
+    } catch (error: Exception) {
+      Log.e(tag, "openAppUri.failed package=$packageName", error)
+      promise.resolve(false)
+    }
+  }
+
+  /**
+   * UX-TV-06: opens `packageName`'s page in the device's app store (`market://details?id=<packageName>`).
+   */
+  @ReactMethod
+  fun openStoreListing(packageName: String, promise: Promise) {
+    try {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      if (intent.resolveActivity(context.packageManager) == null) {
+        Log.i(tag, "openStoreListing.unresolved package=$packageName")
+        promise.resolve(false)
+        return
+      }
+      context.startActivity(intent)
+      Log.i(tag, "openStoreListing.opened package=$packageName")
+      promise.resolve(true)
+    } catch (error: Exception) {
+      Log.e(tag, "openStoreListing.failed package=$packageName", error)
+      promise.resolve(false)
+    }
+  }
 }

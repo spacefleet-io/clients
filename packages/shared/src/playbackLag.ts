@@ -55,7 +55,14 @@ export type PlaybackLagContext = {
   hwdec?: string;
   /** Where the media came from, e.g. `stream`, `download`, `local`. */
   source?: string;
+  /** What the app's own uploads do while a video plays (INGS-LANE-02): `full`, `throttle` or `pause`. */
+  uploads?: string;
+  /** `inFlightWord(...)`: pieces of the app's own uploads on their way. */
+  inflight?: string;
 };
+
+/** How many uploads are in flight, as a word (PLAY-LAG-01 logs words and buckets only). */
+export const inFlightWord = (count: number): "none" | "few" | "many" => (count <= 0 ? "none" : count <= 4 ? "few" : "many");
 
 export type PlaybackLagSample = {
   nowMs: number;
@@ -310,7 +317,7 @@ export class PlaybackLagOnce {
     const parts = [`cause=${cause}`];
     if (extra.how !== undefined) parts.push(`how=${extra.how}`);
     if (extra.startup !== undefined) parts.push(`startup=${startupBucket(extra.startup)}`);
-    for (const key of ["codec", "rung", "hwdec", "source"] as const) {
+    for (const key of ["codec", "rung", "hwdec", "source", "uploads", "inflight"] as const) {
       if (this.ctx[key] !== undefined) parts.push(`${key}=${this.ctx[key]}`);
     }
     parts.push(`stalls=${this.stalls}`, `stalled=${stalledBucket(stalled)}`);

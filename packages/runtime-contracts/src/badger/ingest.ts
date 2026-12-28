@@ -354,6 +354,11 @@ export const badgerIngestSubmitSourceItemSchema = z.object({
    */
   reencodeSource: z.boolean().optional(),
   /**
+   * INGS-QUAL-06: store at most 1080p. The original is encoded to 1080p and
+   * never uploaded, with every audio and subtitle track kept.
+   */
+  cap1080p: z.boolean().optional(),
+  /**
    * Optional client-supplied dedupe key. The runtime computes one if absent
    * (`${userId}|${filename}|source`). Defense-in-depth against duplicate
    * submissions — the SQLite store has a unique index on

@@ -239,7 +239,8 @@ export const sourceFrameRateOf = (state: JobState<unknown>): number | null =>
  * STOR-USE-02: the file counts at the size the user's computer showed, spread over its source pieces in proportion to
  * each piece's size. Every source piece takes part, uploaded or not, so a resumed upload declares the same share for a
  * piece as the first try. Keyed by piece path; empty (each piece then counts its stored bytes) when the job has no
- * source pieces or the original file cannot be read any more.
+ * source pieces, stores a smaller version instead of the original (INGS-QUAL-06), or cannot read the original file any
+ * more.
  */
 const sourcePieceShares = async (
   state: JobState<unknown>,
@@ -254,6 +255,10 @@ const sourcePieceShares = async (
     pieces.push(...output.segments);
   }
   if (pieces.length === 0) return { originalSizeBytes: null, shares };
+  if (state.outputs.some((output) => output.replacesOriginal)) {
+    onLog?.("[upload] a 1080p version replaces the original: source pieces count their stored size");
+    return { originalSizeBytes: null, shares };
+  }
   const original = inputPath ? await fs.stat(inputPath).catch(() => null) : null;
   if (!original) {
     onLog?.(`[upload] original file unreadable (${inputPath || "no path"}): source pieces count their stored size`);

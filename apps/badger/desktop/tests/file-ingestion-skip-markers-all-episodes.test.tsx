@@ -235,10 +235,12 @@ type SkipMocks = {
   submitSources: Mock<(payload: SubmitPayload) => Promise<{ submitted: never[] }>>;
 };
 
+const importStarted = vi.fn<(name: string | null) => void>();
+
 const dropAndAdd = async (paths: string[], mocks: SkipMocks) => {
   originalInfo(`${P}:drop count=${paths.length} first=${paths[0]}`);
   await act(async () => {
-    root?.render(<FileIngestionDialog open paths={paths} pathsNonce={1} onOpenChange={vi.fn()} />);
+    root?.render(<FileIngestionDialog open paths={paths} pathsNonce={1} onOpenChange={vi.fn()} onImportStarted={importStarted} />);
   });
   const fetched = () => mocks.getSkipMarkers.mock.calls.map(([req]) => `${req.seasonNumber}:${req.episodeNumber}`);
   try {
@@ -278,6 +280,7 @@ const dropAndAdd = async (paths: string[], mocks: SkipMocks) => {
 };
 
 beforeEach(() => {
+  importStarted.mockReset();
   logs = [];
   console.info = (...args: unknown[]) => {
     if (String(args[0]).startsWith("[skip-markers]")) logs.push(`${String(args[0])} ${JSON.stringify(args[1] ?? null)}`);
@@ -304,6 +307,7 @@ describe("import window fetches skip markers for every matched episode", () => {
     if (fetched.length !== 4) dump("lodgers-fetch-count", { fetched });
     expect([...fetched].sort()).toEqual(["1:1", "1:2", "1:3", "1:4"]);
     expect(sources).toHaveLength(4);
+    expect(importStarted.mock.calls).toEqual([["Lodgers"]]);
     for (const source of sources) {
       expect(source.skipMarkers, `${source.filename}`).toEqual([intro]);
       expect(Object.keys(source.showSkipCache?.markersByEpisode ?? {}).sort()).toEqual(["1:1", "1:2", "1:3", "1:4"]);

@@ -13,6 +13,7 @@ import {
 } from "@space/runtime-contracts";
 import { createRuntimeSession, type RuntimeSessionHandle } from "@space/runtime-client/session";
 import { createRuntimeCommandClient } from "@space/runtime-client/command";
+import type { UploadActivity } from "../shared/uploadPlaybackDefault";
 import { runtimeOwnerSecretProvider } from "./runtimeOwnerSecret";
 
 type RuntimeFetch = typeof fetch;
@@ -145,6 +146,13 @@ export class PlaybackRuntimeBridge {
    * throws) when the runtime is not reachable yet, so the caller retries on its
    * next heartbeat.
    */
+  /** What uploads were doing at the last policy message, renewed every few seconds while a video starts or plays (PLAY-LAG-01). */
+  private uploadActivity: UploadActivity | null = null;
+
+  getUploadActivity(): UploadActivity | null {
+    return this.uploadActivity;
+  }
+
   async sendUploadPolicy(payload: {
     mode: "full" | "throttle" | "pause";
     playbackActive: boolean;
@@ -154,7 +162,8 @@ export class PlaybackRuntimeBridge {
     const client = this.reachableClient;
     if (!client) return false;
     try {
-      await client.sendCommand(badgerPlaybackSetUploadPolicy, payload);
+      const { mode, uploadsInFlight } = await client.sendCommand(badgerPlaybackSetUploadPolicy, payload);
+      this.uploadActivity = { mode, uploadsInFlight };
       return true;
     } catch (error) {
       this.logFailure(

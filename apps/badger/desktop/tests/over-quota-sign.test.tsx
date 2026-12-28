@@ -22,14 +22,24 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const state = vi.hoisted(() => ({
   user: null as { id: string; access?: AccountAccess } | null,
   titles: null as unknown,
-  storage: null as { plan: string; limitBytes: number; usedBytes: number } | null,
+  storage: null as { plan: string; limitBytes: number; usedBytes: number; storageAddonCount?: number; reservedBytes?: number } | null,
   media: [] as Array<{ id: string }>,
   details: {} as Record<string, unknown>,
   offline: [] as Array<{ scope: unknown; title: string }>,
+  billing: null as unknown,
+  /** What `makeAutoScaleRoom` answers, and the account and billing read after it. */
+  room: null as { result: string; access: AccountAccess; billing: unknown } | null,
+  autoScale: [] as unknown[],
 }));
 
 vi.mock("@/auth", () => ({
-  useAuth: () => ({ user: state.user, token: "tok" }),
+  useAuth: () => ({
+    user: state.user,
+    token: "tok",
+    setUser: (user: typeof state.user) => {
+      state.user = user;
+    },
+  }),
 }));
 
 vi.mock("@/api", () => ({
@@ -37,6 +47,18 @@ vi.mock("@/api", () => ({
   getAccountStorage: vi.fn(async () => {
     if (!state.storage) throw new Error("offline");
     return state.storage;
+  }),
+  getBillingStatus: vi.fn(async () => state.billing),
+  getMe: vi.fn(async () => ({ user: state.user, access: state.user?.access })),
+  setAutoScale: vi.fn(async (_token: string, input: unknown) => {
+    state.autoScale.push(input);
+  }),
+  makeAutoScaleRoom: vi.fn(async (_token: string, bytes: number) => {
+    if (!state.room || !state.user) throw new Error("unexpected");
+    state.autoScale.push(bytes);
+    state.user = { ...state.user, access: state.room.access };
+    state.billing = state.room.billing;
+    return { result: state.room.result };
   }),
 }));
 
@@ -92,6 +114,7 @@ const titlesOf = (overrides: Partial<AccountOverQuotaTitles>): AccountOverQuotaT
   atRisk: [],
   remainingOverBytes: 0,
   removed: [],
+  refund: null,
   ...overrides,
 });
 
@@ -235,6 +258,9 @@ describe("OverQuotaSign (ACCT-OVER-01/04, UX-NOTICE-08)", () => {
     state.media = [];
     state.details = {};
     state.offline = [];
+    state.billing = null;
+    state.room = null;
+    state.autoScale = [];
     window.localStorage.clear();
   });
 
@@ -351,6 +377,74 @@ describe("OverQuotaSign (ACCT-OVER-01/04, UX-NOTICE-08)", () => {
     await click("over-quota-dialog-upgrade");
     expect(byTestId("over-quota-dialog")).toBeNull();
     expect(byTestId("upgrade-window")?.textContent).toBe("tier1:0");
+  });
+
+  const card = { id: "card_1", brand: "visa", last4: "0003", expirationMonth: 12, expirationYear: 2030 };
+  const billingWith = (overrides: Record<string, unknown> = {}) => ({
+    provider: "stancer",
+    checkoutAllowed: true,
+    checkoutBlockedReason: null,
+    subscription: { live: true, cancelAtPeriodEnd: false, card },
+    autoScaleOffered: true,
+    autoScale: null,
+    ...overrides,
+  });
+
+  const openTitles = async () => {
+    const overQuota = timeline("grace");
+    state.user = { id: "u1", access: accessWith(overQuota) };
+    state.media = [{ id: "m1" }];
+    state.details = { m1: movie };
+    state.titles = titlesOf({ overQuota, atRisk: [{ placementId: "pl-movie", bytes: 8 * GB, createdAt: iso(-1) }] });
+    state.storage = { plan: "tier1", storageAddonCount: 0, limitBytes: 100 * GB, usedBytes: 120 * GB, reservedBytes: 0 };
+    await render();
+    await click("over-quota-sign");
+    await named();
+    return overQuota;
+  };
+
+  it("@req ACCT-OVER-01 turns the automatic plan on from the titles window, with its boxes, and closes it once the library fits", async () => {
+    state.billing = billingWith();
+    state.room = { result: "moved", access: accessWith(null), billing: billingWith({ autoScale: { billingPeriod: "monthly", enabledAt: iso(0), mayStoreAbove1080p: false, declined: null } }) };
+    await openTitles();
+    await click("over-quota-auto-switch");
+    const turnOn = byTestId("over-quota-auto-turn-on") as HTMLButtonElement;
+    expect(turnOn.disabled).toBe(true);
+    await click("over-quota-auto-consent-terms");
+    await click("over-quota-auto-consent-start-now");
+    await click("over-quota-auto-turn-on");
+    expect(state.autoScale).toEqual([{ enabled: true, billingPeriod: "monthly", acceptTerms: true, startNow: true }, 0]);
+    expect(byTestId("over-quota-dialog")).toBeNull();
+  });
+
+  it("@req ACCT-OVER-01 keeps the titles window open when the saved card is refused, and leads to another card", async () => {
+    state.billing = billingWith();
+    const declined = { at: iso(0), retryAt: iso(1), code: "05" };
+    state.room = {
+      result: "declined",
+      access: accessWith(timeline("grace")),
+      billing: billingWith({ autoScale: { billingPeriod: "monthly", enabledAt: iso(0), mayStoreAbove1080p: false, declined } }),
+    };
+    await openTitles();
+    await click("over-quota-auto-switch");
+    await click("over-quota-auto-consent-terms");
+    await click("over-quota-auto-consent-start-now");
+    await click("over-quota-auto-turn-on");
+    expect(byTestId("over-quota-auto-declined")).not.toBeNull();
+    await click("over-quota-auto-other-card");
+    expect(byTestId("over-quota-dialog")).toBeNull();
+    expect(byTestId("upgrade-window")?.textContent).toBe("tier1:0");
+  });
+
+  it.each([
+    ["the server does not offer the automatic plan", billingWith({ autoScaleOffered: false })],
+    ["no card is saved", billingWith({ subscription: null })],
+    ["billing cannot be read", null],
+  ])("@req ACCT-OVER-01 offers only the upgrade while %s", async (_case, billing) => {
+    state.billing = billing;
+    await openTitles();
+    expect(byTestId("over-quota-dialog-upgrade")).not.toBeNull();
+    expect(byTestId("over-quota-auto")).toBeNull();
   });
 
   it("@req ACCT-OVER-01 opens the plan screen when the storage figures cannot be read", async () => {

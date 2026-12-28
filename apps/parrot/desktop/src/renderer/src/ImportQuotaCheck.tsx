@@ -65,13 +65,15 @@ export default function ImportQuotaCheck({
       const figures = await window.parrot.importQuotaFigures();
       if (settled) return;
       if (!figures.ok) return proceed(`check-failed ${figures.code}`);
-      const { storage, pendingLocalBytes, billingPeriod } = figures.value;
+      const { storage, pendingLocalBytes, billingPeriod, autoScale } = figures.value;
       const items = albumItems(scan);
       const verdict = evaluateImportQuota({ items, storage, pendingLocalBytes, billingPeriod });
       console.info(
         `[import-quota] checked after the scan: verdict=${verdict.verdict} albums=${items.length} neededBytes=${verdict.neededBytes} spaceLeftBytes=${verdict.spaceLeftBytes} pendingLocalBytes=${pendingLocalBytes} plan=${storage.plan} limitBytes=${storage.limitBytes ?? "unlimited"}`,
       );
       if (verdict.verdict === "fits") return proceed("fits");
+      // The plan moves up at the confirm, once the import is certain; a refused card is worth telling now.
+      if (autoScale && !autoScale.declined) return proceed("automatic plan");
       settled = true;
       setGate({ ...figures.value, items });
     };

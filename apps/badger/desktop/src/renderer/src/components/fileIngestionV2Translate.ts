@@ -71,6 +71,8 @@ export type V2SubmitSource = {
   showSkipCache?: BadgerIngestShowSkipCache;
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps (user chose the fix). */
   reencodeSource?: boolean;
+  /** INGS-QUAL-06: the plan takes no video above 1080p: a 1080p version goes up instead of the original. */
+  cap1080p?: boolean;
   /** INGS-DEDUP-01/02: the ticked tracks of this file, by per-kind index; absent = all. */
   audioTrackIndexes?: number[];
   subtitleTrackIndexes?: number[];
@@ -203,12 +205,14 @@ export const translateActionsToV2Sources = (
           filename: file.filename,
           sizeMb: file.sizeMb ?? null,
           sourceQuality: file.sourceQuality,
-          desiredFormats,
+          // INGS-QUAL-06: one more version for the files chosen in the Standard window, whatever the account's own list.
+          desiredFormats: file.add1080p && !desiredFormats.includes("1080p") ? [...desiredFormats, "1080p"] : desiredFormats,
           hints: withFileHints(emittedHints, file),
           audioOverrides: sanitizeOverrides(file.audioTrackOverrides),
           subtitleOverrides: sanitizeOverrides(file.subtitleTrackOverrides),
           ...(isTvSource ? { skipMarkers, showSkipCache } : {}),
           ...(file.reencodeSource ? { reencodeSource: true } : {}),
+          ...(file.cap1080p ? { cap1080p: true } : {}),
           ...(file.audioTrackIndexes ? { audioTrackIndexes: file.audioTrackIndexes } : {}),
           ...(file.subtitleTrackIndexes ? { subtitleTrackIndexes: file.subtitleTrackIndexes } : {}),
           ...(dedupSiblings ? { dedupSiblings } : {}),

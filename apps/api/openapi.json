@@ -1609,7 +1609,7 @@
             ],
             "format": "date-time",
             "example": "2026-10-19T12:00:00.000Z",
-            "description": "Only present while a refused renewal is retried: the account stays `paid` after `paidUntil` until this instant."
+            "description": "When the account really becomes unpaid, sent while `paid` with a `paidUntil`: one hour after it, so the renewal can be charged, or later while a refused renewal is retried."
           },
           "qosTier": {
             "type": "string",
@@ -2276,6 +2276,59 @@
               ]
             },
             "description": "Placements already removed for exceeding storage, newest first (ACCT-OVER-04)."
+          },
+          "refund": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "deadlineAt": {
+                "type": "string",
+                "format": "date-time",
+                "example": "2026-10-19T12:00:00.000Z"
+              },
+              "excessBytes": {
+                "type": "integer",
+                "description": "Bytes over the free allowance; 0 when the library fits it."
+              },
+              "atRisk": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "placementId": {
+                      "type": "string"
+                    },
+                    "bytes": {
+                      "type": "integer"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "example": "2026-10-19T12:00:00.000Z"
+                    }
+                  },
+                  "required": [
+                    "placementId",
+                    "bytes",
+                    "createdAt"
+                  ]
+                },
+                "description": "The media placements the server deletes if the library still does not fit the free plan at `deadlineAt`, in deletion order (most recently added first), only as many as the excess."
+              },
+              "remainingOverBytes": {
+                "type": "integer",
+                "description": "Bytes still over the free allowance once every media placement is gone."
+              }
+            },
+            "required": [
+              "deadlineAt",
+              "excessBytes",
+              "atRisk",
+              "remainingOverBytes"
+            ],
+            "description": "The open request to go back to the free plan under the 14-day guarantee (ACCT-PLAN-10); null without one."
           }
         },
         "required": [
@@ -2285,7 +2338,8 @@
           "excessBytes",
           "atRisk",
           "remainingOverBytes",
-          "removed"
+          "removed",
+          "refund"
         ]
       },
       "AccountOverQuota": {
@@ -9734,6 +9788,17 @@
                         null
                       ],
                       "description": "Why no new media may be uploaded right now, or null. `guarantee_withdrawal_pending`: the account has an open free-plan guarantee request (ACCT-PLAN-13); deleting, downloading and playback stay open."
+                    },
+                    "playbackSpeedCap": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "1080p",
+                        null
+                      ],
+                      "description": "The speed playback is held to at every hour, or null. `1080p`: a free-plan guarantee refund reached its deadline before the user finished clearing the library (ACCT-PLAN-13), and the plan does not play above 1080p; Standard or Scale lifts it. Downloads are not held."
                     }
                   },
                   "required": [
@@ -9743,7 +9808,8 @@
                     "maxProfiles",
                     "profileIds",
                     "blockedPlacementIds",
-                    "uploadBlock"
+                    "uploadBlock",
+                    "playbackSpeedCap"
                   ]
                 }
               }
@@ -13455,7 +13521,7 @@
           "Account"
         ],
         "summary": "Titles at risk of the over-quota deletion",
-        "description": "ACCT-OVER-01/03/04: what an account over its storage would lose, by media placement id (the server never knows titles; the app maps each id to a film or episode from its own library), recomputed on every call so it follows uploads, deletions and plan changes; and what was already removed for exceeding storage. Use case: the app lists the titles at risk with a download button during the grace month and the freeze, and marks removed titles.\n\nPersonal token: accepted with the `account:read` scope (login sessions always work). Each token has its own request limit: 429 `token_rate_limited`.",
+        "description": "ACCT-OVER-01/03/04: what an account over its storage would lose, by media placement id (the server never knows titles; the app maps each id to a film or episode from its own library), recomputed on every call so it follows uploads, deletions and plan changes; what was already removed for exceeding storage; and, while a request to go back to the free plan is open (ACCT-PLAN-10), what its deadline would delete. Use case: the app lists the titles at risk with a download button during the grace month and the freeze, and marks removed titles.\n\nPersonal token: accepted with the `account:read` scope (login sessions always work). Each token has its own request limit: 429 `token_rate_limited`.",
         "security": [
           {
             "bearerAuth": []
@@ -18108,6 +18174,10 @@
                       "type": "boolean",
                       "description": "Whether the account is a founder (WAIT-FOUND-01), read from the API's own founder places: the plan step and Plan & billing show the founder price, and the prelaunch plan confirmation says the discount is kept (ACCT-PAY-07)."
                     },
+                    "autoScaleOffered": {
+                      "type": "boolean",
+                      "description": "Whether the automatic plan can be turned on (ACCT-SCALE-01). False until payments are open and the terms that describe it apply: the clients show nothing about it, and `PUT /billing/auto-scale` answers 409."
+                    },
                     "autoScale": {
                       "type": [
                         "object",
@@ -18165,12 +18235,17 @@
                             "retryAt"
                           ],
                           "description": "ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed."
+                        },
+                        "mayStoreAbove1080p": {
+                          "type": "boolean",
+                          "description": "The library holds videos above 1080p, or no app has said it does not (`reportAbove1080p`): the automatic plan then never moves down to a plan without them."
                         }
                       },
                       "required": [
                         "billingPeriod",
                         "enabledAt",
-                        "declined"
+                        "declined",
+                        "mayStoreAbove1080p"
                       ],
                       "description": "Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off."
                     }
@@ -18183,6 +18258,7 @@
                     "renewNow",
                     "paymentDeadline",
                     "founder",
+                    "autoScaleOffered",
                     "autoScale"
                   ]
                 }
@@ -18368,12 +18444,17 @@
                             "retryAt"
                           ],
                           "description": "ACCT-SCALE-03: set while the bank refuses the move up; the plan has not changed."
+                        },
+                        "mayStoreAbove1080p": {
+                          "type": "boolean",
+                          "description": "The library holds videos above 1080p, or no app has said it does not (`reportAbove1080p`): the automatic plan then never moves down to a plan without them."
                         }
                       },
                       "required": [
                         "billingPeriod",
                         "enabledAt",
-                        "declined"
+                        "declined",
+                        "mayStoreAbove1080p"
                       ],
                       "description": "Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off."
                     }
@@ -18577,6 +18658,291 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "account_blocked",
+                        "account_deleted",
+                        "personal_token_not_allowed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account is never billed, or payments are not open.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "admin_has_no_plan",
+                        "account_type_no_payments",
+                        "billing_provider_standin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Billing is not available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "billing_unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/billing/auto-scale/above-1080p": {
+      "put": {
+        "operationId": "reportAbove1080p",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Say whether the library holds videos above 1080p",
+        "description": "ACCT-SCALE-01, PRIV-SRV-02: the server cannot read the library, so while auto-scale is on an app says whether it holds a video above 1080p, and nothing more. Kept until auto-scale is switched off.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "stored": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "stored"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the answer was kept: false when auto-scale is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kept": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kept"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unauthorized"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "account_blocked",
+                        "account_deleted",
+                        "personal_token_not_allowed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account is never billed, or payments are not open.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "admin_has_no_plan",
+                        "account_type_no_payments",
+                        "billing_provider_standin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Billing is not available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "billing_unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/billing/auto-scale/offer": {
+      "post": {
+        "operationId": "claimAutoScaleOffer",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Claim the one offer of auto-scale",
+        "description": "ACCT-SCALE-02: a desktop app calls it once an import has started. `offer` is true once per account, whatever the app or computer: the account pays for a plan, has a saved card, and auto-scale was never on. The app that gets true shows the offer.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether to show the offer now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "offer": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "offer"
                   ]
                 }
               }
@@ -20872,6 +21238,13 @@
                       "developers/api",
                       "report",
                       "support",
+                      "help",
+                      "help/first-films",
+                      "help/first-music",
+                      "help/sign-in-phone-tv",
+                      "help/media-library-key",
+                      "help/storage",
+                      "help/fix-problems",
                       "signup",
                       "legal-notice",
                       "privacy",

@@ -106,6 +106,7 @@ describe("mpv playback engine wiring (PLAY-QUAL-07, STOR-BW-08)", () => {
     expect(SOURCE).toMatch(/capCeilingRank\(/);
     expect(SOURCE).toContain("player.capToast480p");
     expect(SOURCE).toContain("player.capToast1080p");
+    expect(SOURCE).toContain("player.trafficStutterToast");
   });
 
   it("stops by itself when a free viewer has no rung at or under the cap, and ends playback when the silo stops it", () => {

@@ -22,8 +22,9 @@ export type AccountAccess = {
   /** When the account area is destroyed (ISO 8601); only set while `unpaid`. */
   wipeAt: string | null;
   /**
-   * Only present while a refused renewal is retried (ACCT-PAY-03): the account stays `paid` after `paidUntil`
-   * until this instant (ISO 8601). Clients must not flip it to unpaid before then.
+   * When the account really becomes unpaid (ISO 8601), sent while `paid` with a `paidUntil`: `RENEWAL_CHARGE_ALLOWANCE_MS`
+   * after it (ACCT-UNPAID-01), later while a refused renewal is retried (ACCT-PAY-03). Clients must not flip the account
+   * to unpaid before then.
    */
   renewalGraceUntil?: string | null;
   /** Quality of service every transfer of this account gets. */
@@ -50,3 +51,9 @@ export type AccountOverQuota = {
 
 /** Days between the end of the paid period and the irreversible wipe. */
 export const UNPAID_WIPE_GRACE_DAYS = 60;
+
+/**
+ * How long a paid plan stays `paid` after its period ended, for the renewal charge to be made (ACCT-UNPAID-01): the
+ * worker charges on its first tick after `paidUntil`, never before it. It covers a restart or a short Stancer outage.
+ */
+export const RENEWAL_CHARGE_ALLOWANCE_MS = 60 * 60 * 1000;

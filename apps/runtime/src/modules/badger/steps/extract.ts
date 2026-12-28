@@ -171,6 +171,8 @@ export const extractStepHandler: StepHandler = async (ctx) => {
     placementId,
     // INGS-SOURCE-04: set at submit when the user chose "Re-encode to fix".
     reencodeSource: ctx.job.payload.reencodeSource === true,
+    // INGS-QUAL-06: set at submit when the plan stores nothing above 1080p.
+    cap1080p: ctx.job.payload.cap1080p === true,
     signal: ctx.signal,
     // Legacy processMediaJob is monolithic (encode + chunk + encrypt + upload
     // all in one call), so the engine's `upload` step runs as a no-op

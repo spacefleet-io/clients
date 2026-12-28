@@ -4,19 +4,31 @@
  * @why Chris (2026-12-09): at the stream limit the phone or TV starting playback shows every device playing on the
  *   profile and app, oldest preselected, and the user picks the one to stop; Cancel changes nothing. Drawn in the
  *   design of the desktop update modal, never a native alert. Badger and Parrot (phone and TV) mount this one prompt.
- * @req ACCT-STREAM-02[badger-mobile,badger-tv,parrot] UX-I18N-07[badger-mobile,badger-tv,parrot]
+ * @req ACCT-STREAM-02[badger-mobile,badger-tv,parrot]
+ * @req UX-I18N-07[badger-mobile,badger-tv,parrot]
+ * @req UX-TV-35[badger-mobile,badger-tv,parrot]
+ * @req PLAT-TV-09[badger-tv,parrot]
  */
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayingOnDevice, StreamSlotAnswer, StreamSlotGateState } from "@space/stream-slots";
 
-const platform = vi.hoisted(() => ({ isTV: false }));
+const platform = vi.hoisted(() => ({ OS: "ios", isTV: false }));
 const screen = vi.hoisted(() => ({ width: 400, height: 800 }));
+const backListeners = vi.hoisted(() => [] as Array<() => boolean>);
 vi.mock("react-native", () => ({
   Platform: platform,
   Modal: "Modal",
   Pressable: "Pressable",
+  TVFocusGuideView: "TVFocusGuideView",
+  TVEventControl: undefined,
+  BackHandler: {
+    addEventListener: (_event: string, listener: () => boolean) => {
+      backListeners.push(listener);
+      return { remove: () => void backListeners.splice(backListeners.indexOf(listener), 1) };
+    },
+  },
   StyleSheet: { create: <T extends Record<string, unknown>>(styles: T) => styles },
   Text: "Text",
   View: "View",
@@ -209,10 +221,17 @@ describe("MobileStreamSlotPrompt", () => {
     expect(ui.answers).toEqual([{ stop: "s-web" }]);
   });
 
-  it("@req ACCT-STREAM-02[badger-tv]: on TV the remote starts on the preselected row, with the wide button row", () => {
+  it("@req ACCT-STREAM-02[badger-tv] @bugfix: on TV renders in-tree with focus trap, light ring on the filled button, and Back cancels", () => {
     platform.isTV = true;
     screen.width = 960;
+    backListeners.length = 0;
     const ui = mount(asking());
+    // In-tree overlay (no native Modal on TV) so tvOS focus traversal can reach the buttons.
+    expect(ui.root.findAll((n: ReactTestInstance) => String(n.type) === "Modal")).toHaveLength(0);
+    const guides = ui.root.findAll((n: ReactTestInstance) => String(n.type) === "TVFocusGuideView");
+    expect(guides.length).toBeGreaterThanOrEqual(1);
+    expect(guides[0]!.props).toMatchObject({ trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true });
+
     const preferred = ui.root
       .findAll((n: ReactTestInstance) => typeof n.type === "string" && n.props.hasTVPreferredFocus === true)
       .map((n) => n.props.testID);
@@ -222,11 +241,21 @@ describe("MobileStreamSlotPrompt", () => {
     while (row && flatStyle(row.props.style).flexDirection === undefined) row = row.parent;
     // FocusRing wraps each button; the first ancestor with a direction is the footer.
     expect(flatStyle(row!.props.style)).toMatchObject({ flexDirection: "row", justifyContent: "flex-end" });
-    // The ring shows on the focused row only.
+    // The ring shows on the focused row in accent, and on the filled confirm button in light text colour.
     const ring = ui.byId("stream-slot-row-s-web").parent!;
     expect(flatStyle(ring.props.style).borderColor).toBe("transparent");
     act(() => ui.byId("stream-slot-row-s-web").props.onFocus());
     expect(flatStyle(ui.byId("stream-slot-row-s-web").parent!.props.style).borderColor).toBe("#f4a261");
+    act(() => ui.byId("stream-slot-confirm").props.onFocus());
+    expect(flatStyle(ui.byId("stream-slot-confirm").parent!.props.style).borderColor).toBe("#fff");
+
+    // Back / Menu dismisses on TV.
+    let handled = false;
+    act(() => {
+      handled = backListeners[backListeners.length - 1]!();
+    });
+    expect(handled).toBe(true);
+    expect(ui.answers).toEqual(["cancel"]);
   });
 
   it("after another device took the place, says where it plays now with one Close button", () => {

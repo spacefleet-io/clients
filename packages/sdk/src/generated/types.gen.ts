@@ -553,7 +553,7 @@ export type AccountAccess = {
      */
     wipeAt: string | null;
     /**
-     * Only present while a refused renewal is retried: the account stays `paid` after `paidUntil` until this instant.
+     * When the account really becomes unpaid, sent while `paid` with a `paidUntil`: one hour after it, so the renewal can be charged, or later while a refused renewal is retried.
      */
     renewalGraceUntil?: string | null;
     /**
@@ -799,6 +799,28 @@ export type AccountOverQuotaTitles = {
         bytes: number;
         deletedAt: string;
     }>;
+    /**
+     * The open request to go back to the free plan under the 14-day guarantee (ACCT-PLAN-10); null without one.
+     */
+    refund: {
+        deadlineAt: string;
+        /**
+         * Bytes over the free allowance; 0 when the library fits it.
+         */
+        excessBytes: number;
+        /**
+         * The media placements the server deletes if the library still does not fit the free plan at `deadlineAt`, in deletion order (most recently added first), only as many as the excess.
+         */
+        atRisk: Array<{
+            placementId: string;
+            bytes: number;
+            createdAt: string;
+        }>;
+        /**
+         * Bytes still over the free allowance once every media placement is gone.
+         */
+        remainingOverBytes: number;
+    } | null;
 };
 
 /**
@@ -3634,6 +3656,10 @@ export type GetMeResponses = {
          * Why no new media may be uploaded right now, or null. `guarantee_withdrawal_pending`: the account has an open free-plan guarantee request (ACCT-PLAN-13); deleting, downloading and playback stay open.
          */
         uploadBlock: 'guarantee_withdrawal_pending' | null;
+        /**
+         * The speed playback is held to at every hour, or null. `1080p`: a free-plan guarantee refund reached its deadline before the user finished clearing the library (ACCT-PLAN-13), and the plan does not play above 1080p; Standard or Scale lifts it. Downloads are not held.
+         */
+        playbackSpeedCap: '1080p' | null;
     };
 };
 
@@ -6871,6 +6897,10 @@ export type GetBillingStatusResponses = {
          */
         founder: boolean;
         /**
+         * Whether the automatic plan can be turned on (ACCT-SCALE-01). False until payments are open and the terms that describe it apply: the clients show nothing about it, and `PUT /billing/auto-scale` answers 409.
+         */
+        autoScaleOffered: boolean;
+        /**
          * Auto-scale (ACCT-SCALE-01): the account stays on the smallest plan that holds its library. Null when it is off.
          */
         autoScale: {
@@ -6890,6 +6920,10 @@ export type GetBillingStatusResponses = {
                  */
                 retryAt: string | null;
             } | null;
+            /**
+             * The library holds videos above 1080p, or no app has said it does not (`reportAbove1080p`): the automatic plan then never moves down to a plan without them.
+             */
+            mayStoreAbove1080p: boolean;
         } | null;
     };
 };
@@ -6974,6 +7008,10 @@ export type SetAutoScaleResponses = {
                  */
                 retryAt: string | null;
             } | null;
+            /**
+             * The library holds videos above 1080p, or no app has said it does not (`reportAbove1080p`): the automatic plan then never moves down to a plan without them.
+             */
+            mayStoreAbove1080p: boolean;
         } | null;
     };
 };
@@ -7037,6 +7075,108 @@ export type MakeAutoScaleRoomResponses = {
 };
 
 export type MakeAutoScaleRoomResponse = MakeAutoScaleRoomResponses[keyof MakeAutoScaleRoomResponses];
+
+export type ReportAbove1080pData = {
+    body: {
+        stored: boolean;
+    };
+    path?: never;
+    query?: never;
+    url: '/billing/auto-scale/above-1080p';
+};
+
+export type ReportAbove1080pErrors = {
+    /**
+     * The request was refused.
+     */
+    400: {
+        error: 'invalid_request';
+    };
+    /**
+     * Missing or unknown token.
+     */
+    401: {
+        error: 'unauthorized';
+    };
+    /**
+     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
+     */
+    403: {
+        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
+    };
+    /**
+     * The account is never billed, or payments are not open.
+     */
+    409: {
+        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin';
+    };
+    /**
+     * Billing is not available.
+     */
+    503: {
+        error: 'billing_unavailable';
+    };
+};
+
+export type ReportAbove1080pError = ReportAbove1080pErrors[keyof ReportAbove1080pErrors];
+
+export type ReportAbove1080pResponses = {
+    /**
+     * Whether the answer was kept: false when auto-scale is off.
+     */
+    200: {
+        kept: boolean;
+    };
+};
+
+export type ReportAbove1080pResponse = ReportAbove1080pResponses[keyof ReportAbove1080pResponses];
+
+export type ClaimAutoScaleOfferData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/billing/auto-scale/offer';
+};
+
+export type ClaimAutoScaleOfferErrors = {
+    /**
+     * Missing or unknown token.
+     */
+    401: {
+        error: 'unauthorized';
+    };
+    /**
+     * The account is blocked or scheduled for deletion, or a personal token was used on a route that needs a login session.
+     */
+    403: {
+        error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
+    };
+    /**
+     * The account is never billed, or payments are not open.
+     */
+    409: {
+        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin';
+    };
+    /**
+     * Billing is not available.
+     */
+    503: {
+        error: 'billing_unavailable';
+    };
+};
+
+export type ClaimAutoScaleOfferError = ClaimAutoScaleOfferErrors[keyof ClaimAutoScaleOfferErrors];
+
+export type ClaimAutoScaleOfferResponses = {
+    /**
+     * Whether to show the offer now.
+     */
+    200: {
+        offer: boolean;
+    };
+};
+
+export type ClaimAutoScaleOfferResponse = ClaimAutoScaleOfferResponses[keyof ClaimAutoScaleOfferResponses];
 
 export type GetCheckoutQuoteData = {
     body?: never;
@@ -7879,7 +8019,7 @@ export type CountWebsitePageViewData = {
         /**
          * The page shown, without its language.
          */
-        page: 'home' | 'pricing' | 'badger' | 'parrot' | 'downloads' | 'downloads/kodi' | 'downloads/jellyfin' | 'start' | 'key-storage' | 'developers/api' | 'report' | 'support' | 'signup' | 'legal-notice' | 'privacy' | 'terms' | 'account-deletion' | 'security' | 'security-acknowledgments';
+        page: 'home' | 'pricing' | 'badger' | 'parrot' | 'downloads' | 'downloads/kodi' | 'downloads/jellyfin' | 'start' | 'key-storage' | 'developers/api' | 'report' | 'support' | 'help' | 'help/first-films' | 'help/first-music' | 'help/sign-in-phone-tv' | 'help/media-library-key' | 'help/storage' | 'help/fix-problems' | 'signup' | 'legal-notice' | 'privacy' | 'terms' | 'account-deletion' | 'security' | 'security-acknowledgments';
         /**
          * The host name of the site that linked to the page, never its path.
          */

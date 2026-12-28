@@ -1003,6 +1003,15 @@
           "throttle": "Beide gaan door, maar belasten de computer minder: videoverwerking gebruikt één processorkern en uploads versturen minder tegelijk.",
           "pause": "Uploads en videoverwerking wachten terwijl er een video speelt en gaan verder waar ze gebleven waren zodra die afgelopen is."
         }
+      },
+      "above1080p": {
+        "title": "1080p-versie van 2K- en 4K-video's",
+        "subtitle": "Met het Standard-abonnement kan deze computer ook een 1080p-versie maken van elke 2K- of 4K-video die je importeert, voor momenten waarop onze servers erg druk zijn. Deze instelling geldt alleen voor deze computer.",
+        "options": {
+          "ask": "Elke keer vragen",
+          "add": "Altijd toevoegen",
+          "without": "Nooit toevoegen"
+        }
       }
     },
     "trailerLanguages": {
@@ -1311,7 +1320,16 @@
       "title": "Afspelen gestopt: veel verkeer",
       "body": "Het afspelen is gestopt vanwege veel verkeer. Probeer het later opnieuw. Betaalde abonnementen houden voorrang als het druk is."
     },
+    "slowed480p": {
+      "title": "Wil je een scherper beeld?",
+      "body": "Onze servers zijn druk, dus gratis accounts spelen nu af in maximaal 480p. Betaalde abonnementen gaan tot 1080p, ook nu."
+    },
+    "slowed1080p": {
+      "title": "Wil je de volle kwaliteit?",
+      "body": "Onze servers zijn druk, dus je abonnement speelt nu af in maximaal 1080p. Scale speelt ook nu af tot 4K."
+    },
     "upgrade": "Abonnement upgraden",
+    "upgradeScale": "Upgraden naar Scale",
     "close": "Sluiten"
   },
   "player": {
@@ -1362,6 +1380,7 @@
     "abrToastTitle": "Afspelen",
     "capToast480p": "Te veel verkeer op dit moment: afspelen in maximaal 480p.",
     "capToast1080p": "Veel verkeer: je abonnement speelt nu af in maximaal 1080p.",
+    "trafficStutterToast": "Veel verkeer: deze video kan nu haperen.",
     "abrDownshift": "Overschakelen naar {{quality}} — bandbreedte is {{mbps}} Mbps.",
     "abrUpshift": "Netwerk hersteld — terug naar {{quality}}.",
     "abrDecodeFallback": "Deze computer speelt deze versie niet soepel af — overschakelen naar een lichtere versie ({{quality}}).",
@@ -2214,6 +2233,24 @@
       "drop": "Niet importeren",
       "reencode": "Opnieuw coderen om te herstellen"
     },
+    "above1080p": {
+      "title_one": "Deze video is in {{resolution}}",
+      "title_other": "{{count}} video's zijn in {{resolution}}",
+      "body_one": "Met je Standard-abonnement speelt deze video in {{resolution}}. Als onze servers erg druk zijn, kan hij wazig worden of pauzeren om te laden.",
+      "body_other": "Met je Standard-abonnement spelen deze video's in {{resolution}}. Als onze servers erg druk zijn, kunnen ze wazig worden of pauzeren om te laden.",
+      "offer_one": "Om dat te voorkomen kan deze computer tijdens het importeren ook een 1080p-versie maken.",
+      "offer_other": "Om dat te voorkomen kan deze computer tijdens het importeren van elke video ook een 1080p-versie maken.",
+      "cost": "Dat duurt {{time}} en gebruikt {{size}} extra van je opslag.",
+      "estimating": "Duur en benodigde ruimte worden geschat…",
+      "costUnknown": "Dat duurt even op deze computer en gebruikt meer van je opslag.",
+      "scale": "Met Scale spelen je video's altijd in volledige kwaliteit, ook op de drukste momenten.",
+      "scaleTitle": "Altijd volledige kwaliteit",
+      "seeScale": "Bekijk het Scale-abonnement →",
+      "remember": "Mijn keuze onthouden (je kunt dit wijzigen in Instellingen)",
+      "without": "Zonder importeren",
+      "add_one": "1080p-versie toevoegen",
+      "add_other": "1080p-versies toevoegen"
+    },
     "quota": {
       "upgrade": "Upgraden naar {{plan}}",
       "uploadRefused": "Sommige uploads zijn gestopt omdat je opslagruimte vol is. Er is niets verloren: je bestanden staan nog op deze computer.",
@@ -2247,6 +2284,9 @@
       "dummyStartFailed": "Dummy-import starten mislukt.",
       "audioSampleFailed": "Kon geen audiovoorbeeld maken.",
       "setTrackLanguages": "Stel voor elk spoor een taal in, of kies 'Negeren en sporen ongedefinieerd laten'.",
+      "leftOut1080pStored_one": "{{count}} video overgeslagen: er is al een 1080p-versie.",
+      "leftOut1080pStored_other": "{{count}} video's overgeslagen: er is al een 1080p-versie.",
+      "leftOut1080pStored_many": "{{count}} video's overgeslagen: er is al een 1080p-versie.",
       "removedDuplicates_one": "{{count}} dubbel bestand verwijderd.",
       "removedDuplicates_other": "{{count}} dubbele bestanden verwijderd.",
       "removedDuplicates_many": "{{count}} dubbele bestanden verwijderd.",

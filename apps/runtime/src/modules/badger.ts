@@ -12,7 +12,7 @@ import { badgerLibraryUpsertSnapshot, badgerLibraryListSnapshots, badgerLibraryG
 import { badgerIngestOpen, badgerIngestClose, badgerIngestApply, badgerIngestListJobs } from "@space/runtime-contracts/badger/ingest";
 import { badgerDummyIngestStart, badgerDummyIngestUpsertJob, badgerDummyIngestGetJob, badgerDummyIngestListJobs } from "@space/runtime-contracts/badger/dummy-ingest";
 import { badgerPlaybackPrepareStream, badgerPlaybackReleaseStream, badgerPlaybackListActiveSessions, badgerPlaybackRecordSignedUrlRequest, badgerPlaybackSetUploadPolicy } from "@space/runtime-contracts/badger/playback";
-import { uploadPlaybackGate } from "@space/content-core/storageTransport";
+import { ingestUploadsInFlight, uploadPlaybackGate } from "@space/content-core/storageTransport";
 import { badgerCapabilitiesTestFfmpeg } from "@space/runtime-contracts/badger/capabilities";
 import { badgerStorageGc } from "@space/runtime-contracts/badger/storage";
 import { badgerMediaDelete } from "@space/runtime-contracts/badger/media";
@@ -41,7 +41,10 @@ import { runtimeJobsStore } from "../core/jobs/store";
 import { BadgerLibraryDbService, type LibraryClosedListener } from "./badgerLibraryDb";
 import { LibraryFormatTooNewError } from "@space/library-db-runtime";
 import { readFirstLibraryHomeLists } from "@space/library-db-runtime/homePartReader";
-import { onAppUpdateRefusal, type LibraryMeta } from "@space/library-db-runtime/api";
+import { getBillingStatus, onAppUpdateRefusal, reportAbove1080p, type LibraryMeta } from "@space/library-db-runtime/api";
+import type { Above1080pDeletionResult } from "@space/library-db-runtime/libraryDb";
+import type { Above1080pTitle } from "@space/shared/above1080p";
+import { createAbove1080pReports } from "@space/shared/above1080pReport";
 import { configureMediaIngestRuntime } from "@space/ingest-core/mediaProcessor";
 import { backgroundEncodePriority } from "@space/ffmpeg/resourcePolicy";
 import {
@@ -525,6 +528,16 @@ export class BadgerModule {
   };
   private eventPublisher: BadgerModuleEventPublisher | null = null;
   private stopAppUpdateRefusals: (() => void) | null = null;
+  /** ACCT-SCALE-01: tells the server whether the library holds videos above 1080p, while the automatic plan is on. */
+  private readonly above1080pReports = createAbove1080pReports({
+    token: () => this.resolveGcToken(),
+    readStatus: getBillingStatus,
+    readStored: () => this.storesAbove1080p(),
+    report: reportAbove1080p,
+    onDone: (result) => console.log(JSON.stringify({ event: "badger.above1080p.reported", ...result })),
+    onSkipped: (reason) => console.log(JSON.stringify({ event: "badger.above1080p.report_waits", reason })),
+    onError: (message) => console.warn(JSON.stringify({ event: "badger.above1080p.report_failed", message })),
+  });
   private activeIngestTasks = new Map<string, AbortController>();
   private lastIngestEventAt = new Map<string, number>();
   /**
@@ -662,6 +675,7 @@ export class BadgerModule {
   async shutdown() {
     try {
       this.stopGcTimer();
+      this.above1080pReports.stop();
       this.backendToken = null;
       this.backendUserId = null;
       for (const controller of this.activeIngestTasks.values()) {
@@ -728,6 +742,8 @@ export class BadgerModule {
   }
 
   private async tryBackgroundGc(trigger: "startup" | "interval") {
+    // The automatic plan may have been switched on elsewhere since the library last changed.
+    this.above1080pReports.changed();
     // gcRunning re-entrancy guard is also enforced inside executeStorageGc;
     // checking here lets us emit a structured-log skip line without paying the
     // network round-trip for the inner guard.
@@ -770,6 +786,7 @@ export class BadgerModule {
     }
     try {
       const result = await this.executeStorageGc(token, false);
+      if (!result.abortReason) await this.deleteVideosAbove1080p(trigger);
       await this.reconcileStorageQuota(token);
       console.log(
         JSON.stringify({
@@ -795,6 +812,51 @@ export class BadgerModule {
     }
   }
 
+  /**
+   * ACCT-PLAN-13: after a guarantee refund that reached its deadline with the library uncleared, the sweep also deletes
+   * the videos above 1080p, which the server cannot see. One title per library call, so other writes get their turn; a
+   * failure stops this run only, and the next sweep takes up what is left.
+   */
+  private async deleteVideosAbove1080p(trigger: "startup" | "interval") {
+    const counts = { deleted: 0, nothing: 0, unreadable: 0 };
+    let titles = 0;
+    let stopped: string | undefined;
+    try {
+      const listed = (await this.libraryDbService.call("getTitlesAbove1080p")) as Above1080pTitle[];
+      titles = listed.length;
+      for (const { id } of listed) {
+        if (this.activeIngestTasks.size > 0) stopped = "active_ingest_tasks";
+        else stopped = (await this.engineJobsGcBlocker())?.reason;
+        if (!stopped && !(await this.libraryDbService.call("catchUp"))) stopped = "library_not_current";
+        if (stopped) break;
+        const outcome = (await this.libraryDbService.call("deleteVersionsAbove1080p", [id])) as Above1080pDeletionResult;
+        if (outcome === "not-due") {
+          stopped = "not_due";
+          break;
+        }
+        counts[outcome] += 1;
+      }
+      if (titles > 0) console.log(JSON.stringify({ event: "badger.above1080p.run", trigger, titles, ...counts, stopped }));
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          event: "badger.above1080p.error",
+          trigger,
+          titles,
+          ...counts,
+          message: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+  }
+
+  /** Null while an import runs or this copy is behind the server: neither may answer "no" for the account. */
+  private async storesAbove1080p(): Promise<boolean | null> {
+    if (this.activeIngestTasks.size > 0 || (await this.engineJobsGcBlocker())) return null;
+    if (!(await this.libraryDbService.call("catchUp"))) return null;
+    return ((await this.libraryDbService.call("getTitlesAbove1080p")) as Above1080pTitle[]).length > 0;
+  }
+
   setEventPublisher(publisher: BadgerModuleEventPublisher | null) {
     this.eventPublisher = publisher;
     // REL-CD-29 / LIB-FMT-13: a "please update" refusal the runtime's own API calls get (library sync, uploads) reaches
@@ -805,7 +867,10 @@ export class BadgerModule {
       : null;
     this.libraryDbService.setEventPublisher(
       publisher
-        ? (channel, event, payload) => this.publishAsyncEvent(channel, event, payload)
+        ? (channel, event, payload) => {
+            if (event === "library.updated") this.above1080pReports.changed();
+            this.publishAsyncEvent(channel, event, payload);
+          }
         : null
     );
   }
@@ -1045,14 +1110,18 @@ export class BadgerModule {
     if (!parsed.ok) {
       return { response: error(request.requestId, "invalid_payload", parsed.error) };
     }
-    const { mode, playbackActive, leaseMs, userActive } = parsed.data;
-    uploadPlaybackGate.update({ mode, playbackActive, leaseMs, userActive });
+    uploadPlaybackGate.update(parsed.data);
     const state = uploadPlaybackGate.getState();
     return {
       response: {
         requestId: request.requestId,
         ok: true,
-        result: { mode: state.mode, playbackActive: state.playbackActive, effective: state.effective },
+        result: {
+          mode: state.mode,
+          playbackActive: state.playbackActive,
+          effective: state.effective,
+          uploadsInFlight: ingestUploadsInFlight(),
+        },
         error: null,
       },
     };

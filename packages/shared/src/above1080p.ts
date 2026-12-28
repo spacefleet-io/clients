@@ -1,10 +1,11 @@
 /**
  * ACCT-PLAN-09: Free, Mini and Starter do not offer videos above 1080p, so an account moves down to one of them only once
- * its library holds none. Only the device can read the library: the app checks, and the server is never told about quality.
+ * its library holds none. Only the device can read the library: the app checks, and the server takes no part. (Only while the automatic plan is on
+ * does the app tell the server yes or no, see above1080pReport.ts.)
  * Portable: no DOM, no node:*.
  */
 import { libraryQualityBucket } from "./libraryFacets";
-import { PLAN_ORDER, isPlanId } from "./storagePlans";
+import { PLAN_ORDER, isPlanId, planTakesAbove1080p } from "./storagePlans";
 
 /** One title with a version above 1080p. `episodes` lists a show's episodes concerned; it is empty for a film. */
 export type Above1080pTitle = { id: string; title: string; episodes: Array<{ season: number; episode: number }> };
@@ -16,6 +17,23 @@ export type Above1080pFile = { mediaId: string; title: string; season: number | 
 export const isAbove1080p = (quality: string | null | undefined): boolean => {
   const bucket = libraryQualityBucket(quality);
   return bucket === "4k" || bucket === "2k";
+};
+
+/**
+ * INGS-QUAL-06: is a picture of this size above 1080p? INGS-NAME-04 names a quality by the larger side, and a size up to
+ * 5 % short of a standard counts as it, so 2K starts at 95 % of 2560.
+ */
+export const isPictureAbove1080p = (width: number | null | undefined, height: number | null | undefined): boolean =>
+  Math.max(width ?? 0, height ?? 0) >= 2560 * 0.95;
+
+/**
+ * INGS-QUAL-06: the height of the 1080p version of a picture, so that it fits 1920×1080 (1080×1920 when portrait) with its
+ * shape kept: a 3840×1600 film becomes 1920×800. Always even, and never larger than the picture. 1080 for an unknown size.
+ */
+export const heightFitting1080p = (width: number, height: number): number => {
+  if (!(width > 0 && height > 0)) return 1080;
+  const scale = Math.min(1, 1920 / Math.max(width, height), 1080 / Math.min(width, height));
+  return Math.max(2, 2 * Math.floor((height * scale) / 2 + 1e-6));
 };
 
 const byTitle = (a: Above1080pTitle, b: Above1080pTitle) => a.title.localeCompare(b.title);
@@ -47,6 +65,5 @@ export const above1080pWithShownTitles = (
 /** True for a move down to a plan without videos above 1080p. A move up, a renewal or a period switch is never checked. */
 export const needsAbove1080pCheck = (currentPlan: string, targetPlan: string): boolean => {
   if (!isPlanId(currentPlan) || !isPlanId(targetPlan)) return false;
-  const target = PLAN_ORDER.indexOf(targetPlan);
-  return target <= PLAN_ORDER.indexOf("tier1") && target < PLAN_ORDER.indexOf(currentPlan);
+  return !planTakesAbove1080p(targetPlan) && PLAN_ORDER.indexOf(targetPlan) < PLAN_ORDER.indexOf(currentPlan);
 };

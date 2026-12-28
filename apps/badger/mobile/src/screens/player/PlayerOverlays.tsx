@@ -252,9 +252,17 @@ export const DeviceTooWeakNotice = ({ pinned, onKeepWatching }: { pinned: boolea
 
 /**
  * "Too much traffic" (PLAY-QUAL-07): the silo holding the title is saturated and quality is held to `quality` until it
- * eases. Plain words; playback keeps running underneath, the button only dismisses the notice.
+ * eases, or the video has nothing that low and may stutter (`mayStutter`). Plain words; playback keeps running underneath, the button only dismisses the notice.
  */
-export const TrafficCapNotice = ({ quality, onKeepWatching }: { quality: string; onKeepWatching: () => void }) => {
+export const TrafficCapNotice = ({
+  quality,
+  mayStutter,
+  onKeepWatching,
+}: {
+  quality: string;
+  mayStutter: boolean;
+  onKeepWatching: () => void;
+}) => {
   const { t } = useTranslation();
   const styles = useOverlayStyles();
   const [ready, setReady] = useState(false);
@@ -270,7 +278,7 @@ export const TrafficCapNotice = ({ quality, onKeepWatching }: { quality: string;
   if (!ready) return null;
   return (
     <View style={styles.card} testID="player-traffic-cap">
-      <Text style={styles.cardTitle} testID="player-traffic-cap-message">{t("player.trafficCap.message", { quality })}</Text>
+      <Text style={styles.cardTitle} testID="player-traffic-cap-message">{mayStutter ? t("player.trafficCap.stutter") : t("player.trafficCap.message", { quality })}</Text>
       <View style={styles.row}>
         <PlayerButton primary onPress={onKeepWatching} testID="player-traffic-cap-keep" accessibilityLabel={t("player.trafficCap.keepWatching")}>
           <Text style={styles.primaryText}>{t("player.trafficCap.keepWatching")}</Text>

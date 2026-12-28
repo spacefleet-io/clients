@@ -115,6 +115,34 @@ describe("translateActionsToV2Sources (V2 ingest translator) — bugfix efferves
     }
   });
 
+  it("@req INGS-QUAL-06[badger-desktop] asks for the 1080p version only of the files marked for it", () => {
+    const sources = translateActionsToV2Sources(
+      [
+        {
+          type: "queue_files",
+          files: [baseFile({ filename: "/movies/uhd.mkv", cap1080p: true }), baseFile({ filename: "/movies/hd.mkv" })],
+          preset: { media: { id: "media-orchard" } } as never,
+        },
+      ],
+      desired,
+    );
+    expect(sources.map((source) => source.cap1080p)).toEqual([true, undefined]);
+  });
+
+  it("@req INGS-QUAL-06[badger-desktop] adds a 1080p version to the formats of the marked file only", () => {
+    const sources = translateActionsToV2Sources(
+      [
+        {
+          type: "queue_files",
+          files: [baseFile({ filename: "/movies/uhd.mkv", add1080p: true }), baseFile({ filename: "/movies/hd.mkv" })],
+          preset: { media: { id: "media-orchard" } } as never,
+        },
+      ],
+      ["360p"],
+    );
+    expect(sources.map((source) => source.desiredFormats.includes("1080p"))).toEqual([true, false]);
+  });
+
   it("treats undefined jobType as a source (legacy back-compat)", () => {
     try {
        

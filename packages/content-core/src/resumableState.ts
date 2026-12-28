@@ -28,6 +28,11 @@ export type OutputState = {
   chapters?: Array<{ title: string; startSeconds: number }>;
   /** PLAY-SUBGET-14: the probed frame rate of the source video stream (fps, 3 decimals); set on `video-source` only. */
   frameRate?: number | null;
+  /**
+   * INGS-QUAL-06: this `video-source` is a smaller version stored in place of the file's own video, so the job's source
+   * pieces count their stored bytes, not the file's size (STOR-USE-02).
+   */
+  replacesOriginal?: boolean;
   encodingComplete?: boolean;
   completedParts?: Array<{
     partNumber: number;

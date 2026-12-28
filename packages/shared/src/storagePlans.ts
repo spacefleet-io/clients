@@ -149,15 +149,20 @@ export const nextPlanUp = (current: PlanChoice): PlanChoice => {
   return BASE_PLANS.find((choice) => planStorageGb(choice) > currentGb) ?? { plan: "tier3", addonCount: current.addonCount + 1 };
 };
 
+/** ACCT-PLAN-09, INGS-QUAL-06: Standard and Scale take videos above 1080p, as does an account with no plan limit. */
+export const planTakesAbove1080p = (plan: string): boolean =>
+  !isPlanId(plan) || PLAN_ORDER.indexOf(plan) > PLAN_ORDER.indexOf("tier1");
+
 /**
  * Auto-scale's fit (ACCT-SCALE-01): the cheapest mix of a plan and its 500 GB blocks that holds `usageBytes`,
  * billed in `period`. Scale takes any number of blocks (ACCT-PLAN-03), so something always fits. Every plan is tried, and a plan that takes blocks is tried
  * with the fewest blocks that fit (only Scale does today, so above 1000 GB this is Scale plus the fewest blocks).
- * Equal prices go to the smaller storage.
+ * Equal prices go to the smaller storage. `above1080p`: only the plans that take videos above 1080p are tried.
  */
-export const cheapestFittingPlan = (usageBytes: number, period: BillingPeriod): PlanChoice => {
+export const cheapestFittingPlan = (usageBytes: number, period: BillingPeriod, { above1080p = false } = {}): PlanChoice => {
   let best: { choice: PlanChoice; cents: number } | null = null;
   for (const plan of PLAN_ORDER) {
+    if (above1080p && !planTakesAbove1080p(plan)) continue;
     const config = PLAN_CONFIG[plan];
     const shortGb = Math.max(0, usageBytes / GIB - config.storageGb);
     if (!("addon" in config) && shortGb > 0) continue;

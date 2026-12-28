@@ -233,12 +233,14 @@ const SetupPill = ({
   children,
   style,
   preferredFocus,
+  filled,
   ...pressable
-}: React.ComponentProps<typeof Pressable> & { children: React.ReactNode; preferredFocus?: boolean }) => {
+}: React.ComponentProps<typeof Pressable> & { children: React.ReactNode; preferredFocus?: boolean; filled?: boolean }) => {
   const theme = useMobileShellTheme();
   const [focused, setFocused] = useState(false);
   const tv = Platform.isTV === true;
   const tvStyles = useTvOnlyStyles(styles);
+  const tvRingColor = filled ? theme.colors.text : theme.colors.accent;
   return (
     <Pressable
       {...pressable}
@@ -252,8 +254,8 @@ const SetupPill = ({
         <View
           pointerEvents="none"
           testID={pressable.testID ? `${pressable.testID}-focus` : undefined}
-          // TV (UX-TV-33): the app's colour, with a gap around the pill.
-          style={tv ? [tvStyles.focusRingTv, tvStyles.pillRing, { borderColor: theme.colors.accent }] : [styles.focusRing, styles.pillRing, { borderColor: theme.colors.text }]}
+          // TV (UX-TV-33, UX-TV-35): soft white on an accent-filled pill so the ring stands out, accent on dark pills.
+          style={tv ? [tvStyles.focusRingTv, tvStyles.pillRing, { borderColor: tvRingColor }] : [styles.focusRing, styles.pillRing, { borderColor: theme.colors.text }]}
         />
       ) : null}
     </Pressable>
@@ -468,6 +470,7 @@ const MobileSetupStepTv = ({ step, total, title, body, children, secondary, onBa
               accessibilityLabel={label}
               accessibilityState={{ disabled: nextOff }}
               disabled={nextOff}
+              filled
               onPress={onNext}
               preferredFocus={nextPreferredFocus}
               style={[tvStyles.pillTv, { backgroundColor: theme.colors.accent, opacity: !onNext || nextDisabled ? 0.5 : 1 }]}

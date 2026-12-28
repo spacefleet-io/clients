@@ -58,8 +58,8 @@ describe("1080p cap (Starter, Standard)", () => {
     expect(capTarget(LADDER, "480p", "1080p")).toBeNull();
   });
 
-  it("keeps playing when the ladder only has rungs above 1080p (a paying viewer is never stopped)", () => {
-    expect(capTarget([v("2160p")], "2160p", "1080p")).toBeNull();
+  it("@req INGS-QUAL-06 keeps playing, and may stutter, when the ladder only has rungs above 1080p (a paying viewer is never stopped)", () => {
+    expect(capTarget([v("2160p")], "2160p", "1080p")).toEqual({ kind: "stutter" });
   });
 });
 

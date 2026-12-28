@@ -74,7 +74,8 @@ export const requireDeviceUnlock = async (): Promise<void> => {
     log.info("unlocked", { via: "create" });
   } catch (error) {
     if (isCancel(error)) {
-      log.warn("cancelled", { error: error instanceof Error ? error.message : String(error) });
+      // The user closed the prompt or ran out of tries, not a fault: a warning would be reported (REL-LOG-06).
+      log.info("cancelled", { error: error instanceof Error ? error.message : String(error) });
       throw new PairingFlowError("unlock_cancelled");
     }
     log.warn("failed", { error: error instanceof Error ? error.message : String(error) });

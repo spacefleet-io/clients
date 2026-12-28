@@ -7,8 +7,10 @@ import {
   type TranscodeOutput,
 } from "@/lib/config";
 import { useClientSettings } from "@/lib/settings/useClientSettings";
+import { useDeviceAbove1080pChoice } from "@/lib/deviceAbove1080pChoice";
 import { useDeviceFallbackCopy } from "@/lib/deviceTranscode";
 import { useDeviceUploadsDuringPlayback } from "@/lib/deviceUploadsDuringPlayback";
+import { ABOVE_1080P_CHOICES, isAbove1080pChoice } from "../../../../../shared/above1080pChoice";
 import { UPLOADS_DURING_PLAYBACK_VALUES, isUploadsDuringPlayback } from "../../../../../shared/uploadPlaybackDefault";
 import { SettingGroup, SettingHint, SettingPanel, SettingRow } from "../kit";
 
@@ -41,6 +43,7 @@ export default function TranscodingSection() {
   const { value: deviceFallbackCopy, set: setDeviceFallbackCopy } = useDeviceFallbackCopy("settings");
   // Same idea for "uploads while a video plays": undefined = hidden, null = loading.
   const { value: uploadsDuringPlayback, set: setUploadsDuringPlayback } = useDeviceUploadsDuringPlayback("settings");
+  const { value: above1080pChoice, set: setAbove1080pChoice } = useDeviceAbove1080pChoice("settings");
 
   const isQualityEnabled = (quality: QualityPreset) =>
     config.transcodeOutputs.some((o) => o.quality === quality);
@@ -132,6 +135,35 @@ export default function TranscodingSection() {
                 {UPLOADS_DURING_PLAYBACK_VALUES.map((mode) => (
                   <option key={mode} value={mode}>
                     {t(`settings.video.uploadsDuringPlayback.options.${mode}`)}
+                  </option>
+                ))}
+              </Select>
+            }
+          />
+        </SettingGroup>
+      ) : null}
+
+      {/* INGS-QUAL-06: the 1080p version the Standard plan offers for videos above 1080p, on this computer. */}
+      {above1080pChoice !== undefined ? (
+        <SettingGroup>
+          <SettingRow
+            htmlFor="above1080pChoice"
+            title={t("settings.video.above1080p.title")}
+            description={t("settings.video.above1080p.subtitle")}
+            control={
+              <Select
+                id="above1080pChoice"
+                data-testid="settings-above-1080p-select"
+                className="min-w-36"
+                value={above1080pChoice ?? ""}
+                disabled={above1080pChoice === null}
+                onChange={(e) => {
+                  if (isAbove1080pChoice(e.target.value)) setAbove1080pChoice(e.target.value);
+                }}
+              >
+                {ABOVE_1080P_CHOICES.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {t(`settings.video.above1080p.options.${choice}`)}
                   </option>
                 ))}
               </Select>

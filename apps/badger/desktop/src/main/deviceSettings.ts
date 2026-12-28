@@ -11,6 +11,7 @@
  *    Chris 2026-10-30), and the download file format (OFFL-FILE-01). They were in the synced `client_config_v1`
  *    before; the renderer copies this computer's values here once (`adoptCapacity`) and from then on reads and
  *    writes them here only. A file stored before the download format moved here takes that format once the same way.
+ *  - whether a video above 1080p also gets a 1080p version on the Standard plan: ask / add / without (INGS-QUAL-06).
  * On the first start of a computer the hardware is detected ONCE and turned into
  * recommendations; the renderer then asks the user once (the "First setup" flow, FirstSetup.tsx).
  * Until answered, the recommendation applies. Nothing re-detects or overrides a
@@ -48,6 +49,7 @@ import {
   type DeviceCapacityValues,
   type StoredDeviceCapacity,
 } from "../shared/deviceCapacity";
+import { isAbove1080pChoice, type Above1080pChoice } from "../shared/above1080pChoice";
 
 /** What the First setup flow sends for the fallback-copy question: agree with the recommendation, or take the opposite. */
 export type FirstRunAnswer = Extract<FallbackCopyAnswer, "accepted" | "overridden">;
@@ -57,6 +59,7 @@ type DeviceSettingsFile = {
   transcode?: DeviceTranscodeSettings;
   uploadsDuringPlayback?: DeviceUploadsDuringPlaybackSettings;
   capacity?: StoredDeviceCapacity;
+  above1080p?: Above1080pChoice;
 };
 
 export type DeviceSettingsStoreOptions = {
@@ -103,6 +106,9 @@ export type DeviceSettingsStore = {
   adoptCapacity: (seed: DeviceCapacityValues) => DeviceCapacitySettings;
   /** Settings → Transcoding change. Values out of range are clamped. */
   setCapacity: (values: DeviceCapacityValues) => DeviceCapacitySettings;
+  /** INGS-QUAL-06: "ask" until the user chose, in the import window or in Settings. */
+  getAbove1080pChoice: () => Above1080pChoice;
+  setAbove1080pChoice: (value: Above1080pChoice) => Above1080pChoice;
 };
 
 const onOff = (value: boolean) => (value ? "on" : "off");
@@ -220,6 +226,12 @@ export const createDeviceSettingsStore = (opts: DeviceSettingsStoreOptions): Dev
           };
         } else if (capacity !== undefined) {
           log(`[device-capacity] ${filePath} capacity entry malformed (${JSON.stringify(capacity)}) — copying again from the synced config`);
+        }
+        const above1080p = "above1080p" in parsed ? parsed.above1080p : undefined;
+        if (isAbove1080pChoice(above1080p)) {
+          file.above1080p = above1080p;
+        } else if (above1080p !== undefined) {
+          log(`[above-1080p] ${filePath} above1080p entry malformed (${JSON.stringify(above1080p)}) — asking again`);
         }
         if (migrated) {
           // Rewrite once so the file never carries the old name again. The answer, the
@@ -461,6 +473,14 @@ export const createDeviceSettingsStore = (opts: DeviceSettingsStoreOptions): Dev
     return next;
   };
 
+  const getAbove1080pChoice = (): Above1080pChoice => readFile()?.above1080p ?? "ask";
+
+  const setAbove1080pChoice = (value: Above1080pChoice): Above1080pChoice => {
+    log(`[above-1080p] choice for a 1080p version ${getAbove1080pChoice()} -> ${value}`);
+    writeFile({ above1080p: value });
+    return value;
+  };
+
   return {
     getTranscode,
     answerFirstRun,
@@ -473,5 +493,7 @@ export const createDeviceSettingsStore = (opts: DeviceSettingsStoreOptions): Dev
     getCapacity,
     adoptCapacity,
     setCapacity,
+    getAbove1080pChoice,
+    setAbove1080pChoice,
   };
 };

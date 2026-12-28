@@ -4,7 +4,7 @@ import fr from "./locales/fr.json";
 import nl from "./locales/nl.json";
 import es from "./locales/es.json";
 import { accountDeletionPath, type AccountDeletionApp } from "@space/shared/accountDeletionLabels";
-import { PUBLISHER_POSTAL_ADDRESS, withPublisherPostalAddress } from "./publisher";
+import { PUBLISHER_POSTAL_ADDRESS, withPublisherPhone, withPublisherPostalAddress } from "./publisher";
 
 /**
  * The legal pages (WEB-LEGAL-01), served by the website on spacefleet.io.
@@ -81,18 +81,21 @@ const LOCALES: Record<LegalLanguage, LegalContent> = { en, fr, nl, de, es };
  * - WEB-LEGAL-02, WEB-LEGAL-03, WEB-LEGAL-05: the legal notice's and the privacy policy's publisher address, the terms'
  *   postal withdrawal route and the model form's address come from `PUBLISHER_POSTAL_ADDRESS` (`./publisher`), and are
  *   left out while it is null (a list item that held only the address goes too). `postalAddress` exists for the tests.
+ * - WEB-LEGAL-06: the legal notice's phone item is there only when the caller supplies `publisherPhone`.
  */
 export const legalContentFor = (
   language: LegalLanguage,
   postalAddress: string | null = PUBLISHER_POSTAL_ADDRESS,
+  publisherPhone: string | null = null,
 ): LegalContent => {
   const json = JSON.stringify(LOCALES[language]).replace(
     /\{\{accountDeletionPath\.(mobile|desktop|web)\}\}/g,
     (_, app: AccountDeletionApp) => accountDeletionPath(app, language),
   );
-  // The address goes into JSON text, so it is escaped as a JSON string body.
-  const address = postalAddress === null ? null : JSON.stringify(postalAddress).slice(1, -1);
-  return JSON.parse(withPublisherPostalAddress(json, address), (_, value: unknown) =>
+  // Both go into JSON text, so they are escaped as a JSON string body.
+  const escaped = (value: string | null) => (value === null ? null : JSON.stringify(value).slice(1, -1));
+  const filled = withPublisherPhone(withPublisherPostalAddress(json, escaped(postalAddress)), escaped(publisherPhone));
+  return JSON.parse(filled, (_, value: unknown) =>
     Array.isArray(value) ? value.filter((item) => item !== "") : value,
   ) as LegalContent;
 };

@@ -8,7 +8,7 @@
  * update-required screen already stands (REL-CD-29).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { AppState, Modal, Platform, StyleSheet, Text, View } from "react-native";
+import { AppState, BackHandler, Modal, Platform, StyleSheet, TVFocusGuideView, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { mobileClientPlatform, nativeAppInfo } from "@space/mobile-media-proxy/app-info";
 import { getLatestStoreVersion } from "@space/shared/api";
@@ -18,6 +18,7 @@ import { useTranslation } from "../i18n";
 import { scopeLogger } from "../logger";
 import { useMobileShellTheme } from "../theme";
 import { useTvOnlyStyles } from "../tv/tvScale";
+import { useTvMenuKeyHold } from "../tv/useTvMenuKey";
 import { deviceUpdateSource, openUpdateSource, type UpdateSource } from "../updateSource";
 import { MobileButtonFace } from "./mobile-button-face";
 import { MobileRenderBoundary } from "./mobile-render-boundary";
@@ -63,6 +64,17 @@ export const MobileStoreUpdatePrompt = ({ app, isPlaying }: MobileStoreUpdatePro
   useEffect(() => {
     languageRef.current = i18n.language;
   }, [i18n.language]);
+  const tv = Platform.isTV === true;
+  const laterRef = useRef<() => void>(() => {});
+  useTvMenuKeyHold("store-update-prompt", tv && offer !== null);
+  useEffect(() => {
+    if (!tv || !offer) return undefined;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      laterRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [tv, offer]);
 
   useEffect(() => {
     let active = true;
@@ -111,10 +123,56 @@ export const MobileStoreUpdatePrompt = ({ app, isPlaying }: MobileStoreUpdatePro
       log.warn("store_update_hold_failed", { app, message: String(error) })
     );
   };
+  laterRef.current = later;
   const update = async () => {
     if (await openUpdateSource(offer.source)) setOffer(null);
     else setStoreFailed(true);
   };
+  const cardBody = (
+    <>
+      <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text, fontFamily: theme.font.family.display }]}>
+        {t("appUpdate.offer.title", names)}
+      </Text>
+      <Text testID="store-update-body" style={[styles.body, { color: theme.colors.textMuted, fontFamily: theme.font.family.sans }]}>
+        {storeFailed ? t(`appUpdate.how.${offer.source.kind}`, names) : t("appUpdate.offer.body", names)}
+      </Text>
+      <View style={styles.actions}>
+        <MobileButtonFace
+          testID="store-update-later"
+          variant="secondary"
+          label={t("appUpdate.offer.later")}
+          onPress={later}
+          style={styles.action}
+        />
+        <MobileButtonFace
+          testID="store-update-open"
+          label={t("appUpdate.offer.update")}
+          hasTVPreferredFocus
+          onPress={() => void update()}
+          style={styles.action}
+        />
+      </View>
+    </>
+  );
+  if (tv) {
+    return (
+      <MobileRenderBoundary name="modal:store-update" onDismiss={later}>
+        <View style={styles.tvBackdrop}>
+          <TVFocusGuideView
+            testID="store-update-prompt"
+            autoFocus
+            trapFocusUp
+            trapFocusDown
+            trapFocusLeft
+            trapFocusRight
+            style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
+          >
+            {cardBody}
+          </TVFocusGuideView>
+        </View>
+      </MobileRenderBoundary>
+    );
+  }
   return (
     <Modal visible transparent animationType="fade" onRequestClose={later}>
       <MobileRenderBoundary name="modal:store-update" onDismiss={later}>
@@ -123,28 +181,7 @@ export const MobileStoreUpdatePrompt = ({ app, isPlaying }: MobileStoreUpdatePro
             testID="store-update-prompt"
             style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
           >
-            <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text, fontFamily: theme.font.family.display }]}>
-              {t("appUpdate.offer.title", names)}
-            </Text>
-            <Text testID="store-update-body" style={[styles.body, { color: theme.colors.textMuted, fontFamily: theme.font.family.sans }]}>
-              {storeFailed ? t(`appUpdate.how.${offer.source.kind}`, names) : t("appUpdate.offer.body", names)}
-            </Text>
-            <View style={styles.actions}>
-              <MobileButtonFace
-                testID="store-update-later"
-                variant="secondary"
-                label={t("appUpdate.offer.later")}
-                onPress={later}
-                style={styles.action}
-              />
-              <MobileButtonFace
-                testID="store-update-open"
-                label={t("appUpdate.offer.update")}
-                hasTVPreferredFocus
-                onPress={() => void update()}
-                style={styles.action}
-              />
-            </View>
+            {cardBody}
           </View>
         </View>
       </MobileRenderBoundary>
@@ -154,6 +191,7 @@ export const MobileStoreUpdatePrompt = ({ app, isPlaying }: MobileStoreUpdatePro
 
 const baseStyles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center", padding: 24 },
+  tvBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center", padding: 24 },
   card: { width: "100%", maxWidth: 440, borderRadius: 20, borderWidth: 1, padding: 20, gap: 14 },
   title: { fontSize: 18, fontWeight: "800" },
   body: { fontSize: 15, lineHeight: 21 },

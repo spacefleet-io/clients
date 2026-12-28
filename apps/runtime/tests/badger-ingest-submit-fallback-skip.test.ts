@@ -1,4 +1,4 @@
-/** @req INGS-FALLBK-03 */
+/** @req INGS-FALLBK-03 @req INGS-QUAL-06[runtime] */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEngineV2, type EngineV2 } from "@space/runtime-jobs-engine/engineV2";
 import { registerBadgerStepHandlers } from "../src/modules/badger/steps";
@@ -31,7 +31,12 @@ describe("ingest submit: no 360p copy when it adds nothing (INGS-FALLBK-03)", ()
 
   const submit = async (
     probe: Probe | Error,
-    source: { desiredFormats: ("1080p" | "720p" | "360p")[]; reencodeSource?: boolean },
+    source: {
+      desiredFormats: ("1080p" | "720p" | "360p")[];
+      reencodeSource?: boolean;
+      cap1080p?: boolean;
+      sourceQuality?: string;
+    },
   ) => {
     const handler = createBadgerIngestSubmitHandler({
       engine,
@@ -51,7 +56,11 @@ describe("ingest submit: no 360p copy when it adds nothing (INGS-FALLBK-03)", ()
       formatJobIds: result.submitted[0]?.formatJobIds,
       jobs: jobs.map((j) => `${j.kind}:${j.variant ?? "-"}`),
     });
-    return { result, formats: jobs.filter((j) => j.kind === "format").map((j) => j.variant) };
+    return {
+      result,
+      formats: jobs.filter((j) => j.kind === "format").map((j) => j.variant),
+      sourcePayload: jobs.find((j) => j.kind === "source")?.payload,
+    };
   };
 
   it("drops the 360p job for a light H.264 480p original, keeping the source job", async () => {
@@ -85,6 +94,17 @@ describe("ingest submit: no 360p copy when it adds nothing (INGS-FALLBK-03)", ()
     const { formats } = await submit(h264(854, 480, 600), { desiredFormats: ["360p"], reencodeSource: true });
     expect(formats).toEqual(["360p"]);
     expect(probed).toEqual([]);
+  });
+
+  it("stores one 1080p version and the 360p copy when the plan takes nothing above 1080p (INGS-QUAL-06)", async () => {
+    const { formats, sourcePayload } = await submit(h264(3840, 2160, 600), {
+      desiredFormats: ["1080p", "360p"],
+      sourceQuality: "2160p",
+      cap1080p: true,
+    });
+    expect(formats).toEqual(["360p"]);
+    expect(probed).toEqual([]);
+    expect(sourcePayload).toMatchObject({ cap1080p: true, sourceQuality: "1080p" });
   });
 
   it("does not probe at all when no 360p copy is asked for", async () => {

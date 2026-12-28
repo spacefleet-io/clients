@@ -11,7 +11,7 @@ const GIB = 1024 ** 3;
 const PAGE = "https://payment.stancer.com/pi_1";
 
 const billing = (over: Partial<BillingStatus> = {}): BillingStatus =>
-  ({ provider: "stancer", subscription: null, checkoutAllowed: true, checkoutBlockedReason: null, renewNow: null, paymentDeadline: null, founder: false, ...over }) as BillingStatus;
+  ({ provider: "stancer", subscription: null, checkoutAllowed: true, checkoutBlockedReason: null, renewNow: null, paymentDeadline: null, founder: false, autoScaleOffered: true, ...over }) as BillingStatus;
 
 const quote = (over: Partial<CheckoutQuote> = {}): CheckoutQuote => ({
   kind: "first",
@@ -305,6 +305,143 @@ describe("StorageUpgradeWindow", () => {
     setup({ items: [], storage: { ...starter, usedBytes: 99 * GIB } });
     expect(id("offer").dataset.plan).toBe("tier2");
     fireEvent.click(id("cancel"));
+  });
+
+  describe("the automatic plan as the other way out", () => {
+    const withAuto = (result: "moved" | "declined" | "unavailable") => {
+      const auto = {
+        setAutoScale: vi.fn(async () => ({ autoScale: null })),
+        makeAutoScaleRoom: vi.fn(async () => ({ result })),
+      };
+      const saved = billing({ autoScale: null, subscription: { live: true, cancelAtPeriodEnd: false, card: savedCard } as BillingStatus["subscription"] });
+      const t = setup({ billing: saved, storage: { ...starter, usedBytes: 90 * GIB }, getQuote: vi.fn(async () => upgradeQuote()), autoScale: auto });
+      return { ...t, auto };
+    };
+    const turnOn = async () => {
+      const option = id("auto-scale") as HTMLButtonElement;
+      expect(option.disabled).toBe(true);
+      tickBoth();
+      await waitFor(() => expect(option.disabled).toBe(false));
+      fireEvent.click(option);
+    };
+
+    it("turns it on with both boxes, makes room for the import and goes on", async () => {
+      const t = withAuto("moved");
+      await turnOn();
+      await waitFor(() => expect(t.props.onContinue).toHaveBeenCalledWith(["a"], "upgraded", t.fresh));
+      expect(t.auto.setAutoScale).toHaveBeenCalledWith({ enabled: true, billingPeriod: "monthly", acceptTerms: true, startNow: true });
+      expect(t.startCheckout).not.toHaveBeenCalled();
+    });
+
+    it("stays open and says so when the bank refuses the card", async () => {
+      const t = withAuto("declined");
+      await turnOn();
+      expect((await screen.findByTestId("import-quota-card-refused")).textContent).toContain("Your bank refused card •••• 4242");
+      expect(t.props.onContinue).not.toHaveBeenCalled();
+    });
+
+    it("does not blame the bank when no payment was tried", async () => {
+      const t = withAuto("unavailable");
+      await turnOn();
+      const error = (await screen.findByTestId("import-quota-error")).textContent;
+      expect(error).toContain("The automatic plan is on");
+      expect(error).not.toContain("bank");
+      expect(t.props.onContinue).not.toHaveBeenCalled();
+    });
+
+    it("@req ACCT-SCALE-03[web] @req ACCT-SCALE-03[badger-desktop] asks for another card, never the one the bank refused for the automatic move", async () => {
+      const declined = { at: "2026-12-28T00:00:00Z", reason: "other" as const, retryAt: null };
+      const t = setup({
+        billing: billing({
+          autoScale: { billingPeriod: "monthly", enabledAt: "2026-12-01T00:00:00Z", mayStoreAbove1080p: false, declined },
+          subscription: { live: true, cancelAtPeriodEnd: false, card: savedCard } as BillingStatus["subscription"],
+        }),
+        storage: { ...starter, usedBytes: 90 * GIB },
+        getQuote: vi.fn(async () => upgradeQuote()),
+      });
+      expect((await screen.findByTestId("import-quota-card-refused")).textContent).toBe("Your bank refused card •••• 4242. Enter another card.");
+      await pay("Upgrade for €5.99 a month");
+      await waitFor(() => expect(t.paymentView.open).toHaveBeenCalled());
+      expect(t.startCheckout).toHaveBeenCalledTimes(1);
+      expect(t.startCheckout).toHaveBeenCalledWith(expect.not.objectContaining({ savedCardAmountCents: expect.anything() }));
+    });
+
+    it("asks for another card right after the bank refuses the one it was turned on with", async () => {
+      const t = withAuto("declined");
+      await turnOn();
+      await screen.findByTestId("import-quota-card-refused");
+      await waitFor(() => expect(button().disabled).toBe(false));
+      fireEvent.click(button());
+      await waitFor(() => expect(t.startCheckout).toHaveBeenCalledTimes(1));
+      expect(t.startCheckout).toHaveBeenCalledWith(expect.not.objectContaining({ savedCardAmountCents: expect.anything() }));
+    });
+
+    it("is not offered without a saved card", () => {
+      setup({ billing: billing({ autoScale: null }), autoScale: { setAutoScale: vi.fn(), makeAutoScaleRoom: vi.fn() } });
+      expect(screen.queryByTestId("import-quota-auto-scale")).toBeNull();
+    });
+  });
+
+  describe("busy servers", () => {
+    const busy = { title: "Too much traffic right now", body: "Paid plans keep priority.", onSeePlans: vi.fn() };
+
+    it("@req STOR-BW-10[badger-desktop] offers the cheapest plan that holds the library, then says to press play again", async () => {
+      const t = setup({ items: [], busy });
+      expect(screen.getByText(busy.title)).toBeTruthy();
+      expect(id("offer").getAttribute("data-plan")).toBe("mini");
+      expect(screen.getByText("Keeps playing when servers are busy")).toBeTruthy();
+      expect(id("period-annual")).toBeTruthy();
+      expect(screen.queryByTestId("import-quota-summary")).toBeNull();
+      t.startCheckout.mockResolvedValue({ url: "", paymentId: "p1", paid: true, savedCard: "paid" });
+      await pay("Upgrade for €2.99 a month");
+      await screen.findByText("It's paid. Press play again!");
+      expect(t.props.onContinue).not.toHaveBeenCalled();
+      fireEvent.click(id("paid-import"));
+      expect(t.props.onContinue).toHaveBeenCalledTimes(1);
+    });
+
+    it("@req STOR-BW-10[badger-desktop] offers the plan it is given, with a way to all plans", () => {
+      setup({ items: [], storage: starter, busy: { ...busy, plan: "tier3" } });
+      expect(id("offer").getAttribute("data-plan")).toBe("tier3");
+      fireEvent.click(id("see-plans"));
+      expect(busy.onSeePlans).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("videos above 1080p", () => {
+    const above = { itemIds: ["a"], resolution: "4K", time: null, estimating: false, onImport1080p: vi.fn() };
+    const small = { ...film, bytes: 4 * GIB };
+
+    it.each([
+      ["Free", free],
+      ["Starter", starter],
+    ])("@req INGS-QUAL-06[badger-desktop] offers Standard from %s although there is room, with the 1080p version as the other way", (_name, storage) => {
+      const onImport1080p = vi.fn();
+      setup({ items: [small], storage, above1080p: { ...above, onImport1080p } });
+      expect(screen.getByText("Interstellar is in 4K")).toBeTruthy();
+      expect(id("offer").getAttribute("data-plan")).toBe("tier2");
+      expect(screen.queryByTestId("import-quota-summary")).toBeNull();
+      expect(screen.queryByTestId("import-quota-continue")).toBeNull();
+      fireEvent.click(id("1080p"));
+      expect(onImport1080p).toHaveBeenCalledTimes(1);
+    });
+
+    it("@req INGS-QUAL-06[badger-desktop] offers Scale when Standard is too small for the import", () => {
+      setup({ items: [{ ...film, bytes: 500 * GIB }], storage: starter, above1080p: above });
+      expect(id("offer").getAttribute("data-plan")).toBe("tier3");
+    });
+
+    it("@req INGS-QUAL-06[badger-desktop] says how long the 1080p version takes once it is known", () => {
+      setup({ items: [small], above1080p: { ...above, estimating: true } });
+      const estimating = id("1080p").textContent;
+      cleanup();
+      setup({ items: [small], above1080p: { ...above, time: "about 25 minutes" } });
+      expect(id("1080p").textContent).toContain("about 25 minutes");
+      cleanup();
+      setup({ items: [small], above1080p: above });
+      expect(estimating).toContain(id("1080p").textContent);
+      expect(estimating).not.toBe(id("1080p").textContent);
+    });
   });
 
   it("keeps the button closed while the billing state is unknown", () => {

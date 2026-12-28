@@ -2,10 +2,10 @@
  * Over storage (ACCT-OVER-01/04), a small lasting chip in the top bar's status slot beside the unpaid sign
  * (UX-NOTICE-08), never a strip that pushes the page down. While `user.access.overQuota` runs, the chip's accessible
  * label and tooltip say the phase and its date (grace until, frozen until the deletion, deletion running); a click
- * opens the titles the deletion would remove, each with a download button, and the upgrade (`OverQuotaTitlesDialog`),
+ * opens the titles the deletion would remove, each with a download button, the upgrade and the automatic plan (`OverQuotaTitlesDialog`),
  * or the upgrade window straight away when there is no title to name (Settings → Account if the storage is unreadable). Once the server removed titles the chip
- * says so, opens the removed titles, and carries a dismiss. Auto-scale (ACCT-SCALE-01) is not built, so it is not
- * offered. `GET /account/over-quota` is read when the timeline changes and once per session.
+ * says so, opens the removed titles, and carries a dismiss. The upgrade window also offers the automatic plan
+ * (ACCT-SCALE-01). `GET /account/over-quota` is read when the timeline changes and once per session.
  */
 import { Suspense, lazy, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";

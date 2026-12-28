@@ -173,6 +173,7 @@ import Home, { EmptyMusicLibrary } from "./Home";
 import { countText, type ParrotStringKey, type Translate } from "./i18n";
 import { editLyricsLabels, useEditLyrics } from "./editLookups";
 import { editSuggestLabels, useEditSuggest } from "./editSuggest";
+import AutoPlanOffer from "./AutoPlanOffer";
 import ImportQuotaCheck from "./ImportQuotaCheck";
 import ImportReview, { coverFrameLabels } from "./ImportReview";
 import Plans from "./Plans";
@@ -296,6 +297,8 @@ export default function Library({ t, state, onState }: Props) {
   const [importStatus, setImportStatus] = useState<ParrotImportStatus | null>(null);
   // PAR-UP-05: the scan waiting for the user's answer in the confirm dialog.
   const [importScan, setImportScan] = useState<ParrotImportScan | null>(null);
+  /** ACCT-SCALE-02: an import has just started, the moment the automatic plan is suggested. */
+  const [importStarted, setImportStarted] = useState<{ name: string | null } | null>(null);
   // UX-JOBS-02: this account's imports, for an album's Jobs tab; the album whose Jobs tab is open, if any.
   const importJobs = useImportJobs();
   const [albumJobsOpen, setAlbumJobsOpen] = useState<string | null>(null);
@@ -2259,11 +2262,13 @@ export default function Library({ t, state, onState }: Props) {
               suggest={editSuggest}
               leftOut={leftOut}
               storageAnswered={answered}
+              onStarted={(name) => setImportStarted({ name })}
               onDone={() => setImportScan(null)}
             />
           )}
         </ImportQuotaCheck>
       ) : null}
+      {importStarted ? <AutoPlanOffer language={language} uploading={importStarted.name} onClose={() => setImportStarted(null)} /> : null}
       <span className="hidden" data-testid="signed-in-user">
         {state.user?.email}
       </span>

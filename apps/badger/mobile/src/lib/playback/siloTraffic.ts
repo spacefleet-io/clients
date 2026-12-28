@@ -115,15 +115,16 @@ export const activeQualityCap = (traffic: StorageTraffic | null): QualityCap | n
 export type CapStep = {
   /** Switch to a rung at or under the cap, stop (a free viewer with no rung at or under 480p), or nothing to do. */
   target: CapTarget | null;
-  /** Playback is (or is about to be) held to the cap: the "too much traffic" notice applies. */
-  limited: boolean;
+  /** The "too much traffic" notice: quality is (or is about to be) held to the cap, or the video has nothing lower and may stutter. */
+  notice: "limited" | "stutter" | null;
 };
 
 export const planCapStep = (variants: readonly Variant[], currentId: string, cap: QualityCap): CapStep => {
   const target = capTarget(variants, currentId, cap);
   const current = variants.find((variant) => variant.id === currentId);
   const atCap = current !== undefined && qualityRank(current.quality) >= qualityRank(cap);
-  return { target, limited: target?.kind === "switch" || atCap };
+  if (target?.kind === "stutter") return { target, notice: "stutter" };
+  return { target, notice: target?.kind === "switch" || atCap ? "limited" : null };
 };
 
 /** The rung a cap took the player off, and the one it put it on: kept so a pinned rung can come back when the cap lifts. */

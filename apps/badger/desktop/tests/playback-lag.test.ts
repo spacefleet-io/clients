@@ -42,6 +42,16 @@ describe("Badger desktop laggy playback", () => {
     expect(r.infos.some((l) => l.startsWith("playback lag detail: cause=rebuffering"))).toBe(true);
   });
 
+  it("the detail line says what the app's own uploads were doing, in words", () => {
+    const r = recorder();
+    const lag = createDesktopLag(0, r.out);
+    lag.uploads({ mode: "full", uploadsInFlight: 8 });
+    for (let t = 0; t <= 11_000; t += 250) lag.poll(playing(t, { started: false, position: null }));
+    expect(r.infos.at(-1)).toContain("cause=slow-start");
+    expect(r.infos.at(-1)).toContain("uploads=full inflight=many");
+    expect(r.warns).toEqual([{ fields: { event: "playback-lagged", code: "slow-start" }, message: "playback lagged" }]);
+  });
+
   it("a wait the user caused (their pause) or a seek's refill is not lag", () => {
     const r = recorder();
     const lag = createDesktopLag(0, r.out);

@@ -109,6 +109,35 @@ describe("stream slots client", () => {
     await expect(client.stopStream("s1")).rejects.toMatchObject({ status: 0, operation: "stop" });
   });
 
+  it("@bugfix @req ACCT-STREAM-05[badger-desktop,badger-mobile,badger-tv,badger-jellyfin,badger-web-player,parrot,parrot-web-player] an answer that never comes fails every request within 5 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      /** A connection that loses the answer: headers never come, or the 201's body never does. */
+      const lost = (part: "headers" | "body") =>
+        ((_input: RequestInfo | URL, init?: RequestInit) => {
+          const { promise: never, reject } = Promise.withResolvers<never>();
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          return part === "headers" ? never : Promise.resolve({ status: 201, json: () => never });
+        }) as unknown as typeof fetch;
+      for (const part of ["headers", "body"] as const) {
+        const client = createStreamSlotsClient({ baseUrl: "https://api.test", getToken: () => "tok", fetch: lost(part) });
+        const calls = part === "headers"
+          ? [client.startStream({ app: "badger" }), client.heartbeat("s1"), client.stopStream("s1")]
+          : [client.startStream({ app: "badger" })];
+        const outcomes: unknown[] = [];
+        for (const call of calls) call.then(() => outcomes.push("answered"), (error: unknown) => outcomes.push(error));
+        await vi.advanceTimersByTimeAsync(4_900);
+        expect(outcomes).toEqual([]);
+        await vi.advanceTimersByTimeAsync(200);
+        console.info(`[${SUITE}] lost ${part} -> ${outcomes.map(String).join(" | ")}`);
+        expect(outcomes).toHaveLength(calls.length);
+        for (const outcome of outcomes) expect(outcome).toMatchObject({ name: "StreamSlotsError", status: 0, code: "timeout" });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("@req REL-CD-29 @req REL-LOG-28 states the process's build and app on every call, and nothing without an identity", async () => {
     const api = fakeApi();
     const client = createStreamSlotsClient({ baseUrl: "https://api.test", getToken: () => "tok", fetch: api.fetchImpl });

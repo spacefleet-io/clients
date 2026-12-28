@@ -211,6 +211,58 @@ describe("media finalize", () => {
     }
   });
 
+  it.each([
+    { stored: "the original", replacesOriginal: undefined, originalSizeBytes: 1000, declared: 1000 },
+    { stored: "a 1080p version", replacesOriginal: true, originalSizeBytes: null, declared: null },
+  ])("counts the file's own size for $stored: $originalSizeBytes", async ({ replacesOriginal, originalSizeBytes, declared }) => {
+    const jobDir = join(root, "job-counting");
+    const outputDir = join(jobDir, "video-source");
+    await fs.mkdir(outputDir, { recursive: true });
+    await fs.writeFile(join(jobDir, "input.mp4"), "x".repeat(1000));
+    await fs.writeFile(join(outputDir, "init.m4s"), "init");
+    await fs.writeFile(join(outputDir, "seg-1.m4s"), "segment");
+    const stateStore = await ResumableJobStateStore.open({ jobDir, inputPath: join(jobDir, "input.mp4"), userId: "user-1" });
+    const state = stateStore.getState();
+    state.outputs.push({
+      id: "video-source",
+      kind: "video",
+      quality: "1080p",
+      codec: "h264",
+      segmentSeconds: 12,
+      outputDir,
+      init: { path: join(outputDir, "init.m4s") },
+      segments: [{ path: join(outputDir, "seg-1.m4s") }],
+      encodingComplete: true,
+      replacesOriginal,
+    });
+    await stateStore.save();
+
+    const countings: Array<{ role: string; declaredBytes?: number }> = [];
+    const produced = await finalizeMediaJob({
+      stateStore,
+      placementId: "placement-finalize",
+      state,
+      sessionManager: new UploadSessionManager(stateStore),
+      subtitleStates: [],
+      audioStreamCount: 0,
+      includeAudio: false,
+      inputPath: join(jobDir, "input.mp4"),
+      jobDir,
+      durationSeconds: 12,
+      chapterBoundaries: [],
+      headObjects: async () => ({}),
+      uploadFile: async (filePath, options) => {
+        if (options?.counting) countings.push(options.counting);
+        return { key: `key-${filePath.split("/").pop()}`, sizeBytes: 7, checksum: "c" };
+      },
+    });
+    console.info(`[${SUITE}:counting] original=${produced.originalSizeBytes} countings=${JSON.stringify(countings)}`);
+    expect(countings.map(({ role }) => role)).toEqual(["source", "source"]);
+    const declaredBytes = countings.flatMap((counting) => counting.declaredBytes ?? []);
+    expect(declaredBytes.length > 0 ? declaredBytes.reduce((sum, bytes) => sum + bytes, 0) : null).toBe(declared);
+    expect(produced.originalSizeBytes).toBe(originalSizeBytes);
+  });
+
   it("@bugfix @regression-proof @req INGS-RESUME-02 a failed upload aborts its sibling uploads and fails the job with its own error", async () => {
     const jobDir = join(root, "job-sibling-abort");
     await fs.mkdir(join(jobDir, "audio-en"), { recursive: true });

@@ -14,6 +14,7 @@
     "./quality": "./src/quality.ts",
     "./fallbackCopy": "./src/fallbackCopy.ts",
     "./timestampHealth": "./src/timestampHealth.ts",
+    "./above1080pEstimate": "./src/above1080pEstimate.ts",
     "./reencodeSchedule": "./src/reencodeSchedule.ts",
     "./mediaProcessor": "./src/mediaProcessor.ts",
     "./parseMediaFilename": "./src/parseMediaFilename.ts",

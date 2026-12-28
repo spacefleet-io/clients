@@ -148,6 +148,10 @@ export type LabQueueFileInput = {
   includeSource?: boolean;
   /** INGS-SOURCE-04: the user chose "Re-encode to fix" for damaged video timestamps. */
   reencodeSource?: boolean;
+  /** INGS-QUAL-06: store a 1080p version of the video, never the original. */
+  cap1080p?: boolean;
+  /** INGS-QUAL-06: also store a 1080p version, beside the original. */
+  add1080p?: boolean;
   includeFallback?: boolean;
   includeAudio?: boolean;
   includeSubtitles?: boolean;

@@ -20,6 +20,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLogReportSink } from "@space/error-report/log-reports";
 import { createStreamSlotsClient, streamSlotText } from "@space/stream-slots";
 import { StreamSlotPrompt, useStreamSlotState } from "@space/ui/stream-slot-prompt";
 import { createDesktopStreamSlot, type DesktopStreamSlot } from "../src/renderer/src/lib/streamSlot";
@@ -268,6 +269,25 @@ describe("Badger desktop player obeys the account's stream limit", () => {
     await act(async () => byTestId("stream-slot-close")?.click());
     expect(byTestId("stream-slot-prompt")).toBeNull();
     expect(slot.gate.getState().kind).toBe("idle");
+  });
+
+  it("@bugfix @req ACCT-STREAM-05[badger-desktop] no answer plays on and files no error report; a server error plays on and files one", async () => {
+    const reported: string[] = [];
+    setLogReportSink((level, scope, line) => reported.push(`${level} ${scope} ${line}`));
+    try {
+      const slot = makeSlot();
+      fakeFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      expect(await slot.acquire()).toBe("play");
+      expect(reported).toEqual([]);
+      await slot.release();
+      starts.push({ status: 503, body: { error: "unavailable" } });
+      expect(await slot.acquire()).toBe("play");
+      console.info(`${SUITE} phase.reported ${JSON.stringify(reported)}`);
+      expect(reported).toEqual([expect.stringContaining("stream_slot.request_failed status=503")]);
+      await slot.release();
+    } finally {
+      setLogReportSink(undefined);
+    }
   });
 
   it("@req ACCT-STREAM-03[badger-desktop] a release with no place held (a downloaded copy) sends nothing", async () => {

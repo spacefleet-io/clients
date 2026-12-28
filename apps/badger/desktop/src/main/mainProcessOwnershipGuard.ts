@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 
 export const BADGER_MAIN_ENTRY_ALLOWED_LOCAL_IMPORTS = new Set([
+  "./above1080pIpc",
   "./apiHost",
   "./appIdentity",
   "./appWindowVisibility",

@@ -13,7 +13,8 @@
  * messages), so frames-out-of-order shows here only through the drops and desync it causes.
  */
 import { createLagDetector, resetLagDetector, stepLagDetector, type LagDetector } from "@space/playback-abr";
-import { codecWord, hwdecWord, PlaybackLagOnce, rungWord } from "@space/shared/playbackLag";
+import { codecWord, hwdecWord, inFlightWord, PlaybackLagOnce, rungWord } from "@space/shared/playbackLag";
+import type { UploadActivity } from "../../../shared/uploadPlaybackDefault";
 
 export type DesktopLagOut = {
   info: (line: string) => void;
@@ -66,6 +67,8 @@ export type DesktopLag = {
   reloaded: (nowMs: number) => void;
   /** A seek was asked: the refill after it is not lag. */
   seeked: (nowMs: number) => void;
+  /** What the app's own uploads were doing when last heard. */
+  uploads: (activity: UploadActivity) => void;
   poll: (sample: DesktopLagPoll) => void;
   decode: (sample: DesktopLagDecode) => void;
 };
@@ -90,6 +93,8 @@ export const createDesktopLag = (nowMs: number, out: DesktopLagOut): DesktopLag 
       lag.settle(now);
       resetLagDetector(decoder, now);
     },
+    uploads: ({ mode, uploadsInFlight }) =>
+      lag.context({ uploads: mode, ...(uploadsInFlight !== undefined ? { inflight: inFlightWord(uploadsInFlight) } : {}) }),
     poll: (s) => {
       // Waiting on the viewer (resume prompt) holds the start clock like a pause before the first frame does.
       const paused = s.waitingForViewer || s.userPaused || (s.paused === true && s.pausedForCache !== true);

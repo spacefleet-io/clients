@@ -229,11 +229,13 @@ const waitForQuotaWindow = async (label: string) => {
   console.info(`${P}:window ${label} mode=${quotaDialog()?.getAttribute("data-mode")}`);
 };
 
+const importStarted = vi.fn<(name: string | null) => void>();
+
 /** Drops `paths`, waits for them to be probed and matched, and returns once Add is clickable. */
 const dropAndWaitForAdd = async (paths: string[], storageAnswered = false) => {
   console.info(`${P}:drop paths=${JSON.stringify(paths)} size=${fileSize}`);
   await act(async () => {
-    root?.render(<FileIngestionDialog open paths={paths} pathsNonce={1} storageAnswered={storageAnswered} onOpenChange={vi.fn()} />);
+    root?.render(<FileIngestionDialog open paths={paths} pathsNonce={1} storageAnswered={storageAnswered} onOpenChange={vi.fn()} onImportStarted={importStarted} />);
   });
   try {
     await vi.waitFor(() => expect(probeMedia).toHaveBeenCalledTimes(paths.length), { timeout: 5_000 });
@@ -255,6 +257,7 @@ const catalogIdOf = (title: string) => 1000 + title.length * 7 + title.charCodeA
 
 beforeEach(() => {
   window.localStorage.clear();
+  importStarted.mockReset();
   fileSize = GIB;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -327,6 +330,7 @@ describe("FileIngestionDialog — storage check on Add", () => {
     if (quotaDialog() || getTitleDetailsForLibrary.mock.calls.length > 0) dump("single-cancel");
     expect(quotaDialog()).toBeNull();
     expect(getTitleDetailsForLibrary).not.toHaveBeenCalled();
+    expect(importStarted).not.toHaveBeenCalled();
     expect(addButton()?.disabled).toBe(false);
   });
 

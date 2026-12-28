@@ -49,6 +49,24 @@ describe(`${LOG} auto-scale picks the cheapest plan-and-blocks mix that holds th
   });
 
   // @req ACCT-SCALE-01
+  it("never picks a plan without 4K for a library that holds some", () => {
+    const cases: [number, PlanChoice][] = [
+      [0, { plan: "tier2", addonCount: 0 }],
+      [50, { plan: "tier2", addonCount: 0 }],
+      [400, { plan: "tier2", addonCount: 0 }],
+      [401, { plan: "tier3", addonCount: 0 }],
+      [1200, { plan: "tier3", addonCount: 1 }],
+    ];
+    for (const [gb, expected] of cases) {
+      for (const period of ["monthly", "annual"] as const) {
+        const picked = cheapestFittingPlan(gb * GIB, period, { above1080p: true });
+        console.info(`${LOG} above1080p usage=${gb}GB period=${period} picked=${JSON.stringify(picked)}`);
+        expect(picked).toEqual(expected);
+      }
+    }
+  });
+
+  // @req ACCT-SCALE-01
   it("has no block cap: very large usage is Scale with as many blocks as it needs", () => {
     const picked = cheapestFittingPlan(50_000 * GIB, "annual");
     console.info(`${LOG} usage=50000GB picked=${JSON.stringify(picked)} size=${planStorageGb(picked)}GB`);

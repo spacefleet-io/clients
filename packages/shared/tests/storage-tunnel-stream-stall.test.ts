@@ -34,10 +34,17 @@ const realImmediate = setImmediate;
 const realDigest = crypto.subtle.digest.bind(crypto.subtle);
 const pendingDigests = new Set<Promise<ArrayBuffer>>();
 
-/** Runs one download; `onStream` plays the gateway for the stream's own frames on the socket. */
-const run = async (onStream: (frame: Frame, reply: Reply, nthCredit: number) => void) => {
+/**
+ * Runs one download; `onStream` plays the gateway for the stream's own frames on the socket, `onHttpFrame` may replace its
+ * answer to a frame sent over HTTP. The one-request download route serves the object from `rangeStart`.
+ */
+const run = async (
+  onStream: (frame: Frame, reply: Reply, nthCredit: number) => void,
+  onHttpFrame: (frame: Frame) => Frame | null = () => null
+) => {
   const ws: Frame[] = [];
   const http: Frame[] = [];
+  const whole: Frame[] = [];
   const perf: Frame[] = [];
   let credits = 0;
   class Ws {
@@ -81,11 +88,24 @@ const run = async (onStream: (frame: Frame, reply: Reply, nthCredit: number) => 
     if (url.endsWith("/storage/tunnel/frame")) {
       const frame = body.frame as Frame;
       http.push(frame);
+      const answer = onHttpFrame(frame);
+      if (answer) return Response.json({ frame: answer });
       if (frame.kind === "download.open") {
         const rest = CHUNKS.join("").slice(Number(frame.rangeStart));
         return Response.json({ frame: dataFrame(frame.downloadId, 0, rest) });
       }
       return Response.json({ frame: { kind: "download.complete", downloadId: frame.downloadId } });
+    }
+    if (url.endsWith("/storage/tunnel/download")) {
+      whole.push(body);
+      const payload = new TextEncoder().encode(CHUNKS.join("")).subarray(Number(body.rangeStart));
+      return new Response(payload, {
+        headers: {
+          "content-type": "application/octet-stream",
+          "x-storage-tunnel-download": "1",
+          "x-storage-tunnel-sha256": createHash("sha256").update(payload).digest("hex"),
+        },
+      });
     }
     return Response.json({ error: "unexpected", url }, { status: 500 });
   };
@@ -112,9 +132,9 @@ const run = async (onStream: (frame: Frame, reply: Reply, nthCredit: number) => 
       await new Promise<void>((resolve) => realImmediate(resolve));
     } while (pendingDigests.size > 0);
   }
-  console.info(`[${SUITE}]`, JSON.stringify({ settled, ws, http, perf }));
+  console.info(`[${SUITE}]`, JSON.stringify({ settled, ws, http, whole, perf }));
   expect(settled).toBe(true);
-  return { text: new TextDecoder().decode(await download), ws, http, perf: perf[0]! };
+  return { text: new TextDecoder().decode(await download), ws, http, whole, perf: perf[0]! };
 };
 
 const kinds = (frames: Frame[], kind: string) => frames.filter((frame) => frame.kind === kind);
@@ -175,5 +195,38 @@ describe("storage tunnel stream over a silent socket", () => {
     expect(got.text).toBe(CHUNKS.join(""));
     expect(kinds(got.ws, "download.stream.credit")).toEqual([]);
     expect(got.perf).toMatchObject({ mode: "request-response", fallbackReason: "ws_read_timeout", wsReadTimeouts: 2 });
+  });
+
+  // BADGER-DESKTOP-65: the last way asked for the whole object again, handed it over after the bytes already delivered, then
+  // failed the download anyway: the player's piece could no longer be verified, whatever a later attempt received.
+  const refused = (frame: Frame): Frame => ({ kind: "download.error", downloadId: frame.downloadId, code: "invalid_frame", message: "refused" });
+
+  it.each([
+    ["with bytes already received", [CHUNKS[0]!], CHUNKS[0]!.length],
+    ["with every byte already received", CHUNKS, CHUNKS.join("").length],
+    ["with no byte received", [], 0],
+  ] as const)("finishes in one request from where it was when the HTTP frames fail too, %s", async (_label, sent, rangeStart) => {
+    const got = await run(
+      (frame, reply) => {
+        if (frame.kind === "download.stream.start") sent.forEach((text, seq) => reply(dataFrame("d1", seq, text)));
+      },
+      (frame) => (frame.kind === "download.open" ? refused(frame) : null)
+    );
+    expect(got.text).toBe(CHUNKS.join(""));
+    expect(got.whole.map((body) => body.rangeStart)).toEqual([rangeStart]);
+    expect(got.perf).toMatchObject({ mode: "http-stream", bytes: CHUNKS.join("").length, fallbackResumeBytes: rangeStart });
+  });
+
+  it("counts the bytes the HTTP frames delivered before they failed", async () => {
+    const got = await run(
+      () => undefined,
+      (frame) => {
+        if (frame.kind === "download.open") return dataFrame(frame.downloadId, 0, CHUNKS[0]!);
+        // The answer to the first ack is the bytes' successor; a wrong sequence number ends the frames.
+        return frame.kind === "download.ack" ? dataFrame(frame.downloadId, 5, CHUNKS[1]!) : null;
+      }
+    );
+    expect(got.text).toBe(CHUNKS.join(""));
+    expect(got.whole.map((body) => body.rangeStart)).toEqual([CHUNKS[0]!.length]);
   });
 });

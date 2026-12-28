@@ -1003,6 +1003,15 @@
           "throttle": "Beides läuft weiter, belastet den Computer aber weniger: Die Videoverarbeitung nutzt einen Prozessorkern und Uploads senden weniger auf einmal.",
           "pause": "Uploads und Videoverarbeitung warten, solange ein Video läuft, und machen danach dort weiter, wo sie aufgehört haben."
         }
+      },
+      "above1080p": {
+        "title": "1080p-Version von 2K- und 4K-Videos",
+        "subtitle": "Mit dem Tarif Standard kann dieser Computer von jedem 2K- oder 4K-Video, das du importierst, auch eine 1080p-Version erstellen, für Zeiten, in denen unsere Server stark ausgelastet sind. Diese Einstellung gilt nur für diesen Computer.",
+        "options": {
+          "ask": "Jedes Mal fragen",
+          "add": "Immer hinzufügen",
+          "without": "Nie hinzufügen"
+        }
       }
     },
     "trailerLanguages": {
@@ -1311,7 +1320,16 @@
       "title": "Wiedergabe gestoppt: hoher Verkehr",
       "body": "Die Wiedergabe wurde wegen hohen Verkehrs gestoppt. Bitte versuch es später noch einmal. Bezahlte Tarife behalten in Spitzenzeiten Vorrang."
     },
+    "slowed480p": {
+      "title": "Lust auf ein schärferes Bild?",
+      "body": "Unsere Server sind ausgelastet, daher spielen kostenlose Konten gerade mit bis zu 480p ab. Bezahlte Tarife gehen bis 1080p, auch jetzt."
+    },
+    "slowed1080p": {
+      "title": "Lust auf die volle Qualität?",
+      "body": "Unsere Server sind ausgelastet, daher spielt dein Tarif gerade mit bis zu 1080p ab. Scale spielt auch jetzt bis 4K ab."
+    },
     "upgrade": "Tarif upgraden",
+    "upgradeScale": "Auf Scale upgraden",
     "close": "Schließen"
   },
   "player": {
@@ -1362,6 +1380,7 @@
     "abrToastTitle": "Wiedergabe",
     "capToast480p": "Gerade zu viel Verkehr: Wiedergabe mit bis zu 480p.",
     "capToast1080p": "Hoher Verkehr: Dein Tarif spielt gerade mit bis zu 1080p ab.",
+    "trafficStutterToast": "Hoher Verkehr: Dieses Video kann gerade ruckeln.",
     "abrDownshift": "Wechsel zu {{quality}} — Bandbreite beträgt {{mbps}} Mbit/s.",
     "abrUpshift": "Netzwerk wieder stabil — zurück zu {{quality}}.",
     "abrDecodeFallback": "Dieser Computer spielt diese Version nicht flüssig ab — Wechsel zu einer leichteren Version ({{quality}}).",
@@ -2214,6 +2233,24 @@
       "drop": "Nicht importieren",
       "reencode": "Neu kodieren und beheben"
     },
+    "above1080p": {
+      "title_one": "Dieses Video ist in {{resolution}}",
+      "title_other": "{{count}} Videos sind in {{resolution}}",
+      "body_one": "Mit deinem Tarif Standard läuft dieses Video in {{resolution}}. Wenn unsere Server stark ausgelastet sind, kann es unscharf werden oder zum Laden anhalten.",
+      "body_other": "Mit deinem Tarif Standard laufen diese Videos in {{resolution}}. Wenn unsere Server stark ausgelastet sind, können sie unscharf werden oder zum Laden anhalten.",
+      "offer_one": "Um das zu vermeiden, kann dieser Computer beim Importieren auch eine 1080p-Version erstellen.",
+      "offer_other": "Um das zu vermeiden, kann dieser Computer beim Importieren auch von jedem Video eine 1080p-Version erstellen.",
+      "cost": "Das dauert {{time}} und belegt {{size}} mehr von deinem Speicher.",
+      "estimating": "Dauer und Platzbedarf werden geschätzt…",
+      "costUnknown": "Das dauert auf diesem Computer eine Weile und belegt mehr von deinem Speicher.",
+      "scale": "Mit Scale laufen deine Videos immer in voller Qualität, auch zu den Zeiten mit der höchsten Auslastung.",
+      "scaleTitle": "Immer volle Qualität",
+      "seeScale": "Tarif Scale ansehen →",
+      "remember": "Meine Auswahl merken (in den Einstellungen änderbar)",
+      "without": "Ohne importieren",
+      "add_one": "1080p-Version hinzufügen",
+      "add_other": "1080p-Versionen hinzufügen"
+    },
     "quota": {
       "upgrade": "Auf {{plan}} upgraden",
       "uploadRefused": "Einige Uploads wurden gestoppt, weil dein Speicher voll ist. Nichts ist verloren: Deine Dateien sind noch auf diesem Computer.",
@@ -2247,6 +2284,9 @@
       "dummyStartFailed": "Dummy-Import konnte nicht gestartet werden.",
       "audioSampleFailed": "Audiobeispiel konnte nicht erstellt werden.",
       "setTrackLanguages": "Lege für jede Spur eine Sprache fest oder wähle „Ignorieren und Spuren undefiniert lassen“.",
+      "leftOut1080pStored_one": "{{count}} Video ausgelassen: Es gibt bereits eine 1080p-Version.",
+      "leftOut1080pStored_other": "{{count}} Videos ausgelassen: Es gibt bereits eine 1080p-Version.",
+      "leftOut1080pStored_many": "{{count}} Videos ausgelassen: Es gibt bereits eine 1080p-Version.",
       "removedDuplicates_one": "{{count}} doppelte Datei entfernt.",
       "removedDuplicates_other": "{{count}} doppelte Dateien entfernt.",
       "removedDuplicates_many": "{{count}} doppelte Dateien entfernt.",

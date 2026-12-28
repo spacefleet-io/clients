@@ -937,11 +937,11 @@ describe("runtime routes", () => {
       const active = await send("req-up-1", { mode: "pause", playbackActive: true });
       console.info(`[${SUITE}:${label}] active -> ${JSON.stringify(active.body)} gate=${JSON.stringify(uploadPlaybackGate.getState())}`);
       expect(active.body.ok).toBe(true);
-      expect(active.body.result).toEqual({ mode: "pause", playbackActive: true, effective: "pause" });
+      expect(active.body.result).toEqual({ mode: "pause", playbackActive: true, effective: "pause", uploadsInFlight: 0 });
       expect(uploadPlaybackGate.maxConcurrency()).toBe(0);
 
       const stopped = await send("req-up-2", { mode: "pause", playbackActive: false });
-      expect(stopped.body.result).toEqual({ mode: "pause", playbackActive: false, effective: "full" });
+      expect(stopped.body.result).toEqual({ mode: "pause", playbackActive: false, effective: "full", uploadsInFlight: 0 });
       expect(uploadPlaybackGate.maxConcurrency()).toBe(Number.POSITIVE_INFINITY);
 
       const throttled = await send("req-up-3", { mode: "throttle", playbackActive: true, leaseMs: 5_000 });

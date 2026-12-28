@@ -19,7 +19,7 @@
  * `prelaunch` (ACCT-PAY-07): payments are not open yet; any plan applies at once, nothing is charged, and the apps
  * say so (`paymentsNotOpen`).
  */
-import type { GetBillingStatusResponse, UpdateSubscriptionResponse } from "@space/sdk";
+import type { GetBillingStatusResponse, MakeAutoScaleRoomResponse, UpdateSubscriptionResponse } from "@space/sdk";
 import type { BillingPeriod } from "./accountAccess";
 
 export type PlanId = "free" | "mini" | "tier1" | "tier2" | "tier3";
@@ -30,6 +30,66 @@ export type BillingStatus = GetBillingStatusResponse;
 
 /** Launch without payments (ACCT-PAY-07): the apps say a paid plan is free until payments open, then an email follows. */
 export const paymentsNotOpen = (billing: Pick<BillingStatus, "provider"> | null | undefined): boolean => billing?.provider === "prelaunch";
+
+/** ACCT-SCALE-01: the setting and the calls behind it. Turning it on needs both boxes of WEB-LEGAL-18; changing its period does not. */
+export type AutoScaleState = NonNullable<BillingStatus["autoScale"]>;
+export type AutoScaleInput = { enabled: boolean; billingPeriod?: BillingPeriod } & Partial<CheckoutConsentTicks>;
+export type AutoScaleRoom = MakeAutoScaleRoomResponse["result"];
+export type AutoScaleApi = {
+  setAutoScale: (input: AutoScaleInput) => Promise<{ autoScale: AutoScaleState | null }>;
+  /** Moves the plan up now when `bytes` more do not fit; does nothing when they do. */
+  makeAutoScaleRoom: (bytes: number) => Promise<{ result: AutoScaleRoom }>;
+};
+
+/** The answers after which an upload would still be refused: nothing moved, and nothing will by itself. */
+const NO_ROOM_MADE: ReadonlySet<AutoScaleRoom> = new Set<AutoScaleRoom>(["off", "declined", "unavailable"]);
+
+const planChangedListeners = new Set<() => void>();
+
+/** The plan, or the automatic plan's state, changed outside the plans page: from an import or a window over the app. */
+export const announcePlanChanged = () => {
+  for (const listener of planChangedListeners) listener();
+};
+
+/** An open plans page reloads its figures on this; returns the unsubscribe. */
+export const onPlanChanged = (listener: () => void): (() => void) => {
+  planChangedListeners.add(listener);
+  return () => {
+    planChangedListeners.delete(listener);
+  };
+};
+
+/**
+ * INGS-QUOTA-01/02 with the automatic plan on: whether an import goes ahead without the upgrade window. One that does not
+ * fit moves the plan up first, once for the whole import; a call that fails leaves it to the upload's own check.
+ */
+export const autoScaleTakesImport = async ({
+  autoScale,
+  verdict,
+  bytes,
+  makeRoom,
+}: {
+  autoScale: AutoScaleState | null | undefined;
+  verdict: "fits" | "high-usage" | "does-not-fit";
+  /** The import, with what this computer still has to upload. */
+  bytes: number;
+  makeRoom: AutoScaleApi["makeAutoScaleRoom"];
+}): Promise<boolean> => {
+  if (!autoScale) return false;
+  if (verdict !== "does-not-fit") return true;
+  try {
+    const { result } = await makeRoom(bytes);
+    console.info("[auto-plan] room for an import", { bytes, result });
+    if (result === "moved" || result === "declined") announcePlanChanged();
+    return !NO_ROOM_MADE.has(result);
+  } catch (error) {
+    console.warn("[auto-plan] room not asked, the upload's own check decides", { bytes, error: error instanceof Error ? error.message : String(error) });
+    return true;
+  }
+};
+
+/** Whether the automatic plan can be shown (ACCT-SCALE-01): the server offers it once payments are open and the terms describe it. */
+export const autoScaleAvailable = (billing: Pick<BillingStatus, "autoScaleOffered"> | null | undefined): boolean => billing?.autoScaleOffered === true;
 
 export type PaymentOutcome = "paid" | "refused" | "canceled" | "pending";
 

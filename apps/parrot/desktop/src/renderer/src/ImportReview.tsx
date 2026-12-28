@@ -26,6 +26,7 @@ import { ParrotCoverFrameDialog, ParrotFramedCover as FramedCover, type ParrotCo
 import { ParrotPhotoCreditLine } from "@space/ui/parrot/library";
 import { ParrotEditSuggestList, suggestionName, type ParrotEditSuggest } from "@space/ui/parrot/manage";
 import { formatLocalizedStorage } from "@space/shared/format";
+import { autoScaleTakesImport } from "@space/shared/billingCheckout";
 import { evaluateImportQuota } from "@space/shared/importQuota";
 import type { StorageUpgradeItem } from "@space/desktop-shell/components";
 import {
@@ -54,6 +55,7 @@ import type {
   ParrotScanEntry,
 } from "../../shared/ipc";
 import { parrotLightCopyBytes } from "../../shared/importQuota";
+import { autoScaleApi } from "./planChange";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import { editSuggestLabels } from "./editSuggest";
 import { ImportLyricsLine, ImportLyricsList, useImportLyrics } from "./ImportReviewLyrics";
@@ -78,6 +80,8 @@ type Props = {
   scan: ParrotImportScan;
   tracks: readonly ParrotLibraryTrack[];
   onDone: () => void;
+  /** Songs are going up; the album's name when they are all from one. */
+  onStarted?: (name: string | null) => void;
   suggest?: ParrotEditSuggest;
   /** PAR-QUOTA-01: the songs of the albums the user left out in the upgrade window before the review: they start unticked. */
   leftOut?: ReadonlySet<string>;
@@ -406,7 +410,7 @@ function ArtistField({
  * PAR-META-22); a file album's songs reorder by dragging and their numbers follow. Import turns on once no album is
  * looking up; it uploads only the ticked songs, Cancel nothing. Built on the family's import review (REL-FAM-02).
  */
-export default function ImportReview({ t, language, scan, tracks, onDone, suggest, leftOut, storageAnswered = false }: Props) {
+export default function ImportReview({ t, language, scan, tracks, onDone, onStarted, suggest, leftOut, storageAnswered = false }: Props) {
   const fileAlbums = useMemo(() => parrotFileAlbums(scan.entries), [scan]);
   /** PAR-META-23: the clean-ups each file album proposes for its names, by its key, and the ones the user undid. */
   const [undone, setUndone] = useState<Record<string, ReadonlySet<ParrotTitleCleanupRule>>>({});
@@ -896,6 +900,11 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
     );
     console.info(`[import-review] confirm: ${lyricsKept.length} of ${scan.lyrics.length} lyrics file(s) go on a song`);
     await window.parrot.confirmImport(selection, lyricsKept);
+    if (selection.length > 0) {
+      const albums = new Set(kept.map((entry) => cardOf.get(entry.file)));
+      const [album] = albums;
+      onStarted?.(albums.size === 1 && album ? cardTitle(album) : null);
+    }
     onDone();
   };
   /**
@@ -920,7 +929,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
       setBusy(false);
       return;
     }
-    const { storage, pendingLocalBytes, billingPeriod } = figures.value;
+    const { storage, pendingLocalBytes, billingPeriod, autoScale } = figures.value;
     // Each song adds its file and its light copy (PAR-FMT-02: every song gets one), counted per album.
     const bytesOf = new Map<string, number>();
     for (const entry of importing) {
@@ -937,6 +946,13 @@ export default function ImportReview({ t, language, scan, tracks, onDone, sugges
     );
     // "Your account is nearly full" was answered before the review: not asked twice for the same import.
     if (verdict.verdict === "fits" || (verdict.verdict === "high-usage" && storageAnswered)) return submit();
+    const autoScaled = await autoScaleTakesImport({
+      autoScale,
+      verdict: verdict.verdict,
+      bytes: verdict.neededBytes + pendingLocalBytes,
+      makeRoom: autoScaleApi.makeAutoScaleRoom,
+    });
+    if (autoScaled) return submit();
     setQuotaAsk({ ...figures.value, items });
     setBusy(false);
   };

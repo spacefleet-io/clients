@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from "react";
-import { CastContext, useDevices } from "react-native-google-cast";
+import { useDevices } from "react-native-google-cast";
 import { CastPickerSheet } from "./CastPickerSheet";
 import { usePickerSheet } from "./usePickerSheet";
+import { startCastDiscovery } from "../lib/cast/castDiscovery";
 import type { CastTarget } from "../lib/cast/castFlow";
 
 type Props = {
@@ -23,7 +24,7 @@ export const PlayerCastPicker = ({ onClose, onTarget }: Props) => {
 
   useEffect(() => {
     // As on the title page: iOS starts discovery only on request (also when it asks for Local Network access).
-    void CastContext.getDiscoveryManager().startDiscovery().catch(() => undefined);
+    startCastDiscovery();
     sheet.open();
   }, []);
 

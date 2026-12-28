@@ -20,3 +20,13 @@ export const withPublisherPostalAddress = (text: string, address: string | null 
   text.replace(POSTAL_SEGMENT, (_, segment: string) =>
     address === null ? "" : segment.replace(ADDRESS_PLACEHOLDER, () => address),
   );
+
+const PHONE_SEGMENT = /\[\[phone:(.*?)\]\]/g;
+
+/**
+ * Fills a legal text's phone part (WEB-LEGAL-06): a `[[phone:…]]` segment is kept, with `{{publisherPhone}}` replaced by
+ * the number, when there is one, and dropped when there is none. This package is public and ships in the apps, so it
+ * never holds the number itself: the website's legal notice supplies it.
+ */
+export const withPublisherPhone = (text: string, phone: string | null): string =>
+  text.replace(PHONE_SEGMENT, (_, segment: string) => (phone === null ? "" : segment.replaceAll("{{publisherPhone}}", () => phone)));

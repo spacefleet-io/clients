@@ -5,6 +5,7 @@ import StorageUpgradeDialog from "@/components/StorageUpgradeDialog";
 import { getClientConfigSnapshot } from "@/lib/config";
 import { dropQuotaItems, titlesNamedBy, type DropQuotaItem } from "@/lib/dropQuota";
 import { estimatePendingLocalBytes } from "@/lib/importQuota";
+import { readAutoScale } from "@/lib/planChange";
 import { useLibraryActions, useLibraryData } from "@/lib/libraryContext";
 import { fetchJobsSnapshot, getSnapshot } from "@/lib/runtimeJobsStore";
 import { rendererLogger } from "@/logger";
@@ -53,11 +54,12 @@ export default function DropQuotaCheck({
     const check = async () => {
       const scan = window.sf?.scanFiles;
       if (!token || !scan) return proceed("not-available");
-      const [files, storage, jobs, device] = await Promise.all([
+      const [files, storage, jobs, device, autoScale] = await Promise.all([
         scan(paths),
         getAccountStorage(token),
         fetchJobsSnapshot(),
         window.sf?.deviceSettings?.getTranscode(),
+        readAutoScale(token),
       ]);
       if (settled) return;
       const known = await Promise.all(titlesNamedBy(files, media).map((row) => fetchMediaDetails(row.id, { chunks: false })));
@@ -84,6 +86,7 @@ export default function DropQuotaCheck({
           neededBytes: verdict.neededBytes,
           spaceLeftBytes: verdict.spaceLeftBytes,
           pendingLocalBytes,
+          autoScale: autoScale !== null,
           plan: storage.plan,
           usedBytes: storage.usedBytes,
           limitBytes: storage.limitBytes,
@@ -91,6 +94,8 @@ export default function DropQuotaCheck({
         "drop-quota.checked",
       );
       if (verdict.verdict === "fits" || items.length === 0) return proceed("fits");
+      // The plan moves up at Add, once the import is certain; a refused card is worth telling now.
+      if (autoScale && !autoScale.declined) return proceed("auto-scale");
       settled = true;
       setGate({ items, allPaths: files.map((file) => file.path), storage, pendingLocalBytes });
       // The drop overlay goes away on this event, as it does when the import window mounts.

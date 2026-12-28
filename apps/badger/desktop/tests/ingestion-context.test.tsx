@@ -20,6 +20,14 @@ vi.mock("../src/renderer/src/components/FileIngestionDialog", () => ({
   },
 }));
 
+vi.mock("../src/renderer/src/components/AutoPlanOffer", () => ({
+  default: (props: { uploading: string | null; onClose: () => void }) => (
+    <button type="button" data-testid="auto-plan-offer" onClick={props.onClose}>
+      {props.uploading}
+    </button>
+  ),
+}));
+
 // Dump-on-failure helper: surfaces dialog mock call count/args + rendered DOM
 // so a lazy-mount regression is diagnosable offline. try/catch-guarded.
 const dumpIngestionSnapshot = (
@@ -108,5 +116,28 @@ describe("IngestionProvider", () => {
     }
     expect(dialogSpy).toHaveBeenCalled();
     expect(container.textContent).toContain("open:/tmp/a.mkv:1");
+  });
+
+  it("@req ACCT-SCALE-02[badger-desktop] suggests the automatic plan once an import has started, and not before", async () => {
+    const { IngestionProvider, useIngestion } = await import("../src/renderer/src/lib/ingestionContext");
+    let open: (paths: string[]) => void = () => {};
+    const Library = () => {
+      open = useIngestion().openIngestion;
+      return null;
+    };
+    const mounted = document.createElement("div");
+    container = mounted;
+    document.body.appendChild(mounted);
+    root = createRoot(mounted);
+    const offer = () => mounted.querySelector<HTMLButtonElement>("[data-testid='auto-plan-offer']");
+    await act(async () => root?.render(<IngestionProvider><Library /></IngestionProvider>));
+    await act(async () => open(["/tmp/a.mkv"]));
+    await vi.waitFor(async () => act(async () => expect(dialogSpy).toHaveBeenCalled()));
+    expect(offer()).toBeNull();
+    const props = dialogSpy.mock.calls.at(-1)?.[0] as { onImportStarted: (name: string | null) => void };
+    await act(async () => props.onImportStarted("Interstellar"));
+    await vi.waitFor(async () => act(async () => expect(offer()?.textContent).toBe("Interstellar")));
+    await act(async () => offer()?.click());
+    expect(offer()).toBeNull();
   });
 });

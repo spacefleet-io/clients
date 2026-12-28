@@ -15,6 +15,7 @@
  * episode or a season whose name is empty in the requested language (`metadata.ts`, metadata_api), so
  * "not listed" is not proof it is gone, and a deleted row would come back later with a new id.
  */
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,9 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { LibraryDb } from "../src/libraryDb";
 
 const TAG = "[show-episode-refresh]";
+// A real 32-byte key: with sync on, the queued ops are encrypted for upload 250 ms after a write, before any request.
+// A key of another size throws INVALID_KEY there, which fails whichever test is still running on a slow host.
+const KEY = randomBytes(32).toString("base64");
 const log = (phase: string, data?: unknown) =>
   console.info(`${TAG} ${phase}${data === undefined ? "" : ` ${JSON.stringify(data)}`}`);
 
@@ -135,7 +139,7 @@ const expectEpisodeLinksIntact = (db: LibraryDb, mediaId: string, e1: string) =>
 
 describe("re-ingesting a show keeps its episode ids (LIB-SHOW-01)", () => {
   it("@req LIB-SHOW-01[badger-desktop,runtime] @bugfix @regression-proof addMediaFromCatalog again keeps every stored episode's id and its progress, markers and subtitles", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const { mediaId, e1, before } = await seedWatchedShow(db);
 
@@ -151,7 +155,7 @@ describe("re-ingesting a show keeps its episode ids (LIB-SHOW-01)", () => {
   });
 
   it("@req LIB-SHOW-01[badger-desktop,runtime] @bugfix @regression-proof keeps every stored episode, with or without a file, when the catalog stops listing it", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const { mediaId, before } = await seedWatchedShow(db);
     // the catalog renumbered: S1E1 (has a file) and S1E2 (no file) are gone from its list.
@@ -166,7 +170,7 @@ describe("re-ingesting a show keeps its episode ids (LIB-SHOW-01)", () => {
 
 describe("refreshShowEpisodes merges a running show's new the catalog list (LIB-SHOW-01)", () => {
   it("@req LIB-SHOW-01[badger-desktop,runtime] adds a new season and episode, updates air dates and the total, and keeps ids and file-linked episodes", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const { mediaId, e1, before } = await seedWatchedShow(db);
 
@@ -210,7 +214,7 @@ describe("refreshShowEpisodes merges a running show's new the catalog list (LIB-
   });
 
   it("@req LIB-SHOW-01[badger-desktop,runtime] @bugfix @regression-proof keeps an episode the catalog answered without a name, with its id", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const s3 = Array.from({ length: 8 }, (_, i) => ({ s: 3, e: i + 1, airDate: "2025-03-01" }));
     const mediaId = await db.addMediaFromCatalog(show(s3));
@@ -228,7 +232,7 @@ describe("refreshShowEpisodes merges a running show's new the catalog list (LIB-
   });
 
   it("@req LIB-SHOW-01[badger-desktop,runtime] @bugfix @regression-proof keeps a season the catalog answered without a name, its row and its episodes", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const mediaId = await db.addMediaFromCatalog(show([{ s: 1, e: 1 }, { s: 2, e: 1 }, { s: 3, e: 1 }, { s: 3, e: 2 }]));
     const before = db.getMediaDetails(mediaId)!;
@@ -248,7 +252,7 @@ describe("refreshShowEpisodes merges a running show's new the catalog list (LIB-
   });
 
   it("@req LIB-SHOW-01[badger-desktop,runtime] @bugfix @regression-proof does not rewrite a special with no air date and a real title", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const mediaId = await db.addMediaFromCatalog(
       show([{ s: 0, e: 1, name: "Christmas Special", overview: "Stored text", airDate: null }, { s: 1, e: 1, airDate: "2025-01-01" }])
@@ -265,7 +269,7 @@ describe("refreshShowEpisodes merges a running show's new the catalog list (LIB-
   });
 
   it("@req LIB-SHOW-01[badger-desktop,runtime] @bugfix @regression-proof fills in the overview and still an aired episode was stored without", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const mediaId = await db.addMediaFromCatalog(show([{ s: 2, e: 3, name: "The Heist", airDate: "2025-11-05" }]));
     const result = await db.refreshShowEpisodes(
@@ -290,7 +294,7 @@ describe("refreshShowEpisodes merges a running show's new the catalog list (LIB-
   });
 
   it("@req LIB-SHOW-01[badger-desktop,runtime] publishes the merged list with stable ids in one media.upsert op", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(true);
     const { mediaId, before } = await seedWatchedShow(db);
     await db.refreshShowEpisodes(mediaId, show([{ s: 1, e: 1 }, { s: 1, e: 2 }, { s: 1, e: 3 }]));
@@ -309,7 +313,7 @@ describe("refreshShowEpisodes merges a running show's new the catalog list (LIB-
 
 describe("episodes the catalog no longer lists are reported, never removed silently (LIB-SHOW-02)", () => {
   it("@req LIB-SHOW-02[runtime] reports a file-less episode missing from a complete season, keeps it, and never offers one with a file for removal", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const { mediaId, before } = await seedWatchedShow(db);
     // the catalog now lists only S1E1 and says season 1 has one episode: S1E2 (no file) was deleted upstream.
@@ -328,7 +332,7 @@ describe("episodes the catalog no longer lists are reported, never removed silen
   });
 
   it("@req LIB-SHOW-02[runtime] does not report an episode when its season's answer is incomplete, empty or missing", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const mediaId = await db.addMediaFromCatalog(show([{ s: 1, e: 1 }, { s: 1, e: 2 }, { s: 2, e: 1 }, { s: 3, e: 1 }]));
     // S1E2 dropped for an empty name (season 1 still counts 2), season 2 came back empty (failed fetch),
@@ -343,7 +347,7 @@ describe("episodes the catalog no longer lists are reported, never removed silen
   });
 
   it("@req LIB-SHOW-02[runtime] removes the episodes the user accepted, skips one that has a file, and publishes the change", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(true);
     const { mediaId, before } = await seedWatchedShow(db);
     await db.replaceSkipMarkers(mediaId, before["1:2"]!, [{ type: "intro", startSeconds: 1, endSeconds: 30, source: "internal" }]);
@@ -373,13 +377,13 @@ describe("episodes the catalog no longer lists are reported, never removed silen
   const queued = (db: LibraryDb) => new Set((db as unknown as Internals).pendingOps.map((op) => op.id));
   const openSecondDevice = async () => {
     process.env.SF_USER_DATA_PATH = join(root, "second-device");
-    const second = await LibraryDb.openLocal("token", "key");
+    const second = await LibraryDb.openLocal("token", KEY);
     second.setSyncEnabled(true);
     return second;
   };
 
   it("@req LIB-SHOW-01[runtime,badger-desktop,badger-jellyfin] two devices that add the same episode before they sync end with one id, and a resume point saved in between stays attached", async () => {
-    const a = await LibraryDb.openLocal("token", "key");
+    const a = await LibraryDb.openLocal("token", KEY);
     a.setSyncEnabled(true);
     const { mediaId, before } = await seedWatchedShow(a);
     const b = await openSecondDevice();
@@ -408,7 +412,7 @@ describe("episodes the catalog no longer lists are reported, never removed silen
   });
 
   it("@req LIB-SHOW-01[runtime] an episode added to a slot whose id left with a moved episode gets a new id", async () => {
-    const db = await LibraryDb.openLocal("token", "key");
+    const db = await LibraryDb.openLocal("token", KEY);
     db.setSyncEnabled(false);
     const mediaId = await db.addMediaFromCatalog(show([{ s: 1, e: 1 }, { s: 1, e: 2 }]));
     await db.linkFileToMedia(mediaId, "show.s01e01.mkv", 1, 1);
@@ -424,7 +428,7 @@ describe("episodes the catalog no longer lists are reported, never removed silen
   });
 
   it("@req LIB-SHOW-01[runtime,badger-desktop,badger-jellyfin] adding an episode keeps the title's files, watched state and other edits on the device that receives it", async () => {
-    const a = await LibraryDb.openLocal("token", "key");
+    const a = await LibraryDb.openLocal("token", KEY);
     a.setSyncEnabled(true);
     const { mediaId, e1 } = await seedWatchedShow(a);
     const b = await openSecondDevice();

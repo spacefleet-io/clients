@@ -73,6 +73,8 @@ export const registerPlaybackIpc = (ipcMain: IpcMain, deps: PlaybackIpcDeps) => 
   // Auto quality (#25): upstream link throughput measured over the tunnel
   // fetches of HLS video segments, capped by the test throttle when active.
   ipcMain.handle("sf-playback-link-estimate", () => deps.playbackServer.getLinkEstimate());
+  // PLAY-LAG-01: the upload mode and pieces in flight, for the lag report's detail line.
+  ipcMain.handle("sf-playback-upload-activity", () => deps.runtimeBridge.getUploadActivity());
   // Offline playback (OFFL-FILE-03): an HLS session over the pieces saved on this device, built from the item's
   // manifest. Released with sf-playback-hls-release. No runtime mirror: offline playback needs neither the runtime nor
   // the backend reachable.

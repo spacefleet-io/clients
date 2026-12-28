@@ -814,7 +814,7 @@ describe("player screen: playback that stops before the end logs one error (PLAY
     });
     const lines = warn.mock.calls.filter((call) => String(call[0]).includes("playback object failed")).map((call) => ({ head: String(call[0]), data: JSON.parse(String(call[1])) as unknown }));
     console.info(`${ID} [phase:object-failed] lines=${JSON.stringify(lines)}`);
-    expect(lines).toEqual([{ head: "[WARN] [playback] playback object failed", data: { status: 502, reason: "upstream_status", upstreamStatus: 404 } }]);
+    expect(lines).toEqual([{ head: "[WARN] [playback] playback object failed", data: { status: 502, code: "upstream_status", upstreamStatus: 404 } }]);
   });
 
   it("the viewer closing the player mid-file logs nothing", async () => {

@@ -131,6 +131,29 @@ describe("TranscodingSection — uploads while a video plays", () => {
     expect(container?.textContent).toContain("settings.video.uploadsDuringPlayback.hint.pause");
   });
 
+  it("@req INGS-QUAL-06[badger-desktop] shows this computer's answer about 1080p versions, and saves a change", async () => {
+    const setAbove1080pChoice = vi.fn(async (value: string) => value);
+    Object.assign(window, {
+      sf: {
+        deviceSettings: {
+          getTranscode: vi.fn(async () => ({ fallbackCopy: true, answered: true, answer: "accepted" })),
+          getUploadsDuringPlayback: vi.fn(async () => stored("full")),
+          getAbove1080pChoice: vi.fn(async () => "add"),
+          setAbove1080pChoice,
+        },
+      },
+    });
+    await render();
+    const select = container!.querySelector<HTMLSelectElement>('[data-testid="settings-above-1080p-select"]')!;
+    expect(select.value).toBe("add");
+    await act(async () => {
+      select.value = "ask";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(setAbove1080pChoice).toHaveBeenCalledWith("ask");
+    expect(select.value).toBe("ask");
+  });
+
   it("is hidden when there is no device-settings bridge for it (web build)", async () => {
     Object.assign(window, { sf: {} });
     await render();

@@ -18,6 +18,7 @@ type _DeviceUploadsDuringPlaybackSettings = import("../../shared/uploadPlaybackD
 type _UploadsDuringPlayback = import("../../shared/uploadPlaybackDefault").UploadsDuringPlayback;
 type _DeviceCapacityValues = import("../../shared/deviceCapacity").DeviceCapacityValues;
 type _DeviceCapacitySettings = import("../../shared/deviceCapacity").DeviceCapacitySettings;
+type _Above1080pChoice = import("../../shared/above1080pChoice").Above1080pChoice;
 type _UploadsFirstRunAnswer = import("../../shared/uploadPlaybackDefault").UploadsFirstRunAnswer;
 type _ErrorReportsState = import("@space/error-report/desktop").ErrorReportsState;
 type _SkipCatchUpStatus = import("@space/runtime-contracts").BadgerPreviewsCatchUp;
@@ -128,6 +129,8 @@ interface Window {
     // (it is a diagnostics channel for e2e/integration tests, which read properties outside the typed MpvProperty set).
     sendExternalMpvRequest?: (command: { command: [string, ...unknown[]] }) => Promise<_MpvResponse>;
     stopExternalMpv?: () => Promise<void>;
+    /** The upload mode and pieces in flight as last heard from the runtime (PLAY-LAG-01). */
+    getUploadActivity?: () => Promise<import("../../shared/uploadPlaybackDefault").UploadActivity | null>;
     isExternalMpvAlive?: () => Promise<boolean>;
     /** Runs the bundled mpv's first exec off the main thread, once per session (Defender scan, #928). */
     warmExternalMpv?: () => Promise<void>;
@@ -310,6 +313,13 @@ interface Window {
         concurrency: number;
       } | null;
     }>;
+    /** INGS-QUAL-06: size and encoding speeds of the video's 1080p version, stored instead of the original or beside it, measured on this computer. */
+    estimate1080pVersion?: (path: string, options: { version: "instead" | "beside"; laneCap: number }) => Promise<{
+      durationSeconds: number;
+      sizeBytes: number;
+      videoSpeeds: number[];
+      audioSpeed: number | null;
+    }>;
     sampleAudioTrack?: (payload: { path: string; index: number; startSeconds?: number; durationSeconds?: number }) => Promise<string>;
     sampleSubtitleText?: (payload: { path: string; index?: number; external?: boolean; sampleIndex?: number }) => Promise<{
       kind: "text" | "image" | "message";
@@ -408,6 +418,9 @@ interface Window {
       adoptCapacity: (seed: _DeviceCapacityValues) => Promise<_DeviceCapacitySettings>;
       /** Settings change of this computer's parallel transcodes, parallel extractions or watched folders. */
       setCapacity: (values: _DeviceCapacityValues) => Promise<_DeviceCapacitySettings>;
+      /** INGS-QUAL-06: whether a video above 1080p also gets a 1080p version on the Standard plan (ask / add / without). */
+      getAbove1080pChoice: () => Promise<_Above1080pChoice>;
+      setAbove1080pChoice: (value: _Above1080pChoice) => Promise<_Above1080pChoice>;
     };
     /** UX-NOTICE-06: the hidden-window job notification's setting, and the Jobs request its click left. */
     hiddenJobNotices?: import("@space/desktop-shell/hidden-job-notices-preload").HiddenJobNoticesBridge;
@@ -474,6 +487,8 @@ interface Window {
           /** INGS-DEDUP-01/02: the tracks sent, by per-kind index; absent = all. */
           audioTrackIndexes?: number[];
           subtitleTrackIndexes?: number[];
+          /** INGS-QUAL-06: store a 1080p version of the video, never the original. */
+          cap1080p?: boolean;
           dedupSiblings?: Array<{ filename: string; height: number | null }>;
         }>;
       }) => Promise<{

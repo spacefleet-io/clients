@@ -5,6 +5,7 @@ const ingestionContextLog = rendererLogger.child({ scope: "ingestion-context" })
 
 const FileIngestionDialog = lazy(() => import("@/components/FileIngestionDialog"));
 const DropQuotaCheck = lazy(() => import("@/components/DropQuotaCheck"));
+const AutoPlanOffer = lazy(() => import("@/components/AutoPlanOffer"));
 
 type IngestionContextValue = {
   openIngestion: (paths?: string[]) => void;
@@ -18,6 +19,7 @@ export const IngestionProvider = ({ children }: { children: ReactNode }) => {
   const [pathsNonce, setPathsNonce] = useState(0);
   const [storageAnswered, setStorageAnswered] = useState(false);
   const [check, setCheck] = useState<{ paths: string[]; nonce: number } | null>(null);
+  const [started, setStarted] = useState<{ name: string | null } | null>(null);
 
   const openDialog = (nextPaths: string[], answered: boolean) => {
     setCheck(null);
@@ -51,12 +53,18 @@ export const IngestionProvider = ({ children }: { children: ReactNode }) => {
             paths={paths}
             pathsNonce={pathsNonce}
             storageAnswered={storageAnswered}
+            onImportStarted={(name) => setStarted({ name })}
           />
         </Suspense>
       ) : null}
       {check ? (
         <Suspense fallback={null}>
           <DropQuotaCheck key={check.nonce} paths={check.paths} onProceed={openDialog} onCancel={() => setCheck(null)} />
+        </Suspense>
+      ) : null}
+      {started ? (
+        <Suspense fallback={null}>
+          <AutoPlanOffer uploading={started.name} onClose={() => setStarted(null)} />
         </Suspense>
       ) : null}
     </IngestionContext.Provider>

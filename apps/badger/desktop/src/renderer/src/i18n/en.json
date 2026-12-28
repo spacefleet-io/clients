@@ -1003,6 +1003,15 @@
           "throttle": "Both keep going, using less of the computer: video processing runs on one processor core and uploads send less at a time.",
           "pause": "Uploads and video processing wait while a video plays, then carry on where they stopped when it ends."
         }
+      },
+      "above1080p": {
+        "title": "1080p version of 2K and 4K videos",
+        "subtitle": "On the Standard plan, this computer can also make a 1080p version of each 2K or 4K video you import, for when our servers are very busy. This setting applies to this computer only.",
+        "options": {
+          "ask": "Ask each time",
+          "add": "Always add it",
+          "without": "Never add it"
+        }
       }
     },
     "trailerLanguages": {
@@ -1311,7 +1320,16 @@
       "title": "Playback stopped: high traffic",
       "body": "Playback stopped because of high traffic. Please try again later. Paid plans keep priority during busy periods."
     },
+    "slowed480p": {
+      "title": "Want a sharper picture?",
+      "body": "Our servers are busy, so free accounts play at up to 480p for now. Paid plans go up to 1080p, even now."
+    },
+    "slowed1080p": {
+      "title": "Want the full picture?",
+      "body": "Our servers are busy, so your plan plays at up to 1080p for now. Scale keeps playing up to 4K, even now."
+    },
     "upgrade": "Upgrade plan",
+    "upgradeScale": "Upgrade to Scale",
     "close": "Close"
   },
   "player": {
@@ -1362,6 +1380,7 @@
     "abrToastTitle": "Playback",
     "capToast480p": "Too much traffic right now: playing at up to 480p.",
     "capToast1080p": "High traffic: your plan plays at up to 1080p right now.",
+    "trafficStutterToast": "High traffic right now: this video may stutter.",
     "abrDownshift": "Switching to {{quality}} — bandwidth is {{mbps}} Mbps.",
     "abrUpshift": "Network recovered — bumping back up to {{quality}}.",
     "abrDecodeFallback": "This computer can't play this version smoothly — switching to a lighter one ({{quality}}).",
@@ -2214,6 +2233,24 @@
       "drop": "Don't import",
       "reencode": "Re-encode to fix"
     },
+    "above1080p": {
+      "title_one": "This video is in {{resolution}}",
+      "title_other": "{{count}} videos are in {{resolution}}",
+      "body_one": "On your Standard plan, this video plays in {{resolution}}. When our servers are very busy, it may look blurry or pause to load.",
+      "body_other": "On your Standard plan, these videos play in {{resolution}}. When our servers are very busy, they may look blurry or pause to load.",
+      "offer_one": "To avoid that, this computer can also make a 1080p version while it imports.",
+      "offer_other": "To avoid that, this computer can also make a 1080p version of each one while it imports.",
+      "cost": "It takes {{time}} and uses {{size}} more of your storage.",
+      "estimating": "Estimating the time and the space it takes…",
+      "costUnknown": "It takes a while on this computer and uses more of your storage.",
+      "scale": "On Scale, your videos always play at full quality, even at the busiest times.",
+      "scaleTitle": "Full quality, all the time",
+      "seeScale": "See the Scale plan →",
+      "remember": "Remember my choice (you can change it in Settings)",
+      "without": "Import without it",
+      "add_one": "Add a 1080p version",
+      "add_other": "Add 1080p versions"
+    },
     "quota": {
       "upgrade": "Upgrade to {{plan}}",
       "uploadRefused": "Some uploads stopped because your storage space is full. Nothing was lost: your files are still on this computer.",
@@ -2247,6 +2284,9 @@
       "dummyStartFailed": "Failed to start dummy ingest.",
       "audioSampleFailed": "Couldn't generate audio sample.",
       "setTrackLanguages": "Set a language for every track, or use 'Ignore and keep tracks undefined'.",
+      "leftOut1080pStored_one": "{{count}} video left out: a 1080p version is already there.",
+      "leftOut1080pStored_other": "{{count}} videos left out: a 1080p version is already there.",
+      "leftOut1080pStored_many": "{{count}} videos left out: a 1080p version is already there.",
       "removedDuplicates_one": "Removed {{count}} duplicate file.",
       "removedDuplicates_other": "Removed {{count}} duplicate files.",
       "removedDuplicates_many": "Removed {{count}} duplicate files.",

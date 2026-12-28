@@ -162,6 +162,8 @@ export type ProcessMediaJobFn = (input: {
   includeSource?: boolean;
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
   reencodeSource?: boolean;
+  /** INGS-QUAL-06: store a 1080p version instead of the original. */
+  cap1080p?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -213,6 +215,8 @@ export type ProduceMediaOutputsFn = (input: {
   includeSource?: boolean;
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
   reencodeSource?: boolean;
+  /** INGS-QUAL-06: store a 1080p version instead of the original. */
+  cap1080p?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -883,6 +887,7 @@ export function buildBadgerStepDeps(
         libraryKeyBase64,
         includeSource: true,
         reencodeSource: input.reencodeSource,
+        cap1080p: input.cap1080p,
         includeFallback: false,
         // INGS-DEDUP-01/02: an empty list means none of that kind (the encoder reads `[]` as every track).
         includeAudio: input.audioTrackIndexes?.length !== 0,
@@ -929,6 +934,7 @@ export function buildBadgerStepDeps(
       libraryKeyBase64,
       includeSource: true,
       reencodeSource: input.reencodeSource,
+      cap1080p: input.cap1080p,
       includeFallback: false,
       includeAudio: input.audioTrackIndexes?.length !== 0,
       includeSubtitles: input.subtitleTrackIndexes?.length !== 0,

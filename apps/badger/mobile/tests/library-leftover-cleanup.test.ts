@@ -43,7 +43,7 @@ afterEach(() => void vi.useRealTimers());
 it("runs once a day, only after the library caught up", async () => {
   const caughtUp = Promise.withResolvers<void>();
   const deleteLeftovers = vi.fn(async () => done);
-  startLibraryLeftoverCleanup({ whenCaughtUp: () => caughtUp.promise, deleteLeftovers });
+  startLibraryLeftoverCleanup({ whenCaughtUp: () => caughtUp.promise, deleteLeftovers, deleteVideosAbove1080p: async () => true });
   await foreground();
   expect(deleteLeftovers).toHaveBeenCalledTimes(0);
   caughtUp.resolve();
@@ -59,7 +59,7 @@ it("runs once a day, only after the library caught up", async () => {
 // @req STOR-PLACE-06[badger-mobile]
 it("tries again at the next opening when the library was not current, and the next day after a failure", async () => {
   const deleteLeftovers = vi.fn<() => Promise<typeof done | null>>().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("down")).mockResolvedValue(done);
-  startLibraryLeftoverCleanup({ whenCaughtUp: async () => undefined, deleteLeftovers });
+  startLibraryLeftoverCleanup({ whenCaughtUp: async () => undefined, deleteLeftovers, deleteVideosAbove1080p: async () => true });
   await foreground();
   expect(deleteLeftovers).toHaveBeenCalledTimes(1);
   await foreground();
@@ -68,9 +68,20 @@ it("tries again at the next opening when the library was not current, and the ne
   expect(deleteLeftovers).toHaveBeenCalledTimes(2);
 });
 
+// @req ACCT-PLAN-13[badger-mobile]
+it("deletes videos above 1080p only after a finished sweep, and tries again at the next opening when it could not finish", async () => {
+  const deleteLeftovers = vi.fn<() => Promise<typeof done | null>>().mockResolvedValueOnce(null).mockResolvedValue(done);
+  const deleteVideosAbove1080p = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true);
+  startLibraryLeftoverCleanup({ whenCaughtUp: async () => undefined, deleteLeftovers, deleteVideosAbove1080p });
+  for (const runs of [0, 1, 2, 2]) {
+    await foreground();
+    expect(deleteVideosAbove1080p).toHaveBeenCalledTimes(runs);
+  }
+});
+
 it("never runs after it was stopped, nor on a TV", async () => {
   const deleteLeftovers = vi.fn(async () => done);
-  const db = { whenCaughtUp: async () => undefined, deleteLeftovers };
+  const db = { whenCaughtUp: async () => undefined, deleteLeftovers, deleteVideosAbove1080p: async () => true };
   startLibraryLeftoverCleanup(db).stop();
   state.platform.isTV = true;
   startLibraryLeftoverCleanup(db);

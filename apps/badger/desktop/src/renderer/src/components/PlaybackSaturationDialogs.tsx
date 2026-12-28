@@ -1,39 +1,53 @@
 /**
- * STOR-BW-07, STOR-BW-08: the two dialogs of a saturated silo.
+ * STOR-BW-07, STOR-BW-08, STOR-BW-10: what a saturated silo did to a playback.
  *  - `refused`: the silo refused a new playback (`refusals` went up).
  *  - `stopped`: the playback in progress ended because of the saturation (`stops` went up).
- * Both counters come from the main process and only the silo decides who is refused or stopped (free accounts), so
- * a dialog opens on every increment seen after mount. Nothing resumes by itself: the user presses play again.
+ *  - `slowed480p`, `slowed1080p`: the upgrade button of the lower quality's notice was pressed.
+ * `offer` shows the upgrade window; the plain dialog here is for when it cannot. Both counters come from the main
+ * process and only the silo decides who is refused or stopped (free accounts), so one opens on every increment seen
+ * after mount. Nothing resumes by itself: the user presses play again.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@space/ui";
+import { onTrafficOffer } from "@/lib/trafficOffer";
 
-type Popup = "refused" | "stopped";
+export type SaturationPopup = "refused" | "stopped" | "slowed480p" | "slowed1080p";
 
 export type PlaybackSaturationDialogsProps = {
   refusals: number;
   stops: number;
+  /** Shows the upgrade window; false when there is no plan to offer. */
+  offer: (popup: SaturationPopup) => Promise<boolean>;
   /** Opens the plans (Settings > Account). */
   onUpgrade: () => void;
 };
 
-export default function PlaybackSaturationDialogs({ refusals, stops, onUpgrade }: PlaybackSaturationDialogsProps) {
+export default function PlaybackSaturationDialogs({ refusals, stops, offer, onUpgrade }: PlaybackSaturationDialogsProps) {
   const { t } = useTranslation();
-  const [popup, setPopup] = useState<Popup | null>(null);
+  const [popup, setPopup] = useState<SaturationPopup | null>(null);
   const seenRefusals = useRef(refusals);
   const seenStops = useRef(stops);
 
-  useEffect(() => {
-    if (refusals > seenRefusals.current) setPopup("refused");
-    seenRefusals.current = refusals;
-  }, [refusals]);
+  const show = useCallback(
+    async (next: SaturationPopup) => {
+      if (!(await offer(next))) setPopup(next);
+    },
+    [offer],
+  );
 
   useEffect(() => {
-    if (stops > seenStops.current) setPopup("stopped");
+    if (refusals > seenRefusals.current) void show("refused");
+    seenRefusals.current = refusals;
+  }, [refusals, show]);
+
+  useEffect(() => {
+    if (stops > seenStops.current) void show("stopped");
     seenStops.current = stops;
-  }, [stops]);
+  }, [stops, show]);
+
+  useEffect(() => onTrafficOffer((cap) => void show(cap === "480p" ? "slowed480p" : "slowed1080p")), [show]);
 
   if (popup === null) return null;
   const close = () => setPopup(null);
@@ -55,7 +69,7 @@ export default function PlaybackSaturationDialogs({ refusals, stops, onUpgrade }
               onUpgrade();
             }}
           >
-            {t("saturation.upgrade")}
+            {t(popup === "slowed1080p" ? "saturation.upgradeScale" : "saturation.upgrade")}
           </Button>
           <Button type="button" variant="secondary" onClick={close}>
             {t("saturation.close")}

@@ -64,7 +64,7 @@ export type ParrotImportSelection = Array<Omit<ParrotImportEdit, "lyrics"> & { f
 export type ParrotImportLyricsChoice = { lyricsFile: string; song: { file: string } | { trackId: string } };
 /** Settings › Manage offline content (OFFL-MANAGE-01): each kept item's song files, and the bytes each kept file takes here. */
 export type ParrotKeptSizes = { entries: Array<{ kind: KeptKind; id: string; fileIds: string[] }>; bytes: Record<string, number> };
-import type { BillingStatus, CheckoutAnswer, CheckoutConsentTicks, PaidPlanId, PaymentResultAnswer, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
+import type { AutoScaleInput, AutoScaleRoom, AutoScaleState, BillingStatus, CheckoutAnswer, CheckoutConsentTicks, PaidPlanId, PaymentResultAnswer, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
 import type { PaymentViewBridge } from "@space/desktop-shell/payment-view-preload";
 import type { CheckoutQuote, MusicAlbum, MusicAlbumTrack, MusicGenres, ScheduledPlanChange } from "@space/shared/api";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
@@ -393,9 +393,15 @@ export type ParrotBillingResult<T> =
 /**
  * The figures an import is checked against (PAR-QUOTA-01), read after the scan and again at the confirm: the account's
  * storage, the bytes this computer still has to upload from earlier imports (the server does not count them yet), and
- * the period the account pays by, for the plans offered (monthly when it has none, or it cannot be read).
+ * the period the account pays by, for the plans offered (monthly when it has none, or it cannot be read), and the
+ * automatic plan's setting (null when off, or it cannot be read).
  */
-export type ParrotImportQuotaFigures = { storage: AccountStorageSummary; pendingLocalBytes: number; billingPeriod: BillingPeriod };
+export type ParrotImportQuotaFigures = {
+  storage: AccountStorageSummary;
+  pendingLocalBytes: number;
+  billingPeriod: BillingPeriod;
+  autoScale: AutoScaleState | null;
+};
 
 /** The account's plan, as `GET /account/subscription` gives it, with a booked change and a held renewal (ACCT-PLAN-07/11). */
 export type ParrotSubscription = {
@@ -709,6 +715,12 @@ export type ParrotBridge = {
   getBillingStatus(): Promise<ParrotBillingResult<BillingStatus>>;
   /** The server applies, books (`effectiveAt`), drops a booking, or refuses the plan (ACCT-PLAN-07/08/12). */
   updateSubscription(plan: string, options: ParrotPlanOptions): Promise<ParrotBillingResult<SubscriptionChangeAnswer>>;
+  /** ACCT-SCALE-01: turns the automatic plan on, off, or changes its period. */
+  setAutoScale(input: AutoScaleInput): Promise<ParrotBillingResult<{ autoScale: AutoScaleState | null }>>;
+  /** ACCT-SCALE-01: moves the plan up now when `bytes` more do not fit. */
+  makeAutoScaleRoom(bytes: number): Promise<ParrotBillingResult<{ result: AutoScaleRoom }>>;
+  /** ACCT-SCALE-02: whether to suggest the automatic plan now; yes only once per account. */
+  claimAutoScaleOffer(): Promise<ParrotBillingResult<{ offer: boolean }>>;
   /** `GET /billing/quote`: what the plan costs today and afterwards, and the saved card. Charges nothing. */
   getCheckoutQuote(input: ParrotQuoteInput): Promise<ParrotBillingResult<CheckoutQuote>>;
   /** Stancer: the payment page to show and the payment to complete, or the answer of the saved card. */
@@ -885,6 +897,9 @@ export const PARROT_IPC = {
   getBillingStatus: "parrot:billing:status",
   sourceCredits: "parrot:credits:get",
   updateSubscription: "parrot:billing:update",
+  setAutoScale: "parrot:billing:auto-scale",
+  makeAutoScaleRoom: "parrot:billing:auto-scale-room",
+  claimAutoScaleOffer: "parrot:billing:auto-scale-offer",
   getCheckoutQuote: "parrot:billing:quote",
   startCheckout: "parrot:billing:checkout",
   completePayment: "parrot:billing:complete",

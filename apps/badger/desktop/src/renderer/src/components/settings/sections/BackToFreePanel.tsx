@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, finishGuaranteeFree, getGuarantee, type Guarantee } from "@/api";
+import { ApiError, finishGuaranteeFree, getAccountOverQuotaTitles, getGuarantee, type AccountOverQuotaTitles, type Guarantee } from "@/api";
+import { AtRiskTitles, useNamedPlacements } from "@/components/AtRiskTitles";
 import { Button } from "@space/ui";
 import type { Above1080pTitle } from "@space/shared/above1080p";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
@@ -10,13 +11,15 @@ import { SettingHint, SettingPanel } from "../kit";
 import { Above1080pList } from "../Above1080pList";
 
 /** `titles` is null when no request is open, or when the library could not be read. */
-type LoadedRequest = { guarantee: Guarantee; titles: Above1080pTitle[] | null };
+type LoadedRequest = { guarantee: Guarantee; titles: Above1080pTitle[] | null; deletion: RefundDeletion | null };
+/** What the server deletes at the deadline if the library still does not fit the free plan. */
+type RefundDeletion = NonNullable<AccountOverQuotaTitles["refund"]>;
 
 const errorOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * The open request to go back to the free plan (ACCT-PLAN-13), asked for on the website: what is left to remove, the
- * videos above 1080p, and the refund once both are clear. The quality check stays here: the server is never told.
+ * titles the server deletes at the deadline otherwise (ACCT-PLAN-10), the videos above 1080p, and the refund once both are clear. The quality check stays here: the server is never told.
  */
 export function BackToFreePanel({
   token,
@@ -33,6 +36,8 @@ export function BackToFreePanel({
   const [guarantee, setGuarantee] = useState<Guarantee | null>(null);
   /** null: not read yet, or could not be read (`unreadable`). */
   const [above, setAbove] = useState<Above1080pTitle[] | null>(null);
+  /** null: nothing to delete, or the list could not be read (the amount still shows). */
+  const [deletion, setDeletion] = useState<RefundDeletion | null>(null);
   const [unreadable, setUnreadable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -54,18 +59,30 @@ export function BackToFreePanel({
       return null;
     });
     if (!next) return null;
-    const titles = next.withdrawal ? await readAbove() : null;
+    const [titles, deletion] = await Promise.all([
+      next.withdrawal ? readAbove() : null,
+      next.withdrawal && next.bytesToRemove > 0
+        ? getAccountOverQuotaTitles(token).then(
+            (list) => list.refund,
+            (error: unknown) => {
+              rendererLogger.warn({ error: errorOf(error) }, "[back-to-free] titles to delete could not be read");
+              return null;
+            }
+          )
+        : null,
+    ]);
     rendererLogger.info(
-      { withdrawal: next.withdrawal?.id ?? null, bytesToRemove: next.bytesToRemove, above1080p: titles?.length ?? null },
+      { withdrawal: next.withdrawal?.id ?? null, bytesToRemove: next.bytesToRemove, above1080p: titles?.length ?? null, atRisk: deletion?.atRisk.length ?? null },
       "[back-to-free] loaded"
     );
-    return { guarantee: next, titles };
+    return { guarantee: next, titles, deletion };
   }, [token, readAbove]);
 
   const show = (loaded: LoadedRequest | null) => {
     if (!loaded) return;
     setGuarantee(loaded.guarantee);
     setAbove(loaded.titles);
+    setDeletion(loaded.deletion);
     setUnreadable(loaded.guarantee.withdrawal !== null && loaded.titles === null);
   };
 
@@ -136,6 +153,7 @@ export function BackToFreePanel({
             {t("account.backToFree.remove", { amount: formatLocalizedStorage(bytesToRemove, lang), limit, date })}
           </div>
         ) : null}
+        {bytesToRemove > 0 && deletion && deletion.atRisk.length > 0 ? <DeletedAtDeadline deletion={deletion} /> : null}
         {above && above.length > 0 ? (
           <div data-testid="back-to-free-above-1080p" className="space-y-2 text-sm">
             <div>{t("account.backToFree.above1080p")}</div>
@@ -170,5 +188,19 @@ export function BackToFreePanel({
         ) : null}
       </div>
     </SettingPanel>
+  );
+}
+
+function DeletedAtDeadline({ deletion }: { deletion: RefundDeletion }) {
+  const { t } = useTranslation();
+  const titles = useNamedPlacements(deletion.atRisk);
+  return (
+    <div data-testid="back-to-free-at-risk" className="text-sm">
+      {titles ? (
+        <AtRiskTitles titles={titles} deletionAt={deletion.deadlineAt} remainingOverBytes={deletion.remainingOverBytes} />
+      ) : (
+        <SettingHint>{t("account.overQuota.loading")}</SettingHint>
+      )}
+    </div>
   );
 }

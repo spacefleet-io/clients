@@ -71,6 +71,8 @@ export const processBadgerMediaJob = async (input: {
   includeSource?: boolean;
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
   reencodeSource?: boolean;
+  /** INGS-QUAL-06: store a 1080p version instead of the original. */
+  cap1080p?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -96,6 +98,7 @@ export const processBadgerMediaJob = async (input: {
       sourceQualityOverride: input.sourceQualityOverride,
       includeSource: input.includeSource,
       reencodeSource: input.reencodeSource,
+      cap1080p: input.cap1080p,
       includeFallback: input.includeFallback,
       targetVariants: input.targetVariants,
       includeAudio: input.includeAudio,
@@ -145,6 +148,8 @@ export const produceBadgerMediaOutputs = async (input: {
   includeSource?: boolean;
   /** INGS-SOURCE-04: re-encode the original with fresh timestamps instead of copying it. */
   reencodeSource?: boolean;
+  /** INGS-QUAL-06: store a 1080p version instead of the original. */
+  cap1080p?: boolean;
   includeFallback: boolean;
   /** Phase 3 — explicit transcode variants (replaces `includeFallback` when set). */
   targetVariants?: QualityPreset[];
@@ -170,6 +175,7 @@ export const produceBadgerMediaOutputs = async (input: {
       sourceQualityOverride: input.sourceQualityOverride,
       includeSource: input.includeSource,
       reencodeSource: input.reencodeSource,
+      cap1080p: input.cap1080p,
       includeFallback: input.includeFallback,
       targetVariants: input.targetVariants,
       includeAudio: input.includeAudio,

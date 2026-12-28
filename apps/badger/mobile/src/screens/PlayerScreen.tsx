@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, BackHandler, Platform, StyleSheet, View } from "react-native";
 import { StackActions, useNavigation, useRoute } from "@react-navigation/native";
 import { MpvControl, mpvAudioSwitch, MpvPlayer, PlaybackBridge, PlayerControls, subtitleFollower, switchEpisodeKeepingCore, type AudioTrack, type MpvTrack, type PlayerControlsHandle, type PlayerControlsLabels, type PlaybackSnapshot, type SubtitleTrack } from "@space/mobile-mpv-playback";
@@ -48,7 +48,7 @@ import {
 import { formatEpisodeLabel } from "../lib/playback/nextEpisode";
 import { localPlaybackMediaState } from "../lib/playback/osMediaSession";
 import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
-import { streamUserPause } from "../lib/playback/streamSlot";
+import { streamSlots, streamUserPause } from "../lib/playback/streamSlot";
 import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
 import { useMediaImageSource } from "../lib/useMediaImage";
 import { formatNowPlaying } from "@space/shared/nowPlaying";
@@ -245,6 +245,11 @@ const PlayerScreenInner = ({
    * (PLAY-SUBGET-18): the menu lists them, and a quality switch reloads them.
    */
   const [addedSubtitles, setAddedSubtitles] = useState<{ fetched: SubtitleTrack[]; replaced: ReplacedSubtitles }>({ fetched: [], replaced: {} });
+  const streamSlotKind = useSyncExternalStore(
+    streamSlots.subscribe,
+    () => streamSlots.getState().kind,
+    () => streamSlots.getState().kind,
+  );
   const online = useNetworkOnline();
   const onlineRef = useRef(online);
   onlineRef.current = online;
@@ -324,7 +329,7 @@ const PlayerScreenInner = ({
    * the 60 s poll only as fallback; per silo, never merged.
    */
   const [traffic, setTraffic] = useState<StorageTraffic | null>(null);
-  const [capNotice, setCapNotice] = useState<QualityCap | null>(null);
+  const [capNotice, setCapNotice] = useState<{ quality: QualityCap; mayStutter: boolean } | null>(null);
   const capNoticeShown = useRef(false);
   /** The rung a cap took the player off, kept so a pinned rung comes back when the cap lifts. */
   const displacementRef = useRef<CapDisplacement | null>(null);
@@ -1117,9 +1122,10 @@ const PlayerScreenInner = ({
 
   // PLAY-END-01 (Chris, 2026-12-09: "warnings should be logged and sent too"): a piece the proxy could not get mpv is the
   // cause of an early end, logged as a warning (a Bugsink report with error reports on, REL-LOG-06): codes and statuses only.
+  // The reason goes as `code`: a report keeps only the log's code fields (`LOG_CODE_FIELDS`).
   useEffect(() => {
     if (!proxyReady) return;
-    return PlaybackBridge.onObjectFailed((failure) => playbackLog.warn("playback object failed", failure));
+    return PlaybackBridge.onObjectFailed(({ reason, ...failure }) => playbackLog.warn("playback object failed", { ...failure, code: reason }));
   }, [proxyReady]);
 
   // Fallback only: the proxy reports every few seconds while it fetches, so the poll runs when it was silent for a whole interval.
@@ -1328,9 +1334,9 @@ const PlayerScreenInner = ({
     if (ctrl) ctrl.settingsCeilingRank = cap ? capCeilingRank(baseCeilingRank.current, cap) : baseCeilingRank.current;
     if (ctrl && cap && ctrl.quality.currentId && !failing && !switcher.switching && snapshot.voConfigured) {
       const step = planCapStep(variants, ctrl.quality.currentId, cap);
-      if (step.limited && !capNoticeShown.current) {
+      if (step.notice && !capNoticeShown.current) {
         capNoticeShown.current = true;
-        setCapNotice(cap);
+        setCapNotice({ quality: cap, mayStutter: step.notice === "stutter" });
       }
       if (step.target?.kind === "stop") {
         failing = true;
@@ -1506,8 +1512,8 @@ const PlayerScreenInner = ({
     );
   }
 
-  // The subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
-  const promptOpen = Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen);
+  // The stream-slot prompt and subtitle panels hold the D-pad (native focus on their rows) like a prompt; their own Back runs first.
+  const promptOpen = Boolean(tooWeak || capNotice || nextCard || failure || subtitleFetchOpen || streamSlotKind === "asking" || streamSlotKind === "takenOver");
 
   return (
     <View style={styles.playerWrap} testID="player-root">
@@ -1576,7 +1582,7 @@ const PlayerScreenInner = ({
       {/* An open TV menu has the screen to itself: the spinner would be drawn over its rows. */}
       {shouldShowSpinner(snapshot) && !failure && !sheetOpen ? <PlayerSpinner slow={slowLoading} launching={!firstFrameShown} /> : null}
       {tooWeak ? <DeviceTooWeakNotice pinned={tooWeak.pinned} onKeepWatching={keepWatchingTooWeak} /> : null}
-      {capNotice ? <TrafficCapNotice quality={capNotice} onKeepWatching={() => setCapNotice(null)} /> : null}
+      {capNotice ? <TrafficCapNotice {...capNotice} onKeepWatching={() => setCapNotice(null)} /> : null}
       {pill && !nextCard && !pillDismissed && !(IS_TV && sheetOpen) ? <SkipPill action={pill} onPress={() => performPill(pill)} /> : null}
       {nextCard && session.nextEpisode ? (
         <NextEpisodeCard

@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { join as joinPath } from "node:path";
+import { getDesktopPlatform } from "@space/desktop-platform";
 import {
   configureMediaIngestRuntime,
   detectEncoder,
@@ -54,12 +55,15 @@ configureMediaIngestRuntime({
     try {
       const vendor = gpuVendorFromInfo(await app.getGPUInfo("complete"));
       console.info(`[encoder-probe] gpu vendor=${vendor || "(unknown)"}`);
-      return vendor;
+      if (vendor) return vendor;
     } catch (err) {
       // Expected without a GPU (Xvfb, CI): a warning, so its text carries no "Error:" an output check reads as a crash.
       console.warn(`[encoder-probe] gpu info unavailable: ${err instanceof Error ? err.message : String(err)}`);
-      return "";
     }
+    // The runtime, which runs the imports, asks the system: the same answer here keeps both on the same encoder.
+    const systemVendor = await getDesktopPlatform().hardware.detectGpuVendor();
+    console.info(`[encoder-probe] gpu vendor from the system=${systemVendor || "(unknown)"}`);
+    return systemVendor;
   },
 });
 

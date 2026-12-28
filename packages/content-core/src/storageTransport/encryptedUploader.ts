@@ -40,6 +40,9 @@ const globalUploadPool = new AdaptivePool({
   gate: uploadPlaybackGate,
 });
 
+/** Pieces the ingest pool is sending right now. */
+export const ingestUploadsInFlight = (): number => globalUploadPool.getStats().active;
+
 const throwIfAborted = (signal?: AbortSignal) => {
   if (signal?.aborted) {
     throw new Error("CANCELLED");

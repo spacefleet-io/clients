@@ -83,6 +83,7 @@ import { setReportTrail } from "@space/error-report/report-details";
 import { CLIENT_IDENTITY_CHANNEL, desktopClientIdentity } from "@space/desktop-shell/client-identity";
 import { serveStorageUnitBase } from "@space/desktop-shell/storage-units";
 import { PROVIDER_RETURN_IPC } from "../shared/providerReturn";
+import { registerAbove1080pIpc } from "./above1080pIpc";
 import { detectOnFirstStart, registerDeviceSettingsIpc } from "./deviceSettingsIpc";
 import { readRuntimeOwnerSecret, runtimeOwnerSecretProvider } from "./runtimeOwnerSecret";
 import { RUNTIME_OWNER_SECRET_IPC_CHANNEL, createOwnerSecretIpcHandler } from "@space/runtime-client/ownerSecretIpc";
@@ -550,6 +551,7 @@ ipcMain.handle(RUNTIME_OWNER_SECRET_IPC_CHANNEL, createOwnerSecretIpcHandler({
 
 // #25: device-local settings (this computer only, never synced to the account).
 const deviceSettings = registerDeviceSettingsIpc();
+registerAbove1080pIpc();
 
 // STOR-UNIT-01: storage figures follow this computer's file manager (1024 on Windows and KDE, 1000 elsewhere); the
 // preload reads the base synchronously so the window sets it before its first render.

@@ -8,8 +8,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PlanChangeRefusal,
+  autoScaleAvailable,
+  autoScaleTakesImport,
   createPlanChangeController,
   isStancerPaymentUrl,
+  onPlanChanged,
   paymentPageLang,
   paymentsNotOpen,
   planChangeMessage,
@@ -28,7 +31,7 @@ const SUITE = "billing-checkout";
 // checkout rule (no running paid period, no renewal being charged), never derived from `live`.
 const CARD = { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 };
 /** The fields every fixture leaves at their plain value: no renew-now offer, no prelaunch deadline, not a founder, auto-scale off. */
-const PLAIN = { renewNow: null, paymentDeadline: null, founder: false, autoScale: null } as const;
+const PLAIN = { renewNow: null, paymentDeadline: null, founder: false, autoScaleOffered: false, autoScale: null } as const;
 const STANDIN: BillingStatus = { ...PLAIN, provider: "standin", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 const PRELAUNCH: BillingStatus = { ...PLAIN, provider: "prelaunch", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 /** Free account that never paid. */
@@ -519,5 +522,48 @@ describe("createPlanChangeController", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(await h.controller.run(REQUEST, STANCER_NONE)).toEqual({ kind: "error", code: "plan_change_in_progress" });
     expect(h.api.startCheckout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("autoScaleAvailable", () => {
+  it("@req ACCT-SCALE-01[web] follows what the server offers, not the provider: payments can be open without the automatic plan", () => {
+    expect(autoScaleAvailable({ ...STANCER_LIVE, autoScaleOffered: false })).toBe(false);
+    expect(autoScaleAvailable({ ...STANCER_LIVE, autoScaleOffered: true })).toBe(true);
+    expect(autoScaleAvailable(STANCER_OLD_SERVER)).toBe(false);
+    expect(autoScaleAvailable(null)).toBe(false);
+  });
+});
+
+describe("autoScaleTakesImport", () => {
+  const ON = { billingPeriod: "monthly" as const, enabledAt: "2026-12-01T00:00:00.000Z", mayStoreAbove1080p: false, declined: null };
+  const take = (over: Partial<Parameters<typeof autoScaleTakesImport>[0]> = {}) =>
+    autoScaleTakesImport({ autoScale: ON, verdict: "does-not-fit", bytes: 7, makeRoom: async () => ({ result: "moved" }), ...over });
+
+  it("asks room only for an import that does not fit, and never while it is off", async () => {
+    const makeRoom = vi.fn(async () => ({ result: "moved" as const }));
+    expect(await take({ autoScale: null, makeRoom })).toBe(false);
+    expect(await take({ verdict: "high-usage", makeRoom })).toBe(true);
+    expect(makeRoom).not.toHaveBeenCalled();
+    expect(await take({ makeRoom })).toBe(true);
+    expect(makeRoom).toHaveBeenCalledWith(7);
+  });
+
+  it("falls back to the upgrade window when no room was made, but lets the import go on when the call fails", async () => {
+    for (const result of ["off", "declined", "unavailable"] as const) expect(await take({ makeRoom: async () => ({ result }) }), result).toBe(false);
+    expect(await take({ makeRoom: () => Promise.reject(new Error("offline")) })).toBe(true);
+  });
+
+  it("tells an open plans page to reload after a move or a refusal, and only then", async () => {
+    const listener = vi.fn();
+    const unsubscribe = onPlanChanged(listener);
+    for (const result of ["off", "fits", "unavailable"] as const) await take({ makeRoom: async () => ({ result }) });
+    expect(listener).not.toHaveBeenCalled();
+    await take();
+    expect(listener).toHaveBeenCalledTimes(1);
+    await take({ makeRoom: async () => ({ result: "declined" }) });
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    await take();
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });

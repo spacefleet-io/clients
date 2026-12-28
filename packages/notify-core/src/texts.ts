@@ -51,6 +51,9 @@ export type NotifyTexts = {
     paymentFailed: string;
     storageNearLimit: string;
     storageOverLimit: string;
+    /** The bank refused the automatic plan's move up (ACCT-SCALE-03). */
+    autoPlanDeclined: string;
+    autoPlanDeclinedMessage: string;
     unpaid: string;
     unnamedDevice: string;
     /** A device's kind, as the account's device list names it (ACCT-DEV-01). */
@@ -100,6 +103,8 @@ const en: NotifyTexts = {
     paymentFailed: "Payment failed",
     storageNearLimit: "Storage almost full",
     storageOverLimit: "Over your storage limit",
+    autoPlanDeclined: "Card declined for your bigger plan",
+    autoPlanDeclinedMessage: "Your library needs a bigger plan, but the payment was refused. Update your card to go on adding.",
     unpaid: "Subscription unpaid",
     unnamedDevice: "Unnamed device",
     deviceType: { desktop: "Computer", mobile: "Phone", tv: "TV", kodi: "Kodi", jellyfin: "Jellyfin server", web: "Web browser", other: "Device" },
@@ -157,6 +162,8 @@ const fr: NotifyTexts = {
     paymentFailed: "Échec du paiement",
     storageNearLimit: "Stockage presque plein",
     storageOverLimit: "Limite de stockage dépassée",
+    autoPlanDeclined: "Carte refusée pour l'offre supérieure",
+    autoPlanDeclinedMessage: "Votre bibliothèque a besoin d'une offre plus grande, mais le paiement a été refusé. Mettez votre carte à jour pour continuer à ajouter.",
     unpaid: "Abonnement impayé",
     unnamedDevice: "Appareil sans nom",
     deviceType: { desktop: "Ordinateur", mobile: "Téléphone", tv: "TV", kodi: "Kodi", jellyfin: "Serveur Jellyfin", web: "Navigateur web", other: "Appareil" },
@@ -215,6 +222,8 @@ const nl: NotifyTexts = {
     paymentFailed: "Betaling mislukt",
     storageNearLimit: "Opslag bijna vol",
     storageOverLimit: "Opslaglimiet overschreden",
+    autoPlanDeclined: "Kaart geweigerd voor je grotere abonnement",
+    autoPlanDeclinedMessage: "Je bibliotheek heeft een groter abonnement nodig, maar de betaling is geweigerd. Werk je kaart bij om verder toe te voegen.",
     unpaid: "Abonnement niet betaald",
     unnamedDevice: "Naamloos apparaat",
     deviceType: { desktop: "Computer", mobile: "Telefoon", tv: "Tv", kodi: "Kodi", jellyfin: "Jellyfin-server", web: "Webbrowser", other: "Apparaat" },
@@ -272,6 +281,8 @@ const de: NotifyTexts = {
     paymentFailed: "Zahlung fehlgeschlagen",
     storageNearLimit: "Speicher fast voll",
     storageOverLimit: "Speicherlimit überschritten",
+    autoPlanDeclined: "Karte für den größeren Tarif abgelehnt",
+    autoPlanDeclinedMessage: "Deine Mediathek braucht einen größeren Tarif, aber die Zahlung wurde abgelehnt. Aktualisiere deine Karte, um weiter hinzuzufügen.",
     unpaid: "Abo nicht bezahlt",
     unnamedDevice: "Unbenanntes Gerät",
     deviceType: { desktop: "Computer", mobile: "Handy", tv: "Fernseher", kodi: "Kodi", jellyfin: "Jellyfin-Server", web: "Webbrowser", other: "Gerät" },
@@ -330,6 +341,8 @@ const es: NotifyTexts = {
     paymentFailed: "El pago falló",
     storageNearLimit: "Almacenamiento casi lleno",
     storageOverLimit: "Límite de almacenamiento superado",
+    autoPlanDeclined: "Tarjeta rechazada para tu plan superior",
+    autoPlanDeclinedMessage: "Tu biblioteca necesita un plan más grande, pero el pago fue rechazado. Actualiza tu tarjeta para seguir añadiendo.",
     unpaid: "Suscripción sin pagar",
     unnamedDevice: "Dispositivo sin nombre",
     deviceType: { desktop: "Computadora", mobile: "Teléfono", tv: "TV", kodi: "Kodi", jellyfin: "Servidor Jellyfin", web: "Navegador web", other: "Dispositivo" },

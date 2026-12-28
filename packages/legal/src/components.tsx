@@ -1,8 +1,9 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   LEGAL_CONTENT,
   LEGAL_FOOTER_SLUGS,
+  legalContentFor,
   legalPath,
   parseLegalInline,
   resolveLegalLanguage,
@@ -35,19 +36,25 @@ const InlineText = ({ text, lang }: { text: string; lang: LegalLanguage }) => (
 /**
  * One legal page (WEB-LEGAL-01), in the language of the `:lang` route segment; any other segment shows English.
  * `credits` adds the third-party data credits at the end of the legal notice (WEB-LEGAL-17, website only): the
- * website renders them, as this package names no data source (META-SRC-09).
+ * website renders them, as this package names no data source (META-SRC-09). `publisherPhone` is the number the legal
+ * notice shows (WEB-LEGAL-06), supplied by the website too, as this package is public.
  */
 export const LegalPage = ({
   slug,
   footer,
   credits,
+  publisherPhone,
 }: {
   slug: LegalSlug;
   footer?: ReactNode;
   credits?: (lang: LegalLanguage) => ReactNode;
+  publisherPhone?: string;
 }) => {
   const lang = resolveLegalLanguage(useParams().lang);
-  const content = LEGAL_CONTENT[lang];
+  const content = useMemo(
+    () => (publisherPhone === undefined ? LEGAL_CONTENT[lang] : legalContentFor(lang, undefined, publisherPhone)),
+    [lang, publisherPhone],
+  );
   const page = content.pages[slug];
 
   useEffect(() => {

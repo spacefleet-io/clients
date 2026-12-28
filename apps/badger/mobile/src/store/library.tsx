@@ -52,6 +52,7 @@ import { useAuth } from "./auth";
 import { withNetworkTimeout } from "../lib/withNetworkTimeout";
 import { startLibraryArtworkCopy } from "../lib/libraryArtworkCopy";
 import { startLibraryLeftoverCleanup } from "../lib/libraryLeftoverCleanup";
+import { startAbove1080pReports } from "../lib/above1080pReports";
 import { useTranslation } from "@space/mobile-shell/i18n";
 
 /**
@@ -768,7 +769,9 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             onChanged: () => void refreshListsFrom(nextDb),
           });
           const leftoverCleanup = startLibraryLeftoverCleanup(nextDb);
+          const above1080pReports = startAbove1080pReports(nextDb, token);
           const unsubscribeData = nextDb.onDataChanged(() => {
+            above1080pReports.changed();
             void refreshListsFrom(nextDb);
             artworkCopy.migrate();
           });
@@ -788,6 +791,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
             unsubscribeProgress();
             artworkCopy.stop();
             leftoverCleanup.stop();
+            above1080pReports.stop();
             titleSetsRunner.stop();
             showChecks.stop();
             if (titleSetsRunnerRef.current === titleSetsRunner) titleSetsRunnerRef.current = null;

@@ -4,6 +4,7 @@ import { isClientUiLanguage } from "@space/shared";
 import { getAccountStorage, getCheckoutQuote, getMe } from "@/api";
 import { useAuth } from "@/auth";
 import {
+  autoScaleApi,
   openInSystemBrowser,
   planChangeResultMessage,
   planUnavailableMessage,
@@ -19,12 +20,13 @@ export type { StorageUpgradeItem } from "@space/desktop-shell/components";
 
 type StorageUpgradeDialogProps = Pick<
   StorageUpgradeWindowProps,
-  "kind" | "items" | "chosen" | "storage" | "pendingLocalBytes" | "onContinue" | "onPaid" | "onCancel"
+  "kind" | "items" | "chosen" | "busy" | "above1080p" | "storage" | "pendingLocalBytes" | "onContinue" | "onPaid" | "onCancel"
 >;
 
 /**
  * The shared upgrade window (INGS-QUOTA-01/02) for the account signed in to Badger: opened by a drop, by Add, by a
- * refused upload, by a library over its plan and by the plans page.
+ * refused upload, by a video above the plan's quality (INGS-QUAL-06), by a library over its plan, by a playback busy
+ * servers limit (STOR-BW-10) and by the plans page.
  */
 export default function StorageUpgradeDialog(props: StorageUpgradeDialogProps) {
   const { t, i18n } = useTranslation();
@@ -46,6 +48,7 @@ export default function StorageUpgradeDialog(props: StorageUpgradeDialogProps) {
       billing={billing}
       billingLoaded={loaded}
       api={api}
+      autoScale={token ? autoScaleApi(token) : undefined}
       getQuote={async (input) => getCheckoutQuote(requireToken(), input)}
       readStorage={async () => {
         const [me, storage] = await Promise.all([getMe(requireToken()), getAccountStorage(requireToken())]);

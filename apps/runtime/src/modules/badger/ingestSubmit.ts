@@ -141,10 +141,10 @@ export function createBadgerIngestSubmitHandler(
 
   /**
    * INGS-FALLBK-03: is the 360p fallback copy worth making for this original? Probe failures keep the copy (the
-   * transcode step reports the real error). A re-encoded original (INGS-SOURCE-04) is not the file probed here.
+   * transcode step reports the real error). An encoded original (INGS-SOURCE-04, INGS-QUAL-06) is not the file probed here.
    */
-  const fallbackCopyWanted = async (filename: string, reencodeSource: boolean): Promise<boolean> => {
-    if (reencodeSource) {
+  const fallbackCopyWanted = async (filename: string, sourceEncoded: boolean): Promise<boolean> => {
+    if (sourceEncoded) {
       console.info("[ingestSubmit] fallback-keep", { filename, reason: "source-reencoded" });
       return true;
     }
@@ -235,7 +235,8 @@ export function createBadgerIngestSubmitHandler(
             userId: validated.userId,
             filename: source.filename,
             sizeMb: source.sizeMb ?? null,
-            sourceQuality: source.sourceQuality ?? null,
+            // The commit finds the title's main version by this label: a 1080p version is stored as 1080p.
+            sourceQuality: source.cap1080p ? "1080p" : source.sourceQuality ?? null,
             hints: source.hints ?? {},
             // Bug #4: thread user-typed track overrides onto the source-job
             // payload so the extract step can forward them to mediaProcessor's
@@ -260,6 +261,8 @@ export function createBadgerIngestSubmitHandler(
             placementId,
             // INGS-SOURCE-04: the user chose to fix damaged video timestamps by re-encoding the original.
             reencodeSource: source.reencodeSource === true,
+            // INGS-QUAL-06: the plan stores nothing above 1080p, so the original is encoded to 1080p.
+            cap1080p: source.cap1080p === true,
             // UX-JOBS-03: tells "same video" from "another file" when the import
             // fails and the file is processed again or picked again. Null when unreadable.
             sourceFingerprint: await fingerprintSourceFile(source.filename),
@@ -270,12 +273,14 @@ export function createBadgerIngestSubmitHandler(
 
       const formatJobIds: SubmitResult["submitted"][number]["formatJobIds"] = [];
       for (const variant of source.desiredFormats) {
+        // INGS-QUAL-06: the source job already stores the 1080p version.
+        if (source.cap1080p && variant === "1080p") continue;
         const fmtKey = formatDedupeKey(source.filename, variant);
         const existingFormat = await engine.getByDedupe("badger", fmtKey);
         if (
           !existingFormat &&
           variant === "360p" &&
-          !(await fallbackCopyWanted(source.filename, source.reencodeSource === true))
+          !(await fallbackCopyWanted(source.filename, source.reencodeSource === true || source.cap1080p === true))
         ) {
           continue;
         }

@@ -32,7 +32,7 @@ export type ImportQuotaItemInput = {
  * `estimateLabJobOutputTotal`: the pixel-ratio estimate when the source's quality and
  * duration are known, the file-size ratio otherwise.
  */
-const estimateCopyMb = (
+export const estimateCopyMb = (
   source: Pick<ImportQuotaSource, "quality" | "durationSeconds"> & { sizeMb: number | null },
   copy: { quality: string; codec: string },
   mediaType: "movie" | "tv",

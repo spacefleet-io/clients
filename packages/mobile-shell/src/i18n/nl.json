@@ -121,6 +121,7 @@
     },
     "trafficCap": {
       "message": "Er is te veel verkeer op de server waar deze titel staat: de kwaliteit is beperkt tot {{quality}} totdat het rustiger wordt.",
+      "stutter": "Er is nu veel verkeer, dus deze video kan haperen.",
       "keepWatching": "Blijf kijken"
     },
     "loading": "Afspelen voorbereiden…",
@@ -526,12 +527,12 @@
       "more": "Meer",
       "trailer": "Trailer",
       "trailerFailed": "De trailer kon niet worden geopend.",
-      "trailerOnYouTube": "Bekijk op YouTube",
-      "trailerQrHint": "Scan met je telefoon om de trailer op YouTube te bekijken.",
       "youtubeTitle": "Trailers spelen af in de YouTube-app",
       "youtubeBody": "Die staat nog niet op deze Apple TV. Installeer hem via de App Store en kom dan terug naar Badger.",
+      "youtubeBodyAndroid": "Die staat nog niet op deze tv. Installeer hem via Google Play en kom dan terug naar Badger.",
       "youtubeGet": "Download YouTube",
       "youtubeStoreFailed": "De App Store kon niet worden geopend.",
+      "youtubeStoreFailedAndroid": "Google Play kon niet worden geopend.",
       "playlist": "Afspeellijst",
       "playlistTitle": "Aan een afspeellijst toevoegen",
       "playlistEmpty": "Nog geen afspeellijsten.",

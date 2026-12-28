@@ -35,12 +35,19 @@ const api = vi.hoisted(() => ({
   completeStancerPayment: vi.fn(),
   getGuarantee: vi.fn(),
   finishGuaranteeFree: vi.fn(),
+  getAccountOverQuotaTitles: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ setUser: vi.fn() }));
 /** Stable, like the real context value: the panels read again whenever a function changes. */
-const library = vi.hoisted(() => ({ getTitlesAbove1080p: vi.fn() }));
+const library = vi.hoisted(() => ({ getTitlesAbove1080p: vi.fn(), fetchMediaDetails: vi.fn() }));
+const libraryData = vi.hoisted(() => ({ media: [{ id: "m1" }] }));
 
-vi.mock("@/lib/libraryContext", () => ({ useOptionalLibraryActions: () => library }));
+vi.mock("@/lib/libraryContext", () => ({
+  useOptionalLibraryActions: () => library,
+  useLibraryActions: () => library,
+  useLibraryData: () => libraryData,
+}));
+vi.mock("@/lib/useClientConfig", () => ({ useClientConfig: () => ({}) }));
 // Imported here because vi.mock runs before the static imports below are ready.
 vi.mock("@/api", async () => ({ ...api, ApiError: (await import("@space/sdk")).ApiError }));
 vi.mock("@/auth", () => ({
@@ -81,6 +88,7 @@ vi.mock("../src/renderer/src/components/settings/kit", () => ({
 
 import { ApiError } from "@space/sdk";
 import AccountSection from "../src/renderer/src/components/settings/sections/AccountSection";
+import { announcePlanChanged } from "@space/shared/billingCheckout";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 
@@ -230,6 +238,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     api.getCheckoutQuote.mockRejectedValue(new Error("no quote"));
     api.completeStancerPayment.mockResolvedValue({ outcome: "pending" });
     api.getGuarantee.mockResolvedValue(guarantee());
+    api.getAccountOverQuotaTitles.mockResolvedValue({ atRisk: [], refund: null });
     library.getTitlesAbove1080p.mockReset();
     library.getTitlesAbove1080p.mockResolvedValue([]);
   });
@@ -244,6 +253,17 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     expect(openSpy).not.toHaveBeenCalled();
     await click(byTestId("account-billing-website"), "billing on the website");
     expect(openSpy.mock.calls).toEqual([["https://spacefleet.io/en/account/billing", "_blank", "noopener,noreferrer"]]);
+  });
+
+  it("ACCT-SCALE-01: shows the new plan when the plan moved outside this page, during an import", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier1", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    await mount();
+    expect([planButton("tier1")?.disabled, planButton("tier2")?.disabled]).toEqual([true, false]);
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    await act(async () => announcePlanChanged());
+    await flush();
+    expect([planButton("tier1")?.disabled, planButton("tier2")?.disabled]).toEqual([false, true]);
   });
 
   it("WEB-LEGAL-18: paying stays closed until both boxes are ticked, a move to Free has none, and the ticks are asked again next time", async () => {
@@ -357,6 +377,44 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     dump("finished");
     expect(api.finishGuaranteeFree).toHaveBeenCalledWith("tok-1");
     expect(byTestId("back-to-free-done")).not.toBeNull();
+  });
+
+  it("ACCT-PLAN-10: back to free names the titles the server deletes at the deadline; without the list the amount still shows", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST, bytesToRemove: 5 * GIB }));
+    library.fetchMediaDetails.mockResolvedValue({
+      id: "m1",
+      title: "Arrival",
+      type: "movie",
+      episodes: [],
+      files: [],
+      formats: [{ fileId: null, initKey: "media/pl-arrival/init.mp4", chunks: [{ key: "media/pl-arrival/chunk-0.m4s" }] }],
+      audioTracks: [],
+      subtitleTracks: [],
+    });
+    api.getAccountOverQuotaTitles.mockResolvedValue({
+      atRisk: [],
+      refund: {
+        deadlineAt: PAID_UNTIL,
+        excessBytes: 5 * GIB,
+        atRisk: [{ placementId: "pl-arrival", bytes: 5 * GIB, createdAt: "2026-12-01T00:00:00.000Z" }],
+        remainingOverBytes: 0,
+      },
+    });
+    await mount();
+    dump("titles to delete");
+    const list = byTestId("back-to-free-at-risk");
+    expect(list?.textContent).toContain("Arrival");
+    expect(list?.textContent).toContain(formatAccessDate(PAID_UNTIL, "en"));
+    expect(byTestId("over-quota-download-pl-arrival")).not.toBeNull();
+    act(() => root.unmount());
+    container.remove();
+
+    api.getAccountOverQuotaTitles.mockRejectedValue(new Error("offline"));
+    await mount();
+    expect(byTestId("back-to-free-remove")).not.toBeNull();
+    expect(byTestId("back-to-free-at-risk")).toBeNull();
   });
 
   it("back to free: a 4K video added since stops the refund, a refusal for size shows the size, an unreachable bank says it retries", async () => {

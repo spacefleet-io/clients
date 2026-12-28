@@ -1003,6 +1003,15 @@
           "throttle": "Les deux continuent, en utilisant moins l’ordinateur\u202f: le traitement des vidéos n’utilise qu’un cœur du processeur et les envois partent en plus petites quantités.",
           "pause": "Les envois et le traitement des vidéos attendent pendant la lecture, puis reprennent là où ils s’étaient arrêtés quand elle se termine."
         }
+      },
+      "above1080p": {
+        "title": "Version 1080p des vidéos 2K et 4K",
+        "subtitle": "Avec l’offre Standard, cet ordinateur peut aussi créer une version 1080p de chaque vidéo 2K ou 4K que vous importez, pour les moments où nos serveurs sont très chargés. Ce réglage ne concerne que cet ordinateur.",
+        "options": {
+          "ask": "Demander à chaque fois",
+          "add": "Toujours l’ajouter",
+          "without": "Ne jamais l’ajouter"
+        }
       }
     },
     "trailerLanguages": {
@@ -1311,7 +1320,16 @@
       "title": "Lecture arrêtée\u202f: trafic élevé",
       "body": "La lecture s'est arrêtée à cause d'un trafic élevé. Réessayez plus tard. Les offres payantes restent prioritaires pendant les périodes chargées."
     },
+    "slowed480p": {
+      "title": "Envie d'une image plus nette\u202f?",
+      "body": "Nos serveurs sont très sollicités\u202f: les comptes gratuits lisent en 480p maximum pour le moment. Les offres payantes vont jusqu'à 1080p, même maintenant."
+    },
+    "slowed1080p": {
+      "title": "Envie de la pleine qualité\u202f?",
+      "body": "Nos serveurs sont très sollicités\u202f: votre offre lit en 1080p maximum pour le moment. Scale continue de lire jusqu'en 4K, même maintenant."
+    },
     "upgrade": "Passer à une offre payante",
+    "upgradeScale": "Passer à Scale",
     "close": "Fermer"
   },
   "player": {
@@ -1362,6 +1380,7 @@
     "abrToastTitle": "Lecture",
     "capToast480p": "Trop de trafic en ce moment\u202f: lecture en 480p maximum.",
     "capToast1080p": "Trafic élevé\u202f: votre offre lit en 1080p maximum pour le moment.",
+    "trafficStutterToast": "Trafic élevé\u202f: cette vidéo peut saccader en ce moment.",
     "abrDownshift": "Passage à {{quality}} — débit observé\u202f: {{mbps}} Mbps.",
     "abrUpshift": "Le réseau s'est rétabli — retour à {{quality}}.",
     "abrDecodeFallback": "Cet ordinateur ne lit pas cette version de façon fluide — passage à une version plus légère ({{quality}}).",
@@ -2214,6 +2233,24 @@
       "drop": "Ne pas importer",
       "reencode": "Réencoder pour corriger"
     },
+    "above1080p": {
+      "title_one": "Cette vidéo est en {{resolution}}",
+      "title_other": "{{count}} vidéos sont en {{resolution}}",
+      "body_one": "Avec votre offre Standard, cette vidéo est lue en {{resolution}}. Quand nos serveurs sont très chargés, elle peut devenir floue ou s’arrêter pour charger.",
+      "body_other": "Avec votre offre Standard, ces vidéos sont lues en {{resolution}}. Quand nos serveurs sont très chargés, elles peuvent devenir floues ou s’arrêter pour charger.",
+      "offer_one": "Pour l’éviter, cet ordinateur peut aussi créer une version 1080p pendant l’import.",
+      "offer_other": "Pour l’éviter, cet ordinateur peut aussi créer une version 1080p de chacune pendant l’import.",
+      "cost": "Cela prend {{time}} et utilise {{size}} de plus de votre stockage.",
+      "estimating": "Estimation de la durée et de l’espace nécessaires…",
+      "costUnknown": "Cela prend un moment sur cet ordinateur et utilise plus de votre stockage.",
+      "scale": "Avec Scale, vos vidéos sont toujours lues en pleine qualité, même aux moments les plus chargés.",
+      "scaleTitle": "La pleine qualité, tout le temps",
+      "seeScale": "Voir l’offre Scale →",
+      "remember": "Retenir mon choix (modifiable dans les Réglages)",
+      "without": "Importer sans",
+      "add_one": "Ajouter une version 1080p",
+      "add_other": "Ajouter des versions 1080p"
+    },
     "quota": {
       "upgrade": "Passer au forfait {{plan}}",
       "uploadRefused": "Des envois se sont arrêtés car votre espace de stockage est plein. Rien n’est perdu : vos fichiers sont toujours sur cet ordinateur.",
@@ -2247,6 +2284,9 @@
       "dummyStartFailed": "Impossible de démarrer l'import de test.",
       "audioSampleFailed": "Impossible de générer un extrait audio.",
       "setTrackLanguages": "Définissez une langue pour chaque piste, ou utilisez \"Ignorer et garder les pistes indéfinies\".",
+      "leftOut1080pStored_one": "{{count}} vidéo laissée de côté : une version 1080p est déjà là.",
+      "leftOut1080pStored_other": "{{count}} vidéos laissées de côté : une version 1080p est déjà là.",
+      "leftOut1080pStored_many": "{{count}} vidéos laissées de côté : une version 1080p est déjà là.",
       "removedDuplicates_one": "{{count}} fichier en doublon supprimé.",
       "removedDuplicates_other": "{{count}} fichiers en doublon supprimés.",
       "removedDuplicates_many": "{{count}} fichiers en doublon supprimés.",

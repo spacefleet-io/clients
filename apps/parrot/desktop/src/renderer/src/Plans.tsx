@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "@space/ui";
-import { PlanCards, PlanMoveDialog, opensPaymentWindow, planBookingText, planMoveStartsAt, type PlanPick } from "@space/desktop-shell/components";
+import { AutoPlanCard, PlanCards, PlanMoveDialog, opensPaymentWindow, planBookingText, planMoveStartsAt, type PlanPick } from "@space/desktop-shell/components";
 import {
+  onPlanChanged,
   paymentPageLang,
   paymentsNotOpen,
   resolvePlanAction,
@@ -14,7 +15,7 @@ import { formatLocalizedStorage, planGbToBytes } from "@space/shared/format";
 import { PLAN_CONFIG, isPlanId, type BillingPeriod } from "@space/shared/storagePlans";
 import type { ParrotLanguage, ParrotSubscription } from "../../shared/ipc";
 import type { Translate } from "./i18n";
-import { UNAVAILABLE_KEYS, planChangeLog, planResultText, useParrotPlanChange } from "./planChange";
+import { UNAVAILABLE_KEYS, autoScaleApi, planChangeLog, planResultText, useParrotPlanChange } from "./planChange";
 import StorageUpgradeDialog from "./StorageUpgradeDialog";
 
 /**
@@ -64,6 +65,7 @@ export default function Plans({ t, language, onClose }: Props) {
 
   useEffect(() => {
     void refresh();
+    return onPlanChanged(() => void refresh());
   }, [refresh]);
 
   const busy = planChange.state.phase === "working";
@@ -270,6 +272,22 @@ export default function Plans({ t, language, onClose }: Props) {
               )}
             </div>
           </PlanCards>
+        )}
+        {subscription && storage && isPlanId(subscription.plan) && (
+          <AutoPlanCard
+            language={language}
+            testIdPrefix="plan"
+            billing={billing}
+            current={{
+              plan: subscription.plan,
+              addonCount: subscription.plan === "tier3" ? subscription.storageAddonCount : 0,
+              billingPeriod: subscription.billingPeriod,
+            }}
+            usedBytes={storage.usedBytes + storage.reservedBytes}
+            api={autoScaleApi}
+            onChanged={refresh}
+            onPayOtherCard={choose}
+          />
         )}
       </div>
 

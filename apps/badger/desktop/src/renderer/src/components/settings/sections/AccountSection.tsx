@@ -10,7 +10,7 @@ import {
 } from "@/api";
 import type { AccountStorageSummary, SubscriptionSummary } from "@space/shared/api";
 import { formatAccessDate, resolveEffectiveAccess } from "@space/shared/effectiveAccess";
-import { paymentPageLang, paymentsNotOpen, resolvePlanAction, type PaidPlanId, type PlanUnavailableReason } from "@space/shared/billingCheckout";
+import { onPlanChanged, paymentPageLang, paymentsNotOpen, resolvePlanAction, type PaidPlanId, type PlanUnavailableReason } from "@space/shared/billingCheckout";
 import { bucketRelativeTime, formatLocalizedStorage, formatLocalizedStorageUsage, planGbToBytes } from "@space/shared/format";
 import { billingPageUrl } from "@space/shared/websiteLinks";
 import { needsAbove1080pCheck, type Above1080pTitle } from "@space/shared/above1080p";
@@ -29,6 +29,7 @@ import {
 } from "@space/ui";
 import {
   AccountStorageCard,
+  AutoPlanCard,
   PlanCards,
   PlanMoveDialog,
   opensPaymentWindow,
@@ -48,6 +49,7 @@ import { rendererLogger } from "@/logger";
 import { getDesktopArtworkHealer } from "@/lib/artworkHeal";
 import { PLAN_CONFIG, isPlanId, type BillingPeriod } from "@space/shared/storagePlans";
 import {
+  autoScaleApi,
   planChangeResultMessage,
   planUnavailableMessage,
   useAccountPlanChange,
@@ -266,7 +268,7 @@ export default function AccountSection() {
 
   /**
    * ACCT-PLAN-09: whether a move down may go on. It stops, with the list, while the library holds videos above 1080p, and
-   * stops too when the library cannot be read. The check stays on this computer: the server is never told about quality.
+   * stops too when the library cannot be read. The check stays on this computer: this move sends the server nothing about quality.
    */
   const clearedAbove1080p = async (plan: string): Promise<boolean> => {
     setCheckingLibrary(true);
@@ -297,6 +299,8 @@ export default function AccountSection() {
         "plan-change.refresh-failed"
       )
     );
+  // Every render: the reload must use the current session's figures.
+  useEffect(() => onPlanChanged(() => void refreshAfterDone()));
 
   /**
    * Applies a change that takes no payment today (ACCT-PLAN-07/08): the stand-in provider and the launch without
@@ -479,6 +483,23 @@ export default function AccountSection() {
                 onChoose={(pick) => void choosePlan(pick)}
               />
             )}
+
+            {token && isPlanId(subscription.plan) && !unlimited && planStorage ? (
+              <AutoPlanCard
+                language={language}
+                testIdPrefix="account-plan"
+                billing={billing}
+                current={{
+                  plan: subscription.plan,
+                  addonCount: subscription.plan === "tier3" ? subscription.storageAddonCount : 0,
+                  billingPeriod: subscription.billingPeriod ?? null,
+                }}
+                usedBytes={planStorage.usedBytes + planStorage.reservedBytes}
+                api={autoScaleApi(token, library?.getTitlesAbove1080p)}
+                onChanged={refreshAfterPlanChange}
+                onPayOtherCard={(pick) => void choosePlan(pick)}
+              />
+            ) : null}
 
             {planMessage ? (
               <div data-testid="account-plan-message" className="text-sm text-muted-foreground">

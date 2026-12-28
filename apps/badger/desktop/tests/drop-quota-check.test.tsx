@@ -23,11 +23,12 @@ const file = (name: string, size = 8 * GIB, dir = "/videos/"): DroppedFile => ({
 
 const state = vi.hoisted(() => ({
   storage: vi.fn(),
+  billing: vi.fn(),
   window: null as ComponentProps<typeof StorageUpgradeDialog> | null,
   dialog: vi.fn(),
 }));
 vi.mock("../src/renderer/src/auth", () => ({ useAuth: () => ({ token: "token", user: { id: "user-1" } }) }));
-vi.mock("../src/renderer/src/api", () => ({ getAccountStorage: state.storage }));
+vi.mock("../src/renderer/src/api", () => ({ getAccountStorage: state.storage, getBillingStatus: state.billing }));
 vi.mock("../src/renderer/src/lib/config", () => ({ getClientConfigSnapshot: () => ({ transcodeOutputs: [] }) }));
 vi.mock("../src/renderer/src/lib/runtimeJobsStore", () => ({
   fetchJobsSnapshot: async () => [],
@@ -118,6 +119,7 @@ describe("the drop", () => {
     state.window = null;
     state.dialog.mockReset();
     state.storage.mockReset().mockResolvedValue(account(10));
+    state.billing.mockReset().mockResolvedValue({ autoScale: null });
     scanFiles.mockReset().mockImplementation(async (paths: string[]) => known.filter((entry) => paths.includes(entry.path)));
     Object.assign(window, { sf: { scanFiles } });
   });
@@ -141,6 +143,24 @@ describe("the drop", () => {
     const orchard = state.window?.items.find((item) => item.name === "Quiet Orchard");
     await act(async () => state.window?.onContinue([orchard?.id ?? ""], "selection"));
     expect(onProceed).toHaveBeenCalledWith([LANTERN_SUBTITLES.path, ORCHARD.path], true);
+  });
+
+  it("@req ACCT-SCALE-01 asks nothing at the drop while the automatic plan is on, unless its card was refused", async () => {
+    state.billing.mockResolvedValue({ autoScale: { billingPeriod: "monthly", enabledAt: "", mayStoreAbove1080p: false, declined: null } });
+    const onProceed = await check(all);
+    await vi.waitFor(() => expect(onProceed).toHaveBeenCalledWith(all, false));
+    expect(shown()).toBe(false);
+    await act(async () => root.render(null));
+    state.billing.mockResolvedValue({ autoScale: { billingPeriod: "monthly", enabledAt: "", mayStoreAbove1080p: false, declined: { at: "", reason: "refused", retryAt: null } } });
+    const refused = await check(all);
+    await vi.waitFor(async () => act(async () => expect(shown()).toBe(true)));
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("still opens the window when the billing status cannot be read", async () => {
+    state.billing.mockRejectedValue(new Error("offline"));
+    await check(all);
+    await vi.waitFor(async () => act(async () => expect(shown()).toBe(true)));
   });
 
   it("lets the import through when the storage cannot be read", async () => {

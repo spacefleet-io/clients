@@ -413,6 +413,17 @@ const DEFAULT_DOWNLOAD_WINDOW = 32;
 const DOWNLOAD_WS_READ_TIMEOUT_MS = 5000;
 const CONTROL_FRAME_TIMEOUT_MS = 5000;
 
+/**
+ * Lets the host decide when each upload frame goes (INGS-LANE-06). Without it a whole object is given to the socket at
+ * once, and nothing can take those bytes back from a slow uplink.
+ */
+export type TunnelUploadPacing = {
+  /** Frame size on a websocket for an upload that names no `chunkSize`; a frame sent as its own HTTP request stays large. */
+  frameBytes: number;
+  /** Resolves when a frame of `bytes` may go, never rejects; call the answer once when the frame was acknowledged or failed. */
+  beginFrame: (bytes: number) => Promise<(acknowledged: boolean) => void>;
+};
+
 export const resolveUploadWindow = (requested: number | undefined, defaultWindow: number) => {
   const candidate = Number.isFinite(requested) ? Number(requested) : defaultWindow;
   return Math.max(1, Math.floor(candidate));
@@ -793,6 +804,8 @@ export const createUserStorageTunnelClient = (input: {
    * (one retry per entry). Default: 5 retries over ~2 minutes.
    */
   placementMovingRetryDelaysMs?: readonly number[];
+  /** Uploads go in smaller frames and ask the host before each one. Absent: every frame goes as soon as it is built. */
+  uploadPacing?: TunnelUploadPacing;
   onUploadPerf?: (event: string, payload: Record<string, unknown>) => void;
   onDownloadPerf?: (event: string, payload: Record<string, unknown>) => void;
   log?: (event: string, payload: Record<string, unknown>) => void;
@@ -1292,7 +1305,6 @@ export const createUserStorageTunnelClient = (input: {
     const sessionId = session.sessionId;
     const resolvedObjectKey = session.resolvedObjectKey ?? objectKey;
     const uploadId = options?.uploadId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const chunkSize = Math.max(1, Number(options?.chunkSize ?? DEFAULT_UPLOAD_CHUNK_SIZE));
     const checksumFn = options?.checksumFn ?? ((chunk: Uint8Array) => buildChecksum(chunk));
     const uploadPerf = {
       chunks: 0,
@@ -1340,6 +1352,8 @@ export const createUserStorageTunnelClient = (input: {
       const sendUploadFrame = (frame: TunnelClientFrame) =>
         wsSendFrame ? wsSendFrame(frame) : client.sendFrame(token, sessionId, frame);
       const uploadWindow = resolveUploadWindow(options?.uploadWindow, wsSendFrame ? DEFAULT_WS_UPLOAD_WINDOW : 1);
+      const defaultChunkSize = (wsSendFrame && input.uploadPacing?.frameBytes) || DEFAULT_UPLOAD_CHUNK_SIZE;
+      const chunkSize = Math.max(1, Number(options?.chunkSize ?? defaultChunkSize));
 
       const resumeIdSent = resume?.resumeId ?? null;
       const open = await sendUploadFrame({
@@ -1377,46 +1391,60 @@ export const createUserStorageTunnelClient = (input: {
         sendChunk: async (range, seq) => {
           const sendStartedAt = performance.now();
           let ack: TunnelGatewayFrame;
-          if (!(payload instanceof Uint8Array) && wsSendMessage) {
-            const built = await payload.buildWsMessage({ uploadId, seq, ...range });
-            try {
-              await waitForWsSeqTurn(seq);
-              const ackPromise = wsSendMessage(built.message);
-              advanceWsSeqTurn();
-              ack = await ackPromise;
-            } finally {
-              built.release();
-            }
-          } else {
-            const chunk =
-              payload instanceof Uint8Array
-                ? payload.slice(range.offset, range.offset + range.length)
-                : await payload.read(range.offset, range.length);
-            const checksum = normalizeOutgoingChecksum(await checksumFn(chunk, seq));
-            if (wsSendFrame) {
-              await waitForWsSeqTurn(seq);
-              const ackPromise = sendUploadFrame({
-                kind: "upload.data",
-                uploadId,
-                seq,
-                checksum,
-                ciphertext: chunk,
-              });
-              advanceWsSeqTurn();
-              ack = await ackPromise;
+          let frameDone: ((acknowledged: boolean) => void) | undefined;
+          /** Asked in the frame's turn, just before it is sent, so frames keep their order. */
+          const waitForPacing = async () => {
+            frameDone = await input.uploadPacing?.beginFrame(range.length);
+          };
+          try {
+            if (!(payload instanceof Uint8Array) && wsSendMessage) {
+              const built = await payload.buildWsMessage({ uploadId, seq, ...range });
+              try {
+                await waitForWsSeqTurn(seq);
+                await waitForPacing();
+                const ackPromise = wsSendMessage(built.message);
+                advanceWsSeqTurn();
+                ack = await ackPromise;
+              } finally {
+                built.release();
+              }
             } else {
-              const encodeStartedAt = performance.now();
-              const ciphertextBase64 = bytesToBase64(chunk);
-              uploadPerf.encodeMs += Math.max(0, performance.now() - encodeStartedAt);
-              ack = await sendUploadFrame({
-                kind: "upload.data",
-                uploadId,
-                seq,
-                checksum,
-                ciphertextBase64,
-              });
+              const chunk =
+                payload instanceof Uint8Array
+                  ? payload.slice(range.offset, range.offset + range.length)
+                  : await payload.read(range.offset, range.length);
+              const checksum = normalizeOutgoingChecksum(await checksumFn(chunk, seq));
+              if (wsSendFrame) {
+                await waitForWsSeqTurn(seq);
+                await waitForPacing();
+                const ackPromise = sendUploadFrame({
+                  kind: "upload.data",
+                  uploadId,
+                  seq,
+                  checksum,
+                  ciphertext: chunk,
+                });
+                advanceWsSeqTurn();
+                ack = await ackPromise;
+              } else {
+                await waitForPacing();
+                const encodeStartedAt = performance.now();
+                const ciphertextBase64 = bytesToBase64(chunk);
+                uploadPerf.encodeMs += Math.max(0, performance.now() - encodeStartedAt);
+                ack = await sendUploadFrame({
+                  kind: "upload.data",
+                  uploadId,
+                  seq,
+                  checksum,
+                  ciphertextBase64,
+                });
+              }
             }
+          } catch (error) {
+            frameDone?.(false);
+            throw error;
           }
+          frameDone?.(true);
           uploadPerf.sendRoundTripMs += Math.max(0, performance.now() - sendStartedAt);
           uploadPerf.chunks += 1;
           uploadPerf.bytes += range.length;
@@ -1835,6 +1863,7 @@ export const createUserStorageTunnelClient = (input: {
         );
       };
       const gatewayBaseUrl = sessionGatewayById.get(sessionId);
+      /** The last way: the rest of the object in one request, from the bytes already handed to `consumeChunk`. */
       const runGatewayStreamDownload = async () => {
         if (!gatewayBaseUrl || isWaterfall) return false;
         const res = await Promise.resolve(
@@ -1844,7 +1873,7 @@ export const createUserStorageTunnelClient = (input: {
             body: JSON.stringify({
               sessionId,
               objectKey: session.resolvedObjectKey ?? objectKey,
-              rangeStart: 0,
+              rangeStart: totalBytes,
               rangeEnd: null,
             }),
           })
@@ -1982,7 +2011,7 @@ export const createUserStorageTunnelClient = (input: {
             );
             downloadPerf.mode = "request-response";
           } catch (httpError) {
-            if (isPlaybackStoppedError(httpError) || !(await runGatewayStreamDownload()) || totalBytes > 0) {
+            if (isPlaybackStoppedError(httpError) || !(await runGatewayStreamDownload())) {
               throw httpError;
             }
           }
@@ -2009,17 +2038,15 @@ export const createUserStorageTunnelClient = (input: {
             try {
               await runHttpDownload(`${downloadId}-http`, totalBytes);
             } catch (httpError) {
-              if (isPlaybackStoppedError(httpError) || !(await runGatewayStreamDownload()) || totalBytes > 0) {
+              if (isPlaybackStoppedError(httpError) || !(await runGatewayStreamDownload())) {
                 throw httpError;
               }
             }
           } else {
-            if (!(await runGatewayStreamDownload()) || totalBytes > 0) {
-              throw error;
-            }
             downloadPerf.fallbackCount += 1;
-            downloadPerf.fallbackResumeBytes = 0;
+            downloadPerf.fallbackResumeBytes = totalBytes;
             downloadPerf.fallbackReason = reason;
+            if (!(await runGatewayStreamDownload())) throw error;
           }
         }
       }

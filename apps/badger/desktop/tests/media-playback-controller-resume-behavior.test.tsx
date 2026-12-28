@@ -64,6 +64,13 @@ const hideLoadingMock = vi.hoisted(() => vi.fn());
 const showLoadingMock = vi.hoisted(() => vi.fn(() => "loading-token-resume-behavior"));
 const updateLoadingMock = vi.hoisted(() => vi.fn());
 const getMetadataSkipMarkersMock = vi.hoisted(() => vi.fn());
+const notifyErrorMock = vi.hoisted(() => vi.fn());
+const engineState = vi.hoisted(() => ({ streamError: null as string | null }));
+
+vi.mock("@/lib/notify", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  notifyError: notifyErrorMock,
+}));
 
 /**
  * Mutable library state shared between the vi.mock factory and test bodies.
@@ -168,7 +175,7 @@ vi.mock("@/lib/usePlaybackEngine", () => ({
     isPlaying: false,
     currentTime: 0,
     duration: 0,
-    streamError: null,
+    streamError: engineState.streamError,
     startFrom: startFromMock,
     clearResumeTarget: vi.fn(),
     selectFixedFormat: vi.fn(),
@@ -326,6 +333,8 @@ beforeEach(() => {
   showLoadingMock.mockReset();
   updateLoadingMock.mockReset();
   getMetadataSkipMarkersMock.mockReset();
+  notifyErrorMock.mockReset();
+  engineState.streamError = null;
   externalMpvListeners.clear();
   libraryBehaviorState.reset();
 
@@ -729,3 +738,27 @@ describe(
     });
   }
 );
+
+describe("a playback that ends with an error", () => {
+  const play = async (id: string, streamError: string, requestId: number) => {
+    const media = { ...tvMedia, id };
+    libraryBehaviorState.mediaDetails.set(id, media);
+    engineState.streamError = streamError;
+    await renderController(media, requestId, "ep-1");
+  };
+
+  // @req STOR-BW-10
+  it.each(["player.errors.highTrafficRefused", "player.errors.highTrafficStopped"])(
+    "leaves %s to the busy-server window, with no toast over it",
+    async (message) => {
+      await play(`busy-${message}`, message, testRequestIdBase + 20);
+      expect(startFromMock.mock.calls.length + hideLoadingMock.mock.calls.length).toBeGreaterThan(0);
+      expect(notifyErrorMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still shows any other playback error", async () => {
+    await play("other-error", "player.abrLaunchFailed", testRequestIdBase + 21);
+    expect(notifyErrorMock).toHaveBeenCalledWith("player.abrLaunchFailed", undefined, { key: "playback-failed:player.abrLaunchFailed" });
+  });
+});

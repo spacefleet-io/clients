@@ -56,6 +56,8 @@ export type FakeMeta = {
   snapshotVersion: number;
   updatedAt: string | null;
   keyProbe: string | null;
+  /** The server cannot say which library version is current. */
+  syncUnavailable?: boolean;
   /** LIB-FMT-13: 4 once the account is switched to op stream 4. */
   targetOpStreamVersion?: number | null;
 };

@@ -119,11 +119,13 @@ describe("legal notice", () => {
   });
 
   // @req WEB-LEGAL-06[web]
-  it("gives SpaceFleet's own phone number in the publisher section, in every language", () => {
+  it("holds no phone number of the publisher itself, and shows the one the website supplies", () => {
     const label = { en: "Phone: ", fr: "Téléphone : ", nl: "Telefoon: ", de: "Telefon: ", es: "Teléfono: " };
     for (const lang of LEGAL_LANGUAGES) {
-      const [publisher] = LEGAL_CONTENT[lang].pages["legal-notice"].sections;
-      expect(JSON.stringify(publisher)).toContain(`"${label[lang]}+33 6 51 24 38 43"`);
+      expect(JSON.stringify(LEGAL_CONTENT[lang].pages["legal-notice"].sections[0])).not.toContain(label[lang]);
+      expect(JSON.stringify(LEGAL_CONTENT[lang])).not.toMatch(/\+33|\[\[phone:|\{\{publisherPhone\}\}/);
+      const [publisher] = legalContentFor(lang, undefined, "<number>").pages["legal-notice"].sections;
+      expect(JSON.stringify(publisher)).toContain(`"${label[lang]}<number>"`);
     }
   });
 
@@ -148,7 +150,7 @@ describe("legal notice", () => {
       expect(pageText(LEGAL_CONTENT[lang], "privacy")).toContain(`SIREN 822 965 737, ${PUBLISHER_POSTAL_ADDRESS})`);
       // Without an address, the notice's address item goes away rather than leaving an empty line.
       const block = legalContentFor(lang, null).pages["legal-notice"].sections[0].blocks[0];
-      expect(typeof block === "string" ? 0 : block.items.length).toBe(6);
+      expect(typeof block === "string" ? 0 : block.items.length).toBe(5);
       expect(pageText(legalContentFor(lang, null), "privacy")).toContain("(SIREN 822 965 737)");
     }
   });
@@ -197,6 +199,22 @@ describe("privacy policy", () => {
         .toLowerCase();
       expect(text).not.toMatch(/anonym/);
       expect(text).not.toMatch(/zero.knowledge|zéro connaissance|learn nothing|ne sait rien/);
+    }
+  });
+
+  // @req WEB-LEGAL-03[web] @req WEB-LEGAL-09[web]
+  it("says who handles the emails people send us and how long they are kept", () => {
+    const facts: Record<LegalLanguage, string[]> = {
+      en: ["StartMail (Netherlands)", "Anthropic (United States)", "Google, Apple, Anthropic)", "3 months after the matter is closed"],
+      fr: ["StartMail (Pays-Bas)", "Anthropic (États-Unis)", "Google, Apple, Anthropic)", "3 mois après la clôture de la demande"],
+      de: ["StartMail (Niederlande)", "Anthropic (USA)", "Google, Apple, Anthropic)", "3 Monate nach Abschluss der Angelegenheit"],
+      es: ["StartMail (Países Bajos)", "Anthropic (Estados Unidos)", "Google, Apple, Anthropic)", "3 meses después de cerrar el asunto"],
+      nl: ["StartMail (Nederland)", "Anthropic (Verenigde Staten)", "Google, Apple, Anthropic)", "3 maanden nadat de zaak is afgesloten"],
+    };
+    for (const lang of LEGAL_LANGUAGES) {
+      const privacy = pageText(LEGAL_CONTENT[lang], "privacy");
+      for (const fact of facts[lang]) expect(privacy, lang).toContain(fact);
+      console.info(`[legal:emails-to-us] ${lang}: ${facts[lang].length} fact(s) present`);
     }
   });
 
@@ -546,7 +564,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["If the language versions of this page differ, the French version prevails."],
         privacy: [
           "Amazon Web Services (Amazon SES), from its Paris region (France)",
-          "(Cloudflare, Amazon Web Services, Google, Apple)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
           "10 years after the end of the financial year",
           "3 years after the last decision on them",
           "18 or over",
@@ -559,6 +577,10 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "at the yearly renewal",
           "14, 7, 3 and 1 days",
           "1, 3 and 7 days",
+          "The automatic plan is optional and stays off until you turn it on",
+          "with a single payment on your saved card",
+          "You can turn the automatic plan off at any time",
+          "nor to Free, Mini or Starter while",
         ],
         "account-deletion": ["within 7 days", "10 years after the end of the financial year", "3 years after the last decision on them"],
       },
@@ -566,7 +588,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["En cas de divergence entre les versions linguistiques de cette page, la version française prévaut."],
         privacy: [
           "Amazon Web Services (Amazon SES), depuis sa région de Paris (France)",
-          "(Cloudflare, Amazon Web Services, Google, Apple)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
           "10 ans après la fin de l'exercice comptable",
           "3 ans après la dernière décision prise à leur sujet",
           "18 ans",
@@ -579,6 +601,9 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "avoir",
           "14, 7, 3 et 1 jours",
           "1, 3 et 7 jours",
+          "L'offre automatique est facultative et reste désactivée tant que vous ne l'activez pas",
+          "avec un seul paiement sur votre carte enregistrée",
+          "Vous pouvez désactiver l'offre automatique à tout moment",
         ],
         "account-deletion": ["dans un délai de 7 jours", "10 ans après la fin de l'exercice comptable", "3 ans après la dernière décision prise à leur sujet"],
       },
@@ -586,7 +611,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["Als de taalversies van deze pagina van elkaar verschillen, heeft de Franse versie voorrang."],
         privacy: [
           "Amazon Web Services (Amazon SES), vanuit zijn regio Parijs (Frankrijk)",
-          "(Cloudflare, Amazon Web Services, Google, Apple)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
           "10 jaar na het einde van het boekjaar",
           "3 jaar na de laatste beslissing daarover",
           "18 jaar",
@@ -606,6 +631,9 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "ook als je de dienst al hebt gebruikt",
           "Franse recht",
           "consumentenbemiddelaar",
+          "Het automatisch abonnement is optioneel en blijft uitgeschakeld totdat je het inschakelt",
+          "met één betaling via je opgeslagen kaart",
+          "Je kunt het automatisch abonnement op elk moment uitschakelen",
         ],
         "account-deletion": ["binnen 7 dagen", "10 jaar na het einde van het boekjaar", "3 jaar na de laatste beslissing daarover"],
       },
@@ -613,7 +641,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["Weichen die Sprachfassungen dieser Seite voneinander ab, ist die französische Fassung maßgeblich."],
         privacy: [
           "Amazon Web Services (Amazon SES), aus seiner Region Paris (Frankreich)",
-          "(Cloudflare, Amazon Web Services, Google, Apple)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
           "10 Jahre nach dem Ende des Geschäftsjahres",
           "3 Jahre nach der letzten Entscheidung darüber",
           "18 Jahre",
@@ -633,6 +661,9 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "auch wenn du den Dienst bereits genutzt hast",
           "französischem Recht",
           "Verbraucherschlichtungsstelle",
+          "Der automatische Tarif ist freiwillig und bleibt ausgeschaltet, bis du ihn einschaltest",
+          "mit einer einzigen Zahlung über deine gespeicherte Karte",
+          "Du kannst den automatischen Tarif jederzeit ausschalten",
         ],
         "account-deletion": ["innerhalb von 7 Tagen", "10 Jahre nach dem Ende des Geschäftsjahres", "3 Jahre nach der letzten Entscheidung darüber"],
       },
@@ -640,7 +671,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa."],
         privacy: [
           "Amazon Web Services (Amazon SES), desde su región de París (Francia)",
-          "(Cloudflare, Amazon Web Services, Google, Apple)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
           "10 años desde el cierre del ejercicio contable",
           "3 años desde la última decisión sobre ellas",
           "18 años",
@@ -660,6 +691,9 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
           "aunque ya haya usado el servicio",
           "legislación francesa",
           "mediador de consumo",
+          "El plan automático es opcional y permanece desactivado hasta que usted lo active",
+          "con un solo pago en su tarjeta guardada",
+          "Puede desactivar el plan automático en cualquier momento",
         ],
         "account-deletion": ["en un plazo de 7 días", "10 años desde el cierre del ejercicio contable", "3 años desde la última decisión sobre ellas"],
       },

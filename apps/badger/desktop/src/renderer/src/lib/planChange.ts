@@ -12,6 +12,7 @@ import type { TFunction } from "i18next";
 import {
   isStancerPaymentUrl,
   planChangeMessage,
+  type AutoScaleApi,
   type BillingStatus,
   type PlanChangeApi,
   type PlanChangeResult,
@@ -20,7 +21,7 @@ import {
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { usePlanChange, type UsePlanChangeResult } from "@space/desktop-shell/hooks";
-import { completeStancerPayment, getBillingStatus, startCheckout, updateSubscription } from "@/api";
+import { completeStancerPayment, getBillingStatus, makeAutoScaleRoom, reportAbove1080p, setAutoScale, startCheckout, updateSubscription } from "@/api";
 import { useAuth } from "@/auth";
 import { rendererLogger } from "@/logger";
 
@@ -66,6 +67,38 @@ export const useAccountPlanChangeApi = (): PlanChangeApi => {
     [token],
   );
 };
+
+/**
+ * The automatic plan's calls (ACCT-SCALE-01) for the signed-in account. With `getTitlesAbove1080p`, switching it on also
+ * tells the server at once whether the library holds videos above 1080p; without, the runtime does after the next change.
+ */
+export const autoScaleApi = (token: string, getTitlesAbove1080p?: () => Promise<unknown[]>): AutoScaleApi => ({
+  setAutoScale: async (input) => {
+    const result = await setAutoScale(token, input);
+    if (input.enabled && getTitlesAbove1080p) {
+      try {
+        const stored = (await getTitlesAbove1080p()).length > 0;
+        const { kept } = await reportAbove1080p(token, stored);
+        log.info({ stored, kept }, "auto-scale.above-1080p-reported");
+      } catch (error) {
+        // The setting is on, and the server counts a missing answer as "stored".
+        log.warn({ error: error instanceof Error ? error.message : String(error) }, "auto-scale.above-1080p-report-failed");
+      }
+    }
+    return result;
+  },
+  makeAutoScaleRoom: (bytes) => makeAutoScaleRoom(token, bytes),
+});
+
+/** null when the setting is off or cannot be read: the import is then checked as without it. */
+export const readAutoScale = (token: string): Promise<BillingStatus["autoScale"]> =>
+  getBillingStatus(token).then(
+    (status) => status.autoScale,
+    (error: unknown) => {
+      log.warn({ error: error instanceof Error ? error.message : String(error) }, "auto-scale.unreadable");
+      return null;
+    },
+  );
 
 /** The plan change for the signed-in account. */
 export const useAccountPlanChange = (): UsePlanChangeResult => {

@@ -1295,15 +1295,20 @@ export default function MediaPlaybackController({
     const frozen = user?.access?.overQuota?.phase === "frozen" ? user.access.overQuota : null;
     // UX-NOTICE-11: the same failure replaces its earlier notice and bell entry instead of adding another.
     const reason = unpaidAccess.unpaid ? "unpaid" : frozen ? "frozen" : (playback.streamError ?? "stream");
-    notifyError(
-      unpaidAccess.unpaid
-        ? unpaidMessage(t, "playbackBlocked", unpaidAccess.wipeAt, i18n?.language)
-        : frozen
-          ? t("account.overQuota.playbackBlocked", { date: formatAccessDate(frozen.deletionAt, i18n?.language) })
-          : (playback.streamError ?? t("player.abrLaunchFailed")),
-      undefined,
-      { key: `playback-failed:${reason}` },
-    );
+    // STOR-BW-10: PlaybackSaturationHost opens a window with this same message; a toast would cover its close button.
+    const saidByWindow =
+      playback.streamError === t("player.errors.highTrafficStopped") || playback.streamError === t("player.errors.highTrafficRefused");
+    if (unpaidAccess.unpaid || frozen || !saidByWindow) {
+      notifyError(
+        unpaidAccess.unpaid
+          ? unpaidMessage(t, "playbackBlocked", unpaidAccess.wipeAt, i18n?.language)
+          : frozen
+            ? t("account.overQuota.playbackBlocked", { date: formatAccessDate(frozen.deletionAt, i18n?.language) })
+            : (playback.streamError ?? t("player.abrLaunchFailed")),
+        undefined,
+        { key: `playback-failed:${reason}` },
+      );
+    }
     playTraceLog.info({ closeCause: "stream-error", streamError: playback.streamError }, "MediaPlaybackController: closing playback");
     onLaunchFailedRef.current?.(`stream_error: ${playback.streamError}`);
     setPlaybackOpen(false);

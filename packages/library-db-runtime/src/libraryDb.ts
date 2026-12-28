@@ -8,6 +8,7 @@ import {
   getLibraryDb,
   getLibraryMeta,
   getLibraryOps,
+  getMe,
   LibraryMeta,
   listStorageObjectsByApp,
   putLibraryDb,
@@ -141,6 +142,7 @@ import {
   isTitleArtworkSettingKey,
   type SettingRow,
 } from "@space/library-db-definition/mediaDetails";
+import { planAbove1080pDeletion } from "@space/library-db-definition/above1080pDeletion";
 import {
   buildOpStatements,
   isSecondaryOnlyOp,
@@ -424,6 +426,9 @@ const buildTemplateAudioId = (templateAudioId: string, fileId: string) =>
   `${TEMPLATE_AUDIO_PREFIX}${templateAudioId}:${fileId}`;
 const buildTemplateSubtitleId = (templateSubtitleId: string, fileId: string) =>
   `${TEMPLATE_SUBTITLE_PREFIX}${templateSubtitleId}:${fileId}`;
+/** What `deleteVersionsAbove1080p` did; `not-due`: the account may keep its videos above 1080p, so nothing else may go. */
+export type Above1080pDeletionResult = "deleted" | "nothing" | "unreadable" | "not-due";
+
 const isTemplateFormatId = (formatId: string) => formatId.startsWith(TEMPLATE_FORMAT_PREFIX);
 const isValidDbValue = (value: unknown) => {
   if (value === null) return true;
@@ -9739,6 +9744,36 @@ export class LibraryDb extends LibraryLists {
         return title === undefined ? [] : [{ mediaId: file.media_id, title, season: file.season, episode: file.episode }];
       })
     );
+  }
+
+  /**
+   * ACCT-PLAN-13: deletes one title's versions above 1080p, when the server says the account's guarantee refund reached
+   * its deadline with the library uncleared (`playbackSpeedCap`). Asked again for every title: a payment for Standard
+   * in the middle of a run stops it. A failed answer or a failed storage delete throws and removes nothing. The title,
+   * its episodes and its lower versions stay. The caller makes sure this copy is caught up first (`catchUp`).
+   */
+  async deleteVersionsAbove1080p(mediaId: string): Promise<Above1080pDeletionResult> {
+    if (!this.token) throw new Error("not signed in");
+    const { playbackSpeedCap } = await getMe(this.token);
+    if (playbackSpeedCap !== "1080p") return "not-due";
+    if (this.closed) throw new Error("library closed");
+    const details = this.getMediaDetails(mediaId);
+    if (!details) return "nothing";
+    // A template's versions belong to the template, not to this title.
+    const plan = planAbove1080pDeletion({ ...details, formats: details.formats.filter((format) => !isTemplateFormatId(format.id)) });
+    if (plan.kind === "none") return "nothing";
+    if (plan.kind === "unreadable") {
+      logger.warn({ mediaId, trackId: plan.trackId }, "library.above1080p.unreadable");
+      return "unreadable";
+    }
+    const { deletedKeys, reclaimedBytes } = await this.deleteStoredPieces("deleteVersionsAbove1080p", plan.keys);
+    for (const formatId of plan.formatIds) this.removeMediaFormat(formatId);
+    for (const fileId of plan.emptiedFiles) this.deleteMediaFile(fileId);
+    logger.info(
+      { mediaId, versions: plan.formatIds.length, files: plan.emptiedFiles.length, keys: plan.keys.length, deletedKeys, reclaimedBytes },
+      "library.above1080p.deleted"
+    );
+    return "deleted";
   }
 
   /** Puts back skip analysis rows for every title the library still has, unless it holds a newer row of its own. */

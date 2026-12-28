@@ -113,8 +113,10 @@ describe("pill buttons (TV-UI-PRIMITIVES-001)", () => {
     expect(primary.find(isType("PlayIcon")).props.fill).toBe(TV_COLOR.onAmber);
     expect(secondary.find(isType("PlayIcon")).props.fill).toBe("none");
     expect(primary.props.accessibilityLabel).toBe("Play");
-    // The ring sits outside the amber pill with a gap, so it shows on amber too.
+    // Filled amber pills use the light ring so focus stands out against the amber fill; dark pills use amber.
     expect(Number(styleOf(primary, true).outlineOffset)).toBeGreaterThan(0);
+    expect(styleOf(primary, true).outlineColor).toBe(TV_COLOR.text);
+    expect(styleOf(secondary, true).outlineColor).toBe(TV_COLOR.amber);
   });
 
   it("@req UX-TV-34 an icon before the label and one after it (Next ›) keep that order", () => {

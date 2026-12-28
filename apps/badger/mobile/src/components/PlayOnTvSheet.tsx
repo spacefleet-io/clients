@@ -1,13 +1,13 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Tv } from "lucide-react-native";
-import { CastContext } from "react-native-google-cast";
 import { MobileSheetScrollView } from "@space/mobile-shell/bottom-sheet";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { useAuth } from "../store/auth";
 import { createAppRelay } from "../lib/playOnTv/appRelay";
 import type { PeerListFailure } from "../lib/playOnTv/channel";
 import { tvTargets } from "../lib/playOnTv/phoneRemote";
+import { startCastDiscovery } from "../lib/cast/castDiscovery";
 import type { CastDeviceInfo } from "../lib/cast/castPicker";
 import type { CastTarget } from "../lib/cast/castFlow";
 import { theme } from "../theme/theme";
@@ -76,7 +76,7 @@ export const PlayOnTvSheet = memo(({ sheet, devices, onPick, onCast }: Props) =>
     if (!sheet.visible) return;
     void search();
     // Same as the Play button (INTG-CAST-01): iOS only discovers Cast devices once asked, and they appear as found.
-    void CastContext.getDiscoveryManager().startDiscovery().catch(() => undefined);
+    startCastDiscovery();
   }, [search, sheet.visible]);
 
   return (

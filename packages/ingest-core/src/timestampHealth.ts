@@ -232,10 +232,15 @@ export type SourceReencodeEstimate = {
   sampleElapsedMs: number;
 };
 
-/** Run one sample encode and return its speed (source seconds per wall second). */
-const timeSample = async (args: string[], sampleSeconds: number, ffmpegPath: string | undefined): Promise<number> => {
+/** Run one sample encode and return its speed (source seconds per wall second). `output`: the muxer and file, none by default. */
+export const timeSample = async (
+  args: string[],
+  sampleSeconds: number,
+  ffmpegPath: string | undefined,
+  output: readonly string[] = ["-f", "null", "-"]
+): Promise<number> => {
   const startedAt = performance.now();
-  const result = await runFfmpeg(["-v", "error", ...args, "-f", "null", "-"], {
+  const result = await runFfmpeg(["-v", "error", ...args, ...output], {
     progress: { enabled: false },
     ...(ffmpegPath ? { ffmpegPath } : {}),
   });
@@ -243,6 +248,39 @@ const timeSample = async (args: string[], sampleSeconds: number, ffmpegPath: str
   if (result.code !== 0) throw new Error("SOURCE_REENCODE_ESTIMATE_FAILED");
   return sampleSeconds / (Math.max(1, performance.now() - startedAt) / 1000);
 };
+
+/** Speed of the AAC pass over `audioStreams` (audio-relative indexes), timed in the middle of the file. */
+export const timeAudioSample = (
+  inputPath: string,
+  options: { durationSeconds: number; audioStreams: readonly number[]; ffmpegPath?: string }
+): Promise<number> => {
+  const duration = options.durationSeconds;
+  const sampleSeconds = Math.min(ESTIMATE_AUDIO_SAMPLE_SECONDS, duration);
+  return timeSample(
+    [
+      "-ss",
+      Math.max(0, Math.min(duration / 2, duration - sampleSeconds)).toFixed(3),
+      "-i",
+      inputPath,
+      "-t",
+      String(sampleSeconds),
+      "-vn",
+      "-sn",
+      "-dn",
+      ...options.audioStreams.flatMap((index) => ["-map", `0:a:${index}`]),
+      "-c:a",
+      "aac",
+    ],
+    sampleSeconds,
+    options.ffmpegPath
+  );
+};
+
+/** Where `count` samples start: sample i at (i + 1) / (count + 1) of the file. */
+export const sampleStarts = (count: number, durationSeconds: number, sampleSeconds: number): number[] =>
+  Array.from({ length: count }, (_, index) =>
+    Math.max(0, Math.min((durationSeconds * (index + 1)) / (count + 1), durationSeconds - sampleSeconds))
+  );
 
 /**
  * Measure the re-encode on the user's own computer and file, as the import will run it.
@@ -280,37 +318,14 @@ export const estimateSourceReencode = async (
       sampleSeconds,
       options.ffmpegPath
     );
-  const audioSample = () =>
-    timeSample(
-      [
-        "-ss",
-        Math.max(0, Math.min(duration / 2, duration - audioSampleSeconds)).toFixed(3),
-        "-i",
-        inputPath,
-        "-t",
-        String(audioSampleSeconds),
-        "-vn",
-        "-sn",
-        "-dn",
-        ...options.audioStreams.flatMap((index) => ["-map", `0:a:${index}`]),
-        "-c:a",
-        "aac",
-      ],
-      audioSampleSeconds,
-      options.ffmpegPath
-    );
   const startedAt = performance.now();
   const videoSpeeds: number[] = [];
   let audioSpeed: number | null = null;
   for (let count = 1; count <= concurrency; count += 1) {
-    // Sample i of `count` starts (i + 1) / (count + 1) into the file.
-    const starts = Array.from({ length: count }, (_, index) =>
-      Math.max(0, Math.min((duration * (index + 1)) / (count + 1), duration - sampleSeconds))
-    );
     const withAudio = count === concurrency && options.audioStreams.length > 0;
     const [speeds, roundAudioSpeed] = await Promise.all([
-      Promise.all(starts.map(videoSample)),
-      withAudio ? audioSample() : Promise.resolve(null),
+      Promise.all(sampleStarts(count, duration, sampleSeconds).map(videoSample)),
+      withAudio ? timeAudioSample(inputPath, options) : Promise.resolve(null),
     ]);
     videoSpeeds.push(speeds.reduce((sum, speed) => sum + speed, 0) / speeds.length);
     if (withAudio) audioSpeed = roundAudioSpeed;

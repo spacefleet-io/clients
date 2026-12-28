@@ -15,6 +15,8 @@ export const desktopShellComponents: DesktopShellComponentBoundary[] = [
   { id: "DesktopStatusChip", description: "Shared top-bar status chip for a lasting account state: unpaid, over storage (UX-NOTICE-08)." },
   { id: "StorageUpgradeWindow", description: "Shared upgrade window for an import that needs more room, payment included (INGS-QUOTA-01, PAR-QUOTA-01)." },
   { id: "PlanCards", description: "Shared plans page: usage, period switch and the five plan cards (ACCT-PAY-16, ACCT-PLAN-04)." },
+  { id: "AutoPlanCard", description: "Shared switch of the automatic plan under the plan cards (ACCT-SCALE-01, ACCT-SCALE-03)." },
+  { id: "AutoPlanOfferWindow", description: "Shared one-time offer of the automatic plan once an import on a paid plan runs (ACCT-SCALE-02)." },
   { id: "PlanMoveDialog", description: "Shared short confirmation of a plan change that costs nothing today (ACCT-PLAN-07, ACCT-PLAN-12)." },
   { id: "DesktopUnpaidSetupStep", description: "Shared setup step shown in place of the library creation for an unpaid account (ACCT-UNPAID-06)." },
   { id: "useDesktopCheckoutConsent", description: "Shared two boxes ticked before any payment, with the state that keeps the paid button closed (WEB-LEGAL-18)." },
@@ -66,6 +68,12 @@ export {
   type StorageUpgradeWindowProps,
 } from "./components/storage-upgrade-window";
 export { PlanCards, yearlySavingText, type PlanCardsProps } from "./components/plan-cards";
+export { AutoPlanCard, type AutoPlanCardProps } from "./components/auto-plan-card";
+export {
+  AutoPlanOfferWindow,
+  type AutoPlanOfferUsage,
+  type AutoPlanOfferWindowProps,
+} from "./components/auto-plan-offer-window";
 export { planBookingText } from "./components/plan-booking-text";
 export { PlanMoveDialog, type PlanMoveDialogProps } from "./components/plan-move-dialog";
 export { opensPaymentWindow, planMoveStartsAt, type PlanPick } from "./planPick";

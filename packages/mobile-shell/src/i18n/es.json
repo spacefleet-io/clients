@@ -121,6 +121,7 @@
     },
     "trafficCap": {
       "message": "Hay demasiado tráfico en el servidor que aloja este título: la calidad está limitada a {{quality}} hasta que baje el tráfico.",
+      "stutter": "Hay mucho tráfico en este momento, así que este video puede entrecortarse.",
       "keepWatching": "Seguir viendo"
     },
     "loading": "Preparando la reproducción…",
@@ -526,12 +527,12 @@
       "more": "Más",
       "trailer": "Tráiler",
       "trailerFailed": "No se pudo abrir el tráiler.",
-      "trailerOnYouTube": "Ver en YouTube",
-      "trailerQrHint": "Escanea con tu teléfono para ver el tráiler en YouTube.",
       "youtubeTitle": "Los tráilers se ven en la app de YouTube",
       "youtubeBody": "Aún no está en este Apple TV. Instálala desde el App Store y vuelve a Badger.",
+      "youtubeBodyAndroid": "Aún no está en este televisor. Instálala desde Google Play y vuelve a Badger.",
       "youtubeGet": "Obtener YouTube",
       "youtubeStoreFailed": "No se pudo abrir el App Store.",
+      "youtubeStoreFailedAndroid": "No se pudo abrir Google Play.",
       "playlist": "Lista",
       "playlistTitle": "Añadir a una lista",
       "playlistEmpty": "Aún no hay listas.",

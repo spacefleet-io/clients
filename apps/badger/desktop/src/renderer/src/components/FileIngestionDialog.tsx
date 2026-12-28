@@ -30,6 +30,7 @@ import { useAuth } from "@/auth";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { useClientConfig } from "@/lib/useClientConfig";
 import { trailerEmbedUrl } from "@/lib/trailers";
+import { useDeviceAbove1080pChoice } from "@/lib/deviceAbove1080pChoice";
 import { useDeviceFallbackCopy } from "@/lib/deviceTranscode";
 import { applyFallbackCopyToOutputs } from "../../../shared/transcodeDefault";
 import { getTitleDetailsForLibrary, getTitleTrailersForLanguages, localizeSearchResultForLibrary, searchTitles } from "@/lib/metadata";
@@ -52,7 +53,10 @@ import {
 import { rendererLogger } from "@/logger";
 import { notify, notifyError, notifySuccess } from "@/lib/notify";
 import type { AccountStorageSummary } from "@space/shared/api";
-import { estimateImportItemBytes, estimatePendingLocalBytes } from "@/lib/importQuota";
+import { estimateCopyMb, estimateImportItemBytes, estimatePendingLocalBytes } from "@/lib/importQuota";
+import { autoScaleApi, readAutoScale } from "@/lib/planChange";
+import { autoScaleTakesImport, type BillingStatus } from "@space/shared/billingCheckout";
+import { planTakesAbove1080p } from "@space/shared/storagePlans";
 import { evaluateImportQuota, storageWarningLevel } from "@space/shared/importQuota";
 import { sidecarSubtitleFileId } from "@space/shared/libraryTypes";
 import { fileUriPath } from "@space/desktop-shell/window-drop";
@@ -60,6 +64,16 @@ import { fetchJobsSnapshot, getSnapshot as getRuntimeJobsSnapshot } from "@/lib/
 import type { IngestJobRecord } from "@/lib/runtimeIngestJobs";
 import type { StorageUpgradeItem } from "@/components/StorageUpgradeDialog";
 import type { BrokenTimestampsItem } from "@/components/FileIngestionBrokenTimestampsDialog";
+import {
+  above1080pResolution,
+  isCandidateAbove1080p,
+  missing1080pVersions,
+  splitAbove1080p,
+  versions1080pSeconds,
+  type Version1080p,
+} from "@/components/fileIngestionAbove1080p";
+import { formatReencodeDuration } from "@/components/fileIngestionReencodeDuration";
+import { formatLocalizedStorage } from "@space/shared/format";
 
 const subtitleDetectLog = rendererLogger.child({ scope: "subtitle-detect" });
 const subtitleSampleLog = rendererLogger.child({ scope: "subtitle-sample-ui" });
@@ -138,6 +152,8 @@ type FileIngestionDialogProps = {
   storageAnswered?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The import has started and the window closed; the title's name when it is the only one. */
+  onImportStarted?: (name: string | null) => void;
 };
 
 type Candidate = {
@@ -168,6 +184,8 @@ type Candidate = {
         /** Re-encode speeds measured on this computer (`estimateSourceReencode`); null when the measure failed. */
         estimate: { videoSpeeds: number[]; audioSpeed: number | null; concurrency: number } | null;
       };
+  /** INGS-QUAL-06: the 1080p version of a video above 1080p, measured only when the plan does not take the original. */
+  version1080p?: Version1080p;
   status: "pending" | "scanning" | "searching" | "ready" | "error";
   error?: string;
   /** Translated hint under `error` when the automatic search failed (it differs from the no-match hint). */
@@ -255,6 +273,7 @@ type E2eSeedCandidate = {
 const FileIngestionDummyDialog = lazy(() => import("@/components/FileIngestionDummyDialog"));
 const FileIngestionTrailerDialogs = lazy(() => import("@/components/FileIngestionTrailerDialogs"));
 const StorageUpgradeDialog = lazy(() => import("@/components/StorageUpgradeDialog"));
+const FileIngestionAbove1080pDialog = lazy(() => import("@/components/FileIngestionAbove1080pDialog"));
 const FileIngestionBrokenTimestampsDialog = lazy(() => import("@/components/FileIngestionBrokenTimestampsDialog"));
 
 export default function FileIngestionDialog({
@@ -263,6 +282,7 @@ export default function FileIngestionDialog({
   storageAnswered = false,
   open,
   onOpenChange,
+  onImportStarted,
 }: FileIngestionDialogProps) {
   const { t, i18n } = useTranslation();
   const { token, user } = useAuth();
@@ -277,6 +297,12 @@ export default function FileIngestionDialog({
         : clientConfig.transcodeOutputs ?? [],
     [clientConfig.transcodeOutputs, deviceFallbackCopy],
   );
+  // INGS-QUAL-06: on Standard, a video above 1080p can also get a 1080p version, unless the account already makes one.
+  // Not on a computer without the 360p copy: main then stores no other version at all.
+  const { value: above1080pChoice, set: setAbove1080pChoice } = useDeviceAbove1080pChoice("ingest-dialog");
+  const canAdd1080p = deviceFallbackCopy === true && !ingestOutputs.some((output) => output.quality === "1080p");
+  const asksAdd1080pRef = useRef(false);
+  asksAdd1080pRef.current = canAdd1080p && above1080pChoice !== "add" && above1080pChoice !== "without";
   const { media } = useLibraryData();
   const {
     getMediaDetails,
@@ -347,6 +373,21 @@ export default function FileIngestionDialog({
     kind: "film" | "video";
     pendingLocalBytes: number;
     storage: AccountStorageSummary;
+    /** INGS-QUAL-06: raised by videos above 1080p, not by a lack of room: the movies/episodes and the files concerned. */
+    above1080p?: { itemIds: string[]; candidateIds: ReadonlySet<string>; resolution: string };
+    /** The answer already given to that window, when this one is about room. */
+    cap1080p?: boolean;
+    add1080p?: boolean;
+  } | null>(null);
+  // INGS-QUAL-06: Standard's window about a 1080p version beside the originals; `scale` shows the Scale plan instead.
+  const [add1080pGate, setAdd1080pGate] = useState<{
+    items: StorageUpgradeItem[];
+    kind: "film" | "video";
+    pendingLocalBytes: number;
+    storage: AccountStorageSummary;
+    candidateIds: ReadonlySet<string>;
+    resolution: string;
+    scale: boolean;
   } | null>(null);
   // INGS-QUOTA-01: Add is reading fresh storage figures and the runtime's queue.
   const [quotaChecking, setQuotaChecking] = useState(false);
@@ -359,6 +400,8 @@ export default function FileIngestionDialog({
     /** Wall time of all the measured re-encodes, run as the import runs them; null when none was measured. */
     totalSeconds: number | null;
     onlyItemIds?: ReadonlySet<string>;
+    cap1080p?: boolean;
+    add1080p?: boolean;
   } | null>(null);
   const audioPlaybackRef = useRef<{ id: string | null; audio: HTMLAudioElement | null }>({ id: null, audio: null });
   const resetTimeoutRef = useRef<number | null>(null);
@@ -384,6 +427,11 @@ export default function FileIngestionDialog({
   // the in-flight pass re-runs once it settles (PLAY-NEXT-02).
   const skipRepassRef = useRef<Set<number>>(new Set());
   const candidatesRef = useRef<Candidate[]>([]);
+  const storageSummaryRef = useRef(storageSummary);
+  storageSummaryRef.current = storageSummary;
+  // INGS-SOURCE-04, INGS-QUAL-06: the checks that run sample encodes, one at a time. `stopped` skips the 1080p estimates
+  // still waiting; a new run keeps the chain, so nothing ever runs side by side.
+  const sampleRunRef = useRef({ chain: Promise.resolve(), stopped: false });
 
   useEffect(() => {
     mediaRef.current = media;
@@ -1653,13 +1701,13 @@ export default function FileIngestionDialog({
 
       // INGS-SOURCE-04: check each probed video's timestamps; a damaged file is raised at Add.
       // One at a time: a damaged file's estimate runs a sample encode.
-      let timestampChecks = Promise.resolve();
       const checkCandidateTimestamps = (
         candidateId: string,
         path: string,
         checkVideoTimestamps: NonNullable<NonNullable<typeof window.sf>["checkVideoTimestamps"]>,
       ) => {
-        timestampChecks = timestampChecks.then(async () => {
+        const run = sampleRunRef.current;
+        run.chain = run.chain.then(async () => {
           let timestamps: NonNullable<Candidate["timestamps"]> = { status: "ok" };
           try {
             const result = await checkVideoTimestamps(path, { sourceLaneCap: clientConfig.maxParallelExtractions });
@@ -1716,6 +1764,12 @@ export default function FileIngestionDialog({
               )
             );
             if (checkVideoTimestamps) checkCandidateTimestamps(candidate.id, candidate.path, checkVideoTimestamps);
+            // Not known yet: Add reads the plan again and starts the missing estimates.
+            const plan = storageSummaryRef.current?.plan;
+            if (plan && isCandidateAbove1080p({ id: candidate.id, probe })) {
+              if (!planTakesAbove1080p(plan)) start1080pEstimate(candidate.id, candidate.path, "instead");
+              else if (plan === "tier2" && asksAdd1080pRef.current) start1080pEstimate(candidate.id, candidate.path, "beside");
+            }
             if (probe?.subtitleTracks?.length) {
               logSubtitleDetect("probe.detect_dispatch", {
                 candidateId: candidate.id,
@@ -1745,6 +1799,42 @@ export default function FileIngestionDialog({
       setScanError(t("ingestion.errors.scanFailed"));
       setScanning(false);
     }
+  };
+
+  /** INGS-QUAL-06: measure the 1080p version this computer would make of a video above 1080p, instead of it or beside it. */
+  const start1080pEstimate = (candidateId: string, path: string, version: "instead" | "beside") => {
+    const setVersion = (version1080p: Version1080p) =>
+      setCandidates((prev) => prev.map((c) => (c.id === candidateId ? { ...c, version1080p } : c)));
+    const estimate1080pVersion = window.sf?.estimate1080pVersion;
+    if (!estimate1080pVersion) return setVersion({ status: "failed" });
+    if (sampleRunRef.current.stopped) sampleRunRef.current = { chain: sampleRunRef.current.chain, stopped: false };
+    const run = sampleRunRef.current;
+    setVersion({ status: "estimating" });
+    run.chain = run.chain.then(async () => {
+      if (run.stopped || !candidatesRef.current.some((c) => c.id === candidateId)) return;
+      try {
+        const estimate = await estimate1080pVersion(path, {
+          version,
+          laneCap: version === "beside" ? clientConfig.maxParallelTranscodes : clientConfig.maxParallelExtractions,
+        });
+        ingestLog.info(estimate, "import-above-1080p.estimated");
+        setVersion({ status: "ready", ...estimate });
+      } catch (error) {
+        // The window then offers the 1080p version without a time.
+        ingestLog.warn({ error: error instanceof Error ? error.message : String(error) }, "import-above-1080p.estimate-failed");
+        setVersion({ status: "failed" });
+      }
+    });
+  };
+
+  /** The answer is known or the dialog closed: what is still waiting is not measured any more. */
+  const stop1080pEstimates = () => {
+    sampleRunRef.current.stopped = true;
+    setCandidates((prev) =>
+      prev.some((c) => c.version1080p?.status === "estimating")
+        ? prev.map((c) => (c.version1080p?.status === "estimating" ? { ...c, version1080p: undefined } : c))
+        : prev,
+    );
   };
 
   /** The automatic title search of one file: its best match, or why there is none. */
@@ -1934,6 +2024,7 @@ export default function FileIngestionDialog({
       resetTimeoutRef.current = null;
       setQuotaGate(null);
       setTimestampGate(null);
+      stop1080pEstimates();
     }, 250);
   }, [open, initialPaths, pathsNonce]);
 
@@ -2809,9 +2900,10 @@ export default function FileIngestionDialog({
 
   /**
    * The video versions of one slot Add uploads, with the edition each joins (INGS-EDIT-01/-04): a quality the target
-   * edition already stores goes up only when the user picked Replace; Keep mine skips the file.
+   * edition already stores goes up only when the user picked Replace; Keep mine skips the file. The files in `capped`
+   * go up as a 1080p version (INGS-QUAL-06).
    */
-  const selectSlotVideos = (episodeGroup: EpisodeGroup, videoCandidates: Candidate[]) => {
+  const selectSlotVideos = (episodeGroup: EpisodeGroup, videoCandidates: Candidate[], capped?: ReadonlySet<string>) => {
     const episodeSummary = buildTrackSummary(videoCandidates, languageLabel);
     const slotPlan = editionSlots.get(episodeGroup.id)?.plan ?? null;
     // One id per new edition for this call: every file of a group, and of the groups joined to it, shares it.
@@ -2834,18 +2926,78 @@ export default function FileIngestionDialog({
       ? episodeSummary.videoVariants.filter((entry) => hinted.hints.has(entry.candidate.id))
       : buildSelectedVideoVariants(episodeSummary.videoVariants, clientConfig.enableCodecSelection);
     const editionHint: EditionFileHint = hinted?.edition ?? {};
+    // Replace was answered for the original's quality: a 1080p version is added beside a stored 4K, never in its place.
+    const hints = hinted && capped ? new Map(hinted.hints) : hinted?.hints;
+    if (hints && capped) {
+      for (const { candidate, quality } of selectedForImport) {
+        const hint = hints.get(candidate.id);
+        if (capped.has(candidate.id) && quality !== "1080p" && hint) hints.set(candidate.id, { ...hint, replaceFormatId: undefined });
+      }
+    }
     return {
       episodeSummary,
-      selectedForImport,
-      hints: hinted?.hints,
+      selectedForImport: capped
+        ? selectedForImport.map((entry) => (capped.has(entry.candidate.id) ? { ...entry, quality: "1080p", codec: "h264" } : entry))
+        : selectedForImport,
+      hints,
       editionHint,
       skipped: hinted?.skipped ?? new Set<string>(),
       targetQualities: slotPlan?.targetQualities ?? [],
     };
   };
 
+  /**
+   * INGS-QUAL-06: the files of this import a plan without videos above 1080p does not take as they are (`capped`,
+   * `leftOut`), and those a plan that takes them can store with a 1080p version `beside` the original.
+   */
+  const findAbove1080p = (candidateIds: ReadonlySet<string>) => {
+    const capped = new Set<string>();
+    const leftOut = new Set<string>();
+    const beside = new Set<string>();
+    const itemIds: string[] = [];
+    for (const group of mergedGroups) {
+      if (!group.match) continue;
+      for (const episodeGroup of listEpisodeGroups(group)) {
+        const videoCandidates = episodeGroup.candidates.filter(
+          (candidate) => candidateIds.has(candidate.id) && candidate.kind === "video",
+        );
+        if (!videoCandidates.some(isCandidateAbove1080p)) continue;
+        const { selectedForImport, skipped, hints, targetQualities } = selectSlotVideos(episodeGroup, videoCandidates);
+        const files = { candidates: videoCandidates, selected: selectedForImport, skipped, hints, targetQualities };
+        const slot = splitAbove1080p(files);
+        missing1080pVersions(files).forEach((id) => beside.add(id));
+        slot.capped.forEach((id) => capped.add(id));
+        slot.leftOut.forEach((id) => leftOut.add(id));
+        if (slot.capped.length + slot.leftOut.length > 0) itemIds.push(episodeGroup.id);
+      }
+    }
+    return { capped, leftOut, beside, itemIds };
+  };
+
+  /** Size of the 1080p version of a file: measured, else worked out from the file's own size. */
+  const size1080pBytes = (candidate: Candidate, mediaType: "movie" | "tv"): number | null => {
+    if (candidate.version1080p?.status === "ready") return candidate.version1080p.sizeBytes;
+    if (!candidate.size) return null;
+    const video = candidate.probe?.video;
+    return Math.round(
+      estimateCopyMb(
+        {
+          sizeMb: candidate.size / (1024 * 1024),
+          quality: guessQualityLabel(video?.height ?? 0, video?.width ?? undefined),
+          durationSeconds: candidate.probe?.durationSeconds ?? null,
+        },
+        { quality: "1080p", codec: "h264" },
+        mediaType,
+      ) * 1024 * 1024,
+    );
+  };
+
   /** INGS-QUOTA-01: what each movie/episode of this import adds to the account's storage. */
-  const buildQuotaItems = (candidateIds: ReadonlySet<string>): { items: StorageUpgradeItem[]; kind: "film" | "video" } => {
+  const buildQuotaItems = (
+    candidateIds: ReadonlySet<string>,
+    capped?: ReadonlySet<string>,
+    beside?: ReadonlySet<string>,
+  ): { items: StorageUpgradeItem[]; kind: "film" | "video" } => {
     const items: StorageUpgradeItem[] = [];
     let hasEpisode = false;
     for (const group of mergedGroups) {
@@ -2856,23 +3008,28 @@ export default function FileIngestionDialog({
           (candidate) => candidateIds.has(candidate.id) && candidate.kind === "video",
         );
         if (videoCandidates.length === 0) continue;
-        const { selectedForImport } = selectSlotVideos(episodeGroup, videoCandidates);
+        const { selectedForImport } = selectSlotVideos(episodeGroup, videoCandidates, capped);
         if (selectedForImport.length === 0) continue;
+        const hasCapped = selectedForImport.some((entry) => capped?.has(entry.candidate.id));
         const bytes = estimateImportItemBytes({
           sources: selectedForImport.map((entry) => ({
-            sizeBytes: entry.candidate.size ?? null,
+            sizeBytes: capped?.has(entry.candidate.id) ? size1080pBytes(entry.candidate, match.type) : (entry.candidate.size ?? null),
             quality: entry.quality === "unknown" ? null : entry.quality,
             durationSeconds: entry.candidate.probe?.durationSeconds ?? null,
           })),
-          outputs: ingestOutputs,
+          outputs: hasCapped ? ingestOutputs.filter((output) => output.quality !== "1080p") : ingestOutputs,
           mediaType: match.type,
         });
+        const besideBytes = selectedForImport.reduce(
+          (sum, { candidate }) => sum + (beside?.has(candidate.id) ? (size1080pBytes(candidate, match.type) ?? 0) : 0),
+          0,
+        );
         hasEpisode ||= match.type === "tv";
         const label =
           match.type === "tv" && episodeGroup.season !== null && episodeGroup.episode !== null
             ? `${match.title} – S${String(episodeGroup.season).padStart(2, "0")}E${String(episodeGroup.episode).padStart(2, "0")}`
             : match.title;
-        items.push({ id: episodeGroup.id, label, name: label, bytes });
+        items.push({ id: episodeGroup.id, label, name: label, bytes: bytes + besideBytes });
       }
     }
     return { items, kind: hasEpisode ? "video" : "film" };
@@ -2883,15 +3040,22 @@ export default function FileIngestionDialog({
    * `onlyItemIds`: the movies/episodes ticked in that window; the others stay out of the import.
    * `timestampChoice`: the damaged-timestamps window was answered (INGS-SOURCE-04): its files are
    * re-encoded, or left out of the import.
+   * `cap1080p`: the window about videos above 1080p was answered (INGS-QUAL-06): import their 1080p versions, or the
+   * originals after an upgrade.
+   * `add1080p`: Standard's window was answered (INGS-QUAL-06): also store a 1080p version beside the originals, or not.
    */
   const handleAdd = async ({
     bypassQuota = false,
     onlyItemIds,
     timestampChoice,
+    cap1080p,
+    add1080p,
   }: {
     bypassQuota?: boolean;
     onlyItemIds?: ReadonlySet<string>;
     timestampChoice?: { choice: "reencode" | "drop"; candidateIds: ReadonlySet<string> };
+    cap1080p?: boolean;
+    add1080p?: boolean;
   } = {}) => {
     if (candidates.length === 0) return;
     if (
@@ -2903,6 +3067,9 @@ export default function FileIngestionDialog({
       pendingSkipDataCount > 0
     ) return;
     const readyCandidates = candidates.filter((c) => c.status === "ready" && c.match);
+    const readyIds = new Set(readyCandidates.map((candidate) => candidate.id));
+    const above1080p = cap1080p ? findAbove1080p(readyIds) : null;
+    let beside = add1080p ? findAbove1080p(readyIds).beside : null;
 
     // INGS-QUOTA-01/02: check the import fits before anything is submitted, on figures read at
     // this click: the ones from when the window opened go stale while earlier imports upload,
@@ -2926,8 +3093,13 @@ export default function FileIngestionDialog({
       };
       let fresh: AccountStorageSummary | null;
       let freshJobs: IngestJobRecord[] | null;
+      let autoScale: BillingStatus["autoScale"];
       try {
-        [fresh, freshJobs] = await Promise.all([fetchStorage(1), fetchJobsSnapshot()]);
+        [fresh, freshJobs, autoScale] = await Promise.all([
+          fetchStorage(1),
+          fetchJobsSnapshot(),
+          token ? readAutoScale(token) : null,
+        ]);
       } finally {
         quotaCheckingRef.current = false;
         setQuotaChecking(false);
@@ -2939,8 +3111,56 @@ export default function FileIngestionDialog({
       }
       setStorageSummary(fresh);
       setStorageWarning(storageWarningLevel(fresh));
-      const { items, kind } = buildQuotaItems(new Set(readyCandidates.map((candidate) => candidate.id)));
+      // A remembered answer applies without asking, and before the room, which depends on it.
+      const offered1080p =
+        cap1080p === undefined && add1080p === undefined && fresh.plan === "tier2" && canAdd1080p
+          ? findAbove1080p(readyIds).beside
+          : null;
+      const asks1080p = Boolean(offered1080p?.size) && asksAdd1080pRef.current;
+      if (offered1080p?.size && above1080pChoice === "add") beside = offered1080p;
+      if (offered1080p?.size && !asks1080p) {
+        ingestLog.info({ choice: above1080pChoice, files: offered1080p.size }, "import-above-1080p.standard-remembered");
+      }
+      const { items, kind } = buildQuotaItems(
+        above1080p ? new Set([...readyIds].filter((id) => !above1080p.leftOut.has(id))) : readyIds,
+        above1080p?.capped,
+        beside ?? undefined,
+      );
       const pendingLocalBytes = estimatePendingLocalBytes(freshJobs ?? getRuntimeJobsSnapshot().byId.values());
+      // INGS-QUAL-06: asked before the room, which depends on the answer (a 1080p version is smaller).
+      if (cap1080p === undefined && !planTakesAbove1080p(fresh.plan)) {
+        const found = findAbove1080p(readyIds);
+        const files = readyCandidates.filter((candidate) => found.capped.has(candidate.id) || found.leftOut.has(candidate.id));
+        if (files.length > 0) {
+          const measured = readyCandidates.filter((candidate) => found.capped.has(candidate.id));
+          measured.forEach((candidate) => {
+            if (!candidate.version1080p) start1080pEstimate(candidate.id, candidate.path, "instead");
+          });
+          const resolution = above1080pResolution(files);
+          ingestLog.info(
+            { plan: fresh.plan, resolution, items: found.itemIds.length, capped: found.capped.size, leftOut: found.leftOut.size },
+            "import-above-1080p.shown",
+          );
+          setQuotaGate({
+            items,
+            kind,
+            pendingLocalBytes,
+            storage: fresh,
+            above1080p: { itemIds: found.itemIds, candidateIds: found.capped, resolution },
+          });
+          return;
+        }
+      }
+      if (offered1080p && asks1080p) {
+        const files = readyCandidates.filter((candidate) => offered1080p.has(candidate.id));
+        files.forEach((candidate) => {
+          if (!candidate.version1080p) start1080pEstimate(candidate.id, candidate.path, "beside");
+        });
+        const resolution = above1080pResolution(files);
+        ingestLog.info({ plan: fresh.plan, resolution, files: files.length }, "import-above-1080p.standard-shown");
+        setAdd1080pGate({ items, kind, pendingLocalBytes, storage: fresh, candidateIds: offered1080p, resolution, scale: false });
+        return;
+      }
       const verdict = evaluateImportQuota({
         items,
         storage: fresh,
@@ -2967,9 +3187,25 @@ export default function FileIngestionDialog({
       );
       // Nearly full was already accepted at the drop; an import that does not fit is always asked about.
       const accepted = verdict.verdict === "fits" || (verdict.verdict === "high-usage" && storageAnswered);
-      if (!accepted && items.length > 0) {
+      const autoScaled = async () => {
+        if (!token || !autoScale) return false;
+        quotaCheckingRef.current = true;
+        setQuotaChecking(true);
+        try {
+          return await autoScaleTakesImport({
+            autoScale,
+            verdict: verdict.verdict,
+            bytes: verdict.neededBytes + pendingLocalBytes,
+            makeRoom: autoScaleApi(token).makeAutoScaleRoom,
+          });
+        } finally {
+          quotaCheckingRef.current = false;
+          setQuotaChecking(false);
+        }
+      };
+      if (!accepted && items.length > 0 && !(await autoScaled())) {
         ingestLog.info({ verdict: verdict.verdict, items: items.length }, "import-quota.shown");
-        setQuotaGate({ items, kind, pendingLocalBytes, storage: fresh });
+        setQuotaGate({ items, kind, pendingLocalBytes, storage: fresh, cap1080p, add1080p: beside ? true : add1080p });
         return;
       }
     }
@@ -2991,6 +3227,7 @@ export default function FileIngestionDialog({
       const damaged = readyCandidates.flatMap((candidate) =>
         candidate.kind === "video" &&
         candidate.timestamps?.status === "damaged" &&
+        !above1080p?.leftOut.has(candidate.id) &&
         (!keptSlotCandidateIds || keptSlotCandidateIds.has(candidate.id))
           ? [{ candidate, timestamps: candidate.timestamps }]
           : [],
@@ -2998,11 +3235,15 @@ export default function FileIngestionDialog({
       if (damaged.length > 0) {
         // The re-encodes run as source jobs, `concurrency` at once, in this order: each file's time is
         // its span in that lane schedule and the total is the schedule's wall time (not the sum).
-        const works = damaged.flatMap(({ candidate, timestamps }) =>
-          timestamps.estimate && timestamps.durationSeconds
+        const works = damaged.flatMap(({ candidate, timestamps }) => {
+          if (above1080p?.capped.has(candidate.id)) {
+            const version = candidate.version1080p;
+            return version?.status === "ready" ? [{ id: candidate.id, ...version, concurrency: version.videoSpeeds.length }] : [];
+          }
+          return timestamps.estimate && timestamps.durationSeconds
             ? [{ id: candidate.id, durationSeconds: timestamps.durationSeconds, ...timestamps.estimate }]
-            : [],
-        );
+            : [];
+        });
         const laneCap = works.length > 0 ? Math.min(...works.map((work) => work.concurrency)) : null;
         const schedule = laneCap !== null ? scheduleReencodes(works, laneCap) : null;
         const secondsById = new Map(schedule?.files.map((file) => [file.id, Math.ceil(file.seconds)]));
@@ -3016,7 +3257,7 @@ export default function FileIngestionDialog({
           { files: damaged.length, measured: works.length, laneCap, fileSeconds: items.map((item) => item.estimatedSeconds), totalSeconds },
           "import-broken-ts.shown",
         );
-        setTimestampGate({ items, totalSeconds, onlyItemIds });
+        setTimestampGate({ items, totalSeconds, onlyItemIds, cap1080p, add1080p: beside ? true : add1080p });
         return;
       }
     }
@@ -3042,6 +3283,12 @@ export default function FileIngestionDialog({
         .map((candidate) => candidate.id)
         .filter((id) => (!keptSlotCandidateIds || keptSlotCandidateIds.has(id)) && !droppedCandidateIds?.has(id)),
     );
+    if (above1080p) {
+      const leftOut = [...dedupedIds].filter((id) => above1080p.leftOut.has(id));
+      leftOut.forEach((id) => dedupedIds.delete(id));
+      ingestLog.info({ capped: above1080p.capped.size, leftOut: leftOut.length }, "import-above-1080p.capped");
+      if (leftOut.length > 0) toast(t("ingestion.toasts.leftOut1080pStored", { count: leftOut.length }));
+    }
     const subtitleAutoOverrideByCandidate = new Map<string, Array<{ index: number; language: string; label: string }>>();
     deduped.forEach((candidate) => {
       if (candidate.kind !== "video" || !candidate.probe?.subtitleTracks?.length) return;
@@ -3172,6 +3419,7 @@ export default function FileIngestionDialog({
         const { episodeSummary, selectedForImport, hints, editionHint, skipped, targetQualities } = selectSlotVideos(
           episodeGroup,
           videoCandidates,
+          above1080p?.capped,
         );
         ingestLog.info(
           {
@@ -3272,16 +3520,22 @@ export default function FileIngestionDialog({
           const tracks = fileTracks.get(candidate.id);
           const audioIndexes = tracks?.audioTrackIndexes ?? Array.from(perCandidateAudio.get(candidate.id) ?? []);
           const subtitleIndexes = tracks?.subtitleTrackIndexes ?? Array.from(perCandidateSubs.get(candidate.id) ?? []);
+          const isCapped = above1080p?.capped.has(candidate.id) ?? false;
+          const sizeBytes = isCapped ? size1080pBytes(candidate, match.type) : candidate.size;
           return {
             id: crypto.randomUUID(),
             filename: candidate.path,
-            sizeMb: candidate.size ? Math.round(candidate.size / (1024 * 1024)) : null,
+            sizeMb: sizeBytes ? Math.round(sizeBytes / (1024 * 1024)) : null,
             sourceQuality: quality === "unknown" ? undefined : quality,
             groupId,
             jobType: "source",
             includeSource: true,
             // INGS-SOURCE-04: the user chose to fix this file's damaged timestamps.
             ...(reencodeCandidateIds?.has(candidate.id) ? { reencodeSource: true } : {}),
+            // INGS-QUAL-06: the plan does not take the original: only its 1080p version goes up.
+            ...(isCapped ? { cap1080p: true } : {}),
+            // INGS-QUAL-06: the original goes up, and a 1080p version with it.
+            ...(beside?.has(candidate.id) ? { add1080p: true } : {}),
             includeFallback: false,
             // Keep source imports playable: always extract at least one audio track.
             includeAudio: true,
@@ -3438,6 +3692,7 @@ export default function FileIngestionDialog({
     }
 
     const queuedTypes = new Set<"movie" | "tv">();
+    const queuedNames = new Set<string | null>();
     let queuedTitles = 0;
     actions.forEach((action) => {
       if (action.type !== "queue_files") return;
@@ -3445,6 +3700,7 @@ export default function FileIngestionDialog({
       if (kind === "movie" || kind === "tv") {
         queuedTypes.add(kind);
       }
+      queuedNames.add(action.preset?.media?.title ?? action.preset?.pendingMedia?.title ?? null);
       queuedTitles += 1;
     });
 
@@ -3546,6 +3802,7 @@ export default function FileIngestionDialog({
         toastFailedMetadata();
       } else {
         closeIngestionDialog();
+        if (queuedTitles > 0) onImportStarted?.(queuedNames.size === 1 ? [...queuedNames][0]! : null);
       }
       if (queuedTitles > 0) {
         showQueuedConfirmation(queuedTypes, queuedTitles);
@@ -3606,6 +3863,39 @@ export default function FileIngestionDialog({
       window.removeEventListener("sf:e2e-seed-ingestion", handleE2eSeed as EventListener);
     };
   }, []);
+
+  // INGS-QUAL-06: read from the live candidates, so the time appears in the open window once it is measured.
+  const above1080pGate = quotaGate?.above1080p;
+  const above1080pFiles = above1080pGate ? candidates.filter((c) => above1080pGate.candidateIds.has(c.id)) : [];
+  const above1080pSeconds = versions1080pSeconds(above1080pFiles);
+  const above1080pOffer = above1080pGate && {
+    itemIds: above1080pGate.itemIds,
+    resolution: above1080pGate.resolution,
+    estimating: above1080pFiles.some((c) => c.version1080p?.status === "estimating"),
+    time: above1080pSeconds === null ? null : formatReencodeDuration(above1080pSeconds, t),
+    onImport1080p: () => {
+      ingestLog.info({ resolution: above1080pGate.resolution, seconds: above1080pSeconds }, "import-above-1080p.import-1080p");
+      stop1080pEstimates();
+      setQuotaGate(null);
+      void handleAdd({ cap1080p: true });
+    },
+  };
+  const add1080pFiles = add1080pGate ? candidates.filter((c) => add1080pGate.candidateIds.has(c.id)) : [];
+  const add1080pSeconds = versions1080pSeconds(add1080pFiles);
+  const add1080pBytes = add1080pFiles.reduce(
+    (sum, { version1080p }) => sum + (version1080p?.status === "ready" ? version1080p.sizeBytes : 0),
+    0,
+  );
+  const answerAdd1080p = (add: boolean, remember: boolean) => {
+    ingestLog.info(
+      { add, remember, files: add1080pFiles.length, seconds: add1080pSeconds, bytes: add1080pBytes },
+      "import-above-1080p.standard-answered",
+    );
+    stop1080pEstimates();
+    setAdd1080pGate(null);
+    if (remember) setAbove1080pChoice(add ? "add" : "without");
+    void handleAdd({ add1080p: add });
+  };
 
   return (
     <>
@@ -5094,8 +5384,10 @@ export default function FileIngestionDialog({
       {open && quotaGate ? (
         <Suspense fallback={null}>
           <StorageUpgradeDialog
+            key={quotaGate.above1080p ? "above-1080p" : "room"}
             kind={quotaGate.kind}
             items={quotaGate.items}
+            above1080p={above1080pOffer}
             storage={quotaGate.storage}
             pendingLocalBytes={quotaGate.pendingLocalBytes}
             onContinue={(itemIds, reason, storage) => {
@@ -5105,15 +5397,72 @@ export default function FileIngestionDialog({
                 setStorageWarning(storageWarningLevel(storage));
               }
               setQuotaGate(null);
+              if (quotaGate.above1080p) stop1080pEstimates();
               void handleAdd({
                 bypassQuota: true,
                 onlyItemIds: reason === "selection" ? new Set(itemIds) : undefined,
+                cap1080p: quotaGate.above1080p ? false : quotaGate.cap1080p,
+                add1080p: quotaGate.add1080p,
               });
             }}
             onCancel={() => {
               ingestLog.info({ items: quotaGate.items.length }, "import-quota.cancelled");
               setQuotaGate(null);
             }}
+          />
+        </Suspense>
+      ) : null}
+
+      {open && add1080pGate && !add1080pGate.scale ? (
+        <Suspense fallback={null}>
+          <FileIngestionAbove1080pDialog
+            count={add1080pGate.candidateIds.size}
+            resolution={add1080pGate.resolution}
+            estimating={add1080pFiles.some((c) => c.version1080p?.status === "estimating")}
+            cost={
+              add1080pSeconds === null
+                ? null
+                : { time: formatReencodeDuration(add1080pSeconds, t), size: formatLocalizedStorage(add1080pBytes, i18n.language) }
+            }
+            onAnswer={answerAdd1080p}
+            onSeeScale={() => {
+              ingestLog.info({ files: add1080pFiles.length }, "import-above-1080p.standard-scale");
+              setAdd1080pGate({ ...add1080pGate, scale: true });
+            }}
+            onCancel={() => {
+              ingestLog.info({ files: add1080pFiles.length }, "import-above-1080p.standard-cancelled");
+              setAdd1080pGate(null);
+            }}
+          />
+        </Suspense>
+      ) : null}
+
+      {open && add1080pGate?.scale ? (
+        <Suspense fallback={null}>
+          <StorageUpgradeDialog
+            key="scale"
+            kind={add1080pGate.kind}
+            items={add1080pGate.items}
+            chosen={{
+              plan: "tier3",
+              addonCount: 0,
+              billingPeriod: user?.access?.billingPeriod ?? "monthly",
+              quality: { title: t("ingestion.above1080p.scaleTitle"), body: t("ingestion.above1080p.scale") },
+            }}
+            storage={add1080pGate.storage}
+            pendingLocalBytes={add1080pGate.pendingLocalBytes}
+            onContinue={(_itemIds, reason, storage) => {
+              ingestLog.info({ reason, items: add1080pGate.items.length }, "import-above-1080p.standard-upgraded");
+              if (storage) {
+                setStorageSummary(storage);
+                setStorageWarning(storageWarningLevel(storage));
+              }
+              stop1080pEstimates();
+              setAdd1080pGate(null);
+              // Scale never slows its videos down: the originals are enough.
+              void handleAdd({ bypassQuota: true, add1080p: false });
+            }}
+            onCancel={() => setAdd1080pGate({ ...add1080pGate, scale: false })}
           />
         </Suspense>
       ) : null}
@@ -5125,17 +5474,19 @@ export default function FileIngestionDialog({
             totalSeconds={timestampGate.totalSeconds}
             onReencode={() => {
               ingestLog.info({ files: timestampGate.items.length }, "import-broken-ts.reencode");
-              const { onlyItemIds } = timestampGate;
+              const { onlyItemIds, cap1080p, add1080p } = timestampGate;
               setTimestampGate(null);
               void handleAdd({
                 bypassQuota: true,
                 onlyItemIds,
+                cap1080p,
+                add1080p,
                 timestampChoice: { choice: "reencode", candidateIds: new Set(timestampGate.items.map((item) => item.id)) },
               });
             }}
             onDrop={() => {
               const dropped = new Set(timestampGate.items.map((item) => item.id));
-              const { onlyItemIds } = timestampGate;
+              const { onlyItemIds, cap1080p, add1080p } = timestampGate;
               const remaining = candidates.filter(
                 (candidate) => candidate.status === "ready" && candidate.match && candidate.kind === "video" && !dropped.has(candidate.id),
               ).length;
@@ -5143,7 +5494,7 @@ export default function FileIngestionDialog({
               setTimestampGate(null);
               setCandidates((prev) => prev.filter((candidate) => !dropped.has(candidate.id)));
               if (remaining > 0) {
-                void handleAdd({ bypassQuota: true, onlyItemIds, timestampChoice: { choice: "drop", candidateIds: dropped } });
+                void handleAdd({ bypassQuota: true, onlyItemIds, cap1080p, add1080p, timestampChoice: { choice: "drop", candidateIds: dropped } });
               }
             }}
             onCancel={() => {

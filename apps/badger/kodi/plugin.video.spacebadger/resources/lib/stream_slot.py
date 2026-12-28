@@ -11,6 +11,7 @@ The texts are the shared ones of packages/stream-slots/src/strings.ts (tests/tes
 from compat import log
 
 HEARTBEAT_SECONDS = 20
+START_TIMEOUT_SECONDS = 5  # ACCT-STREAM-05, as STREAM_REQUEST_TIMEOUT_MS of the shared client
 
 STRINGS = {
     "en": {
@@ -90,7 +91,7 @@ def start_stream(api, profile_id, takeover=False):
     if profile_id:
         body["profileId"] = profile_id
     try:
-        res = api.request_json("POST", "/playback/streams", body, expect=(200, 201, 409))
+        res = api.request_json("POST", "/playback/streams", body, expect=(200, 201, 409), timeout=START_TIMEOUT_SECONDS)
     except Exception as exc:  # noqa: BLE001
         log("stream place unavailable (playing without one): %s" % exc, "warning")
         return {"status": "unreachable"}

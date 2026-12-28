@@ -55,12 +55,12 @@ describe("quality cap", () => {
 
   /** @req PLAY-QUAL-07 */
   it("steps a free viewer down to the best rung at or under 480p", () => {
-    expect(planCapStep(ladder, "v2160", "480p")).toEqual({ target: { kind: "switch", id: "v480" }, limited: true });
+    expect(planCapStep(ladder, "v2160", "480p")).toEqual({ target: { kind: "switch", id: "v480" }, notice: "limited" });
   });
 
   /** @req PLAY-QUAL-07 */
   it("leaves a rung already at the cap alone but still reports the limit", () => {
-    expect(planCapStep(ladder, "v480", "480p")).toEqual({ target: null, limited: true });
+    expect(planCapStep(ladder, "v480", "480p")).toEqual({ target: null, notice: "limited" });
   });
 
   /** @req STOR-BW-07[badger-mobile] */
@@ -73,7 +73,7 @@ describe("quality cap", () => {
   it("steps a Starter or Standard viewer down to 1080p and never stops one", () => {
     expect(planCapStep(ladder, "v2160", "1080p").target).toEqual({ kind: "switch", id: "v1080" });
     const only4k = [variant("v2160", "2160p")];
-    expect(planCapStep(only4k, "v2160", "1080p")).toEqual({ target: null, limited: false });
+    expect(planCapStep(only4k, "v2160", "1080p")).toEqual({ target: { kind: "stutter" }, notice: "stutter" });
   });
 });
 

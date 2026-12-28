@@ -3,7 +3,7 @@ import { StorageUpgradeWindow, type StorageUpgradeWindowProps } from "@space/des
 import type { BillingStatus } from "@space/shared/billingCheckout";
 import type { ParrotLanguage } from "../../shared/ipc";
 import type { Translate } from "./i18n";
-import { UNAVAILABLE_KEYS, openPaymentPage, planChangeApi, planResultText, subscribePaymentReturn, unwrapBilling } from "./planChange";
+import { UNAVAILABLE_KEYS, autoScaleApi, openPaymentPage, planChangeApi, planResultText, subscribePaymentReturn, unwrapBilling } from "./planChange";
 
 type Props = Pick<
   StorageUpgradeWindowProps,
@@ -44,6 +44,7 @@ export default function StorageUpgradeDialog({ t, language, ...props }: Props) {
       billing={billing}
       billingLoaded={billingLoaded}
       api={planChangeApi}
+      autoScale={autoScaleApi}
       getQuote={(input) => unwrapBilling(window.parrot.getCheckoutQuote(input))}
       readStorage={async () => (await unwrapBilling(window.parrot.importQuotaFigures())).storage}
       onPaymentReturn={subscribePaymentReturn}
