@@ -16,7 +16,6 @@ const config = (over: Partial<PillConfig> = {}): PillConfig => ({
   hasNextEpisode: true,
   autoplayNextEpisode: true,
   autoSkipIntro: false,
-  autoSkipCredits: false,
   ...over,
 });
 

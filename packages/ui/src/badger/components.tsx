@@ -15,7 +15,7 @@ import { cn } from "../utils";
 import { easedMask } from "../eased-mask";
 import { pillGhost, pillPrimary } from "../empty-library";
 
-export { BadgerMenuPanel, BadgerMultiSelect, BadgerSortMenu, type BadgerMultiSelectOption } from "./library-menus";
+export { BadgerMenuPanel, BadgerMultiSelect, type BadgerMultiSelectOption } from "./library-menus";
 export { BadgerLibraryList, type BadgerLibraryListRow } from "./library-list";
 export { BadgerLibraryControls, libraryFacetSections, type BadgerLibraryControlsLabels, type BadgerLibraryFacetSection, type FilterListLabels } from "./library-toolbar";
 export { BadgerPlaylistsView, type BadgerPlaylistEntry, type BadgerPlaylistsLabels } from "./playlists";

@@ -115,7 +115,6 @@ describe("Settings sections", () => {
     expect(text).toContain("settings.playback.autoplay.title");
     expect(text).toContain("settings.playback.autoplay.subtitle");
     expect(text).toContain("settings.playback.intro.title");
-    expect(text).toContain("settings.playback.credits.title");
     expect(text).toContain("settings.video.outputsTitle");
     expect(text).toContain("settings.video.codecSelection");
     expect(text).toContain("settings.video.maxParallelTranscodes.title");
@@ -129,6 +128,8 @@ describe("Settings sections", () => {
 
     // Regression guard: unfinished / removed controls must NOT appear anywhere.
     expect(text).not.toContain("settings.playback.skipMode");
+    // PLAY-SKIP-02: credits always wait for a press, so there is no switch for them.
+    expect(text).not.toContain("settings.playback.credits");
     expect(text).not.toContain("settings.video.autoTranscode.title");
     expect(text).not.toContain("settings.video.autoUpload.title");
     expect(text).not.toContain("settings.advanced.watchDirectories.title");

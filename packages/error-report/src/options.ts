@@ -1,7 +1,7 @@
 import { scrubErrorEvent } from "./scrub";
 
 /** The SpaceFleet app a report comes from; with the platform, it says which build broke. */
-export type ReportApp = "badger" | "parrot";
+export type ReportApp = "badger" | "parrot" | "dodo";
 export type ReportPlatform = "desktop" | "web" | "phone" | "tv";
 
 /** What an app knows about itself when it starts reporting. */

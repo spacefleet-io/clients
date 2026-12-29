@@ -83,7 +83,7 @@ describe("release smoke lane override (simulator bundles only)", () => {
   it("a simulator bundle honours a loopback lane only; a device bundle never reads the argument", async () => {
     const testId = "smoke-lane";
     vi.stubEnv("PARROT_API_BASE_URL", "");
-    const { SMOKE_API_LAUNCH_ARGUMENT, smokeApiBaseUrl } = await import("../src/config");
+    const { SMOKE_API_LAUNCH_ARGUMENT, smokeApiBaseUrl } = await import("@space/mobile-shell/phone-app/smoke-api");
     log(testId, "start", { argument: SMOKE_API_LAUNCH_ARGUMENT });
     expect(SMOKE_API_LAUNCH_ARGUMENT).toBe("SFSmokeApiBaseUrl");
     expect(smokeApiBaseUrl("1", launchArgs(lane))).toBe(lane);

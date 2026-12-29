@@ -33,7 +33,7 @@ export type PlanOffer = PlanChoice & {
 export type ImportQuotaInput = {
   /** Bytes each item would add, in the order the user sees them. */
   items: Array<{ id: string; bytes: number }>;
-  storage: Pick<AccountStorageSummary, "plan" | "storageAddonCount" | "limitBytes" | "usedBytes" | "reservedBytes">;
+  storage: Pick<AccountStorageSummary, "plan" | "storageAddonCount" | "limitBytes" | "referralBonusBytes" | "usedBytes" | "reservedBytes">;
   /** Bytes this computer's unfinished imports still have to upload (the server does not count them yet). */
   pendingLocalBytes: number;
   billingPeriod: BillingPeriod;
@@ -56,11 +56,12 @@ export type ImportQuotaResult = {
   nextPlan: PlanOffer | null;
 };
 
-const toOffer = (choice: PlanChoice | null, billingPeriod: BillingPeriod): PlanOffer | null =>
+/** `limitBytes` is what the account would hold on the plan: its size plus the referral space it keeps (ACCT-REF-02). */
+const toOffer = (choice: PlanChoice | null, billingPeriod: BillingPeriod, referralBonusBytes: number): PlanOffer | null =>
   choice
     ? {
         ...choice,
-        limitBytes: planLimitBytes(choice),
+        limitBytes: planLimitBytes(choice) + referralBonusBytes,
         monthlyPrice: planMonthlyPrice(choice, billingPeriod),
         billingPeriod,
       }
@@ -86,6 +87,7 @@ export const evaluateImportQuota = ({ items, storage, pendingLocalBytes, billing
     };
   }
   const limitBytes = storage.limitBytes;
+  const bonus = storage.referralBonusBytes ?? 0;
   const committedBytes = storage.usedBytes + storage.reservedBytes + Math.max(0, pendingLocalBytes);
   const spaceLeftBytes = Math.max(0, limitBytes - committedBytes);
   const spaceLeftAfterBytes = limitBytes - committedBytes - neededBytes;
@@ -106,7 +108,7 @@ export const evaluateImportQuota = ({ items, storage, pendingLocalBytes, billing
     spaceLeftBytes,
     spaceLeftAfterBytes,
     usageRatioAfter,
-    smallestFittingPlan: toOffer(smallestPlanFitting(committedBytes + neededBytes, current), billingPeriod),
-    nextPlan: toOffer(nextPlanUp(current), billingPeriod),
+    smallestFittingPlan: toOffer(smallestPlanFitting(committedBytes + neededBytes - bonus, current), billingPeriod, bonus),
+    nextPlan: toOffer(nextPlanUp(current), billingPeriod, bonus),
   };
 };

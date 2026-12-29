@@ -3885,7 +3885,7 @@ export class LibraryDb {
   async deleteMedia(mediaId: string) {
     const titleRows = await queryAll<{ key: string; value: string | null }>(
       this.coreDb,
-      "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?);",
+      "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?, ?);",
       titleSettingKeys(mediaId)
     );
     const details = await this.getMediaDetails(mediaId, { ownStorage: true });

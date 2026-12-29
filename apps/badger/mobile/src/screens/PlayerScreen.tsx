@@ -1291,7 +1291,6 @@ const PlayerScreenInner = ({
       hasNextEpisode: current.nextEpisode !== null,
       autoplayNextEpisode: settings.autoplayNextEpisode,
       autoSkipIntro: settings.autoSkipIntro,
-      autoSkipCredits: settings.autoSkipCredits,
     };
     if (snapshot.voConfigured && !snapshot.eof) {
       const step = stepAutoSkip(autoSkipRef.current, { timePos: snapshot.position, duration, paused: snapshot.paused }, config);

@@ -4,6 +4,9 @@ import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
 import SiblingSignIn
+#if os(iOS)
+  import SpaceUpload
+#endif
 
 // Parrot's iPhone app: the same JS app as Android (index.js registers "Parrot"). Playback is the
 // AudioPlayback pod, the local stream proxy and the kept-songs downloads are the MediaProxy pod; both are autolinked.
@@ -65,7 +68,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, SpaceSceneReactHost {
 }
 
 /// The app's one window scene: the shared SiblingSignIn class (PLAT-MOBILE-09, one copy for Badger and Parrot).
-class SceneDelegate: SpaceSceneDelegate {}
+class SceneDelegate: SpaceSceneDelegate {
+  #if os(iOS)
+    // Songs shared to Parrot from another app (PAR-UP-17); JS takes them once an account is open.
+    override func openFiles(_ urls: [URL]) { SpaceUploadOpenedFiles.receive(urls) }
+  #endif
+}
 
 class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
   override func bundleURL() -> URL? {

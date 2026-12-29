@@ -3,7 +3,7 @@
  * UX-LIB-01 (switch, quiet counts, Filter and Sort; Filter opens chip sections with a search and a "+N more" chip on a
  * long list) brought to a phone screen (UX-LIB-05). One row holds the switch, then a Filter icon button carrying the
  * count of filters on in a badge, then a Sort icon button; the counts sit on a quiet line under it, with Clear while
- * filters are on.
+ * filters are on, and a "+" at its start when the app adds files from the phone.
  */
 import React, { useCallback, useMemo, useState, type ReactNode } from "react";
 import {
@@ -12,15 +12,17 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { ArrowDownUp, ListFilter } from "lucide-react-native";
+import { ArrowDownUp, ListFilter, Plus } from "lucide-react-native";
 import { foldSearchText } from "@space/shared/fuzzySearch";
 import { useMobileShellTheme } from "../theme";
 import { MobileBottomSheet, MobileSheetScrollView } from "./mobile-bottom-sheet";
+import { NOTICE_TAB } from "./mobile-notice-tab-motion";
 
 // --- Row pieces ------------------------------------------------------------------------------------------------------
 
@@ -85,6 +87,13 @@ export const mobileSegmentLabelScale = (rowWidth: number, segmentWidths: readonl
 };
 
 /**
+ * A shrunk label's style size, a hair under a whole number of drawn pixels: Android rounds a text size up to the next
+ * pixel, which would make labels sized to just fit too wide again and cut them.
+ */
+const shrunkLabelSize = (scale: number, pixelsPerPoint: number): number =>
+  Math.max(MOBILE_SEGMENT_MIN_FONT_SIZE, (Math.floor(SEGMENT_FONT_SIZE * scale * pixelsPerPoint) - 0.01) / pixelsPerPoint);
+
+/**
  * The tab switch: Movies / TV shows, Albums / Artists / Songs / Genres; the picked tab filled in the accent. All tabs stay
  * on one line: each is as wide as its label plus an equal share of the spare room, and when the labels do not fit they
  * are drawn smaller, down to MOBILE_SEGMENT_MIN_FONT_SIZE, before any is cut (PAR-LIB-09). The sizes are measured on a
@@ -102,6 +111,7 @@ export function MobileLibrarySegmented<T extends string>({
   testID?: string;
 }) {
   const theme = useMobileShellTheme();
+  const { scale: pixelRatio, fontScale } = useWindowDimensions();
   const [rowWidth, setRowWidth] = useState(0);
   const [segmentWidths, setSegmentWidths] = useState<Record<string, number>>({});
   const [labelWidths, setLabelWidths] = useState<Record<string, number>>({});
@@ -143,7 +153,7 @@ export function MobileLibrarySegmented<T extends string>({
               style={[
                 styles.segmentLabel,
                 { color: on ? theme.accentTextHex : theme.colors.textMuted },
-                scale < 1 && { fontSize: SEGMENT_FONT_SIZE * scale },
+                scale < 1 && { fontSize: shrunkLabelSize(scale, pixelRatio * fontScale) },
               ]}
             >
               {option.label}
@@ -241,6 +251,9 @@ export type MobileLibraryHeaderLabels = {
 /**
  * The header over the library list: one row with the app's switch, Filter (count badge) and Sort; the counts under it.
  * `tools: false` leaves Filter and Sort out, for a view with nothing to filter or sort (Parrot's Genres, PAR-LIB-07).
+ * `add` puts a "+" at the start of the counts line, on every view, for an app whose library takes files from the phone
+ * (PAR-UP-17): on the row above it would cut the switch's labels on a narrow phone, and at the line's end it would sit
+ * under the notice tab (UX-NOTICE-04). The taller line reaches down to that tab, so its end stays clear of it.
  * With filters on, `filteredAction` is a link before "Clear filters" (Parrot's "Save as playlist", PAR-PL-07).
  */
 export const MobileLibraryHeader = ({
@@ -249,6 +262,7 @@ export const MobileLibraryHeader = ({
   filterCount,
   filterDisabled = false,
   tools = true,
+  add,
   onOpenFilter,
   onOpenSort,
   onClear,
@@ -260,6 +274,7 @@ export const MobileLibraryHeader = ({
   filterCount: number;
   filterDisabled?: boolean;
   tools?: boolean;
+  add?: { label: string; onPress: () => void; testID: string };
   onOpenFilter: () => void;
   onOpenSort: () => void;
   onClear: () => void;
@@ -286,7 +301,8 @@ export const MobileLibraryHeader = ({
           </>
         ) : null}
       </View>
-      <View style={styles.countsLine}>
+      <View style={[styles.countsLine, add && styles.countsLineWithAdd]}>
+        {add ? <MobileLibraryRowButton icon={Plus} accessibilityLabel={add.label} onPress={add.onPress} testID={add.testID} /> : null}
         <View style={styles.grow}>
           <MobileLibraryCounts counts={counts} />
         </View>
@@ -511,6 +527,7 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1, minWidth: 0 },
   countsLine: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 18, paddingHorizontal: 2 },
+  countsLineWithAdd: { paddingLeft: 0, paddingRight: NOTICE_TAB.width },
   counts: { fontSize: 13 },
   countsDot: { opacity: 0.5 },
   countsNumber: { fontWeight: "600" },

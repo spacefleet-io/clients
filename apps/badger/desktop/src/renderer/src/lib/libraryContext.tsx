@@ -45,6 +45,7 @@ import { accountTitleOptionOf, displayedTitleArt, profileSettingsOf } from "@/li
 import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
 import { above1080pWithShownTitles, type Above1080pTitle } from "@space/shared/above1080p";
 import type { SubtitlePieces } from "@space/shared/subtitlePieces";
+import { textEditKey } from "@space/shared/textEdit";
 import { titleEditKey } from "@space/shared/titleSets";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
 import { uploadEncryptedAssetFromMetadata } from "@/lib/assets";
@@ -2894,6 +2895,8 @@ export const LibraryProvider = ({
       }
       // LIB-LANG-03: a restore also drops the user's own edit, so the catalogue's sets show again on every device.
       await db.setSetting(titleEditKey(mediaId), "");
+      // LIB-LANG-04: and the texts they typed.
+      await db.setSetting(textEditKey(mediaId), "");
       await requestSnapshotRefresh(db);
       // Restore copies poster, backdrop, cast and season posters itself; stills and anything it could not copy follow.
       copyMediaArtwork(mediaId);

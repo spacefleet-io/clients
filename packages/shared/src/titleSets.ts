@@ -28,6 +28,7 @@ import {
   type TitleArt,
   type TitleLanguage,
 } from "./titleLanguage";
+import { textEditKey } from "./textEdit";
 
 export const TITLE_LANGUAGE_SETTING_KEY = "title_language_v2";
 export const TITLE_SETS_KEY_PREFIX = "title_sets_v2:";
@@ -36,10 +37,11 @@ export const TITLE_EDIT_KEY_PREFIX = "title_edit_v2:";
 export const titleSetsKey = (mediaId: string) => `${TITLE_SETS_KEY_PREFIX}${mediaId}`;
 export const titleEditKey = (mediaId: string) => `${TITLE_EDIT_KEY_PREFIX}${mediaId}`;
 /** Every setting key that belongs to one title, the earlier `title_variants_v1:` note included. */
-export const titleSettingKeys = (mediaId: string): [string, string, string] => [
+export const titleSettingKeys = (mediaId: string): [string, string, string, string] => [
   titleSetsKey(mediaId),
   titleEditKey(mediaId),
   titleVariantsKey(mediaId),
+  textEditKey(mediaId),
 ];
 export const isTitleSetsKey = (key: string) => key.startsWith(TITLE_SETS_KEY_PREFIX);
 export const isTitleEditKey = (key: string) => key.startsWith(TITLE_EDIT_KEY_PREFIX);

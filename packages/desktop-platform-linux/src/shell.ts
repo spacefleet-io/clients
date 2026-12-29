@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ShellLayer } from "@space/desktop-platform-contract";
+import { setLinuxStartAtLogin } from "./startAtLogin";
 
 // The entry only lets the window manager give mpv's window Badger's name and icon (StartupWMClass = the mpv window's
 // class). NoDisplay keeps it out of the launcher's app list: Badger itself is listed once, by its package (REL-MAC-09).
@@ -22,6 +23,7 @@ export const linuxShell: ShellLayer = {
   prepareApp: (app, { linuxWindowClass }) => {
     app.commandLine.appendSwitch("class", linuxWindowClass);
   },
+  setStartAtLogin: setLinuxStartAtLogin,
   prepareMpvWindow: ({ appId, iconPath, dataDir, env }) => {
     // Register a .desktop entry + icon so the window manager groups the mpv
     // window under its own app id, and keep mpv's XDG data in `dataDir`.

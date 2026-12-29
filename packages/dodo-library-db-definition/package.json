@@ -1,0 +1,13 @@
+{
+  "name": "@space/dodo-library-db-definition",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "test": "bun test"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

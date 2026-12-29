@@ -7,6 +7,7 @@
  */
 import type { MusicAlbum, MusicAlbumsQuery, MusicRecording, MusicRecordingsQuery } from "@space/shared/api";
 import { parseParrotTracklist } from "@space/parrot-library-db-definition";
+import type { ParrotCanSpend } from "./autoLyrics";
 import { matchParrotImport, type ParrotImportFileQuestion, type ParrotImportLibraryAlbum, type ParrotImportMatchWeights } from "./importMatch";
 import type { ParrotLibraryQuery, ParrotTrackPlacement } from "./manage";
 import { IMPORT_LIBRARY_ALBUMS_SQL, IMPORT_LIBRARY_SLOTS_SQL } from "./queries";
@@ -58,6 +59,7 @@ export type ParrotRetryUnidentifiedReport = {
   none: number;
   /** The lookup failed for them; the pass stopped there. */
   failed: number;
+  /** Ended before every song was asked: sign-out, a failed lookup, the ticket floor or a refused save. */
   stopped: boolean;
 };
 
@@ -74,6 +76,11 @@ export type ParrotRetryUnidentifiedArgs = {
   log?: (line: string) => void;
   /** Stops the pass between albums (sign-out, app quit). */
   signal?: AbortSignal;
+  /**
+   * The ticket floor (PAR-COPY-01), asked before every lookup: one album can take dozens. An album cut short by it is
+   * not placed from the half it got, nor counted as asked: a later pass asks it whole.
+   */
+  canSpend?: ParrotCanSpend;
   gapMs?: number;
   weights?: Partial<ParrotImportMatchWeights>;
 };
@@ -86,6 +93,19 @@ export const runParrotRetryUnidentified = async (args: ParrotRetryUnidentifiedAr
   for (const row of await args.query()<UnidentifiedRow>(PARROT_UNIDENTIFIED_TRACKS_SQL)) {
     if (!args.tried.has(row.id)) groups.set(row.albumId, [...(groups.get(row.albumId) ?? []), row]);
   }
+  let atFloor = false;
+  const aboveFloor =
+    <Q, A>(ask: (question: Q) => Promise<A>) =>
+    async (question: Q): Promise<A> => {
+      if (atFloor || (args.canSpend && !(await args.canSpend()))) {
+        atFloor = true;
+        // A plain error: matching does not ask again on it, as it would on a network error.
+        throw new Error("ticket floor reached");
+      }
+      return ask(question);
+    };
+  const recordings = aboveFloor(args.recordings);
+  const albums = aboveFloor(args.albums);
   let first = true;
   for (const [albumId, rows] of groups) {
     if (args.signal?.aborted) {
@@ -112,13 +132,18 @@ export const runParrotRetryUnidentified = async (args: ParrotRetryUnidentifiedAr
     }));
     const trackOf = new Map(songs.map((row) => [fileOf(row), row.id]));
     const result = await matchParrotImport(questions, {
-      recordings: args.recordings,
-      albums: args.albums,
+      recordings,
+      albums,
       lanes: 1,
       log,
       library: await parrotImportLibraryAlbums(query),
       ...(args.weights ? { weights: args.weights } : {}),
     });
+    if (atFloor) {
+      report.stopped = true;
+      log(`[retry-unidentified] album ${albumId}: ticket floor reached, stopping until a later pass`);
+      break;
+    }
     const failedFiles = new Set(result.unidentified.filter((file) => file.reason === "lookup-failed").map((file) => file.file));
     const failed = failedFiles.size;
     if (failed === songs.length) {

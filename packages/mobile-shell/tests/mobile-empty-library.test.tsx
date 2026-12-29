@@ -22,6 +22,7 @@ vi.mock("react-native", () => ({
   View: "View",
 }));
 vi.mock("lucide-react-native", () => ({
+  BookOpen: "BookOpen",
   Headphones: "Headphones",
   Monitor: "Monitor",
   MonitorSmartphone: "MonitorSmartphone",
@@ -85,6 +86,16 @@ describe("MobileEmptyLibrary", () => {
     expect(action?.props.accessibilityLabel).toBe("Get Parrot for computer");
     act(() => action?.props.onPress());
     expect(pressed).toHaveLength(1);
+  });
+
+  it("ends its steps on an open book for a library of books", () => {
+    const renderer = render(
+      <MobileEmptyLibrary kind="books" mascotSource={7} eyebrow="Your library" title="Add your first book" subtitle="Dodo finds the covers." actions={null} steps={steps} />
+    );
+    const icons = renderer.root.findAll((node) => ["BookOpen", "Headphones", "Tv", "MonitorSmartphone"].includes(String(node.type))).map((node) => node.type);
+    console.info("[MOBILE-SHELL-EMPTY-LIBRARY-001] books step icons", JSON.stringify(icons));
+    expect(icons).toContain("BookOpen");
+    expect(icons).not.toContain("Headphones");
   });
 
   it("on the TV stands on the sky, puts the actions in the text column and lets an aside take the mascot's place (video)", () => {

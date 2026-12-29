@@ -28,7 +28,6 @@ local function boot(start_pos, markers)
   M.script_message("sf-playback-json", M.json.encode({
     markers = markers or {},
     autoplayNextEpisode = true,
-    autoSkipNextEpisode = false,
   }))
 end
 
@@ -81,7 +80,6 @@ if scenario == "pill-flood" then
   M.script_message("sf-playback-json", M.json.encode({
     markers = { { type = "intro", startSeconds = intro_start, endSeconds = intro_start + 30, autoSkip = false } },
     autoplayNextEpisode = true,
-    autoSkipNextEpisode = false,
   }))
   M.play(5, nil, function() return M.last_pill_state and M.last_pill_state.active == true end)
   result.introStart = intro_start

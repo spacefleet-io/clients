@@ -31,7 +31,8 @@ import React from "react";
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SHELL_EN } from "@space/parrot-core/shell-strings";
-import { encodeParrotSongFieldValue, PARROT_COVER_MAX_BYTES, parrotDayOf, type ParrotSongFieldLibrary } from "@space/parrot-core";
+import { encodeParrotSongFieldValue, parrotDayOf, type ParrotSongFieldLibrary } from "@space/parrot-core";
+import { COVER_MAX_BYTES } from "@space/shared/coverPicture";
 
 const log = (phase: string, detail: unknown = {}) => console.info(`[PARROT-MOBILE-MANAGE-001] phase=${phase}`, JSON.stringify(detail));
 
@@ -717,13 +718,13 @@ describe("PARROT-MOBILE-MANAGE-001 artist details on the phone (PAR-META-31)", (
 
   it("PAR-META-31: a picture over the byte cap is refused with a plain sentence and nothing is saved with it", async () => {
     log("start", { case: "artist-too-large" });
-    fake.picked = { assets: [{ base64: Buffer.alloc(PARROT_COVER_MAX_BYTES + 1).toString("base64"), type: "image/jpeg" }] };
+    fake.picked = { assets: [{ base64: Buffer.alloc(COVER_MAX_BYTES + 1).toString("base64"), type: "image/jpeg" }] };
     await act(async () => manage!.editArtist("ar-adele"));
     await flush();
     await press("manage-artist-pick");
     const message = one("manage-artist-too-large").props.children as string;
     log("refused", { message });
-    expect(message).toBe(SHELL_EN["manage.coverTooLarge"].replace("{max}", String(PARROT_COVER_MAX_BYTES / 2 ** 20)));
+    expect(message).toBe(SHELL_EN["manage.coverTooLarge"].replace("{max}", String(COVER_MAX_BYTES / 2 ** 20)));
     expect(byTestId("manage-artist-preview")).toHaveLength(0);
     log("done", { case: "artist-too-large" });
   });

@@ -6,7 +6,8 @@
  *   - intro marker active        -> "Skip intro"   (seek to marker end)
  *   - credits marker active      -> "Next episode" when a next episode exists, else "Skip credits"
  *   - no credits marker          -> end-of-media fallback "Next episode" in the last 15 s
- *   - auto-skip: 5 s of *media time* (pause freezes it) after the marker is entered
+ *   - credits and "Next episode" wait for a press (PLAY-SKIP-02); `PlayerScreen` starts the next one at the end
+ *   - intro auto-skip: 5 s of *media time* (pause freezes it) after the marker is entered
  *     naturally; entering mid-marker (resume / seek into it) suppresses auto-skip.
  */
 
@@ -21,8 +22,7 @@ export type PillKind = "skip_intro" | "skip_credits" | "next_episode";
 export type PillLabelKey =
   | "player.skip.intro"
   | "player.skip.credits"
-  | "player.skip.nextEpisode"
-  | "player.skip.nextEpisodeStartsIn";
+  | "player.skip.nextEpisode";
 
 export type PillAction = {
   kind: PillKind;
@@ -43,7 +43,6 @@ export type PillConfig = {
   hasNextEpisode: boolean;
   autoplayNextEpisode: boolean;
   autoSkipIntro: boolean;
-  autoSkipCredits: boolean;
   fallbackCountdownSeconds?: number;
 };
 
@@ -87,8 +86,8 @@ export const selectPillAction = (timePos: number, duration: number, config: Pill
         labelKey: "player.skip.nextEpisode",
         key: markerKey(marker),
         seekToSeconds: null,
-        // Starting an episode is autoplay: with it off, the pill stays a tap target (PLAY-NEXT-01).
-        autoSkip: config.autoSkipCredits && config.autoplayNextEpisode,
+        // PLAY-SKIP-02: credits never start the next episode by themselves.
+        autoSkip: false,
         countdown: showCountdown ? remaining : null,
         endOfMediaFallback: false,
       };
@@ -98,7 +97,7 @@ export const selectPillAction = (timePos: number, duration: number, config: Pill
       labelKey: "player.skip.credits",
       key: markerKey(marker),
       seekToSeconds: marker.endSeconds,
-      autoSkip: config.autoSkipCredits,
+      autoSkip: false,
       countdown: markerRemaining,
       endOfMediaFallback: false,
     };
@@ -111,7 +110,7 @@ export const selectPillAction = (timePos: number, duration: number, config: Pill
         labelKey: "player.skip.nextEpisode",
         key: END_OF_MEDIA_KEY,
         seekToSeconds: null,
-        autoSkip: config.autoSkipCredits && config.autoplayNextEpisode,
+        autoSkip: false,
         countdown: config.autoplayNextEpisode ? remaining : null,
         endOfMediaFallback: true,
       };
@@ -141,17 +140,13 @@ export type AutoSkipStep = {
   fire: boolean;
 };
 
-/**
- * Advance the auto-skip state machine by one observation. Mutates `state`.
- * `boundaryOf` for the end-of-media fallback is `duration - fallbackCountdownSeconds`.
- */
+/** Advance the auto-skip state machine by one observation. Mutates `state`. Only an intro can fire. */
 export const stepAutoSkip = (
   state: AutoSkipState,
   input: { timePos: number; duration: number; paused: boolean },
   config: PillConfig,
 ): AutoSkipStep => {
   const { timePos, duration, paused } = input;
-  const fallbackSeconds = config.fallbackCountdownSeconds ?? FALLBACK_COUNTDOWN_SECONDS;
   const base = selectPillAction(timePos, duration, config);
   const last = state.lastTimePos;
   // Media-time delta: forward, small steps only (a seek is not elapsed pre-roll).
@@ -161,8 +156,7 @@ export const stepAutoSkip = (
 
   const key = base.key;
   if (!state.fired[key] && state.elapsed[key] === undefined && !state.suppressed[key]) {
-    const marker = base.endOfMediaFallback ? null : findActiveMarker(timePos, config.markers);
-    const boundary = marker ? marker.startSeconds : duration - fallbackSeconds;
+    const boundary = findActiveMarker(timePos, config.markers)!.startSeconds;
     // Natural entry = small forward step across the boundary; a seek that jumps into the marker is not.
     const crossedNaturally = last !== null && last < boundary && timePos >= last && timePos - last <= 3;
     if (!crossedNaturally) state.suppressed[key] = true;
@@ -174,7 +168,6 @@ export const stepAutoSkip = (
   const action: PillAction = {
     ...base,
     countdown: Math.max(0, AUTO_SKIP_DELAY_SECONDS - elapsed),
-    labelKey: base.kind === "next_episode" ? "player.skip.nextEpisodeStartsIn" : base.labelKey,
   };
   if (!paused && elapsed >= AUTO_SKIP_DELAY_SECONDS - 1e-6) {
     state.fired[key] = true;

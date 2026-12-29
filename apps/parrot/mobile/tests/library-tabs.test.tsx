@@ -12,10 +12,10 @@
  *   Settings over Parrot's sky, and the bar's centre Search button between Library and Playlists that opens the search
  *   card and is not a page (Chris, 2026-11-19: the swipe goes from Library straight to Playlists); the floating mini
  *   player sits above the tab bar; the Library has no page title (the tab bar names it, PAR-NAV-04) and no search of its
- *   own (the bar's button replaces it), no add-music button (the phone only plays), and one row with the Albums /
+ *   own (the bar's button replaces it), and one row with the Albums /
  *   Artists / Songs switch (playlists have their own tab), Filter with its count badge and Sort (UX-LIB-04, Chris
- *   2026-11-21), the counts under it; and the player's header reads "Playing from album" over
- *   the album's name, with the time left as "−m:ss". Screens are called as functions against a mocked React Native,
+ *   2026-11-21), under it the counts and the "+" that opens the add-music page (PAR-UP-17); and the player's header
+ *   reads "Playing from album" over the album's name, with the time left as "−m:ss". Screens are called as functions against a mocked React Native,
  *   with translation keys standing for the texts. Chris, 2026-11-18: the empty library showed before the library had
  *   loaded; the Library tab shows the app's loading screen, "Loading library…", until its album list is read.
  */
@@ -28,6 +28,10 @@ const state = vi.hoisted(() => ({
   now: null as null | { trackId: string; albumId: string | null; album: string | null; playing: boolean },
   player: null as null | Record<string, unknown>,
   libraryStatus: "ready" as string,
+  navigated: [] as string[],
+  notices: [] as string[],
+  platform: { OS: "ios" },
+  shared: null as null | { opened: () => void },
   /** What every library query answers (the real hook's shape): one album, read for the open library version. */
   query: { data: [{ id: "al-lo", title: "Low Orbit", artistName: "Nova", year: 2020, kind: "album", trackCount: 9, addedAt: 1 }] as unknown[] | null, error: null, loading: false, answered: true },
   /** The Albums tab's filters the library opens with; null keeps the defaults (none on). */
@@ -65,7 +69,7 @@ vi.mock("react-native", () => ({
   ScrollView: "ScrollView",
   Animated: { Value: class {}, View: "AnimatedView", timing: () => ({ start: () => undefined }) },
   Easing: { in: (f: unknown) => f, out: (f: unknown) => f, cubic: () => 0 },
-  Platform: { OS: "ios" },
+  Platform: state.platform,
   FlatList: "FlatList",
   Image: "Image",
   Pressable: "Pressable",
@@ -87,9 +91,12 @@ vi.mock("lucide-react-native", () =>
     ["House", "LibraryBig", "ListMusic", "Settings", "Pause", "Play", "SkipBack", "SkipForward", "Volume", "Volume2", "ArrowUpDown", "FolderUp", "Search", "X", "Cast", "ChevronDown", "Ellipsis", "Heart", "Mic", "Repeat", "Repeat1", "Shuffle"].map((name) => [name, `Icon:${name}`])
   )
 );
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: () => undefined }), useIsFocused: () => true }));
+vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: (route: string) => void state.navigated.push(route) }), useIsFocused: () => true }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("@space/mobile-shell/components", () => ({ MobileTabPager: "MobileTabPager", MobileRailScroll: "ScrollView", SkyCover: "SkyCover", useSkyScroll: () => ({}), MobileShellNoticeHost: "MobileShellNoticeHost", MobileLibraryLoading: "MobileLibraryLoading", MobileButton: "MobileButton", MobileIconButton: "MobileIconButton", MOBILE_ICON_BUTTON_SIZE: 48 }));
+vi.mock("../src/screens/addMusic/Progress", () => ({ AddMusicStatusRow: "AddMusicStatusRow" }));
+vi.mock("../src/state/addMusic", () => ({ useSharedMusic: (on: { opened: () => void }) => void (state.shared = on) }));
+vi.mock("../src/state/manage", () => ({ useManage: () => ({ notify: (message: string) => void state.notices.push(message) }) }));
 vi.mock("../src/screens/EmptyLibrary", () => ({ EmptyLibrary: "EmptyLibrary" }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky", PLAYER_TINT: "tint" }));
 vi.mock("../src/screens/HomeScreen", () => ({ HomeScreen: "HomeScreen" }));
@@ -151,6 +158,20 @@ const texts = (node: unknown) => all(node, (el) => el.type === "Text").map((el) 
 const navigation = { navigate: () => undefined, setOptions: (options: Record<string, unknown>) => void state.options.push(options) };
 
 describe("the phone's tabs", () => {
+  it("@req PAR-UP-17[parrot] a share opens the add-music page, and an iPhone says that iOS handed over one song only", () => {
+    const opened = (os: string) => {
+      state.platform.OS = os;
+      state.notices = [];
+      const pages: string[] = [];
+      MainScreen({ navigation: { ...navigation, navigate: (page: string) => void pages.push(page) }, route: {} } as never);
+      state.shared!.opened();
+      return { pages, notices: state.notices };
+    };
+    const android = opened("android");
+    expect(android).toEqual({ pages: ["AddMusic"], notices: [] });
+    expect(opened("ios")).toEqual({ pages: ["AddMusic"], notices: ["shell.addMusic.sharedOne"] });
+  });
+
   it("are Home, Library, Playlists and Settings on the shared tab bar over the sky, with the mini player above it", () => {
     const main = MainScreen({ navigation, route: {} } as never) as unknown as Element;
     const order = all(main, (el) => el.type === "NowPlayingBar" || el.type === "MobileTabBar").map((el) => el.type);
@@ -250,6 +271,17 @@ describe("the Library tab", () => {
     expect(header.filterCount).toBe(2);
     expect(header.counts).toHaveLength(1);
     expect(header.counts[0]!.text).toContain("shell.library.shownOf");
+  });
+
+  it("@req PAR-UP-17[parrot] the header's add button opens the add-music page, on every view", () => {
+    state.navigated = [];
+    for (const view of ["albums", "genres"] as const) {
+      const library = LibraryScreen({ active: true, viewRequest: { view } }) as unknown as Element;
+      const { add } = all(library, (el) => el.type === MobileLibraryHeader)[0]!.props as Parameters<typeof MobileLibraryHeader>[0];
+      expect(add?.label).toBe("shell.addMusic.label");
+      add?.onPress();
+    }
+    expect(state.navigated).toEqual(["AddMusic", "AddMusic"]);
   });
 
   it("@req PAR-LIB-07[parrot] the Genres segment shows the genre tiles, with no Filter or Sort to offer", () => {

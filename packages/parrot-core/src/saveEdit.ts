@@ -3,7 +3,7 @@
  * picture copies, store them, publish the library and remove storage objects; the order and the checks live here.
  */
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
-import { isParrotCoverCrop, PARROT_COVER_MAX_BYTES, parrotPictureSizeProblem, type ParrotCoverCopies, type ParrotCoverCrop } from "./covers";
+import { isCoverCrop, COVER_MAX_BYTES, type CoverCopies, type CoverCrop, pictureSizeProblem } from "@space/shared/coverPicture";
 import { PARROT_EDIT_IDS } from "./ids";
 import { planParrotEdit, type ParrotEditTarget, type ParrotLibraryQuery } from "./manage";
 import { isParrotSongMoreEdit } from "./songFields";
@@ -13,7 +13,7 @@ import type { ViewingScope } from "./profileScope";
  * The picture the user gave the edit dialog (PAR-META-16): a picked or dropped file, or a picture link dropped from a
  * web page; `crop` is the square the user framed on it (PAR-META-22), none for the centre one.
  */
-export type ParrotEditCover = ({ kind: "file"; bytes: Uint8Array; mime: string } | { kind: "url"; url: string }) & { crop?: ParrotCoverCrop | null };
+export type ParrotEditCover = ({ kind: "file"; bytes: Uint8Array; mime: string } | { kind: "url"; url: string }) & { crop?: CoverCrop | null };
 
 export const isParrotEditTarget = (value: unknown): value is ParrotEditTarget => {
   if (typeof value !== "object" || value === null) return false;
@@ -32,7 +32,7 @@ export const isParrotEditTarget = (value: unknown): value is ParrotEditTarget =>
 export const isParrotEditCover = (value: unknown): value is ParrotEditCover => {
   if (typeof value !== "object" || value === null) return false;
   const { kind, bytes, url, crop } = value as Record<string, unknown>;
-  if (crop !== undefined && crop !== null && !isParrotCoverCrop(crop)) return false;
+  if (crop !== undefined && crop !== null && !isCoverCrop(crop)) return false;
   return (kind === "file" && bytes instanceof Uint8Array) || (kind === "url" && typeof url === "string" && /^https?:\/\//i.test(url));
 };
 
@@ -43,7 +43,7 @@ export type ParrotEditSave<Db, Result extends { ok: boolean }> = {
   db: Db;
   query: (db: Db) => ParrotLibraryQuery;
   /** The large (1200 px) and small (500 px) copies of a picture (PAR-COPY-01), cut to `crop`, else its centre square (PAR-META-22); null when the picture cannot be used. */
-  makeCoverCopies: (bytes: Uint8Array, crop: ParrotCoverCrop | null) => ParrotCoverCopies | null | Promise<ParrotCoverCopies | null>;
+  makeCoverCopies: (bytes: Uint8Array, crop: CoverCrop | null) => CoverCopies | null | Promise<CoverCopies | null>;
   /** Encrypts and stores one cover copy; returns its object key. */
   storeCover: (bytes: Uint8Array) => Promise<string>;
   /** Applies `ops` and publishes the library; `build` plans the edit again on a newer library after a concurrent publish. */
@@ -60,20 +60,20 @@ export type ParrotEditSave<Db, Result extends { ok: boolean }> = {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const TOO_LARGE = `picture too large (at most ${PARROT_COVER_MAX_BYTES / 1024 / 1024} MB)`;
+const TOO_LARGE = `picture too large (at most ${COVER_MAX_BYTES / 1024 / 1024} MB)`;
 
 /**
- * The picture's bytes, never more than PARROT_COVER_MAX_BYTES read (PAR-META-31): a file over it is refused, a link
+ * The picture's bytes, never more than COVER_MAX_BYTES read (PAR-META-31): a file over it is refused, a link
  * whose answer declares more is refused before it is read, and one that sends more is cut off as soon as it does.
  */
 const coverBytes = async (cover: ParrotEditCover, fetchPicture: (url: string) => Promise<Response>): Promise<Uint8Array> => {
   if (cover.kind === "file") {
-    if (cover.bytes.length > PARROT_COVER_MAX_BYTES) throw new Error(TOO_LARGE);
+    if (cover.bytes.length > COVER_MAX_BYTES) throw new Error(TOO_LARGE);
     return new Uint8Array(cover.bytes);
   }
   const response = await fetchPicture(cover.url);
   if (!response.ok) throw new Error(`the picture could not be downloaded (HTTP ${response.status})`);
-  if (Number(response.headers.get("content-length") ?? 0) > PARROT_COVER_MAX_BYTES) {
+  if (Number(response.headers.get("content-length") ?? 0) > COVER_MAX_BYTES) {
     await response.body?.cancel();
     throw new Error(TOO_LARGE);
   }
@@ -85,7 +85,7 @@ const coverBytes = async (cover: ParrotEditCover, fetchPicture: (url: string) =>
     const { done, value } = await reader.read();
     if (done) break;
     length += value.length;
-    if (length > PARROT_COVER_MAX_BYTES) {
+    if (length > COVER_MAX_BYTES) {
       await reader.cancel();
       throw new Error(TOO_LARGE);
     }
@@ -129,7 +129,7 @@ export const saveParrotEdit = async <Db, Result extends { ok: boolean }>(
     const what = target.kind === "album" ? "cover" : "photo";
     try {
       const bytes = await coverBytes(cover, input.fetchPicture ?? ((url) => fetch(url)));
-      const problem = parrotPictureSizeProblem(bytes);
+      const problem = pictureSizeProblem(bytes);
       if (problem) {
         fail(`[edit] ${target.kind} ${target.id}: the new ${what} is refused, nothing changed: ${problem}`);
         return { ok: false, error: problem };

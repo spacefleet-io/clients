@@ -4,6 +4,8 @@
 // (PAR-PLAY-03). Items are URLs the player can stream with byte ranges (the loopback media proxy).
 import { DeviceEventEmitter, NativeModules, type EmitterSubscription } from "react-native";
 
+export { OpusCopyUnsupportedError, withOpusCopy, type OpusCopy, type OpusCopyRequest } from "./opusCopy";
+
 export type AudioQueueItem = {
   id: string;
   url: string;

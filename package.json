@@ -17,6 +17,9 @@
     "packages/desktop-platform-macos",
     "packages/desktop-platform-windows",
     "packages/desktop-shell",
+    "packages/dodo-core",
+    "packages/dodo-ingest",
+    "packages/dodo-library-db-definition",
     "packages/error-report",
     "packages/ffmpeg",
     "packages/ingest-core",
@@ -24,6 +27,7 @@
     "packages/library-db",
     "packages/library-db-definition",
     "packages/library-db-runtime",
+    "packages/library-import",
     "packages/logger",
     "packages/media-crypto",
     "packages/media-deps",
@@ -37,6 +41,7 @@
     "packages/mobile-mpv-playback",
     "packages/mobile-self-update",
     "packages/mobile-shell",
+    "packages/mobile-upload",
     "packages/mpv",
     "packages/mpv-protocol",
     "packages/notify-core",
@@ -66,6 +71,7 @@
     "setup:binaries": "bun scripts/fetch-deps.ts"
   },
   "dependencies": {
+    "@space/dodo-ingest": "workspace:*",
     "@space/ffmpeg": "workspace:*",
     "@space/library-db-definition": "workspace:*",
     "@space/library-db-runtime": "workspace:*",

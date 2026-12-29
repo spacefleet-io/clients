@@ -268,18 +268,22 @@ describe("MobilePairSignIn", () => {
   // is different, but it should be the same shared resource."
   it("[pair-sign-in-shared-1] both phones show this one page, with no page or pairing loop of their own", () => {
     const root = resolve(__dirname, "../../..");
-    for (const [file, app] of [
-      ["apps/badger/mobile/src/screens/PairSignInScreen.tsx", "badger"],
-      ["apps/parrot/mobile/src/screens/LoginScreen.tsx", "parrot"],
+    const sharedSignIn = "packages/mobile-shell/src/phone-app/sign-in-screen.tsx";
+    for (const [file, page, app] of [
+      ["apps/badger/mobile/src/screens/PairSignInScreen.tsx", "@space/mobile-shell/pair-sign-in", 'app="badger"'],
+      // Parrot's sign-in is the shared phone one, which shows the page for the app it is given.
+      [sharedSignIn, "../pair-sign-in", "app={app.id}"],
     ] as const) {
       const source = readFileSync(resolve(root, file), "utf8");
       const use = source.match(/<MobilePairSignIn\b[\s\S]*?\/>/)?.[0] ?? "";
       console.info("[pair-sign-in-shared-1]", file, use.length > 0 ? "uses MobilePairSignIn" : "no MobilePairSignIn");
-      expect(source, file).toContain('import { MobilePairSignIn } from "@space/mobile-shell/pair-sign-in"');
-      expect(use, file).toContain(`app="${app}"`);
+      expect(source, file).toContain(`import { MobilePairSignIn } from "${page}"`);
+      expect(use, file).toContain(app);
       expect(use, file).toContain("onBack=");
     }
+    expect(readFileSync(resolve(root, "apps/parrot/mobile/src/screens/LoginScreen.tsx"), "utf8")).toContain("<PhoneSignInScreen");
     for (const file of [
+      sharedSignIn,
       "apps/badger/mobile/src/screens/LoginScreen.tsx",
       "apps/badger/mobile/src/screens/PairSignInScreen.tsx",
       "apps/parrot/mobile/src/screens/LoginScreen.tsx",

@@ -76,7 +76,6 @@ export type ClientConfig = {
   trailerLanguages: TrailerLanguages;
   autoplayNextEpisode: boolean;
   introSkipEnabled: boolean;
-  creditsSkipEnabled: boolean;
   skipMode: SkipMode;
   /**
    * "Default audio language" (PLAY-TRACK-01, PLAY-TRACK-04): the ISO 639-1 code audio starts in when the title has
@@ -148,7 +147,6 @@ export const defaultClientConfig: ClientConfig = {
   trailerLanguages: { extras: [] },
   autoplayNextEpisode: true,
   introSkipEnabled: true,
-  creditsSkipEnabled: true,
   skipMode: "auto",
   defaultAudioLanguage: null,
   defaultSubtitleLanguage: null,

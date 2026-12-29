@@ -176,7 +176,6 @@
       "intro": "Intro überspringen",
       "credits": "Abspann überspringen",
       "nextEpisode": "Nächste Folge",
-      "nextEpisodeStartsIn": "Die nächste Folge startet in",
       "withCountdown": "{{label}} {{seconds}}s"
     },
     "nextCard": {
@@ -628,10 +627,6 @@
         "title": "Intros automatisch überspringen",
         "description": "Das Intro überspringen, wenn es bekannt ist. Die Schaltfläche zum Überspringen wird immer angezeigt."
       },
-      "credits": {
-        "title": "Abspann automatisch überspringen",
-        "description": "Den Abspann überspringen, wenn er bekannt ist."
-      },
       "quality": {
         "title": "Standard-Wiedergabequalität",
         "descriptionForced": "Erzwungen: immer {{quality}}, unabhängig von Netzwerk und Handy.",
@@ -871,6 +866,7 @@
       "help": "Wie funktioniert das?",
       "step1": {
         "badger": "Öffne **Badger oder Parrot** auf einem angemeldeten Computer oder Handy, oder **Badger** auf einem angemeldeten Fernseher.",
+        "dodo": "Öffne **Badger oder Parrot** auf einem angemeldeten Computer oder Handy.",
         "parrot": "Öffne **Badger oder Parrot** auf einem angemeldeten Computer oder Handy."
       },
       "step2": "Geh zu **Einstellungen › Gerät koppeln**.",
@@ -882,6 +878,7 @@
     },
     "step1": {
       "badger": "1. Öffne Badger oder Parrot auf einem angemeldeten Computer oder einem anderen angemeldeten Handy, oder Badger auf einem angemeldeten Fernseher.",
+      "dodo": "1. Öffne Badger oder Parrot auf einem angemeldeten Computer oder einem anderen angemeldeten Handy.",
       "parrot": "1. Öffne Badger oder Parrot auf einem angemeldeten Computer oder einem anderen angemeldeten Handy."
     },
     "step2": "2. Geh zu Einstellungen und dann zu Gerät koppeln.",

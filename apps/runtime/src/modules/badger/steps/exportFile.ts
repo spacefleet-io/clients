@@ -122,7 +122,10 @@ export const exportFileStepHandler: StepHandler = async (stepCtx) => {
     let encrypted: Uint8Array;
     for (;;) {
       try {
-        encrypted = await baseDeps.downloadObject(downloadToken, objectKey, { onTraffic: saturationGate.observe });
+        encrypted = await baseDeps.downloadObject(downloadToken, objectKey, {
+          onTraffic: saturationGate.observe,
+          signal: stepCtx.signal,
+        });
         break;
       } catch (err) {
         ensureNotAborted(stepCtx.signal);

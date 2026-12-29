@@ -11,7 +11,7 @@
 import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicArtistRef, MusicRecording, MusicRecordingsQuery } from "@space/shared/api";
 import { createParrotOp, type ArtistRow, type ParrotLibraryOp, type ParrotPhotoCredit } from "@space/parrot-library-db-definition";
 import type { ParrotAutoLyricsOnError, ParrotCanSpend } from "./autoLyrics";
-import type { ParrotCoverCopies } from "./covers";
+import type { CoverCopies } from "@space/shared/coverPicture";
 import { parrotComparableName } from "./importMatch";
 import type { ParrotLibraryQuery } from "./manage";
 
@@ -68,7 +68,7 @@ export type ParrotAutoArtistPicturesArgs = {
   recordings: (question: MusicRecordingsQuery) => Promise<{ results: MusicRecording[] }>;
   fromBase64: (base64: string) => Uint8Array;
   /** The large and small copies, as for an album cover; null skips a picture that cannot be kept (recorded as none). */
-  makeCopies: (bytes: Uint8Array) => ParrotCoverCopies | null | Promise<ParrotCoverCopies | null>;
+  makeCopies: (bytes: Uint8Array) => CoverCopies | null | Promise<CoverCopies | null>;
   /** Seals one copy with the library key and stores it; resolves to its object key. */
   store: (bytes: Uint8Array) => Promise<string>;
   /** Keeps a batch of ops in the library (publishes it); a refusal stops the pass. */

@@ -121,11 +121,13 @@ export const LibraryFilterSheet = ({ visible, onClose, title, testID, filters, o
   const fieldName = (field: ParrotSongFieldId) => parrotSongFieldName(field, songFields, (key) => t(`shell.${key}`));
   const rangeInvalid = rangeFields.some((field) => typed(field, "min") === null || typed(field, "max") === null);
   const apply = () => {
-    const { ranges: _ranges, ...rest } = draft;
-    const ranges: Partial<Record<ParrotSongFieldId, ParrotSongRange>> = {};
+    const { ranges: kept, ...rest } = draft;
+    // A range this sheet does not offer (a date, set on a computer) stays as it is; only Reset clears it.
+    const ranges: Partial<Record<ParrotSongFieldId, ParrotSongRange>> = { ...kept };
     for (const field of rangeFields) {
       const range = parrotSongRange(typed(field, "min") ?? undefined, typed(field, "max") ?? undefined);
       if (range) ranges[field] = range;
+      else delete ranges[field];
     }
     onApply(Object.keys(ranges).length > 0 ? { ...rest, ranges } : rest);
   };

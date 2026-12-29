@@ -87,6 +87,23 @@ export type AudioEntry = z.infer<typeof audioEntrySchema>;
 export type AudioPayload = z.infer<typeof audioPayloadSchema>;
 
 /**
+ * sf-video-json — the quality each rung is stored under, for the quality menu (PLAY-TRACK-15).
+ *
+ * Lua side (sf-select.lua: apply_video_json):
+ *   matches a video track by its `hls-bitrate` against `bitrate` (the rung's BANDWIDTH in the HLS master); rungs that
+ *   share one are told apart by their order here, the master's. A track that matches none keeps the label made from
+ *   its picture size.
+ */
+export const videoEntrySchema = z.object({
+  bitrate: z.number(),
+  label: z.string(),
+});
+
+export const videoPayloadSchema = z.array(videoEntrySchema);
+
+export type VideoPayload = z.infer<typeof videoPayloadSchema>;
+
+/**
  * sf-labels-json — UI-language strings the OSC menus show.
  *
  * Lua side (sf-select.lua: apply_labels_json):
@@ -347,6 +364,7 @@ export const ENVELOPE_SCHEMAS = {
   "sf-subtitles-json": subtitlesPayloadSchema,
   "sf-chapters-json": chaptersPayloadSchema,
   "sf-audio-json": audioPayloadSchema,
+  "sf-video-json": videoPayloadSchema,
   "sf-labels-json": labelsPayloadSchema,
   "sf-playback-json": playbackPayloadSchema,
   "sf-preview-sheets": previewSheetsPayloadSchema,

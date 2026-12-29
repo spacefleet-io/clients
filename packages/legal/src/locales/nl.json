@@ -8,7 +8,7 @@
     "security": "Beveiligingsbeleid",
     "security-acknowledgments": "Dankbetuigingen beveiliging"
   },
-  "updated": "Laatst bijgewerkt: 28 december 2026. Als de taalversies van deze pagina van elkaar verschillen, heeft de Franse versie voorrang.",
+  "updated": "Laatst bijgewerkt: 29 december 2026. Als de taalversies van deze pagina van elkaar verschillen, heeft de Franse versie voorrang.",
   "credits": {
     "about": "Over",
     "heading": "Vermeldingen en gegevens van derden",
@@ -181,6 +181,7 @@
                 "Accountgegevens en opgeslagen bestanden: zolang het account bestaat. Ze worden verwijderd wanneer je je account verwijdert (zie [Je account verwijderen](page:account-deletion)), 60 dagen na een verlenging die onbetaald is gebleven, of wanneer een gratis account 60 dagen niet is gebruikt. Er worden waarschuwingsmails verstuurd 7 dagen en 1 dag vóór elke automatische verwijdering.",
                 "Kopieën van de database die vóór elke update van de servers worden gemaakt: verwijderd zodra ze ouder zijn dan 30 dagen, behalve de meest recente kopie, die wordt bewaard tot de volgende update haar vervangt. De opgeslagen bestanden worden niet in back-ups gekopieerd.",
                 "Facturen en betalingsgegevens: 10 jaar na het einde van het boekjaar, zoals het Franse boekhoudrecht vereist (artikel L123-22 van de Franse Code de commerce). Ze worden bewaard na de verwijdering van het account.",
+                "Gratis maanden door doorverwijzing: het merk, de laatste vier cijfers en de vervaldatum van een kaart die een gratis maand heeft gehad, en een vingerafdruk (hash) van het e-mailadres van een verwijderd account, niet het adres zelf: zolang SpaceFleet gratis maanden geeft aan doorverwezen vrienden, om een tweede te voorkomen. Rechtsgrond: ons gerechtvaardigd belang om misbruik te voorkomen (art. 6(1)(f)).",
                 "Serverlogbestanden: 30 dagen.",
                 "Gegevens van de nieuwsbrief: tot je je afmeldt of om verwijdering vraagt. E-mailadres en status van een oprichter: zolang de oprichterskorting kan gelden, tenzij je om verwijdering vraagt. Zodra je een account hebt, gelden de hierboven vermelde bewaartermijnen van het account.",
                 "Openen en klikken van het nieuws: zolang je ingeschreven blijft. Ze worden gewist wanneer je je afmeldt, Nieuws uitzet in de instellingen van je account of je account verwijdert.",
@@ -367,6 +368,7 @@
             {
               "items": [
                 "Facturen en betalingsgegevens (bedragen, datums, referentie van de betaling bij Stancer): 10 jaar na het einde van het boekjaar, zoals het Franse boekhoudrecht vereist.",
+                "Een vingerafdruk (hash) van je e-mailadres, en het merk, de laatste vier cijfers en de vervaldatum van een kaart die een gratis maand door doorverwijzing heeft gehad: zolang SpaceFleet gratis maanden geeft aan doorverwezen vrienden, om een tweede te voorkomen.",
                 "Serverlogbestanden (IP-adres, tijdstip, opgevraagd adres): 30 dagen."
               ]
             },

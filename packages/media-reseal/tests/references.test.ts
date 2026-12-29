@@ -2,9 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { CHUNK_LIST_KEY_MODE, packChunkList, packSeededChunkList, unpackChunkList } from "@space/library-db-definition/chunkLists";
 import { ALL_LIBRARY_DB_GROUPS } from "@space/library-db-definition/manifest";
 import { getGroupDdlStatements } from "@space/library-db-definition/migrations";
+import { dodoLibraryMigrationStatements } from "@space/dodo-library-db-definition";
 import { PARROT_LIBRARY_SCHEMA_VERSION, parrotLibraryMigrationStatements } from "@space/parrot-library-db-definition/migrations";
 import { describe, expect, it } from "vitest";
-import { preparedResealDb, rewriteBadgerReferences, rewriteParrotReferences, type ResealSqlValue } from "../src/references";
+import { preparedResealDb, rewriteBadgerReferences, rewriteLibraryReferences, type ResealSqlValue } from "../src/references";
 
 type Value = ResealSqlValue;
 
@@ -231,7 +232,7 @@ describe("rewriteBadgerReferences (STOR-RESEAL-01)", () => {
   });
 });
 
-describe("rewriteParrotReferences (STOR-RESEAL-01)", () => {
+describe("Parrot's references (STOR-RESEAL-01)", () => {
   it("renames covers, pictures, tags and song chunks", async () => {
     const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
     for (const statement of parrotLibraryMigrationStatements(0, PARROT_LIBRARY_SCHEMA_VERSION)) db.exec(statement);
@@ -244,7 +245,7 @@ describe("rewriteParrotReferences (STOR-RESEAL-01)", () => {
     const copies = new Map(Array.from({ length: 1000 }, (_, i) => [media(1000 + i), media(5000 + i)] as const));
     for (const n of [1, 2, 3, 4, 5]) copies.set(media(n), media(100 + n));
 
-    const rewrite = await rewriteParrotReferences(preparedResealDb(db), copies);
+    const rewrite = await rewriteLibraryReferences("parrot", preparedResealDb(db), copies);
 
     expect(one(db, "SELECT cover_object_key, cover_thumb_object_key FROM albums")).toEqual({
       cover_object_key: media(101),
@@ -257,5 +258,24 @@ describe("rewriteParrotReferences (STOR-RESEAL-01)", () => {
     expect(one(db, "SELECT tags_object_key FROM track_files")?.tags_object_key).toBe(media(104));
     expect(db.prepare("SELECT object_key FROM track_file_chunks ORDER BY idx").all()).toEqual([{ object_key: media(105) }, { object_key: media(6) }]);
     expect(rewrite.references).toBe(5);
+  });
+});
+
+describe("Dodo's references (STOR-RESEAL-01)", () => {
+  it("renames covers and the pieces of a book's file", async () => {
+    const db = new DatabaseSync(":memory:");
+    for (const statement of dodoLibraryMigrationStatements(0)) db.exec(statement);
+    insert(db, "books", { id: "b1", cover_object_key: media(1), cover_thumb_object_key: media(2) });
+    insert(db, "book_file_chunks", { book_file_id: "f1", idx: 0, object_key: media(3) });
+    insert(db, "book_file_chunks", { book_file_id: "f1", idx: 1, object_key: media(4) });
+
+    const rewrite = await rewriteLibraryReferences("dodo", preparedResealDb(db), new Map([1, 2, 3].map((n) => [media(n), media(100 + n)])));
+
+    expect(one(db, "SELECT cover_object_key, cover_thumb_object_key FROM books")).toEqual({
+      cover_object_key: media(101),
+      cover_thumb_object_key: media(102),
+    });
+    expect(db.prepare("SELECT object_key FROM book_file_chunks ORDER BY idx").all()).toEqual([{ object_key: media(103) }, { object_key: media(4) }]);
+    expect(rewrite.references).toBe(3);
   });
 });

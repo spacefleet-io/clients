@@ -48,7 +48,7 @@ M.load(sf_path, {
 M.fire_event("start-file")
 M.fire_event("file-loaded")
 M.set_prop("time-pos", 30)
-M.script_message("sf-playback-json", M.json.encode({ markers = {}, autoplayNextEpisode = true, autoSkipNextEpisode = false }))
+M.script_message("sf-playback-json", M.json.encode({ markers = {}, autoplayNextEpisode = true }))
 M.play(1)
 checkpoint("playing")
 

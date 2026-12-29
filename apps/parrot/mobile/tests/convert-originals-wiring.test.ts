@@ -229,11 +229,9 @@ const opened = async () => {
 
 /** Runs a pass with Date and timers faked: the grace (and the wait for readers) goes by without waiting for it. */
 const pass = async (signal: AbortSignal, onConverted?: (ids: string[]) => void) => {
-  const versions: number[] = [];
   const converted: string[][] = [];
   const running = autoConvertOriginals({
     signal,
-    saved: (version) => versions.push(version),
     converted: (ids) => {
       converted.push(ids);
       onConverted?.(ids);
@@ -242,7 +240,7 @@ const pass = async (signal: AbortSignal, onConverted?: (ids: string[]) => void) 
   let settled = false;
   void running.finally(() => (settled = true)).catch(() => undefined);
   while (!settled) await vi.advanceTimersByTimeAsync(60_000);
-  return { report: await running, versions, converted };
+  return { report: await running, converted };
 };
 
 describe("the phone's split-originals conversion", () => {
@@ -252,8 +250,8 @@ describe("the phone's split-originals conversion", () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.UTC(2026, 11, 18) });
     await opened();
     state.conflictOnce = true;
-    const { report, versions, converted } = await pass(new AbortController().signal);
-    log("pass", { report, versions, converted, saves: state.saves, replays: state.replays, uploads: state.uploads.map((u) => u.key), deleted: state.deleted, row: fileRow() });
+    const { report, converted } = await pass(new AbortController().signal);
+    log("pass", { report, version: state.version, converted, saves: state.saves, replays: state.replays, uploads: state.uploads.map((u) => u.key), deleted: state.deleted, row: fileRow() });
 
     expect(report).toMatchObject({ candidates: 1, converted: 1, skipped: 0, failed: 0, removed: 2, stopped: false });
     console.info(T, "phase: reads are the account's own files");
@@ -268,7 +266,7 @@ describe("the phone's split-originals conversion", () => {
     console.info(T, "phase: published once through the queue, the plan run again on the 409's library");
     expect(state.replays).toBe(1);
     expect(state.saves).toEqual(["1 op(s) converting a song stored whole: track_file.upsert"]);
-    expect(versions).toEqual([9]);
+    expect(state.version).toBe(9);
     console.info(T, "phase: the library names the new pieces and plays the same sound");
     expect(chunkKeys().every((key) => key.includes("/tf-1/split-"))).toBe(true);
     expect(fileRow()).toMatchObject({ source_size_bytes: SONG.length });
@@ -370,7 +368,11 @@ describe("the phone session runs it", () => {
     console.info(T, "phase: session wiring");
     expect(session).toMatch(/startCopyChanges\(\);[\s\S]{0,300}if \(meta\.splitOriginals === true\) startConvertOriginals\(\);/);
     expect(session).toMatch(/stopCopyChanges\(\);\n\s+stopConvertOriginals\(\);/);
-    expect(session).toMatch(/const forgetLibraryKey = [\s\S]*?stopConvertOriginals\(\);[\s\S]*?removeLibrary\(\)/);
+    // The shared session stops the app's work, then removes the library, at sign-out and when the key goes.
+    expect(session).toMatch(/stopWork: async \(why\) => \{[\s\S]*?\n\s+stopConvertOriginals\(\);[\s\S]*?\n\s+removeLibrary,/);
+    const shared = source("../../../../packages/mobile-shell/src/phone-app/account-session.ts");
+    expect(shared).toMatch(/const clearLocal = [\s\S]*?stopWork\(reason\);[\s\S]*?removeLibrary\(\)/);
+    expect(shared).toMatch(/const forgetLibraryKey = [\s\S]*?stopWork\("keyForgotten"\);[\s\S]*?removeLibrary\(\)/);
     expect(session).toMatch(/autoConvertOriginals\(\{[\s\S]*?signal: stop\.signal[\s\S]*?keptFilesConverted\(fileIds\)/);
   });
 });

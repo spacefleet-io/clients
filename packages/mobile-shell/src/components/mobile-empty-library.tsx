@@ -1,6 +1,6 @@
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
-import { Headphones, Monitor, MonitorSmartphone, MousePointerClick, Sparkles, Tv } from "lucide-react-native";
+import { BookOpen, Headphones, Monitor, MonitorSmartphone, MousePointerClick, Sparkles, Tv } from "lucide-react-native";
 import { useMobileShellTheme } from "../theme";
 
 export type MobileEmptyLibraryStep = { title: string; body: string };
@@ -10,14 +10,14 @@ export type MobileEmptyLibraryProps = {
   mascotSource: ImageSourcePropType;
   eyebrow: string;
   title: string;
-  /** One short line on where the titles or songs come from: the computer app. */
+  /** One short line on where the titles or songs come from. */
   subtitle: string;
-  /** The hand-off to the computer: `MobileEmptyLibraryAction` on a phone, the TV's own focusable buttons on a TV. */
+  /** The way to add some, or the hand-off to the computer: `MobileEmptyLibraryAction` on a phone, the TV's own focusable buttons on a TV. */
   actions: React.ReactNode;
-  /** The three steps under the card, in order: pick on the computer, the app finds the details, watch or listen anywhere. */
+  /** The three steps under the card, in order: pick, the app finds the details, watch or listen anywhere. */
   steps: [MobileEmptyLibraryStep, MobileEmptyLibraryStep, MobileEmptyLibraryStep];
-  /** What the library holds: the last step's icon is a screen for films and series, headphones for music. */
-  kind?: "video" | "music";
+  /** What the library holds: the last step's icon is a screen for films and series, headphones for music, a book for books. */
+  kind?: "video" | "music" | "books";
   /** "phone": the card on top of three stacked steps; "tv": the computer's layout straight on the sky (no card), the three steps side by side. */
   layout?: "phone" | "tv";
   /** Size scale (the TV passes its screen scale, UX-TV-13). */
@@ -29,7 +29,7 @@ export type MobileEmptyLibraryProps = {
 /**
  * The empty library of the phones and the TV (UX-EMPTY-01, PAR-EMPTY-01): the computer apps' screen (`EmptyLibrary` in
  * `@space/ui`) drawn with React Native. The freestanding mascot in a small box beside "Your library", "Add your first
- * …" and one line, the hand-off to the computer, then the three steps. Badger and Parrot share it, so only the accent
+ * …" and one line, the way to add some (Badger hands off to the computer), then the three steps. Badger and Parrot share it, so only the accent
  * (the theme's) and the words differ. On the TV (UX-TV-18) the mascot and the text stand on the sky without the phone's
  * card, and the steps are cards whose icons name the computer, the details and this TV.
  */
@@ -38,7 +38,8 @@ export const MobileEmptyLibrary = ({ mascotSource, eyebrow, title, subtitle, act
   const s = (value: number) => Math.round(value * scale * 10) / 10;
   const tv = layout === "tv";
   const size = tv ? TV : PHONE;
-  const stepIcons = tv ? [Monitor, Sparkles, kind === "music" ? Headphones : Tv] : [MousePointerClick, Sparkles, kind === "music" ? Headphones : MonitorSmartphone];
+  const lastIcon = { video: tv ? Tv : MonitorSmartphone, music: Headphones, books: BookOpen }[kind];
+  const stepIcons = [tv ? Monitor : MousePointerClick, Sparkles, lastIcon];
   const panel = {
     borderRadius: s(size.radius),
     borderWidth: 1,
@@ -103,7 +104,7 @@ export const MobileEmptyLibrary = ({ mascotSource, eyebrow, title, subtitle, act
   );
 };
 
-/** The phone's hand-off button: the accent pill of the computer apps' "Add media" / "Add music". */
+/** The phone's button: the accent pill of the computer apps' "Add media" / "Add music". */
 export const MobileEmptyLibraryAction = ({ label, onPress, icon }: { label: string; onPress: () => void; icon?: React.ReactNode }) => {
   const theme = useMobileShellTheme();
   return (

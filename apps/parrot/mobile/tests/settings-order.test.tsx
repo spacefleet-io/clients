@@ -76,7 +76,7 @@ describe("the phone's Settings tab", () => {
     // Each section is a `Section` with a title, the profiles card is its own component, and Sign out is the last button.
     const order = flatten(screen).flatMap((el) => {
       if (typeof el.props.title === "string") return [el.props.title];
-      if (typeof el.type === "function" && el.type.name === "ProfilesSection") return ["profiles"];
+      if (typeof el.type === "function" && el.type.name === "PhoneProfilesSection") return ["profiles"];
       if (el.type === "MobileAccountPlanPanel") return ["plan"];
       if (el.type === "Button" && el.props.label === "parrot.settings.signOut") return ["signOut"];
       return [];
@@ -99,7 +99,7 @@ describe("the phone's Settings tab", () => {
     const library = flatten(screen).find((el) => el.props.title === "parrot.settings.library")!;
     const inside = flatten(library.props.children);
     expect(inside.some((el) => el.props.testID === "settings-refresh")).toBe(true);
-    expect(inside.some((el) => typeof el.type === "function" && el.type.name === "ErrorReportsSwitch")).toBe(true);
+    expect(inside.some((el) => typeof el.type === "function" && el.type.name === "PhoneErrorReportsSwitch")).toBe(true);
   });
 
   // @req REL-LOG-06[parrot]
@@ -109,7 +109,7 @@ describe("the phone's Settings tab", () => {
     const inside = flatten(library.props.children);
     console.info("[PARROT-MOBILE-SETTINGS-ORDER-001] foss library", JSON.stringify(inside.map((el) => el.props.testID ?? (typeof el.type === "function" ? el.type.name : el.type))));
     expect(inside.some((el) => el.props.testID === "settings-refresh")).toBe(true);
-    expect(inside.some((el) => typeof el.type === "function" && el.type.name === "ErrorReportsSwitch")).toBe(false);
+    expect(inside.some((el) => typeof el.type === "function" && el.type.name === "PhoneErrorReportsSwitch")).toBe(false);
   });
 
   afterEach(() => setErrorReportsOffered("https://key@errors.example.test/9"));

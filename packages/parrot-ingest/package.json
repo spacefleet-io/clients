@@ -6,7 +6,10 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./audio-formats": "./src/audioFormats.ts"
+    "./audio-formats": "./src/audioFormats.ts",
+    "./review": "./src/review.ts",
+    "./review-session": "./src/reviewSession.ts",
+    "./song": "./src/song.ts"
   },
   "scripts": {
     "test": "bun test"
@@ -14,18 +17,30 @@
   "dependencies": {
     "@space/library-db-definition": "workspace:*",
     "@space/library-db-runtime": "workspace:*",
+    "@space/library-import": "workspace:*",
     "@space/media-crypto": "workspace:*",
+    "@space/metadata-client": "workspace:*",
     "@space/parrot-core": "workspace:*",
     "@space/parrot-library-db-definition": "workspace:*",
     "@space/runtime-jobs": "workspace:*",
     "@space/runtime-jobs-engine": "workspace:*",
     "@space/shared": "workspace:*",
-    "jpeg-js": "^0.4.4",
-    "music-metadata": "^13.7.0",
-    "pngjs": "^7.0.0"
+    "music-metadata": "^13.7.0"
   },
   "devDependencies": {
     "@space/content-core": "workspace:*",
-    "@space/shared": "workspace:*"
+    "@space/shared": "workspace:*",
+    "@types/react": "^19.3.4",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
+    "react": "^19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

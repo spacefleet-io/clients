@@ -64,12 +64,12 @@ export interface BadgerOfflineDeps {
   }): Promise<{ token: string; libraryKeyBase64: string } | null>;
   /**
    * Download a single encrypted chunk from the storage gateway. `onTraffic` hears the report of the silo serving the
-   * object (session open, every ack).
+   * object (session open, every ack); `signal` ends the download at once when the job is cancelled.
    */
   downloadObject(
     token: string,
     objectKey: string,
-    options?: { onTraffic?: (traffic: StorageTraffic) => void }
+    options?: { onTraffic?: (traffic: StorageTraffic) => void; signal?: AbortSignal }
   ): Promise<Uint8Array>;
   /**
    * The traffic reads: `refresh` is the per-silo poll (STOR-BW-09), while the object's silo is saturated the download
@@ -194,13 +194,14 @@ export const createOfflineDownloadObject =
     downloadObject(
       token: string,
       objectKey: string,
-      options: { purpose: "export"; hints?: { onTraffic?: (traffic: StorageTraffic) => void } }
+      options: { purpose: "export"; hints?: { onTraffic?: (traffic: StorageTraffic) => void }; signal?: AbortSignal }
     ): Promise<Uint8Array>;
   }): BadgerOfflineDeps["downloadObject"] =>
   (token, objectKey, options) =>
     bridge.downloadObject(token, objectKey, {
       purpose: "export",
       ...(options?.onTraffic ? { hints: { onTraffic: options.onTraffic } } : {}),
+      ...(options?.signal ? { signal: options.signal } : {}),
     });
 
 /**

@@ -17,6 +17,8 @@ import { PLAN_ORDER, planMonthlyPrice, planYearlyPrice } from "@space/shared/sto
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 import { announcePlanChanged } from "@space/shared/billingCheckout";
 import { formatLocalizedStorage } from "@space/shared/format";
+import type { ProfileStore } from "@space/shared/profileStore";
+import { createDesktopProfileStore } from "@space/desktop-shell/start";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -86,6 +88,12 @@ const parrot = {
   completePayment: vi.fn(),
   getCheckoutQuote: vi.fn(),
   importQuotaFigures: vi.fn(),
+  listProfiles: vi.fn(),
+  createProfile: vi.fn(),
+  updateProfile: vi.fn(),
+  deleteProfile: vi.fn(),
+  setViewingProfile: vi.fn(),
+  profileLibraryMove: vi.fn(),
   /** ACCT-PAY-05: main forwards the `parrot://payment-return` link; the screen subscribes and gets an unsubscribe back. */
   onPaymentReturn: vi.fn((_listener: (paymentId: string) => void) => () => {}),
 };
@@ -122,12 +130,12 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     await act(async () => element.click());
     await flush();
   };
-  const mount = async (language: "en" | "fr" = "en") => {
+  const mount = async (language: "en" | "fr" = "en", profileStore: ProfileStore | null = null) => {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     await act(async () => {
-      root.render(<Plans t={language === "en" ? t : translator(language)} language={language} onClose={() => {}} />);
+      root.render(<Plans t={language === "en" ? t : translator(language)} language={language} profileStore={profileStore} onClose={() => {}} />);
     });
     await flush();
   };
@@ -254,6 +262,7 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
         currency: "eur",
         renewal: { billingPeriod: "monthly", amountCents: 599 },
         card: { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 },
+        referralBenefit: null,
       }),
     );
     parrot.startCheckout.mockResolvedValue(ok({ url: "", paymentId: "pay_1", paid: true, savedCard: "paid" }));
@@ -630,5 +639,51 @@ describe("Parrot plan screen (ACCT-PAY-01)", () => {
     expect(byTestId("plan-billed-tier2")?.textContent).toBe("€59.90 a year");
     expect(byTestId("plan-list-price-tier2")).toBeNull();
     expect(byTestId("plan-founder-tier2")).toBeNull();
+  });
+
+  // @req ACCT-PROF-01[parrot]
+  it("going back to Free with several profiles asks which one stays, deletes the others, then sends the change again", async () => {
+    const profile = (id: string, name: string, day: number) => ({ id, name, avatar: 0, avatarId: "fox", isMain: id === "a", features: {}, createdAt: `2026-01-0${day}T00:00:00.000Z` });
+    const [anna, ben] = [profile("a", "Anna", 1), profile("b", "Ben", 2)];
+    parrot.listProfiles.mockResolvedValue(ok({ profiles: [anna, ben], maxProfiles: 5 }));
+    parrot.deleteProfile.mockImplementation(async () => {
+      const left = ok({ profiles: [anna], maxProfiles: 5 });
+      parrot.listProfiles.mockResolvedValue(left);
+      return left;
+    });
+    parrot.profileLibraryMove.mockImplementation(async (what: string) => ok(what === "list" ? [] : null));
+    parrot.getSubscription.mockResolvedValue(subscription("tier1"));
+    parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
+    parrot.updateSubscription.mockResolvedValue({ ok: false, code: "too_many_profiles" });
+    const store = createDesktopProfileStore("parrot", parrot as unknown as Parameters<typeof createDesktopProfileStore>[1]);
+    await store.startSession({ userId: "u1", token: "main", askEveryStart: false });
+
+    await mount("en", store);
+    await choose("free");
+    dump("keep");
+    expect(byTestId("plan-keep")?.textContent).toContain("Ben");
+    await click("plan-keep-cancel");
+    expect(byTestId("plan-keep")).toBeNull();
+    expect(parrot.deleteProfile).not.toHaveBeenCalled();
+
+    await choose("free");
+    parrot.updateSubscription.mockReset().mockResolvedValue(ok({ outcome: "applied" }));
+    await click("plan-keep-confirm");
+    expect(parrot.deleteProfile.mock.calls).toEqual([["b"]]);
+    // The deleted profile's listening data goes with it (ACCT-PROF-02).
+    expect(parrot.profileLibraryMove).toHaveBeenCalledWith("wipe", "b");
+    expect(parrot.updateSubscription).toHaveBeenCalledOnce();
+    expect(byTestId("plan-keep")).toBeNull();
+    expect(byTestId("plan-message")?.textContent).toBeTruthy();
+  });
+
+  it("without the profile list, says why Free is refused", async () => {
+    parrot.getSubscription.mockResolvedValue(subscription("tier1"));
+    parrot.getBillingStatus.mockResolvedValue(ok(STATUS_RUNNING));
+    parrot.updateSubscription.mockResolvedValue({ ok: false, code: "too_many_profiles" });
+    await mount();
+    await choose("free");
+    expect(byTestId("plan-keep")).toBeNull();
+    expect(byTestId("plan-message")?.textContent).toMatch(/one profile/i);
   });
 });

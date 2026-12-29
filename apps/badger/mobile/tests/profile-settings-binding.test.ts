@@ -2,8 +2,8 @@
  * @test-id MOBILE-PROFILE-SETTINGS-001
  * @level unit
  *
- * ACCT-SQUAD-03 on the phone and TV (same code): the playback settings (autoplay next episode, auto-skip intro and
- * credits, quality, "Force this quality", default audio language) belong to the PROFILE. They live in the profile's
+ * ACCT-SQUAD-03 on the phone and TV (same code): the playback settings (autoplay next episode, auto-skip intro,
+ * quality, "Force this quality", default audio language) belong to the PROFILE. They live in the profile's
  * `[p:<pid>:]profile_settings_v1` library value, which the library sync carries to the profile's other devices. A
  * profile's first read seeds it from this device's current values; switching profile loads the new profile's values;
  * "Downloads over Wi-Fi only" stays on the device. The app language is the account's (UX-I18N-07): no profile
@@ -107,7 +107,6 @@ const loadModules = async () => {
 const playback = (settings: Record<string, unknown>) => ({
   autoplayNextEpisode: settings.autoplayNextEpisode,
   autoSkipIntro: settings.autoSkipIntro,
-  autoSkipCredits: settings.autoSkipCredits,
   defaultQuality: settings.defaultQuality,
   forceQuality: settings.forceQuality,
   defaultAudioLanguage: settings.defaultAudioLanguage,
@@ -133,7 +132,6 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
     expect(JSON.parse(library.values.get("profile_settings_v1") ?? "null")).toMatchObject({
       autoplayNextEpisode: false,
       autoSkipIntro: false,
-      autoSkipCredits: true,
       quality: "720p",
       forceQuality: true,
       audioLanguage: "de",
@@ -141,7 +139,6 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
     expect(playback(appSettings.getAppSettings()), "seeding changes nothing on screen").toEqual({
       autoplayNextEpisode: false,
       autoSkipIntro: false,
-      autoSkipCredits: true,
       defaultQuality: "720p",
       forceQuality: true,
       defaultAudioLanguage: "de",
@@ -167,7 +164,6 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
       serializeProfileSettings({
         autoplayNextEpisode: false,
         autoSkipIntro: false,
-        autoSkipCredits: false,
         quality: "480p",
         forceQuality: false,
         audioLanguage: "fr",
@@ -179,12 +175,12 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
     await settle();
 
     log("phase=parents-edit");
-    appSettings.updateAppSettings({ defaultQuality: "2160p", autoSkipCredits: false, defaultAudioLanguage: "en", downloadsWifiOnly: false });
+    appSettings.updateAppSettings({ defaultQuality: "2160p", autoSkipIntro: false, defaultAudioLanguage: "en", downloadsWifiOnly: false });
     await settle();
     log("library after parents edit", library.dump());
     expect(JSON.parse(library.values.get("p:parents:profile_settings_v1") ?? "null")).toMatchObject({
       quality: "2160p",
-      autoSkipCredits: false,
+      autoSkipIntro: false,
       audioLanguage: "en",
     });
     expect(library.values.get("p:parents:profile_settings_v1"), "Wi-Fi-only downloads stay on the device").not.toContain("downloadsWifiOnly");
@@ -196,7 +192,6 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
     expect(playback(appSettings.getAppSettings())).toEqual({
       autoplayNextEpisode: false,
       autoSkipIntro: false,
-      autoSkipCredits: false,
       defaultQuality: "480p",
       forceQuality: false,
       defaultAudioLanguage: "fr",
@@ -205,15 +200,15 @@ describe("profile settings on phone and TV (ACCT-SQUAD-03)", () => {
     expect(appSettings.getAppSettings().downloadsWifiOnly, "the device setting does not follow the profile").toBe(false);
 
     log("phase=kids-edit");
-    appSettings.updateAppSettings({ autoSkipCredits: true });
+    appSettings.updateAppSettings({ autoSkipIntro: true });
     await settle();
-    expect(JSON.parse(library.values.get("p:kids:profile_settings_v1") ?? "null").autoSkipCredits).toBe(true);
-    expect(JSON.parse(library.values.get("p:parents:profile_settings_v1") ?? "null").autoSkipCredits, "an edit in one profile never changes another's").toBe(false);
+    expect(JSON.parse(library.values.get("p:kids:profile_settings_v1") ?? "null").autoSkipIntro).toBe(true);
+    expect(JSON.parse(library.values.get("p:parents:profile_settings_v1") ?? "null").autoSkipIntro, "an edit in one profile never changes another's").toBe(false);
 
     log("phase=switch-back");
     scope.setViewingScope(PARENTS);
     await settle();
-    expect(playback(appSettings.getAppSettings())).toMatchObject({ defaultQuality: "2160p", autoSkipCredits: false, defaultAudioLanguage: "en" });
+    expect(playback(appSettings.getAppSettings())).toMatchObject({ defaultQuality: "2160p", autoSkipIntro: false, defaultAudioLanguage: "en" });
     expect(getCurrentLanguage()).toBe("en");
   });
 

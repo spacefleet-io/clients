@@ -15,16 +15,21 @@ import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { decryptMediaObject } from "@space/media-crypto";
 import { buildParrotOpStatements, parrotLibraryMigrationStatements, TRACK_FILE_CHUNK_SIZE_BYTES } from "@space/parrot-library-db-definition";
-import { buildParrotGenreIndex, parrotCoverMime, parrotLyricsQuery, type ParrotLibraryQuery } from "@space/parrot-core";
+import { buildParrotGenreIndex, parrotLyricsQuery, type ParrotLibraryQuery } from "@space/parrot-core";
+import { pictureMime } from "@space/shared/coverPicture";
 import jpeg from "jpeg-js";
-import { openParrotCover } from "../src/covers";
-import { parrotAudioFormatFor } from "../src/formats";
-import { parrotChunkKey, parrotPlacementId, parrotTagsKey, parrotTrackIds, sha256Hex } from "../src/ids";
-import { buildParrotTrackOps, PARROT_APP_ID, type ParrotImportProgress, type ParrotImportTransport } from "../src/importer";
+import { openCover } from "@space/library-import/covers";
+import { parrotAudioFormatFor } from "../src/audioFormats";
+import { parrotChunkKey, parrotTagsKey, parrotTrackIds } from "../src/ids";
+import { contentPlacementId } from "@space/shared/contentId";
+import { sha256Hex } from "../src/hash";
+import { buildParrotTrackOps } from "../src/trackOps";
+import { PARROT_APP_ID, type ParrotImportProgress, type ParrotImportTransport } from "../src/importer";
 import { importParrotFiles } from "../src/importJobs";
 import { getParrotFile, listParrotAlbums, listParrotTracks, openParrotLibrary, serializeParrotLibrary } from "../src/library";
-import { readParrotTrackInfo, type ParrotTrackInfo } from "../src/readTrack";
-import { applyParrotImportEdit, type ParrotImportEdit } from "../src/scan";
+import { readParrotTrackInfo } from "../src/readTrack";
+import type { ParrotTrackInfo } from "../src/trackInfo";
+import { applyParrotImportEdit, type ParrotImportEdit } from "../src/importEdit";
 import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, splitParrotOriginal } from "@space/parrot-core";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
@@ -221,7 +226,7 @@ describe("importParrotFiles", () => {
         expect(call.token).toBe(TOKEN);
         expect(call.appId).toBe(PARROT_APP_ID);
         expect(new TextDecoder().decode(call.payload.subarray(0, 4))).toBe("SFV1");
-        expect(call.options).toMatchObject({ placementId: parrotPlacementId(USER_ID, fileHash), objectNamespace: "media", contentType: "application/octet-stream", clientType: CLIENT_TYPE });
+        expect(call.options).toMatchObject({ placementId: contentPlacementId(PARROT_APP_ID, USER_ID, fileHash), objectNamespace: "media", contentType: "application/octet-stream", clientType: CLIENT_TYPE });
       }
       // STOR-USE-02: the song still counts at the size of the file the user picked, spread over what is stored.
       const declared = calls.map(({ options: { counting } }) => {
@@ -340,7 +345,7 @@ describe("importParrotFiles", () => {
     const { fileId } = parrotTrackIds({ ...info(bigFile, { title: "Big One" }), fileHash: sha256Hex(bigBytes) });
     expect(server.uploads.map((call) => call.objectKey)).toEqual([0, 1, 2].map((idx) => parrotChunkKey(fileId, idx)));
     const placementIds = new Set(server.uploads.map((call) => call.options.placementId));
-    expect(placementIds).toEqual(new Set([parrotPlacementId(USER_ID, sha256Hex(bigBytes))]));
+    expect(placementIds).toEqual(new Set([contentPlacementId(PARROT_APP_ID, USER_ID, sha256Hex(bigBytes))]));
     const plain = server.uploads.map((call) => decryptMediaObject(call.payload, keyBase64));
     const last = bigBytes.length - FIRST - CHUNK;
     expect(plain.map((part) => part.length)).toEqual([FIRST, CHUNK, last]);
@@ -377,7 +382,7 @@ describe("importParrotFiles", () => {
     // Three chunks: three lanes, all in flight at once, one object each.
     expect(server.peak.inFlight).toBe(3);
     expect(server.sessions).toEqual(
-      [1, 2, 3].map(() => ({ placementId: parrotPlacementId(USER_ID, fileHash), clientType: CLIENT_TYPE, appId: PARROT_APP_ID, objects: 1, closed: true }))
+      [1, 2, 3].map(() => ({ placementId: contentPlacementId(PARROT_APP_ID, USER_ID, fileHash), clientType: CLIENT_TYPE, appId: PARROT_APP_ID, objects: 1, closed: true }))
     );
   });
 
@@ -396,7 +401,7 @@ describe("importParrotFiles", () => {
     expect(server.sessions).toEqual([]);
     const { fileId } = parrotTrackIds({ ...info(bigFile, { title: "Big One" }), fileHash: sha256Hex(bigBytes) });
     expect(server.uploads.map((call) => call.objectKey)).toEqual([0, 1, 2].map((idx) => parrotChunkKey(fileId, idx)));
-    expect(server.uploads.every((call) => call.options.placementId === parrotPlacementId(USER_ID, sha256Hex(bigBytes)))).toBe(true);
+    expect(server.uploads.every((call) => call.options.placementId === contentPlacementId(PARROT_APP_ID, USER_ID, sha256Hex(bigBytes)))).toBe(true);
   });
 
   it("fails the file when one chunk fails, stops the other lanes and closes every session", async () => {
@@ -453,7 +458,9 @@ describe("importParrotFiles", () => {
       publishBatchMs: 60_000,
       readInfo: async (file) => info(file, { number: files.indexOf(file) + 1 }),
       // #2509: the app shows each publish from the importer's own library, so it hears of each with its songs.
-      onPublished: ({ version, db }) => shown.push({ version, songs: listParrotTracks(db).length }),
+      onPublished: ({ version, db }) => {
+        shown.push({ version, songs: listParrotTracks(db).length });
+      },
     });
     log("result", result);
     log("server", server.dump());
@@ -620,6 +627,68 @@ describe("importParrotFiles", () => {
     expect(server.dump().tracks).toEqual(["Linnet Park / Meltway / 13 Nook"]);
   });
 
+  /** The app's save queue: one save at a time, in order. */
+  const createQueue = () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    return <T,>(save: () => Promise<T>): Promise<T> => {
+      const next = tail.then(save, save);
+      tail = next.catch(() => undefined);
+      return next;
+    };
+  };
+
+  // @bugfix @regression-proof: the import published beside the app's save queue, so a song edit saved meanwhile was
+  // refused twice in a row and failed with version_conflict (Bugsink PARROT-DESKTOP-19).
+  it("waits its turn in the app's save queue, so a save under way never meets the import's publish", async () => {
+    const server = createFakeServer();
+    server.state.version = 1;
+    server.state.dbBytes = serializeParrotLibrary(openParrotLibrary(null));
+    const queue = createQueue();
+    const messages: string[] = [];
+    const shown: number[] = [];
+    // The import wants to publish: it asked for its turn, or (the bug) its publish reached the server without one.
+    const wanted = Promise.withResolvers<void>();
+    const importTransport = {
+      ...server.transport,
+      publishSnapshot: async (input: Parameters<ParrotImportTransport["publishSnapshot"]>[0]) => {
+        const answer = await server.transport.publishSnapshot(input);
+        wanted.resolve();
+        return answer;
+      },
+    } as ParrotImportTransport;
+    // A slow save already in the queue: it read v1 and sends its library only after the import wants to publish.
+    const edit = queue(async () => {
+      const baseVersion = server.state.version;
+      const dbBytes = server.state.dbBytes!;
+      await wanted.promise;
+      return server.transport.publishSnapshot({ token: TOKEN, keyBase64, dbBytes, baseVersion, appId: "parrot" } as Parameters<ParrotImportTransport["publishSnapshot"]>[0]);
+    });
+    const [saved, result] = await Promise.all([
+      edit.then((answer) => answer.version, (error: unknown) => String(error)),
+      importParrotFiles([nookMp3], {
+        token: TOKEN,
+        userId: USER_ID,
+        libraryKeyBase64: keyBase64,
+        clientType: CLIENT_TYPE,
+        transport: importTransport,
+        saveTurn: (save) => {
+          wanted.resolve();
+          return queue(save);
+        },
+        onPublished: async ({ version }) => {
+          await Promise.resolve();
+          shown.push(version);
+        },
+        log: (message) => messages.push(message),
+      }),
+    ]);
+    log("save beside an import", { saved, result, shown, messages, bases: server.publishes.map((call) => call.baseVersion) });
+    expect(saved).toBe(2);
+    expect(result).toMatchObject({ imported: [nookMp3], failed: [], snapshotVersion: 3 });
+    expect(shown).toEqual([3]);
+    expect(server.dump().tracks).toEqual(["Linnet Park / Meltway / 13 Nook"]);
+  });
+
   it("refuses a library key that is not 32 bytes", async () => {
     const server = createFakeServer();
     await expect(
@@ -715,11 +784,11 @@ describe("importParrotFiles album covers", () => {
     const embedded = (await readParrotTrackInfo(withPicture)).cover!;
     clog("embedded picture", { bytes: embedded.bytes.length, mime: embedded.mime });
     expect(embedded.mime).toBe("image/jpeg");
-    expect(parrotCoverMime(embedded.bytes)).toBe("image/jpeg");
+    expect(pictureMime(embedded.bytes)).toBe("image/jpeg");
     const sealed = server.objects.get(album.coverObjectKey!)!;
     // The stored object is sealed, never the plain picture, and opens with the library key to the file's picture.
     expect(Buffer.from(sealed).includes(Buffer.from(embedded.bytes.subarray(0, 64)))).toBe(false);
-    expect(Buffer.from(await openParrotCover(sealed, keyBase64)).equals(Buffer.from(embedded.bytes))).toBe(true);
+    expect(Buffer.from(await openCover(sealed, keyBase64)).equals(Buffer.from(embedded.bytes))).toBe(true);
     expect((await readParrotTrackInfo(withoutPicture)).cover).toBeNull();
 
     // A later import of a song without a picture leaves the cover alone.
@@ -752,7 +821,7 @@ describe("importParrotFiles album covers", () => {
     expect(server.objects.has(album.coverObjectKey!)).toBe(true);
   });
 
-  const widthOf = async (sealed: Uint8Array) => jpeg.decode(await openParrotCover(sealed, keyBase64), { useTArray: true }).width;
+  const widthOf = async (sealed: Uint8Array) => jpeg.decode(await openCover(sealed, keyBase64), { useTArray: true }).width;
 
   it("stores a large picture as a 1200 px copy and a 500 px small copy, never the print-size original", async () => {
     const dir = path.join(root, "Big", "Meltway");

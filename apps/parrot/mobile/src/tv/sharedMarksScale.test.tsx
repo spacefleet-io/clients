@@ -50,7 +50,6 @@ vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: s
 vi.mock("@space/mobile-shell/tv/TvPillButton", () => ({ TvPillButton: "TvPillButton" }));
 vi.mock("@space/mobile-shell/tv/TvCardRow", () => ({ TvCardRow: "TvCardRow" }));
 vi.mock("@space/mobile-shell/tv/TvFocusable", () => ({ TvFocusable: "TvFocusable" }));
-vi.mock("../lib/covers", () => ({ phoneCoverFace: () => null, phoneCoverSource: () => null }));
 vi.mock("../lib/playlists", () => ({ isLikedPlaylist: () => false }));
 vi.mock("../state/session", () => ({ useSession: () => ({ library: { status: "ready", version: 1 }, localChanges: 0 }) }));
 vi.mock("../state/usePlayerState", () => ({ useNowPlaying: () => ({ albumId: "al-1", trackId: "t1" }), usePlayerState: () => null }));

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, shell, Tray, WebContentsView } from "electron";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { hostname, release } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { release } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { notifyLanguage } from "@space/notify-core/texts";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,56 +10,26 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   ApiError,
   approvePairing,
-  completeStancerPayment,
   connectPairing,
   denyPairing,
   getBillingStatus,
-  getCheckoutQuote,
-  getFounderStatus,
   getMe,
-  markFounderNoticeSeen,
   getLibraryMeta,
   getKeyRotationReadiness,
-  getLibraryMetaForKeyStep,
   getSubscription,
   getAccountStorage,
   listStorageObjectsByApp,
-  listAccountNotices,
   listProfiles,
-  createProfile,
-  updateProfile,
-  deleteProfile,
   lookupPairing,
   readPairingReveal,
-  login,
-  completeProviderSignIn,
-  listSignInProviders,
-  startProviderSignIn,
-  type SignInProvider,
   logout,
-  resendVerification,
-  requestPasswordReset,
-  confirmPasswordReset,
-  signup,
-  verifyEmail,
   sendFeedback,
   setApiBaseUrl,
   setApiClientType,
-  claimAutoScaleOffer,
-  makeAutoScaleRoom,
-  resetLibrary,
-  setAutoScale,
-  startCheckout,
-  updateSettings,
-  updateSubscription,
 } from "@space/shared/api";
 import type { MusicGenres } from "@space/shared/api";
 import { keyOpensProbe } from "@space/pairing-crypto";
-import { paymentPageLang, type AutoScaleInput } from "@space/shared/billingCheckout";
-import { createProviderReturnMailbox, providerReturnAddress, type ProviderReturn } from "@space/shared/providerSignIn";
 import { generateLibraryKeyWords } from "@space/shared/libraryKeyWords";
-import { keyStepMetaReadLine, type KeyStepMetaRead } from "@space/shared/keyStepMetaRead";
-import { isPlanId, type BillingPeriod } from "@space/shared/storagePlans";
 import { isAllowedExternalUrl } from "@space/desktop-shell/externalUrl";
 import { registerLogFolderIpc } from "@space/desktop-shell/log-folder";
 import {
@@ -74,7 +44,6 @@ import {
   watchJobsForKeepAwake,
   type JobWorkWatch,
   createOpenJobsRequest,
-  describeAppLink,
   HIDDEN_JOB_NOTICE_CHANNELS,
   MAIN_SHELL_STRINGS,
   registerHiddenJobNoticesIpc,
@@ -85,10 +54,6 @@ import {
   resolveTrayIconPath,
   revealWindow,
   shouldQuitWhenAllWindowsClosed,
-  providerReturnDropPath,
-  dropProviderReturn,
-  takeDroppedProviderReturn,
-  watchDroppedProviderReturn,
   trayLabelsFor,
   DESKTOP_WINDOW_MIN_WIDTH,
 } from "@space/desktop-shell/main-shell";
@@ -101,12 +66,7 @@ import { isTerminalIngestJobStatus, type IngestJobRecord } from "@space/runtime-
 import { createEngineV2 } from "@space/runtime-jobs-engine/engineV2";
 import { PRODUCTION_API_BASE_URL } from "@space/shared/productionApi";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
-import { isAccountLanguage } from "@space/shared/i18n";
 import { mainProfileId as pickMainProfileId } from "@space/shared/profiles";
-import { isProfileAvatarId, type ProfileAvatarId } from "@space/shared/profileAvatars";
-import { isAppFeatureId, isAppFeatureState, type ProfileFeatures } from "@space/shared/appFeatures";
-import { classifySignInError, retryAfterMinutes, signInErrorDetails, type SignInFailure } from "@space/shared/signInError";
-import { classifyResendVerificationError, classifySignUpError, classifyVerifyEmailError } from "@space/shared/signUp";
 import { asksKeySavedBeforeSignOut, type SignedOutReason } from "@space/shared/keptLibraryKey";
 import {
   createKeyProbe,
@@ -120,17 +80,27 @@ import { registerNodeSqlite } from "@space/library-db-runtime/nodeSqlite";
 import { createParrotKeyChange } from "./keyChange";
 import { deleteStorageObjects, downloadStorageObjectViaTunnel, uploadStorageObjectViaTunnel, watchLibraryTunnelWarnings } from "@space/library-db-runtime/api";
 import { decryptBase64ToBytes } from "@space/library-db-runtime/crypto";
-import { KEY_CHECK_APP_IDS, makeAccountKey } from "./makeAccountKey";
-import { checkKeyAgainstAccount, type AccountKeyResult } from "@space/desktop-shell/account-key-check";
+import type { PairedSignIn } from "@space/desktop-shell/account";
+import { createLibraryKeys, registerSignInIpc } from "@space/desktop-shell/account-main";
+import { isClientUiLanguage, pickStartLanguage } from "@space/shared/i18n";
+import {
+  billingFailure,
+  createBilling,
+  createReturnLinks,
+  createSetupSaver,
+  createStartAtLogin,
+  profileText,
+  reapplyStartAtLoginAtLaunch,
+  registerProfilesIpc,
+} from "@space/desktop-shell/app-main";
+import { IDLE_IMPORT_STATUS } from "@space/desktop-shell/import-jobs";
+import { createImportList, importStopError } from "@space/desktop-shell/import-jobs-main";
+import type { BillingResult } from "@space/desktop-shell/plan-types";
 import { createParrotExportJobs } from "./exportJobs";
-import { checkKeptLibraryKey } from "@space/desktop-shell/library-kept-key";
 import { createDailyCleanup } from "@space/shared/dailyCleanup";
 import { serveStorageUnitBase } from "@space/desktop-shell/storage-units";
-import { createPasswordResetActions } from "@space/desktop-shell/password-reset";
-import { eraseAccountLibrary } from "./libraryErase";
-import { billingFailure } from "./billingFailure";
-import { pendingImportBytes, readImportStorage } from "./importQuota";
-import { parseParrotTracklist, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
+import { pendingImportBytes } from "./importQuota";
+import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_OP_STREAM_VERSION } from "@space/parrot-library-db-definition/ops";
 import {
   createParrotCopyPicker,
@@ -153,7 +123,6 @@ import {
   parrotAlbumEditValues,
   parrotTrackEditValues,
   parrotArtistEditValues,
-  PARROT_COVER_MAX_BYTES,
   planParrotDelete,
   deleteParrotLeftovers,
   parrotStorageByAlbum,
@@ -172,7 +141,6 @@ import {
   readParrotSongFieldLibrary,
   withParrotSongFields,
   saveParrotEdit,
-  matchParrotImport,
   parrotImportLibraryAlbums,
   planParrotTrackPlacements,
   runParrotRetryUnidentified,
@@ -211,17 +179,9 @@ import {
   type ParrotPlaylistEdit,
   type ParrotTrackPlacement,
   createParrotChunkReads,
-  isParrotCopyId,
-  isParrotCoverCrop,
-  parrotCoverMime,
-  type ParrotCoverCopies,
-  type ParrotCoverCrop,
-  type ParrotImportLibraryAlbum,
   parrotLyricsOpsToKeep,
   planParrotOwnLyrics,
   planParrotRemoveOwnLyrics,
-  parseParrotLyricsFile,
-  parrotOwnLyricsText,
   PARROT_LYRICS_SONGS_SQL,
   type ParrotLyricsFile,
   type ParrotLyricsSong,
@@ -231,6 +191,7 @@ import {
   loadParrotGenreCatalog,
   type ParrotGenreIndex,
 } from "@space/parrot-core";
+import { COVER_MAX_BYTES, type CoverCopies, type CoverCrop, type CoverImage, pictureMime } from "@space/shared/coverPicture";
 import {
   createSessionMetadata,
   describeTicketDiagnostic,
@@ -242,7 +203,7 @@ import {
 import { createFileKeyValueStorage } from "@space/metadata-client/fileStorage";
 import { fetchSourceCredits } from "@space/metadata-client/credits";
 import { ticketKeysForBuild } from "@space/privacy-pass";
-import { SPACE_APP_HEADER } from "@space/shared/appScope";
+import { otherLibraryAppsOf, SPACE_APP_HEADER } from "@space/shared/appScope";
 import { getAppUpdateRequired, onAppUpdateRequired, setClientIdentity } from "@space/shared/appVersion";
 import { noteHelloPlay, noteHelloScreen, startDailyHello } from "@space/shared/dailyHello";
 import { logFailedApiCalls, recentFailedRequestIds } from "@space/shared/apiFailure";
@@ -253,7 +214,6 @@ import {
   defaultParrotImportTransport,
   uploadParrotFile,
   createParrotChunkLoader,
-  createParrotCoverLoader,
   createParrotKeptFiles,
   openParrotLibraryCopy,
   saveParrotLibraryCopy,
@@ -262,7 +222,6 @@ import {
   parrotEditedReader,
   scanParrotImport,
   type ParrotImportEdit,
-  type ParrotCoverImage,
   type ParrotImportScan,
   getParrotFile,
   createParrotImportSession,
@@ -276,14 +235,9 @@ import {
   getParrotLyrics,
   listParrotTracks,
   openParrotLibrary,
-  makeParrotCoverCopies,
-  parrotCoverDecodable,
-  parrotCoverPreview,
-  parrotCoverProblem,
   readParrotTrackInfo,
   PARROT_APP_ID,
   PARROT_AUDIO_FORMATS,
-  uploadParrotCover,
   publishParrotEdits,
   clearParrotExportPartials,
   exportParrotSongs,
@@ -291,26 +245,23 @@ import {
   parrotExportFreeBytes,
   type ParrotLibraryDb,
 } from "@space/parrot-ingest";
+import { createCoverLoader, makeCoverCopies, coverDecodable, coverPreview, uploadCover } from "@space/library-import/covers";
+import { isImportJobOf } from "@space/library-import/importJobs";
+import { createImportRuns } from "@space/library-import/importRuns";
+import { createLibraryDbs } from "@space/library-import/libraryDbs";
+import type {
+  ParrotImportArtistPhoto,
+  ParrotImportLyricsChoice,
+  ParrotImportPicture,
+  ParrotImportQuotaFigures,
+  ParrotImportSelection,
+} from "@space/parrot-ingest/review";
 import {
   PARROT_IPC,
   type ParrotBackgroundWork,
   type ParrotImportJob,
-  importJobRetryable,
-  type ParrotImportRetry,
   type ParrotUploadsWhilePlaying,
-  type ParrotBillingResult,
-  type ParrotImportQuotaFigures,
-  type ParrotCheckoutInput,
-  type ParrotQuoteInput,
-  type ParrotCreateKeyResult,
   type ParrotCoverCutRequest,
-  type ParrotImportAlbumSearch,
-  type ParrotImportAlbumMatch,
-  type ParrotImportArtistPhoto,
-  type ParrotImportMatchedAlbum,
-  type ParrotImportPicture,
-  type ParrotImportLyricsChoice,
-  type ParrotImportSelection,
   type ParrotImportStatus,
   type ParrotDeletePreview,
   type ParrotEditValues,
@@ -320,59 +271,32 @@ import {
   type ParrotLibraryResult,
   type ParrotMeasuredLoudness,
   type ParrotMeasuredBpm,
-  type ParrotPairedSignIn,
-  type ParrotPlanOptions,
-  isParrotProfileLibraryMove,
-  type ParrotProfileLibraryMove,
-  type ParrotProfilesResult,
-  type ParrotProviderCompleteResult,
-  type ParrotProviderStartResult,
-  type ParrotSetupState,
-  type ParrotResendVerificationResult,
-  type ParrotSignInResult,
-  type ParrotSignUpResult,
-  type ParrotVerifyEmailResult,
   type ParrotState,
-  type ParrotSubscription,
   type ParrotLibrary,
 } from "../shared/ipc";
+import { isProfileLibraryMove, type DesktopSetupState, type ProfileCallResult, type ProfileLibraryMove } from "@space/desktop-shell/start-state";
 import { diffParrotLibrary, parrotLibraryPatchSize } from "../shared/libraryPatch";
 import { startParrotPlaybackServer, type ParrotPlaybackServer } from "./playbackServer";
-import { openParrotStore, parrotLanguageFor, type ParrotStore } from "./store";
+import { openParrotStore, type ParrotStore } from "./store";
 import { createDesktopKeeping, type DesktopKeeping } from "./kept";
 import { createOriginalConversion } from "./originalConversion";
 import { createSongStartHold } from "@space/parrot-core/songStartHold";
 import { createDesktopLightCopyEncoder } from "./lightCopy";
-import { createSetupSaver, reapplyStartAtLoginAtLaunch } from "./errorReports";
-import { requestFlatpakAutostart } from "./flatpakAutostart";
 import { createParrotPairingApprover } from "./pairingApprove";
-import { completeParrotKeyPairing, completeParrotPairedSignIn, type ParrotPairedSignInDeps } from "./pairedSignIn";
 import { createDesktopStreamSlots, parseStreamSlotAnswer } from "./streamSlot";
-import { importCoverOf, PARROT_MUSIC_ID, searchParrotImportAlbums } from "./importSearch";
+import { createParrotReviewSession, readParrotImportQuota, type ParrotReviewSession } from "@space/parrot-ingest/review-session";
 import {
-  importEnded,
   importResumeRecord,
   importSongRows,
-  importStopError,
-  nextImportSources,
   readImportResume,
-  restoreImportJobs,
-  isImportJobOf,
-  resumePlan,
-  retrySources,
-  withSourcesMissing,
   type ParrotImportResume,
-  type ParrotImportResumeRecord,
-  type StoredImportJob,
 } from "./importJobs";
-import { createDesktopPairingClient, pairingRefusalOf, resolveDeviceName } from "@space/desktop-shell/pairing-main";
 import { SIBLING_SIGN_IN_ARG, armSiblingHiddenQuit, isSiblingSignInLaunch, type SiblingHiddenQuit } from "@space/desktop-shell/sibling-main";
 import { SIBLING_IPC, type SiblingSignInResult } from "@space/desktop-shell/sibling";
 import { createParrotSiblingHost, parrotSiblingAccount, setupStepAfterSiblingSignIn } from "./siblingSignIn";
 import { createDesktopUpdater, ignoredVersionFileStore } from "@space/desktop-shell/updater-main";
 // electron-updater is CommonJS (bundled here: Parrot ships no node_modules): read `autoUpdater` off the default import.
 import electronUpdater from "electron-updater";
-import { pairingModeOf, type PairingMode, type PairingPollResult, type PairingStartResult } from "@space/desktop-shell/pairing";
 import { createDesktopFeedbackSender, type DesktopFeedbackInput } from "@space/error-report/desktop-feedback";
 import { registerErrorReportsIpc } from "@space/error-report/desktop-main";
 import { createDesktopErrorReports } from "@space/error-report/desktop-main-reports";
@@ -380,13 +304,13 @@ import { createErrorLog } from "@space/error-report/error-log";
 import { createLogFile } from "@space/error-report/log-file";
 import { reportLogLine } from "@space/error-report/log-reports";
 import { setReportDetail, setReportDetails } from "@space/error-report/report-details";
-import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } from "./reportContext";
+import { plugReportContext, reportWindowConsole, trailLevelOf } from "@space/error-report/desktop-report-context";
+import { backgroundJob } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
-import { createLibraryDbs } from "./libraryDbs";
 import { DIALOG_STRINGS } from "./dialogStrings";
 import { createLoudnessGate } from "./loudnessGate";
-import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "./saveChain";
+import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "@space/desktop-shell/save-chain";
 
 /** The client type Parrot's sessions and uploads carry (shown in the account's devices list and the API logs). */
 const CLIENT_TYPE = "parrot-desktop";
@@ -493,65 +417,25 @@ const errorReports = createDesktopErrorReports({
 });
 void errorReports.start();
 
-// ACCT-SIGNIN-05: a launch carrying a provider return link drops it in userData before asking for the lock, so a
-// running Parrot whose main thread was too busy to take the single-instance message still gets it
-// (`providerReturnDrop.ts`: Chromium's hand-over gives up on a window that has not answered for 5 s).
-const launchLink = parrotLinks.fromArgv(process.argv);
-const providerReturnDrop = providerReturnDropPath(userDataDir);
-if (launchLink?.kind === "provider-return") {
-  try {
-    dropProviderReturn(providerReturnDrop, launchLink.link);
-  } catch (error) {
-    log(`[provider-sign-in] could not drop the return link: ${errorText(error)}`);
-  }
-}
-const primaryInstance = app.requestSingleInstanceLock();
-if (!primaryInstance) {
-  log("[parrot] another Parrot is already running: handing over to it");
-  app.quit();
-}
-
-// ACCT-PAY-05: `parrot://billing/return?payment=<id>` brings the browser back to Parrot after paying on Stancer's page
-// (through the website's hand-off page). Windows / Linux: in the argv of a second launch, delivered to this instance by
-// `second-instance` (or in this launch's argv if Parrot was not running); macOS: `open-url`, registered before `ready`.
-// Tests (SF_E2E=1) never rewrite the machine's `parrot:` handler, and a launch handing over registers nothing
-// (`parrotLinks.register`, shared with Badger).
-log(`[billing] parrot:// link registration: ${JSON.stringify(parrotLinks.register({
+// PLAT-DESK-12, ACCT-SIGNIN-05, ACCT-PAY-05: one Parrot per data folder, and the `parrot://` links that bring the browser
+// back from a provider sign-in or Stancer's payment page. `store` opens at `ready`: a link before that waits.
+const returnLinks = createReturnLinks({
   app,
-  primary: primaryInstance,
-  env: process.env,
-  defaultApp: Boolean(process.defaultApp),
-  execPath: process.execPath,
+  links: parrotLinks,
+  name: "Parrot",
+  userDataDir,
   argv: process.argv,
-  resolvePath: (path) => resolve(path),
-}))}`);
-/** A return link that arrived before the window existed (Parrot started by the link): completed once signed in. */
-let launchPaymentReturn: string | null = launchLink?.kind === "payment-return" ? launchLink.paymentId : null;
-// ACCT-SIGNIN-05: a Google, Apple or Microsoft sign-in comes back through `parrot://auth/provider`. The outcome waits
-// here until the sign-in screen pulls it (PARROT_IPC.providerTakeReturn), so a window still loading, or created by the
-// link (Parrot started by it: the outcome is in this launch's argv), gets it once.
-const providerReturns = createProviderReturnMailbox();
-if (launchLink?.kind === "provider-return") {
-  log(`[provider-sign-in] started through a return link: ${describeAppLink(launchLink)}`);
-  providerReturns.put(launchLink.outcome);
-  // This launch's own drop: the outcome is already in the mailbox. A launch handing over leaves it for the running one.
-  if (primaryInstance) takeDroppedProviderReturn(providerReturnDrop);
-}
-// While a provider sign-in is open in the browser (Windows / Linux; macOS gets the link by `open-url`), a return link
-// the single-instance message lost is picked up from its drop.
-const providerReturnDropWatch = watchDroppedProviderReturn({
-  path: providerReturnDrop,
-  onLink: (dropped) => {
-    const link = parrotLinks.classify(dropped);
-    if (link.kind === "provider-return") receiveProviderReturn(link.outcome, "drop");
-  },
-});
-app.on("open-url", (event, url) => {
-  event.preventDefault();
-  const link = parrotLinks.classify(url);
-  if (link.kind === "provider-return") return receiveProviderReturn(link.outcome, "open-url");
-  if (link.kind === "payment-return") return receivePaymentReturn(link.paymentId, "open-url");
-  log("[billing] open-url ignored: not a payment or sign-in return link");
+  env: process.env,
+  execPath: process.execPath,
+  defaultApp: Boolean(process.defaultApp),
+  shell: getDesktopPlatform().shell,
+  channels: PARROT_IPC,
+  ready: () => Boolean(store),
+  hasWindow: () => Boolean(mainWindow),
+  showWindow: () => showMainWindow(),
+  send: (channel, value) => mainWindow?.webContents.send(channel, value),
+  completePayment: (paymentId) => billing.completePayment(paymentId),
+  log,
 });
 
 const mainOutDir = dirname(fileURLToPath(import.meta.url));
@@ -726,41 +610,21 @@ const exportJobs = createParrotExportJobs({
 /** The running scan or upload's own stop, for the Jobs panel's X (UX-JOBS-02); null while none runs. */
 let importRun: AbortController | null = null;
 
-const defaultSetup = (): ParrotSetupState => ({
+const defaultSetup = (): DesktopSetupState => ({
   step: "language",
   done: false,
-  language: parrotLanguageFor(app.getLocale()),
+  language: pickStartLanguage(null, [app.getLocale()], isClientUiLanguage, "en"),
   startAtLogin: true,
   errorReports: false,
 });
 
-/** Starts Parrot when the user logs in (UX-SETUP-06, the start-at-login step). Only a packaged app registers itself. */
-const applyStartAtLogin = (on: boolean) => {
-  if (!app.isPackaged) {
-    log(`[login-item] start at login=${on} not applied: not a packaged app`);
-    return;
-  }
-  if (process.platform === "linux" && process.env.FLATPAK_ID) {
-    // The sandbox's autostart dir is not the host's: the Background portal writes the host entry (REL-DIST-11).
-    requestFlatpakAutostart(on, { log, fail });
-    return;
-  }
-  if (process.platform === "linux") {
-    const autostartDir = join(process.env.XDG_CONFIG_HOME?.trim() || join(app.getPath("home"), ".config"), "autostart");
-    const entry = join(autostartDir, "spaceparrot.desktop");
-    if (on) {
-      // An AppImage runs from a temporary mount: start the AppImage file itself.
-      const exec = process.env.APPIMAGE || process.execPath;
-      mkdirSync(autostartDir, { recursive: true });
-      writeFileSync(entry, `[Desktop Entry]\nType=Application\nName=Parrot\nExec="${exec}" --hidden\nX-GNOME-Autostart-enabled=true\n`);
-    } else {
-      rmSync(entry, { force: true });
-    }
-  } else {
-    app.setLoginItemSettings({ openAtLogin: on });
-  }
-  log(`[login-item] start at login=${on}`);
-};
+const applyStartAtLogin = createStartAtLogin({
+  app,
+  shell: getDesktopPlatform().shell,
+  entry: { name: "Parrot", linuxEntryFile: "spaceparrot.desktop", flatpakCommand: "parrot" },
+  log,
+  fail,
+});
 
 const closeLibrary = () => setLibrary(null);
 
@@ -916,29 +780,24 @@ const watchImportWork = () => {
       const userId = store.user?.id;
       if (!userId) return [];
       const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
-      return jobs.filter((job) => isImportJobOf(job, userId));
+      return jobs.filter((job) => isImportJobOf(job, PARROT_IMPORT_APP, userId));
     },
     log,
     intervalMs: 5_000,
   });
 };
 const importLightDir = join(userDataDir, "import-light");
-const importResumeDir = join(userDataDir, "import-resume");
-const importResumeFile = (importId: string) => join(importResumeDir, `${importId}.json`);
-/** Each running import's session, by import id: its jobs' steps wait for it (a resumed import's open after the start). */
-const importSessions = new Map<string, PromiseWithResolvers<ParrotImportSession>>();
-const importSessionOf = (importId: string): PromiseWithResolvers<ParrotImportSession> => {
-  let slot = importSessions.get(importId);
-  if (!slot) {
-    slot = Promise.withResolvers<ParrotImportSession>();
-    slot.promise.catch(() => undefined);
-    importSessions.set(importId, slot);
-  }
-  return slot;
-};
+const importRuns = createImportRuns<ParrotImportSession, ParrotImportResume>({
+  engine: parrotJobs,
+  app: PARROT_IMPORT_APP,
+  dir: join(userDataDir, "import-resume"),
+  readRecord: readImportResume,
+  log,
+  fail,
+});
 registerParrotImportHandlers(
   parrotJobs,
-  (job) => importSessionOf(job.groupId).promise,
+  (job) => importRuns.session(job.groupId),
   (job) => join(importLightDir, `${job.jobId}.light`)
 );
 
@@ -952,7 +811,7 @@ let songPlaying = false;
 let uploadGateLogged = "";
 const uploadsWhilePlaying = (): ParrotUploadsWhilePlaying => {
   const recommended = decideUploadsDuringPlayback(lightCopyHardware);
-  const picked = store.uploadsWhilePlaying;
+  const picked = store.extra.uploadsWhilePlaying;
   return { mode: picked ?? recommended, recommended, picked: picked !== null };
 };
 const applyUploadGate = () => {
@@ -999,13 +858,29 @@ const startLightCopyBackfill = () => {
         openUploadSession: defaultParrotImportTransport.openUploadSession,
         signal: lightCopyAbort.signal,
       }),
+    // In the save queue, on the opened library: a save beside the queue lost to the window's own (version_conflict).
+    publish: (rebase) =>
+      librarySaves.run(async (): Promise<boolean> => {
+        const current = store.token();
+        if (!library || !current || store.user?.id !== user.id || store.libraryKey() !== key) return false;
+        const opened = library.db;
+        return libraryDbs.hold(opened, async () => {
+          const kept = rebase(opened);
+          if (kept.length === 0) return true;
+          const result = await publishLibraryChange("light-copy", `${kept.length} light copies`, opened, kept, rebase, current, key);
+          // The player picks among the new copies from now on.
+          if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
+          return result.ok;
+        });
+      }),
     log,
     signal: lightCopyAbort.signal,
   }).then(
-    async (result) => {
-      // The player picks among the new copies from now on.
-      if (result.made > 0 && store.token() === token) await loadLibrary();
+    (result) => {
       // Some failed: the next start tries them again.
+      if (result.made === 0 || !library || store.user?.id !== user.id) return;
+      keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
+      void keeping?.reconcile();
     },
     (error: unknown) => {
       if (!lightCopyAbort.signal.aborted) fail(`[light-copy] backfill stopped: ${errorText(error)}`);
@@ -1014,7 +889,7 @@ const startLightCopyBackfill = () => {
 };
 
 /** Album covers (PAR-META-04), from the user's storage, kept sealed under userData/covers (PAR-COPY-01). */
-const coverLoader = createParrotCoverLoader({
+const coverLoader = createCoverLoader({
   token: () => store.token() ?? "",
   libraryKeyBase64: () => store.libraryKey() ?? "",
   clientType: CLIENT_TYPE,
@@ -1063,7 +938,7 @@ const checkSession = async () => {
       appTray.refresh();
       installApplicationMenu();
     }
-    await forgetStaleLibraryKey(token);
+    await libraryKeys.forgetStale(token);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       log("[auth] the saved session was refused (401): back to sign-in");
@@ -1072,30 +947,6 @@ const checkSession = async () => {
     }
     fail(`[auth] could not check the saved session, keeping it: ${errorText(error)}`);
   }
-};
-
-const forgetStaleLibraryKey = async (token: string) => {
-  const key = store.libraryKey();
-  if (!key) return;
-  const verdict = await checkKeptLibraryKey(key, {
-    readKeyProbe: async () => (await getLibraryMeta(token, PARROT_APP_ID)).keyProbe ?? null,
-    decryptProbe: decryptBase64ToBytes,
-    // An account from before key probes: the key is the account's when it opens a library of either app.
-    opensAccountLibrary: async (kept) => {
-      let found = false;
-      for (const appId of [PARROT_APP_ID, "badger"] as const) {
-        try {
-          if (await fetchLibrarySnapshot({ token, keyBase64: kept, appId })) return true;
-        } catch (error) {
-          if (errorText(error) !== "DECRYPT_FAILED") throw error;
-          found = true;
-        }
-      }
-      return found ? false : null;
-    },
-    log,
-  });
-  if (verdict === "stale") await forgetLibraryKeyHere();
 };
 
 const currentState = async (): Promise<ParrotState> => {
@@ -1113,173 +964,33 @@ const currentState = async (): Promise<ParrotState> => {
   };
 };
 
-const idleImport: ParrotImportStatus = {
-  running: false,
-  phase: "idle",
-  total: 0,
-  done: 0,
-  imported: 0,
-  skipped: 0,
-  failed: 0,
-  bytesDone: 0,
-  bytesTotal: 0,
-  published: 0,
-  currentFile: null,
-  error: null,
-};
-let importStatus = idleImport;
-// REL-LOG-06: what runs in the background when a report is made.
-setReportDetail("job", () => backgroundJob({ importPhase: importStatus.phase, exports: exportJobs.list() }));
-
-/**
- * UX-JOBS-01: every import on this computer, newest first, each tagged with its account, kept in userData across
- * restarts so the Jobs panel still lists finished and failed imports until the user removes them.
- */
-const importJobsFile = join(userDataDir, "import-jobs.json");
-const IMPORT_JOBS_KEPT = 50;
-let importJobs: StoredImportJob[] = (() => {
-  if (!existsSync(importJobsFile)) return [];
-  try {
-    return restoreImportJobs(JSON.parse(readFileSync(importJobsFile, "utf8")), Date.now());
-  } catch (error) {
-    fail(`[import] jobs list unreadable, starting empty: ${errorText(error)}`);
-    return [];
-  }
-})();
-let currentImportJob: StoredImportJob | null = null;
-/** UX-ADD-01: the sources dropped or picked while an import ran or waited in its review, scanned once it is over. */
-let queuedImportSources: string[] = [];
-
-const accountImportJobs = (): ParrotImportJob[] =>
-  importJobs
-    .filter((job) => job.userId === (store.user?.id ?? ""))
-    .map(({ userId: _userId, ...job }) => withSourcesMissing(job, existsSync));
-
-/** Tells the window; writes the list only when a job starts, waits for its confirm, ends or leaves (not per piece). */
-const sendImportJobs = (save: boolean) => {
-  if (save) {
-    try {
-      // The per-song rows are the engine's (UX-JOBS-02), read again while the import runs: never written here.
-      writeFileSync(importJobsFile, JSON.stringify(importJobs, (key, value: unknown) => (key === "songs" ? undefined : value)));
-    } catch (error) {
-      fail(`[import] jobs list not saved: ${errorText(error)}`);
-    }
-  }
-  mainWindow?.webContents.send(PARROT_IPC.importJobsEvent, accountImportJobs());
-};
-
-const startImportJob = (sources: string[]) => {
-  const stale = currentImportJob;
-  currentImportJob = { id: randomUUID(), userId: store.user?.id ?? "", sources, startedAt: Date.now(), finishedAt: null, status: importStatus, failures: [] };
-  importJobs = [currentImportJob, ...importJobs.filter((job) => job !== stale)].slice(0, IMPORT_JOBS_KEPT);
-  log(`[import] job ${currentImportJob.id} started from ${sources.length} source(s)`);
-};
-
-const dismissImportJob = (id: string): ParrotImportJob[] => {
-  const job = importJobs.find((entry) => entry.id === id);
-  if (job && job !== currentImportJob) {
-    importJobs = importJobs.filter((entry) => entry !== job);
-    log(`[import] job ${id} removed from the list`);
-    sendImportJobs(true);
-  }
-  return accountImportJobs();
-};
-
-/** UX-JOBS-03: this account's ended job the card offers to try again, or null when it left the list or is running. */
-const retryableImportJob = (id: string): StoredImportJob | null =>
-  importJobs.find((entry) => entry.id === id && entry.userId === (store.user?.id ?? "") && entry !== currentImportJob && importJobRetryable(entry)) ?? null;
-
-/**
- * UX-JOBS-03: the job gives way to the import that tries it again; that import stops at the review like any other.
- * A running import, or a scan waiting for its review, is never thrown away for it.
- */
-const replaceImportJob = (job: StoredImportJob, sources: string[]): ParrotImportRetry => {
-  if (importStatus.running || importStatus.phase === "review") {
-    log(`[import] job ${job.id} not tried again: another import is ${importStatus.phase}`);
-    return { started: false, reason: "busy" };
-  }
-  importJobs = importJobs.filter((entry) => entry !== job);
-  log(`[import] job ${job.id} (${job.status.phase}, ${job.failures.length} file(s) not added) tried again from ${sources.length} source(s)`);
-  scanImport(sources);
-  return { started: true };
-};
-
-const retryImportJob = (id: string): ParrotImportRetry => {
-  const job = retryableImportJob(id);
-  if (!job) {
-    log(`[import] job ${id} not tried again: not in the list, running or nothing to retry`);
-    return { started: false, reason: "gone" };
-  }
-  const wanted = retrySources(job);
-  const present = wanted.filter((path) => existsSync(path));
-  if (present.length === 0) {
-    log(`[import] job ${id} not tried again: none of its ${wanted.length} source(s) is still there`);
-    sendImportJobs(false);
-    return { started: false, reason: "missing" };
-  }
-  if (present.length < wanted.length) log(`[import] job ${id}: ${wanted.length - present.length} of ${wanted.length} source(s) gone, trying the rest`);
-  return replaceImportJob(job, present);
-};
-
-/** UX-JOBS-03 "Find the folder": the picker lives here, so the window never hands main a path to import. */
-const findImportJobFolder = async (id: string): Promise<ParrotImportRetry | { cancelled: true }> => {
-  const job = retryableImportJob(id);
-  if (!job) {
-    log(`[import] find folder for job ${id}: not in the list, running or nothing to retry`);
-    return { started: false, reason: "gone" };
-  }
-  if (importStatus.running || importStatus.phase === "review") return { started: false, reason: "busy" };
-  const picked = await dialog.showOpenDialog(mainWindow!, { properties: ["openDirectory"] });
-  if (picked.canceled || picked.filePaths.length === 0) {
-    log(`[import] find folder for job ${id}: nothing picked`);
-    return { cancelled: true };
-  }
-  log(`[import] find folder for job ${id}: picked ${picked.filePaths[0]} (was ${job.sources[0] ?? "?"})`);
-  return replaceImportJob(job, picked.filePaths);
-};
-
-/** The import's state for the window, and the current job's with it; `failures` replaces the job's failed files. */
-const setImportStatus = (next: ParrotImportStatus, failures?: ParrotImportJob["failures"]) => {
-  importStatus = next;
-  mainWindow?.webContents.send(PARROT_IPC.importStatusEvent, next);
-  // UX-ADD-01: the import is over (ended, or its review answered): the sources that waited behind it are scanned
-  // next, after this status has settled (never inside the run that is ending). A quit starts nothing.
-  if (nextImportSources(next, queuedImportSources, []).start && !importAbort.signal.aborted) {
-    setImmediate(() => {
-      if (!importAbort.signal.aborted) scanImport([]);
-    });
-  }
-  const job = currentImportJob;
-  if (!job) return;
-  if (next.phase === "idle") {
-    // Cancelled in the confirm dialog, or nothing ticked: nothing was imported, so the job leaves the list.
-    importJobs = importJobs.filter((entry) => entry !== job);
-    currentImportJob = null;
-    log(`[import] job ${job.id} dropped: nothing to import`);
-    sendImportJobs(true);
-    return;
-  }
-  const phaseChanged = job.status.phase !== next.phase;
-  job.status = next;
-  if (failures) job.failures = failures;
+/** UX-JOBS-01: the imports of this computer: the running one, the waiting sources and the ended ones, for the Jobs panel. */
+const imports = createImportList<ParrotImportJob>({
+  file: join(userDataDir, "import-jobs.json"),
+  userId: () => store.user?.id ?? "",
+  closing: () => importAbort.signal.aborted,
+  scan: (sources) => void scanImport(sources),
+  sendStatus: (status) => mainWindow?.webContents.send(PARROT_IPC.importStatusEvent, status),
+  sendJobs: (jobs) => mainWindow?.webContents.send(PARROT_IPC.importJobsEvent, jobs),
+  pickFolder: async () => {
+    const picked = await dialog.showOpenDialog(mainWindow!, { properties: ["openDirectory"] });
+    return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  },
+  // UX-NOTICE-06: told by a system notification when nobody sees the window.
+  jobEnded: (end) => void hiddenJobNotices.jobEnded(end),
+  // The per-song rows are the engine's (UX-JOBS-02), read again while the import runs.
+  transientFields: ["songs"],
   // The albums it touched stay on the job after the import ends, for each album's Jobs tab (UX-JOBS-02).
-  const newAlbums = (next.importingAlbums ?? []).filter((id) => !job.albumIds?.includes(id));
-  if (newAlbums.length > 0) job.albumIds = [...(job.albumIds ?? []), ...newAlbums];
-  const albumsChanged = newAlbums.length > 0;
-  // The job ends with the final status (no longer running), which carries the counts.
-  const ended = importEnded(next.phase) && !next.running;
-  if (ended) {
-    job.finishedAt = Date.now();
-    delete job.songs;
-    currentImportJob = null;
-    log(`[import] job ${job.id} ${next.phase}: ${next.imported} added, ${next.skipped} already there, ${next.failed} failed`);
-    // UX-NOTICE-06: told by a system notification when nobody sees the window; a cancelled import tells nothing.
-    if (next.phase !== "cancelled") {
-      hiddenJobNotices.jobEnded({ kind: "import", outcome: next.phase === "done" ? "done" : "failed", name: job.sources[0] ? basename(job.sources[0]) : null });
-    }
-  }
-  sendImportJobs(phaseChanged || ended || albumsChanged);
-};
+  keepFields: (job, next) => {
+    const newAlbums = (next.importingAlbums ?? []).filter((id) => !job.albumIds?.includes(id));
+    if (newAlbums.length > 0) job.albumIds = [...(job.albumIds ?? []), ...newAlbums];
+    return newAlbums.length > 0;
+  },
+  log,
+  fail,
+});
+// REL-LOG-06: what runs in the background when a report is made.
+setReportDetail("job", () => backgroundJob({ importPhase: imports.status.phase, exports: exportJobs.list() }));
 
 /** UX-JOBS-02: the lookups running now (lyrics, artist photos), for the Jobs panel's quiet line. */
 const backgroundWork = new Map<ParrotBackgroundWork["kind"], ParrotBackgroundWork>();
@@ -1327,7 +1038,7 @@ const loadLibrary = async (): Promise<ParrotLibraryResult> => {
   void resumeImports().catch((error: unknown) => fail(`[import] could not resume: ${errorText(error)}`));
   // An import publishes song after song: a lookup pass publishing meanwhile only races it (each side then replays on
   // the other's snapshot). The import's end starts them.
-  if (!importStatus.running) {
+  if (!imports.status.running) {
     autoLyrics();
     autoArtistPictures();
     retryUnidentified();
@@ -1530,7 +1241,7 @@ const saveHome = (raw: unknown): Promise<ParrotLibraryResult> => {
 let remoteCheckedAt = 0;
 const followRemoteLibrary = async (why: string) => {
   const token = store.token();
-  if (!token || !library || importStatus.running) return;
+  if (!token || !library || imports.status.running) return;
   const now = Date.now();
   if (now - remoteCheckedAt < 30_000) return;
   remoteCheckedAt = now;
@@ -1742,9 +1453,9 @@ const editDetails = (target: unknown, cover: unknown): Promise<ParrotLibraryResu
       query: libraryQuery,
       // PAR-META-22 / PAR-META-31: a new cover or artist photo is cut to the square the user framed, else its centre
       // one, and always re-encoded at the stored sizes, never kept as the user gave it.
-      makeCoverCopies: (bytes, crop) => albumCoverCopies({ bytes, mime: parrotCoverMime(bytes) ?? "" }, crop, true),
+      makeCoverCopies: (bytes, crop) => albumCoverCopies({ bytes, mime: pictureMime(bytes) ?? "" }, crop, true),
       storeCover: (bytes) =>
-        uploadParrotCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel }),
+        uploadCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel }),
       publish: (ops, build) => publishLibraryChange("edit", what, opened, ops, build, token, key),
       deleteObjects: (keys) => deleteStorageObjects(token, keys, PARROT_APP_ID),
       newId: randomUUID,
@@ -1836,7 +1547,7 @@ const stopLookup = () => {
 };
 
 /**
- * PAR-COPY-01: the background copy passes (lyrics, album covers, artist photos) stop at the ticket floor, so the
+ * PAR-COPY-01: the background passes (lyrics, album covers, artist photos, songs kept as is) stop at the ticket floor, so the
  * tickets left are kept for what the user asks. It is read once the sign-in refill ended and its random delay passed
  * (META-ANON-13); a dev build whose lookups carry no ticket (META-ANON-06) has no floor and no delay.
  */
@@ -1981,8 +1692,8 @@ const autoArtistPictures = () => {
     albums: async (question) => (await lookupClient()).musicAlbums(question),
     recordings: async (question) => (await lookupClient()).musicRecordings(question),
     fromBase64: (base64) => new Uint8Array(Buffer.from(base64, "base64")),
-    makeCopies: (bytes) => makeParrotCoverCopies(bytes, log),
-    store: (bytes) => uploadParrotCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel }),
+    makeCopies: (bytes) => makeCoverCopies(bytes, log),
+    store: (bytes) => uploadCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel }),
     publish,
     onError: (error, failedInARow) => {
       fail(`[artist-pictures:auto] lookup failed (${failedInARow} in a row): ${errorText(error)}`);
@@ -2075,8 +1786,8 @@ const autoAlbumCovers = () => {
     lookup: async (albumId, size) => (await lookupClient()).musicCover(albumId, size),
     fromBase64: (base64) => new Uint8Array(Buffer.from(base64, "base64")),
     // PAR-META-22: an album's cover is cut to its centre square.
-    makeCopies: (bytes) => albumCoverCopies({ bytes, mime: parrotCoverMime(bytes) ?? "" }, null),
-    store: (bytes) => uploadParrotCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel }),
+    makeCopies: (bytes) => albumCoverCopies({ bytes, mime: pictureMime(bytes) ?? "" }, null),
+    store: (bytes) => uploadCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel }),
     publish,
     asked: albumCoversAsked,
     onError: (error, failedInARow) => {
@@ -2348,9 +2059,9 @@ const originalConversion = createOriginalConversion({
       });
     }),
   storeCover: async (picture, { token, key }) => {
-    const copies = await albumCoverCopies({ bytes: picture.bytes, mime: picture.mime ?? parrotCoverMime(picture.bytes) ?? "" }, null);
+    const copies = await albumCoverCopies({ bytes: picture.bytes, mime: picture.mime ?? pictureMime(picture.bytes) ?? "" }, null);
     if (!copies) return null;
-    const storeCopy = (bytes: Uint8Array) => uploadParrotCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel });
+    const storeCopy = (bytes: Uint8Array) => uploadCover({ token, libraryKeyBase64: key, bytes, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, upload: uploadStorageObjectViaTunnel });
     return { coverObjectKey: await storeCopy(copies.large), coverThumbObjectKey: copies.thumb ? await storeCopy(copies.thumb) : null };
   },
   memoryFile: join(userDataDir, "parrot-convert.json"),
@@ -2372,7 +2083,7 @@ const leftoverCleanup = createDailyCleanup({
   run: () =>
     librarySaves.run(async () => {
       const token = store.token();
-      if (!token || !library || importStatus.running) return null;
+      if (!token || !library || imports.status.running) return null;
       const opened = library.db;
       return libraryDbs.hold(opened, () =>
         deleteParrotLeftovers({
@@ -2406,7 +2117,8 @@ setInterval(() => leftoverCleanup.kick(), 6 * 60 * 60 * 1000).unref();
  * PAR-UP-05 (issue #2531): after the library loads and after an import, the songs kept as is are matched again on
  * their own (`runParrotRetryUnidentified`), with the library as context; a confident match moves the song onto its
  * track through the same save chain as edits, anything else leaves it as is. A song is asked once per session; one
- * the lookup failed for is asked at the next pass. One pass at a time; sign-out stops it.
+ * the lookup failed for is asked at the next pass. It waits and stops like the other background passes
+ * (`aboveTicketFloor`), else a library full of such songs spends every ticket. One pass at a time; sign-out stops it.
  */
 const retryUnidentifiedTried = new Set<string>();
 let retryUnidentifiedStop: AbortController | null = null;
@@ -2455,10 +2167,11 @@ const retryUnidentified = () => {
     },
     log,
     signal: stop.signal,
+    canSpend: aboveTicketFloor,
   })
     .then(
       (report) => {
-        if (report.asked > 0 || report.failed > 0)
+        if (report.asked > 0 || report.failed > 0 || report.stopped)
           log(`[retry-unidentified] asked ${report.asked}: ${report.placed} placed, ${report.unsure} unsure, ${report.none} none, ${report.failed} failed${report.stopped ? ", stopped" : ""}`);
       },
       (error: unknown) => fail(`[retry-unidentified] could not run: ${errorText(error)}`)
@@ -2745,146 +2458,43 @@ const suggestEditCover = async (coverId: unknown): Promise<ParrotEditCover | nul
   }
 };
 
-/** The scan waiting in the confirm dialog (PAR-UP-05): only its files can be imported. */
-let pendingScan: ParrotImportScan | null = null;
-/** The library's albums every album's lookup weighs (PAR-META-03), read once per scan. */
-let pendingLibraryAlbums: Promise<ParrotImportLibraryAlbum[]> | null = null;
-/** The review's albums still looking up, by the review's album id: "Import as is" stops one (PAR-UP-08). */
-let pendingAlbumLookups = new Map<string, AbortController>();
 /**
- * The pictures the review can make an album's cover (PAR-UP-08): those built into the scanned files and the image
- * files the user picked, by id; the import takes the chosen one's bytes from here, never from the window.
+ * The review of the scan waiting in the confirm dialog (PAR-UP-05): only its files can be imported. `pictures` holds
+ * those the review can make an album's cover (PAR-UP-08), by id: the import takes the chosen one's bytes from here,
+ * never from the window.
  */
-let pendingPictures = new Map<string, ParrotCoverImage>();
-/** The picture id built into each scanned file already read, so a second look at an album reads no file again. */
-let pendingFilePictures = new Map<string, string | null>();
+let pendingReview: { session: ParrotReviewSession; pictures: Map<string, CoverImage> } | null = null;
 
-/** Forgets everything the review of the waiting scan asked: its lookups are stopped. */
+const openImportReview = (scan: ParrotImportScan) => {
+  const pictures = new Map<string, CoverImage>();
+  const session = createParrotReviewSession({
+    scan,
+    client: lookupClient,
+    libraryAlbums: () => parrotImportLibraryAlbums(currentLibraryQuery),
+    fileCover: async (file) => (await readParrotTrackInfo(file)).cover ?? null,
+    keepPicture: async (picture) => {
+      const preview = coverPreview(picture.bytes);
+      if (!preview) return null;
+      const id = `picture:${createHash("sha256").update(picture.bytes).digest("hex")}`;
+      pictures.set(id, picture);
+      return { id, data: `data:${preview.mime};base64,${Buffer.from(preview.bytes).toString("base64")}`, width: preview.width, height: preview.height };
+    },
+    log,
+    fail,
+  });
+  pendingReview = { session, pictures };
+};
+
+/** Forgets the review of the waiting scan: its lookups are stopped. */
 const forgetImportReview = () => {
-  for (const lookup of pendingAlbumLookups.values()) lookup.abort();
-  pendingAlbumLookups = new Map();
-  pendingLibraryAlbums = null;
-  pendingPictures = new Map();
-  pendingFilePictures = new Map();
-  pendingArtistPhotos = new Map();
-  pendingCovers = new Map();
-};
-
-/**
- * PAR-UP-08 (Chris v3 approval, 2026-11-21): one album of the waiting scan looks itself up, on its own, as soon as the
- * review shows it from its files' tags: each of its files is matched (title, artist and length, the album tag as a
- * hint, through the session's anonymous lookup) and placed on the album it really is, with its full tracklist. Covers
- * are not waited for (#2509): the review asks each one afterwards (`importCover`). "Import as is" stops the lookup
- * (`stopImportAlbumMatch`): its answer is `stopped` and the album is imported from its tags. When the lookup can't be
- * reached (none configured: 501) every file is `lookup-failed`: the review keeps those as is, so it never stops the
- * import.
- */
-const matchImportAlbum = async (question: unknown): Promise<ParrotImportAlbumMatch> => {
-  const scan = pendingScan;
-  const asked = (question ?? {}) as { id?: unknown; files?: unknown };
-  const id = typeof asked.id === "string" ? asked.id : "";
-  const files = new Set(Array.isArray(asked.files) ? asked.files.map(String) : []);
-  const entries = scan ? scan.entries.filter((entry) => files.has(entry.file)) : [];
-  if (!scan || !id || entries.length === 0) return { kind: "stopped" };
-  pendingAlbumLookups.get(id)?.abort();
-  const lookup = new AbortController();
-  pendingAlbumLookups.set(id, lookup);
-  // A stopped lookup answers no more questions: the matcher takes each as a failed one and finishes at once.
-  const stopped = new Promise<never>((_resolve, reject) =>
-    lookup.signal.addEventListener("abort", () => reject(new Error("stopped by Import as is")), { once: true })
-  );
-  stopped.catch(() => undefined);
-  const unlessStopped = <T>(ask: () => Promise<T>): Promise<T> => (lookup.signal.aborted ? stopped : Promise.race([ask(), stopped]));
-  try {
-    const client = await lookupClient().catch((error: unknown) => {
-      fail(`[import] music lookup unavailable: ${errorText(error)}`);
-      return null;
-    });
-    if (!client) return { kind: "found", albums: [], unidentified: entries.map((entry) => ({ file: entry.file, reason: "lookup-failed" as const })) };
-    pendingLibraryAlbums ??= parrotImportLibraryAlbums(currentLibraryQuery);
-    const library = await pendingLibraryAlbums;
-    const matched = await matchParrotImport(entries, {
-      recordings: (q) => unlessStopped(() => client.musicRecordings(q)),
-      albums: (q) => unlessStopped(() => client.musicAlbums(q)),
-      log,
-      // PAR-META-03: the library's albums pull a song into their empty slots and keep their edition.
-      library,
-      // PAR-UP-11: "Import as is" ends a lookup's wait before asking again.
-      signal: lookup.signal,
-    });
-    if (lookup.signal.aborted || pendingScan !== scan) {
-      log(`[import] match ${id}: stopped, ${entries.length} song(s) imported as is`);
-      return { kind: "stopped" };
-    }
-    const albums: ParrotImportMatchedAlbum[] = matched.albums.map((found) => ({ album: found.album, cover: null, tracklistKnown: found.tracklistKnown, files: found.files }));
-    const unsure = albums.filter((found) => found.files.some((file) => !file.sure)).length;
-    log(`[import] match ${id}: ${albums.length} album(s) (${unsure} to check), ${matched.unidentified.length} as is of ${entries.length} song(s)`);
-    return { kind: "found", albums, unidentified: matched.unidentified };
-  } finally {
-    if (pendingAlbumLookups.get(id) === lookup) pendingAlbumLookups.delete(id);
-  }
-};
-
-/** PAR-UP-08 "Import as is": stops one album's lookup; what it already found is dropped. */
-const stopImportAlbumMatch = (id: unknown) => {
-  const lookup = typeof id === "string" ? pendingAlbumLookups.get(id) : undefined;
-  if (!lookup) return;
-  log(`[import] match ${String(id)}: Import as is`);
-  lookup.abort();
-};
-
-/** A picture kept for the review under its id, as the window shows it (PAR-UP-08); null when it can't be read. */
-const reviewPicture = (bytes: Uint8Array, mime: string, files: number): ParrotImportPicture | null => {
-  const preview = parrotCoverPreview(bytes);
-  if (!preview) return null;
-  const id = `picture:${createHash("sha256").update(bytes).digest("hex")}`;
-  pendingPictures.set(id, { bytes, mime });
-  return { id, data: `data:${preview.mime};base64,${Buffer.from(preview.bytes).toString("base64")}`, width: preview.width, height: preview.height, files };
-};
-
-/**
- * PAR-UP-08: the different pictures built into an album's files, for its cover menu, each once with how many of the
- * files carry it. Only the waiting scan's files are read.
- */
-const importAlbumPictures = async (files: unknown): Promise<ParrotImportPicture[]> => {
-  const scan = pendingScan;
-  if (!scan || !Array.isArray(files)) return [];
-  const scanned = new Set(scan.entries.map((entry) => entry.file));
-  const counts = new Map<string, number>();
-  const shown = new Map<string, ParrotImportPicture>();
-  for (const file of files.map(String).filter((file) => scanned.has(file))) {
-    let id = pendingFilePictures.get(file);
-    if (id === undefined) {
-      id = null;
-      try {
-        const { cover } = await readParrotTrackInfo(file);
-        if (cover && !parrotCoverProblem(cover)) {
-          const picture = reviewPicture(cover.bytes, cover.mime, 0);
-          if (picture) {
-            id = picture.id;
-            shown.set(id, picture);
-          }
-        }
-      } catch (error) {
-        fail(`[import] picture of ${file} not read: ${errorText(error)}`);
-      }
-      if (pendingScan !== scan) return [];
-      pendingFilePictures.set(file, id);
-    }
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-  const pictures: ParrotImportPicture[] = [];
-  for (const [id, count] of counts) {
-    const picture = shown.get(id) ?? (pendingPictures.has(id) ? reviewPicture(pendingPictures.get(id)!.bytes, pendingPictures.get(id)!.mime, 0) : null);
-    if (picture) pictures.push({ ...picture, files: count });
-  }
-  log(`[import] pictures of ${files.length} file(s): ${pictures.length} different`);
-  return pictures;
+  pendingReview?.session.close();
+  pendingReview = null;
 };
 
 /** PAR-UP-08 "Choose an image file…": an image the user picks for an album's cover, kept for the import. */
 const pickImportCoverImage = async (): Promise<ParrotImportPicture | null> => {
-  if (!pendingScan || !mainWindow) return null;
+  const session = pendingReview?.session;
+  if (!session || !mainWindow) return null;
   const picked = await dialog.showOpenDialog(mainWindow, {
     properties: ["openFile"],
     filters: [{ name: dialogStrings().imageFiles, extensions: ["jpg", "jpeg", "png", "webp", "gif"] }],
@@ -2893,12 +2503,12 @@ const pickImportCoverImage = async (): Promise<ParrotImportPicture | null> => {
   if (!file) return null;
   try {
     const { size } = await stat(file);
-    if (size > PARROT_COVER_MAX_BYTES) {
-      fail(`[import] picked cover ${file} skipped: ${size} bytes, at most ${PARROT_COVER_MAX_BYTES}`);
+    if (size > COVER_MAX_BYTES) {
+      fail(`[import] picked cover ${file} skipped: ${size} bytes, at most ${COVER_MAX_BYTES}`);
       return null;
     }
     const bytes = new Uint8Array(await readFile(file));
-    const picture = reviewPicture(bytes, parrotCoverMime(bytes) ?? "", 0);
+    const picture = await session.addPicture({ bytes, mime: pictureMime(bytes) ?? "" });
     log(`[import] picked cover ${file}: ${picture ? `${picture.width} × ${picture.height}` : "not a picture"}`);
     return picture;
   } catch (error) {
@@ -2914,7 +2524,7 @@ const pickImportCoverImage = async (): Promise<ParrotImportPicture | null> => {
  */
 const coverCuts = new Map<string, (bytes: Uint8Array | null) => void>();
 const COVER_CUT_TIMEOUT_MS = 30_000;
-const cutCoverInWindow = (cover: ParrotCoverImage, crop: ParrotCoverCrop | null): Promise<Uint8Array | null> => {
+const cutCoverInWindow = (cover: CoverImage, crop: CoverCrop | null): Promise<Uint8Array | null> => {
   const window = mainWindow;
   if (!window || window.isDestroyed()) return Promise.resolve(null);
   const id = randomUUID();
@@ -2937,15 +2547,15 @@ const cutCoverInWindow = (cover: ParrotCoverImage, crop: ParrotCoverCrop | null)
  * a picture the user gave in an edit (a cover or an artist photo, PAR-META-31), checked against the size caps and
  * always re-encoded at the stored sizes.
  */
-const albumCoverCopies = async (cover: ParrotCoverImage, crop: ParrotCoverCrop | null, reencode = false): Promise<ParrotCoverCopies | null> => {
-  if (parrotCoverDecodable(cover.bytes)) return makeParrotCoverCopies(cover.bytes, log, { square: true, crop, reencode });
+const albumCoverCopies = async (cover: CoverImage, crop: CoverCrop | null, reencode = false): Promise<CoverCopies | null> => {
+  if (coverDecodable(cover.bytes)) return makeCoverCopies(cover.bytes, log, { square: true, crop, reencode });
   const cut = await cutCoverInWindow(cover, crop);
   if (!cut) {
     fail(`[covers] ${cover.mime || "unknown"} picture: the window could not cut it to a square`);
-    return makeParrotCoverCopies(cover.bytes, log, { square: true, crop, reencode });
+    return makeCoverCopies(cover.bytes, log, { square: true, crop, reencode });
   }
-  log(`[covers] ${cover.mime || "unknown"} picture cut to a square by the window: ${parrotCoverMime(cut)}, ${cut.length} bytes`);
-  return makeParrotCoverCopies(cut, log, { square: true, reencode });
+  log(`[covers] ${cover.mime || "unknown"} picture cut to a square by the window: ${pictureMime(cut)}, ${cut.length} bytes`);
+  return makeCoverCopies(cut, log, { square: true, reencode });
 };
 
 /**
@@ -2953,8 +2563,8 @@ const albumCoverCopies = async (cover: ParrotCoverImage, crop: ParrotCoverCrop |
  * album at a time, and the pictures the review chose (PAR-UP-08). The import stores each on its album; a cover the
  * lookup can't give is left out, and the album then takes the picture built into its files, if any.
  */
-const importCovers = async (edits: ParrotImportEdit[], pictures: ReadonlyMap<string, ParrotCoverImage>): Promise<Map<string, ParrotCoverImage>> => {
-  const covers = new Map<string, ParrotCoverImage>();
+const importCovers = async (edits: ParrotImportEdit[], pictures: ReadonlyMap<string, CoverImage>): Promise<Map<string, CoverImage>> => {
+  const covers = new Map<string, CoverImage>();
   for (const edit of edits) {
     const picture = edit.coverPicture ? pictures.get(edit.coverPicture) : undefined;
     if (picture) covers.set(edit.coverPicture!, picture);
@@ -2979,72 +2589,16 @@ const importCovers = async (edits: ParrotImportEdit[], pictures: ReadonlyMap<str
 };
 
 /**
- * PAR-UP-08 "Wrong album? Search": asks our music library for the albums matching what the user typed, with their
- * full tracklists; each cover is asked afterwards by the dialog (`importCover`). A failing lookup answers `failed`;
- * nothing changes in the review.
- */
-const searchImportAlbums = async (question: unknown): Promise<ParrotImportAlbumSearch> => {
-  const asked = (question ?? {}) as { artist?: unknown; album?: unknown };
-  const artist = String(asked.artist ?? "").trim();
-  const album = String(asked.album ?? "").trim();
-  if (!artist && !album) return { kind: "found", results: [] };
-  try {
-    return { kind: "found", results: await searchParrotImportAlbums(await lookupClient(), { artist, album }, log) };
-  } catch (error) {
-    fail(`[import] album search failed: ${errorText(error)}`);
-    return { kind: "failed" };
-  }
-};
-
-/** The covers the waiting scan's searches asked for (PAR-UP-05), each asked once until the scan is answered. */
-let pendingCovers = new Map<string, Promise<string | null>>();
-const importCover = (albumId: unknown): Promise<string | null> => (pendingScan ? importCoverOf(lookupClient, pendingCovers, albumId, log) : Promise.resolve(null));
-
-/** The photos of the waiting scan's artists (PAR-UP-06), each asked once until the scan is answered. */
-let pendingArtistPhotos = new Map<string, Promise<ParrotImportArtistPhoto>>();
-const NO_ARTIST_PHOTO: ParrotImportArtistPhoto = { photo: null, credit: null };
-
-/**
- * PAR-UP-06 (Chris 2026-11-12): a matched artist's photo for the import review, through the same lookup as the
- * library's artist photos (PAR-META-15), as a data: URL with its credit. None found, or a lookup that fails, answers
- * no photo: the review shows the drawn picture, and the import never waits on it.
- */
-const importArtistPhoto = (artistId: unknown): Promise<ParrotImportArtistPhoto> => {
-  if (!pendingScan || typeof artistId !== "string" || !PARROT_MUSIC_ID.test(artistId)) return Promise.resolve(NO_ARTIST_PHOTO);
-  let asked = pendingArtistPhotos.get(artistId);
-  if (!asked) {
-    asked = (async () => {
-      try {
-        const { image } = await (await lookupClient()).musicArtistImage(artistId);
-        log(`[import] artist photo ${artistId}: ${image ? `found${image.credit ? " (credited)" : ""}` : "none in any source"}`);
-        return image ? { photo: `data:${image.mime};base64,${image.base64}`, credit: image.credit } : NO_ARTIST_PHOTO;
-      } catch (error) {
-        fail(`[import] artist photo ${artistId} lookup failed: ${errorText(error)}`);
-        return NO_ARTIST_PHOTO;
-      }
-    })();
-    pendingArtistPhotos.set(artistId, asked);
-  }
-  return asked;
-};
-
-/**
  * PAR-UP-05: setup and the Import button only scan. The songs found wait in the confirm dialog until the user
  * confirms; nothing is uploaded before that (Chris 2026-11-09). UX-ADD-01: asked while an import runs or waits in its
  * review, the sources wait behind it and are scanned once it is over; called with none, it starts the waiting ones.
  */
 const scanImport = (dropped: string[]): ParrotImportStatus => {
-  const next = nextImportSources(importStatus, queuedImportSources, dropped);
-  queuedImportSources = next.queued;
-  const folders = next.start;
-  if (!folders) {
-    if (dropped.length > 0) log(`[import] ${dropped.length} source(s) wait behind the import (${importStatus.phase}); ${queuedImportSources.length} waiting`);
-    return { ...importStatus, queuedSources: queuedImportSources.length };
-  }
-  pendingScan = null;
+  const { start: folders, waiting } = imports.ask(dropped);
+  if (!folders) return { ...imports.status, queuedSources: waiting };
   forgetImportReview();
-  startImportJob(folders);
-  setImportStatus({ ...idleImport, running: true, phase: "scanning" });
+  imports.start(folders);
+  imports.set({ ...IDLE_IMPORT_STATUS, running: true, phase: "scanning" });
   log(`[import] scan: ${folders.length} folder(s)${dropped.length === 0 ? ", waiting since the last import" : ""}`);
   originalConversion.stop("an import started");
   const run = new AbortController();
@@ -3054,20 +2608,20 @@ const scanImport = (dropped: string[]): ParrotImportStatus => {
       const scan = await scanParrotImport(folders, {
         log,
         signal: AbortSignal.any([importAbort.signal, run.signal]),
-        onProgress: (done, total) => setImportStatus({ ...importStatus, done, total }),
+        onProgress: (done, total) => imports.set({ ...imports.status, done, total }),
       });
       run.signal.throwIfAborted();
-      pendingScan = scan;
+      openImportReview(scan);
       log(`[import] scan found ${scan.entries.length} song(s), ${scan.albums} album(s), ${scan.totalBytes} bytes, ${scan.lyrics.length} lyrics file(s); ${scan.unreadable.length} unreadable; waiting for confirm`);
-      setImportStatus({ ...idleImport, phase: "review", total: scan.entries.length, bytesTotal: scan.totalBytes });
+      imports.set({ ...IDLE_IMPORT_STATUS, phase: "review", total: scan.entries.length, bytesTotal: scan.totalBytes });
     } catch (error) {
       if (run.signal.aborted && !importAbort.signal.aborted) {
         // Stopped with the Jobs panel's X while reading: nothing was uploaded, so the job leaves the list.
         log("[import] scan stopped by the user");
-        setImportStatus(idleImport);
+        imports.set(IDLE_IMPORT_STATUS);
       } else {
         fail(`[import] scan stopped: ${errorText(error)}`);
-        setImportStatus({ ...idleImport, phase: "failed", error: importStopError(error, importAbort.signal.aborted) });
+        imports.set({ ...IDLE_IMPORT_STATUS, phase: "failed", error: importStopError(error, importAbort.signal.aborted) });
       }
     } finally {
       if (importRun === run) {
@@ -3079,128 +2633,58 @@ const scanImport = (dropped: string[]): ParrotImportStatus => {
       }
     }
   })();
-  return importStatus;
+  return imports.status;
 };
 
 const cancelImport = (): ParrotImportStatus => {
-  if (importRun && importStatus.running) {
+  if (importRun && imports.status.running) {
     // UX-JOBS-02: the Jobs panel's X stops the running import; what it already published stays.
-    log(`[import] stop asked by the user while ${importStatus.phase}: ${importStatus.imported} song(s) already in`);
+    log(`[import] stop asked by the user while ${imports.status.phase}: ${imports.status.imported} song(s) already in`);
     importRun.abort();
-    return importStatus;
+    return imports.status;
   }
-  if (importStatus.phase !== "review") return importStatus;
-  log(`[import] cancelled in the confirm dialog: ${pendingScan?.entries.length ?? 0} song(s) not uploaded`);
-  pendingScan = null;
+  if (imports.status.phase !== "review") return imports.status;
+  log(`[import] cancelled in the confirm dialog: ${pendingReview?.session.scan.entries.length ?? 0} song(s) not uploaded`);
   forgetImportReview();
-  setImportStatus(idleImport);
-  return importStatus;
+  imports.set(IDLE_IMPORT_STATUS);
+  return imports.status;
 };
 
 const confirmImport = (selection: ParrotImportSelection, lyricsChoices: ParrotImportLyricsChoice[]): ParrotImportStatus => {
-  const scan = pendingScan;
-  if (importStatus.running || importStatus.phase !== "review" || !scan) return importStatus;
+  const review = pendingReview;
+  if (imports.status.running || imports.status.phase !== "review" || !review) return imports.status;
   const token = store.token();
   const key = store.libraryKey();
   const user = store.user;
   if (!token || !key || !user) {
-    setImportStatus({ ...idleImport, phase: "failed", error: "not signed in" });
-    return importStatus;
+    imports.set({ ...IDLE_IMPORT_STATUS, phase: "failed", error: "not signed in" });
+    return imports.status;
   }
-  pendingScan = null;
-  // PAR-UP-06: the photos the review already fetched are the import's first answer for those artists.
-  const reviewPhotos = pendingArtistPhotos;
-  // PAR-UP-08: the pictures the review could choose; the import takes the chosen ones from here.
-  const reviewPictures = pendingPictures;
+  const { scan, artistPhotos } = review.session;
+  const { edits, libraryLyrics } = review.session.confirm(selection, lyricsChoices);
   forgetImportReview();
-  // Only files the scan found: the window cannot name any other path.
-  const scanned = new Map(scan.entries.map((entry) => [entry.file, entry]));
-  // PAR-LYR-09: only lyrics files the scan read, each kept once, on the song the review left it on.
-  const lyricsTexts = new Map(scan.lyrics.flatMap((item) => (item.text === undefined ? [] : [[item.file, item.text] as const])));
-  const importLyrics = new Map<string, ParrotLyricsFile>();
-  const libraryLyrics: Array<{ trackId: string; lyrics: ParrotLyricsFile }> = [];
-  const placedFiles = new Set<string>();
-  for (const choice of lyricsChoices) {
-    const lyricsFile = String(choice?.lyricsFile);
-    const text = lyricsTexts.get(lyricsFile);
-    if (text === undefined || placedFiles.has(lyricsFile) || !choice.song || typeof choice.song !== "object") continue;
-    const lyrics = parseParrotLyricsFile(text, basename(lyricsFile));
-    if (lyrics.problems.length > 0) {
-      log(`[import] lyrics ${lyricsFile} not kept: ${lyrics.problems.map((problem) => problem.kind).join(", ")}`);
-      continue;
-    }
-    placedFiles.add(lyricsFile);
-    if ("file" in choice.song && scanned.has(String(choice.song.file))) importLyrics.set(String(choice.song.file), lyrics);
-    else if ("trackId" in choice.song && typeof choice.song.trackId === "string") libraryLyrics.push({ trackId: choice.song.trackId, lyrics });
-  }
-  const edits = new Map<string, ParrotImportEdit>();
-  for (const item of selection) {
-    const entry = scanned.get(String(item.file));
-    if (!entry) continue;
-    const whole = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined);
-    const albumArtist = typeof item.albumArtist === "string" && item.albumArtist.trim() ? item.albumArtist : undefined;
-    const edit: ParrotImportEdit = {
-      artist: String(item.artist ?? ""),
-      album: String(item.album ?? ""),
-      title: String(item.title ?? ""),
-      // The matched release's album artist (PAR-META-04): replaces the file's album-artist tag.
-      ...(albumArtist ? { albumArtist, albumArtistMusicId: typeof item.albumArtistMusicId === "string" && PARROT_MUSIC_ID.test(item.albumArtistMusicId) ? item.albumArtistMusicId : null } : {}),
-      year: whole(item.year),
-      number: whole(item.number),
-      disc: whole(item.disc),
-      // The matched album's full tracklist (PAR-LIB-05), checked row by row; a file kept as is (PAR-UP-05).
-      tracklist: parseParrotTracklist(JSON.stringify(item.tracklist ?? null)) ?? undefined,
-      // The matched album's id in the metadata (PAR-COPY-01): the copy-changes refresh and the cover pass find the album by it.
-      albumMusicId: typeof item.albumMusicId === "string" && PARROT_MUSIC_ID.test(item.albumMusicId) ? item.albumMusicId : undefined,
-      // The matched song's id in our music copy (PAR-LYR-01), for its lyrics lookup; an outside source's id is dropped (PAR-META-26).
-      trackMusicId: typeof item.trackMusicId === "string" && isParrotCopyId(item.trackMusicId) ? item.trackMusicId : undefined,
-      // The matched album's cover the review showed (PAR-META-04), fetched once per album before the upload.
-      coverId: typeof item.coverId === "string" && PARROT_MUSIC_ID.test(item.coverId) ? item.coverId : undefined,
-      // PAR-UP-08: a picture the review chose instead (built into a scanned file, or picked); only one it was given.
-      coverPicture: typeof item.coverPicture === "string" && reviewPictures.has(item.coverPicture) ? item.coverPicture : undefined,
-      // PAR-META-22: the square of the chosen cover the user framed.
-      coverCrop: isParrotCoverCrop(item.coverCrop) ? { left: item.coverCrop.left, top: item.coverCrop.top, size: item.coverCrop.size } : undefined,
-      unidentified: item.unidentified === true || undefined,
-    };
-    // PAR-LYR-09: the lyrics file placed on this song, with the song's names in its header; a same-name `.lrc` the
-    // review took off it (removed or placed elsewhere) is not read.
-    const placed = importLyrics.get(entry.file);
-    const twin = join(dirname(entry.file), `${basename(entry.file, extname(entry.file))}.lrc`);
-    const lyrics = placed
-      ? parrotOwnLyricsText(placed, { title: edit.title.trim() || entry.title, artist: edit.artist.trim() || entry.artist, album: edit.album.trim() || entry.album, durationMs: entry.durationMs })
-      : lyricsTexts.has(twin)
-        ? null
-        : undefined;
-    edits.set(entry.file, lyrics === undefined ? edit : { ...edit, lyrics });
-    if (edit.artist !== entry.artist || edit.album !== entry.album || edit.title !== entry.title || edit.year || edit.number !== entry.number || edit.disc !== entry.disc) {
-      log(`[import] edited ${entry.file}: ${JSON.stringify(edit)}`);
-    }
-  }
-  const files = [...edits.keys()];
-  for (const file of files) {
-    const durationMs = scanned.get(file)?.durationMs;
-    if (durationMs) importDurations.set(file, durationMs);
-  }
-  log(`[import] confirmed: ${files.length} of ${scan.entries.length} song(s); lyrics files kept on ${importLyrics.size} of them and on ${libraryLyrics.length} song(s) of the library`);
+  for (const { file, durationMs } of scan.entries) if (durationMs && edits.has(file)) importDurations.set(file, durationMs);
   if (libraryLyrics.length > 0) void keepImportedLyrics(libraryLyrics);
+  const files = [...edits.keys()];
   if (files.length === 0) {
-    setImportStatus(idleImport);
-    return importStatus;
+    imports.set(IDLE_IMPORT_STATUS);
+    return imports.status;
   }
   // UX-JOBS-01: the files the scan could not read are this import's first failed files.
   runImport({
-    importId: currentImportJob?.id ?? randomUUID(),
+    importId: imports.current?.id ?? randomUUID(),
     files,
     edits,
     folders: scan.folders,
     unreadable: scan.unreadable,
-    pictures: reviewPictures,
-    reviewPhotos,
+    pictures: review.pictures,
+    // PAR-UP-06: the photos the review already fetched are the import's first answer for those artists.
+    reviewPhotos: artistPhotos,
     token,
     key,
     user,
   });
-  return importStatus;
+  return imports.status;
 };
 
 type ImportRun = {
@@ -3210,7 +2694,7 @@ type ImportRun = {
   folders: string[];
   unreadable: Array<{ file: string; error: string }>;
   /** PAR-UP-08: the pictures the review could choose; the import takes the chosen ones from here. */
-  pictures: ReadonlyMap<string, ParrotCoverImage>;
+  pictures: ReadonlyMap<string, CoverImage>;
   /** PAR-UP-06: the photos the review already fetched are the import's first answer for those artists. */
   reviewPhotos: ReadonlyMap<string, Promise<ParrotImportArtistPhoto>>;
   token: string;
@@ -3220,27 +2704,13 @@ type ImportRun = {
   resumed?: IngestJobRecord[];
 };
 
-/** PAR-UP-13: the review's decisions, kept while the import runs so it resumes after a quit. */
-const writeImportResume = (record: ParrotImportResumeRecord) => {
-  try {
-    mkdirSync(importResumeDir, { recursive: true });
-    writeFileSync(importResumeFile(record.importId), JSON.stringify(record));
-  } catch (error) {
-    fail(`[import] resume record for ${record.importId} not saved, the import cannot resume after a quit: ${errorText(error)}`);
-  }
-};
-const removeImportResume = (importId: string) => rmSync(importResumeFile(importId), { force: true });
-/** The imports this run of Parrot started or resumed: the resume check at the first library load leaves them alone
- *  (PAR-UP-13); an import confirmed before that load is not one a quit left unfinished. */
-const importsStartedHere = new Set<string>();
-
 /** Uploads the confirmed (or resumed) songs on the job engine, then reloads, as the import's end. */
 const runImport = (input: ImportRun) => {
   const { importId, files, edits, folders, unreadable, pictures, reviewPhotos, token, key, user, resumed } = input;
-  importsStartedHere.add(importId);
-  setImportStatus({ ...idleImport, running: true, phase: "uploading", total: files.length, failed: unreadable.length }, unreadable);
+  importRuns.begin(importId);
+  imports.set({ ...IDLE_IMPORT_STATUS, running: true, phase: "uploading", total: files.length, failed: unreadable.length }, unreadable);
   originalConversion.stop("an import started");
-  if (!resumed) writeImportResume(importResumeRecord({ importId, userId: user.id, files, edits, folders, unreadable, pictures }));
+  if (!resumed) importRuns.keepRecord(importResumeRecord({ importId, userId: user.id, files, edits, folders, unreadable, pictures }));
   loudnessGate.pause();
   bpmGate.pause();
   // PAR-LYR-06: a song whose lyrics the import could not ask says "Looking for lyrics…" until the pass after it.
@@ -3250,7 +2720,6 @@ const runImport = (input: ImportRun) => {
   const run = new AbortController();
   importRun = run;
   void (async () => {
-    const sessionSlot = importSessionOf(importId);
     try {
       const covers = await importCovers([...edits.values()], pictures);
       // PAR-FMT-01: songs are stored in parts only once the API turns it on for this account (`PARROT_SPLIT_ORIGINALS`).
@@ -3284,21 +2753,23 @@ const runImport = (input: ImportRun) => {
             : (await (await lookupClient()).musicArtistImage(artistId)).image;
           return found ? { bytes: new Uint8Array(Buffer.from(found.base64, "base64")), credit: found.credit } : null;
         },
-        onArtistPhotosAsked: (artistIds) => setImportStatus({ ...importStatus, fetchingArtists: artistIds }),
+        onArtistPhotosAsked: (artistIds) => imports.set({ ...imports.status, fetchingArtists: artistIds }),
         // The window shows each publish from the importer's own library (#2509), read back from the server no more.
         onPublished: ({ version, db }) => {
           published = true;
-          void takePublishedLibrary(openParrotLibrary(serializeParrotLibrary(db)), version);
+          return takePublishedLibrary(openParrotLibrary(serializeParrotLibrary(db)), version);
         },
+        // In the save queue: published beside it, the import beat a song edit twice in a row (version_conflict).
+        saveTurn: (save) => librarySaves.run(save),
         onAlbumImporting: (albumId) => {
           importingAlbums.push(albumId);
-          setImportStatus({ ...importStatus, importingAlbums: [...importingAlbums] });
+          imports.set({ ...imports.status, importingAlbums: [...importingAlbums] });
         },
         // The importer says "done" once its last publish is through; the import is done only after the reload below,
         // so the window hears "done" once (one "Import finished" notification).
         onProgress: (progress) =>
-          setImportStatus({
-            ...importStatus,
+          imports.set({
+            ...imports.status,
             ...progress,
             phase: progress.phase === "done" ? "publishing" : progress.phase,
             failed: progress.failed + unreadable.length,
@@ -3306,7 +2777,7 @@ const runImport = (input: ImportRun) => {
           }),
       });
       await session.open();
-      sessionSlot.resolve(session);
+      importRuns.opened(importId, session);
       // PAR-UP-13: each song's jobs run on the lasting engine; the user's stop cancels them, a quit leaves them queued.
       const result = await runParrotImport({ engine: parrotJobs, session, userId: user.id, importId, files, light: true, signal: run.signal, resumed });
       for (const failure of result.failed) fail(`[import] failed: ${failure.file}: ${failure.error}`);
@@ -3318,9 +2789,9 @@ const runImport = (input: ImportRun) => {
         startLightCopyBackfill();
         void keeping?.reconcile();
       } else await loadLibrary();
-      setImportStatus(
+      imports.set(
         {
-          ...importStatus,
+          ...imports.status,
           running: false,
           phase: "done",
           currentFile: null,
@@ -3333,22 +2804,20 @@ const runImport = (input: ImportRun) => {
         [...unreadable, ...result.failed]
       );
     } catch (error) {
-      sessionSlot.reject(error);
+      importRuns.failed(importId, error);
       if (run.signal.aborted && !importAbort.signal.aborted) {
-        log(`[import] stopped by the user: ${importStatus.imported} added, ${importStatus.skipped} already there before the stop`);
+        log(`[import] stopped by the user: ${imports.status.imported} added, ${imports.status.skipped} already there before the stop`);
         // A publish already taken (#2509) is shown first, so the reload never races its patch.
         if (published) await libraryShowing;
         await loadLibrary();
-        setImportStatus({ ...importStatus, running: false, phase: "cancelled", currentFile: null, importingAlbums: [], fetchingArtists: [] });
+        imports.set({ ...imports.status, running: false, phase: "cancelled", currentFile: null, importingAlbums: [], fetchingArtists: [] });
       } else {
         fail(`[import] stopped: ${errorText(error)}`);
-        setImportStatus({ ...importStatus, running: false, phase: "failed", currentFile: null, error: importStopError(error, importAbort.signal.aborted), importingAlbums: [], fetchingArtists: [] });
+        imports.set({ ...imports.status, running: false, phase: "failed", currentFile: null, error: importStopError(error, importAbort.signal.aborted), importingAlbums: [], fetchingArtists: [] });
       }
     } finally {
       if (importRun === run) importRun = null;
-      importSessions.delete(importId);
-      // A quit keeps the record: the import resumes from it at the next start (PAR-UP-13).
-      if (!importAbort.signal.aborted) removeImportResume(importId);
+      importRuns.end(importId, importAbort.signal.aborted);
     }
     // The lookups and the measured loudness wait for imports (PAR-LYR-01, PAR-META-15, PAR-PLAY-03): they run now,
     // whatever the import's outcome.
@@ -3361,13 +2830,8 @@ const runImport = (input: ImportRun) => {
     void loudnessGate.resume().catch((error: unknown) => fail(`[loudness] could not keep the held songs: ${errorText(error)}`));
     void bpmGate.resume().catch((error: unknown) => fail(`[bpm] could not keep the held songs: ${errorText(error)}`));
   })();
-  return importStatus;
+  return imports.status;
 };
-
-/** UX-KEY-02: every key-step meta read is logged as one anonymous line (outcome, time, attempts, why it failed). */
-const logKeyStepMetaRead = (read: KeyStepMetaRead) => (read.outcome === "ok" ? log : fail)(keyStepMetaReadLine(read));
-const readKeyProbe = async (token: string) =>
-  (await getLibraryMetaForKeyStep(token, PARROT_APP_ID, { onRead: logKeyStepMetaRead })).keyProbe ?? null;
 
 /**
  * PAR-UP-13 / RT-LIFE-04: at the first library load of an account, its import Parrot quit in the middle of runs on
@@ -3375,53 +2839,20 @@ const readKeyProbe = async (token: string) =>
  * as done. Every other import of the account left unfinished has its waiting jobs dropped (its card says to import
  * it again, UX-JOBS-03).
  */
-let resumeCheckedFor: string | null = null;
 const resumeImports = async () => {
   const user = store.user;
   const token = store.token();
   const key = store.libraryKey();
-  if (!user || !token || !key || !parrotJobsStarted || resumeCheckedFor === user.id) return;
-  resumeCheckedFor = user.id;
+  if (!user || !token || !key || !parrotJobsStarted) return;
   await parrotJobsStarted;
-  const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
-  const plan = resumePlan(jobs, user.id, (importId) => existsSync(importResumeFile(importId)), (importId) => importsStartedHere.has(importId));
-  if (importsStartedHere.size > 0) log(`[import] resume check: ${importsStartedHere.size} import(s) started in this run left out`);
-  const drop = (dropped: IngestJobRecord[], why: string) => {
-    for (const job of dropped) {
-      importSessionOf(job.groupId).reject(new Error(why));
-      void parrotJobs.cancel(job.jobId, "import-not-resumed").catch(() => undefined);
+  await importRuns.resume(
+    user.id,
+    () => imports.status.running || imports.status.phase === "review",
+    (record, resumed) => {
+      imports.resume(record.importId, record.folders);
+      runImport({ ...record, reviewPhotos: new Map(), token, key, user, resumed });
     }
-    if (dropped.length > 0) log(`[import] ${dropped.length} unfinished job(s) dropped: ${why}`);
-  };
-  drop(plan.drop, "an older import, or one without its resume record");
-  if (!plan.resume) return;
-  const { importId } = plan.resume;
-  let record: ParrotImportResume | null = null;
-  try {
-    record = readImportResume(JSON.parse(readFileSync(importResumeFile(importId), "utf8")));
-  } catch (error) {
-    fail(`[import] resume record of ${importId} unreadable: ${errorText(error)}`);
-  }
-  const unfinished = plan.resume.jobs.filter((job) => !isTerminalIngestJobStatus(job.status));
-  if (!record || record.userId !== user.id || importStatus.running || importStatus.phase === "review") {
-    drop(unfinished, record ? "another import is running" : "its resume record is unreadable");
-    removeImportResume(importId);
-    return;
-  }
-  const stored = importJobs.find((job) => job.id === importId) ?? {
-    id: importId,
-    userId: user.id,
-    sources: record.folders,
-    startedAt: Date.now(),
-    finishedAt: null,
-    status: importStatus,
-    failures: [],
-  };
-  stored.finishedAt = null;
-  currentImportJob = stored;
-  importJobs = [stored, ...importJobs.filter((job) => job !== stored)].slice(0, IMPORT_JOBS_KEPT);
-  log(`[import] job ${importId} resumed: ${record.files.length} song(s), ${unfinished.length} of ${plan.resume.jobs.length} job(s) not ended`);
-  runImport({ ...record, reviewPhotos: new Map(), token, key, user, resumed: plan.resume.jobs });
+  );
 };
 
 /** UX-JOBS-02: the running import's per-song rows, read from the engine as its jobs move (at most every 250 ms). */
@@ -3430,13 +2861,13 @@ const refreshSongRows = () => {
   if (songRowsTimer) return;
   songRowsTimer = setTimeout(() => {
     songRowsTimer = null;
-    const job = currentImportJob;
-    if (!job || !importStatus.running) return;
+    const job = imports.current;
+    if (!job || !imports.status.running) return;
     void parrotJobs.list({ app: PARROT_IMPORT_APP, groupId: job.id }).then(
       ({ jobs }) => {
-        if (currentImportJob !== job || !importStatus.running) return;
+        if (imports.current !== job || !imports.status.running) return;
         job.songs = importSongRows(jobs);
-        sendImportJobs(false);
+        imports.send(false);
       },
       (error: unknown) => fail(`[import] song rows not read: ${errorText(error)}`)
     );
@@ -3446,8 +2877,8 @@ parrotJobs.subscribe(() => refreshSongRows());
 
 /** A job of the running import (a song's own or its light copy), or null. */
 const runningImportSongJob = async (jobId: string): Promise<IngestJobRecord | null> => {
-  const current = currentImportJob;
-  if (!current || !importStatus.running) return null;
+  const { current } = imports;
+  if (!current || !imports.status.running) return null;
   const found = await parrotJobs.get(jobId);
   return found && found.job.app === PARROT_IMPORT_APP && found.job.groupId === current.id ? found.job : null;
 };
@@ -3473,68 +2904,10 @@ const cancelImportSong = async (jobId: string): Promise<boolean> => {
   return cancelledIds.length > 0;
 };
 
-/**
- * Whether `key` is the account's key, checked with `token` (the desktops' shared `checkKeyAgainstAccount`); stores
- * nothing, except that an account with no key at all is claimed: Parrot's first (empty) library is published with the
- * key, which writes the account's key probe, so Badger and every other device check their keys against it
- * (PRIV-KEY-01). The library itself is opened later, by `loadLibrary`, once the key is kept.
- */
-const verifyLibraryKey = (token: string, key: string): Promise<AccountKeyResult> =>
-  checkKeyAgainstAccount(key, {
-    appIds: KEY_CHECK_APP_IDS,
-    fetchSnapshot: (appId) => fetchLibrarySnapshot({ token, keyBase64: key, appId }),
-    fetchKeyProbe: () => readKeyProbe(token),
-    decryptProbe: decryptBase64ToBytes,
-    claimAccount: async (claimed) => {
-      const empty = openParrotLibrary(null);
-      try {
-        const published = await publishLibrarySnapshot({
-          token,
-          keyBase64: claimed,
-          dbBytes: serializeParrotLibrary(empty),
-          baseVersion: 0,
-          appId: PARROT_APP_ID,
-          opStreamVersion: PARROT_OP_STREAM_VERSION,
-        });
-        log(`[key] first Parrot library published as v${published.version}: the account's key probe is written`);
-      } finally {
-        empty.close();
-      }
-    },
-    log,
-    fail,
-  });
-
-const storeLibraryKey = async (key: string) => {
+const keepLibraryKey = async (key: string) => {
   await store.setLibraryKey(key);
   chunkLoader.clear();
   readingChunkLoader.clear();
-};
-
-const checkLibraryKey = async (raw: string): Promise<AccountKeyResult> => {
-  const token = store.token();
-  if (!token) return { ok: false, error: "network", message: "not signed in" };
-  const key = raw.replace(/\s+/g, "");
-  const verdict = await verifyLibraryKey(token, key);
-  if (!verdict.ok) return verdict;
-  await storeLibraryKey(key);
-  return { ok: true };
-};
-
-/**
- * The key step's first question (UX-KEY-01): an account with no library and no key probe gets a new key's words to
- * show; nothing is kept until the user has written it down and `setLibraryKey` claims the account with it.
- */
-const createLibraryKey = async (): Promise<ParrotCreateKeyResult> => {
-  const token = store.token();
-  if (!token) return { ok: false, error: "network", message: "not signed in", errorClass: "session" };
-  const newKey = generateLibraryKeyWords(store.setup.language);
-  return makeAccountKey(newKey, {
-    fetchSnapshot: (appId) => fetchLibrarySnapshot({ token, keyBase64: newKey.keyBase64, appId }),
-    fetchKeyProbe: () => readKeyProbe(token),
-    log,
-    fail,
-  });
 };
 
 /** This computer's key and everything kept under it are forgotten; setup goes back to the key step. */
@@ -3550,20 +2923,35 @@ const forgetLibraryKeyHere = async () => {
   await store.updateSetup({ done: false, step: "libraryKey" });
 };
 
-/**
- * PRIV-KEY-01 on the key step: erase the account's whole vault (Badger and Parrot, every profile), then forget this
- * computer's key and everything kept under it, and go back to the key step for a fresh key (Badger desktop's erase).
- */
-const eraseLibrary = (password: unknown, twoFactorCode: unknown) => {
-  const token = store.token();
-  if (!token) return Promise.resolve({ status: "failed", reason: "other", message: "not signed in" } as const);
-  return eraseAccountLibrary(String(password ?? ""), typeof twoFactorCode === "string" ? twoFactorCode : undefined, {
-    reset: (pass, code) => resetLibrary(token, pass, code),
-    clearLocal: forgetLibraryKeyHere,
-    log,
-    fail,
-  });
-};
+/** The account's one library key (PRIV-KEY-01), tried on Parrot's library first, then on the other apps'. */
+const libraryKeys = createLibraryKeys({
+  appIds: [PARROT_APP_ID, ...otherLibraryAppsOf(PARROT_APP_ID)],
+  token: () => store.token(),
+  keptKey: () => store.libraryKey(),
+  language: () => store.setup.language,
+  fetchSnapshot: fetchLibrarySnapshot,
+  decryptProbe: decryptBase64ToBytes,
+  claimAccount: async (token, key) => {
+    const empty = openParrotLibrary(null);
+    try {
+      const published = await publishLibrarySnapshot({
+        token,
+        keyBase64: key,
+        dbBytes: serializeParrotLibrary(empty),
+        baseVersion: 0,
+        appId: PARROT_APP_ID,
+        opStreamVersion: PARROT_OP_STREAM_VERSION,
+      });
+      log(`[key] first Parrot library published as v${published.version}: the account's key probe is written`);
+    } finally {
+      empty.close();
+    }
+  },
+  keepKey: keepLibraryKey,
+  forgetKeyHere: forgetLibraryKeyHere,
+  log,
+  fail,
+});
 
 // The key change rewrites library files through library-db-runtime's SQLite loader; main has `node:sqlite`, not
 // better-sqlite3 (STOR-RESEAL-01).
@@ -3572,7 +2960,7 @@ registerNodeSqlite();
 /**
  * ACCT-KEYCHG-01 (Chris 2026-11-23, Q2): Parrot changes the media library key as Badger does, on the same controller.
  * Parrot's own library is the server's latest (every Parrot device's saves), its media references renamed to their
- * re-sealed copies, sealed under the new key (PRIV-KEY-13); Badger's library goes re-encrypted alongside (PRIV-KEY-06).
+ * re-sealed copies, sealed under the new key (PRIV-KEY-13); the other apps' libraries go re-encrypted alongside (PRIV-KEY-06).
  */
 const keyChange = createParrotKeyChange({
   token: () => store.token(),
@@ -3602,280 +2990,64 @@ const keyChange = createParrotKeyChange({
       return { ...(await sealLibrarySnapshot(token, newKeyBase64, bytes, PARROT_APP_ID)), opStreamVersion: PARROT_OP_STREAM_VERSION };
     },
     reencryptOtherLibraries: (oldKeyBase64, newKeyBase64, copies) =>
-      reencryptLibrariesForRotation({ token, oldKeyBase64, newKeyBase64, appIds: ["badger"], resealCopies: copies }),
+      reencryptLibrariesForRotation({ token, oldKeyBase64, newKeyBase64, appIds: otherLibraryAppsOf(PARROT_APP_ID), resealCopies: copies }),
     keyProbe: createKeyProbe,
   }),
   onState: (state) => mainWindow?.webContents.send(PARROT_IPC.keyChangeStateEvent, state),
   // The rotation revoked every session: keep the new key, drop the copy kept under the old one, back to sign-in.
   onSwitched: async (newKeyBase64) => {
-    await storeLibraryKey(newKeyBase64);
+    await keepLibraryKey(newKeyBase64);
     for (const name of ["library.sealed", "library.json"]) rmSync(join(offlineDir, name), { force: true });
     resetToSignIn("sessionRejected");
   },
   log,
 });
 
-/**
- * A billing call with the session token (ACCT-PAY-01). The API's error code travels back as `code`
- * (an Error thrown across IPC would lose it), worded and logged by `billingFailure`.
- */
-const billingCall = async <T>(name: string, call: (token: string) => Promise<T>): Promise<ParrotBillingResult<T>> => {
-  const token = store.token();
-  if (!token) return { ok: false, code: "auth_required" };
-  try {
-    return { ok: true, value: await call(token) };
-  } catch (error) {
-    const failure = billingFailure(name, error);
-    if (failure.reported) fail(failure.line);
-    else log(failure.line);
-    return failure.result;
-  }
-};
+const billing = createBilling({ token: () => store.token(), returnApp: "parrot", log, fail });
 
 /**
  * PAR-QUOTA-01: the figures an import is checked against, read now: the account's storage (once more when the first
  * read fails), what this computer still has to upload from earlier imports (`pendingImportBytes`) and the period the
  * account pays by.
  */
-const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuotaFigures>> => {
+const importQuotaFigures = async (): Promise<BillingResult<ParrotImportQuotaFigures>> => {
   const token = store.token();
   const user = store.user;
   if (!token || !user) {
     log("[import-quota] check-failed: not signed in");
     return { ok: false, code: "auth_required" };
   }
-  const pendingRead = (async () => {
-    if (parrotJobsStarted) await parrotJobsStarted;
-    const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
-    return pendingImportBytes(jobs, {
-      userId: user.id,
-      sizeOf: (file) => stat(file).then((found) => found.size, () => null),
-      durationOf: (file) => importDurations.get(file) ?? null,
-    });
-  })();
-  const [read, pending, billingPeriod, autoScale] = await Promise.all([
-    readImportStorage(
-      () => getAccountStorage(token),
-      (attempt, error) => log(`[import-quota] storage-fetch-failed attempt=${attempt}: ${errorText(error)}`),
-    ),
-    pendingRead.catch((error: unknown) => {
-      log(`[import-quota] check-failed: the unfinished imports could not be read: ${errorText(error)}`);
-      return null;
-    }),
-    // Only picks the prices shown: an unreadable one never holds the import.
-    getSubscription(token).then(
-      (sub): BillingPeriod => sub.billingPeriod ?? "monthly",
-      (error: unknown): BillingPeriod => {
-        log(`[import-quota] billing period unreadable, monthly shown: ${errorText(error)}`);
-        return "monthly";
+  const read = await readParrotImportQuota(
+    {
+      storage: () => getAccountStorage(token),
+      pending: async () => {
+        if (parrotJobsStarted) await parrotJobsStarted;
+        const { jobs } = await parrotJobs.list({ app: PARROT_IMPORT_APP });
+        const { bytes, songs, lightCopies, unknownDurations } = await pendingImportBytes(jobs, {
+          userId: user.id,
+          sizeOf: (file) => stat(file).then((found) => found.size, () => null),
+          durationOf: (file) => importDurations.get(file) ?? null,
+        });
+        return { bytes, note: `pendingSongs=${songs} pendingLightCopies=${lightCopies} unknownDurations=${unknownDurations}` };
       },
-    ),
-    getBillingStatus(token).then(
-      (status) => status.autoScale,
-      (error: unknown) => {
-        log(`[import-quota] automatic plan unreadable, checked as without it: ${errorText(error)}`);
-        return null;
-      },
-    ),
-  ]);
-  if (!read.ok) {
-    const failure = billingFailure("import quota storage", read.error);
-    log(`[import-quota] check-failed: ${failure.line}`);
-    return failure.result;
-  }
-  if (!pending) return { ok: false, code: "request_failed" };
-  const { storage } = read;
-  log(
-    `[import-quota] figures pendingBytes=${pending.bytes} pendingSongs=${pending.songs} pendingLightCopies=${pending.lightCopies} unknownDurations=${pending.unknownDurations} plan=${storage.plan} usedBytes=${storage.usedBytes} reservedBytes=${storage.reservedBytes} limitBytes=${storage.limitBytes ?? "unlimited"} autoScale=${autoScale ? (autoScale.declined ? "declined" : "on") : "off"}`,
+      billingPeriod: async () => (await getSubscription(token)).billingPeriod,
+      autoScale: async () => (await getBillingStatus(token)).autoScale,
+    },
+    log,
   );
-  return { ok: true, value: { storage, pendingLocalBytes: pending.bytes, billingPeriod, autoScale } };
-};
-
-const billingPeriodOf = (value: unknown): BillingPeriod => (value === "monthly" ? "monthly" : "annual");
-const addonCountOf = (value: unknown): number => {
-  const count = Math.trunc(Number(value));
-  return Number.isFinite(count) ? Math.max(count, 0) : 0;
-};
-
-const registerBillingIpc = () => {
-  ipcMain.handle(PARROT_IPC.getSubscription, () =>
-    billingCall("subscription", async (token): Promise<ParrotSubscription> => {
-      const sub = await getSubscription(token);
-      return {
-        plan: sub.plan,
-        storageLimitGb: sub.storageLimitGb,
-        storageUsedGb: sub.storageUsedGb,
-        storageAddonCount: sub.storageAddonCount ?? 0,
-        paidUntil: sub.paidUntil ?? null,
-        billingPeriod: sub.billingPeriod ?? null,
-        scheduledChange: sub.scheduledChange ?? null,
-        renewalHold: sub.renewalHold ?? null,
-      };
-    }),
-  );
-  ipcMain.handle(PARROT_IPC.getAccountStorage, () =>
-    billingCall("account storage", async (token) => {
-      const storage = await getAccountStorage(token);
-      log(`[account] storage usedBytes=${storage.usedBytes} limitBytes=${storage.limitBytes ?? "unlimited"} apps=${storage.apps.map((a) => `${a.appId}:${a.usedBytes}`).join(",")}`);
-      return storage;
-    }),
-  );
-  ipcMain.handle(PARROT_IPC.getStorageByAlbum, () =>
-    billingCall("storage by album", async (token) => {
-      const { objects } = await listStorageObjectsByApp(token, "parrot");
-      if (!library) await loadLibrary();
-      if (!library) throw new Error("library not loaded");
-      const opened = library.db;
-      const storage = await libraryDbs.hold(opened, () => parrotStorageByAlbum(libraryQuery(opened), objects));
-      log(`[account] storage by album pieces=${objects.length} albums=${storage.titles.length} totalBytes=${storage.totalBytes} otherBytes=${storage.otherBytes}`);
-      return storage;
-    }),
-  );
-  ipcMain.handle(PARROT_IPC.getAccountAccess, () =>
-    billingCall("access", async (token) => {
-      const me = await getMe(token);
-      const access = me.access ?? me.user.access ?? null;
-      log(`[account] access: ${access?.state ?? "none"}`);
-      return access;
-    }),
-  );
-  // UX-NOTICE-05: the account's news for the bell, read by the window now, every minute and when it comes back.
-  ipcMain.handle(PARROT_IPC.listAccountNotices, () => billingCall("notices", (token) => listAccountNotices(token)));
-  ipcMain.handle(PARROT_IPC.getBillingStatus, () =>
-    billingCall("status", async (token) => {
-      const status = await getBillingStatus(token);
-      log(`[billing] status: provider=${status.provider} checkoutAllowed=${status.checkoutAllowed} reason=${status.checkoutBlockedReason ?? "none"}`);
-      return status;
-    }),
-  );
-  // Settings' data credits (META-SRC-09): the lookups' metadata service answers them; the window keeps the last one.
-  ipcMain.handle(PARROT_IPC.sourceCredits, (_event, product: unknown, language: unknown) => {
-    if (product !== "parrot" && product !== "badger") throw new Error("invalid product");
-    return fetchSourceCredits(metadataUrl(), product, typeof language === "string" ? language : "en");
-  });
-  ipcMain.handle(PARROT_IPC.updateSubscription, (_event, plan: unknown, options: Partial<ParrotPlanOptions> | undefined) => {
-    if (!isPlanId(plan)) return { ok: false, code: "invalid_plan" };
-    const billingPeriod = billingPeriodOf(options?.billingPeriod);
-    const addonCount = plan === "tier3" ? addonCountOf(options?.addonCount) : 0;
-    log(`[billing] plan change: ${plan} ${billingPeriod} +${addonCount}`);
-    return billingCall("update", async (token) => {
-      const result = await updateSubscription(token, plan, { billingPeriod, addonCount });
-      log(`[billing] plan change answered: ${result.outcome}${result.effectiveAt ? ` at ${result.effectiveAt}` : ""}`);
-      return { outcome: result.outcome, effectiveAt: result.effectiveAt ?? null };
-    });
-  });
-  ipcMain.handle(PARROT_IPC.setAutoScale, (_event, input: Partial<AutoScaleInput> | undefined) => {
-    const enabled = input?.enabled === true;
-    const billingPeriod = billingPeriodOf(input?.billingPeriod);
-    // WEB-LEGAL-18: only a box really ticked in the window counts as accepted.
-    const ticks = { acceptTerms: input?.acceptTerms === true, startNow: input?.startNow === true };
-    log(`[billing] auto-scale: enabled=${enabled} ${billingPeriod} terms=${ticks.acceptTerms} startNow=${ticks.startNow}`);
-    return billingCall("auto-scale", (token) => setAutoScale(token, enabled ? { enabled, billingPeriod, ...ticks } : { enabled }));
-  });
-  ipcMain.handle(PARROT_IPC.makeAutoScaleRoom, (_event, bytes: unknown) => {
-    if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return { ok: false, code: "invalid_bytes" };
-    return billingCall("auto-scale room", async (token) => {
-      const answer = await makeAutoScaleRoom(token, bytes);
-      log(`[billing] auto-scale room: bytes=${bytes} result=${answer.result}`);
-      return answer;
-    });
-  });
-  ipcMain.handle(PARROT_IPC.claimAutoScaleOffer, () => billingCall("auto-scale offer", (token) => claimAutoScaleOffer(token)));
-  ipcMain.handle(PARROT_IPC.getCheckoutQuote, (_event, input: Partial<ParrotQuoteInput> | undefined) => {
-    const plan: unknown = input?.plan;
-    if (!isPlanId(plan) || plan === "free") return { ok: false, code: "invalid_plan" };
-    const billingPeriod = billingPeriodOf(input?.billingPeriod);
-    const addonCount = plan === "tier3" ? addonCountOf(input?.addonCount) : 0;
-    return billingCall("quote", async (token) => {
-      const quote = await getCheckoutQuote(token, { plan, billingPeriod, addonCount });
-      log(`[billing] quote: ${plan} ${billingPeriod} +${addonCount} kind=${quote.kind} amountCents=${quote.amountCents} savedCard=${quote.card !== null}`);
-      return quote;
-    });
-  });
-  ipcMain.handle(PARROT_IPC.startCheckout, (_event, input: Partial<ParrotCheckoutInput> | undefined) => {
-    const plan: unknown = input?.plan;
-    if (!isPlanId(plan) || plan === "free") return { ok: false, code: "invalid_plan" };
-    const billingPeriod = billingPeriodOf(input?.billingPeriod);
-    const addonCount = plan === "tier3" ? addonCountOf(input?.addonCount) : 0;
-    const lang = paymentPageLang(typeof input?.lang === "string" ? input.lang : undefined);
-    // WEB-LEGAL-18: only a box really ticked in the window counts as accepted.
-    const acceptTerms = input?.acceptTerms === true;
-    const startNow = input?.startNow === true;
-    // ACCT-PAY-14: the amount the window showed for the saved card; without it the bank's page asks for the card.
-    const agreed: unknown = input?.savedCardAmountCents;
-    if (agreed !== undefined && !(typeof agreed === "number" && Number.isSafeInteger(agreed) && agreed > 0)) return { ok: false, code: "invalid_amount" };
-    log(`[billing] checkout: ${plan} ${billingPeriod} +${addonCount} terms=${acceptTerms} startNow=${startNow} savedCardAmountCents=${agreed ?? "none"}`);
-    // ACCT-PAY-05: the payment page comes back to Parrot (`parrot://billing/return`), not to the website.
-    return billingCall("checkout", async (token) => {
-      const answer = await startCheckout(token, { plan, billingPeriod, addonCount, lang, acceptTerms, startNow, returnApp: "parrot", savedCardAmountCents: agreed });
-      log(`[billing] checkout answered: paid=${answer.paid} savedCard=${answer.savedCard ?? "none"}`);
-      return answer;
-    });
-  });
-  ipcMain.handle(PARROT_IPC.completePayment, (_event, paymentId: unknown) => {
-    if (typeof paymentId !== "string" || !paymentId) return { ok: false, code: "payment_not_found" };
-    return completePayment(paymentId);
-  });
-};
-
-const completePayment = (paymentId: string) =>
-  billingCall("complete", async (token) => {
-    const result = await completeStancerPayment(token, paymentId);
-    log(`[billing] payment ${result.outcome}`);
-    return result;
-  });
-
-/**
- * A profile call with the session token (ACCT-PROF-01, ACCT-PROF-02). The API's status and code travel back as data (an
- * Error thrown across IPC would lose them) so the window's shared store maps `profile_limit` / `last_profile` as Badger
- * does; a network failure comes back as `offline`.
- */
-const profilesCall = async <T>(name: string, call: (token: string) => Promise<T>): Promise<ParrotProfilesResult<T>> => {
-  const token = store.token();
-  if (!token) return { ok: false, status: 401, code: "auth_required" };
-  try {
-    const value = await call(token);
-    log(`[profiles] ${name} ok`);
-    return { ok: true, value };
-  } catch (error) {
-    if (error instanceof ApiError) {
-      fail(`[profiles] ${name} refused: ${error.status} ${error.payload.error ?? "request_failed"}`);
-      return { ok: false, status: error.status, code: error.payload.error ?? "request_failed" };
-    }
-    fail(`[profiles] ${name} failed: ${errorText(error)}`);
-    return { ok: false, offline: true };
-  }
-};
-
-const profileText = (value: unknown): string => (typeof value === "string" ? value : "");
-
-/**
- * A renderer's profile body, checked field by field; the API validates the values (ACCT-PROF-05). `features` carries
- * the add form's and the "Your profile" step's `{avatars: "set"}` and the update window's "later" (UX-SETUP-10,
- * UX-UPDATE-01); unknown ids and states are dropped here.
- */
-const profileBody = (value: unknown): { name?: string; avatarId?: ProfileAvatarId; features?: ProfileFeatures } => {
-  const input =
-    typeof value === "object" && value !== null ? (value as { name?: unknown; avatarId?: unknown; features?: unknown }) : {};
-  const features =
-    typeof input.features === "object" && input.features !== null
-      ? (Object.fromEntries(
-          Object.entries(input.features).filter(([id, state]) => isAppFeatureId(id) && isAppFeatureState(state))
-        ) as ProfileFeatures)
-      : null;
-  return {
-    ...(typeof input.name === "string" ? { name: input.name } : {}),
-    ...(isProfileAvatarId(input.avatarId) ? { avatarId: input.avatarId } : {}),
-    ...(features && Object.keys(features).length > 0 ? { features } : {}),
-  };
+  if (read.ok) return read;
+  if (read.storageError === null) return { ok: false, code: "request_failed" };
+  const failure = billingFailure("import quota storage", read.storageError);
+  log(`[import-quota] check-failed: ${failure.line}`);
+  return failure.result;
 };
 
 /**
  * ACCT-PROF-02: what deleting a profile moves in the library (`ProfileLibraryMoves`): its own playlists, Liked songs,
  * tags and fields are wiped, or become the library's own when it was the next oldest after the main one.
  */
-const profileLibraryMove = (move: ParrotProfileLibraryMove, profileId: string): Promise<ParrotProfilesResult<string[]>> =>
-  librarySaves.run(async (): Promise<ParrotProfilesResult<string[]>> => {
+const profileLibraryMove = (move: ProfileLibraryMove, profileId: string): Promise<ProfileCallResult<string[]>> =>
+  librarySaves.run(async (): Promise<ProfileCallResult<string[]>> => {
     const token = store.token();
     const key = store.libraryKey();
     if (!token || !key) return { ok: false, status: 401, code: "auth_required" };
@@ -3903,302 +3075,80 @@ const profileLibraryMove = (move: ParrotProfileLibraryMove, profileId: string): 
     return { ok: true, value: library ? await parrotViewingProfileIds(libraryQuery(library.db)) : [] };
   });
 
-const registerProfilesIpc = () => {
-  ipcMain.handle(PARROT_IPC.listProfiles, () => profilesCall("list", listProfiles));
-  ipcMain.handle(PARROT_IPC.createProfile, (_event, body: unknown) =>
-    profilesCall("create", (token) => createProfile(token, { name: "", ...profileBody(body) })),
+const registerIpc = () => {
+  billing.registerIpc(ipcMain, PARROT_IPC);
+  ipcMain.handle(PARROT_IPC.getStorageByAlbum, () =>
+    billing.call("storage by album", async (token) => {
+      const { objects } = await listStorageObjectsByApp(token, "parrot");
+      if (!library) await loadLibrary();
+      if (!library) throw new Error("library not loaded");
+      const opened = library.db;
+      const storage = await libraryDbs.hold(opened, () => parrotStorageByAlbum(libraryQuery(opened), objects));
+      log(`[account] storage by album pieces=${objects.length} albums=${storage.titles.length} totalBytes=${storage.totalBytes} otherBytes=${storage.otherBytes}`);
+      return storage;
+    }),
   );
-  ipcMain.handle(PARROT_IPC.updateProfile, (_event, id: unknown, body: unknown) =>
-    profilesCall("update", (token) => updateProfile(token, profileText(id), profileBody(body))),
-  );
-  ipcMain.handle(PARROT_IPC.deleteProfile, async (_event, id: unknown) => {
-    const result = await profilesCall("delete", (token) => deleteProfile(token, profileText(id)));
+  // Settings' data credits (META-SRC-09): the lookups' metadata service answers them; the window keeps the last one.
+  ipcMain.handle(PARROT_IPC.sourceCredits, (_event, product: unknown, language: unknown) => {
+    if (product !== "parrot" && product !== "badger") throw new Error("invalid product");
+    return fetchSourceCredits(metadataUrl(), product, typeof language === "string" ? language : "en");
+  });
+  registerProfilesIpc(ipcMain, PARROT_IPC, {
+    token: () => store.token(),
     // Playback names the main profile (STOR-BW-11): deleting it makes the next oldest main, so ask again.
-    if (result.ok) mainProfile = null;
-    return result;
+    onDeleted: () => {
+      mainProfile = null;
+    },
+    log,
+    fail,
   });
   ipcMain.handle(PARROT_IPC.setViewingProfile, (_event, profile: unknown) => setViewingProfile(profile));
   ipcMain.handle(PARROT_IPC.profileLibraryMove, (_event, move: unknown, id: unknown) =>
-    isParrotProfileLibraryMove(move) ? profileLibraryMove(move, profileText(id)) : { ok: false, status: 400, code: "invalid_move" },
+    isProfileLibraryMove(move) ? profileLibraryMove(move, profileText(id)) : { ok: false, status: 400, code: "invalid_move" },
   );
-};
-
-/**
- * ACCT-PAY-05: the browser came back from the payment page. Parrot comes to the front and the plan screen checks the
- * payment at once (its polling stays the fallback). Before `ready` (Parrot started by the link) the link waits for the
- * store; with no window, no plan screen is waiting, so main completes the payment itself.
- */
-const receivePaymentReturn = (paymentId: string, source: "second-instance" | "open-url") => {
-  log(`[billing] payment return link received (${source}): ${paymentId}`);
-  if (!store) {
-    launchPaymentReturn = paymentId;
-    return;
-  }
-  if (!mainWindow) {
-    createWindow();
-    void completePayment(paymentId);
-    return;
-  }
-  revealWindow(mainWindow);
-  mainWindow.webContents.send(PARROT_IPC.paymentReturnEvent, paymentId);
-};
-
-/**
- * ACCT-SIGNIN-05: the browser came back from a Google, Apple or Microsoft sign-in. The outcome waits in the mailbox;
- * Parrot comes to the front and a window already there is nudged to pull it (a window created now pulls it when its
- * sign-in screen mounts). Before `ready` (Parrot started by the link) the window created at `ready` pulls it. A code
- * that came both ways (its drop taken just before the single-instance message) is handed over once.
- */
-let lastProviderReturnCode: string | null = null;
-const receiveProviderReturn = (outcome: ProviderReturn, source: "second-instance" | "open-url" | "drop") => {
-  providerReturnDropWatch.stop();
-  const hasWindow = Boolean(mainWindow);
-  log(`[provider-sign-in] return link received (${source}): ${JSON.stringify({ outcome: "code" in outcome ? "code" : outcome.error, hasWindow })}`);
-  if ("code" in outcome) {
-    if (outcome.code === lastProviderReturnCode) return log("[provider-sign-in] same code already received: ignored");
-    lastProviderReturnCode = outcome.code;
-  }
-  providerReturns.put(outcome);
-  if (!store) return;
-  showMainWindow();
-  if (hasWindow) mainWindow?.webContents.send(PARROT_IPC.providerReturnEvent);
-};
-
-const SIGN_IN_PROVIDERS: Record<SignInProvider, true> = { google: true, apple: true, microsoft: true };
-/** Completion failures that leave the code usable: the second step, a wrong code, too many attempts, no answer. */
-const PROVIDER_RETRYABLE: Partial<Record<SignInFailure, true>> = {
-  twoFactorRequired: true,
-  twoFactorInvalid: true,
-  rateLimited: true,
-  timeout: true,
-  unreachable: true,
-  notApi: true,
-  serverError: true,
-};
-
-const registerIpc = () => {
-  registerBillingIpc();
-  registerProfilesIpc();
   registerErrorReportsIpc(ipcMain, errorReports);
   ipcMain.handle(PARROT_IPC.getState, () => currentState());
   const saveSetup = createSetupSaver({ store, errorReports, applyStartAtLogin, log, fail });
-  ipcMain.handle(PARROT_IPC.saveSetup, async (_event, patch: Partial<ParrotSetupState>) => {
+  ipcMain.handle(PARROT_IPC.saveSetup, async (_event, patch: Partial<DesktopSetupState>) => {
     await saveSetup(patch);
     // The language may have changed: the tray and the menu follow it.
     appTray.refresh();
     installApplicationMenu();
     return currentState();
   });
-  // A session the API just handed over (sign-in or a verified new account): another account's local data goes first.
-  const acceptSession = async (session: { token: string; user: { id: string; email: string } }) => {
-    const previous = store.user;
-    if (previous && previous.id !== session.user.id) {
+  const { finishPairedSignIn } = registerSignInIpc(ipcMain, PARROT_IPC, {
+    appId: PARROT_APP_ID,
+    returnScheme: "parrot",
+    apiBaseUrl,
+    platform: getDesktopPlatform().id,
+    language: () => store.setup.language,
+    token: () => store.token(),
+    user: () => store.user,
+    forgetPreviousAccount: async () => {
       // PAR-PL-05: the previous account's queued saves go out with its own session before its data is dropped.
       await quitGuard.saveNow("account switch");
       resetToSignIn("signOut");
-    }
-    await store.signIn({ id: session.user.id, email: session.user.email }, session.token);
-    sessionChecked = Promise.resolve();
-    parrotJobs.sessionChanged();
-    publishSiblingAccount();
-    return { id: session.user.id, email: session.user.email };
-  };
-  ipcMain.handle(PARROT_IPC.signIn, async (_event, input: { email: string; password: string; twoFactorCode?: string }): Promise<ParrotSignInResult> => {
-    const email = input.email.trim();
-    try {
-      const session = await login(email, input.password, input.twoFactorCode?.trim() || undefined, undefined, {
-        deviceType: "desktop",
-        deviceName: resolveDeviceName(hostname(), getDesktopPlatform().id),
-      });
-      const user = await acceptSession(session);
-      log(`[auth] signed in as user ${session.user.id}`);
-      return { ok: true, user };
-    } catch (error) {
-      const failure = classifySignInError(error);
-      log(`[auth] sign-in failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  // ACCT-AUTH-10: a desktop app creates accounts. The account takes this computer's language, so its first email reads
-  // in it (ACCT-EMAIL-01); the News box goes with it (ACCT-NEWS-01). The API emails a code (ACCT-AUTH-01).
-  ipcMain.handle(PARROT_IPC.signUp, async (_event, input: { email: string; password: string; newsOptIn: boolean }): Promise<ParrotSignUpResult> => {
-    const email = input.email.trim();
-    try {
-      await signup(email, input.password, store.setup.language, input.newsOptIn === true);
-      log(`[auth] sign-up sent: code emailed ${JSON.stringify({ language: store.setup.language, newsOptIn: input.newsOptIn === true })}`);
-      return { ok: true };
-    } catch (error) {
-      const failure = classifySignUpError(error);
-      log(`[auth] sign-up failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  // The emailed code: accepted, the API answers with a session and this computer is signed in, then setup asks for the
-  // library key like after any first sign-in.
-  ipcMain.handle(PARROT_IPC.verifyEmail, async (_event, input: { email: string; code: string }): Promise<ParrotVerifyEmailResult> => {
-    try {
-      const session = await verifyEmail(input.email.trim(), input.code.trim());
-      const user = await acceptSession(session);
-      log(`[auth] email verified, signed in as new user ${session.user.id}`);
-      return { ok: true, user };
-    } catch (error) {
-      const failure = classifyVerifyEmailError(error);
-      log(`[auth] email verification failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.resendVerification, async (_event, email: string): Promise<ParrotResendVerificationResult> => {
-    try {
-      await resendVerification(String(email).trim());
-      log("[auth] verification code sent again");
-      return { ok: true };
-    } catch (error) {
-      const failure = classifyResendVerificationError(error);
-      log(`[auth] verification code resend failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  // ACCT-AUTH-05: "Forgot password?" — the same reset calls Badger desktop makes from its window, run here.
-  const passwordReset = createPasswordResetActions({ requestPasswordReset, confirmPasswordReset }, log);
-  ipcMain.handle(PARROT_IPC.passwordResetRequest, async (_event, email: string) => {
-    const result = await passwordReset.request(String(email));
-    if (result.ok) log("[auth] password reset code requested");
-    return result;
-  });
-  ipcMain.handle(PARROT_IPC.passwordResetConfirm, async (_event, input: { email: string; code: string; newPassword: string }) => {
-    const result = await passwordReset.confirm({ email: String(input.email), code: String(input.code), newPassword: String(input.newPassword) });
-    if (result.ok) log("[auth] password reset with the emailed code");
-    return result;
-  });
-  // ACCT-SIGNIN-05: the Google, Apple and Microsoft rows. The window keeps the secret; main asks the API, opens the
-  // provider in the system browser (`parrot://auth/provider` brings it back) and keeps the session it trades for.
-  ipcMain.handle(PARROT_IPC.providerList, async (): Promise<SignInProvider[]> => {
-    try {
-      const { providers } = await listSignInProviders();
-      log(`[provider-sign-in] providers listed: ${JSON.stringify(providers)}`);
-      return providers.filter((provider) => Object.hasOwn(SIGN_IN_PROVIDERS, provider));
-    } catch (error) {
-      // No list, no rows: the email form still works.
-      log(`[provider-sign-in] could not list providers ${JSON.stringify(signInErrorDetails(error))}`);
-      return [];
-    }
-  });
-  ipcMain.handle(PARROT_IPC.providerStart, async (_event, provider: unknown, clientChallenge: unknown): Promise<ParrotProviderStartResult> => {
-    if (typeof provider !== "string" || !Object.hasOwn(SIGN_IN_PROVIDERS, provider) || typeof clientChallenge !== "string") {
-      log("[provider-sign-in] start refused: malformed request from the window");
-      return { ok: false, failure: "unknown", retryAfterMinutes: 0 };
-    }
-    try {
-      const { url } = await startProviderSignIn(provider as SignInProvider, {
-        returnTo: providerReturnAddress("parrot"),
-        surface: "desktop",
-        clientChallenge,
-        uiLanguage: store.setup.language,
-      });
-      // A dev stack's API (loopback http) sends the sign-in stand-in's loopback page (REL-ENV-39).
-      if (!isAllowedExternalUrl(url, apiBaseUrl)) {
-        log(`[provider-sign-in] start refused: the API answered a non-https address (${provider})`);
-        return { ok: false, failure: "unknown", retryAfterMinutes: 0 };
-      }
-      if (process.platform !== "darwin") providerReturnDropWatch.arm();
-      await shell.openExternal(url);
-      log(`[provider-sign-in] ${provider} opened in the system browser`);
-      return { ok: true };
-    } catch (error) {
-      const failure = classifySignInError(error);
-      log(`[provider-sign-in] start failed (${provider}): ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.providerTakeReturn, (): ProviderReturn | null => {
-    const outcome = providerReturns.take();
-    log(`[provider-sign-in] sign-in screen pulled the return: ${outcome === null ? "none" : "code" in outcome ? "code" : outcome.error}`);
-    return outcome;
-  });
-  ipcMain.handle(
-    PARROT_IPC.providerComplete,
-    async (_event, input: { code: string; verifier: string; twoFactorCode?: string; resendTwoFactor?: boolean }): Promise<ParrotProviderCompleteResult> => {
-      try {
-        const session = await completeProviderSignIn(
-          String(input.code),
-          String(input.verifier),
-          input.twoFactorCode?.trim() || undefined,
-          input.resendTwoFactor === true ? true : undefined,
-          { deviceType: "desktop", deviceName: resolveDeviceName(hostname(), getDesktopPlatform().id) }
-        );
-        const user = await acceptSession(session);
-        log(`[provider-sign-in] signed in as user ${session.user.id}`);
-        return { ok: true, user };
-      } catch (error) {
-        const apiCode = error instanceof ApiError ? error.payload?.error : undefined;
-        log(`[provider-sign-in] completion failed ${JSON.stringify(signInErrorDetails(error))}`);
-        if (apiCode === "invalid_code" || apiCode === "account_deletion_pending") return { ok: false, error: apiCode };
-        const failure = classifySignInError(error);
-        if (!PROVIDER_RETRYABLE[failure]) return { ok: false, error: "provider_failed" };
-        const method = error instanceof ApiError && error.payload?.method === "totp" ? "totp" : "email";
-        return { ok: false, failure, ...(failure === "twoFactorRequired" ? { method } : {}), retryAfterMinutes: retryAfterMinutes(error) };
-      }
-    }
-  );
-  // ACCT-PAIR-01/05: "Sign in with your phone". The asking app is Parrot, so the approving phone reads
-  // "Parrot on Linux (<host>) wants to sign in". Token and key stay here; the window only learns the key check.
-  // The key step's "Get the key from another device" uses the same client in key mode, with this computer's session.
-  const signInPairing = createDesktopPairingClient({
-    getApiBaseUrl: () => apiBaseUrl,
-    appId: PARROT_APP_ID,
-    platform: getDesktopPlatform().id,
-    log: (message, extra) => log(`[pairing] ${message} ${JSON.stringify(extra ?? {})}`),
-    sessionToken: () => store.token(),
-  });
-  let pairingMode: PairingMode = "sign_in";
-  const pairedSignInDeps: ParrotPairedSignInDeps = {
-    previousUserId: () => store.user?.id ?? null,
-    forgetPreviousAccount: async () => {
-      await quitGuard.saveNow("account switch");
-      resetToSignIn("signOut");
     },
-    verifyKey: (token, key) => verifyLibraryKey(token, key),
     signIn: async (user, token) => {
       await store.signIn(user, token);
       sessionChecked = Promise.resolve();
       parrotJobs.sessionChanged();
       publishSiblingAccount();
     },
-    storeKey: storeLibraryKey,
+    keys: libraryKeys,
+    keepKey: keepLibraryKey,
+    takeProviderReturn: returnLinks.takeProviderReturn,
+    armProviderReturn: returnLinks.armProviderReturn,
+    openExternal: (url) => shell.openExternal(url),
     log,
-  };
-  ipcMain.handle(PARROT_IPC.pairingStart, async (_event, options: unknown): Promise<PairingStartResult> => {
-    pairingMode = pairingModeOf(options);
-    try {
-      return { ok: true, ...(await signInPairing.start({ mode: pairingMode })) };
-    } catch (error) {
-      fail(`[pairing] could not get a sign-in code: ${errorText(error)}`);
-      return { ok: false, ...pairingRefusalOf(error) };
-    }
+    fail,
   });
-  ipcMain.handle(PARROT_IPC.pairingPoll, async (_event, requestId: unknown): Promise<PairingPollResult<ParrotPairedSignIn>> => {
-    if (typeof requestId !== "string" || !requestId) return { ok: false, error: "failed" };
-    try {
-      const poll = await signInPairing.poll(requestId);
-      if (poll.status !== "approved") return { ok: true, ...poll };
-      // The client keeps the approved answer, so a failed check (network) is retried by the window's next poll.
-      const check =
-        pairingMode === "key"
-          ? await completeParrotKeyPairing(checkLibraryKey, poll, log)
-          : await completeParrotPairedSignIn(pairedSignInDeps, poll);
-      return { ok: true, status: "approved", check };
-    } catch (error) {
-      fail(`[pairing] sign-in poll failed: ${errorText(error)}`);
-      return { ok: false, ...pairingRefusalOf(error) };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.pairingCancel, () => signInPairing.cancel());
   // ACCT-PAIR-07: "Continue with your Badger account". Token and key stay here; the window learns only the key check.
   ipcMain.handle(SIBLING_IPC.offer, () => siblingHost.offer());
-  ipcMain.handle(SIBLING_IPC.signIn, async (): Promise<SiblingSignInResult<ParrotPairedSignIn>> => {
+  ipcMain.handle(SIBLING_IPC.signIn, async (): Promise<SiblingSignInResult<PairedSignIn>> => {
     const result = await siblingHost.signIn();
     if (result.status !== "approved") return result;
-    const check = await completeParrotPairedSignIn(pairedSignInDeps, result);
+    const check = await finishPairedSignIn(result);
     const step = check === "verified" ? setupStepAfterSiblingSignIn(store.setup.step) : null;
     if (step) {
       await store.updateSetup({ step });
@@ -4207,78 +3157,6 @@ const registerIpc = () => {
     return { status: "approved", check };
   });
   ipcMain.handle(SIBLING_IPC.cancel, () => siblingHost.cancel());
-  // UX-I18N-07: the account's one language, read right after a sign-in and saved when the user picks one while signed in.
-  ipcMain.handle(PARROT_IPC.getAccountLanguage, async () => {
-    const token = store.token();
-    if (!token) return { ok: false };
-    try {
-      return { ok: true, language: accountLanguageOf((await getMe(token)).user) };
-    } catch (error) {
-      fail(`account_language.read_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.saveAccountLanguage, async (_event, value: unknown) => {
-    const token = store.token();
-    const language = typeof value === "string" ? value : null;
-    if (!token || !isAccountLanguage(language)) return false;
-    try {
-      await updateSettings(token, { preferences: { uiLanguage: language } });
-      log(`account_language.saved ${JSON.stringify({ language })}`);
-      return true;
-    } catch (error) {
-      fail(`account_language.save_failed ${JSON.stringify({ language, error: errorText(error) })}`);
-      return false;
-    }
-  });
-  // ACCT-NEWS-01: the account's News opt-in, read when the settings page opens and saved by its switch.
-  ipcMain.handle(PARROT_IPC.getNewsOptIn, async () => {
-    const token = store.token();
-    if (!token) return { ok: false };
-    try {
-      return { ok: true, newsOptIn: (await getMe(token)).user.newsOptIn === true };
-    } catch (error) {
-      fail(`news_opt_in.read_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.saveNewsOptIn, async (_event, value: unknown) => {
-    const token = store.token();
-    if (!token || typeof value !== "boolean") return { ok: false };
-    try {
-      const { user } = await updateSettings(token, { newsOptIn: value });
-      log(`news_opt_in.saved ${JSON.stringify({ newsOptIn: user.newsOptIn === true })}`);
-      return { ok: true, newsOptIn: user.newsOptIn === true };
-    } catch (error) {
-      fail(`news_opt_in.save_failed ${JSON.stringify({ newsOptIn: value, error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  // WAIT-FOUND-04: the founder status and its one-time notice, asked with the token that never leaves main.
-  ipcMain.handle(PARROT_IPC.getFounderStatus, async () => {
-    const token = store.token();
-    if (!token) return { ok: false };
-    try {
-      const status = await getFounderStatus(token);
-      log(`founder.status ${JSON.stringify(status)}`);
-      return { ok: true, status };
-    } catch (error) {
-      fail(`founder.status_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.markFounderNoticeSeen, async () => {
-    const token = store.token();
-    if (!token) return false;
-    try {
-      await markFounderNoticeSeen(token);
-      log("founder.notice_seen");
-      return true;
-    } catch (error) {
-      fail(`founder.notice_seen_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return false;
-    }
-  });
   ipcMain.handle(PARROT_IPC.signOut, async () => {
     // PAR-PL-05: queued saves go out while the session still works; the logout below revokes the token.
     await quitGuard.saveNow("sign out");
@@ -4289,9 +3167,9 @@ const registerIpc = () => {
     log("[auth] signed out");
     return currentState();
   });
-  ipcMain.handle(PARROT_IPC.setLibraryKey, (_event, key: string) => checkLibraryKey(String(key)));
-  ipcMain.handle(PARROT_IPC.createLibraryKey, () => createLibraryKey());
-  ipcMain.handle(PARROT_IPC.eraseLibrary, (_event, password: unknown, twoFactorCode: unknown) => eraseLibrary(password, twoFactorCode));
+  ipcMain.handle(PARROT_IPC.setLibraryKey, (_event, key: string) => libraryKeys.check(String(key)));
+  ipcMain.handle(PARROT_IPC.createLibraryKey, () => libraryKeys.create());
+  ipcMain.handle(PARROT_IPC.eraseLibrary, (_event, password: unknown, twoFactorCode: unknown) => libraryKeys.erase(password, twoFactorCode));
   ipcMain.handle(PARROT_IPC.keyChangeReadiness, () => keyChange.readiness());
   ipcMain.handle(PARROT_IPC.keyChangeOpen, () => keyChange.open());
   ipcMain.handle(PARROT_IPC.keyChangeSubmit, (_event, password: unknown, twoFactorCode: unknown) =>
@@ -4324,32 +3202,32 @@ const registerIpc = () => {
     return picked.canceled ? [] : picked.filePaths;
   });
   ipcMain.handle(PARROT_IPC.scanImport, (_event, folders: string[]) => scanImport(folders.map(String)));
-  ipcMain.handle(PARROT_IPC.getImportScan, () => pendingScan);
-  ipcMain.handle(PARROT_IPC.matchImportAlbum, (_event, question: unknown) => matchImportAlbum(question));
-  ipcMain.handle(PARROT_IPC.stopImportAlbumMatch, (_event, id: unknown) => stopImportAlbumMatch(id));
-  ipcMain.handle(PARROT_IPC.searchImportAlbums, (_event, question: unknown) => searchImportAlbums(question));
-  ipcMain.handle(PARROT_IPC.importAlbumPictures, (_event, files: unknown) => importAlbumPictures(files));
+  ipcMain.handle(PARROT_IPC.getImportScan, () => pendingReview?.session.scan ?? null);
+  ipcMain.handle(PARROT_IPC.matchImportAlbum, (_event, album: { id: string; files: string[] }) => pendingReview?.session.matchImportAlbum(album) ?? { kind: "stopped" });
+  ipcMain.handle(PARROT_IPC.stopImportAlbumMatch, (_event, id: string) => pendingReview?.session.stopImportAlbumMatch(id));
+  ipcMain.handle(PARROT_IPC.searchImportAlbums, (_event, question: { artist: string; album: string }) => pendingReview?.session.searchImportAlbums(question) ?? { kind: "found", results: [] });
+  ipcMain.handle(PARROT_IPC.importAlbumPictures, (_event, files: string[]) => pendingReview?.session.importAlbumPictures(files) ?? []);
   ipcMain.handle(PARROT_IPC.pickImportCoverImage, () => pickImportCoverImage());
   ipcMain.handle(PARROT_IPC.coverCut, (_event, id: unknown, bytes: unknown) => {
     if (typeof id === "string") coverCuts.get(id)?.(bytes instanceof Uint8Array && bytes.length > 0 ? bytes : null);
   });
-  ipcMain.handle(PARROT_IPC.importArtistPhoto, (_event, artistId: unknown) => importArtistPhoto(artistId));
-  ipcMain.handle(PARROT_IPC.importCover, (_event, albumId: unknown) => importCover(albumId));
+  ipcMain.handle(PARROT_IPC.importArtistPhoto, (_event, artistId: string) => pendingReview?.session.importArtistPhoto(artistId) ?? { photo: null, credit: null });
+  ipcMain.handle(PARROT_IPC.importCover, (_event, albumId: string) => pendingReview?.session.importCover(albumId) ?? null);
   ipcMain.handle(PARROT_IPC.confirmImport, (_event, selection: ParrotImportSelection, lyrics: ParrotImportLyricsChoice[]) =>
     confirmImport(Array.isArray(selection) ? selection : [], Array.isArray(lyrics) ? lyrics : [])
   );
   ipcMain.handle(PARROT_IPC.importQuotaFigures, () => importQuotaFigures());
   ipcMain.handle(PARROT_IPC.cancelImport, () => cancelImport());
-  ipcMain.handle(PARROT_IPC.getImportStatus, () => importStatus);
-  ipcMain.handle(PARROT_IPC.getImportJobs, () => accountImportJobs());
-  ipcMain.handle(PARROT_IPC.dismissImportJob, (_event, id: unknown) => dismissImportJob(String(id)));
-  ipcMain.handle(PARROT_IPC.retryImportJob, (_event, id: unknown) => retryImportJob(String(id)));
+  ipcMain.handle(PARROT_IPC.getImportStatus, () => imports.status);
+  ipcMain.handle(PARROT_IPC.getImportJobs, () => imports.jobs());
+  ipcMain.handle(PARROT_IPC.dismissImportJob, (_event, id: unknown) => imports.dismiss(String(id)));
+  ipcMain.handle(PARROT_IPC.retryImportJob, (_event, id: unknown) => imports.retry(String(id)));
   ipcMain.handle(PARROT_IPC.retryImportSong, (_event, jobId: unknown) => retryImportSong(String(jobId)));
   ipcMain.handle(PARROT_IPC.cancelImportSong, (_event, jobId: unknown) => cancelImportSong(String(jobId)));
   ipcMain.handle(PARROT_IPC.getUploadsWhilePlaying, () => uploadsWhilePlaying());
   ipcMain.handle(PARROT_IPC.setUploadsWhilePlaying, async (_event, mode: unknown) => {
     if (!isUploadsDuringPlayback(mode)) return uploadsWhilePlaying();
-    await store.setUploadsWhilePlaying(mode);
+    await store.setExtra({ uploadsWhilePlaying: mode });
     log(`[upload-gate] uploads while playing set to ${mode} (recommended here: ${uploadsWhilePlaying().recommended})`);
     applyUploadGate();
     return uploadsWhilePlaying();
@@ -4361,7 +3239,7 @@ const registerIpc = () => {
   ipcMain.on(PARROT_IPC.songStartWaiting, (_event, waiting: unknown, reason: unknown) => {
     songStartHold.waiting(waiting === true, typeof reason === "string" && Object.hasOwn(SONG_START_REASONS, reason) ? reason : undefined);
   });
-  ipcMain.handle(PARROT_IPC.findImportJobFolder, (_event, id: unknown) => findImportJobFolder(String(id)));
+  ipcMain.handle(PARROT_IPC.findImportJobFolder, (_event, id: unknown) => imports.findFolder(String(id)));
   ipcMain.handle(PARROT_IPC.previewExport, () => exportJobs.preview());
   ipcMain.handle(PARROT_IPC.exportMusic, () => exportJobs.start());
   ipcMain.handle(PARROT_IPC.getExportJobs, () => exportJobs.list());
@@ -4556,14 +3434,7 @@ app.on("second-instance", (_event, argv) => {
   }
   // Badger started Parrot to answer it while this one runs: this one already answers on the local channel.
   if (isSiblingSignInLaunch(argv)) return log("[sibling] hidden start while Parrot runs: ignored");
-  const link = parrotLinks.fromArgv(argv);
-  if (link?.kind === "provider-return") {
-    // Delivered here: its drop is not handed over a second time.
-    takeDroppedProviderReturn(providerReturnDrop);
-    return receiveProviderReturn(link.outcome, "second-instance");
-  }
-  if (link?.kind === "payment-return") return receivePaymentReturn(link.paymentId, "second-instance");
-  showMainWindow();
+  if (!returnLinks.fromSecondInstance(argv)) showMainWindow();
 });
 
 // PAR-PL-05: a quit with edits still being saved (the window already shows them) waits for them, up to
@@ -4621,7 +3492,7 @@ app.on("activate", () => {
 });
 
 void app.whenReady().then(async () => {
-  if (!primaryInstance) return;
+  if (!returnLinks.primary) return;
   store = await openParrotStore({ dir: userDataDir, defaultSetup, log });
   if (siblingHiddenStart) {
     // ACCT-PAIR-07: started by Badger only to answer its sign-in: no window, no library, only the local channel.
@@ -4684,10 +3555,5 @@ void app.whenReady().then(async () => {
   });
   updater.setAutoUpdate(store.autoUpdate);
   log(`[parrot] ready: setup ${store.setup.done ? "done" : `at ${store.setup.step}`}, signed in=${Boolean(store.user && store.token())}`);
-  if (launchPaymentReturn) {
-    const paymentId = launchPaymentReturn;
-    launchPaymentReturn = null;
-    log(`[billing] started by a payment return link: completing ${paymentId}`);
-    void completePayment(paymentId);
-  }
+  returnLinks.completeLaunchPayment();
 });

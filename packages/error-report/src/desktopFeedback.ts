@@ -10,7 +10,7 @@ export type DesktopFeedbackInput = { message: string };
 /** The `POST /feedback` body (`FeedbackInput` of `@space/shared/api`), restated so this package needs no app code. */
 export type DesktopFeedbackBody = {
   message: string;
-  app: "badger-desktop" | "parrot-desktop";
+  app: "badger-desktop" | "parrot-desktop" | "dodo-desktop";
   appVersion: string;
   platform: string;
   log: string | null;

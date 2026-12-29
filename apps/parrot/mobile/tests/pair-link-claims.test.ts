@@ -26,8 +26,11 @@ describe("Parrot claims only its own pairing links", () => {
     expect(entitlements).toContain("<string>applinks:spacefleet.io</string>");
     // Under the UIScene lifecycle (PLAT-MOBILE-09) a Universal Link reaches the scene, not the AppDelegate: while the app
     // runs through scene(_:continue:), on a cold start in the scene's connection options, handed to JS as launch options.
-    // The scene code is the shared SpaceSceneDelegate (SiblingSignIn pod); the app's SceneDelegate only subclasses it.
-    expect(read("ios/Parrot/AppDelegate.swift")).toMatch(/class SceneDelegate: SpaceSceneDelegate \{\}/u);
+    // The scene code is the shared SpaceSceneDelegate (SiblingSignIn pod); the app's SceneDelegate takes shared songs
+    // (PAR-UP-17) and overrides none of the scene methods that carry links.
+    const sceneDelegate = /class SceneDelegate: SpaceSceneDelegate \{(?:\}|[\s\S]*?^\})/mu.exec(read("ios/Parrot/AppDelegate.swift"))?.[0];
+    expect(sceneDelegate).toBeDefined();
+    expect(sceneDelegate).not.toMatch(/func scene\(/u);
     const swift = read("../../../packages/mobile-sibling/ios/SiblingSignIn/SpaceSceneDelegate.swift");
     expect(swift).toMatch(/func scene\(\s*_ scene: UIScene,\s*continue userActivity: NSUserActivity\s*\)/u);
     expect(swift).toContain("RCTLinkingManager.scene(scene, continue: userActivity)");

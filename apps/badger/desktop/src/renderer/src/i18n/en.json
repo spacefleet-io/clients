@@ -827,10 +827,6 @@
         "title": "Auto-skip intros",
         "subtitle": "Automatically skip past the intro when timestamps are available. The manual skip button always appears."
       },
-      "credits": {
-        "title": "Auto-skip credits",
-        "subtitle": "Automatically skip past the credits when timestamps are available. The manual skip button always appears."
-      },
       "skipMode": "Skip mode",
       "skipModeAuto": "Automatic",
       "skipModeManual": "Manual prompt",
@@ -1809,6 +1805,7 @@
       "open": "Your request to go back to the free plan is open. You get your refund on {{date}} at the latest.",
       "uploadsPaused": "Until the refund, your library still plays but you cannot add anything. You can still delete and download.",
       "remove": "Remove {{amount}} to fit the free {{limit}}. If it is still there on {{date}}, the most recently uploaded pieces above {{limit}} are deleted.",
+      "profiles": "The free plan has one profile. If there are still several on {{date}}, only “{{name}}” stays and the others are deleted with their history, playlists and favorites. You can choose another one when you finish your refund before then.",
       "above1080p": "Videos above 1080p must also go: the free plan cannot keep them. Delete these:",
       "unreadable": "Your library could not be checked for videos above 1080p. Wait until it has loaded, then check again.",
       "checkAgain": "Check again",
@@ -1892,7 +1889,7 @@
     },
     "sponsorships": {
       "title": "Sponsorships",
-      "subtitle": "Invite friends with your sponsor code. Benefits are decided later.",
+      "subtitle": "Invite friends with your sponsor code. You get +50 GB for each friend while they are on a paid plan. Their first month is free, or one month is taken off a yearly plan.",
       "loading": "Loading sponsorships…",
       "yourCode": "Your sponsor code",
       "empty": "No sponsorships yet.",

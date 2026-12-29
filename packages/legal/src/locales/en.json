@@ -8,7 +8,7 @@
     "security": "Security policy",
     "security-acknowledgments": "Security acknowledgments"
   },
-  "updated": "Last updated: 28 December 2026. If the language versions of this page differ, the French version prevails.",
+  "updated": "Last updated: 29 December 2026. If the language versions of this page differ, the French version prevails.",
   "credits": {
     "about": "About",
     "heading": "Credits and third-party data",
@@ -181,6 +181,7 @@
                 "Account data and stored files: as long as the account exists. They are deleted when you delete your account (see [Delete your account](page:account-deletion)), 60 days after a renewal goes unpaid, or when a free account has not been used for 60 days. Warning emails are sent 7 days and 1 day before any automatic deletion.",
                 "Database copies taken before each server update: deleted once they are more than 30 days old, except the most recent copy, which is kept until the next update replaces it. Stored files are not copied to backups.",
                 "Invoices and payment records: 10 years after the end of the financial year, as required by French accounting law (Code de commerce, art. L123-22). They are kept after the account is deleted.",
+                "Referral free months: the brand, last four digits and expiry date of a card that had a free month, and a fingerprint (hash) of the email address of a deleted account, not the address itself: as long as SpaceFleet offers free months to referred friends, to prevent a second one. Legal basis: our legitimate interest in preventing abuse (art. 6(1)(f)).",
                 "Server logs: 30 days.",
                 "Newsletter data: until you unsubscribe or ask us to delete it. A founder's email address and founder status: for as long as the founder discount can apply, unless you ask us to delete them. Once you have an account, the account periods above apply.",
                 "Opens and clicks of the News: as long as you stay subscribed. They are erased when you unsubscribe, turn News off in your account settings or delete your account.",
@@ -367,6 +368,7 @@
             {
               "items": [
                 "Invoices and payment records (amounts, dates, Stancer payment reference): 10 years after the end of the financial year, as required by French accounting law.",
+                "A fingerprint (hash) of your email address, and the brand, last four digits and expiry date of a card that had a referral free month: as long as SpaceFleet offers free months to referred friends, to prevent a second one.",
                 "Server logs (IP address, time, requested address): 30 days."
               ]
             },

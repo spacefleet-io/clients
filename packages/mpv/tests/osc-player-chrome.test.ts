@@ -363,7 +363,7 @@ const waitActionFile = async (h: Harness, type: string): Promise<string> => {
 };
 
 const playback = (extra: Record<string, unknown>) =>
-  JSON.stringify({ markers: [], autoplayNextEpisode: true, autoSkipNextEpisode: false, fallbackCountdownSeconds: 15, ...extra });
+  JSON.stringify({ markers: [], autoplayNextEpisode: true, fallbackCountdownSeconds: 15, ...extra });
 
 afterEach(() => {
   for (const c of conns.splice(0)) c.destroy();

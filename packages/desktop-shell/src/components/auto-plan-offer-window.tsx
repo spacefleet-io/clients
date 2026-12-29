@@ -23,7 +23,7 @@ import { storageUpgradeText } from "./storage-upgrade-strings";
 import { MainButton, SecondButton, UpgradeWindowFrame } from "./upgrade-window-frame";
 
 export type AutoPlanOfferUsage = {
-  storage: Pick<AccountStorageSummary, "plan" | "storageAddonCount" | "usedBytes" | "reservedBytes">;
+  storage: Pick<AccountStorageSummary, "plan" | "storageAddonCount" | "referralBonusBytes" | "usedBytes" | "reservedBytes">;
   /** What this computer still has to upload. */
   pendingLocalBytes: number;
   billingPeriod: BillingPeriod;
@@ -43,23 +43,24 @@ export type AutoPlanOfferWindowProps = {
   onClose: () => void;
 };
 
-type Offer = { current: PlanChoice; usedBytes: number; billingPeriod: BillingPeriod; founder: boolean };
+type Offer = { current: PlanChoice; usedBytes: number; referralBonusBytes: number; billingPeriod: BillingPeriod; founder: boolean };
 type Step = { size: string; fill: number; choice: PlanChoice };
 
 /** Three sizes around the account's own: today, past its plan, and back between the two. */
-const offerSteps = ({ usedBytes, billingPeriod, current }: Offer, language: ClientUiLanguage): [Step, Step, Step] => {
+const offerSteps = ({ usedBytes, referralBonusBytes, billingPeriod, current }: Offer, language: ClientUiLanguage): [Step, Step, Step] => {
   // Whole GB as this computer counts them, like today's figure beside them (STOR-UNIT-01).
   const gbBytes = getStorageUnitBase() ** 3;
-  const currentGb = planLimitBytes(current) / gbBytes;
+  const sizeOn = (choice: PlanChoice) => planLimitBytes(choice) + referralBonusBytes;
+  const currentGb = sizeOn(current) / gbBytes;
   const usedGb = usedBytes / gbBytes;
   const example = (gb: number): Step => {
-    const choice = cheapestFittingPlan(gb * gbBytes, billingPeriod);
-    return { size: `${gb} ${storageUnitName("GB", language)}`, fill: (gb * gbBytes) / planLimitBytes(choice), choice };
+    const choice = cheapestFittingPlan(gb * gbBytes - referralBonusBytes, billingPeriod);
+    return { size: `${gb} ${storageUnitName("GB", language)}`, fill: (gb * gbBytes) / sizeOn(choice), choice };
   };
-  const upGb = currentGb + Math.min(currentGb * 0.5, (planLimitBytes(nextPlanUp(current)) / gbBytes - currentGb) / 2);
+  const upGb = currentGb + Math.min(currentGb * 0.5, (sizeOn(nextPlanUp(current)) / gbBytes - currentGb) / 2);
   const downGb = Math.min(usedGb * 1.9, usedGb + Math.max(0, currentGb - usedGb) / 2);
   return [
-    { size: formatLocalizedStorage(usedBytes, language), fill: usedBytes / planLimitBytes(current), choice: current },
+    { size: formatLocalizedStorage(usedBytes, language), fill: usedBytes / sizeOn(current), choice: current },
     example(Math.round(upGb)),
     example(Math.max(1, Math.round(downGb))),
   ];
@@ -100,6 +101,7 @@ export const AutoPlanOfferWindow = ({ app, language, uploading, readBilling, rea
       const offer: Offer = {
         current: { plan: storage.plan, addonCount: storage.storageAddonCount },
         usedBytes: storage.usedBytes + storage.reservedBytes + pendingLocalBytes,
+        referralBonusBytes: storage.referralBonusBytes ?? 0,
         billingPeriod,
         founder: billing.founder,
       };

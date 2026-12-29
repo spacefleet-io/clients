@@ -132,6 +132,12 @@ describe("REL-CD-29: where this install's update comes from", () => {
     });
   });
 
+  it("Dodo offers no button, whoever installed it: it is not published anywhere", () => {
+    for (const installer of ["com.android.vending", "org.fdroid.fdroid", null]) {
+      expect(source(installer, { app: "dodo" })).toEqual({ kind: "unknown", url: null, viaInstaller: false });
+    }
+  });
+
   it("the Play package names are the apps' Android applicationIds (no stale `io.spacebadger.android`)", () => {
     const gradleId = (app: string) =>
       /applicationId "([^"]+)"/.exec(readFileSync(resolve(__dirname, `../../../apps/${app}/mobile/android/app/build.gradle`), "utf8"))?.[1];

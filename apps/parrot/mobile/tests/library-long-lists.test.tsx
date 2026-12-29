@@ -80,7 +80,7 @@ vi.mock("react-native", async () => {
   };
 });
 vi.mock("react-native-svg", () => ({ default: "Svg", Defs: "Defs", LinearGradient: "LinearGradient", Rect: "Rect", Stop: "Stop" }));
-vi.mock("lucide-react-native", () => ({ ArrowDownUp: () => null, ListFilter: () => null }));
+vi.mock("lucide-react-native", () => ({ ArrowDownUp: () => null, ListFilter: () => null, Plus: () => null }));
 vi.mock("@space/mobile-shell/i18n", () => ({
   useTranslation: () => ({
     i18n: { language: "en" },

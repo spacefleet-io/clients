@@ -1,6 +1,6 @@
 /**
- * The animated mascot on the apps' loading screens (UX-WAIT-02): Badger hovering, Parrot nodding to the beat while
- * music notes float up from his headphones. One motion for every platform, painted from these numbers: the web and
+ * The animated mascot on the apps' loading screens (UX-WAIT-02): Badger and Dodo hovering, Parrot nodding to the beat
+ * while music notes float up from his headphones. One motion for every platform, painted from these numbers: the web and
  * the desktop with the Web Animations API (`@space/ui/mascot-loader`), the phone and the TV with React Native's own
  * `Animated` and `react-native-svg` (`@space/mobile-shell/mascot-loader`).
  *
@@ -9,7 +9,7 @@
  * the loop is seamless.
  */
 
-export type MascotLoaderApp = "badger" | "parrot";
+export type MascotLoaderApp = "badger" | "parrot" | "dodo";
 
 /** One layer's pose: its centre, turn (degrees), stretch and opacity. */
 export type MascotLoaderPose = {
@@ -125,7 +125,18 @@ const PARROT: MascotLoaderSpec = {
   pose: parrotPose,
 };
 
-export const MASCOT_LOADERS: Record<MascotLoaderApp, MascotLoaderSpec> = { badger: BADGER, parrot: PARROT };
+/** Dodo's picture (`packages/dodo-core/assets/mascot.webp`), height over width. */
+const DODO_ASPECT = 240 / 249;
+const DODO_WIDTH = 236;
+
+/** Dodo floats like Badger does (DODO-LOOK-01), a little wider in his sway. */
+const DODO: MascotLoaderSpec = {
+  durationMs: 1600,
+  layers: [{ kind: "mascot", id: "dodo", width: DODO_WIDTH, height: DODO_WIDTH * DODO_ASPECT }],
+  pose: (t) => [{ x: 160, y: 160 + 7 * Math.sin(TAU * t), rotate: 3 * Math.sin(TAU * t + 0.6), scaleX: 1, scaleY: 1, opacity: 1 }],
+};
+
+export const MASCOT_LOADERS: Record<MascotLoaderApp, MascotLoaderSpec> = { badger: BADGER, parrot: PARROT, dodo: DODO };
 
 /**
  * Where the loop stands at `nowMs`, 0..1, on one clock shared by every loader: the epoch. A loading screen that

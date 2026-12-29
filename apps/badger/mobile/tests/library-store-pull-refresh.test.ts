@@ -63,7 +63,7 @@ const makeFakeDb = () => {
     countLibraryContents: async () => ({ titles: fakeDbState.rows.length, episodes: 0 }),
     listMedia: async () => [...fakeDbState.rows],
     listPlaylists: async () => [],
-    readTitleSettings: async () => ({ sets: new Map(), edits: new Map() }),
+    readTitleSettings: async () => ({ sets: new Map(), edits: new Map(), texts: new Map() }),
     countMediaItems: async () => fakeDbState.rows.length,
     flushPending: async () => undefined,
     getVersion: () => 1,

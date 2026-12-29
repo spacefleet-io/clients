@@ -42,7 +42,6 @@ describe("appSettings defaults", () => {
     expect(mod.getAppSettings()).toEqual({
       autoplayNextEpisode: true,
       autoSkipIntro: true,
-      autoSkipCredits: true,
       defaultQuality: "1080p",
       forceQuality: false,
       downloadsWifiOnly: true,
@@ -105,12 +104,12 @@ describe("appSettings persistence", () => {
     const mod = await loadModule();
     await mod.loadAppSettings();
     const seen: boolean[] = [];
-    seen.push(mod.getAppSettings().autoSkipCredits);
-    mod.updateAppSettings({ autoSkipCredits: true }); // no change
+    seen.push(mod.getAppSettings().autoSkipIntro);
+    mod.updateAppSettings({ autoSkipIntro: true }); // no change
     await flush();
     expect(fakeStorage._backing.has(mod.APP_SETTINGS_STORAGE_KEY)).toBe(false);
-    mod.updateAppSettings({ autoSkipCredits: false });
-    seen.push(mod.getAppSettings().autoSkipCredits);
+    mod.updateAppSettings({ autoSkipIntro: false });
+    seen.push(mod.getAppSettings().autoSkipIntro);
     await flush();
     expect(seen).toEqual([true, false]);
     expect(fakeStorage._backing.has(mod.APP_SETTINGS_STORAGE_KEY)).toBe(true);

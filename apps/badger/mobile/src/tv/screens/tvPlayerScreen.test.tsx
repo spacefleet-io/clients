@@ -39,7 +39,7 @@ const snap = (over: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot => ({
   ...over,
 });
 
-type Settings = { autoplayNextEpisode: boolean; autoSkipIntro: boolean; autoSkipCredits: boolean; defaultQuality: string; forceQuality: boolean; defaultAudioLanguage: string | null };
+type Settings = { autoplayNextEpisode: boolean; autoSkipIntro: boolean; defaultQuality: string; forceQuality: boolean; defaultAudioLanguage: string | null };
 
 type FakeTv = {
   snapshot: PlaybackSnapshot | null;
@@ -65,7 +65,7 @@ type FakeTv = {
 const fake = vi.hoisted(
   (): FakeTv => ({
     snapshot: null, afterLoad: null, loads: [], paused: [], traffic: null, readAt: 0, progress: [], session: null,
-    settings: { autoplayNextEpisode: true, autoSkipIntro: true, autoSkipCredits: true, defaultQuality: "1080p", forceQuality: false, defaultAudioLanguage: null },
+    settings: { autoplayNextEpisode: true, autoSkipIntro: true, defaultQuality: "1080p", forceQuality: false, defaultAudioLanguage: null },
     decoder: {}, probesAsked: [], mpvTracks: [], audioSet: [], subtitlesAdded: [], trackSaves: [], remoteAttached: 0,
   }),
 );
@@ -245,7 +245,7 @@ beforeEach(() => {
     snapshot: null, afterLoad: null, loads: [], paused: [], readAt: Date.now(), progress: [], decoder: {}, probesAsked: [], mpvTracks: [],
     audioSet: [], subtitlesAdded: [], trackSaves: [], remoteAttached: 0,
     traffic: { state: "normal", playbackBufferSeconds: null, saturated: false, qualityCap: null, playbackStopped: false },
-    settings: { autoplayNextEpisode: true, autoSkipIntro: true, autoSkipCredits: true, defaultQuality: "1080p", forceQuality: false, defaultAudioLanguage: null },
+    settings: { autoplayNextEpisode: true, autoSkipIntro: true, defaultQuality: "1080p", forceQuality: false, defaultAudioLanguage: null },
   });
   Object.assign(fake.session ?? {}, {
     episode: null, nextEpisode: null, previousEpisode: null, trackPrefs: null, resumeCandidateSeconds: null,

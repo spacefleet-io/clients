@@ -21,6 +21,7 @@ const ROOTS = ["apps/badger/mobile/src", "packages/mobile-shell/src"];
 const NON_RENDER: Record<string, string> = {
   "packages/mobile-shell/src/i18n/index.ts": "defines it",
   "packages/mobile-shell/src/errorReporting.ts": "error report detail, read when a report is sent",
+  "packages/mobile-shell/src/phone-app/account-language.ts": "account language sync and picks, read when they run",
   "apps/badger/mobile/src/lib/uiLanguage.ts": "start-up language store, outside React",
   "apps/badger/mobile/src/lib/useAccountLanguageSync.ts": "the setup's reconcile callback reads the device's language when it runs",
 };

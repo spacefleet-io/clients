@@ -55,7 +55,6 @@ const fromProfile = (stored: ProfileSettings | null): Partial<ProfileAppSettings
   const out: Partial<ProfileAppSettings> = {};
   if (stored.autoplayNextEpisode !== undefined) out.autoplayNextEpisode = stored.autoplayNextEpisode;
   if (stored.autoSkipIntro !== undefined) out.autoSkipIntro = stored.autoSkipIntro;
-  if (stored.autoSkipCredits !== undefined) out.autoSkipCredits = stored.autoSkipCredits;
   if (stored.forceQuality !== undefined) out.forceQuality = stored.forceQuality;
   const quality = toDefaultQuality(stored.quality);
   if (quality !== undefined) out.defaultQuality = quality;
@@ -78,7 +77,6 @@ const toProfilePatch = (settings: Partial<ProfileAppSettings>): ProfileSettingsP
   const out: ProfileSettingsPatch = {};
   if (settings.autoplayNextEpisode !== undefined) out.autoplayNextEpisode = settings.autoplayNextEpisode;
   if (settings.autoSkipIntro !== undefined) out.autoSkipIntro = settings.autoSkipIntro;
-  if (settings.autoSkipCredits !== undefined) out.autoSkipCredits = settings.autoSkipCredits;
   if (settings.forceQuality !== undefined) out.forceQuality = settings.forceQuality;
   if (settings.defaultQuality !== undefined) out.quality = settings.defaultQuality;
   if (settings.defaultAudioLanguage !== undefined) out.audioLanguage = settings.defaultAudioLanguage;

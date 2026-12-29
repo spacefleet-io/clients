@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ChevronLeft, Plus } from "lucide-react-native";
 import { PROFILE_NAME_MAX } from "@space/shared/profiles";
 import type { ProfileLibraryMoves, ProfileStore } from "@space/shared/profileStore";
+import { PROFILE_ACTIVITY_TEXTS, type ProfileActivity } from "@space/shared/profileTexts";
 import { MobileButton } from "../components/mobile-button";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
@@ -19,8 +20,8 @@ export type MobileProfilesScreenProps = {
   moves: ProfileLibraryMoves;
   /** "pick" for the profile question, "manage" when opened from Settings' "Manage profiles". */
   startMode: "pick" | "manage";
-  /** Badger asks "Who's watching?" (`watching`), Parrot "Who's listening?" (`listening`), with the delete warning to match. */
-  audience: "watching" | "listening";
+  /** Badger asks "Who's watching?" (`watching`), Parrot "Who's listening?", Dodo "Who's reading?", with the delete warning to match. */
+  audience: ProfileActivity;
   /** Opened from Settings: closes after a pick, and Done closes the manager it opened on. Null at the start gate. */
   onClose: (() => void) | null;
   log: (event: string, data: Record<string, unknown>) => void;
@@ -97,7 +98,7 @@ export const MobileProfilesScreen = ({ store, moves, startMode, audience, onClos
         <Text style={styles.title} accessibilityRole="header">
           {t("profiles.deleteTitle", { name: target?.name ?? "" })}
         </Text>
-        <Text style={styles.body}>{t(audience === "listening" ? "profiles.deleteBodyListening" : "profiles.deleteBody")}</Text>
+        <Text style={styles.body}>{t(`profiles.${PROFILE_ACTIVITY_TEXTS[audience].deleteBody}`)}</Text>
         <MobileButton testID="profile-delete-confirm" variant="danger" label={t("profiles.deleteConfirm")} onPress={() => void flow.confirmDelete()} />
         <MobileButton testID="profile-delete-cancel" variant="ghost" label={t("profiles.cancel")} onPress={flow.cancel} />
       </>
@@ -161,7 +162,7 @@ export const MobileProfilesScreen = ({ store, moves, startMode, audience, onClos
     content = (
       <>
         <Text style={styles.title} accessibilityRole="header" testID="profiles-who">
-          {t(audience === "listening" ? "profiles.whoIsListening" : "profiles.whoIsWatching")}
+          {t(`profiles.${PROFILE_ACTIVITY_TEXTS[audience].who}`)}
         </Text>
         {error}
         <View style={styles.tiles}>

@@ -32,6 +32,7 @@ import {
   AutoPlanCard,
   PlanCards,
   PlanMoveDialog,
+  PlanProfileDialog,
   opensPaymentWindow,
   planBookingText,
   planMoveStartsAt,
@@ -44,6 +45,7 @@ import { Above1080pList } from "../Above1080pList";
 import { BackToFreePanel } from "./BackToFreePanel";
 import { SettingHint, SettingPanel, SettingRow } from "../kit";
 import StorageUpgradeDialog from "@/components/StorageUpgradeDialog";
+import { useProfileScreenDeps } from "@/components/profiles/profileScreenDeps";
 import { FounderSettingsBadge } from "@/components/FounderNotice";
 import { rendererLogger } from "@/logger";
 import { getDesktopArtworkHealer } from "@/lib/artworkHeal";
@@ -63,6 +65,7 @@ type SubscriptionState = SubscriptionSummary;
 type PlanStep =
   | { kind: "pay"; pick: PlanPick & { plan: PaidPlanId } }
   | { kind: "move"; pick: PlanPick }
+  | { kind: "profiles"; pick: PlanPick }
   | { kind: "prelaunch"; pick: PlanPick };
 
 const logByTitleError = (error: unknown) =>
@@ -72,6 +75,7 @@ export default function AccountSection() {
   const { t, i18n } = useTranslation();
   const locale = i18n?.language || "en";
   const { token, user, setUser } = useAuth();
+  const profileDeps = useProfileScreenDeps();
 
   // ACCT-NEWS-01: the News switch shows the account's saved opt-in; a save in flight blocks a second one.
   const [newsSaving, setNewsSaving] = useState(false);
@@ -321,6 +325,7 @@ export default function AccountSection() {
     if (result.kind === "changed" || result.kind === "endsAt" || result.kind === "booked" || result.kind === "bookingCancelled") {
       await refreshAfterDone();
     }
+    if (result.kind === "tooManyProfiles") return setPlanStep({ kind: "profiles", pick });
     setPlanStep(null);
     setPlanMessage(planChangeResultMessage(t, result, i18n?.language));
   };
@@ -376,12 +381,15 @@ export default function AccountSection() {
     : effectiveAccess?.state === "unpaid"
       ? t("account.subscription.renew")
       : undefined;
+  // ACCT-REF-02: paying referred friends add space on top of the plan.
+  const shownLimitGb = (subscription?.storageLimitGb ?? 0) + (subscription?.referralBonusGb ?? 0);
   const planStorage =
     subscription && subscription.storageLimitGb !== null
       ? {
           plan: subscription.plan,
           storageAddonCount: subscription.storageAddonCount,
-          limitBytes: accountStorage?.limitBytes ?? planGbToBytes(subscription.storageLimitGb),
+          limitBytes: accountStorage?.limitBytes ?? planGbToBytes(shownLimitGb),
+          referralBonusBytes: accountStorage?.referralBonusBytes ?? planGbToBytes(subscription.referralBonusGb ?? 0),
           usedBytes: accountStorage?.usedBytes ?? planGbToBytes(subscription.storageUsedGb),
           reservedBytes: accountStorage?.reservedBytes ?? 0,
         }
@@ -406,7 +414,12 @@ export default function AccountSection() {
       ) : null}
 
       {token && billing?.provider === "stancer" ? (
-        <BackToFreePanel token={token} getTitlesAbove1080p={library?.getTitlesAbove1080p} onFinished={refreshAfterPlanChange} />
+        <BackToFreePanel
+          token={token}
+          getTitlesAbove1080p={library?.getTitlesAbove1080p}
+          onFinished={refreshAfterPlanChange}
+          profiles={{ language, store: profileDeps.store, deleteProfile: profileDeps.deleteProfile, log: profileDeps.log }}
+        />
       ) : null}
 
       {/* Subscription */}
@@ -469,6 +482,7 @@ export default function AccountSection() {
                   addonCount: subscription.storageAddonCount,
                   billingPeriod: subscription.billingPeriod ?? null,
                   limitBytes: planStorage.limitBytes,
+                  referralBonusBytes: planStorage.referralBonusBytes,
                   usedBytes: planStorage.usedBytes,
                 }}
                 period={billingPeriod}
@@ -495,6 +509,7 @@ export default function AccountSection() {
                   billingPeriod: subscription.billingPeriod ?? null,
                 }}
                 usedBytes={planStorage.usedBytes + planStorage.reservedBytes}
+                referralBonusBytes={planStorage.referralBonusBytes}
                 api={autoScaleApi(token, library?.getTitlesAbove1080p)}
                 onChanged={refreshAfterPlanChange}
                 onPayOtherCard={(pick) => void choosePlan(pick)}
@@ -584,9 +599,7 @@ export default function AccountSection() {
                         style={{
                           width: `${Math.min(
                             100,
-                            subscription.storageLimitGb === 0
-                              ? 0
-                              : (subscription.storageUsedGb / subscription.storageLimitGb) * 100
+                            shownLimitGb === 0 ? 0 : (subscription.storageUsedGb / shownLimitGb) * 100
                           )}%`,
                         }}
                       />
@@ -594,7 +607,7 @@ export default function AccountSection() {
                     <div className="mt-2 text-xs text-muted-foreground">
                       {t(
                         "account.subscription.used",
-                        formatLocalizedStorageUsage(planGbToBytes(subscription.storageUsedGb), planGbToBytes(subscription.storageLimitGb), locale),
+                        formatLocalizedStorageUsage(planGbToBytes(subscription.storageUsedGb), planGbToBytes(shownLimitGb), locale),
                       )}
                     </div>
                   </>
@@ -672,6 +685,17 @@ export default function AccountSection() {
             startsAt={planMoveStartsAt(billing, effectiveAccess?.paidUntil)}
             working={planBusy}
             onConfirm={() => void runPlanChange(planStep.pick, "select")}
+            onCancel={() => setPlanStep(null)}
+          />
+        ) : null}
+        {planStep?.kind === "profiles" ? (
+          <PlanProfileDialog
+            language={language}
+            testIdPrefix="account-plan"
+            store={profileDeps.store}
+            deleteProfile={profileDeps.deleteProfile}
+            log={profileDeps.log}
+            onDone={() => runPlanChange(planStep.pick, "select")}
             onCancel={() => setPlanStep(null)}
           />
         ) : null}

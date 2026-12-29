@@ -4,7 +4,6 @@
  * come in already translated; saving and playback stay with each app.
  */
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { ArrowLeft, Minus, Pause, Play, Plus, RotateCcw, Timer } from "lucide-react";
 import {
   clearParrotEditorTimes,
@@ -178,100 +177,100 @@ export function ParrotLyricsEditorDialog({ open, onOpenChange, lyrics, positionM
   );
 
   if (open && timing)
-    return createPortal(
-      <div
-        className="fixed inset-0 z-50 flex flex-col bg-background text-foreground"
-        role="dialog"
-        aria-modal="true"
-        aria-label={labels.title}
-        data-testid="lyrics-editor-timing"
-      >
-        <header className="flex items-center gap-3 border-b border-border px-6 py-4">
-          <Button variant="ghost" size="sm" onClick={back} data-testid="lyrics-editor-back">
-            <ArrowLeft className="mr-2 h-4 w-4" aria-hidden />
-            {labels.back}
-          </Button>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold">{labels.title}</h2>
-            <p className="text-sm text-muted-foreground">{labels.timingHint}</p>
+    // A real dialog, not a page drawn over the others: opened from the edit window, that window's modal would take every click.
+    return (
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent
+          hideCloseButton
+          className="inset-0 left-0 top-0 flex h-screen w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 p-0 text-foreground"
+          data-testid="lyrics-editor-timing"
+        >
+          <header className="flex items-center gap-3 border-b border-border px-6 py-4">
+            <Button variant="ghost" size="sm" onClick={back} data-testid="lyrics-editor-back">
+              <ArrowLeft className="mr-2 h-4 w-4" aria-hidden />
+              {labels.back}
+            </Button>
+            <div className="min-w-0 flex-1">
+              <DialogTitle>{labels.title}</DialogTitle>
+              <DialogDescription>{labels.timingHint}</DialogDescription>
+            </div>
+            <Button onClick={() => void save(parrotEditorLinesText(lines))} disabled={saving} data-testid="lyrics-editor-save">
+              {labels.save}
+            </Button>
+          </header>
+          <div className="flex flex-wrap items-center gap-2 px-6 py-3">
+            <Button size="sm" variant="outline" onClick={onPlayPause} data-testid="lyrics-editor-play">
+              {playing ? <Pause className="mr-2 h-4 w-4" aria-hidden /> : <Play className="mr-2 h-4 w-4" aria-hidden />}
+              {playing ? labels.pause : labels.play}
+            </Button>
+            <Button size="sm" onClick={tap} data-testid="lyrics-editor-tap">
+              {labels.tap}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={labels.earlier}
+              title={labels.earlier}
+              disabled={currentLine?.ms == null}
+              onClick={() => setLines(nudgeParrotEditorLine(lines, current, -NUDGE_MS))}
+              data-testid="lyrics-editor-earlier"
+            >
+              <Minus className="h-4 w-4" aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={labels.later}
+              title={labels.later}
+              disabled={currentLine?.ms == null}
+              onClick={() => setLines(nudgeParrotEditorLine(lines, current, NUDGE_MS))}
+              data-testid="lyrics-editor-later"
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={currentLine?.ms == null}
+              onClick={() => {
+                onSeek(currentLine!.ms!);
+                if (!playing) onPlayPause();
+              }}
+              data-testid="lyrics-editor-replay"
+            >
+              <RotateCcw className="mr-2 h-4 w-4" aria-hidden />
+              {labels.replay}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setLines(clearParrotEditorTimes(lines))} data-testid="lyrics-editor-clear">
+              {labels.clearTimes}
+            </Button>
+            <span className="ml-auto text-xs text-muted-foreground" data-testid="lyrics-editor-count">
+              {labels.timedCount.replace("{timed}", String(timed)).replace("{total}", String(lines.length))}
+            </span>
           </div>
-          <Button onClick={() => void save(parrotEditorLinesText(lines))} disabled={saving} data-testid="lyrics-editor-save">
-            {labels.save}
-          </Button>
-        </header>
-        <div className="flex flex-wrap items-center gap-2 px-6 py-3">
-          <Button size="sm" variant="outline" onClick={onPlayPause} data-testid="lyrics-editor-play">
-            {playing ? <Pause className="mr-2 h-4 w-4" aria-hidden /> : <Play className="mr-2 h-4 w-4" aria-hidden />}
-            {playing ? labels.pause : labels.play}
-          </Button>
-          <Button size="sm" onClick={tap} data-testid="lyrics-editor-tap">
-            {labels.tap}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={labels.earlier}
-            title={labels.earlier}
-            disabled={currentLine?.ms == null}
-            onClick={() => setLines(nudgeParrotEditorLine(lines, current, -NUDGE_MS))}
-            data-testid="lyrics-editor-earlier"
-          >
-            <Minus className="h-4 w-4" aria-hidden />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={labels.later}
-            title={labels.later}
-            disabled={currentLine?.ms == null}
-            onClick={() => setLines(nudgeParrotEditorLine(lines, current, NUDGE_MS))}
-            data-testid="lyrics-editor-later"
-          >
-            <Plus className="h-4 w-4" aria-hidden />
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={currentLine?.ms == null}
-            onClick={() => {
-              onSeek(currentLine!.ms!);
-              if (!playing) onPlayPause();
-            }}
-            data-testid="lyrics-editor-replay"
-          >
-            <RotateCcw className="mr-2 h-4 w-4" aria-hidden />
-            {labels.replay}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setLines(clearParrotEditorTimes(lines))} data-testid="lyrics-editor-clear">
-            {labels.clearTimes}
-          </Button>
-          <span className="ml-auto text-xs text-muted-foreground" data-testid="lyrics-editor-count">
-            {labels.timedCount.replace("{timed}", String(timed)).replace("{total}", String(lines.length))}
-          </span>
-        </div>
-        {problem && <div className="px-6 pb-2">{problemLine}</div>}
-        <ol className="mx-6 mb-6 min-h-0 flex-1 overflow-y-auto rounded-md border border-input">
-          {lines.map((line, index) => (
-            <li key={index}>
-              <button
-                type="button"
-                className={cn(
-                  "flex w-full items-baseline gap-3 px-4 py-2 text-left text-base",
-                  index === current ? "bg-primary/15 font-semibold text-foreground" : "text-foreground/80 hover:bg-accent"
-                )}
-                onClick={() => setCurrent(index)}
-                aria-current={index === current || undefined}
-                data-testid="lyrics-editor-line"
-                data-timed={line.ms !== null}
-              >
-                <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground">{line.ms === null ? "–" : lineTime(line.ms)}</span>
-                <span className="min-w-0 flex-1">{line.text}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      </div>,
-      document.body
+          {problem && <div className="px-6 pb-2">{problemLine}</div>}
+          <ol className="mx-6 mb-6 min-h-0 flex-1 overflow-y-auto rounded-md border border-input">
+            {lines.map((line, index) => (
+              <li key={index}>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex w-full items-baseline gap-3 px-4 py-2 text-left text-base",
+                    index === current ? "bg-primary/15 font-semibold text-foreground" : "text-foreground/80 hover:bg-accent"
+                  )}
+                  onClick={() => setCurrent(index)}
+                  aria-current={index === current || undefined}
+                  data-testid="lyrics-editor-line"
+                  data-timed={line.ms !== null}
+                >
+                  <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground">{line.ms === null ? "–" : lineTime(line.ms)}</span>
+                  <span className="min-w-0 flex-1">{line.text}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </DialogContent>
+      </Dialog>
     );
 
   return (

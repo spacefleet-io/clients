@@ -17,11 +17,7 @@ import { updateRequiredBridgeStub } from "./updateRequiredBridge";
 import { PARROT_LANGUAGES, type ParrotLanguage, type ParrotState } from "../src/shared/ipc";
 import App from "../src/renderer/src/App";
 import { PARROT_STRINGS } from "../src/renderer/src/i18n";
-import { CLIENT_UI_LANGUAGES } from "@space/shared/i18n";
-import { parrotLanguageFor } from "../src/main/store";
-
-// The store module imports electron's safeStorage; vi.mock is hoisted above the imports.
-vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false } }));
+import { CLIENT_UI_LANGUAGES, isClientUiLanguage, pickStartLanguage } from "@space/shared/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,8 +37,9 @@ describe("@req UX-I18N-01 Parrot desktop languages", () => {
   it("starts in the system language when Parrot has it, English otherwise", () => {
     const cases: [string, ParrotLanguage][] = [["de-AT", "de"], ["nl-BE", "nl"], ["fr-CA", "fr"], ["en-GB", "en"], ["es-MX", "es"], ["it-IT", "en"], ["", "en"]];
     for (const [locale, want] of cases) {
-      console.info(`${SUITE} parrotLanguageFor(${JSON.stringify(locale)}) = ${parrotLanguageFor(locale)}`);
-      expect(parrotLanguageFor(locale)).toBe(want);
+      const picked = pickStartLanguage(null, [locale], isClientUiLanguage, "en");
+      console.info(`${SUITE} system language ${JSON.stringify(locale)} starts in ${picked}`);
+      expect(picked).toBe(want);
     }
   });
 

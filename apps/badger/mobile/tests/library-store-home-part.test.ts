@@ -31,7 +31,7 @@ const makeFakeDb = (rows: Row[]) => ({
   countLibraryContents: async () => ({ titles: rows.length, episodes: 0 }),
   listMedia: async () => rows.map(row),
   listPlaylists: async () => [],
-  readTitleSettings: async () => ({ sets: new Map(), edits: new Map() }),
+  readTitleSettings: async () => ({ sets: new Map(), edits: new Map(), texts: new Map() }),
   countMediaItems: async () => rows.length,
   flushPending: async () => undefined,
   getVersion: () => 7,
@@ -94,7 +94,7 @@ vi.mock("../src/lib/library/homePartReader", () => ({
       media: rows.map(row),
       playlists: [{ id: "fav", name: "Favorites", slug: "favorites", isSystem: true }],
       playlistItems: new Map([["fav", rows.map((item) => item.id)]]),
-      titleSettings: { sets: new Map(), edits: new Map() },
+      titleSettings: { sets: new Map(), edits: new Map(), texts: new Map() },
       settings: new Map([["badger.home", { value: "layout", updatedAt: "2026-12-23T00:00:00.000Z" }]]),
       version: 5,
     };

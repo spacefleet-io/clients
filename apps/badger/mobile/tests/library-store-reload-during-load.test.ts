@@ -49,7 +49,7 @@ const makeFakeDb = (rows: Row[]) => {
     countLibraryContents: async () => ({ titles: rows.length, episodes: 0 }),
     listMedia: async () => [...rows],
     listPlaylists: async () => [],
-    readTitleSettings: async () => ({ sets: new Map(), edits: new Map() }),
+    readTitleSettings: async () => ({ sets: new Map(), edits: new Map(), texts: new Map() }),
     countMediaItems: async () => rows.length,
     getMediaDetails: async (mediaId: string) => {
       if (!open) throw new Error(`db ${id} is closed`);

@@ -11,6 +11,7 @@
  *   cover". A cover already kept on the phone shows at once without a fade, a failed one leaves the drawing, and the
  *   album page / player show the small copy at once under the large one while it loads. Screens are called as
  *   functions against a mocked React Native with a tiny hook store, so each render step is visible.
+ * @covers apps/parrot/mobile/src/screens/art.tsx packages/mobile-shell/src/phone-app/cover-picture.tsx
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -64,9 +65,10 @@ vi.mock("react-native", () => {
 // The shared pulse stands in as a tag: its real module pulls the shell theme past this test's tiny React Native mock.
 vi.mock("@space/mobile-shell/components", () => ({ MobileSkeletonPulse: "MobileSkeletonPulse" }));
 
-import { COVER_FADE_MS, DrawnCover, FadeInCover, ParrotArt } from "../src/screens/art";
+import { COVER_FADE_MS, FadeInCover } from "@space/mobile-shell/phone-app/cover-picture";
+import { DrawnCover, ParrotArt } from "../src/screens/art";
 import { albumCoversWaiting } from "../src/lib/picturesWaiting";
-import { setPhoneCoverSource } from "../src/lib/covers";
+import { setPhoneCoverSource } from "@space/mobile-shell/phone-app/covers";
 
 const SHIMMER = "MobileSkeletonPulse";
 

@@ -13,7 +13,8 @@
  *   - packed chunk lists (`media_chunk_lists`, LIB-FMT-11): unpacked, renamed and packed again. A list whose keys are
  *     all `media/<placement>/<uuid>` packs as key mode 1, so a seeded list (mode 2) becomes mode 1 (a seed cannot name
  *     a copy).
- * Parrot (@space/parrot-library-db-definition) refers to them from plain key columns only.
+ * Parrot (@space/parrot-library-db-definition) and Dodo (@space/dodo-library-db-definition) refer to them from plain key
+ * columns only.
  *
  * Badger's library is split over several group files: each is rewritten on its own, and a table a file does not hold is
  * skipped.
@@ -27,6 +28,7 @@ import {
   type ChunkListKeyMode,
 } from "@space/library-db-definition/chunkLists";
 import { artworkStorageKey } from "@space/library-db-definition/mediaDetails";
+import type { SpaceAppId } from "@space/shared/appScope";
 
 export type ResealSqlValue = string | number | null | Uint8Array;
 export type ResealSqlRow = Record<string, unknown>;
@@ -88,6 +90,12 @@ const PARROT_KEY_COLUMNS: ReadonlyArray<Column> = [
   { table: "albums", column: "cover_thumb_object_key" },
   { table: "track_files", column: "tags_object_key" },
   { table: "track_file_chunks", column: "object_key" },
+];
+
+const DODO_KEY_COLUMNS: ReadonlyArray<Column> = [
+  { table: "books", column: "cover_object_key" },
+  { table: "books", column: "cover_thumb_object_key" },
+  { table: "book_file_chunks", column: "object_key" },
 ];
 
 const MAP_TABLE = "temp.sf_reseal_map";
@@ -315,10 +323,21 @@ export const rewriteBadgerReferences = async (db: ResealSqlDb, copies: ReadonlyM
   return rewrite;
 };
 
-/** Rewrites the Parrot library from old keys to copies; `copies` maps old key → copy key. */
-export const rewriteParrotReferences = async (db: ResealSqlDb, copies: ReadonlyMap<string, string>): Promise<ReferenceRewrite> => {
-  const rewrite: ReferenceRewrite = { references: 0, byColumn: {} };
-  const cache = new Map<string, Set<string>>();
-  await withMap(db, copies, () => rewriteKeyColumns(db, PARROT_KEY_COLUMNS, cache, rewrite));
-  return rewrite;
+/** The rewrite of a library that names its objects in plain key columns only. */
+const keyColumnsRewrite =
+  (columns: ReadonlyArray<Column>) =>
+  async (db: ResealSqlDb, copies: ReadonlyMap<string, string>): Promise<ReferenceRewrite> => {
+    const rewrite: ReferenceRewrite = { references: 0, byColumn: {} };
+    await withMap(db, copies, () => rewriteKeyColumns(db, columns, new Map(), rewrite));
+    return rewrite;
+  };
+
+const REWRITES: Record<SpaceAppId, (db: ResealSqlDb, copies: ReadonlyMap<string, string>) => Promise<ReferenceRewrite>> = {
+  badger: rewriteBadgerReferences,
+  parrot: keyColumnsRewrite(PARROT_KEY_COLUMNS),
+  dodo: keyColumnsRewrite(DODO_KEY_COLUMNS),
 };
+
+/** Rewrites `appId`'s library file from old keys to copies; `copies` maps old key → copy key. */
+export const rewriteLibraryReferences = (appId: SpaceAppId, db: ResealSqlDb, copies: ReadonlyMap<string, string>): Promise<ReferenceRewrite> =>
+  REWRITES[appId](db, copies);

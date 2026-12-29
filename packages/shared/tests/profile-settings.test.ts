@@ -44,7 +44,6 @@ describe("profile settings value (ACCT-SQUAD-03)", () => {
       {
         autoplayNextEpisode: false,
         autoSkipIntro: false,
-        autoSkipCredits: true,
         quality: "720p",
         forceQuality: true,
         audioLanguage: "fra",
@@ -57,13 +56,12 @@ describe("profile settings value (ACCT-SQUAD-03)", () => {
     expect(parsed).toEqual({
       autoplayNextEpisode: false,
       autoSkipIntro: false,
-      autoSkipCredits: true,
       quality: "720p",
       forceQuality: true,
       audioLanguage: "fr",
       skipMode: "manual",
       fieldUpdatedAt: Object.fromEntries(
-        ["autoplayNextEpisode", "autoSkipIntro", "autoSkipCredits", "forceQuality", "quality", "audioLanguage", "skipMode"].map(
+        ["autoplayNextEpisode", "autoSkipIntro", "forceQuality", "quality", "audioLanguage", "skipMode"].map(
           (key) => [key, "2026-10-30T10:00:00.000Z"]
         )
       ),
@@ -81,6 +79,12 @@ describe("profile settings value (ACCT-SQUAD-03)", () => {
     );
     log("legacy uiLanguage", legacy);
     expect(legacy).toEqual({ quality: "720p", fieldUpdatedAt: { quality: "t" }, updatedAt: "t" });
+    // @req PLAY-SKIP-02 a stored credits switch from an older app is dropped: credits always wait for a press.
+    const oldCredits = parseProfileSettings(
+      JSON.stringify({ quality: "720p", autoSkipCredits: true, fieldUpdatedAt: { autoSkipCredits: "t" }, updatedAt: "t" })
+    );
+    log("legacy autoSkipCredits", oldCredits);
+    expect(oldCredits).toEqual({ quality: "720p", fieldUpdatedAt: { quality: "t" }, updatedAt: "t" });
     expect(parseProfileSettings("not json")).toBeNull();
     expect(parseProfileSettings("")).toBeNull();
     expect(parseProfileSettings(null)).toBeNull();
@@ -109,7 +113,6 @@ describe("profile settings value (ACCT-SQUAD-03)", () => {
     expect(missingProfileSettings(null)).toEqual([
       "autoplayNextEpisode",
       "autoSkipIntro",
-      "autoSkipCredits",
       "quality",
       "forceQuality",
       "audioLanguage",
@@ -117,7 +120,6 @@ describe("profile settings value (ACCT-SQUAD-03)", () => {
     expect(missingProfileSettings({ quality: "720p", audioLanguage: null, updatedAt: "t" })).toEqual([
       "autoplayNextEpisode",
       "autoSkipIntro",
-      "autoSkipCredits",
       "forceQuality",
     ]);
   });
@@ -301,7 +303,7 @@ describe("profile settings converge on every device (ACCT-SQUAD-03, review of PR
     // The kids profile never had an audio language, so a device seeds it after the move.
     const kids = mergeProfileSettings(
       null,
-      { autoplayNextEpisode: false, autoSkipIntro: true, autoSkipCredits: true, quality: "480p", forceQuality: true },
+      { autoplayNextEpisode: false, autoSkipIntro: true, quality: "480p", forceQuality: true },
       T1
     );
     const moved = resetProfileSettingsValue(serializeProfileSettings(kids), T2);
@@ -324,7 +326,6 @@ describe("profile settings converge on every device (ACCT-SQUAD-03, review of PR
       expect(shown(on), on.name).toMatchObject({
         autoplayNextEpisode: false,
         autoSkipIntro: true,
-        autoSkipCredits: true,
         quality: "720p",
         forceQuality: true,
         audioLanguage: "fr",

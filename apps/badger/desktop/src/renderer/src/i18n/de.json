@@ -827,10 +827,6 @@
         "title": "Intros automatisch überspringen",
         "subtitle": "Das Intro automatisch überspringen, wenn Zeitmarken verfügbar sind. Die Schaltfläche zum manuellen Überspringen wird immer angezeigt."
       },
-      "credits": {
-        "title": "Abspann automatisch überspringen",
-        "subtitle": "Den Abspann automatisch überspringen, wenn Zeitmarken verfügbar sind. Die Schaltfläche zum manuellen Überspringen wird immer angezeigt."
-      },
       "skipMode": "Überspringen",
       "skipModeAuto": "Automatisch",
       "skipModeManual": "Manuell per Schaltfläche",
@@ -1809,6 +1805,7 @@
       "open": "Deine Anfrage, zum kostenlosen Tarif zurückzukehren, ist offen. Du bekommst deine Erstattung spätestens am {{date}}.",
       "uploadsPaused": "Bis zur Erstattung kannst du deine Mediathek weiter abspielen, aber nichts hinzufügen. Löschen und Herunterladen geht weiterhin.",
       "remove": "Entferne {{amount}}, um in die kostenlosen {{limit}} zu passen. Ist es am {{date}} noch da, werden die zuletzt hochgeladenen Inhalte über {{limit}} gelöscht.",
+      "profiles": "Der kostenlose Tarif hat ein Profil. Gibt es am {{date}} noch mehrere, bleibt nur „{{name}}“ und die anderen werden mit ihrem Verlauf, ihren Playlists und Favoriten gelöscht. Du kannst ein anderes auswählen, wenn du deine Erstattung vorher abschließt.",
       "above1080p": "Videos über 1080p müssen ebenfalls weg: Der kostenlose Tarif kann sie nicht behalten. Lösche diese:",
       "unreadable": "Deine Mediathek konnte nicht auf Videos über 1080p geprüft werden. Warte, bis sie geladen ist, und prüfe dann erneut.",
       "checkAgain": "Erneut prüfen",
@@ -1892,7 +1889,7 @@
     },
     "sponsorships": {
       "title": "Empfehlungen",
-      "subtitle": "Lade Freunde mit deinem Empfehlungscode ein. Die Vorteile werden später festgelegt.",
+      "subtitle": "Lade Freunde mit deinem Empfehlungscode ein. Du bekommst 50 GB mehr pro Freund, solange er einen bezahlten Tarif hat. Sein erster Monat ist gratis, oder beim Jahrestarif wird ein Monat abgezogen.",
       "loading": "Empfehlungen werden geladen…",
       "yourCode": "Dein Empfehlungscode",
       "empty": "Noch keine Empfehlungen.",

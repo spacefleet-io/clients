@@ -1,8 +1,8 @@
 import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { creditsFor, type CreditProduct } from "@space/legal/credits";
+import { creditsFor } from "@space/legal/credits";
+import type { CreditsProduct, CreditsSource } from "@space/metadata-client/credits";
 import { resolveLegalLanguage } from "@space/legal";
-import type { CreditsSource } from "@space/metadata-client/credits";
 import { useSourceCredits } from "@space/metadata-client/credits-react";
 
 /**
@@ -19,7 +19,7 @@ export const CreditsPanel = ({
   source,
 }: {
   language: string | undefined;
-  product: CreditProduct;
+  product: CreditsProduct;
   source: CreditsSource;
 }) => {
   const lang = resolveLegalLanguage(language);

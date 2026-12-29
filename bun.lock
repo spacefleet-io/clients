@@ -5,6 +5,7 @@
     "": {
       "name": "spacefleet",
       "dependencies": {
+        "@space/dodo-ingest": "workspace:*",
         "@space/ffmpeg": "workspace:*",
         "@space/library-db-definition": "workspace:*",
         "@space/library-db-runtime": "workspace:*",
@@ -28,7 +29,7 @@
     },
     "apps/badger/desktop": {
       "name": "@space/badger-desktop",
-      "version": "0.1.222",
+      "version": "0.1.225",
       "dependencies": {
         "better-sqlite3": "^13.2.0",
         "drizzle-orm": "^0.45.3",
@@ -230,7 +231,7 @@
     },
     "apps/parrot/desktop": {
       "name": "@space/parrot-desktop",
-      "version": "0.1.183",
+      "version": "0.1.185",
       "devDependencies": {
         "@playwright/test": "~1.66.1",
         "@rolldown/plugin-babel": "^0.3.2",
@@ -243,6 +244,7 @@
         "@space/error-report": "workspace:*",
         "@space/legal": "workspace:*",
         "@space/library-db-runtime": "workspace:*",
+        "@space/library-import": "workspace:*",
         "@space/media-crypto": "workspace:*",
         "@space/media-reseal": "workspace:*",
         "@space/media-session": "workspace:*",
@@ -305,9 +307,11 @@
         "@space/mobile-media-volume": "workspace:*",
         "@space/mobile-self-update": "workspace:*",
         "@space/mobile-shell": "workspace:*",
+        "@space/mobile-upload": "workspace:*",
         "@space/notify-core": "workspace:*",
         "@space/pairing-crypto": "workspace:*",
         "@space/parrot-core": "workspace:*",
+        "@space/parrot-ingest": "workspace:*",
         "@space/parrot-library-db-definition": "workspace:*",
         "@space/playback-abr": "workspace:*",
         "@space/privacy-pass": "workspace:*",
@@ -320,6 +324,7 @@
         "fflate": "^0.8.4",
         "i18next": "^27.2.16",
         "lucide-react-native": "^1.96.0",
+        "music-metadata": "^13.7.0",
         "qrcode": "^1.5.4",
         "react": "19.3.1",
         "react-i18next": "^18.0.4",
@@ -467,6 +472,8 @@
     "packages/desktop-shell": {
       "name": "@space/desktop-shell",
       "dependencies": {
+        "@space/desktop-platform": "workspace:*",
+        "@space/error-report": "workspace:*",
         "@space/legal": "workspace:*",
         "@space/metadata-client": "workspace:*",
         "@space/notify-core": "workspace:*",
@@ -495,6 +502,36 @@
         "react-dom": "^19.0.0",
         "react-router-dom": "^7.18.8",
       },
+    },
+    "packages/dodo-core": {
+      "name": "@space/dodo-core",
+      "dependencies": {
+        "@space/dodo-library-db-definition": "workspace:*",
+        "@space/shared": "workspace:*",
+        "fast-xml-parser": "^5.12.2",
+        "fflate": "^0.8.4",
+      },
+    },
+    "packages/dodo-ingest": {
+      "name": "@space/dodo-ingest",
+      "dependencies": {
+        "@space/dodo-core": "workspace:*",
+        "@space/dodo-library-db-definition": "workspace:*",
+        "@space/library-db-definition": "workspace:*",
+        "@space/library-db-runtime": "workspace:*",
+        "@space/library-import": "workspace:*",
+        "@space/runtime-jobs": "workspace:*",
+        "@space/runtime-jobs-engine": "workspace:*",
+        "@space/shared": "workspace:*",
+      },
+      "devDependencies": {
+        "@space/media-crypto": "workspace:*",
+        "fflate": "^0.8.4",
+        "jpeg-js": "^0.4.4",
+      },
+    },
+    "packages/dodo-library-db-definition": {
+      "name": "@space/dodo-library-db-definition",
     },
     "packages/error-report": {
       "name": "@space/error-report",
@@ -602,6 +639,18 @@
         "vitest": "^5.1.2",
       },
     },
+    "packages/library-import": {
+      "name": "@space/library-import",
+      "dependencies": {
+        "@space/library-db-runtime": "workspace:*",
+        "@space/media-crypto": "workspace:*",
+        "@space/runtime-jobs": "workspace:*",
+        "@space/runtime-jobs-engine": "workspace:*",
+        "@space/shared": "workspace:*",
+        "jpeg-js": "^0.4.4",
+        "pngjs": "^7.0.0",
+      },
+    },
     "packages/logger": {
       "name": "@space/logger",
       "dependencies": {
@@ -634,6 +683,7 @@
       },
       "devDependencies": {
         "@space/content-core": "workspace:*",
+        "@space/dodo-library-db-definition": "workspace:*",
         "@space/parrot-library-db-definition": "workspace:*",
         "vitest": "^5.1.2",
       },
@@ -781,6 +831,7 @@
         "@space/error-report": "workspace:*",
         "@space/legal": "workspace:*",
         "@space/library-db-definition": "workspace:*",
+        "@space/media-crypto": "workspace:*",
         "@space/metadata-client": "workspace:*",
         "@space/mobile-media-proxy": "workspace:*",
         "@space/notify-core": "workspace:*",
@@ -817,6 +868,27 @@
         "react-native-reanimated": ">=3.0.0",
         "react-native-safe-area-context": ">=4.0.0",
         "react-native-svg": "^15.16.2",
+      },
+    },
+    "packages/mobile-upload": {
+      "name": "@space/mobile-upload",
+      "version": "0.0.1",
+      "dependencies": {
+        "@space/media-crypto": "workspace:*",
+        "@space/mobile-media-proxy": "workspace:*",
+        "@space/shared": "workspace:*",
+      },
+      "devDependencies": {
+        "@react-native/typescript-config": "0.89.0",
+        "@types/react": "^19.3.4",
+        "react": "19.3.1",
+        "react-native": "npm:react-native-tvos@0.89.0-0",
+        "typescript": "npm:@typescript/typescript6@^6.0.2",
+        "vitest": "^5.1.2",
+      },
+      "peerDependencies": {
+        "react": "^19.0.0",
+        "react-native": "^0.89.0",
       },
     },
     "packages/mpv": {
@@ -863,7 +935,6 @@
     "packages/parrot-core": {
       "name": "@space/parrot-core",
       "dependencies": {
-        "@noble/hashes": "^2.5.1",
         "@space/parrot-library-db-definition": "workspace:*",
         "@space/playback-abr": "workspace:*",
         "@space/shared": "workspace:*",
@@ -874,20 +945,30 @@
       "dependencies": {
         "@space/library-db-definition": "workspace:*",
         "@space/library-db-runtime": "workspace:*",
+        "@space/library-import": "workspace:*",
         "@space/media-crypto": "workspace:*",
+        "@space/metadata-client": "workspace:*",
         "@space/parrot-core": "workspace:*",
         "@space/parrot-library-db-definition": "workspace:*",
         "@space/runtime-jobs": "workspace:*",
         "@space/runtime-jobs-engine": "workspace:*",
         "@space/shared": "workspace:*",
-        "jpeg-js": "^0.4.4",
         "music-metadata": "^13.7.0",
-        "pngjs": "^7.0.0",
       },
       "devDependencies": {
         "@space/content-core": "workspace:*",
         "@space/shared": "workspace:*",
+        "@types/react": "^19.3.4",
+        "jpeg-js": "^0.4.4",
+        "pngjs": "^7.0.0",
+        "react": "^19.3.1",
       },
+      "peerDependencies": {
+        "react": "^19.0.0",
+      },
+      "optionalPeers": [
+        "react",
+      ],
     },
     "packages/parrot-library-db-definition": {
       "name": "@space/parrot-library-db-definition",
@@ -2051,6 +2132,12 @@
 
     "@space/desktop-shell": ["@space/desktop-shell@workspace:packages/desktop-shell"],
 
+    "@space/dodo-core": ["@space/dodo-core@workspace:packages/dodo-core"],
+
+    "@space/dodo-ingest": ["@space/dodo-ingest@workspace:packages/dodo-ingest"],
+
+    "@space/dodo-library-db-definition": ["@space/dodo-library-db-definition@workspace:packages/dodo-library-db-definition"],
+
     "@space/error-report": ["@space/error-report@workspace:packages/error-report"],
 
     "@space/ffmpeg": ["@space/ffmpeg@workspace:packages/ffmpeg"],
@@ -2064,6 +2151,8 @@
     "@space/library-db-definition": ["@space/library-db-definition@workspace:packages/library-db-definition"],
 
     "@space/library-db-runtime": ["@space/library-db-runtime@workspace:packages/library-db-runtime"],
+
+    "@space/library-import": ["@space/library-import@workspace:packages/library-import"],
 
     "@space/logger": ["@space/logger@workspace:packages/logger"],
 
@@ -2090,6 +2179,8 @@
     "@space/mobile-self-update": ["@space/mobile-self-update@workspace:packages/mobile-self-update"],
 
     "@space/mobile-shell": ["@space/mobile-shell@workspace:packages/mobile-shell"],
+
+    "@space/mobile-upload": ["@space/mobile-upload@workspace:packages/mobile-upload"],
 
     "@space/mpv": ["@space/mpv@workspace:packages/mpv"],
 
