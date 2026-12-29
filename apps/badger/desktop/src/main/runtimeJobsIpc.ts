@@ -299,7 +299,7 @@ export const registerRuntimeJobsIpc = (config: {
         log.info({ jobId: payload.jobId }, "runtime_jobs_find_file_cancelled");
         return { cancelled: true };
       }
-      log.info({ jobId: payload.jobId }, "runtime_jobs_find_file_picked");
+      log.info({ jobId: payload.jobId, path }, "runtime_jobs_find_file_picked");
       return httpFetch("/runtime/jobs/v2/retry", {
         method: "POST",
         body: JSON.stringify({ jobId: payload.jobId, mode: "relocate", path }),
@@ -462,16 +462,16 @@ export const registerRuntimeJobsIpc = (config: {
       const fallbackCopy = await config.getFallbackCopy();
       return c.sendCommand(badgerIngestSubmitSources, {
         userId: payload.userId,
-        sources: payload.sources.map((s, source) => {
+        sources: payload.sources.map((s) => {
           const requested = s.desiredFormats ?? [];
           const desiredFormats = applyFallbackCopyToFormats(requested, fallbackCopy);
           log.info(
-            { source, requested, desiredFormats, fallbackCopy },
+            { filename: s.filename, requested, desiredFormats, fallbackCopy },
             `[transcode-default] ingest ladder fallbackCopy=${fallbackCopy ? "on" : "off"}`,
           );
           log.info(
             {
-              source,
+              filename: s.filename,
               season: s.hints?.season ?? null,
               episode: s.hints?.episode ?? null,
               skipMarkers: s.skipMarkers === undefined ? "absent" : s.skipMarkers.length,
@@ -483,10 +483,10 @@ export const registerRuntimeJobsIpc = (config: {
           );
           log.info(
             {
-              source,
+              filename: s.filename,
               audioTrackIndexes: s.audioTrackIndexes ?? "all",
               subtitleTrackIndexes: s.subtitleTrackIndexes ?? "all",
-              dedupSiblings: s.dedupSiblings?.length ?? 0,
+              dedupSiblings: s.dedupSiblings ?? [],
             },
             "[import-dedup] submit allow-lists",
           );

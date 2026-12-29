@@ -164,7 +164,6 @@ describe("changing one's mind about going back to free", () => {
     <BackToFreePanel
       token="tok"
       getTitlesAbove1080p={noTitles}
-      revision={0}
       onFinished={onFinished}
       profiles={{} as React.ComponentProps<typeof BackToFreePanel>["profiles"]}
     />

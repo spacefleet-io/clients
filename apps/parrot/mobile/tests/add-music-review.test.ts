@@ -62,7 +62,6 @@ beforeEach(() => {
     makeAutoScaleRoom: () => Promise.reject(new Error("not asked")),
     keepLibraryLyrics: async (placed) => void keptLyrics.push(...placed.map(({ trackId }) => trackId)),
     log: () => {},
-    note: () => {},
     fail: () => {},
   };
 });

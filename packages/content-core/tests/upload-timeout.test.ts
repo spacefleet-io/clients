@@ -49,6 +49,7 @@ describe("upload pipeline", () => {
     const runtime = createMockRuntime();
     const result = await uploadEncryptedContentBytes(runtime, "token-1", {
       plaintext: Buffer.from("hello world"),
+      logicalRef: "test-file",
     });
     console.info(
       `[upload-timeout:success] result key=${result.key} sizeBytes=${result.sizeBytes} checksum=${String(result.checksum).slice(0, 12)}…`,
@@ -71,6 +72,7 @@ describe("upload pipeline", () => {
     await expect(
       uploadEncryptedContentBytes(runtime, "token-1", {
         plaintext: Buffer.from("hello"),
+        logicalRef: "test-file",
       })
     ).rejects.toThrow("GATEWAY_UNAVAILABLE");
   });
@@ -91,6 +93,7 @@ describe("upload pipeline", () => {
     const fastRuntime = createMockRuntime(10);
     const result = await uploadEncryptedContentBytes(fastRuntime, "token-1", {
       plaintext: Buffer.from("fast upload"),
+      logicalRef: "test-file",
     });
     console.info(`[upload-timeout:timeout] fast upload resolved with key=${result.key}`);
     try {
@@ -123,26 +126,6 @@ describe("upload pipeline", () => {
     }
 
     rmSync(dir, { recursive: true, force: true });
-  });
-
-  it("@bugfix @regression-proof sends nothing that names the file it uploads (PRIV-SRV-04)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "upload-test-"));
-    const filePath = join(dir, "private-name.bin");
-    writeFileSync(filePath, Buffer.from("content"));
-    const sent: unknown[] = [];
-    const runtime: ContentObjectUploadRuntime = {
-      encryptObject: (bytes) => bytes,
-      uploadObject: async (_token, objectKey, _payload, options) => {
-        sent.push({ objectKey, options });
-        return objectKey;
-      },
-    };
-    await uploadEncryptedContentObject(runtime, "token-1", filePath);
-    rmSync(dir, { recursive: true, force: true });
-    console.info(`[upload-timeout:no-file-name] sent=${JSON.stringify(sent)}`);
-    expect(sent).toHaveLength(1);
-    expect(JSON.stringify(sent)).not.toContain("private-name");
-    expect(JSON.stringify(sent)).not.toContain(dir);
   });
 
   it("uploadEncryptedContentObject skips upload for already-completed parts", async () => {

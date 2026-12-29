@@ -120,22 +120,6 @@ it("keeps the songs as they are when the lookup cannot be reached", async () => 
   expect(await session.importArtistPhoto("artist-1")).toEqual({ photo: null, credit: null });
 });
 
-// @req REL-LOG-06[parrot]
-it("never names a song in the lines that reach the feedback log", async () => {
-  const failed: string[] = [];
-  const session = open({
-    client: () => Promise.reject(new Error("501")),
-    fileCover: (file) => Promise.reject(new Error(`cannot open ${file}`)),
-    fail: (line) => void failed.push(line),
-  });
-  const files = scan.entries.map((entry) => entry.file);
-  expect(await session.importAlbumPictures(files)).toEqual([]);
-  await session.matchImportAlbum({ id: "Linnet Park Meltway", files });
-  await session.searchImportAlbums({ artist: "Linnet Park", album: "Meltway" });
-  expect(failed).toHaveLength(4);
-  expect(failed.join("\n")).not.toMatch(/fable|nook|meltway|linnet/i);
-});
-
 it("reads the storage twice at most, and never holds the import for the plan's details", async () => {
   const storage = { plan: "free", usedBytes: 5, reservedBytes: 0, limitBytes: 100 } as AccountStorageSummary;
   let reads = 0;

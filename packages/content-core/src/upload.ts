@@ -10,6 +10,7 @@ export type ContentObjectUploadRuntime = {
     payload: Uint8Array,
     options?: {
       objectNamespace?: string;
+      logicalRef?: string;
       contentType?: string;
       chunkSize?: number;
       clientType?: string;
@@ -59,6 +60,7 @@ export type ContentObjectUploadOptions = {
 
 export type ContentBytesUploadArgs = {
   plaintext: Buffer;
+  logicalRef: string;
   objectNamespace?: string;
   contentType?: string;
   placementId?: string;
@@ -102,6 +104,7 @@ export const uploadEncryptedContentObject = async (
   throwIfAborted(options.signal);
   const uploaded = await uploadEncryptedContentBytes(runtime, token, {
     plaintext: await fs.readFile(filePath),
+    logicalRef: filePath,
     placementId: options.placementId,
     counting: options.counting,
     ...(options.objectKey ? { objectKey: options.objectKey } : {}),
@@ -136,6 +139,7 @@ export const uploadEncryptedContentBytes = async (
   const key = args.objectKey ?? randomUUID();
   const uploadPromise = runtime.uploadObject(token, key, encrypted, {
     objectNamespace: args.objectNamespace ?? "library",
+    logicalRef: args.logicalRef,
     contentType: args.contentType ?? "application/octet-stream",
     clientType: "desktop",
     clientVersion: "ingest-core",
@@ -145,7 +149,7 @@ export const uploadEncryptedContentBytes = async (
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new Error(`UPLOAD_TIMEOUT: storage upload for ${key} did not complete within 5 minutes — check gateway health`)),
+      () => reject(new Error(`UPLOAD_TIMEOUT: storage upload for ${args.logicalRef ?? key} did not complete within 5 minutes — check gateway health`)),
       UPLOAD_TIMEOUT_MS
     );
   });

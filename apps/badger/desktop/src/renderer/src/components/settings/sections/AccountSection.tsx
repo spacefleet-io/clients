@@ -35,7 +35,7 @@ import {
   PlanProfileDialog,
   opensPaymentWindow,
   planBookingText,
-  planMoveStart,
+  planMoveStartsAt,
   type PlanPick,
 } from "@space/desktop-shell/components";
 import { isClientUiLanguage } from "@space/shared";
@@ -110,8 +110,6 @@ export default function AccountSection() {
   const [planAbove1080p, setPlanAbove1080p] = useState<Above1080pTitle[]>([]);
   const [checkingLibrary, setCheckingLibrary] = useState(false);
   const { billing, loaded: billingLoaded, refresh: refreshBilling } = useBillingStatus();
-  /** Counts the plan changes made here, for the back-to-free panel to read its request again. */
-  const [planRevision, setPlanRevision] = useState(0);
   const planChange = useAccountPlanChange();
   const planBusy = checkingLibrary || planChange.state.phase === "working";
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
@@ -261,7 +259,6 @@ export default function AccountSection() {
   /** Reloads what a plan change touches (plan, storage, billing, access), so no restart is needed. */
   const refreshAfterPlanChange = async () => {
     if (!token) return;
-    setPlanRevision((revision) => revision + 1);
     const [nextSub, nextStorage, me] = await Promise.all([
       getSubscription(token),
       getAccountStorage(token),
@@ -421,7 +418,6 @@ export default function AccountSection() {
         <BackToFreePanel
           token={token}
           getTitlesAbove1080p={library?.getTitlesAbove1080p}
-          revision={planRevision}
           onFinished={refreshAfterPlanChange}
           profiles={{ language, store: profileDeps.store, deleteProfile: profileDeps.deleteProfile, log: profileDeps.log }}
         />
@@ -687,7 +683,7 @@ export default function AccountSection() {
             pick={planStep.pick}
             current={{ plan: subscription.plan, addonCount: subscription.storageAddonCount }}
             founder={founder}
-            {...planMoveStart(planStep.pick, billing, effectiveAccess?.paidUntil)}
+            startsAt={planMoveStartsAt(billing, effectiveAccess?.paidUntil)}
             working={planBusy}
             onConfirm={() => void runPlanChange(planStep.pick, "select")}
             onCancel={() => setPlanStep(null)}

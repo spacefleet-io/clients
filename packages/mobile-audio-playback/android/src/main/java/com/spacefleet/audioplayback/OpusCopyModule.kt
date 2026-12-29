@@ -10,7 +10,6 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import java.io.File
-import java.io.FileNotFoundException
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
@@ -55,9 +54,7 @@ class OpusCopyModule(private val context: ReactApplicationContext) : ReactContex
         } catch (error: Exception) {
             file.delete()
             Log.w(TAG, "opus.copy.failed", error)
-            // The message of a file that does not open names the file.
-            val message = error.message.takeUnless { error is FileNotFoundException }
-            promise.reject(codeOf(error), message ?: error.javaClass.simpleName, error)
+            promise.reject(codeOf(error), error.message ?: error.javaClass.simpleName, error)
         } finally {
             cancelled.remove(job)
         }

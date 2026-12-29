@@ -123,6 +123,7 @@ describe("runtime content storage bridge [content-storage-bridge]", () => {
         objectKey: "obj-2",
         payload: new Uint8Array([5, 4, 3]),
         objectNamespace: "parrot",
+        logicalRef: "/Family/photo.jpg",
         contentType: "image/jpeg",
       });
       const downloaded = await downloadObject("obj-2", "dl-2");
@@ -137,6 +138,7 @@ describe("runtime content storage bridge [content-storage-bridge]", () => {
       expect(downloaded).toEqual(new Uint8Array([9, 8, 7]));
       expect(uploadObjectMock).toHaveBeenCalledWith("token-b", "obj-2", new Uint8Array([5, 4, 3]), {
         objectNamespace: "parrot",
+        logicalRef: "/Family/photo.jpg",
         contentType: "image/jpeg",
       });
       expect(downloadObjectMock).toHaveBeenCalledWith("token-b", "obj-2", { downloadId: "dl-2", purpose: "export" });
@@ -162,6 +164,7 @@ describe("runtime content storage bridge [content-storage-bridge]", () => {
     try {
       const uploadedKey = await transport.uploadStorageObject("token-c", "obj-3", new Uint8Array([7, 7]), {
         objectNamespace: "library",
+        logicalRef: "/tmp/file.mkv",
         contentType: "video/mp4",
       });
       console.info(`[content-storage-bridge:media-ingest] uploadedKey=${uploadedKey}`);
@@ -169,6 +172,7 @@ describe("runtime content storage bridge [content-storage-bridge]", () => {
       expect(uploadedKey).toBe("objects/obj-3");
       expect(uploadObjectMock).toHaveBeenCalledWith("token-c", "obj-3", new Uint8Array([7, 7]), {
         objectNamespace: "library",
+        logicalRef: "/tmp/file.mkv",
         contentType: "video/mp4",
       });
     } catch (err) {

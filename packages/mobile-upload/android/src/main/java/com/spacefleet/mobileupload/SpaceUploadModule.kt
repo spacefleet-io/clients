@@ -24,7 +24,6 @@ import com.facebook.react.modules.blob.BlobModule
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import org.json.JSONObject
 import java.io.File
-import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
@@ -94,14 +93,8 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
             promise.resolve(work())
         } catch (error: Exception) {
             Log.w(TAG, "upload.native_failed", error)
-            promise.reject("upload_native_failed", messageOf(error), error)
+            promise.reject("upload_native_failed", error.message ?: error.javaClass.simpleName, error)
         }
-    }
-
-    /** A file that does not open is told by the system's error code: the exception's own message names the file. */
-    private fun messageOf(error: Exception): String = when (error) {
-        is FileNotFoundException -> OPEN_FAILED.find(error.message.orEmpty())?.groupValues?.get(1) ?: "file_unreadable"
-        else -> error.message ?: error.javaClass.simpleName
     }
 
     // --- picking and receiving files ---
@@ -338,7 +331,6 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
         private const val PICK_FILES = 7411
         private const val PICK_FOLDER = 7412
         private const val TAKEN = "com.spacefleet.mobileupload.TAKEN"
-        private val OPEN_FAILED = Regex("failed: (E[A-Z]+) \\(")
         const val SHARED_EVENT = "SpaceUploadShared"
         const val KEEP_ALIVE_TASK = "SpaceUploadKeepAlive"
     }

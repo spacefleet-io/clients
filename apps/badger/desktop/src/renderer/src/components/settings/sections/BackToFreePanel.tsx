@@ -28,15 +28,12 @@ const errorOf = (error: unknown) => (error instanceof Error ? error.message : St
 export function BackToFreePanel({
   token,
   getTitlesAbove1080p,
-  revision,
   onFinished,
   profiles,
 }: {
   token: string;
   /** Changes with the library, which reads the list and the sizes again. */
   getTitlesAbove1080p: (() => Promise<Above1080pTitle[]>) | undefined;
-  /** Changes with each plan change: booking a smaller plan closes the request (ACCT-PLAN-19), so it is read again. */
-  revision: number;
   onFinished: () => Promise<void>;
   /** Asks which profile stays when the account has more than the free plan allows (ACCT-PROF-01). */
   profiles: Pick<PlanProfileDialogProps, "language" | "store" | "deleteProfile" | "log">;
@@ -105,7 +102,7 @@ export function BackToFreePanel({
     return () => {
       mounted = false;
     };
-  }, [load, revision]);
+  }, [load]);
 
   const finish = async () => {
     setBusy(true);

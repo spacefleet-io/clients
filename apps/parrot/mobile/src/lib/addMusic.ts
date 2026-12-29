@@ -287,7 +287,7 @@ export const createAddMusicHandlers = (deps: AddMusicDeps): UploadHandlers<AddMu
           if (keys) return keys;
         } catch (error) {
           if (classifyAddMusicError(error) !== "file") throw error;
-          log("add_music.cover_failed", { id: song.id, message: messageOf(error) });
+          log("add_music.cover_failed", { file: song.file.name, message: messageOf(error) });
         }
       }
     }

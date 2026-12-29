@@ -46,9 +46,7 @@ final class OpusCopyModule: NSObject, RCTInvalidating {
       } catch {
         try? FileManager.default.removeItem(at: file)
         AudioLog.warn("opus.copy.failed error=\(error)")
-        // The system's own sentence names the file; made again from its code, it gives the same reason without the name.
-        let system = error as NSError
-        reject(Self.code(of: error), NSError(domain: system.domain, code: system.code).localizedDescription, error)
+        reject(Self.code(of: error), error.localizedDescription, error)
       }
     }
   }

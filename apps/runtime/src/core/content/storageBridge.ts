@@ -53,12 +53,14 @@ export const createRuntimeContentUploadAdapter = (
     objectKey: string;
     payload: Uint8Array;
     objectNamespace: string;
+    logicalRef: string;
     contentType: string;
     /** How the object counts toward the allowance (STOR-USE-02). */
     counting?: StorageObjectCounting;
   }) => {
     const uploadedObjectKey = await bridge.uploadObject(token, args.objectKey, args.payload, {
       objectNamespace: args.objectNamespace,
+      logicalRef: args.logicalRef,
       contentType: args.contentType,
       ...(args.counting ? { counting: args.counting } : {}),
     });
