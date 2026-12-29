@@ -1,5 +1,6 @@
+export * from "./song";
 export * from "./formats";
-export * from "./ids";
+export * from "./hash";
 export * from "./readTrack";
 export * from "./library";
 export * from "./importer";

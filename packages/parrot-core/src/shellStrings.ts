@@ -3,6 +3,7 @@
  * the now-playing page, Account and Settings. Shared by Parrot desktop and the web player (REL-FAM-02); each app spreads
  * them into its own language tables.
  */
+import { ERROR_REPORTS_TEXT } from "@space/shared/errorReportsText";
 import { pluralCategory } from "@space/shared/pluralRules";
 
 export const SHELL_EN = {
@@ -95,8 +96,8 @@ export const SHELL_EN = {
   "settings.openSourceBody": "Parrot plays Apple Lossless (ALAC) songs with a port of Apple's ALAC decoder, © 2011 Apple Inc., under the Apache License 2.0.",
   "settings.refreshBody": "Load your library again, with what your other devices added.",
   "settings.errorReports": "Send error reports",
-  "settings.errorReportsBody": "Reports are anonymous and help us a lot to fix bugs 🙂",
-  "settings.errorReportsLink": "What's in a report?",
+  "settings.errorReportsBody": ERROR_REPORTS_TEXT.en.body,
+  "settings.errorReportsLink": ERROR_REPORTS_TEXT.en.link,
   "settings.evenVolume": "Even out volume",
   "settings.evenVolumeBody": "Play every song at about the same loudness. Off, songs play exactly as they were recorded.",
   "settings.evenVolumeLevel": "Level",
@@ -520,8 +521,8 @@ export const SHELL_FR: ShellStrings = {
   "settings.openSourceBody": "Parrot lit les morceaux Apple Lossless (ALAC) avec une adaptation du décodeur ALAC d’Apple, © 2011 Apple Inc., sous licence Apache 2.0.",
   "settings.refreshBody": "Recharger votre bibliothèque, avec ce que vos autres appareils ont ajouté.",
   "settings.errorReports": "Envoyer les rapports d’erreur",
-  "settings.errorReportsBody": "Les rapports sont anonymes et nous aident beaucoup à corriger les bugs 🙂",
-  "settings.errorReportsLink": "Que contient un rapport\u202f?",
+  "settings.errorReportsBody": ERROR_REPORTS_TEXT.fr.body,
+  "settings.errorReportsLink": ERROR_REPORTS_TEXT.fr.link,
   "settings.evenVolume": "Égaliser le volume",
   "settings.evenVolumeBody": "Lire chaque morceau à peu près au même volume. Désactivé, les morceaux sont lus tels qu’ils ont été enregistrés.",
   "settings.evenVolumeLevel": "Niveau",
@@ -927,8 +928,8 @@ export const SHELL_NL: ShellStrings = {
   "settings.openSourceBody": "Parrot speelt Apple Lossless-nummers (ALAC) af met een bewerking van Apples ALAC-decoder, © 2011 Apple Inc., onder de Apache-licentie 2.0.",
   "settings.refreshBody": "Laad je bibliotheek opnieuw, met wat je andere apparaten hebben toegevoegd.",
   "settings.errorReports": "Foutrapporten versturen",
-  "settings.errorReportsBody": "Rapporten zijn anoniem en helpen ons enorm om bugs op te lossen 🙂",
-  "settings.errorReportsLink": "Wat staat er in een rapport?",
+  "settings.errorReportsBody": ERROR_REPORTS_TEXT.nl.body,
+  "settings.errorReportsLink": ERROR_REPORTS_TEXT.nl.link,
   "settings.evenVolume": "Volume gelijktrekken",
   "settings.evenVolumeBody": "Speel elk nummer op ongeveer hetzelfde volume. Uit: nummers klinken precies zoals ze zijn opgenomen.",
   "settings.evenVolumeLevel": "Niveau",
@@ -1334,8 +1335,8 @@ export const SHELL_DE: ShellStrings = {
   "settings.openSourceBody": "Parrot spielt Apple-Lossless-Titel (ALAC) mit einer Portierung von Apples ALAC-Decoder ab, © 2011 Apple Inc., unter der Apache-Lizenz 2.0.",
   "settings.refreshBody": "Deine Bibliothek neu laden, mit dem, was deine anderen Geräte hinzugefügt haben.",
   "settings.errorReports": "Fehlerberichte senden",
-  "settings.errorReportsBody": "Berichte sind anonym und helfen uns sehr, Fehler zu beheben 🙂",
-  "settings.errorReportsLink": "Was steht in einem Bericht?",
+  "settings.errorReportsBody": ERROR_REPORTS_TEXT.de.body,
+  "settings.errorReportsLink": ERROR_REPORTS_TEXT.de.link,
   "settings.evenVolume": "Lautstärke angleichen",
   "settings.evenVolumeBody": "Spiele jeden Song in etwa gleich laut. Aus: Songs klingen genau so, wie sie aufgenommen wurden.",
   "settings.evenVolumeLevel": "Pegel",
@@ -1741,8 +1742,8 @@ export const SHELL_ES: ShellStrings = {
   "settings.openSourceBody": "Parrot reproduce canciones Apple Lossless (ALAC) con una adaptación del decodificador ALAC de Apple, © 2011 Apple Inc., bajo la Apache License 2.0.",
   "settings.refreshBody": "Vuelve a cargar tu biblioteca, con lo que hayan añadido tus otros dispositivos.",
   "settings.errorReports": "Enviar informes de errores",
-  "settings.errorReportsBody": "Los informes son anónimos y nos ayudan mucho a corregir errores 🙂",
-  "settings.errorReportsLink": "¿Qué contiene un informe?",
+  "settings.errorReportsBody": ERROR_REPORTS_TEXT.es.body,
+  "settings.errorReportsLink": ERROR_REPORTS_TEXT.es.link,
   "settings.evenVolume": "Igualar el volumen",
   "settings.evenVolumeBody": "Reproduce todas las canciones con un volumen parecido. Si está desactivado, las canciones suenan exactamente como se grabaron.",
   "settings.evenVolumeLevel": "Nivel",

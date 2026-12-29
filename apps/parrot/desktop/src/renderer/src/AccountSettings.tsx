@@ -16,13 +16,13 @@ import { ParrotSettingsRow as Row } from "@space/ui/parrot/screens";
 import { PARROT_EVEN_VOLUME_LEVELS, type ParrotEvenVolumeLevel } from "@space/parrot-core";
 import type { ProfileStore } from "@space/shared/profileStore";
 import type { ParrotLanguage, ParrotState } from "../../shared/ipc";
-import { pickLanguage } from "./accountLanguage";
 import { setEvenVolume, useEvenVolume } from "./evenVolume";
 import { errorReports, errorReportsLog } from "./errorReports";
 import { UPLOADS_WHILE_PLAYING_MODES, useUploadsWhilePlaying } from "./uploadsWhilePlaying";
 import type { Translate } from "./i18n";
 import { ParrotProfilesSection, useParrotCurrentProfile } from "@space/ui/profiles";
-import { parrotDesktopLibraryMoves, profilesLog } from "./profiles";
+import { desktopLibraryMoves, pickLanguage } from "@space/desktop-shell/start";
+import { parrotProfilesLog } from "./startApp";
 import { useNewsOptIn } from "./newsOptIn";
 import { FounderBadge } from "@space/ui/founder";
 import { useParrotFounderStatus } from "./founder";
@@ -151,7 +151,7 @@ export function SettingsPage({
   describeKept = noLibrary,
 }: SettingsPageProps) {
   const [section, setSection] = useState<ParrotSettingsSection>(initialSection);
-  const [libraryMoves] = useState(() => parrotDesktopLibraryMoves(window.parrot));
+  const [libraryMoves] = useState(() => desktopLibraryMoves(window.parrot));
   const [query, setQuery] = useState("");
   // REL-LOG-06: undefined = no bridge (browser/tests) → row hidden; null = loading.
   const { value: errorReportsOn, set: setErrorReportsOn } = useErrorReportsSetting(errorReports, errorReportsLog);
@@ -245,7 +245,7 @@ export function SettingsPage({
               ) : null}
               {/* No bridge (a browser preview) → no profiles: the token that asks for them lives in main. */}
               {profileStore ? (
-                <ParrotProfilesSection store={profileStore} moves={libraryMoves} language={language} log={profilesLog} planOpen={planOpen} startWith={profilesStartWith} />
+                <ParrotProfilesSection store={profileStore} moves={libraryMoves} language={language} log={parrotProfilesLog} planOpen={planOpen} startWith={profilesStartWith} />
               ) : null}
             </>
           ) : section === "general" ? (

@@ -35,11 +35,18 @@ export const isParrotPublishConflict = (error: unknown): boolean =>
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Publishes `state.db`, where this save's ops are already applied, over `state.baseVersion`. When another device
+ * Times one save is published when other devices keep saving first. Two devices working through the same library (a
+ * computer measuring tempos while the phone saves too) can each beat the other several times in a row.
+ */
+export const PARROT_PUBLISH_ATTEMPTS = 5;
+
+/**
+ * Publishes `state.db`, where this save's ops are already applied, over `state.baseVersion`. Each time another device
  * published first, it opens the latest snapshot, applies `replay(latest)` (the same change rebuilt on that library)
- * and publishes ONCE more. Any other failure, or a second conflict, throws. `state` then holds the library the save
- * ended on: the published one with its new version, or after a failed replay the latest library plus the replayed
- * ops (unpublished). The replaced database is closed only once the latest one is open, so `state` always works.
+ * and publishes again, up to PARROT_PUBLISH_ATTEMPTS publishes in all. Any other failure, or a conflict on the last
+ * one, throws. `state` then holds the library the save ended on: the published one with its new version, or after a
+ * failed replay the latest library plus the replayed ops (unpublished). A replaced database is closed only once the
+ * latest one is open, so `state` always works.
  */
 export const publishParrotEditsWith = async <Db>(
   state: ParrotEditsState<Db>,
@@ -47,15 +54,24 @@ export const publishParrotEditsWith = async <Db>(
   deps: ParrotPublishEditsDeps<Db>
 ): Promise<number> => {
   const log = deps.log ?? (() => undefined);
-  let version: number;
-  try {
-    version = await deps.publish(state.db, state.baseVersion);
-  } catch (error) {
-    if (!deps.isConflict(error)) {
-      log(`[parrot-publish] publish on v${state.baseVersion} failed (${errorText(error)})`);
-      throw error;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const version = await deps.publish(state.db, state.baseVersion);
+      state.baseVersion = version;
+      log(`[parrot-publish] published library snapshot v${version}`);
+      return version;
+    } catch (error) {
+      const failed = `[parrot-publish] publish on v${state.baseVersion} failed (${errorText(error)})`;
+      if (!deps.isConflict(error)) {
+        log(failed);
+        throw error;
+      }
+      if (attempt >= PARROT_PUBLISH_ATTEMPTS) {
+        log(`${failed}; giving up after ${attempt} tries`);
+        throw error;
+      }
+      log(`${failed}; replaying on the latest snapshot (try ${attempt} of ${PARROT_PUBLISH_ATTEMPTS})`);
     }
-    log(`[parrot-publish] publish on v${state.baseVersion} failed (${errorText(error)}); replaying on the latest snapshot`);
     const latest = await deps.loadLatest();
     let ops: readonly ParrotLibraryOp[];
     try {
@@ -69,9 +85,5 @@ export const publishParrotEditsWith = async <Db>(
     state.db = latest.db;
     state.baseVersion = latest.baseVersion;
     log(`[parrot-publish] replayed ${ops.length} op(s) on v${latest.baseVersion}`);
-    version = await deps.publish(state.db, state.baseVersion);
   }
-  state.baseVersion = version;
-  log(`[parrot-publish] published library snapshot v${version}`);
-  return version;
 };

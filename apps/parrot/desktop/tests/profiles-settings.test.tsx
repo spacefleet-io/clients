@@ -21,8 +21,8 @@ import type { ApiProfile } from "@space/shared/profiles";
 import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { ProfileStore } from "@space/shared/profileStore";
 import { ParrotProfilesSection } from "@space/ui/profiles";
-import { createParrotDesktopProfileStore, parrotDesktopLibraryMoves, type ParrotProfilesBridge } from "../src/renderer/src/profiles";
-import type { ParrotProfilesResult } from "../src/shared/ipc";
+import { createDesktopProfileStore, desktopLibraryMoves, type DesktopProfilesBridge } from "@space/desktop-shell/start";
+import type { ProfileCallResult } from "@space/desktop-shell/start-state";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,7 +35,7 @@ const fakeMain = (plan: string) => {
   let profiles: ApiProfile[] = [{ id: "p-0", name: "Chris", avatar: 0, avatarId: "raccoon", createdAt: "2026-11-11T00:00:00.000Z", isMain: true }];
   let next = 1;
   const calls: string[] = [];
-  const ok = <T,>(value: T): Promise<ParrotProfilesResult<T>> => Promise.resolve({ ok: true, value });
+  const ok = <T,>(value: T): Promise<ProfileCallResult<T>> => Promise.resolve({ ok: true, value });
   const refuse = (code: string): Promise<{ ok: false; status: number; code: string }> => Promise.resolve({ ok: false, status: 409, code });
   return {
     calls,
@@ -82,17 +82,17 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
 /** One store per bridge, as `Library` keeps one per window, so a re-render (the plan dialog closing) keeps it. */
-const stores = new WeakMap<ParrotProfilesBridge, ProfileStore>();
-const mount = async (bridge: ParrotProfilesBridge, planOpen = false) => {
+const stores = new WeakMap<DesktopProfilesBridge, ProfileStore>();
+const mount = async (bridge: DesktopProfilesBridge, planOpen = false) => {
   let store = stores.get(bridge);
   if (!store) {
-    store = createParrotDesktopProfileStore(bridge);
+    store = createDesktopProfileStore("parrot", bridge);
     stores.set(bridge, store);
     await store.startSession({ userId: "u-1", token: "main", askEveryStart: false });
   }
   container ??= document.body.appendChild(document.createElement("div"));
   root ??= createRoot(container);
-  await act(async () => root!.render(<ParrotProfilesSection store={store} moves={parrotDesktopLibraryMoves(bridge)} language="en" log={() => {}} planOpen={planOpen} />));
+  await act(async () => root!.render(<ParrotProfilesSection store={store} moves={desktopLibraryMoves(bridge)} language="en" log={() => {}} planOpen={planOpen} />));
 };
 
 const q = <T extends Element>(selector: string) => container!.querySelector<T>(selector);
@@ -251,7 +251,7 @@ describe("Parrot desktop Settings ▸ Account ▸ Profiles", () => {
   /** @req ACCT-PROF-01[parrot] @req ACCT-PROF-02[parrot] */
   it("@req ACCT-PROF-01 @req ACCT-PROF-02 the server's refusals reach the window through main", async () => {
     const main = fakeMain("tier1");
-    const store = createParrotDesktopProfileStore(main.bridge);
+    const store = createDesktopProfileStore("parrot", main.bridge);
     await store.startSession({ userId: "u-2", token: "main", askEveryStart: false });
     for (const name of ["Mila", "Celeste", "Jonas"]) await store.createProfile(name);
     console.info(`${SUITE} phase: a 5th made on another device, then this window adds one more`);
@@ -263,7 +263,7 @@ describe("Parrot desktop Settings ▸ Account ▸ Profiles", () => {
     expect(main.calls).toContain("create Bruno");
 
     console.info(`${SUITE} phase: main offline`);
-    const offline = createParrotDesktopProfileStore({ ...fakeMain("tier1").bridge, createProfile: async () => ({ ok: false, offline: true }) });
+    const offline = createDesktopProfileStore("parrot", { ...fakeMain("tier1").bridge, createProfile: async () => ({ ok: false, offline: true }) });
     await offline.startSession({ userId: "u-3", token: "main", askEveryStart: false });
     const refusedOffline = await offline.createProfile("Dave").catch((error: unknown) => error);
     console.info(`${SUITE} offline create refused with: ${(refusedOffline as ProfileActionError).code}`);

@@ -18,7 +18,8 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROVIDER_SIGN_IN_ERRORS, providerSignInTexts, type ProviderReturn } from "@space/shared/providerSignIn";
 import { parrotLinks } from "../src/main/appIdentity";
-import type { ParrotBridge, ParrotLanguage, ParrotProviderCompleteResult, ParrotState } from "../src/shared/ipc";
+import type { ProviderCompleteResult } from "@space/desktop-shell/account";
+import type { ParrotBridge, ParrotLanguage, ParrotState } from "../src/shared/ipc";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -79,7 +80,7 @@ describe("Parrot desktop: Google, Apple and Microsoft sign-in", () => {
   const onState = vi.fn();
   const getState = vi.fn(async () => ({ ...state, user: { id: "u1", email: "a@b.c" } }));
   const start = vi.fn(async (_provider: string, _challenge: string) => ({ ok: true as const }));
-  const complete = vi.fn(async (_input: { code: string; verifier: string; twoFactorCode?: string; resendTwoFactor?: boolean }): Promise<ParrotProviderCompleteResult> => ({
+  const complete = vi.fn(async (_input: { code: string; verifier: string; twoFactorCode?: string; resendTwoFactor?: boolean }): Promise<ProviderCompleteResult> => ({
     ok: true,
     user: { id: "u1", email: "a@b.c" },
   }));
@@ -368,8 +369,6 @@ describe("Parrot desktop: Google, Apple and Microsoft sign-in", () => {
     expect(secondInstance).toContain("parrotLinks.fromArgv(argv)");
     expect(secondInstance.indexOf('"provider-return"')).toBeGreaterThan(-1);
     expect(secondInstance.indexOf('"provider-return"')).toBeLessThan(secondInstance.indexOf('"payment-return"'));
-    expect(main).toContain('returnTo: providerReturnAddress("parrot")');
-    expect(main).toContain('surface: "desktop"');
   });
 
   // @req ACCT-SIGNIN-05[parrot]

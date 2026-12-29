@@ -3,7 +3,6 @@ import { evaluateImportQuota } from "@space/shared/importQuota";
 import type { StorageUpgradeItem } from "@space/desktop-shell/components";
 import type { ParrotImportQuotaFigures, ParrotImportScan, ParrotLanguage } from "../../shared/ipc";
 import { parrotLightCopyBytes } from "../../shared/importQuota";
-import type { Translate } from "./i18n";
 import { parrotFileAlbums } from "./ImportReview";
 import StorageUpgradeDialog from "./StorageUpgradeDialog";
 
@@ -32,13 +31,11 @@ type Room = { leftOut: ReadonlySet<string>; answered: boolean };
  * mount: a review ends before the next scan can wait for one.
  */
 export default function ImportQuotaCheck({
-  t,
   language,
   scan,
   onCancel,
   children,
 }: {
-  t: Translate;
   language: ParrotLanguage;
   scan: ParrotImportScan;
   onCancel: () => void;
@@ -88,7 +85,6 @@ export default function ImportQuotaCheck({
   if (!gate) return null;
   return (
     <StorageUpgradeDialog
-      t={t}
       language={language}
       kind={scan.entries.length === 1 ? "song" : "album"}
       items={gate.items}

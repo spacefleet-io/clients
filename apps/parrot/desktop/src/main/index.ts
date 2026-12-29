@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, shell, Tray, WebContentsView } from "electron";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { hostname, release } from "node:os";
+import { release } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { notifyLanguage } from "@space/notify-core/texts";
 import { fileURLToPath } from "node:url";
@@ -10,56 +10,28 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   ApiError,
   approvePairing,
-  completeStancerPayment,
   connectPairing,
   denyPairing,
   getBillingStatus,
-  getCheckoutQuote,
-  getFounderStatus,
   getMe,
-  markFounderNoticeSeen,
   getLibraryMeta,
   getKeyRotationReadiness,
-  getLibraryMetaForKeyStep,
   getSubscription,
   getAccountStorage,
   listStorageObjectsByApp,
-  listAccountNotices,
   listProfiles,
-  createProfile,
-  updateProfile,
-  deleteProfile,
   lookupPairing,
   readPairingReveal,
-  login,
-  completeProviderSignIn,
-  listSignInProviders,
-  startProviderSignIn,
-  type SignInProvider,
   logout,
-  resendVerification,
-  requestPasswordReset,
-  confirmPasswordReset,
-  signup,
-  verifyEmail,
   sendFeedback,
   setApiBaseUrl,
   setApiClientType,
-  claimAutoScaleOffer,
-  makeAutoScaleRoom,
-  resetLibrary,
-  setAutoScale,
-  startCheckout,
-  updateSettings,
-  updateSubscription,
 } from "@space/shared/api";
 import type { MusicGenres } from "@space/shared/api";
 import { keyOpensProbe } from "@space/pairing-crypto";
-import { paymentPageLang, type AutoScaleInput } from "@space/shared/billingCheckout";
-import { createProviderReturnMailbox, providerReturnAddress, type ProviderReturn } from "@space/shared/providerSignIn";
+import { createProviderReturnMailbox, type ProviderReturn } from "@space/shared/providerSignIn";
 import { generateLibraryKeyWords } from "@space/shared/libraryKeyWords";
-import { keyStepMetaReadLine, type KeyStepMetaRead } from "@space/shared/keyStepMetaRead";
-import { isPlanId, type BillingPeriod } from "@space/shared/storagePlans";
+import type { BillingPeriod } from "@space/shared/storagePlans";
 import { isAllowedExternalUrl } from "@space/desktop-shell/externalUrl";
 import { registerLogFolderIpc } from "@space/desktop-shell/log-folder";
 import {
@@ -101,12 +73,7 @@ import { isTerminalIngestJobStatus, type IngestJobRecord } from "@space/runtime-
 import { createEngineV2 } from "@space/runtime-jobs-engine/engineV2";
 import { PRODUCTION_API_BASE_URL } from "@space/shared/productionApi";
 import { accountLanguageOf } from "@space/shared/accountLanguage";
-import { isAccountLanguage } from "@space/shared/i18n";
 import { mainProfileId as pickMainProfileId } from "@space/shared/profiles";
-import { isProfileAvatarId, type ProfileAvatarId } from "@space/shared/profileAvatars";
-import { isAppFeatureId, isAppFeatureState, type ProfileFeatures } from "@space/shared/appFeatures";
-import { classifySignInError, retryAfterMinutes, signInErrorDetails, type SignInFailure } from "@space/shared/signInError";
-import { classifyResendVerificationError, classifySignUpError, classifyVerifyEmailError } from "@space/shared/signUp";
 import { asksKeySavedBeforeSignOut, type SignedOutReason } from "@space/shared/keptLibraryKey";
 import {
   createKeyProbe,
@@ -120,15 +87,22 @@ import { registerNodeSqlite } from "@space/library-db-runtime/nodeSqlite";
 import { createParrotKeyChange } from "./keyChange";
 import { deleteStorageObjects, downloadStorageObjectViaTunnel, uploadStorageObjectViaTunnel, watchLibraryTunnelWarnings } from "@space/library-db-runtime/api";
 import { decryptBase64ToBytes } from "@space/library-db-runtime/crypto";
-import { KEY_CHECK_APP_IDS, makeAccountKey } from "./makeAccountKey";
-import { checkKeyAgainstAccount, type AccountKeyResult } from "@space/desktop-shell/account-key-check";
+import type { PairedSignIn } from "@space/desktop-shell/account";
+import { createLibraryKeys, registerSignInIpc } from "@space/desktop-shell/account-main";
+import { isClientUiLanguage, pickStartLanguage } from "@space/shared/i18n";
+import {
+  billingFailure,
+  createBilling,
+  createSetupSaver,
+  createStartAtLogin,
+  profileText,
+  reapplyStartAtLoginAtLaunch,
+  registerProfilesIpc,
+} from "@space/desktop-shell/app-main";
+import type { BillingResult } from "@space/desktop-shell/plan-types";
 import { createParrotExportJobs } from "./exportJobs";
-import { checkKeptLibraryKey } from "@space/desktop-shell/library-kept-key";
 import { createDailyCleanup } from "@space/shared/dailyCleanup";
 import { serveStorageUnitBase } from "@space/desktop-shell/storage-units";
-import { createPasswordResetActions } from "@space/desktop-shell/password-reset";
-import { eraseAccountLibrary } from "./libraryErase";
-import { billingFailure } from "./billingFailure";
 import { pendingImportBytes, readImportStorage } from "./importQuota";
 import { parseParrotTracklist, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_OP_STREAM_VERSION } from "@space/parrot-library-db-definition/ops";
@@ -242,7 +216,7 @@ import {
 import { createFileKeyValueStorage } from "@space/metadata-client/fileStorage";
 import { fetchSourceCredits } from "@space/metadata-client/credits";
 import { ticketKeysForBuild } from "@space/privacy-pass";
-import { SPACE_APP_HEADER } from "@space/shared/appScope";
+import { otherLibraryAppsOf, SPACE_APP_HEADER } from "@space/shared/appScope";
 import { getAppUpdateRequired, onAppUpdateRequired, setClientIdentity } from "@space/shared/appVersion";
 import { noteHelloPlay, noteHelloScreen, startDailyHello } from "@space/shared/dailyHello";
 import { logFailedApiCalls, recentFailedRequestIds } from "@space/shared/apiFailure";
@@ -298,11 +272,7 @@ import {
   importJobRetryable,
   type ParrotImportRetry,
   type ParrotUploadsWhilePlaying,
-  type ParrotBillingResult,
   type ParrotImportQuotaFigures,
-  type ParrotCheckoutInput,
-  type ParrotQuoteInput,
-  type ParrotCreateKeyResult,
   type ParrotCoverCutRequest,
   type ParrotImportAlbumSearch,
   type ParrotImportAlbumMatch,
@@ -320,33 +290,18 @@ import {
   type ParrotLibraryResult,
   type ParrotMeasuredLoudness,
   type ParrotMeasuredBpm,
-  type ParrotPairedSignIn,
-  type ParrotPlanOptions,
-  isParrotProfileLibraryMove,
-  type ParrotProfileLibraryMove,
-  type ParrotProfilesResult,
-  type ParrotProviderCompleteResult,
-  type ParrotProviderStartResult,
-  type ParrotSetupState,
-  type ParrotResendVerificationResult,
-  type ParrotSignInResult,
-  type ParrotSignUpResult,
-  type ParrotVerifyEmailResult,
   type ParrotState,
-  type ParrotSubscription,
   type ParrotLibrary,
 } from "../shared/ipc";
+import { isProfileLibraryMove, type DesktopSetupState, type ProfileCallResult, type ProfileLibraryMove } from "@space/desktop-shell/start-state";
 import { diffParrotLibrary, parrotLibraryPatchSize } from "../shared/libraryPatch";
 import { startParrotPlaybackServer, type ParrotPlaybackServer } from "./playbackServer";
-import { openParrotStore, parrotLanguageFor, type ParrotStore } from "./store";
+import { openParrotStore, type ParrotStore } from "./store";
 import { createDesktopKeeping, type DesktopKeeping } from "./kept";
 import { createOriginalConversion } from "./originalConversion";
 import { createSongStartHold } from "@space/parrot-core/songStartHold";
 import { createDesktopLightCopyEncoder } from "./lightCopy";
-import { createSetupSaver, reapplyStartAtLoginAtLaunch } from "./errorReports";
-import { requestFlatpakAutostart } from "./flatpakAutostart";
 import { createParrotPairingApprover } from "./pairingApprove";
-import { completeParrotKeyPairing, completeParrotPairedSignIn, type ParrotPairedSignInDeps } from "./pairedSignIn";
 import { createDesktopStreamSlots, parseStreamSlotAnswer } from "./streamSlot";
 import { importCoverOf, PARROT_MUSIC_ID, searchParrotImportAlbums } from "./importSearch";
 import {
@@ -365,14 +320,12 @@ import {
   type ParrotImportResumeRecord,
   type StoredImportJob,
 } from "./importJobs";
-import { createDesktopPairingClient, pairingRefusalOf, resolveDeviceName } from "@space/desktop-shell/pairing-main";
 import { SIBLING_SIGN_IN_ARG, armSiblingHiddenQuit, isSiblingSignInLaunch, type SiblingHiddenQuit } from "@space/desktop-shell/sibling-main";
 import { SIBLING_IPC, type SiblingSignInResult } from "@space/desktop-shell/sibling";
 import { createParrotSiblingHost, parrotSiblingAccount, setupStepAfterSiblingSignIn } from "./siblingSignIn";
 import { createDesktopUpdater, ignoredVersionFileStore } from "@space/desktop-shell/updater-main";
 // electron-updater is CommonJS (bundled here: Parrot ships no node_modules): read `autoUpdater` off the default import.
 import electronUpdater from "electron-updater";
-import { pairingModeOf, type PairingMode, type PairingPollResult, type PairingStartResult } from "@space/desktop-shell/pairing";
 import { createDesktopFeedbackSender, type DesktopFeedbackInput } from "@space/error-report/desktop-feedback";
 import { registerErrorReportsIpc } from "@space/error-report/desktop-main";
 import { createDesktopErrorReports } from "@space/error-report/desktop-main-reports";
@@ -380,13 +333,14 @@ import { createErrorLog } from "@space/error-report/error-log";
 import { createLogFile } from "@space/error-report/log-file";
 import { reportLogLine } from "@space/error-report/log-reports";
 import { setReportDetail, setReportDetails } from "@space/error-report/report-details";
-import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } from "./reportContext";
+import { plugReportContext, reportWindowConsole, trailLevelOf } from "@space/error-report/desktop-report-context";
+import { backgroundJob } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
 import { createLibraryDbs } from "./libraryDbs";
 import { DIALOG_STRINGS } from "./dialogStrings";
 import { createLoudnessGate } from "./loudnessGate";
-import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "./saveChain";
+import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "@space/desktop-shell/save-chain";
 
 /** The client type Parrot's sessions and uploads carry (shown in the account's devices list and the API logs). */
 const CLIENT_TYPE = "parrot-desktop";
@@ -726,41 +680,21 @@ const exportJobs = createParrotExportJobs({
 /** The running scan or upload's own stop, for the Jobs panel's X (UX-JOBS-02); null while none runs. */
 let importRun: AbortController | null = null;
 
-const defaultSetup = (): ParrotSetupState => ({
+const defaultSetup = (): DesktopSetupState => ({
   step: "language",
   done: false,
-  language: parrotLanguageFor(app.getLocale()),
+  language: pickStartLanguage(null, [app.getLocale()], isClientUiLanguage, "en"),
   startAtLogin: true,
   errorReports: false,
 });
 
-/** Starts Parrot when the user logs in (UX-SETUP-06, the start-at-login step). Only a packaged app registers itself. */
-const applyStartAtLogin = (on: boolean) => {
-  if (!app.isPackaged) {
-    log(`[login-item] start at login=${on} not applied: not a packaged app`);
-    return;
-  }
-  if (process.platform === "linux" && process.env.FLATPAK_ID) {
-    // The sandbox's autostart dir is not the host's: the Background portal writes the host entry (REL-DIST-11).
-    requestFlatpakAutostart(on, { log, fail });
-    return;
-  }
-  if (process.platform === "linux") {
-    const autostartDir = join(process.env.XDG_CONFIG_HOME?.trim() || join(app.getPath("home"), ".config"), "autostart");
-    const entry = join(autostartDir, "spaceparrot.desktop");
-    if (on) {
-      // An AppImage runs from a temporary mount: start the AppImage file itself.
-      const exec = process.env.APPIMAGE || process.execPath;
-      mkdirSync(autostartDir, { recursive: true });
-      writeFileSync(entry, `[Desktop Entry]\nType=Application\nName=Parrot\nExec="${exec}" --hidden\nX-GNOME-Autostart-enabled=true\n`);
-    } else {
-      rmSync(entry, { force: true });
-    }
-  } else {
-    app.setLoginItemSettings({ openAtLogin: on });
-  }
-  log(`[login-item] start at login=${on}`);
-};
+const applyStartAtLogin = createStartAtLogin({
+  app,
+  shell: getDesktopPlatform().shell,
+  entry: { name: "Parrot", linuxEntryFile: "spaceparrot.desktop", flatpakCommand: "parrot" },
+  log,
+  fail,
+});
 
 const closeLibrary = () => setLibrary(null);
 
@@ -952,7 +886,7 @@ let songPlaying = false;
 let uploadGateLogged = "";
 const uploadsWhilePlaying = (): ParrotUploadsWhilePlaying => {
   const recommended = decideUploadsDuringPlayback(lightCopyHardware);
-  const picked = store.uploadsWhilePlaying;
+  const picked = store.extra.uploadsWhilePlaying;
   return { mode: picked ?? recommended, recommended, picked: picked !== null };
 };
 const applyUploadGate = () => {
@@ -999,13 +933,29 @@ const startLightCopyBackfill = () => {
         openUploadSession: defaultParrotImportTransport.openUploadSession,
         signal: lightCopyAbort.signal,
       }),
+    // In the save queue, on the opened library: a save beside the queue lost to the window's own (version_conflict).
+    publish: (rebase) =>
+      librarySaves.run(async (): Promise<boolean> => {
+        const current = store.token();
+        if (!library || !current || store.user?.id !== user.id || store.libraryKey() !== key) return false;
+        const opened = library.db;
+        return libraryDbs.hold(opened, async () => {
+          const kept = rebase(opened);
+          if (kept.length === 0) return true;
+          const result = await publishLibraryChange("light-copy", `${kept.length} light copies`, opened, kept, rebase, current, key);
+          // The player picks among the new copies from now on.
+          if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
+          return result.ok;
+        });
+      }),
     log,
     signal: lightCopyAbort.signal,
   }).then(
-    async (result) => {
-      // The player picks among the new copies from now on.
-      if (result.made > 0 && store.token() === token) await loadLibrary();
+    (result) => {
       // Some failed: the next start tries them again.
+      if (result.made === 0 || !library || store.user?.id !== user.id) return;
+      keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
+      void keeping?.reconcile();
     },
     (error: unknown) => {
       if (!lightCopyAbort.signal.aborted) fail(`[light-copy] backfill stopped: ${errorText(error)}`);
@@ -1063,7 +1013,7 @@ const checkSession = async () => {
       appTray.refresh();
       installApplicationMenu();
     }
-    await forgetStaleLibraryKey(token);
+    await libraryKeys.forgetStale(token);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       log("[auth] the saved session was refused (401): back to sign-in");
@@ -1072,30 +1022,6 @@ const checkSession = async () => {
     }
     fail(`[auth] could not check the saved session, keeping it: ${errorText(error)}`);
   }
-};
-
-const forgetStaleLibraryKey = async (token: string) => {
-  const key = store.libraryKey();
-  if (!key) return;
-  const verdict = await checkKeptLibraryKey(key, {
-    readKeyProbe: async () => (await getLibraryMeta(token, PARROT_APP_ID)).keyProbe ?? null,
-    decryptProbe: decryptBase64ToBytes,
-    // An account from before key probes: the key is the account's when it opens a library of either app.
-    opensAccountLibrary: async (kept) => {
-      let found = false;
-      for (const appId of [PARROT_APP_ID, "badger"] as const) {
-        try {
-          if (await fetchLibrarySnapshot({ token, keyBase64: kept, appId })) return true;
-        } catch (error) {
-          if (errorText(error) !== "DECRYPT_FAILED") throw error;
-          found = true;
-        }
-      }
-      return found ? false : null;
-    },
-    log,
-  });
-  if (verdict === "stale") await forgetLibraryKeyHere();
 };
 
 const currentState = async (): Promise<ParrotState> => {
@@ -1836,7 +1762,7 @@ const stopLookup = () => {
 };
 
 /**
- * PAR-COPY-01: the background copy passes (lyrics, album covers, artist photos) stop at the ticket floor, so the
+ * PAR-COPY-01: the background passes (lyrics, album covers, artist photos, songs kept as is) stop at the ticket floor, so the
  * tickets left are kept for what the user asks. It is read once the sign-in refill ended and its random delay passed
  * (META-ANON-13); a dev build whose lookups carry no ticket (META-ANON-06) has no floor and no delay.
  */
@@ -2406,7 +2332,8 @@ setInterval(() => leftoverCleanup.kick(), 6 * 60 * 60 * 1000).unref();
  * PAR-UP-05 (issue #2531): after the library loads and after an import, the songs kept as is are matched again on
  * their own (`runParrotRetryUnidentified`), with the library as context; a confident match moves the song onto its
  * track through the same save chain as edits, anything else leaves it as is. A song is asked once per session; one
- * the lookup failed for is asked at the next pass. One pass at a time; sign-out stops it.
+ * the lookup failed for is asked at the next pass. It waits and stops like the other background passes
+ * (`aboveTicketFloor`), else a library full of such songs spends every ticket. One pass at a time; sign-out stops it.
  */
 const retryUnidentifiedTried = new Set<string>();
 let retryUnidentifiedStop: AbortController | null = null;
@@ -2455,10 +2382,11 @@ const retryUnidentified = () => {
     },
     log,
     signal: stop.signal,
+    canSpend: aboveTicketFloor,
   })
     .then(
       (report) => {
-        if (report.asked > 0 || report.failed > 0)
+        if (report.asked > 0 || report.failed > 0 || report.stopped)
           log(`[retry-unidentified] asked ${report.asked}: ${report.placed} placed, ${report.unsure} unsure, ${report.none} none, ${report.failed} failed${report.stopped ? ", stopped" : ""}`);
       },
       (error: unknown) => fail(`[retry-unidentified] could not run: ${errorText(error)}`)
@@ -3288,8 +3216,10 @@ const runImport = (input: ImportRun) => {
         // The window shows each publish from the importer's own library (#2509), read back from the server no more.
         onPublished: ({ version, db }) => {
           published = true;
-          void takePublishedLibrary(openParrotLibrary(serializeParrotLibrary(db)), version);
+          return takePublishedLibrary(openParrotLibrary(serializeParrotLibrary(db)), version);
         },
+        // In the save queue: published beside it, the import beat a song edit twice in a row (version_conflict).
+        saveTurn: (save) => librarySaves.run(save),
         onAlbumImporting: (albumId) => {
           importingAlbums.push(albumId);
           setImportStatus({ ...importStatus, importingAlbums: [...importingAlbums] });
@@ -3363,11 +3293,6 @@ const runImport = (input: ImportRun) => {
   })();
   return importStatus;
 };
-
-/** UX-KEY-02: every key-step meta read is logged as one anonymous line (outcome, time, attempts, why it failed). */
-const logKeyStepMetaRead = (read: KeyStepMetaRead) => (read.outcome === "ok" ? log : fail)(keyStepMetaReadLine(read));
-const readKeyProbe = async (token: string) =>
-  (await getLibraryMetaForKeyStep(token, PARROT_APP_ID, { onRead: logKeyStepMetaRead })).keyProbe ?? null;
 
 /**
  * PAR-UP-13 / RT-LIFE-04: at the first library load of an account, its import Parrot quit in the middle of runs on
@@ -3473,68 +3398,10 @@ const cancelImportSong = async (jobId: string): Promise<boolean> => {
   return cancelledIds.length > 0;
 };
 
-/**
- * Whether `key` is the account's key, checked with `token` (the desktops' shared `checkKeyAgainstAccount`); stores
- * nothing, except that an account with no key at all is claimed: Parrot's first (empty) library is published with the
- * key, which writes the account's key probe, so Badger and every other device check their keys against it
- * (PRIV-KEY-01). The library itself is opened later, by `loadLibrary`, once the key is kept.
- */
-const verifyLibraryKey = (token: string, key: string): Promise<AccountKeyResult> =>
-  checkKeyAgainstAccount(key, {
-    appIds: KEY_CHECK_APP_IDS,
-    fetchSnapshot: (appId) => fetchLibrarySnapshot({ token, keyBase64: key, appId }),
-    fetchKeyProbe: () => readKeyProbe(token),
-    decryptProbe: decryptBase64ToBytes,
-    claimAccount: async (claimed) => {
-      const empty = openParrotLibrary(null);
-      try {
-        const published = await publishLibrarySnapshot({
-          token,
-          keyBase64: claimed,
-          dbBytes: serializeParrotLibrary(empty),
-          baseVersion: 0,
-          appId: PARROT_APP_ID,
-          opStreamVersion: PARROT_OP_STREAM_VERSION,
-        });
-        log(`[key] first Parrot library published as v${published.version}: the account's key probe is written`);
-      } finally {
-        empty.close();
-      }
-    },
-    log,
-    fail,
-  });
-
-const storeLibraryKey = async (key: string) => {
+const keepLibraryKey = async (key: string) => {
   await store.setLibraryKey(key);
   chunkLoader.clear();
   readingChunkLoader.clear();
-};
-
-const checkLibraryKey = async (raw: string): Promise<AccountKeyResult> => {
-  const token = store.token();
-  if (!token) return { ok: false, error: "network", message: "not signed in" };
-  const key = raw.replace(/\s+/g, "");
-  const verdict = await verifyLibraryKey(token, key);
-  if (!verdict.ok) return verdict;
-  await storeLibraryKey(key);
-  return { ok: true };
-};
-
-/**
- * The key step's first question (UX-KEY-01): an account with no library and no key probe gets a new key's words to
- * show; nothing is kept until the user has written it down and `setLibraryKey` claims the account with it.
- */
-const createLibraryKey = async (): Promise<ParrotCreateKeyResult> => {
-  const token = store.token();
-  if (!token) return { ok: false, error: "network", message: "not signed in", errorClass: "session" };
-  const newKey = generateLibraryKeyWords(store.setup.language);
-  return makeAccountKey(newKey, {
-    fetchSnapshot: (appId) => fetchLibrarySnapshot({ token, keyBase64: newKey.keyBase64, appId }),
-    fetchKeyProbe: () => readKeyProbe(token),
-    log,
-    fail,
-  });
 };
 
 /** This computer's key and everything kept under it are forgotten; setup goes back to the key step. */
@@ -3550,20 +3417,35 @@ const forgetLibraryKeyHere = async () => {
   await store.updateSetup({ done: false, step: "libraryKey" });
 };
 
-/**
- * PRIV-KEY-01 on the key step: erase the account's whole vault (Badger and Parrot, every profile), then forget this
- * computer's key and everything kept under it, and go back to the key step for a fresh key (Badger desktop's erase).
- */
-const eraseLibrary = (password: unknown, twoFactorCode: unknown) => {
-  const token = store.token();
-  if (!token) return Promise.resolve({ status: "failed", reason: "other", message: "not signed in" } as const);
-  return eraseAccountLibrary(String(password ?? ""), typeof twoFactorCode === "string" ? twoFactorCode : undefined, {
-    reset: (pass, code) => resetLibrary(token, pass, code),
-    clearLocal: forgetLibraryKeyHere,
-    log,
-    fail,
-  });
-};
+/** The account's one library key (PRIV-KEY-01), tried on Parrot's library first, then on the other apps'. */
+const libraryKeys = createLibraryKeys({
+  appIds: [PARROT_APP_ID, ...otherLibraryAppsOf(PARROT_APP_ID)],
+  token: () => store.token(),
+  keptKey: () => store.libraryKey(),
+  language: () => store.setup.language,
+  fetchSnapshot: fetchLibrarySnapshot,
+  decryptProbe: decryptBase64ToBytes,
+  claimAccount: async (token, key) => {
+    const empty = openParrotLibrary(null);
+    try {
+      const published = await publishLibrarySnapshot({
+        token,
+        keyBase64: key,
+        dbBytes: serializeParrotLibrary(empty),
+        baseVersion: 0,
+        appId: PARROT_APP_ID,
+        opStreamVersion: PARROT_OP_STREAM_VERSION,
+      });
+      log(`[key] first Parrot library published as v${published.version}: the account's key probe is written`);
+    } finally {
+      empty.close();
+    }
+  },
+  keepKey: keepLibraryKey,
+  forgetKeyHere: forgetLibraryKeyHere,
+  log,
+  fail,
+});
 
 // The key change rewrites library files through library-db-runtime's SQLite loader; main has `node:sqlite`, not
 // better-sqlite3 (STOR-RESEAL-01).
@@ -3572,7 +3454,7 @@ registerNodeSqlite();
 /**
  * ACCT-KEYCHG-01 (Chris 2026-11-23, Q2): Parrot changes the media library key as Badger does, on the same controller.
  * Parrot's own library is the server's latest (every Parrot device's saves), its media references renamed to their
- * re-sealed copies, sealed under the new key (PRIV-KEY-13); Badger's library goes re-encrypted alongside (PRIV-KEY-06).
+ * re-sealed copies, sealed under the new key (PRIV-KEY-13); the other apps' libraries go re-encrypted alongside (PRIV-KEY-06).
  */
 const keyChange = createParrotKeyChange({
   token: () => store.token(),
@@ -3602,42 +3484,27 @@ const keyChange = createParrotKeyChange({
       return { ...(await sealLibrarySnapshot(token, newKeyBase64, bytes, PARROT_APP_ID)), opStreamVersion: PARROT_OP_STREAM_VERSION };
     },
     reencryptOtherLibraries: (oldKeyBase64, newKeyBase64, copies) =>
-      reencryptLibrariesForRotation({ token, oldKeyBase64, newKeyBase64, appIds: ["badger"], resealCopies: copies }),
+      reencryptLibrariesForRotation({ token, oldKeyBase64, newKeyBase64, appIds: otherLibraryAppsOf(PARROT_APP_ID), resealCopies: copies }),
     keyProbe: createKeyProbe,
   }),
   onState: (state) => mainWindow?.webContents.send(PARROT_IPC.keyChangeStateEvent, state),
   // The rotation revoked every session: keep the new key, drop the copy kept under the old one, back to sign-in.
   onSwitched: async (newKeyBase64) => {
-    await storeLibraryKey(newKeyBase64);
+    await keepLibraryKey(newKeyBase64);
     for (const name of ["library.sealed", "library.json"]) rmSync(join(offlineDir, name), { force: true });
     resetToSignIn("sessionRejected");
   },
   log,
 });
 
-/**
- * A billing call with the session token (ACCT-PAY-01). The API's error code travels back as `code`
- * (an Error thrown across IPC would lose it), worded and logged by `billingFailure`.
- */
-const billingCall = async <T>(name: string, call: (token: string) => Promise<T>): Promise<ParrotBillingResult<T>> => {
-  const token = store.token();
-  if (!token) return { ok: false, code: "auth_required" };
-  try {
-    return { ok: true, value: await call(token) };
-  } catch (error) {
-    const failure = billingFailure(name, error);
-    if (failure.reported) fail(failure.line);
-    else log(failure.line);
-    return failure.result;
-  }
-};
+const billing = createBilling({ token: () => store.token(), returnApp: "parrot", log, fail });
 
 /**
  * PAR-QUOTA-01: the figures an import is checked against, read now: the account's storage (once more when the first
  * read fails), what this computer still has to upload from earlier imports (`pendingImportBytes`) and the period the
  * account pays by.
  */
-const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuotaFigures>> => {
+const importQuotaFigures = async (): Promise<BillingResult<ParrotImportQuotaFigures>> => {
   const token = store.token();
   const user = store.user;
   if (!token || !user) {
@@ -3691,191 +3558,12 @@ const importQuotaFigures = async (): Promise<ParrotBillingResult<ParrotImportQuo
   return { ok: true, value: { storage, pendingLocalBytes: pending.bytes, billingPeriod, autoScale } };
 };
 
-const billingPeriodOf = (value: unknown): BillingPeriod => (value === "monthly" ? "monthly" : "annual");
-const addonCountOf = (value: unknown): number => {
-  const count = Math.trunc(Number(value));
-  return Number.isFinite(count) ? Math.max(count, 0) : 0;
-};
-
-const registerBillingIpc = () => {
-  ipcMain.handle(PARROT_IPC.getSubscription, () =>
-    billingCall("subscription", async (token): Promise<ParrotSubscription> => {
-      const sub = await getSubscription(token);
-      return {
-        plan: sub.plan,
-        storageLimitGb: sub.storageLimitGb,
-        storageUsedGb: sub.storageUsedGb,
-        storageAddonCount: sub.storageAddonCount ?? 0,
-        paidUntil: sub.paidUntil ?? null,
-        billingPeriod: sub.billingPeriod ?? null,
-        scheduledChange: sub.scheduledChange ?? null,
-        renewalHold: sub.renewalHold ?? null,
-      };
-    }),
-  );
-  ipcMain.handle(PARROT_IPC.getAccountStorage, () =>
-    billingCall("account storage", async (token) => {
-      const storage = await getAccountStorage(token);
-      log(`[account] storage usedBytes=${storage.usedBytes} limitBytes=${storage.limitBytes ?? "unlimited"} apps=${storage.apps.map((a) => `${a.appId}:${a.usedBytes}`).join(",")}`);
-      return storage;
-    }),
-  );
-  ipcMain.handle(PARROT_IPC.getStorageByAlbum, () =>
-    billingCall("storage by album", async (token) => {
-      const { objects } = await listStorageObjectsByApp(token, "parrot");
-      if (!library) await loadLibrary();
-      if (!library) throw new Error("library not loaded");
-      const opened = library.db;
-      const storage = await libraryDbs.hold(opened, () => parrotStorageByAlbum(libraryQuery(opened), objects));
-      log(`[account] storage by album pieces=${objects.length} albums=${storage.titles.length} totalBytes=${storage.totalBytes} otherBytes=${storage.otherBytes}`);
-      return storage;
-    }),
-  );
-  ipcMain.handle(PARROT_IPC.getAccountAccess, () =>
-    billingCall("access", async (token) => {
-      const me = await getMe(token);
-      const access = me.access ?? me.user.access ?? null;
-      log(`[account] access: ${access?.state ?? "none"}`);
-      return access;
-    }),
-  );
-  // UX-NOTICE-05: the account's news for the bell, read by the window now, every minute and when it comes back.
-  ipcMain.handle(PARROT_IPC.listAccountNotices, () => billingCall("notices", (token) => listAccountNotices(token)));
-  ipcMain.handle(PARROT_IPC.getBillingStatus, () =>
-    billingCall("status", async (token) => {
-      const status = await getBillingStatus(token);
-      log(`[billing] status: provider=${status.provider} checkoutAllowed=${status.checkoutAllowed} reason=${status.checkoutBlockedReason ?? "none"}`);
-      return status;
-    }),
-  );
-  // Settings' data credits (META-SRC-09): the lookups' metadata service answers them; the window keeps the last one.
-  ipcMain.handle(PARROT_IPC.sourceCredits, (_event, product: unknown, language: unknown) => {
-    if (product !== "parrot" && product !== "badger") throw new Error("invalid product");
-    return fetchSourceCredits(metadataUrl(), product, typeof language === "string" ? language : "en");
-  });
-  ipcMain.handle(PARROT_IPC.updateSubscription, (_event, plan: unknown, options: Partial<ParrotPlanOptions> | undefined) => {
-    if (!isPlanId(plan)) return { ok: false, code: "invalid_plan" };
-    const billingPeriod = billingPeriodOf(options?.billingPeriod);
-    const addonCount = plan === "tier3" ? addonCountOf(options?.addonCount) : 0;
-    log(`[billing] plan change: ${plan} ${billingPeriod} +${addonCount}`);
-    return billingCall("update", async (token) => {
-      const result = await updateSubscription(token, plan, { billingPeriod, addonCount });
-      log(`[billing] plan change answered: ${result.outcome}${result.effectiveAt ? ` at ${result.effectiveAt}` : ""}`);
-      return { outcome: result.outcome, effectiveAt: result.effectiveAt ?? null };
-    });
-  });
-  ipcMain.handle(PARROT_IPC.setAutoScale, (_event, input: Partial<AutoScaleInput> | undefined) => {
-    const enabled = input?.enabled === true;
-    const billingPeriod = billingPeriodOf(input?.billingPeriod);
-    // WEB-LEGAL-18: only a box really ticked in the window counts as accepted.
-    const ticks = { acceptTerms: input?.acceptTerms === true, startNow: input?.startNow === true };
-    log(`[billing] auto-scale: enabled=${enabled} ${billingPeriod} terms=${ticks.acceptTerms} startNow=${ticks.startNow}`);
-    return billingCall("auto-scale", (token) => setAutoScale(token, enabled ? { enabled, billingPeriod, ...ticks } : { enabled }));
-  });
-  ipcMain.handle(PARROT_IPC.makeAutoScaleRoom, (_event, bytes: unknown) => {
-    if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return { ok: false, code: "invalid_bytes" };
-    return billingCall("auto-scale room", async (token) => {
-      const answer = await makeAutoScaleRoom(token, bytes);
-      log(`[billing] auto-scale room: bytes=${bytes} result=${answer.result}`);
-      return answer;
-    });
-  });
-  ipcMain.handle(PARROT_IPC.claimAutoScaleOffer, () => billingCall("auto-scale offer", (token) => claimAutoScaleOffer(token)));
-  ipcMain.handle(PARROT_IPC.getCheckoutQuote, (_event, input: Partial<ParrotQuoteInput> | undefined) => {
-    const plan: unknown = input?.plan;
-    if (!isPlanId(plan) || plan === "free") return { ok: false, code: "invalid_plan" };
-    const billingPeriod = billingPeriodOf(input?.billingPeriod);
-    const addonCount = plan === "tier3" ? addonCountOf(input?.addonCount) : 0;
-    return billingCall("quote", async (token) => {
-      const quote = await getCheckoutQuote(token, { plan, billingPeriod, addonCount });
-      log(`[billing] quote: ${plan} ${billingPeriod} +${addonCount} kind=${quote.kind} amountCents=${quote.amountCents} savedCard=${quote.card !== null}`);
-      return quote;
-    });
-  });
-  ipcMain.handle(PARROT_IPC.startCheckout, (_event, input: Partial<ParrotCheckoutInput> | undefined) => {
-    const plan: unknown = input?.plan;
-    if (!isPlanId(plan) || plan === "free") return { ok: false, code: "invalid_plan" };
-    const billingPeriod = billingPeriodOf(input?.billingPeriod);
-    const addonCount = plan === "tier3" ? addonCountOf(input?.addonCount) : 0;
-    const lang = paymentPageLang(typeof input?.lang === "string" ? input.lang : undefined);
-    // WEB-LEGAL-18: only a box really ticked in the window counts as accepted.
-    const acceptTerms = input?.acceptTerms === true;
-    const startNow = input?.startNow === true;
-    // ACCT-PAY-14: the amount the window showed for the saved card; without it the bank's page asks for the card.
-    const agreed: unknown = input?.savedCardAmountCents;
-    if (agreed !== undefined && !(typeof agreed === "number" && Number.isSafeInteger(agreed) && agreed > 0)) return { ok: false, code: "invalid_amount" };
-    log(`[billing] checkout: ${plan} ${billingPeriod} +${addonCount} terms=${acceptTerms} startNow=${startNow} savedCardAmountCents=${agreed ?? "none"}`);
-    // ACCT-PAY-05: the payment page comes back to Parrot (`parrot://billing/return`), not to the website.
-    return billingCall("checkout", async (token) => {
-      const answer = await startCheckout(token, { plan, billingPeriod, addonCount, lang, acceptTerms, startNow, returnApp: "parrot", savedCardAmountCents: agreed });
-      log(`[billing] checkout answered: paid=${answer.paid} savedCard=${answer.savedCard ?? "none"}`);
-      return answer;
-    });
-  });
-  ipcMain.handle(PARROT_IPC.completePayment, (_event, paymentId: unknown) => {
-    if (typeof paymentId !== "string" || !paymentId) return { ok: false, code: "payment_not_found" };
-    return completePayment(paymentId);
-  });
-};
-
-const completePayment = (paymentId: string) =>
-  billingCall("complete", async (token) => {
-    const result = await completeStancerPayment(token, paymentId);
-    log(`[billing] payment ${result.outcome}`);
-    return result;
-  });
-
-/**
- * A profile call with the session token (ACCT-PROF-01, ACCT-PROF-02). The API's status and code travel back as data (an
- * Error thrown across IPC would lose them) so the window's shared store maps `profile_limit` / `last_profile` as Badger
- * does; a network failure comes back as `offline`.
- */
-const profilesCall = async <T>(name: string, call: (token: string) => Promise<T>): Promise<ParrotProfilesResult<T>> => {
-  const token = store.token();
-  if (!token) return { ok: false, status: 401, code: "auth_required" };
-  try {
-    const value = await call(token);
-    log(`[profiles] ${name} ok`);
-    return { ok: true, value };
-  } catch (error) {
-    if (error instanceof ApiError) {
-      fail(`[profiles] ${name} refused: ${error.status} ${error.payload.error ?? "request_failed"}`);
-      return { ok: false, status: error.status, code: error.payload.error ?? "request_failed" };
-    }
-    fail(`[profiles] ${name} failed: ${errorText(error)}`);
-    return { ok: false, offline: true };
-  }
-};
-
-const profileText = (value: unknown): string => (typeof value === "string" ? value : "");
-
-/**
- * A renderer's profile body, checked field by field; the API validates the values (ACCT-PROF-05). `features` carries
- * the add form's and the "Your profile" step's `{avatars: "set"}` and the update window's "later" (UX-SETUP-10,
- * UX-UPDATE-01); unknown ids and states are dropped here.
- */
-const profileBody = (value: unknown): { name?: string; avatarId?: ProfileAvatarId; features?: ProfileFeatures } => {
-  const input =
-    typeof value === "object" && value !== null ? (value as { name?: unknown; avatarId?: unknown; features?: unknown }) : {};
-  const features =
-    typeof input.features === "object" && input.features !== null
-      ? (Object.fromEntries(
-          Object.entries(input.features).filter(([id, state]) => isAppFeatureId(id) && isAppFeatureState(state))
-        ) as ProfileFeatures)
-      : null;
-  return {
-    ...(typeof input.name === "string" ? { name: input.name } : {}),
-    ...(isProfileAvatarId(input.avatarId) ? { avatarId: input.avatarId } : {}),
-    ...(features && Object.keys(features).length > 0 ? { features } : {}),
-  };
-};
-
 /**
  * ACCT-PROF-02: what deleting a profile moves in the library (`ProfileLibraryMoves`): its own playlists, Liked songs,
  * tags and fields are wiped, or become the library's own when it was the next oldest after the main one.
  */
-const profileLibraryMove = (move: ParrotProfileLibraryMove, profileId: string): Promise<ParrotProfilesResult<string[]>> =>
-  librarySaves.run(async (): Promise<ParrotProfilesResult<string[]>> => {
+const profileLibraryMove = (move: ProfileLibraryMove, profileId: string): Promise<ProfileCallResult<string[]>> =>
+  librarySaves.run(async (): Promise<ProfileCallResult<string[]>> => {
     const token = store.token();
     const key = store.libraryKey();
     if (!token || !key) return { ok: false, status: 401, code: "auth_required" };
@@ -3903,26 +3591,6 @@ const profileLibraryMove = (move: ParrotProfileLibraryMove, profileId: string): 
     return { ok: true, value: library ? await parrotViewingProfileIds(libraryQuery(library.db)) : [] };
   });
 
-const registerProfilesIpc = () => {
-  ipcMain.handle(PARROT_IPC.listProfiles, () => profilesCall("list", listProfiles));
-  ipcMain.handle(PARROT_IPC.createProfile, (_event, body: unknown) =>
-    profilesCall("create", (token) => createProfile(token, { name: "", ...profileBody(body) })),
-  );
-  ipcMain.handle(PARROT_IPC.updateProfile, (_event, id: unknown, body: unknown) =>
-    profilesCall("update", (token) => updateProfile(token, profileText(id), profileBody(body))),
-  );
-  ipcMain.handle(PARROT_IPC.deleteProfile, async (_event, id: unknown) => {
-    const result = await profilesCall("delete", (token) => deleteProfile(token, profileText(id)));
-    // Playback names the main profile (STOR-BW-11): deleting it makes the next oldest main, so ask again.
-    if (result.ok) mainProfile = null;
-    return result;
-  });
-  ipcMain.handle(PARROT_IPC.setViewingProfile, (_event, profile: unknown) => setViewingProfile(profile));
-  ipcMain.handle(PARROT_IPC.profileLibraryMove, (_event, move: unknown, id: unknown) =>
-    isParrotProfileLibraryMove(move) ? profileLibraryMove(move, profileText(id)) : { ok: false, status: 400, code: "invalid_move" },
-  );
-};
-
 /**
  * ACCT-PAY-05: the browser came back from the payment page. Parrot comes to the front and the plan screen checks the
  * payment at once (its polling stays the fallback). Before `ready` (Parrot started by the link) the link waits for the
@@ -3936,7 +3604,7 @@ const receivePaymentReturn = (paymentId: string, source: "second-instance" | "op
   }
   if (!mainWindow) {
     createWindow();
-    void completePayment(paymentId);
+    void billing.completePayment(paymentId);
     return;
   }
   revealWindow(mainWindow);
@@ -3964,241 +3632,80 @@ const receiveProviderReturn = (outcome: ProviderReturn, source: "second-instance
   if (hasWindow) mainWindow?.webContents.send(PARROT_IPC.providerReturnEvent);
 };
 
-const SIGN_IN_PROVIDERS: Record<SignInProvider, true> = { google: true, apple: true, microsoft: true };
-/** Completion failures that leave the code usable: the second step, a wrong code, too many attempts, no answer. */
-const PROVIDER_RETRYABLE: Partial<Record<SignInFailure, true>> = {
-  twoFactorRequired: true,
-  twoFactorInvalid: true,
-  rateLimited: true,
-  timeout: true,
-  unreachable: true,
-  notApi: true,
-  serverError: true,
-};
-
 const registerIpc = () => {
-  registerBillingIpc();
-  registerProfilesIpc();
+  billing.registerIpc(ipcMain, PARROT_IPC);
+  ipcMain.handle(PARROT_IPC.getStorageByAlbum, () =>
+    billing.call("storage by album", async (token) => {
+      const { objects } = await listStorageObjectsByApp(token, "parrot");
+      if (!library) await loadLibrary();
+      if (!library) throw new Error("library not loaded");
+      const opened = library.db;
+      const storage = await libraryDbs.hold(opened, () => parrotStorageByAlbum(libraryQuery(opened), objects));
+      log(`[account] storage by album pieces=${objects.length} albums=${storage.titles.length} totalBytes=${storage.totalBytes} otherBytes=${storage.otherBytes}`);
+      return storage;
+    }),
+  );
+  // Settings' data credits (META-SRC-09): the lookups' metadata service answers them; the window keeps the last one.
+  ipcMain.handle(PARROT_IPC.sourceCredits, (_event, product: unknown, language: unknown) => {
+    if (product !== "parrot" && product !== "badger") throw new Error("invalid product");
+    return fetchSourceCredits(metadataUrl(), product, typeof language === "string" ? language : "en");
+  });
+  registerProfilesIpc(ipcMain, PARROT_IPC, {
+    token: () => store.token(),
+    // Playback names the main profile (STOR-BW-11): deleting it makes the next oldest main, so ask again.
+    onDeleted: () => {
+      mainProfile = null;
+    },
+    log,
+    fail,
+  });
+  ipcMain.handle(PARROT_IPC.setViewingProfile, (_event, profile: unknown) => setViewingProfile(profile));
+  ipcMain.handle(PARROT_IPC.profileLibraryMove, (_event, move: unknown, id: unknown) =>
+    isProfileLibraryMove(move) ? profileLibraryMove(move, profileText(id)) : { ok: false, status: 400, code: "invalid_move" },
+  );
   registerErrorReportsIpc(ipcMain, errorReports);
   ipcMain.handle(PARROT_IPC.getState, () => currentState());
   const saveSetup = createSetupSaver({ store, errorReports, applyStartAtLogin, log, fail });
-  ipcMain.handle(PARROT_IPC.saveSetup, async (_event, patch: Partial<ParrotSetupState>) => {
+  ipcMain.handle(PARROT_IPC.saveSetup, async (_event, patch: Partial<DesktopSetupState>) => {
     await saveSetup(patch);
     // The language may have changed: the tray and the menu follow it.
     appTray.refresh();
     installApplicationMenu();
     return currentState();
   });
-  // A session the API just handed over (sign-in or a verified new account): another account's local data goes first.
-  const acceptSession = async (session: { token: string; user: { id: string; email: string } }) => {
-    const previous = store.user;
-    if (previous && previous.id !== session.user.id) {
+  const { finishPairedSignIn } = registerSignInIpc(ipcMain, PARROT_IPC, {
+    appId: PARROT_APP_ID,
+    returnScheme: "parrot",
+    apiBaseUrl,
+    platform: getDesktopPlatform().id,
+    language: () => store.setup.language,
+    token: () => store.token(),
+    user: () => store.user,
+    forgetPreviousAccount: async () => {
       // PAR-PL-05: the previous account's queued saves go out with its own session before its data is dropped.
       await quitGuard.saveNow("account switch");
       resetToSignIn("signOut");
-    }
-    await store.signIn({ id: session.user.id, email: session.user.email }, session.token);
-    sessionChecked = Promise.resolve();
-    parrotJobs.sessionChanged();
-    publishSiblingAccount();
-    return { id: session.user.id, email: session.user.email };
-  };
-  ipcMain.handle(PARROT_IPC.signIn, async (_event, input: { email: string; password: string; twoFactorCode?: string }): Promise<ParrotSignInResult> => {
-    const email = input.email.trim();
-    try {
-      const session = await login(email, input.password, input.twoFactorCode?.trim() || undefined, undefined, {
-        deviceType: "desktop",
-        deviceName: resolveDeviceName(hostname(), getDesktopPlatform().id),
-      });
-      const user = await acceptSession(session);
-      log(`[auth] signed in as user ${session.user.id}`);
-      return { ok: true, user };
-    } catch (error) {
-      const failure = classifySignInError(error);
-      log(`[auth] sign-in failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  // ACCT-AUTH-10: a desktop app creates accounts. The account takes this computer's language, so its first email reads
-  // in it (ACCT-EMAIL-01); the News box goes with it (ACCT-NEWS-01). The API emails a code (ACCT-AUTH-01).
-  ipcMain.handle(PARROT_IPC.signUp, async (_event, input: { email: string; password: string; newsOptIn: boolean }): Promise<ParrotSignUpResult> => {
-    const email = input.email.trim();
-    try {
-      await signup(email, input.password, store.setup.language, input.newsOptIn === true);
-      log(`[auth] sign-up sent: code emailed ${JSON.stringify({ language: store.setup.language, newsOptIn: input.newsOptIn === true })}`);
-      return { ok: true };
-    } catch (error) {
-      const failure = classifySignUpError(error);
-      log(`[auth] sign-up failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  // The emailed code: accepted, the API answers with a session and this computer is signed in, then setup asks for the
-  // library key like after any first sign-in.
-  ipcMain.handle(PARROT_IPC.verifyEmail, async (_event, input: { email: string; code: string }): Promise<ParrotVerifyEmailResult> => {
-    try {
-      const session = await verifyEmail(input.email.trim(), input.code.trim());
-      const user = await acceptSession(session);
-      log(`[auth] email verified, signed in as new user ${session.user.id}`);
-      return { ok: true, user };
-    } catch (error) {
-      const failure = classifyVerifyEmailError(error);
-      log(`[auth] email verification failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.resendVerification, async (_event, email: string): Promise<ParrotResendVerificationResult> => {
-    try {
-      await resendVerification(String(email).trim());
-      log("[auth] verification code sent again");
-      return { ok: true };
-    } catch (error) {
-      const failure = classifyResendVerificationError(error);
-      log(`[auth] verification code resend failed: ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  // ACCT-AUTH-05: "Forgot password?" — the same reset calls Badger desktop makes from its window, run here.
-  const passwordReset = createPasswordResetActions({ requestPasswordReset, confirmPasswordReset }, log);
-  ipcMain.handle(PARROT_IPC.passwordResetRequest, async (_event, email: string) => {
-    const result = await passwordReset.request(String(email));
-    if (result.ok) log("[auth] password reset code requested");
-    return result;
-  });
-  ipcMain.handle(PARROT_IPC.passwordResetConfirm, async (_event, input: { email: string; code: string; newPassword: string }) => {
-    const result = await passwordReset.confirm({ email: String(input.email), code: String(input.code), newPassword: String(input.newPassword) });
-    if (result.ok) log("[auth] password reset with the emailed code");
-    return result;
-  });
-  // ACCT-SIGNIN-05: the Google, Apple and Microsoft rows. The window keeps the secret; main asks the API, opens the
-  // provider in the system browser (`parrot://auth/provider` brings it back) and keeps the session it trades for.
-  ipcMain.handle(PARROT_IPC.providerList, async (): Promise<SignInProvider[]> => {
-    try {
-      const { providers } = await listSignInProviders();
-      log(`[provider-sign-in] providers listed: ${JSON.stringify(providers)}`);
-      return providers.filter((provider) => Object.hasOwn(SIGN_IN_PROVIDERS, provider));
-    } catch (error) {
-      // No list, no rows: the email form still works.
-      log(`[provider-sign-in] could not list providers ${JSON.stringify(signInErrorDetails(error))}`);
-      return [];
-    }
-  });
-  ipcMain.handle(PARROT_IPC.providerStart, async (_event, provider: unknown, clientChallenge: unknown): Promise<ParrotProviderStartResult> => {
-    if (typeof provider !== "string" || !Object.hasOwn(SIGN_IN_PROVIDERS, provider) || typeof clientChallenge !== "string") {
-      log("[provider-sign-in] start refused: malformed request from the window");
-      return { ok: false, failure: "unknown", retryAfterMinutes: 0 };
-    }
-    try {
-      const { url } = await startProviderSignIn(provider as SignInProvider, {
-        returnTo: providerReturnAddress("parrot"),
-        surface: "desktop",
-        clientChallenge,
-        uiLanguage: store.setup.language,
-      });
-      // A dev stack's API (loopback http) sends the sign-in stand-in's loopback page (REL-ENV-39).
-      if (!isAllowedExternalUrl(url, apiBaseUrl)) {
-        log(`[provider-sign-in] start refused: the API answered a non-https address (${provider})`);
-        return { ok: false, failure: "unknown", retryAfterMinutes: 0 };
-      }
-      if (process.platform !== "darwin") providerReturnDropWatch.arm();
-      await shell.openExternal(url);
-      log(`[provider-sign-in] ${provider} opened in the system browser`);
-      return { ok: true };
-    } catch (error) {
-      const failure = classifySignInError(error);
-      log(`[provider-sign-in] start failed (${provider}): ${failure} ${JSON.stringify(signInErrorDetails(error))}`);
-      return { ok: false, failure, retryAfterMinutes: retryAfterMinutes(error) };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.providerTakeReturn, (): ProviderReturn | null => {
-    const outcome = providerReturns.take();
-    log(`[provider-sign-in] sign-in screen pulled the return: ${outcome === null ? "none" : "code" in outcome ? "code" : outcome.error}`);
-    return outcome;
-  });
-  ipcMain.handle(
-    PARROT_IPC.providerComplete,
-    async (_event, input: { code: string; verifier: string; twoFactorCode?: string; resendTwoFactor?: boolean }): Promise<ParrotProviderCompleteResult> => {
-      try {
-        const session = await completeProviderSignIn(
-          String(input.code),
-          String(input.verifier),
-          input.twoFactorCode?.trim() || undefined,
-          input.resendTwoFactor === true ? true : undefined,
-          { deviceType: "desktop", deviceName: resolveDeviceName(hostname(), getDesktopPlatform().id) }
-        );
-        const user = await acceptSession(session);
-        log(`[provider-sign-in] signed in as user ${session.user.id}`);
-        return { ok: true, user };
-      } catch (error) {
-        const apiCode = error instanceof ApiError ? error.payload?.error : undefined;
-        log(`[provider-sign-in] completion failed ${JSON.stringify(signInErrorDetails(error))}`);
-        if (apiCode === "invalid_code" || apiCode === "account_deletion_pending") return { ok: false, error: apiCode };
-        const failure = classifySignInError(error);
-        if (!PROVIDER_RETRYABLE[failure]) return { ok: false, error: "provider_failed" };
-        const method = error instanceof ApiError && error.payload?.method === "totp" ? "totp" : "email";
-        return { ok: false, failure, ...(failure === "twoFactorRequired" ? { method } : {}), retryAfterMinutes: retryAfterMinutes(error) };
-      }
-    }
-  );
-  // ACCT-PAIR-01/05: "Sign in with your phone". The asking app is Parrot, so the approving phone reads
-  // "Parrot on Linux (<host>) wants to sign in". Token and key stay here; the window only learns the key check.
-  // The key step's "Get the key from another device" uses the same client in key mode, with this computer's session.
-  const signInPairing = createDesktopPairingClient({
-    getApiBaseUrl: () => apiBaseUrl,
-    appId: PARROT_APP_ID,
-    platform: getDesktopPlatform().id,
-    log: (message, extra) => log(`[pairing] ${message} ${JSON.stringify(extra ?? {})}`),
-    sessionToken: () => store.token(),
-  });
-  let pairingMode: PairingMode = "sign_in";
-  const pairedSignInDeps: ParrotPairedSignInDeps = {
-    previousUserId: () => store.user?.id ?? null,
-    forgetPreviousAccount: async () => {
-      await quitGuard.saveNow("account switch");
-      resetToSignIn("signOut");
     },
-    verifyKey: (token, key) => verifyLibraryKey(token, key),
     signIn: async (user, token) => {
       await store.signIn(user, token);
       sessionChecked = Promise.resolve();
       parrotJobs.sessionChanged();
       publishSiblingAccount();
     },
-    storeKey: storeLibraryKey,
+    keys: libraryKeys,
+    keepKey: keepLibraryKey,
+    takeProviderReturn: () => providerReturns.take(),
+    armProviderReturn: process.platform === "darwin" ? undefined : () => providerReturnDropWatch.arm(),
+    openExternal: (url) => shell.openExternal(url),
     log,
-  };
-  ipcMain.handle(PARROT_IPC.pairingStart, async (_event, options: unknown): Promise<PairingStartResult> => {
-    pairingMode = pairingModeOf(options);
-    try {
-      return { ok: true, ...(await signInPairing.start({ mode: pairingMode })) };
-    } catch (error) {
-      fail(`[pairing] could not get a sign-in code: ${errorText(error)}`);
-      return { ok: false, ...pairingRefusalOf(error) };
-    }
+    fail,
   });
-  ipcMain.handle(PARROT_IPC.pairingPoll, async (_event, requestId: unknown): Promise<PairingPollResult<ParrotPairedSignIn>> => {
-    if (typeof requestId !== "string" || !requestId) return { ok: false, error: "failed" };
-    try {
-      const poll = await signInPairing.poll(requestId);
-      if (poll.status !== "approved") return { ok: true, ...poll };
-      // The client keeps the approved answer, so a failed check (network) is retried by the window's next poll.
-      const check =
-        pairingMode === "key"
-          ? await completeParrotKeyPairing(checkLibraryKey, poll, log)
-          : await completeParrotPairedSignIn(pairedSignInDeps, poll);
-      return { ok: true, status: "approved", check };
-    } catch (error) {
-      fail(`[pairing] sign-in poll failed: ${errorText(error)}`);
-      return { ok: false, ...pairingRefusalOf(error) };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.pairingCancel, () => signInPairing.cancel());
   // ACCT-PAIR-07: "Continue with your Badger account". Token and key stay here; the window learns only the key check.
   ipcMain.handle(SIBLING_IPC.offer, () => siblingHost.offer());
-  ipcMain.handle(SIBLING_IPC.signIn, async (): Promise<SiblingSignInResult<ParrotPairedSignIn>> => {
+  ipcMain.handle(SIBLING_IPC.signIn, async (): Promise<SiblingSignInResult<PairedSignIn>> => {
     const result = await siblingHost.signIn();
     if (result.status !== "approved") return result;
-    const check = await completeParrotPairedSignIn(pairedSignInDeps, result);
+    const check = await finishPairedSignIn(result);
     const step = check === "verified" ? setupStepAfterSiblingSignIn(store.setup.step) : null;
     if (step) {
       await store.updateSetup({ step });
@@ -4207,78 +3714,6 @@ const registerIpc = () => {
     return { status: "approved", check };
   });
   ipcMain.handle(SIBLING_IPC.cancel, () => siblingHost.cancel());
-  // UX-I18N-07: the account's one language, read right after a sign-in and saved when the user picks one while signed in.
-  ipcMain.handle(PARROT_IPC.getAccountLanguage, async () => {
-    const token = store.token();
-    if (!token) return { ok: false };
-    try {
-      return { ok: true, language: accountLanguageOf((await getMe(token)).user) };
-    } catch (error) {
-      fail(`account_language.read_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.saveAccountLanguage, async (_event, value: unknown) => {
-    const token = store.token();
-    const language = typeof value === "string" ? value : null;
-    if (!token || !isAccountLanguage(language)) return false;
-    try {
-      await updateSettings(token, { preferences: { uiLanguage: language } });
-      log(`account_language.saved ${JSON.stringify({ language })}`);
-      return true;
-    } catch (error) {
-      fail(`account_language.save_failed ${JSON.stringify({ language, error: errorText(error) })}`);
-      return false;
-    }
-  });
-  // ACCT-NEWS-01: the account's News opt-in, read when the settings page opens and saved by its switch.
-  ipcMain.handle(PARROT_IPC.getNewsOptIn, async () => {
-    const token = store.token();
-    if (!token) return { ok: false };
-    try {
-      return { ok: true, newsOptIn: (await getMe(token)).user.newsOptIn === true };
-    } catch (error) {
-      fail(`news_opt_in.read_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.saveNewsOptIn, async (_event, value: unknown) => {
-    const token = store.token();
-    if (!token || typeof value !== "boolean") return { ok: false };
-    try {
-      const { user } = await updateSettings(token, { newsOptIn: value });
-      log(`news_opt_in.saved ${JSON.stringify({ newsOptIn: user.newsOptIn === true })}`);
-      return { ok: true, newsOptIn: user.newsOptIn === true };
-    } catch (error) {
-      fail(`news_opt_in.save_failed ${JSON.stringify({ newsOptIn: value, error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  // WAIT-FOUND-04: the founder status and its one-time notice, asked with the token that never leaves main.
-  ipcMain.handle(PARROT_IPC.getFounderStatus, async () => {
-    const token = store.token();
-    if (!token) return { ok: false };
-    try {
-      const status = await getFounderStatus(token);
-      log(`founder.status ${JSON.stringify(status)}`);
-      return { ok: true, status };
-    } catch (error) {
-      fail(`founder.status_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return { ok: false };
-    }
-  });
-  ipcMain.handle(PARROT_IPC.markFounderNoticeSeen, async () => {
-    const token = store.token();
-    if (!token) return false;
-    try {
-      await markFounderNoticeSeen(token);
-      log("founder.notice_seen");
-      return true;
-    } catch (error) {
-      fail(`founder.notice_seen_failed ${JSON.stringify({ error: errorText(error) })}`);
-      return false;
-    }
-  });
   ipcMain.handle(PARROT_IPC.signOut, async () => {
     // PAR-PL-05: queued saves go out while the session still works; the logout below revokes the token.
     await quitGuard.saveNow("sign out");
@@ -4289,9 +3724,9 @@ const registerIpc = () => {
     log("[auth] signed out");
     return currentState();
   });
-  ipcMain.handle(PARROT_IPC.setLibraryKey, (_event, key: string) => checkLibraryKey(String(key)));
-  ipcMain.handle(PARROT_IPC.createLibraryKey, () => createLibraryKey());
-  ipcMain.handle(PARROT_IPC.eraseLibrary, (_event, password: unknown, twoFactorCode: unknown) => eraseLibrary(password, twoFactorCode));
+  ipcMain.handle(PARROT_IPC.setLibraryKey, (_event, key: string) => libraryKeys.check(String(key)));
+  ipcMain.handle(PARROT_IPC.createLibraryKey, () => libraryKeys.create());
+  ipcMain.handle(PARROT_IPC.eraseLibrary, (_event, password: unknown, twoFactorCode: unknown) => libraryKeys.erase(password, twoFactorCode));
   ipcMain.handle(PARROT_IPC.keyChangeReadiness, () => keyChange.readiness());
   ipcMain.handle(PARROT_IPC.keyChangeOpen, () => keyChange.open());
   ipcMain.handle(PARROT_IPC.keyChangeSubmit, (_event, password: unknown, twoFactorCode: unknown) =>
@@ -4349,7 +3784,7 @@ const registerIpc = () => {
   ipcMain.handle(PARROT_IPC.getUploadsWhilePlaying, () => uploadsWhilePlaying());
   ipcMain.handle(PARROT_IPC.setUploadsWhilePlaying, async (_event, mode: unknown) => {
     if (!isUploadsDuringPlayback(mode)) return uploadsWhilePlaying();
-    await store.setUploadsWhilePlaying(mode);
+    await store.setExtra({ uploadsWhilePlaying: mode });
     log(`[upload-gate] uploads while playing set to ${mode} (recommended here: ${uploadsWhilePlaying().recommended})`);
     applyUploadGate();
     return uploadsWhilePlaying();
@@ -4688,6 +4123,6 @@ void app.whenReady().then(async () => {
     const paymentId = launchPaymentReturn;
     launchPaymentReturn = null;
     log(`[billing] started by a payment return link: completing ${paymentId}`);
-    void completePayment(paymentId);
+    void billing.completePayment(paymentId);
   }
 });

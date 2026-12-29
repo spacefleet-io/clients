@@ -16,13 +16,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateLibraryKeyWords } from "@space/shared/libraryKeyWords";
 import type { AccountKeyResult } from "@space/desktop-shell/account-key-check";
-import type { ParrotCreateKeyResult, ParrotState } from "../src/shared/ipc";
+import type { CreateKeyResult } from "@space/desktop-shell/account";
+import type { ParrotState } from "../src/shared/ipc";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const SUITE = "[PARROT-DESKTOP-KEY-STEP-001]";
 
-vi.mock("../src/renderer/src/SignOutKeyCheck", () => ({ useSignOutWithKeyCheck: () => ({ requestSignOut: vi.fn(), dialog: null }) }));
 
 import Setup from "../src/renderer/src/Setup";
 import { translator } from "../src/renderer/src/i18n";
@@ -44,7 +44,7 @@ describe("@req UX-KEY-01 Parrot desktop setup key step (shared LibraryKeyStep)",
   let host: HTMLDivElement;
   let root: Root;
   let current: ParrotState;
-  const createLibraryKey = vi.fn(async (): Promise<ParrotCreateKeyResult> => ({ ok: false, error: "hasLibrary" }));
+  const createLibraryKey = vi.fn(async (): Promise<CreateKeyResult> => ({ ok: false, error: "hasLibrary" }));
   const setLibraryKey = vi.fn(async (_key: string): Promise<AccountKeyResult> => ({ ok: true }));
   const eraseLibrary = vi.fn(async (_password: string, _code?: string) => ({ status: "erased" as const }));
   const getState = vi.fn(async () => ({ ...state, hasLibraryKey: true }));

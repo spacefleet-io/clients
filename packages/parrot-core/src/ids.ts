@@ -18,3 +18,7 @@ export const parrotAlbumId = (albumArtistId: string, title: string): string => p
 
 /** The import's ID scheme, as `planParrotEdit` takes it. */
 export const PARROT_EDIT_IDS = { artistId: parrotArtistId, albumId: parrotAlbumId };
+
+/** One song = one playable media = one placement (one silo), stable per account and file so a re-run resumes. */
+export const parrotPlacementId = (userId: string, fileHash: string): string =>
+  `parrot-${bytesToHex(sha256(utf8ToBytes(`${userId}:${fileHash}`))).slice(0, 32)}`;

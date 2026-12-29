@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "@space/ui";
 import { AutoPlanCard, PlanCards, PlanMoveDialog, opensPaymentWindow, planBookingText, planMoveStartsAt, type PlanPick } from "@space/desktop-shell/components";
+import { planChangeLog, planResultText, planUnavailableText, useBridgePlanChange, type AccountSubscription } from "@space/desktop-shell/plan";
 import {
   onPlanChanged,
   paymentPageLang,
@@ -13,9 +14,9 @@ import {
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 import { formatLocalizedStorage, planGbToBytes } from "@space/shared/format";
 import { PLAN_CONFIG, isPlanId, type BillingPeriod } from "@space/shared/storagePlans";
-import type { ParrotLanguage, ParrotSubscription } from "../../shared/ipc";
+import type { ParrotLanguage } from "../../shared/ipc";
 import type { Translate } from "./i18n";
-import { UNAVAILABLE_KEYS, autoScaleApi, planChangeLog, planResultText, useParrotPlanChange } from "./planChange";
+import { parrotPlan } from "./planChange";
 import StorageUpgradeDialog from "./StorageUpgradeDialog";
 
 /**
@@ -34,7 +35,7 @@ type Step =
   | { kind: "prelaunch"; pick: PlanPick };
 
 export default function Plans({ t, language, onClose }: Props) {
-  const [subscription, setSubscription] = useState<ParrotSubscription | null>(null);
+  const [subscription, setSubscription] = useState<AccountSubscription | null>(null);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -44,7 +45,7 @@ export default function Plans({ t, language, onClose }: Props) {
   const [scaleBlocks, setScaleBlocks] = useState(0);
   const [step, setStep] = useState<Step | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const planChange = useParrotPlanChange();
+  const planChange = useBridgePlanChange(parrotPlan);
 
   const refresh = useCallback(async () => {
     const [sub, status] = await Promise.all([window.parrot.getSubscription(), window.parrot.getBillingStatus()]);
@@ -98,7 +99,7 @@ export default function Plans({ t, language, onClose }: Props) {
       await refresh();
     }
     setStep(null);
-    setMessage(planResultText(t, result, language));
+    setMessage(planResultText(language, result));
   };
 
   const choose = (pick: PlanPick) => {
@@ -262,7 +263,7 @@ export default function Plans({ t, language, onClose }: Props) {
                 ))}
               {paidUnavailable && (
                 <p className="rounded-md bg-secondary p-3" data-testid="plan-unavailable" data-reason={paidUnavailable}>
-                  {t(UNAVAILABLE_KEYS[paidUnavailable])}
+                  {planUnavailableText(language, paidUnavailable)}
                 </p>
               )}
               {message && (
@@ -284,7 +285,7 @@ export default function Plans({ t, language, onClose }: Props) {
               billingPeriod: subscription.billingPeriod,
             }}
             usedBytes={storage.usedBytes + storage.reservedBytes}
-            api={autoScaleApi}
+            api={parrotPlan.autoScaleApi}
             onChanged={refresh}
             onPayOtherCard={choose}
           />
@@ -293,7 +294,6 @@ export default function Plans({ t, language, onClose }: Props) {
 
       {step?.kind === "pay" && storage && (
         <StorageUpgradeDialog
-          t={t}
           language={language}
           kind="song"
           items={[]}

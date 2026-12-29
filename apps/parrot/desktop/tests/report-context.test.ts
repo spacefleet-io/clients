@@ -8,7 +8,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { prepareReport, REPORT_DETAIL_KEYS, setReportDetail, setReportTrail } from "@space/error-report/report-details";
 import { setLogReportSink } from "@space/error-report/log-reports";
-import { backgroundJob, plugReportContext, reportWindowConsole, trailLevelOf } from "../src/main/reportContext";
+import { plugReportContext, reportWindowConsole, trailLevelOf } from "@space/error-report/desktop-report-context";
+import { backgroundJob } from "../src/main/reportContext";
 import { appScreenShape, libraryScreenShape, type ReportRoute } from "../src/renderer/src/reportScreen";
 
 const SUITE = "[parrot-report-context]";

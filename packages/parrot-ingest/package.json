@@ -6,7 +6,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./audio-formats": "./src/audioFormats.ts"
+    "./audio-formats": "./src/audioFormats.ts",
+    "./song": "./src/song.ts"
   },
   "scripts": {
     "test": "bun test"

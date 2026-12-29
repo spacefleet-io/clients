@@ -19,6 +19,7 @@ const workspacePackages = {
   '@space/mobile-audio-playback': 'packages/mobile-audio-playback',
   '@space/mobile-media-volume': 'packages/mobile-media-volume',
   '@space/mobile-self-update': 'packages/mobile-self-update',
+  '@space/mobile-upload': 'packages/mobile-upload',
   '@space/error-report': 'packages/error-report',
   '@space/parrot-core': 'packages/parrot-core',
   '@space/parrot-library-db-definition': 'packages/parrot-library-db-definition',

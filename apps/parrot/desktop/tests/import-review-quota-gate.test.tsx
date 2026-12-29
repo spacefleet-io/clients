@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import type { AccountStorageSummary } from "@space/shared/api";
 import ImportReview, { parrotFileAlbums } from "../src/renderer/src/ImportReview";
 import { translator } from "../src/renderer/src/i18n";
-import type { ParrotBillingResult, ParrotImportQuotaFigures, ParrotImportScan, ParrotImportSelection, ParrotScanEntry } from "../src/shared/ipc";
+import type { BillingResult } from "@space/desktop-shell/plan-types";
+import type { ParrotImportQuotaFigures, ParrotImportScan, ParrotImportSelection, ParrotScanEntry } from "../src/shared/ipc";
 
 const SUITE = "[parrot-import-quota]";
 /** Each song: 1 MB of file and a 3 min light copy (64 kbps: 1.44 MB). */
@@ -52,7 +53,7 @@ const storage = (limitBytes: number | null, usedBytes = 0): AccountStorageSummar
   apps: [],
   lastReconciledAt: null,
 });
-const figures = (limitBytes: number | null, pendingLocalBytes = 0, usedBytes = 0): ParrotBillingResult<ParrotImportQuotaFigures> => ({
+const figures = (limitBytes: number | null, pendingLocalBytes = 0, usedBytes = 0): BillingResult<ParrotImportQuotaFigures> => ({
   ok: true,
   value: { storage: storage(limitBytes, usedBytes), pendingLocalBytes, billingPeriod: "monthly" },
 });
@@ -87,7 +88,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
   const confirmButton = () => one("import-review-confirm") as HTMLButtonElement;
   const importedFiles = () => parrot.confirmImport.mock.calls.map((call) => (call[0] as ParrotImportSelection).map((item) => item.file));
 
-  const show = async (answers: Array<ParrotBillingResult<ParrotImportQuotaFigures> | Promise<ParrotBillingResult<ParrotImportQuotaFigures>>>, room: { leftOut?: ReadonlySet<string>; storageAnswered?: boolean } = {}) => {
+  const show = async (answers: Array<BillingResult<ParrotImportQuotaFigures> | Promise<BillingResult<ParrotImportQuotaFigures>>>, room: { leftOut?: ReadonlySet<string>; storageAnswered?: boolean } = {}) => {
     const queue = [...answers];
     parrot = {
       importCover: vi.fn(async () => null),
@@ -235,7 +236,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
   });
 
   const AUTO_SCALE = { billingPeriod: "monthly" as const, enabledAt: "2026-12-01T00:00:00.000Z", mayStoreAbove1080p: false, declined: null };
-  const withAutoScale = (): ParrotBillingResult<ParrotImportQuotaFigures> => {
+  const withAutoScale = (): BillingResult<ParrotImportQuotaFigures> => {
     const full = figures(5_000_000);
     return full.ok ? { ok: true, value: { ...full.value, autoScale: AUTO_SCALE } } : full;
   };
@@ -329,7 +330,7 @@ describe("Parrot desktop import review: the import must fit the account (PAR-QUO
   });
 
   it("@req PAR-QUOTA-01 the confirm stays greyed while the check runs: a second click imports nothing more", async () => {
-    const answer = Promise.withResolvers<ParrotBillingResult<ParrotImportQuotaFigures>>();
+    const answer = Promise.withResolvers<BillingResult<ParrotImportQuotaFigures>>();
     await show([answer.promise]);
     await click(confirmButton());
     console.info(SUITE, "checking, confirm disabled:", confirmButton().disabled);

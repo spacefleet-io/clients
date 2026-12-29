@@ -9,8 +9,8 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import ImportQuotaCheck from "../src/renderer/src/ImportQuotaCheck";
-import { translator } from "../src/renderer/src/i18n";
-import type { ParrotBillingResult, ParrotImportQuotaFigures, ParrotImportScan, ParrotScanEntry } from "../src/shared/ipc";
+import type { BillingResult } from "@space/desktop-shell/plan-types";
+import type { ParrotImportQuotaFigures, ParrotImportScan, ParrotScanEntry } from "../src/shared/ipc";
 
 const SUITE = "[parrot-import-quota-check]";
 
@@ -36,7 +36,7 @@ const scanOf = (entries: ParrotScanEntry[]): ParrotImportScan => ({
   unreadable: [],
   lyrics: [],
 });
-const figures = (limitBytes: number): ParrotBillingResult<ParrotImportQuotaFigures> => ({
+const figures = (limitBytes: number): BillingResult<ParrotImportQuotaFigures> => ({
   ok: true,
   value: {
     storage: {
@@ -74,7 +74,7 @@ describe("Parrot desktop: the storage check before the import's review (PAR-QUOT
     const shown = byTestId("review");
     return shown ? { leftOut: JSON.parse(shown.dataset.leftOut!) as string[], answered: shown.dataset.answered === "true" } : null;
   };
-  const show = async (answer: () => Promise<ParrotBillingResult<ParrotImportQuotaFigures>>, entries = ENTRIES) => {
+  const show = async (answer: () => Promise<BillingResult<ParrotImportQuotaFigures>>, entries = ENTRIES) => {
     importQuotaFigures = vi.fn(answer);
     onCancel = vi.fn();
     Object.defineProperty(window, "parrot", {
@@ -94,7 +94,7 @@ describe("Parrot desktop: the storage check before the import's review (PAR-QUOT
     });
     await act(async () =>
       root.render(
-        <ImportQuotaCheck t={translator("en")} language="en" scan={scanOf(entries)} onCancel={onCancel}>
+        <ImportQuotaCheck language="en" scan={scanOf(entries)} onCancel={onCancel}>
           {({ leftOut, answered }) => <div data-testid="review" data-left-out={JSON.stringify([...leftOut])} data-answered={String(answered)} />}
         </ImportQuotaCheck>,
       ),
@@ -159,7 +159,7 @@ describe("Parrot desktop: the storage check before the import's review (PAR-QUOT
   });
 
   it("@req PAR-QUOTA-01 an answer slower than 4 seconds opens the review, and coming late changes nothing", async () => {
-    const answer = Promise.withResolvers<ParrotBillingResult<ParrotImportQuotaFigures>>();
+    const answer = Promise.withResolvers<BillingResult<ParrotImportQuotaFigures>>();
     await show(() => answer.promise);
     await act(async () => void (await vi.advanceTimersByTimeAsync(3999)));
     expect(review()).toBeNull();

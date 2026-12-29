@@ -17,7 +17,7 @@ Pod::Spec.new do |s|
   s.source_files = "ios/AudioPlayback/**/*.{h,m,swift}"
   s.exclude_files = "ios/Tests/**/*"
   s.swift_version = "5.0"
-  s.frameworks   = "AVFoundation", "AVKit", "MediaPlayer", "MediaToolbox", "CoreMedia", "UIKit"
+  s.frameworks   = "AVFoundation", "AudioToolbox", "AVKit", "MediaPlayer", "MediaToolbox", "CoreMedia", "UIKit"
 
   s.pod_target_xcconfig = {
     "DEFINES_MODULE" => "YES",

@@ -305,6 +305,7 @@
         "@space/mobile-media-volume": "workspace:*",
         "@space/mobile-self-update": "workspace:*",
         "@space/mobile-shell": "workspace:*",
+        "@space/mobile-upload": "workspace:*",
         "@space/notify-core": "workspace:*",
         "@space/pairing-crypto": "workspace:*",
         "@space/parrot-core": "workspace:*",
@@ -467,6 +468,7 @@
     "packages/desktop-shell": {
       "name": "@space/desktop-shell",
       "dependencies": {
+        "@space/desktop-platform": "workspace:*",
         "@space/legal": "workspace:*",
         "@space/metadata-client": "workspace:*",
         "@space/notify-core": "workspace:*",
@@ -495,6 +497,9 @@
         "react-dom": "^19.0.0",
         "react-router-dom": "^7.18.8",
       },
+    },
+    "packages/dodo-library-db-definition": {
+      "name": "@space/dodo-library-db-definition",
     },
     "packages/error-report": {
       "name": "@space/error-report",
@@ -634,6 +639,7 @@
       },
       "devDependencies": {
         "@space/content-core": "workspace:*",
+        "@space/dodo-library-db-definition": "workspace:*",
         "@space/parrot-library-db-definition": "workspace:*",
         "vitest": "^5.1.2",
       },
@@ -817,6 +823,27 @@
         "react-native-reanimated": ">=3.0.0",
         "react-native-safe-area-context": ">=4.0.0",
         "react-native-svg": "^15.16.2",
+      },
+    },
+    "packages/mobile-upload": {
+      "name": "@space/mobile-upload",
+      "version": "0.0.1",
+      "dependencies": {
+        "@space/media-crypto": "workspace:*",
+        "@space/mobile-media-proxy": "workspace:*",
+        "@space/shared": "workspace:*",
+      },
+      "devDependencies": {
+        "@react-native/typescript-config": "0.89.0",
+        "@types/react": "^19.3.4",
+        "react": "19.3.1",
+        "react-native": "npm:react-native-tvos@0.89.0-0",
+        "typescript": "npm:@typescript/typescript6@^6.0.2",
+        "vitest": "^5.1.2",
+      },
+      "peerDependencies": {
+        "react": "^19.0.0",
+        "react-native": "^0.89.0",
       },
     },
     "packages/mpv": {
@@ -2051,6 +2078,8 @@
 
     "@space/desktop-shell": ["@space/desktop-shell@workspace:packages/desktop-shell"],
 
+    "@space/dodo-library-db-definition": ["@space/dodo-library-db-definition@workspace:packages/dodo-library-db-definition"],
+
     "@space/error-report": ["@space/error-report@workspace:packages/error-report"],
 
     "@space/ffmpeg": ["@space/ffmpeg@workspace:packages/ffmpeg"],
@@ -2090,6 +2119,8 @@
     "@space/mobile-self-update": ["@space/mobile-self-update@workspace:packages/mobile-self-update"],
 
     "@space/mobile-shell": ["@space/mobile-shell@workspace:packages/mobile-shell"],
+
+    "@space/mobile-upload": ["@space/mobile-upload@workspace:packages/mobile-upload"],
 
     "@space/mpv": ["@space/mpv@workspace:packages/mpv"],
 

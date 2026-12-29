@@ -19,7 +19,6 @@ import type { ParrotState } from "../src/shared/ipc";
 
 const SUITE = "[PARROT-DESKTOP-UNPAID-SETUP-001]";
 
-vi.mock("../src/renderer/src/SignOutKeyCheck", () => ({ useSignOutWithKeyCheck: () => ({ requestSignOut: vi.fn(), dialog: null }) }));
 
 import Setup from "../src/renderer/src/Setup";
 import { translator } from "../src/renderer/src/i18n";

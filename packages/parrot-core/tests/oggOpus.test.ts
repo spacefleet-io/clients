@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -57,6 +58,17 @@ describe("writeOggOpus", () => {
     expect(pages.some((page) => page.flags & FLAG_CONTINUED)).toBe(true);
     expect(pages.some((page) => page.granule === -1n)).toBe(true);
     expect(readOggPackets(pages).slice(2)).toEqual(packets.map((packet) => packet.bytes));
+  });
+
+  // The phones write the same file natively: OpusCopyTest.kt and OggOpusWriterTests.swift lay out these same packets
+  // and expect this same checksum. Changing the layout here means changing both writers.
+  test("the layout the phones' own writers are held to", () => {
+    const packets = Array.from({ length: 200 }, (_, index) => {
+      const size = index === 10 ? 255 * 600 : index === 20 ? 510 : index === 30 ? 255 * 300 - 1 : 2 + ((index * index * 37) % 700);
+      return { bytes: Uint8Array.from({ length: size }, (_, at) => (at === 0 ? 0xfc : index * 31 + at)), samples: 960 };
+    });
+    const written = writeOggOpus({ head, tags: Uint8Array.from({ length: 5000 }, (_, at) => at), packets, preSkip: 312, samples: 200 * 960 - 312 - 500 });
+    expect(createHash("sha256").update(written).digest("hex")).toBe("de780ca738fe9d4be88877fb9f92eae392e527ae29af04cc5803f4469ab3c15b");
   });
 
   test("refuses a stream shorter than its pre-skip plus samples", () => {

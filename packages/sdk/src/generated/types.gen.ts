@@ -1272,6 +1272,7 @@ export type GetSystemContractResponses = {
         apps: {
             badger: AppContract;
             parrot: AppContract;
+            dodo: AppContract;
         };
     };
 };
@@ -1282,7 +1283,7 @@ export type GetLatestStoreVersionData = {
     body?: never;
     path?: never;
     query: {
-        app: 'badger' | 'parrot';
+        app: 'badger' | 'parrot' | 'dodo';
         /**
          * Where the app runs.
          */
@@ -1328,7 +1329,7 @@ export type GetLibraryMetaData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -1392,7 +1393,7 @@ export type GetLibraryDbData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1475,7 +1476,7 @@ export type PutLibraryDbData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1595,7 +1596,7 @@ export type GetLibraryHomePartData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1648,7 +1649,7 @@ export type GetLibraryOpsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -1723,7 +1724,7 @@ export type PostLibraryOpData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1803,7 +1804,7 @@ export type StreamLibraryEventsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -1976,7 +1977,7 @@ export type RotateLibraryKeyData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2084,7 +2085,7 @@ export type ResetLibraryData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2437,7 +2438,7 @@ export type RegisterP2pPeerData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2491,7 +2492,7 @@ export type ListP2pPeersData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -2558,7 +2559,7 @@ export type SendP2pRelayMessageData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2606,7 +2607,7 @@ export type StreamP2pRelayData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -2654,7 +2655,7 @@ export type GetStoragePlacementData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2706,7 +2707,7 @@ export type AssignMediaPlacementData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2779,7 +2780,7 @@ export type ResolveMediaPlacementsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2841,7 +2842,7 @@ export type GetStorageQuotaStatusData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2901,7 +2902,7 @@ export type ReconcileStorageQuotaData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2956,7 +2957,7 @@ export type ListStorageObjectsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -3016,7 +3017,7 @@ export type ListStorageObjectsByAppData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -3079,7 +3080,7 @@ export type HeadStorageObjectsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -3149,7 +3150,7 @@ export type DeleteStorageObjectsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -5703,7 +5704,7 @@ export type CreatePairingRequestData = {
     };
     headers?: {
         /**
-         * The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.
+         * The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.
          */
         'x-space-app'?: string;
     };
@@ -5769,7 +5770,7 @@ export type CreatePairingKeyRequestData = {
     };
     headers?: {
         /**
-         * The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.
+         * The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.
          */
         'x-space-app'?: string;
     };
@@ -6041,7 +6042,7 @@ export type LookupPairingResponses = {
         /**
          * The app asking to sign in (ACCT-PAIR-05); requests from before the header was read are badger.
          */
-        app: 'badger' | 'parrot';
+        app: 'badger' | 'parrot' | 'dodo';
         /**
          * `key`: a signed-in device of this account asking only for the library key.
          */

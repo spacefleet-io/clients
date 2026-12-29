@@ -55,7 +55,7 @@ import type {
   ParrotScanEntry,
 } from "../../shared/ipc";
 import { parrotLightCopyBytes } from "../../shared/importQuota";
-import { autoScaleApi } from "./planChange";
+import { parrotPlan } from "./planChange";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import { editSuggestLabels } from "./editSuggest";
 import { ImportLyricsLine, ImportLyricsList, useImportLyrics } from "./ImportReviewLyrics";
@@ -950,7 +950,7 @@ export default function ImportReview({ t, language, scan, tracks, onDone, onStar
       autoScale,
       verdict: verdict.verdict,
       bytes: verdict.neededBytes + pendingLocalBytes,
-      makeRoom: autoScaleApi.makeAutoScaleRoom,
+      makeRoom: parrotPlan.autoScaleApi.makeAutoScaleRoom,
     });
     if (autoScaled) return submit();
     setQuotaAsk({ ...figures.value, items });
@@ -1663,7 +1663,6 @@ export default function ImportReview({ t, language, scan, tracks, onDone, onStar
       ) : null}
       {quotaAsk ? (
         <StorageUpgradeDialog
-          t={t}
           language={language}
           kind={importing.length === 1 ? "song" : "album"}
           items={quotaAsk.items}

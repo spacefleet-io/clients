@@ -12,6 +12,15 @@ describe("windows shell", () => {
     expect(calls).toEqual(["aumid:io.example.app"]);
   });
 
+  it("start at login is Electron's login item", () => {
+    const loginItems: boolean[] = [];
+    const app = { getPath: () => "C:\\unused", setLoginItemSettings: ({ openAtLogin }: { openAtLogin: boolean }) => loginItems.push(openAtLogin) };
+    const options = { entry: { name: "Parrot", linuxEntryFile: "x.desktop", flatpakCommand: "x" }, log: console.info, fail: console.error };
+    windowsShell.setStartAtLogin(app, true, options);
+    windowsShell.setStartAtLogin(app, false, options);
+    expect(loginItems).toEqual([true, false]);
+  });
+
   it("prepareMpvWindow returns a copy of env", () => {
     const env = { KEEP: "1" };
     const out = windowsShell.prepareMpvWindow({ appId: "x", dataDir: "C:\\data", env });
