@@ -64,10 +64,7 @@ final class SpaceUpload: RCTEventEmitter, UIDocumentPickerDelegate {
     (queue ?? workers).async {
       do { resolve(try work()) } catch {
         NSLog("[upload] native call failed: %@", String(describing: error))
-        // The system's own sentence names the file; made again from its code, it gives the same reason without the name.
-        let system = error as NSError
-        let plain = error is UploadError ? error : NSError(domain: system.domain, code: system.code)
-        reject("upload_native_failed", plain.localizedDescription, error)
+        reject("upload_native_failed", error.localizedDescription, error)
       }
     }
   }

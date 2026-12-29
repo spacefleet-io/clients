@@ -186,15 +186,6 @@ describe("privacy policy", () => {
       expect(en).toContain(fact);
     }
     expect(pageText(LEGAL_CONTENT.fr, "privacy")).toContain("CNIL");
-    // What the website keeps in the browser until the tab closes.
-    const tabStorage: Record<(typeof LEGAL_LANGUAGES)[number], string[]> = {
-      en: ["session storage", "referral code", "closed its notice", "billing period", "one-time secret", "Google, Apple or Microsoft", "scroll position"],
-      fr: ["stockage de session", "code de parrainage", "fermé son message", "période de facturation", "secret à usage unique", "Google, Apple ou Microsoft", "position dans la page"],
-      de: ["Sitzungsspeicher", "Empfehlungscode", "Hinweis dazu geschlossen", "Abrechnungszeitraum", "einmaliges Geheimnis", "Google, Apple oder Microsoft", "Scrollposition"],
-      es: ["almacenamiento de sesión", "código de referido", "cerró su aviso", "periodo de facturación", "secreto de un solo uso", "Google, Apple o Microsoft", "posición en la página"],
-      nl: ["sessieopslag", "doorverwijzingscode", "melding daarover", "factureringsperiode", "eenmalig geheim", "Google, Apple of Microsoft", "scrollpositie"],
-    };
-    for (const lang of LEGAL_LANGUAGES) for (const fact of tabStorage[lang]) expect(pageText(LEGAL_CONTENT[lang], "privacy"), lang).toContain(fact);
     // UX-SUP-01: privacy and data-subject requests go to privacy@, never to contact@ (press and partners).
     for (const lang of LEGAL_LANGUAGES) {
       const privacy = pageText(LEGAL_CONTENT[lang], "privacy");

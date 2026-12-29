@@ -2059,8 +2059,7 @@
               "account_type_no_payments",
               "library_too_large",
               "checkout_required",
-              "too_many_profiles",
-              "refund_started"
+              "too_many_profiles"
             ]
           },
           "excessBytes": {
@@ -11883,7 +11882,7 @@
           "Account"
         ],
         "summary": "Choose a plan",
-        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. Booking a paid plan also cancels an open return to free under the 14-day guarantee, with nothing refunded (ACCT-PLAN-19); once its refund has started the change is refused (409 `refund_started`). A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01); a library that does not fit is answered first, so no profile is deleted for a change that cannot happen. `plan` is `free`, `mini` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01); a library that does not fit is answered first, so no profile is deleted for a change that cannot happen. `plan` is `free`, `mini` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -12040,7 +12039,7 @@
             }
           },
           "409": {
-            "description": "An admin account, which has no plan (`admin_has_no_plan`, ACCT-PLAN-14); a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03); pay through checkout, the library does not fit the plan, the account holds more profiles than the plan allows, or the refund of a return to free has started (`refund_started`, ACCT-PLAN-19).",
+            "description": "An admin account, which has no plan (`admin_has_no_plan`, ACCT-PLAN-14); a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03); pay through checkout, the library does not fit the plan, or the account holds more profiles than the plan allows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18234,15 +18233,6 @@
                       ],
                       "description": "ACCT-PAY-07: the plan was picked before payments opened and stays free, with its full service, until this date (ISO 8601); paying before it keeps the plan, the paid period starting on the payment day. After it the account is unpaid (ACCT-UNPAID-01). Null otherwise. The apps never say such a plan was paid."
                     },
-                    "keepRenewsAt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "format": "date-time",
-                      "example": "2026-10-19T12:00:00.000Z",
-                      "description": "When a smaller paid plan or the other billing period would start if booked now, while a return to free under the guarantee is open: booking cancels the request and gives back the end date it had extended (ACCT-PLAN-19). Null without an open request, or once its refund has started."
-                    },
                     "founder": {
                       "type": "boolean",
                       "description": "Whether the account is a founder (WAIT-FOUND-01), read from the API's own founder places: the plan step and Plan & billing show the founder price, and the prelaunch plan confirmation says the discount is kept (ACCT-PAY-07)."
@@ -18330,7 +18320,6 @@
                     "checkoutBlockedReason",
                     "renewNow",
                     "paymentDeadline",
-                    "keepRenewsAt",
                     "founder",
                     "autoScaleOffered",
                     "autoScale"

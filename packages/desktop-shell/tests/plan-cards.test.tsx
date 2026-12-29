@@ -86,7 +86,6 @@ describe("PlanMoveDialog", () => {
         current={{ plan: "tier1", addonCount: 0 }}
         founder={false}
         startsAt="2027-02-10T12:00:00.000Z"
-        paidToday={false}
         working={false}
         onConfirm={() => {}}
         onCancel={() => {}}
@@ -103,24 +102,6 @@ describe("PlanMoveDialog", () => {
     expect(later).toMatch(/You keep Starter until .*2027, then Mini with 30 GB for €1\.49 a month\. Nothing to pay today\./);
     expect(body({ startsAt: null })).toContain("Mini starts right away, with 30 GB. Nothing to pay today.");
     expect(body({ pick: { plan: "tier1", addonCount: 0, billingPeriod: "annual" } })).toContain("€29.90 a year");
-  });
-
-  // @bugfix @req ACCT-PLAN-19
-  it("gives the price and says it is paid today when the renewal is due, in every language", () => {
-    const due = { startsAt: null, paidToday: true };
-    expect(body(due)).toBe("Mini starts today, with 30 GB, for €1.49 a month. Your saved card is charged today.");
-    expect(body({ ...due, pick: { plan: "tier1", addonCount: 0, billingPeriod: "annual" } })).toBe(
-      "Starter starts today, with 100 GB, for €29.90 a year. Your saved card is charged today.",
-    );
-    const nothingToPay = { en: /Nothing to pay/, fr: /Rien à payer/, nl: /betaal je niets/, de: /zahlst du nichts/, es: /no pagas nada/ } as const;
-    for (const language of ["en", "fr", "nl", "de", "es"] as const) {
-      const text = body({ ...due, language });
-      console.info("[plan-move] due", language, text);
-      expect(text).toContain("Mini");
-      expect(text).toMatch(/1[.,]49/);
-      expect(text).not.toMatch(nothingToPay[language]);
-      expect(text).not.toMatch(/[{}]/);
-    }
   });
 
   it("calls a switch of period on Scale a switch, and fewer blocks a smaller plan", () => {

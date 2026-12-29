@@ -23,6 +23,7 @@ export type RuntimeContentIngestArgs = {
     objectKey: string;
     payload: Uint8Array;
     objectNamespace: string;
+    logicalRef: string;
     contentType: string;
     /** How the object counts toward the allowance (STOR-USE-02). */
     counting?: StorageObjectCounting;
@@ -52,6 +53,7 @@ export const ingestLocalFileToContent = async (args: RuntimeContentIngestArgs): 
           objectKey: args.objectKeyFactory?.() ?? objectKey,
           payload,
           objectNamespace: options?.objectNamespace ?? args.plan.objectNamespace,
+          logicalRef: options?.logicalRef ?? args.plan.source.localPath,
           contentType: options?.contentType ?? "application/octet-stream",
           counting: options?.counting,
         });
@@ -61,6 +63,7 @@ export const ingestLocalFileToContent = async (args: RuntimeContentIngestArgs): 
     "runtime-content",
     {
       plaintext,
+      logicalRef: args.plan.source.localPath,
       objectNamespace: args.plan.objectNamespace,
       contentType: "application/octet-stream",
       // STOR-USE-02: the file is stored as one object, counted at the size the user's computer showed.

@@ -83,6 +83,7 @@ const reencryptLibraryOf = async (
         clientType: "mobile",
         clientVersion: "badger-mobile",
         objectNamespace: "library",
+        logicalRef: objectKey,
         uploadId: crypto.randomUUID(),
       });
     },

@@ -29,6 +29,7 @@ type DeriveRuntimeContentPreviewsArgs = {
     objectKey: string;
     payload: Uint8Array;
     objectNamespace: string;
+    logicalRef: string;
     contentType: string;
     /** How the object counts toward the allowance (STOR-USE-02). */
     counting?: StorageObjectCounting;
@@ -108,6 +109,7 @@ const uploadDerivedPreview = async (args: {
   previewPath: string;
   kind: ContentPreviewRef["kind"];
   size: ContentPreviewRef["size"];
+  sourcePath: string;
   contentKeyBase64: string;
   objectNamespace: string;
   uploadObject: DeriveRuntimeContentPreviewsArgs["uploadObject"];
@@ -121,6 +123,7 @@ const uploadDerivedPreview = async (args: {
           objectKey,
           payload,
           objectNamespace: options?.objectNamespace ?? args.objectNamespace,
+          logicalRef: options?.logicalRef ?? `${args.sourcePath}#preview:${args.kind}:${args.size}`,
           contentType: options?.contentType ?? "image/jpeg",
           counting: options?.counting,
         });
@@ -130,6 +133,7 @@ const uploadDerivedPreview = async (args: {
     "runtime-preview",
     {
       plaintext: previewBytes,
+      logicalRef: `${args.sourcePath}#preview:${args.kind}:${args.size}`,
       objectNamespace: args.objectNamespace,
       contentType: "image/jpeg",
       counting: { role: "preview" },
@@ -189,6 +193,7 @@ export const deriveRuntimeContentPreviews = async (
             previewPath: outputPath,
             kind,
             size: spec.size,
+            sourcePath: args.source.localPath,
             contentKeyBase64: args.contentKeyBase64,
             objectNamespace: args.objectNamespace,
             uploadObject: args.uploadObject,
@@ -264,6 +269,7 @@ export const deriveRuntimeContentPreviews = async (
           previewPath: outputPath,
           kind,
           size: spec.size,
+          sourcePath: args.source.localPath,
           contentKeyBase64: args.contentKeyBase64,
           objectNamespace: args.objectNamespace,
           uploadObject: args.uploadObject,

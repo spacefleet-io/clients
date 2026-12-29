@@ -69,6 +69,7 @@ export const phoneSnapshotPublishDeps = (
       clientType: "mobile",
       clientVersion: `${app}-mobile`,
       objectNamespace: "library",
+      logicalRef: objectKey,
       uploadId: crypto.randomUUID(),
     });
   },

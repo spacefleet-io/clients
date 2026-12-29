@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "@space/ui";
-import { AutoPlanCard, PlanCards, PlanMoveDialog, PlanProfileDialog, opensPaymentWindow, planBookingText, planMoveStart, type PlanPick } from "@space/desktop-shell/components";
+import { AutoPlanCard, PlanCards, PlanMoveDialog, PlanProfileDialog, opensPaymentWindow, planBookingText, planMoveStartsAt, type PlanPick } from "@space/desktop-shell/components";
 import { planChangeLog, planResultText, planUnavailableText, useBridgePlanChange, type AccountSubscription } from "@space/desktop-shell/plan";
 import { desktopLibraryMoves } from "@space/desktop-shell/start";
 import {
@@ -328,7 +328,7 @@ export default function Plans({ t, language, profileStore, onClose }: Props) {
           pick={step.pick}
           current={{ plan: subscription.plan, addonCount: subscription.storageAddonCount }}
           founder={billing?.founder === true}
-          {...planMoveStart(step.pick, billing, subscription.paidUntil)}
+          startsAt={planMoveStartsAt(billing, subscription.paidUntil)}
           working={busy}
           onConfirm={() => void runChange(step.pick, "select")}
           onCancel={() => setStep(null)}

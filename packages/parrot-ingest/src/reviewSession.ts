@@ -38,9 +38,7 @@ export type ParrotReviewSessionDeps = {
   fileCover: (file: string) => Promise<CoverImage | null>;
   /** Keeps a picture for the import, under an id made from its bytes, with the small copy the review shows; null when it is no picture. */
   keepPicture: (picture: CoverImage) => Promise<Omit<ParrotImportPicture, "files"> | null>;
-  /** May name songs, albums and files. */
   log: (line: string) => void;
-  /** Goes to the feedback log and the error reports (REL-LOG-06): never a name. */
   fail: (line: string) => void;
 };
 
@@ -145,8 +143,7 @@ export const createParrotReviewSession = ({ scan, client, libraryAlbums, fileCov
         const cover = await fileCover(file);
         return cover ? ((await addPicture(cover))?.id ?? null) : null;
       })().catch((error: unknown) => {
-        log(`[import] picture of ${file} not read: ${reason(error)}`);
-        fail("[import] a song's built-in picture could not be read");
+        fail(`[import] picture of ${file} not read: ${reason(error)}`);
         return null;
       });
       filePictures.set(file, read);

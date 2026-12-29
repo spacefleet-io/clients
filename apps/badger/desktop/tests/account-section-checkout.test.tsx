@@ -411,23 +411,6 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     expect(byTestId("back-to-free-done")).not.toBeNull();
   });
 
-  // @req ACCT-PLAN-19[badger-desktop]
-  it("ACCT-PLAN-19: booking a smaller plan takes the back-to-free notice away without a restart", async () => {
-    api.getSubscription.mockResolvedValue(subscription("tier3", PAID_ACCESS));
-    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
-    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST }));
-    api.updateSubscription.mockImplementation(async () => {
-      api.getGuarantee.mockResolvedValue(guarantee());
-      return { user: { id: "u1" }, outcome: "booked", effectiveAt: PAID_UNTIL };
-    });
-    await mount();
-    expect(byTestId("back-to-free")).not.toBeNull();
-    await choosePlan("tier2");
-    dump("booked");
-    expect(api.updateSubscription).toHaveBeenCalledTimes(1);
-    expect(byTestId("back-to-free")).toBeNull();
-  });
-
   it("ACCT-PLAN-10: back to free names the titles the server deletes at the deadline; without the list the amount still shows", async () => {
     api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
     api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);

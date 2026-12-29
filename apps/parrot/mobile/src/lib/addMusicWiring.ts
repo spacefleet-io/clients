@@ -81,9 +81,7 @@ export const openPhoneAddMusicReview = (
       },
       makeAutoScaleRoom: async (bytes) => makeAutoScaleRoom(signedInToken(), bytes),
       keepLibraryLyrics: keepImportedLyrics,
-      // These lines name songs, albums and files: they stay on the phone, out of the feedback log and the report trail (REL-LOG-06).
-      log: (line) => console.log(line),
-      note: (line) => log.info(line),
+      log: (line) => log.info(line),
       fail: (line) => log.warn(line),
     },
     options

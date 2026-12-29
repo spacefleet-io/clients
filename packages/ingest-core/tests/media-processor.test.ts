@@ -268,6 +268,7 @@ describe("media processor", () => {
       payload,
       expect.objectContaining({
         objectNamespace: "library",
+        logicalRef: inputPath,
         contentType: "application/octet-stream",
         clientType: "desktop",
         clientVersion: "ingest-core",

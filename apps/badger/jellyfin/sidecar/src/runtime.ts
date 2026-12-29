@@ -1178,6 +1178,7 @@ export class IntegrationRuntime {
       clientType: this.config.clientType,
       clientVersion: this.config.version,
       objectNamespace: "library",
+      logicalRef: objectKey,
     });
     return buildArtworkAssetRef(persisted, contentType);
   }

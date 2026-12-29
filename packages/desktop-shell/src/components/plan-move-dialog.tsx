@@ -16,17 +16,15 @@ export type PlanMoveDialogProps = {
   /** The account's plan today. */
   current: { plan: string; addonCount: number };
   founder: boolean;
-  /** When the change starts (`planMoveStart`): null for right away. */
+  /** When the change starts (`planMoveStartsAt`): null for right away. */
   startsAt: string | null;
-  /** The renewal is due today, so the saved card pays the picked plan today (`planMoveStart`). */
-  paidToday: boolean;
   working: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
 
-/** The short confirmation of a change without the payment window: a smaller plan, the other period, Free (ACCT-PLAN-07/12/19). */
-export function PlanMoveDialog({ language, testIdPrefix, pick, current, founder, startsAt, paidToday, working, onConfirm, onCancel }: PlanMoveDialogProps) {
+/** The short confirmation of a change that costs nothing today: a smaller plan, the other period, Free (ACCT-PLAN-07/12). */
+export function PlanMoveDialog({ language, testIdPrefix, pick, current, founder, startsAt, working, onConfirm, onCancel }: PlanMoveDialogProps) {
   const text = planCardsText(language);
   const windowText = storageUpgradeText(language);
   const money = new Intl.NumberFormat(language, { style: "currency", currency: "EUR" });
@@ -37,7 +35,7 @@ export function PlanMoveDialog({ language, testIdPrefix, pick, current, founder,
   const title = pick.plan === "free" ? text("backToFree") : sizeStays ? text(yearly ? "toYearly" : "toMonthly") : text("moveTo", { plan });
   const date = formatAccessDate(startsAt, language);
   const body = text(
-    paidToday ? "todayPlan" : !date ? "nowPlan" : pick.plan === "free" ? "laterFree" : sizeStays ? (yearly ? "laterYearly" : "laterMonthly") : "laterPlan",
+    !date ? "nowPlan" : pick.plan === "free" ? "laterFree" : sizeStays ? (yearly ? "laterYearly" : "laterMonthly") : "laterPlan",
     {
       plan,
       current: isPlanId(current.plan) ? PLAN_CONFIG[current.plan].title : current.plan,

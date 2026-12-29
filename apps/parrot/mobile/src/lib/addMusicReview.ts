@@ -25,10 +25,7 @@ export type AddMusicReviewDeps = Pick<ParrotReviewSessionDeps, "client" | "libra
   makeAutoScaleRoom: ParrotImportReviewCalls["makeAutoScaleRoom"];
   /** Keeps lyrics files placed on songs the library already has, as their own lyrics (PAR-LYR-09). */
   keepLibraryLyrics: (placed: ParrotConfirmedImport["libraryLyrics"]) => Promise<void>;
-  /** Lines that may name songs, albums and files: never for a log that leaves the phone. */
   log: (line: string) => void;
-  /** Lines for the feedback log, as `fail`'s: counts, ids and error reasons, never a name. */
-  note: (line: string) => void;
   fail: (line: string) => void;
 };
 
@@ -62,7 +59,7 @@ export const openAddMusicReview = async (
   deps: AddMusicReviewDeps,
   { onProgress, signal }: { onProgress?: (done: number, total: number) => void; signal?: AbortSignal } = {}
 ) => {
-  const { queue, log, note, fail } = deps;
+  const { queue, log, fail } = deps;
   const release = (files: Iterable<PickedFile>) => {
     for (const file of files) deps.releaseFile(file).catch((error: unknown) => fail(`[add-music] picked file not given back: ${String(error)}`));
   };
@@ -89,7 +86,6 @@ export const openAddMusicReview = async (
     release(usable);
     throw error;
   });
-  note(`scan: songs ${scan.entries.length}, lyrics files ${scan.lyrics.length}, unreadable ${scan.unreadable.length}`);
 
   const session = createParrotReviewSession({
     scan,
@@ -103,14 +99,7 @@ export const openAddMusicReview = async (
   const entries = new Map(scan.entries.map((entry) => [entry.file, entry]));
 
   const calls: ParrotImportReviewCalls = {
-    matchImportAlbum: async (query) => {
-      const answer = await session.matchImportAlbum(query);
-      if (answer.kind === "found") {
-        const failed = answer.unidentified.filter(({ reason }) => reason === "lookup-failed").length;
-        note(`match: songs ${query.files.length}, albums found ${answer.albums.length}, songs as is ${answer.unidentified.length}, on a failed lookup ${failed}`);
-      }
-      return answer;
-    },
+    matchImportAlbum: session.matchImportAlbum,
     stopImportAlbumMatch: async (id) => session.stopImportAlbumMatch(id),
     importCover: session.importCover,
     importAlbumPictures: session.importAlbumPictures,
@@ -120,13 +109,12 @@ export const openAddMusicReview = async (
         const open = queue.snapshot().batches.filter((batch) => !batch.ended);
         return { bytes: open.reduce((sum, { bytes, sentBytes }) => sum + bytes - sentBytes, 0), note: `imports=${open.length}` };
       };
-      const read = await readParrotImportQuota({ ...deps.quota, pending }, note);
+      const read = await readParrotImportQuota({ ...deps.quota, pending }, log);
       return read.ok ? read : { ok: false, code: "request_failed" };
     },
     makeAutoScaleRoom: deps.makeAutoScaleRoom,
     confirmImport: async (selection, lyrics) => {
       const { edits, libraryLyrics } = session.confirm(selection, lyrics);
-      note(`confirm: songs ${edits.size} of ${scan.entries.length}, library songs given lyrics ${libraryLyrics.length}`);
       const items = [...edits].map(([name, edit]) => {
         const { uri, name: fileName, size, relativePath } = fileOf(name);
         return {

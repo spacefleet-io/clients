@@ -453,6 +453,7 @@ export type StorageResealCopy = { runId: string; of: string };
 /** Per-object options of an upload on a reused session; the placement and client are the session's. */
 export type StorageUploadSessionObjectOptions = {
   objectNamespace?: string;
+  logicalRef?: string;
   contentType?: string;
   chunkSize?: number;
   uploadWindow?: number;
@@ -1310,6 +1311,7 @@ export const createUserStorageTunnelClient = (input: {
     payload: Uint8Array | TunnelUploadSource,
     options?: {
       objectNamespace?: string;
+      logicalRef?: string;
       contentType?: string;
       chunkSize?: number;
       uploadWindow?: number;
@@ -1398,7 +1400,7 @@ export const createUserStorageTunnelClient = (input: {
         uploadId,
         objectKey: resolvedObjectKey,
         objectNamespace: options?.objectNamespace ?? "library",
-        logicalRef: resolvedObjectKey,
+        logicalRef: options?.logicalRef ?? resolvedObjectKey,
         contentType: options?.contentType ?? "application/octet-stream",
         expectedBytes: payload.byteLength,
         ...(options?.counting ? { role: options.counting.role } : {}),

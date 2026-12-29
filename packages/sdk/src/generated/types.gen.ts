@@ -727,7 +727,7 @@ export type AccountStorage = {
 };
 
 export type PlanChangeConflict = {
-    error: 'admin_has_no_plan' | 'account_type_no_payments' | 'library_too_large' | 'checkout_required' | 'too_many_profiles' | 'refund_started';
+    error: 'admin_has_no_plan' | 'account_type_no_payments' | 'library_too_large' | 'checkout_required' | 'too_many_profiles';
     /**
      * `library_too_large`: bytes to remove before the plan fits (ACCT-PLAN-08).
      */
@@ -4495,7 +4495,7 @@ export type UpdateSubscriptionErrors = {
         error: 'account_blocked' | 'account_deleted' | 'personal_token_not_allowed';
     };
     /**
-     * An admin account, which has no plan (`admin_has_no_plan`, ACCT-PLAN-14); a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03); pay through checkout, the library does not fit the plan, the account holds more profiles than the plan allows, or the refund of a return to free has started (`refund_started`, ACCT-PLAN-19).
+     * An admin account, which has no plan (`admin_has_no_plan`, ACCT-PLAN-14); a test or store reviewer account, which is never billed (`account_type_no_payments`, ACCT-TYPE-03); pay through checkout, the library does not fit the plan, or the account holds more profiles than the plan allows.
      */
     409: PlanChangeConflict;
     /**
@@ -6917,10 +6917,6 @@ export type GetBillingStatusResponses = {
          * ACCT-PAY-07: the plan was picked before payments opened and stays free, with its full service, until this date (ISO 8601); paying before it keeps the plan, the paid period starting on the payment day. After it the account is unpaid (ACCT-UNPAID-01). Null otherwise. The apps never say such a plan was paid.
          */
         paymentDeadline: string | null;
-        /**
-         * When a smaller paid plan or the other billing period would start if booked now, while a return to free under the guarantee is open: booking cancels the request and gives back the end date it had extended (ACCT-PLAN-19). Null without an open request, or once its refund has started.
-         */
-        keepRenewsAt: string | null;
         /**
          * Whether the account is a founder (WAIT-FOUND-01), read from the API's own founder places: the plan step and Plan & billing show the founder price, and the prelaunch plan confirmation says the discount is kept (ACCT-PAY-07).
          */
