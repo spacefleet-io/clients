@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class AudioPlaybackPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(AudioPlaybackModule(reactContext))
+        listOf(AudioPlaybackModule(reactContext), OpusCopyModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
 }

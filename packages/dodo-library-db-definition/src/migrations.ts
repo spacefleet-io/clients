@@ -1,0 +1,88 @@
+/**
+ * The tables of Dodo's library file, as steps from one `PRAGMA user_version` to the next. Plain SQL, so any SQLite
+ * driver runs them; the phone's SQLite (Android 8 and up) predates `RENAME COLUMN`.
+ */
+
+/** Books, the series they belong to, their files and the sealed pieces of each file. */
+const VERSION_1: readonly string[] = [
+  `CREATE TABLE series (
+  id TEXT PRIMARY KEY NOT NULL,
+  title TEXT NOT NULL,
+  sort_title TEXT NOT NULL
+)`,
+  `CREATE TABLE books (
+  id TEXT PRIMARY KEY NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  sort_title TEXT NOT NULL,
+  authors TEXT NOT NULL,
+  sort_author TEXT NOT NULL,
+  series_id TEXT,
+  series_position REAL,
+  language TEXT,
+  publisher TEXT,
+  published_year INTEGER,
+  isbn TEXT,
+  description TEXT,
+  cover_object_key TEXT,
+  cover_thumb_object_key TEXT,
+  created_at INTEGER NOT NULL
+)`,
+  `CREATE INDEX books_series_id_idx ON books (series_id)`,
+  `CREATE TABLE book_files (
+  id TEXT PRIMARY KEY NOT NULL,
+  book_id TEXT NOT NULL,
+  format TEXT NOT NULL,
+  name TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+)`,
+  `CREATE INDEX book_files_book_id_idx ON book_files (book_id)`,
+  `CREATE INDEX book_files_sha256_idx ON book_files (sha256)`,
+  `CREATE TABLE book_file_chunks (
+  book_file_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  object_key TEXT NOT NULL,
+  plain_offset INTEGER NOT NULL,
+  plain_size INTEGER NOT NULL,
+  PRIMARY KEY (book_file_id, idx)
+)`,
+];
+
+const VERSION_2 = [
+  // One place per profile and book (DODO-READ-05). `seq` counts its changes and orders them; `saved_at` never does.
+  `CREATE TABLE reading_positions (
+  profile_id TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  cfi TEXT NOT NULL,
+  fraction REAL NOT NULL,
+  seq INTEGER NOT NULL,
+  device TEXT NOT NULL,
+  saved_at INTEGER NOT NULL,
+  PRIMARY KEY (profile_id, book_id)
+)`,
+];
+
+/** `DODO_LIBRARY_MIGRATIONS[n - 1]` takes a file from version n-1 to n. */
+const DODO_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [VERSION_1, VERSION_2];
+
+export const DODO_LIBRARY_SCHEMA_VERSION = DODO_LIBRARY_MIGRATIONS.length;
+
+export class DodoLibraryTooNewError extends Error {
+  constructor(readonly fileVersion: number) {
+    super(`dodo library schema ${fileVersion} is newer than this build (${DODO_LIBRARY_SCHEMA_VERSION})`);
+    this.name = "DodoLibraryTooNewError";
+  }
+}
+
+/**
+ * The statements that bring a file at `fileVersion` (its `PRAGMA user_version`) to this build's schema, ending with the
+ * `user_version` bump. Run them in one transaction. Empty when the file is up to date.
+ */
+export const dodoLibraryMigrationStatements = (fileVersion: number): string[] => {
+  if (fileVersion > DODO_LIBRARY_SCHEMA_VERSION) throw new DodoLibraryTooNewError(fileVersion);
+  if (fileVersion === DODO_LIBRARY_SCHEMA_VERSION) return [];
+  return [...DODO_LIBRARY_MIGRATIONS.slice(fileVersion).flat(), `PRAGMA user_version = ${DODO_LIBRARY_SCHEMA_VERSION}`];
+};

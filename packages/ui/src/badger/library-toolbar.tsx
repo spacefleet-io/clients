@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { BadgerFilterPicker, BadgerSortMenu, type BadgerMultiSelectOption } from "./library-menus";
+import { LibraryFilterPicker, LibrarySortPanel } from "../library-filter";
+import type { BadgerMultiSelectOption } from "./library-menus";
 import { LibraryFilterButton, LibraryModal, LibraryModalButtons, LibraryModalSection, LibrarySortButton, LibraryViewCycleButton, type LibraryViewOption } from "../library-row";
 import { LIBRARY_FACETS, LIBRARY_WATCH_STATES, countLibraryFacetSelection, type LibraryFacet, type LibraryFacetSelection } from "@space/shared/libraryFacets";
 import { formatMediaLanguageLabelForUi } from "@space/shared/mediaLanguageDisplay";
@@ -141,17 +142,17 @@ export function BadgerLibraryControls<S extends string, V extends string>({
         {/* A list drawn from the library shows only with two or more choices (one choice filters nothing). */}
         {genreOptions.length >= MIN_CHOICES ? (
           <LibraryModalSection label={labels.genres.title} testId="library-filter-genres">
-            <BadgerFilterPicker searchPlaceholder={labels.genres.search} emptyText={labels.genres.empty} moreLabel={labels.moreChoices} options={genreOptions} selected={draftGenres} onChange={setDraftGenres} />
+            <LibraryFilterPicker searchPlaceholder={labels.genres.search} emptyText={labels.genres.empty} moreLabel={labels.moreChoices} options={genreOptions} selected={draftGenres} onChange={setDraftGenres} />
           </LibraryModalSection>
         ) : null}
         {actorOptions.length >= MIN_CHOICES ? (
           <LibraryModalSection label={labels.actors.title} testId="library-filter-actors">
-            <BadgerFilterPicker searchPlaceholder={labels.actors.search} emptyText={labels.actors.empty} moreLabel={labels.moreChoices} options={actorOptions} selected={draftActors} onChange={setDraftActors} />
+            <LibraryFilterPicker searchPlaceholder={labels.actors.search} emptyText={labels.actors.empty} moreLabel={labels.moreChoices} options={actorOptions} selected={draftActors} onChange={setDraftActors} />
           </LibraryModalSection>
         ) : null}
         {facetSections.map((section) => (
           <LibraryModalSection key={section.facet} label={section.labels.title} testId={`library-filter-${section.facet}`}>
-            <BadgerFilterPicker
+            <LibraryFilterPicker
               searchPlaceholder={section.labels.search}
               emptyText={section.labels.empty}
               moreLabel={labels.moreChoices}
@@ -170,7 +171,7 @@ export function BadgerLibraryControls<S extends string, V extends string>({
         testId="library-sort-modal"
         footer={<LibraryModalButtons primary={{ label: labels.done, onClick: () => setSortOpen(false), testId: "library-sort-done" }} />}
       >
-        <BadgerSortMenu
+        <LibrarySortPanel
           byLabel={labels.sortBy}
           directionLabel={labels.sortDirection}
           options={sortOptions}

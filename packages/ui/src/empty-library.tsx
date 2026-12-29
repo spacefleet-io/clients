@@ -1,4 +1,4 @@
-import { FolderPlus, Headphones, MonitorSmartphone, MousePointerClick, Plus, Sparkles } from "lucide-react";
+import { BookOpen, FolderPlus, Headphones, MonitorSmartphone, MousePointerClick, Plus, Sparkles } from "lucide-react";
 
 const pillBase = "inline-flex h-10 items-center gap-2 rounded-full px-[18px] text-sm font-bold transition";
 /** The family's round buttons: the accent one, and the quiet one beside it. */
@@ -16,19 +16,19 @@ export type EmptyLibraryProps = {
   secondary?: { label: string; onClick: () => void; testId?: string };
   /** The three steps under the card, in order: pick files, the app finds the details, watch or listen anywhere. */
   steps: [{ title: string; body: string }, { title: string; body: string }, { title: string; body: string }];
-  /** What the library holds: the last step's icon is a screen for films and series, headphones for music. */
-  kind?: "video" | "music";
+  /** What the library holds: the last step's icon is a screen for films and series, headphones for music, a book for books. */
+  kind?: "video" | "music" | "books";
   testId?: string;
 };
 
 /**
- * An empty library, the same in Badger (UX-EMPTY-01) and Parrot (PAR-EMPTY-01): the freestanding mascot in a small
+ * An empty library, the same in Badger (UX-EMPTY-01), Parrot (PAR-EMPTY-01) and Dodo: the freestanding mascot in a small
  * box, the eyebrow, "Add your first …", the add buttons and three steps. Only the accent (`--primary`) and the copy
  * differ between the apps. Narrower than 640 px (a web player on a phone, UX-EMPTY-01) the mascot sits above the text,
  * the title is smaller and the steps go one per row, so nothing runs past a 390 px screen.
  */
 export function EmptyLibrary({ mascotSrc, mascotAlt, eyebrow, title, subtitle, primary, secondary, steps, kind = "video", testId = "empty-library" }: EmptyLibraryProps) {
-  const stepIcons = [MousePointerClick, Sparkles, kind === "music" ? Headphones : MonitorSmartphone];
+  const stepIcons = [MousePointerClick, Sparkles, { video: MonitorSmartphone, music: Headphones, books: BookOpen }[kind]];
   return (
     <div className="flex flex-col gap-[22px]" data-testid={testId}>
       <section className="relative overflow-hidden rounded-[var(--radius)] border border-[hsl(var(--border)/0.55)] bg-[linear-gradient(100deg,hsl(var(--card)/0.96)_0%,hsl(var(--card)/0.82)_45%,hsl(var(--card)/0.55)_100%)] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.35)] sm:p-6">

@@ -32,7 +32,7 @@ let container: HTMLDivElement;
 let root: Root;
 let lastValue: string | null = null;
 
-function Harness({ media }: { media: { id: string; type: "movie" | "tv"; catalogId: number | null; overview: string | null } | null }) {
+function Harness({ media }: { media: { id: string; type: "movie" | "tv"; catalogId: number | null; overview: string | null; textEdit?: string | null } | null }) {
   lastValue = useLocalizedOverview(media);
   return null;
 }
@@ -98,6 +98,19 @@ afterEach(() => {
 });
 
 describe("useLocalizedOverview", () => {
+  it("@bugfix edited-description-never-shown @req LIB-LANG-04: the user's own description wins over the catalogue's", async () => {
+    getLocalizedOverviewMock.mockResolvedValue("CATALOGUE FR");
+    const textEdit = (overview: string) => JSON.stringify({ v: 1, overview, episodes: {} });
+    await renderHarness(movie({ textEdit: textEdit("MY WORDS") }));
+    await flush();
+    expect(lastValue).toBe("MY WORDS");
+    await renderHarness(movie({ textEdit: textEdit("") }));
+    expect(lastValue).toBeNull();
+    // Cleared by "Restore from the catalog".
+    await renderHarness(movie({ textEdit: "" }));
+    expect(lastValue).toBe("CATALOGUE FR");
+  });
+
   it("shows the stored overview first, then swaps to the fetched UI-language overview", async () => {
     let resolveFetch: (v: string | null) => void = () => {};
     getLocalizedOverviewMock.mockImplementation(

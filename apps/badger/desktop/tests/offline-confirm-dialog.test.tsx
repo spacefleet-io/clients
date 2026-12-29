@@ -195,7 +195,6 @@ const makeClientConfig = () =>
     trailerLanguages: { extras: [] },
     autoplayNextEpisode: true,
     introSkipEnabled: true,
-    creditsSkipEnabled: true,
     skipMode: "auto",
     watchedDirectories: [],
     runtimeEngineV2Enabled: true,

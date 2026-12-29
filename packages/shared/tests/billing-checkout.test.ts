@@ -209,6 +209,7 @@ describe("planChangeMessage", () => {
     expect(planChangeMessage({ kind: "booked", effectiveAt: "2027-01-01T00:00:00Z" })).toEqual({ id: "booked", effectiveAt: "2027-01-01T00:00:00Z" });
     expect(planChangeMessage({ kind: "bookingCancelled" })).toEqual({ id: "bookingCancelled" });
     expect(planChangeMessage({ kind: "unchanged" })).toEqual({ id: "unchanged" });
+    expect(planChangeMessage({ kind: "tooManyProfiles" })).toEqual({ id: "tooManyProfiles" });
     expect(planChangeMessage({ kind: "tooLarge", excessBytes: 5e9 })).toEqual({ id: "tooLarge", excessBytes: 5e9 });
     expect(planChangeMessage({ kind: "error", code: "checkout_in_progress" })).toEqual({ id: "checkoutInProgress" });
     expect(planChangeMessage({ kind: "error", code: "request_failed" })).toEqual({ id: "generic" });
@@ -303,6 +304,24 @@ describe("createPlanChangeController", () => {
     expect(h.openUrl).not.toHaveBeenCalled();
     expect(h.api.completePayment).not.toHaveBeenCalled();
     expect(h.controller.getState()).toEqual({ phase: "done", plan: "tier2", result: { kind: "paid" } });
+  });
+
+  // @req ACCT-REF-03
+  it("says why a referral free month was refused, and pays today only when asked", async () => {
+    const h = setup();
+    h.api.completePayment.mockResolvedValue({ outcome: "refused", reason: "referral_card_used" });
+    const refused = h.controller.run(REQUEST, STANCER_NONE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const result = await refused;
+    console.info(`[${SUITE}] card used result=${JSON.stringify(result)}`);
+    expect(result).toEqual({ kind: "refused", reason: "referral_card_used" });
+    expect(h.api.startCheckout).toHaveBeenLastCalledWith(expect.not.objectContaining({ skipFreeMonth: expect.anything() }));
+
+    h.api.completePayment.mockResolvedValue({ outcome: "paid" });
+    const paid = h.controller.run({ ...REQUEST, skipFreeMonth: true }, STANCER_NONE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await paid).toEqual({ kind: "paid" });
+    expect(h.api.startCheckout).toHaveBeenLastCalledWith(expect.objectContaining({ skipFreeMonth: true }));
   });
 
   it("reports a refused card and a cancelled payment", async () => {
@@ -459,6 +478,12 @@ describe("createPlanChangeController", () => {
     h.api.startCheckout.mockRejectedValueOnce(new PlanChangeRefusal("library_too_large", 2_000_000_000));
     expect(await h.controller.run({ ...REQUEST, plan: "tier1" }, STANCER_NONE)).toEqual({ kind: "tooLarge", excessBytes: 2_000_000_000 });
     expect(h.openUrl).not.toHaveBeenCalled();
+  });
+
+  it("@req ACCT-PROF-01[badger-desktop] @req ACCT-PROF-01[web] @req ACCT-PROF-01[parrot] going back to free with several profiles says so, not a plain error", async () => {
+    const h = setup();
+    h.api.updateSubscription.mockRejectedValueOnce(new PlanChangeRefusal("too_many_profiles"));
+    expect(await h.controller.run({ ...REQUEST, plan: "free" }, STANCER_LIVE)).toEqual({ kind: "tooManyProfiles" });
   });
 
   it("@req ACCT-PLAN-07 a move up during a paid period pays the prorated difference on Stancer's hosted page", async () => {

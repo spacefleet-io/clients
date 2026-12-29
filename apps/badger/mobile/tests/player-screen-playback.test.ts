@@ -197,7 +197,7 @@ vi.mock("../src/store/library", () => {
   return { useLibraryActions: () => library };
 });
 vi.mock("../src/lib/appSettings", () => {
-  const settings = { autoplayNextEpisode: true, autoSkipIntro: true, autoSkipCredits: true, defaultQuality: "1080p", forceQuality: false };
+  const settings = { autoplayNextEpisode: true, autoSkipIntro: true, defaultQuality: "1080p", forceQuality: false };
   return { getAppSettings: () => settings };
 });
 vi.mock("../src/screens/player/usePlayerSession", () => {

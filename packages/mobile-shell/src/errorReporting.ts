@@ -64,6 +64,8 @@ export const setPhoneReportDetails = (app: ReportApp): void => {
   setReportDetail("os_version", phoneOsVersion());
   setReportDetail("model", phoneModel()?.slice(0, 48).trim());
   setReportDetail("language", getCurrentLanguage);
+  // Dodo is released nowhere yet (DODO-LAUNCH-01): its reports name no install source.
+  if (app === "dodo") return;
   let install: UpdateSourceKind | undefined;
   setReportDetail("install", () => {
     install ??= deviceUpdateSource(app, "en").kind;

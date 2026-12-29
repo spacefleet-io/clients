@@ -8,7 +8,7 @@
     "security": "Política de seguridad",
     "security-acknowledgments": "Agradecimientos de seguridad"
   },
-  "updated": "Última actualización: 28 de diciembre de 2026. Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa.",
+  "updated": "Última actualización: 29 de diciembre de 2026. Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa.",
   "credits": {
     "about": "Acerca de",
     "heading": "Créditos y datos de terceros",
@@ -181,6 +181,7 @@
                 "Datos de la cuenta y archivos almacenados: mientras exista la cuenta. Se eliminan cuando usted elimina su cuenta (ver [Eliminar su cuenta](page:account-deletion)), 60 días después de que una renovación quede impagada o cuando una cuenta gratuita lleva 60 días sin usarse. Se envían correos de aviso 7 días y 1 día antes de cualquier eliminación automática.",
                 "Copias de la base de datos realizadas antes de cada actualización del servidor: se eliminan cuando tienen más de 30 días, salvo la copia más reciente, que se conserva hasta que la sustituye la siguiente actualización. Los archivos almacenados no se copian en copias de seguridad.",
                 "Facturas y registros de pago: 10 años desde el cierre del ejercicio contable, tal como exige la legislación contable francesa (Code de commerce, art. L123-22). Se conservan después de eliminar la cuenta.",
+                "Meses gratis por referido: la marca, las cuatro últimas cifras y la fecha de caducidad de una tarjeta que tuvo un mes gratis, y una huella (hash) de la dirección de correo electrónico de una cuenta eliminada, no la dirección en sí: mientras SpaceFleet ofrezca meses gratis a los amigos referidos, para evitar un segundo. Base jurídica: nuestro interés legítimo en prevenir abusos (art. 6(1)(f)).",
                 "Registros del servidor: 30 días.",
                 "Datos del boletín: hasta que se dé de baja o nos pida que los eliminemos. Dirección de correo electrónico y condición de fundador de un fundador: mientras pueda aplicarse el descuento de fundador, salvo que nos pida que los eliminemos. Una vez que tiene una cuenta, se aplican los plazos de la cuenta indicados arriba.",
                 "Aperturas y clics de las novedades: mientras siga suscrito. Se borran cuando se da de baja, desactiva las novedades en los ajustes de su cuenta o elimina su cuenta.",
@@ -367,6 +368,7 @@
             {
               "items": [
                 "Facturas y registros de pago (importes, fechas, referencia de pago de Stancer): 10 años desde el cierre del ejercicio contable, tal como exige la legislación contable francesa.",
+                "Una huella (hash) de su dirección de correo electrónico, y la marca, las cuatro últimas cifras y la fecha de caducidad de una tarjeta que tuvo un mes gratis por referido: mientras SpaceFleet ofrezca meses gratis a los amigos referidos, para evitar un segundo.",
                 "Registros del servidor (dirección IP, hora, dirección solicitada): 30 días."
               ]
             },

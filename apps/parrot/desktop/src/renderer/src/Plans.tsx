@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "@space/ui";
-import { AutoPlanCard, PlanCards, PlanMoveDialog, opensPaymentWindow, planBookingText, planMoveStartsAt, type PlanPick } from "@space/desktop-shell/components";
+import { AutoPlanCard, PlanCards, PlanMoveDialog, PlanProfileDialog, opensPaymentWindow, planBookingText, planMoveStartsAt, type PlanPick } from "@space/desktop-shell/components";
+import { planChangeLog, planResultText, planUnavailableText, useBridgePlanChange, type AccountSubscription } from "@space/desktop-shell/plan";
+import { desktopLibraryMoves } from "@space/desktop-shell/start";
 import {
   onPlanChanged,
   paymentPageLang,
@@ -11,11 +13,13 @@ import {
   type PlanUnavailableReason,
 } from "@space/shared/billingCheckout";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
+import type { ProfileStore } from "@space/shared/profileStore";
 import { formatLocalizedStorage, planGbToBytes } from "@space/shared/format";
 import { PLAN_CONFIG, isPlanId, type BillingPeriod } from "@space/shared/storagePlans";
-import type { ParrotLanguage, ParrotSubscription } from "../../shared/ipc";
+import type { ParrotLanguage } from "../../shared/ipc";
 import type { Translate } from "./i18n";
-import { UNAVAILABLE_KEYS, autoScaleApi, planChangeLog, planResultText, useParrotPlanChange } from "./planChange";
+import { parrotPlan } from "./planChange";
+import { parrotProfilesLog } from "./startApp";
 import StorageUpgradeDialog from "./StorageUpgradeDialog";
 
 /**
@@ -25,16 +29,23 @@ import StorageUpgradeDialog from "./StorageUpgradeDialog";
  * date. Keeping the current plan drops the booking, and a plan the library does not fit is refused with the amount to
  * remove. The session token stays in main: every call goes through `window.parrot`.
  */
-type Props = { t: Translate; language: ParrotLanguage; onClose: () => void };
+type Props = {
+  t: Translate;
+  language: ParrotLanguage;
+  /** Null without an account's profiles: a refusal for too many of them is then only said. */
+  profileStore: ProfileStore | null;
+  onClose: () => void;
+};
 
 /** What is open over the screen for a picked plan. */
 type Step =
   | { kind: "pay"; pick: PlanPick & { plan: PaidPlanId } }
   | { kind: "move"; pick: PlanPick }
+  | { kind: "profiles"; pick: PlanPick }
   | { kind: "prelaunch"; pick: PlanPick };
 
-export default function Plans({ t, language, onClose }: Props) {
-  const [subscription, setSubscription] = useState<ParrotSubscription | null>(null);
+export default function Plans({ t, language, profileStore, onClose }: Props) {
+  const [subscription, setSubscription] = useState<AccountSubscription | null>(null);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -44,7 +55,8 @@ export default function Plans({ t, language, onClose }: Props) {
   const [scaleBlocks, setScaleBlocks] = useState(0);
   const [step, setStep] = useState<Step | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const planChange = useParrotPlanChange();
+  const planChange = useBridgePlanChange(parrotPlan);
+  const [libraryMoves] = useState(() => desktopLibraryMoves(window.parrot));
 
   const refresh = useCallback(async () => {
     const [sub, status] = await Promise.all([window.parrot.getSubscription(), window.parrot.getBillingStatus()]);
@@ -97,8 +109,9 @@ export default function Plans({ t, language, onClose }: Props) {
     if (result.kind === "changed" || result.kind === "endsAt" || result.kind === "booked" || result.kind === "bookingCancelled") {
       await refresh();
     }
+    if (result.kind === "tooManyProfiles" && profileStore) return setStep({ kind: "profiles", pick });
     setStep(null);
-    setMessage(planResultText(t, result, language));
+    setMessage(planResultText(language, result));
   };
 
   const choose = (pick: PlanPick) => {
@@ -150,7 +163,8 @@ export default function Plans({ t, language, onClose }: Props) {
       ? {
           plan: subscription.plan,
           storageAddonCount: subscription.storageAddonCount,
-          limitBytes: planGbToBytes(subscription.storageLimitGb),
+          limitBytes: planGbToBytes(subscription.storageLimitGb + subscription.referralBonusGb),
+          referralBonusBytes: planGbToBytes(subscription.referralBonusGb),
           usedBytes: planGbToBytes(subscription.storageUsedGb),
           reservedBytes: 0,
         }
@@ -192,6 +206,7 @@ export default function Plans({ t, language, onClose }: Props) {
               addonCount: subscription.storageAddonCount,
               billingPeriod: subscription.billingPeriod,
               limitBytes: storage.limitBytes,
+              referralBonusBytes: storage.referralBonusBytes,
               usedBytes: storage.usedBytes,
             }}
             period={period}
@@ -262,7 +277,7 @@ export default function Plans({ t, language, onClose }: Props) {
                 ))}
               {paidUnavailable && (
                 <p className="rounded-md bg-secondary p-3" data-testid="plan-unavailable" data-reason={paidUnavailable}>
-                  {t(UNAVAILABLE_KEYS[paidUnavailable])}
+                  {planUnavailableText(language, paidUnavailable)}
                 </p>
               )}
               {message && (
@@ -284,7 +299,8 @@ export default function Plans({ t, language, onClose }: Props) {
               billingPeriod: subscription.billingPeriod,
             }}
             usedBytes={storage.usedBytes + storage.reservedBytes}
-            api={autoScaleApi}
+            referralBonusBytes={storage.referralBonusBytes}
+            api={parrotPlan.autoScaleApi}
             onChanged={refresh}
             onPayOtherCard={choose}
           />
@@ -293,7 +309,6 @@ export default function Plans({ t, language, onClose }: Props) {
 
       {step?.kind === "pay" && storage && (
         <StorageUpgradeDialog
-          t={t}
           language={language}
           kind="song"
           items={[]}
@@ -316,6 +331,17 @@ export default function Plans({ t, language, onClose }: Props) {
           startsAt={planMoveStartsAt(billing, subscription.paidUntil)}
           working={busy}
           onConfirm={() => void runChange(step.pick, "select")}
+          onCancel={() => setStep(null)}
+        />
+      )}
+      {step?.kind === "profiles" && profileStore && (
+        <PlanProfileDialog
+          language={language}
+          testIdPrefix="plan"
+          store={profileStore}
+          deleteProfile={(profileId) => profileStore.deleteProfile(profileId, libraryMoves)}
+          log={parrotProfilesLog}
+          onDone={() => runChange(step.pick, "select")}
           onCancel={() => setStep(null)}
         />
       )}

@@ -827,10 +827,6 @@
         "title": "Saltar las intros automáticamente",
         "subtitle": "Salta automáticamente la intro cuando hay marcas de tiempo disponibles. El botón para saltarla manualmente siempre aparece."
       },
-      "credits": {
-        "title": "Saltar los créditos automáticamente",
-        "subtitle": "Salta automáticamente los créditos cuando hay marcas de tiempo disponibles. El botón para saltarlos manualmente siempre aparece."
-      },
       "skipMode": "Modo de salto",
       "skipModeAuto": "Automático",
       "skipModeManual": "Aviso manual",
@@ -1809,6 +1805,7 @@
       "open": "Tu solicitud para volver al plan gratuito está abierta. Recibirás tu reembolso como muy tarde el {{date}}.",
       "uploadsPaused": "Hasta el reembolso, tu biblioteca se sigue reproduciendo pero no puedes añadir nada. Puedes seguir eliminando y descargando.",
       "remove": "Elimina {{amount}} para caber en los {{limit}} gratuitos. Si siguen ahí el {{date}}, se eliminarán los elementos subidos más recientemente que superen los {{limit}}.",
+      "profiles": "El plan gratuito tiene un solo perfil. Si el {{date}} todavía hay varios, solo se queda «{{name}}» y los demás se eliminan con su historial, sus listas de reproducción y sus favoritos. Puedes elegir otro si completas tu reembolso antes de esa fecha.",
       "above1080p": "Los videos de más de 1080p también tienen que desaparecer: el plan gratuito no puede conservarlos. Elimina estos:",
       "unreadable": "No se ha podido comprobar si tu biblioteca tiene videos de más de 1080p. Espera a que se cargue y vuelve a comprobarlo.",
       "checkAgain": "Volver a comprobar",
@@ -1892,7 +1889,7 @@
     },
     "sponsorships": {
       "title": "Recomendaciones",
-      "subtitle": "Invita a tus amigos con tu código de recomendación. Las ventajas se decidirán más adelante.",
+      "subtitle": "Invita a tus amigos con tu código de recomendación. Ganas 50 GB por cada amigo mientras tenga un plan de pago. Su primer mes es gratis, o se descuenta un mes en un plan anual.",
       "loading": "Cargando las recomendaciones…",
       "yourCode": "Tu código de recomendación",
       "empty": "Aún no hay recomendaciones.",

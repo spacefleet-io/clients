@@ -1,0 +1,26 @@
+{
+  "name": "@space/dodo-core",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "test": "bun test"
+  },
+  "exports": {
+    "./bookOps": "./src/bookOps.ts",
+    "./epub": "./src/epub.ts",
+    "./positions": "./src/positions.ts",
+    "./shelf": "./src/shelf.ts",
+    "./storage": "./src/storage.ts",
+    "./zip": "./src/zip.ts",
+    "./mascot.webp": "./assets/mascot.webp",
+    "./reading.webp": "./assets/reading.webp"
+  },
+  "dependencies": {
+    "@space/dodo-library-db-definition": "workspace:*",
+    "@space/shared": "workspace:*",
+    "fast-xml-parser": "^5.12.2",
+    "fflate": "^0.8.4"
+  }
+}

@@ -16,14 +16,13 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { translator } from "../src/renderer/src/i18n";
-import { ImportJobs, importFailureReason, type ImportFailureReason, type ImportJobAlbum } from "../src/renderer/src/ImportJobs";
+import { ImportJobs, type ImportJobAlbum } from "../src/renderer/src/ImportJobs";
+import { IMPORT_INTERRUPTED, type ImportRetry } from "@space/desktop-shell/import-jobs";
 import { setStorageUnitBase } from "@space/shared/format";
 import { exportBridgeStub } from "./exportBridge";
 import {
-  IMPORT_INTERRUPTED,
   type ParrotBackgroundWork,
   type ParrotImportJob,
-  type ParrotImportRetry,
   type ParrotImportRow,
   type ParrotImportStatus,
   type ParrotLanguage,
@@ -120,8 +119,8 @@ describe("Parrot desktop Jobs panel", () => {
           return current;
         }),
         cancelImport: vi.fn(async () => running.status),
-        retryImportJob: vi.fn(async (_id: string): Promise<ParrotImportRetry> => ({ started: true })),
-        findImportJobFolder: vi.fn(async (_id: string): Promise<ParrotImportRetry | { cancelled: true }> => ({ started: true })),
+        retryImportJob: vi.fn(async (_id: string): Promise<ImportRetry> => ({ started: true })),
+        findImportJobFolder: vi.fn(async (_id: string): Promise<ImportRetry | { cancelled: true }> => ({ started: true })),
         retryImportSong: vi.fn(async (_jobId: string) => true),
         cancelImportSong: vi.fn(async (_jobId: string) => true),
         getBackgroundWork: vi.fn(async () => [{ kind: "lyrics", done: 3, total: 12 }]),
@@ -563,26 +562,5 @@ describe("Parrot desktop Jobs panel", () => {
     console.info(SUITE, "stopped reason", text);
     expect(text).toBe("This import stopped: its folder or files were moved or deleted after you chose them.");
     expect(card("Lost Album")?.outerHTML).not.toContain("ENOENT");
-  });
-});
-
-describe("importFailureReason", () => {
-  // @req UX-JOBS-03[parrot]
-  it("sorts the importer's raw errors into the reasons the card names", () => {
-    const cases: Record<string, ImportFailureReason> = {
-      "ENOENT: no such file or directory, open '/x/a.m4a'": "missing",
-      "ENOTDIR: not a directory, open '/x/a.m4a'": "missing",
-      "not an audio file": "unsupported",
-      "EACCES: permission denied, open '/x/a.m4a'": "unreadable",
-      "EISDIR: illegal operation on a directory, read": "unreadable",
-      "fetch failed": "network",
-      "connect ECONNREFUSED 127.0.0.1:443": "network",
-      "upload failed: HTTP 503": "network",
-      "version_conflict": "conflict",
-      "something odd": "other",
-    };
-    const got = Object.fromEntries(Object.keys(cases).map((error) => [error, importFailureReason(error)]));
-    console.info(SUITE, "reasons", got);
-    expect(got).toEqual(cases);
   });
 });

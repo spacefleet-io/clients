@@ -2,19 +2,15 @@
  * @test-id MOBILE-PLAYBACK-AUTOPLAY-NEXT-EPISODE-001
  * @level unit
  *
- * PLAY-NEXT-01: when an episode ends the next one starts automatically; on by default, switched off in
- * Settings. The pure decision lives in `getNextPlayableEpisode` (WHICH episode starts) and in the
- * end-of-media branch of `selectPillAction` / `stepAutoSkip` (WHETHER it starts by itself: the
- * "Next episode will start in" pre-roll fires only when autoplay is on). The final end-of-file card
- * in `PlayerScreen` (`countdown: settings.autoplayNextEpisode ? N : null`) is inline in the screen and
- * is not covered here.
+ * PLAY-NEXT-01: when an episode ends the next one starts automatically; `getNextPlayableEpisode` says WHICH.
+ * PLAY-SKIP-02: nothing starts it before the end: in the credits and in the last 15 s the pill
+ * (`selectPillAction` / `stepAutoSkip`) waits for a press. The end-of-file card in `PlayerScreen`
+ * (`countdown: settings.autoplayNextEpisode ? N : null`) starts it and is not covered here.
  */
 import { describe, expect, it } from "vitest";
 import { getNextPlayableEpisode } from "@space/shared/playableEpisodes";
 import {
-  AUTO_SKIP_DELAY_SECONDS,
   createAutoSkipState,
-  END_OF_MEDIA_KEY,
   selectPillAction,
   stepAutoSkip,
   type PillConfig,
@@ -42,7 +38,6 @@ const config = (over: Partial<PillConfig> = {}): PillConfig => ({
   hasNextEpisode: true,
   autoplayNextEpisode: true,
   autoSkipIntro: false,
-  autoSkipCredits: true,
   ...over,
 });
 
@@ -50,15 +45,11 @@ const config = (over: Partial<PillConfig> = {}): PillConfig => ({
 const playThrough = (cfg: PillConfig, from: number, to: number) => {
   const state = createAutoSkipState();
   let fired = 0;
-  let firedKey: string | null = null;
   for (let t = from; t <= to; t += 1) {
     const step = stepAutoSkip(state, { timePos: t, duration: DURATION, paused: false }, cfg);
-    if (step.fire) {
-      fired += 1;
-      firedKey = step.action?.key ?? null;
-    }
+    if (step.fire) fired += 1;
   }
-  return { fired, firedKey };
+  return { fired };
 };
 
 describe("which episode autoplay starts", () => {
@@ -71,22 +62,25 @@ describe("which episode autoplay starts", () => {
   });
 });
 
-describe("whether the next episode starts by itself at the end of an episode", () => {
-  // @req PLAY-NEXT-01[badger-mobile,badger-tv]
-  it("autoplay on: the end-of-media pill counts down and starts the next episode once, after the 5 s pre-roll", () => {
+describe("the next-episode pill in the last 15 s of an episode without credits times", () => {
+  /**
+   * @bugfix mobile-next-episode-starts-before-the-end
+   * @regression-proof
+   * The pill started the next episode 5 s into the last 15 s, cutting the final ten seconds.
+   * @req PLAY-NEXT-01[badger-mobile,badger-tv]
+   */
+  it("autoplay on: the pill is offered to tap and never starts the next episode before the end", () => {
     const cfg = config({ autoplayNextEpisode: true });
     const pill = selectPillAction(DURATION - 10, DURATION, cfg);
-    expect(pill).toMatchObject({ kind: "next_episode", endOfMediaFallback: true, autoSkip: true, countdown: 10 });
-    // Playback crosses the 15 s boundary naturally (a seek straight into it would not auto-start).
-    const { fired, firedKey } = playThrough(cfg, DURATION - 20, DURATION - 1);
-    expect(fired).toBe(1);
-    expect(firedKey).toBe(END_OF_MEDIA_KEY);
-    expect(AUTO_SKIP_DELAY_SECONDS).toBe(5);
+    const { fired } = playThrough(cfg, DURATION - 20, DURATION - 1);
+    console.log("end of media, autoplay on", { pill, fired });
+    expect(pill).toMatchObject({ kind: "next_episode", endOfMediaFallback: true, autoSkip: false });
+    expect(fired).toBe(0);
   });
 
   // @req PLAY-NEXT-01[badger-mobile,badger-tv]
   it("autoplay off: the pill is still offered to tap but has no countdown and never starts the next episode by itself", () => {
-    const cfg = config({ autoplayNextEpisode: false, autoSkipCredits: true });
+    const cfg = config({ autoplayNextEpisode: false });
     const pill = selectPillAction(DURATION - 10, DURATION, cfg);
     expect(pill).toMatchObject({ kind: "next_episode", endOfMediaFallback: true, autoSkip: false, countdown: null });
     expect(playThrough(cfg, DURATION - 20, DURATION).fired).toBe(0);
@@ -109,32 +103,37 @@ describe("whether the next episode starts by itself at the end of an episode", (
   });
 });
 
-describe("whether the next episode starts by itself from a credits marker", () => {
+describe("the credits pill waits for a press", () => {
   const credits = [{ type: "credits" as const, startSeconds: 1300, endSeconds: 1400 }];
 
-  // @req PLAY-NEXT-01[badger-mobile,badger-tv]
-  it("autoplay on + auto-skip credits on: the credits pill starts the next episode once, after the 5 s pre-roll", () => {
-    const cfg = config({ markers: credits, autoplayNextEpisode: true, autoSkipCredits: true });
-    expect(selectPillAction(1310, DURATION, cfg)).toMatchObject({ kind: "next_episode", autoSkip: true });
-    const { fired, firedKey } = playThrough(cfg, 1295, 1399);
-    console.log("credits marker, autoplay on", { fired, firedKey });
-    expect(fired).toBe(1);
+  /**
+   * @bugfix mobile-credits-skip-by-themselves
+   * @regression-proof
+   * @req PLAY-SKIP-02[badger-mobile,badger-tv]
+   */
+  it("autoplay on: the credits pill never starts the next episode by itself", () => {
+    const cfg = config({ markers: credits, autoplayNextEpisode: true });
+    const pill = selectPillAction(1310, DURATION, cfg);
+    const { fired } = playThrough(cfg, 1295, 1399);
+    console.log("credits marker, autoplay on", { pill, fired });
+    expect(pill).toMatchObject({ kind: "next_episode", autoSkip: false });
+    expect(fired).toBe(0);
   });
 
   // @req PLAY-NEXT-01[badger-mobile,badger-tv]
   it("autoplay off: the credits pill is still offered to tap but never starts the next episode by itself", () => {
-    const cfg = config({ markers: credits, autoplayNextEpisode: false, autoSkipCredits: true });
+    const cfg = config({ markers: credits, autoplayNextEpisode: false });
     const pill = selectPillAction(1310, DURATION, cfg);
-    const { fired, firedKey } = playThrough(cfg, 1295, 1399);
-    console.log("credits marker, autoplay off", { pill, fired, firedKey });
+    const { fired } = playThrough(cfg, 1295, 1399);
+    console.log("credits marker, autoplay off", { pill, fired });
     expect(pill).toMatchObject({ kind: "next_episode", autoSkip: false, countdown: null });
     expect(fired, "autoplay off must stop the credits pill from auto-starting the next episode").toBe(0);
   });
 
-  // @req PLAY-NEXT-01[badger-mobile,badger-tv]
-  it("autoplay off does not stop Skip credits on the last episode (that skips the credits, it starts no episode)", () => {
-    const cfg = config({ markers: credits, hasNextEpisode: false, autoplayNextEpisode: false, autoSkipCredits: true });
-    expect(selectPillAction(1310, DURATION, cfg)).toMatchObject({ kind: "skip_credits", autoSkip: true });
-    expect(playThrough(cfg, 1295, 1399).fired).toBe(1);
+  // @req PLAY-SKIP-02[badger-mobile,badger-tv]
+  it("on the last episode Skip credits never fires by itself either", () => {
+    const cfg = config({ markers: credits, hasNextEpisode: false });
+    expect(selectPillAction(1310, DURATION, cfg)).toMatchObject({ kind: "skip_credits", autoSkip: false });
+    expect(playThrough(cfg, 1295, 1399).fired).toBe(0);
   });
 });

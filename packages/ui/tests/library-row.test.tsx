@@ -7,13 +7,13 @@
  *   the top bar while the library scrolls. One shared `LibraryRow` lays it out in theme colours; `PinnedRow` pins it
  *   and says when it has pinned (it gets the page's background then), whichever element scrolls; `LibraryCounts`
  *   draws "14 albums · 153 songs" with the numbers in the text colour.
- * @covers packages/ui/src/library-row.tsx
+ * @covers packages/ui/src/library-row.tsx packages/ui/src/library-filter.tsx
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryCounts, LibraryFilterButton, LibraryModal, LibraryPills, LibraryRow, LibrarySegmented, LibrarySortButton, PinnedRow } from "../src/library-row";
-import { BadgerFilterPicker, FILTER_CHIP_LIMIT } from "../src/badger/library-menus";
+import { FILTER_CHIP_LIMIT, LibraryFilterPicker } from "../src/library-filter";
 
 const log = (msg: string, payload?: unknown) => console.info(`[library-row.test] ${msg}`, payload === undefined ? "" : JSON.stringify(payload));
 
@@ -225,7 +225,7 @@ describe("The Filter panel and its lists (UX-LIB-01, UX-LIB-03)", () => {
   // @req UX-LIB-01[badger-desktop,badger-web-player]
   it("a long list's \"+N more\" chip is a focusable button that shows the rest in place and hands the focus to the first chip it revealed", () => {
     const options = Array.from({ length: FILTER_CHIP_LIMIT + 10 }, (_, index) => ({ value: `v${index}`, label: `Actor ${index}` }));
-    render(<BadgerFilterPicker searchPlaceholder="Search actors" emptyText="None" moreLabel={(n) => `+${n} more`} options={options} selected={[]} onChange={() => undefined} />);
+    render(<LibraryFilterPicker searchPlaceholder="Search actors" emptyText="None" moreLabel={(n) => `+${n} more`} options={options} selected={[]} onChange={() => undefined} />);
     const more = screen.getByTestId("library-filter-more");
     log("more chip", { tag: more.tagName, text: more.textContent, chips: screen.getAllByRole("button").length });
     expect(more.tagName).toBe("BUTTON");

@@ -45,7 +45,6 @@ export const PROFILE_CLIENT_CONFIG_FIELDS = [
   "forcePlaybackQuality",
   "autoplayNextEpisode",
   "introSkipEnabled",
-  "creditsSkipEnabled",
   "skipMode",
   "defaultAudioLanguage",
   "defaultSubtitleLanguage",
@@ -85,7 +84,6 @@ const profileFieldsOf = (config: ClientConfig): ProfileClientConfig => ({
   forcePlaybackQuality: config.forcePlaybackQuality,
   autoplayNextEpisode: config.autoplayNextEpisode,
   introSkipEnabled: config.introSkipEnabled,
-  creditsSkipEnabled: config.creditsSkipEnabled,
   skipMode: config.skipMode,
   defaultAudioLanguage: config.defaultAudioLanguage,
   defaultSubtitleLanguage: config.defaultSubtitleLanguage,
@@ -98,7 +96,6 @@ const toProfileSettings = (fields: ProfileClientConfig): ProfileSettingsPatch =>
   forceQuality: fields.forcePlaybackQuality,
   autoplayNextEpisode: fields.autoplayNextEpisode,
   autoSkipIntro: fields.introSkipEnabled,
-  autoSkipCredits: fields.creditsSkipEnabled,
   skipMode: fields.skipMode,
   audioLanguage: fields.defaultAudioLanguage,
   subtitleLanguage: fields.defaultSubtitleLanguage,
@@ -113,7 +110,6 @@ const applyProfileSettings = (config: ClientConfig, settings: ProfileSettings): 
   ...(typeof settings.forceQuality === "boolean" ? { forcePlaybackQuality: settings.forceQuality } : {}),
   ...(typeof settings.autoplayNextEpisode === "boolean" ? { autoplayNextEpisode: settings.autoplayNextEpisode } : {}),
   ...(typeof settings.autoSkipIntro === "boolean" ? { introSkipEnabled: settings.autoSkipIntro } : {}),
-  ...(typeof settings.autoSkipCredits === "boolean" ? { creditsSkipEnabled: settings.autoSkipCredits } : {}),
   ...(settings.skipMode === "auto" || settings.skipMode === "manual" ? { skipMode: settings.skipMode } : {}),
   // null = Original; a code outside the offered choices (written by a newer client) is not shown.
   ...(settings.audioLanguage === null || isAudioLanguageChoice(settings.audioLanguage)

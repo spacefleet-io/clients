@@ -30,6 +30,7 @@ type ShowInput = {
   type: "movie" | "tv";
   catalogId: number | null;
   episodes?: { seasonNumber: number; episodeNumber: number }[];
+  textEdit?: string | null;
 } | null;
 
 let container: HTMLDivElement;
@@ -94,6 +95,22 @@ afterEach(() => {
 });
 
 describe("useLocalizedEpisodes (desktop adapter)", () => {
+  it("@bugfix edited-description-never-shown @req LIB-LANG-04: the user's own episode texts win, signed out too", async () => {
+    getLocalizedEpisodesMock.mockResolvedValue([ep(1, "Nom FR", "Resume FR")]);
+    const textEdit = JSON.stringify({ v: 1, episodes: { "1:1": { overview: "MY WORDS" }, "1:2": { name: "MY NAME" } } });
+    const show = { id: "s1", type: "tv" as const, catalogId: 7, textEdit };
+    await renderHarness(show);
+    await flush();
+    check("own-texts", () => {
+      expect(lastValue.get("1:1")).toMatchObject({ name: "Nom FR", overview: "MY WORDS" });
+      expect(lastValue.get("1:2")).toMatchObject({ name: "MY NAME", overview: null });
+    });
+    authToken = null;
+    await renderHarness({ ...show, id: "s2" });
+    await flush();
+    check("own-texts-signed-out", () => expect(lastValue.get("1:1")?.overview).toBe("MY WORDS"));
+  });
+
   it("returns empty while loading, then the localized map", async () => {
     const pendingFetch = Promise.withResolvers<EpisodeText[]>();
     getLocalizedEpisodesMock.mockReturnValue(pendingFetch.promise);

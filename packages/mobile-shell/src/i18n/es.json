@@ -176,7 +176,6 @@
       "intro": "Saltar intro",
       "credits": "Saltar créditos",
       "nextEpisode": "Siguiente episodio",
-      "nextEpisodeStartsIn": "El siguiente episodio empezará en",
       "withCountdown": "{{label}} {{seconds}}s"
     },
     "nextCard": {
@@ -628,10 +627,6 @@
         "title": "Saltar las intros automáticamente",
         "description": "Salta la intro cuando se conoce. El botón Saltar siempre aparece."
       },
-      "credits": {
-        "title": "Saltar los créditos automáticamente",
-        "description": "Salta los créditos finales cuando se conocen."
-      },
       "quality": {
         "title": "Calidad de reproducción predeterminada",
         "descriptionForced": "Forzada: siempre {{quality}}, sea cual sea la red o este teléfono.",
@@ -871,6 +866,7 @@
       "help": "¿Cómo funciona?",
       "step1": {
         "badger": "Abre **Badger o Parrot** en una computadora o un teléfono con la sesión iniciada, o **Badger** en una TV con la sesión iniciada.",
+        "dodo": "Abre **Badger o Parrot** en una computadora o un teléfono con la sesión iniciada.",
         "parrot": "Abre **Badger o Parrot** en una computadora o un teléfono con la sesión iniciada."
       },
       "step2": "Ve a **Ajustes › Vincular un dispositivo**.",
@@ -883,6 +879,7 @@
     },
     "step1": {
       "badger": "1. Abre Badger o Parrot en una computadora o en otro teléfono con la sesión iniciada, o Badger en una TV con la sesión iniciada.",
+      "dodo": "1. Abre Badger o Parrot en una computadora o en otro teléfono con la sesión iniciada.",
       "parrot": "1. Abre Badger o Parrot en una computadora o en otro teléfono con la sesión iniciada."
     },
     "step2": "2. Ve a Ajustes y luego a Vincular un dispositivo.",

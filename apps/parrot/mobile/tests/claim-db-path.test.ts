@@ -10,6 +10,9 @@
  * read failed, the new key was never kept, and the setup stayed on the key step after "Yes, I understand" (seen in
  * the Parrot iPhone UI test testNewAccountMakesKeyAndShowsEmptyLibrary). The SQLite plugin, the files and the publish
  * are replaced; the path choice and the claim's steps are the real code.
+ *
+ * PAR-UP-17: `createMissingLibrary` publishes the same empty library for an account that already has a key. With the
+ * wrong key it would lock the account's other devices out, so the key it checks and the check it sends are tested too.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +33,12 @@ const state = vi.hoisted(() => ({
   written: new Set<string>(),
   reads: [] as string[],
   published: [] as Array<{ bytes: number; baseVersion: number }>,
+  /** What the PUT said about the account's key: the probe it was checked against, null for a new key. */
+  checkedKeyProbes: [] as unknown[],
+  /** The account as the API tells it before the PUT. */
+  meta: {} as Record<string, unknown>,
+  /** What the PUT answers instead of saving. */
+  refusal: null as Error | null,
   /** Holds the publish while set (a slow upload). */
   publishGate: null as Promise<void> | null,
 }));
@@ -82,16 +91,26 @@ vi.mock("@space/shared/api", () => ({
   setApiBaseUrl: () => undefined,
   setApiClientType: () => undefined,
   setStorageTunnelOptions: () => undefined,
-}));
-vi.mock("@space/library-db-definition/snapshotPublish", () => ({
-  publishLibrarySnapshotWith: async (bytes: Uint8Array, baseVersion: number) => {
-    await state.publishGate;
-    state.published.push({ bytes: bytes.length, baseVersion });
+  getLibraryMeta: async () => state.meta,
+  putLibraryDb: async (...args: unknown[]) => {
+    if (state.refusal) throw state.refusal;
+    state.checkedKeyProbes.push(args[13]);
     return { version: 1 };
   },
 }));
+vi.mock("@space/library-db-definition/snapshotPublish", () => ({
+  publishLibrarySnapshotWith: async (bytes: Uint8Array, baseVersion: number, deps: LibrarySnapshotPublishDeps) => {
+    await state.publishGate;
+    const put = { baseVersion, manifestBase64: "", snapshotId: "snapshot-1", chunkSize: 1, keyProbeBase64: "", chunkRefs: [] };
+    const { version } = await deps.putSnapshot(put);
+    state.published.push({ bytes: bytes.length, baseVersion });
+    return { version };
+  },
+}));
 
-import { claimAccountKey } from "../src/lib/library";
+import { encryptBytesToBytes } from "@space/mobile-shell/libraryEnvelope";
+import type { LibrarySnapshotPublishDeps } from "@space/library-db-definition/snapshotPublish";
+import { claimAccountKey, createMissingLibrary } from "../src/lib/library";
 
 describe("claiming a new account's key", () => {
   beforeEach(() => {
@@ -99,6 +118,9 @@ describe("claiming a new account's key", () => {
     state.reads = [];
     state.published = [];
     state.publishGate = null;
+    state.checkedKeyProbes = [];
+    state.meta = {};
+    state.refusal = null;
   });
 
   it("publishes the empty library from Library/LocalDatabase on the iPhone", async () => {
@@ -109,6 +131,8 @@ describe("claiming a new account's key", () => {
     expect(result).toEqual({ version: 1 });
     expect(state.reads).toEqual([`${APP}/Library/LocalDatabase/parrot.claim.sqlite`]);
     expect(state.published).toEqual([{ bytes: 16, baseVersion: 0 }]);
+    // A new key: the API must refuse it if the account got one meanwhile.
+    expect(state.checkedKeyProbes).toEqual([null]);
   });
 
   it("publishes the empty library from Library/Caches on the Apple TV", async () => {
@@ -149,5 +173,31 @@ describe("claiming a new account's key", () => {
     // Done: the next claim runs again.
     await expect(claimAccountKey("token", "key")).resolves.toEqual({ version: 1 });
     expect(state.published).toHaveLength(2);
+  });
+
+  it("makes the missing library of an account that has a key, only with that key", async () => {
+    state.os = "android";
+    state.tv = false;
+    const key = Buffer.alloc(32, 7).toString("base64");
+    const otherKey = Buffer.alloc(32, 8).toString("base64");
+    const keyProbe = Buffer.from(await encryptBytesToBytes(key, new Uint8Array(16))).toString("base64");
+    state.meta = { exists: false, keyProbe };
+    await expect(createMissingLibrary("token", otherKey)).rejects.toThrow("KEY_MISMATCH");
+    expect(state.published).toEqual([]);
+    await createMissingLibrary("token", key);
+    expect(state.published).toEqual([{ bytes: 16, baseVersion: 0 }]);
+    expect(state.checkedKeyProbes).toEqual([keyProbe]);
+  });
+
+  it("takes the library another device made first, and reports any other refusal", async () => {
+    state.os = "android";
+    state.tv = false;
+    const key = Buffer.alloc(32, 7).toString("base64");
+    state.meta = { exists: false, keyProbe: Buffer.from(await encryptBytesToBytes(key, new Uint8Array(16))).toString("base64") };
+    state.refusal = Object.assign(new Error("conflict"), { status: 409 });
+    await createMissingLibrary("token", key);
+    state.refusal = Object.assign(new Error("unavailable"), { status: 503 });
+    await expect(createMissingLibrary("token", key)).rejects.toThrow("unavailable");
+    expect(state.published).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@
     "security": "Sicherheitsrichtlinie",
     "security-acknowledgments": "Danksagungen Sicherheit"
   },
-  "updated": "Zuletzt aktualisiert: 28. Dezember 2026. Weichen die Sprachfassungen dieser Seite voneinander ab, ist die französische Fassung maßgeblich.",
+  "updated": "Zuletzt aktualisiert: 29. Dezember 2026. Weichen die Sprachfassungen dieser Seite voneinander ab, ist die französische Fassung maßgeblich.",
   "credits": {
     "about": "Über",
     "heading": "Danksagungen und Daten Dritter",
@@ -181,6 +181,7 @@
                 "Kontodaten und gespeicherte Dateien: solange das Konto besteht. Sie werden gelöscht, wenn du dein Konto löschst (siehe [Dein Konto löschen](page:account-deletion)), 60 Tage nach einer unbezahlt gebliebenen Verlängerung oder wenn ein kostenloses Konto 60 Tage lang nicht genutzt wurde. Warn-E-Mails werden 7 Tage und 1 Tag vor jeder automatischen Löschung gesendet.",
                 "Kopien der Datenbank, die vor jeder Aktualisierung der Server erstellt werden: gelöscht, sobald sie älter als 30 Tage sind, außer der neuesten Kopie, die aufbewahrt wird, bis die nächste Aktualisierung sie ersetzt. Die gespeicherten Dateien werden nicht in Sicherungen kopiert.",
                 "Rechnungen und Zahlungsdaten: 10 Jahre nach dem Ende des Geschäftsjahres, wie es das französische Buchführungsrecht verlangt (Artikel L123-22 des französischen Code de commerce). Sie werden nach der Löschung des Kontos aufbewahrt.",
+                "Gratismonate durch Empfehlung: Marke, letzte vier Ziffern und Ablaufdatum einer Karte, die einen Gratismonat hatte, sowie ein Fingerabdruck (Hash) der E-Mail-Adresse eines gelöschten Kontos, nicht die Adresse selbst: solange SpaceFleet empfohlenen Freunden Gratismonate gewährt, um einen zweiten zu verhindern. Rechtsgrundlage: unser berechtigtes Interesse, Missbrauch zu verhindern (Art. 6 Abs. 1 lit. f).",
                 "Serverprotokolle: 30 Tage.",
                 "Daten des Newsletters: bis du dich abmeldest oder ihre Löschung verlangst. E-Mail-Adresse und Gründerstatus von Gründern: solange der Gründerrabatt gelten kann, es sei denn, du verlangst die Löschung. Sobald du ein Konto hast, gelten die oben genannten Speicherfristen des Kontos.",
                 "Öffnungen und Klicks der Neuigkeiten: solange du angemeldet bleibst. Sie werden gelöscht, wenn du dich abmeldest, die Neuigkeiten in den Einstellungen deines Kontos ausschaltest oder dein Konto löschst.",
@@ -367,6 +368,7 @@
             {
               "items": [
                 "Rechnungen und Zahlungsdaten (Beträge, Daten, Referenz der Zahlung bei Stancer): 10 Jahre nach dem Ende des Geschäftsjahres, wie es das französische Buchführungsrecht verlangt.",
+                "Ein Fingerabdruck (Hash) deiner E-Mail-Adresse sowie Marke, letzte vier Ziffern und Ablaufdatum einer Karte, die einen Gratismonat durch Empfehlung hatte: solange SpaceFleet empfohlenen Freunden Gratismonate gewährt, um einen zweiten zu verhindern.",
                 "Serverprotokolle (IP-Adresse, Uhrzeit, angefragte Adresse): 30 Tage."
               ]
             },

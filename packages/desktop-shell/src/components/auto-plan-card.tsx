@@ -18,6 +18,8 @@ export type AutoPlanCardProps = {
   current: PlanChoice & { billingPeriod: BillingPeriod | null };
   /** What the account stores, uploads under way included. */
   usedBytes: number;
+  /** ACCT-REF-02: what paying referred friends add to any plan. */
+  referralBonusBytes: number;
   api: AutoScaleApi;
   onChanged: () => void | Promise<void>;
   /** ACCT-SCALE-03: picks the next bigger plan, whose payment window takes another card. */
@@ -28,7 +30,7 @@ export type AutoPlanCardProps = {
  * The automatic plan's switch under the plan cards (ACCT-SCALE-01/02), for both desktop apps and the website. Turning it
  * on asks for the two boxes of WEB-LEGAL-18 once; turning it off is immediate. Nothing shows until payments are open.
  */
-export const AutoPlanCard = ({ language, testIdPrefix, billing, current, usedBytes, api, onChanged, onPayOtherCard }: AutoPlanCardProps) => {
+export const AutoPlanCard = ({ language, testIdPrefix, billing, current, usedBytes, referralBonusBytes, api, onChanged, onPayOtherCard }: AutoPlanCardProps) => {
   const text = autoPlanText(language);
   const upgradeText = storageUpgradeText(language);
   const [opened, setOpened] = useState(false);
@@ -45,8 +47,9 @@ export const AutoPlanCard = ({ language, testIdPrefix, billing, current, usedByt
   const period = setting?.billingPeriod ?? chosenPeriod ?? current.billingPeriod ?? "monthly";
   // As the renewal does (ACCT-SCALE-01): a library with videos above 1080p stays on the plans that take them.
   const above1080p = setting?.mayStoreAbove1080p === true && planTakesAbove1080p(current.plan);
-  const fit = cheapestFittingPlan(usedBytes, period, { above1080p });
-  const keptFor4k = above1080p && !planTakesAbove1080p(cheapestFittingPlan(usedBytes, period).plan);
+  const planBytes = usedBytes - referralBonusBytes;
+  const fit = cheapestFittingPlan(planBytes, period, { above1080p });
+  const keptFor4k = above1080p && !planTakesAbove1080p(cheapestFittingPlan(planBytes, period).plan);
   const used = formatLocalizedStorage(usedBytes, language);
   const plan = PLAN_CONFIG[fit.plan].title;
   const change = planStorageGb(fit) - planStorageGb(current);

@@ -13,7 +13,8 @@
  * - otherwise (`standin`, `prelaunch`, a running Stancer period, or `free`): `PATCH /account/subscription` decides
  *   (ACCT-PLAN-06/07/08/11/12). It applies the plan, books a move down or a period switch for the next payment,
  *   drops a booking when the current plan is chosen again, refuses a plan the library does not fit
- *   (409 `library_too_large` with `excessBytes`), or answers 409 `checkout_required` for a move up, which is then
+ *   (409 `library_too_large` with `excessBytes`) or that allows fewer profiles than the account has
+ *   (409 `too_many_profiles`, ACCT-PROF-01), or answers 409 `checkout_required` for a move up, which is then
  *   paid prorated on the hosted page like a first payment.
  *
  * `prelaunch` (ACCT-PAY-07): payments are not open yet; any plan applies at once, nothing is charged, and the apps
@@ -152,6 +153,8 @@ export type PlanChangeRequest = {
    * Stancer's page. The API answers `amount_changed` when the price is no longer that one. Left out, the page opens.
    */
   savedCardAmountCents?: number;
+  /** ACCT-REF-03: pay the first month today instead of the referral free month, once `referral_card_used` was answered. */
+  skipFreeMonth?: boolean;
 };
 
 /** The two boxes ticked before any payment (WEB-LEGAL-18): the terms accepted, and the immediate start asked for. */
@@ -172,8 +175,11 @@ export type SavedCardAnswer = "paid" | "refused" | "pending" | null;
  */
 export type CheckoutAnswer = { url: string; paymentId: string; paid: boolean; savedCard?: SavedCardAnswer; refusedAttemptId?: string };
 
+/** The card was accepted for the referral free month, but already had one (ACCT-REF-03): nothing charged. */
+export type PaymentRefusalReason = "referral_card_used";
+
 /** A payment's result. `refusedAttemptId` is set while its page still takes another card. */
-export type PaymentResultAnswer = { outcome: PaymentOutcome; refusedAttemptId?: string };
+export type PaymentResultAnswer = { outcome: PaymentOutcome; refusedAttemptId?: string; reason?: PaymentRefusalReason };
 
 /** The API calls a plan change needs, already bound to the signed-in account. */
 export type PlanChangeApi = {
@@ -186,6 +192,7 @@ export type PlanChangeApi = {
     acceptTerms: boolean;
     startNow: boolean;
     savedCardAmountCents?: number;
+    skipFreeMonth?: boolean;
   }) => Promise<CheckoutAnswer>;
   completePayment: (paymentId: string) => Promise<PaymentResultAnswer>;
 };
@@ -207,8 +214,8 @@ export type PlanChangeResult =
   | { kind: "changed" }
   /** Stancer: paid, the plan is applied. */
   | { kind: "paid" }
-  /** Stancer: the card was refused; nothing charged. */
-  | { kind: "refused" }
+  /** Stancer: the card was refused; nothing charged. `reason` when it was not the bank's refusal. */
+  | { kind: "refused"; reason?: PaymentRefusalReason }
   /** Stancer: the payment was cancelled on the hosted page; nothing charged. */
   | { kind: "canceled" }
   /** Back to free recorded; the paid plan runs until `effectiveAt` (null = at once). */
@@ -221,6 +228,8 @@ export type PlanChangeResult =
   | { kind: "unchanged" }
   /** The library does not fit the plan: `excessBytes` must be removed first (ACCT-PLAN-08). */
   | { kind: "tooLarge"; excessBytes: number }
+  /** The account has more profiles than the plan allows: the app asks which one stays (ACCT-PROF-01). */
+  | { kind: "tooManyProfiles" }
   /** The user stopped waiting. A payment made later is still applied by the server (webhook, website return). */
   | { kind: "stopped" }
   /** No result within the wait; the payment may still settle later. */
@@ -235,7 +244,7 @@ export type PlanChangeResult =
  * the bytes to remove (`formatStorageBytes`); `unavailable` carries the reason a plan cannot be chosen.
  */
 export type PlanChangeMessage =
-  | { id: "changed" | "paid" | "refused" | "canceled" | "stopped" | "timeout" | "bookingCancelled" | "unchanged" }
+  | { id: "changed" | "paid" | "refused" | "canceled" | "stopped" | "timeout" | "bookingCancelled" | "unchanged" | "tooManyProfiles" }
   | { id: "endsAt" | "booked"; effectiveAt: string | null }
   | { id: "tooLarge"; excessBytes: number }
   | { id: "unavailable"; reason: PlanUnavailableReason }
@@ -401,10 +410,10 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
     current.inFlight = true;
     let settled: PlanChangeResult | null = null;
     try {
-      const { outcome, refusedAttemptId } = await options.api.completePayment(current.paymentId);
+      const { outcome, refusedAttemptId, reason } = await options.api.completePayment(current.paymentId);
       const oldRefusal = refusedAttemptId !== undefined && refusedAttemptId === current.refusedBefore;
-      log.info("payment check", { paymentId: current.paymentId, outcome, oldRefusal });
-      if (outcome !== "pending" && !oldRefusal) settled = { kind: outcome };
+      log.info("payment check", { paymentId: current.paymentId, outcome, oldRefusal, reason });
+      if (outcome !== "pending" && !oldRefusal) settled = outcome === "refused" && reason ? { kind: outcome, reason } : { kind: outcome };
     } catch (error) {
       const code = errorCode(error);
       log.warn("payment check failed", { paymentId: current.paymentId, code });
@@ -472,6 +481,7 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
           acceptTerms: request.consent.acceptTerms,
           startNow: request.consent.startNow,
           ...(request.savedCardAmountCents === undefined ? {} : { savedCardAmountCents: request.savedCardAmountCents }),
+          ...(request.skipFreeMonth ? { skipFreeMonth: true } : {}),
         });
         const { url, paymentId, paid, savedCard } = answer;
         if (paid) {
@@ -512,6 +522,10 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
           const excessBytes = excessBytesOf(error);
           log.warn("library too large for the plan", { plan, excessBytes });
           return finish(plan, { kind: "tooLarge", excessBytes });
+        }
+        if (code === "too_many_profiles") {
+          log.warn("too many profiles for the plan", { plan });
+          return finish(plan, { kind: "tooManyProfiles" });
         }
         log.warn("failed", { plan, code });
         return finish(plan, { kind: "error", code });

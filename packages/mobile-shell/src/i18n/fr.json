@@ -176,7 +176,6 @@
       "intro": "Sauter l’intro",
       "credits": "Sauter le générique",
       "nextEpisode": "Épisode suivant",
-      "nextEpisodeStartsIn": "L’épisode suivant démarre dans",
       "withCountdown": "{{label}} {{seconds}} s"
     },
     "nextCard": {
@@ -628,10 +627,6 @@
         "title": "Sauter les intros automatiquement",
         "description": "Sauter l'intro lorsqu'elle est connue. Le bouton Passer s'affiche toujours."
       },
-      "credits": {
-        "title": "Sauter les génériques automatiquement",
-        "description": "Sauter le générique de fin lorsqu'il est connu."
-      },
       "quality": {
         "title": "Qualité de lecture par défaut",
         "descriptionForced": "Forcée : toujours en {{quality}}, quels que soient le réseau ou ce téléphone.",
@@ -871,6 +866,7 @@
       "help": "Comment ça marche\u202F?",
       "step1": {
         "badger": "Ouvrez **Badger ou Parrot** sur un ordinateur ou un téléphone connecté, ou **Badger** sur une télévision connectée.",
+        "dodo": "Ouvrez **Badger ou Parrot** sur un ordinateur ou un téléphone connecté.",
         "parrot": "Ouvrez **Badger ou Parrot** sur un ordinateur ou un téléphone connecté."
       },
       "step2": "Allez dans **Réglages › Associer un appareil**.",
@@ -883,6 +879,7 @@
     },
     "step1": {
       "badger": "1. Ouvrez Badger ou Parrot sur un ordinateur ou un autre téléphone connecté, ou Badger sur une télévision connectée.",
+      "dodo": "1. Ouvrez Badger ou Parrot sur un ordinateur ou un autre téléphone connecté.",
       "parrot": "1. Ouvrez Badger ou Parrot sur un ordinateur ou un autre téléphone connecté."
     },
     "step2": "2. Allez dans Réglages, puis Associer un appareil.",

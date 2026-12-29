@@ -14,6 +14,7 @@
     "./networkReturn": "./src/networkReturn.ts",
     "./limiter": "./src/limiter.ts",
     "./shell-strings": "./src/shellStrings.ts",
+    "./import-strings": "./src/importStrings.ts",
     "./wording-rules": "./src/wordingRules.ts",
     "./mascot.webp": "./assets/mascot.webp",
     "./importMatch": "./src/importMatch.ts",
@@ -23,7 +24,6 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@noble/hashes": "^2.5.1",
     "@space/parrot-library-db-definition": "workspace:*",
     "@space/playback-abr": "workspace:*",
     "@space/shared": "workspace:*"

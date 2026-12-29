@@ -491,6 +491,10 @@ export type AccountUser = {
     emailVerified: boolean;
     plan: string;
     storageLimitGb: number;
+    /**
+     * ACCT-REF-02: storage added by paying referred friends, not counted in `storageLimitGb`.
+     */
+    referralBonusGb: number;
     storageUsedGb: number;
     storageAddonCount: number;
     twoFactorEnabled: boolean;
@@ -648,6 +652,10 @@ export type Subscription = {
      * The plan's storage; null = unlimited: an admin, who has no plan and is never billed (ACCT-PLAN-14).
      */
     storageLimitGb: number | null;
+    /**
+     * ACCT-REF-02: storage added by paying referred friends, not counted in `storageLimitGb`.
+     */
+    referralBonusGb: number;
     storageUsedGb: number;
     storageAddonCount: number;
     paidUntil: string | null;
@@ -702,6 +710,10 @@ export type AccountStorage = {
      * null = unlimited (admin, ACCT-PLAN-14): `usageRatio` 0, `warningLevel` `ok`.
      */
     limitBytes: number | null;
+    /**
+     * ACCT-REF-02: the part of `limitBytes` that paying referred friends add.
+     */
+    referralBonusBytes: number;
     usedBytes: number;
     reservedBytes: number;
     usageRatio: number;
@@ -1081,7 +1093,7 @@ export type Guarantee = {
         id: string;
         requestedAt: string;
         /**
-         * Refund at the latest; the excess above the free plan is deleted then.
+         * Refund at the latest; the excess above the free plan is deleted then, and every profile but the oldest once an email warned of it.
          */
         deadlineAt: string;
         /**
@@ -1272,6 +1284,7 @@ export type GetSystemContractResponses = {
         apps: {
             badger: AppContract;
             parrot: AppContract;
+            dodo: AppContract;
         };
     };
 };
@@ -1282,7 +1295,7 @@ export type GetLatestStoreVersionData = {
     body?: never;
     path?: never;
     query: {
-        app: 'badger' | 'parrot';
+        app: 'badger' | 'parrot' | 'dodo';
         /**
          * Where the app runs.
          */
@@ -1328,7 +1341,7 @@ export type GetLibraryMetaData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -1392,7 +1405,7 @@ export type GetLibraryDbData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1475,7 +1488,7 @@ export type PutLibraryDbData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1595,7 +1608,7 @@ export type GetLibraryHomePartData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1648,7 +1661,7 @@ export type GetLibraryOpsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -1723,7 +1736,7 @@ export type PostLibraryOpData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -1803,7 +1816,7 @@ export type StreamLibraryEventsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -1976,7 +1989,7 @@ export type RotateLibraryKeyData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2084,7 +2097,7 @@ export type ResetLibraryData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2437,7 +2450,7 @@ export type RegisterP2pPeerData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2491,7 +2504,7 @@ export type ListP2pPeersData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -2558,7 +2571,7 @@ export type SendP2pRelayMessageData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2606,7 +2619,7 @@ export type StreamP2pRelayData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: {
@@ -2654,7 +2667,7 @@ export type GetStoragePlacementData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2706,7 +2719,7 @@ export type AssignMediaPlacementData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2779,7 +2792,7 @@ export type ResolveMediaPlacementsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2841,7 +2854,7 @@ export type GetStorageQuotaStatusData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2887,6 +2900,10 @@ export type GetStorageQuotaStatusResponses = {
          * The account's allowance; null = unlimited (admin, ACCT-PLAN-14), usageRatio 0.
          */
         limitBytes: number | null;
+        /**
+         * ACCT-REF-02: the part of `limitBytes` that paying referred friends add.
+         */
+        referralBonusBytes: number;
         usedBytes: number;
         reservedBytes: number;
         usageRatio: number;
@@ -2901,7 +2918,7 @@ export type ReconcileStorageQuotaData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -2956,7 +2973,7 @@ export type ListStorageObjectsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -3016,7 +3033,7 @@ export type ListStorageObjectsByAppData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -3079,7 +3096,7 @@ export type HeadStorageObjectsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -3149,7 +3166,7 @@ export type DeleteStorageObjectsData = {
         /**
          * SpaceFleet app the request belongs to (library: badger or parrot; storage and p2p: badger or parrot).
          */
-        'x-space-app': 'badger' | 'parrot';
+        'x-space-app': 'badger' | 'parrot' | 'dodo';
     };
     path?: never;
     query?: never;
@@ -4264,6 +4281,10 @@ export type StartProviderSignInData = {
          */
         uiLanguage?: string;
         attribution?: Attribution & unknown;
+        /**
+         * Referral code of the friend who invited this person, used only for an account this sign-in creates.
+         */
+        sponsorCode?: string;
     };
     path: {
         /**
@@ -4280,7 +4301,7 @@ export type StartProviderSignInErrors = {
      * The request was refused.
      */
     400: {
-        error: 'invalid_request' | 'invalid_return_to';
+        error: 'invalid_request' | 'invalid_return_to' | 'invalid_sponsor_code';
     };
     /**
      * This provider is off on this server.
@@ -5703,7 +5724,7 @@ export type CreatePairingRequestData = {
     };
     headers?: {
         /**
-         * The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.
+         * The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.
          */
         'x-space-app'?: string;
     };
@@ -5769,7 +5790,7 @@ export type CreatePairingKeyRequestData = {
     };
     headers?: {
         /**
-         * The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.
+         * The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.
          */
         'x-space-app'?: string;
     };
@@ -6041,7 +6062,7 @@ export type LookupPairingResponses = {
         /**
          * The app asking to sign in (ACCT-PAIR-05); requests from before the header was read are badger.
          */
-        app: 'badger' | 'parrot';
+        app: 'badger' | 'parrot' | 'dodo';
         /**
          * `key`: a signed-in device of this account asking only for the library key.
          */
@@ -7194,6 +7215,10 @@ export type GetCheckoutQuoteData = {
          * Extra storage blocks (tier3 only). 0 by default.
          */
         addonCount?: string;
+        /**
+         * `true`: the price without the referral free month, as in `POST /billing/checkout`.
+         */
+        skipFreeMonth?: string;
     };
     url: '/billing/quote';
 };
@@ -7276,6 +7301,10 @@ export type GetCheckoutQuoteResponses = {
             expMonth: number;
             expYear: number;
         } | null;
+        /**
+         * What a referred friend gets on this first payment, already in `amountCents`. `free_month` (ACCT-REF-03): nothing to pay today, Stancer's page still asks for a card. `yearly_discount` (ACCT-REF-04): a twelfth off the first year. Null otherwise.
+         */
+        referralBenefit: 'free_month' | 'yearly_discount' | null;
     };
 };
 
@@ -7304,7 +7333,7 @@ export type CreateCheckoutSessionData = {
          */
         returnTo?: string;
         /**
-         * The desktop app the checkout is started from (`badger`, `parrot`): the return then lands on the website's hand-off page `/<lang>/payment-return?billing=return&payment=<paymentId>&app=<app>`, which opens the app's own link (`<app>://billing/return?payment=<paymentId>`) so the app completes the payment at once. Any other value is 400 `invalid_return_app`; with `returnTo` as well, 400 `invalid_return_to`. The website when absent.
+         * The desktop app the checkout is started from (`badger`, `parrot`, `dodo`): the return then lands on the website's hand-off page `/<lang>/payment-return?billing=return&payment=<paymentId>&app=<app>`, which opens the app's own link (`<app>://billing/return?payment=<paymentId>`) so the app completes the payment at once. Any other value is 400 `invalid_return_app`; with `returnTo` as well, 400 `invalid_return_to`. The website when absent.
          */
         returnApp?: string;
         /**
@@ -7323,6 +7352,10 @@ export type CreateCheckoutSessionData = {
          * ACCT-PAY-14: the amount shown to the user (`amountCents` of `GET /billing/quote`), who agreed to pay it with the saved card. The card is then charged at once and `savedCard` says what became of it; if the amount is no longer this one, nothing is charged and the answer is 409 `amount_changed`. Absent, or without a card in the quote: Stancer's page.
          */
         savedCardAmountCents?: number;
+        /**
+         * ACCT-REF-03: pay the first month now instead of taking the referral free month, after `referral_card_used`: a card gives one free month only. No effect without a free month.
+         */
+        skipFreeMonth?: boolean;
         attribution?: Attribution;
     };
     path?: never;
@@ -7407,7 +7440,7 @@ export type CreateCheckoutSessionResponses = {
          */
         kind: 'first' | 'upgrade';
         /**
-         * What the hosted page or the saved card is charged, after the account's grants (ACCT-GRANT-01); 0 when nothing had to be charged.
+         * What the hosted page or the saved card is charged, after the account's grants (ACCT-GRANT-01); 0 when nothing had to be charged, and for a referral free month, whose page only checks the card (`paid` is then false).
          */
         amountCents: number;
         /**
@@ -7481,6 +7514,10 @@ export type CompleteStancerPaymentResponses = {
          * Which attempt was refused, while the hosted page still takes another card (ACCT-PAY-08). Compare it with the checkout's own `refusedAttemptId`.
          */
         refusedAttemptId?: string;
+        /**
+         * Set with `refused` when the card was accepted but already had a referral free month (ACCT-REF-03). Nothing was charged. Start a new checkout: with `skipFreeMonth` to pay the first month now, without it to try another card.
+         */
+        reason?: 'referral_card_used';
     };
 };
 
@@ -7543,7 +7580,7 @@ export type RequestGuaranteeFreeErrors = {
      * The request cannot be served.
      */
     409: {
-        error: 'billing_provider_standin' | 'not_covered' | 'no_withdrawal' | 'withdrawal_pending' | 'library_too_big' | 'not_lower' | 'above_paid_level';
+        error: 'billing_provider_standin' | 'not_covered' | 'no_withdrawal' | 'withdrawal_pending' | 'library_too_big' | 'too_many_profiles' | 'not_lower' | 'above_paid_level';
         /**
          * `library_too_big`: what the library stores now.
          */
@@ -7552,6 +7589,14 @@ export type RequestGuaranteeFreeErrors = {
          * `library_too_big`: what it must come down to.
          */
         limitBytes?: number;
+        /**
+         * `too_many_profiles`: how many profiles the account has now.
+         */
+        profileCount?: number;
+        /**
+         * `too_many_profiles`: how many the free plan allows.
+         */
+        maxProfiles?: number;
         /**
          * `above_paid_level`: the level the older running payment pays for.
          */
@@ -7597,7 +7642,7 @@ export type FinishGuaranteeFreeErrors = {
      * The request cannot be served.
      */
     409: {
-        error: 'billing_provider_standin' | 'not_covered' | 'no_withdrawal' | 'withdrawal_pending' | 'library_too_big' | 'not_lower' | 'above_paid_level';
+        error: 'billing_provider_standin' | 'not_covered' | 'no_withdrawal' | 'withdrawal_pending' | 'library_too_big' | 'too_many_profiles' | 'not_lower' | 'above_paid_level';
         /**
          * `library_too_big`: what the library stores now.
          */
@@ -7606,6 +7651,14 @@ export type FinishGuaranteeFreeErrors = {
          * `library_too_big`: what it must come down to.
          */
         limitBytes?: number;
+        /**
+         * `too_many_profiles`: how many profiles the account has now.
+         */
+        profileCount?: number;
+        /**
+         * `too_many_profiles`: how many the free plan allows.
+         */
+        maxProfiles?: number;
         /**
          * `above_paid_level`: the level the older running payment pays for.
          */
@@ -7670,7 +7723,7 @@ export type MoveDownWithGuaranteeErrors = {
      * The request cannot be served. `admin_has_no_plan`: an admin account has no plan to move (ACCT-PLAN-14). `account_type_no_payments`: a test or store reviewer account is never billed (ACCT-TYPE-03).
      */
     409: {
-        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin' | 'not_covered' | 'no_withdrawal' | 'withdrawal_pending' | 'library_too_big' | 'not_lower' | 'above_paid_level';
+        error: 'admin_has_no_plan' | 'account_type_no_payments' | 'billing_provider_standin' | 'not_covered' | 'no_withdrawal' | 'withdrawal_pending' | 'library_too_big' | 'too_many_profiles' | 'not_lower' | 'above_paid_level';
         /**
          * `library_too_big`: what the library stores now.
          */
@@ -7679,6 +7732,14 @@ export type MoveDownWithGuaranteeErrors = {
          * `library_too_big`: what it must come down to.
          */
         limitBytes?: number;
+        /**
+         * `too_many_profiles`: how many profiles the account has now.
+         */
+        profileCount?: number;
+        /**
+         * `too_many_profiles`: how many the free plan allows.
+         */
+        maxProfiles?: number;
         /**
          * `above_paid_level`: the level the older running payment pays for.
          */
@@ -7900,7 +7961,7 @@ export type SendFeedbackData = {
         /**
          * The app the message is sent from.
          */
-        app: 'badger-mobile' | 'parrot-mobile' | 'badger-desktop' | 'badger-tv' | 'parrot-desktop' | 'web';
+        app: 'badger-mobile' | 'parrot-mobile' | 'badger-desktop' | 'badger-tv' | 'parrot-desktop' | 'dodo-desktop' | 'dodo-mobile' | 'web';
         /**
          * Version of the app, e.g. `1.4.0 (412)`. 64 characters at most.
          */

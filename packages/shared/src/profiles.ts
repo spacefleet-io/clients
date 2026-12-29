@@ -82,7 +82,6 @@ export const PROFILE_CONFIG_KEYS = [
   "trailerLanguages",
   "autoplayNextEpisode",
   "introSkipEnabled",
-  "creditsSkipEnabled",
   "skipMode",
 ] as const;
 

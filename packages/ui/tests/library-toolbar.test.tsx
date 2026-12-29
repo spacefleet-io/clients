@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BadgerLibraryControls, libraryFacetSections, type BadgerLibraryControlsLabels } from "../src/badger/library-toolbar";
-import { BadgerFilterPicker, FILTER_CHIP_LIMIT } from "../src/badger/library-menus";
+import { FILTER_CHIP_LIMIT, LibraryFilterPicker } from "../src/library-filter";
 import { LibraryViewCycleButton } from "../src/library-row";
 
 const LOG = "[library-toolbar]";
@@ -122,7 +122,7 @@ describe("[library-toolbar] the extra Filter sections", () => {
 describe("[library-toolbar] a Filter list", () => {
   const options = (count: number) => Array.from({ length: count }, (_, index) => ({ value: `v${index}`, label: `Option ${index}` }));
   const picker = (count: number, selected: string[]) =>
-    renderToStaticMarkup(<BadgerFilterPicker searchPlaceholder="Search actors" emptyText="None" moreLabel={(n) => `+${n} more`} options={options(count)} selected={selected} onChange={() => {}} />);
+    renderToStaticMarkup(<LibraryFilterPicker searchPlaceholder="Search actors" emptyText="None" moreLabel={(n) => `+${n} more`} options={options(count)} selected={selected} onChange={() => {}} />);
 
   it("is chips with no search up to the chip limit, each picked chip on, and nothing that scrolls inside it", () => {
     const html = picker(FILTER_CHIP_LIMIT, ["v2"]);

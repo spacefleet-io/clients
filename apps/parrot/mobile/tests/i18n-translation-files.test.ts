@@ -23,6 +23,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import sharedEn from "@space/mobile-shell/i18n/en.json";
+import { IMPORT_DE, IMPORT_EN, IMPORT_ES, IMPORT_FR, IMPORT_NL } from "@space/parrot-core/import-strings";
 import { SHELL_DE, SHELL_EN, SHELL_ES, SHELL_FR, SHELL_NL } from "@space/parrot-core/shell-strings";
 import { wordingProblems, type WordingLanguage } from "@space/parrot-core/wording-rules";
 import { profilesTexts } from "@space/shared/profileTexts";
@@ -128,7 +129,7 @@ describe("Parrot phone translation files", () => {
   /** @req UX-I18N-02[parrot] */
   it("every key the code looks up exists in the shared or Parrot English file", () => {
     // `shell.*`: the Parrot texts every surface shares (@space/parrot-core), which `src/lib/i18n.ts` nests under `shell.`.
-    const shellKeys = Object.keys(SHELL_EN).map((key) => `shell.${key}`);
+    const shellKeys = Object.keys({ ...SHELL_EN, ...IMPORT_EN }).map((key) => `shell.${key}`);
     // `profiles.*`, the labels on the way to account deletion (`settings.account.deleteAccount`) and the Google, Apple
     // and Microsoft sign-in words (`login.provider.*`): texts every app shares, added by the phone shell's i18n
     // (`withProfilesTexts`, `withAccountDeletionLabels`, `withProviderSignInTexts`).
@@ -173,11 +174,11 @@ describe("Parrot phone translation files", () => {
   /** @req UX-I18N-02[parrot] */
   it("every Parrot phone text follows the wording rules: accents and plain words in French, du, je and tú", () => {
     const files: [WordingLanguage, Tree, Record<string, string>][] = [
-      ["en", en as Tree, SHELL_EN],
-      ["fr", fr as Tree, SHELL_FR],
-      ["nl", nl as Tree, SHELL_NL],
-      ["de", de as Tree, SHELL_DE],
-      ["es", es as Tree, SHELL_ES],
+      ["en", en as Tree, { ...SHELL_EN, ...IMPORT_EN }],
+      ["fr", fr as Tree, { ...SHELL_FR, ...IMPORT_FR }],
+      ["nl", nl as Tree, { ...SHELL_NL, ...IMPORT_NL }],
+      ["de", de as Tree, { ...SHELL_DE, ...IMPORT_DE }],
+      ["es", es as Tree, { ...SHELL_ES, ...IMPORT_ES }],
     ];
     const problems = files.flatMap(([language, file, shell]) => [
       ...wordingProblems(language, flatten(file), language),

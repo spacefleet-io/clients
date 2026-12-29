@@ -223,6 +223,22 @@ describe.skipIf(!lua)("sf-select.lua track menu asked for during a quality reloa
   });
 });
 
+// @bugfix osc-quality-label-not-the-stored-one @regression-proof
+describe.skipIf(!lua)("sf-select.lua quality menu names (wide films)", () => {
+  const bySize = ["● 720p", "○ 480p", "○ 360p"];
+
+  it("shows the quality the app stores, rungs of the same bitrate told apart by their order @req PLAY-TRACK-15[badger-desktop]", () => {
+    expect(runScenario("quality-stored").menu?.items).toEqual(["● 1080p", "○ 720p", "○ 360p"]);
+  });
+
+  it("falls back to the picture size without a list, after an empty one, and for a rung the list does not name @req PLAY-TRACK-15[badger-desktop]", () => {
+    expect(runScenario("quality-none").menu?.items).toEqual(bySize);
+    expect(runScenario("quality-cleared").menu?.items, "the next film sent an empty list").toEqual(bySize);
+    expect(runScenario("quality-garbage").menu?.items).toEqual(bySize);
+    expect(runScenario("quality-other-film").menu?.items).toEqual(["● 1080p"]);
+  });
+});
+
 // @bugfix early-audio-pick-loses-sound @regression-proof
 describe.skipIf(!lua)("sf-select.lua audio pick in a film's first second (#8001)", () => {
   it("waits for 1.25 s of playback, then switches once; the app and the menu know at once @req PLAY-TRACK-14[badger-desktop]", () => {

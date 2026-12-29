@@ -28,8 +28,10 @@ const sourceFiles = (dir: string): string[] =>
 
 describe("Parrot phone creates free accounts and deletes them (ACCT-AUTH-10, ACCT-DEL-01)", () => {
   it("@req ACCT-AUTH-10[parrot] the sign-in screen opens the shared create-account card under the account heading", () => {
-    const login = read("src/screens/LoginScreen.tsx");
+    // Parrot's screen is the shared phone sign-in, which holds the card, the link and the code step.
+    const login = read("../../../packages/mobile-shell/src/phone-app/sign-in-screen.tsx");
     const wired = {
+      sharedScreen: read("src/screens/LoginScreen.tsx").includes("<PhoneSignInScreen"),
       heading: login.includes('t("login.withAccount")'),
       card: login.includes("<MobileSignUp"),
       link: login.includes('testID="login-create-account"'),
@@ -37,7 +39,7 @@ describe("Parrot phone creates free accounts and deletes them (ACCT-AUTH-10, ACC
       unverifiedOpensCode: /onUnverified: isTV \? undefined : \(\) => setMode\("verify"\)/.test(login),
     };
     console.info("[PARROT-MOBILE-LOGIN-SIGN-UP-001] LoginScreen wiring:", wired);
-    expect(wired).toEqual({ heading: true, card: true, link: true, unverifiedOpensCode: true });
+    expect(wired).toEqual({ sharedScreen: true, heading: true, card: true, link: true, unverifiedOpensCode: true });
   });
 
   it("@req ACCT-DEL-01[parrot] Settings opens the shared delete-account form on its own page", () => {

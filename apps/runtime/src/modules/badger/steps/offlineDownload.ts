@@ -255,7 +255,7 @@ export const offlineDownloadStepHandler: StepHandler = async (stepCtx) => {
     let sealed: Uint8Array;
     for (;;) {
       try {
-        sealed = await baseDeps.downloadObject(token, objectKey, { onTraffic: saturationGate.observe });
+        sealed = await baseDeps.downloadObject(token, objectKey, { onTraffic: saturationGate.observe, signal: ctx.signal });
         break;
       } catch (err) {
         ensureNotAborted(ctx.signal);

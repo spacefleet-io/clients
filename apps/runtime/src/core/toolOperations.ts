@@ -14,6 +14,7 @@ import {
   type ToolOperation,
   type ToolOperationInput,
 } from "@space/tool-access/contracts";
+import { parseTextEdit, serializeTextEdit, textEditKey } from "@space/shared/textEdit";
 import type { DesktopHandoffManager } from "./desktopHandoff";
 
 /** The slice of the library service the operations use (the real one is `BadgerLibraryDbService`). */
@@ -151,6 +152,13 @@ const HANDLERS: { [Op in ToolOperation]: Handler<Op> } = {
   async updateMediaMetadata(library, input) {
     if (!(await mediaExists(library, input.mediaId))) return NO_MEDIA;
     await library.call("updateMediaMetadata", [{ mediaId: input.mediaId, media: input.media }]);
+    if (input.media.overview !== undefined) {
+      // LIB-LANG-04: a description the user typed, so the apps show it over the catalogue's.
+      const key = textEditKey(input.mediaId);
+      const stored = parseTextEdit(((await library.call("getSetting", [key])) as { value: string } | null)?.value);
+      const edit = { episodes: {}, ...stored, overview: input.media.overview?.trim() ?? "" };
+      await library.call("setSetting", [key, serializeTextEdit(edit, new Date().toISOString())]);
+    }
     return ok({ ok: true });
   },
   async createPlaylist(library, input) {

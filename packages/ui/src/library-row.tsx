@@ -195,7 +195,8 @@ export function LibraryRow({
   logTag,
   testId = "library-row",
 }: {
-  switcher: ReactNode;
+  /** The tab switch; none where the library has one kind of item. */
+  switcher?: ReactNode;
   counts: LibraryCount[];
   trailing?: ReactNode;
   pinTop?: number;
@@ -210,7 +211,7 @@ export function LibraryRow({
         {switcher}
         {counts.length > 0 ? (
           <>
-            <span className="h-[22px] w-px shrink-0 bg-border" aria-hidden data-testid="library-row-divider" />
+            {switcher ? <span className="h-[22px] w-px shrink-0 bg-border" aria-hidden data-testid="library-row-divider" /> : null}
             <LibraryCounts counts={counts} />
           </>
         ) : null}

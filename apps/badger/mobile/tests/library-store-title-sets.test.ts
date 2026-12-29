@@ -18,6 +18,7 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type * as SharedApi from "@space/shared/api";
+import { serializeTextEdit, textEditKey } from "@space/shared/textEdit";
 import { serializeTitleEdit, serializeTitleSets, titleEditKey, titleSetsKey } from "@space/shared/titleSets";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { titleSettingsFromRows } from "../src/lib/titleSettings";
@@ -173,7 +174,7 @@ const flush = async () => {
 
 let renderer: ReactTestRenderer | null = null;
 let shownTitles: string[] = [];
-let getDetails: ((id: string) => Promise<{ title: string } | null>) | null = null;
+let getDetails: ((id: string) => Promise<{ title: string; textEdit?: string | null } | null>) | null = null;
 
 const Probe = () => {
   const { media } = useLibraryData();
@@ -244,6 +245,15 @@ describe("library store picks titles at draw time", () => {
     log("shown with edit", { shownTitles });
     expect(shownTitles).toEqual(["Ma version"]);
     expect((await getDetails!("bhd"))?.title).toBe("Ma version");
+  });
+
+  it("@bugfix edited-description-never-shown @req LIB-LANG-04[badger-mobile,badger-tv]: hands the screens the texts the user typed", async () => {
+    const typed = serializeTextEdit({ overview: "Mes mots", episodes: {} }, "2026-12-29T01:00:00.000Z");
+    await mount();
+    expect((await getDetails!("bhd"))?.textEdit).toBeUndefined();
+    state.settings.set(textEditKey("bhd"), typed);
+    await dataChanged();
+    expect((await getDetails!("bhd"))?.textEdit).toBe(typed);
   });
 
   it("refreshes when a sync changes only a title-set row, and never asks the runner on a sync", async () => {

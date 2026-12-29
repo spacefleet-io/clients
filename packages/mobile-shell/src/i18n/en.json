@@ -176,7 +176,6 @@
       "intro": "Skip intro",
       "credits": "Skip credits",
       "nextEpisode": "Next episode",
-      "nextEpisodeStartsIn": "Next episode will start in",
       "withCountdown": "{{label}} {{seconds}}s"
     },
     "nextCard": {
@@ -628,10 +627,6 @@
         "title": "Skip intros automatically",
         "description": "Skip the intro when it is known. The Skip button always shows."
       },
-      "credits": {
-        "title": "Skip credits automatically",
-        "description": "Skip the end credits when they are known."
-      },
       "quality": {
         "title": "Default playback quality",
         "descriptionForced": "Forced: always {{quality}}, whatever the network or this phone.",
@@ -871,6 +866,7 @@
       "help": "How does this work?",
       "step1": {
         "badger": "Open **Badger or Parrot** on a signed-in computer or phone, or **Badger** on a signed-in TV.",
+        "dodo": "Open **Badger or Parrot** on a signed-in computer or phone.",
         "parrot": "Open **Badger or Parrot** on a signed-in computer or phone."
       },
       "step2": "Go to **Settings › Pair a device**.",
@@ -882,6 +878,7 @@
     },
     "step1": {
       "badger": "1. Open Badger or Parrot on a computer or another phone that is signed in, or Badger on a signed-in TV.",
+      "dodo": "1. Open Badger or Parrot on a computer or another phone that is signed in.",
       "parrot": "1. Open Badger or Parrot on a computer or another phone that is signed in."
     },
     "step2": "2. Go to Settings, then Pair a device.",

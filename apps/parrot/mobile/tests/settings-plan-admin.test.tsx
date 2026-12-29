@@ -8,6 +8,7 @@
  *   against a mocked React Native, the panel standing in as a tag.
  */
 import { describe, expect, it, vi } from "vitest";
+import type * as MobileShellTheme from "@space/mobile-shell/theme";
 
 // The screen is called as a plain function, so its hooks hold their first value.
 // The app-wide pull to refresh (PAR-REFRESH-01) has its own test (mobile-shell app-pull-refresh).
@@ -40,6 +41,10 @@ vi.mock("@space/mobile-shell/flag", () => ({ MobileFlag: "MobileFlag" }));
 // require()s the untransformed react-native entry (Flow) past the mock, so it stands in as a tag like the other parts.
 vi.mock("@space/mobile-self-update", () => ({ SelfUpdateSettings: "SelfUpdateSettings" }));
 vi.mock("@space/mobile-shell/logger", () => ({ readErrorLog: async () => "", scopeLogger: () => ({ info: () => undefined, warn: () => undefined }) }));
+vi.mock("@space/mobile-shell/theme", async () => {
+  const actual = await vi.importActual<typeof MobileShellTheme>("@space/mobile-shell/theme");
+  return { ...actual, useMobileShellTheme: () => ({ colors: { textMuted: "#aaaaaa", border: "#333333" } }) };
+});
 vi.mock("../src/lib/accountLanguage", () => ({ pickSignedInLanguage: async () => undefined }));
 vi.mock("../src/lib/errorReports", () => ({ getErrorReportsSetting: () => ({ errorReports: false }), setErrorReports: async () => undefined, subscribeErrorReportsSetting: () => () => undefined }));
 vi.mock("../src/lib/evenVolume", () => ({ getEvenVolume: () => ({ on: false, level: "normal" }), setEvenVolume: async () => undefined, subscribeEvenVolume: () => () => undefined }));

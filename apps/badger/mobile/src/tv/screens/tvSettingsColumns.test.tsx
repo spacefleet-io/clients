@@ -341,7 +341,6 @@ describe("every setting in its group (UX-TV-42)", () => {
       playback: [
         "tv-settings-autoplay",
         "tv-settings-skip-intro",
-        "tv-settings-skip-credits",
         "tv-settings-quality",
         "tv-settings-force-quality",
         "tv-settings-audio-language",

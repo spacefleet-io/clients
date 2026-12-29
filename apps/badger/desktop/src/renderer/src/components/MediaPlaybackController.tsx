@@ -688,7 +688,6 @@ export default function MediaPlaybackController({
     forcePlaybackQuality: clientConfig.forcePlaybackQuality,
     autoplayNextEpisode: clientConfig.autoplayNextEpisode,
     autoSkipIntro: clientConfig.introSkipEnabled,
-    autoSkipCredits: clientConfig.creditsSkipEnabled,
     setMediaFormatChunks,
     setProgress: engineSetProgress,
     trackPrefs: engineTrackPrefs,

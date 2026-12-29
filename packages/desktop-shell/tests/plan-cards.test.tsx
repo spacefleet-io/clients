@@ -13,7 +13,7 @@ const cards = (over: Partial<PlanCardsProps> = {}) => {
     app: "badger",
     language: "en",
     testIdPrefix: "p",
-    current: { plan: "tier1", addonCount: 0, billingPeriod: "monthly", limitBytes: 100 * GIB, usedBytes: 32 * GIB },
+    current: { plan: "tier1", addonCount: 0, billingPeriod: "monthly", limitBytes: 100 * GIB, referralBonusBytes: 0, usedBytes: 32 * GIB },
     period: "monthly",
     onPeriod: vi.fn(),
     scaleBlocks: 0,
@@ -53,13 +53,13 @@ describe("PlanCards", () => {
   });
 
   it("puts Starter forward on Free, and keeps an older Free account's own size", () => {
-    cards({ current: { plan: "free", addonCount: 0, billingPeriod: null, limitBytes: 20 * GIB, usedBytes: 0 } });
+    cards({ current: { plan: "free", addonCount: 0, billingPeriod: null, limitBytes: 20 * GIB, referralBonusBytes: 0, usedBytes: 0 } });
     expect(id("card-tier1").contains(id("next-step"))).toBe(true);
     expect(id("storage-free").textContent).toBe("20 GB");
   });
 
   it("lets a Scale account change its blocks", () => {
-    const props = cards({ current: { plan: "tier3", addonCount: 1, billingPeriod: "monthly", limitBytes: 1500 * GIB, usedBytes: 0 }, scaleBlocks: 2 });
+    const props = cards({ current: { plan: "tier3", addonCount: 1, billingPeriod: "monthly", limitBytes: 1500 * GIB, referralBonusBytes: 0, usedBytes: 0 }, scaleBlocks: 2 });
     expect(id("storage-tier3").textContent).toBe("2000 GB");
     fireEvent.click(choose("tier3"));
     expect(props.onChoose).toHaveBeenCalledWith({ plan: "tier3", addonCount: 2, billingPeriod: "monthly" });

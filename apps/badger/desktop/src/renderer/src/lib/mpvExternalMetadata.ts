@@ -1,6 +1,7 @@
 import type { AudioOption } from "@/lib/playbackTypes";
 import type { MediaFormat } from "@/lib/libraryDb";
 import type { MediaPreviewSheets } from "@space/shared/previewSheets";
+import { hlsVariantBandwidthBps } from "@/lib/hlsVariantPick";
 import { formatPlayerTrackLabel } from "@/lib/playerTrackLabel";
 import { SKIP_SOURCE_DETECTED } from "@space/shared/skipMarkers";
 import {
@@ -95,6 +96,8 @@ export type ExternalPlaybackMetadataPayload = {
   subtitles: Array<{ url: string; title?: string | null; lang?: string | null; format?: string | null; selected?: boolean }>;
   chapters: Array<{ title: string; startSeconds: number; endSeconds: number | null; orderIndex: number }>;
   audio: Array<{ title?: string | null; label?: string | null; lang?: string | null }>;
+  /** The stored quality of each rung of the HLS master, in its order (PLAY-TRACK-15). */
+  video: Array<{ bitrate: number; label: string }>;
   /** UI-language strings the OSC menus show (sf-select.lua: apply_labels_json). */
   labels: {
     subtitlesOff: string;
@@ -119,13 +122,6 @@ export type ExternalPlaybackMetadataPayload = {
     previousEpisode: { id: string; label: string } | null;
     nextEpisode: { id: string; label: string } | null;
     autoplayNextEpisode: boolean;
-    /**
-     * Drives the 5s-pre-roll auto-fire on the "Next episode" pill when there
-     * is no credits marker (the end-of-media fallback path). Set from the
-     * desktop's creditsSkipEnabled toggle. Distinct from `autoplayNextEpisode`
-     * which gates whether the existing 0.35s-before-end fire happens at all.
-     */
-    autoSkipNextEpisode: boolean;
     fallbackCountdownSeconds: number;
     /**
      * PLAY-SKIP-10: the control bar's skip button and its menu (change or mark intro / credits times). True for every
@@ -139,6 +135,8 @@ export const buildExternalPlaybackMetadataPayload = (params: {
   subtitles: Array<{ url: string; title?: string | null; lang?: string | null; format?: string | null; selected?: boolean }>;
   chapters: Array<{ title: string; startSeconds: number }>;
   audioOptions: AudioOption[];
+  /** The rungs the HLS master lists, in its order: the quality menu names each by its stored quality (PLAY-TRACK-15). */
+  videoFormats?: ReadonlyArray<Pick<MediaFormat, "quality" | "bitrateKbps">>;
   /** i18n `player.subtitlesOff` in the current UI language: the OSC subtitle menu's "Off" row. */
   subtitlesOffLabel: string;
   /**
@@ -161,7 +159,6 @@ export const buildExternalPlaybackMetadataPayload = (params: {
   nextEpisode: { id: string; label: string } | null;
   autoplayNextEpisode: boolean;
   autoSkipIntro: boolean;
-  autoSkipCredits: boolean;
 }): ExternalPlaybackMetadataPayload => {
   const { subtitles, chapters, audioOptions, skipMarkers, nextEpisode, autoplayNextEpisode } = params;
   return {
@@ -180,6 +177,10 @@ export const buildExternalPlaybackMetadataPayload = (params: {
         lang: track.language || "und",
       };
     }),
+    video: (params.videoFormats ?? []).map((format) => ({
+      bitrate: hlsVariantBandwidthBps(format.bitrateKbps),
+      label: format.quality,
+    })),
     labels: {
       subtitlesOff: params.subtitlesOffLabel,
       getMoreSubtitles: params.getMoreSubtitlesLabel ?? "",
@@ -202,7 +203,6 @@ export const buildExternalPlaybackMetadataPayload = (params: {
       previousEpisode: params.previousEpisode ?? null,
       nextEpisode: nextEpisode ?? null,
       autoplayNextEpisode,
-      autoSkipNextEpisode: params.autoSkipCredits,
       fallbackCountdownSeconds: 15,
       skipMenu: params.skipMenu === true,
     },
@@ -255,6 +255,8 @@ export const buildExternalMetadataCommands = (
   if (payload.audio.length > 0) {
     commands.push(buildScriptMessageCommand(LUA_CHANNELS.AUDIO_JSON, payload.audio));
   }
+  // On every send, empty included: a film without rungs clears the previous film's names (PLAY-TRACK-15).
+  commands.push(buildScriptMessageCommand(LUA_CHANNELS.VIDEO_JSON, payload.video));
   // The subtitle menu's "Off" and "Get more subtitles…" row labels, on every send like the lists above.
   commands.push(buildScriptMessageCommand(LUA_CHANNELS.LABELS_JSON, payload.labels));
   commands.push(buildScriptMessageCommand(LUA_CHANNELS.PLAYBACK_JSON, payload.playback));

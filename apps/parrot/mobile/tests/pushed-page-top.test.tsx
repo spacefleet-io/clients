@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import type * as MobileShellTheme from "@space/mobile-shell/theme";
 
 const log = (phase: string, detail: unknown = {}) => console.info(`[PARROT-MOBILE-PUSHED-PAGE-TOP-001] phase=${phase}`, JSON.stringify(detail));
 
@@ -30,6 +31,11 @@ vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: s
 // The shared button's own size and press are proven in packages/mobile-shell/tests/mobile-icon-button.test.tsx.
 vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: "MobileIconButton", MOBILE_ICON_BUTTON_SIZE: 48 }));
 
+vi.mock("@space/mobile-shell/theme", async () => {
+  const actual = await vi.importActual<typeof MobileShellTheme>("@space/mobile-shell/theme");
+  return { ...actual, useMobileShellTheme: () => ({ colors: { text: "#ffffff" } }) };
+});
+
 import { PAGE_BACK_ROW, PageBackButton, usePageTop } from "../src/screens/pageBack";
 
 type Element = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
@@ -40,7 +46,9 @@ const source = (path: string) => readFileSync(join(__dirname, "..", path), "utf8
 describe("PARROT-MOBILE-PUSHED-PAGE-TOP-001 album, artist and playlist pages stand on one sky", () => {
   it("floats a round back button under the status bar, in the app's language, that goes back", () => {
     let back = 0;
-    const row = (PageBackButton as unknown as (props: unknown) => Element)({ onPress: () => back++ });
+    // Parrot's button is the phones' shared one with Parrot's own word for "back".
+    const shared = (PageBackButton as unknown as (props: unknown) => Element)({ onPress: () => back++ });
+    const row = (shared.type as (props: unknown) => Element)(shared.props);
     const button = row.props.children as Element;
     const rowStyle = flat(row.props.style);
     const buttonStyle = flat(button.props.style);

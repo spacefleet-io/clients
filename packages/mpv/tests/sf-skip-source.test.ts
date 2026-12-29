@@ -54,7 +54,10 @@ describe("sf.lua skip and up-next contract", () => {
     assertContainsAll("pill-actions", [
       'label = skip_text.skipIntro',
       'label = skip_text.skipCredits',
-      'label = skip_text.nextEpisode',
+      // The credits pill, then the end-of-media one: "Next episode will start in" only while a countdown shows
+      // (PLAY-NEXT-01), else "Next episode" (PLAY-SKIP-02). sf-skip-countdown.test.ts checks what each one does.
+      'label = show_countdown and skip_text.nextEpisodeIn or skip_text.nextEpisode,',
+      'label = autoplay and skip_text.nextEpisodeIn or skip_text.nextEpisode,',
       'write_next_episode_action()',
     ]);
   });

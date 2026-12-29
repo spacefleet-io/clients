@@ -50,7 +50,7 @@ export type StorageUpgradeItem = {
 
 export type StorageUpgradeChoice = "upgraded" | "current-plan" | "selection";
 
-type Storage = Pick<AccountStorageSummary, "plan" | "storageAddonCount" | "limitBytes" | "usedBytes" | "reservedBytes">;
+type Storage = Pick<AccountStorageSummary, "plan" | "storageAddonCount" | "limitBytes" | "referralBonusBytes" | "usedBytes" | "reservedBytes">;
 
 export type StorageUpgradeWindowProps = {
   app: "badger" | "parrot";
@@ -92,7 +92,7 @@ export type StorageUpgradeWindowProps = {
   api: PlanChangeApi;
   /** Offers the automatic plan (ACCT-SCALE-01) as the other way out, to an account with a saved card. */
   autoScale?: AutoScaleApi;
-  getQuote: (input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number }) => Promise<CheckoutQuote>;
+  getQuote: (input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number; skipFreeMonth?: boolean }) => Promise<CheckoutQuote>;
   /** The storage once the plan changed. */
   readStorage: () => Promise<AccountStorageSummary>;
   onPaymentReturn?: (listener: (paymentId: string) => void) => () => void;
@@ -119,6 +119,8 @@ type Purchase = {
   fromSize: string;
   committedBytes: number;
   neededBytes: number;
+  /** Nothing was paid: the referral free month started (ACCT-REF-03). */
+  freeMonth: boolean;
 };
 
 /** The room before and after, side by side. */
@@ -204,6 +206,8 @@ export const StorageUpgradeWindow = ({
   const [notice, setNotice] = useState<string | null>(null);
   /** The bank refused the saved card in this window. */
   const [cardRefused, setCardRefused] = useState(false);
+  /** The card given for the referral free month already had one (ACCT-REF-03): the window offers to pay today instead. */
+  const [freeMonthCardUsed, setFreeMonthCardUsed] = useState(false);
   const [viewMode, setViewMode] = useState<"in-window" | "failed" | "external">("in-window");
   const [viewEvent, setViewEvent] = useState<PaymentViewEvent | null>(null);
   /** The plan is paid and the storage is being read again. */
@@ -235,7 +239,7 @@ export const StorageUpgradeWindow = ({
     (busy?.plan ? { plan: busy.plan, addonCount: 0 } : null) ??
     (above1080p ? (enoughRoomAnd4k ?? { plan: "tier2" as const, addonCount: 0 }) : null);
   const offer: PlanOffer | null = picked
-    ? { ...picked, limitBytes: planLimitBytes(picked), monthlyPrice: planMonthlyPrice(picked, billingPeriod), billingPeriod }
+    ? { ...picked, limitBytes: planLimitBytes(picked) + (storage.referralBonusBytes ?? 0), monthlyPrice: planMonthlyPrice(picked, billingPeriod), billingPeriod }
     : tight
       ? quota.nextPlan
       : (fitting ?? (room ? quota.nextPlan : null));
@@ -243,7 +247,7 @@ export const StorageUpgradeWindow = ({
   const action = offer ? resolvePlanAction(offer.plan, billing) : null;
   const canQuote = billing?.provider === "stancer" && action !== null && action.kind !== "unavailable";
   const [quoteRound, setQuoteRound] = useState(0);
-  const quoteKey = canQuote && offer ? `${offer.plan}/${offer.addonCount}/${billingPeriod}/${quoteRound}` : null;
+  const quoteKey = canQuote && offer ? `${offer.plan}/${offer.addonCount}/${billingPeriod}/${freeMonthCardUsed ? "pay-today" : "any"}/${quoteRound}` : null;
   const [quoted, setQuoted] = useState<{ key: string; quote: CheckoutQuote | null } | null>(null);
   const getQuoteRef = useRef(getQuote);
   useEffect(() => {
@@ -254,7 +258,7 @@ export const StorageUpgradeWindow = ({
   useEffect(() => {
     if (!quoteKey || !quotePlan || quotePlan === "free") return;
     let live = true;
-    getQuoteRef.current({ plan: quotePlan, billingPeriod, addonCount: quoteAddons }).then(
+    getQuoteRef.current({ plan: quotePlan, billingPeriod, addonCount: quoteAddons, ...(freeMonthCardUsed ? { skipFreeMonth: true } : {}) }).then(
       (quote) => {
         if (live) setQuoted({ key: quoteKey, quote });
       },
@@ -266,7 +270,7 @@ export const StorageUpgradeWindow = ({
     return () => {
       live = false;
     };
-  }, [quoteKey, quotePlan, quoteAddons, billingPeriod]);
+  }, [quoteKey, quotePlan, quoteAddons, billingPeriod, freeMonthCardUsed]);
   const quoteLoading = quoteKey !== null && quoted?.key !== quoteKey;
   const quote = quoteKey !== null && quoted?.key === quoteKey ? quoted.quote : null;
 
@@ -284,10 +288,11 @@ export const StorageUpgradeWindow = ({
   const currentPlan: PlanId = isPlanId(storage.plan) ? storage.plan : "free";
   const currentChoice = { plan: currentPlan, addonCount: currentPlan === "tier3" ? storage.storageAddonCount : 0 };
   const planName = PLAN_CONFIG[offer.plan].title;
-  // An account opened before Free went to 10 GB keeps its 20 GB (ACCT-FREE-01): Free's size is the account's own.
+  // An account opened before Free went to 10 GB keeps its 20 GB (ACCT-FREE-01): Free's size is the account's own,
+  // without the referral space, which every plan gets (ACCT-REF-02).
   const currentGb =
     currentPlan === "free" && storage.limitBytes !== null
-      ? Math.round(storage.limitBytes / (planLimitBytes(currentChoice) / planStorageGb(currentChoice)))
+      ? Math.round((storage.limitBytes - (storage.referralBonusBytes ?? 0)) / (planLimitBytes(currentChoice) / planStorageGb(currentChoice)))
       : planStorageGb(currentChoice);
   const currentSize = `${currentGb} ${storageUnitName("GB", language)}`;
   const grows = planStorageGb(offer) > currentGb;
@@ -354,6 +359,7 @@ export const StorageUpgradeWindow = ({
   const founder = Boolean(billing?.founder);
   const lasting = quote ? quote.renewal.amountCents / 100 : yearly ? planYearlyPrice(offer, founder) : planMonthlyPrice(offer, "monthly", founder);
   const todayCents = quote && (quote.kind === "upgrade" || quote.amountCents !== quote.renewal.amountCents) ? quote.amountCents : null;
+  const freeMonth = quote?.referralBenefit === "free_month";
   // A card the bank refused, here or for the automatic plan (ACCT-SCALE-03), is not charged again: the card form opens.
   const needsOtherCard = cardRefused || Boolean(billing?.autoScale?.declined);
   const refusedCard = quote?.card ?? billing?.subscription?.card;
@@ -371,8 +377,10 @@ export const StorageUpgradeWindow = ({
         : noun(one ? "roomOne" : "roomMany");
 
   const payLabel = (() => {
+    if (freeMonth) return text("startFreeMonth");
     if (billing?.provider !== "stancer" || quote?.amountCents === 0) return text("upgradeTo", { plan: planName });
     if (quote && chargedCard) return text("payCard", { price: money(quote.amountCents / 100), last4: chargedCard.last4 });
+    if (quote && freeMonthCardUsed) return text("payToday", { price: money(quote.amountCents / 100) });
     if (signUp) return text("toCard");
     return text(yearly ? "upgradeYear" : "upgradeMonth", { price: money(lasting) });
   })();
@@ -385,6 +393,7 @@ export const StorageUpgradeWindow = ({
       fromSize: currentSize,
       committedBytes,
       neededBytes: quota.neededBytes,
+      freeMonth,
     };
     const request = {
       plan: offer.plan,
@@ -392,12 +401,13 @@ export const StorageUpgradeWindow = ({
       addonCount: offer.addonCount,
       lang: paymentPageLang(language),
       consent: consent.consent,
+      ...(freeMonthCardUsed ? { skipFreeMonth: true } : {}),
     };
     setNotice(null);
     setViewMode(paymentView ? "in-window" : "external");
     setViewEvent(null);
     pageOpened.current = false;
-    console.info("[storage-upgrade] upgrading", { plan: offer.plan, billingPeriod, items: purchase.ids.length, savedCard: chargedCard !== null });
+    console.info("[storage-upgrade] upgrading", { plan: offer.plan, billingPeriod, items: purchase.ids.length, savedCard: chargedCard !== null, freeMonth, freeMonthCardUsed });
     let result = await change.run(chargedCard && quote ? { ...request, savedCardAmountCents: quote.amountCents } : request, billing);
     if (result.kind === "refused" && chargedCard && !pageOpened.current) {
       // The bank's "no" came late, with no card form open yet: open it now, in the same click.
@@ -420,6 +430,11 @@ export const StorageUpgradeWindow = ({
       return;
     }
     if (result.kind === "stopped") return;
+    if (result.kind === "refused" && result.reason === "referral_card_used") {
+      console.info("[storage-upgrade] this card already had a free month, offering to pay today");
+      setFreeMonthCardUsed(true);
+      return;
+    }
     if (result.kind === "error" && result.code === "amount_changed") {
       setNotice(text("priceChanged"));
       setQuoteRound((round) => round + 1);
@@ -520,6 +535,7 @@ export const StorageUpgradeWindow = ({
               disabled={working}
               onClick={() => {
                 setBillingPeriod(value);
+                setFreeMonthCardUsed(false);
                 setNotice(null);
               }}
               className={cn("rounded-[9px] px-4 py-[7px]", billingPeriod === value ? "bg-primary font-bold text-[hsl(231_40%_10%)]" : "text-[hsl(228_20%_80%)]")}
@@ -551,10 +567,15 @@ export const StorageUpgradeWindow = ({
             <b>{money(todayCents / 100)}</b>
           </div>
         )}
+        {quote?.referralBenefit && (
+          <p data-testid="import-quota-gift" className="mt-2 text-[13.5px] text-[hsl(150_60%_65%)]">
+            {text(freeMonth ? "freeMonthGift" : "yearlyGift", { price: money(lasting) })}
+          </p>
+        )}
       </div>
       {app === "badger" && firstPurchase && (
         <ul className="mt-3.5 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[13.5px]">
-          {[firstPerk, text("perkProfiles"), text("perkGuarantee")].map((perk) => (
+          {[firstPerk, text("perkProfiles"), text(freeMonth ? "perkCancelFree" : "perkGuarantee")].map((perk) => (
             <li key={perk} className="flex items-center gap-1.5">
               <Check className="h-3.5 w-3.5 text-primary" aria-hidden />
               {perk}
@@ -574,6 +595,11 @@ export const StorageUpgradeWindow = ({
           {refusedText}
         </p>
       )}
+      {freeMonthCardUsed && (
+        <p role="alert" data-testid="import-quota-free-month-card-used" className="mt-3 text-[13.5px]">
+          {text("cardUsed")}
+        </p>
+      )}
       {notice && (
         <p role="alert" data-testid="import-quota-error" className="mt-3 text-[13.5px] text-[hsl(0_80%_76%)]">
           {notice}
@@ -587,6 +613,18 @@ export const StorageUpgradeWindow = ({
         {working && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
         {working ? text("working") : payLabel}
       </MainButton>
+      {freeMonthCardUsed && (
+        <SecondButton
+          testId="import-quota-other-card"
+          disabled={working}
+          onClick={() => {
+            setFreeMonthCardUsed(false);
+            setNotice(null);
+          }}
+        >
+          {text("otherCard")}
+        </SecondButton>
+      )}
       {offersAutoScale && (
         <SecondButton testId="import-quota-auto-scale" disabled={working || !consent.ready} onClick={() => void turnOnAutoScale(autoScale)}>
           {text("autoScale")}
@@ -803,9 +841,10 @@ export const StorageUpgradeWindow = ({
     if (paid) {
       const bought = items.filter((item) => paid.purchase.ids.includes(item.id));
       const plan = { plan: PLAN_CONFIG[paid.purchase.offer.plan].title, size: planSize(paid.purchase.offer) };
-      if (signUp) return { title: text("welcomeTitle"), body: text("welcomeBody", plan) };
+      if (signUp) return { title: text(paid.purchase.freeMonth ? "freeStarted" : "welcomeTitle"), body: text("welcomeBody", plan) };
       if (busy) return { title: text("paidBusy"), body: text("paidBusyBody", plan) };
       if (chosen) return { title: text("ready", plan), body: text("readyBody") };
+      if (paid.purchase.freeMonth) return { title: text("freeStarted"), body: text(app === "parrot" ? "paidBodyMusic" : "paidBodyFilms", plan) };
       if (app === "parrot") return { title: text("paidMusic"), body: text("paidBodyMusic", plan) };
       if (room) return { title: text("paidRoom"), body: text("paidBodyFilms", plan) };
       return {
@@ -816,7 +855,7 @@ export const StorageUpgradeWindow = ({
     if (step === "card") {
       const vars = { price: money(lasting), today: money((todayCents ?? 0) / 100) };
       const key = todayCents !== null ? (yearly ? "payTodayYear" : "payTodayMonth") : yearly ? "payYear" : "payMonth";
-      return { title: text("payTitle", { plan: planName }), body: viewEvent === "bank-check" ? text("bankCheck") : text(key, vars) };
+      return { title: freeMonth ? text("startFreeMonth") : text("payTitle", { plan: planName }), body: viewEvent === "bank-check" ? text("bankCheck") : text(key, vars) };
     }
     if (step === "choose") return { title: text("chooseItems"), body: text("chooseBody", { left: size(quota.spaceLeftBytes) }) };
     return { title, body };

@@ -1,45 +1,16 @@
 /**
- * Parrot's opt-in error reports (REL-LOG-06), on the phone app basis shared with Badger (REL-FAM-03,
- * `@space/mobile-shell/errorReporting`). Parrot supplies its DSN, its version and where the answer is stored: this
- * phone only (`parrot.errorReports`), never synced. Off until the user turns the Settings switch on.
+ * Parrot's opt-in error reports (REL-LOG-06), the shared phone ones (`@space/mobile-shell/phone-app/error-reports`,
+ * REL-FAM-03): Parrot supplies its DSN and its version; the answer stays on this phone (`parrot.errorReports`).
  */
-import { durableStorage } from "@space/mobile-shell/durable-storage";
-import { startErrorReporting, type ErrorReportsSetting } from "@space/mobile-shell/errorReporting";
-import { scopeLogger } from "@space/mobile-shell/logger";
+import { createPhoneErrorReports } from "@space/mobile-shell/phone-app/error-reports";
 import packageJson from "../../package.json";
 
-const KEY = "parrot.errorReports";
-const log = scopeLogger("error-reports");
+const reports = createPhoneErrorReports("parrot");
 
-let setting: ErrorReportsSetting = { errorReports: false, errorReportsDecided: false };
-const listeners = new Set<() => void>();
-
-/** The answer as last read or set; the default (never asked) means off. */
-export const getErrorReportsSetting = (): ErrorReportsSetting => setting;
-
-export const subscribeErrorReportsSetting = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-
-/** Reads the stored answer; anything unreadable or unrecognised stays "never asked" (off). */
-export const loadErrorReportsSetting = async (): Promise<ErrorReportsSetting> => {
-  const raw = await durableStorage.getItem(KEY);
-  const stored: unknown = raw ? JSON.parse(raw) : null;
-  if (stored && typeof stored === "object" && "errorReports" in stored && typeof stored.errorReports === "boolean") {
-    setting = { errorReports: stored.errorReports, errorReportsDecided: true };
-    for (const listener of listeners) listener();
-  }
-  return setting;
-};
-
-/** Stores the user's answer; reporting follows at once, without a restart. */
-export const setErrorReports = async (on: boolean): Promise<void> => {
-  await durableStorage.setItem(KEY, JSON.stringify({ errorReports: on }));
-  setting = { errorReports: on, errorReportsDecided: true };
-  log.info("answer.stored", { on });
-  for (const listener of listeners) listener();
-};
+export const getErrorReportsSetting = reports.get;
+export const subscribeErrorReportsSetting = reports.subscribe;
+export const loadErrorReportsSetting = reports.load;
+export const setErrorReports = reports.set;
 
 /** Metro treats a `require` inside `try` as an optional dependency, so a build without the generated file still bundles. */
 const readBuildDsn = (): string => {
@@ -53,9 +24,4 @@ const readBuildDsn = (): string => {
 
 /** Called from `index.js` before React mounts. */
 export const startParrotErrorReporting = (dsn: string = readBuildDsn()): void =>
-  startErrorReporting({
-    app: "parrot",
-    dsn,
-    packageVersion: packageJson.version,
-    setting: { load: loadErrorReportsSetting, get: getErrorReportsSetting, subscribe: subscribeErrorReportsSetting },
-  });
+  reports.start({ dsn, packageVersion: packageJson.version });

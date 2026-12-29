@@ -10,7 +10,7 @@
 import type { MusicCoverSize, MusicImage } from "@space/shared/api";
 import { createParrotOp, type AlbumRow, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import type { ParrotAutoLyricsOnError, ParrotCanSpend } from "./autoLyrics";
-import type { ParrotCoverCopies } from "./covers";
+import type { CoverCopies } from "@space/shared/coverPicture";
 import type { ParrotLibraryQuery } from "./manage";
 
 /** An album the lookup had no cover for is asked again after this long (a cover may have been added since). */
@@ -44,7 +44,7 @@ export type ParrotAutoAlbumCoversArgs = {
   lookup: (albumId: string, size: MusicCoverSize) => Promise<{ cover: MusicImage | null }>;
   fromBase64: (base64: string) => Uint8Array;
   /** The large and small copies; null skips a picture that cannot be kept (counted as none). */
-  makeCopies: (bytes: Uint8Array) => ParrotCoverCopies | null | Promise<ParrotCoverCopies | null>;
+  makeCopies: (bytes: Uint8Array) => CoverCopies | null | Promise<CoverCopies | null>;
   /** Seals one copy with the library key and stores it; resolves to its object key. */
   store: (bytes: Uint8Array) => Promise<string>;
   /** Keeps a batch of ops in the library (publishes it); a refusal stops the pass. */

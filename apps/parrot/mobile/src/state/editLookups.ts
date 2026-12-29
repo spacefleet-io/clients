@@ -52,73 +52,22 @@ type Asking = { seq: number; timer: ReturnType<typeof setTimeout> | undefined; b
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * The dialog's autocomplete and Lyrics section for `item` (null: the dialog is closed). `libraryVersion` bumps when the
- * library changed (e.g. the automatic pass kept a song's words), so the section and the suggestions are read again.
+ * What a field that names something suggests as the user types (PAR-META-18), for whatever `key` names: the item of the
+ * edit dialog, or an album of an import's review (PAR-UP-05). A null key asks nothing; another key drops the last list.
  */
-export function useEditLookups({
-  item,
+export function useEditSuggest({
+  key,
   original,
   libraryVersion,
 }: {
-  item: { kind: "track" | "album"; id: string } | null;
-  /** The item's fields as the dialog opened: a suggestion that would change none of them is left out. */
+  key: string | null;
+  /** The item's fields as it opened: a suggestion that would change none of them is left out. */
   original: ParrotEditOriginal | null;
   libraryVersion: number;
-}): EditLookups | null {
-  const key = item ? `${item.kind}:${item.id}` : null;
-  const [read, setRead] = useState<{ key: string; songs: ReadonlyMap<string, ParrotLyrics | null> } | null>(null);
-  const [ask, setAsk] = useState<{ key: string; state: LyricsAsk } | null>(null);
-  // The automatic pass took or let go of a song: read again, so "Looking for lyrics…" ends with its answer.
-  const [pendingChanges, setPendingChanges] = useState(0);
-  useEffect(() => lyricsPending.onChange(() => setPendingChanges((count) => count + 1)), []);
+}): EditLookups["suggest"] {
   const [suggesting, setSuggesting] = useState<Suggesting | null>(null);
   const asking = useRef<Asking>({ seq: 0, timer: undefined, busy: false, next: null });
   const suggestLibrary = useRef<{ key: string; read: Promise<ParrotSuggestLibrary | null> } | null>(null);
-
-  const readLyrics = async (forKey: string, target: { kind: "track" | "album"; id: string }) => {
-    const ids = target.kind === "track" ? [target.id] : (await listAlbumTracks(target.id)).map((track) => track.id);
-    const answers = await Promise.all(ids.map(async (id) => [id, parrotLyricsOrSearching(await readTrackLyrics(id), lyricsPending.has(id))] as const));
-    setRead((current) => (current && current.key !== forKey ? current : { key: forKey, songs: new Map(answers) }));
-    return answers;
-  };
-  const searchLyrics = async (forKey: string, target: { kind: "track" | "album"; id: string }, songs: readonly string[]) => {
-    if (songs.length === 0) return;
-    setAsk({ key: forKey, state: { status: "busy" } });
-    console.info(`[parrot] edit dialog looks for lyrics of ${songs.length} song(s) of ${JSON.stringify(forKey)}`);
-    let failed: string | null = null;
-    // One at a time, as the automatic pass asks: the lookup service is never flooded by one album.
-    for (const id of songs) {
-      try {
-        const answer = await fetchTrackLyrics(id, async (question) => (await lookupClient()).musicLyrics(question));
-        console.info(`[parrot] edit dialog lyrics for ${id}: ${answer.outcome}`);
-      } catch (error) {
-        failed ??= errorText(error);
-        console.warn(`[parrot] edit dialog lyrics lookup failed for ${id}: ${errorText(error)}`);
-      }
-    }
-    setAsk({ key: forKey, state: failed === null ? { status: "idle" } : { status: "failed", reason: failed } });
-    await readLyrics(forKey, target);
-  };
-
-  useEffect(() => {
-    if (!key || !item) return;
-    let cancelled = false;
-    readLyrics(key, item).then(
-      (answers) => {
-        if (cancelled) return;
-        const never = parrotEditAlbumLyricsToAsk(answers.map(([id, lyrics]) => ({ id, lyrics })));
-        if (never.length > 0 && ask?.key !== key) {
-          console.info(`[parrot] edit dialog asks lyrics for ${never.length} never-looked-up song(s) of ${JSON.stringify(key)}`);
-          void searchLyrics(key, item, never);
-        }
-      },
-      (error: unknown) => console.warn(`[parrot] edit dialog could not read lyrics of ${JSON.stringify(key)}: ${errorText(error)}`)
-    );
-    return () => {
-      cancelled = true;
-    };
-    // Read again when the dialog opens on something else, the library changed, or the automatic pass moved on.
-  }, [key, libraryVersion, pendingChanges]);
 
   // Another item (or none): the last one's list and its pending question go.
   useEffect(() => {
@@ -177,15 +126,13 @@ export function useEditLookups({
     if (next && next.seq === state.seq) void askLookup(next.seq, next.key, next.query);
   };
 
-  if (!item || !key) return null;
-
   const askSuggestions = (query: ParrotEditSuggestQuery | null) => {
     const state = asking.current;
     state.seq += 1;
     const seq = state.seq;
     clearTimeout(state.timer);
     state.next = null;
-    if (!query || query.text.trim() === "") return setSuggesting(null);
+    if (key === null || !query || query.text.trim() === "") return setSuggesting(null);
     setSuggesting({ key, seq, query, library: [], lookup: [], status: { status: "busy" } });
     void libraryFor(key).then((library) => {
       if (!library || asking.current.seq !== seq) return;
@@ -195,14 +142,84 @@ export function useEditLookups({
     state.timer = setTimeout(() => void askLookup(seq, key, query), SUGGEST_ASK_DELAY_MS);
   };
 
-  const shown = suggesting?.key === key ? suggesting : null;
-  const suggest: EditLookups["suggest"] = {
+  const shown = suggesting && suggesting.key === key ? suggesting : null;
+  return {
     list: shown
       ? { field: shown.query.field, text: shown.query.text, suggestions: mergeParrotEditSuggestions(shown.library, shown.lookup, original ?? undefined), lookup: shown.status }
       : null,
     ask: askSuggestions,
     cover: async (pick) => (pick.coverId ? fetchSuggestionCover(pick.coverId, await lookupClient()) : null),
   };
+}
+
+/**
+ * The dialog's autocomplete and Lyrics section for `item` (null: the dialog is closed). `libraryVersion` bumps when the
+ * library changed (e.g. the automatic pass kept a song's words), so the section and the suggestions are read again.
+ */
+export function useEditLookups({
+  item,
+  original,
+  libraryVersion,
+}: {
+  item: { kind: "track" | "album"; id: string } | null;
+  /** The item's fields as the dialog opened: a suggestion that would change none of them is left out. */
+  original: ParrotEditOriginal | null;
+  libraryVersion: number;
+}): EditLookups | null {
+  const key = item ? `${item.kind}:${item.id}` : null;
+  const suggest = useEditSuggest({ key, original, libraryVersion });
+  const [read, setRead] = useState<{ key: string; songs: ReadonlyMap<string, ParrotLyrics | null> } | null>(null);
+  const [ask, setAsk] = useState<{ key: string; state: LyricsAsk } | null>(null);
+  // The automatic pass took or let go of a song: read again, so "Looking for lyrics…" ends with its answer.
+  const [pendingChanges, setPendingChanges] = useState(0);
+  useEffect(() => lyricsPending.onChange(() => setPendingChanges((count) => count + 1)), []);
+
+  const readLyrics = async (forKey: string, target: { kind: "track" | "album"; id: string }) => {
+    const ids = target.kind === "track" ? [target.id] : (await listAlbumTracks(target.id)).map((track) => track.id);
+    const answers = await Promise.all(ids.map(async (id) => [id, parrotLyricsOrSearching(await readTrackLyrics(id), lyricsPending.has(id))] as const));
+    setRead((current) => (current && current.key !== forKey ? current : { key: forKey, songs: new Map(answers) }));
+    return answers;
+  };
+  const searchLyrics = async (forKey: string, target: { kind: "track" | "album"; id: string }, songs: readonly string[]) => {
+    if (songs.length === 0) return;
+    setAsk({ key: forKey, state: { status: "busy" } });
+    console.info(`[parrot] edit dialog looks for lyrics of ${songs.length} song(s) of ${JSON.stringify(forKey)}`);
+    let failed: string | null = null;
+    // One at a time, as the automatic pass asks: the lookup service is never flooded by one album.
+    for (const id of songs) {
+      try {
+        const answer = await fetchTrackLyrics(id, async (question) => (await lookupClient()).musicLyrics(question));
+        console.info(`[parrot] edit dialog lyrics for ${id}: ${answer.outcome}`);
+      } catch (error) {
+        failed ??= errorText(error);
+        console.warn(`[parrot] edit dialog lyrics lookup failed for ${id}: ${errorText(error)}`);
+      }
+    }
+    setAsk({ key: forKey, state: failed === null ? { status: "idle" } : { status: "failed", reason: failed } });
+    await readLyrics(forKey, target);
+  };
+
+  useEffect(() => {
+    if (!key || !item) return;
+    let cancelled = false;
+    readLyrics(key, item).then(
+      (answers) => {
+        if (cancelled) return;
+        const never = parrotEditAlbumLyricsToAsk(answers.map(([id, lyrics]) => ({ id, lyrics })));
+        if (never.length > 0 && ask?.key !== key) {
+          console.info(`[parrot] edit dialog asks lyrics for ${never.length} never-looked-up song(s) of ${JSON.stringify(key)}`);
+          void searchLyrics(key, item, never);
+        }
+      },
+      (error: unknown) => console.warn(`[parrot] edit dialog could not read lyrics of ${JSON.stringify(key)}: ${errorText(error)}`)
+    );
+    return () => {
+      cancelled = true;
+    };
+    // Read again when the dialog opens on something else, the library changed, or the automatic pass moved on.
+  }, [key, libraryVersion, pendingChanges]);
+
+  if (!item || !key) return null;
 
   const songs = read?.key === key ? read.songs : null;
   const asked = ask?.key === key ? ask.state : { status: "idle" as const };

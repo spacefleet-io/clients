@@ -29,13 +29,25 @@ set -euo pipefail
 # (flock on the claims directory's .lock); the claim records this process's pid (exec keeps it), so a claim whose
 # run is gone is taken again. Checking a claim's owner and taking it over happen under the same lock: without it,
 # two runs that both saw a stale owner could both end up on one number (quick checks run 89448, two runs on :116).
+# A server killed with SIGKILL leaves its lock file and socket behind. The next Xvfb on that number replaces both, so a
+# lock counts only while its process lives, or when it names none (just being written). /proc rather than kill -0, which
+# also fails on a live process of another user; another user's dead lock is skipped, since /tmp is sticky.
+display_taken() {
+  local lock="/tmp/.X$1-lock" pid
+  if [ ! -e "$lock" ]; then
+    [ -e "/tmp/.X11-unix/X$1" ]
+    return
+  fi
+  pid=$(tr -cd '0-9' < "$lock" 2>/dev/null || true)
+  [ -z "$pid" ] || [ -d "/proc/$pid" ] || [ ! -O "$lock" ]
+}
 claim_display() {
   local dir=/tmp/sf-xvfb-claims n owner
   mkdir -p "$dir"
   {
     flock 9
     for ((n = 100; n < 1000; n++)); do
-      if [ -e "/tmp/.X$n-lock" ] || [ -e "/tmp/.X11-unix/X$n" ]; then
+      if display_taken "$n"; then
         continue
       fi
       if [ -e "$dir/$n" ]; then

@@ -91,7 +91,7 @@ vi.mock("@space/mobile-shell/libraryEnvelope", () => ({ decryptBytesToBytes: asy
 vi.mock("@space/library-db-definition/storageFormat", () => ({ STORAGE_FORMAT_VERSION: 1 }));
 
 import { coverUri, keptCoverUri, listAlbums, listArtistAlbums, listSongs, openLibrary } from "../src/lib/library";
-import { phoneCoverSource } from "../src/lib/covers";
+import { phoneCoverSource } from "@space/mobile-shell/phone-app/covers";
 
 /** A snapshot at `version` with three albums: one cover from before small copies, one with both, one with none. */
 const snapshot = (version: number) => {

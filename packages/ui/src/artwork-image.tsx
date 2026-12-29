@@ -1,5 +1,5 @@
 import { memo, type Ref } from "react";
-import { Film, UserRound } from "lucide-react";
+import { BookOpen, Film, UserRound } from "lucide-react";
 import { artworkLayers, type ArtworkSource } from "@space/shared/artworkImage";
 import { useArtworkState } from "@space/shared/useArtworkState";
 import { cn } from "./utils";
@@ -30,14 +30,17 @@ export type ArtworkImageProps = {
   className?: string;
   /** Shown with the icon when there is no picture: the title, so the tile still says what it is. */
   label?: string;
-  /** The fallback's icon: a film for posters and stills, a person for cast faces. */
-  icon?: "film" | "person";
+  /** The fallback's icon: a film for posters and stills, a person for cast faces, a book for book covers. */
+  icon?: keyof typeof ICONS;
   /** A backdrop or glow behind a page: only fades in, never shows a spinner or a fallback. */
   decorative?: boolean;
   testId?: string;
   /** The tile box, for the cover queue (`useArtworkPlace`). */
   boxRef?: Ref<HTMLSpanElement>;
 };
+
+/** The fallback's icon by kind of picture. */
+const ICONS = { film: Film, person: UserRound, book: BookOpen };
 
 /** Calls `done` once `img` can be painted: a replacement decoded late (`decoding="async"`) would leave a blank frame. */
 const whenPaintable = (img: HTMLImageElement, done: () => void) => {
@@ -54,7 +57,7 @@ function ArtworkImageInner({ source, reference, alt, className, label, icon = "f
   const { state, onLoad, onError } = useArtworkState(source, reference);
   const { phase, shown } = state;
   const layers = artworkLayers(state);
-  const Icon = icon === "person" ? UserRound : Film;
+  const Icon = ICONS[icon];
   return (
     <span
       ref={boxRef}

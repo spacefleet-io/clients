@@ -52,8 +52,6 @@ export type AppSettings = {
   autoplayNextEpisode: boolean;
   /** Skip the intro automatically (5 s countdown, like desktop). */
   autoSkipIntro: boolean;
-  /** Skip the credits automatically. */
-  autoSkipCredits: boolean;
   /** Start rung and Auto ceiling (see `DefaultQuality`). */
   defaultQuality: DefaultQuality;
   /** "Force this quality": never adapt to the network or the decoder; stay on `defaultQuality`. Off = Auto. */
@@ -110,7 +108,6 @@ export const DEFAULT_QUALITIES: readonly DefaultQuality[] = [
 export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
   autoplayNextEpisode: true,
   autoSkipIntro: true,
-  autoSkipCredits: true,
   defaultQuality: "1080p",
   forceQuality: false,
   downloadsWifiOnly: true,
@@ -127,7 +124,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
 const BOOLEAN_KEYS = [
   "autoplayNextEpisode",
   "autoSkipIntro",
-  "autoSkipCredits",
   "forceQuality",
   "downloadsWifiOnly",
   "errorReports",
@@ -180,7 +176,6 @@ const sanitize = (raw: unknown): Partial<AppSettings> => {
 export const PROFILE_APP_SETTING_KEYS = [
   "autoplayNextEpisode",
   "autoSkipIntro",
-  "autoSkipCredits",
   "defaultQuality",
   "forceQuality",
   "defaultAudioLanguage",

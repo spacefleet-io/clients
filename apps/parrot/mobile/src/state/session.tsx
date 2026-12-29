@@ -1,19 +1,13 @@
 // The signed-in state every screen reads: the session, the library key, and the open library.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { AppState } from "react-native";
 import type { ShellAuthSession } from "@space/mobile-shell/services/auth";
 import type { AccountAccess } from "@space/shared/accountAccess";
-import { getApiBaseUrl, getLibraryMetaForLaunch, getMe, logout, type LibraryMeta, type User } from "@space/shared/api";
-import { isNetworkFailure } from "@space/shared/signInError";
+import { getApiBaseUrl, getLibraryMetaForLaunch, type LibraryMeta } from "@space/shared/api";
 import { onReachable, reportRequestFailed, reportRequestOk } from "@space/mobile-media-proxy/reachability";
 import { decryptBase64ToBytes } from "@space/mobile-shell/libraryEnvelope";
-import {
-  checkKeptLibraryKey,
-  keptLibraryKeyIsStale,
-  keptLibraryKeyVerdict,
-  watchKeptLibraryKey,
-  type KeptLibraryKeyVerdict,
-} from "@space/mobile-shell/kept-library-key";
+import { keptLibraryKeyIsStale, keptLibraryKeyVerdict } from "@space/mobile-shell/kept-library-key";
+import { usePhoneAccountSession, type SignInNotice } from "@space/mobile-shell/phone-app/account-session";
 import { keptKeyOwnerStore, libraryKeyStore, sessionStore, setupStore } from "../lib/stores";
 import { autoConvertOriginals, autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, deleteLeftovers, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, profileLibraryMoves, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
 import { followLibrarySnapshots } from "../lib/libraryStream";
@@ -24,37 +18,27 @@ import { clearKeeping, keptFilesConverted, keptLibraryLoaded, startKeeping } fro
 import { useTranslation } from "@space/mobile-shell/i18n";
 import type { ParrotPlaylistEdit } from "@space/parrot-core";
 import { libraryOpenOutcome } from "../lib/libraryOpen";
-import { keepsKeyOnSignIn, keyAfterSignedOut, type SignedOutReason } from "@space/shared/keptLibraryKey";
 import { stopPlayback } from "../lib/playback";
 import { loadEvenVolume } from "../lib/evenVolume";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { profileStore } from "../lib/profiles";
-import { applyAccountLanguage, forgetAccountLanguage, reconcileAfterSignIn, setupSettlesLanguage } from "../lib/accountLanguage";
+import { applyAccountLanguage, forgetAccountLanguage, reconcileAfterSignIn } from "../lib/accountLanguage";
 import { startPhoneDailyCleanup } from "@space/mobile-shell/dailyCleanup";
 import { publishSiblingStatus } from "@space/mobile-shell/sibling";
 import { AppRefreshProvider } from "@space/mobile-shell/pull-to-refresh";
-import { runAppRefresh, type AppRefreshPart } from "../lib/appRefresh";
+import { runAppRefresh, type AppRefreshPart } from "@space/mobile-shell/phone-app/refresh";
 import { colors } from "../theme";
 
 const log = scopeLogger("session");
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const PARROT_STORES = { sessionStore, libraryKeyStore, setupStore, keptKeyOwnerStore };
+const PARROT_ACCOUNT_LANGUAGE = { reconcileAfterSignIn, applyAccountLanguage, forgetAccountLanguage };
+
 /** A library load running; `again` holds the session of a call that came meanwhile, run once it ends. */
 type LoadRun = { again: { token: string; key: string } | null };
 
-/** The first setup still has the sign-in's language to settle (UX-SETUP-08): it asks, not the session. */
-const languageLeftToSetup = async (): Promise<boolean> => {
-  try {
-    return setupSettlesLanguage(await setupStore.read());
-  } catch {
-    return false;
-  }
-};
-
 type LibraryStatus = "idle" | "loading" | "ready" | "missing" | "error";
-
-/** Why the sign-in screen is showing again: the server rejected the saved session (it shows a short explanation). */
-export type SignInNotice = "sessionRejected" | null;
 
 export type SessionState = {
   booting: boolean;
@@ -109,12 +93,7 @@ export const useSignedIn = () => {
 };
 
 export const SessionProvider = ({ children }: { children: React.ReactNode }) => {
-  const [booting, setBooting] = useState(true);
-  const [session, setSession] = useState<ShellAuthSession | null>(null);
-  const [libraryKey, setLibraryKey] = useState<string | null>(null);
   const [library, setLibrary] = useState<SessionState["library"]>({ status: "idle", error: null, version: 0 });
-  const [signInNotice, setSignInNotice] = useState<SignInNotice>(null);
-  const [access, setAccess] = useState<AccountAccess | null>(null);
   const [localChanges, setLocalChanges] = useState(0);
   // The open library's version is the one the screens read by: a save of this phone's that landed on another device's
   // newer library moves it too, or Home and Library keep the old one until a restart (PAR-SYNC-01).
@@ -295,9 +274,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     log.info("convert_originals.start", {});
     autoConvertOriginals({
       signal: stop.signal,
-      saved: (version) => {
-        if (!stop.signal.aborted) setLibrary({ status: "ready", error: null, version });
-      },
       converted: (fileIds) => {
         void keptFilesConverted(fileIds).catch((error: unknown) =>
           log.warn("convert_originals.kept_refresh_failed", { message: error instanceof Error ? error.message : String(error) })
@@ -331,17 +307,46 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     leftoverCleanup.current = null;
   };
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const [stored, key] = await Promise.all([sessionStore.read(), libraryKeyStore.get()]);
-        setSession(stored);
-        setLibraryKey(stored ? key : null);
-      } finally {
-        setBooting(false);
-      }
-    })();
-  }, []);
+  const {
+    booting,
+    session,
+    libraryKey,
+    access,
+    signInNotice,
+    signIn,
+    saveLibraryKey,
+    signOut,
+    rejectSession,
+    forgetLibraryKey,
+    refreshAccount,
+  } = usePhoneAccountSession({
+    app: "parrot",
+    stores: PARROT_STORES,
+    profileStore,
+    accountLanguage: PARROT_ACCOUNT_LANGUAGE,
+    work: {
+      stopWork: async (why) => {
+        loadGeneration.current += 1;
+        libraryOpened.current = false;
+        await stopPlayback();
+        stopAutoLyrics();
+        stopAutoPictures();
+        stopAutoCovers();
+        if (why !== "keyForgotten") stopCopyChanges();
+        stopConvertOriginals();
+        stopLeftoverCleanup();
+        if (why !== "keyForgotten") {
+          // The anonymous tickets go with the session (META-ANON-02).
+          stopLookup();
+          resetPhoneGenreIndex();
+        }
+        // The kept songs go before the library they belong to (PAR-OFFL-01): no account, nothing kept on this phone.
+        await clearKeeping().catch((error: unknown) => log.warn("kept.clear_failed", { message: errorMessage(error) }));
+      },
+      removeLibrary,
+      resetLibraryState: () => setLibrary({ status: "idle", error: null, version: 0 }),
+    },
+  });
 
   // Badger on this phone offers "Continue with your Parrot account" only while Parrot can sign it in (ACCT-PAIR-07): a
   // session and the library key it seals to Badger. The native status store gets the account, never the token or key.
@@ -351,84 +356,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     if (booting) return;
     void publishSiblingStatus(siblingUserId && siblingEmail ? { email: siblingEmail, userId: siblingUserId } : null);
   }, [booting, siblingUserId, siblingEmail]);
-
-  /**
-   * Forgets the session and the library on this phone; the API is told only when the token still works. The library
-   * key goes too on a Sign out, but stays after a rejected session, remembered as that account's.
-   */
-  const clearLocal = useCallback(async (reason: SignedOutReason) => {
-    loadGeneration.current += 1;
-    libraryOpened.current = false;
-    await stopPlayback();
-    stopAutoLyrics();
-    stopAutoPictures();
-    stopAutoCovers();
-    stopCopyChanges();
-    stopConvertOriginals();
-    stopLeftoverCleanup();
-    // The anonymous tickets go with the session (META-ANON-02).
-    stopLookup();
-    resetPhoneGenreIndex();
-    const keepKey = keyAfterSignedOut(reason) === "keep";
-    const ownerId = session?.user.id ?? null;
-    // The kept songs go before the library they belong to (PAR-OFFL-01): no account, nothing kept on this phone.
-    await clearKeeping().catch((error: unknown) =>
-      log.warn("kept.clear_failed", { message: error instanceof Error ? error.message : String(error) })
-    );
-    await Promise.all([
-      sessionStore.write(null),
-      removeLibrary(),
-      keepKey
-        ? ownerId
-          ? keptKeyOwnerStore.write(ownerId)
-          : Promise.resolve()
-        : Promise.all([libraryKeyStore.clear(), keptKeyOwnerStore.forget()]),
-    ]);
-    // The next sign-in asks "Who's listening?" again (UX-PROF-01); a language pick still waiting for the account
-    // belonged to this one (UX-I18N-07).
-    await profileStore.endSession(ownerId);
-    profileStore.attachLibrary(null);
-    await forgetAccountLanguage();
-    log.info("signed_out", { reason, keptKey: keepKey });
-    setLibrary({ status: "idle", error: null, version: 0 });
-    setLibraryKey(null);
-    setSession(null);
-  }, [session]);
-
-  /**
-   * The kept key is no longer the account's (UX-KEY-01, `@space/mobile-shell/kept-library-key`): erased account-wide
-   * on another device (no probe), or erased and remade there (the probe does not open). The session stays; the key,
-   * the library copy and the kept songs go, and the gate shows the key step, which asks for the account's key when it
-   * has a probe and makes one when it has none.
-   */
-  const forgetLibraryKey = useCallback(async (verdict: KeptLibraryKeyVerdict) => {
-    log.warn("kept_key.forgotten", { verdict });
-    loadGeneration.current += 1;
-    libraryOpened.current = false;
-    await stopPlayback();
-    stopAutoLyrics();
-    stopAutoPictures();
-    stopAutoCovers();
-    stopConvertOriginals();
-    stopLeftoverCleanup();
-    await clearKeeping().catch((error: unknown) =>
-      log.warn("kept.clear_failed", { message: error instanceof Error ? error.message : String(error) })
-    );
-    await Promise.all([removeLibrary(), libraryKeyStore.clear(), keptKeyOwnerStore.forget()]);
-    profileStore.attachLibrary(null);
-    setLibrary({ status: "idle", error: null, version: 0 });
-    setLibraryKey(null);
-  }, []);
-
-  const checkKey = useCallback(
-    (token: string, key: string) =>
-      checkKeptLibraryKey(key, {
-        fetchMeta: () => getLibraryMetaForLaunch(token, "parrot"),
-        decrypt: decryptBase64ToBytes,
-        log: (event, details) => log.info(event, details),
-      }),
-    []
-  );
 
   /**
    * One pass of opening the library (OFFL-NET-01, PAR-OFFL-04):
@@ -459,8 +386,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
         log.warn("library.open_failed", { message: errorMessage(error), outcome, copyOpen: libraryOpened.current });
         if (outcome === "sessionRejected") {
           // A Try again can never work with a token the server refused: back to sign-in, saying why.
-          setSignInNotice("sessionRejected");
-          await clearLocal("sessionRejected");
+          await rejectSession();
           return;
         }
         // The copy on the phone stays open (PAR-OFFL-04): a return of the connection opens the server's library.
@@ -541,7 +467,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       // The catalog's genre list (PAR-GENRE-01, PAR-LIB-07): tidies the genres and builds the Genres tab once in.
       void loadPhoneGenreCatalog().catch((error: unknown) => log.warn("genres.load_failed", { message: errorMessage(error) }));
     },
-    [clearLocal, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers, startCopyChanges, startConvertOriginals, startLeftoverCleanup]
+    [rejectSession, forgetLibraryKey, startAutoLyrics, startAutoPictures, startAutoCovers, startCopyChanges, startConvertOriginals, startLeftoverCleanup]
   );
 
   /**
@@ -629,78 +555,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     };
   }, [session, libraryKey, libraryOpen]);
 
-  // Back to the front: the library may have been erased, or its key remade, on another device meanwhile (UX-KEY-01).
-  // The start check is in `load`; this one runs on each foreground only.
-  useEffect(() => {
-    if (!session || !libraryKey) return;
-    const { token } = session;
-    return watchKeptLibraryKey({
-      check: () => checkKey(token, libraryKey),
-      onStale: forgetLibraryKey,
-      appState: AppState,
-      atStart: false,
-      log: (event, details) => log.info(event, details),
-    });
-  }, [session, libraryKey, checkKey, forgetLibraryKey]);
-
-  // The account's profiles (ACCT-PROF-01): the phone keeps its pick, like Badger's phone (UX-PROF-01); the TV asks
-  // "Who's listening?" at every start, like Badger TV (PAR-TV-02, UX-PROF-02). The list is read again each time the app
-  // comes back to the front, so a profile added, renamed or deleted on another device shows here.
-  useEffect(() => {
-    if (session) void profileStore.startSession({ userId: session.user.id, token: session.token, askEveryStart: Platform.isTV });
-  }, [session]);
-
-  const profilesUserId = session?.user.id ?? null;
-  useEffect(() => {
-    if (!profilesUserId) return;
-    const subscription = AppState.addEventListener("change", (status) => {
-      if (status === "active") void profileStore.refresh();
-    });
-    return () => subscription.remove();
-  }, [profilesUserId]);
-
-  // One `/auth/me` read at start, after a sign-in and each time the app comes back to the front brings:
-  // - the account's access (ACCT-UNPAID-03): an unpaid account sees the shared notice with its wipe date above the main
-  //   screens; signed out, or before the first answer, nothing is known and nothing shows;
-  // - UX-I18N-07: the account's one language, so a change made on another device shows here. A fresh sign-in already
-  //   reconciled it, and while the first setup still has to ask (UX-SETUP-08) it is not shown over the one picked there.
-  const sessionToken = session?.token ?? null;
-  const reconciledToken = useRef<string | null>(null);
-  /** The account read of the signed-in session, for the manual refresh (PAR-REFRESH-01); null signed out. */
-  const refreshAccount = useRef<(() => Promise<void>) | null>(null);
-  useEffect(() => {
-    setAccess(null);
-    if (!sessionToken) return;
-    let live = true;
-    const refresh = async (language: boolean) => {
-      let user: User;
-      try {
-        user = (await getMe(sessionToken)).user;
-      } catch (error) {
-        // Never reached the server (the device's network, e.g. back from sleep before it reconnects): info, not a
-        // reported warning (REL-LOG-06); the next return to the front reads again.
-        log[isNetworkFailure(error) ? "info" : "warn"]("account.refresh_failed", { message: error instanceof Error ? error.message : String(error) });
-        return;
-      }
-      if (!live) return;
-      setAccess(user.access ?? null);
-      log.info("account.access", { state: user.access?.state ?? null });
-      if (!language || (await languageLeftToSetup())) return;
-      await applyAccountLanguage(sessionToken, user);
-    };
-    void refresh(reconciledToken.current !== sessionToken);
-    reconciledToken.current = null;
-    refreshAccount.current = () => refresh(true);
-    const subscription = AppState.addEventListener("change", (status) => {
-      if (status === "active") void refresh(true);
-    });
-    return () => {
-      live = false;
-      refreshAccount.current = null;
-      subscription.remove();
-    };
-  }, [sessionToken]);
-
   // The one manual refresh (PAR-REFRESH-01): pulling down any page, or Settings' Refresh, reads again everything the
   // app shows from the server: the library (the copy left open catches up in place, UX-REFRESH-01; one that could not
   // open opens; the other devices' session and plays come with it, PAR-HOME-02), the profiles and the account.
@@ -711,7 +565,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     const account = refreshAccount.current;
     if (account) parts.push({ name: "account", run: account });
     await runAppRefresh(parts, (event, details) => log.info(event, details));
-  }, [session, libraryKey, load]);
+  }, [session, libraryKey, load, refreshAccount]);
 
   // Even out volume (PAR-PLAY-03): kept on this phone per account; signed out it is off.
   const userId = session?.user.id ?? null;
@@ -739,42 +593,17 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       library,
       access,
       signInNotice,
-      signIn: async (next) => {
-        await sessionStore.write(next);
-        setSignInNotice(null);
-        const keyOwnerId = await keptKeyOwnerStore.read();
-        if (!keepsKeyOnSignIn({ keyOwnerId, signedInUserId: next.user.id })) {
-          log.info("kept_key_dropped", { reason: "other_account" });
-          await libraryKeyStore.clear();
-        }
-        await keptKeyOwnerStore.forget();
-        // UX-I18N-07: before setup, the language picked before signing in meets the account's (asked when they differ);
-        // during the first setup, the setup asks right after this sign-in (UX-SETUP-08, `SetupFlow`).
-        if (await languageLeftToSetup()) log.info("account_language.left_to_setup");
-        else await reconcileAfterSignIn(next.token);
-        reconciledToken.current = next.token;
-        setLibraryKey(await libraryKeyStore.get());
-        setSession(next);
-      },
-      saveLibraryKey: async (key) => {
-        await libraryKeyStore.set(key);
-        await libraryKeyStore.acknowledge();
-        setLibraryKey(key);
-      },
+      signIn,
+      saveLibraryKey,
       reloadLibrary: async () => {
         if (session && libraryKey) await load(session.token, libraryKey);
       },
       saveEdits: (edits) => changeLibrary("playlists", () => saveLibraryEdits(edits)),
       changeLibrary,
       wantLyrics,
-      signOut: async () => {
-        const token = session?.token;
-        if (token) await logout(token).catch(() => undefined);
-        setSignInNotice(null);
-        await clearLocal("signOut");
-      },
+      signOut,
     }),
-    [booting, session, libraryKey, library, access, localChanges, signInNotice, load, clearLocal, changeLibrary, wantLyrics]
+    [booting, session, libraryKey, library, access, localChanges, signInNotice, signIn, saveLibraryKey, signOut, load, changeLibrary, wantLyrics]
   );
 
   return (

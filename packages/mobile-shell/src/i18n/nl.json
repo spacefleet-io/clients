@@ -176,7 +176,6 @@
       "intro": "Intro overslaan",
       "credits": "Aftiteling overslaan",
       "nextEpisode": "Volgende aflevering",
-      "nextEpisodeStartsIn": "De volgende aflevering start over",
       "withCountdown": "{{label}} {{seconds}}s"
     },
     "nextCard": {
@@ -628,10 +627,6 @@
         "title": "Intro's automatisch overslaan",
         "description": "Sla de intro over als die bekend is. De knop Overslaan blijft altijd zichtbaar."
       },
-      "credits": {
-        "title": "Aftiteling automatisch overslaan",
-        "description": "Sla de aftiteling over als die bekend is."
-      },
       "quality": {
         "title": "Standaard afspeelkwaliteit",
         "descriptionForced": "Afgedwongen: altijd {{quality}}, wat het netwerk of deze telefoon ook aankan.",
@@ -871,6 +866,7 @@
       "help": "Hoe werkt dit?",
       "step1": {
         "badger": "Open **Badger of Parrot** op een ingelogde computer of telefoon, of **Badger** op een ingelogde tv.",
+        "dodo": "Open **Badger of Parrot** op een ingelogde computer of telefoon.",
         "parrot": "Open **Badger of Parrot** op een ingelogde computer of telefoon."
       },
       "step2": "Ga naar **Instellingen › Apparaat koppelen**.",
@@ -882,6 +878,7 @@
     },
     "step1": {
       "badger": "1. Open Badger of Parrot op een computer of een andere telefoon die is ingelogd, of Badger op een ingelogde tv.",
+      "dodo": "1. Open Badger of Parrot op een computer of een andere telefoon die is ingelogd.",
       "parrot": "1. Open Badger of Parrot op een computer of een andere telefoon die is ingelogd."
     },
     "step2": "2. Ga naar Instellingen en dan Apparaat koppelen.",

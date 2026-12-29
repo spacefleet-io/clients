@@ -291,6 +291,8 @@ export type SubscriptionSummary = {
   plan: string;
   /** `null` = unlimited (admin, ACCT-PLAN-14): no plan is shown, nothing is billed or blocked. */
   storageLimitGb: number | null;
+  /** ACCT-REF-02: storage added by paying referred friends, on top of `storageLimitGb`. Absent on older APIs. */
+  referralBonusGb?: number;
   storageUsedGb: number;
   storageAddonCount: number;
   access?: AccountAccess;
@@ -328,6 +330,8 @@ export type AccountStorageSummary = {
   storageAddonCount: number;
   /** `null` = unlimited (admin, ACCT-PLAN-14): `usageRatio` is 0 and `warningLevel` "ok". */
   limitBytes: number | null;
+  /** ACCT-REF-02: the part of `limitBytes` that paying referred friends add. Absent on older APIs. */
+  referralBonusBytes?: number;
   usedBytes: number;
   reservedBytes: number;
   usageRatio: number;
@@ -398,6 +402,7 @@ export const startCheckout = (
     lang: string;
     returnApp?: CheckoutReturnApp;
     savedCardAmountCents?: number;
+    skipFreeMonth?: boolean;
   } & CheckoutConsentTicks
 ): Promise<CheckoutAnswer> =>
   unwrap(sdk.createCheckoutSession({ ...scoped(token), body: input }));
@@ -407,12 +412,12 @@ export type CheckoutQuote = sdk.GetCheckoutQuoteResponse;
 /** What a paid plan costs today and at each renewal, and the card it can be charged to; charges nothing (ACCT-PAY-14). */
 export const getCheckoutQuote = (
   token: string,
-  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number }
+  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number; skipFreeMonth?: boolean }
 ): Promise<CheckoutQuote> =>
   unwrap(
     sdk.getCheckoutQuote({
       ...scoped(token),
-      query: { plan: input.plan, billingPeriod: input.billingPeriod, addonCount: String(input.addonCount) },
+      query: { plan: input.plan, billingPeriod: input.billingPeriod, addonCount: String(input.addonCount), ...(input.skipFreeMonth ? { skipFreeMonth: "true" } : {}) },
     })
   );
 
@@ -442,7 +447,7 @@ export const listDevices = (token: string): Promise<{ sessions: Session[] }> =>
 /** A "Send feedback" message (UX-SUP-05): `log` is the app's error log, always sent (UX-SUP-02), never a title or a file name. */
 export type FeedbackInput = {
   message: string;
-  app: "badger-mobile" | "parrot-mobile" | "badger-desktop" | "badger-tv" | "parrot-desktop" | "web";
+  app: "badger-mobile" | "parrot-mobile" | "badger-desktop" | "badger-tv" | "parrot-desktop" | "dodo-desktop" | "dodo-mobile" | "web";
   appVersion?: string | null;
   platform?: string | null;
   deviceModel?: string | null;
@@ -1556,6 +1561,8 @@ export type User = {
   emailVerified: boolean;
   plan: string;
   storageLimitGb: number;
+  /** ACCT-REF-02: storage added by paying referred friends, on top of `storageLimitGb`. Absent on older APIs. */
+  referralBonusGb?: number;
   storageUsedGb: number;
   storageAddonCount: number;
   twoFactorEnabled: boolean;

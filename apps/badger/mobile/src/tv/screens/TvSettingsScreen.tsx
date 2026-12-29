@@ -14,7 +14,6 @@ import {
   Play,
   RotateCcw,
   Settings as SettingsIcon,
-  SkipForward,
   Tv,
   Type,
   UserCog,
@@ -478,14 +477,6 @@ const TvSettingsContent = ({ token, email, history }: { token: string; email: st
                 description={t("settings.playback.intro.description")}
                 end={{ kind: "toggle", value: settings.autoSkipIntro }}
                 onPress={() => update({ autoSkipIntro: !settings.autoSkipIntro })}
-              />
-              <TvRow
-                testID="tv-settings-skip-credits"
-                icon={SkipForward}
-                title={t("settings.playback.credits.title")}
-                description={t("settings.playback.credits.description")}
-                end={{ kind: "toggle", value: settings.autoSkipCredits }}
-                onPress={() => update({ autoSkipCredits: !settings.autoSkipCredits })}
               />
             </TvRowList>
             <TvEyebrow tone="muted" style={styles.heading} accessibilityRole="header">

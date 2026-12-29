@@ -1381,6 +1381,10 @@
           "storageLimitGb": {
             "type": "number"
           },
+          "referralBonusGb": {
+            "type": "number",
+            "description": "ACCT-REF-02: storage added by paying referred friends, not counted in `storageLimitGb`."
+          },
           "storageUsedGb": {
             "type": "number"
           },
@@ -1498,6 +1502,7 @@
           "emailVerified",
           "plan",
           "storageLimitGb",
+          "referralBonusGb",
           "storageUsedGb",
           "storageAddonCount",
           "twoFactorEnabled",
@@ -1774,6 +1779,10 @@
             ],
             "description": "The plan's storage; null = unlimited: an admin, who has no plan and is never billed (ACCT-PLAN-14)."
           },
+          "referralBonusGb": {
+            "type": "number",
+            "description": "ACCT-REF-02: storage added by paying referred friends, not counted in `storageLimitGb`."
+          },
           "storageUsedGb": {
             "type": "number"
           },
@@ -1828,6 +1837,7 @@
         "required": [
           "plan",
           "storageLimitGb",
+          "referralBonusGb",
           "storageUsedGb",
           "storageAddonCount",
           "paidUntil",
@@ -1974,6 +1984,10 @@
             ],
             "description": "null = unlimited (admin, ACCT-PLAN-14): `usageRatio` 0, `warningLevel` `ok`."
           },
+          "referralBonusBytes": {
+            "type": "number",
+            "description": "ACCT-REF-02: the part of `limitBytes` that paying referred friends add."
+          },
           "usedBytes": {
             "type": "number"
           },
@@ -2026,6 +2040,7 @@
           "plan",
           "storageAddonCount",
           "limitBytes",
+          "referralBonusBytes",
           "usedBytes",
           "reservedBytes",
           "usageRatio",
@@ -3042,7 +3057,7 @@
                 "type": "string",
                 "format": "date-time",
                 "example": "2026-10-19T12:00:00.000Z",
-                "description": "Refund at the latest; the excess above the free plan is deleted then."
+                "description": "Refund at the latest; the excess above the free plan is deleted then, and every profile but the oldest once an email warned of it."
               },
               "finishedAt": {
                 "type": [
@@ -3440,11 +3455,15 @@
                         },
                         "parrot": {
                           "$ref": "#/components/schemas/AppContract"
+                        },
+                        "dodo": {
+                          "$ref": "#/components/schemas/AppContract"
                         }
                       },
                       "required": [
                         "badger",
-                        "parrot"
+                        "parrot",
+                        "dodo"
                       ]
                     }
                   },
@@ -3476,7 +3495,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             },
             "required": true,
@@ -3594,7 +3614,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -3743,7 +3764,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -3970,7 +3992,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4375,7 +4398,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4513,7 +4537,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4709,7 +4734,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4999,7 +5025,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -5172,7 +5199,7 @@
           "Library"
         ],
         "summary": "Rotate library key",
-        "description": "Rotates the library encryption key after re-auth with 2FA. Use case: user suspects key compromise and re-encrypts the library. Badger and Parrot both call it (`X-Space-App`); each sends the other app's library as its copy. The body carries the caller's library as a snapshot under the new key (`manifestBase64`, its `chunkRefs` uploaded already, as `PUT /library/db` sends it) with the storage format and op stream it is written in, and the new key's `keyProbe`, plus `otherLibraries`: every other app's latest snapshot, opened by the rotating device with the old key and re-encrypted under the new one (chunks already uploaded), each with the version it was read at. In one step the caller's library and every other library are replaced by their copies under the new key and every session of the account is revoked; nothing is deleted. A declared format below the stored one answers 409 `library_format_downgrade`. An app whose library changed since it was read answers 409 `version_conflict` with its `appId` (read again and retry); an app with a library and no copy answers 409 `library_not_reencrypted`; an account that stores media sealed with the key (songs, videos, covers) names its re-seal run (`mediaReseal`), switched in the same transaction (STOR-RESEAL-11): without one it answers 409 `rotation_needs_media_reseal`, and while a media file has no copy or another upload runs, 409 `media_reseal_incomplete` / `uploads_in_flight`. Nothing is written on a refusal. ACCT-KEYCHG-03: a request naming the account's open run from the session that re-authenticated when it opened or last resumed that run (`POST /library/media-reseal/runs`) needs no `password` nor `twoFactorCode`; any other request is asked them (401).\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Rotates the library encryption key after re-auth with 2FA. Use case: user suspects key compromise and re-encrypts the library. Any app calls it (`X-Space-App`) and sends every other app's library as a copy. The body carries the caller's library as a snapshot under the new key (`manifestBase64`, its `chunkRefs` uploaded already, as `PUT /library/db` sends it) with the storage format and op stream it is written in, and the new key's `keyProbe`, plus `otherLibraries`: every other app's latest snapshot, opened by the rotating device with the old key and re-encrypted under the new one (chunks already uploaded), each with the version it was read at. In one step the caller's library and every other library are replaced by their copies under the new key and every session of the account is revoked; nothing is deleted. A declared format below the stored one answers 409 `library_format_downgrade`. An app whose library changed since it was read answers 409 `version_conflict` with its `appId` (read again and retry); an app with a library and no copy answers 409 `library_not_reencrypted`; an account that stores media sealed with the key (songs, videos, covers) names its re-seal run (`mediaReseal`), switched in the same transaction (STOR-RESEAL-11): without one it answers 409 `rotation_needs_media_reseal`, and while a media file has no copy or another upload runs, 409 `media_reseal_incomplete` / `uploads_in_flight`. Nothing is written on a refusal. ACCT-KEYCHG-03: a request naming the account's open run from the session that re-authenticated when it opened or last resumed that run (`POST /library/media-reseal/runs`) needs no `password` nor `twoFactorCode`; any other request is asked them (401).\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -5655,7 +5682,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -5669,7 +5697,7 @@
           "Library"
         ],
         "summary": "Reset library storage",
-        "description": "Deletes all encrypted library data in the bucket and resets the metadata of every app's library (Badger and Parrot: one key per account, so a lost key locks them all). Use case: user lost the library key and wants a clean reset. Needs re-authentication (password, plus a two-factor code when two-factor is on). Every other session of the account is signed out in the same step (`revoked: false`: this session is kept, to make the new key). The account is emailed afterwards.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Deletes all encrypted library data in the bucket and resets the metadata of every app's library (Badger, Parrot, Dodo: one key per account, so a lost key locks them all). Use case: user lost the library key and wants a clean reset. Needs re-authentication (password, plus a two-factor code when two-factor is on). Every other session of the account is signed out in the same step (`revoked: false`: this session is kept, to make the new key). The account is emailed afterwards.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -5904,7 +5932,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -6806,7 +6835,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -6846,7 +6876,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7086,7 +7117,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7126,7 +7158,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7311,7 +7344,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7542,7 +7576,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7751,7 +7786,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7792,6 +7828,10 @@
                       ],
                       "description": "The account's allowance; null = unlimited (admin, ACCT-PLAN-14), usageRatio 0."
                     },
+                    "referralBonusBytes": {
+                      "type": "number",
+                      "description": "ACCT-REF-02: the part of `limitBytes` that paying referred friends add."
+                    },
                     "usedBytes": {
                       "type": "number"
                     },
@@ -7805,6 +7845,7 @@
                   "required": [
                     "ok",
                     "limitBytes",
+                    "referralBonusBytes",
                     "usedBytes",
                     "reservedBytes",
                     "usageRatio"
@@ -7911,7 +7952,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8061,7 +8103,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8226,7 +8269,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8391,7 +8435,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8597,7 +8642,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8797,7 +8843,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -11360,7 +11407,7 @@
           "Auth"
         ],
         "summary": "Start a sign-in with a provider",
-        "description": "ACCT-SIGNIN-05: starts a sign-in with a Google, Apple or Microsoft account and returns the provider address to open in the system browser. The provider sends the browser back to the API, which sends it on to `returnTo` with `signinCode=<code>` (trade it with `POST /auth/provider/complete` within 5 minutes) or `signinError` (`email_unverified`; `email_domain_disallowed`; `account_deletion_pending`; `provider_failed`; `cancelled`). An email with no account gets a new free account on every surface, the phone included (ACCT-AUTH-10). The person has 10 minutes at the provider. `returnTo` is the website (`WEB_BASE_URL`'s origin), a loopback `http://127.0.0.1:<port>/…` address or an app scheme (`badger:`, `parrot:`, `spacebadger:`); anything else answers 400 `invalid_return_to`. A provider that is off answers 404 `provider_disabled`. Counts against the sign-in limit per network address (OPS-LIMIT-02).",
+        "description": "ACCT-SIGNIN-05: starts a sign-in with a Google, Apple or Microsoft account and returns the provider address to open in the system browser. The provider sends the browser back to the API, which sends it on to `returnTo` with `signinCode=<code>` (trade it with `POST /auth/provider/complete` within 5 minutes) or `signinError` (`email_unverified`; `email_domain_disallowed`; `account_deletion_pending`; `provider_failed`; `cancelled`). An email with no account gets a new free account on every surface, the phone included (ACCT-AUTH-10). The person has 10 minutes at the provider. `returnTo` is the website (`WEB_BASE_URL`'s origin), a loopback `http://127.0.0.1:<port>/…` address or an app scheme (`badger:`, `parrot:`, `spacebadger:`); anything else answers 400 `invalid_return_to`. `sponsorCode` ties an account created here to the friend who invited it (ACCT-REF-05); an account that already exists ignores it, and an unknown code answers 400 `invalid_sponsor_code`. A provider that is off answers 404 `provider_disabled`. Counts against the sign-in limit per network address (OPS-LIMIT-02).",
         "parameters": [
           {
             "schema": {
@@ -11417,6 +11464,10 @@
                         "description": "OPS-BIZ-04: the website's visit attribution, recorded with an account this sign-in creates."
                       }
                     ]
+                  },
+                  "sponsorCode": {
+                    "type": "string",
+                    "description": "Referral code of the friend who invited this person, used only for an account this sign-in creates."
                   }
                 },
                 "required": [
@@ -11458,7 +11509,8 @@
                       "type": "string",
                       "enum": [
                         "invalid_request",
-                        "invalid_return_to"
+                        "invalid_return_to",
+                        "invalid_sponsor_code"
                       ]
                     }
                   },
@@ -11820,7 +11872,7 @@
           "Account"
         ],
         "summary": "Choose a plan",
-        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01). `plan` is `free`, `mini` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01); a library that does not fit is answered first, so no profile is deleted for a change that cannot happen. `plan` is `free`, `mini` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -15147,15 +15199,15 @@
           "Pairing"
         ],
         "summary": "Open a device pairing request (no auth)",
-        "description": "A new device (desktop, tv, kodi, jellyfin, mobile) sends `{ deviceType, deviceName (1..80), publicKey (base64 raw X25519, 32 bytes) }` and receives `{ requestId, pollSecret, shortCode (8 characters, no dash: ABCDEFGH), qrPayload (the web link `<website>/pair/<app>?code=ABCDEFGH`, ACCT-PAIR-06), expiresAt }`. The `x-space-app` header names the app asking to sign in (badger, parrot, …; missing = badger, unknown = 400 `invalid_app_scope`): the approver is told which app asks, and the approved session's clientType is `<app>-<deviceType>` (ACCT-PAIR-05). The request lives 5 minutes and is single use. Rate limited per IP (10/min): 429 `rate_limited`. Use case: 'Sign in with your phone' screen of a Badger or Parrot app that has no session and no library key yet.",
+        "description": "A new device (desktop, tv, kodi, jellyfin, mobile) sends `{ deviceType, deviceName (1..80), publicKey (base64 raw X25519, 32 bytes) }` and receives `{ requestId, pollSecret, shortCode (8 characters, no dash: ABCDEFGH), qrPayload (the web link `<website>/pair/<app>?code=ABCDEFGH`, ACCT-PAIR-06), expiresAt }`. The `x-space-app` header names the app asking to sign in (badger, parrot, dodo; missing = badger, unknown = 400 `invalid_app_scope`): the approver is told which app asks, and the approved session's clientType is `<app>-<deviceType>` (ACCT-PAIR-05). The request lives 5 minutes and is single use. Rate limited per IP (10/min): 429 `rate_limited`. Use case: 'Sign in with your phone' screen of a Badger or Parrot app that has no session and no library key yet.",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`."
+              "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`."
             },
             "required": false,
-            "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
+            "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
             "name": "x-space-app",
             "in": "header"
           }
@@ -15299,10 +15351,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`."
+              "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`."
             },
             "required": false,
-            "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
+            "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
             "name": "x-space-app",
             "in": "header"
           }
@@ -15893,7 +15945,7 @@
           "Pairing"
         ],
         "summary": "Resolve a pairing code (approver)",
-        "description": "Query `code` (dash and case ignored). Returns `{ requestId, app, purpose, deviceType, deviceName, publicKey, expiresAt }` for a live, unused request; otherwise 404 `pairing_not_found`. `app` is the app asking to sign in (badger, parrot, …), from its `x-space-app` header (ACCT-PAIR-05). `purpose` is `sign_in` for a new device, or `key` for a device of this same account that is signed in and asks only for the library key (another account's key request is 404). Limited to 5 code entries per network address an hour (OPS-LIMIT-02): 429 `rate_limited` with `Retry-After`. Use case: a signed-in Badger or Parrot app scans the QR or types the code and shows '<App> on <device> wants to sign in to your account'.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Query `code` (dash and case ignored). Returns `{ requestId, app, purpose, deviceType, deviceName, publicKey, expiresAt }` for a live, unused request; otherwise 404 `pairing_not_found`. `app` is the app asking to sign in (badger, parrot, dodo), from its `x-space-app` header (ACCT-PAIR-05). `purpose` is `sign_in` for a new device, or `key` for a device of this same account that is signed in and asks only for the library key (another account's key request is 404). Limited to 5 code entries per network address an hour (OPS-LIMIT-02): 429 `rate_limited` with `Retry-After`. Use case: a signed-in Badger or Parrot app scans the QR or types the code and shows '<App> on <device> wants to sign in to your account'.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -15926,7 +15978,8 @@
                       "type": "string",
                       "enum": [
                         "badger",
-                        "parrot"
+                        "parrot",
+                        "dodo"
                       ],
                       "description": "The app asking to sign in (ACCT-PAIR-05); requests from before the header was read are badger."
                     },
@@ -19082,6 +19135,16 @@
             "description": "Extra storage blocks (tier3 only). 0 by default.",
             "name": "addonCount",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "`true`: the price without the referral free month, as in `POST /billing/checkout`."
+            },
+            "required": false,
+            "description": "`true`: the price without the referral free month, as in `POST /billing/checkout`.",
+            "name": "skipFreeMonth",
+            "in": "query"
           }
         ],
         "responses": {
@@ -19163,6 +19226,18 @@
                         "expYear"
                       ],
                       "description": "The saved card `savedCardAmountCents` charges; null when the user pays on Stancer's page."
+                    },
+                    "referralBenefit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "free_month",
+                        "yearly_discount",
+                        null
+                      ],
+                      "description": "What a referred friend gets on this first payment, already in `amountCents`. `free_month` (ACCT-REF-03): nothing to pay today, Stancer's page still asks for a card. `yearly_discount` (ACCT-REF-04): a twelfth off the first year. Null otherwise."
                     }
                   },
                   "required": [
@@ -19173,7 +19248,8 @@
                     "creditUsedCents",
                     "currency",
                     "renewal",
-                    "card"
+                    "card",
+                    "referralBenefit"
                   ]
                 }
               }
@@ -19328,7 +19404,7 @@
           "Billing"
         ],
         "summary": "Start checkout",
-        "description": "Starts the payment of a paid plan and returns where to send the browser: Stancer's hosted payment page (the return lands on the website page named by `returnTo`, the settings page by default, with `?billing=return&payment=<paymentId>`, always on the website origin `WEB_BASE_URL`). The account's admin grants are taken off the amount; when they leave nothing, or less than 0.50 EUR, nothing is charged: the period is given at once without Stancer, `paid` is true and `url` is that return page directly. `plan` is `mini`, `tier1`, `tier2` or `tier3`; `billingPeriod` is `monthly` or `annual`; `addonCount` (extra storage blocks) is only valid on `tier3`; `lang` (`en` | `fr` | `nl` | `de`, the language of the return page) defaults to the account language. One hosted page per account at a time: while an unpaid page for the same plan, period, blocks and amount is still open, the same `url` and `paymentId` are returned again; an open page for anything else is closed at Stancer first, or, if a card was already entered on it, the answer is 409 `checkout_in_progress`. With `savedCardAmountCents` the account's saved card is charged at once, without that page (ACCT-PAY-14). With the stand-in provider the answer is 409 `billing_provider_standin`; while `GET /billing/status` reports `checkoutAllowed: false` the answer is 409 `subscription_active`.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Starts the payment of a paid plan and returns where to send the browser: Stancer's hosted payment page (the return lands on the website page named by `returnTo`, the settings page by default, with `?billing=return&payment=<paymentId>`, always on the website origin `WEB_BASE_URL`). The account's admin grants are taken off the amount; when they leave nothing, or less than 0.50 EUR, nothing is charged: the period is given at once without Stancer, `paid` is true and `url` is that return page directly. A referred friend's free first month (ACCT-REF-03) also costs 0, but `paid` is false and `url` is Stancer's page, which checks a card without charging it. `plan` is `mini`, `tier1`, `tier2` or `tier3`; `billingPeriod` is `monthly` or `annual`; `addonCount` (extra storage blocks) is only valid on `tier3`; `lang` (`en` | `fr` | `nl` | `de`, the language of the return page) defaults to the account language. One hosted page per account at a time: while an unpaid page for the same plan, period, blocks and amount is still open, the same `url` and `paymentId` are returned again; an open page for anything else is closed at Stancer first, or, if a card was already entered on it, the answer is 409 `checkout_in_progress`. With `savedCardAmountCents` the account's saved card is charged at once, without that page (ACCT-PAY-14). With the stand-in provider the answer is 409 `billing_provider_standin`; while `GET /billing/status` reports `checkoutAllowed: false` the answer is 409 `subscription_active`.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -19376,7 +19452,7 @@
                   },
                   "returnApp": {
                     "type": "string",
-                    "description": "The desktop app the checkout is started from (`badger`, `parrot`): the return then lands on the website's hand-off page `/<lang>/payment-return?billing=return&payment=<paymentId>&app=<app>`, which opens the app's own link (`<app>://billing/return?payment=<paymentId>`) so the app completes the payment at once. Any other value is 400 `invalid_return_app`; with `returnTo` as well, 400 `invalid_return_to`. The website when absent."
+                    "description": "The desktop app the checkout is started from (`badger`, `parrot`, `dodo`): the return then lands on the website's hand-off page `/<lang>/payment-return?billing=return&payment=<paymentId>&app=<app>`, which opens the app's own link (`<app>://billing/return?payment=<paymentId>`) so the app completes the payment at once. Any other value is 400 `invalid_return_app`; with `returnTo` as well, 400 `invalid_return_to`. The website when absent."
                   },
                   "acceptTerms": {
                     "type": "boolean",
@@ -19394,6 +19470,10 @@
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "description": "ACCT-PAY-14: the amount shown to the user (`amountCents` of `GET /billing/quote`), who agreed to pay it with the saved card. The card is then charged at once and `savedCard` says what became of it; if the amount is no longer this one, nothing is charged and the answer is 409 `amount_changed`. Absent, or without a card in the quote: Stancer's page."
+                  },
+                  "skipFreeMonth": {
+                    "type": "boolean",
+                    "description": "ACCT-REF-03: pay the first month now instead of taking the referral free month, after `referral_card_used`: a card gives one free month only. No effect without a free month."
                   },
                   "attribution": {
                     "$ref": "#/components/schemas/Attribution"
@@ -19429,7 +19509,7 @@
                     },
                     "amountCents": {
                       "type": "integer",
-                      "description": "What the hosted page or the saved card is charged, after the account's grants (ACCT-GRANT-01); 0 when nothing had to be charged."
+                      "description": "What the hosted page or the saved card is charged, after the account's grants (ACCT-GRANT-01); 0 when nothing had to be charged, and for a referral free month, whose page only checks the card (`paid` is then false)."
                     },
                     "paid": {
                       "type": "boolean",
@@ -19702,6 +19782,13 @@
                     "refusedAttemptId": {
                       "type": "string",
                       "description": "Which attempt was refused, while the hosted page still takes another card (ACCT-PAY-08). Compare it with the checkout's own `refusedAttemptId`."
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "referral_card_used"
+                      ],
+                      "description": "Set with `refused` when the card was accepted but already had a referral free month (ACCT-REF-03). Nothing was charged. Start a new checkout: with `skipFreeMonth` to pay the first month now, without it to try another card."
                     }
                   },
                   "required": [
@@ -19899,7 +19986,7 @@
           "Billing"
         ],
         "summary": "Go back to the free plan under the 14-day guarantee",
-        "description": "The legal withdrawal (ACCT-PLAN-10): counts on the day it is asked and is never refused for what the library stores. It holds every covered payment, stops the renewals and refuses new uploads until the refund (ACCT-PLAN-13). When the library already fits the free plan, the payments go back to the card now and the account goes to free; otherwise the user removes the excess and calls `POST /billing/guarantee/free/finish`, and at the latest 14 days after the request the server deletes the newest pieces above the free allowance, refunds and moves the account to free. Asking again returns the open request. 409 `not_covered` when no payment is covered.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "The legal withdrawal (ACCT-PLAN-10): counts on the day it is asked and is never refused for what the library stores. It holds every covered payment, stops the renewals and refuses new uploads until the refund (ACCT-PLAN-13). When the library already fits the free plan, the payments go back to the card now and the account goes to free; otherwise the user removes the excess and calls `POST /billing/guarantee/free/finish`, and at the latest 14 days after the request the server deletes the newest pieces above the free allowance and, once an email warned of it, every profile but the oldest (ACCT-PROF-01), refunds and moves the account to free. Asking again returns the open request. 409 `not_covered` when no payment is covered.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -19987,6 +20074,7 @@
                         "no_withdrawal",
                         "withdrawal_pending",
                         "library_too_big",
+                        "too_many_profiles",
                         "not_lower",
                         "above_paid_level"
                       ]
@@ -19998,6 +20086,14 @@
                     "limitBytes": {
                       "type": "integer",
                       "description": "`library_too_big`: what it must come down to."
+                    },
+                    "profileCount": {
+                      "type": "integer",
+                      "description": "`too_many_profiles`: how many profiles the account has now."
+                    },
+                    "maxProfiles": {
+                      "type": "integer",
+                      "description": "`too_many_profiles`: how many the free plan allows."
                     },
                     "paidLevelGb": {
                       "type": "integer",
@@ -20021,7 +20117,7 @@
           "Billing"
         ],
         "summary": "My library is cleared: finish my refund",
-        "description": "ACCT-PLAN-13: once the library fits the free plan (the server's own count), the open back-to-free request's payments go back to the card and the account goes to free. 409 `library_too_big` with `usedBytes`/`limitBytes` while it does not fit; 409 `no_withdrawal` without an open request; 503 when the refund could not be made now (the request stays open and is retried).\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "ACCT-PLAN-13: once the library fits the free plan (the server's own count), the open back-to-free request's payments go back to the card and the account goes to free. 409 `library_too_big` with `usedBytes`/`limitBytes` while it does not fit; then 409 `too_many_profiles` with `profileCount`/`maxProfiles` while more than one profile is left (ACCT-PROF-01: the user picks the one that stays, the app deletes the others, then finishes again); 409 `no_withdrawal` without an open request; 503 when the refund could not be made now (the request stays open and is retried).\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -20112,6 +20208,7 @@
                         "no_withdrawal",
                         "withdrawal_pending",
                         "library_too_big",
+                        "too_many_profiles",
                         "not_lower",
                         "above_paid_level"
                       ]
@@ -20123,6 +20220,14 @@
                     "limitBytes": {
                       "type": "integer",
                       "description": "`library_too_big`: what it must come down to."
+                    },
+                    "profileCount": {
+                      "type": "integer",
+                      "description": "`too_many_profiles`: how many profiles the account has now."
+                    },
+                    "maxProfiles": {
+                      "type": "integer",
+                      "description": "`too_many_profiles`: how many the free plan allows."
                     },
                     "paidLevelGb": {
                       "type": "integer",
@@ -20322,6 +20427,7 @@
                         "no_withdrawal",
                         "withdrawal_pending",
                         "library_too_big",
+                        "too_many_profiles",
                         "not_lower",
                         "above_paid_level"
                       ]
@@ -20333,6 +20439,14 @@
                     "limitBytes": {
                       "type": "integer",
                       "description": "`library_too_big`: what it must come down to."
+                    },
+                    "profileCount": {
+                      "type": "integer",
+                      "description": "`too_many_profiles`: how many profiles the account has now."
+                    },
+                    "maxProfiles": {
+                      "type": "integer",
+                      "description": "`too_many_profiles`: how many the free plan allows."
                     },
                     "paidLevelGb": {
                       "type": "integer",
@@ -20927,6 +21041,8 @@
                       "badger-desktop",
                       "badger-tv",
                       "parrot-desktop",
+                      "dodo-desktop",
+                      "dodo-mobile",
                       "web"
                     ],
                     "description": "The app the message is sent from."

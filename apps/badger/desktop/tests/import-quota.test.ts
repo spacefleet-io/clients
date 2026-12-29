@@ -64,6 +64,21 @@ describe("evaluateImportQuota", () => {
     expect(over.smallestFittingPlan).toMatchObject({ plan: "tier2", addonCount: 0, limitBytes: 400 * GIB });
   });
 
+  it("the referral space counts in the room left, and in what each offered plan would hold (ACCT-REF-02)", () => {
+    const withBonus = (label: string, importGb: number) =>
+      evaluate(label, {
+        items: [{ id: "movie", bytes: importGb * GIB }],
+        storage: storage("free", 60, 0, { referralBonusBytes: 50 * GIB }),
+        pendingLocalBytes: 0,
+        billingPeriod: "annual",
+      });
+    expect(withBonus("bonus-fits", 60).verdict).toBe("high-usage");
+    // 130 GB needs only 80 GB from the plan: Starter (100 GB) is enough, Standard would be offered without the bonus.
+    const over = withBonus("bonus-over", 130);
+    expect(over.verdict).toBe("does-not-fit");
+    expect(over.smallestFittingPlan).toMatchObject({ plan: "tier1", limitBytes: 150 * GIB });
+  });
+
   // @req ACCT-PLAN-14
   it("[ACCT-PLAN-14-IMPORT-01] an unlimited (admin) account fits any import, is never offered a plan, and never warned", () => {
     const huge = evaluate("unlimited-huge", {

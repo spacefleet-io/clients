@@ -3,6 +3,10 @@ import type { ShellLayer } from "@space/desktop-platform-contract";
 export const macosShell: ShellLayer = {
   // No AppUserModelId / WM class on macOS: the app's identity is its bundle (Info.plist).
   prepareApp: () => {},
+  setStartAtLogin: (app, on, { log }) => {
+    app.setLoginItemSettings({ openAtLogin: on });
+    log(`[login-item] start at login=${on}`);
+  },
   // The mpv window's name and Dock icon come from its helper app bundle (`Badger Player.app`,
   // MPV-MODEL-03), so nothing is registered at run time; libc malloc needs no arena cap.
   prepareMpvWindow: ({ env }) => ({ ...env }),

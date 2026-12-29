@@ -245,7 +245,6 @@ export const useMpvPlaybackEngine = ({
   forcePlaybackQuality,
   autoplayNextEpisode,
   autoSkipIntro,
-  autoSkipCredits,
   setMediaFormatChunks,
   setProgress,
   trackPrefs,
@@ -1184,7 +1183,6 @@ export const useMpvPlaybackEngine = ({
         nextEpisode: null,
         autoplayNextEpisode,
         autoSkipIntro,
-        autoSkipCredits,
       });
     }
     const payloadTicket = latestMetadataPayloadRef.current.begin();
@@ -1308,6 +1306,7 @@ export const useMpvPlaybackEngine = ({
       subtitles: launchSubtitles,
       chapters,
       audioOptions,
+      videoFormats: hlsMasterFormats,
       subtitlesOffLabel: t("player.subtitlesOff"),
       getMoreSubtitlesLabel,
       addSubtitleFileLabel: addSubtitleFileLabelRef.current,
@@ -1321,7 +1320,6 @@ export const useMpvPlaybackEngine = ({
       nextEpisode: nextEpisode ?? null,
       autoplayNextEpisode,
       autoSkipIntro,
-      autoSkipCredits,
     });
     if (cache && pendingSubtitles.length > 0) {
       const launchSent = launchMetadataGateRef.current.arm(payload);
@@ -1349,13 +1347,13 @@ export const useMpvPlaybackEngine = ({
   }, [
     audioOptions,
     autoplayNextEpisode,
-    autoSkipCredits,
     autoSkipIntro,
     chapters,
     currentSkipMarkers,
     episode,
     getMoreSubtitlesLabel,
     getPlaybackObjectUrl,
+    hlsMasterFormats,
     media.subtitleTracks,
     nextEpisode,
     nowPlaying,

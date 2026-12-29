@@ -22,7 +22,6 @@ local ENVELOPE = M.json.encode({
   },
   nextEpisode = { id = "f1448618-c2e8-43a9-8b9a-05742dd7e24b", label = "S1E06 - Part 6" },
   autoplayNextEpisode = true,
-  autoSkipNextEpisode = true,
   fallbackCountdownSeconds = 15,
 })
 -- The next episode's envelope: its intro is elsewhere, other next episode.
@@ -32,7 +31,6 @@ local NEXT_ENVELOPE = M.json.encode({
   },
   nextEpisode = { id = "0c7e3e4a-1111-4a2b-9c3d-000000000007", label = "S1E07 - Part 7" },
   autoplayNextEpisode = true,
-  autoSkipNextEpisode = true,
   fallbackCountdownSeconds = 15,
 })
 

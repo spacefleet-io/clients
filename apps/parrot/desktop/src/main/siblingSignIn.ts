@@ -9,7 +9,7 @@ import { getDesktopPlatform } from "@space/desktop-platform";
 import { createDesktopPairingClient, resolveDeviceName } from "@space/desktop-shell/pairing-main";
 import { createSiblingHost, resolveSiblingDir, siblingLaunchTarget, type SiblingAccount, type SiblingHost } from "@space/desktop-shell/sibling-main";
 import { approvePairingLocal, denyPairing, lookupPairing } from "@space/shared/api";
-import { PARROT_SETUP_STEPS, type ParrotSetupStep } from "../shared/ipc";
+import { DESKTOP_SETUP_STEPS, type DesktopSetupStep } from "@space/desktop-shell/start-state";
 
 /** The signed-in account as Parrot's store holds it; null when signed out. The key is read when asked (set later in setup). */
 export const parrotSiblingAccount = (store: {
@@ -28,9 +28,9 @@ export const parrotSiblingAccount = (store: {
  * (UX-SETUP-06: "Parrot skips the library key screen too"). The step after it is "profile", which skips itself when
  * not counted. Null: setup is already past the key step and stays where it is.
  */
-export const setupStepAfterSiblingSignIn = (current: ParrotSetupStep): ParrotSetupStep | null => {
-  const keyIndex = PARROT_SETUP_STEPS.indexOf("libraryKey");
-  return PARROT_SETUP_STEPS.indexOf(current) <= keyIndex ? PARROT_SETUP_STEPS[keyIndex + 1]! : null;
+export const setupStepAfterSiblingSignIn = (current: DesktopSetupStep): DesktopSetupStep | null => {
+  const keyIndex = DESKTOP_SETUP_STEPS.indexOf("libraryKey");
+  return DESKTOP_SETUP_STEPS.indexOf(current) <= keyIndex ? DESKTOP_SETUP_STEPS[keyIndex + 1]! : null;
 };
 
 export const createParrotSiblingHost = (options: {

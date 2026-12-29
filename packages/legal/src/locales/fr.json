@@ -8,7 +8,7 @@
     "security": "Politique de sécurité",
     "security-acknowledgments": "Remerciements sécurité"
   },
-  "updated": "Dernière mise à jour : 28 décembre 2026. En cas de divergence entre les versions linguistiques de cette page, la version française prévaut.",
+  "updated": "Dernière mise à jour : 29 décembre 2026. En cas de divergence entre les versions linguistiques de cette page, la version française prévaut.",
   "credits": {
     "about": "À propos",
     "heading": "Crédits et données de tiers",
@@ -181,6 +181,7 @@
                 "Données du compte et fichiers stockés : tant que le compte existe. Ils sont supprimés quand vous supprimez votre compte (voir [Supprimer votre compte](page:account-deletion)), 60 jours après un renouvellement resté impayé, ou lorsqu'un compte gratuit n'a pas été utilisé pendant 60 jours. Des e-mails d'avertissement sont envoyés 7 jours et 1 jour avant toute suppression automatique.",
                 "Copies de la base de données réalisées avant chaque mise à jour des serveurs : supprimées dès qu'elles ont plus de 30 jours, sauf la copie la plus récente, conservée jusqu'à ce que la mise à jour suivante la remplace. Les fichiers stockés ne sont pas copiés dans des sauvegardes.",
                 "Factures et données de paiement : 10 ans après la fin de l'exercice comptable, comme l'exige le droit comptable français (article L123-22 du Code de commerce). Elles sont conservées après la suppression du compte.",
+                "Mois gratuits de parrainage : la marque, les quatre derniers chiffres et la date d'expiration d'une carte ayant eu un mois gratuit, et une empreinte (hachage) de l'adresse e-mail d'un compte supprimé, pas l'adresse elle-même : aussi longtemps que SpaceFleet offre des mois gratuits aux personnes parrainées, pour éviter un second mois gratuit. Base légale : notre intérêt légitime à prévenir les abus (art. 6(1)(f)).",
                 "Journaux des serveurs : 30 jours.",
                 "Données de la lettre d'information : jusqu'à votre désinscription ou votre demande de suppression. Adresse e-mail et statut d'un fondateur : aussi longtemps que la remise fondateur peut s'appliquer, sauf demande de suppression de votre part. Dès que vous avez un compte, les durées de conservation du compte indiquées ci-dessus s'appliquent.",
                 "Ouvertures et clics des nouveautés : tant que vous restez inscrit. Ils sont effacés quand vous vous désinscrivez, désactivez les nouveautés dans les réglages de votre compte ou supprimez votre compte.",
@@ -367,6 +368,7 @@
             {
               "items": [
                 "Factures et données de paiement (montants, dates, référence du paiement chez Stancer) : 10 ans après la fin de l'exercice comptable, comme l'exige le droit comptable français.",
+                "Une empreinte (hachage) de votre adresse e-mail, et la marque, les quatre derniers chiffres et la date d'expiration d'une carte ayant eu un mois gratuit de parrainage : aussi longtemps que SpaceFleet offre des mois gratuits aux personnes parrainées, pour éviter un second mois gratuit.",
                 "Journaux des serveurs (adresse IP, heure, adresse demandée) : 30 jours."
               ]
             },

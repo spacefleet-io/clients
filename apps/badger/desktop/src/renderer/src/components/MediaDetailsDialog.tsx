@@ -28,6 +28,7 @@ import {
 } from "@/lib/libraryContext";
 import { plainDataEqual } from "@/lib/plainDataEqual";
 import { titleEditChange } from "@/lib/titleSetsDisplay";
+import { parseTextEdit, textEditChange, textEditKey, type TitleTexts } from "@space/shared/textEdit";
 import { parseTitleEdit, titleEditKey } from "@space/shared/titleSets";
 import { useLabJobsData } from "@/lib/labJobs";
 import { isLibraryVersionPending } from "@/lib/runtimeIngestJobs";
@@ -265,12 +266,14 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
   // Descriptions follow the device UI language (Phase 1). Titles + artwork are
   // left as stored (the synced library-language layer); only the synopsis is
   // overlaid live here, falling back to the stored overview while loading.
-  const localizedOverview = useLocalizedOverview(selectedDetails);
+  // What the user typed wins over both (LIB-LANG-04).
+  const textEdit = selectedDetails ? (getSharedSetting(textEditKey(selectedDetails.id))?.value ?? null) : null;
+  const localizedOverview = useLocalizedOverview(selectedDetails && { ...selectedDetails, textEdit });
   // Episode names + per-episode synopses follow the device UI language too, else English (LIB-LANG-01).
   // Lookup key is `${seasonNumber}:${episodeNumber}`; render sites fall back to the stored value when a key or
   // field is missing (loading, offline, miss). A show with no stored season has no episode to show: no lookup.
   const localizedEpisodes = useLocalizedEpisodes(
-    selectedDetails && selectedDetails.seasons.length > 0 ? selectedDetails : null
+    selectedDetails && selectedDetails.seasons.length > 0 ? { ...selectedDetails, textEdit } : null
   );
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
@@ -405,11 +408,24 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
     url: "",
   });
 
-  const buildDraft = (details: MediaDetails): MediaEditDraft => ({
+  /** The texts the edit form opened with, so a save records only what the user changed (LIB-LANG-04). */
+  const shownTextsRef = useRef<TitleTexts | null>(null);
+
+  const shownTexts = (details: MediaDetails): TitleTexts => ({
+    overview: localizedOverview ?? "",
+    episodes: details.episodes.map((episode) => ({
+      seasonNumber: episode.seasonNumber,
+      episodeNumber: episode.episodeNumber,
+      name: localizedEpisodes.get(`${episode.seasonNumber}:${episode.episodeNumber}`)?.name ?? episode.name ?? "",
+      overview: localizedEpisodeOverview(localizedEpisodes, episode) ?? "",
+    })),
+  });
+
+  const buildDraft = (details: MediaDetails, texts: TitleTexts): MediaEditDraft => ({
     title: details.title ?? "",
     originalTitle: details.originalTitle ?? "",
     originalLanguage: details.originalLanguage ?? "",
-    overview: details.overview ?? "",
+    overview: texts.overview,
     year: details.year ?? "",
     genres: Array.isArray(details.genres) ? details.genres : [],
     poster: toImageDraft(details.posterPath),
@@ -431,12 +447,12 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
       episodeCount: season.episodeCount ?? 0,
       airDate: season.airDate ?? "",
     })),
-    episodes: details.episodes.map((episode) => ({
+    episodes: details.episodes.map((episode, index) => ({
       id: episode.id,
       seasonNumber: episode.seasonNumber,
       episodeNumber: episode.episodeNumber,
-      name: episode.name ?? "",
-      overview: episode.overview ?? "",
+      name: texts.episodes[index]?.name ?? "",
+      overview: texts.episodes[index]?.overview ?? "",
       still: toImageDraft(episode.stillPath ?? null),
       airDate: episode.airDate ?? "",
     })),
@@ -795,9 +811,11 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
       return;
     }
     if (selectedDetails) {
-      // The form shows what the screens show (the picked title and pictures); the save keeps the row's own values
-      // unless the user changes a field (ACCT-PROF-03).
-      setDraft(buildDraft(selectedDetails));
+      // The form shows what the screens show (the picked title and pictures, the texts in the interface language); the
+      // save keeps the row's own values unless the user changes a field (ACCT-PROF-03, LIB-LANG-04).
+      const texts = shownTexts(selectedDetails);
+      shownTextsRef.current = texts;
+      setDraft(buildDraft(selectedDetails, texts));
     }
   }, [editMode, selectedDetails]);
 
@@ -1114,24 +1132,36 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
         }))
       );
 
-      const episodes: MediaEpisodeDraft[] = await Promise.all(
-        draft.episodes.map(async (episode) => ({
-          id: episode.id,
-          name: episode.name.trim() || episode.name,
-          overview: episode.overview.trim() || null,
-          stillPath: await resolveImageDraft(episode.still, token, key),
-          airDate: episode.airDate.trim() || null,
-        }))
-      );
-
       // The row keeps what the library stored unless the user changed that field; what the user changed is also
       // stored as `title_edit_v2:<id>`, merged into the stored edit so its untouched parts stay (ACCT-PROF-03).
       const rowDetails = getLibraryMediaDetails(selectedDetails.id) ?? selectedDetails;
+      const savedAt = new Date().toISOString();
       const change = titleEditChange(
         { title: selectedDetails.title, posterPath: selectedDetails.posterPath ?? null, backdropPath: selectedDetails.backdropPath ?? null },
         { title: draft.title, posterPath, backdropPath },
-        new Date().toISOString(),
+        savedAt,
         parseTitleEdit(getSharedSetting(titleEditKey(selectedDetails.id))?.value)
+      );
+      // Same for the texts, stored as `text_edit_v1:<id>` (LIB-LANG-04).
+      const texts = textEditChange(
+        shownTextsRef.current ?? shownTexts(selectedDetails),
+        draft,
+        savedAt,
+        parseTextEdit(getSharedSetting(textEditKey(selectedDetails.id))?.value)
+      );
+      const rowEpisodes = new Map(rowDetails.episodes.map((episode) => [episode.id, episode]));
+      const episodes: MediaEpisodeDraft[] = await Promise.all(
+        draft.episodes.map(async (episode) => {
+          const change = texts.episodes[`${episode.seasonNumber}:${episode.episodeNumber}`];
+          const row = rowEpisodes.get(episode.id);
+          return {
+            id: episode.id,
+            name: change?.name ?? row?.name ?? episode.name,
+            overview: change?.overview === undefined ? (row?.overview ?? null) : change.overview || null,
+            stillPath: await resolveImageDraft(episode.still, token, key),
+            airDate: episode.airDate.trim() || null,
+          };
+        })
       );
 
       await updateMediaMetadata({
@@ -1140,7 +1170,7 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
           title: change.title ?? rowDetails.title,
           originalTitle: draft.originalTitle.trim() || null,
           originalLanguage: draft.originalLanguage.trim() || null,
-          overview: draft.overview.trim() || null,
+          overview: texts.overview === undefined ? (rowDetails.overview ?? null) : texts.overview || null,
           year: draft.year.trim() || null,
           posterPath: change.posterPath ?? rowDetails.posterPath ?? null,
           backdropPath: change.backdropPath ?? rowDetails.backdropPath ?? null,
@@ -1154,6 +1184,13 @@ export default function MediaDetailsDialog({ selectedId, onClose, onMissing }: M
       if (change.record !== null) {
         await setSharedSetting(titleEditKey(selectedDetails.id), change.record);
         playbackDiagLog.info({ mediaId: selectedDetails.id }, "library.titleSets.editSaved");
+      }
+      if (texts.record !== null) {
+        await setSharedSetting(textEditKey(selectedDetails.id), texts.record);
+        playbackDiagLog.info(
+          { mediaId: selectedDetails.id, overview: texts.overview !== undefined, episodes: Object.keys(texts.episodes).length },
+          "library.textEdit.saved"
+        );
       }
 
       setEditMode(false);

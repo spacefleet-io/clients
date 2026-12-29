@@ -827,10 +827,6 @@
         "title": "Intro's automatisch overslaan",
         "subtitle": "Sla de intro automatisch over als de tijdstippen bekend zijn. De knop om handmatig over te slaan is altijd zichtbaar."
       },
-      "credits": {
-        "title": "Aftiteling automatisch overslaan",
-        "subtitle": "Sla de aftiteling automatisch over als de tijdstippen bekend zijn. De knop om handmatig over te slaan is altijd zichtbaar."
-      },
       "skipMode": "Overslaan",
       "skipModeAuto": "Automatisch",
       "skipModeManual": "Handmatig, met knop",
@@ -1809,6 +1805,7 @@
       "open": "Je aanvraag om terug te gaan naar het gratis abonnement staat open. Je krijgt je terugbetaling uiterlijk op {{date}}.",
       "uploadsPaused": "Tot de terugbetaling kun je je mediatheek nog afspelen, maar niets toevoegen. Verwijderen en downloaden kan nog steeds.",
       "remove": "Verwijder {{amount}} om binnen de gratis {{limit}} te passen. Staat het er op {{date}} nog, dan worden de meest recent geüploade stukken boven {{limit}} verwijderd.",
+      "profiles": "Het gratis abonnement heeft één profiel. Zijn er op {{date}} nog meerdere, dan blijft alleen ‘{{name}}’ over en worden de andere verwijderd met hun geschiedenis, afspeellijsten en favorieten. Je kunt een ander kiezen als je je terugbetaling vóór die datum afrondt.",
       "above1080p": "Video's boven 1080p moeten ook weg: het gratis abonnement kan ze niet bewaren. Verwijder deze:",
       "unreadable": "Je mediatheek kon niet worden gecontroleerd op video's boven 1080p. Wacht tot die geladen is en controleer opnieuw.",
       "checkAgain": "Opnieuw controleren",
@@ -1892,7 +1889,7 @@
     },
     "sponsorships": {
       "title": "Verwijzingen",
-      "subtitle": "Nodig vrienden uit met je verwijzingscode. De voordelen worden later bepaald.",
+      "subtitle": "Nodig vrienden uit met je verwijzingscode. Je krijgt 50 GB extra per vriend zolang die een betaald abonnement heeft. De eerste maand van je vriend is gratis, of er gaat een maand af bij een jaarabonnement.",
       "loading": "Verwijzingen laden…",
       "yourCode": "Je verwijzingscode",
       "empty": "Nog geen verwijzingen.",

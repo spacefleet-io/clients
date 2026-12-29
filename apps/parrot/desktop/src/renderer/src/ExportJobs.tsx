@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { HardDriveDownload } from "lucide-react";
 import { Button } from "@space/ui";
-import { ParrotSettingsRow as Row } from "@space/ui/parrot/screens";
+import { SettingsRow as Row } from "@space/ui/settings-row";
 import {
   DesktopCompletedJobRow,
   DesktopJobActionButton,

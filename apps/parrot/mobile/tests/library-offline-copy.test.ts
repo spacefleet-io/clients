@@ -12,7 +12,7 @@
  *   the copy on this phone, written on every open, and a copy whose marker is missing still opens (version 0, so the
  *   first server answer replaces it). The file is written next to its place and moved in, so a kill mid-write never
  *   leaves a half file that would open as the copy.
- * @covers apps/parrot/mobile/src/lib/library.ts
+ * @covers apps/parrot/mobile/src/lib/library.ts packages/mobile-shell/src/phone-app/library-copy.ts
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

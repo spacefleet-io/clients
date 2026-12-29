@@ -34,7 +34,9 @@ const reportLoadError = (err: unknown) => {
 
 /** Evaluated at render (not module load) so the unit, the decimal mark and the date format follow the UI language. */
 const BOUNDS = { minUnit: "MB", maxUnit: "GB" } as const;
-const formatBytes = (bytes: number, language: string) => formatLocalizedStorage(bytes, language, BOUNDS);
+// A book is often under a megabyte: a size above zero never reads "0 MB".
+const formatBytes = (bytes: number, language: string) =>
+  formatLocalizedStorage(bytes, language, { ...BOUNDS, minUnit: bytes > 0 ? "B" : BOUNDS.minUnit });
 const formatDate = (iso: string | null | undefined, language: string) => (iso ? new Date(iso).toLocaleDateString(language) : null);
 
 const warningColor = (colors: MobileShellTheme["colors"], level: AccountStorageSummary["warningLevel"]) => {

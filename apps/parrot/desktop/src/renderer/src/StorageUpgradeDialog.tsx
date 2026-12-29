@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
 import { StorageUpgradeWindow, type StorageUpgradeWindowProps } from "@space/desktop-shell/components";
+import { planResultText, planUnavailableText, unwrapBilling } from "@space/desktop-shell/plan";
 import type { BillingStatus } from "@space/shared/billingCheckout";
 import type { ParrotLanguage } from "../../shared/ipc";
-import type { Translate } from "./i18n";
-import { UNAVAILABLE_KEYS, autoScaleApi, openPaymentPage, planChangeApi, planResultText, subscribePaymentReturn, unwrapBilling } from "./planChange";
+import { parrotPlan } from "./planChange";
 
 type Props = Pick<
   StorageUpgradeWindowProps,
   "kind" | "items" | "chosen" | "storage" | "pendingLocalBytes" | "billingPeriod" | "onContinue" | "onPaid" | "onCancel"
-> & { t: Translate; language: ParrotLanguage };
+> & { language: ParrotLanguage };
 
 /**
  * The shared upgrade window (PAR-QUOTA-01) for the account signed in to Parrot: opened before the import's review, and
  * again at its confirm when the songs do not fit by then. The plan screen opens it on the plan picked there.
  */
-export default function StorageUpgradeDialog({ t, language, ...props }: Props) {
+export default function StorageUpgradeDialog({ language, ...props }: Props) {
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [billingLoaded, setBillingLoaded] = useState(false);
 
@@ -43,15 +43,15 @@ export default function StorageUpgradeDialog({ t, language, ...props }: Props) {
       language={language}
       billing={billing}
       billingLoaded={billingLoaded}
-      api={planChangeApi}
-      autoScale={autoScaleApi}
+      api={parrotPlan.planChangeApi}
+      autoScale={parrotPlan.autoScaleApi}
       getQuote={(input) => unwrapBilling(window.parrot.getCheckoutQuote(input))}
       readStorage={async () => (await unwrapBilling(window.parrot.importQuotaFigures())).storage}
-      onPaymentReturn={subscribePaymentReturn}
-      openInBrowser={openPaymentPage}
+      onPaymentReturn={parrotPlan.subscribePaymentReturn}
+      openInBrowser={parrotPlan.openPaymentPage}
       paymentView={window.parrot.paymentView}
-      resultMessage={(result) => planResultText(t, result, language)}
-      unavailableMessage={(reason) => t(UNAVAILABLE_KEYS[reason])}
+      resultMessage={(result) => planResultText(language, result)}
+      unavailableMessage={(reason) => planUnavailableText(language, reason)}
     />
   );
 }

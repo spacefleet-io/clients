@@ -66,6 +66,7 @@ export function OverQuotaAutoPlan({ onFits, onPayOtherCard }: OverQuotaAutoPlanP
       billing={billing}
       current={{ plan: storage.plan, addonCount: storage.storageAddonCount, billingPeriod: user?.access?.billingPeriod ?? null }}
       usedBytes={storage.usedBytes + storage.reservedBytes}
+      referralBonusBytes={storage.referralBonusBytes ?? 0}
       api={autoScaleApi(token)}
       onChanged={refreshAccount}
       onPayOtherCard={onPayOtherCard}

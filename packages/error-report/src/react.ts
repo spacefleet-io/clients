@@ -1,10 +1,11 @@
 /**
- * REL-LOG-06: the Settings "send error reports" switch of every desktop app (Badger, Parrot). The answer lives in
+ * REL-LOG-06: the Settings "send error reports" switch of every desktop app (Badger, Parrot, Dodo). The answer lives in
  * main; a change goes through the window's `RendererErrorReports`, so reporting starts or stops at once, without a
  * restart.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { RendererErrorReports } from "./desktopRenderer";
+import { setReportDetail } from "./reportDetails";
 
 type Log = { info(fields: Record<string, unknown>, message: string): void; error(fields: Record<string, unknown>, message: string): void };
 
@@ -50,4 +51,11 @@ export const useErrorReportsSetting = (errorReports: RendererErrorReports, log: 
   );
 
   return { value, set };
+};
+
+/** Sets the screen a report names while `screen` is shown; `null` leaves it to another part of the window. */
+export const useReportScreen = (screen: string | null) => {
+  useEffect(() => {
+    if (screen !== null) setReportDetail("screen", screen);
+  }, [screen]);
 };

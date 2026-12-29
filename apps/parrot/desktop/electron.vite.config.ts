@@ -1,6 +1,7 @@
 import { defineConfig } from "electron-vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
+import { buildFlavourPlugin } from "@space/desktop-e2e/build-flavour";
 import { resolve } from "node:path";
 
 // Main and preload: electron-vite externalizes electron, the Node built-ins and every `dependencies` entry. Parrot
@@ -22,20 +23,8 @@ export default defineConfig({
     build: {
       sourcemap: true,
     },
-    plugins: [
-      {
-        // The e2e runner reads this marker (`e2e/buildFlavour.ts`) and refuses a release build, which cannot get
-        // tickets from a dev stack (META-ANON-07).
-        name: "parrot-build-flavour",
-        generateBundle() {
-          this.emitFile({
-            type: "asset",
-            fileName: "build-flavour.json",
-            source: JSON.stringify({ devTicketKey: process.env.VITE_SF_DEV_TICKET_KEY === "1" }),
-          });
-        },
-      },
-    ],
+    // The e2e runner refuses a release build, which cannot get tickets from a dev stack (META-ANON-07).
+    plugins: [buildFlavourPlugin()],
   },
   preload: {
     build: {

@@ -424,6 +424,20 @@ describe("what an approved tool can do", () => {
     expect(JSON.stringify(details)).not.toMatch(/rating|8\.4/i);
   });
 
+  it("@bugfix edited-description-never-shown @req LIB-LANG-04[runtime]: keeps an edited description as the user's own text", async () => {
+    openLibrary();
+    const appSide = connectApp();
+    const { token } = await grantTool(appSide.token, "write");
+    expect((await callTool(token, "updateMediaMetadata", { mediaId: "m1", media: { title: "Aliens" } })).status).toBe(200);
+    expect(libraryCalls.some((entry) => entry.method === "setSetting")).toBe(false);
+
+    expect((await callTool(token, "updateMediaMetadata", { mediaId: "m1", media: { overview: " My words " } })).status).toBe(200);
+    const saved = libraryCalls.find((entry) => entry.method === "setSetting");
+    console.info("[LIB-LANG-04:runtime] setting", JSON.stringify(saved));
+    expect(saved?.args[0]).toBe("text_edit_v1:m1");
+    expect(JSON.parse(String(saved?.args[1]))).toMatchObject({ overview: "My words" });
+  });
+
   it("lets a read grant read but not write, and a write grant do both @req DEV-LIB-01[runtime]", async () => {
     openLibrary();
     const appSide = connectApp();

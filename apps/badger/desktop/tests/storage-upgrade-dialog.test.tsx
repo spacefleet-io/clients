@@ -61,6 +61,7 @@ const FIRST_QUOTE: CheckoutQuote = {
   currency: "eur",
   renewal: { billingPeriod: "monthly", amountCents: 299 },
   card: null,
+  referralBenefit: null,
 };
 
 let container: HTMLDivElement;

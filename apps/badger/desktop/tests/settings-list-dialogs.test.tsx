@@ -31,6 +31,7 @@ const settings = vi.hoisted(() => ({
 }));
 
 vi.mock("@/api", () => api);
+vi.mock("@/components/profiles/profileScreenDeps", () => ({ useProfileScreenDeps: () => ({}) }));
 vi.mock("@/auth", () => ({
   useAuth: () => ({ token: "tok-1", user: { id: "u1", preferences: {} }, setUser: vi.fn() }),
 }));

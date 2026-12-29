@@ -1,7 +1,5 @@
 import { isTerminalIngestJobStatus, type IngestJobRecord } from "@space/runtime-jobs";
-import type { AccountStorageSummary } from "@space/shared/api";
-import { parrotImportJobPayload } from "@space/parrot-ingest";
-import { parrotLightCopyBytes } from "../shared/importQuota";
+import { parrotImportJobPayload, parrotLightCopyBytes } from "@space/parrot-ingest";
 
 /** What this computer still has to upload from earlier imports, and how it was counted (for the logs). */
 export type PendingImportBytes = {
@@ -54,23 +52,4 @@ export const pendingImportBytes = async (
     lightCopies: counted.filter((one) => one.kind === "light").length,
     unknownDurations: counted.filter((one) => !one.known).length,
   };
-};
-
-export type ImportStorageRead = { ok: true; storage: AccountStorageSummary } | { ok: false; error: unknown };
-
-/** PAR-QUOTA-01: reads the account's storage, once more when the first read fails; each failure goes to `onFailure`. */
-export const readImportStorage = async (
-  read: () => Promise<AccountStorageSummary>,
-  onFailure: (attempt: number, error: unknown) => void,
-): Promise<ImportStorageRead> => {
-  let error: unknown = null;
-  for (const attempt of [1, 2]) {
-    try {
-      return { ok: true, storage: await read() };
-    } catch (caught) {
-      error = caught;
-      onFailure(attempt, caught);
-    }
-  }
-  return { ok: false, error };
 };

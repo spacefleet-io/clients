@@ -33,6 +33,7 @@ vi.mock("react-native", () => ({
   View: "View",
 }));
 vi.mock("lucide-react-native", () => ({
+  BookOpen: "BookOpenIcon",
   Download: "DownloadIcon",
   Headphones: "HeadphonesIcon",
   MonitorSmartphone: "MonitorSmartphoneIcon",

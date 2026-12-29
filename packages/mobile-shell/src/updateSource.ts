@@ -17,8 +17,7 @@
  * with several installed), then falls back to the web address.
  */
 import { Linking, NativeModules, Platform } from "react-native";
-import type { SpaceAppId } from "@space/shared/appScope";
-import { ANDROID_PACKAGES_HOST, ANDROID_PACKAGE_NAMES } from "@space/shared/androidRepo";
+import { ANDROID_PACKAGES_HOST, ANDROID_PACKAGE_NAMES, type AndroidApp } from "@space/shared/androidRepo";
 import { installSourceFromInstaller } from "@space/shared/installSource";
 import { androidApkDownloadsUrl } from "@space/shared/websiteLinks";
 import { nativeAppInfo, openInstallerListing, type NativeAppInfo } from "@space/mobile-media-proxy/app-info";
@@ -39,18 +38,21 @@ export type UpdateSource = {
 };
 
 /** App Store Connect app ids: the ones the release workflow uploads to (`ascAppId`; a test keeps the two equal). */
-export const APPLE_APP_IDS: Readonly<Record<SpaceAppId, string>> = { badger: "6834213191", parrot: "6834212693" };
+export const APPLE_APP_IDS: Readonly<Record<AndroidApp, string>> = { badger: "6834213191", parrot: "6834212693" };
 /** The app's App Store page, opened in the App Store app (the update screen). */
-export const appStoreUrl = (app: SpaceAppId): string => `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
+export const appStoreUrl = (app: AndroidApp): string => `itms-apps://apps.apple.com/app/id${APPLE_APP_IDS[app]}`;
 /** The same page in the Apple TV's App Store, which does not answer `itms-apps`. */
-export const tvAppStoreUrl = (app: SpaceAppId): string => `com.apple.TVAppStore://itunes.apple.com/app/id${APPLE_APP_IDS[app]}?mt=8`;
+export const tvAppStoreUrl = (app: AndroidApp): string => `com.apple.TVAppStore://itunes.apple.com/app/id${APPLE_APP_IDS[app]}?mt=8`;
 
 /** Installer names that mean "installed by hand": the shell, OnePlus's `pc`, `adb` (none at all counts too). */
 const HAND_INSTALLERS: Readonly<Record<string, true>> = { "com.android.shell": true, pc: true, adb: true };
 const AMAZON_APPSTORE = "com.amazon.venezia";
 
+/** An app with an update screen. Dodo is not released anywhere yet, so nothing can be opened for it. */
+export type UpdateScreenApp = AndroidApp | "dodo";
+
 export type UpdateSourceInput = {
-  app: SpaceAppId;
+  app: UpdateScreenApp;
   platform: { OS: string; isTV?: boolean };
   build: NativeAppInfo;
   androidBuild: "play" | "foss";
@@ -59,6 +61,7 @@ export type UpdateSourceInput = {
 };
 
 export const updateSourceFor = ({ app, platform, build, androidBuild, language }: UpdateSourceInput): UpdateSource => {
+  if (app === "dodo") return { kind: "unknown", url: null, viaInstaller: false };
   if (platform.OS === "ios") {
     if (!build.appleDistribution) return { kind: "unknown", url: null, viaInstaller: false };
     return { kind: "appstore", url: platform.isTV ? tvAppStoreUrl(app) : appStoreUrl(app), viaInstaller: false };
@@ -81,7 +84,7 @@ export const updateSourceFor = ({ app, platform, build, androidBuild, language }
 };
 
 /** This device's update source for `app`. Never throws: an unreadable native module gives "unknown". */
-export const deviceUpdateSource = (app: SpaceAppId, language: string): UpdateSource => {
+export const deviceUpdateSource = (app: UpdateScreenApp, language: string): UpdateSource => {
   try {
     return updateSourceFor({ app, platform: Platform, build: nativeAppInfo(), androidBuild: ANDROID_BUILD, language });
   } catch (error) {

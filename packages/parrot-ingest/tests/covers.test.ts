@@ -4,18 +4,19 @@
  * @why PAR-META-04 / PAR-COPY-01: the desktop shows an album's cover from the user's own encrypted copy. The loader
  *      downloads a cover once, keeps it on disk still sealed (never the plain picture), opens it with the library key,
  *      drops a damaged kept copy so the next look downloads it again, and forgets everything on sign-out.
- * @covers packages/parrot-ingest/src/covers.ts
+ * @covers packages/library-import/src/covers.ts
  */
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { encryptBytesToBytes } from "@space/library-db-runtime/crypto";
-import { PARROT_COVER_LARGE_WIDTH, PARROT_COVER_MAX_BYTES, PARROT_COVER_THUMB_WIDTH, parrotCoverMime, parrotCoverSquare, parrotPictureSize, parrotPictureSizeProblem } from "@space/parrot-core";
+import { COVER_LARGE_WIDTH, COVER_MAX_BYTES, COVER_THUMB_WIDTH, pictureMime, coverSquare, pictureSize, pictureSizeProblem } from "@space/shared/coverPicture";
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
-import { createParrotCoverLoader, makeParrotCoverCopies, parrotCoverProblem, PARROT_COVER_KEEP_MAX_BYTES } from "../src/covers";
+import { createCoverLoader, makeCoverCopies, COVER_KEEP_AS_IS_MAX_BYTES } from "@space/library-import/covers";
 import { PARROT_APP_ID } from "../src/importer";
+import { parrotCoverProblem } from "../src/trackInfo";
 import { makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-COVERS-001");
@@ -29,7 +30,7 @@ describe("parrot covers", () => {
   const messages: string[] = [];
 
   const loader = (maxBytes?: number) =>
-    createParrotCoverLoader({
+    createCoverLoader({
       maxBytes,
       token: () => "token-abc",
       libraryKeyBase64: () => KEY,
@@ -58,14 +59,14 @@ describe("parrot covers", () => {
   });
 
   it("sniffs the picture types a window can show and refuses the rest", () => {
-    expect(parrotCoverMime(JPEG)).toBe("image/jpeg");
-    expect(parrotCoverMime(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe("image/png");
-    expect(parrotCoverMime(new TextEncoder().encode("RIFF....WEBPVP8 "))).toBe("image/webp");
-    expect(parrotCoverMime(new TextEncoder().encode("GIF89a"))).toBe("image/gif");
-    expect(parrotCoverMime(new TextEncoder().encode("<svg/>"))).toBeNull();
+    expect(pictureMime(JPEG)).toBe("image/jpeg");
+    expect(pictureMime(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe("image/png");
+    expect(pictureMime(new TextEncoder().encode("RIFF....WEBPVP8 "))).toBe("image/webp");
+    expect(pictureMime(new TextEncoder().encode("GIF89a"))).toBe("image/gif");
+    expect(pictureMime(new TextEncoder().encode("<svg/>"))).toBeNull();
     expect(parrotCoverProblem({ bytes: JPEG, mime: "image/jpeg" })).toBeNull();
     expect(parrotCoverProblem({ bytes: new Uint8Array(), mime: "image/jpeg" })).toBe("empty picture");
-    expect(parrotCoverProblem({ bytes: new Uint8Array(PARROT_COVER_MAX_BYTES + 1).fill(0xff), mime: "image/jpeg" })).toContain("too large");
+    expect(parrotCoverProblem({ bytes: new Uint8Array(COVER_MAX_BYTES + 1).fill(0xff), mime: "image/jpeg" })).toContain("too large");
     expect(parrotCoverProblem({ bytes: new TextEncoder().encode("<svg/>"), mime: "image/svg+xml" })).toContain("not a JPEG");
   });
 
@@ -142,7 +143,7 @@ describe("parrot covers", () => {
 });
 
 // @req PAR-META-04
-describe("makeParrotCoverCopies", () => {
+describe("makeCoverCopies", () => {
   const clog = testLog("PARROT-INGEST-COVERS-002");
   const solid = (width: number, height: number, rgba: [number, number, number, number]) => {
     const data = new Uint8Array(width * height * 4);
@@ -151,20 +152,20 @@ describe("makeParrotCoverCopies", () => {
   };
   const size = (bytes: Uint8Array) => {
     const image = jpeg.decode(bytes, { useTArray: true });
-    return { width: image.width, height: image.height, mime: parrotCoverMime(bytes) };
+    return { width: image.width, height: image.height, mime: pictureMime(bytes) };
   };
 
   // Pure-JS JPEG work on a 7.2 MP picture: about 1.5 s alone, past 5 s with three other suites on the CI runner
-  // (quick-checks run 52346: 2.2 s in makeParrotCoverCopies alone). CPU-bound, no waiting on anything, so it gets
+  // (quick-checks run 52346: 2.2 s in makeCoverCopies alone). CPU-bound, no waiting on anything, so it gets
   // the same budget as the 4 MiB case below instead of bun's 5 s default.
   it("shrinks a print-size JPEG to a 1200 px large copy and a 500 px small copy, both far smaller", () => {
     const fixtureStarted = performance.now();
     const original = new Uint8Array(jpeg.encode(solid(3000, 2400, [200, 40, 40, 255]), 95).data);
     const started = performance.now();
-    const copies = makeParrotCoverCopies(original, (m) => clog(m))!;
+    const copies = makeCoverCopies(original, (m) => clog(m))!;
     clog("copies", { fixtureMs: Math.round(started - fixtureStarted), ms: Math.round(performance.now() - started), original: original.length, large: copies.large.length, thumb: copies.thumb?.length });
-    expect(size(copies.large)).toEqual({ width: PARROT_COVER_LARGE_WIDTH, height: 960, mime: "image/jpeg" });
-    expect(size(copies.thumb!)).toEqual({ width: PARROT_COVER_THUMB_WIDTH, height: 400, mime: "image/jpeg" });
+    expect(size(copies.large)).toEqual({ width: COVER_LARGE_WIDTH, height: 960, mime: "image/jpeg" });
+    expect(size(copies.thumb!)).toEqual({ width: COVER_THUMB_WIDTH, height: 400, mime: "image/jpeg" });
     expect(copies.large.length).toBeLessThan(original.length);
     expect(copies.thumb!.length).toBeLessThan(copies.large.length);
     // The colour survives the shrink.
@@ -176,12 +177,12 @@ describe("makeParrotCoverCopies", () => {
 
   it("keeps a picture no wider than 1200 px as it is and adds a small copy only when it is wider than 500 px", () => {
     const medium = new Uint8Array(jpeg.encode(solid(800, 800, [10, 200, 10, 255]), 90).data);
-    const mediumCopies = makeParrotCoverCopies(medium)!;
+    const mediumCopies = makeCoverCopies(medium)!;
     expect(Buffer.from(mediumCopies.large).equals(Buffer.from(medium))).toBe(true);
     expect(size(mediumCopies.thumb!)).toEqual({ width: 500, height: 500, mime: "image/jpeg" });
 
     const small = new Uint8Array(jpeg.encode(solid(300, 300, [10, 10, 200, 255]), 90).data);
-    const smallCopies = makeParrotCoverCopies(small)!;
+    const smallCopies = makeCoverCopies(small)!;
     clog("small", { large: smallCopies.large.length, thumb: smallCopies.thumb });
     expect(smallCopies).toEqual({ large: small, thumb: null });
   });
@@ -190,7 +191,7 @@ describe("makeParrotCoverCopies", () => {
     const png = new PNG({ width: 1000, height: 1000 });
     png.data.set(solid(1000, 1000, [255, 255, 255, 0]).data);
     const bytes = new Uint8Array(PNG.sync.write(png));
-    const copies = makeParrotCoverCopies(bytes)!;
+    const copies = makeCoverCopies(bytes)!;
     expect(Buffer.from(copies.large).equals(Buffer.from(bytes))).toBe(true);
     const thumb = jpeg.decode(copies.thumb!, { useTArray: true });
     clog("png thumb", { width: thumb.width, firstPixel: Array.from(thumb.data.subarray(0, 4)) });
@@ -200,7 +201,7 @@ describe("makeParrotCoverCopies", () => {
 
   it("keeps a damaged JPEG as it is with no small copy, and says why", () => {
     const messages: string[] = [];
-    expect(makeParrotCoverCopies(JPEG, (m) => messages.push(m))).toEqual({ large: JPEG, thumb: null });
+    expect(makeCoverCopies(JPEG, (m) => messages.push(m))).toEqual({ large: JPEG, thumb: null });
     clog("damaged", messages);
     expect(messages.some((m) => m.includes("could not be decoded"))).toBe(true);
   });
@@ -212,22 +213,22 @@ describe("makeParrotCoverCopies", () => {
   it("shrinks a print-size JPEG over 4 MiB instead of refusing it", () => {
     const noise = { width: 2000, height: 2000, data: new Uint8Array(randomBytes(2000 * 2000 * 4)) };
     const original = new Uint8Array(jpeg.encode(noise, 98).data);
-    clog("oversized original", { bytes: original.length, keepAsIsMax: PARROT_COVER_KEEP_MAX_BYTES, max: PARROT_COVER_MAX_BYTES });
+    clog("oversized original", { bytes: original.length, keepAsIsMax: COVER_KEEP_AS_IS_MAX_BYTES, max: COVER_MAX_BYTES });
     expect(original.length).toBeGreaterThan(4 * 1024 * 1024);
     expect(parrotCoverProblem({ bytes: original, mime: "image/jpeg" })).toBeNull();
     const started = performance.now();
-    const copies = makeParrotCoverCopies(original, (m) => clog(m))!;
+    const copies = makeCoverCopies(original, (m) => clog(m))!;
     clog("oversized copies", { ms: Math.round(performance.now() - started), large: copies.large.length, thumb: copies.thumb?.length });
-    expect(size(copies.large)).toEqual({ width: PARROT_COVER_LARGE_WIDTH, height: PARROT_COVER_LARGE_WIDTH, mime: "image/jpeg" });
-    expect(size(copies.thumb!)).toEqual({ width: PARROT_COVER_THUMB_WIDTH, height: PARROT_COVER_THUMB_WIDTH, mime: "image/jpeg" });
+    expect(size(copies.large)).toEqual({ width: COVER_LARGE_WIDTH, height: COVER_LARGE_WIDTH, mime: "image/jpeg" });
+    expect(size(copies.thumb!)).toEqual({ width: COVER_THUMB_WIDTH, height: COVER_THUMB_WIDTH, mime: "image/jpeg" });
     expect(copies.large.length).toBeLessThan(original.length);
   }, 30_000);
 
   it("skips a damaged picture too big to keep as it is, and says why", () => {
-    const big = new Uint8Array(PARROT_COVER_KEEP_MAX_BYTES + 1);
+    const big = new Uint8Array(COVER_KEEP_AS_IS_MAX_BYTES + 1);
     big.set([0xff, 0xd8, 0xff, 0xe0]);
     const messages: string[] = [];
-    expect(makeParrotCoverCopies(big, (m) => messages.push(m))).toBeNull();
+    expect(makeCoverCopies(big, (m) => messages.push(m))).toBeNull();
     clog("damaged and big", messages);
     expect(messages.some((m) => m.includes("could not be decoded") && m.includes("skipped"))).toBe(true);
   });
@@ -250,21 +251,21 @@ describe("makeParrotCoverCopies", () => {
   };
 
   it("reads a WebP's or GIF's size from its header", () => {
-    expect(parrotPictureSize(gif(640, 480))).toEqual({ width: 640, height: 480 });
-    expect(parrotPictureSize(webp("VP8 ", 1200, 675))).toEqual({ width: 1200, height: 675 });
-    expect(parrotPictureSize(webp("VP8L", 3000, 2000))).toEqual({ width: 3000, height: 2000 });
-    expect(parrotPictureSize(webp("VP8X", 1201, 900))).toEqual({ width: 1201, height: 900 });
-    expect(parrotPictureSize(new TextEncoder().encode("RIFF....WEBPVP8 "))).toBeNull();
-    expect(parrotPictureSize(new Uint8Array([1, 2, 3]))).toBeNull();
+    expect(pictureSize(gif(640, 480))).toEqual({ width: 640, height: 480 });
+    expect(pictureSize(webp("VP8 ", 1200, 675))).toEqual({ width: 1200, height: 675 });
+    expect(pictureSize(webp("VP8L", 3000, 2000))).toEqual({ width: 3000, height: 2000 });
+    expect(pictureSize(webp("VP8X", 1201, 900))).toEqual({ width: 1201, height: 900 });
+    expect(pictureSize(new TextEncoder().encode("RIFF....WEBPVP8 "))).toBeNull();
+    expect(pictureSize(new Uint8Array([1, 2, 3]))).toBeNull();
   });
 
   it("keeps a WebP or GIF at most 1200 px wide as it is with no small copy, and skips a wider or unreadable one", () => {
     for (const small of [gif(1200), webp("VP8 ", 500), webp("VP8L", 1200), webp("VP8X", 800)]) {
-      expect(makeParrotCoverCopies(small)).toEqual({ large: small, thumb: null });
+      expect(makeCoverCopies(small)).toEqual({ large: small, thumb: null });
     }
     const messages: string[] = [];
     for (const wide of [gif(1201), webp("VP8 ", 3000), webp("VP8L", 1201), webp("VP8X", 4000), new TextEncoder().encode("RIFF....WEBPVP8 ")]) {
-      expect(makeParrotCoverCopies(wide, (m) => messages.push(m))).toBeNull();
+      expect(makeCoverCopies(wide, (m) => messages.push(m))).toBeNull();
     }
     clog("skipped", messages);
     expect(messages.filter((m) => m.includes("skipped"))).toHaveLength(5);
@@ -283,11 +284,11 @@ describe("makeParrotCoverCopies", () => {
   // @req PAR-META-31
   it("reads a JPEG's and a PNG's size from the header, past the segments before the frame", () => {
     const real = new Uint8Array(jpeg.encode({ width: 37, height: 21, data: new Uint8Array(37 * 21 * 4) }, 80).data);
-    clog("jpeg header", { bytes: real.length, size: parrotPictureSize(real) });
-    expect(parrotPictureSize(real)).toEqual({ width: 37, height: 21 });
+    clog("jpeg header", { bytes: real.length, size: pictureSize(real) });
+    expect(pictureSize(real)).toEqual({ width: 37, height: 21 });
     const png = new PNG({ width: 64, height: 9 });
-    expect(parrotPictureSize(new Uint8Array(PNG.sync.write(png)))).toEqual({ width: 64, height: 9 });
-    expect(parrotPictureSize(pngHeader(20000, 15000))).toEqual({ width: 20000, height: 15000 });
+    expect(pictureSize(new Uint8Array(PNG.sync.write(png)))).toEqual({ width: 64, height: 9 });
+    expect(pictureSize(pngHeader(20000, 15000))).toEqual({ width: 20000, height: 15000 });
   });
 
   // @req PAR-META-31
@@ -296,16 +297,16 @@ describe("makeParrotCoverCopies", () => {
     for (const [label, bytes] of [
       ["side over 12000", pngHeader(20000, 10)],
       ["50 MP over", pngHeader(8000, 8000)],
-      ["file over 32 MiB", (() => { const b = new Uint8Array(PARROT_COVER_MAX_BYTES + 1); b.set(real4k.subarray(0, 600)); return b; })()],
+      ["file over 32 MiB", (() => { const b = new Uint8Array(COVER_MAX_BYTES + 1); b.set(real4k.subarray(0, 600)); return b; })()],
     ] as const) {
-      const problem = parrotPictureSizeProblem(bytes);
+      const problem = pictureSizeProblem(bytes);
       clog("refused", { label, problem });
       expect(problem).toContain("too large");
-      expect(makeParrotCoverCopies(bytes, (m) => messages.push(m), { square: true, reencode: true })).toBeNull();
+      expect(makeCoverCopies(bytes, (m) => messages.push(m), { square: true, reencode: true })).toBeNull();
     }
     clog("refusal log", messages);
     expect(messages.filter((m) => m.includes("refused before decoding"))).toHaveLength(3);
-    expect(parrotPictureSizeProblem(pngHeader(7000, 7000))).toBeNull();
+    expect(pictureSizeProblem(pngHeader(7000, 7000))).toBeNull();
   });
 
   // A smooth 4000 × 3000 photo-like JPEG, the size a phone camera gives; built once.
@@ -329,10 +330,10 @@ describe("makeParrotCoverCopies", () => {
   it("stores a huge picture the user gave at the standard sizes within the byte budget, never the original", () => {
     const messages: string[] = [];
     const started = performance.now();
-    const copies = makeParrotCoverCopies(real4k, (m) => messages.push(m), { square: true, crop: { left: 0.1, top: 0, size: 1 }, reencode: true })!;
+    const copies = makeCoverCopies(real4k, (m) => messages.push(m), { square: true, crop: { left: 0.1, top: 0, size: 1 }, reencode: true })!;
     clog("huge picture", { ms: Math.round(performance.now() - started), original: real4k.length, large: copies.large.length, thumb: copies.thumb?.length, messages });
-    expect(size(copies.large)).toEqual({ width: PARROT_COVER_LARGE_WIDTH, height: PARROT_COVER_LARGE_WIDTH, mime: "image/jpeg" });
-    expect(size(copies.thumb!)).toEqual({ width: PARROT_COVER_THUMB_WIDTH, height: PARROT_COVER_THUMB_WIDTH, mime: "image/jpeg" });
+    expect(size(copies.large)).toEqual({ width: COVER_LARGE_WIDTH, height: COVER_LARGE_WIDTH, mime: "image/jpeg" });
+    expect(size(copies.thumb!)).toEqual({ width: COVER_THUMB_WIDTH, height: COVER_THUMB_WIDTH, mime: "image/jpeg" });
     expect(copies.large.length).toBeLessThan(600 * 1024);
     expect(copies.thumb!.length).toBeLessThan(150 * 1024);
     expect(copies.large).not.toEqual(real4k);
@@ -341,13 +342,13 @@ describe("makeParrotCoverCopies", () => {
   // @req PAR-META-31
   it("re-encodes even a small picture the user gave, and refuses a WebP, GIF or undecodable one rather than keep it as it is", () => {
     const small = new Uint8Array(jpeg.encode({ width: 300, height: 300, data: new Uint8Array(300 * 300 * 4).fill(200) }, 100).data);
-    const copies = makeParrotCoverCopies(small, (m) => clog(m), { square: true, reencode: true })!;
+    const copies = makeCoverCopies(small, (m) => clog(m), { square: true, reencode: true })!;
     clog("small re-encoded", { original: small.length, large: copies.large.length, thumb: copies.thumb });
     expect(copies.large).not.toBe(small);
     expect(size(copies.large)).toEqual({ width: 300, height: 300, mime: "image/jpeg" });
     expect(copies.thumb).toBeNull();
     const messages: string[] = [];
-    for (const kept of [gif(400, 400), webp("VP8X", 400, 400), JPEG]) expect(makeParrotCoverCopies(kept, (m) => messages.push(m), { reencode: true })).toBeNull();
+    for (const kept of [gif(400, 400), webp("VP8X", 400, 400), JPEG]) expect(makeCoverCopies(kept, (m) => messages.push(m), { reencode: true })).toBeNull();
     clog("refused kinds", messages);
     expect(messages).toHaveLength(3);
   });
@@ -375,7 +376,7 @@ describe("album covers are square", () => {
 
   it("cuts a wide album cover to its centre square by default", () => {
     const messages: string[] = [];
-    const copies = makeParrotCoverCopies(thirds(), (m) => messages.push(m), { square: true })!;
+    const copies = makeCoverCopies(thirds(), (m) => messages.push(m), { square: true })!;
     const large = decoded(copies.large);
     const thumb = decoded(copies.thumb!);
     clog("centre", { large: [large.width, large.height], thumb: [thumb.width, thumb.height], messages });
@@ -391,7 +392,7 @@ describe("album covers are square", () => {
   it("cuts the square the user framed", () => {
     const crop = { left: 40 / 1280, top: 100 / 720, size: 0.5 };
     const messages: string[] = [];
-    const copies = makeParrotCoverCopies(thirds(), (m) => messages.push(m), { square: true, crop })!;
+    const copies = makeCoverCopies(thirds(), (m) => messages.push(m), { square: true, crop })!;
     const large = decoded(copies.large);
     clog("framed", { large: [large.width, large.height], thumb: copies.thumb, messages });
     expect([large.width, large.height]).toEqual([360, 360]);
@@ -403,16 +404,16 @@ describe("album covers are square", () => {
 
   it("keeps a square picture as it is, and a framing past the edge stays inside the picture", () => {
     const square = new Uint8Array(jpeg.encode({ width: 600, height: 600, data: new Uint8Array(600 * 600 * 4).fill(128) }, 90).data);
-    const copies = makeParrotCoverCopies(square, undefined, { square: true })!;
+    const copies = makeCoverCopies(square, undefined, { square: true })!;
     expect(Buffer.from(copies.large).equals(Buffer.from(square))).toBe(true);
-    expect(parrotCoverSquare(1280, 720, { left: 0.9, top: 0.9, size: 0.5 })).toEqual({ x: 920, y: 360, side: 360 });
-    expect(parrotCoverSquare(1280, 720, { left: 0, top: 0, size: 3 })).toEqual({ x: 0, y: 0, side: 720 });
-    expect(parrotCoverSquare(720, 1280)).toEqual({ x: 0, y: 280, side: 720 });
+    expect(coverSquare(1280, 720, { left: 0.9, top: 0.9, size: 0.5 })).toEqual({ x: 920, y: 360, side: 360 });
+    expect(coverSquare(1280, 720, { left: 0, top: 0, size: 3 })).toEqual({ x: 0, y: 0, side: 720 });
+    expect(coverSquare(720, 1280)).toEqual({ x: 0, y: 280, side: 720 });
   });
 
   it("keeps an artist photo's shape", () => {
     const photo = new Uint8Array(jpeg.encode({ width: 1200, height: 675, data: new Uint8Array(1200 * 675 * 4).fill(90) }, 90).data);
-    const copies = makeParrotCoverCopies(photo)!;
+    const copies = makeCoverCopies(photo)!;
     const large = decoded(copies.large);
     expect([large.width, large.height]).toEqual([1200, 675]);
   });

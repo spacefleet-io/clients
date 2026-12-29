@@ -827,10 +827,6 @@
         "title": "Sauter les intros automatiquement",
         "subtitle": "Sauter automatiquement les intros lorsque des marqueurs sont disponibles. Le bouton de saut manuel s’affiche toujours."
       },
-      "credits": {
-        "title": "Sauter les génériques automatiquement",
-        "subtitle": "Sauter automatiquement les génériques lorsque des marqueurs sont disponibles. Le bouton de saut manuel s’affiche toujours."
-      },
       "skipMode": "Mode de saut",
       "skipModeAuto": "Automatique",
       "skipModeManual": "Invite manuelle",
@@ -1809,6 +1805,7 @@
       "open": "Votre demande de retour à l'offre gratuite est ouverte. Vous êtes remboursé au plus tard le {{date}}.",
       "uploadsPaused": "Jusqu'au remboursement, votre bibliothèque reste lisible mais vous ne pouvez plus rien ajouter. Vous pouvez toujours supprimer et télécharger.",
       "remove": "Supprimez {{amount}} pour tenir dans les {{limit}} gratuits. S'ils sont encore là le {{date}}, les éléments envoyés le plus récemment au-delà de {{limit}} sont supprimés.",
+      "profiles": "L'offre gratuite n'a qu'un profil. S'il y en a encore plusieurs le {{date}}, seul « {{name}} » reste et les autres sont supprimés avec leur historique, leurs playlists et leurs favoris. Vous pouvez en choisir un autre en finalisant votre remboursement avant cette date.",
       "above1080p": "Les vidéos au-dessus de 1080p doivent aussi partir : l'offre gratuite ne peut pas les garder. Supprimez celles-ci :",
       "unreadable": "Votre bibliothèque n'a pas pu être vérifiée pour les vidéos au-dessus de 1080p. Attendez qu'elle soit chargée, puis vérifiez à nouveau.",
       "checkAgain": "Vérifier à nouveau",
@@ -1892,7 +1889,7 @@
     },
     "sponsorships": {
       "title": "Parrainages",
-      "subtitle": "Invitez des amis avec votre code. Les avantages seront définis plus tard.",
+      "subtitle": "Invitez des amis avec votre code. Vous gagnez 50 Go par ami tant qu’il a une offre payante. Son premier mois est gratuit, ou un mois est déduit d’une offre annuelle.",
       "loading": "Chargement des parrainages…",
       "yourCode": "Votre code de parrainage",
       "empty": "Aucun parrainage pour le moment.",
