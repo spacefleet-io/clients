@@ -26,6 +26,7 @@ import { FounderNotice } from "@/components/FounderNotice";
 import { SkipCatchUpNotice } from "@/components/SkipCatchUpNotice";
 import { UnpaidAccessSign } from "@/components/UnpaidAccessSign";
 import { OverQuotaSign } from "@/components/OverQuotaSign";
+import { BackToFreeSign } from "@/components/BackToFreeSign";
 import { useSignOutWithKeyCheck } from "@/components/SignOutKeyCheck";
 import TopNavSearch from "@/components/TopNavSearch";
 
@@ -98,13 +99,15 @@ function TopNav() {
         logoSrc={iconSrc}
         logoAlt={t("brand.app")}
         title={t("brand.app")}
-        // UX-NOTICE-02, UX-NOTICE-08: offline, the first sync, an unpaid account and a library over its storage are
-        // said by small signs inside the fixed bar, never by a bar under it that pushes the page down.
+        // UX-NOTICE-02, UX-NOTICE-08: offline, the first sync, an unpaid account, a library over its storage and an
+        // open request to go back to free are said by small signs inside the fixed bar, never by a bar under it that
+        // pushes the page down.
         status={
           <>
             <DesktopOfflineIndicator />
             <UnpaidAccessSign />
             <OverQuotaSign />
+            <BackToFreeSign />
             {showLibrarySyncBanner ? (
               <span
                 role="status"

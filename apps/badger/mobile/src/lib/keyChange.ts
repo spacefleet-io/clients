@@ -1,6 +1,6 @@
 /**
  * Badger phone's media library key change (ACCT-KEYCHG-01): the shared flow (`createKeyChange`) with this phone's
- * library sealed from its rotation snapshot, Parrot's re-encrypted with this phone's current key (PRIV-KEY-06), and each
+ * library sealed from its rotation snapshot, the other apps' re-encrypted with this phone's current key (PRIV-KEY-06), and each
  * file held while the phone is on mobile data unless the user allows it (ACCT-KEYCHG-05).
  */
 import { createKeyChange, type KeyChange, type KeyChangeState } from "@space/media-reseal";
@@ -8,7 +8,7 @@ import type { RotationOwnLibrary } from "@space/shared/api";
 import { encryptBytesToBase64 } from "./crypto";
 import { getStoredLibraryKey } from "./onboarding";
 import type { ResealNetworkGate } from "./resealNetwork";
-import { reencryptParrotLibrary } from "./rotationCopies";
+import { reencryptOtherLibraries } from "./rotationCopies";
 
 export type BadgerPhoneKeyChangeOptions = {
   token: string;
@@ -40,8 +40,8 @@ export const createBadgerPhoneKeyChange = (options: BadgerPhoneKeyChangeOptions)
         if (!library) throw new Error("LIBRARY_NOT_OPEN");
         return library;
       },
-      // PRIV-KEY-06: Parrot's library is re-encrypted with this phone's current key, never emptied.
-      reencryptOtherLibraries: (oldKey, newKey, copies) => reencryptParrotLibrary(token, oldKey, newKey, copies),
+      // PRIV-KEY-06: the other apps' libraries are re-encrypted with this phone's current key, never emptied.
+      reencryptOtherLibraries: (oldKey, newKey, copies) => reencryptOtherLibraries(token, oldKey, newKey, copies),
       keyProbe,
     },
     onState,

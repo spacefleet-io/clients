@@ -40,6 +40,7 @@ vi.mock("@space/ui", () => {
     DialogTitle: Pass,
     Spinner: () => <span />,
     LanguageMenu: () => <div data-testid="language-menu" />,
+    useSignOutWithKeyCheck: () => ({ requestSignOut: vi.fn(), dialog: null }),
     Card: Pass,
     CardContent: Pass,
     CardDescription: Pass,
@@ -60,7 +61,6 @@ vi.mock("@space/ui", () => {
       ) : null,
   };
 });
-vi.mock("../src/renderer/src/SignOutKeyCheck", () => ({ useSignOutWithKeyCheck: () => ({ requestSignOut: vi.fn(), dialog: null }) }));
 
 import Setup from "../src/renderer/src/Setup";
 import { translator } from "../src/renderer/src/i18n";

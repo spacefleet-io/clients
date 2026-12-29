@@ -127,4 +127,53 @@ describe("an import on the lasting job engine", () => {
       await fs.rm(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it("publishes nothing once the user stopped it while its publish waited behind another save (PAR-UP-03)", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "parrot-stop-"));
+    try {
+      const files = await writeSlowAlbum(dir, 1, 200_000);
+      const server = createSlowServer(CHRIS_LINE, SCALE);
+      const stop = new AbortController();
+      const wanted = Promise.withResolvers<void>();
+      // Another save holds the app's save queue until the import has ended.
+      const otherSave = Promise.withResolvers<void>();
+      const turns: Promise<unknown>[] = [];
+      const messages: string[] = [];
+      const session = createParrotImportSession(files, {
+        ...sessionOptions(dir, server.transport),
+        saveTurn: (save) => {
+          const turn = otherSave.promise.then(save);
+          turns.push(turn.catch(() => undefined));
+          wanted.resolve();
+          return turn;
+        },
+        log: (message) => messages.push(message),
+      });
+      await session.open();
+      const engine = await openEngine(path.join(dir, "jobs.sqlite"), () => session, dir);
+      try {
+        const ended = runParrotImport({ engine, session, userId: "user-chris", importId: "import-3", files, light: false, signal: stop.signal }).then(
+          () => "finished",
+          (error: unknown) => String(error)
+        );
+        await wanted.promise;
+        stop.abort(new Error("user cancelled"));
+        const outcome = await ended;
+        otherSave.resolve();
+        await Promise.all(turns);
+        // Waits for the song's own job, whose commit was waiting for that publish.
+        await engine.stop();
+        log("stopped while its publish waited", { outcome, turns: turns.length, publishes: server.publishes(), messages });
+        expect(outcome).toContain("user cancelled");
+        expect(server.publishes()).toBe(0);
+        // A closed import never asks for another turn.
+        expect(turns).toHaveLength(1);
+      } finally {
+        otherSave.resolve();
+        await engine.stop();
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

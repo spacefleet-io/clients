@@ -63,6 +63,28 @@ describe("AdaptivePool", () => {
     }
   });
 
+  it.each([
+    ["409 object", new StorageTunnelError(409, { error: "guarantee_withdrawal_pending" })],
+    ["bare code", new Error("guarantee_withdrawal_pending")],
+    ["wrapped code", new Error("TUNNEL_UPLOAD_ACK_FAILED:guarantee_withdrawal_pending")],
+  ])("@req ACCT-PLAN-13 sends an upload refused until the refund only once: %s", async (label, error) => {
+    vi.useFakeTimers();
+    try {
+      const pool = new AdaptivePool({ initialConcurrency: 1, maxRetries: 1 });
+      const task = vi.fn(async () => {
+        throw error;
+      });
+      const refused = expect(pool.run(task)).rejects.toBe(error);
+      await vi.runAllTimersAsync();
+      await refused;
+      console.info(`[adaptive-pool:paused] ${label} taskCalls=${task.mock.calls.length}`);
+      expect(task).toHaveBeenCalledTimes(1);
+      expect(pool.getStats().circuitOpen).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retries retryable 5xx upload errors", async () => {
     console.info(`[adaptive-pool:setup] retryable-5xx case: maxRetries=1, fail once on 500 then ok (fake timers)`);
     vi.useFakeTimers();

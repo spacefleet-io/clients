@@ -333,6 +333,16 @@ describe(`[${SUITE}] a failed import offers the action that fits`, () => {
     expect(await h.ask("src-g")).toMatchObject({ action: "upgrade_plan", reason: "upload_quota", nextAction: "upload_again" });
   });
 
+  it.each(["guarantee_withdrawal_pending", "TUNNEL_UPLOAD_ACK_FAILED:guarantee_withdrawal_pending", "lab.errors.uploadsPausedBackToFree"])(
+    "@req ACCT-PLAN-13 uploads paused until the refund (%s): says so, is sent once, and can run again after",
+    async (uploadError) => {
+      const h = await boot("paused", { uploadError });
+      await failOneUpload(h, "src-p");
+      expect(h.deps.uploadOutputs).toHaveBeenCalledTimes(1);
+      expect(await h.ask("src-p")).toMatchObject({ action: "upload_again", reason: "uploads_paused", nextAction: null });
+    }
+  );
+
   it("copies older than 14 days go; the job then offers process again, also after a restart", async () => {
     const h = await boot("expired");
     await failOneUpload(h, "src-h");

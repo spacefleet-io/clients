@@ -186,6 +186,14 @@ describe("the phones' plan panel", () => {
       expect(load).toHaveBeenCalledTimes(2);
     });
 
+    // @bugfix @regression-proof
+    it("reads a title under a megabyte in kilobytes, never as 0 MB", async () => {
+      const title = { id: "b", title: "Emma", detail: null, usedBytes: 161_000 };
+      const r = await mount({ byTitle: byTitle(async () => ({ totalBytes: 161_000, titles: [title], otherBytes: 0 })) });
+      await press(r, OPEN);
+      expect(listTexts(r).slice(0, 2)).toEqual(["Emma", "161 KB"]);
+    });
+
     // @req STOR-USE-01[badger-mobile,badger-tv,parrot,parrot-tv]
     it("says when the list could not load, and tries again", async () => {
       const load = vi

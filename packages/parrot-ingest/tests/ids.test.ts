@@ -7,8 +7,8 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "bun:test";
-import { parrotShortId } from "@space/parrot-core";
-import { parrotChunkKey, parrotPlacementId, parrotTrackIds, sha256Hex } from "../src/ids";
+import { parrotChunkKey, parrotTrackIds } from "../src/ids";
+import { sha256Hex } from "../src/hash";
 import { testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-IDS-001");
@@ -29,16 +29,6 @@ describe("parrot ids", () => {
     log("sha256Hex(abc)", sha256Hex("abc"));
     expect(sha256Hex("abc")).toBe(expected);
     expect(sha256Hex(new TextEncoder().encode("abc"))).toBe(expected);
-  });
-
-  it("builds short ids as prefix + 24 hex digits over NUL-joined parts", () => {
-    const id = parrotShortId("ar", "linnet park");
-    log("short id", id);
-    expect(id).toMatch(/^ar-[0-9a-f]{24}$/);
-    expect(id).toBe(`ar-${sha256Hex("linnet park").slice(0, 24)}`);
-    expect(parrotShortId("tr", "a", 1, "b")).toBe(`tr-${sha256Hex("a\u00001\u0000b").slice(0, 24)}`);
-    // The NUL separator keeps part boundaries: ("ab","c") and ("a","bc") differ.
-    expect(parrotShortId("x", "ab", "c")).not.toBe(parrotShortId("x", "a", "bc"));
   });
 
   it("derives stable, case-insensitive track ids", () => {
@@ -80,12 +70,7 @@ describe("parrot ids", () => {
     expect(variants.otherAlbumArtist.albumId).not.toBe(base.albumId);
   });
 
-  it("derives placement ids per account and file, and zero-padded chunk keys", () => {
-    const placement = parrotPlacementId("user-1", nook.fileHash);
-    log("placement", placement);
-    expect(placement).toMatch(/^parrot-[0-9a-f]{32}$/);
-    expect(placement).toBe(parrotPlacementId("user-1", nook.fileHash));
-    expect(parrotPlacementId("user-2", nook.fileHash)).not.toBe(placement);
+  it("pads chunk keys with zeros", () => {
     expect(parrotChunkKey("tf-abc", 0)).toBe("tf-abc/chunk-00000");
     expect(parrotChunkKey("tf-abc", 42)).toBe("tf-abc/chunk-00042");
     expect(parrotChunkKey("tf-abc", 123456)).toBe("tf-abc/chunk-123456");

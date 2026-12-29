@@ -39,6 +39,7 @@ describe("@req ACCT-UNPAID-05[badger-desktop] every route of the signed-in deskt
     // UX-NOTICE-08: no strip under the bar, for unpaid or for a library over its storage.
     expect(topNav).not.toContain("UnpaidAccessBanner");
     expect(statusSlot).toContain("<OverQuotaSign />");
+    expect(statusSlot).toContain("<BackToFreeSign />");
     expect(topNav).not.toContain("OverQuotaBanner");
     expect(source("components/settings/SettingsLayout.tsx")).toContain("<TopNav />");
   });

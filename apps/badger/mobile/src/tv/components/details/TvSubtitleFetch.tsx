@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useRef, useState, type RefObject } from "react";
-import { BackHandler, Platform, StyleSheet, TVFocusGuideView, type ScrollViewInstance, type StyleProp, type ViewStyle } from "react-native";
+import { BackHandler, Platform, type ScrollViewInstance, type StyleProp, type ViewStyle } from "react-native";
 import { Captions } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import type { TvViewInstance } from "@space/mobile-shell/tv/tvViewInstance";
@@ -97,9 +97,5 @@ export const TvSubtitleFetch = ({ mediaId, episodeId, onClose }: { mediaId: stri
     return () => subscription.remove();
   }, [mediaId, episodeId]);
 
-  return (
-    <TVFocusGuideView style={StyleSheet.absoluteFill} autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>
-      <SubtitleFetchOverlay testID="tv-details-subtitle-fetch" input={input} offline={!online} onClose={onClose} />
-    </TVFocusGuideView>
-  );
+  return <SubtitleFetchOverlay testID="tv-details-subtitle-fetch" input={input} offline={!online} onClose={onClose} />;
 };

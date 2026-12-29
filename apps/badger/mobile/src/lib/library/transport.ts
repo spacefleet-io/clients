@@ -57,7 +57,6 @@ export const uploadObjectViaTunnel = async (
 ) =>
   uploadStorageObjectViaTunnel(token, objectKey, payload, {
     objectNamespace: "library",
-    logicalRef: objectKey,
     clientType: "mobile",
     clientVersion: "mobile-library-db",
     chunkSize: UPLOAD_FRAME_BYTES,
@@ -75,11 +74,10 @@ export const uploadObjectViaTunnel = async (
 export const uploadMediaObjectViaTunnel = async (
   token: string,
   sealed: Uint8Array,
-  options: { placementId: string; logicalRef: string }
+  options: { placementId: string }
 ) =>
   uploadStorageObjectViaTunnel(token, crypto.randomUUID(), sealed, {
     placementId: options.placementId,
-    logicalRef: options.logicalRef,
     objectNamespace: "library",
     contentType: "application/octet-stream",
     clientType: "mobile",

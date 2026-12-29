@@ -11,7 +11,7 @@ import {
   autoScaleAvailable,
   autoScaleTakesImport,
   createPlanChangeController,
-  isStancerPaymentUrl,
+  isPaymentPageUrl,
   onPlanChanged,
   paymentPageLang,
   paymentsNotOpen,
@@ -31,7 +31,7 @@ const SUITE = "billing-checkout";
 // checkout rule (no running paid period, no renewal being charged), never derived from `live`.
 const CARD = { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 };
 /** The fields every fixture leaves at their plain value: no renew-now offer, no prelaunch deadline, not a founder, auto-scale off. */
-const PLAIN = { renewNow: null, paymentDeadline: null, founder: false, autoScaleOffered: false, autoScale: null } as const;
+const PLAIN = { renewNow: null, paymentDeadline: null, keepRenewsAt: null, founder: false, autoScaleOffered: false, autoScale: null } as const;
 const STANDIN: BillingStatus = { ...PLAIN, provider: "standin", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 const PRELAUNCH: BillingStatus = { ...PLAIN, provider: "prelaunch", checkoutAllowed: false, checkoutBlockedReason: "billing_provider_standin", subscription: null };
 /** Free account that never paid. */
@@ -173,13 +173,20 @@ describe("paymentsNotOpen", () => {
   });
 });
 
-describe("isStancerPaymentUrl", () => {
+describe("isPaymentPageUrl", () => {
   // @bugfix
-  it("accepts only Stancer's own https pages", () => {
+  it("accepts only the payment pages of Stripe and Stancer, over https", () => {
     const cases: Array<[string, boolean]> = [
       ["https://payment.stancer.com/pi_1", true],
       ["https://stancer.com/pay", true],
       ["https://PAYMENT.Stancer.com/pi_1", true],
+      ["https://checkout.stripe.com/c/pay/cs_1", true],
+      ["https://checkout.stripe.com/g/pay/cs_1#fid", true],
+      ["http://checkout.stripe.com/c/pay/cs_1", false],
+      ["https://evil.checkout.stripe.com/c/pay/cs_1", false],
+      ["https://dashboard.stripe.com/login", false],
+      ["https://checkout.stripe.com.evil.com/c/pay/cs_1", false],
+      ["https://user:pw@checkout.stripe.com/c/pay/cs_1", false],
       ["http://payment.stancer.com/pi_1", false],
       ["https://payment.stancer.test/pi_1", false],
       ["https://evilstancer.com/pi_1", false],
@@ -191,8 +198,8 @@ describe("isStancerPaymentUrl", () => {
       ["not a url", false],
     ];
     for (const [url, expected] of cases) {
-      console.info(`[${SUITE}] isStancerPaymentUrl ${url} -> ${isStancerPaymentUrl(url)}`);
-      expect(isStancerPaymentUrl(url), url).toBe(expected);
+      console.info(`[${SUITE}] isPaymentPageUrl ${url} -> ${isPaymentPageUrl(url)}`);
+      expect(isPaymentPageUrl(url), url).toBe(expected);
     }
   });
 });
@@ -209,6 +216,7 @@ describe("planChangeMessage", () => {
     expect(planChangeMessage({ kind: "booked", effectiveAt: "2027-01-01T00:00:00Z" })).toEqual({ id: "booked", effectiveAt: "2027-01-01T00:00:00Z" });
     expect(planChangeMessage({ kind: "bookingCancelled" })).toEqual({ id: "bookingCancelled" });
     expect(planChangeMessage({ kind: "unchanged" })).toEqual({ id: "unchanged" });
+    expect(planChangeMessage({ kind: "tooManyProfiles" })).toEqual({ id: "tooManyProfiles" });
     expect(planChangeMessage({ kind: "tooLarge", excessBytes: 5e9 })).toEqual({ id: "tooLarge", excessBytes: 5e9 });
     expect(planChangeMessage({ kind: "error", code: "checkout_in_progress" })).toEqual({ id: "checkoutInProgress" });
     expect(planChangeMessage({ kind: "error", code: "request_failed" })).toEqual({ id: "generic" });
@@ -216,10 +224,12 @@ describe("planChangeMessage", () => {
 });
 
 describe("paymentPageLang", () => {
-  it("shows Stancer's page in French for French and in English otherwise", () => {
+  it("shows the payment page in the app's language, and in English for one SpaceFleet does not have", () => {
     expect(paymentPageLang("fr")).toBe("fr");
     expect(paymentPageLang("fr-BE")).toBe("fr");
-    expect(paymentPageLang("nl")).toBe("en");
+    expect(paymentPageLang("nl")).toBe("nl");
+    expect(paymentPageLang("es-MX")).toBe("es");
+    expect(paymentPageLang("pt")).toBe("en");
     expect(paymentPageLang(undefined)).toBe("en");
   });
 });
@@ -253,6 +263,20 @@ describe("createPlanChangeController", () => {
     expect(h.api.completePayment).toHaveBeenCalledWith("pay_1");
     expect(h.api.updateSubscription).not.toHaveBeenCalled();
     expect(h.controller.getState()).toEqual({ phase: "done", plan: "tier2", result: { kind: "paid" } });
+  });
+
+  // ACCT-PAY-01
+  it("hands Stripe's embedded form to the screen and opens no address, not even on open again", async () => {
+    const h = setup(["paid"]);
+    const embeddedPage = { clientSecret: "cs_test_1_secret", publishableKey: "pk_test_1" };
+    h.api.startCheckout.mockResolvedValue({ url: "https://web.test/en/start?billing=return&payment=pay_e", paymentId: "pay_e", paid: false, embeddedPage });
+    const done = h.controller.run(REQUEST, STANCER_NONE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.controller.getState()).toMatchObject({ phase: "waiting", paymentId: "pay_e", embeddedPage });
+    h.controller.reopen();
+    expect(h.openUrl).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await done).toEqual({ kind: "paid" });
   });
 
   // ACCT-PAY-14
@@ -303,6 +327,24 @@ describe("createPlanChangeController", () => {
     expect(h.openUrl).not.toHaveBeenCalled();
     expect(h.api.completePayment).not.toHaveBeenCalled();
     expect(h.controller.getState()).toEqual({ phase: "done", plan: "tier2", result: { kind: "paid" } });
+  });
+
+  // @req ACCT-REF-03
+  it("says why a referral free month was refused, and pays today only when asked", async () => {
+    const h = setup();
+    h.api.completePayment.mockResolvedValue({ outcome: "refused", reason: "referral_card_used" });
+    const refused = h.controller.run(REQUEST, STANCER_NONE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const result = await refused;
+    console.info(`[${SUITE}] card used result=${JSON.stringify(result)}`);
+    expect(result).toEqual({ kind: "refused", reason: "referral_card_used" });
+    expect(h.api.startCheckout).toHaveBeenLastCalledWith(expect.not.objectContaining({ skipFreeMonth: expect.anything() }));
+
+    h.api.completePayment.mockResolvedValue({ outcome: "paid" });
+    const paid = h.controller.run({ ...REQUEST, skipFreeMonth: true }, STANCER_NONE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await paid).toEqual({ kind: "paid" });
+    expect(h.api.startCheckout).toHaveBeenLastCalledWith(expect.objectContaining({ skipFreeMonth: true }));
   });
 
   it("reports a refused card and a cancelled payment", async () => {
@@ -459,6 +501,12 @@ describe("createPlanChangeController", () => {
     h.api.startCheckout.mockRejectedValueOnce(new PlanChangeRefusal("library_too_large", 2_000_000_000));
     expect(await h.controller.run({ ...REQUEST, plan: "tier1" }, STANCER_NONE)).toEqual({ kind: "tooLarge", excessBytes: 2_000_000_000 });
     expect(h.openUrl).not.toHaveBeenCalled();
+  });
+
+  it("@req ACCT-PROF-01[badger-desktop] @req ACCT-PROF-01[web] @req ACCT-PROF-01[parrot] going back to free with several profiles says so, not a plain error", async () => {
+    const h = setup();
+    h.api.updateSubscription.mockRejectedValueOnce(new PlanChangeRefusal("too_many_profiles"));
+    expect(await h.controller.run({ ...REQUEST, plan: "free" }, STANCER_LIVE)).toEqual({ kind: "tooManyProfiles" });
   });
 
   it("@req ACCT-PLAN-07 a move up during a paid period pays the prorated difference on Stancer's hosted page", async () => {

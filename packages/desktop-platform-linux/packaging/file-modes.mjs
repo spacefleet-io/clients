@@ -42,8 +42,9 @@ export const normalizeTreeModes = (root) => {
 
 /**
  * electron-builder afterPack hook: on Linux, `normalizeTreeModes(appOutDir)` (the AppImage and fpm packages are built
- * from that tree next); on any other platform, the app's own hook at `hookPath` (macOS signing). The returned hook
- * carries `hookPath`, so a config test can still check which platform hook it runs.
+ * from that tree next); on any other platform, the app's own hook at `hookPath` (macOS signing; an app packaged for
+ * Linux only has none). The returned hook carries `hookPath`, so a config test can still check which platform hook it runs.
+ * @param {string} [hookPath]
  */
 export const withLinuxModes = (hookPath) =>
   Object.assign(

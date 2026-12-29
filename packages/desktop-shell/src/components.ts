@@ -17,7 +17,8 @@ export const desktopShellComponents: DesktopShellComponentBoundary[] = [
   { id: "PlanCards", description: "Shared plans page: usage, period switch and the five plan cards (ACCT-PAY-16, ACCT-PLAN-04)." },
   { id: "AutoPlanCard", description: "Shared switch of the automatic plan under the plan cards (ACCT-SCALE-01, ACCT-SCALE-03)." },
   { id: "AutoPlanOfferWindow", description: "Shared one-time offer of the automatic plan once an import on a paid plan runs (ACCT-SCALE-02)." },
-  { id: "PlanMoveDialog", description: "Shared short confirmation of a plan change that costs nothing today (ACCT-PLAN-07, ACCT-PLAN-12)." },
+  { id: "PlanMoveDialog", description: "Shared short confirmation of a plan change without the payment window (ACCT-PLAN-07, ACCT-PLAN-12)." },
+  { id: "PlanProfileDialog", description: "Shared choice of the one profile that stays when going back to Free (ACCT-PROF-01)." },
   { id: "DesktopUnpaidSetupStep", description: "Shared setup step shown in place of the library creation for an unpaid account (ACCT-UNPAID-06)." },
   { id: "useDesktopCheckoutConsent", description: "Shared two boxes ticked before any payment, with the state that keeps the paid button closed (WEB-LEGAL-18)." },
   { id: "DesktopKeyLoadFailedStep", description: "Shared key step shown in place of \"Loading key…\" when the library meta read failed, with Retry (UX-KEY-02)." },
@@ -76,7 +77,8 @@ export {
 } from "./components/auto-plan-offer-window";
 export { planBookingText } from "./components/plan-booking-text";
 export { PlanMoveDialog, type PlanMoveDialogProps } from "./components/plan-move-dialog";
-export { opensPaymentWindow, planMoveStartsAt, type PlanPick } from "./planPick";
+export { PlanProfileDialog, type PlanProfileDialogProps } from "./components/plan-profile-dialog";
+export { opensPaymentWindow, planMoveStart, type PlanPick } from "./planPick";
 export type { StorageUpgradeKind } from "./components/storage-upgrade-strings";
 export { DesktopUnpaidSetupStep } from "./components/desktop-unpaid-setup-step";
 export { DesktopKeyLoadFailedRetry, DesktopKeyLoadFailedStep } from "./components/desktop-key-load-failed-step";

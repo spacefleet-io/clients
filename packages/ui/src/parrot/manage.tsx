@@ -18,7 +18,6 @@ import { ParrotSongMoreOptions } from "./song-fields";
 import { parrotSongMoreDraft, parrotSongMoreEditOf, type ParrotSongMore, type ParrotSongMoreDraft, type ParrotSongMoreEdit } from "@space/parrot-core";
 import {
   applyParrotEditSuggestion,
-  PARROT_COVER_MAX_BYTES,
   mergeParrotEditSuggestions,
   parrotEditFieldChanged,
   parrotEditNumber as numberOrNull,
@@ -28,6 +27,7 @@ import {
   type ParrotEditLyricsState,
   type ParrotEditSuggestion,
 } from "@space/parrot-core";
+import { COVER_MAX_BYTES } from "@space/shared/coverPicture";
 import type { MusicSuggestField } from "@space/shared/api";
 import {
   ParrotEditSuggestList,
@@ -170,8 +170,8 @@ function usePictureInput(initial: ParrotCoverInput | null) {
 
   const takeFile = async (file: File | undefined) => {
     if (!file || !file.type.startsWith("image/")) return;
-    if (file.size > PARROT_COVER_MAX_BYTES) {
-      console.warn(`[parrot] picture ${file.name} refused: ${file.size} bytes, at most ${PARROT_COVER_MAX_BYTES}`);
+    if (file.size > COVER_MAX_BYTES) {
+      console.warn(`[parrot] picture ${file.name} refused: ${file.size} bytes, at most ${COVER_MAX_BYTES}`);
       setTooLarge(true);
       return;
     }

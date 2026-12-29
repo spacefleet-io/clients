@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { PARROT_DOWNLOAD_LANES_PER_FILE, type ParrotCoverImage, type ParrotLibraryFile } from "@space/parrot-ingest";
+import { PARROT_DOWNLOAD_LANES_PER_FILE, type ParrotLibraryFile } from "@space/parrot-ingest";
+import type { CoverImage } from "@space/shared/coverPicture";
 import {
   alacWavLayout,
   indexAlacMp4,
@@ -47,7 +48,7 @@ export const startParrotPlaybackServer = async (input: {
   load: ParrotChunkLoader;
   /** The chunks behind `readUrlFor`: no cache shared with `load`. */
   loadForReading: ParrotChunkLoader;
-  loadCover: (objectKey: string) => Promise<ParrotCoverImage | null>;
+  loadCover: (objectKey: string) => Promise<CoverImage | null>;
   reads: ParrotChunkReads;
   log: (line: string) => void;
 }): Promise<ParrotPlaybackServer> => {

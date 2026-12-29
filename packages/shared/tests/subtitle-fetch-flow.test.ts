@@ -3,7 +3,6 @@
  * @req PLAY-SUBGET-05[badger-mobile]
  * @req PLAY-SUBGET-12[badger-mobile]
  * @req PLAY-SUBGET-18[badger-mobile]
- * @req PLAY-SUBGET-25[badger-mobile,badger-tv]
  *
  * The steps of "Get subtitles" shared by the web UI's `SubtitleFetchFlow` and the phone's sheet and player overlay
  * (`useSubtitleFetchFlow` → `createSubtitleFetchFlow`).
@@ -13,6 +12,7 @@ import type { SubtitleFetchCandidate } from "../src/subtitleFetch";
 import {
   createSubtitleFetchFlow,
   subtitleFetchEntryAction,
+  subtitleFetchEntryLabel,
   subtitleFetchProgressLine,
   type SubtitleFetchFlowInput,
   type SubtitleFetchFlowState,
@@ -75,21 +75,6 @@ describe("createSubtitleFetchFlow", () => {
     expect(rejects.steps()).toEqual(["looking", "unavailable"]);
   });
 
-  it("@req PLAY-SUBGET-25 hands on the credit each search answer carries, and null when it carries none", async () => {
-    const credit = { text: "Subtitles provided by", name: "Example Subtitles", url: "https://subtitles.example" };
-    const run = async (search: SubtitleFetchFlowInput["search"]) => {
-      const credits: unknown[] = [];
-      const input: SubtitleFetchFlowInput = { uiLanguage: "en", libraryFileName: "Sintel (2010) [1080p].mkv", existingTracks: [], search, store: async () => {}, replace: async () => {} };
-      await createSubtitleFetchFlow(() => input, () => {}, (c) => credits.push(c)).search();
-      return credits;
-    };
-    const sent = await run(async () => ({ reachable: true, subtitles: [candidate({})], credit }));
-    const none = await run(async () => ({ reachable: true, subtitles: [candidate({})] }));
-    console.log("[PLAY-SUBGET-25] credits", JSON.stringify({ sent, none }));
-    expect(sent).toEqual([credit]);
-    expect(none).toEqual([null]);
-  });
-
   it("@req PLAY-SUBGET-05 says what is happening while the pick is stored, then that it was added", async () => {
     const { flow, states, steps } = flowWith({
       store: async (_entry, report) => {
@@ -141,27 +126,26 @@ describe("createSubtitleFetchFlow", () => {
     expect(stored).toBe(0);
   });
 
-  it("@req PLAY-SUBGET-24 never downloads a subtitle the title already has, even one that came with the file", async () => {
-    let stored = 0;
+  it("@req PLAY-SUBGET-18 a subtitle that came with the file can be tried in another version, added beside it", async () => {
+    const stored: string[] = [];
     const { flow, states } = flowWith({
       existingTracks: [{ language: "fr", label: "French", source: "upload" }],
-      store: async () => {
-        stored += 1;
+      store: async (entry) => {
+        stored.push(entry.trackName);
       },
     });
     await flow.search();
     const list = states[1];
     if (list?.step !== "list") throw new Error("no list");
     const french = list.entries.find((e) => e.languageTag === "fr")!;
-    const german = list.entries.find((e) => e.languageTag === "de")!;
-    console.log("[PLAY-SUBGET-24] french", JSON.stringify({ already: french.already, action: subtitleFetchEntryAction(french) }));
+    const label = subtitleFetchEntryLabel(subtitleFetchCopy("en"), french);
+    console.log("[PLAY-SUBGET-18] french", JSON.stringify({ already: french.already, label, action: subtitleFetchEntryAction(french) }));
     expect(french.already).toBe("file");
-    expect(subtitleFetchEntryAction(french)).toBeNull();
-    expect(await flow.pick(french, list.entries)).toBe(false);
-    expect(stored).toBe(0);
-    // A subtitle the title doesn't have yet still downloads.
-    expect(await flow.pick(german, list.entries)).toBe(true);
-    expect(stored).toBe(1);
+    expect(label).toBe("♻ French · Try another version");
+    expect(subtitleFetchEntryAction(french)).toBe("add");
+    expect(await flow.pick(french, list.entries)).toBe(true);
+    // The file's own "French" stays: the new one gets a free name.
+    expect(stored).toEqual(["French 2"]);
   });
 
   it("@req PLAY-SUBGET-02 leaving mid-way aborts the store and never says added", async () => {

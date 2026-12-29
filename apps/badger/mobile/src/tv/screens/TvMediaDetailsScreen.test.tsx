@@ -1942,6 +1942,74 @@ describe("Get subtitles on the TV title page (TV-DETAILS-SUBGET-001)", () => {
     renderer.unmount();
   });
 
+  /**
+   * @why Seen on Chris's TV 2026-12-29: Back sat under the languages, off the bottom of the screen.
+   * @bugfix @regression-proof
+   * @req PLAY-SUBGET-27[badger-mobile,badger-tv]
+   */
+  it("keeps Back above the languages, outside the scrolling list, with the focus on the first language", async () => {
+    answer(candidate(1, "fr"), candidate(2, "es"));
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    const focusable = (testID: string) => renderer.root.findAll((node) => node.props.testID === testID && String(node.type) === "TvFocusable");
+    const order = renderer.root
+      .findAll((node) => ["subtitle-fetch-back", "subtitle-fetch-list"].includes(node.props.testID))
+      .map((node) => node.props.testID as string);
+    const [list] = byId(renderer, "subtitle-fetch-list");
+    const inList = list!.findAll((node) => node.props.testID === "subtitle-fetch-back").length;
+    const preferred = {
+      entries: focusable("subtitle-fetch-entry").map((node) => !!node.props.hasTVPreferredFocus),
+      back: focusable("subtitle-fetch-back").map((node) => !!node.props.hasTVPreferredFocus),
+    };
+    log("Back and the list", { order: [...new Set(order)], inList, preferred });
+    expect([...new Set(order)]).toEqual(["subtitle-fetch-back", "subtitle-fetch-list"]);
+    expect(inList).toBe(0);
+    expect(preferred).toEqual({ entries: [true, false], back: [false] });
+    renderer.unmount();
+  });
+
+  /**
+   * @why Seen on the TV emulator 2026-12-29: in the player, Down from the first language went to the Play button hidden
+   * behind the card. The player and this page render the same card.
+   * @bugfix @regression-proof
+   * @req PLAY-SUBGET-27[badger-tv]
+   */
+  it("keeps the remote's focus inside the card in all four directions", async () => {
+    answer(candidate(1, "fr"));
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    const [card] = byId(renderer, "tv-details-subtitle-fetch");
+    const { trapFocusUp, trapFocusDown, trapFocusLeft, trapFocusRight } = card!.props;
+    const traps = { trapFocusUp, trapFocusDown, trapFocusLeft, trapFocusRight };
+    log("the card's focus traps", traps);
+    expect(traps).toEqual({ trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true });
+    renderer.unmount();
+  });
+
+  /** @req PLAY-SUBGET-25[badger-mobile,badger-tv] */
+  it("names no source under the languages, even when an older service still sends a credit", async () => {
+    const credit = { text: "Subtitles provided by", name: "Example Subtitles", url: "https://subtitles.example" };
+    ctl.searchSubtitles = async () => ({ reachable: true, subtitles: [candidate(1, "fr")], credit });
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    expect(entries(renderer).length).toBeGreaterThan(0);
+    const shown = JSON.stringify(renderer.toJSON());
+    log("credit in the panel", { named: /provided by|Example Subtitles/.test(shown) });
+    expect(shown).not.toMatch(/provided by|Example Subtitles|subtitles\.example/);
+    renderer.unmount();
+  });
+
+  /** @req PLAY-SUBGET-27[badger-tv] */
+  it("gives Back the focus when nothing was found", async () => {
+    answer();
+    const renderer = await openMovie();
+    await press(renderer, "tv-details-get-subtitles");
+    const back = byId(renderer, "subtitle-fetch-back").filter((node) => String(node.type) === "TvFocusable");
+    log("Back with nothing found", back.map((node) => node.props.hasTVPreferredFocus));
+    expect(back.map((node) => node.props.hasTVPreferredFocus)).toEqual([true]);
+    renderer.unmount();
+  });
+
   /** @req PLAY-SUBGET-05[badger-tv] */
   it("says it is looking, then lists only the languages found, with none chosen for the user", async () => {
     const search = Promise.withResolvers<unknown>();

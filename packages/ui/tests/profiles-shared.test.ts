@@ -18,8 +18,8 @@ import { ownCopies, ROOT } from "./profiles-owned";
 const SOURCES = ["apps/badger/desktop/src", "apps/badger/mobile/src", "apps/parrot/desktop/src", "apps/parrot/mobile/src", "apps/parrot/mobile/App.tsx", "packages/ui/src"];
 
 describe("apps share the profile store's pieces and Parrot's profile UI", () => {
-  it("no client app keeps its own copy", () => {
-    const found = ownCopies(SOURCES);
+  it("no client app keeps its own copy", async () => {
+    const found = await ownCopies(SOURCES);
     console.info(`[UI-PROFILES-SHARED-001] own copies=${JSON.stringify(found)}`);
     expect(found).toEqual([]);
   });
@@ -28,6 +28,6 @@ describe("apps share the profile store's pieces and Parrot's profile UI", () => 
     const file = "apps/parrot/desktop/src/renderer/src/AccountSettings.tsx";
     const text = readFileSync(join(ROOT, file), "utf8");
     expect(text, file).toContain("@space/ui/profiles");
-    expect(text, file).toContain("<ParrotProfilesSection");
+    expect(text, file).toContain("<ProfilesSection");
   });
 });

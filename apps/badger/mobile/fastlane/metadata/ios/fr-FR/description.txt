@@ -41,5 +41,3 @@ QUESTIONS
 UN COMPTE, DEUX APPLICATIONS
 • Votre compte SpaceFleet fonctionne aussi avec Parrot, notre application pour votre musique.
 • Une seule offre et un seul espace de stockage pour les deux applications.
-
-Subtitles provided by OpenSubtitles.com (https://opensubtitles.com)

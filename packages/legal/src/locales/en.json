@@ -8,7 +8,7 @@
     "security": "Security policy",
     "security-acknowledgments": "Security acknowledgments"
   },
-  "updated": "Last updated: 28 December 2026. If the language versions of this page differ, the French version prevails.",
+  "updated": "Last updated: 29 December 2026. If the language versions of this page differ, the French version prevails.",
   "credits": {
     "about": "About",
     "heading": "Credits and third-party data",
@@ -123,7 +123,7 @@
                 "Stored data: your encrypted files, artwork and library. We see their amount, sizes and upload times, not their content. Purpose: store and deliver them to your devices. Legal basis: contract.",
                 "Title lookups: to show posters and details, and intro and credits markers, SpaceBadger sends the title looked up straight to our metadata service; to show covers and lyrics, SpaceParrot does the same with the song, album or artist looked up. Each lookup carries a single-use ticket made with blind signatures (Privacy Pass, RFC 9578) and nothing that identifies your account, so the metadata service does not know who asked; it sees the IP address of the connection, which it does not keep. Our main server never receives your lookups: to prevent abuse it only keeps a daily count of the tickets each account obtains, not the titles. To find these details, the title is sent from our own server, never with your IP address or any information about you. You can check it yourself: packages/privacy-pass and packages/metadata-client in our public source code. Legal basis: contract.",
                 { "id": "trailers", "text": "Trailers: when you choose to play a trailer, SpaceBadger plays it inside the app, in YouTube's embedded player. Nothing is sent to YouTube before you play a trailer. When you do, YouTube (Google Ireland Limited) receives your IP address, data about your device and your app or browser (such as its user agent, language and screen size) and which trailer you watch; it may set cookies and similar trackers, and may show ads before or during the trailer. YouTube uses this data under its own privacy policy: https://policies.google.com/privacy. Our servers receive nothing from YouTube. In the desktop app's settings you can choose an Invidious instance instead, which then receives the same data in YouTube's place. Purpose: let you watch a title's trailer. Legal basis: your consent (art. 6(1)(a)), given each time you choose to play a trailer; if you play none, nothing is sent to YouTube." },
-                "Payment (once paid plans open; until then choosing a plan charges nothing): payment goes through Stancer's payment page. We never see your card number. We keep a reference to your card (brand, last four digits, expiry date), which we use to charge each renewal, your subscription and your payment records (amount, currency, period, payment date). Stancer receives the amount, a description of the plan and your account identifier; it does not receive your email address from us. Legal basis: contract, and our legal accounting obligations (art. 6(1)(c)).",
+                "Payment (once paid plans open; until then choosing a plan charges nothing): payment goes through Stripe's payment form or page, or through Stancer's payment page if your card is saved there or your version of the app cannot show Stripe's. We never see your card number. We keep a reference to your card (brand, last four digits, expiry date), which we use to charge each renewal, your subscription and your payment records (amount, currency, period, payment date). Stripe receives the amount, a description of the plan, your account identifier and your email address. Stancer receives the amount, a description of the plan and your account identifier; it does not receive your email address from us. Legal basis: contract, and our legal accounting obligations (art. 6(1)(c)).",
                 "Referrals: your referral code, and which account referred you or which accounts you referred, and when. Purpose: grant referral rewards. Legal basis: contract.",
                 "Emails: we send you the messages needed to run your account: verification and sign-in codes, password resets, security messages, the warnings sent before an account is deleted automatically and, once paid plans open, payment messages, invoices and credit notes. Legal basis: contract.",
                 "Emails you send us: your address, your name, what you write, and our replies. Purpose: answering you and following up on your request. Legal basis: our legitimate interest in answering the people who write to us (art. 6(1)(f) GDPR).",
@@ -145,7 +145,7 @@
         {
           "heading": "Cookies and browser storage",
           "blocks": [
-            "Our websites set no cookies. They keep in your browser's local storage only your language choice and, on the account website, your sign-in session. Both are strictly necessary for the site to work, so they need no consent. Inside the SpaceBadger apps, YouTube's player may store cookies and similar data on your device when you play a trailer (see above); nothing from YouTube is loaded before that. To know where a visit came from (see Business records above), the website keeps the campaign and the referring site only in the memory of the open page, writes nothing to your device, forgets them when you close or reload the page, and sends them to us only with the website visit counts (see above) and when you create your account or pay."
+            "Our websites set no cookies. They keep in your browser's local storage only your language choice and, on the account website, your sign-in session. Until you close the tab, they also keep in its session storage, if you use these features: the referral code you came with, that you closed its notice, the plan and billing period you chose, a one-time secret for signing in with Google, Apple or Microsoft, and your scroll position when you change language. All of this is strictly necessary for what you ask of the site, so it needs no consent. Inside the SpaceBadger apps, YouTube's player may store cookies and similar data on your device when you play a trailer (see above); nothing from YouTube is loaded before that. To know where a visit came from (see Business records above), the website keeps the campaign and the referring site only in the memory of the open page, writes nothing to your device, forgets them when you close or reload the page, and sends them to us only with the website visit counts (see above) and when you create your account or pay."
           ]
         },
         {
@@ -156,6 +156,7 @@
               "items": [
                 "Hetzner Online GmbH (Germany): hosting of our servers and of the encrypted data, in data centres in Falkenstein (Germany) and Helsinki (Finland).",
                 "Cloudflare, Inc. (USA): domain name and DNS for spacefleet.io; its network carries the error reports your apps send to reports.spacefleet.io and the redirects from spacebadger.io and spaceparrot.io to spacefleet.io, and for those requests it handles the IP address and request data. The website and the apps' other connections reach our servers directly.",
+                "Stripe (Stripe Payments Europe, Limited, Ireland): card payment processing and storage of your card, once paid plans open.",
                 "Stancer (Iliad 78 SAS, Paris, France): card payment processing and storage of your card, once paid plans open.",
                 "Amazon Web Services (Amazon SES), from its Paris region (France): delivery of account emails and of the newsletter. It receives the recipient's email address and the content of each email.",
                 "StartMail (Netherlands): the mailbox that receives the emails sent to SpaceFleet's addresses. It holds the sender's address and the content of each email.",
@@ -170,7 +171,7 @@
         {
           "heading": "Transfers outside the European Union",
           "blocks": [
-            "Your account data and encrypted files are stored in the European Union. Some providers listed above (Cloudflare, Amazon Web Services, Google, Apple, Anthropic) are part of US groups and may process data in the United States; those transfers are covered by the European Commission's standard contractual clauses or by its adequacy decision for certified US companies. You can ask us for a copy of these safeguards."
+            "Your account data and encrypted files are stored in the European Union. Some providers listed above (Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic) are part of US groups and may process data in the United States; those transfers are covered by the European Commission's standard contractual clauses or by its adequacy decision for certified US companies. You can ask us for a copy of these safeguards."
           ]
         },
         {
@@ -181,6 +182,7 @@
                 "Account data and stored files: as long as the account exists. They are deleted when you delete your account (see [Delete your account](page:account-deletion)), 60 days after a renewal goes unpaid, or when a free account has not been used for 60 days. Warning emails are sent 7 days and 1 day before any automatic deletion.",
                 "Database copies taken before each server update: deleted once they are more than 30 days old, except the most recent copy, which is kept until the next update replaces it. Stored files are not copied to backups.",
                 "Invoices and payment records: 10 years after the end of the financial year, as required by French accounting law (Code de commerce, art. L123-22). They are kept after the account is deleted.",
+                "Referral free months: the brand, last four digits and expiry date of a card that had a free month, and a fingerprint (hash) of the email address of a deleted account, not the address itself: as long as SpaceFleet offers free months to referred friends, to prevent a second one. Legal basis: our legitimate interest in preventing abuse (art. 6(1)(f)).",
                 "Server logs: 30 days.",
                 "Newsletter data: until you unsubscribe or ask us to delete it. A founder's email address and founder status: for as long as the founder discount can apply, unless you ask us to delete them. Once you have an account, the account periods above apply.",
                 "Opens and clicks of the News: as long as you stay subscribed. They are erased when you unsubscribe, turn News off in your account settings or delete your account.",
@@ -242,7 +244,7 @@
           "blocks": [
             "The plans are Free (10 GB), Mini (30 GB), Starter (100 GB), Standard (400 GB) and Scale (1000 GB); Scale can add extra blocks of 500 GB. The Free plan has no end date. An account opened before 22 December 2026 keeps 20 GB for as long as it stays on the Free plan.",
             "Paid plans are bought for one month or one year. Prices are shown in euros, all taxes included and the same in every country, on the plan screen and on the payment page before you confirm. After every payment we email you an invoice, and after every refund a credit note; you can also download all of them from your account page on the website.",
-            "Payment is made by card through Stancer, from the website or the desktop app. The phone and TV apps do not take payment."
+            "Payment is made by card through Stripe or Stancer, from the website or the desktop app. The phone and TV apps do not take payment."
           ]
         },
         {
@@ -366,7 +368,8 @@
           "blocks": [
             {
               "items": [
-                "Invoices and payment records (amounts, dates, Stancer payment reference): 10 years after the end of the financial year, as required by French accounting law.",
+                "Invoices and payment records (amounts, dates, the payment provider's reference): 10 years after the end of the financial year, as required by French accounting law.",
+                "A fingerprint (hash) of your email address, and the brand, last four digits and expiry date of a card that had a referral free month: as long as SpaceFleet offers free months to referred friends, to prevent a second one.",
                 "Server logs (IP address, time, requested address): 30 days."
               ]
             },

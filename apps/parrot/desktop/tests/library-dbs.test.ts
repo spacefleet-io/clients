@@ -5,11 +5,11 @@
  *   another save or the window was still reading ("database is not open" from parrot:library:get, the kept songs and
  *   the playlists). A database now closes only once it is neither the current library nor held by a save. Real
  *   SQLite libraries (openParrotLibrary), so a read on a closed one fails exactly as it did in the app.
- * @covers apps/parrot/desktop/src/main/libraryDbs.ts
+ * @covers packages/library-import/src/libraryDbs.ts
  */
 import { describe, expect, it } from "vitest";
 import { listParrotTracks, openParrotLibrary, type ParrotLibraryDb } from "@space/parrot-ingest";
-import { createLibraryDbs } from "../src/main/libraryDbs";
+import { createLibraryDbs } from "@space/library-import/libraryDbs";
 
 const log = (message: string, data?: unknown) => console.log(`[PARROT-DESKTOP-LIBRARY-DBS-001] ${message}`, data === undefined ? "" : JSON.stringify(data));
 

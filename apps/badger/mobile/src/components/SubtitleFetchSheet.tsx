@@ -19,7 +19,7 @@ const SheetPanel = ({ input, offline }: Pick<SubtitleFetchPanelProps, "input" | 
 
 /**
  * "Get subtitles" from the details page (PLAY-SUBGET-01): the shared flow in a bottom sheet. The title is read again
- * on every open, so a subtitle fetched a moment ago is listed as already there (PLAY-SUBGET-18).
+ * on every open, so a subtitle fetched a moment ago is offered as another version (PLAY-SUBGET-18).
  */
 export const SubtitleFetchSheet = memo(({ request, onClosed }: { request: SubtitleFetchRequest | null; onClosed: () => void }) => {
   const sheet = usePickerSheet();

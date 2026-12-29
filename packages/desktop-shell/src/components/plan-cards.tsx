@@ -36,8 +36,15 @@ export type PlanCardsProps = {
   app: "badger" | "parrot";
   language: ClientUiLanguage;
   testIdPrefix: string;
-  /** The account's plan; `billingPeriod` null when it has none. */
-  current: { plan: string; addonCount: number; billingPeriod: BillingPeriod | null; limitBytes: number; usedBytes: number };
+  /** The account's plan; `billingPeriod` null when it has none. `limitBytes` includes `referralBonusBytes` (ACCT-REF-02). */
+  current: {
+    plan: string;
+    addonCount: number;
+    billingPeriod: BillingPeriod | null;
+    limitBytes: number;
+    referralBonusBytes: number;
+    usedBytes: number;
+  };
   /** The period shown. */
   period: BillingPeriod;
   onPeriod: (period: BillingPeriod) => void;
@@ -95,7 +102,7 @@ export function PlanCards({
     const best = plan === nextStep && !greyed;
     const asFounder = founder && hasFounderPrice(plan);
     // An account opened before Free went to 10 GB keeps its 20 GB (ACCT-FREE-01).
-    const size = isCurrent && plan === "free" ? gb(Math.round(current.limitBytes / 1024 ** 3)) : gb(planStorageGb(pick));
+    const size = isCurrent && plan === "free" ? gb(Math.round((current.limitBytes - current.referralBonusBytes) / 1024 ** 3)) : gb(planStorageGb(pick));
     const label = payable
       ? payLabel
       : isCurrent

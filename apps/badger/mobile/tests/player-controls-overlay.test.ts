@@ -207,6 +207,20 @@ describe("phone and TV layout", () => {
     },
   );
 
+  // Chris 2026-12-29, Glass Onion (1.85:1) on the TV: the buttons touched the top of the picture.
+  // @req PLAY-OVL-01[badger-mobile,badger-tv]
+  it.each([
+    ["16:9", 3840, 2160, 1, 12],
+    ["1.85:1, thin black bar (21)", 3996, 2160, 1, 33],
+    ["1.85:1 on an Apple TV (scale 2)", 3996, 2160, 2, 45],
+    ["2.39:1, the bar holds the row", 3840, 1607, 2, 24],
+  ])("@bugfix @regression-proof [PLAY-OVL-01] the top row keeps its side inset from the visible picture: %s", async (name, videoWidth, videoHeight, uiScale, top) => {
+    await mount({ uiScale, snapshot: { position: 30, duration: 600, paused: false, cacheEnd: 60, videoWidth, videoHeight } as never });
+    const style = Object.assign({}, ...[one("player-top-bar-layer").props.style].flat(Infinity)) as Record<string, unknown>;
+    console.info("[player-top-inset]", name, JSON.stringify(style));
+    expect(style).toMatchObject({ top, left: 12 * uiScale, right: 12 * uiScale });
+  });
+
   // @req PLAY-OVL-02[badger-mobile,badger-tv]
   it("[PLAY-OVL-02] top-right row: Chapters (file with chapters), then subtitles, audio, quality; never a next-episode button", async () => {
     await mount({ chapters: CHAPTERS, onNextEpisode: () => undefined, onPreviousEpisode: () => undefined });
@@ -230,8 +244,8 @@ describe("phone and TV layout", () => {
 
   // @req PLAY-OVL-06[badger-mobile,badger-tv]
   it.each([
-    ["phone", { tv: false }, "\u22129:30"],
-    ["TV", { tv: true }, "\u22129:30"],
+    ["phone", { tv: false }, "9:30"],
+    ["TV", { tv: true }, "9:30"],
     ["length not known yet", { fullDuration: 0, snapshot: null }, "0:00"],
   ] as const)("[PLAY-OVL-06] right of the seek bar: the time left (%s)", async (name, props, want) => {
     await mount(props);

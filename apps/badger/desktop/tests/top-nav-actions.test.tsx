@@ -49,6 +49,7 @@ vi.mock("@/components/DesktopOfflineIndicator", () => ({
 }));
 vi.mock("@/components/UnpaidAccessSign", () => ({ UnpaidAccessSign: () => null }));
 vi.mock("@/components/OverQuotaSign", () => ({ OverQuotaSign: () => null }));
+vi.mock("@/components/BackToFreeSign", () => ({ BackToFreeSign: () => null, useBackToFreeHeadsUp: () => undefined }));
 vi.mock("@/components/SignOutKeyCheck", () => ({ useSignOutWithKeyCheck: () => ({ requestSignOut, dialog: null }) }));
 vi.mock("@/logger", () => {
   const logger = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, child: () => logger };

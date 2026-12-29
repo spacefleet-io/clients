@@ -13,7 +13,7 @@ const cards = (over: Partial<PlanCardsProps> = {}) => {
     app: "badger",
     language: "en",
     testIdPrefix: "p",
-    current: { plan: "tier1", addonCount: 0, billingPeriod: "monthly", limitBytes: 100 * GIB, usedBytes: 32 * GIB },
+    current: { plan: "tier1", addonCount: 0, billingPeriod: "monthly", limitBytes: 100 * GIB, referralBonusBytes: 0, usedBytes: 32 * GIB },
     period: "monthly",
     onPeriod: vi.fn(),
     scaleBlocks: 0,
@@ -53,13 +53,13 @@ describe("PlanCards", () => {
   });
 
   it("puts Starter forward on Free, and keeps an older Free account's own size", () => {
-    cards({ current: { plan: "free", addonCount: 0, billingPeriod: null, limitBytes: 20 * GIB, usedBytes: 0 } });
+    cards({ current: { plan: "free", addonCount: 0, billingPeriod: null, limitBytes: 20 * GIB, referralBonusBytes: 0, usedBytes: 0 } });
     expect(id("card-tier1").contains(id("next-step"))).toBe(true);
     expect(id("storage-free").textContent).toBe("20 GB");
   });
 
   it("lets a Scale account change its blocks", () => {
-    const props = cards({ current: { plan: "tier3", addonCount: 1, billingPeriod: "monthly", limitBytes: 1500 * GIB, usedBytes: 0 }, scaleBlocks: 2 });
+    const props = cards({ current: { plan: "tier3", addonCount: 1, billingPeriod: "monthly", limitBytes: 1500 * GIB, referralBonusBytes: 0, usedBytes: 0 }, scaleBlocks: 2 });
     expect(id("storage-tier3").textContent).toBe("2000 GB");
     fireEvent.click(choose("tier3"));
     expect(props.onChoose).toHaveBeenCalledWith({ plan: "tier3", addonCount: 2, billingPeriod: "monthly" });
@@ -86,6 +86,7 @@ describe("PlanMoveDialog", () => {
         current={{ plan: "tier1", addonCount: 0 }}
         founder={false}
         startsAt="2027-02-10T12:00:00.000Z"
+        paidToday={false}
         working={false}
         onConfirm={() => {}}
         onCancel={() => {}}
@@ -102,6 +103,24 @@ describe("PlanMoveDialog", () => {
     expect(later).toMatch(/You keep Starter until .*2027, then Mini with 30 GB for €1\.49 a month\. Nothing to pay today\./);
     expect(body({ startsAt: null })).toContain("Mini starts right away, with 30 GB. Nothing to pay today.");
     expect(body({ pick: { plan: "tier1", addonCount: 0, billingPeriod: "annual" } })).toContain("€29.90 a year");
+  });
+
+  // @bugfix @req ACCT-PLAN-19
+  it("gives the price and says it is paid today when the renewal is due, in every language", () => {
+    const due = { startsAt: null, paidToday: true };
+    expect(body(due)).toBe("Mini starts today, with 30 GB, for €1.49 a month. Your saved card is charged today.");
+    expect(body({ ...due, pick: { plan: "tier1", addonCount: 0, billingPeriod: "annual" } })).toBe(
+      "Starter starts today, with 100 GB, for €29.90 a year. Your saved card is charged today.",
+    );
+    const nothingToPay = { en: /Nothing to pay/, fr: /Rien à payer/, nl: /betaal je niets/, de: /zahlst du nichts/, es: /no pagas nada/ } as const;
+    for (const language of ["en", "fr", "nl", "de", "es"] as const) {
+      const text = body({ ...due, language });
+      console.info("[plan-move] due", language, text);
+      expect(text).toContain("Mini");
+      expect(text).toMatch(/1[.,]49/);
+      expect(text).not.toMatch(nothingToPay[language]);
+      expect(text).not.toMatch(/[{}]/);
+    }
   });
 
   it("calls a switch of period on Scale a switch, and fewer blocks a smaller plan", () => {

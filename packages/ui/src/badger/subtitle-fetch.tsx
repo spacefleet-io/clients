@@ -1,6 +1,5 @@
 import * as React from "react";
 import { Check } from "lucide-react";
-import type { SubtitleCredit } from "@space/shared/api";
 import {
   fillSubtitleFetchCopy,
   subtitleTitleMatchLabel,
@@ -12,7 +11,6 @@ import {
 import {
   subtitleFetchEntryAction,
   subtitleFetchEntryLabel,
-  subtitleFetchEntryNote,
   subtitleFetchProgressLine,
   subtitleReplaceConfirmCopy,
   subtitleReplaceLine,
@@ -76,7 +74,7 @@ export type SubtitleFetchFlowProps = {
 
 /** The steps live in `useSubtitleFetchFlow` (`@space/shared/subtitleFetchFlow`), shared with the phone's sheet. */
 export function SubtitleFetchFlow({ className, onClose, autoCloseAfterAddedMs, ...options }: SubtitleFetchFlowProps) {
-  const { view: state, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done, credit } = useSubtitleFetchFlow({
+  const { view: state, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done } = useSubtitleFetchFlow({
     ...options,
     onClose,
     autoCloseAfterAddedMs,
@@ -196,35 +194,27 @@ export function SubtitleFetchFlow({ className, onClose, autoCloseAfterAddedMs, .
         <p className="text-sm text-muted-foreground">{copy.pick}</p>
         <ul className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto" data-testid="subtitle-fetch-list">
           {entries.map((entry) => {
-            // A fetched subtitle offers another version; one the copy came with is greyed (PLAY-SUBGET-18).
+            // A language the copy has offers another version (PLAY-SUBGET-18).
             const action = subtitleFetchEntryAction(entry);
-            const note = subtitleFetchEntryNote(copy, entry);
             return (
               <li key={entry.key}>
                 <button
                   type="button"
-                  disabled={action === null}
                   onClick={() => {
                     console.info("[subtitle-fetch] pick", JSON.stringify({ language: entry.languageTag, action }));
                     pick(entry, entries);
                   }}
                   data-testid="subtitle-fetch-entry"
                   data-language={entry.languageTag}
-                  data-action={action ?? "none"}
-                  className="flex w-full flex-col items-start rounded-md px-3 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
+                  data-action={action}
+                  className="flex w-full rounded-md px-3 py-2 text-left font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className="font-medium">{subtitleFetchEntryLabel(copy, entry)}</span>
-                  {note ? (
-                    <span className="text-xs text-muted-foreground" data-testid="subtitle-fetch-already">
-                      {note}
-                    </span>
-                  ) : null}
+                  {subtitleFetchEntryLabel(copy, entry)}
                 </button>
               </li>
             );
           })}
         </ul>
-        {credit ? <SubtitleFetchCredit credit={credit} /> : null}
         <div className="flex justify-end">{back}</div>
       </>
     );
@@ -260,21 +250,9 @@ export function SubtitleFetchFlow({ className, onClose, autoCloseAfterAddedMs, .
   }
 
   return (
-    <div className={cn("flex flex-col gap-3", className)} data-testid="subtitle-fetch" data-step={state.step}>
+    <div className={cn("flex min-h-0 flex-col gap-3", className)} data-testid="subtitle-fetch" data-step={state.step}>
       {body}
     </div>
-  );
-}
-
-/** The credit the subtitle source's terms ask for at the pick list, as the metadata service sent it (PLAY-SUBGET-25). */
-export function SubtitleFetchCredit({ credit }: { credit: SubtitleCredit }) {
-  return (
-    <p className="text-xs text-muted-foreground" data-testid="subtitle-fetch-credit">
-      {credit.text}{" "}
-      <a href={credit.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
-        {credit.name}
-      </a>
-    </p>
   );
 }
 
@@ -299,7 +277,7 @@ function SubtitleTitleStep({
 }) {
   const [typed, setTyped] = React.useState(query);
   return (
-    <div className="flex flex-col gap-3" data-testid="subtitle-fetch-title">
+    <div className="flex min-h-0 flex-col gap-3" data-testid="subtitle-fetch-title">
       <p className="text-sm text-muted-foreground">{copy.titlePrompt}</p>
       <form
         className="flex gap-2"
@@ -366,12 +344,13 @@ export const playerSubtitleMenuActions = (
 
 /**
  * A card over the paused video, inside the player's frame so it stays on screen in full screen: the "Get subtitles"
- * flow and the "Add a subtitle file…" lines show in it.
+ * flow and the "Add a subtitle file…" lines show in it. Never taller than the frame: a long list shrinks and scrolls,
+ * so the button under it stays on screen.
  */
 export function PlayerSubtitlePanel({ children, testId, label }: { children: React.ReactNode; testId: string; label: string }) {
   return (
-    <div className="absolute inset-0 z-20 grid place-items-center bg-black/50 p-6" data-testid={`${testId}-backdrop`}>
-      <div role="dialog" aria-label={label} className="w-full max-w-md rounded-2xl bg-card p-5 text-card-foreground shadow-2xl" data-testid={testId}>
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/50 p-6" data-testid={`${testId}-backdrop`}>
+      <div role="dialog" aria-label={label} className="flex max-h-full w-full max-w-md flex-col rounded-2xl bg-card p-5 text-card-foreground shadow-2xl" data-testid={testId}>
         {children}
       </div>
     </div>

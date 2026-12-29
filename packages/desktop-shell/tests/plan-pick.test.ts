@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingStatus } from "@space/shared/billingCheckout";
-import { opensPaymentWindow, planMoveStartsAt } from "../src/planPick";
+import { opensPaymentWindow, planMoveStart } from "../src/planPick";
 
 const billing = (over: Partial<BillingStatus> = {}) =>
   ({ provider: "stancer", subscription: null, checkoutAllowed: true, checkoutBlockedReason: null, renewNow: null, paymentDeadline: null, founder: false, ...over }) as BillingStatus;
@@ -30,12 +30,45 @@ describe("opensPaymentWindow", () => {
   });
 });
 
-describe("planMoveStartsAt", () => {
-  const later = new Date(Date.now() + 86_400_000).toISOString();
+describe("planMoveStart", () => {
+  const NOON = new Date(2027, 1, 10, 12);
+  const at = (days: number, hour = 12) => new Date(2027, 1, 10 + days, hour).toISOString();
+  const later = at(20);
+  const free = { plan: "free", addonCount: 0 } as const;
+  const RIGHT_AWAY = { startsAt: null, paidToday: false };
+  const DUE = { startsAt: null, paidToday: true };
+  beforeEach(() => void vi.useFakeTimers({ now: NOON }));
+  afterEach(() => void vi.useRealTimers());
+
   it("is the end of the paid period, and right away without one", () => {
-    expect(planMoveStartsAt(running, later)).toBe(later);
-    expect(planMoveStartsAt(running, null)).toBeNull();
-    expect(planMoveStartsAt(running, "2020-01-01T00:00:00.000Z")).toBeNull();
-    expect(planMoveStartsAt(billing({ paymentDeadline: later }), later)).toBeNull();
+    expect(planMoveStart(starter, running, later)).toEqual({ startsAt: later, paidToday: false });
+    expect(planMoveStart(starter, running, null)).toEqual(RIGHT_AWAY);
+    expect(planMoveStart(starter, billing({ paymentDeadline: later }), later)).toEqual(RIGHT_AWAY);
+    expect(planMoveStart(starter, billing({ provider: "prelaunch" } as Partial<BillingStatus>), later)).toEqual(RIGHT_AWAY);
+  });
+
+  // @bugfix @req ACCT-PLAN-19
+  it("with an open return to free: a paid plan starts on the date the plan had before, Free on the extended one", () => {
+    const open = { ...running, keepRenewsAt: at(3) };
+    expect(planMoveStart(starter, open, later)).toEqual({ startsAt: at(3), paidToday: false });
+    expect(planMoveStart(free, open, later)).toEqual({ startsAt: later, paidToday: false });
+  });
+
+  // @bugfix @req ACCT-PLAN-19
+  it("says a paid plan is paid today when that date is over, also with a clock behind the server's", () => {
+    // The server answers its own time once the date is over: a few minutes ahead of this clock here.
+    for (const keepRenewsAt of [at(-3), NOON.toISOString(), new Date(NOON.getTime() + 5 * 60_000).toISOString()]) {
+      const open = { ...running, keepRenewsAt };
+      console.info("[plan-pick] due", keepRenewsAt, planMoveStart(starter, open, later));
+      expect(planMoveStart(starter, open, later)).toEqual(DUE);
+      expect(planMoveStart(free, open, later)).toEqual({ startsAt: later, paidToday: false });
+    }
+  });
+
+  it("counts a renewal later the same day as paid today, and Free never", () => {
+    expect(planMoveStart(starter, running, at(0, 23))).toEqual(DUE);
+    expect(planMoveStart(starter, running, at(1, 0))).toEqual({ startsAt: at(1, 0), paidToday: false });
+    expect(planMoveStart(free, running, at(0, 23))).toEqual({ startsAt: at(0, 23), paidToday: false });
+    expect(planMoveStart(free, running, at(-1))).toEqual(RIGHT_AWAY);
   });
 });

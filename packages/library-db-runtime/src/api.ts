@@ -304,7 +304,6 @@ export const uploadStorageObjectViaTunnel = (
   payload: Uint8Array,
   options?: {
     objectNamespace?: string;
-    logicalRef?: string;
     contentType?: string;
     chunkSize?: number;
     clientType?: string;

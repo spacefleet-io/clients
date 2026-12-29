@@ -267,13 +267,6 @@ export const SettingsScreen = memo(({ devicesRequest = 0 }: { devicesRequest?: n
                   onValueChange={(autoSkipIntro) => update({ autoSkipIntro })}
                 />
                 <Divider />
-                <SwitchRow
-                  title={t("settings.playback.credits.title")}
-                  description={t("settings.playback.credits.description")}
-                  value={settings.autoSkipCredits}
-                  onValueChange={(autoSkipCredits) => update({ autoSkipCredits })}
-                />
-                <Divider />
                 <ChoiceRow
                   title={t("settings.playback.quality.title")}
                   testID="settings-default-quality"

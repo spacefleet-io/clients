@@ -316,6 +316,7 @@ export type FailedJobAction = z.infer<typeof failedJobActionSchema>;
 /** Why the action was chosen; the panel words its "what it means" line from it. */
 export const failedJobReasonSchema = z.enum([
   "upload_quota",
+  "uploads_paused",
   "disk_full",
   "reimported",
   "kept_outputs",

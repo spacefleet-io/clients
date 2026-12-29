@@ -59,6 +59,11 @@ export type PlayerChromeLabels = {
   exitFullscreen: string;
 };
 
+/** The top row's distance from the sides, and from the top of the visible picture (PLAY-OVL-01), in CSS px. */
+export const PLAYER_CHROME_INSET = 32;
+/** The back chip's height in CSS px. */
+export const PLAYER_CHROME_TOP_ROW = 48;
+
 export type PlayerChromeProps = {
   title: string;
   /** The line under the title: year for a film, "S1 · E3 “The Signal” · 2024" for an episode, then the runtime. */
@@ -85,6 +90,8 @@ export type PlayerChromeProps = {
   onNextEpisode?: () => void;
   /** Chapters only for a file with chapters; a menu left out hides its chip. */
   menus: Partial<Record<PlayerChromeMenuId, PlayerChromeMenu>>;
+  /** Where the top row starts, from `playerTopInset` when the film may have black bars. */
+  topInset?: number;
   testId?: string;
 };
 
@@ -146,6 +153,7 @@ export function PlayerChrome({
   onPreviousEpisode,
   onNextEpisode,
   menus,
+  topInset = PLAYER_CHROME_INSET,
   testId = "player-chrome",
 }: PlayerChromeProps) {
   const [openMenu, setOpenMenu] = useState<PlayerChromeMenuId | null>(null);
@@ -163,7 +171,7 @@ export function PlayerChrome({
       <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/75 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-60 bg-gradient-to-t from-black/85 to-transparent" />
 
-      <div className="absolute left-8 top-6 flex items-center gap-4">
+      <div className="absolute flex items-center gap-4" style={{ left: PLAYER_CHROME_INSET, top: topInset }} data-testid={`${testId}-top-row`}>
         <button type="button" className={cn(chip, "size-12")} aria-label={labels.back} title={labels.back} onClick={onBack} data-testid={`${testId}-back`}>
           <ArrowLeft className="size-[21px]" />
         </button>

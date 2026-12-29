@@ -142,6 +142,57 @@ describe("AuthProvider start", () => {
     });
   });
 
+  describe("when the window gets the focus back", () => {
+    const focus = async () => {
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await settle();
+    };
+    const start = async () => {
+      localStorage.setItem("sf_client_token", "tok-1");
+      await mount();
+      await act(async () => answerContract(null));
+      await settle();
+    };
+
+    it("@req ACCT-PLAN-19[badger-desktop] shows a request made or cancelled on the website", async () => {
+      await start();
+      const blocked = { id: "u1", email: "a@b.c", uploadBlock: "guarantee_withdrawal_pending" };
+      api.getMe.mockImplementation(async () => ({ user: { ...blocked } }));
+      await focus();
+      expect(auth?.user?.uploadBlock).toBe("guarantee_withdrawal_pending");
+      // Still blocked: a new user object, so the sign reads the request's date again.
+      const first = auth?.user;
+      await focus();
+      expect(auth?.user).not.toBe(first);
+      api.getMe.mockImplementation(async () => ({ user: { id: "u1", email: "a@b.c", uploadBlock: null } }));
+      await focus();
+      expect(auth?.user?.uploadBlock).toBeNull();
+      const kept = auth?.user;
+      await focus();
+      expect(auth?.user).toBe(kept);
+    });
+
+    it("never signs out on a refused or failed answer", async () => {
+      await start();
+      for (const error of [new ApiError(401, { error: "unauthorized" }), new Error("offline")]) {
+        api.getMe.mockImplementation(async () => Promise.reject(error));
+        await focus();
+        expect([auth?.token, auth?.user?.id]).toEqual(["tok-1", "u1"]);
+      }
+    });
+
+    it("drops an answer older than a change made in the app", async () => {
+      await start();
+      const { promise, resolve: answer } = Promise.withResolvers<unknown>();
+      api.getMe.mockImplementation(() => promise);
+      await focus();
+      await act(async () => auth?.setUser({ ...auth.user!, displayName: "New name" }));
+      await act(async () => answer({ user: { id: "u1", email: "a@b.c", displayName: "Old name" } }));
+      await settle();
+      expect(auth?.user?.displayName).toBe("New name");
+    });
+  });
+
   it("signed out: waits for the version check and asks for no account", async () => {
     api.getMe.mockClear();
     await mount();

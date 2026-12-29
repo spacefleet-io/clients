@@ -43,6 +43,7 @@ describe("AutoPlanCard", () => {
       billing: billing(),
       current: { plan: "tier1", addonCount: 0, billingPeriod: "monthly" },
       usedBytes: 32 * GIB,
+      referralBonusBytes: 0,
       api,
       onChanged: vi.fn(),
       onPayOtherCard: vi.fn(),

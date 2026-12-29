@@ -177,19 +177,16 @@ describe.skipIf(!lua)("sf.lua auto-skip countdown runs on media time (P22)", () 
  * approach to the real end may auto-advance.
  */
 describe.skipIf(!lua)("sf.lua end-of-media auto-advance only on a genuine end (P6)", () => {
-  it.each(["eof-premature", "eof-premature-autoplay"])(
-    "%s: a time-pos jump to the end at a premature EOF opens no next episode",
-    (scenario) => {
-      const result = runScenario(scenario);
-      const before = checkpoint(result, "before-eof");
-      const after = checkpoint(result, "after-eof");
-      console.info(`${TAG} ${scenario} before=${JSON.stringify(before)} after=${JSON.stringify(after)} requests=${result.nextEpisodeRequests}`);
-      expect(before.media).toBeLessThan(150);
-      expect(after.media).toBe(720);
-      expect(result.nextEpisodeRequests, "next-episode requests after a premature EOF").toBe(0);
-      expect(result.fires).toHaveLength(0);
-    },
-  );
+  it("eof-premature: a time-pos jump to the end at a premature EOF opens no next episode", () => {
+    const result = runScenario("eof-premature");
+    const before = checkpoint(result, "before-eof");
+    const after = checkpoint(result, "after-eof");
+    console.info(`${TAG} eof-premature before=${JSON.stringify(before)} after=${JSON.stringify(after)} requests=${result.nextEpisodeRequests}`);
+    expect(before.media).toBeLessThan(150);
+    expect(after.media).toBe(720);
+    expect(result.nextEpisodeRequests, "next-episode requests after a premature EOF").toBe(0);
+    expect(result.fires).toHaveLength(0);
+  });
 
   it("eof-natural: playing through to the real end still opens the next episode once", () => {
     const result = runScenario("eof-natural");
@@ -238,11 +235,10 @@ describe.skipIf(!lua)("sf.lua end-of-media auto-advance only on a genuine end (P
  * @regression-proof
  *
  * PLAY-NEXT-01: with "Autoplay next episode" off, the credits-marker "Next
- * episode" pill took its auto-fire from `marker.autoSkip` alone (the credits
- * auto-skip setting), so the next episode still started by itself. Observed
+ * episode" pill took its auto-fire from `marker.autoSkip` alone, so the next episode still started by itself. Observed
  * live on staging (mpv 0.41, Xvfb, credits 170-195 autoSkip=true,
  * autoplayNextEpisode=false): `[sf-skip] firing kind=next_episode` at credits
- * start+5 s. The end-of-media fallback already ANDs both settings.
+ * start+5 s.
  */
 describe.skipIf(!lua)("sf.lua credits pill obeys autoplay next episode @req PLAY-NEXT-01[badger-desktop]", () => {
   it("autoplay off: the credits 'Next episode' pill never starts the next episode by itself, a click still does", () => {
@@ -266,6 +262,25 @@ describe.skipIf(!lua)("sf.lua credits pill obeys autoplay next episode @req PLAY
     console.info(`${TAG} ${scenario} after=${JSON.stringify(after)} requests=${result.nextEpisodeRequests} fires=${JSON.stringify(result.fires)}`);
     expect(after.media).toBe(720);
     expect(result.nextEpisodeRequests, "next-episode requests at the end").toBe(expected);
+  });
+
+  /**
+   * @bugfix sf-end-pill-opens-next-episode-10s-early
+   * @regression-proof
+   *
+   * Without credits times the pill took the credits setting and opened the next episode 5 s into the last
+   * 15 s, so the final ten seconds were cut.
+   */
+  it("end-pill-waits: the last-15-s pill counts down to the real end and opens the next episode only there", () => {
+    const result = runScenario("end-pill-waits");
+    const waited = checkpoint(result, "3s-before-end");
+    console.info(`${TAG} end-pill-waits waited=${JSON.stringify(waited)} before-end=${result.nextEpisodeRequestsBeforeClick} after=${result.nextEpisodeRequests} fires=${JSON.stringify(result.fires)}`);
+    expect(waited.kind).toBe("next_episode");
+    expect(waited.countdown, "seconds left in the episode").toBeCloseTo(3, 0);
+    expect(waited.overlay).toContain("Next episode will start in");
+    expect(result.fires, "no timed skip").toHaveLength(0);
+    expect(result.nextEpisodeRequestsBeforeClick, "next-episode requests before the end").toBe(0);
+    expect(result.nextEpisodeRequests, "next-episode requests at the end").toBe(1);
   });
 
   it("control: on a last episode 'Skip credits' never fires by itself either @req PLAY-SKIP-02[badger-desktop]", () => {

@@ -38,6 +38,7 @@ import {
 import { LabStatusBadge } from "@/components/LabStatusBadge";
 import IngestUnavailableBanner from "@/components/IngestUnavailableBanner";
 import UnpaidUploadsNotice, { isSubscriptionUnpaidJobError } from "@/components/UnpaidUploadsNotice";
+import PausedUploadsNotice, { isUploadsPausedJobError } from "@/components/PausedUploadsNotice";
 import QuotaUploadsNotice, { isUploadQuotaExceededJobError } from "@/components/QuotaUploadsNotice";
 import MediaImage from "@/components/MediaImage";
 import type { JobStatus } from "../../../shared/labQueueShared";
@@ -297,6 +298,9 @@ export default function TopNavJobsSidebarContent() {
     <div className="space-y-4 pt-2">
       <IngestUnavailableBanner runtimeError={runtimeError} />
       {allJobs.some((job) => isSubscriptionUnpaidJobError(job.errorMessage)) ? <UnpaidUploadsNotice /> : null}
+      {allJobs.some((job) => job.status === "failed" && (isUploadsPausedJobError(job.errorMessage) || isUploadsPausedJobError(job.errorCode))) ? (
+        <PausedUploadsNotice />
+      ) : null}
       {allJobs.some(
         (job) => job.status === "failed" && (isUploadQuotaExceededJobError(job.errorMessage) || isUploadQuotaExceededJobError(job.errorCode)),
       ) ? (

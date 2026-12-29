@@ -1885,12 +1885,15 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       if (!open) return null;
       const details = await open.getMediaDetails(mediaId, options);
       if (!details) return null;
-      return pickTitleArt(details, {
+      const shown = pickTitleArt(details, {
         sets: titleSettings.sets.get(mediaId) ?? null,
         edit: titleSettings.edits.get(mediaId) ?? null,
         titleLanguage,
         accountLanguage,
       });
+      // LIB-LANG-04: the shared text hooks draw the user's own description and episode texts from it.
+      const textEdit = titleSettings.texts.get(mediaId);
+      return textEdit ? { ...shown, textEdit } : shown;
     },
     [db, titleSettings, titleLanguage, accountLanguage]
   );

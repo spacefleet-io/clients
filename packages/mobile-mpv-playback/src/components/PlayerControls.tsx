@@ -42,6 +42,7 @@ import {
   type SubtitleGetMoreRow,
 } from "../trackRows";
 import { formatTimeLeft } from "@space/shared/format";
+import { playerTopInset } from "@space/shared/playerTopInset";
 import { scaleStyle, scaleStyleSheet } from "@space/shared/uiScale";
 import type { AudioTrack, Chapter, MpvTrack, PlaybackSnapshot, PlaybackState, SubtitleTrack, VideoFormat } from "../types";
 import { SeekPreviewPicture } from "./SeekPreviewPicture";
@@ -296,6 +297,8 @@ const TV_FOCUS_RING_WIDTH = 3;
 /** Wait before asking a control for the focus: it only becomes focusable in the commit that shows the overlay. */
 const TV_FOCUS_DELAY_MS = 80;
 const MIN_TARGET_DP = 48;
+/** The top row's distance from the sides, and from the top of the visible picture (PLAY-OVL-01). */
+const CHROME_INSET = 12;
 const SHEET_DISMISS_DY = 80;
 const SHEET_DISMISS_VY = 0.6;
 const SEEK_TRACK_HEIGHT = 8;
@@ -917,6 +920,14 @@ export const PlayerControls = (
   // Under direct rendering (Android TV) a picture track with an OCR twin loads the twin's SRT, and one without a twin
   // is greyed out and can't be picked (PLAY-TRACK-05).
   const directRender = directRenderOf(snapshot) === true;
+  const topInset = playerTopInset({
+    frameWidth: windowWidth,
+    frameHeight: windowHeight,
+    videoWidth: snapshot?.videoWidth,
+    videoHeight: snapshot?.videoHeight,
+    inset: CHROME_INSET * uiScale,
+    rowHeight: MIN_TARGET_DP * uiScale,
+  });
   const subUrlFor = useCallback((sub: SubtitleTrack): string => {
     const origin = hlsUrl.split("/playback/")[0];
     return `${origin}/playback/object/${encodeURIComponent(sidecarObjectKey(sub, directRender, "pick"))}`;
@@ -1207,7 +1218,7 @@ export const PlayerControls = (
         {/* accessibilityElementsHidden alone left the faded buttons in iOS's tree, so a phone does not draw hidden
             controls. A TV keeps them mounted: the remote's selected button must survive the fade. */}
         {(tv || visible) && (<>
-        <View style={styles.topBarLayer} pointerEvents="box-none">
+        <View style={[styles.topBarLayer, { top: topInset }]} pointerEvents="box-none" testID="player-top-bar-layer">
           <RowWrap style={styles.topBar} pointerEvents="box-none" testID="player-top-bar" {...topRowGuide}>
             <ChromeIconButton ref={closeRef} theme={theme} testID="player-close" label={labels.closePlayer} onPress={onBackPress ?? (() => {})} {...chromeFocus}>
               <ChromeGlyphIcon kind="back" scale={uiScale} />
@@ -1664,7 +1675,7 @@ const makeStyles = (theme: PlayerControlsTheme) => StyleSheet.create({
     // in-flow centered sibling collapsed all three rows to the top edge.
   },
   topBarLayer: {
-    position: "absolute", top: 12, left: 12, right: 12,
+    position: "absolute", left: CHROME_INSET, right: CHROME_INSET,
   },
   topBar: {
     flexDirection: "row", alignItems: "center", gap: 6,

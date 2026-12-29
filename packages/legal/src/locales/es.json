@@ -8,7 +8,7 @@
     "security": "Política de seguridad",
     "security-acknowledgments": "Agradecimientos de seguridad"
   },
-  "updated": "Última actualización: 28 de diciembre de 2026. Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa.",
+  "updated": "Última actualización: 29 de diciembre de 2026. Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa.",
   "credits": {
     "about": "Acerca de",
     "heading": "Créditos y datos de terceros",
@@ -123,7 +123,7 @@
                 "Datos almacenados: sus archivos cifrados, ilustraciones y biblioteca. Vemos su volumen, sus tamaños y las horas de subida, no su contenido. Finalidad: almacenarlos y entregarlos a sus dispositivos. Base jurídica: contrato.",
                 "Consultas de títulos: para mostrar pósteres e información, así como marcadores de introducción y créditos, SpaceBadger envía el título consultado directamente a nuestro servicio de metadatos; para mostrar portadas y letras, SpaceParrot hace lo mismo con la canción, el álbum o el artista consultado. Cada consulta lleva un ticket de un solo uso creado con firmas ciegas (Privacy Pass, RFC 9578) y nada que identifique su cuenta, por lo que el servicio de metadatos no sabe quién pregunta; ve la dirección IP de la conexión, que no conserva. Nuestro servidor principal nunca recibe sus consultas: para evitar abusos, solo lleva un recuento diario de los tickets que obtiene cada cuenta, no de los títulos. Para encontrar esta información, el título se envía desde nuestro propio servidor, nunca con su dirección IP ni ningún dato sobre usted. Puede comprobarlo usted mismo: packages/privacy-pass y packages/metadata-client en nuestro código fuente público. Base jurídica: contrato.",
                 { "id": "trailers", "text": "Tráileres: cuando usted elige reproducir un tráiler, SpaceBadger lo reproduce dentro de la app, en el reproductor integrado de YouTube. No se envía nada a YouTube antes de que usted reproduzca un tráiler. Cuando lo hace, YouTube (Google Ireland Limited) recibe su dirección IP, datos sobre su dispositivo y su app o navegador (como su agente de usuario, su idioma y el tamaño de la pantalla) y qué tráiler ve; puede instalar cookies y rastreadores similares, y mostrar anuncios antes o durante el tráiler. YouTube usa estos datos según su propia política de privacidad: https://policies.google.com/privacy. Nuestros servidores no reciben nada de YouTube. En los ajustes de la app de escritorio puede elegir en su lugar una instancia de Invidious, que recibe entonces los mismos datos en lugar de YouTube. Finalidad: permitirle ver el tráiler de un título. Base jurídica: su consentimiento (art. 6.1.a)), dado cada vez que elige reproducir un tráiler; si no reproduce ninguno, no se envía nada a YouTube." },
-                "Pago (una vez abiertos los planes de pago; hasta entonces, elegir un plan no supone ningún cargo): el pago se realiza a través de la página de pago de Stancer. Nunca vemos el número de su tarjeta. Conservamos una referencia de su tarjeta (marca, últimos cuatro dígitos, fecha de caducidad), que usamos para cobrar cada renovación, su suscripción y sus registros de pago (importe, moneda, periodo, fecha de pago). Stancer recibe el importe, una descripción del plan y el identificador de su cuenta; no recibe de nosotros su dirección de correo electrónico. Base jurídica: contrato y nuestras obligaciones legales contables (art. 6.1.c)).",
+                "Pago (una vez abiertos los planes de pago; hasta entonces, elegir un plan no supone ningún cargo): el pago se realiza a través del formulario o la página de pago de Stripe, o de la página de pago de Stancer si su tarjeta está guardada allí o si su versión de la app no puede mostrar la de Stripe. Nunca vemos el número de su tarjeta. Conservamos una referencia de su tarjeta (marca, últimos cuatro dígitos, fecha de caducidad), que usamos para cobrar cada renovación, su suscripción y sus registros de pago (importe, moneda, periodo, fecha de pago). Stripe recibe el importe, una descripción del plan, el identificador de su cuenta y su dirección de correo electrónico. Stancer recibe el importe, una descripción del plan y el identificador de su cuenta; no recibe de nosotros su dirección de correo electrónico. Base jurídica: contrato y nuestras obligaciones legales contables (art. 6.1.c)).",
                 "Referidos: su código de referido, qué cuenta le refirió o qué cuentas refirió usted, y cuándo. Finalidad: conceder las recompensas por referidos. Base jurídica: contrato.",
                 "Correos electrónicos: le enviamos los mensajes necesarios para gestionar su cuenta: códigos de verificación y de inicio de sesión, restablecimientos de contraseña, mensajes de seguridad, los avisos enviados antes de que una cuenta se elimine automáticamente y, una vez abiertos los planes de pago, mensajes de pago, facturas y facturas rectificativas. Base jurídica: contrato.",
                 "Correos que usted nos envía: su dirección, su nombre, lo que escribe y nuestras respuestas. Finalidad: responderle y hacer el seguimiento de su solicitud. Base jurídica: nuestro interés legítimo en responder a quienes nos escriben (art. 6.1.f del RGPD).",
@@ -145,7 +145,7 @@
         {
           "heading": "Cookies y almacenamiento del navegador",
           "blocks": [
-            "Nuestros sitios web no instalan cookies. Solo guardan en el almacenamiento local de su navegador el idioma que eligió y, en el sitio web de la cuenta, su sesión iniciada. Ambos son estrictamente necesarios para que el sitio funcione, por lo que no requieren consentimiento. Dentro de las apps SpaceBadger, el reproductor de YouTube puede guardar cookies y datos similares en su dispositivo cuando usted reproduce un tráiler (véase arriba); antes no se carga nada de YouTube. Para saber de dónde vino una visita (véase Datos comerciales arriba), el sitio web guarda la campaña y el sitio de origen solo en la memoria de la página abierta: no se escribe nada en su dispositivo, se olvida cuando cierra o recarga la página y solo se nos envía con los recuentos de visitas del sitio web (véase arriba) y cuando crea su cuenta o paga."
+            "Nuestros sitios web no instalan cookies. Solo guardan en el almacenamiento local de su navegador el idioma que eligió y, en el sitio web de la cuenta, su sesión iniciada. Hasta que usted cierra la pestaña, también guardan en su almacenamiento de sesión, si usa estas funciones: el código de referido con el que llegó, que cerró su aviso, el plan y el periodo de facturación que eligió, un secreto de un solo uso para iniciar sesión con Google, Apple o Microsoft, y su posición en la página cuando cambia de idioma. Todo ello es estrictamente necesario para lo que usted pide al sitio, por lo que no requiere consentimiento. Dentro de las apps SpaceBadger, el reproductor de YouTube puede guardar cookies y datos similares en su dispositivo cuando usted reproduce un tráiler (véase arriba); antes no se carga nada de YouTube. Para saber de dónde vino una visita (véase Datos comerciales arriba), el sitio web guarda la campaña y el sitio de origen solo en la memoria de la página abierta: no se escribe nada en su dispositivo, se olvida cuando cierra o recarga la página y solo se nos envía con los recuentos de visitas del sitio web (véase arriba) y cuando crea su cuenta o paga."
           ]
         },
         {
@@ -156,6 +156,7 @@
               "items": [
                 "Hetzner Online GmbH (Alemania): alojamiento de nuestros servidores y de los datos cifrados, en centros de datos de Falkenstein (Alemania) y Helsinki (Finlandia).",
                 "Cloudflare, Inc. (EE. UU.): nombre de dominio y DNS de spacefleet.io; su red transporta los informes de errores que sus apps envían a reports.spacefleet.io y las redirecciones de spacebadger.io y spaceparrot.io a spacefleet.io, y trata para esas solicitudes la dirección IP y los datos de la solicitud. El sitio web y las demás conexiones de las apps llegan directamente a nuestros servidores.",
+                "Stripe (Stripe Payments Europe, Limited, Irlanda): procesamiento de los pagos con tarjeta y almacenamiento de su tarjeta, una vez abiertos los planes de pago.",
                 "Stancer (Iliad 78 SAS, París, Francia): procesamiento de los pagos con tarjeta y almacenamiento de su tarjeta, una vez abiertos los planes de pago.",
                 "Amazon Web Services (Amazon SES), desde su región de París (Francia): envío de los correos de la cuenta y del boletín. Recibe la dirección de correo electrónico del destinatario y el contenido de cada correo.",
                 "StartMail (Países Bajos): el buzón que recibe los correos enviados a las direcciones de SpaceFleet. Contiene la dirección del remitente y el contenido de cada correo.",
@@ -170,7 +171,7 @@
         {
           "heading": "Transferencias fuera de la Unión Europea",
           "blocks": [
-            "Los datos de su cuenta y sus archivos cifrados se almacenan en la Unión Europea. Algunos de los proveedores mencionados (Cloudflare, Amazon Web Services, Google, Apple, Anthropic) forman parte de grupos estadounidenses y pueden tratar datos en Estados Unidos; esas transferencias están amparadas por las cláusulas contractuales tipo de la Comisión Europea o por su decisión de adecuación para las empresas estadounidenses certificadas. Puede pedirnos una copia de estas garantías."
+            "Los datos de su cuenta y sus archivos cifrados se almacenan en la Unión Europea. Algunos de los proveedores mencionados (Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic) forman parte de grupos estadounidenses y pueden tratar datos en Estados Unidos; esas transferencias están amparadas por las cláusulas contractuales tipo de la Comisión Europea o por su decisión de adecuación para las empresas estadounidenses certificadas. Puede pedirnos una copia de estas garantías."
           ]
         },
         {
@@ -181,6 +182,7 @@
                 "Datos de la cuenta y archivos almacenados: mientras exista la cuenta. Se eliminan cuando usted elimina su cuenta (ver [Eliminar su cuenta](page:account-deletion)), 60 días después de que una renovación quede impagada o cuando una cuenta gratuita lleva 60 días sin usarse. Se envían correos de aviso 7 días y 1 día antes de cualquier eliminación automática.",
                 "Copias de la base de datos realizadas antes de cada actualización del servidor: se eliminan cuando tienen más de 30 días, salvo la copia más reciente, que se conserva hasta que la sustituye la siguiente actualización. Los archivos almacenados no se copian en copias de seguridad.",
                 "Facturas y registros de pago: 10 años desde el cierre del ejercicio contable, tal como exige la legislación contable francesa (Code de commerce, art. L123-22). Se conservan después de eliminar la cuenta.",
+                "Meses gratis por referido: la marca, las cuatro últimas cifras y la fecha de caducidad de una tarjeta que tuvo un mes gratis, y una huella (hash) de la dirección de correo electrónico de una cuenta eliminada, no la dirección en sí: mientras SpaceFleet ofrezca meses gratis a los amigos referidos, para evitar un segundo. Base jurídica: nuestro interés legítimo en prevenir abusos (art. 6(1)(f)).",
                 "Registros del servidor: 30 días.",
                 "Datos del boletín: hasta que se dé de baja o nos pida que los eliminemos. Dirección de correo electrónico y condición de fundador de un fundador: mientras pueda aplicarse el descuento de fundador, salvo que nos pida que los eliminemos. Una vez que tiene una cuenta, se aplican los plazos de la cuenta indicados arriba.",
                 "Aperturas y clics de las novedades: mientras siga suscrito. Se borran cuando se da de baja, desactiva las novedades en los ajustes de su cuenta o elimina su cuenta.",
@@ -242,7 +244,7 @@
           "blocks": [
             "Los planes son Free (10 GB), Mini (30 GB), Starter (100 GB), Standard (400 GB) y Scale (1000 GB); Scale permite añadir bloques adicionales de 500 GB. El plan Free no tiene fecha de finalización. Una cuenta abierta antes del 22 de diciembre de 2026 conserva 20 GB mientras permanezca en el plan Free.",
             "Los planes de pago se contratan por un mes o por un año. Los precios se indican en euros, con todos los impuestos incluidos y son los mismos en todos los países, en la pantalla de planes y en la página de pago antes de que usted confirme. Después de cada pago le enviamos una factura por correo electrónico y, después de cada reembolso, una factura rectificativa; también puede descargarlas todas desde la página de su cuenta en el sitio web.",
-            "El pago se realiza con tarjeta a través de Stancer, desde el sitio web o desde la app de escritorio. Las apps de teléfono y de TV no aceptan pagos."
+            "El pago se realiza con tarjeta a través de Stripe o Stancer, desde el sitio web o desde la app de escritorio. Las apps de teléfono y de TV no aceptan pagos."
           ]
         },
         {
@@ -366,7 +368,8 @@
           "blocks": [
             {
               "items": [
-                "Facturas y registros de pago (importes, fechas, referencia de pago de Stancer): 10 años desde el cierre del ejercicio contable, tal como exige la legislación contable francesa.",
+                "Facturas y registros de pago (importes, fechas, referencia del pago en el proveedor de pagos): 10 años desde el cierre del ejercicio contable, tal como exige la legislación contable francesa.",
+                "Una huella (hash) de su dirección de correo electrónico, y la marca, las cuatro últimas cifras y la fecha de caducidad de una tarjeta que tuvo un mes gratis por referido: mientras SpaceFleet ofrezca meses gratis a los amigos referidos, para evitar un segundo.",
                 "Registros del servidor (dirección IP, hora, dirección solicitada): 30 días."
               ]
             },

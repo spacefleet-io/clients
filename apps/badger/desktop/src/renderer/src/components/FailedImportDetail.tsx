@@ -19,6 +19,7 @@ const MEANING_KEY: Record<FailedJobReason, string> = {
   no_source_path: "nav.jobs.failed.meaningNoSourcePath",
   reimported: "nav.jobs.failed.meaningReimported",
   upload_quota: "nav.jobs.failed.meaningPlanFull",
+  uploads_paused: "nav.jobs.failed.meaningUploadsPaused",
   disk_full: "nav.jobs.failed.meaningDiskFull",
   parent_failed: "nav.jobs.failed.meaningParentFailed",
   not_retryable: "nav.jobs.failed.meaningNotRetryable",
@@ -53,11 +54,13 @@ export default function FailedImportDetail({
   const what =
     reason === "upload_quota"
       ? t("nav.jobs.failed.whatPlanFull")
-      : reason === "disk_full"
-        ? t("nav.jobs.failed.whatDiskFull")
-        : keptBytes !== null
-          ? t("nav.jobs.failed.whatUploadStopped")
-          : t("nav.jobs.failed.whatImportStopped");
+      : reason === "uploads_paused"
+        ? t("nav.jobs.failed.whatUploadsPaused")
+        : reason === "disk_full"
+          ? t("nav.jobs.failed.whatDiskFull")
+          : keptBytes !== null
+            ? t("nav.jobs.failed.whatUploadStopped")
+            : t("nav.jobs.failed.whatImportStopped");
   const date = keptUntil
     ? new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "long" }).format(new Date(keptUntil))
     : "";

@@ -19,4 +19,6 @@ export type RootStack = {
   DeleteAccount: undefined;
   /** Settings → Manage offline content (OFFL-MANAGE-01). */
   OfflineContent: undefined;
+  /** Adding music from the phone: the picker, the review and the imports under way (PAR-UP-17). */
+  AddMusic: undefined;
 };

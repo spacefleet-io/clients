@@ -5,7 +5,7 @@
  *
  * One `setting.set` record per profile:
  *   key   `profile_settings_v1` for the main profile, `p:<profileId>:profile_settings_v1` for any other (ACCT-SQUAD-02)
- *   value JSON `{autoplayNextEpisode?, autoSkipIntro?, autoSkipCredits?, quality?, forceQuality?, audioLanguage?,
+ *   value JSON `{autoplayNextEpisode?, autoSkipIntro?, quality?, forceQuality?, audioLanguage?,
  *               skipMode?, titleLanguage?, showPlayRule?, fieldUpdatedAt: {<field>: iso}, resetAt?, updatedAt}`
  * A field absent from the value is one the profile never had: the app seeds it from the device's current value,
  * stamped `PROFILE_SETTINGS_SEED_AT` so any real value from another device beats it.
@@ -60,8 +60,6 @@ export type ProfileSettingsFields = {
   autoplayNextEpisode: boolean;
   /** Skip intros automatically (PLAY-NEXT-02). */
   autoSkipIntro: boolean;
-  /** Skip credits automatically (PLAY-NEXT-02). */
-  autoSkipCredits: boolean;
   /** Streaming quality (PLAY-QUAL-01). */
   quality: ProfileQuality;
   /** "Force this quality" (PLAY-QUAL-03). */
@@ -105,7 +103,6 @@ export type ProfileSettingsPatch = Partial<ProfileSettingsFields>;
 export const SEEDED_PROFILE_SETTINGS = [
   "autoplayNextEpisode",
   "autoSkipIntro",
-  "autoSkipCredits",
   "quality",
   "forceQuality",
   "audioLanguage",
@@ -113,14 +110,15 @@ export const SEEDED_PROFILE_SETTINGS = [
 
 export type SeededProfileSetting = (typeof SEEDED_PROFILE_SETTINGS)[number];
 
-const BOOLEAN_FIELDS = ["autoplayNextEpisode", "autoSkipIntro", "autoSkipCredits", "forceQuality"] as const;
+const BOOLEAN_FIELDS = ["autoplayNextEpisode", "autoSkipIntro", "forceQuality"] as const;
 const FIELDS: readonly ProfileSettingsField[] = [...BOOLEAN_FIELDS, "quality", "audioLanguage", "subtitleLanguage", "skipMode", "titleLanguage", "showPlayRule"];
 const KNOWN_FIELDS = new Set<string>([...FIELDS, "updatedAt", "fieldUpdatedAt", "resetAt"]);
 /**
  * Fields no app writes any more, dropped on read: `uiLanguage` became the account's (Chris 2026-11-11, UX-I18N-07);
- * `originalTitles` became `titleLanguage` (Chris 2026-11-16, ACCT-PROF-03).
+ * `originalTitles` became `titleLanguage` (Chris 2026-11-16, ACCT-PROF-03);
+ * `autoSkipCredits` has nothing to switch: credits always wait for a press (Chris 2026-11-23, PLAY-SKIP-02).
  */
-const RETIRED_FIELDS = new Set<string>(["uiLanguage", "originalTitles"]);
+const RETIRED_FIELDS = new Set<string>(["uiLanguage", "originalTitles", "autoSkipCredits"]);
 
 const isIso = (value: unknown): value is string => typeof value === "string" && value !== "";
 const maxIso = (a: string | undefined, b: string | undefined): string | undefined =>

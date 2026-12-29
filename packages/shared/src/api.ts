@@ -260,10 +260,13 @@ export const resendVerification = (email: string): Promise<{ ok: boolean }> =>
 export const logout = (token: string): Promise<{ ok: boolean }> =>
   unwrap(sdk.logout(scoped(token)));
 
-export const getMe = (
+/** The answer's `uploadBlock` is put on the user, so every screen that stores the user keeps it (ACCT-PLAN-13). */
+export const getMe = async (
   token: string
-): Promise<{ user: User; access?: AccountAccess; qosTier?: "free" | "paid"; maxProfiles?: number; playbackSpeedCap?: "1080p" | null }> =>
-  unwrap(sdk.getMe(scoped(token)));
+): Promise<{ user: User; access?: AccountAccess; qosTier?: "free" | "paid"; maxProfiles?: number; playbackSpeedCap?: "1080p" | null }> => {
+  const result = await unwrap(sdk.getMe(scoped(token)));
+  return { ...result, user: { ...result.user, uploadBlock: result.uploadBlock ?? null } };
+};
 
 /** The account's profiles, oldest (main) first, and the plan's limit (ACCT-PROF-01, ACCT-SQUAD-02). */
 export const listProfiles = (token: string): Promise<ProfilesResponse> => unwrap(sdk.listProfiles(scoped(token)));
@@ -291,6 +294,8 @@ export type SubscriptionSummary = {
   plan: string;
   /** `null` = unlimited (admin, ACCT-PLAN-14): no plan is shown, nothing is billed or blocked. */
   storageLimitGb: number | null;
+  /** ACCT-REF-02: storage added by paying referred friends, on top of `storageLimitGb`. Absent on older APIs. */
+  referralBonusGb?: number;
   storageUsedGb: number;
   storageAddonCount: number;
   access?: AccountAccess;
@@ -328,6 +333,8 @@ export type AccountStorageSummary = {
   storageAddonCount: number;
   /** `null` = unlimited (admin, ACCT-PLAN-14): `usageRatio` is 0 and `warningLevel` "ok". */
   limitBytes: number | null;
+  /** ACCT-REF-02: the part of `limitBytes` that paying referred friends add. Absent on older APIs. */
+  referralBonusBytes?: number;
   usedBytes: number;
   reservedBytes: number;
   usageRatio: number;
@@ -383,8 +390,12 @@ export const getGuarantee = (token: string): Promise<sdk.Guarantee> => unwrap(sd
 export const finishGuaranteeFree = (token: string): Promise<{ completed: true; guarantee: sdk.Guarantee }> =>
   unwrap(sdk.finishGuaranteeFree(scoped(token)));
 
+/** Cancels the open back-to-free request: no refund, the plan goes on (ACCT-PLAN-19). 409 `refund_started`, `no_withdrawal`. */
+export const keepPlan = (token: string): Promise<{ guarantee: sdk.Guarantee }> => unwrap(sdk.keepPlan(scoped(token)));
+
 /**
- * Starts paying a paid plan: `url` is Stancer's hosted payment page, `paymentId` what to complete it with. A desktop
+ * Starts paying a paid plan: `url` is the hosted payment page, `paymentId` what to complete it with. `stripePage` says
+ * the app can show Stripe's page (ACCT-PAY-01); left out, the page is always Stancer's. A desktop
  * app names itself in `returnApp` so the payment page comes back to it (ACCT-PAY-05); the website leaves it out. The two
  * ticks are the boxes of WEB-LEGAL-18. `savedCardAmountCents` charges the saved card that amount, as `getCheckoutQuote`
  * gave it, with no page (ACCT-PAY-14).
@@ -397,7 +408,9 @@ export const startCheckout = (
     addonCount: number;
     lang: string;
     returnApp?: CheckoutReturnApp;
+    stripePage?: "hosted";
     savedCardAmountCents?: number;
+    skipFreeMonth?: boolean;
   } & CheckoutConsentTicks
 ): Promise<CheckoutAnswer> =>
   unwrap(sdk.createCheckoutSession({ ...scoped(token), body: input }));
@@ -407,12 +420,12 @@ export type CheckoutQuote = sdk.GetCheckoutQuoteResponse;
 /** What a paid plan costs today and at each renewal, and the card it can be charged to; charges nothing (ACCT-PAY-14). */
 export const getCheckoutQuote = (
   token: string,
-  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number }
+  input: { plan: PaidPlanId; billingPeriod: BillingPeriod; addonCount: number; skipFreeMonth?: boolean }
 ): Promise<CheckoutQuote> =>
   unwrap(
     sdk.getCheckoutQuote({
       ...scoped(token),
-      query: { plan: input.plan, billingPeriod: input.billingPeriod, addonCount: String(input.addonCount) },
+      query: { plan: input.plan, billingPeriod: input.billingPeriod, addonCount: String(input.addonCount), ...(input.skipFreeMonth ? { skipFreeMonth: "true" } : {}) },
     })
   );
 
@@ -442,7 +455,7 @@ export const listDevices = (token: string): Promise<{ sessions: Session[] }> =>
 /** A "Send feedback" message (UX-SUP-05): `log` is the app's error log, always sent (UX-SUP-02), never a title or a file name. */
 export type FeedbackInput = {
   message: string;
-  app: "badger-mobile" | "parrot-mobile" | "badger-desktop" | "badger-tv" | "parrot-desktop" | "web";
+  app: "badger-mobile" | "parrot-mobile" | "badger-desktop" | "badger-tv" | "parrot-desktop" | "dodo-desktop" | "dodo-mobile" | "web";
   appVersion?: string | null;
   platform?: string | null;
   deviceModel?: string | null;
@@ -859,17 +872,10 @@ export type SubtitleCandidate = {
 };
 
 /**
- * The credit a subtitle source's terms ask for where subtitles are picked (META-SRC-09, PLAY-SUBGET-25): the app shows
- * `text` followed by `name` as a link to `url`, as sent. The service names the source; the app holds no source name.
- */
-export type SubtitleCredit = { text: string; name: string; url: string };
-
-/**
  * The answer to a `subtitles` lookup. `reachable: false` means the subtitle provider could not be asked (down, slow,
  * over the download allowance, or not configured) and the list holds only `ready` files (PLAY-SUBGET-11, -12).
- * `credit` is shown with the list when present (PLAY-SUBGET-25); a service before it sends none.
  */
-export type SubtitlesResult = { reachable: boolean; subtitles: SubtitleCandidate[]; credit?: SubtitleCredit | null };
+export type SubtitlesResult = { reachable: boolean; subtitles: SubtitleCandidate[] };
 
 export type SubtitleFormat = "srt" | "ass" | "ssa" | "vtt";
 
@@ -1357,7 +1363,6 @@ export const uploadStorageObjectViaTunnel = (
   payload: Uint8Array | TunnelUploadSource,
   options?: {
     objectNamespace?: string;
-    logicalRef?: string;
     contentType?: string;
     chunkSize?: number;
     clientType?: string;
@@ -1556,6 +1561,8 @@ export type User = {
   emailVerified: boolean;
   plan: string;
   storageLimitGb: number;
+  /** ACCT-REF-02: storage added by paying referred friends, on top of `storageLimitGb`. Absent on older APIs. */
+  referralBonusGb?: number;
   storageUsedGb: number;
   storageAddonCount: number;
   twoFactorEnabled: boolean;
@@ -1574,6 +1581,8 @@ export type User = {
   billingPeriod?: BillingPeriod | null;
   /** ACCT-DEL-03: the end of the paid year at which the account will be deleted; null when no deletion is booked. */
   deletionScheduledFor?: string | null;
+  /** ACCT-PLAN-13: why every upload is refused; set by `getMe` only, absent on a user from another answer. */
+  uploadBlock?: "guarantee_withdrawal_pending" | null;
 };
 
 export type Session = {

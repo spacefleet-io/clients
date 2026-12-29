@@ -102,7 +102,6 @@ describe("viewing keys (ACCT-SQUAD-02)", () => {
       "trailerLanguages",
       "autoplayNextEpisode",
       "introSkipEnabled",
-      "creditsSkipEnabled",
       "skipMode",
     ]);
   });

@@ -168,7 +168,6 @@ describe("content-core", () => {
       "token",
       {
         plaintext: Buffer.from("bytes-payload"),
-        logicalRef: "/tmp/from-memory.bin",
       }
     );
 

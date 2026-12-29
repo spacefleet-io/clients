@@ -5,7 +5,6 @@
  * elements (`SubtitleFetchFlow`, `@space/ui/badger/subtitle-fetch`), the phone with React Native views; both drive
  * these steps through `useSubtitleFetchFlow`, and the app injects the search and the storage.
  */
-import type { SubtitleCredit } from "./api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildSubtitleEntries,
@@ -21,8 +20,7 @@ import {
   type SubtitleFetchExistingTrack,
 } from "./subtitleFetch";
 
-/** `credit`: the line the subtitle source's terms ask for at the pick list, as the metadata service sends it (PLAY-SUBGET-25). */
-export type SubtitleFetchSearchResult = { reachable: boolean; subtitles: SubtitleFetchCandidate[]; credit?: SubtitleCredit | null };
+export type SubtitleFetchSearchResult = { reachable: boolean; subtitles: SubtitleFetchCandidate[] };
 export type SubtitleFetchStage = "downloading" | "saving";
 
 export type SubtitleFetchFlowState =
@@ -104,28 +102,28 @@ export const subtitleFetchResultState = (
 };
 
 /**
- * What picking an entry does (PLAY-SUBGET-18, -24): "add" a language the copy lacks; "replace" a fetched subtitle with
- * another version, after a confirmation; null for a subtitle the copy came with, which is greyed and never replaced or
- * downloaded again (the stored one is picked in the player's subtitle menu).
+ * What picking an entry does (PLAY-SUBGET-18): "replace" a fetched subtitle with another version, after a confirmation;
+ * else "add" the subtitle, beside the one the copy came with when it has one ("French 2"), which is never changed.
  */
-export const subtitleFetchEntryAction = (entry: SubtitleFetchEntry): "add" | "replace" | null =>
-  entry.already === null ? "add" : entry.replaces ? "replace" : null;
+export const subtitleFetchEntryAction = (entry: SubtitleFetchEntry): "add" | "replace" => (entry.replaces ? "replace" : "add");
 
-/** An entry's row in the list: "French", or "♻ French · Try another version" for a fetched one (PLAY-SUBGET-18). */
+/** An entry's row in the list: "French", or "♻ French · Try another version" for one the copy has (PLAY-SUBGET-18). */
 export const subtitleFetchEntryLabel = (copy: SubtitleFetchCopy, entry: SubtitleFetchEntry) =>
-  subtitleFetchEntryAction(entry) === "replace" ? fillSubtitleFetchCopy(copy.replaceEntry, { name: entry.name }) : entry.name;
+  entry.already === null ? entry.name : fillSubtitleFetchCopy(copy.replaceEntry, { name: entry.name });
 
-/** The line under a greyed entry, "Already in your media library"; null for an entry that can be picked. */
-export const subtitleFetchEntryNote = (copy: SubtitleFetchCopy, entry: SubtitleFetchEntry) =>
-  subtitleFetchEntryAction(entry) === null ? copy.already : null;
-
-/** The confirmation before a fetched subtitle is replaced (PLAY-SUBGET-18): title, explanation, and the two choices. */
-export const subtitleReplaceConfirmCopy = (copy: SubtitleFetchCopy, entry: SubtitleFetchEntry) => ({
-  title: fillSubtitleFetchCopy(copy.replaceTitle, { name: entry.name }),
-  body: fillSubtitleFetchCopy(copy.replaceBody, { name: entry.name }),
-  confirm: copy.replaceConfirm,
-  keep: copy.replaceKeep,
-});
+/**
+ * The confirmation before a fetched subtitle is replaced (PLAY-SUBGET-18): title, explanation, and the two choices. It
+ * names the track that goes ("French 2"), not the language: the file's own "French" may sit beside it.
+ */
+export const subtitleReplaceConfirmCopy = (copy: SubtitleFetchCopy, entry: SubtitleFetchEntry) => {
+  const name = entry.replaces?.label ?? entry.name;
+  return {
+    title: fillSubtitleFetchCopy(copy.replaceTitle, { name }),
+    body: fillSubtitleFetchCopy(copy.replaceBody, { name }),
+    confirm: copy.replaceConfirm,
+    keep: copy.replaceKeep,
+  };
+};
 
 /**
  * The file "Try another version" puts in place of the entry's fetched subtitle: the one after the file it holds in the
@@ -168,14 +166,10 @@ export type SubtitleFetchFlowRunner = {
   dispose: () => void;
 };
 
-/**
- * The flow's steps without React, so they can be tested and driven by any client. `read` gives the current inputs;
- * `onCredit` gets the credit each search answer carries, null when it carries none (PLAY-SUBGET-25).
- */
+/** The flow's steps without React, so they can be tested and driven by any client. `read` gives the current inputs. */
 export const createSubtitleFetchFlow = (
   read: () => SubtitleFetchFlowInput,
-  onState: (state: SubtitleFetchFlowState) => void,
-  onCredit?: (credit: SubtitleCredit | null) => void
+  onState: (state: SubtitleFetchFlowState) => void
 ): SubtitleFetchFlowRunner => {
   let disposed = false;
   let pickAbort: AbortController | null = null;
@@ -216,7 +210,6 @@ export const createSubtitleFetchFlow = (
     set({ step: "looking" });
     try {
       const result = await read().search(match);
-      if (!disposed) onCredit?.(result.credit ?? null);
       set(subtitleFetchResultState(result, read()));
     } catch {
       set({ step: "unavailable" });
@@ -245,8 +238,7 @@ export const createSubtitleFetchFlow = (
     },
     pick: async (entry, entries) => {
       if (disposed) return false;
-      const action = subtitleFetchEntryAction(entry);
-      if (action === "replace") {
+      if (subtitleFetchEntryAction(entry) === "replace") {
         set(
           subtitleEntryNextVersion(entry, read().uiLanguage)
             ? { step: "confirm-replace", entry, entries }
@@ -254,7 +246,6 @@ export const createSubtitleFetchFlow = (
         );
         return false;
       }
-      if (action !== "add") return false;
       return run(entry, entries, (report, signal) => read().store(entry, report, signal), "getting", { step: "added", entry }, { step: "failed", entry, entries });
     },
     confirmReplace: async () => {
@@ -315,8 +306,6 @@ export type SubtitleFetchFlowHandle = {
   pickTitle: (match: SubtitleTitleMatch) => void;
   /** Done on the "added" or "replaced" step: `onAdded`, then `onClose`. */
   done: () => void;
-  /** Shown with the pick list, `text` then `name` linked to `url` (PLAY-SUBGET-25); null when the service sent none. */
-  credit: SubtitleCredit | null;
 };
 
 /**
@@ -327,14 +316,13 @@ export function useSubtitleFetchFlow(options: UseSubtitleFetchFlowOptions): Subt
   const { offline = false, uiLanguage, autoCloseAfterAddedMs } = options;
   const copy = subtitleFetchCopy(uiLanguage);
   const [state, setState] = useState<SubtitleFetchFlowState>({ step: "looking" });
-  const [credit, setCredit] = useState<SubtitleCredit | null>(null);
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const flowRef = useRef<SubtitleFetchFlowRunner | null>(null);
 
   useEffect(() => {
     if (offline) return;
-    const flow = createSubtitleFetchFlow(() => optionsRef.current, setState, setCredit);
+    const flow = createSubtitleFetchFlow(() => optionsRef.current, setState);
     flowRef.current = flow;
     void flow.start();
     return () => {
@@ -378,5 +366,5 @@ export function useSubtitleFetchFlow(options: UseSubtitleFetchFlowOptions): Subt
     optionsRef.current.onClose();
   }, [addedEntry]);
 
-  return { view: offline ? { step: "offline" } : state, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done, credit };
+  return { view: offline ? { step: "offline" } : state, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done };
 }

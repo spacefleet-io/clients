@@ -61,9 +61,9 @@ const Control = ({ label, onPress, children, big, active }: { label: string; onP
   </Pressable>
 );
 
-/** "−1:23": the time left in the song, under the waveform's right end. */
+/** "1:23": the time left in the song, under the waveform's right end. */
 export const remainingLabel = (positionMs: number, durationMs: number): string =>
-  durationMs > 0 ? `\u2212${formatDuration(Math.max(0, durationMs - positionMs))}` : formatDuration(null);
+  durationMs > 0 ? formatDuration(Math.max(0, durationMs - positionMs)) : formatDuration(null);
 
 /** Whether the phone can open Android's output switcher (Android 11+); the cast button shows only then. */
 const useOutputSwitcher = () => {

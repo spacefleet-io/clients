@@ -99,7 +99,6 @@ local function boot(start_pos, markers, skip_labels)
   M.script_message("sf-playback-json", M.json.encode({
     markers = markers,
     autoplayNextEpisode = true,
-    autoSkipNextEpisode = true,
     skipMenu = true,
   }))
 end

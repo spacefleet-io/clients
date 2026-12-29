@@ -19,6 +19,7 @@ export type StorageTunnelUploadOpenFrame = {
   uploadId: string;
   objectKey: string;
   objectNamespace: string;
+  /** Always the object key: the frame requires it, the servers ignore it, and it never names a user's file (PRIV-SRV-04). */
   logicalRef: string;
   expectedBytes?: number;
   /** Continue an interrupted multipart upload: the `resumeId` an earlier `upload.progress` named. The answer's `bytesPersisted` says where to continue. */

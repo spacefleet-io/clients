@@ -2,10 +2,10 @@
 -- runtime (mp_mock.lua) and prints one machine-readable line:
 --   RESULT {"scenario":...,"fires":[{"media":..,"wall":..,"kind":..}],...}
 -- Usage: <lua> sf_countdown_scenario.lua <path/to/sf.lua> <scenario>
--- Scenarios: normal | slow | pause | next-episode | eof-premature[-autoplay] |
+-- Scenarios: normal | slow | pause | next-episode | eof-premature |
 --            eof-natural | eof-seek-in-credits | eof-hiccup-in-credits |
 --            eof-seekbar-to-end | credits-autoplay-off |
---            credits-last-episode-autoplay-off
+--            credits-last-episode-autoplay-off | end-pill-waits
 
 local here = arg[0]:match("^(.*)[/\\]") or "."
 package.path = here .. "/?.lua;" .. package.path
@@ -64,20 +64,18 @@ local function boot(start_pos, markers, next_episode, autoplay)
     markers = markers,
     nextEpisode = next_episode,
     autoplayNextEpisode = autoplay ~= false,
-    autoSkipNextEpisode = true,
   }))
 end
 
--- Re-sets the media length and the auto-skip flag for the end-of-media
--- scenarios (P6), which have no credits marker.
-local function boot_episode_end(start_pos, auto_skip_next, autoplay)
+-- Re-sets the media length for the end-of-media scenarios (P6), which have no
+-- credits marker.
+local function boot_episode_end(start_pos, autoplay)
   boot(start_pos, {}, { id = "episode-2", label = "Episode 2" }, autoplay)
   M.set_prop("duration", 720)
   M.script_message("sf-playback-json", M.json.encode({
     markers = {},
     nextEpisode = { id = "episode-2", label = "Episode 2" },
     autoplayNextEpisode = autoplay ~= false,
-    autoSkipNextEpisode = auto_skip_next,
   }))
 end
 
@@ -138,12 +136,12 @@ elseif scenario == "next-episode" then
     if m.text == "Opening next episode" then opening_osd = opening_osd + 1 end
   end
   result.openingOsdMessages = opening_osd
-elseif scenario == "eof-premature" or scenario == "eof-premature-autoplay" then
+elseif scenario == "eof-premature" then
   -- P6 (#25): the demuxer hits a partial segment at media 145.9 of a 720 s
   -- episode. mpv (keep-open) reports EOF, seeks to the last frame and the
   -- time-pos jumps 145.9 -> 720 while paused at eof. This is not the end of
   -- the episode; nothing may open the next one.
-  boot_episode_end(140, scenario == "eof-premature")
+  boot_episode_end(140)
   M.play(30, nil, function() return (M.props["time-pos"] or 0) >= 145.9 end)
   checkpoint("before-eof")
   M.set_prop("pause", true)
@@ -154,11 +152,11 @@ elseif scenario == "eof-premature" or scenario == "eof-premature-autoplay" then
   result.nextEpisodeRequests = next_episode_requests()
 elseif scenario == "eof-natural" or scenario == "eof-natural-autoplay-off" then
   -- Control: the episode plays to its real end, so the next one opens; with
-  -- autoplay off (PLAY-NEXT-01) it does not, even with auto-skip on.
+  -- autoplay off (PLAY-NEXT-01) it does not.
   if scenario == "eof-natural" then
-    boot_episode_end(700, false)
+    boot_episode_end(700)
   else
-    boot_episode_end(700, true, false)
+    boot_episode_end(700, false)
   end
   M.play(30, nil, function() return (M.props["time-pos"] or 0) >= 719.97 end)
   M.set_prop("pause", true)
@@ -171,7 +169,7 @@ elseif scenario == "eof-seek-in-credits" then
   -- Control: the next-episode pill is already up (last 15 s) and the user
   -- presses RIGHT (+10 s) past the end. That press announces its target (the
   -- end), so the jump into the end is the user's and the next episode opens.
-  boot_episode_end(708, false)
+  boot_episode_end(708)
   M.play(3)
   checkpoint("before-seek")
   M.key_bindings["sf-seek-forward-10"].fn()
@@ -211,7 +209,7 @@ elseif scenario == "eof-seekbar-to-end" then
   result.nextEpisodeRequests = next_episode_requests()
 elseif scenario == "credits-autoplay-off" then
   -- PLAY-NEXT-01: autoplay of the next episode switched off in Settings, the
-  -- credits marker carries autoSkip (creditsSkipEnabled on). The credits pill
+  -- credits marker carries autoSkip. The credits pill
   -- is "Next episode": it stays a tap target and never starts it by itself.
   boot(597, { CREDITS }, { id = "episode-2", label = "Episode 2" }, false)
   M.play(20)
@@ -227,6 +225,20 @@ elseif scenario == "credits-last-episode-autoplay-off" then
   boot(597, { CREDITS }, nil, false)
   M.play(30, nil, first_fire)
   checkpoint("after-wait")
+  result.nextEpisodeRequests = next_episode_requests()
+elseif scenario == "end-pill-waits" then
+  -- PLAY-NEXT-01: without credits times the pill shows for the last 15 s and
+  -- counts down to the real end; the next episode opens there, not 5 s in.
+  boot_episode_end(700)
+  M.play(30, nil, function() return (M.props["time-pos"] or 0) >= 717 end)
+  checkpoint("3s-before-end")
+  result.nextEpisodeRequestsBeforeClick = next_episode_requests()
+  M.play(30, nil, function() return (M.props["time-pos"] or 0) >= 719.97 end)
+  M.set_prop("pause", true)
+  M.set_prop("eof-reached", true)
+  M.set_prop("time-pos", 720)
+  M.play(2)
+  checkpoint("after-eof")
   result.nextEpisodeRequests = next_episode_requests()
 else
   error("unknown scenario " .. scenario)

@@ -285,6 +285,7 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
         counts={counts}
         filterCount={filterCount}
         tools={view !== "genres"}
+        add={{ label: t("shell.addMusic.label"), onPress: () => navigation.navigate("AddMusic"), testID: "library-add-music" }}
         filterDisabled={!hasLibraryFilterOptions(filterOptions)}
         onOpenFilter={() => setSheet("filter")}
         onOpenSort={() => setSheet("sort")}

@@ -25,7 +25,7 @@
  *     the OSC's, not sf.lua's click-to-pause), also after sf.lua's handshake.
  * Pre-fix the first assertion sees ≈24 commands per second.
  *
- * Skips (loudly) without a runnable mpv or without xvfb-run.
+ * Skips (loudly) without a runnable mpv or without Xvfb.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -50,15 +50,15 @@ const TOG_HANDLED_LINE = /\[tog4in1\].*sf\.lua bindings live; re-stacking/;
 const target = process.platform === "linux" ? resolveExternalMpvTarget() : null;
 const oscScript = resolveMpvOscScript();
 const oscDir = oscScript ? join(oscScript, "..") : null;
-const xvfbRun = spawnSync("sh", ["-c", "command -v xvfb-run"]).status === 0;
+const xvfb = spawnSync("sh", ["-c", "command -v Xvfb"]).status === 0;
 const ffmpeg = spawnSync("sh", ["-c", "command -v ffmpeg"]).status === 0;
 requireMediaBinary("mpv (shipped bundle) + sf.lua", Boolean(target && target.kind !== "fallback" && oscScript));
-requireMediaBinary("xvfb-run", xvfbRun);
+requireMediaBinary("Xvfb", xvfb);
 requireMediaBinary("ffmpeg", ffmpeg);
-const runnable = Boolean(target && target.kind !== "fallback" && oscScript && xvfbRun && ffmpeg);
+const runnable = Boolean(target && target.kind !== "fallback" && oscScript && xvfb && ffmpeg);
 if (!runnable) {
   console.warn(
-    `${TAG} SKIP: platform=${process.platform} mpv=${target?.kind ?? "n/a"} osc=${oscScript ?? "none"} xvfb-run=${xvfbRun} ffmpeg=${ffmpeg}. Run \`bun run setup:binaries\` and install xvfb + ffmpeg.`,
+    `${TAG} SKIP: platform=${process.platform} mpv=${target?.kind ?? "n/a"} osc=${oscScript ?? "none"} xvfb=${xvfb} ffmpeg=${ffmpeg}. Run \`bun run setup:binaries\` and install xvfb + ffmpeg.`,
   );
 }
 
@@ -72,12 +72,42 @@ const sleep = (ms: number) => {
   return promise;
 };
 
-// `exit`: how the xvfb-run wrapper ended (it exits with mpv's status; a signal shows as 128+n), null while running.
+// `exit`: how mpv ended, null while running.
 type Harness = { dir: string; mpv: ChildProcess; logFile: string; sock: string; exit: string | null };
 type Binding = { section?: string; key?: string; priority?: number };
 type Reply = { request_id?: number; data?: unknown; error?: string };
 const live: Harness[] = [];
 const conns: Socket[] = [];
+const servers: ChildProcess[] = [];
+
+/**
+ * This launch's own X server; returns its display. Xvfb picks a free number itself and reports it once it accepts
+ * clients (-displayfd). `xvfb-run -a` looks for a free number first and starts Xvfb after: when another server takes
+ * the number in between, Arch's xvfb-run runs mpv on that server, and mpv stops when its owner ends it (run 103176:
+ * a 1280x1024 screen instead of ours, no frame after 3.1 s).
+ */
+const startXvfb = async (): Promise<string> => {
+  const proc = spawn("Xvfb", ["-displayfd", "3", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"], {
+    stdio: ["ignore", "ignore", "pipe", "pipe"],
+  });
+  servers.push(proc);
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  let stderr = "";
+  let number = "";
+  proc.stderr!.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  proc.stdio[3]!.on("data", (chunk: Buffer) => {
+    number += chunk.toString();
+    if (number.includes("\n")) resolve(`:${number.trim()}`);
+  });
+  proc.once("error", reject);
+  proc.once("exit", (code, signal) => {
+    console.info(`${TAG} Xvfb pid=${proc.pid} exited code=${code} signal=${signal}`);
+    reject(new Error(`${TAG} Xvfb exited code=${code} signal=${signal}: ${stderr}`));
+  });
+  return promise;
+};
 
 const connect = async (sock: string) => {
   const client = createConnection(sock);
@@ -161,21 +191,22 @@ const launch = async (extra: string[], { tog4in1 = true }: { tog4in1?: boolean }
     ...extra,
     fixture,
   ];
+  const display = await startXvfb();
   const env = {
     ...process.env,
+    DISPLAY: display,
     ...(target!.kind === "bundle" && target!.libDirs.length > 0
       ? { LD_LIBRARY_PATH: [target!.libDirs.join(":"), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") }
       : {}),
   };
-  const wrapper = ["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24"];
-  console.info(`${TAG} launch bin=${target!.bin} kind=${target!.kind} osc=${oscDir} tog4in1=${tog4in1} extra=${extra.join(" ")}`);
+  console.info(`${TAG} launch bin=${target!.bin} kind=${target!.kind} osc=${oscDir} display=${display} tog4in1=${tog4in1} extra=${extra.join(" ")}`);
   console.info(`${TAG} mpv log file: ${logFile}`);
-  const mpv = spawn(wrapper[0]!, [...wrapper.slice(1), target!.bin, ...args], { stdio: "ignore", detached: true, env });
+  const mpv = spawn(target!.bin, args, { stdio: "ignore", detached: true, env });
   mpv.unref();
   const h: Harness = { dir, mpv, logFile, sock, exit: null };
   mpv.once("exit", (code, signal) => {
     h.exit = `code=${code} signal=${signal}`;
-    console.info(`${TAG} mpv wrapper pid=${mpv.pid} exited ${h.exit} at ${new Date().toISOString()}`);
+    console.info(`${TAG} mpv pid=${mpv.pid} exited ${h.exit} at ${new Date().toISOString()}`);
   });
   live.push(h);
   const deadline = Date.now() + 30_000;
@@ -296,6 +327,8 @@ afterEach(() => {
     }
     rmSync(h.dir, { recursive: true, force: true });
   }
+  // SIGTERM: Xvfb removes its lock file and socket.
+  for (const proc of servers.splice(0)) proc.kill("SIGTERM");
 });
 
 describe.skipIf(!runnable)("tog4in1 window-controls section while the OSC stays visible (real mpv, fullscreen)", () => {
@@ -324,7 +357,7 @@ describe.skipIf(!runnable)("tog4in1 window-controls section while the OSC stays 
     // The replies carry the IPC error (e.g. a 5 s timeout when mpv is gone); the full log tail says why mpv stopped.
     if (!playing) {
       console.error(
-        `${TAG} NOT PLAYING: before=${JSON.stringify(beforeReply)} after=${JSON.stringify(afterReply)} wrapper exit=${h.exit ?? "still running"}\n${dumpLog(h)}`,
+        `${TAG} NOT PLAYING: before=${JSON.stringify(beforeReply)} after=${JSON.stringify(afterReply)} mpv exit=${h.exit ?? "still running"}\n${dumpLog(h)}`,
       );
     }
     expect(playing, "video must be playing").toBe(true);

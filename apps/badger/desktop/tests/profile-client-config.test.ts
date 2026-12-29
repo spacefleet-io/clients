@@ -48,7 +48,6 @@ const accountBlob = JSON.stringify({
   forcePlaybackQuality: false,
   autoplayNextEpisode: false,
   introSkipEnabled: true,
-  creditsSkipEnabled: true,
   skipMode: "auto",
   uiLanguage: "fr",
   maxParallelTranscodes: 2,
@@ -60,7 +59,6 @@ const profileFields = (config: ClientConfig) => ({
   forcePlaybackQuality: config.forcePlaybackQuality,
   autoplayNextEpisode: config.autoplayNextEpisode,
   introSkipEnabled: config.introSkipEnabled,
-  creditsSkipEnabled: config.creditsSkipEnabled,
   skipMode: config.skipMode,
 });
 
@@ -82,7 +80,6 @@ describe("desktop playback settings per profile", () => {
       forcePlaybackQuality: true,
       autoplayNextEpisode: true,
       introSkipEnabled: false,
-      creditsSkipEnabled: false,
       skipMode: "manual",
       uiLanguage: "en",
     };
@@ -96,7 +93,6 @@ describe("desktop playback settings per profile", () => {
       forcePlaybackQuality: false,
       autoplayNextEpisode: false,
       introSkipEnabled: true,
-      creditsSkipEnabled: true,
       skipMode: "auto",
     });
     expect(rows.has("p:b:profile_settings_v1")).toBe(true);
@@ -284,7 +280,6 @@ describe("desktop playback settings per profile", () => {
         forceQuality: false,
         autoplayNextEpisode: false,
         autoSkipIntro: true,
-        autoSkipCredits: true,
         skipMode: "auto",
         updatedAt: earlier,
       }),
@@ -308,7 +303,7 @@ describe("desktop playback settings per profile", () => {
     expect(saved?.fieldUpdatedAt?.quality).not.toBe(earlier);
     expect(saved?.autoplayNextEpisode).toBe(true);
     expect(saved?.fieldUpdatedAt?.autoplayNextEpisode).toBe(phoneEdit);
-    for (const field of ["forceQuality", "autoSkipIntro", "autoSkipCredits", "skipMode"] as const) {
+    for (const field of ["forceQuality", "autoSkipIntro", "skipMode"] as const) {
       expect(saved?.fieldUpdatedAt?.[field]).toBe(earlier);
     }
   });

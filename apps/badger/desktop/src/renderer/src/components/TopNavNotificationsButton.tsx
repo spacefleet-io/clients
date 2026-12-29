@@ -9,6 +9,7 @@ import { useAuth } from "@/auth";
 import { bindNoticeHistory, translate } from "@/lib/notify";
 import { noticeTargetPath, useAccountNews } from "@/lib/accountNews";
 import { useUnpaidHeadsUp } from "@/components/UnpaidAccessSign";
+import { useBackToFreeHeadsUp } from "@/components/BackToFreeSign";
 import { OPEN_NOTIFICATIONS_EVENT } from "@/lib/topNavEvents";
 
 /**
@@ -31,8 +32,10 @@ function TopNavNotificationsButton({
     bindNoticeHistory(history, openTarget);
     return () => bindNoticeHistory(null);
   }, [history, openTarget]);
-  // UX-NOTICE-08: an unpaid account gets one heads-up in this history, beside the sign in the top bar.
+  // UX-NOTICE-08: an unpaid account, or an open request to go back to free, gets one heads-up in this history, beside
+  // the sign in the top bar.
   useUnpaidHeadsUp(history, userId);
+  useBackToFreeHeadsUp(history, userId);
   useAccountNews(history, token);
 
   // The narrow window's menu opens the same tray (UX-TOP-04).

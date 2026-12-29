@@ -385,6 +385,25 @@ describe(SUITE, () => {
     expect(tree.filter((p) => p.startsWith("objects/") && !p.endsWith(".part"))).toHaveLength(2);
   });
 
+  // @req STOR-GATEWAY-24[runtime]
+  it("@bugfix @regression-proof cancel ends a piece whose bytes stopped coming, instead of waiting for it", async () => {
+    const controller = new AbortController();
+    installDeps({
+      downloadObject: (token, objectKey, options) => {
+        downloadCalls.push({ token, objectKey });
+        const { promise, reject } = Promise.withResolvers<Uint8Array>();
+        options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        queueMicrotask(() => controller.abort());
+        return promise;
+      },
+    });
+    const ctx = makeCtx(makeJob({ payload: basePayload() }), controller.signal);
+    await expect(offlineDownloadStepHandler(ctx)).rejects.toThrow("CANCELLED");
+    console.info(`[${SUITE}:cancel-stalled] downloads=${downloadCalls.length}`);
+    expect(downloadCalls).toHaveLength(1);
+    expect(registerCalls).toHaveLength(0);
+  });
+
   it("a retry fetches only the pieces not here yet", async () => {
     installDeps();
     mkdirSync(joinPath(offlineRoot, "objects"), { recursive: true });

@@ -14,6 +14,9 @@
  *   6. the original file is in the trash → `remove_only`
  *   7. the original file moved / changed → `find_file`
  *
+ * An upload refused while a request to go back to the free plan is open (ACCT-PLAN-13) keeps action 4 or 5, with the
+ * reason `uploads_paused`: the job runs again once the refund is made.
+ *
  * "Same video" = same size and same SHA-256 over its first, middle and last
  * MiB, recorded at submit (`payload.sourceFingerprint`). A retry re-checks
  * before it runs and refuses with the action that fits now.
@@ -39,6 +42,7 @@ import type {
 } from "@space/runtime-contracts/runtime/jobs";
 import type { IngestJobRecord } from "@space/runtime-jobs";
 import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
+import { GUARANTEE_WITHDRAWAL_PENDING_CODE } from "@space/shared/guaranteeWithdrawal";
 import { defaultFreeBytesAt } from "./export";
 import { getBadgerStepDeps } from "./steps/deps";
 import { dirSizeBytes, resolveJobDir, resolveTranscodeRoot } from "./steps/deps-adapter";
@@ -60,6 +64,8 @@ const QUOTA_MARKERS = [
   "storage_quota_blocked",
   "lab.errors.storageQuotaBlocked",
 ];
+/** The refusal of every upload while a request to go back to the free plan is open, by code or by its i18n key. */
+const UPLOADS_PAUSED_MARKERS = [GUARANTEE_WITHDRAWAL_PENDING_CODE, "lab.errors.uploadsPausedBackToFree"];
 const DISK_FULL_PATTERN = /ENOSPC|no space left on device|disk is full/i;
 
 /**
@@ -198,6 +204,12 @@ export const createBadgerFailedJobs = (deps: BadgerFailedJobsDeps): BadgerFailed
     const next = keptBytes !== null
       ? { action: "upload_again" as const, reason: "kept_outputs" as const }
       : await decideFromSource(job);
+    if (
+      (next.action === "upload_again" || next.action === "process_again") &&
+      UPLOADS_PAUSED_MARKERS.some((marker) => message.includes(marker))
+    ) {
+      return { ...kept, action: next.action, reason: "uploads_paused" };
+    }
     if (QUOTA_MARKERS.some((marker) => message.includes(marker))) {
       return { ...kept, action: "upgrade_plan", reason: "upload_quota", nextAction: next.action };
     }

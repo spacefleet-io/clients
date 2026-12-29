@@ -5,7 +5,9 @@
  * @why Issue #2531 (Chris 2026-11-15): a song imported "as is" because the music lookup could not be reached was never
  *   identified later unless the user pressed a button. The pass now asks again on its own, with the library as
  *   context, and moves a song only when the match is confident; a filled slot, an unsure match or a failed lookup
- *   leaves the song as it is (the failed one is asked at the next pass).
+ *   leaves the song as it is (the failed one is asked at the next pass). PARROT-DESKTOP-14 (2026-12-28): the pass
+ *   ignored the ticket floor (PAR-COPY-01), so at app start it spent the whole reserve and the edit dialog's own
+ *   lookups failed for hours.
  */
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
@@ -133,7 +135,7 @@ const tracks = (db: Database) =>
 const albums = (db: Database) => db.prepare("SELECT id, title, tracklist IS NOT NULL AS listed, music_id AS musicId FROM albums ORDER BY id").all();
 
 /** Runs the pass with the planner publishing straight into `db`, as the desktop's save chain does. */
-const runPass = async (db: Database, look: FakeLookups, tried = new Set<string>()) => {
+const runPass = async (db: Database, look: FakeLookups, tried = new Set<string>(), canSpend?: () => boolean) => {
   const lines: string[] = [];
   const deleted: string[] = [];
   const report: ParrotRetryUnidentifiedReport = await runParrotRetryUnidentified({
@@ -149,6 +151,7 @@ const runPass = async (db: Database, look: FakeLookups, tried = new Set<string>(
     },
     tried,
     sleep: async () => {},
+    ...(canSpend ? { canSpend } : {}),
     log: (line) => {
       lines.push(line);
       if (line.startsWith("[retry-unidentified]") || line.includes("library album")) console.log(`${T} ${line}`);
@@ -239,6 +242,26 @@ describe(`${T} songs kept as is are looked up again automatically (#2531)`, () =
     const up = await runPass(db, lookups(), tried);
     expect(up.report).toMatchObject({ asked: 1, placed: 1 });
     expect(tracks(db)[0]).toMatchObject({ albumId: asIs, number: 7, unidentified: 0 });
+  });
+
+  it("@bugfix @regression-proof stops at the ticket floor, also in the middle of an album, and asks that album whole on the next pass", async () => {
+    const asIs = "al-ar-linnet park-meltway";
+    const seed = () => library([album(asIs, "Meltway"), song("t-fable", asIs, "Fable", 7, 168_200, true), song("t-nook", asIs, "Nook", 13, 185_000, true)]);
+    const whole = lookups();
+    await runPass(seed(), whole);
+    expect(whole.asked.length).toBeGreaterThan(1);
+    for (let tickets = 0; tickets < whole.asked.length; tickets += 1) {
+      const db = seed();
+      const tried = new Set<string>();
+      const short = lookups();
+      const cut = await runPass(db, short, tried, () => short.asked.length < tickets);
+      expect(short.asked.length).toBe(tickets);
+      expect(cut.report).toEqual({ asked: 0, placed: 0, unsure: 0, none: 0, failed: 0, stopped: true });
+      expect(tried.size).toBe(0);
+      expect(tracks(db).every((track) => track.unidentified === 1)).toBe(true);
+      const refilled = await runPass(db, lookups(), tried, () => true);
+      expect(refilled.report).toMatchObject({ asked: 2, placed: 2, stopped: false });
+    }
   });
 
   it("@bugfix @regression-proof never moves a song the user edited meanwhile (no longer unidentified)", async () => {

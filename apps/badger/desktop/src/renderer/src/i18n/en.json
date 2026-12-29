@@ -41,6 +41,7 @@
         "whatUploadStopped": "The upload did not finish.",
         "whatImportStopped": "The import did not finish.",
         "whatPlanFull": "The upload stopped: the storage plan is full.",
+        "whatUploadsPaused": "The upload stopped: you asked to go back to the free plan, so uploads are paused.",
         "whatDiskFull": "Processing stopped: this computer's disk is full.",
         "meaningKeptOutputs": "The video is already processed and kept on this computer until {{date}}. Only the upload runs again.",
         "meaningSourceUnchanged": "The original file is still here. Processing starts over from it.",
@@ -53,6 +54,7 @@
         "meaningNoSourcePath": "There is no file to import again, so you can remove this job.",
         "meaningReimported": "This video was imported again since, and it is in the library. You can remove this job.",
         "meaningPlanFull": "Upgrade the plan at the top of this list. Nothing was lost: the job can run again after.",
+        "meaningUploadsPaused": "Nothing can be added until the refund. Nothing was lost: the job can run again after.",
         "meaningPlanHasRoom": "The plan has room now. Nothing was lost: the job can run again.",
         "meaningDiskFull": "Free up space on this computer. Nothing was lost: the job can run again after.",
         "meaningParentFailed": "This part stopped because the main import did not finish. Retry the main import instead.",
@@ -826,10 +828,6 @@
       "intro": {
         "title": "Auto-skip intros",
         "subtitle": "Automatically skip past the intro when timestamps are available. The manual skip button always appears."
-      },
-      "credits": {
-        "title": "Auto-skip credits",
-        "subtitle": "Automatically skip past the credits when timestamps are available. The manual skip button always appears."
       },
       "skipMode": "Skip mode",
       "skipModeAuto": "Automatic",
@@ -1704,6 +1702,7 @@
       "subtitleRequiredMissing": "Subtitle processing failed and no playable subtitle track was produced.",
       "storageQuotaBlocked": "Storage is full. Free up space or upgrade your plan to continue.",
       "uploadQuotaExceeded": "Upload failed because your storage quota is full. Upgrade your plan to continue.",
+      "uploadsPausedBackToFree": "Uploads are paused because you asked to go back to the free plan. Until the refund, your library still plays but you cannot add anything. You can still delete and download. To keep your plan instead, open Settings → Account.",
       "uploadQuotaUnavailable": "Upload could not start because storage quota is temporarily unavailable.",
       "upgradePlan": "Upgrade Plan",
       "linkFailed": "Could not link file to a library item.",
@@ -1809,12 +1808,18 @@
       "open": "Your request to go back to the free plan is open. You get your refund on {{date}} at the latest.",
       "uploadsPaused": "Until the refund, your library still plays but you cannot add anything. You can still delete and download.",
       "remove": "Remove {{amount}} to fit the free {{limit}}. If it is still there on {{date}}, the most recently uploaded pieces above {{limit}} are deleted.",
+      "profiles": "The free plan has one profile. If there are still several on {{date}}, only “{{name}}” stays and the others are deleted with their history, playlists and favorites. You can choose another one when you finish your refund before then.",
       "above1080p": "Videos above 1080p must also go: the free plan cannot keep them. Delete these:",
       "unreadable": "Your library could not be checked for videos above 1080p. Wait until it has loaded, then check again.",
       "checkAgain": "Check again",
       "lastError": "The last refund attempt failed. We try again automatically.",
       "ready": "Your library fits the free plan: you can finish your refund now.",
       "finish": "My library is cleared, finish my refund",
+      "keep": "Keep my plan",
+      "keepExplain": "Changed your mind? Keep your plan: there is no refund, you can upload again, and your next payment is on {{date}}.",
+      "kept": "Done: you keep your plan and you can upload again.",
+      "refundStarted": "Your refund has already started, so your plan can no longer be kept.",
+      "sign": "Going back to free on {{date}}",
       "done": "Done: the refund goes back to your card and your account is on the free plan.",
       "failed": "Something went wrong. Please try again.",
       "finishRetry": "The refund could not be made right now. We will retry automatically."
@@ -1892,7 +1897,7 @@
     },
     "sponsorships": {
       "title": "Sponsorships",
-      "subtitle": "Invite friends with your sponsor code. Benefits are decided later.",
+      "subtitle": "Invite friends with your sponsor code. You get +50 GB for each friend while they are on a paid plan. Their first month is free, or one month is taken off a yearly plan.",
       "loading": "Loading sponsorships…",
       "yourCode": "Your sponsor code",
       "empty": "No sponsorships yet.",

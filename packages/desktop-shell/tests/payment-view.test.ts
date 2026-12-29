@@ -1,10 +1,11 @@
-// ACCT-PAY-01: Stancer's card form inside the app's own window.
+// ACCT-PAY-01: the payment provider's card form inside the app's own window.
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { registerPaymentView, type PaymentViewLike, type PaymentViewWindow } from "../src/main-shell/paymentView";
 import { createPaymentViewBridge, type PaymentViewEvent } from "../src/main-shell/paymentViewBridge";
 
 const PAGE = "https://payment.stancer.com/pi_abc?lang=en";
+const STRIPE_PAGE = "https://checkout.stripe.com/c/pay/cs_test_1#fid";
 const RETURN = "https://spacefleet.media/en/payment-return?billing=return&payment=0b8f8f0e-6c1d-4c3f-9a51-0d7a4d0a1b2c&app=badger";
 const AREA = { x: 10, y: 20, width: 300, height: 400 };
 
@@ -72,10 +73,10 @@ const setup = (options: { zoom?: number; load?: () => Promise<void> } = {}) => {
   return { bridge, views, preferences, children, events, window, page, openExternal, navigate, stopListening };
 };
 
-describe("Stancer's card form in the app's window", () => {
-  it("refuses any address that is not Stancer's, and an unusable place", async () => {
+describe("the card form in the app's window", () => {
+  it("refuses any address that is not a payment page, and an unusable place", async () => {
     const { bridge, views } = setup();
-    for (const url of ["https://example.com/", "http://payment.stancer.com/x", "file:///etc/passwd", "https://payment.stancer.com.evil.com/x"]) {
+    for (const url of ["https://example.com/", "http://payment.stancer.com/x", "file:///etc/passwd", "https://payment.stancer.com.evil.com/x", "https://dashboard.stripe.com/"]) {
       expect(await bridge.open(url, AREA)).toBe(false);
     }
     expect(await bridge.open(PAGE, { ...AREA, x: Number.NaN })).toBe(false);
@@ -127,6 +128,33 @@ describe("Stancer's card form in the app's window", () => {
     expect(events).toEqual([]);
     landed("https://3ds.bank.example/acs", false);
     expect(events).toEqual(["bank-check"]);
+  });
+
+  it("shows Stripe's page as Stripe lays it out, and tells its bank check from its other frames", async () => {
+    const { bridge, views, events } = setup();
+    expect(await bridge.open(STRIPE_PAGE, AREA)).toBe(true);
+    views[0]!.webContents.emit("dom-ready");
+    expect(views[0]!.webContents.insertCSS).not.toHaveBeenCalled();
+    const framed = (url: string) => views[0]!.webContents.emit("did-frame-navigate", {}, url, 200, "OK", false);
+    framed("https://js.stripe.com/v3/elements-inner-payment-1.html");
+    framed("https://pay.google.com/gp/p/ui/payframe");
+    framed("https://newassets.hcaptcha.com/captcha/v1/1/static/hcaptcha.html");
+    expect(events).toEqual([]);
+    framed("https://js.stripe.com/v3/three-ds-2-challenge-1.html#x");
+    expect(events).toEqual(["bank-check"]);
+  });
+
+  it("closes Stripe's page on our return address, and when the page itself goes elsewhere", async () => {
+    const paid = setup();
+    await paid.bridge.open(STRIPE_PAGE, AREA);
+    expect(paid.navigate(paid.views[0]!, "will-frame-navigate", "https://checkout.stripe.com/g/pay/cs_test_1")).not.toHaveBeenCalled();
+    expect(paid.navigate(paid.views[0]!, "will-frame-navigate", RETURN)).toHaveBeenCalled();
+    expect(paid.events).toEqual(["returned"]);
+
+    const lost = setup();
+    await lost.bridge.open(STRIPE_PAGE, AREA);
+    expect(lost.navigate(lost.views[0]!, "will-frame-navigate", "https://dashboard.stripe.com/")).toHaveBeenCalled();
+    expect(lost.events).toEqual(["failed"]);
   });
 
   it("says so when the form cannot load, but not when the page only moved on while loading", async () => {

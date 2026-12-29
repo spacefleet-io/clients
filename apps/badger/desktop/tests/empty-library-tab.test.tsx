@@ -57,6 +57,7 @@ vi.mock("@/components/TopNavJobsSidebar", () => ({ default: () => <span data-tes
 vi.mock("@/components/DesktopOfflineIndicator", () => ({ DesktopOfflineIndicator: () => null }));
 vi.mock("@/components/UnpaidAccessSign", () => ({ UnpaidAccessSign: () => null }));
 vi.mock("@/components/OverQuotaSign", () => ({ OverQuotaSign: () => null }));
+vi.mock("@/components/BackToFreeSign", () => ({ BackToFreeSign: () => null, useBackToFreeHeadsUp: () => undefined }));
 vi.mock("@/components/SignOutKeyCheck", () => ({ useSignOutWithKeyCheck: () => ({ requestSignOut: () => undefined, dialog: null }) }));
 
 import TopNav from "../src/renderer/src/components/TopNav";

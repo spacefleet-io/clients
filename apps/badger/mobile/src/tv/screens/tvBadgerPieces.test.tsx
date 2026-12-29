@@ -44,6 +44,7 @@ vi.mock("react-native", async () => {
   };
 });
 vi.mock("lucide-react-native", () => ({
+  BookOpen: "BookOpenIcon",
   Monitor: "MonitorIcon",
   MonitorDown: "MonitorDownIcon",
   Tv: "TvIcon",

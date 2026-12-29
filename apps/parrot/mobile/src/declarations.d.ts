@@ -33,7 +33,7 @@ declare const process: {
     SF_DEV_TICKET_KEY?: string;
     EXPO_PUBLIC_METADATA_URL?: string;
     SF_SIMULATOR_BUILD?: string;
-    /** Read by `@space/media-crypto`'s Node sealer, which only the tests import (the reference for ./lib/sfv1). */
+    /** Read by `@space/media-crypto`'s Node sealer, which only the tests import (the reference for `@space/mobile-shell/media-seal`). */
     SF_MEDIA_PAD_MAX_BYTES?: string;
   };
 };

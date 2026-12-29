@@ -8,7 +8,7 @@
     "security": "Beveiligingsbeleid",
     "security-acknowledgments": "Dankbetuigingen beveiliging"
   },
-  "updated": "Laatst bijgewerkt: 28 december 2026. Als de taalversies van deze pagina van elkaar verschillen, heeft de Franse versie voorrang.",
+  "updated": "Laatst bijgewerkt: 29 december 2026. Als de taalversies van deze pagina van elkaar verschillen, heeft de Franse versie voorrang.",
   "credits": {
     "about": "Over",
     "heading": "Vermeldingen en gegevens van derden",
@@ -123,7 +123,7 @@
                 "Opgeslagen gegevens: je versleutelde bestanden, afbeeldingen en bibliotheek. We zien de hoeveelheid, de grootte en het tijdstip van uploaden, niet de inhoud. Doel: ze opslaan en naar je apparaten sturen. Rechtsgrond: overeenkomst.",
                 "Opzoeken van titels: om posters en informatie en markeringen voor intro's en aftitelingen te tonen, stuurt SpaceBadger de opgezochte titel rechtstreeks naar onze metadatadienst; om hoezen en songteksten te tonen, doet SpaceParrot hetzelfde met het opgezochte nummer, album of de opgezochte artiest. Elke zoekopdracht draagt een ticket voor eenmalig gebruik dat met blinde handtekeningen is gemaakt (Privacy Pass, RFC 9578), en niets waaraan je account te herkennen is, dus de metadatadienst weet niet wie het vraagt; hij ziet het IP-adres van de verbinding, dat hij niet bewaart. Onze hoofdserver ontvangt je zoekopdrachten nooit: om misbruik te voorkomen houdt hij alleen een dagelijkse teller bij van de tickets die elk account krijgt, niet de titels. Om die informatie te vinden, wordt de titel vanaf onze eigen server verstuurd, nooit met je IP-adres of enige informatie over jou. Je kunt het zelf controleren: packages/privacy-pass en packages/metadata-client in onze openbare broncode. Rechtsgrond: overeenkomst.",
                 { "id": "trailers", "text": "Trailers: wanneer je een trailer afspeelt, speelt SpaceBadger die in de app af, in de ingesloten speler van YouTube. Voordat je een trailer afspeelt, wordt er niets naar YouTube gestuurd. Zodra je dat doet, ontvangt YouTube (Google Ireland Limited) je IP-adres, gegevens over je apparaat en je app of browser (zoals de user agent, taal en schermgrootte) en welke trailer je bekijkt; YouTube kan cookies en vergelijkbare trackers plaatsen en voor of tijdens de trailer advertenties tonen. YouTube gebruikt deze gegevens volgens zijn eigen privacybeleid: https://policies.google.com/privacy. Onze servers ontvangen niets van YouTube. In de instellingen van de app voor de computer kun je in plaats daarvan een Invidious-instantie kiezen, die dan dezelfde gegevens ontvangt in plaats van YouTube. Doel: je de trailer van een titel laten bekijken. Rechtsgrond: je toestemming (art. 6, lid 1, onder a AVG), die je geeft telkens wanneer je een trailer afspeelt; speel je er geen af, dan wordt er niets naar YouTube gestuurd." },
-                "Betaling (zodra de betaalde abonnementen opengaan; tot dan kost het kiezen van een abonnement niets): de betaling verloopt via de betaalpagina van Stancer. We zien nooit je kaartnummer. We bewaren een verwijzing naar je kaart (merk, laatste vier cijfers, vervaldatum), die we gebruiken om elke verlenging te innen, je abonnement en je betalingsgegevens (bedrag, valuta, periode, betaaldatum). Stancer ontvangt het bedrag, een omschrijving van het abonnement en de identificatiecode van je account; het ontvangt je e-mailadres niet van ons. Rechtsgrond: overeenkomst, en onze wettelijke boekhoudkundige verplichtingen (art. 6, lid 1, onder c AVG).",
+                "Betaling (zodra de betaalde abonnementen opengaan; tot dan kost het kiezen van een abonnement niets): de betaling verloopt via het betaalformulier of de betaalpagina van Stripe, of via de betaalpagina van Stancer als je kaart daar is bewaard of als jouw versie van de app die van Stripe niet kan tonen. We zien nooit je kaartnummer. We bewaren een verwijzing naar je kaart (merk, laatste vier cijfers, vervaldatum), die we gebruiken om elke verlenging te innen, je abonnement en je betalingsgegevens (bedrag, valuta, periode, betaaldatum). Stripe ontvangt het bedrag, een omschrijving van het abonnement, de identificatiecode van je account en je e-mailadres. Stancer ontvangt het bedrag, een omschrijving van het abonnement en de identificatiecode van je account; het ontvangt je e-mailadres niet van ons. Rechtsgrond: overeenkomst, en onze wettelijke boekhoudkundige verplichtingen (art. 6, lid 1, onder c AVG).",
                 "Doorverwijzing: je doorverwijzingscode, het account dat jou heeft doorverwezen of de accounts die jij hebt doorverwezen, en op welke datum. Doel: de voordelen van doorverwijzing toekennen. Rechtsgrond: overeenkomst.",
                 "E-mails: we sturen je de berichten die nodig zijn om je account te laten werken: verificatie- en inlogcodes, wachtwoordherstel, beveiligingsberichten, waarschuwingen die worden verstuurd voordat een account automatisch wordt verwijderd en, zodra de betaalde abonnementen opengaan, betalingsberichten, facturen en creditnota's. Rechtsgrond: overeenkomst.",
                 "E-mails die je ons stuurt: je adres, je naam, wat je schrijft en onze antwoorden. Doel: je antwoorden en je vraag opvolgen. Rechtsgrond: ons gerechtvaardigd belang om mensen die ons schrijven te antwoorden (art. 6, lid 1, onder f AVG).",
@@ -145,7 +145,7 @@
         {
           "heading": "Cookies en browseropslag",
           "blocks": [
-            "Onze websites plaatsen geen cookies. Ze bewaren in de lokale opslag van je browser alleen je taalkeuze en, op de website voor accountbeheer, je inlogsessie. Beide zijn strikt noodzakelijk om de website te laten werken en vereisen dus geen toestemming. In de SpaceBadger-apps kan de speler van YouTube cookies en vergelijkbare gegevens op je apparaat opslaan wanneer je een trailer afspeelt (zie hierboven); daarvoor wordt niets van YouTube geladen. Om te weten waar een bezoek vandaan kwam (zie Bedrijfsgegevens hierboven), bewaart de website de campagne en de verwijzende website alleen in het geheugen van de geopende pagina: er wordt niets op je apparaat opgeslagen, het wordt vergeten wanneer je de pagina sluit of herlaadt, en het wordt ons alleen gestuurd met de bezoektellingen van de website (zie hierboven) en wanneer je je account aanmaakt of betaalt."
+            "Onze websites plaatsen geen cookies. Ze bewaren in de lokale opslag van je browser alleen je taalkeuze en, op de website voor accountbeheer, je inlogsessie. Tot je het tabblad sluit, bewaren ze ook in de sessieopslag daarvan, als je deze functies gebruikt: de doorverwijzingscode waarmee je kwam, dat je de melding daarover hebt gesloten, het abonnement en de factureringsperiode die je koos, een eenmalig geheim om in te loggen met Google, Apple of Microsoft, en je scrollpositie wanneer je van taal wisselt. Dit alles is strikt noodzakelijk voor wat je van de website vraagt en vereist dus geen toestemming. In de SpaceBadger-apps kan de speler van YouTube cookies en vergelijkbare gegevens op je apparaat opslaan wanneer je een trailer afspeelt (zie hierboven); daarvoor wordt niets van YouTube geladen. Om te weten waar een bezoek vandaan kwam (zie Bedrijfsgegevens hierboven), bewaart de website de campagne en de verwijzende website alleen in het geheugen van de geopende pagina: er wordt niets op je apparaat opgeslagen, het wordt vergeten wanneer je de pagina sluit of herlaadt, en het wordt ons alleen gestuurd met de bezoektellingen van de website (zie hierboven) en wanneer je je account aanmaakt of betaalt."
           ]
         },
         {
@@ -156,6 +156,7 @@
               "items": [
                 "Hetzner Online GmbH (Duitsland): hosting van onze servers en van de versleutelde gegevens, in datacenters in Falkenstein (Duitsland) en Helsinki (Finland).",
                 "Cloudflare, Inc. (Verenigde Staten): domeinnaam en DNS van spacefleet.io; zijn netwerk leidt de foutrapporten door die je apps naar reports.spacefleet.io sturen en de doorverwijzingen van spacebadger.io en spaceparrot.io naar spacefleet.io, en verwerkt voor die verzoeken het IP-adres en de verzoekgegevens. De website en de overige verbindingen van de apps bereiken onze servers rechtstreeks.",
+                "Stripe (Stripe Payments Europe, Limited, Ierland): verwerking van kaartbetalingen en bewaring van je kaart, zodra de betaalde abonnementen opengaan.",
                 "Stancer (Iliad 78 SAS, Parijs, Frankrijk): verwerking van kaartbetalingen en bewaring van je kaart, zodra de betaalde abonnementen opengaan.",
                 "Amazon Web Services (Amazon SES), vanuit zijn regio Parijs (Frankrijk): verzending van de e-mails van het account en van de nieuwsbrief. Het ontvangt het e-mailadres van de ontvanger en de inhoud van elke e-mail.",
                 "StartMail (Nederland): de mailbox die de e-mails aan de adressen van SpaceFleet ontvangt. Die bevat het adres van de afzender en de inhoud van elke e-mail.",
@@ -170,7 +171,7 @@
         {
           "heading": "Doorgiften buiten de Europese Unie",
           "blocks": [
-            "De gegevens van je account en je versleutelde bestanden worden opgeslagen in de Europese Unie. Sommige hierboven genoemde dienstverleners (Cloudflare, Amazon Web Services, Google, Apple, Anthropic) behoren tot Amerikaanse concerns en kunnen gegevens in de Verenigde Staten verwerken; deze doorgiften vallen onder de standaardcontractbepalingen van de Europese Commissie of onder haar adequaatheidsbesluit voor gecertificeerde Amerikaanse bedrijven. Je kunt ons om een kopie van deze waarborgen vragen."
+            "De gegevens van je account en je versleutelde bestanden worden opgeslagen in de Europese Unie. Sommige hierboven genoemde dienstverleners (Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic) behoren tot Amerikaanse concerns en kunnen gegevens in de Verenigde Staten verwerken; deze doorgiften vallen onder de standaardcontractbepalingen van de Europese Commissie of onder haar adequaatheidsbesluit voor gecertificeerde Amerikaanse bedrijven. Je kunt ons om een kopie van deze waarborgen vragen."
           ]
         },
         {
@@ -181,6 +182,7 @@
                 "Accountgegevens en opgeslagen bestanden: zolang het account bestaat. Ze worden verwijderd wanneer je je account verwijdert (zie [Je account verwijderen](page:account-deletion)), 60 dagen na een verlenging die onbetaald is gebleven, of wanneer een gratis account 60 dagen niet is gebruikt. Er worden waarschuwingsmails verstuurd 7 dagen en 1 dag vóór elke automatische verwijdering.",
                 "Kopieën van de database die vóór elke update van de servers worden gemaakt: verwijderd zodra ze ouder zijn dan 30 dagen, behalve de meest recente kopie, die wordt bewaard tot de volgende update haar vervangt. De opgeslagen bestanden worden niet in back-ups gekopieerd.",
                 "Facturen en betalingsgegevens: 10 jaar na het einde van het boekjaar, zoals het Franse boekhoudrecht vereist (artikel L123-22 van de Franse Code de commerce). Ze worden bewaard na de verwijdering van het account.",
+                "Gratis maanden door doorverwijzing: het merk, de laatste vier cijfers en de vervaldatum van een kaart die een gratis maand heeft gehad, en een vingerafdruk (hash) van het e-mailadres van een verwijderd account, niet het adres zelf: zolang SpaceFleet gratis maanden geeft aan doorverwezen vrienden, om een tweede te voorkomen. Rechtsgrond: ons gerechtvaardigd belang om misbruik te voorkomen (art. 6(1)(f)).",
                 "Serverlogbestanden: 30 dagen.",
                 "Gegevens van de nieuwsbrief: tot je je afmeldt of om verwijdering vraagt. E-mailadres en status van een oprichter: zolang de oprichterskorting kan gelden, tenzij je om verwijdering vraagt. Zodra je een account hebt, gelden de hierboven vermelde bewaartermijnen van het account.",
                 "Openen en klikken van het nieuws: zolang je ingeschreven blijft. Ze worden gewist wanneer je je afmeldt, Nieuws uitzet in de instellingen van je account of je account verwijdert.",
@@ -242,7 +244,7 @@
           "blocks": [
             "De abonnementen zijn Gratis (10 GB), Mini (30 GB), Starter (100 GB), Standard (400 GB) en Scale (1000 GB); Scale kan extra blokken van 500 GB krijgen. Het abonnement Gratis heeft geen einddatum. Een account dat vóór 22 december 2026 is geopend, houdt 20 GB zolang het op het abonnement Gratis blijft.",
             "Betaalde abonnementen worden gekocht voor een maand of een jaar. De prijzen worden vermeld in euro, inclusief alle belastingen en gelijk in alle landen, op het scherm met de abonnementen en op de betaalpagina vóór je bevestiging. Na elke betaling sturen we je een factuur per e-mail, en na elke terugbetaling een creditnota; je kunt ze ook allemaal downloaden vanuit je accountomgeving op de website.",
-            "Betalen gebeurt met een kaart via Stancer, vanaf de website of de app voor de computer. De apps voor telefoon en televisie nemen geen betalingen aan."
+            "Betalen gebeurt met een kaart via Stripe of Stancer, vanaf de website of de app voor de computer. De apps voor telefoon en televisie nemen geen betalingen aan."
           ]
         },
         {
@@ -366,7 +368,8 @@
           "blocks": [
             {
               "items": [
-                "Facturen en betalingsgegevens (bedragen, datums, referentie van de betaling bij Stancer): 10 jaar na het einde van het boekjaar, zoals het Franse boekhoudrecht vereist.",
+                "Facturen en betalingsgegevens (bedragen, datums, referentie van de betaling bij de betaaldienstverlener): 10 jaar na het einde van het boekjaar, zoals het Franse boekhoudrecht vereist.",
+                "Een vingerafdruk (hash) van je e-mailadres, en het merk, de laatste vier cijfers en de vervaldatum van een kaart die een gratis maand door doorverwijzing heeft gehad: zolang SpaceFleet gratis maanden geeft aan doorverwezen vrienden, om een tweede te voorkomen.",
                 "Serverlogbestanden (IP-adres, tijdstip, opgevraagd adres): 30 dagen."
               ]
             },

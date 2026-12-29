@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
 import {
-  isStancerPaymentUrl,
+  isPaymentPageUrl,
   planChangeMessage,
   type AutoScaleApi,
   type BillingStatus,
@@ -21,6 +21,8 @@ import {
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { usePlanChange, type UsePlanChangeResult } from "@space/desktop-shell/hooks";
+import { planResultText } from "@space/desktop-shell/plan-strings";
+import { isClientUiLanguage } from "@space/shared/i18n";
 import { completeStancerPayment, getBillingStatus, makeAutoScaleRoom, reportAbove1080p, setAutoScale, startCheckout, updateSubscription } from "@/api";
 import { useAuth } from "@/auth";
 import { rendererLogger } from "@/logger";
@@ -30,11 +32,11 @@ const log = rendererLogger.child({ scope: "plan-change" });
 /**
  * The renderer's `window.open` is turned into the system browser by the main process
  * (`setWindowOpenHandler` → `shell.openExternal`, https and mailto only), so the card is typed in the
- * user's own browser. The shared plan change already refuses any page that is not Stancer's; this
+ * user's own browser. The shared plan change already refuses any page that is not the payment provider's; this
  * check keeps that true for any other caller.
  */
 export const openInSystemBrowser = (url: string) => {
-  if (!isStancerPaymentUrl(url)) {
+  if (!isPaymentPageUrl(url)) {
     log.warn({ url }, "plan-change.open-hosted-page-refused");
     return;
   }
@@ -57,7 +59,7 @@ export const useAccountPlanChangeApi = (): PlanChangeApi => {
       startCheckout: (input) => {
         if (!token) return Promise.reject(new Error("auth_required"));
         // ACCT-PAY-05: the payment page comes back to Badger (`badger://billing/return`), not to the website.
-        return startCheckout(token, { ...input, returnApp: "badger" });
+        return startCheckout(token, { ...input, returnApp: "badger", stripePage: "hosted" });
       },
       completePayment: (paymentId) => {
         if (!token) return Promise.reject(new Error("auth_required"));
@@ -191,6 +193,8 @@ export const planChangeResultMessage = (t: TFunction, result: PlanChangeResult, 
       return t("account.subscription.unchanged");
     case "tooLarge":
       return t("account.subscription.tooLarge", { excess: formatLocalizedStorage(message.excessBytes, language || "en") });
+    case "tooManyProfiles":
+      return planResultText(isClientUiLanguage(language) ? language : "en", result);
     case "stopped":
       return t("account.subscription.paymentStopped");
     case "timeout":

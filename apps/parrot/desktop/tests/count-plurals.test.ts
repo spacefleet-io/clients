@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { ParrotImportStatus, ParrotLanguage } from "../src/shared/ipc";
 import { pluralForm, translator } from "../src/renderer/src/i18n";
-import { importLine } from "../src/renderer/src/ImportJobs";
+import { importLine } from "@space/desktop-shell/import-jobs-list";
 
 const SUITE = "parrot-count-plurals";
 

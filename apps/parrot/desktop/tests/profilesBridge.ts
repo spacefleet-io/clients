@@ -1,15 +1,15 @@
 import { vi, type Mock } from "vitest";
 import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
 import { nextProfileAvatarId, type ProfileAvatarId } from "@space/shared/profileAvatars";
-import type { ParrotProfileAnswer, ParrotProfileLibraryMove, ParrotProfilesResult } from "../src/shared/ipc";
+import type { ProfileCallAnswer, ProfileLibraryMove, ProfileCallResult } from "@space/desktop-shell/start-state";
 
 export type ProfilesBridgeStub = {
-  listProfiles: Mock<() => Promise<ParrotProfilesResult<ProfilesResponse>>>;
-  createProfile: Mock<(body: { name: string; avatarId?: ProfileAvatarId }) => Promise<ParrotProfilesResult<ParrotProfileAnswer>>>;
-  updateProfile: Mock<(id: string, body: { name?: string; avatarId?: ProfileAvatarId }) => Promise<ParrotProfilesResult<ParrotProfileAnswer>>>;
-  deleteProfile: Mock<(id: string) => Promise<ParrotProfilesResult<ProfilesResponse>>>;
+  listProfiles: Mock<() => Promise<ProfileCallResult<ProfilesResponse>>>;
+  createProfile: Mock<(body: { name: string; avatarId?: ProfileAvatarId }) => Promise<ProfileCallResult<ProfileCallAnswer>>>;
+  updateProfile: Mock<(id: string, body: { name?: string; avatarId?: ProfileAvatarId }) => Promise<ProfileCallResult<ProfileCallAnswer>>>;
+  deleteProfile: Mock<(id: string) => Promise<ProfileCallResult<ProfilesResponse>>>;
   setViewingProfile: Mock<(profile: { id: string; isMain: boolean } | null) => Promise<void>>;
-  profileLibraryMove: Mock<(move: ParrotProfileLibraryMove, profileId: string) => Promise<ParrotProfilesResult<string[]>>>;
+  profileLibraryMove: Mock<(move: ProfileLibraryMove, profileId: string) => Promise<ProfileCallResult<string[]>>>;
 };
 
 export const stubProfile = (id: string, name: string, avatarId: ProfileAvatarId, isMain = false): ApiProfile => ({

@@ -24,9 +24,15 @@ const en = {
   laterYearly: "You pay for {plan} by the month until {date}, then {price}. Nothing to pay today.",
   laterMonthly: "You pay for {plan} by the year until {date}, then {price}. Nothing to pay today.",
   nowPlan: "{plan} starts right away, with {size}. Nothing to pay today.",
+  todayPlan: "{plan} starts today, with {size}, for {price}. Your saved card is charged today.",
   bookedPlan: "Your plan changes to {plan} on {date}, at your next payment.",
   bookedYearly: "You pay for {plan} by the year from {date}, at your next payment.",
   bookedMonthly: "You pay for {plan} by the month from {date}, at your next payment.",
+  keepTitle: "Which profile do you keep?",
+  keepBody: "The free plan has one profile. Choose the one that stays.",
+  keepWarning:
+    "The other profiles are deleted right away, for good, with their history, playlists and favorites, even if your paid plan still runs. Your films, shows and music stay.",
+  keepConfirm: "Delete the others and go back to Free",
 } as const;
 
 type PlanCardsStringKey = keyof typeof en;
@@ -56,9 +62,15 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     laterYearly: "Vous payez {plan} au mois jusqu’au {date}, puis {price}. Rien à payer aujourd’hui.",
     laterMonthly: "Vous payez {plan} à l’année jusqu’au {date}, puis {price}. Rien à payer aujourd’hui.",
     nowPlan: "{plan} commence tout de suite, avec {size}. Rien à payer aujourd’hui.",
+    todayPlan: "{plan} commence aujourd’hui, avec {size}, pour {price}. Votre carte enregistrée est débitée aujourd’hui.",
     bookedPlan: "Votre offre passe à {plan} le {date}, à votre prochain paiement.",
     bookedYearly: "Vous payez {plan} à l’année à partir du {date}, à votre prochain paiement.",
     bookedMonthly: "Vous payez {plan} au mois à partir du {date}, à votre prochain paiement.",
+    keepTitle: "Quel profil gardez-vous\u202f?",
+    keepBody: "L’offre gratuite comprend un seul profil. Choisissez celui qui reste.",
+    keepWarning:
+      "Les autres profils sont supprimés tout de suite et définitivement, avec leur historique, leurs playlists et leurs favoris, même si votre offre payante court encore. Vos films, vos séries et votre musique restent.",
+    keepConfirm: "Supprimer les autres et revenir à Free",
   },
   nl: {
     title: "Ruimte voor je hele collectie",
@@ -83,9 +95,15 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     laterYearly: "Je betaalt {plan} per maand tot {date}, daarna {price}. Vandaag betaal je niets.",
     laterMonthly: "Je betaalt {plan} per jaar tot {date}, daarna {price}. Vandaag betaal je niets.",
     nowPlan: "{plan} gaat meteen in, met {size}. Vandaag betaal je niets.",
+    todayPlan: "{plan} gaat vandaag in, met {size}, voor {price}. Je opgeslagen kaart wordt vandaag belast.",
     bookedPlan: "Je abonnement wijzigt naar {plan} op {date}, bij je volgende betaling.",
     bookedYearly: "Je betaalt {plan} per jaar vanaf {date}, bij je volgende betaling.",
     bookedMonthly: "Je betaalt {plan} per maand vanaf {date}, bij je volgende betaling.",
+    keepTitle: "Welk profiel houd je?",
+    keepBody: "Het gratis abonnement heeft één profiel. Kies welk profiel blijft.",
+    keepWarning:
+      "De andere profielen worden meteen en voorgoed verwijderd, met hun geschiedenis, afspeellijsten en favorieten, ook als je betaalde abonnement nog loopt. Je films, series en muziek blijven.",
+    keepConfirm: "De andere verwijderen en terug naar Free",
   },
   de: {
     title: "Platz für deine ganze Sammlung",
@@ -110,9 +128,15 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     laterYearly: "Du zahlst {plan} monatlich bis zum {date}, danach {price}. Heute zahlst du nichts.",
     laterMonthly: "Du zahlst {plan} jährlich bis zum {date}, danach {price}. Heute zahlst du nichts.",
     nowPlan: "{plan} startet sofort, mit {size}. Heute zahlst du nichts.",
+    todayPlan: "{plan} startet heute, mit {size}, für {price}. Deine gespeicherte Karte wird heute belastet.",
     bookedPlan: "Dein Tarif wechselt am {date} zu {plan}, bei deiner nächsten Zahlung.",
     bookedYearly: "Du zahlst {plan} ab dem {date} jährlich, mit deiner nächsten Zahlung.",
     bookedMonthly: "Du zahlst {plan} ab dem {date} monatlich, mit deiner nächsten Zahlung.",
+    keepTitle: "Welches Profil behältst du?",
+    keepBody: "Der kostenlose Tarif hat ein Profil. Wähle, welches bleibt.",
+    keepWarning:
+      "Die anderen Profile werden sofort und endgültig gelöscht, mit ihrem Verlauf, ihren Playlists und Favoriten, auch wenn dein bezahlter Tarif noch läuft. Deine Filme, Serien und Musik bleiben.",
+    keepConfirm: "Andere löschen und zurück zu Free",
   },
   es: {
     title: "Espacio para toda tu colección",
@@ -137,9 +161,15 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     laterYearly: "Pagas {plan} por meses hasta el {date}, después {price}. Hoy no pagas nada.",
     laterMonthly: "Pagas {plan} por años hasta el {date}, después {price}. Hoy no pagas nada.",
     nowPlan: "{plan} empieza enseguida, con {size}. Hoy no pagas nada.",
+    todayPlan: "{plan} empieza hoy, con {size}, por {price}. El cobro se hace hoy en tu tarjeta guardada.",
     bookedPlan: "Tu plan cambiará a {plan} el {date}, en tu próximo pago.",
     bookedYearly: "Pagas {plan} por años a partir del {date}, en tu próximo pago.",
     bookedMonthly: "Pagas {plan} por meses a partir del {date}, en tu próximo pago.",
+    keepTitle: "¿Qué perfil conservas?",
+    keepBody: "El plan gratuito tiene un solo perfil. Elige el que se queda.",
+    keepWarning:
+      "Los demás perfiles se eliminan enseguida y para siempre, con su historial, sus listas y sus favoritos, aunque tu plan de pago siga activo. Tus películas, series y música se quedan.",
+    keepConfirm: "Eliminar los demás y volver a Free",
   },
 };
 

@@ -41,6 +41,7 @@
         "whatUploadStopped": "Het uploaden is niet afgerond.",
         "whatImportStopped": "Het importeren is niet afgerond.",
         "whatPlanFull": "Het uploaden is gestopt: de opslag van het abonnement is vol.",
+        "whatUploadsPaused": "Het uploaden is gestopt: je hebt gevraagd om terug te gaan naar het gratis abonnement, dus uploads staan op pauze.",
         "whatDiskFull": "De verwerking is gestopt: de schijf van deze computer is vol.",
         "meaningKeptOutputs": "De video is al verwerkt en blijft tot {{date}} op deze computer. Alleen het uploaden wordt herhaald.",
         "meaningSourceUnchanged": "Het originele bestand is er nog. De verwerking begint opnieuw.",
@@ -53,6 +54,7 @@
         "meaningNoSourcePath": "Er is geen bestand om opnieuw te importeren, je kunt deze taak verwijderen.",
         "meaningReimported": "Deze video is sindsdien opnieuw geïmporteerd en staat in de bibliotheek. Je kunt deze taak verwijderen.",
         "meaningPlanFull": "Kies bovenaan deze lijst een groter abonnement. Er is niets verloren: de taak kan daarna opnieuw draaien.",
+        "meaningUploadsPaused": "Tot de terugbetaling kun je niets toevoegen. Er is niets verloren: de taak kan daarna opnieuw draaien.",
         "meaningPlanHasRoom": "Het abonnement heeft nu ruimte. Er is niets verloren: de taak kan opnieuw draaien.",
         "meaningDiskFull": "Maak ruimte vrij op deze computer. Er is niets verloren: de taak kan daarna opnieuw draaien.",
         "meaningParentFailed": "Dit deel is gestopt omdat het hoofdimport niet is afgerond. Herhaal liever het hoofdimport.",
@@ -826,10 +828,6 @@
       "intro": {
         "title": "Intro's automatisch overslaan",
         "subtitle": "Sla de intro automatisch over als de tijdstippen bekend zijn. De knop om handmatig over te slaan is altijd zichtbaar."
-      },
-      "credits": {
-        "title": "Aftiteling automatisch overslaan",
-        "subtitle": "Sla de aftiteling automatisch over als de tijdstippen bekend zijn. De knop om handmatig over te slaan is altijd zichtbaar."
       },
       "skipMode": "Overslaan",
       "skipModeAuto": "Automatisch",
@@ -1704,6 +1702,7 @@
       "subtitleRequiredMissing": "Ondertitelverwerking mislukt en er is geen afspeelbaar ondertitelspoor gemaakt.",
       "storageQuotaBlocked": "Je opslag is vol. Maak ruimte vrij of upgrade je abonnement om verder te gaan.",
       "uploadQuotaExceeded": "Uploaden mislukt omdat je opslag vol is. Upgrade je abonnement om verder te gaan.",
+      "uploadsPausedBackToFree": "Uploads staan op pauze omdat je hebt gevraagd om terug te gaan naar het gratis abonnement. Tot de terugbetaling kun je je mediatheek nog afspelen, maar niets toevoegen. Verwijderen en downloaden kan nog steeds. Wil je je abonnement toch houden, open dan Instellingen → Account.",
       "uploadQuotaUnavailable": "Uploaden kon niet starten omdat je opslaglimiet tijdelijk niet beschikbaar is.",
       "upgradePlan": "Groter abonnement kiezen",
       "linkFailed": "Het bestand kon niet aan een item in de mediatheek worden gekoppeld.",
@@ -1809,12 +1808,18 @@
       "open": "Je aanvraag om terug te gaan naar het gratis abonnement staat open. Je krijgt je terugbetaling uiterlijk op {{date}}.",
       "uploadsPaused": "Tot de terugbetaling kun je je mediatheek nog afspelen, maar niets toevoegen. Verwijderen en downloaden kan nog steeds.",
       "remove": "Verwijder {{amount}} om binnen de gratis {{limit}} te passen. Staat het er op {{date}} nog, dan worden de meest recent geüploade stukken boven {{limit}} verwijderd.",
+      "profiles": "Het gratis abonnement heeft één profiel. Zijn er op {{date}} nog meerdere, dan blijft alleen ‘{{name}}’ over en worden de andere verwijderd met hun geschiedenis, afspeellijsten en favorieten. Je kunt een ander kiezen als je je terugbetaling vóór die datum afrondt.",
       "above1080p": "Video's boven 1080p moeten ook weg: het gratis abonnement kan ze niet bewaren. Verwijder deze:",
       "unreadable": "Je mediatheek kon niet worden gecontroleerd op video's boven 1080p. Wacht tot die geladen is en controleer opnieuw.",
       "checkAgain": "Opnieuw controleren",
       "lastError": "De laatste poging tot terugbetaling is mislukt. We proberen het automatisch opnieuw.",
       "ready": "Je mediatheek past in het gratis abonnement: je kunt je terugbetaling nu afronden.",
       "finish": "Mijn mediatheek is opgeruimd, rond mijn terugbetaling af",
+      "keep": "Mijn abonnement houden",
+      "keepExplain": "Van gedachten veranderd? Houd je abonnement: je krijgt geen terugbetaling, je kunt weer uploaden en je volgende betaling is op {{date}}.",
+      "kept": "Klaar: je houdt je abonnement en je kunt weer uploaden.",
+      "refundStarted": "Je terugbetaling is al begonnen, dus je kunt je abonnement niet meer houden.",
+      "sign": "Terug naar gratis op {{date}}",
       "done": "Klaar: de terugbetaling gaat naar je kaart en je account staat op het gratis abonnement.",
       "failed": "Er ging iets mis. Probeer het opnieuw.",
       "finishRetry": "De terugbetaling kon nu niet worden uitgevoerd. We proberen het automatisch opnieuw."
@@ -1892,7 +1897,7 @@
     },
     "sponsorships": {
       "title": "Verwijzingen",
-      "subtitle": "Nodig vrienden uit met je verwijzingscode. De voordelen worden later bepaald.",
+      "subtitle": "Nodig vrienden uit met je verwijzingscode. Je krijgt 50 GB extra per vriend zolang die een betaald abonnement heeft. De eerste maand van je vriend is gratis, of er gaat een maand af bij een jaarabonnement.",
       "loading": "Verwijzingen laden…",
       "yourCode": "Je verwijzingscode",
       "empty": "Nog geen verwijzingen.",

@@ -1,4 +1,5 @@
-import { isParrotPublishConflict, publishParrotEditsWith, type ParrotEditsState } from "@space/parrot-core";
+import { type LibraryEditsState, publishLibraryEdits } from "@space/shared/libraryEdits";
+import { isLibraryPublishConflict } from "@space/shared/libraryPublishConflict";
 import type { fetchLibrarySnapshot, publishLibrarySnapshot } from "@space/library-db-runtime/snapshotTransport";
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_OP_STREAM_VERSION } from "@space/parrot-library-db-definition/ops";
@@ -13,7 +14,7 @@ export type ParrotSnapshotTransport = {
 };
 
 /** An open library and the server version it was read at (0: the server has none yet). */
-export type ParrotLibraryState = ParrotEditsState<ParrotLibraryDb>;
+export type ParrotLibraryState = LibraryEditsState<ParrotLibraryDb>;
 
 export type ParrotPublishOptions = {
   transport: ParrotSnapshotTransport;
@@ -32,7 +33,7 @@ export const fetchParrotLibraryState = async (options: ParrotPublishOptions): Pr
 };
 
 /**
- * The desktop's save: the shared replay-once loop of @space/parrot-core (`publishParrotEditsWith`) over this
+ * The desktop's save: the shared replay loop (`publishLibraryEdits`) over this
  * process's SQLite and the Node snapshot transport (PAR-UP-03, PAR-PL-03). `state.db` already holds this save's ops.
  */
 export const publishParrotEdits = (
@@ -40,7 +41,7 @@ export const publishParrotEdits = (
   replay: (latest: ParrotLibraryDb) => readonly ParrotLibraryOp[] | Promise<readonly ParrotLibraryOp[]>,
   options: ParrotPublishOptions
 ): Promise<number> =>
-  publishParrotEditsWith(state, replay, {
+  publishLibraryEdits(state, replay, {
     loadLatest: () => fetchParrotLibraryState(options),
     applyOps: applyParrotOps,
     publish: async (db, baseVersion) =>
@@ -54,7 +55,7 @@ export const publishParrotEdits = (
           opStreamVersion: PARROT_OP_STREAM_VERSION,
         })
       ).version,
-    isConflict: isParrotPublishConflict,
+    isConflict: isLibraryPublishConflict,
     close: options.close ?? ((db) => db.close()),
-    log: options.log,
+    log: (message) => options.log?.(`[parrot-publish] ${message}`),
   });

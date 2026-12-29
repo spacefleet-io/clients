@@ -363,7 +363,7 @@ const waitActionFile = async (h: Harness, type: string): Promise<string> => {
 };
 
 const playback = (extra: Record<string, unknown>) =>
-  JSON.stringify({ markers: [], autoplayNextEpisode: true, autoSkipNextEpisode: false, fallbackCountdownSeconds: 15, ...extra });
+  JSON.stringify({ markers: [], autoplayNextEpisode: true, fallbackCountdownSeconds: 15, ...extra });
 
 afterEach(() => {
   for (const c of conns.splice(0)) c.destroy();
@@ -887,6 +887,24 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
     }, 90_000);
   }
 
+  // Chris 2026-12-29: the top buttons touched the top of a 1.85:1 film (a thin black bar above the picture).
+  // @req PLAY-OVL-01[badger-desktop]
+  it.each([
+    ["16:9", "64x36"],
+    ["1.85:1, thin black bar", "592x320"],
+    ["2.39:1, the bar holds the row", "192x80"],
+  ])("the back arrow is as far from the visible picture's top as from the left edge: %s", async (name, videoSize) => {
+    const h = await launch({ videoSize });
+    const ipc = await connect(h.sock);
+    await ipc(["script-message", "sf-playback-json", playback({ title: "Slow Burn (1995)", nextEpisode: null, previousEpisode: null })]);
+    const layout = await waitLayout(h, ipc, `top inset ${name}`, (l) => l.osc_visible && Boolean(visible(l, "back")));
+    const { mt } = (await ipc(["get_property", "osd-dimensions"])).data as { mt: number };
+    const back = visible(layout, "back")!;
+    const holdsRow = mt >= back.y2 - back.y1 + back.x1;
+    console.info(`${TAG} top inset ${name}: back=${box(back)} bar=${mt} holdsRow=${holdsRow}`);
+    expect(Math.abs(back.y1 - (holdsRow ? 0 : mt) - back.x1), "top inset = left inset").toBeLessThanOrEqual(1);
+  }, 90_000);
+
   /**
    * MPV-OSC-02 (Chris 2026-10-29: "yes move the subs up then"): while the
    * controls show, the subtitle line sits above the bottom bar instead of under
@@ -1080,7 +1098,7 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
     expect.soft(els.tc_left?.font, "timecodes in Inter").toBe("Inter");
     expect.soft(els.tc_left?.content, "current time as m:ss like the phone (formatTime)").toBe("1:00");
     // @req PLAY-OVL-06[badger-desktop]
-    expect.soft(els.tc_right?.content, "time left, like the phone (formatTimeLeft)").toBe("\u22121:00");
+    expect.soft(els.tc_right?.content, "time left, like the phone (formatTimeLeft)").toBe("1:00");
     expect.soft(els.cy_sub?.content, "subtitles button draws an icon (ASS vector)").toContain("\\p1");
     // PLAY-OVL-05: lucide captions, a rounded box and 4 text lines (5 sub-paths), never an empty box or "CC".
     const subPaths = (els.cy_sub?.content ?? "").match(/(?:^|[ }])m /g)?.length ?? 0;
@@ -1335,7 +1353,7 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
     if (enc.status !== 0) throw new Error(`${TAG} long fixture encode failed: ${enc.stderr?.toString()}`);
     const h = await launch({ source, fullscreen: false });
     const ipc = await connect(h.sock);
-    const start = await waitLayout(h, ipc, "time left at the start", (l) => visible(l, "tc_right")?.content === "\u22122:48:48");
+    const start = await waitLayout(h, ipc, "time left at the start", (l) => visible(l, "tc_right")?.content === "2:48:48");
     const shot = await grab(h, ipc, "time-left-over-an-hour");
 
     // The first white pixel right of the bar's middle is where the label's minus sign starts (the unplayed track is grey).
@@ -1349,7 +1367,7 @@ describe.skipIf(!runnable)("desktop player overlay: title, Chapters button, epis
     expect(textStart - barEnd, "px between the bar's end and the time left").toBeGreaterThanOrEqual(12);
 
     await ipc(["seek", 10128, "absolute", "exact"]);
-    await waitLayout(h, ipc, "time left near the end", (l) => /^\u22120:0\d$/.test(visible(l, "tc_right")?.content ?? ""));
+    await waitLayout(h, ipc, "time left near the end", (l) => /^0:0\d$/.test(visible(l, "tc_right")?.content ?? ""));
     rmSync(dir, { recursive: true, force: true });
   }, 90_000);
 });

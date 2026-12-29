@@ -254,11 +254,6 @@ local playback_state = {
   -- previous-episode button (PLAY-OVL-03); nil on the first one and on movies.
   previous_episode = nil,
   autoplay_next_episode = true,
-  -- Drives the 5s-pre-roll auto-fire for the end-of-media "Next episode" pill
-  -- (when no credits marker exists). Set from the desktop's creditsSkipEnabled
-  -- toggle. Separate from autoplay_next_episode (which gates the existing
-  -- fire-at-0.35s-from-end behavior).
-  auto_skip_next_episode = false,
   fallback_countdown_seconds = 15,
   -- Auto-skip bookkeeping: auto_skip_media_elapsed maps marker_key -> MEDIA
   -- seconds played since the pill armed (P22, #25: counted on media time so
@@ -303,13 +298,6 @@ local playback_state = {
   -- @bugfix mpv-chapters-disappear-after-reload
   cached_chapters = nil,
 }
-
--- Synthetic key for the end-of-media "Next episode" pill (which has no marker
--- to derive a stable key from). One per file path so a re-open after the
--- action fires starts a fresh timer.
-local function end_of_media_key()
-  return "endOfMedia:" .. tostring(mp.get_property("path", ""))
-end
 
 -- Pill stays visible for this many seconds of MEDIA time before auto-skip
 -- fires, so the user has a window to dismiss/click manually. Matches typical
@@ -679,16 +667,11 @@ local function current_pill_action()
           remaining <= playback_state.fallback_countdown_seconds
         return {
           kind = "next_episode",
-          label = skip_text.nextEpisode,
-          -- Carry the credits marker through so refresh_pill can apply the
-          -- creditsSkipEnabled auto-skip to this pill too. Without this, the
-          -- "Next episode" pill would only auto-fire via the legacy end-of-
-          -- media fallback (last 0.35s of duration). Starting the next episode
-          -- by itself also needs autoplay on (PLAY-NEXT-01), like the
-          -- end-of-media fallback below; "Skip credits" keeps marker.autoSkip.
-          -- @bugfix sf-credits-pill-ignores-autoplay-off
+          label = show_countdown and skip_text.nextEpisodeIn or skip_text.nextEpisode,
           marker = marker,
-          autoSkip = marker.autoSkip == true and playback_state.autoplay_next_episode == true,
+          -- PLAY-SKIP-02: credits never start the next episode; the user presses.
+          -- With autoplay on, the periodic timer opens it at the real end.
+          autoSkip = false,
           countdown = show_countdown and remaining or nil,
         }
       end
@@ -719,17 +702,15 @@ local function current_pill_action()
   then
     local remaining = math.max(0, duration - time_pos)
     if remaining <= playback_state.fallback_countdown_seconds then
-      -- Carry `autoSkip` from the top-level auto_skip_next_episode flag so
-      -- refresh_pill applies the 5s pre-roll here too — the user's
-      -- creditsSkipEnabled toggle should fire next episode regardless of
-      -- whether the metadata service has a credits marker.
+      -- With autoplay on, the countdown runs to the real end, where the
+      -- periodic timer opens the next episode (PLAY-NEXT-01); never earlier.
+      local autoplay = playback_state.autoplay_next_episode
       return {
         kind = "next_episode",
-        label = skip_text.nextEpisode,
-        autoSkip = playback_state.auto_skip_next_episode == true
-          and playback_state.autoplay_next_episode == true,
+        label = autoplay and skip_text.nextEpisodeIn or skip_text.nextEpisode,
+        autoSkip = false,
         endOfMediaFallback = true,
-        countdown = playback_state.autoplay_next_episode and remaining or nil,
+        countdown = autoplay and remaining or nil,
       }
     end
   end
@@ -1905,35 +1886,23 @@ local function refresh_pill()
   end
 
   -- Auto-skip honors `marker.autoSkip` (driven by the desktop's
-  -- introSkipEnabled / creditsSkipEnabled toggles). The pill stays visible
+  -- introSkipEnabled toggle), for intros only: credits and the next episode
+  -- wait for a press (PLAY-SKIP-02). The pill stays visible
   -- during a brief grace window so the user has a chance to dismiss or click
   -- through, matching streaming-service UX. After AUTO_SKIP_DELAY_SECONDS the
-  -- skip fires once per activation (rewinding back into the marker / re-
-  -- approaching end-of-media won't re-trigger because the key stays in
-  -- `auto_skip_fired`).
+  -- skip fires once per activation (rewinding back into the marker won't
+  -- re-trigger because the key stays in `auto_skip_fired`).
   --
   -- Mid-marker entry suppression: when the user RESUMES or SEEKS directly
-  -- into the middle of an intro/credits zone, we want NO auto-skip — only
+  -- into the middle of an intro, we want NO auto-skip — only
   -- manual click. Detected by: on the first refresh where the marker is
   -- active, `last_time_pos` is either nil (first ever observation, likely a
   -- resume) or >= marker.startSeconds (we appeared inside, not naturally
   -- crossing the boundary). The suppression key matches the auto-skip key so
   -- the elapsed-arm block below will skip arming.
-  --
-  -- Three kinds eligible:
-  --   skip_intro     — marker-keyed
-  --   skip_credits   — marker-keyed
-  --   next_episode   — marker-keyed when driven by a credits marker;
-  --                    end-of-media-fallback uses a synthetic per-file key
-  --                    so the same 5s pre-roll applies even when the metadata service
-  --                    has no credits marker for this episode.
   local action = pill_state.active
-  local has_eligible_kind =
-    action.kind == "skip_intro" or action.kind == "skip_credits" or action.kind == "next_episode"
-  local triggers_auto_skip =
-    has_eligible_kind and action.autoSkip and (action.marker ~= nil or action.endOfMediaFallback == true)
-  if triggers_auto_skip then
-    local key = action.marker and marker_identity(action.marker) or end_of_media_key()
+  if action.kind == "skip_intro" and action.autoSkip then
+    local key = marker_identity(action.marker)
     -- First time we observe this marker active in the current activation
     -- window: decide whether it counts as natural progression or mid-marker
     -- entry. We do this BEFORE the auto_skip_media_elapsed branch so the
@@ -1942,8 +1911,7 @@ local function refresh_pill()
       and not playback_state.auto_skip_media_elapsed[key]
       and not playback_state.auto_skip_suppressed[key]
     then
-      local boundary = action.marker and action.marker.startSeconds
-        or (mp.get_property_number("duration", 0) - playback_state.fallback_countdown_seconds)
+      local boundary = action.marker.startSeconds
       local crossed_naturally =
         type(playback_state.last_time_pos) == "number"
         and type(boundary) == "number"
@@ -1975,14 +1943,9 @@ local function refresh_pill()
       end
       playback_state.auto_skip_media_elapsed[key] = elapsed
       -- Override the pill's countdown so the user sees seconds-until-auto-skip,
-      -- not the unrelated "time remaining in the marker window" default. The
-      -- label for next_episode flips to "Next episode will start in" so the
-      -- countdown reads as a pre-roll, not a generic timer.
+      -- not the unrelated "time remaining in the marker window" default.
       local auto_remaining = math.max(0, AUTO_SKIP_DELAY_SECONDS - elapsed)
       action.countdown = auto_remaining
-      if action.kind == "next_episode" then
-        action.label = skip_text.nextEpisodeIn
-      end
       -- Never fire while paused; the 1e-6 absorbs float drift from summing
       -- per-frame deltas.
       if not paused and elapsed >= AUTO_SKIP_DELAY_SECONDS - 1e-6 then
@@ -2056,11 +2019,10 @@ local function apply_playback_json(payload)
     end
   end
   msg.info(string.format(
-    "[sf-skip] apply_playback_json: markers=%d nextEpisode=%s autoplayNextEpisode=%s autoSkipNextEpisode=%s",
+    "[sf-skip] apply_playback_json: markers=%d nextEpisode=%s autoplayNextEpisode=%s",
     #markers,
     parsed.nextEpisode and "set" or "nil",
-    tostring(parsed.autoplayNextEpisode),
-    tostring(parsed.autoSkipNextEpisode)
+    tostring(parsed.autoplayNextEpisode)
   ))
   -- Do NOT reset auto_skip bookkeeping here. apply_playback_json fires on
   -- every desktop-side metadata refresh (e.g. when MediaPlaybackController's
@@ -2107,7 +2069,6 @@ local function apply_playback_json(payload)
   mp.set_property_native("user-data/sf/now-playing-meta", meta)
   msg.info("[sf-episode] now-playing-meta=" .. meta)
   playback_state.autoplay_next_episode = parsed.autoplayNextEpisode ~= false
-  playback_state.auto_skip_next_episode = parsed.autoSkipNextEpisode == true
   if type(parsed.fallbackCountdownSeconds) == "number" and parsed.fallbackCountdownSeconds > 0 then
     playback_state.fallback_countdown_seconds = parsed.fallbackCountdownSeconds
   else

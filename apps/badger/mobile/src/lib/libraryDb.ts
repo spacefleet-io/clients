@@ -3157,7 +3157,7 @@ export class LibraryDb {
     if (!media) throw new Error(`media_not_found:${mediaId}`);
     const placementId = findMediaPlacementId(media, episodeId) ?? randomUuid();
     const sealed = encryptMediaObject(new TextEncoder().encode(content));
-    const objectKey = await uploadMediaObjectViaTunnel(this.token, sealed, { placementId, logicalRef: `subtitle.${format}` });
+    const objectKey = await uploadMediaObjectViaTunnel(this.token, sealed, { placementId });
     console.info("library.subtitle.uploaded", JSON.stringify({ mediaId, episodeId, placementId, format, bytes: sealed.length }));
     return objectKey;
   }
@@ -3885,7 +3885,7 @@ export class LibraryDb {
   async deleteMedia(mediaId: string) {
     const titleRows = await queryAll<{ key: string; value: string | null }>(
       this.coreDb,
-      "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?);",
+      "SELECT key, value FROM app_settings WHERE key IN (?, ?, ?, ?);",
       titleSettingKeys(mediaId)
     );
     const details = await this.getMediaDetails(mediaId, { ownStorage: true });

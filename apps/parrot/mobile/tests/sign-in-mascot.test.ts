@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SRC = resolve(__dirname, "../src");
-const BRAND = /<MobileAuthBrand iconSource=\{PARROT_MASCOT\} subtitle=\{t\("login\.withAccount"\)\.toUpperCase\(\)\} \/>/;
+const BRAND = /<MobileAuthBrand iconSource=\{app\.mascot\} subtitle=\{t\("login\.withAccount"\)\.toUpperCase\(\)\} \/>/;
 
 /** The source of one top-level `const Name = (...) => { ... };` component. */
 const component = (file: string, name: string) => {
@@ -25,9 +25,12 @@ const component = (file: string, name: string) => {
 
 describe("Parrot's sign-in mascot", () => {
   it("floats over the sign-in screen, the first screen of a new phone; the setup has no sign-in step", () => {
-    const login = component("screens/LoginScreen.tsx", "LoginScreen");
+    const own = component("screens/LoginScreen.tsx", "LoginScreen");
+    const login = component("../../../../packages/mobile-shell/src/phone-app/sign-in-screen.tsx", "PhoneSignInScreen");
     const setup = readFileSync(resolve(SRC, "setup/SetupFlow.tsx"), "utf8");
     console.info("[PARROT-MOBILE-SIGN-IN-MASCOT-001] brand", JSON.stringify({ login: BRAND.test(login), setupSignIn: setup.includes("SignInStep") }));
+    expect(own).toMatch(/<PhoneSignInScreen\s+app=\{PARROT_APP\}/);
+    expect(readFileSync(resolve(SRC, "lib/phoneApp.ts"), "utf8")).toContain("mascot: PARROT_MASCOT");
     expect(login).toMatch(BRAND);
     expect(setup).not.toContain("SignInStep");
   });

@@ -21,6 +21,7 @@ import { existsSync, promises as fsPromises } from "node:fs";
 import { loadJobStateSync } from "@space/content-core";
 import { dirname as pathDirname, join as joinPath } from "node:path";
 import { deleteOfflinePieceItem, offlinePieceItemPath } from "@space/library-db-runtime/offlinePieceStore";
+import { isGuaranteeWithdrawalPendingError } from "@space/shared/guaranteeWithdrawal";
 import { isValidPlacementId, parseMediaPlacementIdFromObjectKey } from "@space/shared/storagePlacement";
 import { planLeftoverCleanup } from "@space/library-db-definition/leftoverCleanup";
 import { LEFTOVER_GRACE_MS, type StoredPiece } from "@space/shared/storageLeftovers";
@@ -2345,6 +2346,8 @@ export class BadgerModule {
             ? "lab.errors.subtitleRequiredMissing"
             : message === "storage_quota_blocked"
             ? "lab.errors.storageQuotaBlocked"
+            : isGuaranteeWithdrawalPendingError(error)
+            ? "lab.errors.uploadsPausedBackToFree"
             : message.includes("upload_quota_exceeded")
             ? "lab.errors.uploadQuotaExceeded"
             : message.includes("upload_quota_unavailable")

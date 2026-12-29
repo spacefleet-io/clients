@@ -76,7 +76,6 @@ export type UsePlaybackEngineParams = {
   forcePlaybackQuality: boolean;
   autoplayNextEpisode: boolean;
   autoSkipIntro: boolean;
-  autoSkipCredits: boolean;
   setMediaFormatChunks: (
     formatId: string,
     chunks: Array<{ key: string; sizeBytes?: number | null; startSeconds?: number | null }> | string[]

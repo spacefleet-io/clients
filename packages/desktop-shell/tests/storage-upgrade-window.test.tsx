@@ -7,6 +7,9 @@ import { PlanChangeRefusal } from "@space/shared/billingCheckout";
 import type { PaymentViewEvent } from "../src/main-shell/paymentViewBridge";
 import { StorageUpgradeWindow, type StorageUpgradeWindowProps } from "../src/components/storage-upgrade-window";
 
+const { loadStripe } = vi.hoisted(() => ({ loadStripe: vi.fn() }));
+vi.mock("@stripe/stripe-js/pure", () => ({ loadStripe }));
+
 const GIB = 1024 ** 3;
 const PAGE = "https://payment.stancer.com/pi_1";
 
@@ -22,6 +25,7 @@ const quote = (over: Partial<CheckoutQuote> = {}): CheckoutQuote => ({
   currency: "eur",
   renewal: { billingPeriod: "monthly", amountCents: 299 },
   card: null,
+  referralBenefit: null,
   ...over,
 });
 const savedCard = { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 };
@@ -219,6 +223,83 @@ describe("StorageUpgradeWindow", () => {
     expect(id("offer").textContent).toContain("€2.49 a month, paid once a year");
   });
 
+  describe("a referred friend's first purchase", () => {
+    /** The server's quotes: the free month on a monthly plan unless it is skipped, one month less on a yearly one. */
+    const referredQuote = () =>
+      vi.fn(async (input: { billingPeriod: "monthly" | "annual"; skipFreeMonth?: boolean }) => {
+        if (input.billingPeriod === "annual") {
+          return quote({ amountCents: 2741, listPriceCents: 2990, discountCents: 249, renewal: { billingPeriod: "annual", amountCents: 2990 }, referralBenefit: "yearly_discount" });
+        }
+        return input.skipFreeMonth ? quote() : quote({ amountCents: 0, discountCents: 299, referralBenefit: "free_month" });
+      });
+    const cardUsed = { outcome: "refused" as const, reason: "referral_card_used" as const };
+
+    it("@req ACCT-REF-03[badger-desktop] @req ACCT-REF-03[parrot] starts the free month with a card and nothing to pay today", async () => {
+      const t = setup({ getQuote: referredQuote() });
+      expect((await screen.findByTestId("import-quota-gift")).textContent).toBe("Your first month is free, a gift from a friend. Then it’s €2.99 a month.");
+      expect(id("today").textContent).toContain("€0.00");
+      await pay("Start my free month");
+      await waitFor(() => expect(t.paymentView.open).toHaveBeenCalledWith(PAGE, expect.anything()));
+      expect(t.startCheckout).toHaveBeenCalledWith(expect.not.objectContaining({ skipFreeMonth: expect.anything() }));
+      t.emit("returned");
+      await screen.findByText("Your free month has started!");
+      fireEvent.click(id("paid-import"));
+      expect(t.props.onContinue).toHaveBeenCalledWith(["a"], "upgraded", t.fresh);
+    });
+
+    it("@req ACCT-REF-03[badger-desktop] @req ACCT-REF-03[parrot] offers to pay today when the card already had its free month", async () => {
+      const getQuote = referredQuote();
+      const t = setup({ getQuote });
+      t.completePayment.mockResolvedValueOnce(cardUsed);
+      await pay("Start my free month");
+      await waitFor(() => expect(t.paymentView.open).toHaveBeenCalled());
+      t.emit("returned");
+      expect((await screen.findByTestId("import-quota-free-month-card-used")).textContent).toContain("nothing was charged");
+      expect(screen.queryByTestId("import-quota-error")).toBeNull();
+      await screen.findByText("Pay €2.99 today");
+      expect(getQuote).toHaveBeenLastCalledWith(expect.objectContaining({ skipFreeMonth: true }));
+      expect(screen.queryByTestId("import-quota-gift")).toBeNull();
+      expect(t.props.onContinue).not.toHaveBeenCalled();
+
+      await waitFor(() => expect(button().disabled).toBe(false));
+      fireEvent.click(button());
+      await waitFor(() => expect(t.startCheckout).toHaveBeenCalledTimes(2));
+      expect(t.startCheckout).toHaveBeenLastCalledWith(expect.objectContaining({ skipFreeMonth: true }));
+      t.emit("returned");
+      await screen.findByText("It's paid. Interstellar fits now!");
+    });
+
+    it.each([
+      ["another card", async () => void fireEvent.click(id("other-card"))],
+      ["the yearly plan and back", async () => {
+        fireEvent.click(id("period-annual"));
+        await screen.findByText("One month is taken off, a gift from a friend.");
+        fireEvent.click(id("period-monthly"));
+      }],
+    ])("@req ACCT-REF-03[badger-desktop] @req ACCT-REF-03[parrot] offers the free month again after a used card, with %s", async (_name, choose) => {
+      const t = setup({ getQuote: referredQuote() });
+      t.completePayment.mockResolvedValueOnce(cardUsed);
+      await pay("Start my free month");
+      await waitFor(() => expect(t.paymentView.open).toHaveBeenCalled());
+      t.emit("returned");
+      await screen.findByText("Pay €2.99 today");
+      await choose();
+      await screen.findByText("Start my free month");
+      expect(screen.queryByTestId("import-quota-free-month-card-used")).toBeNull();
+      await waitFor(() => expect(button().disabled).toBe(false));
+      fireEvent.click(button());
+      await waitFor(() => expect(t.startCheckout).toHaveBeenCalledTimes(2));
+      expect(t.startCheckout).toHaveBeenLastCalledWith(expect.not.objectContaining({ skipFreeMonth: expect.anything() }));
+    });
+
+    it("@req ACCT-REF-04[badger-desktop] @req ACCT-REF-04[parrot] takes one month off the first year and shows what is paid today", async () => {
+      setup({ getQuote: referredQuote(), billingPeriod: "annual" });
+      expect((await screen.findByTestId("import-quota-gift")).textContent).toBe("One month is taken off, a gift from a friend.");
+      expect(id("today").textContent).toContain("€27.41");
+      expect(id("offer").textContent).toContain("€29.90");
+    });
+  });
+
   it("sells room for the library itself when nothing is being imported", async () => {
     const t = setup({ items: [], storage: { ...free, usedBytes: 9.5 * GIB }, pendingLocalBytes: 40 * GIB });
     expect(screen.getByText("Your library needs more room")).toBeTruthy();
@@ -299,6 +380,35 @@ describe("StorageUpgradeWindow", () => {
     fireEvent.click(id("close"));
     expect(t.props.onContinue).toHaveBeenCalledOnce();
     expect(t.props.onCancel).not.toHaveBeenCalled();
+  });
+
+  it("mounts Stripe's form on the website, lets a blocked one be tried again, and never sends the buyer to its address", async () => {
+    let complete = () => {};
+    loadStripe.mockRejectedValueOnce(new Error("blocked")).mockResolvedValue({
+      createEmbeddedCheckoutPage: async ({ onComplete }: { onComplete: () => void }) => {
+        complete = onComplete;
+        return { mount: () => {}, destroy: () => {} };
+      },
+    });
+    const t = setup({ items: [], signUp: { onParrot: vi.fn() }, paymentView: "frame", chosen: { plan: "tier2", addonCount: 0, billingPeriod: "monthly" } });
+    t.startCheckout.mockResolvedValue({
+      url: "https://spacefleet.media/en/start?billing=return&payment=p1",
+      paymentId: "p1",
+      paid: false,
+      savedCard: null,
+      embeddedPage: { clientSecret: "cs_test_1_secret", publishableKey: "pk_test_1" },
+    });
+    await pay("Continue to the card");
+    fireEvent.click(await screen.findByTestId("import-quota-form-retry"));
+    await waitFor(() => expect(loadStripe).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("embedded-payment")).toBeTruthy();
+    expect(screen.queryByTestId("payment-frame")).toBeNull();
+    expect(screen.queryByTestId("import-quota-pay-in-browser")).toBeNull();
+    await waitFor(() => {
+      complete();
+      expect(t.completePayment).toHaveBeenCalledWith("p1");
+    });
+    expect(t.props.openInBrowser).not.toHaveBeenCalled();
   });
 
   it("offers the next plan up when the library already fits its own", () => {

@@ -31,6 +31,7 @@ vi.mock("@space/desktop-shell/components", async () => ({
 }));
 
 vi.mock("lucide-react", () => ({
+  AlertTriangle: () => <span />,
   ChevronDown: () => <span />,
   ChevronRight: () => <span />,
   Trash2: () => <span data-testid="trash" />,
@@ -46,6 +47,8 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+const authState = vi.hoisted(() => ({ uploadBlock: null as string | null }));
+vi.mock("@/auth", () => ({ useAuth: () => ({ user: { id: "u1", ...authState } }) }));
 vi.mock("../src/renderer/src/components/MediaImage", () => ({ default: () => <div /> }));
 vi.mock("../src/renderer/src/components/LabStatusBadge", () => ({
   LabStatusBadge: ({ status }: { status: string }) => <span data-testid={`status-${status}`}>{status}</span>,
@@ -201,6 +204,35 @@ describe("Badger Jobs panel, failed imports (UX-JOBS-03)", () => {
       root = null;
       container?.remove();
     }
+  });
+
+  it("@req ACCT-PLAN-13 an upload refused until the refund says why, in the card and above the list, never the raw code", async () => {
+    authState.uploadBlock = "guarantee_withdrawal_pending";
+    for (const error of [
+      "guarantee_withdrawal_pending",
+      "TUNNEL_UPLOAD_ACK_FAILED:guarantee_withdrawal_pending",
+      "lab.errors.uploadsPausedBackToFree",
+    ]) {
+      await setup("job-paused", entry("job-paused", { action: "upload_again", reason: "uploads_paused", keptBytes: 1024, keptUntil: "2026-12-08T10:00:00.000Z" }), error);
+      console.info(`[${SUITE}:paused] ${error} detail=${detailText("job-paused")}`);
+      expect(byTestId("paused-uploads-notice")?.textContent, error).toBe("lab.errors.uploadsPausedBackToFree");
+      expect(detailText("job-paused")).toContain("nav.jobs.failed.whatUploadsPaused");
+      expect(detailText("job-paused")).toContain("nav.jobs.failed.meaningUploadsPaused");
+      expect(container?.textContent).not.toContain("guarantee_withdrawal_pending");
+      expect(byTestId("quota-uploads-notice")).toBeNull();
+      expect(retry).not.toHaveBeenCalled();
+      act(() => root?.unmount());
+      root = null;
+      container?.remove();
+    }
+    await setup("job-other", entry("job-other", {}));
+    expect(byTestId("paused-uploads-notice")).toBeNull();
+    act(() => root?.unmount());
+    container?.remove();
+    // ACCT-PLAN-19: the plan was kept, the failed job is still listed; nothing is paused any more.
+    authState.uploadBlock = null;
+    await setup("job-kept", entry("job-kept", { action: "upload_again", reason: "uploads_paused" }), "guarantee_withdrawal_pending");
+    expect(byTestId("paused-uploads-notice")).toBeNull();
   });
 
   it("@req UX-JOBS-03[badger-desktop] a full plan offers Upgrade plan, then Upload again once the plan has room", async () => {

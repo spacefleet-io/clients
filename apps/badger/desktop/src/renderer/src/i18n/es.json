@@ -41,6 +41,7 @@
         "whatUploadStopped": "La subida no terminó.",
         "whatImportStopped": "La importación no terminó.",
         "whatPlanFull": "La subida se detuvo: el almacenamiento del plan está lleno.",
+        "whatUploadsPaused": "La subida se detuvo: pediste volver al plan gratuito, así que las subidas están en pausa.",
         "whatDiskFull": "El procesamiento se detuvo: el disco de este ordenador está lleno.",
         "meaningKeptOutputs": "El vídeo ya está procesado y se guarda en este ordenador hasta el {{date}}. Solo se repite la subida.",
         "meaningSourceUnchanged": "El archivo original sigue aquí. El procesamiento empieza de nuevo desde él.",
@@ -53,6 +54,7 @@
         "meaningNoSourcePath": "No hay ningún archivo que importar de nuevo, puedes quitar esta tarea.",
         "meaningReimported": "Este vídeo se importó de nuevo después y está en la biblioteca. Puedes quitar esta tarea.",
         "meaningPlanFull": "Cambia a un plan mayor arriba en esta lista. No se perdió nada: la tarea podrá repetirse después.",
+        "meaningUploadsPaused": "No se puede añadir nada hasta el reembolso. No se perdió nada: la tarea podrá repetirse después.",
         "meaningPlanHasRoom": "El plan ya tiene espacio. No se perdió nada: la tarea puede repetirse.",
         "meaningDiskFull": "Libera espacio en este ordenador. No se perdió nada: la tarea podrá repetirse después.",
         "meaningParentFailed": "Esta parte se detuvo porque la importación principal no terminó. Repite mejor la importación principal.",
@@ -826,10 +828,6 @@
       "intro": {
         "title": "Saltar las intros automáticamente",
         "subtitle": "Salta automáticamente la intro cuando hay marcas de tiempo disponibles. El botón para saltarla manualmente siempre aparece."
-      },
-      "credits": {
-        "title": "Saltar los créditos automáticamente",
-        "subtitle": "Salta automáticamente los créditos cuando hay marcas de tiempo disponibles. El botón para saltarlos manualmente siempre aparece."
       },
       "skipMode": "Modo de salto",
       "skipModeAuto": "Automático",
@@ -1704,6 +1702,7 @@
       "subtitleRequiredMissing": "El procesamiento de los subtítulos falló y no se generó ninguna pista de subtítulos reproducible.",
       "storageQuotaBlocked": "El almacenamiento está lleno. Libera espacio o mejora tu plan para continuar.",
       "uploadQuotaExceeded": "La subida falló porque tu cuota de almacenamiento está llena. Mejora tu plan para continuar.",
+      "uploadsPausedBackToFree": "Las subidas están en pausa porque pediste volver al plan gratuito. Hasta el reembolso, tu biblioteca se sigue reproduciendo pero no puedes añadir nada. Puedes seguir eliminando y descargando. Si prefieres conservar tu plan, abre Ajustes → Cuenta.",
       "uploadQuotaUnavailable": "La subida no pudo empezar porque la cuota de almacenamiento no está disponible temporalmente.",
       "upgradePlan": "Mejorar el plan",
       "linkFailed": "No se pudo vincular el archivo a un elemento de la mediateca.",
@@ -1809,12 +1808,18 @@
       "open": "Tu solicitud para volver al plan gratuito está abierta. Recibirás tu reembolso como muy tarde el {{date}}.",
       "uploadsPaused": "Hasta el reembolso, tu biblioteca se sigue reproduciendo pero no puedes añadir nada. Puedes seguir eliminando y descargando.",
       "remove": "Elimina {{amount}} para caber en los {{limit}} gratuitos. Si siguen ahí el {{date}}, se eliminarán los elementos subidos más recientemente que superen los {{limit}}.",
+      "profiles": "El plan gratuito tiene un solo perfil. Si el {{date}} todavía hay varios, solo se queda «{{name}}» y los demás se eliminan con su historial, sus listas de reproducción y sus favoritos. Puedes elegir otro si completas tu reembolso antes de esa fecha.",
       "above1080p": "Los videos de más de 1080p también tienen que desaparecer: el plan gratuito no puede conservarlos. Elimina estos:",
       "unreadable": "No se ha podido comprobar si tu biblioteca tiene videos de más de 1080p. Espera a que se cargue y vuelve a comprobarlo.",
       "checkAgain": "Volver a comprobar",
       "lastError": "El último intento de reembolso ha fallado. Lo volvemos a intentar automáticamente.",
       "ready": "Tu biblioteca cabe en el plan gratuito: ya puedes completar tu reembolso.",
       "finish": "Mi biblioteca ya está lista, completar mi reembolso",
+      "keep": "Conservar mi plan",
+      "keepExplain": "¿Has cambiado de opinión? Conserva tu plan: no hay reembolso, puedes volver a subir archivos y tu próximo pago es el {{date}}.",
+      "kept": "Hecho: conservas tu plan y puedes volver a subir archivos.",
+      "refundStarted": "Tu reembolso ya ha empezado, así que ya no puedes conservar tu plan.",
+      "sign": "Vuelta al plan gratuito el {{date}}",
       "done": "Hecho: el reembolso vuelve a tu tarjeta y tu cuenta está en el plan gratuito.",
       "failed": "Algo ha fallado. Inténtalo de nuevo.",
       "finishRetry": "No se ha podido hacer el reembolso ahora mismo. Lo volveremos a intentar automáticamente."
@@ -1892,7 +1897,7 @@
     },
     "sponsorships": {
       "title": "Recomendaciones",
-      "subtitle": "Invita a tus amigos con tu código de recomendación. Las ventajas se decidirán más adelante.",
+      "subtitle": "Invita a tus amigos con tu código de recomendación. Ganas 50 GB por cada amigo mientras tenga un plan de pago. Su primer mes es gratis, o se descuenta un mes en un plan anual.",
       "loading": "Cargando las recomendaciones…",
       "yourCode": "Tu código de recomendación",
       "empty": "Aún no hay recomendaciones.",

@@ -92,7 +92,7 @@ const makeJob = (payload: ExportJobPayload, jobId = "export-job-1"): IngestJobRe
   uploadSpeedBytesPerSec: null,
 });
 
-const makeCtx = (job: IngestJobRecord) => {
+const makeCtx = (job: IngestJobRecord, signal: AbortSignal = new AbortController().signal) => {
   const step: StoredStepRecord = {
     stepId: `${job.jobId}:export_file`,
     jobId: job.jobId,
@@ -117,7 +117,7 @@ const makeCtx = (job: IngestJobRecord) => {
   const ctx: StepHandlerCtx = {
     job,
     step,
-    signal: new AbortController().signal,
+    signal,
     reportProgress: (pct, label, code) => void progress.push([pct, label, code]),
     emitOutputs: (out) => void outputs.push(out),
   };
@@ -206,6 +206,29 @@ describe("exportFileStepHandler", () => {
     log("collision", files);
     expect(files).toEqual(["Movies/", "Movies/Lattice (1999) (2).mkv", "Movies/lattice (1999).MKV"]);
     expect(readFileSync(joinPath(destDir, "Movies", "lattice (1999).MKV"), "utf8")).toBe("theirs");
+  });
+
+  // @req STOR-GATEWAY-24[runtime]
+  it("@bugfix @regression-proof cancel ends a piece whose bytes stopped coming and leaves nothing in the folder", async () => {
+    const controller = new AbortController();
+    configureBadgerOfflineDeps({
+      awaitCredentials: async () => ({ token: "tok", libraryKeyBase64: "key" }),
+      downloadObject: (_token, key, options) => {
+        downloads.push(key);
+        const { promise, reject } = Promise.withResolvers<Uint8Array>();
+        options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        queueMicrotask(() => controller.abort());
+        return promise;
+      },
+      decrypt: (encrypted) => Buffer.from(encrypted),
+      resolveOfflineDir: () => destDir,
+      registerLocalDownload: async () => ({ inserted: 1 }),
+    });
+    const { ctx } = makeCtx(makeJob(payloadFor()), controller.signal);
+    await expect(exportFileStepHandler(ctx)).rejects.toThrow("CANCELLED");
+    log("cancel-stalled", { files: tree(destDir), downloads });
+    expect(downloads).toHaveLength(1);
+    expect(tree(destDir)).toEqual([]);
   });
 
   it("a failed mux leaves nothing in the folder: no partial file, no staging folder", async () => {

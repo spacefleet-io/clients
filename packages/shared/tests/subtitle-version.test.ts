@@ -29,7 +29,6 @@ import {
   subtitleEntryNextVersion,
   subtitleFetchEntryAction,
   subtitleFetchEntryLabel,
-  subtitleFetchEntryNote,
   subtitleReplaceConfirmCopy,
   subtitleReplaceLine,
   type SubtitleFetchFlowInput,
@@ -252,19 +251,17 @@ describe("@req PLAY-SUBGET-18 a fetched subtitle is replaced from the list, afte
   };
   const en = subtitleFetchCopy("en");
 
-  it("lists a fetched language as '♻ French · Try another version', pickable; a file's own subtitle stays greyed", async () => {
+  it("lists a fetched language as '♻ French · Try another version', pickable; a file's own subtitle too", async () => {
     const { list } = flowWith();
     const entries = await list();
     const fr = entries.find((e) => e.languageTag === "fr")!;
     const es = entries.find((e) => e.languageTag === "es" && e.kind === "plain")!;
-    console.info("[PLAY-SUBGET-18] rows", JSON.stringify(entries.map((e) => [subtitleFetchEntryLabel(en, e), subtitleFetchEntryNote(en, e), subtitleFetchEntryAction(e)])));
+    console.info("[PLAY-SUBGET-18] rows", JSON.stringify(entries.map((e) => [subtitleFetchEntryLabel(en, e), subtitleFetchEntryAction(e)])));
     expect(subtitleFetchEntryAction(fr)).toBe("replace");
     expect(subtitleFetchEntryLabel(en, fr)).toBe("♻ French · Try another version");
-    expect(subtitleFetchEntryNote(en, fr)).toBeNull();
     expect(fr.replaces).toEqual({ id: "fr-1", language: "fr", label: "French", source: "fetched:41", objectKey: "obj-fr", pieces: null });
-    expect(subtitleFetchEntryAction(es)).toBeNull();
-    expect(subtitleFetchEntryLabel(en, es)).toBe("Spanish");
-    expect(subtitleFetchEntryNote(en, es)).toBe("Already in your media library");
+    expect(subtitleFetchEntryAction(es)).toBe("add");
+    expect(subtitleFetchEntryLabel(en, es)).toBe("♻ Spanish · Try another version");
     expect(es.replaces).toBeNull();
     expect(subtitleFetchEntryLabel(subtitleFetchCopy("fr"), fr)).toBe("♻ French · Essayer une autre version");
   });
@@ -302,6 +299,13 @@ describe("@req PLAY-SUBGET-18 a fetched subtitle is replaced from the list, afte
     expect(states.at(-1)).toEqual({ step: "list", entries });
     expect(await flow.confirmReplace()).toBe(false);
     expect(replaced).toEqual([]);
+  });
+
+  it("names the replaced track when the original of the same language sits beside it", async () => {
+    const { list } = flowWith({ existingTracks: [{ id: "own", language: "fr", label: "French", source: "file" }, { ...french("fetched:41"), label: "French 2" }] });
+    const fr = (await list()).find((e) => e.languageTag === "fr")!;
+    expect(subtitleFetchEntryAction(fr)).toBe("replace");
+    expect(subtitleReplaceConfirmCopy(en, fr).title).toBe("Replace your French 2 subtitle?");
   });
 
   it("says none is left at the end of the list without asking", async () => {
@@ -342,13 +346,14 @@ describe("@req PLAY-SUBGET-18 a fetched subtitle is replaced from the list, afte
     expect(states.at(-1)?.step).toBe("progress");
   });
 
-  it("a fetched track the library has no id for stays greyed, never fetched twice", async () => {
+  it("a fetched track the library has no id for is never replaced: the new version is added beside it", async () => {
     const { flow, list, replaced, stored } = flowWith({ existingTracks: [{ language: "fr", label: "French", source: "fetched:41" }] });
     const entries = await list();
     const fr = entries.find((e) => e.languageTag === "fr")!;
-    expect(subtitleFetchEntryAction(fr)).toBeNull();
-    expect(await flow.pick(fr, entries)).toBe(false);
-    expect([replaced, stored()]).toEqual([[], 0]);
+    expect(subtitleFetchEntryAction(fr)).toBe("add");
+    expect(fr.trackName).toBe("French 2");
+    expect(await flow.pick(fr, entries)).toBe(true);
+    expect([replaced, stored()]).toEqual([[], 1]);
   });
 
   it("the next file is the one after the track's in the entry's ranked list", async () => {

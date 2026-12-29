@@ -22,7 +22,6 @@ import {
   createSubtitleFetchFlow,
   subtitleFetchEntryAction,
   subtitleFetchEntryLabel,
-  subtitleFetchEntryNote,
   type SubtitleFetchFlowState,
 } from "@space/shared/subtitleFetchFlow";
 import { subtitlePickPatch } from "@space/shared/trackPrefs";
@@ -374,10 +373,10 @@ describe("Replacing a fetched subtitle from Get more subtitles… on the phone (
   };
 
   /** @req PLAY-SUBGET-18[badger-mobile,badger-tv] */
-  it("@req PLAY-SUBGET-18 lists the fetched language as ♻ … · Try another version, and a subtitle the copy came with greyed", async () => {
+  it("@req PLAY-SUBGET-18 lists the fetched language as ♻ … · Try another version, and so a subtitle the copy came with", async () => {
     const { input, entries, spanish, english, calls } = await listed([candidate(12), candidate(11), candidate(21, { language: "en" })]);
     const copy = subtitleFetchCopy("en");
-    log("replace entries", entries.map((e) => ({ label: subtitleFetchEntryLabel(copy, e), note: subtitleFetchEntryNote(copy, e), action: subtitleFetchEntryAction(e) })));
+    log("replace entries", entries.map((e) => ({ label: subtitleFetchEntryLabel(copy, e), action: subtitleFetchEntryAction(e) })));
     // The library's id and stored file reach the list, so the fetched one can be replaced from it.
     expect(input.existingTracks).toEqual([
       { id: "sub-en", language: "en", label: "English", source: "srt", objectKey: "obj/en.srt" },
@@ -385,11 +384,11 @@ describe("Replacing a fetched subtitle from Get more subtitles… on the phone (
     ]);
     expect(subtitleFetchEntryLabel(copy, spanish)).toBe("♻ Spanish · Try another version");
     expect(subtitleFetchEntryAction(spanish)).toBe("replace");
-    expect(subtitleFetchEntryNote(copy, spanish)).toBeNull();
     expect(spanish.replaces).toEqual({ id: "sub-es", language: "es", label: "Spanish", source: "fetched:11", objectKey: "obj/es-1.srt", pieces: null });
-    expect(subtitleFetchEntryLabel(copy, english)).toBe("English");
-    expect(subtitleFetchEntryAction(english)).toBeNull();
-    expect(subtitleFetchEntryNote(copy, english)).toBe("Already in your media library");
+    // The file's own is never replaced: another version is added beside it.
+    expect(subtitleFetchEntryLabel(copy, english)).toBe("♻ English · Try another version");
+    expect(subtitleFetchEntryAction(english)).toBe("add");
+    expect(english.trackName).toBe("English 2");
     expect(calls).toEqual([["search", { type: "movie", id: 45745 }]]);
   });
 

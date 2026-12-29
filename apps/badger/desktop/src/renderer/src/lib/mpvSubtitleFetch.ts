@@ -17,7 +17,6 @@ import {
   subtitleEntryNextVersion,
   subtitleFetchEntryAction,
   subtitleFetchEntryLabel,
-  subtitleFetchEntryNote,
   subtitleReplaceConfirmCopy,
   subtitleReplaceLine,
 } from "@space/shared/subtitleFetchFlow";
@@ -241,12 +240,7 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
     deps.show({
       list: {
         prompt: copy.pick,
-        items: entries.map((entry) => {
-          // mpv's list cannot grey a row: a subtitle the copy came with carries its note instead (PLAY-SUBGET-18).
-          const label = subtitleFetchEntryLabel(copy, entry);
-          const note = subtitleFetchEntryNote(copy, entry);
-          return { key: entry.key, label: note ? `${label} · ${note}` : label };
-        }),
+        items: entries.map((entry) => ({ key: entry.key, label: subtitleFetchEntryLabel(copy, entry) })),
       },
     });
   };
@@ -256,12 +250,8 @@ export const createMpvSubtitleFetch = (deps: MpvSubtitleFetchDeps): MpvSubtitleF
     if (step === "other-title") return key === OTHER_TITLE_KEY ? askTitle(lastQuery, copy.titlePrompt) : undefined;
     const entry = step === "list" ? entries.find((item) => item.key === key) : undefined;
     if (!entry) return;
-    const action = subtitleFetchEntryAction(entry);
-    // A subtitle the copy came with stays listed, marked, and is never downloaded again (PLAY-SUBGET-18, -24): mpv
-    // closed the list on the pick, so it shows again.
-    if (action === null) return showList();
     // A fetched one asks first; with no other version left, the line says so right away (PLAY-SUBGET-18).
-    if (action === "replace") {
+    if (subtitleFetchEntryAction(entry) === "replace") {
       if (!subtitleEntryNextVersion(entry, deps.uiLanguage)) return replaceLine("none-left", entry);
       step = "confirm";
       confirming = entry;

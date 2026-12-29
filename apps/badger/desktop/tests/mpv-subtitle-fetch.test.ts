@@ -143,28 +143,6 @@ describe("createMpvSubtitleFetch", () => {
     expect(deps.onCancelled).not.toHaveBeenCalled();
   });
 
-  it("never downloads a subtitle the title already has, fetched or come with the file (PLAY-SUBGET-24)", async () => {
-    const { deps, views, flow } = setup({
-      target: {
-        ...target,
-        existingTracks: [
-          { language: "fr", label: "French", source: "upload" },
-          { language: "de", label: "German", source: "fetched:7" },
-        ],
-      },
-    });
-    flow.handle({ action: "open" });
-    await flush();
-    const list = lastList(views);
-    const labels = list.items.map((item) => item.label);
-    console.info("[PLAY-SUBGET-24] desktop list", JSON.stringify(labels));
-    expect(labels.every((label) => label.endsWith("Already in your media library"))).toBe(true);
-    for (const item of list.items) flow.handle({ action: "pick", key: item.key });
-    await flush();
-    expect(deps.store).not.toHaveBeenCalled();
-    expect(lastList(views)).toEqual(list);
-  });
-
   it("a failed store shows a dismissable retry message", async () => {
     const { deps, views, flow } = setup({ store: async () => Promise.reject(new Error("upload")) });
     flow.handle({ action: "open" });
@@ -325,14 +303,14 @@ describe("createMpvSubtitleFetch: replacing a fetched subtitle from the list", (
     expect(views[views.length - 1]).toEqual({ list });
   });
 
-  it("@req PLAY-SUBGET-18 a subtitle the file came with reads Already in your media library, and picking it shows the list again", async () => {
+  it("@req PLAY-SUBGET-18 a subtitle the file came with offers another version, added beside it", async () => {
     const { deps, views, flow } = setup({ target: { ...target, existingTracks: [{ language: "fr", label: "French", source: "file" }] } });
     const { list, french } = await openList(flow, views);
-    expect(french.label).toBe("French · Already in your media library");
+    expect(list.items.map((item) => item.label)).toContain("♻ French · Try another version");
     flow.handle({ action: "pick", key: french.key });
     await flush();
-    expect(views[views.length - 1]).toEqual({ list });
-    expect(deps.store).not.toHaveBeenCalled();
+    expect(deps.store).toHaveBeenCalledTimes(1);
+    expect(deps.onAdded).toHaveBeenCalledWith(expect.objectContaining({ language: "fr", trackName: "French 2" }));
     expect(deps.replace).not.toHaveBeenCalled();
   });
 });

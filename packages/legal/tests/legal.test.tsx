@@ -172,6 +172,7 @@ describe("privacy policy", () => {
       "no cookies",
       "Hetzner Online GmbH",
       "Cloudflare, Inc.",
+      "Stripe (Stripe Payments Europe, Limited",
       "Stancer (Iliad 78 SAS",
       "Firebase Cloud Messaging",
       "Apple Push Notification service",
@@ -185,6 +186,15 @@ describe("privacy policy", () => {
       expect(en).toContain(fact);
     }
     expect(pageText(LEGAL_CONTENT.fr, "privacy")).toContain("CNIL");
+    // What the website keeps in the browser until the tab closes.
+    const tabStorage: Record<(typeof LEGAL_LANGUAGES)[number], string[]> = {
+      en: ["session storage", "referral code", "closed its notice", "billing period", "one-time secret", "Google, Apple or Microsoft", "scroll position"],
+      fr: ["stockage de session", "code de parrainage", "fermé son message", "période de facturation", "secret à usage unique", "Google, Apple ou Microsoft", "position dans la page"],
+      de: ["Sitzungsspeicher", "Empfehlungscode", "Hinweis dazu geschlossen", "Abrechnungszeitraum", "einmaliges Geheimnis", "Google, Apple oder Microsoft", "Scrollposition"],
+      es: ["almacenamiento de sesión", "código de referido", "cerró su aviso", "periodo de facturación", "secreto de un solo uso", "Google, Apple o Microsoft", "posición en la página"],
+      nl: ["sessieopslag", "doorverwijzingscode", "melding daarover", "factureringsperiode", "eenmalig geheim", "Google, Apple of Microsoft", "scrollpositie"],
+    };
+    for (const lang of LEGAL_LANGUAGES) for (const fact of tabStorage[lang]) expect(pageText(LEGAL_CONTENT[lang], "privacy"), lang).toContain(fact);
     // UX-SUP-01: privacy and data-subject requests go to privacy@, never to contact@ (press and partners).
     for (const lang of LEGAL_LANGUAGES) {
       const privacy = pageText(LEGAL_CONTENT[lang], "privacy");
@@ -205,11 +215,11 @@ describe("privacy policy", () => {
   // @req WEB-LEGAL-03[web] @req WEB-LEGAL-09[web]
   it("says who handles the emails people send us and how long they are kept", () => {
     const facts: Record<LegalLanguage, string[]> = {
-      en: ["StartMail (Netherlands)", "Anthropic (United States)", "Google, Apple, Anthropic)", "3 months after the matter is closed"],
-      fr: ["StartMail (Pays-Bas)", "Anthropic (États-Unis)", "Google, Apple, Anthropic)", "3 mois après la clôture de la demande"],
-      de: ["StartMail (Niederlande)", "Anthropic (USA)", "Google, Apple, Anthropic)", "3 Monate nach Abschluss der Angelegenheit"],
-      es: ["StartMail (Países Bajos)", "Anthropic (Estados Unidos)", "Google, Apple, Anthropic)", "3 meses después de cerrar el asunto"],
-      nl: ["StartMail (Nederland)", "Anthropic (Verenigde Staten)", "Google, Apple, Anthropic)", "3 maanden nadat de zaak is afgesloten"],
+      en: ["StartMail (Netherlands)", "Anthropic (United States)", "Google, Apple, Stripe, Anthropic)", "3 months after the matter is closed"],
+      fr: ["StartMail (Pays-Bas)", "Anthropic (États-Unis)", "Google, Apple, Stripe, Anthropic)", "3 mois après la clôture de la demande"],
+      de: ["StartMail (Niederlande)", "Anthropic (USA)", "Google, Apple, Stripe, Anthropic)", "3 Monate nach Abschluss der Angelegenheit"],
+      es: ["StartMail (Países Bajos)", "Anthropic (Estados Unidos)", "Google, Apple, Stripe, Anthropic)", "3 meses después de cerrar el asunto"],
+      nl: ["StartMail (Nederland)", "Anthropic (Verenigde Staten)", "Google, Apple, Stripe, Anthropic)", "3 maanden nadat de zaak is afgesloten"],
     };
     for (const lang of LEGAL_LANGUAGES) {
       const privacy = pageText(LEGAL_CONTENT[lang], "privacy");
@@ -474,7 +484,7 @@ describe("terms of service and sale", () => {
       "An account opened before 22 December 2026 keeps 20 GB",
       "500 GB",
       "all taxes included",
-      "through Stancer",
+      "through Stripe or Stancer",
       "renews automatically",
       "L215-1",
       "14-day money-back guarantee",
@@ -564,7 +574,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["If the language versions of this page differ, the French version prevails."],
         privacy: [
           "Amazon Web Services (Amazon SES), from its Paris region (France)",
-          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic)",
           "10 years after the end of the financial year",
           "3 years after the last decision on them",
           "18 or over",
@@ -588,7 +598,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["En cas de divergence entre les versions linguistiques de cette page, la version française prévaut."],
         privacy: [
           "Amazon Web Services (Amazon SES), depuis sa région de Paris (France)",
-          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic)",
           "10 ans après la fin de l'exercice comptable",
           "3 ans après la dernière décision prise à leur sujet",
           "18 ans",
@@ -611,7 +621,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["Als de taalversies van deze pagina van elkaar verschillen, heeft de Franse versie voorrang."],
         privacy: [
           "Amazon Web Services (Amazon SES), vanuit zijn regio Parijs (Frankrijk)",
-          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic)",
           "10 jaar na het einde van het boekjaar",
           "3 jaar na de laatste beslissing daarover",
           "18 jaar",
@@ -641,7 +651,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["Weichen die Sprachfassungen dieser Seite voneinander ab, ist die französische Fassung maßgeblich."],
         privacy: [
           "Amazon Web Services (Amazon SES), aus seiner Region Paris (Frankreich)",
-          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic)",
           "10 Jahre nach dem Ende des Geschäftsjahres",
           "3 Jahre nach der letzten Entscheidung darüber",
           "18 Jahre",
@@ -671,7 +681,7 @@ describe("legal pages match the spec on processors, mediator, retention, deletio
         updated: ["Si las versiones lingüísticas de esta página difieren, prevalece la versión francesa."],
         privacy: [
           "Amazon Web Services (Amazon SES), desde su región de París (Francia)",
-          "(Cloudflare, Amazon Web Services, Google, Apple, Anthropic)",
+          "(Cloudflare, Amazon Web Services, Google, Apple, Stripe, Anthropic)",
           "10 años desde el cierre del ejercicio contable",
           "3 años desde la última decisión sobre ellas",
           "18 años",

@@ -41,6 +41,7 @@
         "whatUploadStopped": "Der Upload wurde nicht abgeschlossen.",
         "whatImportStopped": "Der Import wurde nicht abgeschlossen.",
         "whatPlanFull": "Der Upload wurde gestoppt: Der Speicher des Tarifs ist voll.",
+        "whatUploadsPaused": "Der Upload wurde gestoppt: Du möchtest zum kostenlosen Tarif zurück, deshalb sind Uploads pausiert.",
         "whatDiskFull": "Die Verarbeitung wurde gestoppt: Die Festplatte dieses Computers ist voll.",
         "meaningKeptOutputs": "Das Video ist bereits verarbeitet und bleibt bis {{date}} auf diesem Computer. Nur der Upload läuft erneut.",
         "meaningSourceUnchanged": "Die Originaldatei ist noch da. Die Verarbeitung beginnt von vorn.",
@@ -53,6 +54,7 @@
         "meaningNoSourcePath": "Es gibt keine Datei zum erneuten Import, du kannst diesen Auftrag entfernen.",
         "meaningReimported": "Dieses Video wurde seitdem erneut importiert und ist in der Bibliothek. Du kannst diesen Auftrag entfernen.",
         "meaningPlanFull": "Wechsle oben in dieser Liste zum größeren Tarif. Nichts ist verloren: Der Auftrag kann danach erneut laufen.",
+        "meaningUploadsPaused": "Bis zur Erstattung kann nichts hinzugefügt werden. Nichts ist verloren: Der Auftrag kann danach erneut laufen.",
         "meaningPlanHasRoom": "Der Tarif hat jetzt Platz. Nichts ist verloren: Der Auftrag kann erneut laufen.",
         "meaningDiskFull": "Gib Speicherplatz auf diesem Computer frei. Nichts ist verloren: Der Auftrag kann danach erneut laufen.",
         "meaningParentFailed": "Dieser Teil wurde gestoppt, weil der Hauptimport nicht abgeschlossen wurde. Starte stattdessen den Hauptimport neu.",
@@ -826,10 +828,6 @@
       "intro": {
         "title": "Intros automatisch überspringen",
         "subtitle": "Das Intro automatisch überspringen, wenn Zeitmarken verfügbar sind. Die Schaltfläche zum manuellen Überspringen wird immer angezeigt."
-      },
-      "credits": {
-        "title": "Abspann automatisch überspringen",
-        "subtitle": "Den Abspann automatisch überspringen, wenn Zeitmarken verfügbar sind. Die Schaltfläche zum manuellen Überspringen wird immer angezeigt."
       },
       "skipMode": "Überspringen",
       "skipModeAuto": "Automatisch",
@@ -1704,6 +1702,7 @@
       "subtitleRequiredMissing": "Die Untertitelverarbeitung ist fehlgeschlagen, und es wurde keine abspielbare Untertitelspur erstellt.",
       "storageQuotaBlocked": "Der Speicher ist voll. Gib Platz frei oder upgrade deinen Tarif, um fortzufahren.",
       "uploadQuotaExceeded": "Upload fehlgeschlagen, weil dein Speicherkontingent voll ist. Upgrade deinen Tarif, um fortzufahren.",
+      "uploadsPausedBackToFree": "Uploads sind pausiert, weil du zum kostenlosen Tarif zurück möchtest. Bis zur Erstattung kannst du deine Mediathek weiter abspielen, aber nichts hinzufügen. Löschen und Herunterladen geht weiterhin. Wenn du deinen Tarif doch behalten willst, öffne Einstellungen → Konto.",
       "uploadQuotaUnavailable": "Der Upload konnte nicht starten, weil das Speicherkontingent vorübergehend nicht verfügbar ist.",
       "upgradePlan": "Größeren Tarif wählen",
       "linkFailed": "Die Datei konnte keinem Eintrag der Mediathek zugeordnet werden.",
@@ -1809,12 +1808,18 @@
       "open": "Deine Anfrage, zum kostenlosen Tarif zurückzukehren, ist offen. Du bekommst deine Erstattung spätestens am {{date}}.",
       "uploadsPaused": "Bis zur Erstattung kannst du deine Mediathek weiter abspielen, aber nichts hinzufügen. Löschen und Herunterladen geht weiterhin.",
       "remove": "Entferne {{amount}}, um in die kostenlosen {{limit}} zu passen. Ist es am {{date}} noch da, werden die zuletzt hochgeladenen Inhalte über {{limit}} gelöscht.",
+      "profiles": "Der kostenlose Tarif hat ein Profil. Gibt es am {{date}} noch mehrere, bleibt nur „{{name}}“ und die anderen werden mit ihrem Verlauf, ihren Playlists und Favoriten gelöscht. Du kannst ein anderes auswählen, wenn du deine Erstattung vorher abschließt.",
       "above1080p": "Videos über 1080p müssen ebenfalls weg: Der kostenlose Tarif kann sie nicht behalten. Lösche diese:",
       "unreadable": "Deine Mediathek konnte nicht auf Videos über 1080p geprüft werden. Warte, bis sie geladen ist, und prüfe dann erneut.",
       "checkAgain": "Erneut prüfen",
       "lastError": "Der letzte Erstattungsversuch ist fehlgeschlagen. Wir versuchen es automatisch erneut.",
       "ready": "Deine Mediathek passt in den kostenlosen Tarif: Du kannst deine Erstattung jetzt abschließen.",
       "finish": "Meine Mediathek ist aufgeräumt, Erstattung abschließen",
+      "keep": "Meinen Tarif behalten",
+      "keepExplain": "Hast du es dir anders überlegt? Behalte deinen Tarif: Es gibt keine Erstattung, du kannst wieder hochladen und deine nächste Zahlung ist am {{date}}.",
+      "kept": "Erledigt: Du behältst deinen Tarif und kannst wieder hochladen.",
+      "refundStarted": "Deine Erstattung hat bereits begonnen, daher kannst du deinen Tarif nicht mehr behalten.",
+      "sign": "Kostenloser Tarif ab {{date}}",
       "done": "Erledigt: Die Erstattung geht auf deine Karte und dein Konto ist im kostenlosen Tarif.",
       "failed": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
       "finishRetry": "Die Erstattung konnte gerade nicht durchgeführt werden. Wir versuchen es automatisch erneut."
@@ -1892,7 +1897,7 @@
     },
     "sponsorships": {
       "title": "Empfehlungen",
-      "subtitle": "Lade Freunde mit deinem Empfehlungscode ein. Die Vorteile werden später festgelegt.",
+      "subtitle": "Lade Freunde mit deinem Empfehlungscode ein. Du bekommst 50 GB mehr pro Freund, solange er einen bezahlten Tarif hat. Sein erster Monat ist gratis, oder beim Jahrestarif wird ein Monat abgezogen.",
       "loading": "Empfehlungen werden geladen…",
       "yourCode": "Dein Empfehlungscode",
       "empty": "Noch keine Empfehlungen.",

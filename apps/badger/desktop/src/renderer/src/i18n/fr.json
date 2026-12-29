@@ -41,6 +41,7 @@
         "whatUploadStopped": "L’envoi ne s’est pas terminé.",
         "whatImportStopped": "L’import ne s’est pas terminé.",
         "whatPlanFull": "L’envoi s’est arrêté\u202f: l’espace de stockage de l’abonnement est plein.",
+        "whatUploadsPaused": "L’envoi s’est arrêté\u202f: vous avez demandé à revenir à l’offre gratuite, les envois sont donc en pause.",
         "whatDiskFull": "Le traitement s’est arrêté\u202f: le disque de cet ordinateur est plein.",
         "meaningKeptOutputs": "La vidéo est déjà traitée et gardée sur cet ordinateur jusqu’au {{date}}. Seul l’envoi est relancé.",
         "meaningSourceUnchanged": "Le fichier d’origine est toujours là. Le traitement repart de zéro à partir de lui.",
@@ -53,6 +54,7 @@
         "meaningNoSourcePath": "Il n’y a aucun fichier à importer à nouveau, vous pouvez retirer cette tâche.",
         "meaningReimported": "Cette vidéo a été importée à nouveau depuis et elle est dans la bibliothèque. Vous pouvez retirer cette tâche.",
         "meaningPlanFull": "Passez à l’abonnement supérieur en haut de cette liste. Rien n’est perdu\u202f: la tâche pourra être relancée ensuite.",
+        "meaningUploadsPaused": "Rien ne peut être ajouté jusqu’au remboursement. Rien n’est perdu\u202f: la tâche pourra être relancée ensuite.",
         "meaningPlanHasRoom": "L’abonnement a de la place maintenant. Rien n’est perdu\u202f: la tâche peut être relancée.",
         "meaningDiskFull": "Libérez de l’espace sur cet ordinateur. Rien n’est perdu\u202f: la tâche pourra être relancée ensuite.",
         "meaningParentFailed": "Cette partie s’est arrêtée car l’import principal ne s’est pas terminé. Relancez plutôt l’import principal.",
@@ -826,10 +828,6 @@
       "intro": {
         "title": "Sauter les intros automatiquement",
         "subtitle": "Sauter automatiquement les intros lorsque des marqueurs sont disponibles. Le bouton de saut manuel s’affiche toujours."
-      },
-      "credits": {
-        "title": "Sauter les génériques automatiquement",
-        "subtitle": "Sauter automatiquement les génériques lorsque des marqueurs sont disponibles. Le bouton de saut manuel s’affiche toujours."
       },
       "skipMode": "Mode de saut",
       "skipModeAuto": "Automatique",
@@ -1704,6 +1702,7 @@
       "subtitleRequiredMissing": "Le traitement des sous-titres a échoué et aucune piste de sous-titres lisible n'a été produite.",
       "storageQuotaBlocked": "Le stockage est plein. Libérez de l'espace ou passez à un forfait supérieur pour continuer.",
       "uploadQuotaExceeded": "L'envoi a échoué car votre espace de stockage est plein. Passez à un forfait supérieur pour continuer.",
+      "uploadsPausedBackToFree": "Les envois sont en pause car vous avez demandé à revenir à l'offre gratuite. Jusqu'au remboursement, votre bibliothèque reste lisible mais vous ne pouvez plus rien ajouter. Vous pouvez toujours supprimer et télécharger. Pour garder votre abonnement, ouvrez Réglages → Compte.",
       "uploadQuotaUnavailable": "L'envoi n'a pas pu démarrer car votre espace de stockage est temporairement indisponible.",
       "upgradePlan": "Changer de forfait",
       "linkFailed": "Impossible d’associer le fichier à un contenu.",
@@ -1809,12 +1808,18 @@
       "open": "Votre demande de retour à l'offre gratuite est ouverte. Vous êtes remboursé au plus tard le {{date}}.",
       "uploadsPaused": "Jusqu'au remboursement, votre bibliothèque reste lisible mais vous ne pouvez plus rien ajouter. Vous pouvez toujours supprimer et télécharger.",
       "remove": "Supprimez {{amount}} pour tenir dans les {{limit}} gratuits. S'ils sont encore là le {{date}}, les éléments envoyés le plus récemment au-delà de {{limit}} sont supprimés.",
+      "profiles": "L'offre gratuite n'a qu'un profil. S'il y en a encore plusieurs le {{date}}, seul « {{name}} » reste et les autres sont supprimés avec leur historique, leurs playlists et leurs favoris. Vous pouvez en choisir un autre en finalisant votre remboursement avant cette date.",
       "above1080p": "Les vidéos au-dessus de 1080p doivent aussi partir : l'offre gratuite ne peut pas les garder. Supprimez celles-ci :",
       "unreadable": "Votre bibliothèque n'a pas pu être vérifiée pour les vidéos au-dessus de 1080p. Attendez qu'elle soit chargée, puis vérifiez à nouveau.",
       "checkAgain": "Vérifier à nouveau",
       "lastError": "La dernière tentative de remboursement a échoué. Nous réessayons automatiquement.",
       "ready": "Votre bibliothèque tient dans l'offre gratuite : vous pouvez finaliser votre remboursement maintenant.",
       "finish": "Ma bibliothèque est libérée, finaliser mon remboursement",
+      "keep": "Garder mon offre",
+      "keepExplain": "Vous avez changé d'avis ? Gardez votre offre : pas de remboursement, vous pouvez de nouveau envoyer des fichiers, et votre prochain paiement est le {{date}}.",
+      "kept": "C'est fait : vous gardez votre offre et vous pouvez de nouveau envoyer des fichiers.",
+      "refundStarted": "Votre remboursement a déjà commencé : votre offre ne peut plus être gardée.",
+      "sign": "Retour à l'offre gratuite le {{date}}",
       "done": "C'est fait : le remboursement part sur votre carte et votre compte est sur l'offre gratuite.",
       "failed": "Une erreur est survenue. Veuillez réessayer.",
       "finishRetry": "Le remboursement n'a pas pu être fait pour l'instant. Nous réessaierons automatiquement."
@@ -1892,7 +1897,7 @@
     },
     "sponsorships": {
       "title": "Parrainages",
-      "subtitle": "Invitez des amis avec votre code. Les avantages seront définis plus tard.",
+      "subtitle": "Invitez des amis avec votre code. Vous gagnez 50 Go par ami tant qu’il a une offre payante. Son premier mois est gratuit, ou un mois est déduit d’une offre annuelle.",
       "loading": "Chargement des parrainages…",
       "yourCode": "Votre code de parrainage",
       "empty": "Aucun parrainage pour le moment.",

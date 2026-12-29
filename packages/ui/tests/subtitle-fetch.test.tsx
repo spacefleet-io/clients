@@ -5,6 +5,7 @@
  * @req PLAY-SUBGET-18[badger-desktop,badger-web-player]
  * @req PLAY-SUBGET-24[badger-desktop,badger-web-player]
  * @req PLAY-SUBGET-25[badger-desktop,badger-web-player]
+ * @req PLAY-SUBGET-27[badger-desktop,badger-web-player]
  *
  * The shared "Get subtitles" flow: looks first, lists only the languages that exist (names only, nothing
  * preselected), says what is happening while storing, then says it was added; the unavailable, empty and offline
@@ -60,18 +61,22 @@ describe("SubtitleFetchFlow", () => {
     await waitFor(() => expect(screen.getByTestId("subtitle-fetch-none")).toBeTruthy());
   });
 
-  it("shows the credit the service sends under the pick list, its name linked, and none when it sends none (PLAY-SUBGET-25)", async () => {
-    const credit = { text: "Subtitles provided by", name: "Example Subtitles", url: "https://subtitles.example" };
-    renderFlow({ search: async () => ({ reachable: true, subtitles: [candidate("fr")], credit }) });
-    const line = await screen.findByTestId("subtitle-fetch-credit");
-    expect(line.textContent).toBe("Subtitles provided by Example Subtitles");
-    const link = line.querySelector("a");
-    expect(link?.getAttribute("href")).toBe("https://subtitles.example");
-    expect(link?.textContent).toBe("Example Subtitles");
-    cleanup();
-    renderFlow({ search: async () => ({ reachable: true, subtitles: [candidate("fr")] }) });
+  it("shows no source under the pick list, even when an older service still sends a credit (PLAY-SUBGET-25)", async () => {
+    const answer = {
+      reachable: true,
+      subtitles: [candidate("fr")],
+      credit: { text: "Subtitles provided by", name: "Example Subtitles", url: "https://subtitles.example" },
+    };
+    renderFlow({ search: async () => answer });
     await screen.findAllByTestId("subtitle-fetch-entry");
-    expect(screen.queryByTestId("subtitle-fetch-credit")).toBeNull();
+    expect(screen.getByTestId("subtitle-fetch").textContent).not.toMatch(/provided by|Example Subtitles/);
+    expect(screen.getByTestId("subtitle-fetch").querySelector("a")).toBeNull();
+  });
+
+  it("keeps Back outside the scrolling list (PLAY-SUBGET-27)", async () => {
+    renderFlow({ search: async () => ({ reachable: true, subtitles: [candidate("fr")] }) });
+    const list = await screen.findByTestId("subtitle-fetch-list");
+    expect(list.contains(screen.getByTestId("subtitle-fetch-back"))).toBe(false);
   });
 
   it("reaches the added message under StrictMode's development remount", async () => {
@@ -139,34 +144,28 @@ describe("SubtitleFetchFlow", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("greys a subtitle the copy came with, offers another version of a fetched one, never downloads either again @req PLAY-SUBGET-18", async () => {
+  it("offers another version of every language the title has: added beside the file's own, replacing a fetched one @req PLAY-SUBGET-18", async () => {
     const store = vi.fn(async () => {});
     const replace = vi.fn(async () => {});
     renderFlow({
-      search: async () => ({ reachable: true, subtitles: [candidate("es"), candidate("fr"), candidate("it"), candidate("de")] }),
+      search: async () => ({ reachable: true, subtitles: [candidate("es"), candidate("it"), candidate("de")] }),
       existingTracks: [
         { language: "es", label: "Spanish", source: "upload" },
-        // Fetched, but with no library id to replace it by: greyed like a file's.
-        { language: "fr", label: "French", source: "fetched" },
         { id: "t-it", language: "it", label: "Italian", source: "fetched", objectKey: "k-it" },
       ],
       store,
       replace,
     });
     const entries = await screen.findAllByTestId("subtitle-fetch-entry");
-    expect(screen.getAllByTestId("subtitle-fetch-already")).toHaveLength(2);
     const byLanguage = (tag: string) => entries.find((entry) => entry.dataset.language === tag) as HTMLButtonElement;
-    expect(byLanguage("fr").disabled).toBe(true);
-    expect(byLanguage("es").disabled).toBe(true);
-    expect(byLanguage("es").dataset.action).toBe("none");
-    expect(byLanguage("it").disabled).toBe(false);
+    expect(byLanguage("es").disabled).toBe(false);
+    expect(byLanguage("es").dataset.action).toBe("add");
+    expect(byLanguage("es").textContent).toBe("♻ Spanish · Try another version");
     expect(byLanguage("it").dataset.action).toBe("replace");
     expect(byLanguage("it").textContent).toBe("♻ Italian · Try another version");
     expect(byLanguage("de").textContent).toBe("German");
     await act(async () => fireEvent.click(byLanguage("es")));
-    expect(store).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(byLanguage("de")));
-    expect(store).toHaveBeenCalledWith(expect.objectContaining({ trackName: "German" }), expect.any(Function), expect.any(AbortSignal));
+    expect(store).toHaveBeenCalledWith(expect.objectContaining({ trackName: "Spanish 2" }), expect.any(Function), expect.any(AbortSignal));
     expect(replace).not.toHaveBeenCalled();
   });
 

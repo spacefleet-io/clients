@@ -8,7 +8,7 @@
  * @req PLAY-SUBGET-19[badger-desktop,badger-web-player,badger-mobile]
  *
  * The list the user picks from after "Get subtitles": one entry per language, kind and cut, the best file picked by
- * the app against the user's file name, entry names, track names and the "Already in your media library" mark.
+ * the app against the user's file name, entry names, track names and the mark of a language the copy already has.
  */
 import { describe, expect, it, vi } from "vitest";
 import {

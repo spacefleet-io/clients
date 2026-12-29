@@ -1,7 +1,7 @@
 import type { ClientUiLanguage } from "./i18n";
 
-/** Which app speaks: Badger calls the library the "media library" (UX-NAME-03), Parrot a "library". */
-export type KeySavedWarningApp = "badger" | "parrot";
+/** Which app speaks: Badger calls the library the "media library" (UX-NAME-03), Parrot and Dodo a "library". */
+export type KeySavedWarningApp = "badger" | "parrot" | "dodo";
 
 /**
  * ACCT-DEV-04: the words of the new-key step and of the warning that comes before leaving it, in plain words with no
@@ -19,11 +19,12 @@ export type KeySavedWarningText = {
   back: string;
 };
 
-// Every library noun below is feminine (fr, de, es) or takes "je" (nl), so one sentence fits both apps. The unpaid
+// Every library noun below is feminine (fr, de, es) or takes "je" (nl), so one sentence fits every app. The unpaid
 // setup screen (`unpaidLibrarySetup.ts`) names the library with the same nouns.
 export const LIBRARY_NOUN: Record<KeySavedWarningApp, Record<ClientUiLanguage, string>> = {
   badger: { en: "media library", fr: "médiathèque", nl: "mediatheek", de: "Mediathek", es: "mediateca" },
   parrot: { en: "library", fr: "bibliothèque", nl: "bibliotheek", de: "Bibliothek", es: "biblioteca" },
+  dodo: { en: "library", fr: "bibliothèque", nl: "bibliotheek", de: "Bibliothek", es: "biblioteca" },
 };
 
 const TEXT: Record<ClientUiLanguage, (library: string) => KeySavedWarningText> = {

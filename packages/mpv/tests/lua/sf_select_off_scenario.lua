@@ -237,6 +237,25 @@ elseif scenario == "pieces" or scenario == "pieces-new-file" or scenario == "pie
     result.sidSets = sid_sets()
     result.picks = picks()
   end
+elseif scenario:sub(1, 8) == "quality-" then
+  -- PLAY-TRACK-15: the rungs of an HLS master, whose picture sizes give other names than the stored qualities.
+  local function rung(id, w, h, bitrate, selected)
+    return { id = id, type = "video", selected = selected, ["demux-w"] = w, ["demux-h"] = h, ["hls-bitrate"] = bitrate }
+  end
+  boot({ rung(1, 1720, 720, 5000000, true), rung(2, 1280, 640, 5000000, false), rung(3, 860, 360, 800000, false) }, false)
+  M.props.vid = 1
+  local stored = M.json.encode({
+    { bitrate = 800000, label = "360p" },
+    { bitrate = 5000000, label = "1080p" },
+    { bitrate = 5000000, label = "720p" },
+  })
+  if scenario ~= "quality-none" then M.script_message("sf-video-json", stored) end
+  if scenario == "quality-cleared" then M.script_message("sf-video-json", "[]") end
+  if scenario == "quality-garbage" then M.script_message("sf-video-json", "{not json") end
+  if scenario == "quality-other-film" then
+    M.set_prop("track-list", { rung(1, 1920, 1080, 6000000, true) })
+  end
+  result.menu = describe_menu(open_menu("select-vid"))
 elseif scenario:sub(1, 6) == "early-" then
   -- PLAY-TRACK-14: an audio pick before MPV_TRACK_SWITCH_SAFE_SECONDS (1.25 s) on an HLS film, English playing.
   boot({

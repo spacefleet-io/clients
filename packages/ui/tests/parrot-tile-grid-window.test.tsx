@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ParrotWindowedTileGrid, parrotTileColumns } from "../src/parrot/library";
+import { PARROT_TILE_REM } from "../src/parrot/library";
+import { tileColumns, WindowedTileGrid } from "../src/windowed-tile-grid";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,15 +20,17 @@ const HEADER = 50;
 const ROW = 240;
 const WIDTH = 1320;
 const COLUMNS = 7;
-const layout = { scrolled: 0, view: 900 };
+const layout = { scrolled: 0, view: 900, width: WIDTH };
+/** Three columns make wider, so taller, tiles than seven. */
+const TALL_ROW = 500;
 const realRect = Element.prototype.getBoundingClientRect;
 const rect = (top: number, height: number, width = WIDTH) => ({ top, bottom: top + height, height, left: 0, right: width, width, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
 function fakeLayout() {
   Element.prototype.getBoundingClientRect = function (this: Element) {
     const testId = this.getAttribute("data-testid");
     if (testId === "page") return rect(0, layout.view);
-    if (testId === "library-albums") return rect(HEADER - layout.scrolled, this.childElementCount * ROW);
-    if (this.hasAttribute("data-row-index")) return rect(0, ROW);
+    if (testId === "library-albums") return rect(HEADER - layout.scrolled, this.childElementCount * ROW, layout.width);
+    if (this.hasAttribute("data-row-index")) return rect(0, this.parentElement?.getAttribute("data-columns") === "3" ? TALL_ROW : ROW);
     return rect(0, 0, 0);
   };
 }
@@ -48,6 +51,7 @@ describe("[parrot] album grid windowing on a big library (PAR-PERF-01, #5510)", 
     root = createRoot(page);
     layout.scrolled = 0;
     layout.view = 900;
+    layout.width = WIDTH;
     globalThis.requestAnimationFrame = (callback: FrameRequestCallback) => {
       callback(0);
       return 0;
@@ -78,7 +82,11 @@ describe("[parrot] album grid windowing on a big library (PAR-PERF-01, #5510)", 
   const draw = (list: Album[]) =>
     act(() =>
       root.render(
-        <ParrotWindowedTileGrid
+        <WindowedTileGrid
+          minRem={PARROT_TILE_REM.album}
+          guessedRowPx={ROW}
+          tag="parrot-tile-grid"
+          guardClassName="aspect-square"
           items={list}
           testId="library-albums"
           tile={(album) => (
@@ -91,13 +99,13 @@ describe("[parrot] album grid windowing on a big library (PAR-PERF-01, #5510)", 
     );
 
   it("the column count follows the CSS grid's auto-fill: 10.5rem album tiles, 9.5rem artist tiles, 1.5rem gaps", () => {
-    expect(parrotTileColumns(WIDTH, "album", 16)).toBe(7);
-    expect(parrotTileColumns(600, "album", 16)).toBe(3);
-    expect(parrotTileColumns(100, "album", 16)).toBe(1);
-    expect(parrotTileColumns(WIDTH, "artist", 16)).toBe(7);
-    expect(parrotTileColumns(1400, "artist", 16)).toBe(8);
+    expect(tileColumns(WIDTH, PARROT_TILE_REM.album, 16)).toBe(7);
+    expect(tileColumns(600, PARROT_TILE_REM.album, 16)).toBe(3);
+    expect(tileColumns(100, PARROT_TILE_REM.album, 16)).toBe(1);
+    expect(tileColumns(WIDTH, PARROT_TILE_REM.artist, 16)).toBe(7);
+    expect(tileColumns(1400, PARROT_TILE_REM.artist, 16)).toBe(8);
     // No layout yet: a 1440 px window's seven.
-    expect(parrotTileColumns(0, "album", 16)).toBe(7);
+    expect(tileColumns(0, PARROT_TILE_REM.album, 16)).toBe(7);
   });
 
   // @req PAR-PERF-01
@@ -131,6 +139,16 @@ describe("[parrot] album grid windowing on a big library (PAR-PERF-01, #5510)", 
     expect(spacer("after")).toBe(0);
     scrollTo(0);
     check("back at the top", 0);
+  });
+
+  // @bugfix @regression-proof
+  it("a narrower page counts no row at the height it had with seven columns, so a place far down can be restored", () => {
+    fakeLayout();
+    layout.width = 600;
+    draw(albums(300));
+    expect(grid()?.getAttribute("data-columns")).toBe("3");
+    const at = snapshot("three columns");
+    expect(spacer("before") + at.length * TALL_ROW + spacer("after")).toBe(100 * TALL_ROW);
   });
 
   // @req PAR-PERF-01

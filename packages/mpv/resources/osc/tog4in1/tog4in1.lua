@@ -722,7 +722,7 @@ function format_time_left(position, duration)
 	if not duration or duration ~= duration or duration <= 0 or duration == math.huge then
 		return "0:00"
 	end
-	return "−" .. format_time(math.floor(duration) - math.floor(math.max(0, position or 0)))
+	return format_time(math.floor(duration) - math.floor(math.max(0, position or 0)))
 end
 
 -- Runtime for the meta line (MPV-OSC-04): "2h 33m", "2h", "42m"; nil until
@@ -2002,14 +2002,18 @@ end
 -- SF_FIT.titleMin of room, the whole top band when the seek row would reach it.
 SF_FIT = {
 	margin = 22, chip = 27, gap = 6, volume = 9 + 90, tc = 36 + 13, seekMin = 48,
-	backRight = 40, titleX = 48, titleMin = 40, bandBottom = 36, seekRowTop = 66, play = 43,
+	backRight = 40, titleX = 48, titleMin = 40, bandTop = 16, bandBottom = 40, seekRowTop = 66, play = 43,
 	episodeHalfW = 21.5 + 20 + 2 * 15.5,
 }
 SF_FIT_DROP_ORDER = {"volume_slider", "chapters", "cy_skip", "cy_qual", "volume", "cy_audio", "cy_sub"}
 SF_FIT_RIGHT_GROUP = {"chapters", "cy_skip", "cy_sub", "cy_audio", "cy_qual", "tog_fs"}
 
 -- hasSkip: sf.lua offers the intro / credits button (user-data/sf/skip-menu, PLAY-SKIP-10).
-function sf_fit_controls(w, h, hasChapters, hasSkip)
+-- bar: height of the black bar above the picture. The top band keeps its inset
+-- from the visible picture (PLAY-OVL-01, same rule as packages/shared/src/
+-- playerTopInset.ts): below a thin bar, or inside a bar that holds the whole
+-- row. It stays at the window's top when a low window has no room to move it.
+function sf_fit_controls(w, h, hasChapters, hasSkip, bar)
 	local f = SF_FIT
 	local shown = {volume = true, volume_slider = true, chapters = hasChapters, cy_skip = hasSkip == true, cy_sub = true, cy_audio = true, cy_qual = true, tog_fs = true}
 	local function row_fits()
@@ -2029,9 +2033,14 @@ function sf_fit_controls(w, h, hasChapters, hasSkip)
 	end
 	local fit = {shown = shown}
 	fit.timecodes = w - 2 * (f.margin + f.tc) >= f.seekMin
-	fit.band = h - f.seekRowTop >= f.bandBottom + f.gap
+	fit.bandShift = 0
+	if bar and bar > 0 and bar < f.bandBottom and h - f.seekRowTop - f.gap - (f.bandBottom + bar + f.gap) >= f.play then
+		fit.bandShift = bar
+	end
+	local bandBottom = f.bandBottom + fit.bandShift
+	fit.band = h - f.seekRowTop >= bandBottom + f.gap
 	fit.title = fit.band and w - f.titleX - f.margin >= f.titleMin
-	local top = fit.band and f.bandBottom + f.gap or f.gap
+	local top = fit.band and bandBottom + f.gap or f.gap
 	local bottom = h - f.seekRowTop - f.gap
 	-- left edge the centre cluster must stay right of: the back chip's, once it sits in the band's row
 	local leftLimit = 0
@@ -2046,12 +2055,17 @@ function sf_fit_controls(w, h, hasChapters, hasSkip)
 	return fit
 end
 
+-- Height of the top band from the window's top, moved down with its row.
+function sf_band_height()
+	return user_opts.heightwcShowHidearea + (state.sf_fit and state.sf_fit.bandShift or 0)
+end
+
 -- Top band (PLAY-OVL-01, MPV-OSC-04, Chris 2026-11-09): no window controls; a
 -- round back-arrow chip closes the player, then the title (Space Grotesk) over
 -- the meta line. Its forced "window-controls" section keeps a click in the band
 -- the OSC's (sf.lua's click-to-pause sits below it, see "sf-bindings-ready").
 function top_band()
-	local bandH = user_opts.heightwcShowHidearea
+	local bandH = sf_band_height()
 	local w = osc_param.playresx
 	local fit = state.sf_fit
 	if not fit.band then
@@ -2064,9 +2078,9 @@ function top_band()
 	add_area("window-controls", get_hitbox_coords(0, 0, 7, fit.title and w or SF_FIT.titleX, bandH))
 	add_area("showhide_wc", get_hitbox_coords(0, 0, 7, w, bandH))
 
-	-- back chip: 48 CSS px at left 32 / top 24 (virtual px = CSS px / 2)
+	-- back chip: 48 CSS px, 32 from the left and from the picture's top (virtual px = CSS px / 2)
 	local backR = 12
-	local backX, backY = 16 + backR, 12 + backR
+	local backX, backY = 16 + backR, SF_FIT.bandTop + fit.bandShift + backR
 	local lo = add_layout("back")
 	lo.geometry = {x = backX, y = backY, an = 5, w = 2 * backR, h = 2 * backR}
 	lo.style = osc_styles.mediumButtons2
@@ -2139,7 +2153,7 @@ function layout()
 	local chipGap = 6
 	local rowY = refY - 15 - chipSmall
 	local seekY = rowY - chipSmall - 11 - 9
-	local tcW = 36 -- "−2:48:48" (PLAY-OVL-06) stays clear of the seek track; SF_FIT.tc is this plus the gap
+	local tcW = 36 -- "2:48:48" (PLAY-OVL-06) stays clear of the seek track; SF_FIT.tc is this plus the gap
 	local seekbarHeight = 11 + user_opts.seekbarHeight
 	local seekTrackH = 5 + user_opts.seekbarHeight
 
@@ -2153,7 +2167,9 @@ function layout()
 	lo.alpha[3] = 0
 
 	-- MPV-OSC-05: what fits this window at full size (sf_fit_controls).
-	local fit = sf_fit_controls(osc_geo.w, osc_param.playresy, showChapters, state.sf_skip_menu == true)
+	local dims = mp.get_property_native("osd-dimensions")
+	local bar = dims and dims.h and dims.h > 0 and (dims.mt or 0) / dims.h * osc_param.playresy or 0
+	local fit = sf_fit_controls(osc_geo.w, osc_param.playresy, showChapters, state.sf_skip_menu == true, bar)
 	state.sf_fit = fit
 
 	-- Seekbar: the played part in the accent, an upright 6 x 36 CSS px pill
@@ -2770,7 +2786,7 @@ end
 local published_top_band_key = nil
 function publish_top_band()
 	local _, sy = get_virt_scale_factor()
-	local bottom = sy > 0 and math.ceil(user_opts.heightwcShowHidearea / sy) or 0
+	local bottom = sy > 0 and math.ceil(sf_band_height() / sy) or 0
 	local shown = state.osc_visible == true
 	local key = tostring(shown) .. ":" .. bottom
 	if key == published_top_band_key then
@@ -3207,7 +3223,7 @@ function process_event(source, what)
 		local mouseX, mouseY = get_virt_mouse_pos()
 		-- OSC hover Top / Bottom
 		if (user_opts.minmousemove < 0) then
-			if (mouseY >= (osc_param.playresy - user_opts.heightoscShowHidearea)) or (mouseY <= user_opts.heightwcShowHidearea)
+			if (mouseY >= (osc_param.playresy - user_opts.heightoscShowHidearea)) or (mouseY <= sf_band_height())
 			then
 				show_osc()
 			end

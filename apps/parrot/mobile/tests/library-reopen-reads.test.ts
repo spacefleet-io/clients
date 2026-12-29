@@ -8,7 +8,7 @@
  *   or the save queue's reload after a publish another device beat). Opening the newer snapshot closed the open library
  *   first and left none open while it wrote and opened the new file, so any read in that window failed. Reads now wait
  *   for the library being replaced and read the new one.
- * @covers apps/parrot/mobile/src/lib/library.ts
+ * @covers apps/parrot/mobile/src/lib/library.ts packages/mobile-shell/src/phone-app/library-copy.ts
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -8,20 +8,24 @@ import React, { useEffect, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import {
+  PhoneErrorReportsSwitch,
+  PhoneLanguageChoice,
+  PhoneProfilesSection,
+  PhoneSettingsSection,
+  type PhoneErrorReportsChoice,
+} from "@space/mobile-shell/phone-app/settings-blocks";
 import { MobileAccountPlanPanel } from "@space/mobile-shell/account-plan-panel";
 import { orderSettings, type SettingsCategory } from "@space/shared/settingsOrder";
 import {
   MobileCreditsPanel,
-  MobileErrorReportsLink,
   MobileOpenSourceNotice,
   MobileButton,
-  SkyCover,
 } from "@space/mobile-shell/components";
 import { useAppRefresh, useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { MobileFeedbackForm } from "@space/mobile-shell/feedback-form";
-import { getCurrentLanguage, MOBILE_UI_LANGUAGES, useTranslation } from "@space/mobile-shell/i18n";
+import { getCurrentLanguage, useTranslation } from "@space/mobile-shell/i18n";
 import { MobileChoiceList } from "@space/mobile-shell/setup-step";
-import { MobileFlag } from "@space/mobile-shell/flag";
 import { pickSignedInLanguage } from "../lib/accountLanguage";
 import { readErrorLog, scopeLogger } from "@space/mobile-shell/logger";
 import { getErrorReportsSetting, setErrorReports, subscribeErrorReportsSetting } from "../lib/errorReports";
@@ -41,30 +45,10 @@ import { SelfUpdateSettings } from "@space/mobile-self-update";
 
 const log = scopeLogger("settings");
 
-/**
- * REL-LOG-06: off until the user turns it on here; flipping it starts or stops reporting at once. Only in a build that
- * can send reports: a build with no reporting address shows no switch (issue #2570).
- */
-const ErrorReportsSwitch = () => {
-  const { t } = useTranslation();
-  const [on, setOn] = useState(() => getErrorReportsSetting().errorReports);
-  useEffect(() => subscribeErrorReportsSetting(() => setOn(getErrorReportsSetting().errorReports)), []);
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-      <View style={{ flex: 1, gap: spacing.xs }}>
-        <Body>{t("settings.privacy.errorReports.title")}</Body>
-        <Body muted>{t("settings.privacy.errorReports.description")}</Body>
-        <MobileErrorReportsLink testID="settings-error-reports-link" />
-      </View>
-      <Switch
-        accessibilityLabel={t("settings.privacy.errorReports.title")}
-        value={on}
-        onValueChange={(next) => {
-          setErrorReports(next).catch((error: unknown) => log.warn("error_reports.save_failed", { message: error instanceof Error ? error.message : String(error) }));
-        }}
-      />
-    </View>
-  );
+const errorReports: PhoneErrorReportsChoice = {
+  get: () => getErrorReportsSetting(),
+  subscribe: (listener) => subscribeErrorReportsSetting(listener),
+  set: (on) => setErrorReports(on),
 };
 
 /** PAR-PLAY-03 item 2: off (songs play as recorded) until turned on; the level picker shows only while it is on. */
@@ -103,60 +87,9 @@ const EvenVolumeSetting = () => {
   );
 };
 
-/**
- * UX-I18N-01: the languages, the same list as the setup's first step. UX-I18N-07: shown on this phone at once and saved
- * as the account's one language, for every app, profile and email.
- */
-const LanguageChoice = () => {
-  const { t } = useTranslation();
-  const token = useSession().session?.token ?? null;
-  const [language, setLanguage] = useState(() => getCurrentLanguage());
-  return (
-    <View style={{ gap: spacing.sm }}>
-      <Body muted>{t("shell.settings.languageBody")}</Body>
-      <MobileChoiceList
-        testID="settings-language-list"
-        choices={MOBILE_UI_LANGUAGES.map((option) => ({ value: option.code, label: option.nativeName, lead: <MobileFlag code={option.code} /> }))}
-        selected={language}
-        onSelect={(code) => {
-          setLanguage(code);
-          pickSignedInLanguage(token, code).catch((error: unknown) => log.warn("language.save_failed", { message: error instanceof Error ? error.message : String(error) }));
-        }}
-      />
-    </View>
-  );
-};
-
-/** One card of rows, titled like the desktop's settings sections. */
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <View style={{ gap: spacing.sm }}>
-    <Text style={styles.sectionTitle}>{title.toUpperCase()}</Text>
-    <SkyCover style={styles.card}>{children}</SkyCover>
-  </View>
-);
-
-/** Who is listening, a one-tap switch and the profile manager (ACCT-PROF-01, UX-PROF-01), like Badger's phone. */
-const ProfilesSection = ({ onOpen }: { onOpen: (mode: "pick" | "manage") => void }) => {
-  const { t } = useTranslation();
-  const { profiles, activeId } = useProfiles();
-  const active = profiles.find((profile) => profile.id === activeId) ?? null;
-  return (
-    <Section title={t("profiles.settingsGroup")}>
-      {active ? (
-        <View testID="settings-profile-active">
-          <Body muted>{t("profiles.listeningAs", { name: active.name })}</Body>
-        </View>
-      ) : null}
-      {profiles.length > 1 ? (
-        <MobileButton testID="settings-profile-switch" label={t("profiles.switch")} variant="secondary" onPress={() => onOpen("pick")} />
-      ) : null}
-      <MobileButton testID="settings-profiles-manage" label={t("profiles.manage")} variant="secondary" onPress={() => onOpen("manage")} />
-    </Section>
-  );
-};
-
 export const SettingsScreen = () => {
   const { session } = useSession();
+  const profiles = useProfiles();
   const appRefresh = useAppRefresh();
   const signOut = useSignOut();
   const { t } = useTranslation();
@@ -173,7 +106,7 @@ export const SettingsScreen = () => {
             category: "account",
             node: (
               <>
-                <Section title={t("shell.settings.section.account")}>
+                <PhoneSettingsSection title={t("shell.settings.section.account")}>
                   <View style={styles.row} testID="settings-signed-in">
                     <Body muted>{t("shell.account.signedInAs", { email: "" }).trim()}</Body>
                     <Text style={styles.value} numberOfLines={1}>
@@ -197,38 +130,42 @@ export const SettingsScreen = () => {
                     variant="secondary"
                     onPress={() => navigation.navigate("DeleteAccount")}
                   />
-                </Section>
+                </PhoneSettingsSection>
                 {/* The plan, its state and storage, as on Badger's phone (REL-FAM-03); founder badge included (WAIT-FOUND-04). */}
-                {session ? <MobileAccountPlanPanel token={session.token} Group={Section} byTitle={storageByAlbumSource} /> : null}
+                {session ? <MobileAccountPlanPanel token={session.token} Group={PhoneSettingsSection} byTitle={storageByAlbumSource} /> : null}
               </>
             ),
           },
           {
             category: "profiles",
             node: (
-              <ProfilesSection onOpen={(mode) => navigation.navigate("Profiles", { mode })} />
+              <PhoneProfilesSection snapshot={profiles} audience="listening" onOpen={(mode) => navigation.navigate("Profiles", { mode })} />
             ),
           },
           {
             category: "language",
             node: (
-              <Section title={t("parrot.settings.language")}>
-                <LanguageChoice />
-              </Section>
+              <PhoneSettingsSection title={t("parrot.settings.language")}>
+                <PhoneLanguageChoice
+                  body={t("shell.settings.languageBody")}
+                  token={session?.token ?? null}
+                  pickSignedInLanguage={pickSignedInLanguage}
+                />
+              </PhoneSettingsSection>
             ),
           },
           {
             category: "playback",
             node: (
-              <Section title={t("shell.settings.evenVolume")}>
+              <PhoneSettingsSection title={t("shell.settings.evenVolume")}>
                 <EvenVolumeSetting />
-              </Section>
+              </PhoneSettingsSection>
             ),
           },
           {
             category: "help",
             node: session ? (
-              <Section title={t("feedback.entry")}>
+              <PhoneSettingsSection title={t("feedback.entry")}>
                 <Body muted>{t("shell.settings.feedbackBody")}</Body>
                 <MobileFeedbackForm
                   device={parrotFeedbackDevice()}
@@ -236,13 +173,13 @@ export const SettingsScreen = () => {
                   send={(body) => sendParrotFeedback(session.token, body)}
                   onOutcome={(outcome, details) => log.info("feedback.outcome", { outcome, ...details })}
                 />
-              </Section>
+              </PhoneSettingsSection>
             ) : null,
           },
           {
             category: "library",
             node: (
-              <Section title={t("parrot.settings.library")}>
+              <PhoneSettingsSection title={t("parrot.settings.library")}>
                 <Body muted>{t("shell.settings.refreshBody")}</Body>
                 <MobileButton
                   testID="settings-refresh"
@@ -261,8 +198,8 @@ export const SettingsScreen = () => {
                   />
                   <Body muted>{t("offlineContent.parrot.entryDescription")}</Body>
                 </View>
-                {errorReportsOffered() ? <ErrorReportsSwitch /> : null}
-              </Section>
+                {errorReportsOffered() ? <PhoneErrorReportsSwitch errorReports={errorReports} /> : null}
+              </PhoneSettingsSection>
             ),
           },
           {
@@ -273,11 +210,11 @@ export const SettingsScreen = () => {
                 <SelfUpdateSettings language={getCurrentLanguage()} />
                 {/* Third-party code shipped in the app, with its licence (Apache-2.0 attribution of the ALAC decoder), then the outside
                     data sources (UX-SET-02): the app's one credits place, opened by its own GPL-3.0 line and source link (UX-SET-03). */}
-                <Section title={t("parrot.settings.openSource")}>
+                <PhoneSettingsSection title={t("parrot.settings.openSource")}>
                   <MobileOpenSourceNotice language={getCurrentLanguage()} product="parrot" openLinks style={styles.openSource} />
                   <Body muted>{t("parrot.settings.openSourceBody")}</Body>
                   <MobileCreditsPanel language={getCurrentLanguage()} product="parrot" source={parrotCreditsSource} openLinks />
-                </Section>
+                </PhoneSettingsSection>
               </>
             ),
           },
@@ -305,16 +242,7 @@ export const SettingsScreen = () => {
 
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xl, gap: spacing.xl },
-  sectionTitle: { color: colors.textMuted, fontSize: 12, fontWeight: "700", letterSpacing: 1.2 },
   openSource: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
-  card: {
-    backgroundColor: "rgba(22, 27, 38, 0.92)",
-    borderColor: colors.border,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
-    padding: spacing.lg,
-    gap: spacing.lg,
-  },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   value: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1, textAlign: "right" },
 });

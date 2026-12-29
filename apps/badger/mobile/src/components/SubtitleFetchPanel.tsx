@@ -2,7 +2,6 @@ import React, { memo, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,7 +23,6 @@ import {
 import {
   subtitleFetchEntryAction,
   subtitleFetchEntryLabel,
-  subtitleFetchEntryNote,
   subtitleFetchProgressLine,
   subtitleReplaceConfirmCopy,
   subtitleReplaceLine,
@@ -94,13 +92,15 @@ const BusyRow = ({ testID, style, children }: { testID: string; style: StyleProp
  * "Get subtitles" on the phone and the TV (PLAY-SUBGET-01, -02, -05): the steps of the shared flow
  * (`useSubtitleFetchFlow`, also behind the computer app's and the web page's dialog) drawn with React Native views.
  * Shown in a sheet from the details page and over the paused video from the player's subtitle menu.
- * A fetched language is listed as "♻ French · Try another version": picking it asks first, then puts the next version
- * in place of the old one, which ends like "added" (PLAY-SUBGET-18).
+ * A language the copy has is listed as "♻ French · Try another version": a fetched one asks first, then the next version
+ * takes its place; one the file came with stays, and the new one is added beside it (PLAY-SUBGET-18).
+ * Back sits in the title row, never under the list: a list longer than the card shrinks and scrolls, and Back stays on
+ * screen, one Up from the first language with the TV remote (PLAY-SUBGET-27).
  */
 export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, autoCloseAfterAddedMs }: SubtitleFetchPanelProps) => {
   const scale = useTvOnlyScale();
   const styles = useTvOnlyStyles(subtitlePanelStyles);
-  const { view, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done, credit } = useSubtitleFetchFlow({
+  const { view, copy, pick, confirmReplace, cancelReplace, findTitle, pickTitle, done } = useSubtitleFetchFlow({
     ...input,
     offline,
     onAdded,
@@ -130,27 +130,19 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
     if (replaceEnd) console.info(`subtitle_fetch.replace.${replaceEnd.step}`, JSON.stringify({ language: replaceEnd.entry.language }));
   }, [replaceEnd?.step]);
 
-  const back = (preferFocus: boolean) => (
-    <SubtitlePanelButton
-      testID="subtitle-fetch-back"
-      style={styles.secondary}
-      onPress={onClose}
-      accessibilityRole="button"
-      preferFocus={preferFocus}
-    >
-      <Text style={styles.secondaryText}>{copy.back}</Text>
-    </SubtitlePanelButton>
-  );
+  // No subtitles for the film or show picked by title: another title may be the right one (PLAY-SUBGET-24).
+  const otherTitle = view.step === "none" && input.findTitle !== undefined;
+  const hasBack =
+    view.step !== "looking" && view.step !== "confirm-replace" && view.step !== "progress" && view.step !== "added" && view.step !== "replaced";
+  // The TV remote lands on Back only when the step has nothing else to press.
+  const backFocused = view.step === "offline" || view.step === "unavailable" || (view.step === "none" && !otherTitle);
 
   let body: React.ReactNode;
   if (view.step === "offline") {
     body = (
-      <>
-        <Text testID="subtitle-fetch-offline" style={styles.muted}>
-          {copy.offline}
-        </Text>
-        {back(true)}
-      </>
+      <Text testID="subtitle-fetch-offline" style={styles.muted}>
+        {copy.offline}
+      </Text>
     );
   } else if (view.step === "looking") {
     body = (
@@ -160,12 +152,8 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
       </BusyRow>
     );
   } else if (view.step === "title") {
-    body = (
-      <SubtitleTitleStep key={view.query} query={view.query} matches={view.matches} copy={copy} onFind={findTitle} onPick={pickTitle} back={back} />
-    );
+    body = <SubtitleTitleStep key={view.query} query={view.query} matches={view.matches} copy={copy} onFind={findTitle} onPick={pickTitle} />;
   } else if (view.step === "none" || view.step === "unavailable") {
-    // No subtitles for the film or show picked by title: another title may be the right one (PLAY-SUBGET-24).
-    const otherTitle = view.step === "none" && input.findTitle !== undefined;
     body = (
       <>
         <Text testID={`subtitle-fetch-${view.step}`} style={styles.text}>
@@ -183,13 +171,10 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
             <Text style={styles.primaryText}>{copy.otherTitle}</Text>
           </SubtitlePanelButton>
         ) : null}
-        {back(!otherTitle)}
       </>
     );
   } else if (view.step === "list" || view.step === "failed" || view.step === "none-left" || view.step === "replace-failed") {
     const entries = view.entries;
-    // The TV remote lands on the first subtitle it can fetch or replace, else on Back.
-    const firstPickable = entries.find((entry) => subtitleFetchEntryAction(entry) !== null)?.key ?? null;
     body = (
       <>
         {view.step === "failed" ? (
@@ -203,51 +188,26 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
         ) : null}
         <Text style={styles.muted}>{copy.pick}</Text>
         <ScrollView testID="subtitle-fetch-list" style={styles.listScroll} contentContainerStyle={styles.list}>
-          {entries.map((entry) => {
-            // A fetched language is offered again as another version; one the file came with is greyed (PLAY-SUBGET-18).
-            const action = subtitleFetchEntryAction(entry);
+          {entries.map((entry, index) => {
             const label = subtitleFetchEntryLabel(copy, entry);
-            const note = subtitleFetchEntryNote(copy, entry);
             return (
               <SubtitlePanelButton
                 key={entry.key}
                 testID="subtitle-fetch-entry"
                 accessibilityRole="button"
-                accessibilityLabel={note ? `${label}, ${note}` : label}
-                accessibilityState={{ disabled: action === null }}
-                disabled={action === null}
-                focusable={action !== null}
-                preferFocus={entry.key === firstPickable}
+                accessibilityLabel={label}
+                preferFocus={index === 0}
                 onPress={() => {
-                  console.info("subtitle_fetch.pick", JSON.stringify({ language: entry.language, action }));
+                  console.info("subtitle_fetch.pick", JSON.stringify({ language: entry.language, action: subtitleFetchEntryAction(entry) }));
                   pick(entry, entries);
                 }}
-                style={[styles.row, action === null && styles.rowDisabled]}
+                style={styles.row}
               >
                 <Text style={styles.rowName}>{label}</Text>
-                {note ? (
-                  <Text testID="subtitle-fetch-already" style={styles.note}>
-                    {note}
-                  </Text>
-                ) : null}
               </SubtitlePanelButton>
             );
           })}
         </ScrollView>
-        {credit ? (
-          <Text testID="subtitle-fetch-credit" style={styles.note}>
-            {credit.text}{" "}
-            {IS_TV ? (
-              // No browser on the TV: the name is shown, not linked.
-              <Text style={styles.creditName}>{credit.name}</Text>
-            ) : (
-              <Text style={styles.creditName} accessibilityRole="link" onPress={() => void Linking.openURL(credit.url)}>
-                {credit.name}
-              </Text>
-            )}
-          </Text>
-        ) : null}
-        {back(firstPickable === null)}
       </>
     );
   } else if (view.step === "confirm-replace") {
@@ -318,9 +278,23 @@ export const SubtitleFetchPanel = memo(({ input, offline, onAdded, onClose, auto
 
   return (
     <View testID="subtitle-fetch" style={styles.panel}>
-      <Text style={styles.title} accessibilityRole="header">
-        {copy.title}
-      </Text>
+      <View style={styles.header}>
+        <Text style={[styles.title, styles.headerTitle]} accessibilityRole="header">
+          {copy.title}
+        </Text>
+        {hasBack ? (
+          <SubtitlePanelButton
+            key={backFocused ? "focused" : "plain"}
+            testID="subtitle-fetch-back"
+            style={[styles.secondary, styles.headerBack]}
+            onPress={onClose}
+            accessibilityRole="button"
+            preferFocus={backFocused}
+          >
+            <Text style={styles.secondaryText}>{copy.back}</Text>
+          </SubtitlePanelButton>
+        ) : null}
+      </View>
       {body}
     </View>
   );
@@ -338,14 +312,12 @@ const SubtitleTitleStep = ({
   copy,
   onFind,
   onPick,
-  back,
 }: {
   query: string;
   matches: SubtitleTitleMatch[] | null;
   copy: SubtitleFetchCopy;
   onFind: (query: string) => void;
   onPick: (match: SubtitleTitleMatch) => void;
-  back: (preferFocus: boolean) => React.ReactNode;
 }) => {
   const styles = useTvOnlyStyles(subtitlePanelStyles);
   const [text, setText] = useState(query);
@@ -417,14 +389,17 @@ const SubtitleTitleStep = ({
           })}
         </ScrollView>
       )}
-      {back(false)}
     </>
   );
 };
 
 /** The look of the subtitle panels, shared with the player's "Add a subtitle file…" panel (PLAY-SUBGET-23). */
 export const subtitlePanelStyles = StyleSheet.create({
-  panel: { gap: 10 },
+  // Shrinks to the card or sheet around it, so a long list scrolls instead of running past the edge.
+  panel: { gap: 10, flexShrink: 1 },
+  header: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+  headerTitle: { flex: 1 },
+  headerBack: { alignSelf: "center" },
   title: { color: theme.colors.text, fontSize: 16, fontWeight: "800", fontFamily: theme.font.family.display },
   text: { color: theme.colors.text, fontSize: 14, lineHeight: 20 },
   muted: { color: theme.colors.textMuted, fontSize: 13, lineHeight: 19 },
@@ -445,10 +420,7 @@ export const subtitlePanelStyles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  rowDisabled: { opacity: 0.55 },
   rowName: { color: theme.colors.text, fontSize: 14, fontWeight: "700" },
-  note: { color: theme.colors.textMuted, fontSize: 12, lineHeight: 17 },
-  creditName: { textDecorationLine: "underline" },
   secondary: {
     alignSelf: "flex-end",
     minHeight: 44,

@@ -495,6 +495,11 @@ export type MediaDetails = MediaRow & {
    * (LIB-LOAD-02), whose `chunks` are all empty: an empty list there says nothing about the track.
    */
   playableTrackIds?: string[];
+  /**
+   * The user's own description and episode texts, as stored (`text_edit_v1:<id>`, LIB-LANG-04). Only on details the
+   * phone and TV library store hands to a screen; never read back from here into an op.
+   */
+  textEdit?: string | null;
 };
 
 export type PlaylistRow = {

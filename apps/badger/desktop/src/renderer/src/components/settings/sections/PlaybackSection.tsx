@@ -110,18 +110,6 @@ export default function PlaybackSection() {
             />
           }
         />
-        <SettingRow
-          htmlFor="creditsSkipEnabled"
-          title={t("settings.playback.credits.title")}
-          description={t("settings.playback.credits.subtitle")}
-          control={
-            <Switch
-              id="creditsSkipEnabled"
-              checked={config.creditsSkipEnabled}
-              onCheckedChange={(checked) => updateSetting("creditsSkipEnabled", checked)}
-            />
-          }
-        />
       </SettingGroup>
 
       {/* LIB-DETAIL-01: the profile's "Play button on a show", folded under More options. */}

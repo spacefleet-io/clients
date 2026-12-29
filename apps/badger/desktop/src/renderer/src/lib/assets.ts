@@ -69,7 +69,6 @@ const uploadObjectViaTunnel = async (token: string, objectKey: string, payload: 
     clientType: "desktop",
     clientVersion: "desktop-renderer-assets",
     objectNamespace: "library",
-    logicalRef: objectKey,
     counting: { role: "artwork" },
   });
 };

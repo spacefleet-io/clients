@@ -7,7 +7,7 @@ import { Image } from "react-native";
 import { Buffer } from "buffer";
 import RNFS from "react-native-fs";
 import ImageResizer from "@bam.tech/react-native-image-resizer";
-import { PARROT_COVER_LARGE_WIDTH, PARROT_COVER_THUMB_WIDTH, type ParrotCoverCopies } from "@space/parrot-core";
+import { COVER_LARGE_WIDTH, COVER_THUMB_WIDTH, type CoverCopies } from "@space/shared/coverPicture";
 
 const dir = () => `${RNFS.CachesDirectoryPath}/parrot-cover-edit`;
 
@@ -21,7 +21,7 @@ const square = async (uri: string, side: number, quality: number): Promise<Uint8
   }
 };
 
-export const phoneCoverCopies = async (bytes: Uint8Array): Promise<ParrotCoverCopies | null> => {
+export const phoneCoverCopies = async (bytes: Uint8Array): Promise<CoverCopies | null> => {
   await RNFS.mkdir(dir());
   const path = `${dir()}/picked-${Date.now()}`;
   await RNFS.writeFile(path, Buffer.from(bytes).toString("base64"), "base64");
@@ -30,8 +30,8 @@ export const phoneCoverCopies = async (bytes: Uint8Array): Promise<ParrotCoverCo
     const { width, height } = await Image.getSize(uri);
     const side = Math.min(width, height);
     return {
-      large: await square(uri, Math.min(side, PARROT_COVER_LARGE_WIDTH), 90),
-      thumb: side > PARROT_COVER_THUMB_WIDTH ? await square(uri, PARROT_COVER_THUMB_WIDTH, 85) : null,
+      large: await square(uri, Math.min(side, COVER_LARGE_WIDTH), 90),
+      thumb: side > COVER_THUMB_WIDTH ? await square(uri, COVER_THUMB_WIDTH, 85) : null,
     };
   } finally {
     await RNFS.unlink(path).catch(() => undefined);

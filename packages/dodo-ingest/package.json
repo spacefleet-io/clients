@@ -1,0 +1,32 @@
+{
+  "name": "@space/dodo-ingest",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "test": "bun test"
+  },
+  "exports": {
+    "./importJobs": "./src/importJobs.ts",
+    "./importer": "./src/importer.ts",
+    "./library": "./src/library.ts",
+    "./publish": "./src/publish.ts",
+    "./testing/fakeImport": "./testing/fakeImport.ts"
+  },
+  "dependencies": {
+    "@space/dodo-core": "workspace:*",
+    "@space/dodo-library-db-definition": "workspace:*",
+    "@space/library-db-definition": "workspace:*",
+    "@space/library-db-runtime": "workspace:*",
+    "@space/library-import": "workspace:*",
+    "@space/runtime-jobs": "workspace:*",
+    "@space/runtime-jobs-engine": "workspace:*",
+    "@space/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@space/media-crypto": "workspace:*",
+    "fflate": "^0.8.4",
+    "jpeg-js": "^0.4.4"
+  }
+}

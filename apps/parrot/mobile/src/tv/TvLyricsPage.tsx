@@ -120,7 +120,7 @@ const Lyrics = ({ state, trackId }: { state: AudioPlaybackState; trackId: string
         <TvTransport state={state} withShuffle={false} withRepeat={false} />
         <Text style={styles.time}>{formatDuration(state.positionMs)}</Text>
         <TvWave seed={trackId} progress={duration > 0 ? state.positionMs / duration : 0} height={22} bars={110} style={styles.wave} />
-        <Text style={styles.time}>{`-${formatDuration(Math.max(0, duration - state.positionMs))}`}</Text>
+        <Text style={styles.time}>{formatDuration(Math.max(0, duration - state.positionMs))}</Text>
         <TvRoundButton
           testID="tv-lyrics-shuffle"
           icon={Shuffle}

@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { preparedResealDb, rewriteBadgerReferences, rewriteParrotReferences, type ReferenceRewrite } from "@space/media-reseal";
+import { preparedResealDb, rewriteLibraryReferences, type ReferenceRewrite } from "@space/media-reseal";
 import type { SpaceAppId } from "@space/shared/appScope";
 import { openDatabase } from "./db";
 
@@ -27,8 +27,7 @@ export const rewriteLibraryBytesForReseal = async (
       db.exec("PRAGMA journal_mode = DELETE");
       db.exec("BEGIN");
       try {
-        const sql = preparedResealDb(db);
-        rewrite = appId === "parrot" ? await rewriteParrotReferences(sql, copies) : await rewriteBadgerReferences(sql, copies);
+        rewrite = await rewriteLibraryReferences(appId, preparedResealDb(db), copies);
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");

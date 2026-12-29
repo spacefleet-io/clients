@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act, type ReactNode } from "react";
+import { Dialog, DialogContent, DialogTitle } from "../src/dialog";
 import { ParrotLyricsEditorDialog, type ParrotLyricsEditorLabels } from "../src/parrot/own-lyrics";
 
 const T = "[parrot-own-lyrics]";
@@ -162,5 +163,45 @@ describe("[parrot] lyrics editor", () => {
     await click("lyrics-editor-save-words");
     expect(q("lyrics-editor-problem")!.textContent).toBe("Couldn't save.");
     expect(e.onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  // Issue #8600: the page was drawn over the edit window but outside its dialogs, so the window's modal took every click.
+  it("@bugfix @regression-proof takes the mouse when opened from the edit window, which stays open", async () => {
+    let now = 1000;
+    const onEditWindow = vi.fn();
+    const e = editor({ position: () => now });
+    const page = (lyrics: ReactNode) => (
+      <>
+        <Dialog open onOpenChange={onEditWindow}>
+          <DialogContent>
+            <DialogTitle>Edit details</DialogTitle>
+          </DialogContent>
+        </Dialog>
+        {lyrics}
+      </>
+    );
+    await render(page(null));
+    await act(async () => root!.render(page(e.node)));
+    await typeText(q<HTMLTextAreaElement>("lyrics-editor-text")!, "First line\nSecond line");
+    await click("lyrics-editor-time");
+    // Radix listens for a press outside only from the next task on.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    const press = async (id: string) => {
+      const button = q(id)!;
+      console.info(T, `press ${id}`, JSON.stringify({ body: document.body.style.pointerEvents, button: getComputedStyle(button).pointerEvents }));
+      expect(getComputedStyle(button).pointerEvents).not.toBe("none");
+      expect(button.closest("[aria-hidden=true]")).toBeNull();
+      await act(async () => {
+        button.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+        button.focus();
+        button.click();
+      });
+    };
+    await press("lyrics-editor-tap");
+    now = 2000;
+    await press("lyrics-editor-tap");
+    await press("lyrics-editor-save");
+    expect(e.onSave).toHaveBeenCalledWith(expect.objectContaining({ synced: [{ ms: 1000, text: "First line" }, { ms: 2000, text: "Second line" }] }));
+    expect(onEditWindow).not.toHaveBeenCalled();
   });
 });

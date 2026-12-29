@@ -47,6 +47,8 @@ vi.mock("@/lib/libraryContext", () => ({
   useLibraryActions: () => library,
   useLibraryData: () => libraryData,
 }));
+const profileDeps = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("@/components/profiles/profileScreenDeps", () => ({ useProfileScreenDeps: () => profileDeps.current }));
 vi.mock("@/lib/useClientConfig", () => ({ useClientConfig: () => ({}) }));
 // Imported here because vi.mock runs before the static imports below are ready.
 vi.mock("@/api", async () => ({ ...api, ApiError: (await import("@space/sdk")).ApiError }));
@@ -91,6 +93,8 @@ import AccountSection from "../src/renderer/src/components/settings/sections/Acc
 import { announcePlanChanged } from "@space/shared/billingCheckout";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
+import { NO_LIBRARY_MOVES, createProfileStore } from "@space/shared/profileStore";
+import type { ApiProfile } from "@space/shared/profiles";
 
 const HOSTED_URL = "https://payment.stancer.com/ptest_1/pi_desktop";
 /** Always ahead: once it passes, the account reads as unpaid instead. */
@@ -153,6 +157,33 @@ const ABOVE_1080P = [
   { id: "m1", title: "Dune", episodes: [] },
   { id: "m2", title: "Lodgers", episodes: [{ season: 1, episode: 2 }, { season: 1, episode: 3 }] },
 ];
+
+/** Anna, and Ben with `count` 2, on a real profile store with a fake server; returns the server's delete call. */
+async function withProfiles(count: 1 | 2) {
+  const profile = (id: string, name: string, day: number) =>
+    ({ id, name, avatar: 0, avatarId: "fox", isMain: id === "a", features: {}, createdAt: `2026-01-0${day}T00:00:00.000Z` }) as unknown as ApiProfile;
+  let server = [profile("a", "Anna", 1), profile("b", "Ben", 2)].slice(0, count);
+  const remove = vi.fn(async (_token: string, id: string) => {
+    server = server.filter((entry) => entry.id !== id);
+    return { profiles: server, maxProfiles: 5 };
+  });
+  const saved = new Map<string, string>();
+  const log = (event: string, data: Record<string, unknown>) => console.info(`[${SUITE}] ${event}`, JSON.stringify(data));
+  const store = createProfileStore({
+    storage: {
+      getItem: async (key) => saved.get(key) ?? null,
+      setItem: async (key, value) => void saved.set(key, value),
+      removeItem: async (key) => void saved.delete(key),
+    },
+    api: { list: async () => ({ profiles: server, maxProfiles: 5 }), create: vi.fn(), update: vi.fn(), remove },
+    applyScope: () => undefined,
+    log,
+  });
+  await store.startSession({ userId: "u1", token: "tok-1", askEveryStart: true });
+  await store.selectProfile("a");
+  profileDeps.current = { store, deleteProfile: (id: string) => store.deleteProfile(id, NO_LIBRARY_MOVES), log, t: i18n.t };
+  return remove;
+}
 
 describe("AccountSection checkout (ACCT-PAY-01)", () => {
   let container: HTMLDivElement;
@@ -223,9 +254,10 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     console.info(`[${SUITE}:${label}] api calls`, Object.fromEntries(Object.entries(api).map(([k, fn]) => [k, fn.mock.calls])));
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     Object.values(api).forEach((fn) => fn.mockReset());
     auth.setUser.mockReset();
+    await withProfiles(1);
     openSpy = vi.fn(() => null);
     window.open = openSpy as unknown as typeof window.open;
     api.getSubscription.mockResolvedValue(subscription("free"));
@@ -379,6 +411,23 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     expect(byTestId("back-to-free-done")).not.toBeNull();
   });
 
+  // @req ACCT-PLAN-19[badger-desktop]
+  it("ACCT-PLAN-19: booking a smaller plan takes the back-to-free notice away without a restart", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier3", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST }));
+    api.updateSubscription.mockImplementation(async () => {
+      api.getGuarantee.mockResolvedValue(guarantee());
+      return { user: { id: "u1" }, outcome: "booked", effectiveAt: PAID_UNTIL };
+    });
+    await mount();
+    expect(byTestId("back-to-free")).not.toBeNull();
+    await choosePlan("tier2");
+    dump("booked");
+    expect(api.updateSubscription).toHaveBeenCalledTimes(1);
+    expect(byTestId("back-to-free")).toBeNull();
+  });
+
   it("ACCT-PLAN-10: back to free names the titles the server deletes at the deadline; without the list the amount still shows", async () => {
     api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
     api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
@@ -456,7 +505,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     await mount();
     await choosePlan("tier2");
     dump("waiting");
-    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier2", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger" });
+    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier2", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger", stripePage: "hosted" });
     expect(api.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
     expect(byTestId("import-quota-payment-waiting")).not.toBeNull();
@@ -635,7 +684,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     expect(button?.disabled).toBe(false);
     await choosePlan("tier1");
     dump("grace-pay");
-    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger" });
+    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier1", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger", stripePage: "hosted" });
     expect(api.updateSubscription).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
   });
@@ -770,7 +819,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
     await choosePlan("tier3");
     dump("move-up");
     expect(api.updateSubscription).toHaveBeenCalledWith("tok-1", "tier3", { billingPeriod: "monthly", addonCount: 0 });
-    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier3", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger" });
+    expect(api.startCheckout).toHaveBeenCalledWith("tok-1", { plan: "tier3", billingPeriod: "monthly", addonCount: 0, lang: "en", acceptTerms: true, startNow: true, returnApp: "badger", stripePage: "hosted" });
     expect(openSpy).toHaveBeenCalledWith(HOSTED_URL, "_blank", "noopener,noreferrer");
     expect(byTestId("import-quota-payment-waiting")).not.toBeNull();
   });
@@ -889,5 +938,81 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
         container.remove();
       }
     }
+  });
+
+  // @req ACCT-PROF-01[badger-desktop]
+  it("going back to Free with several profiles asks which one stays, deletes the others, then sends the change again", async () => {
+    const remove = await withProfiles(2);
+    api.getSubscription.mockResolvedValue(subscription("tier1", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.updateSubscription.mockRejectedValue(new ApiError(409, { error: "too_many_profiles", profileCount: 2, maxProfiles: 1 }));
+
+    await mount();
+    await choosePlan("free");
+    dump("keep");
+    expect(byTestId("account-plan-keep")?.textContent).toContain("Ben");
+    await click(byTestId("account-plan-keep-cancel"), "not now");
+    expect(byTestId("account-plan-keep")).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+
+    await choosePlan("free");
+    api.updateSubscription.mockReset().mockResolvedValue({ outcome: "applied" });
+    await click(byTestId("account-plan-keep-confirm"), "delete the others and go back to Free");
+    expect(remove.mock.calls).toEqual([["tok-1", "b"]]);
+    expect(api.updateSubscription).toHaveBeenCalledOnce();
+    expect(byTestId("account-plan-keep")).toBeNull();
+    expect(byTestId("account-plan-message")?.textContent).toBeTruthy();
+  });
+
+  // @req ACCT-PROF-01[badger-desktop]
+  it("back to free: says which profile stays at the deadline, only with several profiles", async () => {
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST }));
+    await mount();
+    expect(byTestId("back-to-free")).not.toBeNull();
+    expect(byTestId("back-to-free-profiles")).toBeNull();
+    act(() => root.unmount());
+    container.remove();
+
+    await withProfiles(2);
+    await mount();
+    console.info(`[${SUITE}] profiles line=${byTestId("back-to-free-profiles")?.textContent}`);
+    expect(byTestId("back-to-free-profiles")?.textContent).toContain("Anna");
+    expect(byTestId("back-to-free-profiles")?.textContent).toContain(formatAccessDate(PAID_UNTIL, "en"));
+    expect(byTestId("back-to-free-profiles")?.textContent).not.toContain("Ben");
+  });
+
+  // @req ACCT-PROF-01[badger-desktop]
+  it("finishing the refund with several profiles asks which one stays, deletes the others, then finishes again @bugfix @regression-proof", async () => {
+    const remove = await withProfiles(2);
+    api.getSubscription.mockResolvedValue(subscription("tier2", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.getGuarantee.mockResolvedValue(guarantee({ withdrawal: OPEN_REQUEST }));
+    library.getTitlesAbove1080p.mockResolvedValue([]);
+    api.finishGuaranteeFree.mockReset().mockRejectedValue(new ApiError(409, { error: "too_many_profiles", profileCount: 2, maxProfiles: 1 }));
+
+    await mount();
+    await click(byTestId("back-to-free-finish"), "finish (two profiles)");
+    dump("refund keep");
+    expect(byTestId("back-to-free-keep")?.textContent).toContain("Ben");
+    expect(byTestId("back-to-free-message")).toBeNull();
+    await click(byTestId("back-to-free-keep-cancel"), "not now");
+    expect(byTestId("back-to-free-keep")).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+
+    // The bank fails after the profiles are gone: the window closes and the panel says the refund is tried again.
+    await click(byTestId("back-to-free-finish"), "finish again");
+    api.finishGuaranteeFree.mockReset().mockRejectedValueOnce(new ApiError(503, { error: "billing_unavailable" }));
+    await click(byTestId("back-to-free-keep-confirm"), "delete the others and finish");
+    expect(remove.mock.calls).toEqual([["tok-1", "b"]]);
+    expect(api.finishGuaranteeFree).toHaveBeenCalledOnce();
+    expect(byTestId("back-to-free-keep")).toBeNull();
+    expect(byTestId("back-to-free-message")?.textContent).toBe("account.backToFree.finishRetry");
+    expect(byTestId("back-to-free-profiles")).toBeNull();
+
+    api.finishGuaranteeFree.mockResolvedValue({ completed: true, guarantee: guarantee() });
+    await click(byTestId("back-to-free-finish"), "finish with one profile");
+    expect(byTestId("back-to-free-done")).not.toBeNull();
   });
 });

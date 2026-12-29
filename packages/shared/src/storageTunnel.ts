@@ -412,6 +412,13 @@ const DEFAULT_WS_UPLOAD_WINDOW = 8;
 const DEFAULT_DOWNLOAD_WINDOW = 32;
 const DOWNLOAD_WS_READ_TIMEOUT_MS = 5000;
 const CONTROL_FRAME_TIMEOUT_MS = 5000;
+/** A request/response download answered without bytes asks again after a growing pause, up to a limit (STOR-GATEWAY-24). */
+const DOWNLOAD_STALL_PAUSE_MIN_MS = 250;
+const DOWNLOAD_STALL_PAUSE_MAX_MS = 1000;
+const DOWNLOAD_STALL_LIMIT_MS = 30_000;
+/** The last one-request download, headers and body: long enough for a large object on a slow line, never endless. */
+const DOWNLOAD_LAST_REQUEST_TIMEOUT_MS = 240_000;
+const DOWNLOAD_STALLED = "TUNNEL_DOWNLOAD_STALLED";
 
 /**
  * Lets the host decide when each upload frame goes (INGS-LANE-06). Without it a whole object is given to the socket at
@@ -446,7 +453,6 @@ export type StorageResealCopy = { runId: string; of: string };
 /** Per-object options of an upload on a reused session; the placement and client are the session's. */
 export type StorageUploadSessionObjectOptions = {
   objectNamespace?: string;
-  logicalRef?: string;
   contentType?: string;
   chunkSize?: number;
   uploadWindow?: number;
@@ -465,6 +471,8 @@ export type StorageUploadSession = {
 export type StorageDownloadSessionObjectOptions = {
   downloadId?: string;
   receiveWindow?: number;
+  /** Cancels this object at once with an `AbortError` (STOR-GATEWAY-24). */
+  signal?: AbortSignal;
 };
 
 /**
@@ -587,6 +595,36 @@ const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number, code: stri
       }
     );
   });
+
+const throwIfAborted = (signal: AbortSignal | undefined) => {
+  if (!signal?.aborted) return;
+  // Not a DOMException: React Native has none.
+  const error = new Error("TUNNEL_DOWNLOAD_ABORTED");
+  error.name = "AbortError";
+  throw error;
+};
+
+/** Settles with `promise`, or rejects as soon as `signal` aborts. */
+const untilAborted = async <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+  if (!signal) return promise;
+  let onAbort = () => {};
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      try {
+        throwIfAborted(signal);
+      } catch (error) {
+        reject(error);
+      }
+    };
+  });
+  signal.addEventListener("abort", onAbort, { once: true });
+  onAbort();
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+};
 
 const getBearerHeaders = (token: string, appId: SpaceAppId) => ({
   Authorization: `Bearer ${token}`,
@@ -1272,7 +1310,6 @@ export const createUserStorageTunnelClient = (input: {
     payload: Uint8Array | TunnelUploadSource,
     options?: {
       objectNamespace?: string;
-      logicalRef?: string;
       contentType?: string;
       chunkSize?: number;
       uploadWindow?: number;
@@ -1361,7 +1398,7 @@ export const createUserStorageTunnelClient = (input: {
         uploadId,
         objectKey: resolvedObjectKey,
         objectNamespace: options?.objectNamespace ?? "library",
-        logicalRef: options?.logicalRef ?? resolvedObjectKey,
+        logicalRef: resolvedObjectKey,
         contentType: options?.contentType ?? "application/octet-stream",
         expectedBytes: payload.byteLength,
         ...(options?.counting ? { role: options.counting.role } : {}),
@@ -1618,7 +1655,7 @@ export const createUserStorageTunnelClient = (input: {
     };
   };
 
-  const downloadObjectOnce = async (
+  const runDownloadObject = async (
     token: string,
     objectKey: string,
     options?: {
@@ -1634,10 +1671,14 @@ export const createUserStorageTunnelClient = (input: {
       hints?: StorageDownloadHints;
       onChunk?: (chunk: Uint8Array) => void | Promise<void>;
       skipAssemble?: boolean;
+      /** Cancels the download at once with an `AbortError` (STOR-GATEWAY-24). */
+      signal?: AbortSignal;
     },
     /** An open session of `createDownloadSession`: no session of its own is made, started or ended. */
     reused?: { sessionId: string }
   ) => {
+    const signal = options?.signal;
+    throwIfAborted(signal);
     const onTraffic = options?.hints?.onTraffic;
     let session: Pick<StorageTunnelSession, "sessionId" | "resolvedObjectKey" | "traffic">;
     if (reused) {
@@ -1668,6 +1709,7 @@ export const createUserStorageTunnelClient = (input: {
 
     try {
       if (!reused) await startSession(token, sessionId, options?.clientType, options?.clientVersion);
+      throwIfAborted(signal);
       const shouldAssemble = options?.skipAssemble !== true;
       const chunks: Uint8Array[] = [];
       let totalBytes = 0;
@@ -1686,6 +1728,7 @@ export const createUserStorageTunnelClient = (input: {
         assembleMs: 0,
       };
       const consumeChunk = async (chunk: Uint8Array) => {
+        throwIfAborted(signal);
         await options?.onChunk?.(chunk);
         if (shouldAssemble) {
           chunks.push(chunk);
@@ -1709,7 +1752,10 @@ export const createUserStorageTunnelClient = (input: {
         });
         let lastReceivedSeq = -1;
         let nextExpectedSeq = 0;
+        let stalledSince: number | null = null;
+        let stallPauseMs = DOWNLOAD_STALL_PAUSE_MIN_MS;
         while (true) {
+          throwIfAborted(signal);
           const kind = String(frame.kind ?? "");
           if (kind === "download.complete") break;
           if (kind === "download.error") {
@@ -1720,6 +1766,11 @@ export const createUserStorageTunnelClient = (input: {
             if (lastReceivedSeq < 0) {
               throw new Error("TUNNEL_DOWNLOAD_INVALID_FRAME");
             }
+            stalledSince ??= performance.now();
+            if (performance.now() - stalledSince >= DOWNLOAD_STALL_LIMIT_MS) throw new Error(DOWNLOAD_STALLED);
+            await new Promise((resolve) => setTimeout(resolve, stallPauseMs));
+            throwIfAborted(signal);
+            stallPauseMs = Math.min(stallPauseMs * 2, DOWNLOAD_STALL_PAUSE_MAX_MS);
             frame = await sendFrameFn({
               kind: "download.ack",
               downloadId: effectiveDownloadId,
@@ -1738,6 +1789,8 @@ export const createUserStorageTunnelClient = (input: {
           }
           nextExpectedSeq += 1;
           lastReceivedSeq = Math.max(lastReceivedSeq, seq);
+          stalledSince = null;
+          stallPauseMs = DOWNLOAD_STALL_PAUSE_MIN_MS;
           const dataFrame = frame;
           frame = await sendFrameFn({
             kind: "download.ack",
@@ -1782,6 +1835,7 @@ export const createUserStorageTunnelClient = (input: {
           ...hintFields(true),
         });
         while (true) {
+          throwIfAborted(signal);
           const frame = await wsConn.readFrame(DOWNLOAD_WS_READ_TIMEOUT_MS);
           downloadPerf.wsFrames += 1;
           // A reused session's socket may still hold a late answer of the download before it (its close is answered
@@ -1864,7 +1918,7 @@ export const createUserStorageTunnelClient = (input: {
       };
       const gatewayBaseUrl = sessionGatewayById.get(sessionId);
       /** The last way: the rest of the object in one request, from the bytes already handed to `consumeChunk`. */
-      const runGatewayStreamDownload = async () => {
+      const requestRest = async (limit: AbortSignal) => {
         if (!gatewayBaseUrl || isWaterfall) return false;
         const res = await Promise.resolve(
           fetchImpl(`${gatewayBaseUrl}/storage/tunnel/download`, {
@@ -1876,6 +1930,7 @@ export const createUserStorageTunnelClient = (input: {
               rangeStart: totalBytes,
               rangeEnd: null,
             }),
+            signal: limit,
           })
         ).catch(() => null);
         if (res?.status === 503) {
@@ -1894,9 +1949,26 @@ export const createUserStorageTunnelClient = (input: {
         if (!/^[a-f0-9]{64}$/.test(digest)) return false;
         const actualDigest = await sha256Hex(payload);
         if (actualDigest !== digest) throw new Error("TUNNEL_DOWNLOAD_CHECKSUM_MISMATCH");
+        if (limit.aborted) return false;
         await consumeChunk(payload);
         downloadPerf.mode = "http-stream";
         return true;
+      };
+      const runGatewayStreamDownload = async () => {
+        throwIfAborted(signal);
+        const controller = new AbortController();
+        const stop = () => controller.abort();
+        signal?.addEventListener("abort", stop, { once: true });
+        try {
+          return await withTimeout(requestRest(controller.signal), DOWNLOAD_LAST_REQUEST_TIMEOUT_MS, DOWNLOAD_STALLED);
+        } catch (error) {
+          // No answer in time: the caller throws the reason that led here.
+          if (error instanceof Error && error.message === DOWNLOAD_STALLED) return false;
+          throw error;
+        } finally {
+          stop();
+          signal?.removeEventListener("abort", stop);
+        }
       };
       const wsConn =
         wsEnabled && gatewayBaseUrl
@@ -1921,6 +1993,7 @@ export const createUserStorageTunnelClient = (input: {
             ...hintFields(true),
           });
           while (true) {
+            throwIfAborted(signal);
             let frame: TunnelGatewayFrame;
             try {
               frame = await wsConn.readFrame(DOWNLOAD_WS_READ_TIMEOUT_MS);
@@ -1995,8 +2068,8 @@ export const createUserStorageTunnelClient = (input: {
             await consumeChunk(chunk);
           }
         } catch (error) {
-          // A stopped viewer (STOR-BW-08) stays stopped: no other route to the same bytes.
-          if (isPlaybackStoppedError(error)) throw error;
+          // A stopped viewer (STOR-BW-08) stays stopped, as does a cancelled download: no other route to the same bytes.
+          if (isPlaybackStoppedError(error) || signal?.aborted) throw error;
           const reason = error instanceof Error ? error.message : "unknown";
           downloadPerf.fallbackCount += 1;
           downloadPerf.fallbackResumeBytes = totalBytes;
@@ -2026,7 +2099,7 @@ export const createUserStorageTunnelClient = (input: {
         } catch (error) {
           // A stopped viewer (STOR-BW-08) stays stopped: no other route to the same bytes. A reused session is dropped
           // instead of falling back on it: `createDownloadSession` tries the object once more on a fresh session.
-          if (isPlaybackStoppedError(error) || reused) throw error;
+          if (isPlaybackStoppedError(error) || reused || signal?.aborted) throw error;
           const reason = error instanceof Error ? error.message : "unknown";
           if (wsConn) {
             if (error instanceof Error && error.message === "ws_read_timeout") {
@@ -2084,6 +2157,10 @@ export const createUserStorageTunnelClient = (input: {
       }
     }
   };
+
+  /** A cancel is answered at once; the frame still in flight and the session's end finish in the background. */
+  const downloadObjectOnce = (...args: Parameters<typeof runDownloadObject>) =>
+    untilAborted(runDownloadObject(...args), args[2]?.signal);
 
   const downloadObject = (token: string, objectKey: string, options?: Parameters<typeof downloadObjectOnce>[2]) =>
     downloadObjectOnce(token, objectKey, options);
@@ -2147,6 +2224,7 @@ export const createUserStorageTunnelClient = (input: {
     };
     const downloadOne = async (objectKey: string, options?: StorageDownloadSessionObjectOptions): Promise<Uint8Array> => {
       if (closed) throw new Error("TUNNEL_DOWNLOAD_SESSION_CLOSED");
+      throwIfAborted(options?.signal);
       const objectOptions = { ...options, ...sessionOptions };
       if (!placementId || parseMediaPlacementIdFromObjectKey(objectKey) !== placementId) {
         return downloadObject(token, objectKey, objectOptions);
@@ -2160,7 +2238,9 @@ export const createUserStorageTunnelClient = (input: {
         const { sessionId } = await opened;
         return await downloadObjectOnce(token, objectKey, objectOptions, { sessionId });
       } catch (error) {
-        await drop(opened);
+        const dropped = drop(opened);
+        if (options?.signal?.aborted) throw error;
+        await dropped;
         if (isPlaybackStoppedError(error) || isFinalSessionRefusal(error)) throw error;
         tunnelLog("tunnel.download_session.fallback", {
           placementId,
@@ -2172,9 +2252,10 @@ export const createUserStorageTunnelClient = (input: {
     };
     return {
       download(objectKey: string, options?: StorageDownloadSessionObjectOptions) {
-        const run = queue.then(() => downloadOne(objectKey, options));
+        const run = queue.then(() => untilAborted(downloadOne(objectKey, options), options?.signal));
         queue = run.catch(() => undefined);
-        return run;
+        // A cancelled object still waiting for its turn is answered now, and skipped when the turn comes.
+        return untilAborted(run, options?.signal);
       },
       async close() {
         await queue;
@@ -2198,6 +2279,7 @@ export const createUserStorageTunnelClient = (input: {
       /** The profile this playback is for, over the client's `getProfileId` (STOR-BW-11). */
       profileId?: string | null;
       hints?: StorageDownloadHints;
+      signal?: AbortSignal;
     }
   ) => {
     let bytes = 0;

@@ -192,7 +192,7 @@ export const TvTimes = ({ positionMs, durationMs, size = 11 }: { positionMs: num
   return (
     <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
       <Text style={style}>{formatDuration(positionMs)}</Text>
-      <Text style={style}>{`-${formatDuration(Math.max(0, durationMs - positionMs))}`}</Text>
+      <Text style={style}>{formatDuration(Math.max(0, durationMs - positionMs))}</Text>
     </View>
   );
 };

@@ -36,6 +36,7 @@ const logoutFlushLog = rendererLogger.child({ scope: "logout-flush" });
 const logoutLog = rendererLogger.child({ scope: "logout" });
 const languageLog = rendererLogger.child({ scope: "account-language" });
 const launchLog = rendererLogger.child({ scope: "launch-check" });
+const focusLog = rendererLogger.child({ scope: "account-focus" });
 
 /**
  * Flush any pending local library writes to the remote API before the local
@@ -209,6 +210,42 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     void load();
     return () => {
       replaced = true;
+    };
+  }, [token]);
+
+  // ACCT-PLAN-19: a plan changed on the website (asked to go back to free, or kept) shows when the user returns to the
+  // app. A refusal or a failure is left to the calls that already handle one; this read never signs out.
+  const userRef = useRef(user);
+  userRef.current = user;
+  useEffect(() => {
+    if (!token) return;
+    let inFlight = false;
+    let replaced = false;
+    const refresh = async () => {
+      if (inFlight || logoutInFlight.current || !launchCheckedRef.current) return;
+      inFlight = true;
+      const before = userRef.current;
+      try {
+        const result = await getMe(token);
+        if (replaced || logoutInFlight.current) return;
+        const next: User = { ...result.user, access: result.user.access ?? result.access };
+        // A user changed here meanwhile is newer than this answer. The same account keeps its object, so nothing is
+        // drawn again, except while uploads are blocked: a new object makes the request's date read again.
+        if (userRef.current !== before) return;
+        if (!next.uploadBlock && JSON.stringify(next) === JSON.stringify(before)) return;
+        focusLog.info({ uploadBlock: next.uploadBlock ?? null }, "account refreshed on focus");
+        setUser(next);
+      } catch (error) {
+        focusLog.warn({ err: error instanceof Error ? error.message : String(error) }, "account refresh on focus failed");
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      replaced = true;
+      window.removeEventListener("focus", onFocus);
     };
   }, [token]);
 

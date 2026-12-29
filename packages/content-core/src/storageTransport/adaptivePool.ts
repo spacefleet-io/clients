@@ -7,6 +7,7 @@
  * 3. Circuit breaker for 5xx/timeouts and transient gateway outages.
  */
 import { AsyncResource } from "node:async_hooks";
+import { isGuaranteeWithdrawalPendingError } from "@space/shared/guaranteeWithdrawal";
 import { isTransientStorageTransportError } from "@space/shared/storageTunnel";
 import { scopeLogger } from "../logger";
 import type { UploadPlaybackGate } from "./uploadPlaybackGate";
@@ -182,6 +183,10 @@ export class AdaptivePool {
       return { retryable: false, shouldCountForCircuit: false };
     }
     if (normalized.includes("upload_quota_exceeded") || normalized.includes("quota_exceeded")) {
+      return { retryable: false, shouldCountForCircuit: false };
+    }
+    // Refused until the refund (ACCT-PLAN-13); over the WebSocket it comes without its 409.
+    if (isGuaranteeWithdrawalPendingError(err)) {
       return { retryable: false, shouldCountForCircuit: false };
     }
     // A gateway outage the storage tunnel itself treats as transient (STOR-GATEWAY-04): a restarted or rolled copy

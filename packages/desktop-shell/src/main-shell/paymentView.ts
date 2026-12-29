@@ -1,12 +1,13 @@
 /**
- * ACCT-PAY-01: Stancer's card form inside the app's own window. Stancer refuses to be framed by a page loaded from a
- * file, as both desktop apps are, so the main process lays a separate view over the place the window keeps for it.
+ * ACCT-PAY-01: the payment provider's card form (Stripe or Stancer) inside the app's own window. Neither can be framed by
+ * a page loaded from a file, as both desktop apps are, so the main process lays a separate view over the place the window
+ * keeps for it.
  * The view has no preload, no Node and a session of its own that is never written to disk: the app cannot read the
  * card, and the page cannot reach the app.
  *
  * Electron is never imported here: each app hands in its classes, so the rules run under unit tests.
  */
-import { isStancerPaymentUrl } from "@space/shared/billingCheckout";
+import { isPaymentPageUrl } from "@space/shared/billingCheckout";
 import { isPaymentReturnPage } from "@space/shared/checkoutReturn";
 import { PAYMENT_VIEW_CHANNELS, type PaymentViewArea, type PaymentViewEvent } from "./paymentViewBridge";
 
@@ -64,14 +65,14 @@ export type PaymentViewIpc<Sender> = {
 };
 
 /**
- * Outside a frame, Stancer lays its form out as a whole page: wide margins and a shadow around a narrow column, which
+ * Stancer's page only. Outside a frame, Stancer lays its form out as a whole page: wide margins and a shadow around a narrow column, which
  * pushes the Pay button out of sight. This gives it the layout it has in a frame. Apple Pay goes: payment is by card
  * only (ACCT-PAY-01), and its button opens a window this view refuses. A short view, as in an app window left at its
  * first size, gets tighter gaps so the Pay button still shows. Should Stancer rename these, the form still works and only
  * scrolls.
  */
 const FORM_SCALE = 0.9;
-const FORM_CSS = `
+const STANCER_FORM_CSS = `
 .main { padding: 0 !important; background: #fff !important; }
 .page.payment { width: 100% !important; }
 .payment-form { width: 100% !important; max-width: none !important; padding: 1.25rem 2.25rem !important; box-shadow: none !important; }
@@ -83,6 +84,9 @@ html { scrollbar-width: thin; }
   .payment-form__fields > :not(button) { margin-bottom: 0.875rem !important; }
 }
 `;
+
+/** Stripe shows the bank's check in a frame of its own with this address; its page opens many others that are no check. */
+const STRIPE_BANK_CHECK = "https://js.stripe.com/v3/three-ds-2-challenge";
 
 const areaOf = (value: unknown): PaymentViewArea | null => {
   if (typeof value !== "object" || value === null) return null;
@@ -121,12 +125,13 @@ export const registerPaymentView = <View extends PaymentViewLike, Sender>(
   ipc.handle(PAYMENT_VIEW_CHANNELS.open, (event, url, rawArea) => {
     const window = deps.windowOf(event.sender);
     const area = areaOf(rawArea);
-    if (!window || !area || typeof url !== "string" || !isStancerPaymentUrl(url)) {
+    if (!window || !area || typeof url !== "string" || !isPaymentPageUrl(url)) {
       deps.log(`[payment-view] refused: ${window ? "" : "no window, "}${area ? "" : "no area, "}${typeof url === "string" ? hostOf(url) : "no address"}`);
       return false;
     }
     current?.close();
 
+    const onStripe = new URL(url).hostname === "checkout.stripe.com";
     opened += 1;
     const view = deps.createView({
       partition: `payment-${opened}`,
@@ -157,8 +162,8 @@ export const registerPaymentView = <View extends PaymentViewLike, Sender>(
     };
 
     const guard = (details: Navigation) => {
-      // The bank's own check runs in a frame of Stancer's page, on the bank's address.
-      if (!details.isMainFrame || isStancerPaymentUrl(details.url)) return;
+      // The bank's own check runs in a frame of the provider's page.
+      if (!details.isMainFrame || isPaymentPageUrl(details.url)) return;
       details.preventDefault();
       if (isPaymentReturnPage(details.url)) finish("returned", "the payment page is done");
       else finish("failed", `the payment page left for ${hostOf(details.url)}`);
@@ -167,12 +172,14 @@ export const registerPaymentView = <View extends PaymentViewLike, Sender>(
     view.webContents.on("will-redirect", guard);
     view.webContents.on("render-process-gone", () => finish("failed", "the page's process ended"));
     view.webContents.on("did-frame-navigate", (_event, frameUrl, _code, _status, isMainFrame) => {
-      if (isMainFrame || current?.view !== view || !frameUrl.startsWith("https://") || isStancerPaymentUrl(frameUrl)) return;
+      if (isMainFrame || current?.view !== view) return;
+      if (onStripe ? !frameUrl.startsWith(STRIPE_BANK_CHECK) : !frameUrl.startsWith("https://") || isPaymentPageUrl(frameUrl)) return;
       deps.log(`[payment-view] bank check on ${hostOf(frameUrl)}`);
       window.webContents.send(PAYMENT_VIEW_CHANNELS.event, "bank-check");
     });
     view.webContents.on("dom-ready", () => {
-      view.webContents.insertCSS(FORM_CSS).catch((error: Error) => deps.log(`[payment-view] layout not applied: ${error.message}`));
+      if (onStripe) return;
+      view.webContents.insertCSS(STANCER_FORM_CSS).catch((error: Error) => deps.log(`[payment-view] layout not applied: ${error.message}`));
     });
     view.webContents.on("did-finish-load", () => {
       if (current?.view !== view) return;
