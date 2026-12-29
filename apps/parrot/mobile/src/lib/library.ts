@@ -5,7 +5,6 @@
 // be reached.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Buffer } from "buffer";
-import { Platform } from "react-native";
 import RNFS from "react-native-fs";
 import SQLite from "react-native-sqlite-storage";
 import crypto from "react-native-quick-crypto";
@@ -14,28 +13,26 @@ import {
   getLibraryDbForLaunch,
   getLibraryMeta,
   listStorageObjectsByApp,
-  putLibraryDb,
   uploadStorageObjectViaTunnel,
 } from "@space/shared/api";
-import { TRUSTED_CHUNK_REFS_VERSION } from "@space/shared/contracts/library";
 import { openRemoteLibrarySnapshot } from "@space/mobile-shell/librarySnapshot";
 import { STORAGE_FORMAT_VERSION } from "@space/library-db-definition/storageFormat";
-import { decryptBase64ToBytes, decryptBytesToBytes, encryptBytesToBytes } from "@space/mobile-shell/libraryEnvelope";
-import { keptLibraryKeyIsStale, keptLibraryKeyVerdict } from "@space/mobile-shell/kept-library-key";
+import { decryptBytesToBytes, encryptBytesToBytes } from "@space/mobile-shell/libraryEnvelope";
 import { fflateCodec } from "@space/mobile-shell/libraryOps";
 import { parrotLibraryMigrationStatements } from "@space/parrot-library-db-definition/migrations";
-import { publishLibrarySnapshotWith, type LibrarySnapshotPublishDeps } from "@space/library-db-definition/snapshotPublish";
-import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
+import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotLibraryOp, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
 import { createPhoneOpsSaver, type PhoneLibraryState } from "./saveEdits";
 import { phoneCoverCopies } from "./coverCopies";
-import { appSqliteDb } from "@space/mobile-shell/app-data";
+import { createPhoneFirstLibrary, phoneKeyCheckedPublishDeps, phoneLibraryDb, type PhoneLibraryPublisher } from "@space/mobile-shell/phone-app/library-claim";
 import * as sdk from "@space/sdk";
 import { API_BASE_URL } from "../config";
 import { SPACE_APP_HEADER } from "@space/shared/appScope";
+import { isLibraryPublishConflict } from "@space/shared/libraryPublishConflict";
 import { createPhoneCovers, setPhoneCoverSource } from "./covers";
 import { phoneSongStartHold } from "./songStart";
 import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicCoverSize, MusicImage, MusicLyrics, MusicLyricsQuery, MusicRecording, MusicRecordingsQuery } from "@space/shared/api";
 import type { StorageByTitle } from "@space/shared/storageByTitle";
+import type { TunnelUploadSource } from "@space/shared/storageTunnel";
 import type { StorageByTitleSource } from "@space/shared/useStorageByTitle";
 import type { MetadataClient } from "@space/metadata-client";
 import {
@@ -102,9 +99,12 @@ import {
   toParrotLyrics,
   parrotLyricsOpsToKeep,
   PARROT_LYRICS_KEEP_SQL,
+  PARROT_LYRICS_SONGS_SQL,
   planParrotOwnLyrics,
   planParrotRemoveOwnLyrics,
   type ParrotOwnLyrics,
+  type ParrotLyricsFile,
+  type ParrotLyricsSong,
   TRACK_LYRICS_SQL,
   type ParrotCanSpend,
   type ParrotLyrics,
@@ -165,11 +165,8 @@ import {
 SQLite.enablePromise(true);
 
 const DB_NAME = "parrot.library.sqlite";
-/** Where the SQLite plugin keeps a database on this device (Android `databases/`, iPhone `Library/LocalDatabase`, Apple TV Caches). */
-const deviceDb = (name: string) =>
-  appSqliteDb(Platform.OS, Platform.isTV, { document: RNFS.DocumentDirectoryPath, library: RNFS.LibraryDirectoryPath, caches: RNFS.CachesDirectoryPath }, name, "localDatabase");
-const dbPath = () => deviceDb(DB_NAME).path;
-const openLibraryFile = () => SQLite.openDatabase({ name: DB_NAME, location: deviceDb(DB_NAME).location });
+const dbPath = () => phoneLibraryDb(RNFS, DB_NAME).path;
+const openLibraryFile = () => SQLite.openDatabase({ name: DB_NAME, location: phoneLibraryDb(RNFS, DB_NAME).location });
 
 let db: SQLite.SQLiteDatabase | null = null;
 /** The last open found the account has no library yet (`LIBRARY_MISSING`): profile moves have nothing to move. */
@@ -519,6 +516,8 @@ export const onLibraryChanged = (listener: (openedVersion: number) => void) => {
   return () => void changeListeners.delete(listener);
 };
 const libraryChanged = () => {
+  // Before the screens read again: they must not get an album's old cover.
+  coverKeys = null;
   for (const listener of changeListeners) listener(openedVersion);
 };
 
@@ -545,117 +544,27 @@ const keepOpenCopy = async (): Promise<() => Promise<void>> => {
     });
 };
 
-/** Publishing a snapshot from this phone (`@space/library-db-definition/snapshotPublish`) under `current()`'s session. */
-const phoneSnapshotDeps = (current: () => { token: string; libraryKey: string }): LibrarySnapshotPublishDeps => ({
-  seal: (plaintext) => encryptBytesToBytes(current().libraryKey, plaintext),
-  codec: fflateCodec,
-  sha256Hex: async (bytes) => crypto.createHash("sha256").update(Buffer.from(bytes)).digest("hex") as string,
-  randomId: () => crypto.randomUUID(),
-  uploadChunk: async (objectKey, bytes) => {
-    // Each part waits while a song waits for its first sound (PAR-PLAY-17), so a save in progress yields too.
-    await phoneSongStartHold.whenFree("library_chunk");
-    await uploadStorageObjectViaTunnel(current().token, objectKey, bytes, {
-      clientType: "mobile",
-      clientVersion: "parrot-mobile",
-      objectNamespace: "library",
-      logicalRef: objectKey,
-      uploadId: crypto.randomUUID(),
-    });
-  },
-  putSnapshot: (put) =>
-    putLibraryDb(
-      current().token,
-      put.baseVersion,
-      put.manifestBase64,
-      put.snapshotId,
-      put.chunkSize,
-      put.keyProbeBase64,
-      false,
-      null,
-      null,
-      "parrot",
-      put.chunkRefs,
-      { client: "parrot-mobile", refsVersion: TRUSTED_CHUNK_REFS_VERSION },
-      { storageFormatVersion: STORAGE_FORMAT_VERSION, opStreamVersion: PARROT_OP_STREAM_VERSION },
-      put.checkedKeyProbe
-    ),
+const publisher: PhoneLibraryPublisher = {
+  app: "parrot",
+  opStreamVersion: PARROT_OP_STREAM_VERSION,
+  // Each part waits while a song waits for its first sound (PAR-PLAY-17), so a save in progress yields too.
+  beforeChunk: () => phoneSongStartHold.whenFree("library_chunk"),
   log,
-});
-
-const CLAIM_DB_NAME = "parrot.claim.sqlite";
-const claimFilePath = () => deviceDb(CLAIM_DB_NAME).path;
-
-/** The claim running now: every claim uses the one `parrot.claim.sqlite`, so a second one joins it (#3350 S15). */
-let claiming: Promise<{ version: number }> | null = null;
-
-/**
- * A new key made on this phone becomes the account's key (UX-KEY-01): an empty Parrot library is published with it
- * over version 0, which also writes the account's key probe, as the desktop apps do when they make the key. Until
- * then no other device can check a key against it, and this phone's own start check would find no probe and forget
- * the key. Rejects as the PUT does (409: another device made the account's library first). A call while a claim runs
- * (a second tap) waits for that claim instead of deleting its file under it.
- */
-export const claimAccountKey = (token: string, libraryKey: string): Promise<{ version: number }> => {
-  if (claiming) {
-    log("parrot.library.claim.joined", {});
-    return claiming;
-  }
-  claiming = claimOnce(token, libraryKey).finally(() => {
-    claiming = null;
-  });
-  return claiming;
 };
 
-const claimOnce = async (token: string, libraryKey: string): Promise<{ version: number }> => {
-  const removeClaimFile = async () => {
-    for (const leftover of [claimFilePath(), `${claimFilePath()}-wal`, `${claimFilePath()}-shm`, `${claimFilePath()}-journal`]) {
-      await RNFS.unlink(leftover).catch(() => undefined);
-    }
-  };
-  await removeClaimFile();
-  log("parrot.library.claim.start", {});
-  try {
-    const empty = await SQLite.openDatabase({ name: CLAIM_DB_NAME, location: deviceDb(CLAIM_DB_NAME).location });
-    try {
-      await empty.sqlBatch(parrotLibraryMigrationStatements(0).map((sql): [string, unknown[]] => [sql, []]));
-      await empty.executeSql("PRAGMA wal_checkpoint(TRUNCATE)").catch(() => undefined);
-    } finally {
-      await empty.close().catch(() => undefined);
-    }
-    const bytes = new Uint8Array(Buffer.from(await RNFS.readFile(claimFilePath(), "base64"), "base64"));
-    // The key step chose "make a key" because the account had no probe: the claim says so (`checkedKeyProbe: null`),
-    // and the API refuses it (412) when another device made the account's key in between (PRIV-KEY-06/10).
-    const deps = phoneSnapshotDeps(() => ({ token, libraryKey }));
-    const { version } = await publishLibrarySnapshotWith(bytes, 0, {
-      ...deps,
-      putSnapshot: (put) => deps.putSnapshot({ ...put, checkedKeyProbe: null }),
-    });
-    log("parrot.library.claim.done", { version });
-    return { version };
-  } finally {
-    await removeClaimFile();
-  }
-};
-
-/**
- * A snapshot carries a new key probe made with the open key, so a phone whose key the account no longer has (erased or
- * remade elsewhere) must never publish one: it would make its old key the account's again for every device
- * (UX-KEY-01). Each save checks the probe right before its PUT; a failed meta request rejects, as the PUT would.
- */
-const keyCheckedSnapshotDeps = (deps: LibrarySnapshotPublishDeps): LibrarySnapshotPublishDeps => ({
-  ...deps,
-  putSnapshot: async (put) => {
-    const { token, libraryKey } = openSession();
-    const meta = await getLibraryMeta(token, "parrot");
-    const verdict = await keptLibraryKeyVerdict(libraryKey, meta, decryptBase64ToBytes);
-    if (keptLibraryKeyIsStale(verdict)) {
-      log("parrot.library.snapshot.key_mismatch", { verdict });
-      throw new Error("KEY_MISMATCH");
-    }
-    // The probe just checked rides the PUT: the API refuses it when the account's key changed since (PRIV-KEY-06/10).
-    return deps.putSnapshot({ ...put, checkedKeyProbe: meta.keyProbe ?? null });
-  },
+const firstLibrary = createPhoneFirstLibrary({
+  publisher,
+  emptyLibraryStatements: () => parrotLibraryMigrationStatements(0),
+  isConflict: isLibraryPublishConflict,
+  sqlite: SQLite,
+  files: RNFS,
 });
+
+/** A new key made on this phone becomes the account's key: an empty Parrot library published with it (UX-KEY-01). */
+export const claimAccountKey = firstLibrary.claimAccountKey;
+
+/** PAR-UP-17: the empty Parrot library of an account that has a key and no music yet, for the phone's first songs. */
+export const createMissingLibrary = firstLibrary.createMissingLibrary;
 
 /** Every change the phone saves goes through this one queue, each built on the library the previous one left. */
 const saver = createPhoneOpsSaver({
@@ -681,7 +590,7 @@ const saver = createPhoneOpsSaver({
   reload: reopen,
   keep: keepOpenCopy,
   changed: libraryChanged,
-  snapshot: keyCheckedSnapshotDeps(phoneSnapshotDeps(openSession)),
+  snapshot: phoneKeyCheckedPublishDeps(publisher, openSession),
   now: Date.now,
   newId: () => crypto.randomUUID(),
   log: (message) => console.log(message),
@@ -709,7 +618,7 @@ export const catchUpLibrary = (snapshotVersion: number): Promise<number | null> 
   });
 
 /** The open library as the shared planners read it (@space/parrot-core). */
-const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unknown[] = []) => query<T>(sql, [...params]);
+export const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unknown[] = []) => query<T>(sql, [...params]);
 
 /**
  * PAR-HOME-02: the profile's last session any device saved, as the open library holds it; null with no library open
@@ -826,11 +735,7 @@ export const deleteFromLibrary = (target: ParrotManageTarget): Promise<number> =
     log("parrot.library.delete", { kind: target.kind, tracks: plan.trackCount, albums: plan.albumCount, objects: plan.objectKeys.length, ops: plan.ops.length });
     if (plan.ops.length === 0) return openedVersion;
     if (plan.objectKeys.length > 0) await deleteObjects(plan.objectKeys);
-    try {
-      return await saver.publish(`delete ${target.kind} ${target.id}`, plan.ops, async () => (await planDelete(target)).ops);
-    } finally {
-      coverKeys = null;
-    }
+    return saver.publish(`delete ${target.kind} ${target.id}`, plan.ops, async () => (await planDelete(target)).ops);
   });
 
 /**
@@ -918,39 +823,35 @@ export const editDetails = (target: ParrotEditTarget, cover: ParrotEditCover | n
   saver.serial(async () => {
     const { token, libraryKey } = openSession();
     let version = openedVersion;
-    try {
-      const result = await saveParrotEdit<null, { ok: true }>({
-        target,
-        cover,
-        db: null,
-        scope: activeViewingScope(),
-        query: () => libraryQuery,
-        makeCoverCopies: phoneCoverCopies,
-        storeCover: async (bytes) => {
-          const sealed = await encryptBytesToBytes(libraryKey, bytes);
-          await phoneSongStartHold.whenFree("edited_cover");
-          return uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, sealed, {
-            objectNamespace: "library",
-            contentType: "application/octet-stream",
-            clientType: "mobile",
-            clientVersion: "parrot-mobile",
-            counting: { role: "artwork" },
-          });
-        },
-        publish: async (ops, build) => {
-          version = await saver.publish(`edit ${target.kind} ${target.id}`, ops, () => build(null));
-          return { ok: true };
-        },
-        deleteObjects,
-        newId: () => crypto.randomUUID(),
-        log: (message) => console.log(message),
-        fail: (message) => console.warn(message),
-      });
-      if (result !== "unchanged" && !result.ok) throw new Error(result.error);
-      return version;
-    } finally {
-      coverKeys = null;
-    }
+    const result = await saveParrotEdit<null, { ok: true }>({
+      target,
+      cover,
+      db: null,
+      scope: activeViewingScope(),
+      query: () => libraryQuery,
+      makeCoverCopies: phoneCoverCopies,
+      storeCover: async (bytes) => {
+        const sealed = await encryptBytesToBytes(libraryKey, bytes);
+        await phoneSongStartHold.whenFree("edited_cover");
+        return uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, sealed, {
+          objectNamespace: "library",
+          contentType: "application/octet-stream",
+          clientType: "mobile",
+          clientVersion: "parrot-mobile",
+          counting: { role: "artwork" },
+        });
+      },
+      publish: async (ops, build) => {
+        version = await saver.publish(`edit ${target.kind} ${target.id}`, ops, () => build(null));
+        return { ok: true };
+      },
+      deleteObjects,
+      newId: () => crypto.randomUUID(),
+      log: (message) => console.log(message),
+      fail: (message) => console.warn(message),
+    });
+    if (result !== "unchanged" && !result.ok) throw new Error(result.error);
+    return version;
   });
 
 /** The song's lyrics as the Lyrics sheet draws them (PAR-LYR-01); null when it has none or the library is closed. */
@@ -993,6 +894,22 @@ export const saveOwnLyrics = async (trackId: string, lyrics: ParrotOwnLyrics | n
   );
   log(lyrics ? "lyrics.own_set" : "lyrics.own_remove", { trackId });
   return readTrackLyrics(trackId);
+};
+
+/** PAR-LYR-09: keeps the lyrics files the import review placed on songs already in the library, as their own lyrics. */
+export const keepImportedLyrics = async (placed: ReadonlyArray<{ trackId: string; lyrics: ParrotLyricsFile }>): Promise<void> => {
+  const context = { now: Date.now(), newId: () => crypto.randomUUID() };
+  const ops: ParrotLibraryOp[] = [];
+  for (const { trackId, lyrics } of placed) {
+    const [song] = await query<ParrotLyricsSong>(`${PARROT_LYRICS_SONGS_SQL} WHERE t.id = ?`, [trackId]);
+    const op = song ? planParrotOwnLyrics(trackId, lyrics, context, song) : null;
+    if (op) ops.push(op);
+  }
+  if (ops.length === 0) return;
+  await saver.save(`own lyrics of ${ops.length} song(s) from an import`, async () =>
+    parrotLyricsOpsToKeep(ops, await query<{ id: string; source: string | null }>(PARROT_LYRICS_KEEP_SQL))
+  );
+  log("lyrics.own_imported", { songs: ops.length });
 };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -1048,7 +965,7 @@ export const autoFetchLyrics = (args: {
   });
 
 /** Seals one picture copy (cover or artist photo) with the library key and stores it; resolves to its object key. */
-const storeSealedCopy = async (bytes: Uint8Array): Promise<string> => {
+export const storeSealedCopy = async (bytes: Uint8Array): Promise<string> => {
   const { token, libraryKey } = openSession();
   const sealed = await encryptBytesToBytes(libraryKey, bytes);
   await phoneSongStartHold.whenFree("picture_copy");
@@ -1157,7 +1074,6 @@ export const autoFetchAlbumCovers = async (args: {
       if ((await existing()).length === 0) return true;
       try {
         const version = await saver.save(`covers for ${ops.length} album(s), looked up on their own`, existing);
-        coverKeys = null;
         args.saved(version);
         return true;
       } catch (error) {
@@ -1241,6 +1157,45 @@ export const autoRefreshCopyChanges = async (args: {
   });
 };
 
+/** Stores one sealed piece of a song; `declaredBytes` is what it counts for in the account's storage (STOR-USE-02). */
+export const uploadSongPiece = (
+  rawKey: string,
+  sealed: Uint8Array | TunnelUploadSource,
+  { placementId, declaredBytes }: { placementId: string; declaredBytes: number }
+): Promise<string> =>
+  uploadStorageObjectViaTunnel(openSession().token, rawKey, sealed, {
+    objectNamespace: "media",
+    contentType: "application/octet-stream",
+    clientType: "mobile",
+    clientVersion: "parrot-mobile",
+    placementId,
+    counting: { role: "source", declaredBytes },
+  });
+
+/**
+ * Saves the ops `rebase` plans as the account's next library, in the save queue; planned again on a library another
+ * device published first. `what` names them in the log. Nothing is saved once `signal` is aborted.
+ */
+export const publishSongOps = (args: {
+  what: string;
+  signal: AbortSignal;
+  rebase: (library: ParrotLibraryQuery) => Promise<ParrotLibraryOp[]>;
+}): Promise<void> =>
+  saver.serial(async () => {
+    args.signal.throwIfAborted();
+    if (!db) throw new Error("LIBRARY_NOT_OPEN");
+    const plan = () => args.rebase(libraryQuery);
+    const ops = await plan();
+    if (ops.length === 0) return;
+    await saver.publish(`${ops.length} op(s) ${args.what}`, ops, plan);
+  });
+
+/** The open library's key; throws when none is open. */
+export const openLibraryKey = (): string => openSession().libraryKey;
+
+/** Whether the account's songs are stored split (PAR-FMT-01), as the server says now. */
+export const splitsOriginals = async (): Promise<boolean> => (await getLibraryMeta(openSession().token, "parrot")).splitOriginals === true;
+
 /** Files larger than this stay whole on the phone (peak memory is about three times the file); a computer converts them. */
 const CONVERT_MAX_BYTES = 128 * 1024 * 1024;
 
@@ -1279,12 +1234,11 @@ const sleepUnless = (ms: number, signal?: AbortSignal) =>
  * client runs (`runParrotOriginalConversion`). It runs once the library is loaded and the account's library is in the
  * split format (`LibraryMeta.splitOriginals`); each converted song is saved like any edit, through the same queue
  * (planned again on a library another device published). What it has stored and not yet settled is remembered on the
- * phone (removed at sign-out), so a pass cut short (app killed, sign-out) carries on at the next one. `saved` gets each
- * published version; `converted` the files whose new row was just published (a kept copy of them is fetched again).
+ * phone (removed at sign-out), so a pass cut short (app killed, sign-out) carries on at the next one. `converted` gets
+ * the files whose new row was just published (a kept copy of them is fetched again).
  */
 export const autoConvertOriginals = async (args: {
   signal: AbortSignal;
-  saved: (version: number) => void;
   converted?: (fileIds: string[]) => void;
 }): Promise<ParrotOriginalConversionReport> => {
   const remembered = await readConversionMemory();
@@ -1300,30 +1254,13 @@ export const autoConvertOriginals = async (args: {
       downloadStorageObjectViaTunnel(openSession().token, objectKey, { clientType: "mobile", clientVersion: "parrot-mobile", purpose: "export" }),
     open: (sealed) => openSfv1(openSession().libraryKey, sealed),
     seal: (plain) => sealSfv1(openSession().libraryKey, plain),
-    upload: (rawKey, sealed, { placementId, declaredBytes }) =>
-      uploadStorageObjectViaTunnel(openSession().token, rawKey, sealed, {
-        objectNamespace: "media",
-        contentType: "application/octet-stream",
-        clientType: "mobile",
-        clientVersion: "parrot-mobile",
-        placementId,
-        counting: { role: "source", declaredBytes },
-      }),
+    upload: uploadSongPiece,
     deleteObjects: async (keys) => {
       await deleteObjects(keys);
     },
     reads: phoneChunkReads,
     whenFree: () => phoneSongStartHold.whenFree("convert_originals"),
-    publish: (rebase) =>
-      saver.serial(async () => {
-        if (args.signal.aborted || !db) throw new Error("CONVERT_STOPPED");
-        const plan = () => rebase(libraryQuery);
-        const ops = await plan();
-        if (ops.length === 0) return;
-        const version = await saver.publish(`${ops.length} op(s) converting a song stored whole`, ops, plan);
-        coverKeys = null;
-        args.saved(version);
-      }),
+    publish: (rebase) => publishSongOps({ what: "converting a song stored whole", signal: args.signal, rebase }),
     storeCover: async (picture) => {
       const copies = await phoneCoverCopies(picture.bytes);
       if (!copies) return null;

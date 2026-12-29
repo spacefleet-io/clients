@@ -9,7 +9,7 @@
  * button, `--primary: 33 100% 67%`), at the same strength and softness.
  */
 
-export type SkyNebulaName = "parrot" | "badger";
+export type SkyNebulaName = "parrot" | "badger" | "dodo";
 
 export type SkyNebulaGlow = {
   /** Centre, as a fraction of the screen (may lie off screen). */
@@ -35,7 +35,7 @@ export const NEBULA_FADE_AT = 0.6;
  */
 export const NEBULA_REFERENCE_WINDOW = { width: 1280, height: 800, pxPerRem: 16 } as const;
 
-/** Top left, top right, below: the layout both apps share. */
+/** Top left, top right, below: the layout every app shares. */
 const glows = (colours: ReadonlyArray<readonly [number, number, number, number]>): SkyNebulaGlow[] => {
   const layout = [
     { x: 0.12, y: -0.08, rxRem: 60, ryRem: 30 },
@@ -60,6 +60,12 @@ export const SKY_NEBULAS: Record<SkyNebulaName, SkyNebulaGlow[]> = {
   badger: glows([
     [33, 100, 67, 0.35],
     [45, 100, 62, 0.25],
+    [262, 70, 62, 0.2],
+  ]),
+  // Dodo's azure (DODO-COLOR-01) top left, a cyan top right, the same touch of violet below.
+  dodo: glows([
+    [212, 95, 55, 0.35],
+    [192, 85, 52, 0.25],
     [262, 70, 62, 0.2],
   ]),
 };

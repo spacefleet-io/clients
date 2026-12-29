@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ParrotSetupState } from "../src/shared/ipc";
+import type { DesktopSetupState } from "@space/desktop-shell/start-state";
 import { openParrotStore } from "../src/main/store";
 
 vi.mock("electron", () => ({
@@ -24,7 +24,7 @@ vi.mock("electron", () => ({
   },
 }));
 
-const defaultSetup = (): ParrotSetupState => ({ done: false, step: "language" }) as unknown as ParrotSetupState;
+const defaultSetup = (): DesktopSetupState => ({ done: false, step: "language" }) as unknown as DesktopSetupState;
 
 let dir = "";
 const lines: string[] = [];

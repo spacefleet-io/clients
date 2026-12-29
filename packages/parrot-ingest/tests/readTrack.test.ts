@@ -4,35 +4,36 @@
  * @why PAR-META-02: a song's names come from its embedded tags first, then its file name, then its folders. Real
  *      mp3/flac files (made by ffmpeg, committed in tests/fixtures/media) prove music-metadata's output is mapped to the library's
  *      fields, including the codec facts the upload records.
- * @covers packages/parrot-ingest/src/readTrack.ts
+ * @covers packages/parrot-ingest/src/readTrack.ts, packages/parrot-ingest/src/trackInfo.ts
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { buildParrotTrackOps } from "../src/importer";
-import { ARTIST_ID_FILE_TAGS, parseAlbumFolderName, parseTrackFileName, readParrotTrackInfo } from "../src/readTrack";
+import { buildParrotTrackOps } from "../src/trackOps";
+import { ARTIST_ID_FILE_TAGS, parseAlbumFolderName, parseTrackFileName } from "../src/trackInfo";
+import { readParrotTrackInfo } from "../src/readTrack";
 import { ffmpegFixture, makeAudioFixture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-READTRACK-001");
 
 describe("parseTrackFileName", () => {
   it.each([
-    ["/m/03 - Paperboat.mp3", 3, null, null, "Paperboat"],
-    ["/m/03. Paperboat.mp3", 3, null, null, "Paperboat"],
-    ["/m/03 Paperboat.flac", 3, null, null, "Paperboat"],
-    ["/m/13_ Nook.flac", 13, null, null, "Nook"],
-    ["/m/7) Fable.ogg", 7, null, null, "Fable"],
-    ["/m/Nook.mp3", null, null, null, "Nook"],
-    ["/m/1979.mp3", null, null, null, "1979"],
-    ["/m/  Breaking the Tide  .mp3", null, null, null, "Breaking the Tide"],
+    ["03 - Paperboat.mp3", 3, null, null, "Paperboat"],
+    ["03. Paperboat.mp3", 3, null, null, "Paperboat"],
+    ["03 Paperboat.flac", 3, null, null, "Paperboat"],
+    ["13_ Nook.flac", 13, null, null, "Nook"],
+    ["7) Fable.ogg", 7, null, null, "Fable"],
+    ["Nook.mp3", null, null, null, "Nook"],
+    ["1979.mp3", null, null, null, "1979"],
+    ["  Breaking the Tide  .mp3", null, null, null, "Breaking the Tide"],
     // PAR-META-02: commonly used file names carry the artist, and sometimes the album.
-    ["/m/Linnet Park - Fable.mp3", null, "Linnet Park", null, "Fable"],
-    ["/m/Dusk Pike - Lowlands - 03 - Velvet Static.mp3", 3, "Dusk Pike", "Lowlands", "Velvet Static"],
-    ["/m/Linnet Park - 07 - Fable.mp3", 7, "Linnet Park", null, "Fable"],
-    ["/m/01 - Linnet Park - What I've Kept.mp3", 1, "Linnet Park", null, "What I've Kept"],
-    ["/m/50 Cent - In da Club.mp3", null, "50 Cent", null, "In da Club"],
-    ["/m/Linnet Park – Nook – Live.mp3", null, "Linnet Park", null, "Nook - Live"],
-    ["/m/Jun-O - 99 Problems.mp3", null, "Jun-O", null, "99 Problems"],
+    ["Linnet Park - Fable.mp3", null, "Linnet Park", null, "Fable"],
+    ["Dusk Pike - Lowlands - 03 - Velvet Static.mp3", 3, "Dusk Pike", "Lowlands", "Velvet Static"],
+    ["Linnet Park - 07 - Fable.mp3", 7, "Linnet Park", null, "Fable"],
+    ["01 - Linnet Park - What I've Kept.mp3", 1, "Linnet Park", null, "What I've Kept"],
+    ["50 Cent - In da Club.mp3", null, "50 Cent", null, "In da Club"],
+    ["Linnet Park – Nook – Live.mp3", null, "Linnet Park", null, "Nook - Live"],
+    ["Jun-O - 99 Problems.mp3", null, "Jun-O", null, "99 Problems"],
   ])("%s → number %p, artist %p, album %p, title %p", (file, number, artist, album, title) => {
     const parsed = parseTrackFileName(file);
     log(`parseTrackFileName(${file})`, parsed);

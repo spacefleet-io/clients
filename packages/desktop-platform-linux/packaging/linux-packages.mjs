@@ -188,11 +188,11 @@ export const LINUX_PACKAGE_XZ_ENV = { XZ_OPT: "-2 -T0" };
 /**
  * electron-builder options for the native formats: one `<format>: { packageName, depends, artifactName, fpm,
  * afterInstall, afterRemove }` entry each (electron-builder takes `packageName` per format only, not under `linux`).
- * @param {{ appDir: string; packageName: string; productName: string; legacyName: string; version: string; mpv: boolean; afterInstall: string }} options
+ * @param {{ appDir: string; packageName: string; productName: string; legacyName?: string; version: string; mpv: boolean; afterInstall: string }} options
  *   `appDir`: the app's folder (the generated scripts go under its node_modules/.cache); `packageName`: the lower-case
  *   package name, also the executable (`spacebadger`, `spaceparrot`, REL-DIST-14); `legacyName`: the name the app's
- *   packages had before 0.1.2/0.1.3 (`badger`, `parrot`), taken over through `legacyPackageRelations`; `version`: the
- *   app version; `mpv`: the app bundles Badger's mpv/ffmpeg (adds MPV_HOST_DEPENDS); `afterInstall`: the
+ *   packages had before 0.1.2/0.1.3 (`badger`, `parrot`), taken over through `legacyPackageRelations`, absent for an app
+ *   that was never renamed; `version`: the app version; `mpv`: the app bundles Badger's mpv/ffmpeg (adds MPV_HOST_DEPENDS); `afterInstall`: the
  *   after-install script (file-modes.mjs `linuxAfterInstallScript`, REL-DIST-13); `productName`: the name the update
  *   password dialog shows ("Badger", REL-UPD-07)
  *
@@ -211,7 +211,7 @@ export const nativeLinuxPackageOptions = ({ appDir, packageName, productName, le
         depends: [...ELECTRON_DEPENDS[format], ...(mpv ? MPV_HOST_DEPENDS[format] : [])],
         artifactName: NATIVE_PACKAGE_ARTIFACT_NAME,
         fpm: [
-          ...legacyPackageRelations(format, legacyName, version),
+          ...(legacyName ? legacyPackageRelations(format, legacyName, version) : []),
           ...(format === "rpm" ? ["--rpm-posttrans", posttrans, ...RPM_FPM_NO_BUILD_ID_LINKS, ...RPM_FPM_COMPRESSION_LEVEL] : []),
           ...updateFiles,
         ],

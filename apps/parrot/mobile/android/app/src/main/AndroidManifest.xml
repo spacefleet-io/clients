@@ -65,6 +65,22 @@
             <data android:scheme="https" android:host="spacefleet.io" android:pathPrefix="/pair/parrot" />
         </intent-filter>
       </activity>
+      <!-- PAR-UP-17: other apps offer Parrot when songs are shared. An alias, so that MainApplication can switch it off
+           on a TV, which runs the same APK and only plays. -->
+      <activity-alias
+        android:name=".ShareSongs"
+        android:targetActivity=".MainActivity"
+        android:label="@string/app_name"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.SEND" />
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="audio/*" />
+            <data android:mimeType="application/ogg" />
+            <data android:mimeType="application/x-flac" />
+        </intent-filter>
+      </activity-alias>
       <!-- ACCT-PAIR-07: Badger reads which account Parrot is signed in to (email only, verified callers only), and asks
            here "Let Badger use your SpaceFleet account?". Standard launch mode: started for a result. -->
       <provider

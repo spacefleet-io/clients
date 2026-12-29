@@ -40,7 +40,6 @@ import {
   parrotSongMoreTypedValue,
   parrotSongMoreWithField,
   parrotTapTempo,
-  PARROT_COVER_MAX_BYTES,
   PARROT_OFFERED_FIELD_KINDS,
   toggleParrotSongChoice,
   type ParrotEditCover,
@@ -55,6 +54,7 @@ import {
   type ParrotSongMoreEdit,
   type ParrotUserFieldKind,
 } from "@space/parrot-core";
+import { COVER_MAX_BYTES } from "@space/shared/coverPicture";
 import { shellPluralForm } from "@space/parrot-core/shell-strings";
 import { deleteFromLibrary, editDetails, refreshAlbumSongs, getArtistEditValues, getEditValues, listSongFields, previewDelete } from "../lib/library";
 import { ParrotArt } from "../screens/art";
@@ -74,12 +74,12 @@ type EditingArtist = { id: string; name: string; pictureKey: string | null };
 
 /** A photo or cover picked from the gallery (PAR-META-31): the gallery hands a copy no larger than 2400 px a side, so
  * a huge original never reaches the app whole; a copy still over the byte cap is refused with a plain sentence. */
-const pickPicture = async (tooLarge: string): Promise<ParrotEditCover | { tooLarge: string } | null> => {
+export const pickPicture = async (tooLarge: string): Promise<ParrotEditCover | { tooLarge: string } | null> => {
   const picked = await launchImageLibrary({ mediaType: "photo", includeBase64: true, selectionLimit: 1, maxWidth: 2400, maxHeight: 2400, quality: 0.9 });
   const asset = picked.assets?.[0];
   if (!asset?.base64) return null;
   const bytes = new Uint8Array(Buffer.from(asset.base64, "base64"));
-  if (bytes.length > PARROT_COVER_MAX_BYTES) return { tooLarge };
+  if (bytes.length > COVER_MAX_BYTES) return { tooLarge };
   return { kind: "file", bytes, mime: asset.type ?? "image/jpeg" };
 };
 
@@ -353,7 +353,7 @@ export const EditDetailsDialog = ({
 
   const [coverTooLarge, setCoverTooLarge] = useState<string | null>(null);
   const pickCover = async () => {
-    const picked = await pickPicture(t("shell.manage.coverTooLarge", { max: String(PARROT_COVER_MAX_BYTES / 2 ** 20) }));
+    const picked = await pickPicture(t("shell.manage.coverTooLarge", { max: String(COVER_MAX_BYTES / 2 ** 20) }));
     if (!picked) return;
     if ("tooLarge" in picked) return setCoverTooLarge(picked.tooLarge);
     setCoverTooLarge(null);
@@ -1013,7 +1013,7 @@ export const EditArtistDialog = ({
   }, [artist]);
 
   const pick = async () => {
-    const picked = await pickPicture(t("shell.manage.coverTooLarge", { max: String(PARROT_COVER_MAX_BYTES / 2 ** 20) }));
+    const picked = await pickPicture(t("shell.manage.coverTooLarge", { max: String(COVER_MAX_BYTES / 2 ** 20) }));
     if (!picked) return;
     if ("tooLarge" in picked) return setTooLarge(picked.tooLarge);
     setTooLarge(null);
@@ -1125,7 +1125,7 @@ const SUGGEST_SECTION_MAX = 5;
  * "Only “…”" (the typed text alone); the library's first in each, tagged, with dots for the fields each fits. While our
  * music library is still being asked a shimmer row says so (PAR-META-20); a failed ask says why in one line.
  */
-const SuggestList = ({
+export const SuggestList = ({
   list,
   kind,
   onPick,

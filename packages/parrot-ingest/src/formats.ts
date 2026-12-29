@@ -1,8 +1,5 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { isParrotAudioFile } from "./audioFormats";
-
-export * from "./audioFormats";
 
 /**
  * Every file `accept` takes under the given files and folders, sorted, each once. Hidden files and folders (dot names)

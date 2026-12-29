@@ -8,7 +8,7 @@ import {
   type MascotLoaderApp,
 } from "../src/mascotLoader";
 
-const APPS: MascotLoaderApp[] = ["badger", "parrot"];
+const APPS: MascotLoaderApp[] = ["badger", "parrot", "dodo"];
 
 // @req UX-WAIT-02
 describe("loading-screen mascot motion", () => {

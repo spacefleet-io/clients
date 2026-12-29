@@ -12,7 +12,7 @@ import { AppState, BackHandler, Modal, Platform, StyleSheet, TVFocusGuideView, T
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { mobileClientPlatform, nativeAppInfo } from "@space/mobile-media-proxy/app-info";
 import { getLatestStoreVersion } from "@space/shared/api";
-import type { SpaceAppId } from "@space/shared/appScope";
+import type { AndroidApp } from "@space/shared/androidRepo";
 import { compareVersions, getAppUpdateRequired } from "@space/shared/appVersion";
 import { useTranslation } from "../i18n";
 import { scopeLogger } from "../logger";
@@ -26,10 +26,10 @@ import { MobileRenderBoundary } from "./mobile-render-boundary";
 const log = scopeLogger("store-update");
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** When "Later" was last pressed (ms), per app. */
-export const storeUpdateHeldKey = (app: SpaceAppId) => `sf_store_update_held_${app}`;
+export const storeUpdateHeldKey = (app: AndroidApp) => `sf_store_update_held_${app}`;
 
 export type MobileStoreUpdatePromptProps = {
-  app: SpaceAppId;
+  app: AndroidApp;
   /** Read at the moment of asking: a question never covers a playing title. Must be a stable function. */
   isPlaying: () => boolean;
 };
@@ -37,7 +37,7 @@ export type MobileStoreUpdatePromptProps = {
 type Offer = { version: string; source: UpdateSource };
 
 /** The newer version this install's own store has, or null: nothing newer, not a store install, not known. */
-const findOffer = async (app: SpaceAppId, language: string): Promise<Offer | null> => {
+const findOffer = async (app: AndroidApp, language: string): Promise<Offer | null> => {
   const source = deviceUpdateSource(app, language);
   if (source.kind !== "appstore" && source.kind !== "play") return null;
   const installed = nativeAppInfo().version;
@@ -48,7 +48,7 @@ const findOffer = async (app: SpaceAppId, language: string): Promise<Offer | nul
   return version && compareVersions(version, installed) > 0 ? { version, source } : null;
 };
 
-const isHeld = async (app: SpaceAppId): Promise<boolean> => {
+const isHeld = async (app: AndroidApp): Promise<boolean> => {
   const age = Date.now() - Number(await AsyncStorage.getItem(storeUpdateHeldKey(app)));
   // A negative age is a device clock set back since: the hold no longer means anything.
   return age >= 0 && age < DAY_MS;

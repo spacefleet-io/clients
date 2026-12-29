@@ -19,7 +19,7 @@ const dumpLuaConstantsSnapshot = (label: string, extra?: Record<string, unknown>
 };
 
 describe("LUA_CHANNELS constants", () => {
-  it("exports the eleven expected channel names", () => {
+  it("exports the expected channel names", () => {
     console.info(
       `[mpv-protocol-luaConstants:channel-names] LUA_CHANNELS keys=${JSON.stringify(Object.keys(LUA_CHANNELS))}`,
     );
@@ -27,6 +27,7 @@ describe("LUA_CHANNELS constants", () => {
       SUBTITLES_JSON: "sf-subtitles-json",
       CHAPTERS_JSON: "sf-chapters-json",
       AUDIO_JSON: "sf-audio-json",
+      VIDEO_JSON: "sf-video-json",
       LABELS_JSON: "sf-labels-json",
       PLAYBACK_JSON: "sf-playback-json",
       PREVIEW_SHEETS: "sf-preview-sheets",
@@ -53,7 +54,7 @@ describe("LUA_CHANNELS constants", () => {
       `[mpv-protocol-luaConstants:channel-file-pairs] registrations=${LUA_CHANNEL_REGISTRATIONS.length} channels=${JSON.stringify(channels)} audioFile=${JSON.stringify(audioEntry?.file)}`,
     );
     try {
-      expect(LUA_CHANNEL_REGISTRATIONS).toHaveLength(12);
+      expect(LUA_CHANNEL_REGISTRATIONS).toHaveLength(13);
       expect(channels.sort()).toEqual(
         [
           "sf-audio-json",
@@ -68,6 +69,7 @@ describe("LUA_CHANNELS constants", () => {
           "sf-subtitle-fetch-json",
           "sf-subtitle-pieces-json",
           "sf-subtitles-json",
+          "sf-video-json",
         ].sort(),
       );
       expect(audioEntry?.file).toBe("sf-select.lua");

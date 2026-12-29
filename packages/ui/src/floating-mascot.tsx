@@ -1,9 +1,10 @@
 import { cn } from "./utils";
 
-/** Each app's glow under its mascot, in the app's accent (Badger yellow, Parrot green). */
+/** Each app's glow under its mascot, in the app's accent (Badger yellow, Parrot green, Dodo azure). */
 export const MASCOT_GLOW = {
   badger: "drop-shadow-[0_0_30px_rgba(255,170,84,0.3)]",
   parrot: "drop-shadow-[0_0_30px_rgba(64,221,143,0.3)]",
+  dodo: "drop-shadow-[0_0_30px_rgba(76,157,250,0.3)]",
 } as const;
 
 type FloatingMascotProps = {

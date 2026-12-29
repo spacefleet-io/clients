@@ -9,7 +9,8 @@
 // fetches them from the user's storage again (never looked up anew). The device parts (download, open, files) are
 // passed in, so the rules here run in unit tests.
 
-import { createParrotCoverCache, PARROT_COVER_KEEP_BYTES, parrotCoversToDrop, type ParrotKeptCover } from "@space/parrot-core";
+import { createParrotCoverCache } from "@space/parrot-core";
+import { COVER_KEEP_BYTES, coversToDrop, type KeptCover } from "@space/shared/coverPicture";
 
 export type PhoneCoverFiles = {
   exists(path: string): Promise<boolean>;
@@ -21,7 +22,7 @@ export type PhoneCoverFiles = {
   remove(path: string): Promise<void>;
   removeDir(dir: string): Promise<void>;
   /** The files in `dir` with their size and when each was last used (ms); none when it is missing. */
-  list(dir: string): Promise<ParrotKeptCover[]>;
+  list(dir: string): Promise<KeptCover[]>;
   /** Marks a file as just used. */
   touch(path: string): Promise<void>;
 };
@@ -45,7 +46,7 @@ export const phoneCoverFace = (uri: string | null | undefined, failedUri: string
 
 export const createPhoneCovers = (input: {
   dir: string;
-  /** Bytes of covers kept on disk; defaults to `PARROT_COVER_KEEP_BYTES.phone`. */
+  /** Bytes of covers kept on disk; defaults to `COVER_KEEP_BYTES.phone`. */
   maxBytes?: number;
   files: PhoneCoverFiles;
   download(objectKey: string): Promise<Uint8Array>;
@@ -53,7 +54,7 @@ export const createPhoneCovers = (input: {
   log(event: string, payload: Record<string, unknown>): void;
 }): PhoneCovers => {
   const pathFor = (objectKey: string) => `${input.dir}/${phoneCoverFileName(objectKey)}`;
-  const maxBytes = input.maxBytes ?? PARROT_COVER_KEEP_BYTES.phone;
+  const maxBytes = input.maxBytes ?? COVER_KEEP_BYTES.phone;
   // The keys behind the file names seen in this run, so a dropped file's address is forgotten too.
   const keyOf = new Map<string, string>();
   // Files already marked as used in this run: a tile showing again costs no file write.
@@ -68,7 +69,7 @@ export const createPhoneCovers = (input: {
   const trim = (justKept: string) => {
     trimming = trimming.then(async () => {
       const kept = (await input.files.list(input.dir)).filter((file) => file.name.endsWith(".img"));
-      const drop = parrotCoversToDrop(kept, maxBytes, phoneCoverFileName(justKept));
+      const drop = coversToDrop(kept, maxBytes, phoneCoverFileName(justKept));
       for (const name of drop) {
         await input.files.remove(`${input.dir}/${name}`);
         const objectKey = keyOf.get(name);

@@ -10,6 +10,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { concat, latin1, toSyncsafe, u32be, u32le } from "@space/parrot-core/containerBytes";
 import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, PARROT_PAYLOAD_PIECE_BYTES, parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
+import { readParrotTrackInfoFrom, splitParrotOriginalFrom, type ParrotFileSource } from "../src/song";
+import { readParrotTrackInfo } from "../src/readTrack";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-SPLIT-ORIGINAL-001");
@@ -80,6 +82,20 @@ const bigPicture = () => {
   }
   out.set([0xff, 0xd8, 0xff, 0xe0], 0);
   return out;
+};
+
+/** `bytes` as a phone reads a picked file: a part at a time, never whole. Counts what was asked. */
+const partsOf = (bytes: Uint8Array) => {
+  const asked = { reads: 0, bytes: 0 };
+  const source: ParrotFileSource = {
+    size: bytes.length,
+    read: async (offset, length) => {
+      asked.reads += 1;
+      asked.bytes += length;
+      return bytes.slice(offset, offset + length);
+    },
+  };
+  return { source, asked };
 };
 
 describe("a song's file split into header, sound and tags", () => {
@@ -234,6 +250,63 @@ describe("a song's file split into header, sound and tags", () => {
       if (fixture.container !== "ogg") expect(Buffer.from(source).indexOf(split.payload)).toBeGreaterThanOrEqual(0);
     });
   }
+
+  for (const fixture of fixtures) {
+    // @req PAR-UP-17[parrot]: the phone gives a song the same names and the same stored parts as the computer.
+    it(`${fixture.name}: read a part at a time, it gives the same song and the same parts`, async () => {
+      const file = path.join(root, fixture.name);
+      await fixture.make(file);
+      const bytes = new Uint8Array(await fs.readFile(file));
+      const whole = splitParrotOriginal(bytes, fixture.container);
+      const parts = await splitParrotOriginalFrom(partsOf(bytes).source, fixture.container);
+      if (whole.kind !== "split" || parts.kind !== "split") throw new Error("not split");
+      const { payload, ...rest } = parts;
+      const { payload: wholePayload, ...wholeRest } = whole;
+      expect(rest).toEqual(wholeRest);
+      const sound = payload.kind === "range" ? bytes.subarray(payload.offset, payload.offset + payload.length) : payload.bytes;
+      expect(Buffer.from(sound).equals(Buffer.from(wholePayload))).toBe(true);
+
+      const info = await readParrotTrackInfoFrom({ file, fileName: fixture.name, source: partsOf(bytes).source, folder: null, folderAbove: null, lrc: null });
+      expect(info).toEqual(await readParrotTrackInfo(file, root));
+    });
+  }
+
+  it("a long song's sound is neither read nor copied to cut it", async () => {
+    const seconds = concat(latin1("fmt "), u32le(16), new Uint8Array([1, 0, 1, 0]), u32le(44100), u32le(88200), new Uint8Array([2, 0, 16, 0]));
+    const sound = new Uint8Array(8 * 1024 * 1024).fill(5);
+    const body = concat(latin1("WAVE"), seconds, latin1("data"), u32le(sound.length), sound);
+    const wav = concat(latin1("RIFF"), u32le(body.length), body);
+    const { source, asked } = partsOf(wav);
+    const split = await splitParrotOriginalFrom(source, "wav");
+    if (split.kind !== "split") throw new Error(split.reason);
+    expect(split.payload).toEqual({ kind: "range", offset: 44, length: sound.length });
+    expect(asked.bytes).toBeLessThan(600 * 1024);
+  });
+
+  it("a file cut short or of another kind is refused for the same reason as on the computer", async () => {
+    const file = path.join(root, "end-moov.m4a");
+    const m4a = new Uint8Array(await fs.readFile(file));
+    const cases: Array<[Uint8Array, string]> = [
+      [m4a.subarray(0, m4a.length - 100), "mp4"],
+      [latin1("RIFF\0\0\0\0WAVE"), "wav"],
+      [latin1("not audio at all"), "flac"],
+      [latin1("not audio at all"), "ogg"],
+      [concat(latin1("fLaC"), new Uint8Array([0, 0, 1, 0])), "flac"],
+      [new Uint8Array(0), "mp3"],
+      [new Uint8Array(10), "mkv"],
+    ];
+    for (const [bytes, container] of cases) {
+      const whole = splitParrotOriginal(bytes, container);
+      expect(whole.kind).toBe("unsupported");
+      expect(await splitParrotOriginalFrom(partsOf(bytes).source, container)).toEqual(whole as never);
+    }
+  });
+
+  it("a file whose end can no longer be read fails instead of being stored with a hole", async () => {
+    const bytes = new Uint8Array(await fs.readFile(path.join(root, "pictured.flac")));
+    const source: ParrotFileSource = { size: bytes.length + 5000, read: async (offset, length) => bytes.slice(offset, offset + length) };
+    await expect(splitParrotOriginalFrom(source, "ogg")).rejects.toThrow("PARROT_FILE_READ_SHORT");
+  });
 
   it("an MP4 index ends up before the sound, whatever its place in the file", async () => {
     const file = path.join(root, "end-moov.m4a");

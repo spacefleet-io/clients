@@ -9,7 +9,7 @@
 // over the page, and a swipe goes from Library straight to Playlists.
 import React, { useCallback, useEffect, useState } from "react";
 import type { ParrotAlbumSort } from "@space/parrot-core";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,10 +24,13 @@ import { LibraryScreen, type LibraryRequest, type LibraryView } from "./LibraryS
 import { PlaylistsView } from "./PlaylistsView";
 import { SettingsScreen } from "./SettingsScreen";
 import { NowPlayingBar } from "./NowPlayingBar";
+import { AddMusicStatusRow } from "./addMusic/Progress";
 import { PhoneSearch } from "./PhoneSearch";
 import { ParrotNoticeBell } from "./NoticeBell";
 import { ParrotSky } from "./sky";
 import type { RootStack } from "./routes";
+import { useSharedMusic } from "../state/addMusic";
+import { useManage } from "../state/manage";
 import { useSession } from "../state/session";
 import { useQuery } from "../state/useQuery";
 import { listAlbums } from "../lib/library";
@@ -57,6 +60,16 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
   const [libraryRequest, setLibraryRequest] = useState<LibraryRequest | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const { library, session, access } = useSession();
+  const { notify } = useManage();
+  // PAR-UP-17: songs shared from another app open their review over whatever page is shown.
+  useSharedMusic({
+    opened: () => {
+      navigation.navigate("AddMusic");
+      // iOS hands over one file of a share, however many were selected, and doesn't say it left some out.
+      if (Platform.OS === "ios") notify(t("shell.addMusic.sharedOne"), "info");
+    },
+    failed: () => notify(t("shell.addMusic.scanFailed"), "error"),
+  });
   const isFocused = useIsFocused();
   const version = library.status === "ready" ? library.version : -1;
   const albums = useQuery(() => (version < 0 ? Promise.resolve(null) : listAlbums()), [version]);
@@ -92,6 +105,8 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
   return (
     <ParrotSky>
       <View style={[styles.content, { paddingTop: insets.top }]}>
+        {/* PAR-UP-17: music being added, wherever the user goes from there. */}
+        {tab === "home" || tab === "library" ? <AddMusicStatusRow /> : null}
         {/* A swipe left or right moves between the tabs, as on Badger's phone (UX-PHONE-09). */}
         <MobileTabPager tabIds={libraryClosed ? OPEN_WITHOUT_LIBRARY : TAB_IDS} activeTab={tab} onTabChange={changeTab}>
           {(id) =>

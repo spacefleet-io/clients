@@ -3,10 +3,10 @@ import { describe, expect, it } from "bun:test";
 import path from "node:path";
 import { parrotAlbumEditValues, parrotAlbumId, parrotArtistId, saveParrotEdit, parrotTrackEditValues, type ParrotLibraryQuery } from "@space/parrot-core";
 import { buildParrotOpStatements, parrotLibraryMigrationStatements, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
-import { buildParrotTrackOps } from "../src/importer";
-import type { ParrotTrackInfo } from "../src/readTrack";
+import { buildParrotTrackOps } from "../src/trackOps";
+import type { ParrotTrackInfo } from "../src/trackInfo";
 import { parrotTrackIds } from "../src/ids";
-import { makeParrotCoverCopies } from "../src/covers";
+import { makeCoverCopies } from "@space/library-import/covers";
 import { makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-EDIT-CLEAR-001");
@@ -67,7 +67,7 @@ const save = (db: Database, published: ParrotLibraryOp[], edit: { year: number |
     cover: null,
     db,
     query,
-    makeCoverCopies: (bytes) => makeParrotCoverCopies(bytes, log),
+    makeCoverCopies: (bytes) => makeCoverCopies(bytes, log),
     storeCover: async () => "unused",
     publish: async (ops) => {
       published.push(...ops);

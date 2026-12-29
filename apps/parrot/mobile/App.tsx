@@ -37,9 +37,11 @@ import { GenreScreen } from "./src/screens/GenreScreen";
 import { HistoryProvider } from "./src/state/history";
 import { PlaylistEditorProvider } from "./src/state/playlistEditor";
 import { PlaylistTagsProvider } from "./src/state/playlistTags";
+import { AddMusicProvider } from "./src/state/addMusic";
 import { ManageProvider } from "./src/state/manage";
 import { PairDeviceScreen } from "./src/screens/PairDeviceScreen";
 import { DeleteAccountScreen } from "./src/screens/DeleteAccountScreen";
+import { AddMusicScreen } from "./src/screens/AddMusicScreen";
 import { OfflineContentScreen } from "./src/screens/OfflineContentScreen";
 import { NowPlayingBar } from "./src/screens/NowPlayingBar";
 import { SetupFlow } from "./src/setup/SetupFlow";
@@ -107,6 +109,7 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
   return (
     <HistoryProvider owner={owner}>
     <ManageProvider>
+    <AddMusicProvider>
     <PlaylistEditorProvider>
     <PlaylistTagsProvider>
     <View style={{ flex: 1 }}>
@@ -153,15 +156,17 @@ const Library = ({ profile }: { profile: ApiProfile | null }) => {
           <Stack.Screen name="PairDevice" component={PairDeviceScreen} />
           <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
           <Stack.Screen name="OfflineContent" component={OfflineContentScreen} />
+          <Stack.Screen name="AddMusic" component={AddMusicScreen} />
           {/* The shared profile screen draws its own title ("Who's listening?") and its Done. */}
           <Stack.Screen name="Profiles" component={ProfilesRoute} />
         </Stack.Navigator>
       </NavigationContainer>
       {/* The Library tabs hold their own mini player, above the tab bar. */}
-      {route !== "Player" && route !== "Main" ? <NowPlayingBar onOpen={() => navigationRef.isReady() && navigationRef.navigate("Player")} /> : null}
+      {route !== "Player" && route !== "Main" && route !== "AddMusic" ? <NowPlayingBar onOpen={() => navigationRef.isReady() && navigationRef.navigate("Player")} /> : null}
     </View>
     </PlaylistTagsProvider>
     </PlaylistEditorProvider>
+    </AddMusicProvider>
     </ManageProvider>
     </HistoryProvider>
   );

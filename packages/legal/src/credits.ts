@@ -1,7 +1,7 @@
 import { PUBLIC_CLIENT_REPO_URL } from "@space/shared/publicClientRepo";
 import { LEGAL_CONTENT, resolveLegalLanguage } from "./index";
 
-export type CreditProduct = "badger" | "parrot";
+export type CreditProduct = "badger" | "parrot" | "dodo";
 
 export type CreditsLabels = {
   /** The label of the collapsed About header the apps' credits sit under (UX-SET-02). */
@@ -22,7 +22,7 @@ export const creditsFor = (language: string | undefined): CreditsLabels => {
   return { about, heading, intro, unavailable };
 };
 
-const APP_NAMES: Record<CreditProduct, string> = { badger: "Badger", parrot: "Parrot" };
+const APP_NAMES: Record<CreditProduct, string> = { badger: "Badger", parrot: "Parrot", dodo: "Dodo" };
 
 export type OpenSourceNotice = {
   /** "<App> is open source, under the GPL-3.0 licence." */

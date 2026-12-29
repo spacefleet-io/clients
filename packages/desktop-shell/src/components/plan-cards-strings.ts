@@ -27,6 +27,11 @@ const en = {
   bookedPlan: "Your plan changes to {plan} on {date}, at your next payment.",
   bookedYearly: "You pay for {plan} by the year from {date}, at your next payment.",
   bookedMonthly: "You pay for {plan} by the month from {date}, at your next payment.",
+  keepTitle: "Which profile do you keep?",
+  keepBody: "The free plan has one profile. Choose the one that stays.",
+  keepWarning:
+    "The other profiles are deleted right away, for good, with their history, playlists and favorites, even if your paid plan still runs. Your films, shows and music stay.",
+  keepConfirm: "Delete the others and go back to Free",
 } as const;
 
 type PlanCardsStringKey = keyof typeof en;
@@ -59,6 +64,11 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     bookedPlan: "Votre offre passe à {plan} le {date}, à votre prochain paiement.",
     bookedYearly: "Vous payez {plan} à l’année à partir du {date}, à votre prochain paiement.",
     bookedMonthly: "Vous payez {plan} au mois à partir du {date}, à votre prochain paiement.",
+    keepTitle: "Quel profil gardez-vous\u202f?",
+    keepBody: "L’offre gratuite comprend un seul profil. Choisissez celui qui reste.",
+    keepWarning:
+      "Les autres profils sont supprimés tout de suite et définitivement, avec leur historique, leurs playlists et leurs favoris, même si votre offre payante court encore. Vos films, vos séries et votre musique restent.",
+    keepConfirm: "Supprimer les autres et revenir à Free",
   },
   nl: {
     title: "Ruimte voor je hele collectie",
@@ -86,6 +96,11 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     bookedPlan: "Je abonnement wijzigt naar {plan} op {date}, bij je volgende betaling.",
     bookedYearly: "Je betaalt {plan} per jaar vanaf {date}, bij je volgende betaling.",
     bookedMonthly: "Je betaalt {plan} per maand vanaf {date}, bij je volgende betaling.",
+    keepTitle: "Welk profiel houd je?",
+    keepBody: "Het gratis abonnement heeft één profiel. Kies welk profiel blijft.",
+    keepWarning:
+      "De andere profielen worden meteen en voorgoed verwijderd, met hun geschiedenis, afspeellijsten en favorieten, ook als je betaalde abonnement nog loopt. Je films, series en muziek blijven.",
+    keepConfirm: "De andere verwijderen en terug naar Free",
   },
   de: {
     title: "Platz für deine ganze Sammlung",
@@ -113,6 +128,11 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     bookedPlan: "Dein Tarif wechselt am {date} zu {plan}, bei deiner nächsten Zahlung.",
     bookedYearly: "Du zahlst {plan} ab dem {date} jährlich, mit deiner nächsten Zahlung.",
     bookedMonthly: "Du zahlst {plan} ab dem {date} monatlich, mit deiner nächsten Zahlung.",
+    keepTitle: "Welches Profil behältst du?",
+    keepBody: "Der kostenlose Tarif hat ein Profil. Wähle, welches bleibt.",
+    keepWarning:
+      "Die anderen Profile werden sofort und endgültig gelöscht, mit ihrem Verlauf, ihren Playlists und Favoriten, auch wenn dein bezahlter Tarif noch läuft. Deine Filme, Serien und Musik bleiben.",
+    keepConfirm: "Andere löschen und zurück zu Free",
   },
   es: {
     title: "Espacio para toda tu colección",
@@ -140,6 +160,11 @@ const planCardsStrings: Record<ClientUiLanguage, Record<PlanCardsStringKey, stri
     bookedPlan: "Tu plan cambiará a {plan} el {date}, en tu próximo pago.",
     bookedYearly: "Pagas {plan} por años a partir del {date}, en tu próximo pago.",
     bookedMonthly: "Pagas {plan} por meses a partir del {date}, en tu próximo pago.",
+    keepTitle: "¿Qué perfil conservas?",
+    keepBody: "El plan gratuito tiene un solo perfil. Elige el que se queda.",
+    keepWarning:
+      "Los demás perfiles se eliminan enseguida y para siempre, con su historial, sus listas y sus favoritos, aunque tu plan de pago siga activo. Tus películas, series y música se quedan.",
+    keepConfirm: "Eliminar los demás y volver a Free",
   },
 };
 

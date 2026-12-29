@@ -408,6 +408,22 @@ export type ShellApp = {
   commandLine: { appendSwitch: (name: string, value?: string) => void };
 };
 
+/** The Electron app members start at login uses ({@link ShellLayer.setStartAtLogin}). */
+export type LoginItemApp = {
+  getPath: (name: "home") => string;
+  setLoginItemSettings: (settings: { openAtLogin: boolean }) => void;
+};
+
+/** The app as the operating system starts it at login. */
+export type LoginEntry = {
+  /** The name the login entry shows. */
+  name: string;
+  /** The Linux autostart entry's file name (`spaceparrot.desktop`). */
+  linuxEntryFile: string;
+  /** The Flatpak's command (`command:` of its manifest). */
+  flatpakCommand: string;
+};
+
 /** The window-system part of mpv's command line ({@link ShellLayer.mpvWindow}). */
 export type MpvWindow = {
   /** The vo list used when the caller does not pick one: GPU first, then the platform's CPU fallback. */
@@ -439,6 +455,15 @@ export type MpvWindow = {
 export type ShellLayer = {
   /** One-time per-OS app setup right after `app.setName` (Windows AUMID, Linux WM class, macOS nothing). */
   prepareApp: (app: ShellApp, options: { appUserModelId: string; linuxWindowClass: string }) => void;
+  /**
+   * Turns starting the packaged app at login on or off (UX-SETUP-06). Linux: the user's XDG autostart entry, or the
+   * Background portal inside a Flatpak (REL-DIST-11); Windows / macOS: Electron's login item.
+   */
+  setStartAtLogin: (
+    app: LoginItemApp,
+    on: boolean,
+    options: { entry: LoginEntry; log: (line: string) => void; fail: (line: string) => void }
+  ) => void;
   /**
    * Environment for the external mpv window, with its identity registered with
    * the OS shell and its data kept in `dataDir` (Linux: a `.desktop` entry +

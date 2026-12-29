@@ -343,6 +343,7 @@ describe("mpv external metadata helpers", () => {
         "sf-subtitles-json",
         "sf-chapters-json",
         "sf-audio-json",
+        "sf-video-json",
         "sf-labels-json",
         "sf-playback-json",
       ]);
@@ -350,6 +351,36 @@ describe("mpv external metadata helpers", () => {
       dumpMetadataSnapshot("command-sequence", { commands });
       throw err;
     }
+  });
+
+  // @bugfix osc-quality-label-not-the-stored-one @regression-proof
+  it("sends each rung's stored quality with its bandwidth, and an empty list when there is none @req PLAY-TRACK-15[badger-desktop]", () => {
+    const base = {
+      subtitlesOffLabel: "Off",
+      subtitles: [],
+      chapters: [],
+      audioOptions: [],
+      skipMarkers: [],
+      title: "",
+      meta: "",
+      previousEpisode: null,
+      nextEpisode: null,
+      autoplayNextEpisode: false,
+      autoSkipIntro: false,
+      autoSkipCredits: false,
+    };
+    const sent = (videoFormats?: Array<{ quality: string; bitrateKbps: number | null }>) => {
+      const command = buildExternalMetadataCommands(buildExternalPlaybackMetadataPayload({ ...base, videoFormats })).find(
+        (entry) => entry.command[1] === "sf-video-json",
+      );
+      console.info("[mpv-external-metadata:video-labels]", JSON.stringify(command));
+      return JSON.parse(String(command?.command[2]));
+    };
+    expect(sent([{ quality: "720p", bitrateKbps: 1234.5678 }, { quality: "360p", bitrateKbps: null }])).toEqual([
+      { bitrate: 1234567, label: "720p" },
+      { bitrate: 5000000, label: "360p" },
+    ]);
+    expect(sent()).toEqual([]);
   });
 
   it("@bugfix @regression-proof sends the UI-language subtitle Off label to the OSC menu (#25 subs-off)", () => {
@@ -667,7 +698,7 @@ describe("mpv external metadata helpers", () => {
       const subCmd = commands.find((entry) => entry.command[1] === "sf-subtitles-json");
       expect(subCmd).toBeDefined();
       expect(JSON.parse(subCmd!.command[2])).toEqual([]);
-      expect(channels).toEqual(["sf-subtitles-json", "sf-chapters-json", "sf-labels-json", "sf-playback-json"]);
+      expect(channels).toEqual(["sf-subtitles-json", "sf-chapters-json", "sf-video-json", "sf-labels-json", "sf-playback-json"]);
     } catch (err) {
       dumpMetadataSnapshot("subtitles-always-send", { commands });
       throw err;

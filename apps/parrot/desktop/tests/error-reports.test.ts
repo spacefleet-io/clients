@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ParrotSetupState } from "../src/shared/ipc";
+import type { DesktopSetupState } from "@space/desktop-shell/start-state";
 
 const SUITE = "[parrot-error-reports]";
 
@@ -34,11 +34,11 @@ vi.mock("@space/error-report/electron-main", () => ({
 
 import { createConsentFile } from "@space/error-report/consent-file";
 import { createDesktopErrorReports } from "@space/error-report/desktop-main-reports";
-import { createSetupSaver } from "../src/main/errorReports";
+import { createSetupSaver } from "@space/desktop-shell/app-main";
 
 const VALID_DSN = "https://publickey@bugsink.example.com/7";
 
-const baseSetup = (): ParrotSetupState => ({
+const baseSetup = (): DesktopSetupState => ({
   step: "errorReports",
   done: false,
   language: "en",
@@ -52,7 +52,7 @@ const fakeStore = () => {
     get setup() {
       return setup;
     },
-    async updateSetup(patch: Partial<ParrotSetupState>) {
+    async updateSetup(patch: Partial<DesktopSetupState>) {
       setup = { ...setup, ...patch };
     },
   };

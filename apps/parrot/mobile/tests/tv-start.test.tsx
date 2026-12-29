@@ -253,8 +253,9 @@ describe("@req PAR-TV-02[parrot-tv] Parrot TV start: language, pairing, key, Who
     expect(h.owner).toEqual({ userId: "u1", profileId: "b", isMain: true });
   });
 
-  it("the TV asks at every start; the phone keeps its pick (session.tsx)", () => {
-    expect(source("src/state/session.tsx")).toContain("askEveryStart: Platform.isTV");
+  it("the TV asks at every start; the phone keeps its pick (the shared phone session)", () => {
+    expect(source("src/state/session.tsx")).toContain("usePhoneAccountSession({");
+    expect(source("../../../packages/mobile-shell/src/phone-app/account-session.ts")).toContain("askEveryStart: Platform.isTV");
     expect(source("App.tsx")).toMatch(/if \(Platform\.isTV\) return <TvGates /);
   });
 });

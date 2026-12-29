@@ -144,7 +144,8 @@ describe("shared desktop job cards", () => {
       pill: source("apps/badger/desktop/src/renderer/src/components/LabStatusBadge.tsx"),
       failed: source("apps/badger/desktop/src/renderer/src/components/FailedImportDetail.tsx"),
     };
-    const parrot = source("apps/parrot/desktop/src/renderer/src/ImportJobs.tsx");
+    // Parrot's panel is the import list shared by the desktop apps, with its own song rows.
+    const parrot = source("apps/parrot/desktop/src/renderer/src/ImportJobs.tsx") + source("packages/desktop-shell/src/import-jobs/list.tsx");
     for (const part of ["DesktopJobGroupCard", "DesktopJobRow", "DesktopCompletedJobRow", "DesktopJobActionButton", "DesktopJobsLoadingSkeleton", "useStaggeredDismiss"]) {
       expect(badger.panel, `Badger panel uses ${part}`).toContain(part);
     }

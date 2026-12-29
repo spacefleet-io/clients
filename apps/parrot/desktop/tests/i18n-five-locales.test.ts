@@ -10,6 +10,7 @@
  *   Dutch "je", Spanish "tú", and SpaceFleet in one word (`@space/parrot-core/wording-rules`).
  * @covers apps/parrot/desktop/src/renderer/src/i18n.ts
  * @covers packages/parrot-core/src/shellStrings.ts
+ * @covers packages/parrot-core/src/importStrings.ts
  * @covers apps/parrot/desktop/src/main/dialogStrings.ts
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -35,7 +36,8 @@ const sources = (dir: string, ext: RegExp) =>
   walk(join(ROOT, dir))
     .filter((path) => ext.test(path))
     .map((path) => ({ name: relative(ROOT, path), text: stripComments(readFileSync(path, "utf8")) }));
-const RENDERER = sources("src/renderer/src", /\.(ts|tsx)$/);
+/** The screens, with the import cards every desktop app shares: they look up this app's words. */
+const RENDERER = [...sources("src/renderer/src", /\.(ts|tsx)$/), ...sources("../../../packages/desktop-shell/src/import-jobs", /list\.tsx$/)];
 const MAIN = sources("src/main", /\.ts$/);
 /** Brand names are never translated (UX-I18N-02). */
 const BRANDS = new Set(["Parrot", "Badger", "SpaceFleet"]);

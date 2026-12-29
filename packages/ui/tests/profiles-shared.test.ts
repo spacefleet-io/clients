@@ -28,6 +28,6 @@ describe("apps share the profile store's pieces and Parrot's profile UI", () => 
     const file = "apps/parrot/desktop/src/renderer/src/AccountSettings.tsx";
     const text = readFileSync(join(ROOT, file), "utf8");
     expect(text, file).toContain("@space/ui/profiles");
-    expect(text, file).toContain("<ParrotProfilesSection");
+    expect(text, file).toContain("<ProfilesSection");
   });
 });

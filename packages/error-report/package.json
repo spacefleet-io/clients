@@ -26,6 +26,7 @@
     "./log-file": "./src/logFile.ts",
     "./report-details": "./src/reportDetails.ts",
     "./desktop-facts": "./src/desktopFacts.ts",
+    "./desktop-report-context": "./src/desktopReportContext.ts",
     "./build-config": "./src/buildConfig.ts",
     "./desktop": "./src/desktop.ts",
     "./desktop-main": "./src/desktopMain.ts",

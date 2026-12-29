@@ -6,7 +6,7 @@
  *      before it to upload, get its light copy and be published (one snapshot PUT per song). Against a fake server as
  *      slow as his line (scaled to a tenth), the songs of an album upload side by side and the library goes out in a
  *      few batched snapshot PUTs, not one per song.
- *      The fake server runs on a tenth of real time but the importer's 2 s batch window (PARROT_PUBLISH_BATCH_MS) runs
+ *      The fake server runs on a tenth of real time but the importer's 2 s batch window (PUBLISH_BATCH_MS) runs
  *      on the wall clock, so how often that window fires depended on how fast the host did the CPU work: on a loaded
  *      CI host it cut a 7th publish. The window is off here (as in importer.test.ts), so only the 8-job batch and the
  *      end of the import publish, and the count does not depend on the host's speed.

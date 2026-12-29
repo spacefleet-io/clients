@@ -53,9 +53,8 @@ describe(`[${SUITE}] return link`, () => {
   });
 
   // @req ACCT-PAY-05
-  it("knows only the two desktop apps and UUID payment ids", () => {
-    expect(CHECKOUT_RETURN_APPS).toEqual(["badger", "parrot"]);
-    expect(isCheckoutReturnApp("parrot")).toBe(true);
+  it("knows only the desktop apps and UUID payment ids", () => {
+    for (const app of ["badger", "parrot", "dodo"]) expect(isCheckoutReturnApp(app)).toBe(true);
     expect(isCheckoutReturnApp("tv")).toBe(false);
     expect(isCheckoutReturnApp("phone")).toBe(false);
     expect(isPaymentId(PAY)).toBe(true);

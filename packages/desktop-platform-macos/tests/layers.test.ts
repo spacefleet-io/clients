@@ -197,4 +197,13 @@ describe("shell", () => {
     expect(macosShell.hasDisplay({})).toBe(true);
     expect(macosShell.mpvWindow({ appId: "io.example", env: {} }).args).toEqual(["--gpu-api=vulkan", "--gpu-context=macvk"]);
   });
+
+  it("start at login is Electron's login item", () => {
+    const loginItems: boolean[] = [];
+    const app = { getPath: () => "/unused", setLoginItemSettings: ({ openAtLogin }: { openAtLogin: boolean }) => loginItems.push(openAtLogin) };
+    const options = { entry: { name: "Parrot", linuxEntryFile: "x.desktop", flatpakCommand: "x" }, log: console.info, fail: console.error };
+    macosShell.setStartAtLogin(app, true, options);
+    macosShell.setStartAtLogin(app, false, options);
+    expect(loginItems).toEqual([true, false]);
+  });
 });

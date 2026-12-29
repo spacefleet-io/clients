@@ -5,13 +5,13 @@
  * @why PAR-UP-15: Chris was playing songs while his album imported (2026-11-26). Like Badger's uploads while a video
  *      plays (#25), this computer's choice applies to Parrot imports: `throttle` keeps at most the gate's chunks in
  *      flight across every song, `pause` starts no new chunk (nor light copy) until the playing stops.
- * @covers packages/parrot-ingest/src/uploadGate.ts
+ * @covers packages/library-import/src/chunkSlots.ts
  */
 import { describe, expect, it } from "bun:test";
 import { createUploadPlaybackGate } from "@space/content-core/storageTransport";
 import { testLog } from "./helpers";
 import { timeSlowAlbumImport } from "./slowServer";
-import { createParrotChunkSlots } from "../src/uploadGate";
+import { createChunkSlots } from "@space/library-import/chunkSlots";
 
 const log = testLog("PARROT-INGEST-PLAYBACK-GATE-001");
 
@@ -49,7 +49,7 @@ describe("uploads while playing", () => {
   it("a cancel: no slot is handed out after it, and a chunk waiting for one stops", async () => {
     const gate = createUploadPlaybackGate();
     gate.update({ mode: "pause", playbackActive: true, leaseMs: 60_000 });
-    const slots = createParrotChunkSlots(gate);
+    const slots = createChunkSlots(gate);
     const controller = new AbortController();
     const waiting = slots.take(controller.signal);
     controller.abort(new Error("user cancelled"));

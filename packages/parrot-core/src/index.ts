@@ -16,7 +16,6 @@ export * from "./leftovers";
 export * from "./offline";
 export * from "./keeping";
 export * from "./centralSearch";
-export * from "./publish-edits";
 export * from "./lyrics";
 export * from "./fetchLyrics";
 export * from "./autoLyrics";

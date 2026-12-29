@@ -4,6 +4,10 @@ export const windowsShell: ShellLayer = {
   prepareApp: (app, { appUserModelId }) => {
     app.setAppUserModelId(appUserModelId);
   },
+  setStartAtLogin: (app, on, { log }) => {
+    app.setLoginItemSettings({ openAtLogin: on });
+    log(`[login-item] start at login=${on}`);
+  },
   // Nothing to register at run time: mpv.exe is its own process, outside Badger's AppUserModelId, and its window
   // and taskbar button take the icon and name built into mpv.exe, which the media-deps windows-x64 recipe makes
   // Badger's (MPV-MODEL-05, recipes/windows-x64/brand-mpv.sh).

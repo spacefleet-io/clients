@@ -7,8 +7,9 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "bun:test";
-import { parrotShortId } from "@space/parrot-core";
-import { parrotChunkKey, parrotPlacementId, parrotTrackIds, sha256Hex } from "../src/ids";
+import { parrotPlacementId, parrotShortId } from "@space/parrot-core";
+import { parrotChunkKey, parrotTrackIds } from "../src/ids";
+import { sha256Hex } from "../src/hash";
 import { testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-IDS-001");

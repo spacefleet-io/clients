@@ -1,7 +1,4 @@
-import crypto from "node:crypto";
 import { parrotAlbumId, parrotArtistId, parrotShortId } from "@space/parrot-core";
-
-export const sha256Hex = (value: string | Uint8Array): string => crypto.createHash("sha256").update(value).digest("hex");
 
 /**
  * The library IDs of one song, derived from its names and file so that importing the same file again, on any
@@ -24,10 +21,6 @@ export const parrotTrackIds = (input: {
   const fileId = parrotShortId("tf", input.fileHash);
   return { artistId, albumArtistId, albumId, trackId, fileId };
 };
-
-/** One song = one playable media = one placement (one silo), stable per account and file so a re-run resumes. */
-export const parrotPlacementId = (userId: string, fileHash: string): string =>
-  `parrot-${sha256Hex(`${userId}:${fileHash}`).slice(0, 32)}`;
 
 export const parrotChunkKey = (fileId: string, idx: number): string => `${fileId}/chunk-${String(idx).padStart(5, "0")}`;
 

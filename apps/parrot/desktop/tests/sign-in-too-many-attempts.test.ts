@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@space/shared/api";
 import { classifySignInError, retryAfterMinutes } from "@space/shared/signInError";
-import { signInFailureText } from "../src/renderer/src/i18n";
+import { signInFailureText } from "@space/desktop-shell/start-strings";
 
 const SUITE = "parrot-desktop-too-many-attempts";
 

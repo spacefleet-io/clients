@@ -7,15 +7,10 @@ import { decryptMediaObject, sealMediaObjectWithPadding } from "@space/media-cry
 import { PARROT_LIGHT_COPY } from "@space/parrot-core";
 import type { ParrotImportTransport } from "../src/importer";
 import { importParrotFiles } from "../src/importJobs";
-import { getParrotFile, openParrotLibrary, serializeParrotLibrary } from "../src/library";
-import {
-  addParrotLightCopy,
-  backfillParrotLightCopies,
-  parrotLightCopyWait,
-  parrotLightFileId,
-  parrotOriginalInMemory,
-  type ParrotLightCopyMaker,
-} from "../src/lightCopy";
+import { createParrotOp } from "@space/parrot-library-db-definition";
+import { applyParrotOps, getParrotFile, openParrotLibrary, serializeParrotLibrary } from "../src/library";
+import { addParrotLightCopy, backfillParrotLightCopies, parrotLightCopyWait, parrotOriginalInMemory, type ParrotLightCopyMaker } from "../src/lightCopy";
+import { parrotLightFileId } from "../src/trackOps";
 import { readParrotTrackInfo } from "../src/readTrack";
 import { splitParrotOriginal } from "@space/parrot-core";
 import { makeAudioFixture, makeTempDir, testLog } from "./helpers";
@@ -153,7 +148,23 @@ describe("light copies", () => {
     server.state.dbBytes = serializeParrotLibrary(db);
     db.close();
   };
-  const backfill = (server: FakeServer, longSongs: boolean, loaded: string[], calls: Array<{ size: number; title?: string | null; codec: string }>) =>
+  type BackfillOptions = Parameters<typeof backfillParrotLightCopies>[0];
+  /** The app's save: in its queue, on the library it has open, so on the server's latest version. */
+  const saveInQueue = (server: FakeServer): BackfillOptions["publish"] => async (rebase) => {
+    const db = openParrotLibrary(server.state.dbBytes);
+    applyParrotOps(db, rebase(db));
+    server.state.dbBytes = serializeParrotLibrary(db);
+    server.state.version += 1;
+    db.close();
+    return true;
+  };
+  const backfill = (
+    server: FakeServer,
+    longSongs: boolean,
+    loaded: string[],
+    calls: Array<{ size: number; title?: string | null; codec: string }>,
+    options: Partial<BackfillOptions> = {}
+  ) =>
     backfillParrotLightCopies({
       token: TOKEN,
       libraryKeyBase64: keyBase64,
@@ -169,8 +180,68 @@ describe("light copies", () => {
         server.objects.set(key, new Uint8Array(sealMediaObjectWithPadding(bytes, Buffer.from(keyBase64, "base64"))));
         return [{ idx: 0, objectKey: key, plainOffset: 0, plainSize: bytes.length }];
       },
+      publish: saveInQueue(server),
       log: (message) => log(message),
+      ...options,
     });
+
+  // @bugfix @regression-proof: PARROT-DESKTOP-13 (2026-12-28). The window saved every few seconds (measured loudness and
+  // tempo) while the backfill published beside the save queue: each of its publishes met a newer version twice, the
+  // backfill stopped with version_conflict and the copies it had uploaded were never recorded.
+  it("keeps every light copy while the window saves the library all the time", async () => {
+    const server = createFakeServer();
+    await importParrotFiles([flac, mp3], base(server));
+    const read = server.transport.fetchSnapshot;
+    // A window save lands right after every read the backfill makes.
+    const transport = {
+      ...server.transport,
+      fetchSnapshot: async (input: Parameters<typeof read>[0]) => {
+        const snapshot = await read(input);
+        server.state.version += 1;
+        return snapshot;
+      },
+    } as ParrotImportTransport;
+    const result = await backfill(server, false, [], [], { transport, publishEvery: 1 });
+    log("backfill beside a busy window", { result, version: server.state.version });
+    expect(result).toMatchObject({ made: 2, failed: 0, left: 0, unpublished: 0 });
+    expect(server.files().filter((file) => file.lightCopy === 1)).toHaveLength(2);
+  });
+
+  it("a save that fails keeps its copies for the next one, and says when they were never saved", async () => {
+    const server = createFakeServer();
+    await importParrotFiles([flac, mp3], base(server));
+    const save = saveInQueue(server);
+    let saves = 0;
+    const result = await backfill(server, false, [], [], { publishEvery: 1, publish: async (rebase) => (++saves === 1 ? false : save(rebase)) });
+    log("first save failed", { result, saves });
+    expect(result).toMatchObject({ made: 2, failed: 0, unpublished: 0 });
+    expect(server.files().filter((file) => file.lightCopy === 1)).toHaveLength(2);
+
+    const offline = createFakeServer();
+    await importParrotFiles([flac, mp3], base(offline));
+    const never = await backfill(offline, false, [], [], { publish: async () => false });
+    log("no save went through", never);
+    expect(never).toMatchObject({ made: 2, unpublished: 2 });
+    expect(offline.files().filter((file) => file.lightCopy === 1)).toHaveLength(0);
+  });
+
+  it("records no light copy of a song deleted while it was made", async () => {
+    const server = createFakeServer();
+    await importParrotFiles([flac, mp3], base(server));
+    const save = saveInQueue(server);
+    const result = await backfill(server, false, [], [], {
+      publish: async (rebase) => {
+        const db = openParrotLibrary(server.state.dbBytes);
+        const { id } = db.prepare("SELECT id FROM tracks WHERE title = 'Tone'").get() as { id: string };
+        applyParrotOps(db, [createParrotOp("track.delete", { id }, { id: crypto.randomUUID(), createdAt: new Date().toISOString() })]);
+        server.state.dbBytes = serializeParrotLibrary(db);
+        db.close();
+        return save(rebase);
+      },
+    });
+    log("a song deleted meanwhile", { result, files: server.files() });
+    expect(server.files().filter((file) => file.lightCopy === 1)).toHaveLength(1);
+  });
 
   it("the backfill gives songs imported without one their light copy, from the stored original", async () => {
     const server = createFakeServer();
@@ -198,6 +269,9 @@ describe("light copies", () => {
       make: fakeMaker(calls),
       longSongs: false,
       upload: async () => [],
+      publish: async () => {
+        throw new Error("nothing to publish");
+      },
     });
     expect(again).toMatchObject({ made: 0, left: 0 });
   });

@@ -23,7 +23,7 @@ import { buildMediaObjectKey, parseMediaPlacementIdFromObjectKey } from "@space/
 import { openParrotAudioStream, type ParrotAudioStream } from "./audioStream";
 import type { ParrotChunkReads } from "./chunkReads";
 import { parrotAlbumPayload } from "./copyChanges";
-import { PARROT_COVER_MAX_BYTES, parrotCoverMime } from "./covers";
+import { COVER_MAX_BYTES, pictureMime } from "@space/shared/coverPicture";
 import type { ParrotLibraryQuery } from "./manage";
 import { FILE_CHUNKS_SQL } from "./queries";
 import { parrotSplitPieces, splitParrotOriginal, type ParrotOriginalPicture } from "./splitOriginal";
@@ -528,8 +528,8 @@ export const runParrotOriginalConversion = async (
       !!album &&
       !album.coverObjectKey &&
       !!picture &&
-      picture.bytes.length <= PARROT_COVER_MAX_BYTES &&
-      !!parrotCoverMime(picture.bytes);
+      picture.bytes.length <= COVER_MAX_BYTES &&
+      !!pictureMime(picture.bytes);
     if (coverWanted && !args.storeCover)
       return skip(fileId, "its picture would be its album's only cover, and this device does not store covers");
 

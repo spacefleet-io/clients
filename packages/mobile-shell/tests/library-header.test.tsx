@@ -19,6 +19,7 @@ vi.mock("react-native", () => ({
   Text: "Text",
   TextInput: "TextInput",
   View: "View",
+  useWindowDimensions: () => ({ width: 360, height: 780, scale: 3, fontScale: 1 }),
 }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Defs: "Defs", LinearGradient: "LinearGradient", Rect: "Rect", Stop: "Stop" }));
 vi.mock("lucide-react-native", () => ({ ArrowDownUp: "icon:ArrowDownUp", ListFilter: "icon:ListFilter" }));
@@ -202,6 +203,7 @@ describe("the phone library header is layout A (UX-LIB-04)", () => {
 
     // Measured: the row is 330 wide and the tabs, drawn at the normal size, need 8 + 3 * 3 + 342 = 359 of it, so the
     // labels (4 * 12 of padding and 294 of text) shrink to fit: 330 - 8 - 9 - 48 = 265 of 294, 0.9 of 13 pt (11.7).
+    // Android rounds a text size up to a whole pixel: 11.7 pt is 35.1 px here and would be drawn at 36, too wide again.
     const measure = byId("library-tabs-measure")[0]!;
     expect(measure.props.importantForAccessibility).toBe("no-hide-descendants");
     expect(measure.props.pointerEvents).toBe("none");
@@ -217,7 +219,10 @@ describe("the phone library header is layout A (UX-LIB-04)", () => {
     });
     const sizes = tabs.map((tab) => flat(byId(`library-tab-${tab.id}`)[0]!.findByType("Text" as never).props.style).fontSize);
     console.info(SUITE, "measured label sizes", JSON.stringify(sizes));
-    expect(sizes).toEqual(tabs.map(() => 13 * 0.9));
+    for (const size of sizes) {
+      expect(Math.ceil((size as number) * 3)).toBe(35);
+      expect(size).toBeCloseTo(35 / 3, 1);
+    }
     expect(byId("library-tabs").length).toBe(1);
   });
 

@@ -47,6 +47,8 @@ vi.mock("@/lib/libraryContext", () => ({
   useLibraryActions: () => library,
   useLibraryData: () => libraryData,
 }));
+const profileDeps = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("@/components/profiles/profileScreenDeps", () => ({ useProfileScreenDeps: () => profileDeps.current }));
 vi.mock("@/lib/useClientConfig", () => ({ useClientConfig: () => ({}) }));
 // Imported here because vi.mock runs before the static imports below are ready.
 vi.mock("@/api", async () => ({ ...api, ApiError: (await import("@space/sdk")).ApiError }));
@@ -91,6 +93,8 @@ import AccountSection from "../src/renderer/src/components/settings/sections/Acc
 import { announcePlanChanged } from "@space/shared/billingCheckout";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { formatAccessDate } from "@space/shared/effectiveAccess";
+import { NO_LIBRARY_MOVES, createProfileStore } from "@space/shared/profileStore";
+import type { ApiProfile } from "@space/shared/profiles";
 
 const HOSTED_URL = "https://payment.stancer.com/ptest_1/pi_desktop";
 /** Always ahead: once it passes, the account reads as unpaid instead. */
@@ -226,6 +230,7 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
   beforeEach(() => {
     Object.values(api).forEach((fn) => fn.mockReset());
     auth.setUser.mockReset();
+    profileDeps.current = {};
     openSpy = vi.fn(() => null);
     window.open = openSpy as unknown as typeof window.open;
     api.getSubscription.mockResolvedValue(subscription("free"));
@@ -889,5 +894,50 @@ describe("AccountSection checkout (ACCT-PAY-01)", () => {
         container.remove();
       }
     }
+  });
+
+  // @req ACCT-PROF-01[badger-desktop]
+  it("going back to Free with several profiles asks which one stays, deletes the others, then sends the change again", async () => {
+    const profile = (id: string, name: string, day: number) =>
+      ({ id, name, avatar: 0, avatarId: "fox", isMain: id === "a", features: {}, createdAt: `2026-01-0${day}T00:00:00.000Z` }) as unknown as ApiProfile;
+    let server = [profile("a", "Anna", 1), profile("b", "Ben", 2)];
+    const remove = vi.fn(async (_token: string, id: string) => {
+      server = server.filter((entry) => entry.id !== id);
+      return { profiles: server, maxProfiles: 5 };
+    });
+    const saved = new Map<string, string>();
+    const log = (event: string, data: Record<string, unknown>) => console.info(`[${SUITE}] ${event}`, JSON.stringify(data));
+    const store = createProfileStore({
+      storage: {
+        getItem: async (key) => saved.get(key) ?? null,
+        setItem: async (key, value) => void saved.set(key, value),
+        removeItem: async (key) => void saved.delete(key),
+      },
+      api: { list: async () => ({ profiles: server, maxProfiles: 5 }), create: vi.fn(), update: vi.fn(), remove },
+      applyScope: () => undefined,
+      log,
+    });
+    await store.startSession({ userId: "u1", token: "tok-1", askEveryStart: true });
+    await store.selectProfile("a");
+    profileDeps.current = { store, deleteProfile: (id: string) => store.deleteProfile(id, NO_LIBRARY_MOVES), log, t: i18n.t };
+    api.getSubscription.mockResolvedValue(subscription("tier1", PAID_ACCESS));
+    api.getBillingStatus.mockResolvedValue(STATUS_RENEWING);
+    api.updateSubscription.mockRejectedValue(new ApiError(409, { error: "too_many_profiles", profileCount: 2, maxProfiles: 1 }));
+
+    await mount();
+    await choosePlan("free");
+    dump("keep");
+    expect(byTestId("account-plan-keep")?.textContent).toContain("Ben");
+    await click(byTestId("account-plan-keep-cancel"), "not now");
+    expect(byTestId("account-plan-keep")).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+
+    await choosePlan("free");
+    api.updateSubscription.mockReset().mockResolvedValue({ outcome: "applied" });
+    await click(byTestId("account-plan-keep-confirm"), "delete the others and go back to Free");
+    expect(remove.mock.calls).toEqual([["tok-1", "b"]]);
+    expect(api.updateSubscription).toHaveBeenCalledOnce();
+    expect(byTestId("account-plan-keep")).toBeNull();
+    expect(byTestId("account-plan-message")?.textContent).toBeTruthy();
   });
 });

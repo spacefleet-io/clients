@@ -5,7 +5,8 @@ const { fossAutolinkExclusions, selfUpdateAutolink } = require("@space/mobile-sh
 // The Apple TV target's Podfile block runs autolinking with PARROT_APPLE_TV=1 (ios/Podfile, PAR-TV-02). These modules
 // stay out of that app: a TV has no camera (QR scanning is the phone's job) and no photo library to pick a profile
 // picture from, and their podspecs ship no tvOS platform. The JS that reaches them never runs on a TV.
-const appleTvExcluded = ["@bam.tech/react-native-image-resizer", "react-native-camera-kit", "react-native-image-picker"];
+// Music is added from the phone or the computer, never from the TV (PAR-UP-17).
+const appleTvExcluded = ["@space/mobile-upload", "@bam.tech/react-native-image-resizer", "react-native-camera-kit", "react-native-image-picker"];
 const appleTv = process.env.PARROT_APPLE_TV === "1";
 
 // Workspace packages with native code: their names don't match the autolinker's `react-native-*` lookup, so they are
@@ -28,6 +29,10 @@ module.exports = {
     // Same-device sign-in with Badger (ACCT-PAIR-07).
     "@space/mobile-sibling": {
       root: path.resolve(__dirname, "../../../packages/mobile-sibling"),
+    },
+    // Adding music from the phone (PAR-UP-17).
+    "@space/mobile-upload": {
+      root: path.resolve(__dirname, "../../../packages/mobile-upload"),
     },
     ...(appleTv
       ? Object.fromEntries(appleTvExcluded.map((name) => [name, { platforms: { ios: null } }]))

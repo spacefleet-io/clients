@@ -1,0 +1,11 @@
+{
+  "name": "@space/dodo-core",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./mascot.webp": "./assets/mascot.webp",
+    "./reading.webp": "./assets/reading.webp"
+  }
+}

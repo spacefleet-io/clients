@@ -172,13 +172,13 @@ const selectedOptions = (renderer: ReactTestRenderer) =>
     .filter((node) => node.props.accessibilityState?.selected)
     .map((node) => String(node.props.testID).replace("avatar-option-", ""));
 
-const screen = (store: ProfileStore, startMode: "pick" | "manage", events: string[]) =>
+const screen = (store: ProfileStore, startMode: "pick" | "manage", events: string[], audience: "watching" | "reading" = "watching") =>
   render(
     <MobileProfilesScreen
       store={store}
       moves={moves}
       startMode={startMode}
-      audience="watching"
+      audience={audience}
       onClose={null}
       log={(event, data) => {
         events.push(event);
@@ -314,6 +314,20 @@ describe("MobileProfilesScreen limits (ACCT-PROF-01)", () => {
     screen(store, "pick", []);
     console.info(TAG, "refreshes on open", calls.refreshes);
     expect(calls.refreshes).toBe(1);
+  });
+});
+
+describe("MobileProfilesScreen words for a reading app (ACCT-PROF-01)", () => {
+  const shows = (renderer: ReactTestRenderer, text: string) =>
+    renderer.root.findAll((node) => typeof node.type === "string" && node.props.children === text).length > 0;
+
+  it("asks who's reading, and warns about reading positions before a delete", async () => {
+    const { store } = fakeStore([profile("p-main", "Chris", "owl"), profile("p-two", "Sam", "fox")]);
+    expect(shows(screen(store, "pick", [], "reading"), "profiles.whoIsReading")).toBe(true);
+
+    const manage = screen(store, "manage", [], "reading");
+    await press(manage, "profile-delete-1");
+    expect(shows(manage, "profiles.deleteBodyReading")).toBe(true);
   });
 });
 

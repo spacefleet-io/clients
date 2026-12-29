@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@space/content-core": "workspace:*",
+    "@space/dodo-library-db-definition": "workspace:*",
     "@space/parrot-library-db-definition": "workspace:*",
     "vitest": "^5.1.2"
   }

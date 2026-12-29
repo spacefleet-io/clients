@@ -10,7 +10,7 @@
  * @why A heart or playlist change on the phone shows at once and is only real once the server holds it: the edit
  *   runs on the phone's open copy (the screens are told to read it again before the publish starts), which is sealed
  *   and published as the next snapshot through the shared loop and snapshot steps. When another device published
- *   first the change is rebuilt on the latest library and published once more; any other failure reopens the
+ *   first the change is rebuilt on the latest library and published again; any other failure reopens the
  *   server's library (so no screen keeps a change the server lacks), or, when that cannot be opened either (no
  *   connection), puts back the copy from before the change, and reports it. Saves go one at a time, each on the
  *   library the previous one left. A profile's hearts and playlists are stored under its own prefix (ACCT-SQUAD-02).
@@ -22,6 +22,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { MAIN_VIEWING_SCOPE, parrotPlaylistEditOps, type ParrotPlaylist, type ParrotPlaylistEdit, type ViewingScope } from "@space/parrot-core";
+import { LIBRARY_PUBLISH_ATTEMPTS } from "@space/shared/libraryEdits";
 import { createParrotOp } from "@space/parrot-library-db-definition";
 import { createPhoneOpsSaver, type PhoneLibraryState, type PhoneSaveDeps } from "../src/lib/saveEdits";
 
@@ -179,10 +180,21 @@ describe("saving a phone edit", () => {
     expect(phone.batches).toEqual([]);
   });
 
-  it("gives up after a second conflict, reopening the server's library", async () => {
-    const { phone, deps } = harness([conflict(), conflict()]);
+  // @bugfix PARROT-DESKTOP-20: a second save landing first in a row failed the phone's save.
+  it("saves the edit once when other devices published first twice in a row", async () => {
+    const { server, phone, deps } = harness([conflict(), conflict()]);
+    const version = await createPhoneOpsSaver(deps).savePlaylistEdits([like]);
+    log("replayed twice", { version, server, phone });
+    expect(version).toBe(6);
+    expect(phone.loads).toBe(2);
+    expect(phone.batches).toHaveLength(1);
+    expect(phone.reloads).toBe(0);
+  });
+
+  it("gives up when every try meets a conflict, reopening the server's library", async () => {
+    const { phone, deps } = harness(Array.from({ length: LIBRARY_PUBLISH_ATTEMPTS }, conflict));
     await expect(createPhoneOpsSaver(deps).savePlaylistEdits([like])).rejects.toMatchObject({ status: 409 });
-    expect(phone.loads).toBe(1);
+    expect(phone.loads).toBe(LIBRARY_PUBLISH_ATTEMPTS - 1);
     expect(phone.reloads).toBe(1);
   });
 

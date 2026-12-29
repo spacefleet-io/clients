@@ -99,7 +99,9 @@ describe("Who's listening? on Parrot's phone", () => {
   });
 
   it("reads the list again each time the app comes back to the front", () => {
-    const session = readFileSync(path.resolve(import.meta.dirname, "../src/state/session.tsx"), "utf8");
+    const own = readFileSync(path.resolve(import.meta.dirname, "../src/state/session.tsx"), "utf8");
+    expect(own).toMatch(/usePhoneAccountSession\(\{[\s\S]*?\n\s+profileStore,/);
+    const session = readFileSync(path.resolve(import.meta.dirname, "../../../../packages/mobile-shell/src/phone-app/account-session.ts"), "utf8");
     expect(session).toMatch(
       /AppState\.addEventListener\("change", \(status\) => \{\s+if \(status === "active"\) void profileStore\.refresh\(\);/,
     );
