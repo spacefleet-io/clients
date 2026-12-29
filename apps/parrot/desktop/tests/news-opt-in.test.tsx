@@ -11,7 +11,7 @@ import { setTimeout as tick } from "node:timers/promises";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ParrotBridge } from "../src/shared/ipc";
-import { useNewsOptIn, type NewsOptInSwitch } from "../src/renderer/src/newsOptIn";
+import { useNewsOptIn, type NewsOptInSwitch } from "@space/desktop-shell/hooks";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

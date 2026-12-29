@@ -209,6 +209,7 @@ describe("planChangeMessage", () => {
     expect(planChangeMessage({ kind: "booked", effectiveAt: "2027-01-01T00:00:00Z" })).toEqual({ id: "booked", effectiveAt: "2027-01-01T00:00:00Z" });
     expect(planChangeMessage({ kind: "bookingCancelled" })).toEqual({ id: "bookingCancelled" });
     expect(planChangeMessage({ kind: "unchanged" })).toEqual({ id: "unchanged" });
+    expect(planChangeMessage({ kind: "tooManyProfiles" })).toEqual({ id: "tooManyProfiles" });
     expect(planChangeMessage({ kind: "tooLarge", excessBytes: 5e9 })).toEqual({ id: "tooLarge", excessBytes: 5e9 });
     expect(planChangeMessage({ kind: "error", code: "checkout_in_progress" })).toEqual({ id: "checkoutInProgress" });
     expect(planChangeMessage({ kind: "error", code: "request_failed" })).toEqual({ id: "generic" });
@@ -459,6 +460,12 @@ describe("createPlanChangeController", () => {
     h.api.startCheckout.mockRejectedValueOnce(new PlanChangeRefusal("library_too_large", 2_000_000_000));
     expect(await h.controller.run({ ...REQUEST, plan: "tier1" }, STANCER_NONE)).toEqual({ kind: "tooLarge", excessBytes: 2_000_000_000 });
     expect(h.openUrl).not.toHaveBeenCalled();
+  });
+
+  it("@req ACCT-PROF-01[badger-desktop] @req ACCT-PROF-01[web] @req ACCT-PROF-01[parrot] going back to free with several profiles says so, not a plain error", async () => {
+    const h = setup();
+    h.api.updateSubscription.mockRejectedValueOnce(new PlanChangeRefusal("too_many_profiles"));
+    expect(await h.controller.run({ ...REQUEST, plan: "free" }, STANCER_LIVE)).toEqual({ kind: "tooManyProfiles" });
   });
 
   it("@req ACCT-PLAN-07 a move up during a paid period pays the prorated difference on Stancer's hosted page", async () => {

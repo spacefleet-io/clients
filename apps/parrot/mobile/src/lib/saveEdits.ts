@@ -1,22 +1,22 @@
 // Saving changes from the phone (playlists and hearts PAR-PL-02/03/04, edits PAR-META-16, deletes PAR-LIB-03): the
 // changes become library ops on the phone's open copy, which is published as the account's next encrypted snapshot.
-// The loop is the one every Parrot client shares (`publishParrotEditsWith`, @space/parrot-core) and the snapshot
+// The loop is the one every library app shares (`publishLibraryEdits`, @space/shared) and the snapshot
 // steps are the shared platform-neutral ones (@space/library-db-definition/snapshotPublish); this module only says
 // how the phone opens, changes and reads its SQLite copy, so it runs in a test without React Native.
 import {
-  isParrotPublishConflict,
   parrotLibraryStatementsForOps,
   parrotOpStatements,
   parrotPlaylistEditOps,
-  publishParrotEditsWith,
   type ParrotPlaylist,
   type ParrotPlaylistEdit,
   type ParrotTag,
   type ViewingScope,
 } from "@space/parrot-core";
+import { publishLibraryEdits } from "@space/shared/libraryEdits";
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import type { ParrotSqlStatement } from "@space/parrot-library-db-definition/ops";
 import { publishLibrarySnapshotWith, type LibrarySnapshotPublishDeps } from "@space/library-db-definition/snapshotPublish";
+import { isLibraryPublishConflict } from "@space/shared/libraryPublishConflict";
 
 /**
  * The open library as a save sees it: the server version it was read at, its SQLite schema (`PRAGMA user_version`),
@@ -83,7 +83,7 @@ export const createPhoneOpsSaver = (deps: PhoneSaveDeps) => {
       // The change shows at once: written into the open copy, then published in the background (PAR-PL-03).
       await deps.run(statementsFor(opened, ops));
       deps.changed();
-      const version = await publishParrotEditsWith(state, build, {
+      const version = await publishLibraryEdits(state, build, {
         loadLatest: async () => {
           const latest = await deps.loadLatest();
           return { db: latest, baseVersion: latest.baseVersion };
@@ -93,8 +93,8 @@ export const createPhoneOpsSaver = (deps: PhoneSaveDeps) => {
           deps.changed();
         },
         publish: async (_library, baseVersion) => (await publishLibrarySnapshotWith(await deps.readBytes(), baseVersion, deps.snapshot)).version,
-        isConflict: isParrotPublishConflict,
-        log: deps.log,
+        isConflict: isLibraryPublishConflict,
+        log: (message) => deps.log?.(`[parrot-publish] ${message}`),
       });
       deps.published(version);
       // The publish may have landed on another device's newer library (opened by `loadLatest`): the screens that read

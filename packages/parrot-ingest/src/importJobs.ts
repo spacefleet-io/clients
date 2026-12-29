@@ -2,7 +2,15 @@ import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isTerminalIngestJobStatus, type IngestJobRecord, type IngestJobStatus } from "@space/runtime-jobs";
+import {
+  importJobPayload,
+  importJobRecord,
+  runImportJobs,
+  stepOutput,
+  type ImportJobPayload,
+  type ImportJobsFollower,
+} from "@space/library-import/importJobs";
+import type { IngestJobRecord } from "@space/runtime-jobs";
 import { createEngineV2, type EngineV2, type StepHandlerCtx } from "@space/runtime-jobs-engine/engineV2";
 import {
   createParrotImportSession,
@@ -11,8 +19,8 @@ import {
   type ParrotImportSession,
   type ParrotLightCopyMade,
   type ParrotSongProbe,
-  type ParrotStoredOriginal,
 } from "./importer";
+import type { ParrotStoredOriginal } from "./trackOps";
 
 type TrackFileChunkRow = Awaited<ReturnType<ParrotImportSession["uploadLight"]>>[number];
 
@@ -28,74 +36,19 @@ type TrackFileChunkRow = Awaited<ReturnType<ParrotImportSession["uploadLight"]>>
 export const PARROT_IMPORT_APP = "parrot" as const;
 export const PARROT_LIGHT_VARIANT = "light";
 
-/** What a Parrot import job carries: the picked file and the import (group) it belongs to. */
-export type ParrotImportJobPayload = { userId: string; importId: string; file: string; index: number };
-
-export const parrotImportJobPayload = (job: IngestJobRecord): ParrotImportJobPayload => job.payload as unknown as ParrotImportJobPayload;
-
-const baseRecord = (now: string) => ({
-  app: PARROT_IMPORT_APP,
-  status: "queued" as IngestJobStatus,
-  stageCode: "queued",
-  stageLabel: "Queued",
-  progress: { mode: "fraction" as const, completed: 0, total: 100, unit: "percent" as const },
-  progressPct: 0,
-  outputs: {},
-  errorCode: null,
-  errorMessage: null,
-  retryable: false,
-  cancelRequested: false,
-  dedupeKey: null,
-  createdAt: now,
-  updatedAt: now,
-  startedAt: null,
-  finishedAt: null,
-  dismissedAt: null,
-  uploadSpeedBytesPerSec: null,
-  priority: 0,
-});
+export type ParrotImportJobPayload = ImportJobPayload;
+export const parrotImportJobPayload = importJobPayload;
 
 /** The source job of one picked song and, when `light`, its light-copy job. */
 export const parrotImportJobs = (input: { userId: string; importId: string; file: string; index: number; light: boolean; now?: string }): IngestJobRecord[] => {
-  const now = input.now ?? new Date().toISOString();
-  const payload: ParrotImportJobPayload = { userId: input.userId, importId: input.importId, file: input.file, index: input.index };
-  const sourceId = crypto.randomUUID();
-  const source: IngestJobRecord = {
-    ...baseRecord(now),
-    jobId: sourceId,
-    kind: "source",
-    lane: "source",
-    groupId: input.importId,
-    mediaId: `${input.importId}:${input.index}`,
-    variant: null,
-    parentJobIds: [],
-    payload: { ...payload },
-  };
-  if (!input.light) return [source];
-  const light: IngestJobRecord = {
-    ...baseRecord(now),
-    jobId: crypto.randomUUID(),
-    kind: "format",
-    lane: "format",
-    groupId: input.importId,
-    mediaId: `${input.importId}:${input.index}`,
-    variant: PARROT_LIGHT_VARIANT,
-    parentJobIds: [sourceId],
-    payload: { ...payload },
-  };
-  return [source, light];
-};
-
-const stepOutputs = async <T>(engine: EngineV2, jobId: string, kind: string, key: string): Promise<T> => {
-  const found = await engine.get(jobId);
-  const step = found?.steps.find((candidate) => candidate.kind === kind);
-  const value = (step?.outputs as Record<string, unknown> | undefined)?.[key];
-  if (value === undefined) throw new Error(`job ${jobId} has no ${kind} ${JSON.stringify(key)}`);
-  return value as T;
+  const { light, now = new Date().toISOString(), ...payload } = input;
+  const source = importJobRecord({ ...payload, app: PARROT_IMPORT_APP, kind: "source", variant: null, parentJobIds: [], now });
+  if (!light) return [source];
+  return [source, importJobRecord({ ...payload, app: PARROT_IMPORT_APP, kind: "format", variant: PARROT_LIGHT_VARIANT, parentJobIds: [source.jobId], now })];
 };
 
 const probeOf = (engine: EngineV2, job: IngestJobRecord) =>
-  stepOutputs<ParrotSongProbe>(engine, job.kind === "source" ? job.jobId : (job.parentJobIds[0] ?? ""), "probe", "probe");
+  stepOutput<ParrotSongProbe>(engine, job.kind === "source" ? job.jobId : (job.parentJobIds[0] ?? ""), "probe", "probe");
 
 /**
  * Runs Parrot import steps on `engine`. `sessionFor` answers the open import session of a job's import (the desktop
@@ -136,7 +89,7 @@ export const registerParrotImportHandlers = (
       ctx.emitOutputs({ stored });
       return;
     }
-    const made = await stepOutputs<ParrotLightCopyMade | null>(engine, ctx.job.jobId, "transcode", "made");
+    const made = await stepOutput<ParrotLightCopyMade | null>(engine, ctx.job.jobId, "transcode", "made");
     if (made) {
       ctx.reportProgress(0, "Uploading the light copy", "upload");
       ctx.emitOutputs({ chunks: await session.uploadLight(made, ctx.signal) });
@@ -147,90 +100,30 @@ export const registerParrotImportHandlers = (
     const probe = await probeOf(engine, ctx.job);
     if (ctx.job.kind === "source") {
       ctx.reportProgress(0, "Adding to the library", "commit");
-      const stored = await stepOutputs<ParrotStoredOriginal | null>(engine, ctx.job.jobId, "upload", "stored");
+      const stored = await stepOutput<ParrotStoredOriginal | null>(engine, ctx.job.jobId, "upload", "stored");
       ctx.emitOutputs({ outcome: await session.commit(ctx.job.jobId, fileOf(ctx.job), probe, stored, ctx.signal) });
       return;
     }
-    const made = await stepOutputs<ParrotLightCopyMade | null>(engine, ctx.job.jobId, "transcode", "made");
+    const made = await stepOutput<ParrotLightCopyMade | null>(engine, ctx.job.jobId, "transcode", "made");
     if (!made) {
       ctx.emitOutputs({ outcome: "none" });
       return;
     }
     ctx.reportProgress(0, "Adding the light copy", "commit");
-    const chunks = await stepOutputs<TrackFileChunkRow[]>(engine, ctx.job.jobId, "upload", "chunks");
+    const chunks = await stepOutput<TrackFileChunkRow[]>(engine, ctx.job.jobId, "upload", "chunks");
     await session.commitLight(ctx.job.jobId, fileOf(ctx.job), probe, made, chunks);
     ctx.emitOutputs({ outcome: "made" });
   });
 };
 
-const TERMINAL_EVENTS: Record<string, true> = { "runtime.jobs.succeeded": true, "runtime.jobs.failed": true, "runtime.jobs.cancelled": true };
-
-/** What the import session keeps of one of its jobs. */
-const sessionJobOf = (job: IngestJobRecord) => ({ file: parrotImportJobPayload(job).file, light: job.kind === "format", parentId: job.parentJobIds[0] ?? null });
-
-/**
- * Follows the submitted jobs of one import on `engine` until each ends: tells the session, and for each song's own job counts
- * its outcome. A job that ended and is tried again (`engine.retry`, the row's "Try again", UX-JOBS-02) before the last
- * one ends is followed again, its failure no longer counted. Resolves once every job has ended.
- */
-export const followParrotImportJobs = async (engine: EngineV2, session: ParrotImportSession, jobs: readonly IngestJobRecord[]): Promise<void> => {
-  const live = new Set(jobs.map((job) => job.jobId));
-  const byId = new Map(jobs.map((job) => [job.jobId, job]));
-  const { promise: allEnded, resolve } = Promise.withResolvers<void>();
-  let over = false;
-  // Each job's last end, still being counted: a retry of it waits for that count first.
-  const counting = new Map<string, Promise<void>>();
-  const count = async (job: IngestJobRecord) => {
-    const found = await engine.get(job.jobId);
-    if (found && !isTerminalIngestJobStatus(found.job.status)) {
-      // Tried again before its end was counted: it is running again, nothing to count.
-      live.add(job.jobId);
-      return;
-    }
-    session.jobEnded(job.jobId);
-    if (job.kind === "source") {
-      const outcome = (found?.steps.find((step) => step.kind === "commit")?.outputs as { outcome?: "imported" | "skipped" } | undefined)?.outcome;
-      session.songEnded(
-        parrotImportJobPayload(job).file,
-        found?.job.status === "succeeded" && outcome ? outcome : { error: found?.job.errorMessage ?? found?.job.status ?? "the job is gone" }
-      );
-    } else if (found?.job.status === "failed") {
-      session.log(`[parrot-light-copy] ${parrotImportJobPayload(job).file}: light copy not made (${found.job.errorMessage}); the backfill tries again`);
-    }
-    if (!live.size) {
-      over = true;
-      resolve();
-    }
-  };
-  const ended = (jobId: string): Promise<void> | undefined => {
-    if (!live.delete(jobId)) return;
-    const counted = count(byId.get(jobId)!);
-    counting.set(jobId, counted);
-    return counted;
-  };
-  const triedAgain = async (jobId: string) => {
-    const job = byId.get(jobId);
-    if (!job || over || live.has(jobId)) return;
-    live.add(jobId);
-    await counting.get(jobId);
-    session.track(jobId, sessionJobOf(job));
-    if (job.kind === "source") session.songRetried(parrotImportJobPayload(job).file);
-  };
-  const unsubscribe = engine.subscribe((event) => {
-    if (TERMINAL_EVENTS[event.event]) void ended(event.jobId);
-    else if (event.event === "runtime.jobs.created") void triedAgain(event.jobId);
-  });
-  try {
-    // Jobs that ended before the subscription (or a resumed import's jobs already done).
-    for (const job of jobs) {
-      const found = await engine.get(job.jobId);
-      if (!found || isTerminalIngestJobStatus(found.job.status)) await ended(job.jobId);
-    }
-    if (live.size) await allEnded;
-  } finally {
-    unsubscribe();
-  }
-};
+/** The import session told of its jobs: each song's own job counts its outcome; a light copy that fails is only logged. */
+const followerOf = (session: ParrotImportSession): ImportJobsFollower => ({
+  track: (job) => session.track(job.jobId, { file: importJobPayload(job).file, light: job.kind === "format", parentId: job.parentJobIds[0] ?? null }),
+  jobEnded: session.jobEnded,
+  fileEnded: session.songEnded,
+  fileRetried: session.songRetried,
+  sideJobFailed: (job, message) => session.log(`[parrot-light-copy] ${importJobPayload(job).file}: light copy not made (${message}); the backfill tries again`),
+});
 
 export type ParrotImportEngineOptions = {
   /** Lane caps (`sourceCap`/`encodeCap`/`uploadCap`), as Badger's runtime defaults when omitted. */
@@ -258,27 +151,17 @@ export const runParrotImport = async (input: {
   resumed?: readonly IngestJobRecord[];
 }): Promise<ParrotImportResult> => {
   const { engine, session, signal } = input;
-  const jobs =
-    input.resumed ?? input.files.flatMap((file, index) => parrotImportJobs({ userId: input.userId, importId: input.importId, file, index, light: input.light }));
-  for (const job of jobs) session.track(job.jobId, sessionJobOf(job));
-  const cancelAll = () => {
-    for (const job of jobs) void engine.cancel(job.jobId, "import-cancelled").catch(() => undefined);
-  };
   try {
-    signal?.throwIfAborted();
-    signal?.addEventListener("abort", cancelAll, { once: true });
-    if (!input.resumed) for (const job of jobs) await engine.submit(job);
-    await followParrotImportJobs(engine, session, jobs);
-    signal?.throwIfAborted();
-    const result = await session.finish(signal);
-    const order = new Map(input.files.map((file, index) => [file, index]));
-    const byIndex = (a: string, b: string) => (order.get(a) ?? 0) - (order.get(b) ?? 0);
-    result.imported.sort(byIndex);
-    result.skipped.sort(byIndex);
-    result.failed.sort((a, b) => byIndex(a.file, b.file));
-    return result;
+    return await runImportJobs({
+      engine,
+      follower: followerOf(session),
+      jobs: input.resumed ?? input.files.flatMap((file, index) => parrotImportJobs({ userId: input.userId, importId: input.importId, file, index, light: input.light })),
+      resumed: Boolean(input.resumed),
+      files: input.files,
+      signal,
+      finish: () => session.finish(signal),
+    });
   } finally {
-    signal?.removeEventListener("abort", cancelAll);
     session.close();
   }
 };

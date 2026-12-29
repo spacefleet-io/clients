@@ -20,6 +20,7 @@ import {
   type DesktopJobFilter,
   type DesktopJobTone,
 } from "@space/desktop-shell/components";
+import { PARROT_IMPORT_FAILURE_REASONS, parrotImportFailureReason, type ParrotImportFailureReason } from "@space/parrot-core";
 import { formatLocalizedStorage } from "@space/shared/format";
 import {
   IMPORT_INTERRUPTED,
@@ -37,28 +38,12 @@ import { ExportJobList, exportJobMatches, useExportJobs } from "./ExportJobs";
 import { useAppBusyMark } from "@space/ui/app-busy-mark";
 
 /**
- * Why a file or an import failed, as a class the user can read (UX-JOBS-03). The importer stores the error as it came
- * (`ENOENT: no such file or directory, open '/home/…'`, a fetch error, "not an audio file Parrot imports: …"); the card
- * never shows that text, a path or a stack, only the sentence of its class.
- */
-export type ImportFailureReason = "missing" | "unsupported" | "unreadable" | "network" | "conflict" | "other";
-
-export function importFailureReason(error: string): ImportFailureReason {
-  if (/version_conflict|library_db_conflict/.test(error)) return "conflict";
-  if (/\bENOENT\b|no such file|ENOTDIR/i.test(error)) return "missing";
-  if (/not an audio file|no audio format/i.test(error)) return "unsupported";
-  if (/\b(EACCES|EPERM|EISDIR|EIO|EBUSY)\b|unreadable|permission denied/i.test(error)) return "unreadable";
-  if (/fetch failed|network|socket|\b(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|ENETUNREACH)\b|timed? ?out|HTTP 5\d\d/i.test(error)) return "network";
-  return "other";
-}
-
-/**
  * Why a whole import stopped, as the user reads it, in the Jobs panel and the bell: closing Parrot, a publish other
  * saves kept beating (the server's 409 `version_conflict`, PAR-UP-03), or the sentence of the error's class.
  */
 export const importErrorPart = (error: string): { key: ParrotStringKey } => {
   if (error === IMPORT_INTERRUPTED) return { key: "jobs.interrupted" };
-  const reason = importFailureReason(error);
+  const reason = parrotImportFailureReason(error);
   return { key: reason === "conflict" ? "import.conflict" : `jobs.failed.what.${reason}` };
 };
 
@@ -67,22 +52,20 @@ const failedWhat = (t: Translate, job: ParrotImportJob): string => {
   if (job.status.phase !== "failed") return t("jobs.failed.whatSomeFiles");
   const error = job.status.error ?? "";
   if (error === IMPORT_INTERRUPTED) return t("jobs.failed.whatInterrupted");
-  const reason = importFailureReason(error);
+  const reason = parrotImportFailureReason(error);
   return t(reason === "conflict" ? "jobs.failed.whatConflict" : `jobs.failed.what.${reason}`);
 };
 
-const REASON_ORDER: ImportFailureReason[] = ["missing", "unsupported", "unreadable", "network", "conflict", "other"];
-
 /** The files an import left out, one group per reason ("13 files not found: …"), each with its files' names only. */
 export function importFailureGroups(t: Translate, language: ParrotLanguage, failures: ParrotImportJob["failures"]): DesktopJobFailureGroup[] {
-  const byReason = new Map<ImportFailureReason, string[]>();
+  const byReason = new Map<ParrotImportFailureReason, string[]>();
   for (const failure of failures) {
-    const reason = importFailureReason(failure.error);
+    const reason = parrotImportFailureReason(failure.error);
     const files = byReason.get(reason);
     if (files) files.push(fileName(failure.file));
     else byReason.set(reason, [fileName(failure.file)]);
   }
-  return REASON_ORDER.filter((reason) => byReason.has(reason)).map((reason) => {
+  return PARROT_IMPORT_FAILURE_REASONS.filter((reason) => byReason.has(reason)).map((reason) => {
     const files = byReason.get(reason)!;
     return { key: reason, label: t(`jobs.reason.${reason}.${pluralForm(language, files.length)}`, { n: files.length }), files };
   });
@@ -136,7 +119,7 @@ export function importLine(t: Translate, language: ParrotLanguage, status: Parro
         ? t(`import.scanningCount.${pluralForm(language, status.total)}`, { done: status.done, total: status.total })
         : t("import.scanning");
     case "review":
-      return t("import.review");
+      return t("import.review.ready");
     case "uploading":
       return t("import.uploading", {
         done: status.done,
@@ -587,7 +570,7 @@ function ImportSongRow({ t, kind, row, running }: { t: Translate; kind: "source"
     ended && (row.status === "failed" || running) ? (
       <DesktopFailedJobDetail
         testId="import-song-failed"
-        what={row.status === "failed" ? t(`jobs.reason.${importFailureReason(row.error ?? "")}.one`, { n: 1 }) : t("jobs.status.cancelled")}
+        what={row.status === "failed" ? t(`jobs.reason.${parrotImportFailureReason(row.error ?? "")}.one`, { n: 1 }) : t("jobs.status.cancelled")}
         meaning={running ? t("jobs.song.retryMeaning") : t("jobs.failed.meaningRetry")}
         action={running ? { label: t("jobs.song.retry"), onClick: () => void act("retry"), busy, testId: "import-song-retry" } : undefined}
       />

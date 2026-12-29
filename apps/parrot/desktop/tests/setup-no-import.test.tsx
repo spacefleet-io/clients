@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PARROT_SETUP_STEPS, type ParrotSetupState, type ParrotState } from "../src/shared/ipc";
+import { DESKTOP_SETUP_STEPS, type DesktopSetupState } from "@space/desktop-shell/start-state";
+import type { ParrotState } from "../src/shared/ipc";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,7 +33,6 @@ vi.mock("electron", () => ({
     },
   },
 }));
-vi.mock("../src/renderer/src/SignOutKeyCheck", () => ({ useSignOutWithKeyCheck: () => ({ requestSignOut: vi.fn(), dialog: null }) }));
 const applied = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("../src/renderer/src/errorReports", () => ({
   applyErrorReports: async () => {
@@ -60,7 +60,7 @@ describe("@req UX-SETUP-06[parrot] Parrot desktop setup asks for no folders and 
   let current: ParrotState;
   const t = translator("en");
   const q = (testId: string) => document.body.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null;
-  const saveSetup = vi.fn(async (patch: Partial<ParrotSetupState>) => ({ ...current, setup: { ...current.setup, ...patch } }));
+  const saveSetup = vi.fn(async (patch: Partial<DesktopSetupState>) => ({ ...current, setup: { ...current.setup, ...patch } }));
   const scanImport = vi.fn();
   const pickFolders = vi.fn();
   const render = () => act(() => root.render(<Setup t={t} state={current} onState={(next) => ((current = next), render())} />));
@@ -73,7 +73,7 @@ describe("@req UX-SETUP-06[parrot] Parrot desktop setup asks for no folders and 
     act(async () => {
       for (let i = 0; i < 8; i += 1) await tick();
     });
-  const mount = async (step: ParrotSetupState["step"]) => {
+  const mount = async (step: DesktopSetupState["step"]) => {
     current = { ...state, setup: { ...state.setup, step } };
     await act(async () => render());
     await flush();
@@ -103,8 +103,8 @@ describe("@req UX-SETUP-06[parrot] Parrot desktop setup asks for no folders and 
   });
 
   it("PARROT-DESKTOP-SETUP-NO-IMPORT-001: the steps hold no folders step; start at login follows the profile", () => {
-    console.info(`${SUITE} 001 steps=${JSON.stringify(PARROT_SETUP_STEPS)}`);
-    expect(PARROT_SETUP_STEPS).toEqual(["language", "libraryKey", "profile", "startAtLogin", "errorReports"]);
+    console.info(`${SUITE} 001 steps=${JSON.stringify(DESKTOP_SETUP_STEPS)}`);
+    expect(DESKTOP_SETUP_STEPS).toEqual(["language", "libraryKey", "profile", "startAtLogin", "errorReports"]);
   });
 
   it("PARROT-DESKTOP-SETUP-NO-IMPORT-002: Finish saves the answers and scans nothing", async () => {
@@ -149,7 +149,7 @@ describe("@req UX-SETUP-07[parrot] a setup stored on the removed folders step", 
         keyOwnerId: null,
       }),
     );
-    const defaultSetup = (): ParrotSetupState => ({ step: "language", done: false, language: "en", startAtLogin: true, errorReports: false });
+    const defaultSetup = (): DesktopSetupState => ({ step: "language", done: false, language: "en", startAtLogin: true, errorReports: false });
     const store = await openParrotStore({ dir, defaultSetup, log: (line) => lines.push(line) });
     console.info(`${SUITE} 004 setup=${JSON.stringify(store.setup)} lines=${JSON.stringify(lines)}`);
     expect(store.setup).toEqual({ step: "startAtLogin", done: false, language: "fr", startAtLogin: false, errorReports: false });

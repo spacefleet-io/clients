@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { Button, toast } from "@space/ui";
-import { ParrotSettingsRow as Row } from "@space/ui/parrot/screens";
+import { SettingsRow as Row } from "@space/ui/settings-row";
 import { KeyChangeDialog, type KeyChangeDialogView } from "@space/desktop-shell/components";
 import { keyChangeFailureText } from "@space/shared/keyChangeFailure";
 import { keyChangeCountText, keyChangeText } from "@space/shared/keyChangeText";

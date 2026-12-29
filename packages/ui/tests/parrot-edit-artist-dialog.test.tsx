@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
-import { PARROT_COVER_MAX_BYTES } from "@space/parrot-core";
+import { COVER_MAX_BYTES } from "@space/shared/coverPicture";
 import { ParrotEditArtistDialog, type ParrotArtistPictureChoice, type ParrotEditArtistLabels } from "../src/parrot/manage";
 
 const T = "[parrot-edit-artist-dialog]";
@@ -130,7 +130,7 @@ describe("[parrot] edit artist dialog (PAR-META-31)", () => {
     Object.defineProperty(huge, "size", { value: 10 * 1024 * 1024 * 1024 });
     const read = vi.spyOn(huge, "arrayBuffer");
     await pick(huge);
-    console.info(T, "too large", get("manage-artist-too-large")?.textContent, "cap", PARROT_COVER_MAX_BYTES);
+    console.info(T, "too large", get("manage-artist-too-large")?.textContent, "cap", COVER_MAX_BYTES);
     expect(get("manage-artist-too-large")?.textContent).toBe(labels.tooLarge);
     expect(read).not.toHaveBeenCalled();
     expect(get("manage-artist-changed-photo")).toBeNull();

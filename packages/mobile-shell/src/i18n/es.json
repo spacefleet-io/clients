@@ -871,6 +871,7 @@
       "help": "¿Cómo funciona?",
       "step1": {
         "badger": "Abre **Badger o Parrot** en una computadora o un teléfono con la sesión iniciada, o **Badger** en una TV con la sesión iniciada.",
+        "dodo": "Abre **Badger o Parrot** en una computadora o un teléfono con la sesión iniciada.",
         "parrot": "Abre **Badger o Parrot** en una computadora o un teléfono con la sesión iniciada."
       },
       "step2": "Ve a **Ajustes › Vincular un dispositivo**.",
@@ -883,6 +884,7 @@
     },
     "step1": {
       "badger": "1. Abre Badger o Parrot en una computadora o en otro teléfono con la sesión iniciada, o Badger en una TV con la sesión iniciada.",
+      "dodo": "1. Abre Badger o Parrot en una computadora o en otro teléfono con la sesión iniciada.",
       "parrot": "1. Abre Badger o Parrot en una computadora o en otro teléfono con la sesión iniciada."
     },
     "step2": "2. Ve a Ajustes y luego a Vincular un dispositivo.",

@@ -45,6 +45,6 @@ describe("Parrot phone: refresh through one list per copy", () => {
     expect(session).toContain("changes: async (since) => (await lookupClient()).musicCopyChanges(since)");
     expect(session).toContain("albums: async (question) => (await lookupClient()).musicAlbums(question)");
     expect(session).toMatch(/autoRefreshCopyChanges\(\{[\s\S]*?canSpend: aboveTicketFloor/);
-    expect(session).toMatch(/stopAutoCovers\(\);\n\s+stopCopyChanges\(\);/);
+    expect(session).toMatch(/stopWork: async \(why\) => \{[\s\S]*?stopAutoCovers\(\);\n\s+if \(why !== "keyForgotten"\) stopCopyChanges\(\);/);
   });
 });

@@ -1,6 +1,7 @@
 import type { AudioOption } from "@/lib/playbackTypes";
 import type { MediaFormat } from "@/lib/libraryDb";
 import type { MediaPreviewSheets } from "@space/shared/previewSheets";
+import { hlsVariantBandwidthBps } from "@/lib/hlsVariantPick";
 import { formatPlayerTrackLabel } from "@/lib/playerTrackLabel";
 import { SKIP_SOURCE_DETECTED } from "@space/shared/skipMarkers";
 import {
@@ -95,6 +96,8 @@ export type ExternalPlaybackMetadataPayload = {
   subtitles: Array<{ url: string; title?: string | null; lang?: string | null; format?: string | null; selected?: boolean }>;
   chapters: Array<{ title: string; startSeconds: number; endSeconds: number | null; orderIndex: number }>;
   audio: Array<{ title?: string | null; label?: string | null; lang?: string | null }>;
+  /** The stored quality of each rung of the HLS master, in its order (PLAY-TRACK-15). */
+  video: Array<{ bitrate: number; label: string }>;
   /** UI-language strings the OSC menus show (sf-select.lua: apply_labels_json). */
   labels: {
     subtitlesOff: string;
@@ -139,6 +142,8 @@ export const buildExternalPlaybackMetadataPayload = (params: {
   subtitles: Array<{ url: string; title?: string | null; lang?: string | null; format?: string | null; selected?: boolean }>;
   chapters: Array<{ title: string; startSeconds: number }>;
   audioOptions: AudioOption[];
+  /** The rungs the HLS master lists, in its order: the quality menu names each by its stored quality (PLAY-TRACK-15). */
+  videoFormats?: ReadonlyArray<Pick<MediaFormat, "quality" | "bitrateKbps">>;
   /** i18n `player.subtitlesOff` in the current UI language: the OSC subtitle menu's "Off" row. */
   subtitlesOffLabel: string;
   /**
@@ -180,6 +185,10 @@ export const buildExternalPlaybackMetadataPayload = (params: {
         lang: track.language || "und",
       };
     }),
+    video: (params.videoFormats ?? []).map((format) => ({
+      bitrate: hlsVariantBandwidthBps(format.bitrateKbps),
+      label: format.quality,
+    })),
     labels: {
       subtitlesOff: params.subtitlesOffLabel,
       getMoreSubtitles: params.getMoreSubtitlesLabel ?? "",
@@ -255,6 +264,8 @@ export const buildExternalMetadataCommands = (
   if (payload.audio.length > 0) {
     commands.push(buildScriptMessageCommand(LUA_CHANNELS.AUDIO_JSON, payload.audio));
   }
+  // On every send, empty included: a film without rungs clears the previous film's names (PLAY-TRACK-15).
+  commands.push(buildScriptMessageCommand(LUA_CHANNELS.VIDEO_JSON, payload.video));
   // The subtitle menu's "Off" and "Get more subtitles…" row labels, on every send like the lists above.
   commands.push(buildScriptMessageCommand(LUA_CHANNELS.LABELS_JSON, payload.labels));
   commands.push(buildScriptMessageCommand(LUA_CHANNELS.PLAYBACK_JSON, payload.playback));

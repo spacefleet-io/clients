@@ -69,6 +69,7 @@ vi.mock("../src/theme", () => ({ colors: { accent: "#40dd8f", text: "#fff", text
 vi.mock("../src/screens/sky", () => ({
   ParrotSky: ({ children }: { children?: unknown }) => createElement("ParrotSky", null, children as never),
 }));
+vi.mock("../src/screens/addMusic/Progress", () => ({ AddMusicStatusRow: "AddMusicStatusRow" }));
 vi.mock("../src/screens/HomeScreen", () => ({ HomeScreen: "HomeScreen" }));
 vi.mock("../src/screens/LibraryScreen", () => ({ LibraryScreen: "LibraryScreen" }));
 vi.mock("../src/screens/PlaylistsView", () => ({ PlaylistsView: "PlaylistsView" }));

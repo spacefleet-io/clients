@@ -2,7 +2,8 @@
  * UX-JOBS-01: the import jobs list main keeps in userData/import-jobs.json, and how an import cut short by Parrot
  * closing is recorded: failed, with IMPORT_INTERRUPTED so the card says to import the folder again.
  */
-import type { ParrotCoverImage, ParrotImportEdit } from "@space/parrot-ingest";
+import type { ParrotImportEdit } from "@space/parrot-ingest";
+import type { CoverImage } from "@space/shared/coverPicture";
 import { isTerminalIngestJobStatus, type IngestJobRecord } from "@space/runtime-jobs";
 import {
   IMPORT_INTERRUPTED,
@@ -94,7 +95,7 @@ export type ParrotImportResume = {
   edits: Map<string, ParrotImportEdit>;
   folders: string[];
   unreadable: Array<{ file: string; error: string }>;
-  pictures: Map<string, ParrotCoverImage>;
+  pictures: Map<string, CoverImage>;
 };
 
 export const importResumeRecord = (input: {
@@ -104,7 +105,7 @@ export const importResumeRecord = (input: {
   edits: ReadonlyMap<string, ParrotImportEdit>;
   folders: string[];
   unreadable: Array<{ file: string; error: string }>;
-  pictures: ReadonlyMap<string, ParrotCoverImage>;
+  pictures: ReadonlyMap<string, CoverImage>;
 }): ParrotImportResumeRecord => {
   const pictures: ParrotImportResumeRecord["pictures"] = {};
   for (const edit of input.edits.values()) {
@@ -132,7 +133,7 @@ export const readImportResume = (stored: unknown): ParrotImportResume | null => 
   if (record.version !== 1 || typeof record.importId !== "string" || typeof record.userId !== "string") return null;
   if (!isStringList(record.files) || !isStringList(record.folders) || !Array.isArray(record.edits) || !Array.isArray(record.unreadable)) return null;
   if (!record.pictures || typeof record.pictures !== "object") return null;
-  const pictures = new Map<string, ParrotCoverImage>();
+  const pictures = new Map<string, CoverImage>();
   for (const [key, picture] of Object.entries(record.pictures)) pictures.set(key, { mime: picture.mime, bytes: new Uint8Array(Buffer.from(picture.base64, "base64")) });
   return {
     importId: record.importId,

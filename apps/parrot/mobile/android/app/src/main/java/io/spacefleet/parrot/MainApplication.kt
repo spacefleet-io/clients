@@ -8,6 +8,7 @@ import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.spacefleet.mobileshell.ModalWindows
 
 class MainApplication : Application(), ReactApplication {
   // Every native module is autolinked (react-native.config.js lists the workspace ones).

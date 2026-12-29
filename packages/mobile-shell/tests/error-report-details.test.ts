@@ -137,6 +137,17 @@ describe("phone: what an opted-in error report carries (REL-LOG-06)", () => {
     expect(facts).toMatchObject({ os_version: "15", model: "Google Pixel 8", language: "fr", install: "play" });
   });
 
+  // A detail set once stays for the process: this runs on its own copy of the module's state.
+  it("names no install source for Dodo, which no store or download page offers", async () => {
+    vi.resetModules();
+    const { setPhoneReportDetails: setDetails } = await import("../src/errorReporting");
+    const { prepareReport: prepare } = await import("@space/error-report/report-details");
+    setDetails("dodo");
+    const facts = (prepare({ message: "boom" }) as Report).contexts?.spacefleet ?? {};
+    expect(facts).toMatchObject({ os_version: "15", model: "Google Pixel 8" });
+    expect(facts).not.toHaveProperty("install");
+  });
+
   /** @req REL-LOG-06[badger-mobile,badger-tv,parrot] */
   it("names the free disk as a bucket once the engine answered, refreshes it when the app comes back, and drops it when the read fails", async () => {
     const testId = "MOBILE-SHELL-REPORT-DETAILS-001e";

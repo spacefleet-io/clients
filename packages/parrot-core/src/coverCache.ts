@@ -105,25 +105,3 @@ export const createParrotCoverCache = (input: ParrotCoverCacheInput): ParrotCove
     },
   };
 };
-
-/**
- * How many bytes of covers a device keeps on disk (PAR-COPY-01: the local copy of the vault's pictures is bounded by
- * bytes, kept across restarts and cleared on sign-out). Past it, the least recently shown covers go; one shown again
- * is fetched from the user's storage, never looked up anew.
- */
-export const PARROT_COVER_KEEP_BYTES = { desktop: 300 * 1024 * 1024, phone: 150 * 1024 * 1024 } as const;
-
-export type ParrotKeptCover = { name: string; size: number; usedAt: number };
-
-/** The kept covers to delete so the rest fit in `maxBytes`: least recently shown first, never `keep` (just kept). */
-export const parrotCoversToDrop = (kept: readonly ParrotKeptCover[], maxBytes: number, keep?: string): string[] => {
-  let total = kept.reduce((sum, cover) => sum + cover.size, 0);
-  const drop: string[] = [];
-  for (const cover of [...kept].sort((a, b) => a.usedAt - b.usedAt)) {
-    if (total <= maxBytes) break;
-    if (cover.name === keep) continue;
-    drop.push(cover.name);
-    total -= cover.size;
-  }
-  return drop;
-};

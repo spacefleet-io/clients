@@ -10,7 +10,8 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ParrotPairedSignIn, ParrotState } from "../src/shared/ipc";
+import type { PairedSignIn } from "@space/desktop-shell/account";
+import type { ParrotState } from "../src/shared/ipc";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,12 +21,11 @@ const pair = vi.hoisted(() => ({
   props: null as null | {
     mode?: string;
     language: string;
-    onApproved: (approved: { status: "approved" } & ParrotPairedSignIn) => Promise<string>;
+    onApproved: (approved: { status: "approved" } & PairedSignIn) => Promise<string>;
     onBack: () => void;
   },
 }));
 
-vi.mock("../src/renderer/src/SignOutKeyCheck", () => ({ useSignOutWithKeyCheck: () => ({ requestSignOut: vi.fn(), dialog: null }) }));
 // The shared step renders the pairing view itself; only the props it gets matter here.
 vi.mock("@space/desktop-shell/pair-with-phone", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

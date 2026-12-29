@@ -2,7 +2,7 @@
  * @req PAR-COPY-01[parrot]
  * @test-id PARROT-INGEST-RELEASE-GROUP-001
  * @level unit
- * @covers packages/parrot-ingest/src/scan.ts: applyParrotImportEdit, packages/parrot-ingest/src/importer.ts: buildParrotTrackOps
+ * @covers packages/parrot-ingest/src/importEdit.ts: applyParrotImportEdit, packages/parrot-ingest/src/trackOps.ts: buildParrotTrackOps
  *
  * Why: the copy-changes refresh (and the album-cover pass) find the user's albums by their catalog id. Found on the
  * dev lane 2026-11-16: the importer stored every album with no catalog id, so a changed album the user held was
@@ -12,9 +12,9 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import { buildParrotOpStatements, parrotLibraryMigrationStatements, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
-import { buildParrotTrackOps } from "../src/importer";
-import type { ParrotTrackInfo } from "../src/readTrack";
-import { applyParrotImportEdit } from "../src/scan";
+import { buildParrotTrackOps } from "../src/trackOps";
+import type { ParrotTrackInfo } from "../src/trackInfo";
+import { applyParrotImportEdit } from "../src/importEdit";
 import { testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-RELEASE-GROUP-001");

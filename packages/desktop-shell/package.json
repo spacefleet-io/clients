@@ -10,6 +10,14 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./account": "./src/account.ts",
+    "./account-main": "./src/account-main/index.ts",
+    "./app-main": "./src/app-main/index.ts",
+    "./app-bridge": "./src/appBridge.ts",
+    "./plan": "./src/plan/index.ts",
+    "./plan-types": "./src/plan/types.ts",
+    "./plan-strings": "./src/plan/strings.ts",
+    "./save-chain": "./src/saveChain.ts",
     "./platform": "./src/platform.ts",
     "./theme": "./src/theme.ts",
     "./services/auth": "./src/services/auth.ts",
@@ -45,6 +53,9 @@
     "./updater-prompt": "./src/updater/DesktopUpdatePrompt.tsx",
     "./updater-strings": "./src/updater/strings.ts",
     "./tour": "./src/tour/index.ts",
+    "./start": "./src/start/index.ts",
+    "./start-state": "./src/start/state.ts",
+    "./start-strings": "./src/start/strings.ts",
     "./account-key-check": "./src/accountKeyCheck.ts",
     "./library-key-erase": "./src/libraryKeyErase.ts",
     "./library-kept-key": "./src/libraryKeptKey.ts",
@@ -73,6 +84,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@space/desktop-platform": "workspace:*",
+    "@space/error-report": "workspace:*",
     "@space/legal": "workspace:*",
     "@space/metadata-client": "workspace:*",
     "@space/notify-core": "workspace:*",

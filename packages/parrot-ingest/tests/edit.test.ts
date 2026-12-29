@@ -1,9 +1,10 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import jpeg from "jpeg-js";
-import { PARROT_COVER_MAX_BYTES, parrotAlbumId, parrotArtistId, saveParrotEdit, type ParrotLibraryQuery } from "@space/parrot-core";
+import { parrotAlbumId, parrotArtistId, saveParrotEdit, type ParrotLibraryQuery } from "@space/parrot-core";
+import { COVER_MAX_BYTES } from "@space/shared/coverPicture";
 import { buildParrotOpStatements, createParrotOp, parrotLibraryMigrationStatements, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
-import { makeParrotCoverCopies } from "../src/covers";
+import { makeCoverCopies } from "@space/library-import/covers";
 import { testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-EDIT-001");
@@ -54,7 +55,7 @@ const run = (db: Database, publishOk: boolean, steps: string[]) =>
     cover: { kind: "file", bytes: picture(), mime: "image/jpeg" },
     db,
     query,
-    makeCoverCopies: (bytes) => makeParrotCoverCopies(bytes, log),
+    makeCoverCopies: (bytes) => makeCoverCopies(bytes, log),
     storeCover: async (bytes) => {
       steps.push(`store ${bytes.length > 0 ? "copy" : "empty"}`);
       return `cover/new-${steps.length}`;
@@ -108,7 +109,7 @@ describe("saveParrotEdit", () => {
       query,
       makeCoverCopies: (bytes, given) => {
         seen.push(given);
-        return makeParrotCoverCopies(bytes, log, { square: true, crop: given });
+        return makeCoverCopies(bytes, log, { square: true, crop: given });
       },
       storeCover: async (bytes) => {
         stored.push(bytes);
@@ -193,7 +194,7 @@ describe("saveParrotEdit for an artist", () => {
       cover: { kind: "file", bytes: picture(), mime: "image/jpeg" },
       db,
       query,
-      makeCoverCopies: (bytes, crop) => makeParrotCoverCopies(bytes, log, { square: true, crop }),
+      makeCoverCopies: (bytes, crop) => makeCoverCopies(bytes, log, { square: true, crop }),
       storeCover: async (bytes) => {
         steps.push(`store ${bytes.length}`);
         return `pic/new-${steps.length}`;
@@ -275,13 +276,13 @@ describe("saveParrotEdit for an artist", () => {
 
   it("@req PAR-META-31 refuses a file or a link over the size cap before decoding or storing it", async () => {
     const steps: string[] = [];
-    const huge = new Uint8Array(PARROT_COVER_MAX_BYTES + 1);
+    const huge = new Uint8Array(COVER_MAX_BYTES + 1);
     const fromFile = await save(seedWithPhoto(), steps, { cover: { kind: "file", bytes: huge, mime: "image/jpeg" } });
     log("file over the cap", fromFile);
     expect(errorOf(fromFile)).toContain("too large");
     const declared = await save(seedWithPhoto(), steps, {
       cover: { kind: "url", url: "https://example.test/huge.jpg" },
-      fetchPicture: async () => new Response("x", { headers: { "content-length": String(PARROT_COVER_MAX_BYTES + 1) } }),
+      fetchPicture: async () => new Response("x", { headers: { "content-length": String(COVER_MAX_BYTES + 1) } }),
     });
     log("declared link over the cap", declared);
     expect(errorOf(declared)).toContain("too large");
@@ -301,7 +302,7 @@ describe("saveParrotEdit for an artist", () => {
     });
     log("streamed link over the cap", { streamed, sent });
     expect(errorOf(streamed)).toContain("too large");
-    expect(sent).toBeLessThanOrEqual(PARROT_COVER_MAX_BYTES + 2 * chunk.length);
+    expect(sent).toBeLessThanOrEqual(COVER_MAX_BYTES + 2 * chunk.length);
     expect(steps).toEqual([]);
   });
 });

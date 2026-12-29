@@ -58,10 +58,9 @@ vi.mock("@space/mobile-shell/theme", () => ({
   useMobileShellTheme: () => ({ colors: { accent: "#3ddc84", text: "#fff", textMuted: "#aaa", bg: "#000", border: "#333", danger: "#f00" } }),
 }));
 vi.mock("@space/mobile-shell/i18n", () => ({
-  getCurrentLanguage: () => h.i18n!.language,
   isMobileUiLanguage: () => true,
   MOBILE_UI_LANGUAGES: [{ code: "en", nativeName: "English", flag: "" }],
-  useTranslation: () => ({ t: h.i18n!.t.bind(h.i18n) }),
+  useTranslation: () => ({ t: h.i18n!.t.bind(h.i18n), i18n: h.i18n! }),
 }));
 vi.mock("@space/mobile-shell/setup-step", () => ({ MobileSetupBackFooter: "MobileSetupBackFooter" }));
 vi.mock("@space/mobile-shell/logger", () => ({ scopeLogger: () => ({ info: () => undefined, warn: () => undefined, error: () => undefined }) }));

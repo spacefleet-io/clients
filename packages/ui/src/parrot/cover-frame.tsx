@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Disc3 } from "lucide-react";
-import { parrotCoverCropOf, parrotCoverSquare, type ParrotCoverCrop } from "@space/parrot-core";
+import { type CoverCrop, coverCropOf, coverSquare } from "@space/shared/coverPicture";
 import { Button } from "../button";
 import { Dialog, DialogContent, DialogTitle } from "../dialog";
 import { Spinner } from "../spinner";
@@ -13,7 +13,7 @@ import { Spinner } from "../spinner";
  * A cover as the album gets it: the framed square of `src`, else its centre square; a disc when there is no picture.
  * The framing is drawn from the picture's own size, so it is the same on a small preview as on the stored cover.
  */
-export function ParrotFramedCover({ src, crop, className }: { src: string | null; crop: ParrotCoverCrop | null; className: string }) {
+export function ParrotFramedCover({ src, crop, className }: { src: string | null; crop: CoverCrop | null; className: string }) {
   const [size, setSize] = useState<{ src: string; width: number; height: number } | null>(null);
   if (!src) {
     return (
@@ -24,7 +24,7 @@ export function ParrotFramedCover({ src, crop, className }: { src: string | null
   }
   if (!crop) return <img src={src} alt="" className={`${className} object-cover`} />;
   const known = size?.src === src ? size : null;
-  const square = known ? parrotCoverSquare(known.width, known.height, crop) : null;
+  const square = known ? coverSquare(known.width, known.height, crop) : null;
   return (
     <div className={`${className} relative overflow-hidden`}>
       <img
@@ -77,11 +77,11 @@ export function ParrotCoverFrameDialog({
   src: string;
   /** The picture's own size when the dialog shows a smaller copy; measured from `src` when unknown. */
   size?: { width: number; height: number } | null;
-  crop: ParrotCoverCrop | null;
+  crop: CoverCrop | null;
   testId: string;
   round?: boolean;
   onCancel: () => void;
-  onUse: (crop: ParrotCoverCrop | null) => void;
+  onUse: (crop: CoverCrop | null) => void;
 }) {
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   const size = ownSize ?? measured;
@@ -90,10 +90,10 @@ export function ParrotCoverFrameDialog({
   const drag = useRef<{ mode: "move" | "nw" | "ne" | "sw" | "se"; from: { x: number; y: number }; start: { x: number; y: number; side: number } } | null>(null);
 
   useEffect(() => {
-    if (size && !square) setSquare(parrotCoverSquare(size.width, size.height, crop));
+    if (size && !square) setSquare(coverSquare(size.width, size.height, crop));
   }, [size, square, crop]);
 
-  const centre = size ? parrotCoverSquare(size.width, size.height) : null;
+  const centre = size ? coverSquare(size.width, size.height) : null;
   const centred = Boolean(square && centre && square.x === centre.x && square.y === centre.y && square.side === centre.side);
   const toPicture = (clientX: number, clientY: number) => {
     const rect = box.current!.getBoundingClientRect();
@@ -139,7 +139,7 @@ export function ParrotCoverFrameDialog({
     });
   };
   const pct = (value: number, of: number) => `${(value / of) * 100}%`;
-  const framed = size && square ? parrotCoverCropOf(size.width, size.height, square) : null;
+  const framed = size && square ? coverCropOf(size.width, size.height, square) : null;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>

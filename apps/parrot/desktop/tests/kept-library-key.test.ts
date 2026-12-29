@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ParrotSetupState } from "../src/shared/ipc";
+import type { DesktopSetupState } from "@space/desktop-shell/start-state";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -30,8 +30,8 @@ const { openParrotStore } = await import("../src/main/store");
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const USER_A = { id: "user-a", email: "a@example.test" };
 const USER_B = { id: "user-b", email: "b@example.test" };
-const defaultSetup = (): ParrotSetupState =>
-  ({ done: false, step: "language" }) as unknown as ParrotSetupState;
+const defaultSetup = (): DesktopSetupState =>
+  ({ done: false, step: "language" }) as unknown as DesktopSetupState;
 
 let dir = "";
 const lines: string[] = [];

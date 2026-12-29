@@ -2,15 +2,15 @@ import React, { useState } from "react";
 import { Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { resolveLegalLanguage } from "@space/legal";
-import { creditsFor, type CreditProduct } from "@space/legal/credits";
-import type { CreditsSource } from "@space/metadata-client/credits";
+import { creditsFor } from "@space/legal/credits";
+import type { CreditsProduct, CreditsSource } from "@space/metadata-client/credits";
 import { useSourceCredits } from "@space/metadata-client/credits-react";
 import { useMobileShellTheme } from "../theme";
 import { TV_FOCUS_RING_WIDTH } from "./tv-focus";
 
 type MobileCreditsPanelProps = {
   language: string | undefined;
-  product: CreditProduct;
+  product: CreditsProduct;
   /** Where the credits come from: the metadata service, and the device's copy of its last answer. */
   source: CreditsSource;
   /** Phones open a source's site; a TV has no browser, so its rows only take the focus (to scroll the list). */

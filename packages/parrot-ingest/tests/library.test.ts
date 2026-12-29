@@ -5,7 +5,7 @@
  *      current schema, the import's ops land as artists/albums/songs/files with their chunk maps, the listings the
  *      app shows come back in album order, a serialized snapshot reopens unchanged, and a failing batch leaves
  *      nothing half-applied.
- * @covers packages/parrot-ingest/src/library.ts, packages/parrot-ingest/src/importer.ts: buildParrotTrackOps
+ * @covers packages/parrot-ingest/src/library.ts, packages/parrot-ingest/src/trackOps.ts: buildParrotTrackOps
  */
 import { describe, expect, it } from "bun:test";
 import {
@@ -14,9 +14,10 @@ import {
   PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION,
   type ParrotLibraryOp,
 } from "@space/parrot-library-db-definition";
-import { parrotAudioFormatFor } from "../src/formats";
-import { parrotTrackIds, sha256Hex } from "../src/ids";
-import { buildParrotTrackOps } from "../src/importer";
+import { parrotAudioFormatFor } from "../src/audioFormats";
+import { parrotTrackIds } from "../src/ids";
+import { sha256Hex } from "../src/hash";
+import { buildParrotTrackOps } from "../src/trackOps";
 import {
   applyParrotOps,
   getParrotFile,
@@ -28,8 +29,8 @@ import {
   serializeParrotLibrary,
   type ParrotLibraryDb,
 } from "../src/library";
-import type { ParrotTrackInfo } from "../src/readTrack";
-import { applyParrotImportEdit } from "../src/scan";
+import type { ParrotTrackInfo } from "../src/trackInfo";
+import { applyParrotImportEdit } from "../src/importEdit";
 import { testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-LIBRARY-001");

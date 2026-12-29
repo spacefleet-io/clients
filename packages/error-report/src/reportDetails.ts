@@ -163,3 +163,10 @@ export function withReportDetails<T extends object>(event: T): T {
  */
 export const prepareReport = <T extends object>(event: T): T | null =>
   getAppUpdateRequired() ? null : scrubErrorEvent(withReportDetails(event));
+
+/** `libraryKey` → `library-key`, `nowPlaying` → `now-playing`: a code word as a segment of the report's screen. */
+export const screenSegment = (word: string): string => word.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+
+/** A desktop window's screen before its library: sign-in, or setup at its step. */
+export const appScreenShape = (screen: "sign-in" | "setup", setupStep: string): string =>
+  screen === "setup" ? `setup/${screenSegment(setupStep)}` : "sign-in";

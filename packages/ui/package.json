@@ -47,6 +47,7 @@
     "./library-row": "./src/library-row.tsx",
     "./badger/search-palette": "./src/badger/search-palette.tsx",
     "./profiles": "./src/profiles.tsx",
+    "./settings-row": "./src/settings-row.tsx",
     "./title-language": "./src/title-language.tsx",
     "./show-play-rule": "./src/show-play-rule.tsx",
     "./parrot/search-palette": "./src/parrot/search-palette.tsx",

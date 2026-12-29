@@ -8,12 +8,11 @@
  */
 import React, { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import type { SpaceAppId } from "@space/shared/appScope";
 import { getAppUpdateRequired, onAppUpdateRequired, type AppUpdateRequiredPayload } from "@space/shared/appVersion";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
 import { useTvOnlyScale, useTvOnlyStyles } from "../tv/tvScale";
-import { deviceUpdateSource, openUpdateSource } from "../updateSource";
+import { deviceUpdateSource, openUpdateSource, type UpdateScreenApp } from "../updateSource";
 import { MobileButtonFace } from "./mobile-button-face";
 
 /** The API's "please update" refusal once any call of this app got it, or null. It never clears. */
@@ -24,7 +23,7 @@ export const useAppUpdateRequired = (): AppUpdateRequiredPayload | null =>
  * Where the update comes from, said and opened: the "how" sentence (`appUpdate.how.<kind>`) and, when there is
  * something to open, one button (`appUpdate.open.<kind>`). Shared by this screen and Badger's library-too-new screen.
  */
-export const UpdateSourceHow = ({ app, lead }: { app: SpaceAppId; lead?: string }) => {
+export const UpdateSourceHow = ({ app, lead }: { app: UpdateScreenApp; lead?: string }) => {
   const theme = useMobileShellTheme();
   const scale = useTvOnlyScale();
   const styles = useTvOnlyStyles(baseStyles);
@@ -50,7 +49,7 @@ export const UpdateSourceHow = ({ app, lead }: { app: SpaceAppId; lead?: string 
   );
 };
 
-export const MobileUpdateRequiredScreen = ({ app }: { app: SpaceAppId }) => {
+export const MobileUpdateRequiredScreen = ({ app }: { app: UpdateScreenApp }) => {
   const theme = useMobileShellTheme();
   const scale = useTvOnlyScale();
   const styles = useTvOnlyStyles(baseStyles);

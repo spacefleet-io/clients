@@ -5,13 +5,13 @@
  * (`parrot://billing/return?payment=<id>`, `badger://…`). The OS hands that link to the running app (Windows / Linux:
  * a second launch's argv, delivered by `second-instance`; macOS: `open-url`), which completes the payment at once.
  *
- * One module for the API (which app may be named), the website (which link to open) and both desktop apps (which
+ * One module for the API (which app may be named), the website (which link to open) and the desktop apps (which
  * link to accept), so the three never disagree. Only these apps, only this link shape, only a plain payment id:
  * nothing a request names can make the website open any other address.
  */
 
 /** The apps a checkout can return to besides the website. The phone and TV apps never pay (ACCT-PAY-02). */
-export const CHECKOUT_RETURN_APPS = ["badger", "parrot"] as const;
+export const CHECKOUT_RETURN_APPS = ["badger", "parrot", "dodo"] as const;
 export type CheckoutReturnApp = (typeof CHECKOUT_RETURN_APPS)[number];
 
 export const isCheckoutReturnApp = (value: unknown): value is CheckoutReturnApp =>

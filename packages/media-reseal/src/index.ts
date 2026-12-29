@@ -21,7 +21,7 @@ export { placementOfKey, resealCopyKey } from "./copyKey";
 export {
   preparedResealDb,
   rewriteBadgerReferences,
-  rewriteParrotReferences,
+  rewriteLibraryReferences,
   type PreparedSqlDb,
   type ReferenceRewrite,
   type ResealSqlDb,

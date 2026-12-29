@@ -32,6 +32,7 @@ import {
   AutoPlanCard,
   PlanCards,
   PlanMoveDialog,
+  PlanProfileDialog,
   opensPaymentWindow,
   planBookingText,
   planMoveStartsAt,
@@ -44,6 +45,7 @@ import { Above1080pList } from "../Above1080pList";
 import { BackToFreePanel } from "./BackToFreePanel";
 import { SettingHint, SettingPanel, SettingRow } from "../kit";
 import StorageUpgradeDialog from "@/components/StorageUpgradeDialog";
+import { useProfileScreenDeps } from "@/components/profiles/profileScreenDeps";
 import { FounderSettingsBadge } from "@/components/FounderNotice";
 import { rendererLogger } from "@/logger";
 import { getDesktopArtworkHealer } from "@/lib/artworkHeal";
@@ -63,6 +65,7 @@ type SubscriptionState = SubscriptionSummary;
 type PlanStep =
   | { kind: "pay"; pick: PlanPick & { plan: PaidPlanId } }
   | { kind: "move"; pick: PlanPick }
+  | { kind: "profiles"; pick: PlanPick }
   | { kind: "prelaunch"; pick: PlanPick };
 
 const logByTitleError = (error: unknown) =>
@@ -72,6 +75,7 @@ export default function AccountSection() {
   const { t, i18n } = useTranslation();
   const locale = i18n?.language || "en";
   const { token, user, setUser } = useAuth();
+  const profileDeps = useProfileScreenDeps();
 
   // ACCT-NEWS-01: the News switch shows the account's saved opt-in; a save in flight blocks a second one.
   const [newsSaving, setNewsSaving] = useState(false);
@@ -321,6 +325,7 @@ export default function AccountSection() {
     if (result.kind === "changed" || result.kind === "endsAt" || result.kind === "booked" || result.kind === "bookingCancelled") {
       await refreshAfterDone();
     }
+    if (result.kind === "tooManyProfiles") return setPlanStep({ kind: "profiles", pick });
     setPlanStep(null);
     setPlanMessage(planChangeResultMessage(t, result, i18n?.language));
   };
@@ -672,6 +677,17 @@ export default function AccountSection() {
             startsAt={planMoveStartsAt(billing, effectiveAccess?.paidUntil)}
             working={planBusy}
             onConfirm={() => void runPlanChange(planStep.pick, "select")}
+            onCancel={() => setPlanStep(null)}
+          />
+        ) : null}
+        {planStep?.kind === "profiles" ? (
+          <PlanProfileDialog
+            language={language}
+            testIdPrefix="account-plan"
+            store={profileDeps.store}
+            deleteProfile={profileDeps.deleteProfile}
+            log={profileDeps.log}
+            onDone={() => runPlanChange(planStep.pick, "select")}
             onCancel={() => setPlanStep(null)}
           />
         ) : null}

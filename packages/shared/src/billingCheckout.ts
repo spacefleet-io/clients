@@ -13,7 +13,8 @@
  * - otherwise (`standin`, `prelaunch`, a running Stancer period, or `free`): `PATCH /account/subscription` decides
  *   (ACCT-PLAN-06/07/08/11/12). It applies the plan, books a move down or a period switch for the next payment,
  *   drops a booking when the current plan is chosen again, refuses a plan the library does not fit
- *   (409 `library_too_large` with `excessBytes`), or answers 409 `checkout_required` for a move up, which is then
+ *   (409 `library_too_large` with `excessBytes`) or that allows fewer profiles than the account has
+ *   (409 `too_many_profiles`, ACCT-PROF-01), or answers 409 `checkout_required` for a move up, which is then
  *   paid prorated on the hosted page like a first payment.
  *
  * `prelaunch` (ACCT-PAY-07): payments are not open yet; any plan applies at once, nothing is charged, and the apps
@@ -221,6 +222,8 @@ export type PlanChangeResult =
   | { kind: "unchanged" }
   /** The library does not fit the plan: `excessBytes` must be removed first (ACCT-PLAN-08). */
   | { kind: "tooLarge"; excessBytes: number }
+  /** The account has more profiles than the plan allows: the app asks which one stays (ACCT-PROF-01). */
+  | { kind: "tooManyProfiles" }
   /** The user stopped waiting. A payment made later is still applied by the server (webhook, website return). */
   | { kind: "stopped" }
   /** No result within the wait; the payment may still settle later. */
@@ -235,7 +238,7 @@ export type PlanChangeResult =
  * the bytes to remove (`formatStorageBytes`); `unavailable` carries the reason a plan cannot be chosen.
  */
 export type PlanChangeMessage =
-  | { id: "changed" | "paid" | "refused" | "canceled" | "stopped" | "timeout" | "bookingCancelled" | "unchanged" }
+  | { id: "changed" | "paid" | "refused" | "canceled" | "stopped" | "timeout" | "bookingCancelled" | "unchanged" | "tooManyProfiles" }
   | { id: "endsAt" | "booked"; effectiveAt: string | null }
   | { id: "tooLarge"; excessBytes: number }
   | { id: "unavailable"; reason: PlanUnavailableReason }
@@ -512,6 +515,10 @@ export const createPlanChangeController = (options: PlanChangeControllerOptions)
           const excessBytes = excessBytesOf(error);
           log.warn("library too large for the plan", { plan, excessBytes });
           return finish(plan, { kind: "tooLarge", excessBytes });
+        }
+        if (code === "too_many_profiles") {
+          log.warn("too many profiles for the plan", { plan });
+          return finish(plan, { kind: "tooManyProfiles" });
         }
         log.warn("failed", { plan, code });
         return finish(plan, { kind: "error", code });

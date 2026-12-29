@@ -11,9 +11,10 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicAlbum } from "@space/shared/api";
-import ImportReview, { parrotFileAlbums, parrotImportSlots } from "../src/renderer/src/ImportReview";
+import { parrotFileAlbums, type ParrotImportAlbumMatch, type ParrotImportMatchedAlbum, type ParrotImportPicture, type ParrotImportSelection } from "@space/parrot-ingest/review";
+import ImportReview from "../src/renderer/src/ImportReview";
 import { translator } from "../src/renderer/src/i18n";
-import type { ParrotImportAlbumMatch, ParrotImportMatchedAlbum, ParrotImportPicture, ParrotImportScan, ParrotImportSelection, ParrotScanEntry } from "../src/shared/ipc";
+import type { ParrotImportScan, ParrotScanEntry } from "../src/shared/ipc";
 import type { ParrotImportUnidentifiedFile } from "@space/parrot-core";
 
 const SUITE = "[parrot-import-edit]";
@@ -672,40 +673,5 @@ describe("Parrot desktop import review: what the import stores", () => {
     console.info(SUITE, "[album first] Move back onto a held track", back?.disabled, back?.title);
     expect(back?.disabled).toBe(true);
     expect(back?.title).toBe("Another song of this import is already on that track");
-  });
-});
-
-describe("Parrot desktop import review: albums and numbers from the tags", () => {
-  // @req PAR-UP-08
-  it("groups songs by album artist (else artist) and album, whatever the case, in the tags' order", () => {
-    const albums = parrotFileAlbums([
-      entry("/m/b2", { artist: "Linnet Park", album: "Meltway", title: "B", number: 2 }),
-      entry("/m/a1", { artist: "linnet park", album: "MELTWAY", title: "A", number: 1 }),
-      entry("/m/g", { artist: "Guest", albumArtist: "Linnet Park", album: "Meltway", title: "G", number: 3 }),
-      entry("/m/z", { artist: "Aardvark", album: "Zoo", title: "Z", number: 1 }),
-    ]);
-    expect(albums.map((found) => [found.title, found.files])).toEqual([
-      ["Zoo", ["/m/z"]],
-      ["Meltway", ["/m/a1", "/m/b2", "/m/g"]],
-    ]);
-  });
-
-  // @req PAR-UP-08
-  it("numbers follow the order: the tags' slots when they are distinct, else 1..n", () => {
-    // Dragged order (3, 1, 5): the slots stay 1, 3, 5, handed out in the new order.
-    expect(parrotImportSlots([{ disc: 1, number: 3 }, { disc: 1, number: 1 }, { disc: 1, number: 5 }])).toEqual([
-      { disc: 1, number: 1 },
-      { disc: 1, number: 3 },
-      { disc: 1, number: 5 },
-    ]);
-    expect(parrotImportSlots([{ disc: 1, number: 0 }, { disc: 1, number: 2 }])).toEqual([
-      { disc: 1, number: 1 },
-      { disc: 1, number: 2 },
-    ]);
-    expect(parrotImportSlots([{ disc: 1, number: 4 }, { disc: 1, number: 4 }, { disc: 1, number: 1 }])).toEqual([
-      { disc: 1, number: 1 },
-      { disc: 1, number: 2 },
-      { disc: 1, number: 3 },
-    ]);
   });
 });

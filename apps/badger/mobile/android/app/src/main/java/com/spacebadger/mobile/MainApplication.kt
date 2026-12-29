@@ -8,6 +8,7 @@ import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.spacebadger.mobile.library.LibrarySyncPackage
+import com.spacefleet.mobileshell.ModalWindows
 
 class MainApplication : Application(), ReactApplication {
 

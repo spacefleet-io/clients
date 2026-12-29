@@ -10,6 +10,7 @@
  *   Dutch "je", Spanish "tú", and SpaceFleet in one word (`@space/parrot-core/wording-rules`).
  * @covers apps/parrot/desktop/src/renderer/src/i18n.ts
  * @covers packages/parrot-core/src/shellStrings.ts
+ * @covers packages/parrot-core/src/importStrings.ts
  * @covers apps/parrot/desktop/src/main/dialogStrings.ts
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";

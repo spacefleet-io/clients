@@ -24,6 +24,7 @@ import { LibraryScreen, type LibraryRequest, type LibraryView } from "./LibraryS
 import { PlaylistsView } from "./PlaylistsView";
 import { SettingsScreen } from "./SettingsScreen";
 import { NowPlayingBar } from "./NowPlayingBar";
+import { AddMusicStatusRow } from "./addMusic/Progress";
 import { PhoneSearch } from "./PhoneSearch";
 import { ParrotNoticeBell } from "./NoticeBell";
 import { ParrotSky } from "./sky";
@@ -92,6 +93,8 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
   return (
     <ParrotSky>
       <View style={[styles.content, { paddingTop: insets.top }]}>
+        {/* PAR-UP-17: music being added, wherever the user goes from there. */}
+        {tab === "home" || tab === "library" ? <AddMusicStatusRow /> : null}
         {/* A swipe left or right moves between the tabs, as on Badger's phone (UX-PHONE-09). */}
         <MobileTabPager tabIds={libraryClosed ? OPEN_WITHOUT_LIBRARY : TAB_IDS} activeTab={tab} onTabChange={changeTab}>
           {(id) =>

@@ -8,13 +8,10 @@ import { fetchLibrarySnapshot, publishLibrarySnapshot } from "@space/library-db-
 import type { MusicLyrics, MusicLyricsQuery } from "@space/shared/api";
 import {
   isParrotCopyId,
-  isParrotPublishConflict,
   PARROT_ARTIST_PICTURE_RETRY_MS,
   PARROT_AUTO_LYRICS_GAP_MS,
-  PARROT_LYRICS_USER,
   parrotAutoLyricsOnError,
   planParrotLyrics,
-  parrotImportGenre,
   planParrotLyricsNotFound,
   type ParrotGenreIndex,
 } from "@space/parrot-core";
@@ -26,33 +23,33 @@ import {
   type ParrotPhotoCredit,
   type TrackFileChunkRow,
 } from "@space/parrot-library-db-definition";
-import { makeParrotCoverCopies, parrotCoverProblem, uploadParrotCover, type ParrotCoverImage } from "./covers";
-import type { ParrotCoverCopies, ParrotCoverCrop } from "@space/parrot-core";
-import { createParrotChunkSlots, type ParrotChunkSlots, type ParrotPlaybackGate } from "./uploadGate";
-import { parrotChunkKey, parrotPlacementId, parrotTagsKey, parrotTrackIds, sha256Hex } from "./ids";
+import { makeCoverCopies, uploadCover } from "@space/library-import/covers";
+import type { CoverCopies, CoverCrop, CoverImage } from "@space/shared/coverPicture";
+import { createChunkSlots, type ChunkSlots, type PlaybackGate } from "@space/library-import/chunkSlots";
+import { createImportCount, type ImportOutcome, type ImportProgress, type ImportResult } from "@space/library-import/importCount";
+import { createLibraryWriter } from "@space/library-import/libraryWriter";
+import { cutIntoPieces, uploadSealedFile, type SealedUploadTransport } from "@space/library-import/sealedFileUpload";
+import { sha256Hex } from "./hash";
+import { parrotChunkKey, parrotTagsKey, parrotTrackIds } from "./ids";
 import { applyParrotOps, getParrotAlbumRow, getParrotFile, type ParrotLibraryDb } from "./library";
 import {
-  buildParrotLightCopyOp,
   hasParrotLightCopy,
-  parrotCopyTagsOf,
   parrotLightCopyMadeLine,
   parrotLightCopyToMake,
   parrotOriginalOnDisk,
   type ParrotLightCopyMaker,
 } from "./lightCopy";
-import { fetchParrotLibraryState, PARROT_APP_ID, publishParrotEdits, type ParrotLibraryState, type ParrotSnapshotTransport } from "./publish";
-import { parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
+import { fetchParrotLibraryState, PARROT_APP_ID, publishParrotEdits, type ParrotSnapshotTransport } from "./publish";
+import { parrotPlacementId, parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
 
 export { PARROT_APP_ID };
-import { readParrotTrackInfo, type ParrotTrackInfo } from "./readTrack";
+import { readParrotTrackInfo } from "./readTrack";
 import { parrotRootFinder } from "./scan";
+import { parrotCoverProblem, type ParrotTrackInfo } from "./trackInfo";
+import { buildParrotLightCopyOp, buildParrotTrackOps, parrotCopyTagsOf, parrotFileLyricsOp, type ParrotStoredOriginal } from "./trackOps";
 
 /** The network calls an import makes; tests swap them for in-memory fakes. */
-export type ParrotImportTransport = ParrotSnapshotTransport & {
-  upload: typeof uploadStorageObjectViaTunnel;
-  /** One reused session per upload lane; without it every chunk goes through `upload` (its own session). */
-  openUploadSession?: typeof openStorageUploadSession;
-};
+export type ParrotImportTransport = ParrotSnapshotTransport & SealedUploadTransport;
 
 export const defaultParrotImportTransport: ParrotImportTransport = {
   upload: uploadStorageObjectViaTunnel,
@@ -61,29 +58,8 @@ export const defaultParrotImportTransport: ParrotImportTransport = {
   publishSnapshot: publishLibrarySnapshot,
 };
 
-export type ParrotImportProgress = {
-  phase: "scanning" | "uploading" | "publishing" | "done";
-  total: number;
-  done: number;
-  imported: number;
-  skipped: number;
-  failed: number;
-  currentFile: string | null;
-  /** Bytes of the picked files already read: uploaded, already in the library or failed. */
-  bytesDone: number;
-  /** Bytes of all the picked files. */
-  bytesTotal: number;
-  /** Library snapshots published so far in this import; each one is a library with more songs to show. */
-  published: number;
-};
-
-export type ParrotImportResult = {
-  imported: string[];
-  /** Already in the library (same file content): nothing uploaded again (INGS-RESUME-01). */
-  skipped: string[];
-  failed: Array<{ file: string; error: string }>;
-  snapshotVersion: number | null;
-};
+export type ParrotImportProgress = ImportProgress;
+export type ParrotImportResult = ImportResult;
 
 export type ParrotImportOptions = {
   token: string;
@@ -102,9 +78,9 @@ export type ParrotImportOptions = {
    * `PARROT_SPLIT_ORIGINALS` turns it off.
    */
   splitOriginals?: boolean;
-  /** PAR-UP-14: publishes once this many songs wait (PARROT_PUBLISH_BATCH_SONGS by default)... */
+  /** PAR-UP-14: publishes once this many songs wait (8 by default)... */
   publishBatchSongs?: number;
-  /** ...or this long after the first of them (PARROT_PUBLISH_BATCH_MS), or at once when nothing else can join. */
+  /** ...or this long after the first of them (2 seconds by default), or at once when nothing else can join. */
   publishBatchMs?: number;
   /**
    * Makes each song's light copy (PAR-FMT-02); the desktop passes its encoder. Without it no light copy is made (the
@@ -120,7 +96,7 @@ export type ParrotImportOptions = {
   log?: (message: string) => void;
   signal?: AbortSignal;
   /** PAR-UP-15: this computer's uploads-while-playing gate; without it uploads always run at full. */
-  uploadGate?: ParrotPlaybackGate;
+  uploadGate?: PlaybackGate;
   /** PAR-GENRE-01: the catalog's genre list the songs' genres are tidied by; without it they split on ";" only. */
   genreIndex?: ParrotGenreIndex | null;
   /**
@@ -146,14 +122,20 @@ export type ParrotImportOptions = {
   /**
    * PAR-META-22: the large and small copies of an album cover, cut to its square (`crop`, else the centre one). The
    * desktop passes its own, which has the window cut a picture this package cannot decode (WebP, GIF); without it
-   * `makeParrotCoverCopies` makes them, and such a picture keeps its shape.
+   * `makeCoverCopies` makes them, and such a picture keeps its shape.
    */
-  albumCoverCopies?: (cover: ParrotCoverImage, crop: ParrotCoverCrop | null) => Promise<ParrotCoverCopies | null>;
+  albumCoverCopies?: (cover: CoverImage, crop: CoverCrop | null) => Promise<CoverCopies | null>;
   /**
    * Each publish that went out, with the library as published (#2509): the app shows it without reading the library
-   * back from the server. `db` is the importer's own and changes after this returns: copy it here, synchronously.
+   * back from the server. `db` is the importer's own and changes after this returns: copy it here, synchronously. A
+   * returned promise is waited for inside the save turn, so the app's next save starts from this library.
    */
-  onPublished?: (published: { version: number; db: ParrotLibraryDb }) => void;
+  onPublished?: (published: { version: number; db: ParrotLibraryDb }) => void | Promise<void>;
+  /**
+   * Runs one publish of the import in the app's save queue. A publish beside the queue makes the app's own saves (a
+   * song edit) lose twice in a row and fail with version_conflict. Without it, publishes go out at once.
+   */
+  saveTurn?: (save: () => Promise<void>) => Promise<void>;
   /** Longest wait for a lyrics answer before its song is published, and for the photos still out at the end. */
   lookupWaitMs?: number;
   /** Pause between the starts of two lyrics lookups (the lyrics pass's own gap by default). */
@@ -194,18 +176,9 @@ const within = async <T>(promise: Promise<T>, ms: number, signal?: AbortSignal):
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Times one publish is tried when other saves keep landing first (each try already replays once). */
-const PUBLISH_ATTEMPTS = 5;
-
-/** Chunks of one file in flight at once, each lane on its own reused upload session (PAR-UP-02). */
-export const PARROT_UPLOAD_LANES = 4;
-
 /**
- * Seals and uploads one file as SFV1 chunks on its own placement; returns the chunk rows in order. The file is cut
- * into 1 MiB chunks, or into `pieces` when given (a split original, PAR-FMT-01), each declaring its share of
- * `declaredBytes` (STOR-USE-02; its own size without them). PARROT_UPLOAD_LANES lanes take the next chunk in turn;
- * each lane keeps one upload session (and its websocket) for all its chunks instead of opening one per chunk.
- * `onChunk` reports each stored chunk's declared bytes.
+ * One file of a song, stored as sealed chunks on its own placement (`uploadSealedFile`). It is cut into 1 MiB chunks,
+ * or into `pieces` when given (a split original, PAR-FMT-01), each declaring its share of `declaredBytes`.
  */
 export type ParrotFileUpload = {
   token: string;
@@ -222,71 +195,17 @@ export type ParrotFileUpload = {
   onChunk?: (declaredBytes: number) => void;
   signal?: AbortSignal;
   /** PAR-UP-15: the import's chunk slots; each chunk holds one while it uploads. */
-  slots?: ParrotChunkSlots;
+  slots?: ChunkSlots;
 };
 
-export const uploadParrotFile = async (input: ParrotFileUpload): Promise<TrackFileChunkRow[]> => {
-  const placementId = parrotPlacementId(input.userId, input.fileHash);
-  const pieces =
-    input.pieces ??
-    Array.from({ length: Math.ceil(input.bytes.length / TRACK_FILE_CHUNK_SIZE_BYTES) }, (_, idx) =>
-      input.bytes.subarray(idx * TRACK_FILE_CHUNK_SIZE_BYTES, (idx + 1) * TRACK_FILE_CHUNK_SIZE_BYTES)
-    );
-  const offsets: number[] = [];
-  pieces.reduce((offset, piece) => (offsets.push(offset), offset + piece.length), 0);
-  const count = pieces.length;
-  const chunks: TrackFileChunkRow[] = new Array(count);
-  const objectOptions = { objectNamespace: "media", contentType: "application/octet-stream" };
-  let next = 0;
-  let failed = false;
-  const lane = async () => {
-    const session = input.openUploadSession?.(input.token, { placementId, clientType: input.clientType }, PARROT_APP_ID);
-    try {
-      while (!failed && next < count) {
-        input.signal?.throwIfAborted();
-        const release = await input.slots?.take(input.signal);
-        try {
-          // A cancel or a failed lane while this one waited for its slot: it takes no new chunk.
-          input.signal?.throwIfAborted();
-          if (failed || next >= count) break;
-          const idx = next++;
-          const offset = offsets[idx]!;
-          const plain = pieces[idx]!;
-          const sealed = new Uint8Array(sealMediaObjectWithPadding(plain, input.libraryKey));
-          const key = parrotChunkKey(input.fileId, idx);
-          // STOR-USE-02: the song counts at the size of the file the user picked, one piece's share at a time.
-          const declaredBytes = input.declaredBytes?.[idx] ?? plain.length;
-          const pieceOptions = { ...objectOptions, counting: { role: "source" as const, declaredBytes } };
-          const objectKey = session
-            ? await session.upload(key, sealed, pieceOptions)
-            : await input.upload(input.token, key, sealed, { ...pieceOptions, placementId, clientType: input.clientType }, PARROT_APP_ID);
-          chunks[idx] = { idx, objectKey, plainOffset: offset, plainSize: plain.length };
-          input.onChunk?.(declaredBytes);
-        } finally {
-          await release?.();
-        }
-      }
-    } catch (error) {
-      failed = true;
-      throw error;
-    } finally {
-      await session?.close().catch(() => undefined);
-    }
-  };
-  // Every lane has stopped (and closed its session) before the file counts as failed: no upload outlives it.
-  const lanes = await Promise.allSettled(Array.from({ length: Math.min(PARROT_UPLOAD_LANES, count) }, lane));
-  const failure = lanes.find((settled) => settled.status === "rejected");
-  if (failure) throw failure.reason;
-  // A cancel that came while the last chunks were in flight still stops the import before this file is recorded.
-  input.signal?.throwIfAborted();
-  return chunks;
-};
-
-/** Where a split file's header, sound and tags went (PAR-FMT-01); null on a file stored whole. */
-type ParrotSplitStored = { headerBytes: number; sourceSizeBytes: number; tagsObjectKey: string | null };
-
-/** A song's file as stored: its chunks, the bytes a player reads, and how it was cut. */
-export type ParrotStoredOriginal = { chunks: TrackFileChunkRow[]; sizeBytes: number; split: ParrotSplitStored | null };
+export const uploadParrotFile = ({ userId, fileId, fileHash, bytes, pieces, ...input }: ParrotFileUpload): Promise<TrackFileChunkRow[]> =>
+  uploadSealedFile({
+    ...input,
+    appId: PARROT_APP_ID,
+    placementId: parrotPlacementId(userId, fileHash),
+    pieces: pieces ?? cutIntoPieces(bytes, TRACK_FILE_CHUNK_SIZE_BYTES),
+    chunkKey: (idx) => parrotChunkKey(fileId, idx),
+  });
 
 /**
  * PAR-FMT-01: stores a song's file as the user picked it, cut by `splitParrotOriginal`: its header (no picture, no
@@ -335,131 +254,6 @@ export const uploadParrotOriginal = async (
   return { chunks, sizeBytes, split: { headerBytes: split.header.length, sourceSizeBytes: input.bytes.length, tagsObjectKey } };
 };
 
-/** The ops that add one uploaded file and its song, album and artists to the library. */
-export const buildParrotTrackOps = (input: {
-  info: ParrotTrackInfo;
-  fileHash: string;
-  sizeBytes: number;
-  chunks: TrackFileChunkRow[];
-  /** How the file was cut when stored (PAR-FMT-01); absent or null: stored whole. */
-  split?: ParrotSplitStored | null;
-  now: number;
-  /**
-   * True for an artist the library did not have when this import opened it. Such an artist takes the name the music
-   * library matched (an op with a catalog id), whichever of its songs created it. Absent: every artist keeps its name.
-   */
-  newArtist?: (artistId: string) => boolean;
-  /** The catalog's genre list (PAR-GENRE-01): the file's genres are tidied by it; without it they split on ";" only. */
-  genreIndex?: ParrotGenreIndex | null;
-}): ParrotLibraryOp[] => {
-  const { info, now } = input;
-  // PAR-GENRE-01: the file's genres tidied (up to 3); an album with none takes the matched album's top 3 votes. A
-  // song with none shows its album's, so its own stays empty.
-  const albumGenre = parrotImportGenre(info.genre, info.albumGenreVotes, input.genreIndex);
-  const songGenre = parrotImportGenre(info.genre, null, input.genreIndex);
-  const ids = parrotTrackIds({ ...info, fileHash: input.fileHash });
-  const meta = () => ({ id: crypto.randomUUID(), createdAt: new Date(now).toISOString() });
-  // PAR-META-31: an artist already in the library keeps its name, the one the user may have given it. One this import
-  // created keeps it too, unless this song brings the matched name: a song left as is ("linkin park") imported before
-  // the matched ones ("Linkin Park") must not name the artist for all of them.
-  const keepName = (artistId: string, musicId: string | null) => !(musicId && input.newArtist?.(artistId));
-  const artistMusicId = info.artistMusicId ?? (ids.albumArtistId === ids.artistId ? info.albumArtistMusicId : null) ?? null;
-  const ops: ParrotLibraryOp[] = [
-    createParrotOp(
-      "artist.upsert",
-      { id: ids.artistId, musicId: artistMusicId, name: info.artist, sortName: info.artist, keepName: keepName(ids.artistId, artistMusicId) },
-      meta()
-    ),
-  ];
-  if (ids.albumArtistId !== ids.artistId) {
-    const albumArtistMusicId = info.albumArtistMusicId ?? null;
-    ops.push(
-      createParrotOp(
-        "artist.upsert",
-        {
-          id: ids.albumArtistId,
-          musicId: albumArtistMusicId,
-          name: info.albumArtist,
-          sortName: info.albumArtist,
-          keepName: keepName(ids.albumArtistId, albumArtistMusicId),
-        },
-        meta()
-      )
-    );
-  }
-  ops.push(
-    createParrotOp(
-      "album.upsert",
-      {
-        id: ids.albumId,
-        title: info.album,
-        albumArtistId: ids.albumArtistId,
-        year: info.year,
-        kind: "studio",
-        // The matched album's id in the metadata (PAR-COPY-01); none keeps the one stored.
-        musicId: info.albumMusicId ?? null,
-        musicEditionId: null,
-        coverObjectKey: null,
-        coverThumbObjectKey: null,
-        createdAt: now,
-        genre: albumGenre,
-        // The matched album's full tracklist (PAR-LIB-05); none keeps the one stored.
-        tracklist: info.tracklist ?? null,
-      },
-      meta()
-    ),
-    createParrotOp(
-      "track.upsert",
-      {
-        id: ids.trackId,
-        albumId: ids.albumId,
-        disc: info.disc,
-        number: info.number,
-        title: info.title,
-        artistId: ids.artistId,
-        durationMs: info.durationMs,
-        // The matched song's id in our music copy (PAR-LYR-01), so its lyrics lookup reads our copy by it; an
-        // outside source's id (PAR-META-26) is never stored.
-        musicId: info.trackMusicId && isParrotCopyId(info.trackMusicId) ? info.trackMusicId : null,
-        genre: songGenre,
-        ...(info.loudness ?? {}),
-        // Kept as is at import (PAR-UP-05); absent keeps the stored flag.
-        ...(info.unidentified ? { unidentified: true } : {}),
-      },
-      meta()
-    ),
-    createParrotOp(
-      "track_file.upsert",
-      {
-        file: {
-          id: ids.fileId,
-          trackId: ids.trackId,
-          codec: info.format.codec,
-          container: info.format.container,
-          mime: info.format.mime,
-          lossless: info.format.lossless,
-          bitrateKbps: info.bitrateKbps,
-          sampleRate: info.sampleRate,
-          sizeBytes: input.sizeBytes,
-          lightCopy: false,
-          createdAt: now,
-          headerBytes: input.split?.headerBytes ?? null,
-          sourceSizeBytes: input.split?.sourceSizeBytes ?? null,
-          tagsObjectKey: input.split?.tagsObjectKey ?? null,
-        },
-        chunks: input.chunks,
-      },
-      meta()
-    )
-  );
-  if (info.lyrics) ops.push(parrotFileLyricsOp(ids.trackId, info.lyrics, now, meta()));
-  return ops;
-};
-
-/** The lyrics a song takes from the import's files: the user's own when they placed the file in the review (PAR-LYR-09). */
-const parrotFileLyricsOp = (trackId: string, lyrics: NonNullable<ParrotTrackInfo["lyrics"]>, now: number, meta: { id: string; createdAt: string }) =>
-  createParrotOp("lyrics.set", { trackId, plain: lyrics.plain, synced: lyrics.synced, source: lyrics.user ? PARROT_LYRICS_USER : "file", fetchedAt: now }, meta);
-
 /** The ids a song's file gives it (`parrotTrackIds`). */
 export type ParrotSongIds = { fileId: string; albumId: string; trackId: string; artistId: string; albumArtistId: string };
 
@@ -469,20 +263,14 @@ export type ParrotSongProbe = { size: number; fileHash: string; ids: ParrotSongI
 /** A light copy made and written to `path`, waiting to be uploaded (PAR-FMT-02). */
 export type ParrotLightCopyMade = { path: string; fileId: string; bytes: number; fileHash: string; originalBytes: number; codec: string; ms: number };
 
-/** PAR-UP-14: a publish goes out once this many songs wait for one... */
-export const PARROT_PUBLISH_BATCH_SONGS = 8;
-/** ...or this long after the first of them, or at once when nothing else of the import can join it. */
-export const PARROT_PUBLISH_BATCH_MS = 2000;
-
 /** A job of the import as the session sees it, so it knows when nothing more can join a publish. */
 type ParrotSessionJob = { file: string; light: boolean; parentId: string | null };
 
 /**
  * One import of picked files into the account's Parrot library (PAR-UP-13): the library it changes, the lookups it
  * started, its progress and result, and the steps each song's jobs run on the shared job engine (`importJobs.ts`).
- * Every change to the library goes through one writer: it waits while a publish is out (a publish that meets another
- * device's save swaps the library for the latest one and would drop ops applied meanwhile), and songs are published
- * in batches (PAR-UP-14). A song's commit resolves once its song is published.
+ * Every change to the library goes through one writer (`createLibraryWriter`), which publishes songs in batches
+ * (PAR-UP-14). A song's commit resolves once its song is published.
  */
 export type ParrotImportSession = ReturnType<typeof createParrotImportSession>;
 
@@ -493,48 +281,18 @@ export const createParrotImportSession = (files: readonly string[], options: Par
   const rootOf = parrotRootFinder(options.roots ?? []);
   const libraryKey = Buffer.from(options.libraryKeyBase64, "base64");
   if (libraryKey.length !== 32) throw new Error("the library key must be 32 bytes of base64");
-  const batchSongs = Math.max(1, options.publishBatchSongs ?? PARROT_PUBLISH_BATCH_SONGS);
-  const batchMs = options.publishBatchMs ?? PARROT_PUBLISH_BATCH_MS;
   const waitMs = options.lookupWaitMs ?? PARROT_IMPORT_LOOKUP_WAIT_MS;
   // PAR-UP-15: every chunk of this import, all songs and light copies, goes through these slots.
-  const slots = createParrotChunkSlots(options.uploadGate, log);
+  const slots = createChunkSlots(options.uploadGate, log);
 
-  const result: ParrotImportResult = { imported: [], skipped: [], failed: [], snapshotVersion: null };
-  const sizeOf = new Map(files.map((file, index) => [file, options.sizes?.[index] ?? 0]));
-  const progress: ParrotImportProgress = {
-    phase: "uploading",
-    total: files.length,
-    done: 0,
-    imported: 0,
-    skipped: 0,
-    failed: 0,
-    currentFile: null,
-    bytesDone: 0,
-    bytesTotal: [...sizeOf.values()].reduce((sum, size) => sum + size, 0),
-    published: 0,
-  };
-  const report = (patch: Partial<ParrotImportProgress>) => {
-    Object.assign(progress, patch);
-    options.onProgress?.({ ...progress });
-  };
-  // Bytes of whole files through (stored, already there or failed) and the bytes sent so far of files still uploading.
-  let filesBytes = 0;
-  const sending = new Map<string, number>();
-  const bytesDone = () => filesBytes + [...sending.values()].reduce((sum, sent) => sum + sent, 0);
+  const count = createImportCount(files, options);
+  const { result, report } = count;
 
   const publishOptions = { transport, token: options.token, libraryKeyBase64: options.libraryKeyBase64, log };
-  let state: ParrotLibraryState | null = null;
   /** The artists the library had when this import opened it (`buildParrotTrackOps`' `newArtist`). */
   let artistsBefore = new Set<string>();
-  const db = () => {
-    if (!state) throw new Error("the import has not opened the library yet");
-    return state.db;
-  };
-
   // The jobs of this import still live, and what each one waits for.
   const jobs = new Map<string, ParrotSessionJob>();
-  /** Jobs whose commit waits for its ops to be published. */
-  const waitingPublish = new Set<string>();
   /** Light copies made and uploaded: their commit waits for their song to be in the library. */
   const lightReady = new Set<string>();
 
@@ -561,46 +319,6 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     return info;
   };
 
-  // ---- the library writer and batched publish (PAR-UP-14) ----
-  let pending: ParrotLibraryOp[] = [];
-  let waiters: Array<{ jobId: string; resolve: () => void; reject: (error: unknown) => void }> = [];
-  let publishing: Promise<void> | null = null;
-  let publishTimer: ReturnType<typeof setTimeout> | null = null;
-  let publishFailures = 0;
-
-  /** Applies the ops `build` makes from the library as it is now, once no publish is out; they go out with the next publish. */
-  const apply = async (build: (library: ParrotLibraryDb) => ParrotLibraryOp[]): Promise<ParrotLibraryOp[]> => {
-    while (publishing) await publishing;
-    const ops = build(db());
-    if (!ops.length) return ops;
-    applyParrotOps(db(), ops);
-    pending.push(...ops);
-    return ops;
-  };
-
-  /** True when some live job of the import may still add ops to the next publish soon. */
-  const othersBusy = () => {
-    for (const [jobId, job] of jobs) {
-      if (waitingPublish.has(jobId)) continue;
-      // A light copy ready to record waits for its song, which waits for this publish.
-      if (job.light && lightReady.has(jobId) && job.parentId && jobs.has(job.parentId)) continue;
-      return true;
-    }
-    return false;
-  };
-
-  const schedulePublish = () => {
-    if (publishing || (!pending.length && !waiters.length)) return;
-    if (waiters.length >= batchSongs || !othersBusy()) {
-      void publish(false);
-      return;
-    }
-    publishTimer ??= setTimeout(() => {
-      publishTimer = null;
-      void publish(false);
-    }, batchMs);
-  };
-
   // PAR-META-15: one photo lookup per artist, its op kept until the artist is in the library and a publish goes out.
   // An artist counts as asked (`onArtistPhotosAsked`) until its photo is published, or until there is none to publish.
   const photosAsked = new Map<string, Promise<void>>();
@@ -618,7 +336,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       .get(id) as (ArtistRow & { pictureObjectKey: string | null; pictureTriedAt: number | null }) | undefined;
   /** Seals one album cover or artist photo copy with the library key and stores it; resolves to its object key. */
   const storeCover = (bytes: Uint8Array) =>
-    uploadParrotCover({ token: options.token, libraryKeyBase64: options.libraryKeyBase64, bytes, clientType: options.clientType, appId: PARROT_APP_ID, upload: transport.upload });
+    uploadCover({ token: options.token, libraryKeyBase64: options.libraryKeyBase64, bytes, clientType: options.clientType, appId: PARROT_APP_ID, upload: transport.upload });
   const askPhoto = (artistId: string, musicId: string | null | undefined) => {
     const lookup = options.artistPhoto;
     if (!lookup || !musicId || photosAsked.has(artistId)) return;
@@ -629,7 +347,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     const asked = (async () => {
       try {
         const photo = await lookup(musicId);
-        const copies = photo ? makeParrotCoverCopies(photo.bytes, log) : null;
+        const copies = photo ? makeCoverCopies(photo.bytes, log) : null;
         const picture =
           photo && copies
             ? { pictureObjectKey: await storeCover(copies.large), pictureThumbObjectKey: copies.thumb ? await storeCover(copies.thumb) : null, pictureCredit: photo.credit }
@@ -643,24 +361,26 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     })();
     photosAsked.set(artistId, asked);
   };
-  /** Moves the photos found so far, of artists now in the library, into the next publish (only while no publish is out). */
-  const takePhotos = () => {
+  /** The ops of the photos found so far, of artists now in the library: they join the next publish. */
+  const takePhotos = (): ParrotLibraryOp[] => {
+    const ops: ParrotLibraryOp[] = [];
     for (const found of [...photosReady]) {
       const row = artistRow(found.artistId);
       if (!row) continue;
       // PAR-META-31: a photo the user gave the artist meanwhile wins over the one found for it.
       const picture = row.pictureObjectKey ? null : found.picture;
       if (row.pictureObjectKey && found.picture) log(`[parrot-import] artist photo for ${row.id} not kept: the artist has the user's photo`);
-      const op = createParrotOp(
-        "artist.upsert",
-        { id: row.id, musicId: row.musicId ?? found.musicId, name: row.name, sortName: row.sortName, keepName: true, ...picture, pictureTriedAt: found.at },
-        { id: crypto.randomUUID(), createdAt: new Date(found.at).toISOString() }
+      ops.push(
+        createParrotOp(
+          "artist.upsert",
+          { id: row.id, musicId: row.musicId ?? found.musicId, name: row.name, sortName: row.sortName, keepName: true, ...picture, pictureTriedAt: found.at },
+          { id: crypto.randomUUID(), createdAt: new Date(found.at).toISOString() }
+        )
       );
-      applyParrotOps(db(), [op]);
-      pending.push(op);
       photosPublishing.push(found.artistId);
       photosReady.splice(photosReady.indexOf(found), 1);
     }
+    return ops;
   };
   /**
    * PAR-META-31: a photo op replayed on a newer library (another device published meanwhile) where the artist got the
@@ -677,78 +397,34 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     return { ...op, payload: rest };
   };
 
-  /**
-   * Publishes every op applied so far, in one snapshot PUT. `final`: the last publish of the import, shown as
-   * "publishing", whose failure fails the import. Another writer (a lyrics or picture save, another device) may
-   * publish meanwhile: the helper replays the batch on its snapshot once and, when that meets yet another save,
-   * `state` already holds the latest library with the batch applied, so it is simply published again, up to
-   * PUBLISH_ATTEMPTS times. A publish between songs that still fails keeps its ops for the next one and its songs
-   * waiting; after PUBLISH_ATTEMPTS such failures in a row, the songs waiting for it fail.
-   */
-  const publish = (final: boolean): Promise<void> => {
-    if (publishing) return publishing.then(() => (final ? publish(true) : undefined));
-    if (publishTimer) clearTimeout(publishTimer);
-    publishTimer = null;
-    const run = async () => {
-      takePhotos();
-      const batch = pending;
-      const batchWaiters = waiters;
-      if (!batch.length) {
-        for (const waiter of batchWaiters) waiter.resolve();
-        waiters = [];
-        return;
-      }
-      pending = [];
-      waiters = [];
-      if (final) report({ phase: "publishing" });
-      log(`[parrot-import] publishing ${batch.length} op(s) of ${batchWaiters.length} job(s)${final ? " (last publish of the import)" : ""}`);
-      try {
-        for (let attempt = 1; ; attempt += 1) {
-          try {
-            result.snapshotVersion = await publishParrotEdits(state!, (latest) => batch.map((op) => keepUserPhoto(latest, op)), publishOptions);
-            break;
-          } catch (error) {
-            if (!isParrotPublishConflict(error) || attempt >= PUBLISH_ATTEMPTS) throw error;
-            log(`[parrot-import] publish attempt ${attempt} met other saves twice (${errorText(error)}); publishing again on v${state!.baseVersion}`);
-          }
-        }
-      } catch (error) {
-        pending = [...batch, ...pending];
-        publishFailures += 1;
-        if (final || publishFailures >= PUBLISH_ATTEMPTS) {
-          for (const waiter of batchWaiters) waiter.reject(error);
-          if (final) throw error;
-          log(`[parrot-import] publish failed ${publishFailures} times in a row (${errorText(error)}); its ${batchWaiters.length} job(s) fail, its ${batch.length} op(s) go out with the next publish`);
-          return;
-        }
-        waiters = [...batchWaiters, ...waiters];
-        log(`[parrot-import] publish failed (${errorText(error)}); its ${batch.length} op(s) go out with the next publish`);
-        return;
-      }
-      publishFailures = 0;
-      if (result.snapshotVersion !== null) options.onPublished?.({ version: result.snapshotVersion, db: db() });
+  // ---- the library writer and batched publish (PAR-UP-14) ----
+  let lastPublish = false;
+  const writer = createLibraryWriter<ParrotLibraryDb, ParrotLibraryOp>({
+    batchJobs: options.publishBatchSongs,
+    batchMs: options.publishBatchMs,
+    log: (message) => log(`[parrot-import] ${message}`),
+    applyOps: applyParrotOps,
+    save: async (state, replay) => (result.snapshotVersion = await publishParrotEdits(state, replay, publishOptions)),
+    othersBusy: (waiting) =>
+      [...jobs].some(
+        // A light copy ready to record waits for its song, which waits for this publish.
+        ([jobId, job]) => !waiting.has(jobId) && !(job.light && lightReady.has(jobId) && job.parentId && jobs.has(job.parentId))
+      ),
+    extraOps: takePhotos,
+    replayOp: keepUserPhoto,
+    saveTurn: options.saveTurn,
+    onPublished: options.onPublished,
+    onLastPublish: () => {
+      lastPublish = true;
+      report({ phase: "publishing" });
+    },
+    onPublishEnd: () => {
       photosSettled(photosPublishing);
       photosPublishing = [];
-      for (const waiter of batchWaiters) waiter.resolve();
-      report({ phase: final ? "publishing" : "uploading", published: progress.published + 1 });
-    };
-    const out = run().finally(() => {
-      publishing = null;
-      // A failed publish between songs is tried again after the batch wait.
-      if (pending.length || waiters.length) schedulePublish();
-    });
-    publishing = out.catch(() => undefined);
-    return out;
-  };
-
-  /** Waits until the ops applied so far (this job's) are published. */
-  const published = (jobId: string): Promise<void> => {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    waiters.push({ jobId, resolve, reject });
-    waitingPublish.add(jobId);
-    schedulePublish();
-    return promise.finally(() => waitingPublish.delete(jobId));
-  };
+      report({ phase: lastPublish ? "publishing" : "uploading", published: count.progress().published + 1 });
+    },
+  });
+  const { db, apply, published } = writer;
 
   // ---- lookups started while a song uploads (PAR-LYR-01, PAR-META-15) ----
   // PAR-LYR-01: lookups start at most one every `lyricsGapMs`; after the lookup gives up (no ticket, too many failures
@@ -849,7 +525,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     try {
       const copies = options.albumCoverCopies
         ? await options.albumCoverCopies(cover, info.coverCrop ?? null)
-        : makeParrotCoverCopies(cover.bytes, log, { square: true, crop: info.coverCrop ?? null });
+        : makeCoverCopies(cover.bytes, log, { square: true, crop: info.coverCrop ?? null });
       // A WebP or GIF wider than the large size, or an undecodable picture too big to keep as it is, is skipped (the
       // `[covers]` line says which); the album's next song may bring a usable picture.
       if (!copies) {
@@ -886,22 +562,20 @@ export const createParrotImportSession = (files: readonly string[], options: Par
   };
 
   const close = () => {
-    if (publishTimer) clearTimeout(publishTimer);
-    publishTimer = null;
     photosSettled([...photosOut]);
-    state?.db.close();
-    state = null;
+    writer.close();
   };
 
   return {
     files,
     result,
-    progress: () => ({ ...progress }),
+    progress: count.progress,
     log,
     /** Reads the account's latest library; every step works on it. */
     async open() {
-      if (state) return;
-      state = await fetchParrotLibraryState(publishOptions);
+      if (writer.isOpen()) return;
+      const state = await fetchParrotLibraryState(publishOptions);
+      writer.open(state);
       artistsBefore = new Set((state.db.prepare("SELECT id FROM artists").all() as Array<{ id: string }>).map((row) => row.id));
     },
     /** A job of this import, live until `jobEnded`. */
@@ -913,7 +587,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       jobs.delete(jobId);
       lightReady.delete(jobId);
       if (job && ![...jobs.values()].some((other) => other.file === job.file)) infos.delete(job.file);
-      schedulePublish();
+      writer.schedule();
     },
 
     // ---- the song's own job (PAR-UP-13): probe → identify → extract → upload → commit ----
@@ -925,10 +599,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       const info = await infoOf(file);
       const ids = parrotTrackIds({ ...info, fileHash });
       const existing = getParrotFile(db(), ids.fileId);
-      if (!sizeOf.get(file)) {
-        sizeOf.set(file, bytes.length);
-        report({ bytesTotal: [...sizeOf.values()].reduce((sum, size) => sum + size, 0) });
-      }
+      count.sizeKnown(file, bytes.length);
       return { size: bytes.length, fileHash, ids, existingTrackId: existing?.trackId ?? null };
     },
     /** Starts the lookups of a new song (lyrics, artist photos), which run while it uploads. */
@@ -958,7 +629,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       if (probe.existingTrackId) return null;
       const bytes = await readSame(file, probe);
       const info = await infoOf(file);
-      sending.set(file, 0);
+      count.sendingStarted(file);
       return uploadParrotOriginal({
         token: options.token,
         userId: options.userId,
@@ -971,12 +642,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
         split: options.splitOriginals ?? false,
         upload: transport.upload,
         openUploadSession: transport.openUploadSession,
-        onChunk: (declaredBytes) => {
-          const sent = Math.min(probe.size, (sending.get(file) ?? 0) + declaredBytes);
-          sending.set(file, sent);
-          onProgress(probe.size ? sent / probe.size : 1);
-          report({ bytesDone: bytesDone() });
-        },
+        onChunk: (declaredBytes) => onProgress(count.sent(file, declaredBytes, probe.size)),
         signal,
         slots,
         log,
@@ -1026,33 +692,18 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       return "imported" as const;
     },
     /** The song's own job ended: counted as imported, already there or failed. */
-    songEnded(file: string, outcome: "imported" | "skipped" | { error: string }) {
+    songEnded(file: string, outcome: ImportOutcome) {
       songIn(file).resolve();
-      sending.delete(file);
-      filesBytes += sizeOf.get(file) ?? 0;
       // Counted here, not at the commit: a resumed import counts the songs done before Parrot quit too (RT-LIFE-04).
-      if (typeof outcome === "object") {
-        log(`[parrot-import] failed ${file}: ${outcome.error}`);
-        result.failed.push({ file, error: outcome.error });
-      } else (outcome === "imported" ? result.imported : result.skipped).push(file);
-      report({
-        done: progress.done + 1,
-        imported: progress.imported + (outcome === "imported" ? 1 : 0),
-        skipped: progress.skipped + (outcome === "skipped" ? 1 : 0),
-        failed: progress.failed + (typeof outcome === "object" ? 1 : 0),
-        bytesDone: bytesDone(),
-      });
+      if (typeof outcome === "object") log(`[parrot-import] failed ${file}: ${outcome.error}`);
+      count.ended(file, outcome);
     },
 
     /** A failed song's job runs again (its row's "Try again", UX-JOBS-02): its failure is no longer counted. */
     songRetried(file: string) {
-      const at = result.failed.findIndex((failure) => failure.file === file);
-      if (at < 0) return;
-      result.failed.splice(at, 1);
+      if (!count.retried(file)) return;
       songsIn.delete(file);
-      filesBytes -= sizeOf.get(file) ?? 0;
       log(`[parrot-import] trying ${file} again`);
-      report({ done: progress.done - 1, failed: progress.failed - 1, bytesDone: bytesDone() });
     },
 
     // ---- the song's light copy (PAR-FMT-02), a job of its own: transcode → upload → commit ----
@@ -1106,7 +757,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     /** The light copy is made and stored: its commit waits for its song to be published first. */
     lightReady(jobId: string) {
       lightReady.add(jobId);
-      schedulePublish();
+      writer.schedule();
     },
     async commitLight(jobId: string, file: string, probe: ParrotSongProbe, made: ParrotLightCopyMade, chunks: TrackFileChunkRow[]) {
       // A song of this import: its own commit puts it in the library first (a resumed import whose song job ended finds it there).
@@ -1128,7 +779,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
         signal?.throwIfAborted();
         // The photos still out get a last chance to go out with the import (PAR-META-15); the rest wait for the pass.
         if (photosOut.size > 0) await within(Promise.all(photosAsked.values()), waitMs, signal);
-        await publish(true);
+        await writer.publishLast();
         report({ phase: "done", currentFile: null });
         return result;
       } finally {

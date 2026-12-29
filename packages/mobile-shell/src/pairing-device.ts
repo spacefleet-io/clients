@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import { clampDeviceName } from "@space/pairing-crypto";
 import { resolveTvDeviceName } from "./tv/pairingClient";
 
-export type PhonePairingAppName = "Badger" | "Parrot";
+export type PhonePairingAppName = "Badger" | "Parrot" | "Dodo";
 
 /** "<App> (<model>)", or "<App> (phone)" when the model is unknown. */
 export const phoneDeviceName = (app: PhonePairingAppName, model: string | null | undefined): string => {

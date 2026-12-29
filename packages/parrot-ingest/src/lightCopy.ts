@@ -2,17 +2,18 @@
 // exactly like the original. The import adds it right after the original; `backfillParrotLightCopies` adds it to
 // songs imported before light copies existed. The encoding itself is the app's (`ParrotLightCopyMaker`): the desktop
 // makes it in its hidden encoder window, with Chromium's Opus encoder.
-import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { PARROT_LIGHT_COPY, parrotShortId, type ParrotCopyTags, type ParrotChunkLoader } from "@space/parrot-core";
-import { createParrotOp, type ParrotLibraryOp, type TrackFileChunkRow } from "@space/parrot-library-db-definition";
-import { PARROT_AUDIO_FORMATS } from "./formats";
-import { sha256Hex } from "./ids";
+import { PARROT_LIGHT_COPY, type ParrotCopyTags, type ParrotChunkLoader } from "@space/parrot-core";
+import type { ParrotLibraryOp, TrackFileChunkRow } from "@space/parrot-library-db-definition";
+import { PARROT_AUDIO_FORMATS } from "./audioFormats";
+import { sha256Hex } from "./hash";
 import { applyParrotOps, getParrotFile, hasParrotFile, type ParrotLibraryDb } from "./library";
-import { fetchParrotLibraryState, publishParrotEdits, type ParrotSnapshotTransport } from "./publish";
-import { readParrotTrackInfo, type ParrotTrackInfo } from "./readTrack";
+import { fetchParrotLibraryState, type ParrotSnapshotTransport } from "./publish";
+import { readParrotTrackInfo } from "./readTrack";
+import type { ParrotTrackInfo } from "./trackInfo";
+import { buildParrotLightCopyOp, parrotCopyTagsOf, parrotLightFileId } from "./trackOps";
 
 /**
  * Makes the light copy (Ogg Opus bytes) of one original, reading it through `read` (bytes `start..end` inclusive) a
@@ -29,51 +30,6 @@ export type ParrotLightCopyMaker = (input: {
 
 /** Seals and uploads one file as chunks (the importer's `uploadParrotFile`, bound to the account). */
 export type ParrotFileUploader = (input: { fileId: string; fileHash: string; bytes: Uint8Array }) => Promise<TrackFileChunkRow[]>;
-
-/** The light copy's file ID: one per original, so making it again (another computer, a retry) lands on the same row. */
-export const parrotLightFileId = (originalFileId: string): string => parrotShortId("tf", "light", originalFileId);
-
-/** What the light copy keeps of the original's tags: names, numbers and lyrics; no picture (PAR-FMT-02). */
-export const parrotCopyTagsOf = (info: ParrotTrackInfo): ParrotCopyTags => ({
-  title: info.title,
-  artist: info.artist,
-  album: info.album,
-  albumArtist: info.albumArtist,
-  number: info.number,
-  disc: info.disc,
-  year: info.year,
-  genre: info.genre ?? null,
-  lyrics: info.lyrics ?? null,
-});
-
-/** The op that records an uploaded light copy of `trackId`. */
-export const buildParrotLightCopyOp = (input: {
-  trackId: string;
-  fileId: string;
-  sizeBytes: number;
-  chunks: TrackFileChunkRow[];
-  now: number;
-}): ParrotLibraryOp =>
-  createParrotOp(
-    "track_file.upsert",
-    {
-      file: {
-        id: input.fileId,
-        trackId: input.trackId,
-        codec: PARROT_LIGHT_COPY.codec,
-        container: PARROT_LIGHT_COPY.container,
-        mime: PARROT_LIGHT_COPY.mime,
-        lossless: false,
-        bitrateKbps: PARROT_LIGHT_COPY.bitrateKbps,
-        sampleRate: PARROT_LIGHT_COPY.sampleRate,
-        sizeBytes: input.sizeBytes,
-        lightCopy: true,
-        createdAt: input.now,
-      },
-      chunks: input.chunks,
-    },
-    { id: crypto.randomUUID(), createdAt: new Date(input.now).toISOString() }
-  );
 
 /** Whether the song already has a light copy. */
 export const hasParrotLightCopy = (db: ParrotLibraryDb, trackId: string): boolean =>
@@ -221,7 +177,14 @@ const parrotTempExtension = (file: { mime: string; codec?: string | null }): str
 };
 
 /** `skipped`: songs over 90 minutes on a computer that does not make light copies of long songs (`parrotLightCopyWait`); they wait for one that does. */
-export type ParrotLightCopyBackfillResult = { made: number; failed: number; skipped: number; left: number; snapshotVersion: number | null };
+export type ParrotLightCopyBackfillResult = {
+  made: number;
+  failed: number;
+  skipped: number;
+  left: number;
+  /** Copies made whose save did not go through; the next run makes them again. */
+  unpublished: number;
+};
 
 /** Reads bytes `start..end` (inclusive) of an open file. */
 export const parrotOriginalOnDisk = (handle: fs.FileHandle, size: number): ParrotLightCopyOriginal => ({
@@ -242,7 +205,7 @@ export const parrotOriginalOnDisk = (handle: fs.FileHandle, size: number): Parro
  * Gives every song of the library that has none its light copy (PAR-FMT-02 for songs imported before light copies):
  * downloads and decrypts the original chunk by chunk into a temporary file (never whole in memory), reads its format,
  * makes the copy from that file with the song's names and lyrics from the library (a split original keeps no tags,
- * PAR-FMT-01) and uploads it, and publishes the library every `publishEvery` copies. One song at a
+ * PAR-FMT-01) and uploads it, and hands the copies to `publish` every `publishEvery` of them. One song at a
  * time; a song that fails is left for the next run and does not stop the others. A song over 90 minutes on a computer
  * that does not make long copies (`longSongs` false) is skipped before anything of it is downloaded.
  */
@@ -255,6 +218,11 @@ export const backfillParrotLightCopies = async (options: {
   upload: ParrotFileUploader;
   /** Whether this computer makes light copies of songs over 90 minutes (the shared hardware rule). */
   longSongs: boolean;
+  /**
+   * Saves what `rebase` plans on the library being saved (again on a replay); false when it could not. The app runs it
+   * in its one queue of library saves: a save of its own would race the window's and lose to them (`version_conflict`).
+   */
+  publish: (rebase: (latest: ParrotLibraryDb) => ParrotLibraryOp[]) => Promise<boolean>;
   /** Reads the original's format and length from a temporary copy of it (tests swap it). */
   readInfo?: (file: string) => Promise<ParrotTrackInfo>;
   publishEvery?: number;
@@ -264,19 +232,20 @@ export const backfillParrotLightCopies = async (options: {
   const log = options.log ?? (() => {});
   const readInfo = options.readInfo ?? ((file: string) => readParrotTrackInfo(file));
   const publishEvery = Math.max(1, options.publishEvery ?? 5);
-  const publishOptions = { transport: options.transport, token: options.token, libraryKeyBase64: options.libraryKeyBase64, log };
-  const state = await fetchParrotLibraryState(publishOptions);
-  const result: ParrotLightCopyBackfillResult = { made: 0, failed: 0, skipped: 0, left: 0, snapshotVersion: null };
+  const state = await fetchParrotLibraryState({ transport: options.transport, token: options.token, libraryKeyBase64: options.libraryKeyBase64, log });
+  const result: ParrotLightCopyBackfillResult = { made: 0, failed: 0, skipped: 0, left: 0, unpublished: 0 };
   let unpublished: ParrotLibraryOp[] = [];
+  /** Copies not saved stay in `unpublished` and go out with the next publish. */
   const publish = async () => {
     if (!unpublished.length) return;
-    // Another device published meanwhile: replay only the copies it still lacks.
-    result.snapshotVersion = await publishParrotEdits(
-      state,
-      (latest) => unpublished.filter((op) => op.type !== "track_file.upsert" || !hasParrotFile(latest, op.payload.file.id)),
-      publishOptions
-    );
-    unpublished = [];
+    const batch = unpublished;
+    // The library moved on since this run read it: only the copies it still lacks, of songs it still has.
+    const saved = await options.publish((latest) => {
+      const song = latest.prepare("SELECT 1 FROM tracks WHERE id = ?");
+      return batch.filter((op) => op.type !== "track_file.upsert" || (!!song.get(op.payload.file.trackId) && !hasParrotFile(latest, op.payload.file.id)));
+    });
+    if (saved) unpublished = [];
+    else log(`[parrot-light-copy] backfill: ${batch.length} light copies not saved in the library yet`);
   };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "parrot-light-copy-"));
   try {
@@ -324,7 +293,6 @@ export const backfillParrotLightCopies = async (options: {
           result.made += 1;
         }
         result.left -= 1;
-        if (unpublished.length >= publishEvery) await publish();
       } catch (error) {
         if (options.signal?.aborted) throw error;
         result.failed += 1;
@@ -332,12 +300,17 @@ export const backfillParrotLightCopies = async (options: {
       } finally {
         await fs.rm(temp, { force: true });
       }
+      if (unpublished.length >= publishEvery) await publish();
     }
     await publish();
-    log(`[parrot-light-copy] backfill done: ${result.made} made, ${result.failed} failed, ${result.skipped} skipped`);
+    result.unpublished = unpublished.length;
+    log(`[parrot-light-copy] backfill done: ${result.made} made, ${result.failed} failed, ${result.skipped} skipped, ${result.unpublished} not saved`);
     return result;
+  } catch (error) {
+    // Stopped (a quit): the copies already uploaded are still recorded.
+    await publish().catch((publishError) => log(`[parrot-light-copy] backfill could not publish: ${publishError instanceof Error ? publishError.message : String(publishError)}`));
+    throw error;
   } finally {
-    await publish().catch((error) => log(`[parrot-light-copy] backfill could not publish: ${error instanceof Error ? error.message : String(error)}`));
     state.db.close();
     await fs.rm(dir, { recursive: true, force: true });
   }

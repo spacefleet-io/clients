@@ -1,65 +1,23 @@
 // REL-LOG-06: exposes the error-report bridge only; it sends nothing until the user opts in.
 import "@space/error-report/electron-preload";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import { createErrorReportsBridge } from "@space/error-report/desktop";
+import { createDesktopAppBridge } from "@space/desktop-shell/app-bridge";
 import { createUpdaterBridge } from "@space/desktop-shell/updater-preload";
 import { createHiddenJobNoticesBridge } from "@space/desktop-shell/hidden-job-notices-preload";
-import { createPaymentViewBridge } from "@space/desktop-shell/payment-view-preload";
-import { readStorageUnitBase } from "@space/desktop-shell/storage-units";
 import { SIBLING_IPC } from "@space/desktop-shell/sibling";
 import { PARROT_IPC, type KeyChangeState, type ParrotBackgroundWork, type ParrotBridge, type ParrotCoverCutRequest, type ParrotExportJob, type ParrotImportJob, type ParrotImportStatus } from "../shared/ipc";
 import type { ParrotLibraryPatch } from "../shared/libraryPatch";
 import type { KeptStatus } from "@space/parrot-core";
 import type { StreamSlotGateState } from "@space/stream-slots";
-import type { AppUpdateRequiredPayload } from "@space/shared/appVersion";
 
 const bridge: ParrotBridge = {
-  getState: () => ipcRenderer.invoke(PARROT_IPC.getState),
+  ...createDesktopAppBridge(ipcRenderer, PARROT_IPC, process.env),
   hiddenJobNotices: createHiddenJobNoticesBridge(ipcRenderer),
-  paymentView: createPaymentViewBridge(ipcRenderer),
-  saveSetup: (patch) => ipcRenderer.invoke(PARROT_IPC.saveSetup, patch),
-  getAccountLanguage: () => ipcRenderer.invoke(PARROT_IPC.getAccountLanguage),
-  saveAccountLanguage: (language) => ipcRenderer.invoke(PARROT_IPC.saveAccountLanguage, language),
-  getNewsOptIn: () => ipcRenderer.invoke(PARROT_IPC.getNewsOptIn),
-  saveNewsOptIn: (newsOptIn) => ipcRenderer.invoke(PARROT_IPC.saveNewsOptIn, newsOptIn),
-  getFounderStatus: () => ipcRenderer.invoke(PARROT_IPC.getFounderStatus),
-  markFounderNoticeSeen: () => ipcRenderer.invoke(PARROT_IPC.markFounderNoticeSeen),
-  signIn: (input) => ipcRenderer.invoke(PARROT_IPC.signIn, input),
-  signUp: (input) => ipcRenderer.invoke(PARROT_IPC.signUp, input),
-  verifyEmail: (input) => ipcRenderer.invoke(PARROT_IPC.verifyEmail, input),
-  resendVerification: (email) => ipcRenderer.invoke(PARROT_IPC.resendVerification, email),
-  passwordReset: {
-    request: (email) => ipcRenderer.invoke(PARROT_IPC.passwordResetRequest, email),
-    confirm: (input) => ipcRenderer.invoke(PARROT_IPC.passwordResetConfirm, input),
-  },
-  // ACCT-SIGNIN-05: main nudges on `onReturn` when `parrot://auth/provider` came back; `takeReturn` hands it over once.
-  providerSignIn: {
-    list: () => ipcRenderer.invoke(PARROT_IPC.providerList),
-    start: (provider, clientChallenge) => ipcRenderer.invoke(PARROT_IPC.providerStart, provider, clientChallenge),
-    complete: (input) => ipcRenderer.invoke(PARROT_IPC.providerComplete, input),
-    takeReturn: () => ipcRenderer.invoke(PARROT_IPC.providerTakeReturn),
-    onReturn: (callback) => {
-      const handler = () => callback();
-      ipcRenderer.on(PARROT_IPC.providerReturnEvent, handler);
-      return () => ipcRenderer.off(PARROT_IPC.providerReturnEvent, handler);
-    },
-  },
-  firstTourOff: process.env.SF_FIRST_TOUR === "off",
-  profileSetupOff: process.env.SF_PROFILE_SETUP === "off",
-  pairing: {
-    start: (options) => ipcRenderer.invoke(PARROT_IPC.pairingStart, options),
-    poll: (requestId) => ipcRenderer.invoke(PARROT_IPC.pairingPoll, requestId),
-    cancel: () => ipcRenderer.invoke(PARROT_IPC.pairingCancel),
-  },
   sibling: {
     offer: () => ipcRenderer.invoke(SIBLING_IPC.offer),
     signIn: () => ipcRenderer.invoke(SIBLING_IPC.signIn),
     cancel: () => ipcRenderer.invoke(SIBLING_IPC.cancel),
   },
-  signOut: () => ipcRenderer.invoke(PARROT_IPC.signOut),
-  setLibraryKey: (keyBase64) => ipcRenderer.invoke(PARROT_IPC.setLibraryKey, keyBase64),
-  createLibraryKey: () => ipcRenderer.invoke(PARROT_IPC.createLibraryKey),
-  eraseLibrary: (password, twoFactorCode) => ipcRenderer.invoke(PARROT_IPC.eraseLibrary, password, twoFactorCode),
   keyChange: {
     readiness: () => ipcRenderer.invoke(PARROT_IPC.keyChangeReadiness),
     open: () => ipcRenderer.invoke(PARROT_IPC.keyChangeOpen),
@@ -181,7 +139,6 @@ const bridge: ParrotBridge = {
   streamPause: () => ipcRenderer.invoke(PARROT_IPC.streamPause),
   streamResume: (trackId) => ipcRenderer.invoke(PARROT_IPC.streamResume, trackId),
   networkUsable: () => ipcRenderer.invoke(PARROT_IPC.networkUsable),
-  noteScreen: () => ipcRenderer.invoke(PARROT_IPC.noteScreen),
   streamAnswer: (answer) => ipcRenderer.invoke(PARROT_IPC.streamAnswer, answer),
   streamDismiss: () => ipcRenderer.invoke(PARROT_IPC.streamDismiss),
   streamRelease: () => ipcRenderer.invoke(PARROT_IPC.streamRelease),
@@ -191,45 +148,12 @@ const bridge: ParrotBridge = {
     ipcRenderer.on(PARROT_IPC.streamStateEvent, handler);
     return () => ipcRenderer.off(PARROT_IPC.streamStateEvent, handler);
   },
-  sendFeedback: (input) => ipcRenderer.invoke(PARROT_IPC.sendFeedback, input),
-  openLogFolder: () => ipcRenderer.invoke(PARROT_IPC.openLogFolder),
   lookupPairing: (code) => ipcRenderer.invoke(PARROT_IPC.lookupPairing, code),
   approvePairing: (requestId, proof) => ipcRenderer.invoke(PARROT_IPC.approvePairing, requestId, proof),
   denyPairing: (requestId) => ipcRenderer.invoke(PARROT_IPC.denyPairing, requestId),
-  errorReports: createErrorReportsBridge(ipcRenderer),
   updater: createUpdaterBridge(ipcRenderer),
-  getAppUpdateRequired: () => ipcRenderer.invoke(PARROT_IPC.getAppUpdateRequired),
-  onAppUpdateRequired: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: AppUpdateRequiredPayload) => listener(payload);
-    ipcRenderer.on(PARROT_IPC.appUpdateRequiredEvent, handler);
-    return () => ipcRenderer.off(PARROT_IPC.appUpdateRequiredEvent, handler);
-  },
-  storageUnitBase: readStorageUnitBase(ipcRenderer),
   sourceCredits: (product, language) => ipcRenderer.invoke(PARROT_IPC.sourceCredits, product, language),
-  getSubscription: () => ipcRenderer.invoke(PARROT_IPC.getSubscription),
-  getAccountStorage: () => ipcRenderer.invoke(PARROT_IPC.getAccountStorage),
   getStorageByAlbum: () => ipcRenderer.invoke(PARROT_IPC.getStorageByAlbum),
-  getAccountAccess: () => ipcRenderer.invoke(PARROT_IPC.getAccountAccess),
-  listAccountNotices: () => ipcRenderer.invoke(PARROT_IPC.listAccountNotices),
-  getBillingStatus: () => ipcRenderer.invoke(PARROT_IPC.getBillingStatus),
-  updateSubscription: (plan, options) => ipcRenderer.invoke(PARROT_IPC.updateSubscription, plan, options),
-  setAutoScale: (input) => ipcRenderer.invoke(PARROT_IPC.setAutoScale, input),
-  makeAutoScaleRoom: (bytes) => ipcRenderer.invoke(PARROT_IPC.makeAutoScaleRoom, bytes),
-  claimAutoScaleOffer: () => ipcRenderer.invoke(PARROT_IPC.claimAutoScaleOffer),
-  getCheckoutQuote: (input) => ipcRenderer.invoke(PARROT_IPC.getCheckoutQuote, input),
-  startCheckout: (input) => ipcRenderer.invoke(PARROT_IPC.startCheckout, input),
-  completePayment: (paymentId) => ipcRenderer.invoke(PARROT_IPC.completePayment, paymentId),
-  listProfiles: () => ipcRenderer.invoke(PARROT_IPC.listProfiles),
-  createProfile: (body) => ipcRenderer.invoke(PARROT_IPC.createProfile, body),
-  updateProfile: (id, body) => ipcRenderer.invoke(PARROT_IPC.updateProfile, id, body),
-  deleteProfile: (id) => ipcRenderer.invoke(PARROT_IPC.deleteProfile, id),
-  setViewingProfile: (profile) => ipcRenderer.invoke(PARROT_IPC.setViewingProfile, profile),
-  profileLibraryMove: (move, profileId) => ipcRenderer.invoke(PARROT_IPC.profileLibraryMove, move, profileId),
-  onPaymentReturn: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, paymentId: string) => listener(paymentId);
-    ipcRenderer.on(PARROT_IPC.paymentReturnEvent, handler);
-    return () => ipcRenderer.off(PARROT_IPC.paymentReturnEvent, handler);
-  },
   getKept: () => ipcRenderer.invoke(PARROT_IPC.getKept),
   getKeptSizes: () => ipcRenderer.invoke(PARROT_IPC.getKeptSizes),
   keepChoices: (kind, id) => ipcRenderer.invoke(PARROT_IPC.keepChoices, kind, id),

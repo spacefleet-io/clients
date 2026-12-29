@@ -3,7 +3,7 @@
  * (WebP, GIF) is sent here, the window decodes it (a GIF's first frame), draws its square on a canvas at most 1200 px
  * and answers a JPEG, or a PNG when the picture is see-through. Null when the picture does not decode.
  */
-import { PARROT_COVER_LARGE_WIDTH, parrotCoverSquare } from "@space/parrot-core";
+import { COVER_LARGE_WIDTH, coverSquare } from "@space/shared/coverPicture";
 import type { ParrotCoverCutRequest } from "../../shared/ipc";
 
 const encode = (canvas: HTMLCanvasElement, type: string) =>
@@ -12,8 +12,8 @@ const encode = (canvas: HTMLCanvasElement, type: string) =>
 export const cutCover = async ({ bytes, mime, crop }: ParrotCoverCutRequest): Promise<Uint8Array | null> => {
   const picture = await createImageBitmap(new Blob([bytes as BlobPart], { type: mime }));
   try {
-    const square = parrotCoverSquare(picture.width, picture.height, crop);
-    const side = Math.min(square.side, PARROT_COVER_LARGE_WIDTH);
+    const square = coverSquare(picture.width, picture.height, crop);
+    const side = Math.min(square.side, COVER_LARGE_WIDTH);
     const canvas = document.createElement("canvas");
     canvas.width = side;
     canvas.height = side;

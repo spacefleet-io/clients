@@ -7,11 +7,12 @@ import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { decryptMediaObject } from "@space/media-crypto";
-import { parrotCoverMime, parrotExportNameKey, parrotExportPath, toLrc, type ParrotCopyTags } from "@space/parrot-core";
+import { parrotExportNameKey, parrotExportPath, toLrc, type ParrotCopyTags } from "@space/parrot-core";
+import { pictureMime } from "@space/shared/coverPicture";
 import { resolveOfflineFilenameCollision } from "@space/shared/offlineFilename";
 import { placeExportFile } from "@space/shared/exportPlacement";
 import { parrotExportExtension, rebuildParrotTrackFile, type ParrotExportCover } from "./exportFile";
-import { openParrotCover } from "./covers";
+import { openCover } from "@space/library-import/covers";
 import { getParrotFile, getParrotLyrics, type ParrotLibraryDb } from "./library";
 import type { ParrotOriginalTags } from "@space/parrot-core";
 
@@ -182,8 +183,8 @@ export const exportParrotSongs = async (input: {
     let cover = covers.get(objectKey);
     if (!cover) {
       cover = input.readSealed(objectKey, input.signal).then(async (sealed) => {
-        const bytes = await openParrotCover(sealed, input.libraryKeyBase64());
-        return { bytes, mime: parrotCoverMime(bytes) ?? "image/jpeg" };
+        const bytes = await openCover(sealed, input.libraryKeyBase64());
+        return { bytes, mime: pictureMime(bytes) ?? "image/jpeg" };
       });
       covers.set(objectKey, cover);
     }

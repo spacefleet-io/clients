@@ -152,7 +152,6 @@ import {
   type ParrotSongMoreEdit,
   parrotSongFieldValueCounts,
   parrotSongMoreLabels,
-  PARROT_COVER_MAX_BYTES,
   buildParrotGenreIndex,
   buildParrotGenreLibrary,
   parrotCentralSearchFilters,
@@ -160,17 +159,19 @@ import {
   type ParrotCentralSearchGroupKind,
   type ParrotCentralSearchSource,
 } from "@space/parrot-core";
+import { COVER_MAX_BYTES } from "@space/shared/coverPicture";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
 import type { ParrotImportScan, ParrotImportStatus, ParrotLibrary, ParrotState } from "../../shared/ipc";
 import { applyParrotLibraryPatch } from "../../shared/libraryPatch";
 import { SettingsPage, type ParrotSettingsSection } from "./AccountSettings";
-import { ParrotProfileSetupOverlays, profilesLog, useParrotDesktopProfileStore } from "./profiles";
+import { ProfileSetupOverlays, useDesktopProfileStore } from "@space/desktop-shell/start";
+import { parrotProfilesLog, parrotStartApp } from "./startApp";
 import { ParrotProfileMenu, parrotProfilesT, useParrotCurrentProfile } from "@space/ui/profiles";
 import { FounderBanner } from "@space/ui/founder";
 import { useParrotFounderStatus } from "./founder";
 import AddMusic from "./AddMusic";
 import Home, { EmptyMusicLibrary } from "./Home";
-import { countText, type ParrotStringKey, type Translate } from "./i18n";
+import { countText, type Translate } from "./i18n";
 import { editLyricsLabels, useEditLyrics } from "./editLookups";
 import { editSuggestLabels, useEditSuggest } from "./editSuggest";
 import AutoPlanOffer from "./AutoPlanOffer";
@@ -182,8 +183,9 @@ import { StreamSlotPrompt } from "./StreamSlotPrompt";
 import { useSignOutWithKeyCheck } from "./SignOutKeyCheck";
 import PairDevice from "./PairDevice";
 import { startLoudnessPass } from "./loudness";
-import { useNoteScreen } from "./noteScreen";
-import { libraryScreenShape, useReportScreen } from "./reportScreen";
+import { useNoteScreen } from "@space/desktop-shell/hooks";
+import { useReportScreen } from "@space/error-report/react";
+import { libraryScreenShape } from "./reportScreen";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { useAppPlaybackMark } from "@space/ui/app-playback-mark";
 import { usePlaybackUploadsLease } from "./playbackUploads";
@@ -269,7 +271,7 @@ export default function Library({ t, state, onState }: Props) {
   // WAIT-FOUND-04: the one-time founder banner above the page, read at start, after a sign-in and on coming back.
   const founder = useParrotFounderStatus(window.parrot, state.user?.id ?? null);
   // ACCT-PROF-05, UX-TOP-02: one profile store for the avatar menu and Settings ▸ Account ▸ Profiles.
-  const profileStore = useParrotDesktopProfileStore(userId, typeof window.parrot?.listProfiles === "function" ? window.parrot : null);
+  const profileStore = useDesktopProfileStore("parrot", userId, typeof window.parrot?.listProfiles === "function" ? window.parrot : null);
   const settingsVisits = useRef(0);
   const openProfiles = (addProfile: boolean) => {
     settingsVisits.current += 1;
@@ -282,7 +284,7 @@ export default function Library({ t, state, onState }: Props) {
   const [genresTab, setGenresTab] = useState(false);
   const [route, setRoute] = useState<Route>({ kind: "home" });
   // OPS-BIZ-20: each page the library opens (home, an album, an artist, settings…) counts as one opened screen.
-  useNoteScreen(JSON.stringify(route));
+  useNoteScreen(window.parrot, JSON.stringify(route));
   // REL-LOG-06: an error report's screen, the page's shape only (no album, artist, playlist or genre).
   useReportScreen(libraryScreenShape(route, genresTab ? "genres" : view));
   const [previous, setPrevious] = useState<Route[]>([]);
@@ -1076,7 +1078,7 @@ export default function Library({ t, state, onState }: Props) {
     setLibrary(result.library);
     setEditingArtist(null);
   };
-  const coverTooLarge = t("manage.coverTooLarge", { max: String(PARROT_COVER_MAX_BYTES / 2 ** 20) });
+  const coverTooLarge = t("manage.coverTooLarge", { max: String(COVER_MAX_BYTES / 2 ** 20) });
 
   // Every song that starts goes to the front of this computer's history; the next save carries it to the library.
   const playingKey = currentEntry(queue)?.key;
@@ -1937,7 +1939,7 @@ export default function Library({ t, state, onState }: Props) {
   const profileMenu = profileStore
     ? {
         store: profileStore,
-        log: profilesLog,
+        log: parrotProfilesLog,
         signOutLabel: t("library.signOut"),
         onSignOut: () => void requestSignOut(),
         onAddProfile: () => openProfiles(true),
@@ -2103,7 +2105,7 @@ export default function Library({ t, state, onState }: Props) {
           "New in this update" over the library for a profile from before the update. */}
       {profileStore ? (
         <RenderBoundary name="profile-setup" variant="overlay">
-          <ParrotProfileSetupOverlays store={profileStore} language={language} t={t} />
+          <ProfileSetupOverlays app={parrotStartApp} store={profileStore} language={language} t={t} />
         </RenderBoundary>
       ) : null}
       {/* PAR-TOUR-01/02: step 1 once per computer the first time Home shows after setup, steps 2 and 3 on the first
@@ -2124,7 +2126,7 @@ export default function Library({ t, state, onState }: Props) {
       )}
       {planOpen && (
         <RenderBoundary name="plans" variant="overlay">
-          <Plans t={t} language={language} onClose={() => setPlanOpen(false)} />
+          <Plans t={t} language={language} profileStore={profileStore} onClose={() => setPlanOpen(false)} />
         </RenderBoundary>
       )}
       {pairOpen && <PairDevice language={language} onClose={() => setPairOpen(false)} />}
@@ -2252,7 +2254,7 @@ export default function Library({ t, state, onState }: Props) {
         />
       ) : null}
       {importScan && importStatus?.phase === "review" ? (
-        <ImportQuotaCheck t={t} language={language} scan={importScan} onCancel={() => void window.parrot.cancelImport().then(() => setImportScan(null))}>
+        <ImportQuotaCheck language={language} scan={importScan} onCancel={() => void window.parrot.cancelImport().then(() => setImportScan(null))}>
           {({ leftOut, answered }) => (
             <ImportReview
               t={t}

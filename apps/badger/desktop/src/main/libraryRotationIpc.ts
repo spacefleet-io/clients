@@ -4,12 +4,10 @@ import {
   reencryptLibrariesForRotation,
   type RotationLibraryCopy,
 } from "@space/library-db-runtime/snapshotTransport";
+import { otherLibraryAppsOf } from "@space/shared/appScope";
 import { scopeLogger } from "./logger";
 
 const logger = scopeLogger("library-rotation");
-
-/** Every library the account key opens besides Badger's own (PRIV-KEY-06). */
-const OTHER_LIBRARY_APPS = ["parrot"] as const;
 
 /** `resealCopies`: old media key → its re-sealed copy (STOR-RESEAL-01), from the run the rotation switches to. */
 export type RotationReencryptPayload = {
@@ -39,7 +37,7 @@ export const registerLibraryRotationIpc = (ipc: IpcMain) => {
           token: payload.token,
           oldKeyBase64: payload.oldKeyBase64,
           newKeyBase64: payload.newKeyBase64,
-          appIds: OTHER_LIBRARY_APPS,
+          appIds: otherLibraryAppsOf("badger"),
           resealCopies: payload.resealCopies ? new Map(payload.resealCopies) : undefined,
         });
         return { ok: true, copies };

@@ -42,7 +42,7 @@ export const MobilePairingText = ({ tone, testID, children }: { tone: MobilePair
 export const MobilePairingButton = ({ label, onPress }: { label: string; onPress: () => void }) => <MobileAuthButton label={label} onPress={onPress} />;
 
 /** The apps whose phone shows this panel. */
-export type MobilePairingApp = "badger" | "parrot";
+export type MobilePairingApp = "badger" | "parrot" | "dodo";
 
 export type MobilePairingPanelViewProps = {
   state: PairingState;

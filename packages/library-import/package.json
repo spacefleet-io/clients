@@ -1,0 +1,27 @@
+{
+  "name": "@space/library-import",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "test": "bun test"
+  },
+  "exports": {
+    "./chunkSlots": "./src/chunkSlots.ts",
+    "./covers": "./src/covers.ts",
+    "./importCount": "./src/importCount.ts",
+    "./importJobs": "./src/importJobs.ts",
+    "./libraryWriter": "./src/libraryWriter.ts",
+    "./sealedFileUpload": "./src/sealedFileUpload.ts"
+  },
+  "dependencies": {
+    "@space/library-db-runtime": "workspace:*",
+    "@space/media-crypto": "workspace:*",
+    "@space/runtime-jobs": "workspace:*",
+    "@space/runtime-jobs-engine": "workspace:*",
+    "@space/shared": "workspace:*",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0"
+  }
+}

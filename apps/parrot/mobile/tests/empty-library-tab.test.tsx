@@ -52,6 +52,7 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("lucide-react-native", () => Object.fromEntries(["House", "LibraryBig", "ListMusic", "Search", "Settings"].map((name) => [name, `Icon:${name}`])));
+vi.mock("../src/screens/addMusic/Progress", () => ({ AddMusicStatusRow: "AddMusicStatusRow" }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 24, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("@space/mobile-shell/theme", () => ({
   UNAVAILABLE_LOOK: { opacity: 0.4 },

@@ -12,9 +12,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicAlbum } from "@space/shared/api";
 import type { ParrotLibraryTrack } from "@space/parrot-ingest";
-import ImportReview, { parrotFileAlbums } from "../src/renderer/src/ImportReview";
+import { parrotFileAlbums, type ParrotImportAlbumMatch, type ParrotImportLyricsChoice } from "@space/parrot-ingest/review";
+import ImportReview from "../src/renderer/src/ImportReview";
 import { translator } from "../src/renderer/src/i18n";
-import type { ParrotImportAlbumMatch, ParrotImportLyricsChoice, ParrotImportScan, ParrotScanEntry } from "../src/shared/ipc";
+import type { ParrotImportScan, ParrotScanEntry } from "../src/shared/ipc";
 
 const SUITE = "[parrot-import-lyrics]";
 /** PAR-QUOTA-01: an unlimited account, so the storage check lets every import through and these tests see what it stores. */

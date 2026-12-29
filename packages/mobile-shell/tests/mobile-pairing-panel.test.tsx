@@ -113,7 +113,8 @@ describe("MobilePairingPanel", () => {
     expect(read("apps/badger/mobile/src/screens/OnboardingKeyScreen.tsx")).toContain("renderOtherDevice=");
     expect(read("apps/badger/mobile/src/screens/KeyFromAnotherDevice.tsx")).toContain('purpose="key"');
     expect(read("apps/parrot/mobile/src/screens/LibraryKeyScreen.tsx")).toContain("renderOtherDevice=");
-    expect(read("apps/parrot/mobile/src/screens/PairingPanel.tsx")).toContain('purpose="key"');
+    expect(read("apps/parrot/mobile/src/screens/PairingPanel.tsx")).toContain("<PhoneKeyPairingPanel");
+    expect(read("packages/mobile-shell/src/phone-app/key-pairing-panel.tsx")).toContain('purpose="key"');
     for (const language of ["en", "fr", "de", "nl", "es"]) {
       const strings = JSON.parse(read(`packages/mobile-shell/src/i18n/${language}.json`)) as { phonePairing: Record<string, string> };
       for (const key of ["keyLink", "keyCard", "keyTitle", "typeKey", "completingKey"]) expect(strings.phonePairing[key], `${language} ${key}`).toBeTruthy();
