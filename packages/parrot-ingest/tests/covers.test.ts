@@ -14,8 +14,9 @@ import { encryptBytesToBytes } from "@space/library-db-runtime/crypto";
 import { PARROT_COVER_LARGE_WIDTH, PARROT_COVER_MAX_BYTES, PARROT_COVER_THUMB_WIDTH, parrotCoverMime, parrotCoverSquare, parrotPictureSize, parrotPictureSizeProblem } from "@space/parrot-core";
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
-import { createParrotCoverLoader, makeParrotCoverCopies, parrotCoverProblem, PARROT_COVER_KEEP_MAX_BYTES } from "../src/covers";
+import { createParrotCoverLoader, makeParrotCoverCopies, PARROT_COVER_KEEP_MAX_BYTES } from "../src/covers";
 import { PARROT_APP_ID } from "../src/importer";
+import { parrotCoverProblem } from "../src/trackInfo";
 import { makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-COVERS-001");

@@ -236,7 +236,7 @@ describe("audioStallPayloadSchema (MPV-AUDIO-01)", () => {
 });
 
 describe("ENVELOPE_SCHEMAS map", () => {
-  it("exposes all eleven channel schemas", () => {
+  it("exposes every channel schema", () => {
     const actual = Object.keys(ENVELOPE_SCHEMAS).sort();
     const expected = [
       "sf-audio-json",
@@ -250,6 +250,7 @@ describe("ENVELOPE_SCHEMAS map", () => {
       "sf-subtitle-fetch-json",
       "sf-subtitle-pieces-json",
       "sf-subtitles-json",
+      "sf-video-json",
     ].sort();
     console.info(`[envelopes:schema-map] channels=${JSON.stringify(actual)}`);
     try {

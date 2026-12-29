@@ -1,27 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { evaluateImportQuota } from "@space/shared/importQuota";
-import type { StorageUpgradeItem } from "@space/desktop-shell/components";
-import type { ParrotImportQuotaFigures, ParrotImportScan, ParrotLanguage } from "../../shared/ipc";
-import { parrotLightCopyBytes } from "../../shared/importQuota";
-import type { Translate } from "./i18n";
-import { parrotFileAlbums } from "./ImportReview";
+import { parrotScanAlbumSizes, type ParrotAlbumSize, type ParrotImportQuotaFigures } from "@space/parrot-ingest/review";
+import type { ParrotImportScan, ParrotLanguage } from "../../shared/ipc";
 import StorageUpgradeDialog from "./StorageUpgradeDialog";
 
 /** Past this the review opens anyway: the check at its confirm still stops an import that does not fit. */
 const CHECK_TIMEOUT_MS = 4000;
-
-type AlbumItem = StorageUpgradeItem & { files: string[] };
-
-/** The scan's albums with what each adds to the account: its files and their light copies (PAR-FMT-02). */
-const albumItems = (scan: ParrotImportScan): AlbumItem[] => {
-  const bytes = new Map(scan.entries.map((entry) => [entry.file, entry.size + parrotLightCopyBytes(entry.durationMs)]));
-  return parrotFileAlbums(scan.entries).map((album) => ({
-    id: album.key,
-    label: [album.title, album.artist].filter(Boolean).join(" – "),
-    bytes: album.files.reduce((sum, file) => sum + (bytes.get(file) ?? 0), 0),
-    files: album.files,
-  }));
-};
 
 /** `leftOut`: the files of the albums the user did not pick. `answered`: they saw the upgrade window and went on. */
 type Room = { leftOut: ReadonlySet<string>; answered: boolean };
@@ -32,19 +16,17 @@ type Room = { leftOut: ReadonlySet<string>; answered: boolean };
  * mount: a review ends before the next scan can wait for one.
  */
 export default function ImportQuotaCheck({
-  t,
   language,
   scan,
   onCancel,
   children,
 }: {
-  t: Translate;
   language: ParrotLanguage;
   scan: ParrotImportScan;
   onCancel: () => void;
   children: (room: Room) => ReactNode;
 }) {
-  const [gate, setGate] = useState<(ParrotImportQuotaFigures & { items: AlbumItem[] }) | null>(null);
+  const [gate, setGate] = useState<(ParrotImportQuotaFigures & { items: ParrotAlbumSize[] }) | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
   const firstScan = useRef(scan);
 
@@ -66,7 +48,7 @@ export default function ImportQuotaCheck({
       if (settled) return;
       if (!figures.ok) return proceed(`check-failed ${figures.code}`);
       const { storage, pendingLocalBytes, billingPeriod, autoScale } = figures.value;
-      const items = albumItems(scan);
+      const items = parrotScanAlbumSizes(scan.entries);
       const verdict = evaluateImportQuota({ items, storage, pendingLocalBytes, billingPeriod });
       console.info(
         `[import-quota] checked after the scan: verdict=${verdict.verdict} albums=${items.length} neededBytes=${verdict.neededBytes} spaceLeftBytes=${verdict.spaceLeftBytes} pendingLocalBytes=${pendingLocalBytes} plan=${storage.plan} limitBytes=${storage.limitBytes ?? "unlimited"}`,
@@ -88,7 +70,6 @@ export default function ImportQuotaCheck({
   if (!gate) return null;
   return (
     <StorageUpgradeDialog
-      t={t}
       language={language}
       kind={scan.entries.length === 1 ? "song" : "album"}
       items={gate.items}

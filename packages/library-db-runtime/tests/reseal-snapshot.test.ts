@@ -65,6 +65,18 @@ describe("rewriteLibraryBytesForReseal (STOR-RESEAL-01)", () => {
     });
   });
 
+  // @req STOR-RESEAL-01
+  it("rewrites a Dodo library with Dodo's columns", async () => {
+    const input = fileBytes((db) => {
+      db.exec("CREATE TABLE book_file_chunks (book_file_id TEXT, idx INTEGER, object_key TEXT)");
+      db.prepare("INSERT INTO book_file_chunks VALUES ('f1', 0, ?)").run(media(1));
+    });
+
+    const out = await rewriteLibraryBytesForReseal(input, "dodo", new Map([[media(1), media(101)]]));
+
+    expect(read(out.bytes, (db) => db.prepare("SELECT object_key FROM book_file_chunks").get())).toEqual({ object_key: media(101) });
+  });
+
   it("returns the same bytes when nothing was re-sealed", async () => {
     const input = fileBytes((db) => db.exec("CREATE TABLE t (id TEXT)"));
     const out = await rewriteLibraryBytesForReseal(input, "badger", new Map());

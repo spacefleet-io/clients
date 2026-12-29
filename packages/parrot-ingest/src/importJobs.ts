@@ -11,8 +11,8 @@ import {
   type ParrotImportSession,
   type ParrotLightCopyMade,
   type ParrotSongProbe,
-  type ParrotStoredOriginal,
 } from "./importer";
+import type { ParrotStoredOriginal } from "./trackOps";
 
 type TrackFileChunkRow = Awaited<ReturnType<ParrotImportSession["uploadLight"]>>[number];
 

@@ -33,10 +33,11 @@
  */
 
 import { availableParallelism } from "node:os";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFfmpegTask } from "@space/ffmpeg";
+import { startPrivateXvfb } from "../../test-seed/src/silent-launch.mjs";
 import { buildDashVideoArgs } from "../src/mediaProcessor";
 import type { QualityPreset } from "../src/quality";
 
@@ -124,22 +125,6 @@ const connectMpv = async (sock: string, timeoutMs: number) => {
   }
 };
 
-const startXvfb = async () => {
-  for (let n = 190; n < 230; n++) {
-    if (existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`)) continue;
-    const proc = Bun.spawn(["Xvfb", `:${n}`, "-screen", "0", "1920x1080x24", "-nolisten", "tcp"], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    for (let i = 0; i < 100; i++) {
-      if (existsSync(`/tmp/.X11-unix/X${n}`)) return { display: `:${n}`, proc };
-      await sleep(50);
-    }
-    proc.kill();
-  }
-  throw new Error("no free Xvfb display");
-};
-
 interface EncodeHandle {
   done: Promise<{ ok: boolean; wallMs: number; err?: string }>;
   snapshot: () => Record<string, unknown>;
@@ -217,7 +202,7 @@ const runSingle = async (opts: {
       return result;
     }
 
-    const xvfb = await startXvfb();
+    const xvfb = await startPrivateXvfb();
     const display = xvfb.display;
     const probeMs = (opts.seconds + 8) * 1000;
     const probe = Bun.spawn([process.execPath, "-e", PROBE_SRC], {
@@ -300,7 +285,7 @@ const runSingle = async (opts: {
     log("run:teardown-probe");
     const probeOut = await new Response(probe.stdout).text();
     probe.kill();
-    xvfb.proc.kill();
+    await xvfb.stop();
 
     const dropped =
       Number(props["frame-drop-count"] ?? 0) +

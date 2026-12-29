@@ -32,7 +32,7 @@ export const fetchParrotLibraryState = async (options: ParrotPublishOptions): Pr
 };
 
 /**
- * The desktop's save: the shared replay-once loop of @space/parrot-core (`publishParrotEditsWith`) over this
+ * The desktop's save: the shared replay loop of @space/parrot-core (`publishParrotEditsWith`) over this
  * process's SQLite and the Node snapshot transport (PAR-UP-03, PAR-PL-03). `state.db` already holds this save's ops.
  */
 export const publishParrotEdits = (

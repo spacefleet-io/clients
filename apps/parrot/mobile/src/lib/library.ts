@@ -25,7 +25,7 @@ import { keptLibraryKeyIsStale, keptLibraryKeyVerdict } from "@space/mobile-shel
 import { fflateCodec } from "@space/mobile-shell/libraryOps";
 import { parrotLibraryMigrationStatements } from "@space/parrot-library-db-definition/migrations";
 import { publishLibrarySnapshotWith, type LibrarySnapshotPublishDeps } from "@space/library-db-definition/snapshotPublish";
-import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
+import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotLibraryOp, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
 import { createPhoneOpsSaver, type PhoneLibraryState } from "./saveEdits";
 import { phoneCoverCopies } from "./coverCopies";
 import { appSqliteDb } from "@space/mobile-shell/app-data";
@@ -36,6 +36,7 @@ import { createPhoneCovers, setPhoneCoverSource } from "./covers";
 import { phoneSongStartHold } from "./songStart";
 import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicCoverSize, MusicImage, MusicLyrics, MusicLyricsQuery, MusicRecording, MusicRecordingsQuery } from "@space/shared/api";
 import type { StorageByTitle } from "@space/shared/storageByTitle";
+import type { TunnelUploadSource } from "@space/shared/storageTunnel";
 import type { StorageByTitleSource } from "@space/shared/useStorageByTitle";
 import type { MetadataClient } from "@space/metadata-client";
 import {
@@ -709,7 +710,7 @@ export const catchUpLibrary = (snapshotVersion: number): Promise<number | null> 
   });
 
 /** The open library as the shared planners read it (@space/parrot-core). */
-const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unknown[] = []) => query<T>(sql, [...params]);
+export const libraryQuery: ParrotLibraryQuery = <T>(sql: string, params: readonly unknown[] = []) => query<T>(sql, [...params]);
 
 /**
  * PAR-HOME-02: the profile's last session any device saved, as the open library holds it; null with no library open
@@ -1048,7 +1049,7 @@ export const autoFetchLyrics = (args: {
   });
 
 /** Seals one picture copy (cover or artist photo) with the library key and stores it; resolves to its object key. */
-const storeSealedCopy = async (bytes: Uint8Array): Promise<string> => {
+export const storeSealedCopy = async (bytes: Uint8Array): Promise<string> => {
   const { token, libraryKey } = openSession();
   const sealed = await encryptBytesToBytes(libraryKey, bytes);
   await phoneSongStartHold.whenFree("picture_copy");
@@ -1241,6 +1242,48 @@ export const autoRefreshCopyChanges = async (args: {
   });
 };
 
+/** Stores one sealed piece of a song; `declaredBytes` is what it counts for in the account's storage (STOR-USE-02). */
+export const uploadSongPiece = (
+  rawKey: string,
+  sealed: Uint8Array | TunnelUploadSource,
+  { placementId, declaredBytes }: { placementId: string; declaredBytes: number }
+): Promise<string> =>
+  uploadStorageObjectViaTunnel(openSession().token, rawKey, sealed, {
+    objectNamespace: "media",
+    contentType: "application/octet-stream",
+    clientType: "mobile",
+    clientVersion: "parrot-mobile",
+    placementId,
+    counting: { role: "source", declaredBytes },
+  });
+
+/**
+ * Saves the ops `rebase` plans as the account's next library, in the save queue; planned again on a library another
+ * device published first. `what` names them in the log. Nothing is saved once `signal` is aborted.
+ */
+export const publishSongOps = (args: {
+  what: string;
+  signal: AbortSignal;
+  saved: (version: number) => void;
+  rebase: (library: ParrotLibraryQuery) => Promise<ParrotLibraryOp[]>;
+}): Promise<void> =>
+  saver.serial(async () => {
+    args.signal.throwIfAborted();
+    if (!db) throw new Error("LIBRARY_NOT_OPEN");
+    const plan = () => args.rebase(libraryQuery);
+    const ops = await plan();
+    if (ops.length === 0) return;
+    const version = await saver.publish(`${ops.length} op(s) ${args.what}`, ops, plan);
+    coverKeys = null;
+    args.saved(version);
+  });
+
+/** The open library's key; throws when none is open. */
+export const openLibraryKey = (): string => openSession().libraryKey;
+
+/** Whether the account's songs are stored split (PAR-FMT-01), as the server says now. */
+export const splitsOriginals = async (): Promise<boolean> => (await getLibraryMeta(openSession().token, "parrot")).splitOriginals === true;
+
 /** Files larger than this stay whole on the phone (peak memory is about three times the file); a computer converts them. */
 const CONVERT_MAX_BYTES = 128 * 1024 * 1024;
 
@@ -1300,30 +1343,13 @@ export const autoConvertOriginals = async (args: {
       downloadStorageObjectViaTunnel(openSession().token, objectKey, { clientType: "mobile", clientVersion: "parrot-mobile", purpose: "export" }),
     open: (sealed) => openSfv1(openSession().libraryKey, sealed),
     seal: (plain) => sealSfv1(openSession().libraryKey, plain),
-    upload: (rawKey, sealed, { placementId, declaredBytes }) =>
-      uploadStorageObjectViaTunnel(openSession().token, rawKey, sealed, {
-        objectNamespace: "media",
-        contentType: "application/octet-stream",
-        clientType: "mobile",
-        clientVersion: "parrot-mobile",
-        placementId,
-        counting: { role: "source", declaredBytes },
-      }),
+    upload: uploadSongPiece,
     deleteObjects: async (keys) => {
       await deleteObjects(keys);
     },
     reads: phoneChunkReads,
     whenFree: () => phoneSongStartHold.whenFree("convert_originals"),
-    publish: (rebase) =>
-      saver.serial(async () => {
-        if (args.signal.aborted || !db) throw new Error("CONVERT_STOPPED");
-        const plan = () => rebase(libraryQuery);
-        const ops = await plan();
-        if (ops.length === 0) return;
-        const version = await saver.publish(`${ops.length} op(s) converting a song stored whole`, ops, plan);
-        coverKeys = null;
-        args.saved(version);
-      }),
+    publish: (rebase) => publishSongOps({ what: "converting a song stored whole", signal: args.signal, saved: args.saved, rebase }),
     storeCover: async (picture) => {
       const copies = await phoneCoverCopies(picture.bytes);
       if (!copies) return null;

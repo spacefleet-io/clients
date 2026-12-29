@@ -208,7 +208,17 @@ export const libraryKeyStepStrings: Record<ClientUiLanguage, Record<LibraryKeySt
   },
 };
 
-const COLLECTION: Record<KeySavedWarningApp, Record<ClientUiLanguage, { collection: string; CollectionKey: string }>> = {
+type AppWords = { collection: string; CollectionKey: string };
+
+const LIBRARY_WORDS: Record<ClientUiLanguage, AppWords> = {
+  en: { collection: "library", CollectionKey: "Media library key" },
+  fr: { collection: "bibliothèque", CollectionKey: "Clé de médiathèque" },
+  es: { collection: "biblioteca", CollectionKey: "Clave de la mediateca" },
+  de: { collection: "Bibliothek", CollectionKey: "Mediathek-Schlüssel" },
+  nl: { collection: "bibliotheek", CollectionKey: "Mediatheeksleutel" },
+};
+
+const COLLECTION: Record<KeySavedWarningApp, Record<ClientUiLanguage, AppWords>> = {
   badger: {
     en: { collection: "media library", CollectionKey: "Media library key" },
     fr: { collection: "médiathèque", CollectionKey: "Clé de médiathèque" },
@@ -216,12 +226,34 @@ const COLLECTION: Record<KeySavedWarningApp, Record<ClientUiLanguage, { collecti
     de: { collection: "Mediathek", CollectionKey: "Mediathek-Schlüssel" },
     nl: { collection: "mediatheek", CollectionKey: "Mediatheeksleutel" },
   },
-  parrot: {
-    en: { collection: "library", CollectionKey: "Media library key" },
-    fr: { collection: "bibliothèque", CollectionKey: "Clé de médiathèque" },
-    es: { collection: "biblioteca", CollectionKey: "Clave de la mediateca" },
-    de: { collection: "Bibliothek", CollectionKey: "Mediathek-Schlüssel" },
-    nl: { collection: "bibliotheek", CollectionKey: "Mediatheeksleutel" },
+  parrot: LIBRARY_WORDS,
+  dodo: LIBRARY_WORDS,
+};
+
+/**
+ * Dodo's own sentences: what erasing the account's one library takes with it, books included. Badger and Parrot keep
+ * naming only each other until Dodo is out (DODO-LAUNCH-01): an app nobody can get yet would only puzzle.
+ */
+const DODO_SENTENCES: Record<ClientUiLanguage, Partial<Record<LibraryKeyStepStringKey, string>>> = {
+  en: {
+    eraseWarning: "This erases the entire {collection} of this account, for every profile: all books, music, movies and shows, and all their details (metadata, playlists, history, settings), in Dodo, Badger and Parrot. Nobody can undo this, not even us. Your account and plan stay.",
+    eraseOtherDevice: "Still signed in somewhere? Any Dodo, Badger or Parrot app works, on any computer, phone or TV, even on another profile of this account. Get your key from there.",
+  },
+  fr: {
+    eraseWarning: "Cela efface toute la {collection} de ce compte, pour tous les profils : tous les livres, toute la musique, tous les films et séries, et tous leurs détails (métadonnées, playlists, historique, réglages), dans Dodo, Badger et Parrot. Personne ne peut l'annuler, pas même nous. Votre compte et votre abonnement sont conservés.",
+    eraseOtherDevice: "Encore connecté quelque part ? N'importe quelle app Dodo, Badger ou Parrot convient, sur n'importe quel ordinateur, téléphone ou TV, même sur un autre profil de ce compte. Récupérez votre clé depuis celle-ci.",
+  },
+  es: {
+    eraseWarning: "Esto borra toda la {collection} de esta cuenta, para todos los perfiles: todos los libros, la música, las películas y las series, y todos sus detalles (metadatos, listas de reproducción, historial, ajustes), en Dodo, Badger y Parrot. Nadie puede deshacerlo, ni siquiera nosotros. Tu cuenta y tu plan se mantienen.",
+    eraseOtherDevice: "¿Sigues con la sesión iniciada en algún sitio? Sirve cualquier app de Dodo, Badger o Parrot, en cualquier ordenador, móvil o TV, incluso en otro perfil de esta cuenta. Obtén tu clave desde allí.",
+  },
+  de: {
+    eraseWarning: "Dabei wird die gesamte {collection} dieses Kontos gelöscht, für alle Profile: alle Bücher, Musik, Filme und Serien und alle ihre Details (Metadaten, Playlists, Verlauf, Einstellungen), in Dodo, Badger und Parrot. Niemand kann das rückgängig machen, auch wir nicht. Dein Konto und dein Tarif bleiben bestehen.",
+    eraseOtherDevice: "Noch irgendwo angemeldet? Jede Dodo-, Badger- oder Parrot-App funktioniert, auf jedem Computer, Handy oder Fernseher, auch in einem anderen Profil dieses Kontos. Hol dir deinen Schlüssel von dort.",
+  },
+  nl: {
+    eraseWarning: "Dit wist de volledige {collection} van dit account, voor elk profiel: alle boeken, muziek, films en series, en al hun gegevens (metadata, afspeellijsten, geschiedenis, instellingen), in Dodo, Badger en Parrot. Niemand kan dit ongedaan maken, ook wij niet. Je account en abonnement blijven bestaan.",
+    eraseOtherDevice: "Nog ergens ingelogd? Elke Dodo-, Badger- of Parrot-app werkt, op elke computer, telefoon of tv, ook op een ander profiel van dit account. Haal je sleutel daar vandaan.",
   },
 };
 
@@ -230,5 +262,6 @@ export const libraryKeyStepText =
   (language: ClientUiLanguage, app: KeySavedWarningApp) =>
   (key: LibraryKeyStepStringKey, values: Record<string, string> = {}): string => {
     const filled: Record<string, string> = { ...COLLECTION[app][language], ...values };
-    return libraryKeyStepStrings[language][key].replace(/\{(\w+)\}/g, (match, name: string) => filled[name] ?? match);
+    const sentence = (app === "dodo" ? DODO_SENTENCES[language][key] : undefined) ?? libraryKeyStepStrings[language][key];
+    return sentence.replace(/\{(\w+)\}/g, (match, name: string) => filled[name] ?? match);
   };

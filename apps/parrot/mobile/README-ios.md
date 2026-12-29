@@ -1,13 +1,14 @@
 # Parrot on iPhone
 
 The iPhone build of Parrot's phone app (react-native-tvos 0.88, iPhone only, portrait). The JS is the same as Android's;
-the three native pieces are Swift ports in their workspace packages, autolinked as pods:
+the native pieces are Swift ports in their workspace packages, autolinked as pods:
 
 - `@space/mobile-audio-playback` (`AudioPlayback`): the music player, background audio (`UIBackgroundModes` `audio`).
 - `@space/mobile-media-proxy` (`MediaProxy`): `PlaybackBridge` (loopback proxy for the storage tunnel) and
   `DownloadsBridge` (kept albums and playlists, background `URLSession` `<bundle id>.downloads`, forwarded from
   `AppDelegate.handleEventsForBackgroundURLSession`).
 - `@space/mobile-media-volume` (`MediaVolume`).
+- `@space/mobile-upload` (`SpaceUpload`): picking, sealing and sending the user's files; left out of the Apple TV app.
 
 There is no libmpv in Parrot (that pod is Badger's only).
 

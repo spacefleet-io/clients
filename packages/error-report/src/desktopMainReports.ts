@@ -13,7 +13,7 @@ import { createElectronMainReporting } from "./electronMain";
 import { resolveDsn } from "./options";
 
 export type DesktopErrorReportsDeps = {
-  app: "badger" | "parrot";
+  app: "badger" | "parrot" | "dodo";
   /** Electron's userData dir; the answer lives in `error-reports.json` there, the file both apps always used. */
   userDataDir: string;
   /** The build's Bugsink address (`__SF_BUGSINK_DSN__`); "" in a build without one, which never reports. */

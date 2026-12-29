@@ -74,7 +74,7 @@ describe("Parrot plan screen for an unlimited (admin) account (ACCT-PLAN-14)", (
     document.body.appendChild(container);
     root = createRoot(container);
     await act(async () => {
-      root.render(<Plans t={translator(language)} language={language} onClose={() => {}} />);
+      root.render(<Plans t={translator(language)} language={language} profileStore={null} onClose={() => {}} />);
     });
     await flush();
   };

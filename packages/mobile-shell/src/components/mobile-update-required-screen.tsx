@@ -8,7 +8,7 @@
  */
 import React, { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import type { SpaceAppId } from "@space/shared/appScope";
+import type { AndroidApp } from "@space/shared/androidRepo";
 import { getAppUpdateRequired, onAppUpdateRequired, type AppUpdateRequiredPayload } from "@space/shared/appVersion";
 import { useTranslation } from "../i18n";
 import { useMobileShellTheme } from "../theme";
@@ -24,7 +24,7 @@ export const useAppUpdateRequired = (): AppUpdateRequiredPayload | null =>
  * Where the update comes from, said and opened: the "how" sentence (`appUpdate.how.<kind>`) and, when there is
  * something to open, one button (`appUpdate.open.<kind>`). Shared by this screen and Badger's library-too-new screen.
  */
-export const UpdateSourceHow = ({ app, lead }: { app: SpaceAppId; lead?: string }) => {
+export const UpdateSourceHow = ({ app, lead }: { app: AndroidApp; lead?: string }) => {
   const theme = useMobileShellTheme();
   const scale = useTvOnlyScale();
   const styles = useTvOnlyStyles(baseStyles);
@@ -50,7 +50,7 @@ export const UpdateSourceHow = ({ app, lead }: { app: SpaceAppId; lead?: string 
   );
 };
 
-export const MobileUpdateRequiredScreen = ({ app }: { app: SpaceAppId }) => {
+export const MobileUpdateRequiredScreen = ({ app }: { app: AndroidApp }) => {
   const theme = useMobileShellTheme();
   const scale = useTvOnlyScale();
   const styles = useTvOnlyStyles(baseStyles);

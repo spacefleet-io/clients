@@ -1,0 +1,95 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, it } from "bun:test";
+import {
+  DODO_LIBRARY_SCHEMA_VERSION,
+  DodoLibraryTooNewError,
+  dodoLibraryMigrationStatements,
+  dodoOpStatements,
+  type BookRow,
+  type DodoLibraryOp,
+} from "../src/index";
+
+const library = () => {
+  const db = new Database(":memory:");
+  for (const sql of dodoLibraryMigrationStatements(0)) db.run(sql);
+  const apply = (...ops: DodoLibraryOp[]) => {
+    for (const op of ops) for (const { sql, params } of dodoOpStatements(op)) db.query(sql).run(...params);
+  };
+  const ids = (table: string, column = "id") =>
+    db.query<{ v: string }, []>(`SELECT ${column} AS v FROM ${table} ORDER BY 1`).all().map((row) => row.v);
+  return { db, apply, ids };
+};
+
+const book = (id: string, more: Partial<BookRow> = {}): DodoLibraryOp => ({
+  type: "book.upsert",
+  payload: {
+    id,
+    kind: "book",
+    title: `Title ${id}`,
+    sortTitle: id,
+    authors: ["Jules Verne", "Hetzel"],
+    sortAuthor: "Verne, Jules",
+    seriesId: null,
+    seriesPosition: null,
+    language: "fr",
+    publisher: null,
+    publishedYear: 1870,
+    isbn: null,
+    description: null,
+    coverObjectKey: `cover-${id}`,
+    coverThumbObjectKey: null,
+    createdAt: 1,
+    ...more,
+  },
+});
+
+const file = (id: string, bookId: string, keys: string[]): DodoLibraryOp => ({
+  type: "book_file.upsert",
+  payload: {
+    file: { id, bookId, format: "epub", name: `${id}.epub`, sizeBytes: keys.length * 10, sha256: `sha-${id}`, createdAt: 1 },
+    chunks: keys.map((objectKey, idx) => ({ idx, objectKey, plainOffset: idx * 10, plainSize: 10 })),
+  },
+});
+
+const series: DodoLibraryOp = { type: "series.upsert", payload: { id: "s1", title: "Voyages", sortTitle: "Voyages" } };
+
+describe("Dodo library ops", () => {
+  it("applies the same change twice with the result of once, the last write of a book winning", () => {
+    const { db, apply, ids } = library();
+    const ops = [series, book("b1", { seriesId: "s1", seriesPosition: 1.5 }), file("f1", "b1", ["k0", "k1"])];
+    apply(...ops, ...ops, book("b1", { title: "Renamed", coverObjectKey: null }));
+    expect(db.query("SELECT title, authors, series_id, cover_object_key FROM books").all()).toEqual([
+      { title: "Renamed", authors: '["Jules Verne","Hetzel"]', series_id: null, cover_object_key: null },
+    ]);
+    expect(ids("book_file_chunks", "object_key")).toEqual(["k0", "k1"]);
+  });
+
+  it("replaces every piece of a file sealed again with fewer pieces", () => {
+    const { apply, ids } = library();
+    apply(book("b1"), file("f1", "b1", ["k0", "k1", "k2"]), file("f1", "b1", ["n0"]));
+    expect(ids("book_file_chunks", "object_key")).toEqual(["n0"]);
+  });
+
+  it("deletes a book with its files and pieces, and its series only with the last volume", () => {
+    const { apply, ids } = library();
+    apply(series, book("b1", { seriesId: "s1" }), book("b2", { seriesId: "s1" }), file("f1", "b1", ["k1"]), file("f2", "b2", ["k2"]));
+    apply({ type: "book.delete", payload: { id: "b1" } });
+    expect([ids("books"), ids("book_files"), ids("book_file_chunks", "object_key"), ids("series")]).toEqual([["b2"], ["f2"], ["k2"], ["s1"]]);
+    apply({ type: "book.delete", payload: { id: "b2" } });
+    expect([ids("books"), ids("series")]).toEqual([[], []]);
+  });
+
+  it("refuses a change of a type this build does not know", () => {
+    const later = { type: "book.fold", payload: {} } as unknown as DodoLibraryOp;
+    expect(() => dodoOpStatements(later)).toThrow("book.fold");
+  });
+});
+
+describe("Dodo library schema", () => {
+  it("leaves an up-to-date file alone and refuses a newer one", () => {
+    const { db } = library();
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: DODO_LIBRARY_SCHEMA_VERSION });
+    expect(dodoLibraryMigrationStatements(DODO_LIBRARY_SCHEMA_VERSION)).toEqual([]);
+    expect(() => dodoLibraryMigrationStatements(DODO_LIBRARY_SCHEMA_VERSION + 1)).toThrow(DodoLibraryTooNewError);
+  });
+});

@@ -8,6 +8,7 @@ import {
 import { runtimeJobsStore, type RuntimeJobsStore } from "./store";
 import { getDefaultRuntimeSchedulerPolicy, listNextRunnableRuntimeJobs } from "./scheduler";
 import { publishRuntimeJobLifecycle, type RuntimeJobsEventPublisher } from "./events";
+import type { AppId } from "../../types";
 
 type RuntimeJobHandlerResult = {
   status?: RuntimeJobRecord["status"];
@@ -246,7 +247,8 @@ export class RuntimeJobEngine {
   private publishJobLifecycle(sourceChannel: string, sourceEvent: string, job: RuntimeJobRecord) {
     if (!this.eventPublisher) return;
     publishRuntimeJobLifecycle(this.eventPublisher, {
-      app: job.app,
+      // Job records are typed for every SpaceFleet app; the runtime serves only the apps in APP_IDS (as in store.ts).
+      app: job.app as AppId,
       sourceChannel,
       sourceEvent,
       job,

@@ -20,6 +20,7 @@ import {
   type ParrotCoverCopies,
   type ParrotCoverCrop,
 } from "@space/parrot-core";
+import type { ParrotCoverImage } from "./trackInfo";
 
 /**
  * Album covers taken from the user's own music files (PAR-META-04's third source). Each cover is kept as two
@@ -31,16 +32,6 @@ import {
 
 /** A picture this module cannot decode or shrink is stored as it is only up to this size, and skipped above it. */
 export const PARROT_COVER_KEEP_MAX_BYTES = 4 * 1024 * 1024;
-
-export type ParrotCoverImage = { bytes: Uint8Array; mime: string };
-
-/** Why a file's picture is not used as the album's cover, or null when it is usable. */
-export const parrotCoverProblem = (cover: ParrotCoverImage): string | null => {
-  if (cover.bytes.length === 0) return "empty picture";
-  if (cover.bytes.length > PARROT_COVER_MAX_BYTES) return `picture too large (${cover.bytes.length} bytes, at most ${PARROT_COVER_MAX_BYTES})`;
-  if (!parrotCoverMime(cover.bytes)) return `not a JPEG, PNG, WebP or GIF picture (tagged ${cover.mime || "without a type"})`;
-  return null;
-};
 
 type Pixels = { width: number; height: number; data: Uint8Array };
 

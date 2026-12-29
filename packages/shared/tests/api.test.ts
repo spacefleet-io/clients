@@ -326,6 +326,15 @@ describe("shared api client", () => {
               migrationRequired: false,
               migrationReason: null,
             },
+            dodo: {
+              supported: false,
+              releaseStage: "planned",
+              minClientVersion: null,
+              dbSchemaGeneration: 1,
+              libraryProtocolVersion: 1,
+              migrationRequired: false,
+              migrationReason: null,
+            },
           },
       },
       "badger"
@@ -360,6 +369,15 @@ describe("shared api client", () => {
               migrationReason: "maintenance_window",
             },
             parrot: {
+              supported: false,
+              releaseStage: "planned",
+              minClientVersion: null,
+              dbSchemaGeneration: 1,
+              libraryProtocolVersion: 1,
+              migrationRequired: false,
+              migrationReason: null,
+            },
+            dodo: {
               supported: false,
               releaseStage: "planned",
               minClientVersion: null,

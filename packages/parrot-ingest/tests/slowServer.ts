@@ -8,10 +8,10 @@ import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parrotAudioFormatFor } from "../src/formats";
+import { parrotAudioFormatFor } from "../src/audioFormats";
 import type { ParrotImportOptions, ParrotImportResult, ParrotImportTransport } from "../src/importer";
 import { importParrotFiles } from "../src/importJobs";
-import type { ParrotTrackInfo } from "../src/readTrack";
+import type { ParrotTrackInfo } from "../src/trackInfo";
 
 export type SlowServerTiming = {
   /** Bytes per second through the one shared link. */

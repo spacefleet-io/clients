@@ -66,13 +66,19 @@ function podspecSupportsTvos(podspec: string): boolean {
 }
 
 describe("the Parrot Apple TV target links every native module its JS needs", () => {
-  it("leaves out of the TV only the camera, photo picker and image resizer, beyond what the iPhone leaves out", () => {
+  it("leaves out of the TV only the camera, photo picker, image resizer and music upload, beyond what the iPhone leaves out", () => {
     const phone = new Set(iosExcluded(rnConfig(false)));
     const tvOnly = iosExcluded(tvConfig())
       .filter((name) => !phone.has(name))
       .sort();
     console.info("[parrot-apple-tv-native-modules] excluded from tvOS only:", tvOnly.join(", "), "| also from iOS:", [...phone].join(", "));
-    expect(tvOnly).toEqual(["@bam.tech/react-native-image-resizer", "react-native-camera-kit", "react-native-image-picker"]);
+    // Music is added from the phone or the computer, never from a TV (PAR-UP-17).
+    expect(tvOnly).toEqual([
+      "@bam.tech/react-native-image-resizer",
+      "@space/mobile-upload",
+      "react-native-camera-kit",
+      "react-native-image-picker",
+    ]);
   });
 
   it("every podspec dependency the TV keeps declares tvOS", () => {

@@ -18,13 +18,17 @@ import { buildParrotOpStatements, parrotLibraryMigrationStatements, TRACK_FILE_C
 import { buildParrotGenreIndex, parrotCoverMime, parrotLyricsQuery, type ParrotLibraryQuery } from "@space/parrot-core";
 import jpeg from "jpeg-js";
 import { openParrotCover } from "../src/covers";
-import { parrotAudioFormatFor } from "../src/formats";
-import { parrotChunkKey, parrotPlacementId, parrotTagsKey, parrotTrackIds, sha256Hex } from "../src/ids";
-import { buildParrotTrackOps, PARROT_APP_ID, type ParrotImportProgress, type ParrotImportTransport } from "../src/importer";
+import { parrotAudioFormatFor } from "../src/audioFormats";
+import { parrotChunkKey, parrotTagsKey, parrotTrackIds } from "../src/ids";
+import { parrotPlacementId } from "@space/parrot-core";
+import { sha256Hex } from "../src/hash";
+import { buildParrotTrackOps } from "../src/trackOps";
+import { PARROT_APP_ID, type ParrotImportProgress, type ParrotImportTransport } from "../src/importer";
 import { importParrotFiles } from "../src/importJobs";
 import { getParrotFile, listParrotAlbums, listParrotTracks, openParrotLibrary, serializeParrotLibrary } from "../src/library";
-import { readParrotTrackInfo, type ParrotTrackInfo } from "../src/readTrack";
-import { applyParrotImportEdit, type ParrotImportEdit } from "../src/scan";
+import { readParrotTrackInfo } from "../src/readTrack";
+import type { ParrotTrackInfo } from "../src/trackInfo";
+import { applyParrotImportEdit, type ParrotImportEdit } from "../src/importEdit";
 import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, splitParrotOriginal } from "@space/parrot-core";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
@@ -453,7 +457,9 @@ describe("importParrotFiles", () => {
       publishBatchMs: 60_000,
       readInfo: async (file) => info(file, { number: files.indexOf(file) + 1 }),
       // #2509: the app shows each publish from the importer's own library, so it hears of each with its songs.
-      onPublished: ({ version, db }) => shown.push({ version, songs: listParrotTracks(db).length }),
+      onPublished: ({ version, db }) => {
+        shown.push({ version, songs: listParrotTracks(db).length });
+      },
     });
     log("result", result);
     log("server", server.dump());
@@ -617,6 +623,68 @@ describe("importParrotFiles", () => {
     log("importer log", messages);
     log("publishes", server.publishes.map((call) => call.baseVersion));
     expect(result).toEqual({ imported: [nookMp3], skipped: [], failed: [], snapshotVersion: 5 });
+    expect(server.dump().tracks).toEqual(["Linnet Park / Meltway / 13 Nook"]);
+  });
+
+  /** The app's save queue: one save at a time, in order. */
+  const createQueue = () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    return <T,>(save: () => Promise<T>): Promise<T> => {
+      const next = tail.then(save, save);
+      tail = next.catch(() => undefined);
+      return next;
+    };
+  };
+
+  // @bugfix @regression-proof: the import published beside the app's save queue, so a song edit saved meanwhile was
+  // refused twice in a row and failed with version_conflict (Bugsink PARROT-DESKTOP-19).
+  it("waits its turn in the app's save queue, so a save under way never meets the import's publish", async () => {
+    const server = createFakeServer();
+    server.state.version = 1;
+    server.state.dbBytes = serializeParrotLibrary(openParrotLibrary(null));
+    const queue = createQueue();
+    const messages: string[] = [];
+    const shown: number[] = [];
+    // The import wants to publish: it asked for its turn, or (the bug) its publish reached the server without one.
+    const wanted = Promise.withResolvers<void>();
+    const importTransport = {
+      ...server.transport,
+      publishSnapshot: async (input: Parameters<ParrotImportTransport["publishSnapshot"]>[0]) => {
+        const answer = await server.transport.publishSnapshot(input);
+        wanted.resolve();
+        return answer;
+      },
+    } as ParrotImportTransport;
+    // A slow save already in the queue: it read v1 and sends its library only after the import wants to publish.
+    const edit = queue(async () => {
+      const baseVersion = server.state.version;
+      const dbBytes = server.state.dbBytes!;
+      await wanted.promise;
+      return server.transport.publishSnapshot({ token: TOKEN, keyBase64, dbBytes, baseVersion, appId: "parrot" } as Parameters<ParrotImportTransport["publishSnapshot"]>[0]);
+    });
+    const [saved, result] = await Promise.all([
+      edit.then((answer) => answer.version, (error: unknown) => String(error)),
+      importParrotFiles([nookMp3], {
+        token: TOKEN,
+        userId: USER_ID,
+        libraryKeyBase64: keyBase64,
+        clientType: CLIENT_TYPE,
+        transport: importTransport,
+        saveTurn: (save) => {
+          wanted.resolve();
+          return queue(save);
+        },
+        onPublished: async ({ version }) => {
+          await Promise.resolve();
+          shown.push(version);
+        },
+        log: (message) => messages.push(message),
+      }),
+    ]);
+    log("save beside an import", { saved, result, shown, messages, bases: server.publishes.map((call) => call.baseVersion) });
+    expect(saved).toBe(2);
+    expect(result).toMatchObject({ imported: [nookMp3], failed: [], snapshotVersion: 3 });
+    expect(shown).toEqual([3]);
     expect(server.dump().tracks).toEqual(["Linnet Park / Meltway / 13 Nook"]);
   });
 

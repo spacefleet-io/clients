@@ -17,9 +17,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { parrotOpStatements } from "@space/parrot-core";
-import { parrotAudioFormatFor } from "../src/formats";
-import { parrotTrackIds, sha256Hex } from "../src/ids";
-import { buildParrotTrackOps } from "../src/importer";
+import { parrotAudioFormatFor } from "../src/audioFormats";
+import { parrotTrackIds } from "../src/ids";
+import { sha256Hex } from "../src/hash";
+import { buildParrotTrackOps } from "../src/trackOps";
 import { listParrotTracks, openParrotLibrary, serializeParrotLibrary, type ParrotLibraryDb } from "../src/library";
 import { testLog } from "./helpers";
 

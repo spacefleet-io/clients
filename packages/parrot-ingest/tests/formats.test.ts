@@ -8,7 +8,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { findParrotFiles, isParrotAudioFile, PARROT_AUDIO_FORMATS, parrotAudioFormatFor } from "../src/formats";
+import { findParrotFiles } from "../src/formats";
+import { isParrotAudioFile, PARROT_AUDIO_FORMATS, parrotAudioFormatFor } from "../src/audioFormats";
 import { makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-FORMATS-001");

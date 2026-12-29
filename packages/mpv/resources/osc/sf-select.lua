@@ -42,6 +42,7 @@ for _, opt in ipairs({
 end
 local audio_label_overrides = {}
 local audio_override_payload = nil
+local video_quality_labels = {}
 
 local function show_warning(message)
     mp.msg.warn(message)
@@ -220,8 +221,39 @@ local function rebuild_audio_label_overrides()
     end
 end
 
+-- PLAY-TRACK-15: the quality the app stores for this rung, or nil. Rungs that share a bitrate are told apart by their
+-- order, the same in the app's list and in track-list (hlsVariantPick.ts does the same on the app's side).
+local function stored_quality_label(track)
+    local bitrate = track["hls-bitrate"]
+    if not bitrate then
+        return nil
+    end
+    local rank = 0
+    for _, other in ipairs(mp.get_property_native("track-list") or {}) do
+        if other.type == "video" and other["hls-bitrate"] == bitrate then
+            rank = rank + 1
+            if other.id == track.id then
+                break
+            end
+        end
+    end
+    for _, entry in ipairs(video_quality_labels) do
+        if type(entry) == "table" and entry.bitrate == bitrate then
+            rank = rank - 1
+            if rank == 0 then
+                return entry.label ~= "" and entry.label or nil
+            end
+        end
+    end
+    return nil
+end
+
 local function format_track_label(track)
     if track.type == "video" then
+        local stored = stored_quality_label(track)
+        if stored then
+            return stored
+        end
         local width = track["demux-w"] or track.w
         local height = track["demux-h"] or track.h
         return label_from_dimensions(width, height) or strip_suffix_flags(track.title) or "Video"
@@ -258,6 +290,13 @@ mp.observe_property("track-list", "native", function ()
 end)
 
 mp.register_script_message("sf-audio-json", apply_audio_json)
+
+local function apply_video_json(payload)
+    local ok, list = pcall(utils.parse_json, payload or "")
+    video_quality_labels = ok and type(list) == "table" and list or {}
+end
+
+mp.register_script_message("sf-video-json", apply_video_json)
 
 -- PLAY-TRACK-07: a subtitle cut into 5-minute pieces (PLAY-TRACK-10) is in mpv as one track per piece it holds (the
 -- piece for now and the one ahead). The app names the piece files on `sf-subtitle-pieces-json` (`files`: path -> sort

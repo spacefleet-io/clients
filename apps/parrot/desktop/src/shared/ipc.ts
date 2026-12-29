@@ -1,26 +1,24 @@
+import { desktopAppChannels, type DesktopAppBridge } from "@space/desktop-shell/app-bridge";
+import type { DesktopStartState } from "@space/desktop-shell/start-state";
+import type { BillingResult } from "@space/desktop-shell/plan-types";
 import type { HiddenJobNoticesBridge } from "@space/desktop-shell/hidden-job-notices-preload";
-import type { ErrorReportsBridge } from "@space/error-report/desktop";
 import type { UpdaterBridge } from "@space/desktop-shell/updater";
-import type { LibraryKeyEraseOutcome } from "@space/desktop-shell/library-key-erase";
-import type { AccountKeyResult } from "@space/desktop-shell/account-key-check";
-import type { DesktopPasswordResetActions } from "@space/desktop-shell/password-reset";
-import type { DesktopFeedbackInput } from "@space/error-report/desktop-feedback";
-import type { SignInFailure } from "@space/shared/signInError";
-import type { KeyStepMetaErrorClass } from "@space/shared/keyStepMetaRead";
-import type { StorageUnitBase } from "@space/shared/format";
-import type { ProviderReturnBridge, ProviderSignInErrorCode } from "@space/shared/providerSignIn";
-import type { AccountNoticesList, AccountStorageSummary, SignInProvider } from "@space/shared/api";
 import type { StorageByTitle } from "@space/shared/storageByTitle";
-import type { AccountAccess } from "@space/shared/accountAccess";
-import type { ResendVerificationFailure, SignUpFailure, VerifyEmailFailure } from "@space/shared/signUp";
-import type { ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { CreditsProduct, SourceCredits } from "@space/metadata-client/credits";
-import type { ProfileFeatures } from "@space/shared/appFeatures";
-import type { ParrotImportEdit, ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
+import type { ParrotImportScan, ParrotLibraryAlbum, ParrotLibraryArtist, ParrotLibraryTrack } from "@space/parrot-ingest";
+import type {
+  ParrotImportAlbumMatch,
+  ParrotImportAlbumSearch,
+  ParrotImportArtistPhoto,
+  ParrotImportLyricsChoice,
+  ParrotImportPicture,
+  ParrotImportQuotaFigures,
+  ParrotImportSelection,
+} from "@space/parrot-ingest/review";
 import type { KeepCopyChoice, KeptKind, KeptStatus, ListeningHistory, ParrotEditTarget, ParrotHome, ParrotLyrics, ParrotManageTarget, ParrotOwnLyrics, ParrotPlaylist, ParrotPlaylistEdit, ParrotSongExtras, ParrotSongFieldDef, ParrotTag, SavedQueue } from "@space/parrot-core";
 import type { ParrotPhotoCredit } from "@space/parrot-library-db-definition";
 import type { ParrotAlbumRefreshResult } from "@space/parrot-core";
-import type { ParrotCoverCrop, ParrotImportPlacedFile, ParrotImportUnidentifiedFile } from "@space/parrot-core";
+import type { ParrotCoverCrop } from "@space/parrot-core";
 import type { ParrotLibraryPatch } from "./libraryPatch";
 import type { KeyChangeFailure } from "@space/shared/keyChangeFailure";
 import type { KeyChangeOutcome, KeyChangeState, UnreadableFile } from "@space/media-reseal";
@@ -55,105 +53,19 @@ export type ParrotKeyChangeBridge = {
   onState(listener: (state: KeyChangeState) => void): () => void;
 };
 export type { ParrotImportEdit, ParrotImportScan, ParrotScanEntry } from "@space/parrot-ingest";
-/** The songs the user ticked in the confirm dialog, with the names they confirmed (PAR-UP-05); their lyrics come with {@link ParrotImportLyricsChoice}. */
-export type ParrotImportSelection = Array<Omit<ParrotImportEdit, "lyrics"> & { file: string }>;
-/**
- * PAR-LYR-09: a lyrics file of the waiting scan the user left placed on a song in the review: one of the import's (its
- * audio file) or of the library (its id). A same-name `.lrc` not among them was removed from its song.
- */
-export type ParrotImportLyricsChoice = { lyricsFile: string; song: { file: string } | { trackId: string } };
 /** Settings › Manage offline content (OFFL-MANAGE-01): each kept item's song files, and the bytes each kept file takes here. */
 export type ParrotKeptSizes = { entries: Array<{ kind: KeptKind; id: string; fileIds: string[] }>; bytes: Record<string, number> };
-import type { AutoScaleInput, AutoScaleRoom, AutoScaleState, BillingStatus, CheckoutAnswer, CheckoutConsentTicks, PaidPlanId, PaymentResultAnswer, SubscriptionChangeAnswer } from "@space/shared/billingCheckout";
-import type { PaymentViewBridge } from "@space/desktop-shell/payment-view-preload";
-import type { CheckoutQuote, MusicAlbum, MusicAlbumTrack, MusicGenres, ScheduledPlanChange } from "@space/shared/api";
-import type { ApiProfile, ProfilesResponse } from "@space/shared/profiles";
-import type { BillingPeriod } from "@space/shared/storagePlans";
+import type { MusicGenres } from "@space/shared/api";
 import type { ApprovePairingProof, ApprovePairingResult, PairingRequestView } from "@space/pairing-crypto";
-import type { PairedKeyCheck, PairingPollResult, PairingStartOptions, PairingStartResult } from "@space/desktop-shell/pairing";
-import type { SiblingSignInActions } from "@space/desktop-shell/sibling";
 import type { StreamSlotAnswer, StreamSlotGateState } from "@space/stream-slots";
-import type { AppUpdateRequiredPayload } from "@space/shared/appVersion";
-import type { FounderStatusResponse } from "@space/shared/founder";
 
 /** What the main process and the window exchange. The session token never leaves main; the library key only once, when made for a new account. */
 
 export type ParrotLanguage = "en" | "fr" | "nl" | "de" | "es";
 export const PARROT_LANGUAGES: readonly ParrotLanguage[] = ["en", "fr", "nl", "de", "es"];
 
-/**
- * UX-SETUP-06, on a computer: the setup screens, in order. Sign-in is not one of them: it is its own screen before
- * setup (Chris 2026-11-09). "Your profile" (UX-SETUP-10) shows only while the main profile still owes it; otherwise
- * setup skips it and does not count it.
- */
-export const PARROT_SETUP_STEPS = ["language", "libraryKey", "profile", "startAtLogin", "errorReports"] as const;
-export type ParrotSetupStep = (typeof PARROT_SETUP_STEPS)[number];
-
-/** The screens of this setup run: "Your profile" only while it is counted (the main profile owes it, or answered it here). */
-export const parrotSetupSteps = (withProfile: boolean): readonly ParrotSetupStep[] =>
-  withProfile ? PARROT_SETUP_STEPS : PARROT_SETUP_STEPS.filter((step) => step !== "profile");
-
-/** Setup answers, saved on every Next so a quit resumes at the same screen with the same answers (UX-SETUP-07). */
-export type ParrotSetupState = {
-  step: ParrotSetupStep;
-  done: boolean;
-  language: ParrotLanguage;
-  startAtLogin: boolean;
-  errorReports: boolean;
-};
-
-export type ParrotUser = { id: string; email: string };
-
-export type ParrotState = {
-  setup: ParrotSetupState;
-  user: ParrotUser | null;
-  hasLibraryKey: boolean;
-  /** ACCT-DEV-03: this computer holds the library key, so the user's own Sign out first asks whether it was saved. */
-  asksKeySavedBeforeSignOut: boolean;
-  apiBaseUrl: string;
-  isDevBuild: boolean;
-  appVersion: string;
-};
-
-export type ParrotSignInResult =
-  | { ok: true; user: ParrotUser }
-  /** `retryAfterMinutes`: when to try again after too many attempts (`rateLimited`, ACCT-AUTH-11). */
-  | { ok: false; failure: SignInFailure; retryAfterMinutes: number };
-
-/** ACCT-AUTH-10: creating an account here. Success sends the verification code by email; the window then asks for it. */
-export type ParrotSignUpResult = { ok: true } | { ok: false; failure: SignUpFailure; retryAfterMinutes: number };
-/** The emailed code accepted signs this computer in, like a sign-in. */
-export type ParrotVerifyEmailResult =
-  | { ok: true; user: ParrotUser }
-  | { ok: false; failure: VerifyEmailFailure; retryAfterMinutes: number };
-export type ParrotResendVerificationResult =
-  | { ok: true }
-  | { ok: false; failure: ResendVerificationFailure; retryAfterMinutes: number };
-
-/** ACCT-SIGNIN-05: a Google, Apple or Microsoft sign-in opened in the system browser, or why it did not start. */
-export type ParrotProviderStartResult = { ok: true } | { ok: false; failure: SignInFailure; retryAfterMinutes: number };
-/**
- * The returned code traded for a session. `error`: the code is spent (`invalid_code`, `account_deletion_pending`, or
- * `provider_failed` for anything unexpected); `failure`: the sign-in can go on (the second step, a wrong code, too
- * many attempts, no network), with the same code.
- */
-export type ParrotProviderCompleteResult =
-  | { ok: true; user: ParrotUser }
-  | { ok: false; error: ProviderSignInErrorCode }
-  | { ok: false; failure: SignInFailure; method?: "email" | "totp"; retryAfterMinutes: number };
-/**
- * ACCT-SIGNIN-05: the provider rows. Main talks to the API and keeps the session; the window keeps the secret whose
- * hash started the sign-in and pulls the outcome the `parrot://auth/provider` link brought back (`takeReturn`).
- */
-export type ParrotProviderSignInBridge = ProviderReturnBridge & {
-  /** The providers that are on, in row order; empty (no rows) when none is, or the API did not answer. */
-  list(): Promise<SignInProvider[]>;
-  start(provider: SignInProvider, clientChallenge: string): Promise<ParrotProviderStartResult>;
-  complete(input: { code: string; verifier: string; twoFactorCode?: string; resendTwoFactor?: boolean }): Promise<ParrotProviderCompleteResult>;
-};
-
-/** What an approved phone sign-in tells the window: main keeps the token and the key, the window only learns the check. */
-export type ParrotPairedSignIn = { check: PairedKeyCheck };
+/** What the shared start screens exchange with main, setup included (`@space/desktop-shell/start-state`). */
+export type ParrotState = DesktopStartState;
 
 export type ParrotImportStatus = {
   running: boolean;
@@ -355,147 +267,11 @@ export type ParrotDeletePreview = { ok: true; trackCount: number; albumCount: nu
  */
 export type ParrotEditSuggestResult = { ok: true; results: ParrotEditSuggestion[] } | { ok: false; error: string };
 
-/** PAR-UP-05: an album of our music library with its 500 px cover as a data: URL (null when it has none). */
-export type ParrotImportFoundAlbum = { album: MusicAlbum; cover: string | null };
-/** An album the lookup placed files on, with its full tracklist and those files (`sure` false: "Check"). */
-export type ParrotImportMatchedAlbum = ParrotImportFoundAlbum & { tracklistKnown: boolean; files: ParrotImportPlacedFile[] };
-/**
- * PAR-UP-08: one album of the waiting scan looked up on its own. `albums` are the albums its files really match;
- * `unidentified` the files matching nothing (`lookup-failed` when the lookup could not be asked), imported as is.
- * `stopped`: "Import as is" stopped the lookup (or the scan was answered), the album is imported from its tags.
- */
-export type ParrotImportAlbumMatch =
-  | { kind: "found"; albums: ParrotImportMatchedAlbum[]; unidentified: ParrotImportUnidentifiedFile[] }
-  | { kind: "stopped" };
-/** PAR-UP-08 "Wrong album? Search": the albums our music library found for what the user typed. */
-export type ParrotImportAlbumSearch = { kind: "found"; results: ParrotImportFoundAlbum[] } | { kind: "failed" };
-/**
- * PAR-UP-08: a picture the review can make an album's cover (built into the album's files, or an image file the user
- * picked): `id` names it in the confirm, `data` is what the window shows (a JPEG or PNG at most 500 px wide), `width`
- * and `height` the picture's own size, `files` how many of the album's files carry it.
- */
-export type ParrotImportPicture = { id: string; data: string; width: number; height: number; files: number };
 /** PAR-META-22: a cover main cannot decode (WebP, GIF), sent to the window to be cut to its square on a canvas. */
 export type ParrotCoverCutRequest = { id: string; bytes: Uint8Array; mime: string; crop: ParrotCoverCrop | null };
-/** PAR-UP-06: a matched artist's photo as a data: URL (null when no source has one) and its credit (Commons photos only). */
-export type ParrotImportArtistPhoto = { photo: string | null; credit: ParrotPhotoCredit | null };
-
-/**
- * A billing call made by main with the session token (ACCT-PAY-01). `code` is the API's error code
- * (`billing_unavailable`, `checkout_in_progress`, `library_too_large`, ...) or `request_failed`, so the
- * shared plan change words it the way it does in Badger; `excessBytes` rides a `library_too_large`
- * refusal (ACCT-PLAN-08); `unreachable` says the call never reached the server (the device's network).
- */
-export type ParrotBillingResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; code: string; excessBytes?: number; unreachable?: true };
-
-/**
- * The figures an import is checked against (PAR-QUOTA-01), read after the scan and again at the confirm: the account's
- * storage, the bytes this computer still has to upload from earlier imports (the server does not count them yet), and
- * the period the account pays by, for the plans offered (monthly when it has none, or it cannot be read), and the
- * automatic plan's setting (null when off, or it cannot be read).
- */
-export type ParrotImportQuotaFigures = {
-  storage: AccountStorageSummary;
-  pendingLocalBytes: number;
-  billingPeriod: BillingPeriod;
-  autoScale: AutoScaleState | null;
-};
-
-/** The account's plan, as `GET /account/subscription` gives it, with a booked change and a held renewal (ACCT-PLAN-07/11). */
-export type ParrotSubscription = {
-  plan: string;
-  /** `null` = unlimited (admin, ACCT-PLAN-14): no plan shown, no plans or checkout offered. */
-  storageLimitGb: number | null;
-  storageUsedGb: number;
-  storageAddonCount: number;
-  paidUntil: string | null;
-  billingPeriod: BillingPeriod | null;
-  scheduledChange: ScheduledPlanChange | null;
-  renewalHold: { chargeAt: string } | null;
-};
-
-export type ParrotPlanOptions = { billingPeriod: BillingPeriod; addonCount: number };
-export type ParrotQuoteInput = ParrotPlanOptions & { plan: PaidPlanId };
-/** `savedCardAmountCents` charges the saved card the amount the window showed (ACCT-PAY-14). */
-export type ParrotCheckoutInput = ParrotQuoteInput & CheckoutConsentTicks & { lang: string; savedCardAmountCents?: number };
-
-/**
- * A profile call made by main with the session token (ACCT-PROF-01, ACCT-PROF-02). A refusal keeps the API's `status`
- * and `code` (`profile_limit`, `last_profile`, ...) so the window's shared profile store words it as in Badger;
- * `offline` is a network failure.
- */
-export type ParrotProfilesResult<T> = { ok: true; value: T } | { ok: false; status: number; code: string } | { ok: false; offline: true };
-export type ParrotProfileAnswer = ProfilesResponse & { profile: ApiProfile };
-/** What main does in the library for a profile (`ProfileLibraryMoves`); `list` answers the profiles holding their own rows. */
-export type ParrotProfileLibraryMove = "ready" | "wipe" | "promote" | "heal" | "list";
-export const isParrotProfileLibraryMove = (value: unknown): value is ParrotProfileLibraryMove =>
-  value === "ready" || value === "wipe" || value === "promote" || value === "heal" || value === "list";
 
 /** The API the preload script exposes as `window.parrot`. */
-export type ParrotBridge = {
-  getState(): Promise<ParrotState>;
-  saveSetup(patch: Partial<ParrotSetupState>): Promise<ParrotState>;
-  signIn(input: { email: string; password: string; twoFactorCode?: string }): Promise<ParrotSignInResult>;
-  /**
-   * ACCT-AUTH-10: creates an account in this computer's language (its emails, ACCT-EMAIL-01) with the News box as
-   * ticked (ACCT-NEWS-01); the API emails a verification code (ACCT-AUTH-01).
-   */
-  signUp(input: { email: string; password: string; newsOptIn: boolean }): Promise<ParrotSignUpResult>;
-  /** The emailed code: accepted, this computer is signed in to the new account. */
-  verifyEmail(input: { email: string; code: string }): Promise<ParrotVerifyEmailResult>;
-  resendVerification(email: string): Promise<ParrotResendVerificationResult>;
-  /** ACCT-AUTH-05: "Forgot password?" — main mails the code and sets the new password (the shared desktop contract). */
-  passwordReset: DesktopPasswordResetActions;
-  providerSignIn: ParrotProviderSignInBridge;
-  /**
-   * UX-I18N-07: the signed-in account's language from a fresh `/auth/me` (`language: null` when the account has none);
-   * `ok: false` when the server did not answer. Read once right after a sign-in to reconcile it with this computer's.
-   */
-  getAccountLanguage(): Promise<{ ok: true; language: ParrotLanguage | null } | { ok: false }>;
-  /** UX-I18N-07: saves the account's one language (`PATCH /account/settings`), for every app and the emails; false when it failed. */
-  saveAccountLanguage(language: ParrotLanguage): Promise<boolean>;
-  /** ACCT-NEWS-01: whether the account gets News emails, from `GET /account/settings`; `ok: false` when the server did not answer. */
-  getNewsOptIn(): Promise<{ ok: true; newsOptIn: boolean } | { ok: false }>;
-  /** ACCT-NEWS-01: turns News emails on or off (`PATCH /account/settings`); the saved value, or `ok: false` when it failed. */
-  saveNewsOptIn(newsOptIn: boolean): Promise<{ ok: true; newsOptIn: boolean } | { ok: false }>;
-  /** WAIT-FOUND-04: the account's founder status (`GET /account/founder`, asked by main with the token); `ok: false` when the server did not answer. */
-  getFounderStatus(): Promise<{ ok: true; status: FounderStatusResponse } | { ok: false }>;
-  /** WAIT-FOUND-04: the one-time founder notice was shown (`POST /account/founder/notice-seen`); false when it failed. */
-  markFounderNoticeSeen(): Promise<boolean>;
-  /** SF_FIRST_TOUR=off: test harnesses silence the first-open tour and the player tip (PAR-TOUR-01..03). */
-  readonly firstTourOff: boolean;
-  /** SF_PROFILE_SETUP=off: test harnesses silence "Your profile" and "New in this update" (UX-SETUP-10, UX-UPDATE-01). */
-  readonly profileSetupOff?: boolean;
-  /**
-   * ACCT-PAIR-01/05: "Sign in with your phone". Main runs the shared new-device client (keypair, poll secret, token and
-   * library key stay in main); an approved poll signs in, checks the key and returns only the check.
-   */
-  pairing: {
-    /** `{ mode: "key" }`: the key step asks another signed-in device for the library key only (no new session). */
-    start(options?: PairingStartOptions): Promise<PairingStartResult>;
-    poll(requestId: string): Promise<PairingPollResult<ParrotPairedSignIn>>;
-    cancel(): Promise<void>;
-  };
-  /** ACCT-PAIR-07: "Continue with your Badger account" when Badger is signed in on this computer; the key check only. */
-  sibling?: SiblingSignInActions<ParrotPairedSignIn>;
-  signOut(): Promise<ParrotState>;
-  /**
-   * The key as base64 (typed words' `keyBase64`, or a new key once written down). Checked against the account; on an
-   * account with no key yet it becomes the account's (its probe written) and is kept.
-   */
-  setLibraryKey(keyBase64: string): Promise<AccountKeyResult>;
-  /**
-   * The key step's first question: an account with no library and no key probe gets a new key's 12 words to show
-   * (nothing kept until `setLibraryKey`); an account that has a key answers "hasLibrary" and the step asks for it.
-   */
-  createLibraryKey(): Promise<ParrotCreateKeyResult>;
-  /**
-   * PRIV-KEY-01: erases the account's whole vault (every app, every profile) after the password (and code), then this
-   * computer's key and cache; setup goes back to the key step.
-   */
-  eraseLibrary(password: string, twoFactorCode?: string): Promise<LibraryKeyEraseOutcome>;
+export type ParrotBridge = DesktopAppBridge & {
   /** ACCT-KEYCHG-01: Settings › Account's media library key change, run in main (Badger's library re-encrypted alongside). */
   keyChange: ParrotKeyChangeBridge;
   pickFolders(): Promise<string[]>;
@@ -540,7 +316,7 @@ export type ParrotBridge = {
    * The account's storage, read again now (once more when the first read fails), and the bytes still to upload from
    * earlier imports (PAR-QUOTA-01). `auth_required` when signed out; any failure means the import cannot be checked.
    */
-  importQuotaFigures(): Promise<ParrotBillingResult<ParrotImportQuotaFigures>>;
+  importQuotaFigures(): Promise<BillingResult<ParrotImportQuotaFigures>>;
   /** Drops the waiting scan (nothing is uploaded), or stops the running import: the songs already published stay. */
   cancelImport(): Promise<ParrotImportStatus>;
   getImportStatus(): Promise<ParrotImportStatus>;
@@ -669,8 +445,6 @@ export type ParrotBridge = {
   streamResume(trackId: string): Promise<"play" | "cancel">;
   /** PAR-PLAY-12: true when the API answers (its `/health`), i.e. the network carries traffic, not just a link. */
   networkUsable(): Promise<boolean>;
-  /** OPS-BIZ-20: the window opened a screen; adds one to the daily hello's screen tally. */
-  noteScreen(): Promise<void>;
   /** The user's pick at the limit: `{ stop: streamId }` stops that device, "cancel" changes nothing. */
   streamAnswer(answer: StreamSlotAnswer): Promise<void>;
   /** Closes the "Playing on {device} now" notice. */
@@ -680,54 +454,12 @@ export type ParrotBridge = {
   getStreamState(): Promise<StreamSlotGateState>;
   /** The question to ask, or another device took the place over (stop the music). */
   onStreamState(listener: (state: StreamSlotGateState) => void): () => void;
-  /** UX-SUP-05: main always sends the error log along (UX-SUP-02). */
-  sendFeedback(input: DesktopFeedbackInput): Promise<{ ok: boolean; error?: string }>;
-  /** UX-SUP-08: Settings > Help & feedback "Open log folder": main opens `<userData>/logs` in the file manager. */
-  openLogFolder(): Promise<{ ok: boolean; path: string; error?: string }>;
-  /** REL-LOG-06: the user's answer about error reports (kept by main in `<userData>/error-reports.json`). */
-  errorReports: ErrorReportsBridge;
   /** REL-UPD-01: the in-app updater (`@space/desktop-shell/updater`). */
   updater: UpdaterBridge;
-  /**
-   * REL-CD-29: the API refused this build with "please update" (426). Only main talks to the API, so main latches the
-   * first refusal and tells the window; `getAppUpdateRequired` reads it (null until refused), `onAppUpdateRequired`
-   * fires once when it happens.
-   */
-  getAppUpdateRequired(): Promise<AppUpdateRequiredPayload | null>;
-  onAppUpdateRequired(listener: (payload: AppUpdateRequiredPayload) => void): () => void;
-  /** STOR-UNIT-01: the storage unit base main worked out from the platform and desktop (null if main did not say). */
-  storageUnitBase: StorageUnitBase | null;
   /** Settings' data credits (META-SRC-09): main asks the lookups' metadata service (`GET /credits`); rejects offline. */
   sourceCredits(product: CreditsProduct, language: string): Promise<SourceCredits>;
-  getSubscription(): Promise<ParrotBillingResult<ParrotSubscription>>;
-  /** UX-SET-04: the storage used against the plan, one line per app (`GET /account/storage`), for Settings › Account. */
-  getAccountStorage(): Promise<ParrotBillingResult<AccountStorageSummary>>;
   /** STOR-USE-01: what each album takes of it, worked out from the open library and the server's sizes. */
-  getStorageByAlbum(): Promise<ParrotBillingResult<StorageByTitle>>;
-  /**
-   * ACCT-UNPAID-05/06: the account's access from a fresh `/auth/me` (null when the API gave none), for the unpaid sign
-   * in the top bar and the setup step that creates the library.
-   */
-  getAccountAccess(): Promise<ParrotBillingResult<AccountAccess | null>>;
-  /** UX-NOTICE-05: the account's news (`GET /account/notices`), for the bell's history. */
-  listAccountNotices(): Promise<ParrotBillingResult<AccountNoticesList>>;
-  /** `GET /billing/status`: the provider, `checkoutAllowed` and why not. */
-  getBillingStatus(): Promise<ParrotBillingResult<BillingStatus>>;
-  /** The server applies, books (`effectiveAt`), drops a booking, or refuses the plan (ACCT-PLAN-07/08/12). */
-  updateSubscription(plan: string, options: ParrotPlanOptions): Promise<ParrotBillingResult<SubscriptionChangeAnswer>>;
-  /** ACCT-SCALE-01: turns the automatic plan on, off, or changes its period. */
-  setAutoScale(input: AutoScaleInput): Promise<ParrotBillingResult<{ autoScale: AutoScaleState | null }>>;
-  /** ACCT-SCALE-01: moves the plan up now when `bytes` more do not fit. */
-  makeAutoScaleRoom(bytes: number): Promise<ParrotBillingResult<{ result: AutoScaleRoom }>>;
-  /** ACCT-SCALE-02: whether to suggest the automatic plan now; yes only once per account. */
-  claimAutoScaleOffer(): Promise<ParrotBillingResult<{ offer: boolean }>>;
-  /** `GET /billing/quote`: what the plan costs today and afterwards, and the saved card. Charges nothing. */
-  getCheckoutQuote(input: ParrotQuoteInput): Promise<ParrotBillingResult<CheckoutQuote>>;
-  /** Stancer: the payment page to show and the payment to complete, or the answer of the saved card. */
-  startCheckout(input: ParrotCheckoutInput): Promise<ParrotBillingResult<CheckoutAnswer>>;
-  completePayment(paymentId: string): Promise<ParrotBillingResult<PaymentResultAnswer>>;
-  /** ACCT-PAY-05: the browser came back through `parrot://billing/return?payment=<id>`; returns the unsubscribe. */
-  onPaymentReturn(listener: (paymentId: string) => void): () => void;
+  getStorageByAlbum(): Promise<BillingResult<StorageByTitle>>;
   /**
    * ACCT-PAIR-01/02: approve another device by the code it shows. Main runs the shared approver with the token and the
    * library key; the window only ever sees the request's view and an error kind.
@@ -751,52 +483,10 @@ export type ParrotBridge = {
   onKept(listener: (status: KeptStatus) => void): () => void;
   /** UX-NOTICE-06: the hidden-window job notification's setting, and the Jobs request its click left. */
   hiddenJobNotices?: HiddenJobNoticesBridge;
-  /** ACCT-PAY-01: Stancer's card form, laid over the place the window keeps for it. */
-  paymentView?: PaymentViewBridge;
-  /** The account's profiles (`GET/POST /profiles`, `PATCH/DELETE /profiles/{id}`), asked by main with the token. */
-  listProfiles(): Promise<ParrotProfilesResult<ProfilesResponse>>;
-  createProfile(body: { name: string; avatarId?: ProfileAvatarId; features?: ProfileFeatures }): Promise<ParrotProfilesResult<ParrotProfileAnswer>>;
-  /** New name and/or avatar (ACCT-PROF-05). */
-  updateProfile(id: string, body: { name?: string; avatarId?: ProfileAvatarId; features?: ProfileFeatures }): Promise<ParrotProfilesResult<ParrotProfileAnswer>>;
-  deleteProfile(id: string): Promise<ParrotProfilesResult<ProfilesResponse>>;
-  /**
-   * The profile whose playlists, Liked songs, tags and fields the library screens show (ACCT-SQUAD-02); null or the
-   * main profile reads the library's own rows.
-   */
-  setViewingProfile(profile: { id: string; isMain: boolean } | null): Promise<void>;
-  /** ACCT-PROF-02: a deleted profile's own library rows, moved or wiped by main (`ProfileLibraryMoves`). */
-  profileLibraryMove(move: ParrotProfileLibraryMove, profileId: string): Promise<ParrotProfilesResult<string[]>>;
 };
 
-/**
- * UX-KEY-01: a new key comes with its 12 words, which the user saves; `keyBase64` is what every key path uses.
- * UX-KEY-02: "network" means main could not tell whether the account has a key (its meta or library could not be
- * read, or not in time): the step shows Retry, and `errorClass` picks why.
- */
-export type ParrotCreateKeyResult =
-  | { ok: true; keyBase64: string; words: string[] }
-  | { ok: false; error: "hasLibrary" }
-  | { ok: false; error: "network"; message?: string; errorClass: KeyStepMetaErrorClass };
-
 export const PARROT_IPC = {
-  getState: "parrot:state:get",
-  saveSetup: "parrot:setup:save",
-  signIn: "parrot:auth:sign-in",
-  signUp: "parrot:auth:sign-up",
-  verifyEmail: "parrot:auth:verify-email",
-  resendVerification: "parrot:auth:resend-verification",
-  passwordResetRequest: "parrot:auth:password-reset-request",
-  passwordResetConfirm: "parrot:auth:password-reset-confirm",
-  signOut: "parrot:auth:sign-out",
-  getAccountLanguage: "parrot:account:language-get",
-  saveAccountLanguage: "parrot:account:language-save",
-  getNewsOptIn: "parrot:account:news-get",
-  saveNewsOptIn: "parrot:account:news-save",
-  getFounderStatus: "parrot:account:founder-get",
-  markFounderNoticeSeen: "parrot:account:founder-notice-seen",
-  setLibraryKey: "parrot:key:set",
-  createLibraryKey: "parrot:key:create",
-  eraseLibrary: "parrot:key:erase",
+  ...desktopAppChannels("parrot"),
   keyChangeReadiness: "parrot:key-change:readiness",
   keyChangeOpen: "parrot:key-change:open",
   keyChangeSubmit: "parrot:key-change:submit",
@@ -875,52 +565,20 @@ export const PARROT_IPC = {
   streamPause: "parrot:stream:pause",
   streamResume: "parrot:stream:resume",
   networkUsable: "parrot:network:usable",
-  noteScreen: "parrot:usage:note-screen",
   streamAnswer: "parrot:stream:answer",
   streamDismiss: "parrot:stream:dismiss",
   streamRelease: "parrot:stream:release",
   getStreamState: "parrot:stream:state",
   streamStateEvent: "parrot:stream:state-event",
-  sendFeedback: "parrot:feedback:send",
-  openLogFolder: "parrot:log-folder:open",
   lookupPairing: "parrot:pairing:lookup",
   approvePairing: "parrot:pairing:approve",
   denyPairing: "parrot:pairing:deny",
-  pairingStart: "parrot:sign-in-pairing:start",
-  pairingPoll: "parrot:sign-in-pairing:poll",
-  pairingCancel: "parrot:sign-in-pairing:cancel",
-  getSubscription: "parrot:billing:subscription",
-  getAccountStorage: "parrot:account:storage",
   getStorageByAlbum: "parrot:account:storage-by-album",
-  getAccountAccess: "parrot:account:access",
-  listAccountNotices: "parrot:account:notices",
-  getBillingStatus: "parrot:billing:status",
   sourceCredits: "parrot:credits:get",
-  updateSubscription: "parrot:billing:update",
-  setAutoScale: "parrot:billing:auto-scale",
-  makeAutoScaleRoom: "parrot:billing:auto-scale-room",
-  claimAutoScaleOffer: "parrot:billing:auto-scale-offer",
-  getCheckoutQuote: "parrot:billing:quote",
-  startCheckout: "parrot:billing:checkout",
-  completePayment: "parrot:billing:complete",
-  paymentReturnEvent: "parrot:billing:payment-return",
-  providerList: "parrot:provider-sign-in:list",
-  providerStart: "parrot:provider-sign-in:start",
-  providerComplete: "parrot:provider-sign-in:complete",
-  providerTakeReturn: "parrot:provider-sign-in:take",
-  providerReturnEvent: "parrot:provider-sign-in:return",
   getKept: "parrot:kept:get",
   getKeptSizes: "parrot:kept:sizes",
   keepChoices: "parrot:kept:choices",
   keep: "parrot:kept:keep",
   unkeep: "parrot:kept:unkeep",
   keptEvent: "parrot:kept:event",
-  listProfiles: "parrot:profiles:list",
-  createProfile: "parrot:profiles:create",
-  updateProfile: "parrot:profiles:update",
-  deleteProfile: "parrot:profiles:delete",
-  setViewingProfile: "parrot:profiles:viewing",
-  profileLibraryMove: "parrot:profiles:library-move",
-  getAppUpdateRequired: "parrot:app-update-required:get",
-  appUpdateRequiredEvent: "parrot:app-update-required:event",
 } as const;

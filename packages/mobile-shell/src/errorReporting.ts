@@ -10,7 +10,8 @@ import { createReactNativeReporting } from "@space/error-report/react-native";
 import { setReportDetail, sizeBucket } from "@space/error-report/report-details";
 import { nativeAppInfo } from "@space/mobile-media-proxy/app-info";
 import { downloadsNativeAvailable, nativeGetStatus } from "@space/mobile-media-proxy/downloads";
-import type { ErrorReporting, ReportApp } from "@space/error-report";
+import type { AndroidApp } from "@space/shared/androidRepo";
+import type { ErrorReporting } from "@space/error-report";
 import { scopeLogger } from "./logger";
 import { errorReportsOffered, setErrorReportsOffered } from "./errorReportsOffered";
 import { phoneModel, phoneOsVersion } from "./feedback-device";
@@ -60,7 +61,7 @@ let started = false;
  * anything about the user; the scrubber drops a value that is not a short fixed word or version. The install source is
  * read from the native module once, at the first report; the language at each report.
  */
-export const setPhoneReportDetails = (app: ReportApp): void => {
+export const setPhoneReportDetails = (app: AndroidApp): void => {
   setReportDetail("os_version", phoneOsVersion());
   setReportDetail("model", phoneModel()?.slice(0, 48).trim());
   setReportDetail("language", getCurrentLanguage);
@@ -107,7 +108,7 @@ export const followPhoneDiskFree = (): (() => void) => {
  * `package.json`'s version stays 0.0.1 and only stands in when the native module cannot say (issue #6362).
  */
 export const startErrorReporting = (options: {
-  app: ReportApp;
+  app: AndroidApp;
   dsn: string;
   packageVersion: string;
   setting: ErrorReportsSettingSource;

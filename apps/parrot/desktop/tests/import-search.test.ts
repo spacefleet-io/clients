@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MetadataUnavailableError } from "@space/metadata-client";
 import type { MusicAlbum, MusicAlbumsQuery } from "@space/shared/api";
-import { importCoverOf, searchParrotImportAlbums } from "../src/main/importSearch";
+import { importCoverOf, searchParrotImportAlbums } from "@space/parrot-ingest/review-session";
 
 const phase = (name: string) => console.log(`[import-search test] phase: ${name}`);
 // The fake service's latencies and the retry's Retry-After wait run on vitest's fake clock: the test measures the

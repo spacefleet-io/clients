@@ -13,6 +13,7 @@ export const profilesTexts = {
   en: {
     "whoIsWatching": "Who's watching?",
     "whoIsListening": "Who's listening?",
+    "whoIsReading": "Who's reading?",
     "add": "Add profile",
     "manage": "Manage profiles",
     "manageHint": "Add, edit or delete the profiles of this account.",
@@ -32,7 +33,9 @@ export const profilesTexts = {
     "switch": "Switch profile",
     "watchingAs": "Watching as {{name}}",
     "listeningAs": "Listening as {{name}}",
+    "readingAs": "Reading as {{name}}",
     "deleteBodyListening": "This profile's listening history, playlists and liked songs are deleted for good. The music library stays as it is.",
+    "deleteBodyReading": "This profile's reading positions, bookmarks and highlights are deleted for good. The library stays as it is.",
     "edit": "Edit",
     "editA11y": "Edit {{name}}",
     "editTitle": "Edit profile",
@@ -94,6 +97,7 @@ export const profilesTexts = {
   fr: {
     "whoIsWatching": "Qui regarde ?",
     "whoIsListening": "Qui écoute ?",
+    "whoIsReading": "Qui lit ?",
     "add": "Ajouter un profil",
     "manage": "Gérer les profils",
     "manageHint": "Ajouter, modifier ou supprimer les profils de ce compte.",
@@ -113,7 +117,9 @@ export const profilesTexts = {
     "switch": "Changer de profil",
     "watchingAs": "Profil actuel : {{name}}",
     "listeningAs": "Profil actuel : {{name}}",
+    "readingAs": "Profil actuel : {{name}}",
     "deleteBodyListening": "L'historique d'écoute, les playlists et les titres aimés de ce profil sont supprimés définitivement. La bibliothèque musicale reste telle quelle.",
+    "deleteBodyReading": "Les positions de lecture, les marque-pages et les surlignages de ce profil sont supprimés définitivement. La bibliothèque reste telle quelle.",
     "edit": "Modifier",
     "editA11y": "Modifier {{name}}",
     "editTitle": "Modifier le profil",
@@ -175,6 +181,7 @@ export const profilesTexts = {
   nl: {
     "whoIsWatching": "Wie kijkt er?",
     "whoIsListening": "Wie luistert er?",
+    "whoIsReading": "Wie leest er?",
     "add": "Profiel toevoegen",
     "manage": "Profielen beheren",
     "manageHint": "Voeg profielen van dit account toe, bewerk of verwijder ze.",
@@ -194,7 +201,9 @@ export const profilesTexts = {
     "switch": "Ander profiel kiezen",
     "watchingAs": "Je kijkt als {{name}}",
     "listeningAs": "Je luistert als {{name}}",
+    "readingAs": "Je leest als {{name}}",
     "deleteBodyListening": "De luistergeschiedenis, afspeellijsten en favoriete nummers van dit profiel worden definitief verwijderd. De muziekbibliotheek blijft zoals hij is.",
+    "deleteBodyReading": "De leesposities, bladwijzers en markeringen van dit profiel worden definitief verwijderd. De bibliotheek blijft zoals hij is.",
     "edit": "Bewerken",
     "editA11y": "{{name}} bewerken",
     "editTitle": "Profiel bewerken",
@@ -256,6 +265,7 @@ export const profilesTexts = {
   de: {
     "whoIsWatching": "Wer schaut?",
     "whoIsListening": "Wer hört zu?",
+    "whoIsReading": "Wer liest?",
     "add": "Profil hinzufügen",
     "manage": "Profile verwalten",
     "manageHint": "Füge Profile dieses Kontos hinzu, bearbeite oder lösche sie.",
@@ -275,7 +285,9 @@ export const profilesTexts = {
     "switch": "Profil wechseln",
     "watchingAs": "Du schaust als {{name}}",
     "listeningAs": "Du hörst als {{name}}",
+    "readingAs": "Du liest als {{name}}",
     "deleteBodyListening": "Hörverlauf, Playlists und Lieblingssongs dieses Profils werden endgültig gelöscht. Die Musikbibliothek bleibt, wie sie ist.",
+    "deleteBodyReading": "Lesepositionen, Lesezeichen und Markierungen dieses Profils werden endgültig gelöscht. Die Bibliothek bleibt, wie sie ist.",
     "edit": "Bearbeiten",
     "editA11y": "{{name}} bearbeiten",
     "editTitle": "Profil bearbeiten",
@@ -337,6 +349,7 @@ export const profilesTexts = {
   es: {
     "whoIsWatching": "¿Quién está viendo?",
     "whoIsListening": "¿Quién está escuchando?",
+    "whoIsReading": "¿Quién está leyendo?",
     "add": "Añadir perfil",
     "manage": "Gestionar perfiles",
     "manageHint": "Añade, edita o elimina los perfiles de esta cuenta.",
@@ -356,7 +369,9 @@ export const profilesTexts = {
     "switch": "Cambiar de perfil",
     "watchingAs": "Viendo como {{name}}",
     "listeningAs": "Escuchando como {{name}}",
+    "readingAs": "Leyendo como {{name}}",
     "deleteBodyListening": "El historial de escucha, las listas y las canciones que te gustan de este perfil se eliminarán para siempre. La biblioteca musical se queda como está.",
+    "deleteBodyReading": "Las posiciones de lectura, los marcadores y los subrayados de este perfil se eliminarán para siempre. La biblioteca se queda como está.",
     "edit": "Editar",
     "editA11y": "Editar {{name}}",
     "editTitle": "Editar perfil",
@@ -423,16 +438,18 @@ export const withProfilesTexts = <T extends Record<string, unknown>>(translation
   profiles: profilesTexts[language],
 });
 
+const DELETE_BODY = { watching: "deleteBody", listening: "deleteBodyListening", reading: "deleteBodyReading" } as const;
+
 /**
  * The `t` of the profile screens (`@space/ui/profiles`) for an app without i18next (Parrot desktop): resolves
- * `profiles.*` and nested keys (`profiles.errors.*`, `profiles.avatars.*`, `profiles.whatsNew.avatars.*`, …) in {@link profilesTexts} with `{{var}}` values. A music app (`listening`) says
- * what a listening profile loses when deleted (`deleteBodyListening`), as Parrot's phone does.
+ * `profiles.*` and nested keys (`profiles.errors.*`, `profiles.avatars.*`, `profiles.whatsNew.avatars.*`, …) in {@link profilesTexts} with `{{var}}` values. The app's
+ * `activity` picks its delete warning: what a listening profile loses (Parrot), or a reading one (Dodo).
  */
 export const profilesTranslator =
-  (language: ProfilesTextLanguage, { listening = false }: { listening?: boolean } = {}) =>
+  (language: ProfilesTextLanguage, activity: "watching" | "listening" | "reading" = "watching") =>
   (key: string, values: Record<string, unknown> = {}): string => {
     const path = key.replace(/^profiles\./, "").split(".");
-    if (listening && path[0] === "deleteBody") path[0] = "deleteBodyListening";
+    if (path[0] === "deleteBody") path[0] = DELETE_BODY[activity];
     const texts = profilesTexts[language] as Record<string, unknown>;
     const found = path.reduce<unknown>((node, part) => (node && typeof node === "object" ? (node as Record<string, unknown>)[part] : undefined), texts);
     if (typeof found !== "string") return key;

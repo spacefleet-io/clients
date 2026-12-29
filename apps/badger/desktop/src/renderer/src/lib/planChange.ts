@@ -21,6 +21,8 @@ import {
 import { formatAccessDate } from "@space/shared/effectiveAccess";
 import { formatLocalizedStorage } from "@space/shared/format";
 import { usePlanChange, type UsePlanChangeResult } from "@space/desktop-shell/hooks";
+import { planResultText } from "@space/desktop-shell/plan-strings";
+import { isClientUiLanguage } from "@space/shared/i18n";
 import { completeStancerPayment, getBillingStatus, makeAutoScaleRoom, reportAbove1080p, setAutoScale, startCheckout, updateSubscription } from "@/api";
 import { useAuth } from "@/auth";
 import { rendererLogger } from "@/logger";
@@ -191,6 +193,8 @@ export const planChangeResultMessage = (t: TFunction, result: PlanChangeResult, 
       return t("account.subscription.unchanged");
     case "tooLarge":
       return t("account.subscription.tooLarge", { excess: formatLocalizedStorage(message.excessBytes, language || "en") });
+    case "tooManyProfiles":
+      return planResultText(isClientUiLanguage(language) ? language : "en", result);
     case "stopped":
       return t("account.subscription.paymentStopped");
     case "timeout":

@@ -3440,11 +3440,15 @@
                         },
                         "parrot": {
                           "$ref": "#/components/schemas/AppContract"
+                        },
+                        "dodo": {
+                          "$ref": "#/components/schemas/AppContract"
                         }
                       },
                       "required": [
                         "badger",
-                        "parrot"
+                        "parrot",
+                        "dodo"
                       ]
                     }
                   },
@@ -3476,7 +3480,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             },
             "required": true,
@@ -3594,7 +3599,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -3743,7 +3749,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -3970,7 +3977,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4375,7 +4383,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4513,7 +4522,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4709,7 +4719,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -4999,7 +5010,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -5172,7 +5184,7 @@
           "Library"
         ],
         "summary": "Rotate library key",
-        "description": "Rotates the library encryption key after re-auth with 2FA. Use case: user suspects key compromise and re-encrypts the library. Badger and Parrot both call it (`X-Space-App`); each sends the other app's library as its copy. The body carries the caller's library as a snapshot under the new key (`manifestBase64`, its `chunkRefs` uploaded already, as `PUT /library/db` sends it) with the storage format and op stream it is written in, and the new key's `keyProbe`, plus `otherLibraries`: every other app's latest snapshot, opened by the rotating device with the old key and re-encrypted under the new one (chunks already uploaded), each with the version it was read at. In one step the caller's library and every other library are replaced by their copies under the new key and every session of the account is revoked; nothing is deleted. A declared format below the stored one answers 409 `library_format_downgrade`. An app whose library changed since it was read answers 409 `version_conflict` with its `appId` (read again and retry); an app with a library and no copy answers 409 `library_not_reencrypted`; an account that stores media sealed with the key (songs, videos, covers) names its re-seal run (`mediaReseal`), switched in the same transaction (STOR-RESEAL-11): without one it answers 409 `rotation_needs_media_reseal`, and while a media file has no copy or another upload runs, 409 `media_reseal_incomplete` / `uploads_in_flight`. Nothing is written on a refusal. ACCT-KEYCHG-03: a request naming the account's open run from the session that re-authenticated when it opened or last resumed that run (`POST /library/media-reseal/runs`) needs no `password` nor `twoFactorCode`; any other request is asked them (401).\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Rotates the library encryption key after re-auth with 2FA. Use case: user suspects key compromise and re-encrypts the library. Any app calls it (`X-Space-App`) and sends every other app's library as a copy. The body carries the caller's library as a snapshot under the new key (`manifestBase64`, its `chunkRefs` uploaded already, as `PUT /library/db` sends it) with the storage format and op stream it is written in, and the new key's `keyProbe`, plus `otherLibraries`: every other app's latest snapshot, opened by the rotating device with the old key and re-encrypted under the new one (chunks already uploaded), each with the version it was read at. In one step the caller's library and every other library are replaced by their copies under the new key and every session of the account is revoked; nothing is deleted. A declared format below the stored one answers 409 `library_format_downgrade`. An app whose library changed since it was read answers 409 `version_conflict` with its `appId` (read again and retry); an app with a library and no copy answers 409 `library_not_reencrypted`; an account that stores media sealed with the key (songs, videos, covers) names its re-seal run (`mediaReseal`), switched in the same transaction (STOR-RESEAL-11): without one it answers 409 `rotation_needs_media_reseal`, and while a media file has no copy or another upload runs, 409 `media_reseal_incomplete` / `uploads_in_flight`. Nothing is written on a refusal. ACCT-KEYCHG-03: a request naming the account's open run from the session that re-authenticated when it opened or last resumed that run (`POST /library/media-reseal/runs`) needs no `password` nor `twoFactorCode`; any other request is asked them (401).\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -5655,7 +5667,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -5669,7 +5682,7 @@
           "Library"
         ],
         "summary": "Reset library storage",
-        "description": "Deletes all encrypted library data in the bucket and resets the metadata of every app's library (Badger and Parrot: one key per account, so a lost key locks them all). Use case: user lost the library key and wants a clean reset. Needs re-authentication (password, plus a two-factor code when two-factor is on). Every other session of the account is signed out in the same step (`revoked: false`: this session is kept, to make the new key). The account is emailed afterwards.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Deletes all encrypted library data in the bucket and resets the metadata of every app's library (Badger, Parrot, Dodo: one key per account, so a lost key locks them all). Use case: user lost the library key and wants a clean reset. Needs re-authentication (password, plus a two-factor code when two-factor is on). Every other session of the account is signed out in the same step (`revoked: false`: this session is kept, to make the new key). The account is emailed afterwards.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -5904,7 +5917,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -6806,7 +6820,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -6846,7 +6861,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7086,7 +7102,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7126,7 +7143,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7311,7 +7329,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7542,7 +7561,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7751,7 +7771,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -7911,7 +7932,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8061,7 +8083,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8226,7 +8249,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8391,7 +8415,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8597,7 +8622,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -8797,7 +8823,8 @@
               "type": "string",
               "enum": [
                 "badger",
-                "parrot"
+                "parrot",
+                "dodo"
               ]
             }
           }
@@ -11820,7 +11847,7 @@
           "Account"
         ],
         "summary": "Choose a plan",
-        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01). `plan` is `free`, `mini` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Chooses a plan (ACCT-PLAN-06/07/08/11/12). A move down or a switch between monthly and yearly inside a running period is booked for the next payment (`outcome` `booked`, `effectiveAt`); choosing the current plan again drops the booking. A move up is paid at once: with Stancer through `POST /billing/checkout` (409 `checkout_required`, as for a first payment or the renewal of an unpaid account), with the stand-in it applies at once. A move down that the library does not fit is refused (409 `library_too_large` with `excessBytes`). A plan that allows fewer profiles than the account holds, such as going back to free with several profiles, is refused (409 `too_many_profiles` with `profileCount` and `maxProfiles`) until the extra profiles are deleted (ACCT-PROF-01); a library that does not fit is answered first, so no profile is deleted for a change that cannot happen. `plan` is `free`, `mini` or `tier1` to `tier3` with `billingPeriod`, or a legacy `tierN_monthly` / `tierN_annual` id.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -15147,15 +15174,15 @@
           "Pairing"
         ],
         "summary": "Open a device pairing request (no auth)",
-        "description": "A new device (desktop, tv, kodi, jellyfin, mobile) sends `{ deviceType, deviceName (1..80), publicKey (base64 raw X25519, 32 bytes) }` and receives `{ requestId, pollSecret, shortCode (8 characters, no dash: ABCDEFGH), qrPayload (the web link `<website>/pair/<app>?code=ABCDEFGH`, ACCT-PAIR-06), expiresAt }`. The `x-space-app` header names the app asking to sign in (badger, parrot, …; missing = badger, unknown = 400 `invalid_app_scope`): the approver is told which app asks, and the approved session's clientType is `<app>-<deviceType>` (ACCT-PAIR-05). The request lives 5 minutes and is single use. Rate limited per IP (10/min): 429 `rate_limited`. Use case: 'Sign in with your phone' screen of a Badger or Parrot app that has no session and no library key yet.",
+        "description": "A new device (desktop, tv, kodi, jellyfin, mobile) sends `{ deviceType, deviceName (1..80), publicKey (base64 raw X25519, 32 bytes) }` and receives `{ requestId, pollSecret, shortCode (8 characters, no dash: ABCDEFGH), qrPayload (the web link `<website>/pair/<app>?code=ABCDEFGH`, ACCT-PAIR-06), expiresAt }`. The `x-space-app` header names the app asking to sign in (badger, parrot, dodo; missing = badger, unknown = 400 `invalid_app_scope`): the approver is told which app asks, and the approved session's clientType is `<app>-<deviceType>` (ACCT-PAIR-05). The request lives 5 minutes and is single use. Rate limited per IP (10/min): 429 `rate_limited`. Use case: 'Sign in with your phone' screen of a Badger or Parrot app that has no session and no library key yet.",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`."
+              "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`."
             },
             "required": false,
-            "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
+            "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
             "name": "x-space-app",
             "in": "header"
           }
@@ -15299,10 +15326,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`."
+              "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`."
             },
             "required": false,
-            "description": "The app asking to sign in: `badger` or `parrot`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
+            "description": "The app asking to sign in: `badger`, `parrot` or `dodo`; missing means badger, an unknown value is 400 `invalid_app_scope`.",
             "name": "x-space-app",
             "in": "header"
           }
@@ -15893,7 +15920,7 @@
           "Pairing"
         ],
         "summary": "Resolve a pairing code (approver)",
-        "description": "Query `code` (dash and case ignored). Returns `{ requestId, app, purpose, deviceType, deviceName, publicKey, expiresAt }` for a live, unused request; otherwise 404 `pairing_not_found`. `app` is the app asking to sign in (badger, parrot, …), from its `x-space-app` header (ACCT-PAIR-05). `purpose` is `sign_in` for a new device, or `key` for a device of this same account that is signed in and asks only for the library key (another account's key request is 404). Limited to 5 code entries per network address an hour (OPS-LIMIT-02): 429 `rate_limited` with `Retry-After`. Use case: a signed-in Badger or Parrot app scans the QR or types the code and shows '<App> on <device> wants to sign in to your account'.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
+        "description": "Query `code` (dash and case ignored). Returns `{ requestId, app, purpose, deviceType, deviceName, publicKey, expiresAt }` for a live, unused request; otherwise 404 `pairing_not_found`. `app` is the app asking to sign in (badger, parrot, dodo), from its `x-space-app` header (ACCT-PAIR-05). `purpose` is `sign_in` for a new device, or `key` for a device of this same account that is signed in and asks only for the library key (another account's key request is 404). Limited to 5 code entries per network address an hour (OPS-LIMIT-02): 429 `rate_limited` with `Retry-After`. Use case: a signed-in Badger or Parrot app scans the QR or types the code and shows '<App> on <device> wants to sign in to your account'.\n\nPersonal token: refused with 403 `personal_token_not_allowed`; this route needs a login session.",
         "security": [
           {
             "bearerAuth": []
@@ -15926,7 +15953,8 @@
                       "type": "string",
                       "enum": [
                         "badger",
-                        "parrot"
+                        "parrot",
+                        "dodo"
                       ],
                       "description": "The app asking to sign in (ACCT-PAIR-05); requests from before the header was read are badger."
                     },
@@ -19376,7 +19404,7 @@
                   },
                   "returnApp": {
                     "type": "string",
-                    "description": "The desktop app the checkout is started from (`badger`, `parrot`): the return then lands on the website's hand-off page `/<lang>/payment-return?billing=return&payment=<paymentId>&app=<app>`, which opens the app's own link (`<app>://billing/return?payment=<paymentId>`) so the app completes the payment at once. Any other value is 400 `invalid_return_app`; with `returnTo` as well, 400 `invalid_return_to`. The website when absent."
+                    "description": "The desktop app the checkout is started from (`badger`, `parrot`, `dodo`): the return then lands on the website's hand-off page `/<lang>/payment-return?billing=return&payment=<paymentId>&app=<app>`, which opens the app's own link (`<app>://billing/return?payment=<paymentId>`) so the app completes the payment at once. Any other value is 400 `invalid_return_app`; with `returnTo` as well, 400 `invalid_return_to`. The website when absent."
                   },
                   "acceptTerms": {
                     "type": "boolean",
@@ -20927,6 +20955,7 @@
                       "badger-desktop",
                       "badger-tv",
                       "parrot-desktop",
+                      "dodo-desktop",
                       "web"
                     ],
                     "description": "The app the message is sent from."

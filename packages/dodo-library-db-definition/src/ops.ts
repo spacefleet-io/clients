@@ -1,0 +1,154 @@
+/**
+ * Dodo's library ops: the changes a device publishes, and the one SQL generator every device applies them with
+ * (`dodoOpStatements`). Replaying an op is harmless: an upsert writes the whole row, and a delete takes everything
+ * that depends on the row with it.
+ */
+
+/** Version of this op vocabulary; a stream declaring a higher one is refused before it is applied. */
+export const DODO_OP_STREAM_VERSION = 1;
+
+/** A book file is cut into pieces of this size, each its own sealed object. */
+export const BOOK_FILE_CHUNK_SIZE_BYTES = 1024 * 1024;
+
+/** What a book is in the library (DODO-LIB-01). */
+export const BOOK_KINDS = ["book", "manga", "comic"] as const;
+export type BookKind = (typeof BOOK_KINDS)[number];
+
+/** The file formats Dodo reads (DODO-FMT-01). */
+export const BOOK_FORMATS = ["epub", "pdf", "mobi", "azw3"] as const;
+export type BookFormat = (typeof BOOK_FORMATS)[number];
+
+export type SeriesRow = { id: string; title: string; sortTitle: string };
+
+export type BookRow = {
+  id: string;
+  kind: BookKind;
+  title: string;
+  sortTitle: string;
+  /** In the order the book names them; empty when it names none. */
+  authors: readonly string[];
+  /** The first author as lists sort it ("Verne, Jules"); empty without an author. */
+  sortAuthor: string;
+  seriesId: string | null;
+  /** The volume's place in its series; a fraction for a book between two volumes. */
+  seriesPosition: number | null;
+  language: string | null;
+  publisher: string | null;
+  publishedYear: number | null;
+  isbn: string | null;
+  /** Plain text. */
+  description: string | null;
+  coverObjectKey: string | null;
+  coverThumbObjectKey: string | null;
+  createdAt: number;
+};
+
+export type BookFileRow = {
+  id: string;
+  bookId: string;
+  format: BookFormat;
+  /** The file's own name, for "Save a copy" and for telling two files of one book apart. */
+  name: string;
+  sizeBytes: number;
+  /** Of the whole file, so the same file is not added twice. */
+  sha256: string;
+  createdAt: number;
+};
+
+export type BookFileChunk = { idx: number; objectKey: string; plainOffset: number; plainSize: number };
+
+export type DodoLibraryOp =
+  | { type: "series.upsert"; payload: SeriesRow }
+  | { type: "book.upsert"; payload: BookRow }
+  | { type: "book.delete"; payload: { id: string } }
+  | { type: "book_file.upsert"; payload: { file: BookFileRow; chunks: readonly BookFileChunk[] } };
+
+export type DodoSqlStatement = { sql: string; params: Array<string | number | null> };
+
+export class UnknownDodoOpTypeError extends Error {
+  constructor(readonly opType: string) {
+    super(`unknown dodo library op: ${opType}`);
+    this.name = "UnknownDodoOpTypeError";
+  }
+}
+
+type Columns = Readonly<Record<string, string | number | null>>;
+
+/** Writes the whole row, whether or not its `id` is already there. */
+const upsertById = (table: string, row: Columns): DodoSqlStatement => {
+  const names = Object.keys(row);
+  const updates = names.filter((name) => name !== "id").map((name) => `${name} = excluded.${name}`);
+  return {
+    sql: `INSERT INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")}) ON CONFLICT(id) DO UPDATE SET ${updates.join(", ")}`,
+    params: Object.values(row),
+  };
+};
+
+/** The SQL that applies `op`; run it in one transaction, in order. */
+export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
+  switch (op.type) {
+    case "series.upsert": {
+      const s = op.payload;
+      return [upsertById("series", { id: s.id, title: s.title, sort_title: s.sortTitle })];
+    }
+    case "book.upsert": {
+      const b = op.payload;
+      return [
+        upsertById("books", {
+          id: b.id,
+          kind: b.kind,
+          title: b.title,
+          sort_title: b.sortTitle,
+          authors: JSON.stringify(b.authors),
+          sort_author: b.sortAuthor,
+          series_id: b.seriesId,
+          series_position: b.seriesPosition,
+          language: b.language,
+          publisher: b.publisher,
+          published_year: b.publishedYear,
+          isbn: b.isbn,
+          description: b.description,
+          cover_object_key: b.coverObjectKey,
+          cover_thumb_object_key: b.coverThumbObjectKey,
+          created_at: b.createdAt,
+        }),
+      ];
+    }
+    case "book.delete": {
+      const { id } = op.payload;
+      return [
+        { sql: "DELETE FROM book_file_chunks WHERE book_file_id IN (SELECT id FROM book_files WHERE book_id = ?)", params: [id] },
+        { sql: "DELETE FROM book_files WHERE book_id = ?", params: [id] },
+        {
+          sql: "DELETE FROM series WHERE id = (SELECT series_id FROM books WHERE id = ?) AND NOT EXISTS (SELECT 1 FROM books WHERE series_id = series.id AND id <> ?)",
+          params: [id, id],
+        },
+        { sql: "DELETE FROM books WHERE id = ?", params: [id] },
+      ];
+    }
+    case "book_file.upsert": {
+      const { file: f, chunks } = op.payload;
+      return [
+        upsertById("book_files", {
+          id: f.id,
+          book_id: f.bookId,
+          format: f.format,
+          name: f.name,
+          size_bytes: f.sizeBytes,
+          sha256: f.sha256,
+          created_at: f.createdAt,
+        }),
+        { sql: "DELETE FROM book_file_chunks WHERE book_file_id = ?", params: [f.id] },
+        ...chunks.map((c) => ({
+          sql: "INSERT INTO book_file_chunks (book_file_id, idx, object_key, plain_offset, plain_size) VALUES (?, ?, ?, ?, ?)",
+          params: [f.id, c.idx, c.objectKey, c.plainOffset, c.plainSize],
+        })),
+      ];
+    }
+    default: {
+      // `op` is `never` here; at runtime it is whatever arrived. Fail rather than move on without the change.
+      const unknownOp: { type: string } = op;
+      throw new UnknownDodoOpTypeError(unknownOp.type);
+    }
+  }
+};

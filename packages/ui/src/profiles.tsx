@@ -766,7 +766,7 @@ export const useMainProfileWhenUnchosen = (store: ProfileStore | null, log: Prof
 
 /** Parrot's profile words ("Who's listening?", the listening delete warning) in `language`, English for one it lacks. */
 export const parrotProfilesT = (language: string): ProfilesText =>
-  profilesTranslator(isClientUiLanguage(language) ? language : "en", { listening: true });
+  profilesTranslator(isClientUiLanguage(language) ? language : "en", "listening");
 
 /** Parrot's top bar avatar menu (UX-TOP-02) on desktop and the web player: the shared menu in Parrot's words. */
 export function ParrotProfileMenu({ language, ...props }: Omit<ProfileMenuProps, "t"> & { language: string }) {
@@ -774,24 +774,24 @@ export function ParrotProfileMenu({ language, ...props }: Omit<ProfileMenuProps,
 }
 
 /**
- * Parrot's Settings ▸ Account ▸ Profiles on desktop and the web player: the account's profiles with their avatars,
- * added, edited (ACCT-PROF-05) and deleted with the API's limits; a delete moves or wipes the profile's own playlists,
- * Liked songs, tags and fields in the library (`moves`, ACCT-PROF-02).
+ * Settings ▸ Account ▸ Profiles of Parrot (desktop and web player) and Dodo, in the app's own words (`t`): the account's profiles with their avatars,
+ * added, edited (ACCT-PROF-05) and deleted with the API's limits; a delete moves or wipes what the profile owns in
+ * the library (`moves`, ACCT-PROF-02).
  * `startWith: "add"` opens straight on a new profile (the menu's "Add profile"). The list is read again when the page
  * opens, so a profile changed on another device or the website shows here, and again when the plan dialog over the
  * page (`planOpen`, desktop) closes, so its limit follows a plan change.
  */
-export function ParrotProfilesSection({
+export function ProfilesSection({
   store,
   moves,
-  language,
+  t,
   log,
   planOpen = false,
   startWith,
 }: {
   store: ProfileStore;
   moves: ProfileLibraryMoves;
-  language: string;
+  t: ProfilesText;
   log: ProfilesLog;
   planOpen?: boolean;
   startWith?: "add";
@@ -807,7 +807,6 @@ export function ParrotProfilesSection({
     if (planWasOpen.current && !planOpen) void store.refresh();
     planWasOpen.current = planOpen;
   }, [store, planOpen]);
-  const t = parrotProfilesT(language);
   return (
     <section data-testid="settings-profiles" className="mt-6 space-y-2">
       <h3 className="text-sm font-semibold">{t("profiles.settingsGroup")}</h3>
