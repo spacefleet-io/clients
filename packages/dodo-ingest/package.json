@@ -8,7 +8,6 @@
     "test": "bun test"
   },
   "exports": {
-    "./audiobooks": "./src/audiobooks.ts",
     "./importJobs": "./src/importJobs.ts",
     "./importer": "./src/importer.ts",
     "./library": "./src/library.ts",

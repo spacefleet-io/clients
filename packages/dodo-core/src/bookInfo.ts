@@ -1,7 +1,7 @@
 /** What every kind of book file is read into, and how its own words are cleaned (DODO-FMT-01, DODO-FMT-03). */
 
 /** Who locked a file; `password` when it opens with one, `unknown` when the file does not say. */
-export const BOOK_LOCKS = ["adobe", "amazon", "apple", "audible", "kobo", "lcp", "password", "unknown"] as const;
+export const BOOK_LOCKS = ["adobe", "amazon", "apple", "kobo", "lcp", "password", "unknown"] as const;
 export type BookLock = (typeof BOOK_LOCKS)[number];
 
 /** DODO-FMT-03: the shop locked the file, so Dodo does not import it. */
@@ -82,18 +82,4 @@ export const isbnOf = (value: string): string | null => {
     return sum % 11 === 0 ? digits : null;
   }
   return null;
-};
-
-/** The two-letter code of the languages files also name in three letters, or in a word. */
-export const LANGUAGE_CODES: Readonly<Record<string, string>> = {
-  eng: "en", english: "en", fre: "fr", fra: "fr", french: "fr", français: "fr", dut: "nl", nld: "nl", dutch: "nl", nederlands: "nl",
-  ger: "de", deu: "de", german: "de", deutsch: "de", spa: "es", spanish: "es", español: "es", ita: "it", italian: "it", italiano: "it",
-  por: "pt", portuguese: "pt", português: "pt", pol: "pl", polish: "pl", rus: "ru", russian: "ru", swe: "sv", dan: "da", nor: "no", fin: "fi",
-  jpn: "ja", japanese: "ja", chi: "zh", zho: "zh", chinese: "zh", kor: "ko", korean: "ko", lat: "la", ara: "ar", tur: "tr",
-};
-
-/** "en-GB", "eng" and "en" are one language; null when nothing is written. */
-export const languageCode = (language: string): string | null => {
-  const code = language.trim().split(/[-_]/)[0]!.toLowerCase();
-  return LANGUAGE_CODES[code] ?? (code || null);
 };

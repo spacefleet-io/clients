@@ -35,7 +35,6 @@ export const importWordsOf = ({
   own,
   retry,
   reasonOf,
-  fileOf,
 }: {
   t: Translate;
   language: string;
@@ -43,7 +42,6 @@ export const importWordsOf = ({
   own: string;
   retry: string;
   reasonOf: (error: string) => string;
-  fileOf?: ImportWords["fileOf"];
 }): ImportWords => {
   const { many, size } = countedWords({ t, language });
   return {
@@ -59,7 +57,6 @@ export const importWordsOf = ({
       "sign-in": t(`${own}.holdSignIn`),
     },
     reasonOf,
-    fileOf,
     reason: (reason, count) => many(`jobs.reason.${reason}`, count),
     useMobileData: t(`${own}.useMobileData`),
     retry,

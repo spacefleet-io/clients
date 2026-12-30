@@ -182,7 +182,7 @@ import ImportQuotaCheck from "./ImportQuotaCheck";
 import ImportReview, { coverFrameLabels } from "./ImportReview";
 import Plans from "./Plans";
 import Player from "./Player";
-import { DesktopStreamSlotPrompt } from "@space/ui/desktop-stream-slot-prompt";
+import { StreamSlotPrompt } from "./StreamSlotPrompt";
 import { useSignOutWithKeyCheck } from "./SignOutKeyCheck";
 import PairDevice from "./PairDevice";
 import { startLoudnessPass } from "./loudness";
@@ -2126,7 +2126,7 @@ export default function Library({ t, state, onState }: Props) {
         videoSrc={tourDropVideo}
         onPickFiles={() => pickAndScan("files")}
       />
-      <DesktopStreamSlotPrompt bridge={window.parrot} language={language} closeLabel={t("close")} />
+      <StreamSlotPrompt language={language} closeLabel={t("close")} />
       {feedbackOpen && (
         <RenderBoundary name="feedback" variant="overlay">
           <DesktopFeedbackDialog language={language} send={(input) => window.parrot.sendFeedback(input)} onClose={() => setFeedbackOpen(false)} />

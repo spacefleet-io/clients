@@ -37,13 +37,13 @@ const save = async () => {
   saveTimer = null;
   const batch = pending.splice(0);
   if (batch.length === 0) return;
-  const result = await window.parrot.saveLoudness(batch).catch((error: unknown) => ({ ok: false as const, error: String(error), unreachable: false }));
+  const result = await window.parrot.saveLoudness(batch).catch((error: unknown) => ({ ok: false as const, error: String(error) }));
   if (result.ok) {
     console.info(`[loudness] kept ${batch.length} song(s)`);
     onSaved?.(result.library);
   } else {
     // The library may be reloading (an import publishing): try again later with whatever else was measured meanwhile.
-    console[result.unreachable ? "info" : "warn"](`[loudness] could not keep ${batch.length} song(s) yet: ${result.error}`);
+    console.warn(`[loudness] could not keep ${batch.length} song(s) yet: ${result.error}`);
     pending.unshift(...batch);
     saveTimer ??= setTimeout(() => void save(), SAVE_AFTER_MS);
   }

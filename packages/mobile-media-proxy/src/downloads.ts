@@ -14,8 +14,6 @@
  *
  * Parrot model: one download per kept song, id = its `track_files.id`, objects = that file's SFV1 chunks; the proxy
  * serves them from disk first, and alone with `clientKind: "offline"`.
- *
- * Dodo model: one download per audiobook recording saved by hand, id = the book's id, `formatId` = its file (DODO-OFFL-04).
  */
 import { useSyncExternalStore } from "react";
 import { AppState, DeviceEventEmitter, NativeModules } from "react-native";
@@ -27,7 +25,7 @@ export type DownloadStatus = "queued" | "downloading" | "waiting_network" | "com
 /** Native error codes (see `DownloadErrorCode` in DownloadQueueStore.kt). */
 export type DownloadErrorCode = "auth" | "network" | "insufficient_space" | "storage";
 
-export type DownloadKind = "movie" | "episode" | "song" | "recording";
+export type DownloadKind = "movie" | "episode" | "song";
 
 /** Light item snapshot pushed by the native engine (no object list). */
 export type DownloadItem = {

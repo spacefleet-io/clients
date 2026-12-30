@@ -1,11 +1,11 @@
-package com.spacefleet.mediasession
+package com.spacefleet.mpvplayback.mpv
 
 /**
- * What a player does when Android's audio focus or audio route changes (PLAY-FOCUS-01). Pure: [MediaAudioFocus]
- * feeds it the player's state and the system's focus callbacks and carries out the returned [Effect]s. No Android types, so
+ * What the mpv player does when Android's audio focus or audio route changes (PLAY-FOCUS-01). Pure: [MpvAudioFocus]
+ * feeds it mpv's state and the system's focus callbacks and carries out the returned [Effect]s. No Android types, so
  * the JVM tests run it directly.
  *
- * - Playing (something loaded and `pause=false`) asks for focus when the player does not already hold it; a refused
+ * - Playing (a file loaded and `pause=false`) asks for focus when the player does not already hold it; a refused
  *   request pauses.
  * - A permanent loss (another app plays, a call app takes focus for good) pauses and gives the focus back; nothing
  *   resumes until the user presses play.
@@ -16,7 +16,7 @@ package com.spacefleet.mediasession
  *   focus-loss resume; the noisy receiver is registered only while playing or while such a resume waits.
  * - [onRelease] (player closed) gives the focus back.
  */
-internal class AudioFocusPolicy {
+class AudioFocusPolicy {
   enum class Focus { NONE, HELD, LOST_TRANSIENT }
 
   enum class Change { GAIN, LOSS, LOSS_TRANSIENT, LOSS_TRANSIENT_CAN_DUCK }
@@ -35,7 +35,7 @@ internal class AudioFocusPolicy {
 
   val playing: Boolean get() = loaded && !paused
 
-  /** The player paused or went on (a user press, the OS card, or one of this policy's own [Effect.PAUSE]/[Effect.RESUME]). */
+  /** mpv's `pause` property changed (a user press, the OS card, or one of this policy's own [Effect.PAUSE]/[Effect.RESUME]). */
   fun onPauseChanged(paused: Boolean): List<Effect> {
     if (paused == this.paused) return emptyList()
     this.paused = paused
@@ -44,14 +44,14 @@ internal class AudioFocusPolicy {
     return evaluate()
   }
 
-  /** The player has something to play. */
-  fun onLoaded(): List<Effect> {
+  /** A file finished loading (`MPV_EVENT_FILE_LOADED`). */
+  fun onFileLoaded(): List<Effect> {
     loaded = true
     return evaluate()
   }
 
-  /** What played ended. Focus is kept: the next episode usually follows straight away. */
-  fun onEnded(): List<Effect> {
+  /** The file ended or mpv went idle. Focus is kept: the next episode usually follows straight away. */
+  fun onFileEnded(): List<Effect> {
     loaded = false
     pausedByFocusLoss = false
     return evaluate()

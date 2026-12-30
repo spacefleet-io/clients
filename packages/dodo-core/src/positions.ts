@@ -53,21 +53,15 @@ export const readingPositionOf = (row: ReadingPositionSqlRow): ReadingPositionRo
   savedAt: row.saved_at,
 });
 
-/** Every book row with the row its places are kept under, for `bookLeadsOf`. */
-export const BOOK_LEADS_SQL = "SELECT id, COALESCE(joined_to, id) AS lead FROM books";
-export const bookLeadsOf = (rows: readonly { id: string; lead: string }[]): ReadonlyMap<string, string> => new Map(rows.map(({ id, lead }) => [id, lead]));
-
 /** What the library holds about its profiles' reading. */
 export type ReadingRecords = {
-  /** An audiobook joined to its ebook has its places on the ebook's row (DODO-SYNC-01); any other book on its own. */
-  books: ReadonlyMap<string, string>;
   positions: readonly ReadingPositionRow[];
   looks: readonly ReadingLookRow[];
   marks: readonly ReadingMarkRow[];
 };
 
 /** Changes the signed-in account's library. `plan` runs again on the latest library after a conflict; no ops, no save. */
-export type EditReadingRecords = (plan: (library: ReadingRecords) => DodoLibraryOp[]) => Promise<void>;
+export type EditReadingRecords = (plan: (library: ReadingRecords & { bookIds: ReadonlySet<string> }) => DodoLibraryOp[]) => Promise<void>;
 
 export type ReadingPlacesOptions = {
   /** Where this device keeps the places, looks and marks it has not sent. Writes never overlap. */
@@ -86,10 +80,8 @@ export type ReadingPlacesOptions = {
 export type ReadingPlaces = {
   /** Reads what an earlier run kept; await it before anything else. */
   load: () => Promise<void>;
-  /** Unsent places in an audiobook that was joined to its ebook meanwhile become the ebook's. */
-  adopt: (books: ReadingRecords["books"]) => void;
-  /** A profile opens a book: where to show it, and the file that place was reached in. `stored` is the library's place for them. */
-  open: (book: { profileId: string; bookId: string; fileId: string; stored: ReadingPositionRow | null }) => (ReadingPlace & { fileId: string }) | null;
+  /** A profile opens a book: where to show it. `stored` is the library's place for them. */
+  open: (book: { profileId: string; bookId: string; fileId: string; stored: ReadingPositionRow | null }) => ReadingPlace | null;
   /** The reader turned a page of the open book. */
   move: (place: ReadingPlace) => void;
   /** The book was closed: its place is sent. */
@@ -186,22 +178,6 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
     if (sent.size > 0 || sentLooks.length > 0 || sentMarks.size > 0) keep();
   };
 
-  const adopt = (books: ReadingRecords["books"]) => {
-    const userId = signedIn();
-    const moved = (kept: BookOfProfile) => kept.userId === userId && (books.get(kept.bookId) ?? kept.bookId) !== kept.bookId;
-    const orphans = state.unsent.filter(moved);
-    for (const kept of orphans) {
-      const bookId = books.get(kept.bookId)!;
-      const other = state.unsent.find((entry) => sameBook(entry, { ...kept, bookId }));
-      if (other) state.unsent = state.unsent.filter((entry) => entry !== (other.savedAt > kept.savedAt ? kept : other));
-      kept.bookId = bookId;
-      // This device has not seen the ebook's place: it only moves it forward.
-      kept.base = 0;
-    }
-    if (reading && moved(reading)) reading = { ...reading, bookId: books.get(reading.bookId)!, base: 0 };
-    if (orphans.length > 0) keep();
-  };
-
   const flush = (reason: string): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = null;
@@ -218,14 +194,13 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
     const started = () => {
       if (waiting === mine) waiting = null;
     };
-    void edit(({ books, positions, looks, marks }) => {
+    void edit(({ positions, looks, marks, bookIds }) => {
       started();
-      adopt(books);
       sent = new Map();
       const ops: DodoLibraryOp[] = [];
       for (const kept of state.unsent) {
         if (kept.userId !== userId) continue;
-        if (!books.has(kept.bookId)) {
+        if (!bookIds.has(kept.bookId)) {
           sent.set(kept, null);
           continue;
         }
@@ -243,7 +218,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
       sentMarks = new Set(state.marks.filter((kept) => kept.userId === userId));
       const storedMarks = new Map(marks.map((row) => [row.id, row]));
       for (const { userId: _, change, ...row } of sentMarks) {
-        if (!books.has(row.bookId)) continue;
+        if (!bookIds.has(row.bookId)) continue;
         const stored = storedMarks.get(row.id);
         if (change === "removed") {
           if (stored) ops.push({ type: "reading_mark.delete", payload: { id: row.id } });
@@ -279,7 +254,6 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
       state.device = options.newDeviceId();
       keep();
     },
-    adopt,
     open: ({ profileId, bookId, fileId, stored }) => {
       const userId = signedIn();
       if (!userId) return null;
@@ -295,7 +269,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
         keep();
       }
       // The exact spot belongs to one file: in another file of the same book only the share read holds.
-      return shown && { fileId: shown.fileId, cfi: shown.fileId === fileId ? shown.cfi : "", fraction: shown.fraction };
+      return shown && { cfi: shown.fileId === fileId ? shown.cfi : "", fraction: shown.fraction };
     },
     move: ({ cfi, fraction }) => {
       if (!reading) return;

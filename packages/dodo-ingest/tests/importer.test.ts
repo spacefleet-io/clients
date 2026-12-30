@@ -109,12 +109,12 @@ describe("importing books on a computer @req DODO-ADD-02[dodo]", () => {
     const file = await put("scan-0012.epub", bytes);
     const readPdf: ReadPdf = async (read) => {
       expect(sha256(read)).toBe(sha256(bytes));
-      return { info: pdfBookInfo({ titles: ["Calculus Made Easy"], authors: ["Silvanus Thompson"], language: "en" }), chapters: [{ title: "I", start: 0 }], cover: picture() };
+      return { info: pdfBookInfo({ titles: ["Calculus Made Easy"], authors: ["Silvanus Thompson"], language: "en" }), cover: picture() };
     };
     expect(await run(server, [file], { readPdf })).toMatchObject({ imported: [file], failed: [] });
     const { books, files } = server.library();
     expect(books).toMatchObject([{ title: "Calculus Made Easy", authors: `["Silvanus Thompson"]`, language: "en", kind: "book" }]);
-    expect(files).toMatchObject([{ format: "pdf", size_bytes: bytes.length, chapters: `[{"title":"I","start":0}]` }]);
+    expect(files).toMatchObject([{ format: "pdf", size_bytes: bytes.length }]);
     const cover = jpeg.decode(await openCover(server.objects.get(String(books[0]!.cover_object_key))!, libraryKeyBase64));
     expect([cover.width, cover.height]).toEqual([60, 90]);
   });
@@ -129,7 +129,7 @@ describe("importing books on a computer @req DODO-ADD-02[dodo]", () => {
       const text = new TextDecoder().decode(bytes);
       if (text.includes("locked")) throw new LockedBookError(text.includes("EBX_HANDLER") ? "adobe" : "password");
       if (text.includes("broken")) throw new Error("Invalid PDF structure.");
-      return { info: pdfBookInfo({ titles: ["untitled"], authors: [], language: null }), chapters: [], cover: null };
+      return { info: pdfBookInfo({ titles: ["untitled"], authors: [], language: null }), cover: null };
     };
     const result = await run(server, [password, plain, adobe, broken], { readPdf });
     expect(result.imported).toEqual([plain]);

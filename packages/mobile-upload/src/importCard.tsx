@@ -15,8 +15,6 @@ export type ImportWords = {
   reasonOf: (error: string) => string;
   /** That reason in words, never the raw error (UX-JOBS-03). */
   reason: (reason: string, count: number) => string;
-  /** The file to name under the reason: the one the error names, for an item sent from several files, or the item's own. */
-  fileOf?: (error: string, item: { file: { name: string } }) => string;
   useMobileData: string;
   retry: string;
   remove: string;
@@ -79,13 +77,10 @@ const Bar = ({ batch }: { batch: Batch }) => {
 /** One import on the page for adding files. `testID` starts the names of all it draws. */
 export const ImportCard = ({ batch, words, actions, testID }: { batch: Batch; words: ImportWords; actions: ImportActions; testID: string }) => {
   const { colors } = useMobileShellTheme();
-  const failures = new Map<string, { count: number; files: string[] }>();
+  const failures = new Map<string, number>();
   for (const item of batch.setAside) {
-    const error = item.error ?? "";
-    const reason = words.reasonOf(error);
-    const file = words.fileOf?.(error, item);
-    const { count, files } = failures.get(reason) ?? { count: 0, files: [] };
-    failures.set(reason, { count: count + 1, files: file ? [...files, file] : files });
+    const reason = words.reasonOf(item.error ?? "");
+    failures.set(reason, (failures.get(reason) ?? 0) + 1);
   }
   const askToStop = () =>
     Alert.alert(words.stopTitle, words.stopBody, [
@@ -104,9 +99,9 @@ export const ImportCard = ({ batch, words, actions, testID }: { batch: Batch; wo
           {words.holds[batch.hold]}
         </Text>
       ) : null}
-      {[...failures].map(([reason, { count, files }]) => (
+      {[...failures].map(([reason, count]) => (
         <Text key={reason} style={warning} testID={`${testID}-failed-${reason}`}>
-          {[words.reason(reason, count), ...files].join("\n")}
+          {words.reason(reason, count)}
         </Text>
       ))}
       <View style={styles.actions}>

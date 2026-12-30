@@ -12,7 +12,6 @@ export {
   type PlaybackDownload,
   type PlaybackObjectFailure,
 } from "./PlaybackBridge";
-export { accountProxyConfig } from "./accountProxy";
 export { resolveGatewayCandidates } from "./playbackGateway";
 export type {
   ChunkedFile,

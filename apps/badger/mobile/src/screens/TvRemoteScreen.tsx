@@ -15,7 +15,7 @@ import { createPhoneRemote, REMOTE_SEEK_STEP_SECONDS, type PhoneRemote, type Rem
 import { remoteStatusKey } from "../lib/playOnTv/remoteStatus";
 import type { StartCommand, TvTrack } from "../lib/playOnTv/protocol";
 import { tvRemoteMediaHandlers, tvRemoteMediaState } from "../lib/playback/osMediaSession";
-import { useOsMediaSession } from "@space/mobile-media-session/react";
+import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
 import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
 import { useMediaImageSource } from "../lib/useMediaImage";
 import { formatClock } from "@space/shared/format";

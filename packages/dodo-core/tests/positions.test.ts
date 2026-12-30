@@ -19,12 +19,12 @@ const startServer = () => {
   const positions = new Map<string, ReadingPositionRow>();
   const looks = new Map<string, ReadingLookRow>();
   const marks = new Map<string, ReadingMarkRow>();
-  const books = new Map([["b1", "b1"], ["b2", "b2"]]);
-  const state = { positions, looks, marks, books, saves: 0, online: true, answerLost: false };
+  const bookIds = new Set(["b1", "b2"]);
+  const state = { positions, looks, marks, bookIds, saves: 0, online: true, answerLost: false };
   const edit: EditReadingRecords = async (plan) => {
     await null;
     if (!state.online) throw new Error("offline");
-    const ops = plan({ positions: [...positions.values()], looks: [...looks.values()], marks: [...marks.values()], books });
+    const ops = plan({ positions: [...positions.values()], looks: [...looks.values()], marks: [...marks.values()], bookIds });
     if (ops.length === 0) return;
     state.saves += 1;
     for (const op of ops) {
@@ -67,44 +67,8 @@ const startDevice = async (server: Server, name: string, kept: { text: string | 
 };
 
 const page = (n: number) => ({ cfi: `page-${n}`, fraction: n / 100 });
-const opened = (n: number) => ({ ...page(n), fileId: "file-b1" });
 
 describe("the places of one account on several devices", () => {
-  test("an unsent place of an audiobook joined to its ebook elsewhere becomes the ebook's, and only moves it forward", async () => {
-    for (const [ebook, sent] of [[70, 70], [20, 40]] as const) {
-      const server = startServer();
-      const phone = await startDevice(server, "phone");
-      server.online = false;
-      phone.open("b2");
-      phone.turnTo(40);
-      await phone.close();
-      server.online = true;
-      const desk = await startDevice(server, "desk");
-      desk.open("b1");
-      desk.turnTo(ebook);
-      await desk.close();
-      server.books.set("b2", "b1");
-      await phone.flush("back");
-      expect(server.at("ann", "b1")).toMatchObject({ fraction: sent / 100, ...(sent === 40 ? { fileId: "file-b2" } : {}) });
-      expect(server.at("ann", "b2")).toBeNull();
-      await phone.writes.idle();
-      expect(JSON.parse(phone.kept.text!).unsent).toEqual([]);
-    }
-  });
-
-  test("a recording that plays while it is joined goes on at the ebook's place", async () => {
-    const server = startServer();
-    const phone = await startDevice(server, "phone");
-    phone.open("b2");
-    phone.turnTo(10);
-    server.books.set("b2", "b1");
-    await phone.flush("hidden");
-    phone.turnTo(30);
-    await phone.close();
-    expect(server.at("ann", "b1")).toMatchObject({ fraction: 0.3, fileId: "file-b2" });
-    expect(server.at("ann", "b2")).toBeNull();
-  });
-
   test("a book closed on one device opens there on another, and going back on purpose is kept", async () => {
     const server = startServer();
     const desk = await startDevice(server, "desk");
@@ -112,10 +76,10 @@ describe("the places of one account on several devices", () => {
     expect(desk.open()).toBeNull();
     desk.turnTo(40);
     await desk.close();
-    expect(phone.open()).toEqual(opened(40));
+    expect(phone.open()).toEqual(page(40));
     phone.turnTo(10);
     await phone.close();
-    expect(desk.open()).toEqual(opened(10));
+    expect(desk.open()).toEqual(page(10));
     expect(server.at()).toMatchObject({ seq: 2, device: "phone" });
   });
 
@@ -128,7 +92,7 @@ describe("the places of one account on several devices", () => {
     expect(desk.open("b1", "ben")).toBeNull();
     desk.turnTo(5);
     await desk.close();
-    expect(desk.open("b1", "ann")).toEqual(opened(40));
+    expect(desk.open("b1", "ann")).toEqual(page(40));
   });
 
   test("a save that comes late does not move the reader back, but one that is further does count", async () => {
@@ -187,7 +151,7 @@ describe("the places of one account on several devices", () => {
     desk.open();
     desk.turnTo(50);
     await desk.close();
-    expect(phone.open()).toEqual(opened(50));
+    expect(phone.open()).toEqual(page(50));
     phone.turnTo(45);
     await phone.close();
     expect(server.at()).toMatchObject(page(45));
@@ -206,7 +170,7 @@ describe("a save that goes wrong", () => {
     await first.writes.idle();
 
     const second = await startDevice(server, "another id", first.kept);
-    expect(second.open()).toEqual(opened(30));
+    expect(second.open()).toEqual(page(30));
     server.online = true;
     await second.flush("started");
     expect(server.at()).toMatchObject({ ...page(30), device: "desk" });
@@ -259,7 +223,7 @@ describe("a save that goes wrong", () => {
       await desk.close();
     }
     server.online = true;
-    server.books.delete("b1");
+    server.bookIds.delete("b1");
     desk.drop("u1", "ben");
     desk.signedIn.userId = "u2";
     await desk.flush("another account");
@@ -403,7 +367,7 @@ describe("the bookmarks and highlights of a profile", () => {
     const desk = await startDevice(server, "desk");
     desk.changeMark(mark("m1"), "new");
     desk.changeMark(mark("m2", { profileId: "ben", bookId: "b2" }), "new");
-    server.books.delete("b1");
+    server.bookIds.delete("b1");
     desk.drop("u1", "ben");
     await desk.flush("hidden");
     expect(server.marks.size).toBe(0);

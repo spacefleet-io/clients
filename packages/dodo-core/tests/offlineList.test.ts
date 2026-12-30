@@ -25,25 +25,21 @@ const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
   coverKey: null,
   thumbKey: null,
   format: "epub",
-  recordingId: null,
-  apartFrom: [],
-  coverIsSquare: false,
   createdAt: 1,
   ...more,
 });
 const kept = (bookId: string, bytes: number, saved = false) => ({ bookId, bytes, saved });
 
 test("lists what is kept, opened or saved, a series over its kept volumes, with sizes and the total", () => {
-  const books = [
-    book("Zoo", { coverKey: "zoo-big", thumbKey: "zoo-small" }),
-    book("Vol 10", { series: EMMA, seriesPosition: 10, coverKey: "v10" }),
-    book("Vol 2", { series: EMMA, seriesPosition: 2 }),
-    book("Vol 3", { series: EMMA, seriesPosition: 3 }),
-    book("The Ark", { sortTitle: "Ark, The", authors: ["A", "B"] }),
-    book("Not here"),
-  ];
   const list = groupKeptBooks(
-    books,
+    [
+      book("Zoo", { coverKey: "zoo-big", thumbKey: "zoo-small" }),
+      book("Vol 10", { series: EMMA, seriesPosition: 10, coverKey: "v10" }),
+      book("Vol 2", { series: EMMA, seriesPosition: 2 }),
+      book("Vol 3", { series: EMMA, seriesPosition: 3 }),
+      book("The Ark", { sortTitle: "Ark, The", authors: ["A", "B"] }),
+      book("Not here"),
+    ],
     [kept("Zoo", 1), kept("Vol 10", 20, true), kept("Vol 2", 300), kept("The Ark", 4000, true), kept("gone", 50_000)],
     "en",
   );
@@ -54,15 +50,7 @@ test("lists what is kept, opened or saved, a series over its kept volumes, with 
     [null, null, 50_000, null, []],
   ]);
   expect(list.totalBytes).toBe(54_321);
-  expect(list.rows.map((row) => booksOfRow(row, books))).toEqual([["The Ark"], ["Vol 2", "Vol 10"], ["Zoo"], ["gone"]]);
-});
-
-test("an ebook and its audiobook are one row, with what both take, and are removed together", () => {
-  const books = [book("Emma", { recordingId: "emma-read" }), book("Vol 1", { series: EMMA, recordingId: "vol-read" })];
-  const { rows, totalBytes } = groupKeptBooks(books, [kept("Emma", 1), kept("emma-read", 20), kept("vol-read", 300)], "en");
-  expect(rows.map(({ id, bytes }) => [id, bytes])).toEqual([["Emma", 21], ["se-emma", 300]]);
-  expect(totalBytes).toBe(321);
-  expect(rows.flatMap((row) => booksOfRow(row, books))).toEqual(["Emma", "emma-read", "Vol 1", "vol-read"]);
+  expect(list.rows.map(booksOfRow)).toEqual([["The Ark"], ["Vol 2", "Vol 10"], ["Zoo"], ["gone"]]);
 });
 
 test("nothing kept is an empty list", () => {
