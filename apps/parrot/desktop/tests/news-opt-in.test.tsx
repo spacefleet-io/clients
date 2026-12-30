@@ -60,8 +60,13 @@ describe("ACCT-NEWS-01 Parrot desktop: the News opt-in switch", () => {
     await act(async () => root?.unmount());
 
     const saveNewsOptIn = vi.fn(async () => ({ ok: false as const }));
+    // @bugfix @regression-proof Bugsink PARROT-DESKTOP-27 (0.1.187): a warning is an error report, and main already
+    // logged and judged the failed read.
+    const warn = vi.spyOn(console, "warn");
     await mount({ getNewsOptIn: async () => ({ ok: false }), saveNewsOptIn });
     expect(latest?.value).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
 
     // A failed save keeps the last known value instead of showing a choice the server did not record.
     await act(async () => latest!.set(true));

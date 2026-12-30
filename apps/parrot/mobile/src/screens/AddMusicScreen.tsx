@@ -12,7 +12,7 @@ import { useManage } from "../state/manage";
 import { colors, spacing } from "../theme";
 import { ImportReview } from "./addMusic/ImportReview";
 import { useAddMusicWords } from "./addMusic/parts";
-import { ImportCard } from "./addMusic/Progress";
+import { MusicImportCard } from "./addMusic/Progress";
 import { QuotaGate } from "./addMusic/QuotaGate";
 import { PageBackButton, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
@@ -64,7 +64,7 @@ const PickPage = () => {
           />
         </>
       )}
-      {account ? batches.map((batch) => <ImportCard key={batch.id} batch={batch} account={account} />) : null}
+      {account ? batches.map((batch) => <MusicImportCard key={batch.id} batch={batch} account={account} />) : null}
     </ScrollView>
   );
 };

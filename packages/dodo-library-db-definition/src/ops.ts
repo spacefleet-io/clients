@@ -92,6 +92,30 @@ export type ReadingLook = {
 
 export type ReadingLookRow = ReadingLook & { profileId: string };
 
+export const MARK_KINDS = ["bookmark", "highlight"] as const;
+export const MARK_COLOURS = ["yellow", "green", "blue", "pink"] as const;
+export type MarkColour = (typeof MARK_COLOURS)[number];
+
+/** A page a profile bookmarked, or a passage it highlighted (DODO-READ-07). */
+export type ReadingMarkRow = {
+  id: string;
+  profileId: string;
+  bookId: string;
+  /** The file `cfi` belongs to. */
+  fileId: string;
+  kind: (typeof MARK_KINDS)[number];
+  /** The page's first spot, or the whole passage: an EPUB CFI. */
+  cfi: string;
+  /** Its place in the book, from 0 to 1. */
+  fraction: number;
+  /** The highlighted words, or the first ones of the page; empty on a page without any. */
+  text: string;
+  chapter: string | null;
+  /** Null on a bookmark. */
+  colour: MarkColour | null;
+  createdAt: number;
+};
+
 export type DodoLibraryOp =
   | { type: "series.upsert"; payload: SeriesRow }
   | { type: "book.upsert"; payload: BookRow }
@@ -99,7 +123,9 @@ export type DodoLibraryOp =
   | { type: "book_file.upsert"; payload: { file: BookFileRow; chunks: readonly BookFileChunk[] } }
   | { type: "reading_position.set"; payload: ReadingPositionRow }
   | { type: "reading_look.set"; payload: ReadingLookRow }
-  /** The profile was deleted: its places and its look go. */
+  | { type: "reading_mark.set"; payload: ReadingMarkRow }
+  | { type: "reading_mark.delete"; payload: { id: string } }
+  /** The profile was deleted: its places, its look and its marks go. */
   | { type: "profile_reading.clear"; payload: { profileId: string } };
 
 export type DodoSqlStatement = { sql: string; params: Array<string | number | null> };
@@ -163,6 +189,7 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
           params: [id, id],
         },
         { sql: "DELETE FROM reading_positions WHERE book_id = ?", params: [id] },
+        { sql: "DELETE FROM reading_marks WHERE book_id = ?", params: [id] },
         { sql: "DELETE FROM books WHERE id = ?", params: [id] },
       ];
     }
@@ -214,8 +241,28 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
         ),
       ];
     }
+    case "reading_mark.set": {
+      const m = op.payload;
+      return [
+        upsert("reading_marks", {
+          id: m.id,
+          profile_id: m.profileId,
+          book_id: m.bookId,
+          file_id: m.fileId,
+          kind: m.kind,
+          cfi: m.cfi,
+          fraction: m.fraction,
+          text: m.text,
+          chapter: m.chapter,
+          colour: m.colour,
+          created_at: m.createdAt,
+        }),
+      ];
+    }
+    case "reading_mark.delete":
+      return [{ sql: "DELETE FROM reading_marks WHERE id = ?", params: [op.payload.id] }];
     case "profile_reading.clear":
-      return ["reading_positions", "reading_looks"].map((table) => ({
+      return ["reading_positions", "reading_looks", "reading_marks"].map((table) => ({
         sql: `DELETE FROM ${table} WHERE profile_id = ?`,
         params: [op.payload.profileId],
       }));

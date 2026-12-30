@@ -6,7 +6,7 @@
  * @req DODO-FMT-05[dodo]
  * @why Dodo reads a book's title, authors, series and cover from the file itself, refuses a file locked by its shop
  *   naming who locked it (DODO-FMT-03), and an EPUB is untrusted: a damaged or lying file is refused, not trusted.
- * @covers packages/dodo-core/src/epub.ts, packages/dodo-core/src/zip.ts, packages/dodo-core/src/bookOps.ts
+ * @covers packages/dodo-core/src/epub.ts, packages/dodo-core/src/bookInfo.ts, packages/dodo-core/src/zip.ts, packages/dodo-core/src/bookOps.ts
  */
 import { describe, expect, test } from "bun:test";
 import { importFailureReason } from "@space/shared/importFailure";

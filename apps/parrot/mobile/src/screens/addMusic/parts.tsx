@@ -3,8 +3,7 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
 import { Check } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { shellPluralForm } from "@space/parrot-core/shell-strings";
-import { formatLocalizedStorage } from "@space/shared/format";
+import { countedWords } from "@space/mobile-upload/import-words";
 import { colors, spacing } from "../../theme";
 import { FadeInCover } from "@space/mobile-shell/phone-app/cover-picture";
 import { ParrotArt } from "../art";
@@ -12,13 +11,7 @@ import { ParrotArt } from "../art";
 /** The computer's own words for the review (`shell.*`), with their counted forms and sizes. */
 export const useAddMusicWords = () => {
   const { t, i18n } = useTranslation();
-  const plural = (n: number) => shellPluralForm(i18n.language, n);
-  return {
-    t,
-    /** A `shell.` text counted on `n`; `on` picks its plural by another number ("2 of 10 songs"). */
-    many: (key: string, n: number, values: Record<string, string | number> = {}, on = n) => t(`shell.${key}.${plural(on)}`, { n, ...values }),
-    size: (bytes: number) => formatLocalizedStorage(bytes, i18n.language),
-  };
+  return { t, ...countedWords({ t, language: i18n.language }) };
 };
 
 /** A tick box, 24 dp drawn and 48 dp to touch. */
@@ -34,23 +27,6 @@ export const TickBox = ({ on, label, onToggle, disabled, testID }: { on: boolean
     style={[styles.box, on && styles.boxOn, disabled && styles.off]}
   >
     {on ? <Check size={16} color={colors.accentText} /> : null}
-  </Pressable>
-);
-
-/** A small button inside a row or a card. */
-export const PillButton = ({ label, onPress, disabled, icon, testID }: { label: string; onPress: () => void; disabled?: boolean; icon?: React.ReactNode; testID?: string }) => (
-  <Pressable
-    testID={testID}
-    accessibilityRole="button"
-    accessibilityLabel={label}
-    accessibilityState={{ disabled: disabled ?? false }}
-    disabled={disabled}
-    hitSlop={8}
-    onPress={onPress}
-    style={({ pressed }) => [styles.pill, pressed && { backgroundColor: colors.surfaceRaised }, disabled && styles.off]}
-  >
-    {icon}
-    <Text style={styles.pillText}>{label}</Text>
   </Pressable>
 );
 
@@ -115,9 +91,6 @@ export const ReviewField = ({
   </View>
 );
 
-/** "Artist · 2003", without the parts that are missing. */
-export const dotted = (...parts: (string | number | null | undefined)[]) => parts.filter((part) => part !== null && part !== undefined && part !== "").join(" · ");
-
 export const reviewStyles = StyleSheet.create({
   card: { gap: spacing.sm, padding: spacing.md, borderRadius: 14, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
@@ -148,17 +121,5 @@ const styles = StyleSheet.create({
   },
   /** Still read while the album is looked up, so the name stays legible; only the box goes. */
   locked: { backgroundColor: "transparent", color: colors.textMuted },
-  pill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    minHeight: 34,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  pillText: { color: colors.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   badge: { fontSize: 12, fontWeight: "600", borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, overflow: "hidden" },
 });

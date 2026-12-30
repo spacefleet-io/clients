@@ -25,6 +25,7 @@ const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
   publishedYear: null,
   coverKey: null,
   thumbKey: null,
+  format: "epub",
   createdAt: 1,
   ...more,
 });

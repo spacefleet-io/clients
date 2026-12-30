@@ -151,8 +151,10 @@ describe("canAskPassword and manualCommand (REL-UPD-07)", () => {
 });
 
 describe("relaunch after a system update (REL-UPD-07)", () => {
-  // @req REL-UPD-07[badger-desktop,parrot] the new binary starts only after the updated app has exited
-  it.skipIf(process.platform !== "linux")("nodeSystemProbe.relaunchAfterExit starts the command once the calling process has exited", async () => {
+  /** Runs a real relaunch from a child process; `prelude` is driver code that runs before the updater module loads. */
+  const relaunch = async (name: string, prelude: readonly string[] = []): Promise<{ exitCode: number | null; seen: string }> => {
+    const startedAt = Date.now();
+    const phase = (step: string, data?: unknown) => log(`relaunch ${name}: ${step} after ${Date.now() - startedAt} ms`, data);
     const dir = mkdtempSync(join(tmpdir(), "sf-relaunch-"));
     const marker = join(dir, "started");
     const driver = join(dir, "driver.mts");
@@ -164,7 +166,8 @@ describe("relaunch after a system update (REL-UPD-07)", () => {
     writeFileSync(
       driver,
       [
-        `import { nodeSystemProbe } from ${JSON.stringify(moduleUrl)};`,
+        ...prelude,
+        `const { nodeSystemProbe } = await import(${JSON.stringify(moduleUrl)});`,
         `nodeSystemProbe.relaunchAfterExit("/bin/sh", ["-c", 'case "$(sed -n "s/^State:[[:space:]]*//p" "/proc/$1/status" 2>/dev/null)" in ""|Z*|X*) echo gone;; *) echo alive;; esac > "$2.tmp" && mv "$2.tmp" "$2"', "sh", String(process.pid), ${JSON.stringify(marker)}]);`,
         `process.stdout.write("armed\\n");`,
         `process.stdin.resume();`,
@@ -185,16 +188,36 @@ describe("relaunch after a system update (REL-UPD-07)", () => {
         armed.reject(new Error(`driver exited (${code}) before arming: ${stderr}`));
       });
       await armed.promise;
+      phase("armed", { app: app.pid });
       app.stdin.end();
       const exitCode = await exited.promise;
+      phase("app exited", { exitCode });
       await started.promise;
       watcher.close();
       const seen = readFileSync(marker, "utf8").trim();
-      log("relaunch", { exitCode, seen, stderr });
-      expect(exitCode).toBe(0);
-      expect(seen).toBe("gone");
+      phase("new binary started", { seen, stderr });
+      return { exitCode, seen };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  };
+
+  // @req REL-UPD-07[badger-desktop,parrot] the new binary starts only after the updated app has exited
+  it.skipIf(process.platform !== "linux")("nodeSystemProbe.relaunchAfterExit starts the command once the calling process has exited", async () => {
+    expect(await relaunch("app exits after the helper started")).toEqual({ exitCode: 0, seen: "gone" });
+  });
+
+  // @req REL-UPD-07[badger-desktop,parrot] the app comes back even when it was gone before the helper shell started
+  // The helper's `/bin/sh` is held back until the app is no longer its parent, as a loaded computer can do.
+  it.skipIf(process.platform !== "linux")("@bugfix @regression-proof relaunchAfterExit starts the command when the app exits before the helper has started", async () => {
+    const heldBack = 'while grep -q "^PPid:[[:space:]]*$0\\$" "/proc/$$/status"; do sleep 0.02; done; exec "$@"';
+    const result = await relaunch("app exits before the helper started", [
+      `import childProcess from "node:child_process";`,
+      `import { syncBuiltinESMExports } from "node:module";`,
+      `const spawn = childProcess.spawn;`,
+      `childProcess.spawn = (command, args, options) => spawn("/bin/sh", ["-c", ${JSON.stringify(heldBack)}, String(process.pid), command, ...args], options);`,
+      `syncBuiltinESMExports();`,
+    ]);
+    expect(result).toEqual({ exitCode: 0, seen: "gone" });
   });
 });

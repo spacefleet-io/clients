@@ -308,6 +308,12 @@
       "confirmTitle": "Alles verwijderen wat offline is opgeslagen?",
       "confirmBody": "Alle albums, playlists en nummers die offline op deze telefoon zijn opgeslagen, worden verwijderd. Je kunt ze later opnieuw offline opslaan.",
       "empty": "Er staat nog niets offline op deze telefoon. Tik op Offline opslaan bij een album, playlist of nummer om het zonder verbinding te beluisteren."
+    },
+    "dodo": {
+      "entryDescription": "Bekijk wat er op deze telefoon bewaard is om offline te lezen en maak ruimte vrij",
+      "confirmTitle": "Alles verwijderen wat offline is opgeslagen?",
+      "confirmBody": "Alle boeken die op deze telefoon bewaard zijn, worden verwijderd. Ze blijven in je bibliotheek en je kunt ze later opnieuw offline opslaan.",
+      "empty": "Er staat nog niets offline op deze telefoon. Open een boek, of tik op Offline opslaan bij een boek of serie, om het zonder verbinding te lezen."
     }
   },
   "downloads": {
@@ -1427,5 +1433,11 @@
     "askTitle": "{{app}} je SpaceFleet-account laten gebruiken?",
     "askBody": "{{app}} op deze telefoon wordt ingelogd als {{email}}, met een eigen kopie van je mediatheeksleutel. Je kunt het altijd uitloggen bij Apparaten.",
     "allow": "Toestaan"
+  },
+  "keep": {
+    "save": "Offline opslaan",
+    "remove": "Verwijderen van deze telefoon",
+    "line": "Bewaard op deze telefoon · {{size}}",
+    "downloading": "Downloaden {{done}} van {{total}}"
   }
 }

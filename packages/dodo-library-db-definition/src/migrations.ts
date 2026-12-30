@@ -77,8 +77,26 @@ const VERSION_3 = [
 )`,
 ];
 
+const VERSION_4 = [
+  // The bookmarks and highlights of each profile (DODO-READ-07). Only a highlight has a colour.
+  `CREATE TABLE reading_marks (
+  id TEXT PRIMARY KEY NOT NULL,
+  profile_id TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  cfi TEXT NOT NULL,
+  fraction REAL NOT NULL,
+  text TEXT NOT NULL,
+  chapter TEXT,
+  colour TEXT,
+  created_at INTEGER NOT NULL
+)`,
+  `CREATE INDEX reading_marks_book_id_idx ON reading_marks (book_id)`,
+];
+
 /** `DODO_LIBRARY_MIGRATIONS[n - 1]` takes a file from version n-1 to n. */
-const DODO_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [VERSION_1, VERSION_2, VERSION_3];
+const DODO_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [VERSION_1, VERSION_2, VERSION_3, VERSION_4];
 
 export const DODO_LIBRARY_SCHEMA_VERSION = DODO_LIBRARY_MIGRATIONS.length;
 

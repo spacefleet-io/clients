@@ -3,6 +3,7 @@
 // App.tsx starts it before the first render: a screen that mounts first without it (Settings, after a restart with a
 // saved session) showed the raw keys while only LoginScreen started it.
 import { createPhoneI18n } from "@space/mobile-shell/phone-app/app-i18n";
+import { shellTree } from "@space/mobile-upload/import-words";
 import { IMPORT_DE, IMPORT_EN, IMPORT_ES, IMPORT_FR, IMPORT_NL } from "@space/parrot-core/import-strings";
 import { SHELL_DE, SHELL_EN, SHELL_ES, SHELL_FR, SHELL_NL } from "@space/parrot-core/shell-strings";
 import de from "../i18n/de.json";
@@ -17,24 +18,7 @@ import nl from "../i18n/nl.json";
  */
 export const PARROT_LANGUAGE_KEY = "parrot.uiLanguage";
 
-type Tree = { [key: string]: string | Tree };
-
-/**
- * The shared Parrot shell texts (`home.*`, `player.*`, `account.*`, `settings.*`, `nav.*`: the desktop's and the web
- * player's, REL-FAM-02) and those of adding music (`import.*`, `addMusic.*`: the desktop's too) as i18next reads them:
- * nested under `shell.`, so they never collide with the phone shell's own keys, and with i18next's `{{name}}` placeholders for the desktop's `{name}`.
- */
-export const shellTree = (flat: Record<string, string>): Tree => {
-  const root: Tree = {};
-  for (const [key, text] of Object.entries(flat)) {
-    const path = key.split(".");
-    let node = root;
-    for (const part of path.slice(0, -1)) node = (node[part] ??= {}) as Tree;
-    node[path[path.length - 1]!] = text.replace(/\{(\w+)\}/g, "{{$1}}");
-  }
-  return root;
-};
-
+/** With the texts every Parrot surface shares (REL-FAM-02) and those of adding music, the desktop's too, under `shell.`. */
 export const PARROT_TRANSLATIONS = {
   en: { ...en, shell: shellTree({ ...SHELL_EN, ...IMPORT_EN }) },
   fr: { ...fr, shell: shellTree({ ...SHELL_FR, ...IMPORT_FR }) },

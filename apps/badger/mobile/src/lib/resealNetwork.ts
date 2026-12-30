@@ -3,7 +3,8 @@
  * is on mobile data, unless the user turns on "Use mobile data". The network type is the download engine's (the one
  * network signal the app ships, see networkListener.ts); without that engine (tests, a build without it) nothing waits.
  */
-import { downloadsNativeAvailable, nativeGetStatus, type NetworkType } from "@space/mobile-media-proxy/downloads";
+import { downloadsNativeAvailable, nativeGetStatus } from "@space/mobile-media-proxy/downloads";
+import type { NetworkType } from "@space/shared/reachability";
 
 /** How often a paused copy looks at the network again. */
 export const RESEAL_NETWORK_POLL_MS = 3000;

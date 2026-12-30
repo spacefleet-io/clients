@@ -18,3 +18,4 @@ export {
   type UploadSnapshot,
 } from "./queue";
 export { type FileRange, withSealedRange } from "./sealed";
+export { useResumeUploads, useSharedFiles, useUploads } from "./useUploads";

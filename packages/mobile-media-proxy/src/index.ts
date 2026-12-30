@@ -22,11 +22,6 @@ export type {
 } from "./types";
 // OFFL-NET-01: one reachability tracker for both apps (device signal as a hint, a bounded API probe as the truth).
 export {
-  REACH_MIN_SPACING_MS,
-  REACH_PROBE_DELAYS_MS,
-  REACH_PROBE_TIMEOUT_MS,
-  REACH_SETTLE_MS,
-  createReachability,
   dumpReach,
   getReach,
   onReachable,
@@ -36,7 +31,4 @@ export {
   subscribeReach,
   useReach,
   type Reach,
-  type ReachDeps,
-  type ReachDump,
-  type Reachability,
 } from "./reachability";

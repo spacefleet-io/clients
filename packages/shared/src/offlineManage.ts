@@ -1,24 +1,25 @@
 /**
  * Settings › "Manage offline content" (OFFL-MANAGE-01): what is kept on the device to play offline, each item with the
- * space it takes and the total at the top. Pure grouping shared by every app that shows the list (Badger and Parrot on
- * the phones and the computers): no app, platform or React import here.
+ * space it takes and the total at the top. Pure grouping shared by every app that shows the list (Badger, Parrot and
+ * Dodo on the phones and the computers): no app, platform or React import here.
  *
  * - Badger: saved files group into films, and shows › seasons › episodes.
  * - Parrot phone: artists › albums › songs (a song kept on its own sits under its artist and album too), then playlists
  *   › songs (`groupParrotOfflineTree`). Parrot desktop: kept albums, playlists and songs kept on their own
  *   (`groupParrotOffline`).
+ * - Dodo: books, those of a series under it (`groupKeptBooks` in `@space/dodo-core/offlineList`).
  *
  * A file counts once in the total even when two items hold it (a song in a kept album and a kept playlist).
  */
 
-export type OfflineManageKind = "movie" | "show" | "season" | "episode" | "artist" | "album" | "playlist" | "song";
+export type OfflineManageKind = "movie" | "show" | "season" | "episode" | "artist" | "album" | "playlist" | "song" | "series" | "book";
 
 export type OfflineManageRow = {
   /** Unique among the list's rows (React key, test id). */
   key: string;
   kind: OfflineManageKind;
   /**
-   * Library id of the film, show, artist, album, playlist or song; a season or episode row carries its show's id; an
+   * Library id of the film, show, artist, album, playlist, song, series or book; a season or episode row carries its show's id; an
    * artist row with no artist in the library is "".
    */
   id: string;
@@ -26,7 +27,7 @@ export type OfflineManageRow = {
   title: string | null;
   /** Second line: the artist of an album or song. */
   subtitle: string | null;
-  /** The app's own picture reference (Badger poster path, Parrot cover key); null = none. */
+  /** The app's own picture reference (Badger poster path, Parrot or Dodo cover key); null = none. */
   imagePath: string | null;
   bytes: number;
   /** Badger season and episode rows. */
@@ -36,7 +37,7 @@ export type OfflineManageRow = {
   fileId?: string;
   /** Parrot phone: a playlist row and the song rows under it (removing them leaves the songs out of that playlist only). */
   playlistId?: string;
-  /** A show's seasons (then episodes the library no longer places), a season's episodes; an artist's albums, an album's or a playlist's songs. */
+  /** A show's seasons (then episodes the library no longer places), a season's episodes; an artist's albums, an album's or a playlist's songs; a series' books. */
   children: OfflineManageRow[];
 };
 

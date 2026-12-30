@@ -4,10 +4,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FileText } from "lucide-react-native";
 import { MobileBottomSheet, MobileSheetScrollView, useMobileSheetClose } from "@space/mobile-shell/bottom-sheet";
 import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
+import { dotted, PillButton } from "@space/mobile-upload/import-card";
 import { parrotComparableName } from "@space/parrot-core";
 import { parrotLyricsSongKey, type ParrotImportLyrics, type ParrotImportLyricsState } from "@space/parrot-ingest/review";
 import { colors, spacing } from "../../theme";
-import { Badge, dotted, PillButton, ReviewField, reviewStyles, useAddMusicWords } from "./parts";
+import { Badge, ReviewField, reviewStyles, useAddMusicWords } from "./parts";
 
 const RESULTS = 8;
 

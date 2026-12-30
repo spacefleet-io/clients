@@ -2,6 +2,7 @@
  * What the Books library shows (DODO-LIB-01, DODO-LIB-02): books on their own, and series behind one cover; how they
  * are sorted and filtered. Plain data in and out, so the computer and the phone show the same shelf.
  */
+import { READER_FILE_SQL, type ReaderFormat } from "./reading";
 
 export type ShelfSeries = { id: string; title: string; sortTitle: string };
 
@@ -20,6 +21,8 @@ export type ShelfBook = {
   /** The stored cover; `thumbKey` is its small copy, null when the cover itself is small. */
   coverKey: string | null;
   thumbKey: string | null;
+  /** What the reader opens; "epub" for a book without a file it can open. */
+  format: ReaderFormat;
   createdAt: number;
 };
 
@@ -52,6 +55,7 @@ export const NO_SHELF_FILTERS: ShelfFilters = { authors: [], languages: [] };
 /** Every book with its series, one row each, for `shelfBookOf`. */
 export const SHELF_BOOKS_SQL = `SELECT b.id, b.title, b.sort_title, b.authors, b.sort_author, b.series_id, b.series_position, b.language,
   b.publisher, b.published_year, b.cover_object_key, b.cover_thumb_object_key, b.created_at,
+  (SELECT f.format FROM book_files f WHERE f.book_id = b.id AND ${READER_FILE_SQL} ORDER BY f.created_at, f.id LIMIT 1) AS format,
   s.title AS series_title, s.sort_title AS series_sort_title
   FROM books b LEFT JOIN series s ON s.id = b.series_id
   ORDER BY b.sort_title COLLATE NOCASE, b.id`;
@@ -70,6 +74,7 @@ export type ShelfBookRow = {
   cover_object_key: string | null;
   cover_thumb_object_key: string | null;
   created_at: number;
+  format: ReaderFormat | null;
   series_title: string | null;
   series_sort_title: string | null;
 };
@@ -87,6 +92,7 @@ export const shelfBookOf = (row: ShelfBookRow): ShelfBook => ({
   publishedYear: row.published_year,
   coverKey: row.cover_object_key,
   thumbKey: row.cover_thumb_object_key,
+  format: row.format ?? "epub",
   createdAt: row.created_at,
 });
 

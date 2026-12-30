@@ -66,7 +66,7 @@ export const ArtistScreen = ({ route, navigation }: NativeStackScreenProps<RootS
     {
       id: page.allKept ? "unkeep" : "keep",
       icon: page.allKept ? CircleCheck : ArrowDownToLine,
-      label: page.allKept ? t("parrot.kept.remove") : t("parrot.kept.keep"),
+      label: page.allKept ? t("keep.remove") : t("keep.save"),
       onPress: page.toggleKeep,
       on: page.allKept,
     },

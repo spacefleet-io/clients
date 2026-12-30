@@ -19,7 +19,8 @@ import { sealMediaObjectWithPadding } from "@space/media-crypto";
 import { buildParrotGenreIndex, newSmartPlaylistEdit, parrotPlaylistEditOps, readParrotFileRange } from "@space/parrot-core";
 import { createParrotOp } from "@space/parrot-library-db-definition";
 import { createParrotChunkLoader } from "../src/chunkReader";
-import { createParrotKeptFiles, openParrotLibraryCopy, parrotKeepLibrary, saveParrotLibraryCopy } from "../src/kept";
+import { openLibraryCopy, saveLibraryCopy } from "@space/library-db-runtime/libraryCopy";
+import { createParrotKeptFiles, parrotKeepLibrary } from "../src/kept";
 import { applyParrotOps, listParrotPlaylistLibrary, openParrotLibrary, serializeParrotLibrary, type ParrotLibraryFile } from "../src/library";
 import { makeTempDir, testLog } from "./helpers";
 
@@ -119,13 +120,13 @@ describe("songs kept on the computer", () => {
     const key = randomBytes(32).toString("base64");
     const db = openParrotLibrary(null);
     const bytes = serializeParrotLibrary(db);
-    await saveParrotLibraryCopy(dir, key, bytes, 7);
+    await saveLibraryCopy(dir, key, bytes, 7);
     const sealed = new Uint8Array(await fs.readFile(path.join(dir, "library.sealed")));
     expect(Buffer.from(sealed).includes(Buffer.from("SQLite format"))).toBe(false);
-    const copy = await openParrotLibraryCopy(dir, key);
+    const copy = await openLibraryCopy(dir, key);
     expect(copy?.version).toBe(7);
     expect(Buffer.from(copy!.dbBytes).equals(Buffer.from(bytes))).toBe(true);
-    expect(await openParrotLibraryCopy(dir, randomBytes(32).toString("base64"))).toBeNull();
+    expect(await openLibraryCopy(dir, randomBytes(32).toString("base64"))).toBeNull();
     const library = parrotKeepLibrary(openParrotLibrary(copy!.dbBytes));
     expect(library.albumTrackIds("none")).toEqual([]);
     expect(library.playlistTrackIds("none")).toEqual([]);

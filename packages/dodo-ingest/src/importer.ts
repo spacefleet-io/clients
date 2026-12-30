@@ -2,7 +2,10 @@ import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { dodoBookIds, dodoChunkKey, newBookOps } from "@space/dodo-core/bookOps";
-import { openEpub, type BookInfo, type Epub } from "@space/dodo-core/epub";
+import { LockedBookError, type BookInfo } from "@space/dodo-core/bookInfo";
+import { describeBook, type DescribedBook } from "@space/dodo-core/describe";
+import { isPdf } from "@space/dodo-core/pdf";
+import type { ReaderFormat } from "@space/dodo-core/reading";
 import { BOOK_FILE_CHUNK_SIZE_BYTES, type BookFileChunk, type DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { openStorageUploadSession, uploadStorageObjectViaTunnel } from "@space/library-db-runtime/api";
 import { fetchLibrarySnapshot, publishLibrarySnapshot } from "@space/library-db-runtime/snapshotTransport";
@@ -12,7 +15,7 @@ import { createImportCount, type ImportOutcome, type ImportProgress, type Import
 import { createLibraryWriter } from "@space/library-import/libraryWriter";
 import { cutIntoPieces, uploadSealedFile, type SealedUploadTransport } from "@space/library-import/sealedFileUpload";
 import { contentPlacementId } from "@space/shared/contentId";
-import { COVER_MAX_BYTES, type CoverCopies } from "@space/shared/coverPicture";
+import { COVER_LARGE_WIDTH, type CoverCopies } from "@space/shared/coverPicture";
 import { applyDodoOps, type DodoLibraryDb } from "./library";
 import { DODO_APP_ID, fetchDodoLibraryState, publishDodoEdits, type DodoSnapshotTransport } from "./publish";
 
@@ -27,12 +30,17 @@ export const dodoServerTransport: DodoImportTransport = {
   publishSnapshot: publishLibrarySnapshot,
 };
 
+/** What a PDF holds, with its first page as a JPEG `coverWidth` wide; rejects with a `LockedBookError` for one that asks for a password. */
+export type ReadPdf = (bytes: Uint8Array, coverWidth: number) => Promise<{ info: BookInfo; cover: Uint8Array | null }>;
+
 export type DodoImportOptions = {
   token: string;
   userId: string;
   libraryKeyBase64: string;
   clientType: string;
   transport?: DodoImportTransport;
+  /** The file is untrusted: the app reads it away from its own code (DODO-FMT-06). */
+  readPdf: ReadPdf;
   /** The picked files' sizes, in their order, when the pick knows them. */
   sizes?: readonly number[];
   onProgress?: (progress: ImportProgress) => void;
@@ -50,6 +58,7 @@ export type DodoImportOptions = {
 export type DodoBookProbe = {
   size: number;
   fileHash: string;
+  format: ReaderFormat;
   info: BookInfo;
   /** The library had this very file already. */
   existing: boolean;
@@ -82,13 +91,20 @@ export type DodoImportSession = {
 const hasRow = (db: DodoLibraryDb, table: "books" | "book_files" | "series", id: string): boolean =>
   db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined;
 
-const readEpub = (bytes: Uint8Array): Promise<Epub> =>
-  openEpub({ size: bytes.length, read: async (offset, length) => bytes.subarray(offset, offset + length) });
+/** What the file is comes from its content, never from its name. */
+const readBook = async (bytes: Uint8Array, readPdf: ReadPdf): Promise<DescribedBook> => {
+  if (!isPdf(bytes)) return describeBook({ size: bytes.length, read: async (offset, length) => bytes.subarray(offset, offset + length) });
+  const { info, cover } = await readPdf(bytes, COVER_LARGE_WIDTH).catch((error: unknown) => {
+    if (error instanceof LockedBookError) throw error;
+    throw new Error(`unreadable PDF: ${error instanceof Error ? error.message : String(error)}`);
+  });
+  return { format: "pdf", info, readCover: async () => cover };
+};
 
 const sha256Hex = (bytes: Uint8Array): string => crypto.createHash("sha256").update(bytes).digest("hex");
 
 export const createDodoImportSession = (files: readonly string[], options: DodoImportOptions): DodoImportSession => {
-  const { token, userId, libraryKeyBase64, clientType, transport = dodoServerTransport, log = () => {} } = options;
+  const { token, userId, libraryKeyBase64, clientType, readPdf, transport = dodoServerTransport, log = () => {} } = options;
   const libraryKey = Buffer.from(libraryKeyBase64, "base64");
   if (libraryKey.length !== 32) throw new Error("the library key must be 32 bytes of base64");
   const slots = createChunkSlots(options.uploadGate, log);
@@ -126,7 +142,7 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
   const storeCover = async (file: string, bytes: Uint8Array): Promise<DodoStoredBook["cover"]> => {
     let copies: CoverCopies | null;
     try {
-      const picture = await (await readEpub(bytes)).readCover(COVER_MAX_BYTES);
+      const picture = await (await readBook(bytes, readPdf)).readCover();
       // The picture comes from an untrusted file: checked against the size caps and always encoded again.
       copies = picture && makeCoverCopies(picture, log, { reencode: true });
     } catch (error) {
@@ -159,7 +175,8 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
       count.sizeKnown(file, bytes.length);
       const fileHash = sha256Hex(bytes);
       const existing = hasRow(writer.db(), "book_files", dodoBookIds(fileHash).fileId);
-      return { size: bytes.length, fileHash, info: (await readEpub(bytes)).info, existing };
+      const { format, info } = await readBook(bytes, readPdf);
+      return { size: bytes.length, fileHash, format, info, existing };
     },
     async extract(file, probe) {
       const { size } = await fs.stat(file);
@@ -198,7 +215,7 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
               : newBookOps({
                   info: probe.info,
                   kind: "book",
-                  file: { name: path.basename(file), format: "epub", sizeBytes: probe.size, sha256: probe.fileHash, chunks: stored.chunks },
+                  file: { name: path.basename(file), format: probe.format, sizeBytes: probe.size, sha256: probe.fileHash, chunks: stored.chunks },
                   cover: stored.cover,
                   now: Date.now(),
                   hasSeries: (seriesId) => hasRow(library, "series", seriesId),

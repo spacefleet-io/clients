@@ -100,6 +100,75 @@ export const startPlayAfterStreamSlot = async ({
   return "play";
 };
 
+/**
+ * MPV-PAUSE-01 + ACCT-STREAM-08: play pressed in mpv itself (Space, OSC, media keys) after a user pause that gave the
+ * stream place back. mpv already plays, so the app pauses it, asks for the place, then plays on. mpv's own play / pause
+ * control stays live meanwhile, and it toggles the app's pause: a press made to pause again turned mpv back to playing,
+ * and the app's play after the answer kept it so (desktop-e2e run 104244). A press made while the ask is under way
+ * takes that play back, as on the phones (`userPause` in `@space/stream-slots`): mpv ends up paused. The next press
+ * asks for play again, and so on; mpv stays paused until the answer either way.
+ */
+export const createStreamAskAfterMpvPlay = ({
+  readPause,
+  sendPause,
+  appPlayed,
+  lastUserPauseAt,
+  resumeStreamSlot,
+}: {
+  /** mpv's live `pause`; anything but a boolean = no answer. */
+  readPause: () => Promise<unknown>;
+  /** True once mpv confirmed the value. */
+  sendPause: (paused: boolean) => Promise<boolean>;
+  /** The app's last pause command was a play (its own play button pressed while the ask is under way). */
+  appPlayed: () => boolean;
+  /** When the user last paused with the app's own controls. */
+  lastUserPauseAt: () => number | null;
+  resumeStreamSlot: () => Promise<"play" | "cancel">;
+}) => {
+  type Ask = { held: boolean; userPaused: boolean; checking: Promise<void> | null };
+  let ask: Ask | null = null;
+
+  // mpv plays although it confirmed the app's pause and the app sent no play since: the user pressed play / pause.
+  const checkForPress = async (current: Ask) => {
+    if (!current.held || (await readPause()) !== false || appPlayed()) return;
+    current.userPaused = !current.userPaused;
+    current.held = await sendPause(true);
+  };
+
+  return {
+    asking: () => ask !== null,
+    /** mpv reported going from paused to playing while the ask is under way (the question at the limit can stay long). */
+    mpvPlayed: async () => {
+      const current = ask;
+      // One check at a time: two reads of the same press would count it twice.
+      if (!current || current.checking) return;
+      current.checking = checkForPress(current);
+      await current.checking;
+      current.checking = null;
+    },
+    run: async (): Promise<"play" | "cancel" | "user-paused"> => {
+      const current: Ask = { held: false, userPaused: false, checking: null };
+      const pausedAtBefore = lastUserPauseAt();
+      ask = current;
+      try {
+        // Paused again before the app noticed the play: nothing to ask for.
+        if ((await readPause()) === true) return "user-paused";
+        current.held = await sendPause(true);
+        const answer = await resumeStreamSlot();
+        await current.checking;
+        current.checking = checkForPress(current);
+        await current.checking;
+        if (answer === "cancel") return "cancel";
+        if (current.userPaused || lastUserPauseAt() !== pausedAtBefore) return "user-paused";
+        await sendPause(false);
+        return "play";
+      } finally {
+        ask = null;
+      }
+    },
+  };
+};
+
 export const shouldForceResumeExternalPlayback = ({
   paused,
   pausedForCache,

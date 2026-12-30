@@ -308,6 +308,12 @@
       "confirmTitle": "Retirer tout ce qui est conservé hors ligne ?",
       "confirmBody": "Tous les albums, playlists et morceaux conservés hors ligne sur ce téléphone seront retirés. Tu pourras de nouveau les conserver hors ligne plus tard.",
       "empty": "Rien n'est encore conservé hors ligne sur ce téléphone. Touche Conserver hors ligne sur un album, une playlist ou un morceau pour l'écouter sans connexion."
+    },
+    "dodo": {
+      "entryDescription": "Voir ce qui est conservé sur ce téléphone pour lire hors ligne et libérer de l'espace",
+      "confirmTitle": "Retirer tout ce qui est conservé hors ligne ?",
+      "confirmBody": "Tous les livres conservés sur ce téléphone seront retirés. Ils restent dans ta bibliothèque, et tu pourras de nouveau les conserver hors ligne plus tard.",
+      "empty": "Rien n'est encore conservé hors ligne sur ce téléphone. Ouvre un livre, ou touche Conserver hors ligne sur un livre ou une série, pour le lire sans connexion."
     }
   },
   "downloads": {
@@ -1430,5 +1436,11 @@
     "askTitle": "Autoriser {{app}} à utiliser votre compte SpaceFleet ?",
     "askBody": "{{app}}, sur ce téléphone, sera connecté en tant que {{email}}, avec sa propre copie de votre clé de médiathèque. Vous pourrez le déconnecter à tout moment dans Appareils.",
     "allow": "Autoriser"
+  },
+  "keep": {
+    "save": "Conserver hors ligne",
+    "remove": "Retirer de ce téléphone",
+    "line": "Gardé sur ce téléphone · {{size}}",
+    "downloading": "Téléchargement {{done}} sur {{total}}"
   }
 }

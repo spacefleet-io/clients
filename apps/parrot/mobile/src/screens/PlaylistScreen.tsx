@@ -12,7 +12,7 @@ import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View } fr
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { ArrowUpDown, Ellipsis, ListFilter, Pencil, Trash2 } from "lucide-react-native";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { MobileIconButton } from "@space/mobile-shell/components";
+import { MobileIconButton, MobileKeepButton } from "@space/mobile-shell/components";
 import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import {
@@ -34,7 +34,7 @@ import { isLikedPlaylist } from "../lib/playlists";
 import { colors, spacing } from "../theme";
 import { ParrotArt } from "./art";
 import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongListRow";
-import { KeepButton, KeptLine, useKept, useOfflineReach } from "./kept";
+import { KeptLine, useKept, useOfflineReach } from "./kept";
 import { Body, ErrorText, PageTitle } from "./ui";
 import { LibraryFilterSheet, libraryFilterOptions } from "./LibraryFilterSheet";
 import { PageBackButton, usePageTop } from "./pageBack";
@@ -127,7 +127,7 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
               title={liked ? t("shell.playlists.liked") : name}
               actions={
                 <>
-                  <KeepButton testID="playlist-keep" state={kept.state("playlist", playlistId)} onPress={() => editor.toggleKeep("playlist", playlistId)} />
+                  <MobileKeepButton testID="playlist-keep" state={kept.state("playlist", playlistId)} onPress={() => editor.toggleKeep("playlist", playlistId)} />
                   <MobileIconButton testID="playlist-more" label={t("shell.card.more")} onPress={openMenu}>
                     <Ellipsis size={22} color={colors.text} />
                   </MobileIconButton>
