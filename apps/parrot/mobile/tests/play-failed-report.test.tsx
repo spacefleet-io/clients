@@ -45,7 +45,7 @@ vi.mock("@space/mobile-media-proxy", () => ({
     setNeighbours: async () => true,
     onDownload: () => () => undefined,
   },
-  accountProxyConfig: async () => ({ clientKind: "storage-tunnel" }),
+  resolveGatewayCandidates: async () => ["http://gateway.test"],
 }));
 vi.mock("@space/mobile-audio-playback", () => ({
   AudioPlayback: {

@@ -163,7 +163,7 @@ export const SongListRow = ({
 export const MissingSongRow = ({ number, title, durationMs }: { number: number; title: string; durationMs: number | null }) => (
   <View testID="song-row-missing" accessibilityState={{ disabled: true }} accessibilityLabel={title} style={[styles.row, styles.missing]}>
     <View style={styles.lead}>
-      <Text style={styles.number}>{number || ""}</Text>
+      <Text style={styles.number}>{number}</Text>
     </View>
     <View style={{ flex: 1 }}>
       <Text style={styles.title} numberOfLines={1}>

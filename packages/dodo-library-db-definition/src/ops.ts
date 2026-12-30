@@ -15,7 +15,7 @@ export const BOOK_KINDS = ["book", "manga", "comic"] as const;
 export type BookKind = (typeof BOOK_KINDS)[number];
 
 /** The file formats Dodo reads (DODO-FMT-01). */
-export const BOOK_FORMATS = ["epub", "pdf", "mobi", "azw3", "m4b", "mp3"] as const;
+export const BOOK_FORMATS = ["epub", "pdf", "mobi", "azw3"] as const;
 export type BookFormat = (typeof BOOK_FORMATS)[number];
 
 export type SeriesRow = { id: string; title: string; sortTitle: string };
@@ -47,30 +47,15 @@ export type BookFileRow = {
   id: string;
   bookId: string;
   format: BookFormat;
-  /** The file's own name, for "Save a copy" and for telling two files of one book apart. For an audiobook made of several files, their folder's. */
+  /** The file's own name, for "Save a copy" and for telling two files of one book apart. */
   name: string;
   sizeBytes: number;
   /** Of the whole file, so the same file is not added twice. */
   sha256: string;
   createdAt: number;
-  /** What a book to read lists; null for a recording, whose own are in `BookAudio`. */
-  chapters: readonly BookChapter[] | null;
 };
-
-/** `start` is the share of the whole book read when it begins, as the reader counts it (DODO-SYNC-03). */
-export type BookChapter = { title: string; start: number };
 
 export type BookFileChunk = { idx: number; objectKey: string; plainOffset: number; plainSize: number };
-
-/** What a recording adds to its book's file (DODO-META-02). */
-export type BookAudio = {
-  narrators: readonly string[];
-  durationMs: number;
-  /** Its files in the order they play. They are stored end to end, each one starting a new piece. */
-  parts: ReadonlyArray<{ name: string; sizeBytes: number; durationMs: number }>;
-  /** `title` is empty where the recording gives none. */
-  chapters: ReadonlyArray<{ title: string; startMs: number }>;
-};
 
 /** How far a profile is in a book (DODO-READ-05). */
 export type ReadingPositionRow = {
@@ -134,18 +119,8 @@ export type ReadingMarkRow = {
 export type DodoLibraryOp =
   | { type: "series.upsert"; payload: SeriesRow }
   | { type: "book.upsert"; payload: BookRow }
-  /** Its recording goes with it; a joined recording deleted by its own id leaves its ebook alone. */
   | { type: "book.delete"; payload: { id: string } }
-  /**
-   * The recording `id` and the ebook `to` become one book (DODO-SYNC-01); nothing changes when either is gone or already
-   * joined. The place each profile saved last, in either, is the book's.
-   */
-  | { type: "book.join"; payload: { id: string; to: string } }
-  /** The recording `id` is a book of its own again, at the place the profiles have in the book it leaves, and is kept apart from it. */
-  | { type: "book.separate"; payload: { id: string } }
-  /** The recording `id` and the ebook `to` are two books: Dodo does not ask again. `book.join` takes it back. */
-  | { type: "book.keep_apart"; payload: { id: string; to: string } }
-  | { type: "book_file.upsert"; payload: { file: BookFileRow; chunks: readonly BookFileChunk[]; /** Null for a file to read. */ audio: BookAudio | null } }
+  | { type: "book_file.upsert"; payload: { file: BookFileRow; chunks: readonly BookFileChunk[] } }
   | { type: "reading_position.set"; payload: ReadingPositionRow }
   | { type: "reading_look.set"; payload: ReadingLookRow }
   | { type: "reading_mark.set"; payload: ReadingMarkRow }
@@ -173,18 +148,6 @@ const upsert = (table: string, row: Columns, key: readonly string[] = ["id"]): D
     params: Object.values(row),
   };
 };
-
-/** Two books that both stand alone: a pair is one ebook and one recording. */
-const CAN_JOIN = `r.id <> t.id AND r.joined_to IS NULL AND t.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books WHERE joined_to IN (r.id, t.id))`;
-
-/** Gives the book `target` each profile's place in the book `source`, as one saved after its own. */
-const copyPlaces = (target: string, source: string, from: string): string =>
-  `INSERT INTO reading_positions (profile_id, book_id, file_id, cfi, fraction, seq, device, saved_at)
-  SELECT p.profile_id, ${target}, p.file_id, p.cfi, p.fraction, MAX(p.seq, COALESCE(q.seq, 0)) + 1, p.device, p.saved_at
-  FROM ${from} JOIN reading_positions p ON p.book_id = ${source}
-  LEFT JOIN reading_positions q ON q.profile_id = p.profile_id AND q.book_id = ${target}`;
-const PLACE_TAKEN = `ON CONFLICT(profile_id, book_id) DO UPDATE SET file_id = excluded.file_id, cfi = excluded.cfi, fraction = excluded.fraction,
-  seq = excluded.seq, device = excluded.device, saved_at = excluded.saved_at`;
 
 /** The SQL that applies `op`; run it in one transaction, in order. */
 export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
@@ -219,59 +182,19 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
     case "book.delete": {
       const { id } = op.payload;
       return [
-        ...["book_file_chunks", "audiobooks"].map((table) => ({
-          sql: `DELETE FROM ${table} WHERE book_file_id IN (SELECT f.id FROM book_files f JOIN books b ON b.id = f.book_id WHERE b.id = ? OR b.joined_to = ?)`,
+        { sql: "DELETE FROM book_file_chunks WHERE book_file_id IN (SELECT id FROM book_files WHERE book_id = ?)", params: [id] },
+        { sql: "DELETE FROM book_files WHERE book_id = ?", params: [id] },
+        {
+          sql: "DELETE FROM series WHERE id = (SELECT series_id FROM books WHERE id = ?) AND NOT EXISTS (SELECT 1 FROM books WHERE series_id = series.id AND id <> ?)",
           params: [id, id],
-        })),
-        ...["book_files", "reading_positions", "reading_marks"].map((table) => ({
-          sql: `DELETE FROM ${table} WHERE book_id IN (SELECT id FROM books WHERE id = ? OR joined_to = ?)`,
-          params: [id, id],
-        })),
-        {
-          sql: `DELETE FROM series WHERE id IN (SELECT series_id FROM books WHERE id = ? OR joined_to = ?)
-            AND NOT EXISTS (SELECT 1 FROM books WHERE series_id = series.id AND id <> ? AND joined_to IS NOT ?)`,
-          params: [id, id, id, id],
         },
-        {
-          sql: "DELETE FROM books_apart WHERE ebook_id = ? OR recording_id IN (SELECT id FROM books WHERE id = ? OR joined_to = ?)",
-          params: [id, id, id],
-        },
-        { sql: "DELETE FROM books WHERE id = ? OR joined_to = ?", params: [id, id] },
-      ];
-    }
-    case "book.join": {
-      const { id, to } = op.payload;
-      return [
-        {
-          sql: `${copyPlaces("t.id", "r.id", "books r JOIN books t")} WHERE r.id = ? AND t.id = ? AND ${CAN_JOIN} AND (q.saved_at IS NULL OR q.saved_at < p.saved_at) ${PLACE_TAKEN}`,
-          params: [id, to],
-        },
-        {
-          sql: `UPDATE books SET joined_to = ? WHERE id = ? AND EXISTS (SELECT 1 FROM books r JOIN books t WHERE r.id = ? AND t.id = ? AND ${CAN_JOIN})`,
-          params: [to, id, id, to],
-        },
-        { sql: "DELETE FROM books_apart WHERE recording_id = ? AND ebook_id = ?", params: [id, to] },
-      ];
-    }
-    case "book.separate": {
-      const { id } = op.payload;
-      return [
-        { sql: `${copyPlaces("r.id", "r.joined_to", "books r")} WHERE r.id = ? ${PLACE_TAKEN}`, params: [id] },
-        { sql: "INSERT OR IGNORE INTO books_apart (recording_id, ebook_id) SELECT id, joined_to FROM books WHERE id = ? AND joined_to IS NOT NULL", params: [id] },
-        { sql: "UPDATE books SET joined_to = NULL WHERE id = ?", params: [id] },
-      ];
-    }
-    case "book.keep_apart": {
-      const { id, to } = op.payload;
-      return [
-        {
-          sql: "INSERT OR IGNORE INTO books_apart (recording_id, ebook_id) SELECT r.id, t.id FROM books r JOIN books t WHERE r.id = ? AND t.id = ? AND r.joined_to IS NULL",
-          params: [id, to],
-        },
+        { sql: "DELETE FROM reading_positions WHERE book_id = ?", params: [id] },
+        { sql: "DELETE FROM reading_marks WHERE book_id = ?", params: [id] },
+        { sql: "DELETE FROM books WHERE id = ?", params: [id] },
       ];
     }
     case "book_file.upsert": {
-      const { file: f, chunks, audio } = op.payload;
+      const { file: f, chunks } = op.payload;
       return [
         upsert("book_files", {
           id: f.id,
@@ -281,28 +204,12 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
           size_bytes: f.sizeBytes,
           sha256: f.sha256,
           created_at: f.createdAt,
-          chapters: f.chapters && JSON.stringify(f.chapters),
         }),
         { sql: "DELETE FROM book_file_chunks WHERE book_file_id = ?", params: [f.id] },
         ...chunks.map((c) => ({
           sql: "INSERT INTO book_file_chunks (book_file_id, idx, object_key, plain_offset, plain_size) VALUES (?, ?, ?, ?, ?)",
           params: [f.id, c.idx, c.objectKey, c.plainOffset, c.plainSize],
         })),
-        ...(audio
-          ? [
-              upsert(
-                "audiobooks",
-                {
-                  book_file_id: f.id,
-                  narrators: JSON.stringify(audio.narrators),
-                  duration_ms: audio.durationMs,
-                  parts: JSON.stringify(audio.parts),
-                  chapters: JSON.stringify(audio.chapters),
-                },
-                ["book_file_id"]
-              ),
-            ]
-          : []),
       ];
     }
     case "reading_position.set": {

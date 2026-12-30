@@ -5376,7 +5376,7 @@ export type UpdateProfileResponse = UpdateProfileResponses[keyof UpdateProfileRe
 
 export type StartPlaybackStreamData = {
     body: {
-        app: 'badger' | 'parrot' | 'dodo';
+        app: 'badger' | 'parrot';
         /**
          * The playing profile; the account's oldest (main) profile when omitted.
          */

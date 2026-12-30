@@ -14,7 +14,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { showsPause } from "@space/mobile-audio-playback";
 
-vi.mock("react-native", () => ({ Platform: { OS: "ios" }, NativeModules: {}, DeviceEventEmitter: { addListener: () => ({ remove: () => undefined }) } }));
+vi.mock("react-native", () => ({ NativeModules: {}, DeviceEventEmitter: { addListener: () => ({ remove: () => undefined }) } }));
 
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-AUDIO-FOCUS-001] ${step}`, JSON.stringify(detail));
 

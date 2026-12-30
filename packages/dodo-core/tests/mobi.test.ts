@@ -4,16 +4,13 @@
  * @req DODO-FMT-01[dodo]
  * @req DODO-FMT-03[dodo]
  * @req DODO-READ-12[dodo]
- * @req DODO-SYNC-03[dodo]
- * @req DODO-SYNC-07[dodo]
  * @why A Kindle file is a list of records full of offsets, lengths and packed text, and comes from anywhere. Read wrong,
  *   its author, cover or text is lost; trusted blindly, a small crafted file keeps the app busy for ever or fills its
  *   memory.
- * @covers packages/dodo-core/src/mobi.ts, packages/dodo-core/src/mobiData.ts, packages/dodo-core/src/mobiIndex.ts, packages/dodo-core/src/mobiText.ts, packages/dodo-core/src/mobiSections.ts, packages/dodo-core/src/describe.ts, packages/dodo-core/src/bookInfo.ts, packages/dodo-core/testing/mobi.ts
+ * @covers packages/dodo-core/src/mobi.ts, packages/dodo-core/src/mobiData.ts, packages/dodo-core/src/mobiIndex.ts, packages/dodo-core/src/mobiText.ts, packages/dodo-core/src/bookInfo.ts, packages/dodo-core/testing/mobi.ts
  */
 import { expect, test } from "bun:test";
 import { zlibSync } from "fflate";
-import { describeBook } from "../src/describe";
 import { fromBestPart, isMobi, openMobi } from "../src/mobi";
 import { readMobiChapters, readMobiContents, readMobiFlows, readMobiIndex } from "../src/mobiIndex";
 import { textUnpacker } from "../src/mobiText";
@@ -205,47 +202,4 @@ test("a table that claims more than it holds is refused", () => {
   for (const [record, at] of [[2, 24], [2, 4], [2, 196], [3, 20], [3, 24]] as const) {
     expect(() => contents(changed(options, record, (view) => view.setUint32(at, 0xfffffff0)))).toThrow("unreadable Kindle book: ");
   }
-});
-
-const chaptersOf = async (file: Uint8Array) =>
-  (await describeBook({ size: file.length, read: async (offset, length) => file.slice(offset, offset + length) })).chapters;
-
-test("lists the chapters of both forms where the reader shows them", async () => {
-  const first = `<html><head></head><body> <h1>One</h1><p>${"word ".repeat(20)}</p>`;
-  const second = "<p> </p><h1>Two</h1>";
-  const middle = "<h2>Later</h2></body></html>";
-  const older = `${first}<mbp:pagebreak/>${second}${middle}`;
-  const [one, two, later] = ["<h1>One", "<h1>Two", "<h2>"].map((mark) => older.indexOf(mark)) as [number, number, number];
-  const pieces = [first.length, second.length + middle.length];
-  const total = pieces[0]! + pieces[1]!;
-  const contents = [{ label: "Later", position: later }, { label: "One", position: one }, { label: "Two", position: two }, { label: "Beyond", position: 1_000_000 }];
-  const start = older.indexOf(second);
-  expect(await chaptersOf(kindle({ text: older, contents }))).toEqual([
-    { title: "One", start: 0 },
-    { title: "Two", start: pieces[0]! / total },
-    { title: "Later", start: (pieces[0]! + later - start) / total },
-  ]);
-
-  const newer = [
-    { head: "<html><body>", fragments: [], tail: "</body></html>" },
-    { head: "<html><body>", fragments: ["<p> </p><h1>One</h1>", "<p>two</p>"], tail: "</body></html>" },
-    { head: "<html><body>", fragments: ["<h1>Two</h1>"], tail: "</body></html>" },
-  ];
-  const sizes = newer.slice(1).map(({ head, fragments, tail }) => (head + fragments.join("") + tail).length);
-  expect(
-    await chaptersOf(kindle({ version: 8, sections: newer, contents: [{ label: "One", target: [0, 8] }, { label: "Inside", target: [1, 3] }, { label: "Two", target: [2, 0] }, { label: "Beyond", target: [9, 0] }] }))
-  ).toEqual([
-    { title: "One", start: 0 },
-    { title: "Inside", start: (12 + 20 + 3) / (sizes[0]! + sizes[1]!) },
-    { title: "Two", start: sizes[0]! / (sizes[0]! + sizes[1]!) },
-  ]);
-});
-
-test("a book whose table of contents is damaged has no chapters, and nothing else is lost", async () => {
-  const options: KindleOptions = { text, about, contents: [{ label: "A", position: 50 }] };
-  expect(await chaptersOf(kindle(options))).toHaveLength(1);
-  const table = openMobi(kindle(options)).parts[0]!.tables.contents!;
-  const damaged = changed(options, table, (view) => view.setUint32(0, 0));
-  expect(await chaptersOf(damaged)).toEqual([]);
-  expect(openMobi(damaged).info.authors).toEqual(openMobi(kindle(options)).info.authors);
 });

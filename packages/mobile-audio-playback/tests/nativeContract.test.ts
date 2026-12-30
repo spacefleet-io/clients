@@ -24,7 +24,6 @@ const typeMembers = (name: string): string[] => {
 const methods = typeMembers("NativeAudioPlayback");
 const stateFields = typeMembers("AudioPlaybackState");
 const itemFields = typeMembers("AudioQueueItem");
-const recordingFields = ["AudioRecording", "AudioRecordingPart", "AudioRecordingChapter"].flatMap(typeMembers);
 
 describe("native module contract (PAR-PLAY-01)", () => {
   test("the wrappers read the parsed types", () => {
@@ -82,15 +81,5 @@ describe("native module contract (PAR-PLAY-01)", () => {
     };
     console.info("[contract] items", { itemFields, kotlinRead, swiftRead, missing });
     expect(missing).toEqual({ android: [], ios: [] });
-  });
-
-  // @req DODO-LISTEN-02[dodo]
-  test("every field of a recording the JS sends is read by both platforms", () => {
-    const kotlinRead = [...kotlin.matchAll(/\.(?:getString|optString|getDouble|getJSONArray)\("(\w+)"\)/g)].map((m) => m[1]);
-    const swiftRead = [...swiftPlayer.matchAll(/(?:\["|nonEmpty\(")(\w+)"/g)].map((m) => m[1]);
-    expect({
-      android: recordingFields.filter((f) => !kotlinRead.includes(f)),
-      ios: recordingFields.filter((f) => !swiftRead.includes(f)),
-    }).toEqual({ android: [], ios: [] });
   });
 });

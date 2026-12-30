@@ -5,10 +5,9 @@
  * and storage.
  */
 import { isSubscriptionUnpaidError } from "@space/shared/subscriptionUnpaid";
-import type { BookChapter, BookAudio, BookFormat, ReadingLook, ReadingMarkRow } from "@space/dodo-library-db-definition";
-import { matchChapters, msOfShare, shareOfMs } from "./chapterMatch";
+import type { BookFormat, ReadingLook, ReadingMarkRow } from "@space/dodo-library-db-definition";
 import { type BookFile, goOn, openFilePieces, type FilePieces, type Wanted } from "./filePieces";
-import { type BookDownloads, createKeptBooks, type BookKeeping, type KeptBooks, type KeptBooksOptions } from "./keptBooks";
+import { createKeptBooks, type BookKeeping, type KeptBooks, type KeptBooksOptions } from "./keptBooks";
 import { MARK_TEXT_LENGTH, type ReaderMark, type ReaderMarkChange } from "./marks";
 import {
   createReadingPlaces,
@@ -36,50 +35,29 @@ export type ReaderFormat = (typeof READER_FORMATS)[number];
 /** Its file: the first one added that the reader opens. */
 export const READER_FILE_SQL = `f.format IN (${READER_FORMATS.map((format) => `'${format}'`).join(", ")})`;
 
-/** The pieces of every file Dodo reads or plays, of every book or of one, by the id of any of its versions; the first piece of a joined one says its chapters. */
+/** The pieces of every readable file of one book, or of every book without `bookId`. */
 export const bookChunksSql = (oneBook: boolean) => `
-  SELECT f.id, f.book_id, COALESCE(b.joined_to, b.id) AS lead_id, f.size_bytes, c.object_key, c.plain_offset, a.book_file_id IS NOT NULL AS is_recording, a.duration_ms,
-    CASE WHEN c.idx = 0 AND (b.joined_to IS NOT NULL OR EXISTS (SELECT 1 FROM books j WHERE j.joined_to = b.id)) THEN COALESCE(a.chapters, f.chapters) END AS chapters
-  FROM book_files f JOIN books b ON b.id = f.book_id JOIN book_file_chunks c ON c.book_file_id = f.id LEFT JOIN audiobooks a ON a.book_file_id = f.id
-  WHERE (${READER_FILE_SQL} OR a.book_file_id IS NOT NULL)${oneBook ? " AND COALESCE(b.joined_to, b.id) = (SELECT COALESCE(joined_to, id) FROM books WHERE id = ?)" : ""}
+  SELECT f.id, f.book_id, f.size_bytes, c.object_key, c.plain_offset
+  FROM book_files f JOIN book_file_chunks c ON c.book_file_id = f.id
+  WHERE ${READER_FILE_SQL}${oneBook ? " AND f.book_id = ?" : ""}
   ORDER BY f.created_at, f.id, c.idx`;
-export type BookChunkRow = { id: string; book_id: string; lead_id: string; size_bytes: number; object_key: string; plain_offset: number; is_recording: 0 | 1; duration_ms: number | null; chapters: string | null };
+export type BookChunkRow = { id: string; book_id: string; size_bytes: number; object_key: string; plain_offset: number };
 
-/** The first file of a book the reader opens, and its first recording. An ebook and its audiobook answer alike to both ids (DODO-SYNC-01). */
-export type BookFiles = { text: VersionFile | null; recording: VersionFile | null };
-/** `chapters` is JSON, for a book in two versions alone. */
-type VersionFile = BookFile & { chapters: string | null; durationMs: number | null };
+/** The first readable file of each book. */
 export const bookFilesOf = (rows: readonly BookChunkRow[]) => {
-  const books = new Map<string, BookFiles>();
+  const files = new Map<string, BookFile>();
   for (const row of rows) {
-    let files = books.get(row.lead_id);
-    if (!files) books.set(row.lead_id, (files = { text: null, recording: null }));
-    books.set(row.book_id, files);
-    const file = (files[row.is_recording ? "recording" : "text"] ??= { bookId: row.book_id, fileId: row.id, sizeBytes: row.size_bytes, chunks: [], chapters: row.chapters, durationMs: row.duration_ms });
+    let file = files.get(row.book_id);
+    if (!file) files.set(row.book_id, (file = { fileId: row.id, sizeBytes: row.size_bytes, chunks: [] }));
     if (file.fileId === row.id) file.chunks.push({ objectKey: row.object_key, plainOffset: row.plain_offset });
   }
-  return books;
-};
-/** What a device saves by hand under this id: each version of a book is saved on its own. */
-const savedFileOf = (files: BookFiles | null, bookId: string): BookFile | null => [files?.text, files?.recording].find((file) => file?.bookId === bookId) ?? null;
-
-/** The same place in the other version of the book (DODO-SYNC-03); null when their chapters do not match. */
-const inOtherVersion = ({ text, recording }: BookFiles, opened: keyof BookFiles, fraction: number): number | null => {
-  if (!text?.chapters || !recording?.chapters || !recording.durationMs) return null;
-  const { durationMs } = recording;
-  const match = matchChapters(JSON.parse(text.chapters) as BookChapter[], { chapters: JSON.parse(recording.chapters) as BookAudio["chapters"], durationMs });
-  if (!match) return null;
-  return opened === "recording" ? msOfShare(match, fraction) / durationMs : shareOfMs(match, fraction * durationMs);
+  return files;
 };
 
 /** The size of a book's file, the profile's place in it, their look and their marks, or why it did not open. */
 export type OpenBookAnswer =
   | { ok: true; size: number; place: ReadingPlace | null; look: ReadingLook; marks: ReaderMark[] }
-  | NotOpened;
-export type NotOpened = { ok: false; reason: "unpaid" | "failed" };
-/** The recording of a book with the profile's place in it, or why it did not open. */
-/** `kept`: all of it is on this device, so it plays without the server and takes none of the account's streams (ACCT-STREAM-03). */
-export type OpenRecordingAnswer = { ok: true; file: BookFile; place: ReadingPlace | null; kept: boolean } | NotOpened;
+  | { ok: false; reason: "unpaid" | "failed" };
 
 export type ReadingAccount = { userId: string; token: string; libraryKeyBase64: string };
 
@@ -89,7 +67,7 @@ export type ReadingLibrary = {
   open: () => Promise<unknown>;
   /** Reads the server's library if it is newer. A failure leaves the one open. */
   refresh: () => Promise<unknown>;
-  files: (bookId: string) => BookFiles | null | Promise<BookFiles | null>;
+  file: (bookId: string) => BookFile | null | Promise<BookFile | null>;
   records: () => ReadingRecords | Promise<ReadingRecords>;
   editRecords: EditReadingRecords;
 };
@@ -103,8 +81,6 @@ export type BookReadingOptions = Pick<ReadingPlacesOptions, "storage" | "log" | 
   profileId: () => string | null;
   /** The books kept on this device. */
   kept: Pick<KeptBooksOptions, "list" | "pieces">;
-  /** Saves recordings by hand on a device that has its own downloader for them; without it they are saved like any book. */
-  downloads?: BookDownloads;
   /** Whether books saved by hand may download now: a phone waits for Wi-Fi (DODO-OFFL-04). Always, without it. */
   maySave?: () => boolean;
   library: ReadingLibrary;
@@ -116,11 +92,6 @@ export type BookReadingOptions = Pick<ReadingPlacesOptions, "storage" | "log" | 
 export type BookReading = Pick<ReadingPlaces, "load" | "flush" | "writes" | "move"> & {
   /** The profile opens a book; any book still open or opening is left. Never rejects. */
   open: (bookId: string) => Promise<OpenBookAnswer>;
-  /**
-   * The same for the book's recording. Its pieces are read as it plays, and none stays on the device: only saving it by
-   * hand keeps it (DODO-OFFL-01).
-   */
-  openRecording: (bookId: string) => Promise<OpenRecordingAnswer>;
   /** A part of the open book's file, decrypted. Rejects when it cannot be had now; asking again later may work. */
   read: FilePieces["read"];
   close: () => Promise<void>;
@@ -149,14 +120,14 @@ export type BookReading = Pick<ReadingPlaces, "load" | "flush" | "writes" | "mov
 };
 
 export const createBookReading = (options: BookReadingOptions): BookReading => {
-  const { account: signedIn, library, download, downloads, unseal, log, fail, maySave = () => true } = options;
+  const { account: signedIn, library, download, unseal, log, fail, maySave = () => true } = options;
   /** The book being fetched; stopped when it is closed first, so a slow download never becomes the open book. */
   let opening: Wanted | null = null;
   /** The open book, the profile reading it and their marks in it. */
   let openBook: {
     profileId: string;
     bookId: string;
-    file: BookFile;
+    fileId: string;
     fraction: number;
     marks: ReadingMarkRow[];
     pieces: FilePieces;
@@ -169,7 +140,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
   const tried = new Set<string>();
   let round: Promise<void> | null = null;
 
-  const kept = createKeptBooks({ ...options.kept, downloads: options.downloads, now: Date.now, log, fail });
+  const kept = createKeptBooks({ ...options.kept, now: Date.now, log, fail });
 
   const places = createReadingPlaces({
     storage: options.storage,
@@ -187,21 +158,21 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     opening = null;
     if (openBook) {
       openBook.wanted.stopped ??= new Error(why);
-      kept.closed(openBook.file.bookId, openBook.profileId, openBook.fraction >= FINISHED_AT);
+      kept.closed(openBook.bookId, openBook.profileId, openBook.fraction >= FINISHED_AT);
     }
     openBook = null;
   };
 
   /** The exact spot belongs to one file: a mark made in another file of the same book is only listed, at the share read. */
-  const marksShown = (book: { file: BookFile; marks: readonly ReadingMarkRow[] }) =>
+  const marksShown = (book: { fileId: string; marks: readonly ReadingMarkRow[] }) =>
     book.marks.map(
       ({ id, kind, cfi, fraction, text, chapter, colour, createdAt, fileId }): ReaderMark =>
-        ({ id, kind, cfi: fileId === book.file.fileId ? cfi : "", fraction, text, chapter, colour, createdAt }),
+        ({ id, kind, cfi: fileId === book.fileId ? cfi : "", fraction, text, chapter, colour, createdAt }),
     );
 
   const changeMarks = (change: ReaderMarkChange): ReaderMark[] => {
     if (!openBook) return [];
-    const { profileId, bookId, file: { fileId }, marks } = openBook;
+    const { profileId, bookId, fileId, marks } = openBook;
     if (change.type === "remove") {
       const gone = marks.find(({ id }) => id === change.id);
       if (gone) {
@@ -233,8 +204,6 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
       log,
     });
 
-  const notSaved = (error: unknown) => log(`[reading] a book is not saved yet: ${error instanceof Error ? error.message : String(error)}`);
-
   const saveBook = async (bookId: string) => {
     const account = signedIn();
     if (!account) return;
@@ -243,23 +212,16 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     saving = save;
     let keeping: BookKeeping | undefined;
     try {
-      const files = await library.files(bookId);
-      const file = savedFileOf(files, bookId);
+      const file = await library.file(bookId);
       goOn(mine);
       if (!file) return;
-      if (downloads && file === files?.recording) {
-        // Not waited for: a recording is large, and the texts go on beside it.
-        downloads.fetch(bookId, file).then((bytes) => kept.downloaded(bookId, file.fileId, bytes), notSaved);
-        return;
-      }
-      if (!maySave()) return;
       keeping = kept.begin(file);
       await piecesOf(file, account, options.profileId(), mine, keeping, maySave).fetchAll(SAVED_PIECES_AT_ONCE, false);
       goOn(mine);
       keeping.done(bookId, null);
     } catch (error) {
       mine.stopped ??= error instanceof Error ? error : new Error(String(error));
-      notSaved(error);
+      log(`[reading] a book is not saved yet: ${error instanceof Error ? error.message : String(error)}`);
       if (save.removed) keeping?.drop();
     } finally {
       keeping?.end();
@@ -268,7 +230,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
   };
 
   const saveWaiting = async () => {
-    while (signedIn()) {
+    while (signedIn() && maySave()) {
       const bookId = kept.view().waiting.find((id) => !tried.has(id));
       if (bookId === undefined) return;
       tried.add(bookId);
@@ -288,13 +250,13 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
   };
 
   /** Goes on for as long as the book is open; it counts as kept only once every piece is here. */
-  const keepOpenBook = async (keeping: BookKeeping, pieces: FilePieces, mine: Wanted, file: BookFile, profileId: string, opened: Promise<boolean>) => {
+  const keepOpenBook = async (keeping: BookKeeping, pieces: FilePieces, mine: Wanted, bookId: string, profileId: string, opened: Promise<boolean>) => {
     try {
       // A book kept whole is not read again: a missing or damaged piece is fetched when it is asked for.
       if (!keeping.whole) await pieces.fetchAll(PIECES_AT_ONCE, true);
       if (!(await opened)) return;
       goOn(mine);
-      keeping.done(file.bookId, profileId);
+      keeping.done(bookId, profileId);
     } catch (error) {
       log(`[reading] the open book is not kept: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -302,7 +264,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     }
   };
 
-  const openAs = async (kind: keyof BookFiles, id: string): Promise<{ ok: true; file: BookFile; place: ReadingPlace | null; look: ReadingLook; marks: ReaderMark[]; kept: boolean } | NotOpened> => {
+  const open = async (bookId: string): Promise<OpenBookAnswer> => {
     leave("another book was opened");
     const mine: Wanted = { stopped: null };
     opening = mine;
@@ -317,8 +279,8 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
       const profileId = options.profileId();
       if (!account || !profileId) throw new Error(account ? "no profile is reading" : "not signed in");
       await library.open();
-      const file = (await library.files(id))?.[kind];
-      if (!file) throw new Error(`the book has no ${kind}`);
+      const file = await library.file(bookId);
+      if (!file) throw new Error("the book has no file to read");
       const waitedEnough = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, REFRESH_WAIT_MS);
       });
@@ -326,38 +288,20 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
         log(`[reading] the library could not be refreshed: ${error instanceof Error ? error.message : String(error)}`);
       });
       const keeping = kept.begin(file);
-      const isText = kind === "text";
-      const streamed: BookKeeping = { ...keeping, write: async () => {} };
-      const pieces = piecesOf(file, account, profileId, mine, isText ? keeping : streamed, () => signedIn()?.userId === account.userId);
-      if (isText) void keepOpenBook(keeping, pieces, mine, file, profileId, opened);
-      else keeping.end();
-      await Promise.all([
-        // The reader needs both ends of the file first, and a book that cannot be had is said here.
-        ...(isText ? [pieces.read(0, 1), pieces.read(file.sizeBytes - 1, 1)] : []),
-        Promise.race([refreshed, waitedEnough]),
-      ]);
-      const { books, positions, looks, marks } = await library.records();
+      const pieces = piecesOf(file, account, profileId, mine, keeping, () => signedIn()?.userId === account.userId);
+      void keepOpenBook(keeping, pieces, mine, bookId, profileId, opened);
+      // The reader needs both ends of the file first, and a book that cannot be had is said here.
+      await Promise.all([pieces.read(0, 1), pieces.read(file.sizeBytes - 1, 1), Promise.race([refreshed, waitedEnough])]);
+      const { positions, looks, marks } = await library.records();
       goOn(mine);
       if (signedIn()?.userId !== account.userId) throw new Error("the account left");
-      places.adopt(books);
-      const bookId = books.get(file.bookId) ?? file.bookId;
       const stored = positions.find((row) => row.profileId === profileId && row.bookId === bookId) ?? null;
-      const reached = places.open({ profileId, bookId, fileId: file.fileId, stored });
-      let place: ReadingPlace | null = reached && { cfi: reached.cfi, fraction: reached.fraction };
-      if (place && reached!.fileId !== file.fileId) {
-        // The two may have been joined since the book was opened.
-        const files = await library.files(id);
-        goOn(mine);
-        const other = files?.[kind === "text" ? "recording" : "text"];
-        const fraction = other?.fileId === reached!.fileId ? inOtherVersion(files!, kind, place.fraction) : null;
-        if (fraction !== null) place = { cfi: "", fraction };
-        log(`[reading] the place comes from the other version, ${fraction === null ? "by its share of the whole book" : "by its chapter"}`);
-      }
+      const place = places.open({ profileId, bookId, fileId: file.fileId, stored });
       const look = places.look({ profileId, stored: looks.find((row) => row.profileId === profileId) ?? null });
-      openBook = { profileId, bookId, file, fraction: place?.fraction ?? 0, marks: places.marks({ profileId, bookId, stored: marks }), pieces, wanted: mine };
+      openBook = { profileId, bookId, fileId: file.fileId, fraction: place?.fraction ?? 0, marks: places.marks({ profileId, bookId, stored: marks }), pieces, wanted: mine };
       settle(true);
-      log(`[reading] opened a ${kind} of ${file.sizeBytes} bytes in ${file.chunks.length} pieces${place ? " at its place" : ""}`);
-      return { ok: true, file, place, look, marks: marksShown(openBook), kept: keeping.whole };
+      log(`[reading] opened a book of ${file.sizeBytes} bytes in ${file.chunks.length} pieces${place ? " at its place" : ""}`);
+      return { ok: true, size: file.sizeBytes, place, look, marks: marksShown(openBook) };
     } catch (error) {
       mine.stopped ??= error instanceof Error ? error : new Error(String(error));
       const line = `[reading] could not open the book: ${error instanceof Error ? error.message : String(error)}`;
@@ -386,16 +330,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
       if (openBook) openBook.fraction = place.fraction;
       places.move(place);
     },
-    open: async (bookId) => {
-      const opened = await openAs("text", bookId);
-      if (!opened.ok) return opened;
-      const { file, place, look, marks } = opened;
-      return { ok: true, size: file.sizeBytes, place, look, marks };
-    },
-    openRecording: async (bookId) => {
-      const opened = await openAs("recording", bookId);
-      return opened.ok ? { ok: true, file: opened.file, place: opened.place, kept: opened.kept } : opened;
-    },
+    open,
     read: async (offset, length) => {
       if (!openBook) throw new Error("no book is open");
       return openBook.pieces.read(offset, length);
@@ -439,7 +374,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     },
     fetchSaved,
     tidyKept: async () => {
-      await kept.tidy(async (bookId) => savedFileOf(await library.files(bookId), bookId)?.fileId ?? null);
+      await kept.tidy(async (bookId) => (await library.file(bookId))?.fileId ?? null);
       void fetchSaved();
     },
     forgetKept: () => {

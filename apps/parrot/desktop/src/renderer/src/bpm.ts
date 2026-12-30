@@ -83,7 +83,7 @@ const save = async () => {
   saveTimer = null;
   const batch = pending.splice(0);
   if (batch.length === 0) return;
-  const result = await window.parrot.saveBpm(batch).catch((error: unknown) => ({ ok: false as const, error: String(error), unreachable: false }));
+  const result = await window.parrot.saveBpm(batch).catch((error: unknown) => ({ ok: false as const, error: String(error) }));
   if (result.ok) {
     console.info(`[bpm] kept the tempo of ${batch.length} song(s)`);
     if (result.library.bpmDetector < TEMPO_DETECTOR_VERSION) {
@@ -93,7 +93,7 @@ const save = async () => {
     onSaved?.(result.library);
   } else {
     // The library may be reloading (an import publishing): try again later with whatever else was measured meanwhile.
-    console[result.unreachable ? "info" : "warn"](`[bpm] could not keep ${batch.length} song(s) yet: ${result.error}`);
+    console.warn(`[bpm] could not keep ${batch.length} song(s) yet: ${result.error}`);
     pending.unshift(...batch);
     saveTimer ??= setTimeout(() => void save(), SAVE_AFTER_MS);
   }

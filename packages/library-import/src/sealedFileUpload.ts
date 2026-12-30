@@ -13,9 +13,6 @@ export type SealedUploadTransport = {
 /** One stored chunk of a file: its object and the part of the file it holds. */
 export type SealedFileChunk = { idx: number; objectKey: string; plainOffset: number; plainSize: number };
 
-/** A piece read when its turn comes, for a file too large to hold. `length` is known from the start. */
-export type LaterPiece = { length: number; read: () => Promise<Uint8Array> };
-
 export type SealedFileUpload = SealedUploadTransport & {
   token: string;
   appId: SpaceAppId;
@@ -23,7 +20,7 @@ export type SealedFileUpload = SealedUploadTransport & {
   placementId: string;
   libraryKey: Buffer;
   /** The file, cut in the order its bytes come. */
-  pieces: ReadonlyArray<Uint8Array | LaterPiece>;
+  pieces: readonly Uint8Array[];
   /** What each piece declares it counts for (STOR-USE-02); its own size without them. */
   declaredBytes?: readonly number[];
   chunkKey: (idx: number) => string;
@@ -66,9 +63,7 @@ export const uploadSealedFile = async (input: SealedFileUpload): Promise<SealedF
           input.signal?.throwIfAborted();
           if (failed || next >= count) break;
           const idx = next++;
-          const piece = pieces[idx]!;
-          const plain = "read" in piece ? await piece.read() : piece;
-          if (plain.length !== piece.length) throw new Error(`piece ${idx} holds ${plain.length} of its ${piece.length} bytes`);
+          const plain = pieces[idx]!;
           const sealed = new Uint8Array(sealMediaObjectWithPadding(plain, input.libraryKey));
           const key = input.chunkKey(idx);
           // STOR-USE-02: the file counts at the size of the file the user picked, one piece's share at a time.

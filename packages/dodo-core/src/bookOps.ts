@@ -1,5 +1,5 @@
 /** The ids of an imported book and the library ops that add it: the same on every device. */
-import type { BookAudio, BookChapter, BookFileChunk, BookFormat, BookKind, DodoLibraryOp } from "@space/dodo-library-db-definition";
+import type { BookFileChunk, BookFormat, BookKind, DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { contentShortId } from "@space/shared/contentId";
 import type { BookInfo } from "./bookInfo";
 
@@ -17,15 +17,14 @@ export const dodoChunkKey = (fileId: string, idx: number): string => `${fileId}/
 export type NewBook = {
   info: BookInfo;
   kind: BookKind;
-  file: { name: string; format: BookFormat; sizeBytes: number; sha256: string; chapters: readonly BookChapter[] | null; chunks: readonly BookFileChunk[] };
-  audio: BookAudio | null;
+  file: { name: string; format: BookFormat; sizeBytes: number; sha256: string; chunks: readonly BookFileChunk[] };
   cover: { objectKey: string; thumbObjectKey: string | null } | null;
   now: number;
   /** The library already has this series: its row stays as it is. */
   hasSeries: (seriesId: string) => boolean;
 };
 
-export const newBookOps = ({ info, kind, file, audio, cover, now, hasSeries }: NewBook): DodoLibraryOp[] => {
+export const newBookOps = ({ info, kind, file, cover, now, hasSeries }: NewBook): DodoLibraryOp[] => {
   const { bookId, fileId } = dodoBookIds(file.sha256);
   const title = info.title ?? file.name.replace(/\.[^.]+$/, "");
   const seriesId = info.series ? dodoSeriesId(info.series.title) : null;
@@ -58,9 +57,8 @@ export const newBookOps = ({ info, kind, file, audio, cover, now, hasSeries }: N
     {
       type: "book_file.upsert",
       payload: {
-        file: { id: fileId, bookId, format: file.format, name: file.name, sizeBytes: file.sizeBytes, sha256: file.sha256, chapters: file.chapters, createdAt: now },
+        file: { id: fileId, bookId, format: file.format, name: file.name, sizeBytes: file.sizeBytes, sha256: file.sha256, createdAt: now },
         chunks: file.chunks,
-        audio,
       },
     }
   );

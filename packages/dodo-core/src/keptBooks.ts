@@ -19,27 +19,10 @@ export type KeptPieceStore = {
   sweep: (objectKeys: ReadonlySet<string>) => Promise<void>;
 };
 
-/**
- * A downloader the device already has for large files (DODO-OFFL-04): the phone's own goes on while the app is closed and
- * waits for Wi-Fi by itself. It keeps the pieces of a book under the book's id.
- */
-export type BookDownloads = {
-  /**
-   * Has the whole file here and answers with the space it takes. Asked again for the same file, it goes on with the same
-   * download, also after a restart; another file of the book takes its place. Rejects when it cannot go on.
-   */
-  fetch: (bookId: string, file: { fileId: string; sizeBytes: number; chunks: readonly { objectKey: string }[] }) => Promise<number>;
-  /** Stops these downloads and removes what they brought. A book it does not know is no failure. */
-  remove: (bookIds: readonly string[]) => Promise<void>;
-  /** Removes everything but these books. */
-  sweep: (bookIds: ReadonlySet<string>) => Promise<void>;
-};
-
 export type KeptBooksOptions = {
   /** Where the lists of kept books and of books still to download are stored, as text. */
   list: { read: () => Promise<string | null>; write: (text: string) => Promise<void> };
   pieces: KeptPieceStore;
-  downloads?: BookDownloads;
   now: () => number;
   log: (line: string) => void;
   fail: (line: string) => void;
@@ -48,7 +31,6 @@ export type KeptBooksOptions = {
 type KeptBook = {
   bookId: string;
   fileId: string;
-  /** Its pieces in `pieces`; none when `downloads` holds them. */
   objectKeys: string[];
   /** What its sealed pieces take on the disk. */
   bytes: number;
@@ -109,8 +91,6 @@ export type KeptBooks = {
   /** Reads the list, and removes the pieces a run cut short left behind. */
   load: () => Promise<void>;
   begin: (file: { fileId: string; chunks: readonly { objectKey: string }[] }) => BookKeeping;
-  /** `downloads` has the whole file of a book saved by hand; one no longer waited for is not kept. */
-  downloaded: (bookId: string, fileId: string, bytes: number) => Promise<void>;
   /** The profile closed the book; one it finished it no longer holds. */
   closed: (bookId: string, profileId: string, finished: boolean) => void;
   dropProfile: (profileId: string) => void;
@@ -126,7 +106,7 @@ export type KeptBooks = {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export const createKeptBooks = ({ list, pieces, downloads, now, log, fail }: KeptBooksOptions): KeptBooks => {
+export const createKeptBooks = ({ list, pieces, now, log, fail }: KeptBooksOptions): KeptBooks => {
   let books: KeptBook[] = [];
   let waiting: string[] = [];
   let view: KeptBooksView = { books: [], waiting: [] };
@@ -173,12 +153,9 @@ export const createKeptBooks = ({ list, pieces, downloads, now, log, fail }: Kep
     for (const book of books) if (!next.includes(book)) for (const key of book.objectKeys) gone.add(key);
     for (const { objectKeys } of next) for (const key of objectKeys) gone.delete(key);
     for (const keys of opening) for (const key of keys) gone.delete(key);
-    const goneBooks = books.filter(({ bookId, fileId }) => !next.some((book) => book.bookId === bookId && book.fileId === fileId)).map(({ bookId }) => bookId);
-    for (const bookId of waiting) if (!nextWaiting.includes(bookId) && !next.some((book) => book.bookId === bookId)) goneBooks.push(bookId);
     setState(next, nextWaiting);
     await list.write(JSON.stringify({ books, waiting }));
     if (gone.size > 0) await pieces.remove([...gone]);
-    if (goneBooks.length > 0) await downloads?.remove(goneBooks);
   };
 
   /** The list with `change` made to one book's readers; a book nobody holds any more leaves it. */
@@ -228,7 +205,6 @@ export const createKeptBooks = ({ list, pieces, downloads, now, log, fail }: Kep
           setState([], []);
         }
         await pieces.sweep(new Set(books.flatMap(({ objectKeys }) => objectKeys)));
-        await downloads?.sweep(new Set([...waiting, ...books.filter(({ objectKeys }) => objectKeys.length === 0).map(({ bookId }) => bookId)]));
       }),
 
     begin: ({ fileId, chunks }) => {
@@ -290,14 +266,6 @@ export const createKeptBooks = ({ list, pieces, downloads, now, log, fail }: Kep
       };
     },
 
-    downloaded: (bookId, fileId, bytes) =>
-      step("a downloaded book could not be kept", async () => {
-        if (!waiting.includes(bookId)) return;
-        const book: KeptBook = { bookId, fileId, objectKeys: [], bytes, readers: {}, saved: true };
-        await replace([...books.filter((other) => other.bookId !== bookId), book], waiting.filter((id) => id !== bookId));
-        log(`[kept] a book of ${bytes} bytes stays on this device`);
-      }),
-
     closed: (bookId, profileId, finished) =>
       void step("a closed book could not be noted", async () => {
         const next = readersChanged(({ bookId: id, readers }) => {
@@ -335,7 +303,6 @@ export const createKeptBooks = ({ list, pieces, downloads, now, log, fail }: Kep
         opening.clear();
         await list.write(JSON.stringify({ books, waiting }));
         await pieces.sweep(new Set());
-        await downloads?.sweep(new Set());
       });
     },
 

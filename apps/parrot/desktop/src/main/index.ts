@@ -283,7 +283,7 @@ import { createOriginalConversion } from "./originalConversion";
 import { createSongStartHold } from "@space/parrot-core/songStartHold";
 import { createDesktopLightCopyEncoder } from "./lightCopy";
 import { createParrotPairingApprover } from "./pairingApprove";
-import { createDesktopStreamSlots, parseStreamSlotAnswer } from "@space/stream-slots/desktop";
+import { createDesktopStreamSlots, parseStreamSlotAnswer } from "./streamSlot";
 import { createParrotReviewSession, readParrotImportQuota, type ParrotReviewSession } from "@space/parrot-ingest/review-session";
 import {
   importResumeRecord,
@@ -309,7 +309,6 @@ import { backgroundJob } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
 import { DIALOG_STRINGS } from "./dialogStrings";
-import { failedPublish } from "./failedPublish";
 import { createLoudnessGate } from "./loudnessGate";
 import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "@space/desktop-shell/save-chain";
 
@@ -691,7 +690,6 @@ const setViewingProfile = (profile: unknown) => {
 
 /** ACCT-STREAM-01..04: the profile's streams, asked for before a song starts; the window draws the question. */
 const streamSlots = createDesktopStreamSlots({
-  app: "parrot",
   apiBaseUrl,
   token: () => store.token(),
   profileId: mainProfileId,
@@ -1372,7 +1370,7 @@ const refreshAlbumSongs = async (albumId: unknown): Promise<ParrotAlbumRefreshRe
         if (kept.length === 0) return true;
         const result = await publishLibraryChange("album-refresh", `album ${albumId} song list`, opened, kept, (db) => rebaseParrotAlbumSongListOps(libraryQuery(db), ops), token, key);
         if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
-        else log(`[album-refresh] ${albumId}: publish failed: ${result.error}`);
+        else fail(`[album-refresh] ${albumId}: publish failed: ${result.error}`);
         return result.ok;
       });
     });
@@ -1421,7 +1419,11 @@ const publishLibraryChange = (
       keepLibraryCopy(serializeParrotLibrary(state.db), version);
       return libraryResult();
     } catch (error) {
-      return failedPublish({ failRead, reload: loadLibrary }, { label, what, error });
+      fail(`[${label}] could not publish ${what}: ${errorText(error)}`);
+      // The local copy may hold what the server never got: go back to the server's library.
+      const reloaded = await loadLibrary();
+      if (!reloaded.ok) fail(`[${label}] could not reload the library after the failed publish: ${reloaded.error}`);
+      return { ok: false, error: errorText(error) };
     } finally {
       // The library a replay ended on, when the window does not read it.
       if (state.db !== library?.db) libraryDbs.retire(state.db);

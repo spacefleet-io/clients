@@ -59,7 +59,7 @@ vi.mock("@space/mobile-media-proxy", () => ({
       };
     },
   },
-  accountProxyConfig: async () => ({ clientKind: "storage-tunnel" }),
+  resolveGatewayCandidates: async () => ["http://gateway.test"],
 }));
 vi.mock("@space/mobile-audio-playback", () => ({
   AudioPlayback: {

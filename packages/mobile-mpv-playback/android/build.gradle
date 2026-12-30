@@ -74,8 +74,6 @@ dependencies {
     // The loopback decrypt proxy the player plays from (PlaybackBridge, MediaProxyHooks, the offline store), autolinked
     // into the app as a direct dependency of it (@space/mobile-media-proxy).
     implementation project(":space_mobile-media-proxy")
-    // Audio focus, shared with Dodo's voices (MediaAudioFocus).
-    implementation project(":space_mobile-media-session")
     // JVM unit tests of the pure-Kotlin player logic (src/test): `./gradlew :space_mobile-mpv-playback:testDebugUnitTest`.
     testImplementation("junit:junit:4.13.2")
 }

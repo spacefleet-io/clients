@@ -25,7 +25,7 @@ const start = (download: (key: string) => Promise<Uint8Array> = async (key) => s
   const downloads: string[] = [];
   const wanted: Wanted = { stopped: null };
   const pieces = openFilePieces({
-    file: { bookId: "book", fileId: "file", sizeBytes: BYTES.length, chunks: KEYS.map((objectKey, index) => ({ objectKey, plainOffset: index * PIECE })) },
+    file: { fileId: "file", sizeBytes: BYTES.length, chunks: KEYS.map((objectKey, index) => ({ objectKey, plainOffset: index * PIECE })) },
     wanted,
     keeping: { read: async (key) => disk.get(key) ?? null, write: async (key, sealed) => void disk.set(key, sealed) },
     mayDownload: () => true,

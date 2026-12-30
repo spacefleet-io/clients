@@ -10,13 +10,6 @@ RCT_EXTERN_METHOD(setQueue : (NSString *)itemsJson startIndex : (double)startInd
                           resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(addItems : (NSString *)itemsJson where : (NSString *)where resolve : (RCTPromiseResolveBlock)
                       resolve reject : (RCTPromiseRejectBlock)reject)
-RCT_EXTERN_METHOD(setRecording : (NSString *)recordingJson part : (double)part positionMs : (double)positionMs rate : (
-    double)rate volume : (double)volume resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
-RCT_EXTERN_METHOD(seekToItem : (double)index positionMs : (double)positionMs resolve : (RCTPromiseResolveBlock)
-                      resolve reject : (RCTPromiseRejectBlock)reject)
-RCT_EXTERN_METHOD(setRate : (double)rate resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
-RCT_EXTERN_METHOD(setVolume : (double)volume resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)
-                      reject)
 RCT_EXTERN_METHOD(play : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(pause : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(next : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)

@@ -8,8 +8,6 @@ import type { BookKeeping } from "./keptBooks";
 
 /** The file the reader opens for a book, and its sealed pieces in the account's storage. */
 export type BookFile = {
-  /** The library row it belongs to: of an ebook with its audiobook, each version has its own. */
-  bookId: string;
   fileId: string;
   sizeBytes: number;
   chunks: { objectKey: string; plainOffset: number }[];

@@ -226,7 +226,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
         const { track: item, index } = row;
         return (
           <SongListRow
-            lead={item.number || ""}
+            lead={item.number ?? "·"}
             title={item.title}
             names={
               item.artistName && item.artistName !== artistName
