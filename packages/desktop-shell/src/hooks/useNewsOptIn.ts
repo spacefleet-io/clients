@@ -30,7 +30,8 @@ export function useNewsOptIn(bridge: NewsOptInBridge | undefined): NewsOptInSwit
     void bridge.getNewsOptIn().then((read) => {
       if (!live) return;
       if (read.ok) setValue(read.newsOptIn);
-      else console.warn("news_opt_in.unreadable");
+      // Main already logged why, and reported it when it is a fault (REL-LOG-06): a warning here would report it twice.
+      else console.info("news_opt_in.unreadable");
     });
     return () => {
       live = false;

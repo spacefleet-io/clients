@@ -693,7 +693,16 @@ export class BadgerLibraryDbService {
       // / runBatch() sees `depth > 0` and takes the inline path. Outside
       // callers concurrent with this batch see no frame and queue on
       // opGate normally.
-      const result = await this.batchContext.run({ depth: 1 }, fn);
+      const frame = { depth: 1 };
+      let result: T;
+      try {
+        result = await this.batchContext.run(frame, fn);
+      } finally {
+        // Work fn() kicked without awaiting (the preview run after a commit)
+        // keeps this frame for good: from here on its writes are its own, so
+        // they queue on opGate and publish (MPV-PREV-04).
+        frame.depth = 0;
+      }
       // Re-check db existence — fn() could in principle drop the db
       // (it shouldn't, but be defensive on lifecycle ordering).
       if (this.db) {

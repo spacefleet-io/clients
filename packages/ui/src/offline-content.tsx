@@ -1,5 +1,5 @@
 // Settings › "Manage offline content" (OFFL-MANAGE-01), drawn the same in every app that keeps titles or songs on a
-// web-technology screen (Badger and Parrot desktop): the total at the top, one row per kept item with its picture,
+// web-technology screen (Badger, Parrot and Dodo desktop): the total at the top, one row per kept item with its picture,
 // name and size and a remove button, rows with children (a show's seasons, a season's episodes) that open, and "Remove
 // all" behind a confirm. Grouping and sizes come from `@space/shared/offlineManage`; the apps give translated text,
 // pictures and the remove calls.

@@ -2,7 +2,7 @@ import React, { createContext, startTransition, useCallback, useContext, useEffe
 import { useRuntimeInstanceId } from "@space/desktop-shell/services/runtime-status";
 import { checkKeptLibraryKey } from "@space/desktop-shell/library-kept-key";
 import { SHOW_CHECKS_SETTING_KEY, type ShowCheckDeps } from "@space/metadata-client";
-import { ApiError, deleteStorageObjects, getLibraryMeta, getMe, getMetadataDetails, TitleDetails, type RotationOwnLibrary } from "@/api";
+import { ApiError, deleteStorageObjects, getLibraryMeta, getLibraryMetaForLaunch, getMe, getMetadataDetails, TitleDetails, type RotationOwnLibrary } from "@/api";
 import { useAuth } from "@/auth";
 import { clearLibraryKey, getStoredLibraryKey, isLibraryKeyAcknowledged } from "@/lib/onboarding";
 import {
@@ -529,7 +529,12 @@ export type LibraryOpenFallbackKind = "sync_unavailable" | "offline" | null;
 // "Error invoking remote method '<channel>': <Name>: <message>".
 const IPC_REMOTE_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/;
 
+/** The launch read gave up on a server that accepted the connection and said nothing (OFFL-NET-01). */
+const isLaunchReadTimeout = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 0 && error.payload?.error === "timeout";
+
 export const classifyLibraryOpenFallback = (error: unknown): LibraryOpenFallbackKind => {
+  if (isLaunchReadTimeout(error)) return "offline";
   const message = getLibraryLoadErrorMessage(error).replace(IPC_REMOTE_ERROR_PREFIX, "");
   if (message === "SYNC_UNAVAILABLE") return "sync_unavailable";
   return isRemoteUnreachableError(error) ? "offline" : null;
@@ -1630,16 +1635,21 @@ export const LibraryProvider = ({
           }
         }
 
-        const metaRead = getLibraryMeta(token).catch((err) => {
-          if (err instanceof ApiError && err.status === 401) {
-            void handleForcedLogout("meta_401");
-          }
-          return null;
-        });
+        let launchTimeout: unknown = null;
+        const readMeta = (read: typeof getLibraryMeta) =>
+          read(token).catch((err) => {
+            if (err instanceof ApiError && err.status === 401) {
+              void handleForcedLogout("meta_401");
+            }
+            if (isLaunchReadTimeout(err)) launchTimeout = err;
+            return null;
+          });
+        const metaRead = readMeta(getLibraryMetaForLaunch);
         // LIB-LOAD-01: this computer's library shows while the server answers. `db` stays unset, so nothing is written
         // or published until the key below is known to be the account's; a stale one takes the titles away again.
         let localDb: LibraryDb | null = null;
         let publishedOnce: boolean | null = null;
+        let localTitles = 0;
         try {
           const localStartedAt = performance.now();
           logLibraryStartup(traceId, "open.localFirst.start", { elapsedMs: stageSince() });
@@ -1652,6 +1662,7 @@ export const LibraryProvider = ({
             localDb.getDatasetStatus(),
           ]);
           publishedOnce = published;
+          localTitles = snapshot.media.length;
           if (snapshot.media.length > 0 && userIdRef.current === userId) {
             readLibraryFrom(localDb);
             applySnapshot(snapshot);
@@ -1675,7 +1686,8 @@ export const LibraryProvider = ({
             "no local library to show before the server answers",
           );
         }
-        const meta = await metaRead;
+        // With titles here, a silent server ends in offline mode below. With none there is nothing to open: wait for it.
+        const meta = (await metaRead) ?? (launchTimeout && localTitles === 0 ? await readMeta(getLibraryMeta) : null);
         // The library opens only on a session the server still accepts. In an app version it refuses, the library opens
         // for reading: `ensureWritable` refuses each change, a waiting one included.
         if (!(await sessionStands(token))) {
@@ -1701,6 +1713,7 @@ export const LibraryProvider = ({
           logLibraryStartup(traceId, "load.skipped.session_refused", { elapsedMs: stageSince() });
           return;
         }
+        if (launchTimeout && localTitles > 0) throw launchTimeout;
         logLibraryStartup(traceId, "meta.done", { elapsedMs: stageSince(), exists: meta?.exists ?? null });
         // PRIV-KEY-01: the kept key must still be the account's. An erase from any app or device (Badger or Parrot)
         // leaves no library and no probe, then the new key's probe: the erased key is forgotten here and the key step

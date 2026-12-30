@@ -7,17 +7,16 @@
  *   button that retries.
  * - `DesktopOfflineNotice`: mounted once at the app level (the top bar remounts on every page change). It says the
  *   state once in a toast from the shared Toaster, which floats over the page and leaves after the standard toast
- *   time, and takes it back when the connection returns. The "when" is the shared `offlineNoticeEdge` rule the phone
- *   uses too.
+ *   time, and takes it back when the connection returns.
  *
  * Desktop sibling of packages/mobile-shell/src/components/mobile-offline-indicator.tsx (React Native).
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { CloudOff, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useOnline } from "@space/desktop-shell/hooks";
-import { offlineNoticeEdge } from "@space/shared/offlineNotice";
-import { toast } from "@space/ui";
+import { useDesktopOfflineNotice } from "@space/desktop-shell/desktop-offline-notice";
+import { DesktopStatusChip } from "@space/desktop-shell/desktop-status-chip";
 import {
   isOfflineModeFallbackMessage,
   isSyncUnavailableFallbackMessage,
@@ -41,9 +40,6 @@ const useOfflineSource = (): { source: DesktopOfflineSource | null; error: strin
   return { source: online ? null : "network", error };
 };
 
-const CHIP_CLASS =
-  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-200";
-
 export function DesktopOfflineIndicator() {
   const { source, error } = useOfflineSource();
   const { reload } = useLibraryActions();
@@ -59,45 +55,36 @@ export function DesktopOfflineIndicator() {
 
   if (source === "network") {
     return (
-      <span
-        role="status"
-        data-testid="desktop-offline-indicator"
-        data-offline-source="network"
-        aria-label={t("library.offline.indicatorLabel")}
-        title={t("library.offline.indicatorLabel")}
-        className={CHIP_CLASS}
-      >
-        <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span aria-hidden="true">{t("library.offline.indicator")}</span>
-      </span>
+      <DesktopStatusChip
+        icon={CloudOff}
+        testId="desktop-offline-indicator"
+        data={{ "data-offline-source": source }}
+        message={t("library.offline.indicatorLabel")}
+        sign={t("library.offline.indicator")}
+      />
     );
   }
 
-  const label =
+  const message =
     source === "sync"
       ? t("library.offline.syncIndicatorRetryLabel")
       : t("library.offline.indicatorRetryLabel");
-  const text =
+  const sign =
     source === "sync"
       ? t("library.offline.syncIndicator")
       : t(reconnectRequested ? "library.offline.reconnecting" : "library.offline.indicator");
-  const Icon = source === "sync" ? RefreshCw : CloudOff;
   return (
-    <button
-      type="button"
-      data-testid="desktop-offline-indicator"
-      data-offline-source={source}
-      aria-label={label}
-      title={label}
+    <DesktopStatusChip
+      icon={source === "sync" ? RefreshCw : CloudOff}
+      testId="desktop-offline-indicator"
+      data={{ "data-offline-source": source }}
+      message={message}
+      sign={sign}
       onClick={() => {
         setReconnectRequested(true);
         reload();
       }}
-      className={`${CHIP_CLASS} hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
-    >
-      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span aria-hidden="true">{text}</span>
-    </button>
+    />
   );
 }
 
@@ -112,21 +99,14 @@ export function DesktopOfflineNotice() {
   const { t } = useTranslation();
   // OS-offline and library-offline are one state for the person: switching between them says nothing new.
   const variant = source === "sync" ? "sync" : source ? "offline" : null;
-  const lastVariant = useRef<typeof variant>(null);
-  const lastSource = useRef<DesktopOfflineSource | null>(null);
-  if (source) lastSource.current = source;
-
-  useEffect(() => {
-    const edge = offlineNoticeEdge(lastVariant.current, variant);
-    lastVariant.current = variant;
-    if (!edge) return;
-    offlineLog.info(`[desktop-offline-notice] ${edge.kind}${edge.kind === "show" ? ` source=${lastSource.current}` : ""}`);
-    toast.dismiss(OFFLINE_TOAST_ID);
-    if (edge.kind === "withdraw" || !lastSource.current) return;
-    const keys = TOAST_KEYS[lastSource.current];
-    toast.warning(t(keys.title), { id: OFFLINE_TOAST_ID, description: t(keys.body) });
-  }, [variant, t]);
-
+  const keys = TOAST_KEYS[source ?? "network"];
+  useDesktopOfflineNotice({
+    id: OFFLINE_TOAST_ID,
+    variant,
+    title: t(keys.title),
+    body: t(keys.body),
+    onEdge: (kind) => offlineLog.info(`[desktop-offline-notice] ${kind}${kind === "show" ? ` source=${source}` : ""}`),
+  });
   return null;
 }
 

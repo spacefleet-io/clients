@@ -198,7 +198,7 @@ describe("PARROT-MOBILE-ALBUM-ACTIONS-001 album page action row", () => {
       SHELL_FR["manage.edit"],
       SHELL_FR["manage.refreshSongs"],
       SHELL_FR["library.sort"],
-      "parrot.kept.keep",
+      "keep.save",
       SHELL_FR["manage.delete"],
     ]);
     for (const action of sheet.actions) action.onSelect();
@@ -216,7 +216,7 @@ describe("PARROT-MOBILE-ALBUM-ACTIONS-001 album page action row", () => {
     expect(sheet.actions.find((action) => action.id === "refresh-songs")).toMatchObject({ testID: "album-menu-refresh-songs", icon: "Icon:RefreshCw" });
     fake.kept = true;
     (byTestId(render(), "album-more")!.props.onPress as () => void)();
-    expect(fake.sheet!.actions.at(-2)).toMatchObject({ label: "parrot.kept.remove", testID: "album-menu-unkeep" });
+    expect(fake.sheet!.actions.at(-2)).toMatchObject({ label: "keep.remove", testID: "album-menu-unkeep" });
     expect(fake.sheet!.actions.at(-1)).toMatchObject({ testID: "album-menu-delete", icon: "Icon:Trash2" });
     log("done", { case: "menu", calls: fake.calls });
   });

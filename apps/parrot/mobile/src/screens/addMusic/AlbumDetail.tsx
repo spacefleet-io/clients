@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
 import { ChevronDown, ChevronUp } from "lucide-react-native";
 import { MobileButton, MobileIconButton } from "@space/mobile-shell/components";
+import { dotted, PillButton } from "@space/mobile-upload/import-card";
 import { parrotAlbumArtists } from "@space/parrot-core";
 import { parrotFileName, type ParrotImportCard, type ParrotImportReview, type ParrotLibraryCard } from "@space/parrot-ingest/review";
 import { COVER_MAX_BYTES } from "@space/shared/coverPicture";
@@ -18,7 +19,7 @@ import { usePageTop } from "../pageBack";
 import { AlbumSearchSheet, HereAlbums, type AlbumSearchCalls } from "./AlbumSearch";
 import { CoverSheet } from "./CoverSheet";
 import { SongLyricsLine } from "./LyricsFiles";
-import { Badge, dotted, PillButton, ReviewCover, ReviewField, reviewStyles, TickBox, useAddMusicWords } from "./parts";
+import { Badge, ReviewCover, ReviewField, reviewStyles, TickBox, useAddMusicWords } from "./parts";
 
 type Entry = ParrotImportCard["files"][number];
 /** A line of the album: a song of the import, or a track of the found album that is not in it (`entry` null). */

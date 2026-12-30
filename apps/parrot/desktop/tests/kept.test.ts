@@ -110,10 +110,9 @@ const setup = async () => {
   const albumId = listParrotAlbums(db)[0]!.id;
   const store = memoryFiles();
   const changes: KeptStatus[] = [];
-  const anyKept: boolean[] = [];
   const open = () =>
-    createDesktopKeeping({ dir, files: store.files, library: () => db, onChange: (s) => changes.push(s), onKeptAny: (any) => anyKept.push(any), now: () => 42, log });
-  return { dir, db, one, two, albumId, store, changes, anyKept, open };
+    createDesktopKeeping({ dir, files: store.files, library: () => db, onChange: (s) => changes.push(s), now: () => 42, log });
+  return { dir, db, one, two, albumId, store, changes, open };
 };
 
 describe("save offline", () => {
@@ -129,7 +128,6 @@ describe("save offline", () => {
     expect(status.entries).toEqual([{ kind: "album", id: t.albumId, choice: null, keptAt: 42, bytes: 9000, done: 2, total: 2 }]);
     expect(status.songs.every((s) => s.onDevice)).toBe(true);
     expect(status.downloading).toBe(false);
-    expect(t.anyKept).toEqual([true]);
     expect(keeping.playableFileId(t.one.fileId)).toBe(t.one.fileId);
     expect(existsSync(join(t.dir, "kept.json"))).toBe(true);
   });
@@ -172,7 +170,6 @@ describe("save offline", () => {
     dump("after removal", { removed: t.store.removed, stored: t.store.files.fileIds() });
     expect(t.store.files.fileIds()).toEqual([]);
     expect(t.store.removed.sort()).toEqual([t.one.fileId, t.two.fileId, three.fileId].sort());
-    expect(t.anyKept).toEqual([true, false]);
   });
 
   it("stops on a failed download and resumes on the next library load", async () => {

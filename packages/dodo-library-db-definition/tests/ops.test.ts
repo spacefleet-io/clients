@@ -109,6 +109,25 @@ describe("Dodo library ops", () => {
     expect(ids("reading_looks", "profile_id")).toEqual(["ben"]);
   });
 
+  it("keeps the bookmarks and highlights of each profile, gone one by one, with the book or with the profile", () => {
+    const { db, apply, ids } = library();
+    const mark = (id: string, profileId: string, bookId: string, colour: "yellow" | "blue" | null): DodoLibraryOp => ({
+      type: "reading_mark.set",
+      payload: { id, profileId, bookId, fileId: "f1", kind: colour ? "highlight" : "bookmark", cfi: `at-${id}`, fraction: 0.5, text: "Call me", chapter: null, colour, createdAt: 7 },
+    });
+    apply(book("b1"), book("b2"), mark("m1", "ann", "b1", "yellow"), mark("m2", "ann", "b1", null), mark("m3", "ann", "b2", null), mark("m4", "ben", "b2", null));
+    apply(mark("m1", "ann", "b1", "blue"));
+    expect(db.query("SELECT * FROM reading_marks WHERE id = 'm1'").all()).toEqual([
+      { id: "m1", profile_id: "ann", book_id: "b1", file_id: "f1", kind: "highlight", cfi: "at-m1", fraction: 0.5, text: "Call me", chapter: null, colour: "blue", created_at: 7 },
+    ]);
+    apply({ type: "reading_mark.delete", payload: { id: "m2" } });
+    expect(ids("reading_marks")).toEqual(["m1", "m3", "m4"]);
+    apply({ type: "profile_reading.clear", payload: { profileId: "ben" } });
+    expect(ids("reading_marks")).toEqual(["m1", "m3"]);
+    apply({ type: "book.delete", payload: { id: "b1" } });
+    expect(ids("reading_marks")).toEqual(["m3"]);
+  });
+
   it("refuses a change of a type this build does not know", () => {
     const later = { type: "book.fold", payload: {} } as unknown as DodoLibraryOp;
     expect(() => dodoOpStatements(later)).toThrow("book.fold");
@@ -125,6 +144,7 @@ describe("Dodo library schema", () => {
     expect(db.query("SELECT id FROM series").all()).toEqual([{ id: "s1" }]);
     expect(db.query("SELECT * FROM reading_positions").all()).toEqual([]);
     expect(db.query("SELECT * FROM reading_looks").all()).toEqual([]);
+    expect(db.query("SELECT * FROM reading_marks").all()).toEqual([]);
   });
 
   it("leaves an up-to-date file alone and refuses a newer one", () => {

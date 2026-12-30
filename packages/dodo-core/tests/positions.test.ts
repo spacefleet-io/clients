@@ -3,12 +3,14 @@
  * @level unit
  * @req DODO-READ-05[dodo]
  * @req DODO-READ-06[dodo]
+ * @req DODO-READ-07[dodo]
  * @why A reader never loses their place: a save that is late, sent twice, or never answered does not move them back,
- *   and one that could not be sent goes out later. Going back on purpose works. A profile's look follows it too.
- * @covers packages/dodo-core/src/positions.ts packages/dodo-core/src/look.ts
+ *   and one that could not be sent goes out later. Going back on purpose works. A profile's look follows it too, and so
+ *   do its bookmarks and highlights: none is lost, none comes back once removed.
+ * @covers packages/dodo-core/src/positions.ts packages/dodo-core/src/look.ts packages/dodo-core/src/marks.ts
  */
 import { describe, expect, test } from "bun:test";
-import type { ReadingLookRow, ReadingPositionRow } from "@space/dodo-library-db-definition";
+import type { ReadingLookRow, ReadingMarkRow, ReadingPositionRow } from "@space/dodo-library-db-definition";
 import { DEFAULT_READING_LOOK, readingLookOf, type ReadingLook } from "../src/look";
 import { createReadingPlaces, mergeReadingPosition, type EditReadingRecords } from "../src/positions";
 
@@ -16,17 +18,20 @@ import { createReadingPlaces, mergeReadingPosition, type EditReadingRecords } fr
 const startServer = () => {
   const positions = new Map<string, ReadingPositionRow>();
   const looks = new Map<string, ReadingLookRow>();
+  const marks = new Map<string, ReadingMarkRow>();
   const bookIds = new Set(["b1", "b2"]);
-  const state = { positions, looks, bookIds, saves: 0, online: true, answerLost: false };
+  const state = { positions, looks, marks, bookIds, saves: 0, online: true, answerLost: false };
   const edit: EditReadingRecords = async (plan) => {
     await null;
     if (!state.online) throw new Error("offline");
-    const ops = plan({ positions: [...positions.values()], looks: [...looks.values()], bookIds });
+    const ops = plan({ positions: [...positions.values()], looks: [...looks.values()], marks: [...marks.values()], bookIds });
     if (ops.length === 0) return;
     state.saves += 1;
     for (const op of ops) {
       if (op.type === "reading_position.set") positions.set(`${op.payload.profileId}/${op.payload.bookId}`, op.payload);
       if (op.type === "reading_look.set") looks.set(op.payload.profileId, op.payload);
+      if (op.type === "reading_mark.set") marks.set(op.payload.id, op.payload);
+      if (op.type === "reading_mark.delete") marks.delete(op.payload.id);
     }
     if (state.answerLost) throw new Error("timed out");
   };
@@ -57,6 +62,7 @@ const startDevice = async (server: Server, name: string, kept: { text: string | 
     /** Page `n` of a book of 100. */
     turnTo: (n: number) => places.move({ cfi: `page-${n}`, fraction: n / 100 }),
     lookOf: (profileId = "ann") => places.look({ profileId, stored: server.looks.get(profileId) ?? null }),
+    marksOf: (profileId = "ann", bookId = "b1") => places.marks({ profileId, bookId, stored: [...server.marks.values()] }),
   };
 };
 
@@ -226,7 +232,7 @@ describe("a save that goes wrong", () => {
     await desk.flush("back");
     expect([...server.positions.keys()]).toEqual(["ann/b2"]);
     await desk.writes.idle();
-    expect(JSON.parse(desk.kept.text!)).toEqual({ device: "desk", unsent: [], looks: [] });
+    expect(JSON.parse(desk.kept.text!)).toEqual({ device: "desk", unsent: [], looks: [], marks: [] });
   });
 
   test("a damaged file of kept places does not stop the reading", async () => {
@@ -301,6 +307,72 @@ describe("the look a profile chose", () => {
       textSize: 100,
       lineSpacing: null,
     });
+  });
+});
+
+describe("the bookmarks and highlights of a profile", () => {
+  const mark = (id: string, more: Partial<ReadingMarkRow> = {}): ReadingMarkRow => ({
+    id, profileId: "ann", bookId: "b1", fileId: "file-b1", kind: "highlight", cfi: `at-${id}`, fraction: 0.5, text: id, chapter: null, colour: "yellow", createdAt: 1, ...more,
+  });
+
+  test("show on its other devices, for no other profile and in no other book", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    const phone = await startDevice(server, "phone");
+    desk.changeMark(mark("m1"), "new");
+    expect(desk.marksOf()).toEqual([mark("m1")]);
+    await desk.flush("hidden");
+    expect(phone.marksOf()).toEqual([mark("m1")]);
+    expect([phone.marksOf("ben"), phone.marksOf("ann", "b2")]).toEqual([[], []]);
+  });
+
+  test("made, recoloured and removed offline, they last through a restart and go out later", async () => {
+    const server = startServer();
+    const first = await startDevice(server, "desk");
+    for (const id of ["m1", "m2"]) first.changeMark(mark(id), "new");
+    await first.flush("hidden");
+    server.online = false;
+    first.changeMark(mark("m1", { colour: "blue" }), "changed");
+    first.changeMark(mark("m2"), "removed");
+    first.changeMark(mark("m3"), "new");
+    first.changeMark(mark("m3", { colour: "pink" }), "changed");
+    first.changeMark(mark("m4"), "new");
+    first.changeMark(mark("m4"), "removed");
+    await first.flush("hidden");
+    await first.writes.idle();
+    const second = await startDevice(server, "another id", first.kept);
+    const expected = [mark("m1", { colour: "blue" }), mark("m3", { colour: "pink" })];
+    expect(second.marksOf()).toEqual(expected);
+    server.online = true;
+    await second.flush("started");
+    expect([...server.marks.values()]).toEqual(expected);
+  });
+
+  test("removed on one device, do not come back from another that changed their colour meanwhile", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    const phone = await startDevice(server, "phone");
+    desk.changeMark(mark("m1"), "new");
+    await desk.flush("hidden");
+    phone.changeMark(mark("m1", { colour: "green" }), "changed");
+    desk.changeMark(mark("m1"), "removed");
+    await desk.flush("hidden");
+    expect(phone.marksOf()).toEqual([]);
+    await phone.flush("hidden");
+    expect(server.marks.size).toBe(0);
+  });
+
+  test("of a deleted book or profile are not sent", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    desk.changeMark(mark("m1"), "new");
+    desk.changeMark(mark("m2", { profileId: "ben", bookId: "b2" }), "new");
+    server.bookIds.delete("b1");
+    desk.drop("u1", "ben");
+    await desk.flush("hidden");
+    expect(server.marks.size).toBe(0);
+    await desk.writes.idle();
+    expect(JSON.parse(desk.kept.text!).marks).toEqual([]);
   });
 });
 

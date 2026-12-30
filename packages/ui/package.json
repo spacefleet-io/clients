@@ -67,6 +67,7 @@
     "./parrot/manage": "./src/parrot/manage.tsx",
     "./parrot/menu": "./src/parrot/menu.tsx",
     "./parrot/playlists": "./src/parrot/playlists.tsx",
+    "./keep-offline": "./src/keep-offline.tsx",
     "./parrot/song-fields": "./src/parrot/song-fields.tsx",
     "./parrot/playlist-tags": "./src/parrot/playlist-tags.tsx",
     "./parrot/offline": "./src/parrot/offline.tsx",

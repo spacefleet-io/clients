@@ -2,6 +2,7 @@
  * @test-id MOBILE-SHELL-OFFLINE-CONTENT-001
  * @level unit
  * @req OFFL-MANAGE-01[badger-mobile,parrot]
+ * @req DODO-OFFL-05[dodo]
  * @why Settings › "Manage offline content" on the phones (Chris 2026-11-21, draft A): one compact row with the total
  *   saved offline and "Remove all" (behind a confirmation), each saved item in up to three levels told apart by tint
  *   (never indented), a bin on every row that removes it with everything inside, and an empty state that says how to
@@ -12,7 +13,7 @@ import { createElement, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import i18next, { type i18n as I18n } from "i18next";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { groupBadgerOffline, groupParrotOfflineTree, type OfflineManageList } from "@space/shared/offlineManage";
+import { groupBadgerOffline, groupParrotOfflineTree, type OfflineManageList, type OfflineManageRow } from "@space/shared/offlineManage";
 import en from "../src/i18n/en.json";
 
 type AlertButton = { text: string; style?: string; onPress?: () => void };
@@ -236,6 +237,33 @@ describe("phone Manage offline content (OFFL-MANAGE-01)", () => {
     console.info(`[${SUITE}] parrot empty`, textOf(empty.tree, "offline-content-empty"));
     expect(textOf(empty.tree, "offline-content-empty")).toBe(en.offlineContent.parrot.empty);
     expect(byTestId(empty.tree, "offline-content-remove-all")).toHaveLength(0);
+  });
+
+  it("Dodo lists a series over its books, with standing covers and words about books", async () => {
+    const onRemove = vi.fn(async () => undefined);
+    const row = (kind: "series" | "book", id: string, title: string, bytes: number, children: OfflineManageRow[] = []): OfflineManageRow => ({
+      key: `${kind}:${id}`, kind, id, title, subtitle: null, imagePath: null, bytes, children,
+    });
+    const rows = [row("series", "s", "Wonder Tales", 3 * MB, [row("book", "v1", "First", MB), row("book", "v2", "Second", 2 * MB)]), row("book", "a", "Alice", 4 * MB)];
+    const { tree } = await render({
+      app: "dodo",
+      list: { rows, totalBytes: 7 * MB },
+      onRemove,
+      renderArtwork: ({ key }) => createElement("View", { testID: `art-${key}` }),
+    });
+    for (const key of ["series:s", "book:a"]) {
+      expect(Object.assign({}, ...[byTestId(tree, `art-${key}`)[0]!.parent!.props.style].flat())).toMatchObject({ width: 44, height: 66 });
+    }
+    expect(byTestId(tree, "offline-row-book:v1")).toHaveLength(0);
+    await press(tree, "offline-toggle-series:s");
+    expect(textOf(tree, "offline-detail-book:v2")).toBe("2 MB");
+    await press(tree, "offline-remove-series:s");
+    expect(onRemove.mock.calls).toEqual([[rows[0]]]);
+    h.alert.mockClear();
+    await press(tree, "offline-content-remove-all");
+    expect(h.alert.mock.calls[0]![1]).toBe(en.offlineContent.dodo.confirmBody);
+    const empty = await render({ app: "dodo", list: { rows: [], totalBytes: 0 } });
+    expect(textOf(empty.tree, "offline-content-empty")).toBe(en.offlineContent.dodo.empty);
   });
 
   it("Badger empty state points to Download; a loading list shows a spinner, not a total", async () => {

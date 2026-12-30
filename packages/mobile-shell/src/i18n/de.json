@@ -308,6 +308,12 @@
       "confirmTitle": "Alles offline Gespeicherte entfernen?",
       "confirmBody": "Alle Alben, Playlists und Songs, die auf diesem Telefon offline gespeichert sind, werden entfernt. Du kannst sie später wieder offline speichern.",
       "empty": "Auf diesem Telefon ist noch nichts offline gespeichert. Tippe bei einem Album, einer Playlist oder einem Song auf Offline speichern, um sie ohne Verbindung zu hören."
+    },
+    "dodo": {
+      "entryDescription": "Sieh nach, was auf diesem Telefon zum Offline-Lesen gespeichert ist, und schaffe Platz",
+      "confirmTitle": "Alles offline Gespeicherte entfernen?",
+      "confirmBody": "Alle Bücher, die auf diesem Telefon gespeichert sind, werden entfernt. Sie bleiben in deiner Bibliothek, und du kannst sie später wieder offline speichern.",
+      "empty": "Auf diesem Telefon ist noch nichts offline gespeichert. Öffne ein Buch oder tippe bei einem Buch oder einer Reihe auf Offline speichern, um es ohne Verbindung zu lesen."
     }
   },
   "downloads": {
@@ -1427,5 +1433,11 @@
     "askTitle": "{{app}} dein SpaceFleet-Konto verwenden lassen?",
     "askBody": "{{app}} auf diesem Handy wird als {{email}} angemeldet, mit einer eigenen Kopie deines Mediathek-Schlüssels. Du kannst es jederzeit unter Geräte abmelden.",
     "allow": "Erlauben"
+  },
+  "keep": {
+    "save": "Offline speichern",
+    "remove": "Von diesem Telefon entfernen",
+    "line": "Auf diesem Telefon · {{size}}",
+    "downloading": "Lade {{done}} von {{total}}"
   }
 }

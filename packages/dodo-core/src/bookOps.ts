@@ -1,7 +1,7 @@
 /** The ids of an imported book and the library ops that add it: the same on every device. */
 import type { BookFileChunk, BookFormat, BookKind, DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { contentShortId } from "@space/shared/contentId";
-import type { BookInfo } from "./epub";
+import type { BookInfo } from "./bookInfo";
 
 /**
  * A book's ids come from its file's content, so the same file added twice, on any device, is one book. Its title and

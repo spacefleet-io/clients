@@ -5,6 +5,7 @@
 export { openAccountStore, type AccountStore } from "./accountStore";
 export { billingFailure, createBilling, type Billing, type BillingChannels, type BillingDeps } from "./billing";
 export { profileText, registerProfilesIpc, type ProfilesChannels, type ProfilesIpcDeps } from "./profiles";
+export { createFailRead } from "../failRead";
 export { createReturnLinks, type ReturnLinks } from "./returnLinks";
 export { createSetupSaver, reapplyStartAtLoginAtLaunch } from "./setupSaver";
 export { createStartAtLogin } from "./startAtLogin";

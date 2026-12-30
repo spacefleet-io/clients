@@ -2,6 +2,7 @@ import { ApiError, createProfile, deleteProfile, listProfiles, updateProfile } f
 import { isAppFeatureId, isAppFeatureState, type ProfileFeatures } from "@space/shared/appFeatures";
 import { isProfileAvatarId, type ProfileAvatarId } from "@space/shared/profileAvatars";
 import type { IpcHandler } from "../account-main/signInIpc";
+import { createFailRead } from "../failRead";
 import type { ProfileCallResult } from "../start/state";
 
 export type ProfilesChannels = Record<"listProfiles" | "createProfile" | "updateProfile" | "deleteProfile", string>;
@@ -41,6 +42,7 @@ const profileBody = (value: unknown): { name?: string; avatarId?: ProfileAvatarI
 /** The account's profiles (ACCT-PROF-01, ACCT-PROF-02), read and changed by main with the session token. */
 export const registerProfilesIpc = (ipc: IpcHandler, channels: ProfilesChannels, deps: ProfilesIpcDeps): void => {
   const { log, fail } = deps;
+  const failRead = createFailRead({ log, fail });
   /**
    * The API's status and code travel back as data (an Error thrown across IPC would lose them) so the window's shared
    * store maps `profile_limit` / `last_profile` the same way in every app; a network failure comes back as `offline`.
@@ -57,7 +59,7 @@ export const registerProfilesIpc = (ipc: IpcHandler, channels: ProfilesChannels,
         fail(`[profiles] ${name} refused: ${error.status} ${error.payload.error ?? "request_failed"}`);
         return { ok: false, status: error.status, code: error.payload.error ?? "request_failed" };
       }
-      fail(`[profiles] ${name} failed: ${error instanceof Error ? error.message : String(error)}`);
+      failRead(`[profiles] ${name} failed`, error);
       return { ok: false, offline: true };
     }
   };

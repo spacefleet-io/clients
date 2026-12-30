@@ -462,3 +462,32 @@ export const createUploadQueue = <Meta, Sent>(options: UploadQueueOptions<Meta, 
 };
 
 export type UploadQueue<Meta, Sent> = ReturnType<typeof createUploadQueue<Meta, Sent>>;
+
+export type WatchedUploads<Meta, Sent> = {
+  get: () => UploadSnapshot<Meta, Sent>;
+  subscribe: (listener: () => void) => () => void;
+};
+
+/** The queue as a screen reads it. `onImportEnded` runs once when an import seen under way ends. */
+export const watchUploads = <Meta, Sent>(queue: Pick<UploadQueue<Meta, Sent>, "snapshot" | "subscribe">, onImportEnded: () => void): WatchedUploads<Meta, Sent> => {
+  let uploads = queue.snapshot();
+  const listeners = new Set<() => void>();
+  const underWay = new Set<string>();
+  queue.subscribe((next) => {
+    uploads = next;
+    let ended = false;
+    for (const batch of next.batches) {
+      if (!batch.ended) underWay.add(batch.id);
+      else if (underWay.delete(batch.id)) ended = true;
+    }
+    for (const listener of [...listeners]) listener();
+    if (ended) onImportEnded();
+  });
+  return {
+    get: () => uploads,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+};

@@ -1,22 +1,15 @@
-// "Save offline" on the screens (PAR-OFFL-01/02), as on the desktop (packages/ui/src/parrot/offline.tsx): the
-// keep button on an album or a playlist (a download arrow while not kept, a turning circle while its songs download, a
-// green tick once they are all here), and the line under a kept one ("Kept on this phone · 340 MB" or "Downloading 3
-// of 12"). The song sheet's keep row and the copy question live with the other sheets (../state/playlistEditor).
-import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { Animated, Easing, Text } from "react-native";
-import { ArrowDownToLine, CircleCheck, LoaderCircle } from "lucide-react-native";
-import { MobileIconButton } from "@space/mobile-shell/components";
-import { useTranslation } from "@space/mobile-shell/i18n";
-import { formatLocalizedStorage } from "@space/shared/format";
+// "Save offline" on the screens (PAR-OFFL-01/02): what is kept on this phone, what still plays without the server, and
+// the line under a kept album or playlist. The keep button is the one every phone app shares (`MobileKeepButton`). The
+// song sheet's keep row and the copy question live with the other sheets (../state/playlistEditor).
+import React, { useMemo, useSyncExternalStore } from "react";
+import { MobileKeptLine, type KeepState } from "@space/mobile-shell/components";
 import { offlineReach, type KeptKind, type KeptStatus, type OfflineReach } from "@space/parrot-core";
+import { useOnWifiOrCable } from "@space/mobile-media-proxy/downloads";
 import { useReach } from "@space/mobile-media-proxy/reachability";
 import { getKeptStatus, subscribeKept } from "../lib/kept";
 import { listSongs } from "../lib/library";
 import { useSession } from "../state/session";
 import { useQuery } from "../state/useQuery";
-import { colors } from "../theme";
-
-export type KeepState = "off" | "downloading" | "kept";
 
 export type KeptView = {
   status: KeptStatus;
@@ -67,42 +60,9 @@ export const useOfflineReach = (): OfflineReach | null => {
   }, [online, status, songs.data]);
 };
 
-const Spinning = ({ size, color }: { size?: number; color?: string }) => {
-  const turn = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(Animated.timing(turn, { toValue: 1, duration: 1000, easing: Easing.linear, useNativeDriver: true }));
-    loop.start();
-    return () => loop.stop();
-  }, [turn]);
-  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
-  return (
-    <Animated.View style={{ transform: [{ rotate }] }}>
-      <LoaderCircle size={size} color={color} />
-    </Animated.View>
-  );
-};
-
-/** The keep toggle of an album or a playlist header; pressing it keeps the item or turns keeping off. */
-export const KeepButton = ({ state, onPress, testID = "keep-toggle" }: { state: KeepState; onPress: () => void; testID?: string }) => {
-  const { t } = useTranslation();
-  const Icon = state === "kept" ? CircleCheck : state === "downloading" ? Spinning : ArrowDownToLine;
-  return (
-    <MobileIconButton testID={testID} label={state === "off" ? t("parrot.kept.keep") : t("parrot.kept.remove")} onPress={onPress}>
-      <Icon size={22} color={state === "off" ? colors.text : colors.accent} />
-    </MobileIconButton>
-  );
-};
-
 /** The line under a kept album's or playlist's title; nothing when it is not kept. */
 export const KeptLine = ({ kind, id, kept }: { kind: KeptKind; id: string; kept: KeptView }) => {
-  const { t, i18n } = useTranslation();
   const entry = kept.entry(kind, id);
-  if (!entry) return null;
-  return (
-    <Text testID="kept-line" style={{ color: colors.accent, fontSize: 13, fontWeight: "600" }}>
-      {entry.done < entry.total
-        ? t("shell.kept.downloading", { done: entry.done, total: entry.total })
-        : t("parrot.kept.line", { size: formatLocalizedStorage(entry.bytes, i18n.language) })}
-    </Text>
-  );
+  const mayDownload = useOnWifiOrCable();
+  return entry ? <MobileKeptLine done={entry.done} total={entry.total} bytes={entry.bytes} waitingWifi={!mayDownload} /> : null;
 };

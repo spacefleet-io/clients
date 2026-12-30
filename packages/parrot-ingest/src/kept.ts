@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { decryptBytesToBytes, encryptBytesToBytes } from "@space/library-db-runtime/crypto";
 import { downloadStorageObjectViaTunnel } from "@space/library-db-runtime/api";
 import { parrotScopedId, parrotScopesOfIds, TRACK_FILES_SQL, toTrackFileRow, type KeepLibrary, type ParrotGenreIndex, type RawTrackFileRow } from "@space/parrot-core";
 import { listParrotPlaylists, type ParrotLibraryDb, type ParrotLibraryFile } from "./library";
@@ -108,27 +107,6 @@ export const createParrotKeptFiles = async (input: {
       await fs.rm(input.dir, { recursive: true, force: true });
     },
   };
-};
-
-/** Seals the library's bytes with the library key into `dir`, so it opens with no connection (PAR-OFFL-03). */
-export const saveParrotLibraryCopy = async (dir: string, keyBase64: string, dbBytes: Uint8Array, version: number | null) => {
-  await fs.mkdir(dir, { recursive: true });
-  const sealed = await encryptBytesToBytes(keyBase64, dbBytes);
-  const target = path.join(dir, "library.sealed");
-  await fs.writeFile(`${target}.tmp`, sealed);
-  await fs.rename(`${target}.tmp`, target);
-  await fs.writeFile(path.join(dir, "library.json"), JSON.stringify({ version }));
-};
-
-/** The library copy kept here, opened with the library key; null when none is kept or it cannot be opened. */
-export const openParrotLibraryCopy = async (dir: string, keyBase64: string): Promise<{ dbBytes: Uint8Array; version: number | null } | null> => {
-  try {
-    const sealed = new Uint8Array(await fs.readFile(path.join(dir, "library.sealed")));
-    const { version } = JSON.parse(await fs.readFile(path.join(dir, "library.json"), "utf8")) as { version: number | null };
-    return { dbBytes: await decryptBytesToBytes(keyBase64, sealed), version };
-  } catch {
-    return null;
-  }
 };
 
 /**

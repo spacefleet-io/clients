@@ -103,7 +103,8 @@ export const createLibraryKeys = (deps: LibraryKeysDeps) => {
       },
       log,
     });
-    if (verdict === "stale") await deps.forgetKeyHere();
+    // The answer may come long after the app opened: another account, or another key, may be here by now.
+    if (verdict === "stale" && deps.token() === token && deps.keptKey() === key) await deps.forgetKeyHere();
   };
 
   /** The key step's last resort: the account's whole vault is erased (every app, every profile), then this computer's key. */

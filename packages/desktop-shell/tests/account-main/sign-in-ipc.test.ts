@@ -3,12 +3,14 @@
  * is the only fake; the window's side is a plain table of the registered handlers.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, completeProviderSignIn, login, startProviderSignIn } from "@space/shared/api";
+import { ApiError, completeProviderSignIn, getFounderStatus, getMe, login, startProviderSignIn } from "@space/shared/api";
 import { registerSignInIpc, type SignInChannels, type SignInIpcDeps } from "../../src/account-main";
 import type { AccountUser } from "../../src/account";
 
 vi.mock("@space/shared/api", async (original) => ({
   ...(await original<typeof import("@space/shared/api")>()),
+  getFounderStatus: vi.fn(),
+  getMe: vi.fn(),
   login: vi.fn(),
   startProviderSignIn: vi.fn(),
   completeProviderSignIn: vi.fn(),
@@ -94,5 +96,21 @@ describe("registerSignInIpc", () => {
     refuse(401, { error: "invalid_credentials" });
     expect(await complete()).toEqual({ ok: false, error: "provider_failed" });
     expect(steps).toEqual([]);
+  });
+
+  // @bugfix @regression-proof Bugsink PARROT-DESKTOP-26 (0.1.187, 2026-12-29): the founder status read of a computer
+  // without network was sent as an error report.
+  it.each(["getFounderStatus", "getAccountLanguage", "getNewsOptIn"] as const)("@req REL-LOG-06[parrot] reports a failed %s only when the server was reached", async (channel) => {
+    const fail = vi.fn();
+    const log = vi.fn();
+    const { call } = setup({ token: () => "t1", log, fail });
+    const read = channel === "getFounderStatus" ? vi.mocked(getFounderStatus) : vi.mocked(getMe);
+    read.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect(await call(channel)).toEqual({ ok: false });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("server not reached"));
+    expect(fail).not.toHaveBeenCalled();
+    read.mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    expect(await call(channel)).toEqual({ ok: false });
+    expect(fail).toHaveBeenCalledTimes(1);
   });
 });

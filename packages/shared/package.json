@@ -133,6 +133,7 @@
     "./offlineFilename": "./src/offlineFilename.ts",
     "./exportLayout": "./src/exportLayout.ts",
     "./exportPlacement": "./src/exportPlacement.ts",
+    "./reachability": "./src/reachability.ts",
     "./offlineReach": "./src/offlineReach.ts",
     "./offlineNotice": "./src/offlineNotice.ts",
     "./offlineQualityChoice": "./src/offlineQualityChoice.ts",

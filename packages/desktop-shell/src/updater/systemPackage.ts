@@ -67,14 +67,15 @@ let relauncher: ChildProcess | null = null;
  * `sh` holds the read end of a pipe whose write end only this process holds (libuv opens it close-on-exec, so no
  * renderer or GPU process inherits it): `cat` returns when the app has closed its files, single-instance lock released.
  * The kernel closes them a moment before the process itself is dead, so the helper then waits until `/proc` shows the
- * app (`$PPID`, kept from the helper's start) gone, a zombie or dead, and `exec` starts the new binary at the same path
- * with the same arguments.
+ * app gone, a zombie or dead, and `exec` starts the new binary at the same path with the same arguments. The app's pid
+ * is passed to it, not read from `$PPID`: on a loaded computer the app can be gone before `sh` has started, `$PPID` is
+ * then the process that adopted the helper (init), which never ends, and the app would never come back.
  */
 const relaunchAfterExit = (command: string, args: readonly string[]): void => {
   if (relauncher) return;
   const script =
-    'cat >/dev/null; while case "$(sed -n "s/^State:[[:space:]]*//p" "/proc/$PPID/status" 2>/dev/null)" in ""|Z*|X*) false;; esac; do sleep 0.05; done; exec "$@"';
-  relauncher = nodeSpawn("/bin/sh", ["-c", script, "sf-relaunch", command, ...args], {
+    'cat >/dev/null; while case "$(sed -n "s/^State:[[:space:]]*//p" "/proc/$1/status" 2>/dev/null)" in ""|Z*|X*) false;; esac; do sleep 0.05; done; shift; exec "$@"';
+  relauncher = nodeSpawn("/bin/sh", ["-c", script, "sf-relaunch", String(process.pid), command, ...args], {
     detached: true,
     stdio: ["pipe", "ignore", "ignore"],
     shell: false,

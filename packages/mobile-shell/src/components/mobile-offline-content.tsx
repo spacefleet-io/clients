@@ -1,11 +1,11 @@
 /**
- * Settings › "Manage offline content" on the phones (OFFL-MANAGE-01), one screen for Badger and Parrot: one compact row
+ * Settings › "Manage offline content" on the phones (OFFL-MANAGE-01), one screen for Badger, Parrot and Dodo: one compact row
  * with the total saved offline on this phone and an outlined "Remove all" (behind a confirmation), then every saved item
  * in up to three levels, each row with the space it takes and a bin that removes it and everything inside it. Levels are
  * told apart by tint, not by indenting: the card colour, a lighter grey, then the app's accent tint, and each top-level
  * item with what is open under it forms one rounded block. Badger lists films and shows › seasons › episodes, Parrot
- * artists › albums › songs then playlists › songs; the grouping and the sizes are `@space/shared/offlineManage`, the app
- * hands the list in and does the removing. Text wraps everywhere and nothing has a fixed height, so the screen stays
+ * artists › albums › songs then playlists › songs, Dodo series › books and books on their own; the app groups what it
+ * keeps (`@space/shared/offlineManage`), hands the list in and does the removing. Text wraps everywhere and nothing has a fixed height, so the screen stays
  * readable at the largest system font size.
  */
 import React, { useCallback, useMemo, useState } from "react";
@@ -20,10 +20,10 @@ import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 
 const log = scopeLogger("offline-content");
 
-export type MobileOfflineContentApp = "badger" | "parrot";
+export type MobileOfflineContentApp = "badger" | "parrot" | "dodo";
 
 export type MobileOfflineContentProps = {
-  /** Which app's wording (films and episodes, or albums and songs). */
+  /** Which app's wording (films and episodes, albums and songs, or books). */
   app: MobileOfflineContentApp;
   /** What is kept, grouped; null while it loads. */
   list: OfflineManageList | null;
@@ -33,8 +33,8 @@ export type MobileOfflineContentProps = {
   onRemoveAll: () => Promise<void>;
   onBack: () => void;
   /**
-   * The picture of a top-level row or an album row (the app's own artwork component, which fills the `size` square);
-   * null = none. Other rows have no picture.
+   * The picture of a top-level row or an album row (the app's own artwork component), `size` wide: a square, or a
+   * 2:3 book cover; null = none. Other rows have no picture.
    */
   renderArtwork?: (row: OfflineManageRow, size: number) => React.ReactNode;
   /** Shown above the list (Badger: the link to downloads still in progress). */
@@ -167,7 +167,7 @@ export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack,
           >
             <View style={styles.chevronSlot}>{parent ? <Chevron size={20} color={theme.colors.textMuted} /> : null}</View>
             {artwork ? (
-              <View style={[styles.artwork, { width: artSize, height: artSize }, row.kind === "artist" && { borderRadius: artSize / 2 }]}>{artwork}</View>
+              <View style={[styles.artwork, { width: artSize, height: row.kind === "book" || row.kind === "series" ? artSize * 1.5 : artSize }, row.kind === "artist" && { borderRadius: artSize / 2 }]}>{artwork}</View>
             ) : null}
             <View style={styles.rowText}>
               <Text testID={`offline-title-${row.key}`} style={[styles.rowTitle, parent && depth < 2 && styles.rowTitleStrong]}>

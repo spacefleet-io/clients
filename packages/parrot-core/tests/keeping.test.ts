@@ -71,17 +71,15 @@ const setup = async (wifi = { on: true }, library = keepLibraryFromRows(rows()))
   const files = queueStore(wifi);
   let text: string | null = null;
   const statuses: KeptStatus[] = [];
-  const keptAny: boolean[] = [];
   const keeping = await createParrotKeeping({
     storage: { read: async () => text, write: async (next) => void (text = next), remove: async () => void (text = null) },
     files: files.store,
     library: () => library,
     onChange: (status) => statuses.push(status),
-    onKeptAny: (any) => keptAny.push(any),
     now: () => 10,
     log: (line) => console.log(`[PARROT-CORE-KEEPING-001] ${line}`),
   });
-  return { keeping, files, statuses, keptAny, stored: () => text };
+  return { keeping, files, statuses, stored: () => text };
 };
 
 describe("keepLibraryFromRows", () => {
@@ -99,11 +97,10 @@ describe("keepLibraryFromRows", () => {
 describe("createParrotKeeping with a download queue", () => {
   it("queues the best copy of each song of a kept album; queued is not yet on the phone", async () => {
     console.log("[PARROT-CORE-KEEPING-001] phase=keep-album");
-    const { keeping, files, keptAny, stored } = await setup();
+    const { keeping, files, stored } = await setup();
     await keeping.keep("album", "a1", null);
     await keeping.reconcile();
     expect([...files.queued].sort()).toEqual(["f1", "f2"]);
-    expect(keptAny).toEqual([true]);
     expect(JSON.parse(stored()!).entries).toHaveLength(1);
     const queuedStatus = keeping.status();
     expect(queuedStatus.entries[0]).toMatchObject({ kind: "album", id: "a1", done: 0, total: 2, bytes: 200 });
@@ -147,7 +144,7 @@ describe("createParrotKeeping with a download queue", () => {
 
   it("removes what no kept item holds and clears everything on sign-out", async () => {
     console.log("[PARROT-CORE-KEEPING-001] phase=unkeep");
-    const { keeping, files, keptAny, stored } = await setup();
+    const { keeping, files, stored } = await setup();
     await keeping.keep("album", "a1", null);
     await keeping.keep("song", "t1", null);
     await keeping.reconcile();
@@ -160,7 +157,6 @@ describe("createParrotKeeping with a download queue", () => {
     expect(files.queued.size).toBe(0);
     expect(stored()).toBeNull();
     expect(keeping.status().entries).toEqual([]);
-    expect(keptAny).toEqual([true, false]);
   });
 
   it("removes one song by hand: its file goes, a playlist's copy of another song stays", async () => {

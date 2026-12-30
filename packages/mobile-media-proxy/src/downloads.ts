@@ -17,6 +17,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { AppState, DeviceEventEmitter, NativeModules } from "react-native";
+import type { DeviceNetwork, NetworkType } from "@space/shared/reachability";
 
 /** Native queue states (see `DownloadStatus` in DownloadQueueStore.kt). */
 export type DownloadStatus = "queued" | "downloading" | "waiting_network" | "completed" | "failed";
@@ -90,8 +91,6 @@ export type DownloadItemSpec = {
   objects: Array<[string, number]>;
 };
 
-export type NetworkType = "wifi" | "ethernet" | "cellular" | "other" | "none";
-
 export type NativeStatus = {
   networkType: NetworkType;
   freeBytes: number;
@@ -101,14 +100,6 @@ export type NativeStatus = {
    */
   validated?: boolean;
 };
-
-/**
- * The phone's network as the OS sees it (OFFL-NET-01). `attached`: some network is up (false in airplane mode).
- * `validated`: the OS checked it reaches the internet; `null` when the platform does not say. A weak or captive link is
- * attached and often not validated, yet validation can also stay false on a network that works, so it is a hint only:
- * `reachability.ts` decides by asking the API.
- */
-export type DeviceNetwork = { attached: boolean; validated: boolean | null; type: NetworkType };
 
 /** One complete download with the space it takes on disk (Settings › "Manage offline content", OFFL-MANAGE-01). */
 export type OfflineInventoryItem = {
@@ -319,6 +310,11 @@ export const subscribeDeviceNetwork = (listener: (network: DeviceNetwork) => voi
 };
 
 export const getDeviceNetwork = (): DeviceNetwork => deviceNetwork;
+
+/** What is saved for offline downloads on Wi-Fi or a cable only, never on mobile data the user did not choose to spend. */
+export const onWifiOrCable = (): boolean => deviceNetwork.type === "wifi" || deviceNetwork.type === "ethernet";
+
+export const useOnWifiOrCable = (): boolean => useSyncExternalStore(subscribeDeviceNetwork, onWifiOrCable);
 
 /** Watch `getDeviceOnline()`: the listener runs each time it flips. Returns the unsubscribe. */
 export const subscribeDeviceOnline = (listener: () => void): (() => void) => {

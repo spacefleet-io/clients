@@ -4,10 +4,11 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { MobileBottomSheet, MobileSheetScrollView, useMobileSheetClose } from "@space/mobile-shell/bottom-sheet";
 import { useScreenDialog } from "@space/mobile-shell/screen-watchdog";
 import { MobileButton } from "@space/mobile-shell/components";
+import { dotted, PillButton } from "@space/mobile-upload/import-card";
 import { parrotAlbumKey } from "@space/parrot-core";
 import { useParrotAlbumSearch, type ParrotImportCard, type ParrotImportFoundAlbum, type ParrotImportReview } from "@space/parrot-ingest/review";
 import { colors, spacing } from "../../theme";
-import { dotted, PillButton, ReviewCover, ReviewField, reviewStyles, useAddMusicWords } from "./parts";
+import { ReviewCover, ReviewField, reviewStyles, useAddMusicWords } from "./parts";
 
 export type AlbumSearchCalls = Parameters<typeof useParrotAlbumSearch>[0];
 

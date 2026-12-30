@@ -3,19 +3,8 @@
  * The words of the errors here are what `importFailureReason` (`@space/shared/importFailure`) classes them by.
  */
 import { XMLParser } from "fast-xml-parser";
+import { isbnOf, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, sortName, type BookInfo, type BookLock } from "./bookInfo";
 import { DamagedZipError, LockedZipEntryError, NotAZipError, openZip, type BookFileSource, type ZipReader } from "./zip";
-
-/** Who locked a file; `unknown` when the file does not say. */
-export const BOOK_LOCKS = ["adobe", "apple", "kobo", "lcp", "unknown"] as const;
-export type BookLock = (typeof BOOK_LOCKS)[number];
-
-/** DODO-FMT-03: the shop locked the file, so Dodo does not import it. */
-export class LockedBookError extends Error {
-  constructor(readonly lock: BookLock) {
-    super(`locked_book: ${lock}`);
-    this.name = "LockedBookError";
-  }
-}
 
 export class NotAnEpubError extends Error {
   constructor() {
@@ -31,25 +20,6 @@ export class DamagedEpubError extends Error {
   }
 }
 
-export type BookSeries = { title: string; position: number | null };
-
-/** A book's own description of itself; null or empty where the file says nothing. */
-export type BookInfo = {
-  title: string | null;
-  /** The title as its publisher sorts it ("Tempest, The"). */
-  sortTitle: string | null;
-  authors: string[];
-  /** The first author as lists sort it ("Verne, Jules"); empty without an author. */
-  sortAuthor: string;
-  series: BookSeries | null;
-  language: string | null;
-  publisher: string | null;
-  publishedYear: number | null;
-  isbn: string | null;
-  /** Plain text. */
-  description: string | null;
-};
-
 export type Epub = {
   info: BookInfo;
   /** The cover picture as the file holds it (untrusted: decode it with care); null when it has none. */
@@ -59,8 +29,6 @@ export type Epub = {
 type XmlNode = { [name: string]: XmlNode | XmlNode[] | string | undefined };
 
 const MAX_XML_BYTES = 8 * 1024 * 1024;
-/** Far above any real description; `plainText` takes quadratic time on a hostile one. */
-const MAX_DESCRIPTION_CHARS = 20_000;
 /** Scrambles only the fonts, by a public recipe: not a lock. */
 const FONT_SCRAMBLING = new Set(["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"]);
 
@@ -133,43 +101,6 @@ const lockOf = async (zip: ZipReader): Promise<BookLock | null> => {
   if (/ns\.adobe\.com\/adept/i.test(rightsText)) return "adobe";
   if (/kobo|kdrm/i.test(rightsText)) return "kobo";
   return "unknown";
-};
-
-/** Descriptions are often HTML, escaped into the XML. */
-const plainText = (html: string): string =>
-  html
-    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6])\s*>/gi, "\n")
-    .replace(/<\/?[a-z!][^>]*>/gi, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/[^\S\n]+/g, " ")
-    .replace(/ ?\n ?/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-/** "Jules Verne" as "Verne, Jules"; a name already written that way, or of one word, stays as it is. */
-const sortName = (name: string): string => {
-  const words = name.split(" ");
-  return name.includes(",") || words.length < 2 ? name : `${words.at(-1)}, ${words.slice(0, -1).join(" ")}`;
-};
-
-/** The digits of a valid ISBN-10 or ISBN-13, or null. */
-const isbnOf = (value: string): string | null => {
-  const digits = value.replace(/^urn:isbn:|^isbn:?/i, "").replace(/[\s-]/g, "").toUpperCase();
-  if (/^97[89]\d{10}$/.test(digits)) {
-    const sum = [...digits].reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
-    return sum % 10 === 0 ? digits : null;
-  }
-  if (/^\d{9}[\dX]$/.test(digits)) {
-    const sum = [...digits].reduce((total, digit, index) => total + (digit === "X" ? 10 : Number(digit)) * (10 - index), 0);
-    return sum % 11 === 0 ? digits : null;
-  }
-  return null;
 };
 
 const positionOf = (value: string): number | null => {
