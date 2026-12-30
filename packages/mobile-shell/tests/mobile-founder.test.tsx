@@ -36,7 +36,7 @@ vi.mock("@space/shared/api", () => ({
   markFounderNoticeSeen: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("../src/logger", () => ({ scopeLogger: () => ({ warn: () => undefined, info: () => undefined }) }));
-vi.mock("../src/i18n", () => ({ useTranslation: () => ({ i18n: { language: i18nState.language } }) }));
+vi.mock("../src/i18n", () => ({ useTranslation: () => ({ i18n: { language: i18nState.language }, t: (key: string) => key }) }));
 vi.mock("../src/theme", () => ({
   useMobileShellTheme: () => ({ colors: { accent: "#ffb357", textMuted: "#aaa" } }),
 }));
@@ -165,6 +165,24 @@ describe("MobileShellNoticeHost: the founder notice (Parrot's phone)", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(toastIn(renderer!)).toHaveLength(0);
     expect(seen).toEqual(["tok-p"]);
+  });
+
+  it("says offline once, takes it back when the server answers, and tells the API nothing of it", async () => {
+    const { seen, watch } = await mountHost([SEEN]);
+    const onReconnect = vi.fn();
+    const become = (offline: boolean) =>
+      act(async () => renderer!.update(<MobileShellNoticeHost token="tok-p" watch={watch} onOpenFounder={vi.fn()} offline={offline} onReconnect={onReconnect} />));
+    const shown = () => toastIn(renderer!).map(({ props }) => props.testID);
+    await become(true);
+    expect(shown()).toEqual(["offline-notice"]);
+    await become(false);
+    expect(shown()).toEqual([]);
+    await become(true);
+    await act(async () => toastIn(renderer!)[0].props.onOpen());
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+    await become(true);
+    expect(shown()).toEqual([]);
+    expect(seen).toEqual([]);
   });
 
   it("marks it seen when it leaves on its own after the fixed time", async () => {

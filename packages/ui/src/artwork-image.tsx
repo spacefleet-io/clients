@@ -26,8 +26,10 @@ export type ArtworkImageProps = {
    */
   reference?: string | null;
   alt: string;
-  /** Classes of the tile box (it fills its parent by default); the picture always covers it. */
+  /** Classes of the tile box (it fills its parent by default); the picture covers it unless `whole`. */
   className?: string;
+  /** Show the picture whole inside the box, with the box's colour around it, instead of cropping it to fill the box. */
+  whole?: boolean;
   /** Shown with the icon when there is no picture: the title, so the tile still says what it is. */
   label?: string;
   /** The fallback's icon: a film for posters and stills, a person for cast faces, a book for book covers. */
@@ -53,7 +55,7 @@ const whenPaintable = (img: HTMLImageElement, done: () => void) => {
  * while the picture comes, the picture faded in once drawn, and an icon with the title when there is none, it would
  * not load, or it took too long; never a plain dark box. `data-artwork` names the look (`loading`, `loaded`, `failed`).
  */
-function ArtworkImageInner({ source, reference, alt, className, label, icon = "film", decorative = false, testId = "artwork-image", boxRef }: ArtworkImageProps) {
+function ArtworkImageInner({ source, reference, alt, className, whole = false, label, icon = "film", decorative = false, testId = "artwork-image", boxRef }: ArtworkImageProps) {
   const { state, onLoad, onError } = useArtworkState(source, reference);
   const { phase, shown } = state;
   const layers = artworkLayers(state);
@@ -75,7 +77,7 @@ function ArtworkImageInner({ source, reference, alt, className, label, icon = "f
           decoding="async"
           onLoad={({ currentTarget }) => (shown ? whenPaintable(currentTarget, () => onLoad(url)) : onLoad(url))}
           onError={() => onError(url)}
-          className={cn("absolute inset-0 h-full w-full object-cover transition-opacity duration-200", shown ? "opacity-100" : "opacity-0")}
+          className={cn("absolute inset-0 h-full w-full transition-opacity duration-200", whole ? "object-contain" : "object-cover", shown ? "opacity-100" : "opacity-0")}
         />
       ))}
       {decorative ? null : (

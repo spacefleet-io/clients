@@ -1,31 +1,28 @@
 /**
- * The account's stream limit on Parrot desktop (ACCT-STREAM-01..04), on the main side: the shared `StreamSlotGate`
- * runs here, next to the session token and the kept songs, so the window never holds the token. The window asks
- * before each song starts (`acquire(trackId)`), draws the gate's state (the question, the taken-over notice) from
- * `onState`, and answers through `answer` / `dismiss`.
+ * The account's stream limit in a desktop app whose gate runs in the main process (ACCT-STREAM-01..04; Parrot and
+ * Dodo): the shared `StreamSlotGate` sits next to the session token and the list of kept titles, so the window never
+ * holds the token. The window asks before a title starts (`acquire(titleId)`), draws the gate's state (the question,
+ * the taken-over notice) from `onState`, and answers through `answer` / `dismiss`.
  *
- * - A song kept on this computer plays from its kept copy and never asks (ACCT-STREAM-03).
- * - Another song starting while the place is held reuses it without a request.
- * - `release()` when the music stops (queue over, stop, sign-out, quit) gives the place back (ACCT-STREAM-04).
+ * - A title kept on this computer plays from its kept copy and never asks (ACCT-STREAM-03).
+ * - Another title starting while the place is held reuses it without a request.
+ * - `release()` when playback stops (queue over, stop, sign-out, quit) gives the place back (ACCT-STREAM-04).
  * - At the limit the window lists every device playing and the user picks the one to stop (`{ stop: streamId }`,
  *   ACCT-STREAM-02); `parseStreamSlotAnswer` reads that answer as it comes over IPC.
- * - `pause()` when the user pauses gives the place back at once; `resume(trackId)` when they play again asks first,
+ * - `pause()` when the user pauses gives the place back at once; `resume(titleId)` when they play again asks first,
  *   and "cancel" means stay paused (ACCT-STREAM-08).
  */
-import {
-  StreamSlotGate,
-  createStreamSlotsClient,
-  type StreamSlotAnswer,
-  type StreamSlotGateState,
-} from "@space/stream-slots";
+import { StreamSlotGate, type StreamSlotAnswer, type StreamSlotGateState } from "./gate";
+import { createStreamSlotsClient } from "./client";
+import type { StreamApp } from "./contract";
 
 export type DesktopStreamSlots = {
-  acquire: (trackId: string) => Promise<"play" | "cancel">;
+  acquire: (titleId: string) => Promise<"play" | "cancel">;
   answer: (answer: StreamSlotAnswer) => void;
   /** The user paused: the place goes back at once (no notice). */
   pause: () => Promise<void>;
-  /** The user plays again after `pause`: asks again; "cancel" = stay paused. A kept song never asks. */
-  resume: (trackId: string) => Promise<"play" | "cancel">;
+  /** The user plays again after `pause`: asks again; "cancel" = stay paused. A kept title never asks. */
+  resume: (titleId: string) => Promise<"play" | "cancel">;
   dismiss: () => void;
   release: () => Promise<void>;
   state: () => StreamSlotGateState;
@@ -42,11 +39,12 @@ export const parseStreamSlotAnswer = (answer: unknown): StreamSlotAnswer => {
 };
 
 export const createDesktopStreamSlots = (deps: {
+  app: StreamApp;
   apiBaseUrl: string;
   token: () => string | null;
   /** The profile playback names (STOR-BW-11); null = the account's main profile. */
   profileId: () => Promise<string | null>;
-  isKept: (trackId: string) => boolean;
+  isKept: (titleId: string) => boolean;
   onState: (state: StreamSlotGateState) => void;
   log: (line: string) => void;
   fetch?: typeof fetch;
@@ -55,16 +53,16 @@ export const createDesktopStreamSlots = (deps: {
   const log = (event: string, fields: Record<string, unknown>) => deps.log(`[stream] ${event} ${JSON.stringify(fields)}`);
   const gate = new StreamSlotGate({
     client: createStreamSlotsClient({ baseUrl: deps.apiBaseUrl, getToken: deps.token, fetch: deps.fetch }),
-    app: "parrot",
+    app: deps.app,
     getProfileId: () => profileId,
     onError: (error) => log("error", { error: String(error) }),
     log,
   });
   gate.subscribe(() => deps.onState(gate.getState()));
   return {
-    acquire: async (trackId) => {
-      if (deps.isKept(trackId)) {
-        log("kept_skip", { trackId });
+    acquire: async (titleId) => {
+      if (deps.isKept(titleId)) {
+        log("kept_skip", { titleId });
         return "play";
       }
       profileId = await deps.profileId().catch(() => null);
@@ -78,14 +76,14 @@ export const createDesktopStreamSlots = (deps: {
       log("pause", { holding: gate.holding });
       await gate.pause("player");
     },
-    resume: async (trackId) => {
-      if (deps.isKept(trackId)) {
-        log("kept_skip", { trackId, on: "resume" });
+    resume: async (titleId) => {
+      if (deps.isKept(titleId)) {
+        log("kept_skip", { titleId, on: "resume" });
         return "play";
       }
       profileId = await deps.profileId().catch(() => null);
       const answer = await gate.resume();
-      log("resume", { trackId, answer });
+      log("resume", { titleId, answer });
       return answer;
     },
     dismiss: () => gate.dismiss(),

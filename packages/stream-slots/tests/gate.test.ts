@@ -114,7 +114,7 @@ const makeGate = (profileId: string | null = "p1", app: "badger" | "parrot" = "b
 };
 
 describe("StreamSlotGate", () => {
-  it("@req ACCT-STREAM-01[badger-mobile,parrot] asks the server before playing and plays when a place is free", async () => {
+  it("@req ACCT-STREAM-01[badger-mobile,parrot,dodo] asks the server before playing and plays when a place is free", async () => {
     const { gate, api, clock } = makeGate();
     api.startReplies.push(started("s1"));
     expect(await gate.acquire()).toBe("play");
@@ -128,7 +128,7 @@ describe("StreamSlotGate", () => {
     expect(api.starts).toHaveLength(1);
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] at the limit asks about the device playing; Play here takes its place over", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot,dodo] at the limit asks about the device playing; Play here takes its place over", async () => {
     const { gate, api } = makeGate();
     api.startReplies.push(atLimit("Living room TV"), started("s2"));
     const answer = gate.acquire();
@@ -145,7 +145,7 @@ describe("StreamSlotGate", () => {
     expect(gate.getState()).toEqual({ kind: "playing" });
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] Cancel changes nothing: no takeover, no place held", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot,dodo] Cancel changes nothing: no takeover, no place held", async () => {
     const { gate, api } = makeGate();
     api.startReplies.push(atLimit(null, "mobile"));
     const answer = gate.acquire();
@@ -158,7 +158,7 @@ describe("StreamSlotGate", () => {
     expect(gate.holding).toBe(false);
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] asks again when another device took the last place between the question and Play here", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot,dodo] asks again when another device took the last place between the question and Play here", async () => {
     const { gate, api } = makeGate();
     api.startReplies.push(atLimit("Phone"), atLimit("Laptop", "desktop"), started("s3"));
     const answer = gate.acquire();
@@ -170,7 +170,7 @@ describe("StreamSlotGate", () => {
     expect(await answer).toBe("play");
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] lists every device playing, oldest first, and stops the one the user picks", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot,dodo] lists every device playing, oldest first, and stops the one the user picks", async () => {
     const { gate, api } = makeGate("p1", "parrot");
     // Chris's case (prod, 2026-12-09): two computers and a phone; the user keeps the oldest computer.
     api.startReplies.push(threeAtLimit(), started("s4"));
@@ -191,7 +191,7 @@ describe("StreamSlotGate", () => {
     expect(gate.getState()).toEqual({ kind: "playing" });
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] the picked device stopped meanwhile and the place is still taken: asks again with the fresh list", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot,dodo] the picked device stopped meanwhile and the place is still taken: asks again with the fresh list", async () => {
     const { gate, api } = makeGate("p1", "parrot");
     const fresh: StartStreamResult = {
       status: "limit",
@@ -216,7 +216,7 @@ describe("StreamSlotGate", () => {
     expect(api.starts.map((start) => start.takeoverStreamId ?? null)).toEqual([null, "office-pc", "den-pc"]);
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] Cancel at the list sends nothing more", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot,dodo] Cancel at the list sends nothing more", async () => {
     const { gate, api } = makeGate("p1", "parrot");
     api.startReplies.push(threeAtLimit());
     const answer = gate.acquire();
@@ -239,7 +239,7 @@ describe("StreamSlotGate", () => {
     expect(device).toEqual({ deviceName: "Office laptop", deviceType: "desktop" });
   });
 
-  it("@req ACCT-STREAM-02[badger-mobile,parrot] taken over by another device: the player is told to stop and the notice names the device", async () => {
+  it("@req ACCT-STREAM-02[badger-mobile,parrot,dodo] taken over by another device: the player is told to stop and the notice names the device", async () => {
     const { gate, api, clock, takenOver } = makeGate();
     api.startReplies.push(started("s1"));
     await gate.acquire();
@@ -257,7 +257,7 @@ describe("StreamSlotGate", () => {
     expect(gate.getState()).toEqual({ kind: "idle" });
   });
 
-  it("@req ACCT-STREAM-04[badger-mobile,parrot] heartbeats every interval while playing and frees the place on release", async () => {
+  it("@req ACCT-STREAM-04[badger-mobile,parrot,dodo] heartbeats every interval while playing and frees the place on release", async () => {
     const { gate, api, clock } = makeGate();
     api.startReplies.push(started("s1"));
     await gate.acquire();
@@ -284,7 +284,7 @@ describe("StreamSlotGate", () => {
   // `stream_slot.stop` with nobody touching the remote. That pair is what `release()` logged: the player screen
   // unmounted because Metro reloaded the whole JS app (`Running "SpaceBadgerMobile"` 3 s later, same pid) 1.2 s after
   // a `git rebase` rewrote the files Metro served. These pin that nothing in the gate itself ends a long playback.
-  it("@req ACCT-STREAM-04[badger-mobile,parrot] a long playback keeps its place: 40 min of heartbeats, a failed beat, an expiry and a stray Cancel never stop it", async () => {
+  it("@req ACCT-STREAM-04[badger-mobile,parrot,dodo] a long playback keeps its place: 40 min of heartbeats, a failed beat, an expiry and a stray Cancel never stop it", async () => {
     const { gate, api, clock, takenOver, states } = makeGate();
     api.startReplies.push(started("s1"));
     expect(await gate.acquire({ owner: "player" })).toBe("play");
@@ -376,7 +376,7 @@ describe("StreamSlotGate", () => {
     expect(gate.holding).toBe(false);
   });
 
-  it("@req ACCT-STREAM-05[badger-mobile,parrot] API unreachable: plays anyway without holding a place, and asks again on the next playback", async () => {
+  it("@req ACCT-STREAM-05[badger-mobile,parrot,dodo] API unreachable: plays anyway without holding a place, and asks again on the next playback", async () => {
     const { gate, api, clock } = makeGate(null);
     api.startReplies.push(new StreamSlotsError("start", 0, null), started("s1"));
     expect(await gate.acquire()).toBe("play");
@@ -394,7 +394,7 @@ describe("StreamSlotGate", () => {
     expect(api.starts).toEqual([{ app: "parrot", profileId: "p9", kind: "play", takeover: false }]);
   });
 
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] pause gives the place back at once, with no notice; resume asks again and plays", async () => {
+  it("@req ACCT-STREAM-08[badger-mobile,parrot,dodo] pause gives the place back at once, with no notice; resume asks again and plays", async () => {
     const { gate, api, clock, takenOver, states } = makeGate("p1", "parrot");
     api.startReplies.push(started("s1"), started("s2"));
     expect(await gate.acquire({ owner: "player" })).toBe("play");
@@ -420,7 +420,7 @@ describe("StreamSlotGate", () => {
     expect(gate.holding).toBe(true);
   });
 
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] resume at the limit opens the question; Cancel stays paused and the next play asks again", async () => {
+  it("@req ACCT-STREAM-08[badger-mobile,parrot,dodo] resume at the limit opens the question; Cancel stays paused and the next play asks again", async () => {
     const { gate, api } = makeGate("p1", "parrot");
     api.startReplies.push(started("s1"), threeAtLimit(), threeAtLimit(), started("s2"));
     await gate.acquire({ owner: "player" });
@@ -465,7 +465,7 @@ describe("StreamSlotGate", () => {
     expect(api.stops).toEqual(["cast-1"]);
   });
 
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] a player closed while paused does not come back as paused", async () => {
+  it("@req ACCT-STREAM-08[badger-mobile,parrot,dodo] a player closed while paused does not come back as paused", async () => {
     const { gate, api } = makeGate();
     api.startReplies.push(started("cast-1"), started("play-1"));
     await gate.acquire({ kind: "cast", owner: "cast" });
@@ -476,7 +476,7 @@ describe("StreamSlotGate", () => {
     expect(api.starts.map((start) => start.kind)).toEqual(["cast", "play"]);
   });
 
-  it("@req ACCT-STREAM-08[badger-mobile,parrot] play pressed while the pause's stop is still in flight waits for it and keeps kind and owner", async () => {
+  it("@req ACCT-STREAM-08[badger-mobile,parrot,dodo] play pressed while the pause's stop is still in flight waits for it and keeps kind and owner", async () => {
     const { gate, api } = makeGate();
     api.startReplies.push(started("cast-1"), started("cast-2"));
     await gate.acquire({ kind: "cast", owner: "cast" });

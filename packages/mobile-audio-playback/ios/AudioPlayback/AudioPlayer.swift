@@ -45,6 +45,18 @@ final class AudioPlayer: NSObject {
   private var ended = false
   private var endedPositionMs = 0.0
   private var errorName: String?
+  /// Where a jump or a seek is going: the position to tell until the sound is there, and after a load that failed.
+  private var arrivingMs: Double?
+  /// The latest jump or seek; an earlier one that ends late changes nothing.
+  private var arrival = 0
+
+  /// The recorded book playing (DODO-LISTEN-02), nil for songs; what the system's card says of it.
+  private var recording: Recording?
+  private var recordingCard = RecordingCard()
+  /// The chapter the card last showed.
+  private var shownChapter = 0
+  private var rate: Float = 1
+  private var volume: Float = 1
 
   /// Bumped on every jump (new queue, Next, Previous, a seek past the end): loads started before it are dropped.
   private var generation = 0
@@ -77,7 +89,12 @@ final class AudioPlayer: NSObject {
   }
 
   private func applyVolume() {
-    player.volume = Self.silent ? 0 : 1
+    player.volume = Self.silent ? 0 : volume
+  }
+
+  /// Plays at `rate` (the same as `play()` at 1).
+  private func startSound() {
+    player.rate = rate
   }
 
   private static func orNull(_ value: String?) -> Any {
@@ -110,6 +127,66 @@ final class AudioPlayer: NSObject {
       return
     }
     jump(to: queue.current, positionMs: positionMs)
+  }
+
+  struct RecordingCard {
+    var chapters: [String] = []
+    var album = ""
+    var artist: String?
+    var artworkUri: URL?
+  }
+
+  /// Plays a recorded book as speech from `positionMs` of its file `part` (`AudioRecording` in `src/index.ts`). The
+  /// queue holds the files; the lock screen and the headphones go by the chapters.
+  func setRecording(_ json: [String: Any], part: Int, positionMs: Double, rate: Float, volume: Float) {
+    let parts = json["parts"] as? [[String: Any]] ?? []
+    let chapters = json["chapters"] as? [[String: Any]] ?? []
+    let starts = { (list: [[String: Any]]) in list.map { ($0["startMs"] as? NSNumber)?.doubleValue ?? 0 } }
+    recording = Recording(
+      partStartsMs: starts(parts), chapterStartsMs: starts(chapters),
+      durationMs: (json["durationMs"] as? NSNumber)?.doubleValue ?? 0)
+    recordingCard = RecordingCard(
+      chapters: chapters.map { $0["title"] as? String ?? "" }, album: json["album"] as? String ?? "",
+      artist: json["artist"] as? String, artworkUri: (json["artworkUri"] as? String).flatMap(URL.init(string:)))
+    self.rate = rate
+    self.volume = volume
+    applyVolume()
+    if setUp { setCategory() } else { setUpOnce() }
+    queue.setShuffle(false, using: &random)
+    queue.repeatMode = .off
+    _ = queue.set(parts.compactMap(entry(from:)), start: part, order: nil, using: &random)
+    AudioLog.info(
+      "audio.recording.set files=\(queue.count) chapters=\(chapters.count) part=\(part) position_ms=\(Int(positionMs)) "
+        + "rate=\(rate)")
+    playWhenReady = true
+    jump(to: queue.current, positionMs: positionMs)
+  }
+
+  /// Goes to a moment of another file of the recording, playing or paused as it was.
+  func seekToItem(_ index: Int, positionMs: Double) {
+    if index == queue.current { seek(to: positionMs) } else { jump(to: index, positionMs: positionMs) }
+  }
+
+  func setRate(_ rate: Float) {
+    self.rate = rate
+    AudioLog.info("audio.cmd.rate rate=\(rate)")
+    if playWhenReady && !suppressed && !ended && errorName == nil && currentItem != nil { startSound() }
+    emit(force: true)
+  }
+
+  func setVolume(_ volume: Float) {
+    self.volume = volume
+    applyVolume()
+  }
+
+  /// Where the recording is, as a whole.
+  private func place(in recording: Recording) -> Double {
+    queue.isEmpty ? 0 : recording.position(part: queue.current, positionMs: positionMs)
+  }
+
+  private func go(to positionMs: Double, in recording: Recording) {
+    let point = recording.point(at: positionMs)
+    seekToItem(point.part, positionMs: point.positionMs)
   }
 
   /// Adds songs without stopping the one playing: "next" right after it, "end" after the last one, also with shuffle
@@ -147,7 +224,7 @@ final class AudioPlayer: NSObject {
       return
     }
     if activateSession() { suppressed = false }
-    if currentItem != nil { player.play() }
+    if currentItem != nil { startSound() }
     emit()
   }
 
@@ -158,15 +235,30 @@ final class AudioPlayer: NSObject {
     emit()
   }
 
+  /// The next song, or a recording's next chapter.
   func next() {
+    if let recording {
+      let chapter = recording.chapter(at: place(in: recording)) + 1
+      AudioLog.info("audio.cmd.next chapter=\(chapter)")
+      guard chapter < recordingCard.chapters.count else { return emit() }
+      return go(to: recording.chapterStartMs(chapter), in: recording)
+    }
     let index = queue.nextForNavigation
     AudioLog.info("audio.cmd.next from=\(queue.current) to=\(index)")
     guard index >= 0 else { return emit() }
     jump(to: index, positionMs: 0)
   }
 
-  /// Restarts the song past its first 3 seconds, else goes to the previous one (Media3's `seekToPrevious`).
+  /// Restarts the song (a recording's chapter) past its first 3 seconds, else goes to the previous one (Media3's
+  /// `seekToPrevious`).
   func previous() {
+    if let recording {
+      let place = place(in: recording)
+      let chapter = recording.chapter(at: place)
+      let restarts = chapter == 0 || place - recording.chapterStartMs(chapter) > 3000
+      AudioLog.info("audio.cmd.previous chapter=\(chapter) restarts=\(restarts)")
+      return go(to: recording.chapterStartMs(restarts ? chapter : chapter - 1), in: recording)
+    }
     let action = queue.previousAction(positionMs: Int64(positionMs))
     AudioLog.info("audio.cmd.previous from=\(queue.current) position_ms=\(Int(positionMs)) action=\(action)")
     switch action {
@@ -183,14 +275,23 @@ final class AudioPlayer: NSObject {
       return
     }
     AudioTap.processor.flush()
-    let time = CMTime(value: CMTimeValue(max(0, positionMs)), timescale: 1000)
+    move(item, to: max(0, positionMs))
+    emit(force: true)
+  }
+
+  private func move(_ item: AVPlayerItem, to positionMs: Double) {
+    arrivingMs = positionMs
+    arrival += 1
+    let token = arrival
+    let time = CMTime(value: CMTimeValue(positionMs), timescale: 1000)
     item.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
       DispatchQueue.main.async {
         AudioLog.debug("audio.seek.done position_ms=\(Int(positionMs)) finished=\(finished)")
-        self?.emit(force: true)
+        guard let self else { return }
+        if token == self.arrival { self.arrivingMs = nil }
+        self.emit(force: true)
       }
     }
-    emit(force: true)
   }
 
   /// Clears the queue and gives the sound back (sign out).
@@ -199,6 +300,8 @@ final class AudioPlayer: NSObject {
     generation += 1
     tearDownItems()
     queue.clear()
+    recording = nil
+    arrivingMs = nil
     ended = false
     errorName = nil
     suppressed = false
@@ -236,6 +339,7 @@ final class AudioPlayer: NSObject {
 
   private var positionMs: Double {
     if ended { return endedPositionMs }
+    if let arrivingMs { return arrivingMs }
     guard let item = currentItem else { return 0 }
     return Self.milliseconds(item.currentTime()) ?? 0
   }
@@ -360,6 +464,7 @@ final class AudioPlayer: NSObject {
         }
         let item = AVPlayerItem(asset: asset)
         item.audioMix = AudioTap.mix(track: track, mediaId: entry.id)
+        if self.recording != nil { item.audioTimePitchAlgorithm = .timeDomain }
         AudioLog.info("audio.item.ready media=\(entry.id) uid=\(entry.uid) load_ms=\(ms) tap=\(item.audioMix != nil)")
         completion(.success(item))
       } catch {
@@ -383,6 +488,8 @@ final class AudioPlayer: NSObject {
     queue.move(to: index)
     ended = false
     errorName = nil
+    arrivingMs = positionMs
+    arrival += 1
     guard let entry = queue.currentItem else { return emit(force: true) }
     AudioLog.info("audio.jump index=\(index) media=\(entry.id) key=\(entry.key ?? "-") position_ms=\(Int(positionMs))")
     emit(force: true)
@@ -397,14 +504,11 @@ final class AudioPlayer: NSObject {
         self.currentItem = item
         self.observe(item)
         self.player.insert(item, after: nil)
-        if positionMs > 0 {
-          item.seek(to: CMTime(value: CMTimeValue(positionMs), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) {
-            _ in DispatchQueue.main.async { self.emit(force: true) }
-          }
-        }
+        // A seek pressed while it loaded has started its own jump, so the place is still this one's.
+        if positionMs > 0 { self.move(item, to: positionMs) } else { self.arrivingMs = nil }
         if self.playWhenReady && !self.suppressed {
           _ = self.activateSession()
-          self.player.play()
+          self.startSound()
         }
         self.syncUpcoming()
         self.emit(force: true)
@@ -596,13 +700,8 @@ final class AudioPlayer: NSObject {
     guard !setUp else { return }
     setUp = true
     observePlayer()
+    setCategory()
     let session = AVAudioSession.sharedInstance()
-    do {
-      try session.setCategory(.playback, mode: .default)
-      AudioLog.info("audio.session.category category=playback")
-    } catch {
-      AudioLog.error("audio.session.category_failed \(Self.describe(error))")
-    }
     let center = NotificationCenter.default
     center.addObserver(
       self, selector: #selector(interruption(_:)), name: AVAudioSession.interruptionNotification, object: session)
@@ -613,6 +712,16 @@ final class AudioPlayer: NSObject {
       object: session)
     setUpRemoteCommands()
     watchNetwork()
+  }
+
+  /// Speech tells the system that another app's short sound pauses it instead of covering it.
+  private func setCategory() {
+    do {
+      try AVAudioSession.sharedInstance().setCategory(.playback, mode: recording == nil ? .default : .spokenAudio)
+      AudioLog.info("audio.session.category category=playback spoken=\(recording != nil)")
+    } catch {
+      AudioLog.error("audio.session.category_failed \(Self.describe(error))")
+    }
   }
 
   /// A network error in the first seconds after the network came back (not settled yet) loads the song once more, a
@@ -648,6 +757,7 @@ final class AudioPlayer: NSObject {
     player.actionAtItemEnd = .advance
     upcomingTicker = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 1), queue: .main) { [weak self] _ in
       self?.syncUpcoming()
+      self?.tellPlace()
     }
     playerObservations = [
       player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
@@ -657,6 +767,13 @@ final class AudioPlayer: NSObject {
         DispatchQueue.main.async { self?.playerItemChanged() }
       },
     ]
+  }
+
+  /// Every second of a recording: where the sound is, and the card's chapter when it changed.
+  private func tellPlace() {
+    guard let recording, isPlaying else { return }
+    if recording.chapter(at: place(in: recording)) != shownChapter { updateNowPlaying() }
+    onState?(snapshot())
   }
 
   @discardableResult
@@ -710,7 +827,7 @@ final class AudioPlayer: NSObject {
         suppressed = false
         guard playWhenReady else { break }
         if shouldResume && activateSession() {
-          player.play()
+          startSound()
         } else {
           playWhenReady = false
           player.pause()
@@ -752,7 +869,7 @@ final class AudioPlayer: NSObject {
       player = AVQueuePlayer()
       applyVolume()
       observePlayer()
-      try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+      setCategory()
       if !queue.isEmpty && !ended { jump(to: queue.current, positionMs: position) } else { emit(force: true) }
     }
   }
@@ -788,7 +905,14 @@ final class AudioPlayer: NSObject {
     center.changePlaybackPositionCommand.addTarget { [weak self] event in
       guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
       AudioLog.info("audio.remote command=seek position_s=\(event.positionTime)")
-      self?.seek(to: event.positionTime * 1000)
+      guard let self else { return .commandFailed }
+      let positionMs = event.positionTime * 1000
+      if let recording = self.recording {
+        let chapter = recording.chapter(at: self.place(in: recording))
+        self.go(to: recording.chapterStartMs(chapter) + positionMs, in: recording)
+      } else {
+        self.seek(to: positionMs)
+      }
       return .success
     }
     for command in [
@@ -805,13 +929,34 @@ final class AudioPlayer: NSObject {
     let center = MPRemoteCommandCenter.shared()
     // Only the actions that make sense now (PLAY-OSMEDIA-01 item 2): no next on the last song with repeat off, as
     // Media3 drops its seek-to-next command there. Previous always works (it restarts the song at least).
-    let hasNext = queue.currentItem != nil && queue.nextForNavigation >= 0
+    let place = recording.map(place(in:)) ?? 0
+    let chapter = recording?.chapter(at: place) ?? 0
+    shownChapter = chapter
+    let hasNext = recording == nil
+      ? queue.currentItem != nil && queue.nextForNavigation >= 0 : chapter + 1 < recordingCard.chapters.count
     if center.nextTrackCommand.isEnabled != hasNext {
       center.nextTrackCommand.isEnabled = hasNext
       AudioLog.info("audio.remote.next enabled=\(hasNext)")
     }
     guard let entry = queue.currentItem else {
       MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+      return
+    }
+    if let recording {
+      var info: [String: Any] = [
+        MPMediaItemPropertyTitle: recordingCard.chapters[chapter],
+        MPMediaItemPropertyAlbumTitle: recordingCard.album,
+        MPMediaItemPropertyPlaybackDuration: recording.chapterDurationMs(chapter) / 1000,
+        MPNowPlayingInfoPropertyElapsedPlaybackTime: (place - recording.chapterStartMs(chapter)) / 1000,
+        MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0,
+        MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(rate),
+        MPNowPlayingInfoPropertyPlaybackQueueIndex: chapter,
+        MPNowPlayingInfoPropertyPlaybackQueueCount: recordingCard.chapters.count,
+        MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+      ]
+      if let artist = recordingCard.artist { info[MPMediaItemPropertyArtist] = artist }
+      if let artwork = artwork(for: recordingCard.artworkUri) { info[MPMediaItemPropertyArtwork] = artwork }
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = info
       return
     }
     var info: [String: Any] = [

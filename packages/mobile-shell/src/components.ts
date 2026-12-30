@@ -79,6 +79,7 @@ export {
 // UI primitives
 export { MobileButton } from "./components/mobile-button";
 export { MobileIconButton, MOBILE_ICON_BUTTON_SIZE, type MobileIconButtonProps } from "./components/mobile-icon-button";
+export { MobileKeepButton, MobileKeptLine, type KeepState } from "./components/mobile-keep-button";
 export { MobileSkeletonPulse, MobileSkeletonBlock, MOBILE_SKELETON_PULSE } from "./components/mobile-skeleton";
 export { MobileInput } from "./components/mobile-input";
 export { MobileCard } from "./components/mobile-card";

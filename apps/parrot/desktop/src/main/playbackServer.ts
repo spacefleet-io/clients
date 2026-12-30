@@ -3,12 +3,12 @@ import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { PARROT_DOWNLOAD_LANES_PER_FILE, type ParrotLibraryFile } from "@space/parrot-ingest";
+import { parseByteRange } from "@space/shared/byteRange";
 import type { CoverImage } from "@space/shared/coverPicture";
 import {
   alacWavLayout,
   indexAlacMp4,
   isAlacCodec,
-  parseByteRange,
   readAlacAsWav,
   readParrotFileRange,
   type AlacMp4Index,

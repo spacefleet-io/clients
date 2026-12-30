@@ -11,7 +11,7 @@ import { expect, test } from "bun:test";
 import { dodoLibraryMigrationStatements } from "@space/dodo-library-db-definition";
 import { dodoStorageByBook } from "../src/storage";
 
-test("DODO-CORE-STORAGE-001 counts a book's file and covers, biggest book first", async () => {
+test("DODO-CORE-STORAGE-001 counts a book's files and covers, an ebook with its audiobook, biggest book first", async () => {
   const db = new Database(":memory:");
   for (const statement of dodoLibraryMigrationStatements(0)) db.run(statement);
   const book = db.prepare(
@@ -21,6 +21,9 @@ test("DODO-CORE-STORAGE-001 counts a book's file and covers, biggest book first"
   book.run("big", "Emma", "Emma", '["Jane Austen","A. Editor"]', "cover", "thumb");
   const file = db.prepare("INSERT INTO book_files (id, book_id, format, name, size_bytes, sha256, created_at) VALUES (?, ?, 'epub', 'b.epub', 1, ?, 1)");
   const chunk = db.prepare("INSERT INTO book_file_chunks (book_file_id, idx, object_key, plain_offset, plain_size) VALUES (?, ?, ?, 0, 1)");
+  db.run("INSERT INTO books (id, kind, title, sort_title, authors, sort_author, cover_object_key, created_at, joined_to) VALUES ('read', 'book', 'Emma, read', 'Emma', '[]', '', 'square', 1, 'big')");
+  file.run("f-read", "read", "s3");
+  chunk.run("f-read", 0, "r0");
   file.run("f-small", "small", "s1");
   file.run("f-big", "big", "s2");
   chunk.run("f-small", 0, "a0");
@@ -35,14 +38,16 @@ test("DODO-CORE-STORAGE-001 counts a book's file and covers, biggest book first"
       { key: "e1", countedBytes: 5 },
       { key: "cover", countedBytes: 3 },
       { key: "thumb", countedBytes: 1 },
+      { key: "square", countedBytes: 100 },
+      { key: "r0", countedBytes: 1000 },
       { key: "left-over", countedBytes: 7 },
     ]
   );
   expect(storage).toEqual({
-    totalBytes: 46,
+    totalBytes: 1146,
     otherBytes: 7,
     titles: [
-      { id: "big", title: "Emma", detail: "Jane Austen, A. Editor", usedBytes: 29 },
+      { id: "big", title: "Emma", detail: "Jane Austen, A. Editor", usedBytes: 1129 },
       { id: "small", title: "Alice", detail: "Lewis Carroll", usedBytes: 10 },
     ],
   });

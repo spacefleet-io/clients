@@ -53,13 +53,13 @@ vi.mock("@space/mobile-media-proxy", () => ({
     setNeighbours: async () => true,
     onDownload: () => () => undefined,
   },
-  resolveGatewayCandidates: async () => {
+  accountProxyConfig: async () => {
     if (state.offline) throw new Error("Network request failed");
     if (state.gatewayChecksLeft !== null) {
       if (state.gatewayChecksLeft <= 0) throw new Error("Network request failed");
       state.gatewayChecksLeft -= 1;
     }
-    return ["http://gateway.test"];
+    return { clientKind: "storage-tunnel" };
   },
 }));
 vi.mock("@space/mobile-audio-playback", () => ({

@@ -23,7 +23,7 @@ const albums = [
   { id: "al-2", title: "Tide", year: 2021 },
   { id: "al-1", title: "Night Ferry", year: 2019 },
 ];
-const song = (id: string, title: string, albumId: string, number: number, bpm: number | null) => ({
+const song = (id: string, title: string, albumId: string, number: number | null, bpm: number | null) => ({
   id,
   albumId,
   title,
@@ -41,9 +41,9 @@ const t = (key: ParrotShellKey, vars?: Record<string, string | number>) => SHELL
 const labels = parrotLibraryToolbarLabels(t);
 const songLabels = { song: "Title", artist: "Artist", album: "Album", time: "Length", unknownArtist: "?", play: (title: string) => `Play ${title}`, pause: (title: string) => `Pause ${title}` };
 
-function Page({ artist, onPlay }: { artist: boolean; onPlay: (index: number) => void }) {
+function Page({ artist, onPlay, list = songs }: { artist: boolean; onPlay: (index: number) => void; list?: typeof songs }) {
   const page = useParrotPageSongLists(labels, [])(artist ? "artist" : "album", artist ? "artist:ar-1" : "album:al-1");
-  const shown = sortParrotPageSongs(sortParrotArtistSongs(songs, albums), page.order);
+  const shown = sortParrotPageSongs(sortParrotArtistSongs(list, albums), page.order);
   return (
     <ParrotSongList
       tracks={shown}
@@ -111,6 +111,14 @@ describe("an artist page (PAR-LIB-11)", () => {
     // A header click sorts; the third goes back to album order.
     for (let click = 0; click < 3; click++) act(() => fireEvent.click(screen.getByTestId("song-sort-bpm")));
     expect(titles()).toEqual(["Harbour", "Gale", "Shore"]);
+  });
+
+  // @req PAR-LIB-11[parrot]
+  it("shows no number, not 0, for a song whose track number is unknown", () => {
+    render(<Page artist onPlay={() => undefined} list={[song("s-1", "Harbour", "al-1", 0, null), song("s-2", "Gale", "al-1", null, null), song("s-3", "Swell", "al-1", 3, null)]} />);
+    const numbers = Object.fromEntries(screen.getAllByTestId("library-track").map((row, at) => [titles()[at], within(row).getByTestId("song-number").textContent]));
+    log("numbers", numbers);
+    expect(numbers).toEqual({ Harbour: "", Gale: "", Swell: "3" });
   });
 
   // @req PAR-LIB-11[parrot]

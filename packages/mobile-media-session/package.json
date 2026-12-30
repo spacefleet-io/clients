@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./binder": "./src/binder.ts",
+    "./react": "./src/react.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -26,6 +27,7 @@
     "@space/media-session": "workspace:*"
   },
   "peerDependencies": {
+    "react": "^19.0.0",
     "react-native": "^0.89.0"
   },
   "devDependencies": {

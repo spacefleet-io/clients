@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { getAccountStorage, getSubscription, type AccountStorageSummary, type SubscriptionSummary } from "@space/shared/api";
 import { formatLocalizedStorage, formatLocalizedStorageUsage, storageUsedPercent } from "@space/shared/format";
 import { useTranslation } from "../i18n";
+import { usePageShown } from "../pageShown";
+import { useAppRefresh } from "../pull-to-refresh";
 import { useMobileShellTheme, type MobileShellTheme } from "../theme";
 import { useTvOnlyStyles } from "../tv/tvScale";
 import { MobileFounderBadge } from "./mobile-founder";
@@ -88,9 +90,15 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null, byTit
     }
   }, [token]);
 
+  // A Settings tab stays mounted: the figures are read again each time it comes on screen and after a pull to refresh.
+  const shown = usePageShown();
+  const refreshing = useAppRefresh()?.refreshing ?? false;
+  const started = useRef(false);
   useEffect(() => {
+    if (refreshing || (started.current && !shown)) return;
+    started.current = true;
     void load();
-  }, [load]);
+  }, [load, shown, refreshing]);
 
   // ACCT-PLAN-14: an admin account has no plan, no billing state and unlimited storage.
   const unlimited = subscription?.storageLimitGb === null || storage?.limitBytes === null;
@@ -138,7 +146,8 @@ export const MobileAccountPlanPanel = ({ token, Group, placeholder = null, byTit
     <>
       {loading && !subscription ? placeholder : null}
 
-      {error ? (
+      {/* A failed read again leaves the figures already on screen. */}
+      {error && !subscription ? (
         <View style={[styles.errorBox, { borderColor: colors.danger, backgroundColor: colors.surface }]}>
           <Text style={[styles.errorText, { color: colors.text }]}>{t("subscription.loadError")}</Text>
           <Pressable

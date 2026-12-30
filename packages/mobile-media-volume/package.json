@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./level": "./src/level.ts",
+    "./slider": "./src/VolumeSlider.tsx",
     "./package.json": "./package.json"
   },
   "files": [

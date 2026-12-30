@@ -2,10 +2,12 @@
  * How far each profile is in each book (DODO-READ-05). A device keeps every place on its own disk at once, and sends the
  * latest one to the encrypted library now and then. `mergeReadingPosition` decides what a save that arrives late may
  * still change, without comparing the devices' clocks. How a profile wants its books to look goes the same way
- * (DODO-READ-06): the last look sent is the one kept.
+ * (DODO-READ-06): the last look sent is the one kept. So do its bookmarks and highlights (DODO-READ-07), one by one: one
+ * removed on any device stays removed.
  */
-import type { DodoLibraryOp, ReadingLook, ReadingLookRow, ReadingPositionRow } from "@space/dodo-library-db-definition";
+import type { DodoLibraryOp, ReadingLook, ReadingLookRow, ReadingMarkRow, ReadingPositionRow } from "@space/dodo-library-db-definition";
 import { DEFAULT_READING_LOOK, readingLookOf, sameLook } from "./look";
+import { readingMarkRowOf } from "./marks";
 
 /** A place in a book: the exact spot (an EPUB CFI), and how far through the book it is, from 0 to 1. */
 export type ReadingPlace = { cfi: string; fraction: number };
@@ -51,14 +53,24 @@ export const readingPositionOf = (row: ReadingPositionSqlRow): ReadingPositionRo
   savedAt: row.saved_at,
 });
 
+/** Every book row with the row its places are kept under, for `bookLeadsOf`. */
+export const BOOK_LEADS_SQL = "SELECT id, COALESCE(joined_to, id) AS lead FROM books";
+export const bookLeadsOf = (rows: readonly { id: string; lead: string }[]): ReadonlyMap<string, string> => new Map(rows.map(({ id, lead }) => [id, lead]));
+
 /** What the library holds about its profiles' reading. */
-export type ReadingRecords = { positions: readonly ReadingPositionRow[]; looks: readonly ReadingLookRow[] };
+export type ReadingRecords = {
+  /** An audiobook joined to its ebook has its places on the ebook's row (DODO-SYNC-01); any other book on its own. */
+  books: ReadonlyMap<string, string>;
+  positions: readonly ReadingPositionRow[];
+  looks: readonly ReadingLookRow[];
+  marks: readonly ReadingMarkRow[];
+};
 
 /** Changes the signed-in account's library. `plan` runs again on the latest library after a conflict; no ops, no save. */
-export type EditReadingRecords = (plan: (library: ReadingRecords & { bookIds: ReadonlySet<string> }) => DodoLibraryOp[]) => Promise<void>;
+export type EditReadingRecords = (plan: (library: ReadingRecords) => DodoLibraryOp[]) => Promise<void>;
 
 export type ReadingPlacesOptions = {
-  /** Where this device keeps the places and looks it has not sent. Writes never overlap. */
+  /** Where this device keeps the places, looks and marks it has not sent. Writes never overlap. */
   storage: { read: () => Promise<string | null>; write: (text: string) => Promise<void> };
   /** The signed-in account, or null. */
   userId: () => string | null;
@@ -74,8 +86,10 @@ export type ReadingPlacesOptions = {
 export type ReadingPlaces = {
   /** Reads what an earlier run kept; await it before anything else. */
   load: () => Promise<void>;
-  /** A profile opens a book: where to show it. `stored` is the library's place for them. */
-  open: (book: { profileId: string; bookId: string; fileId: string; stored: ReadingPositionRow | null }) => ReadingPlace | null;
+  /** Unsent places in an audiobook that was joined to its ebook meanwhile become the ebook's. */
+  adopt: (books: ReadingRecords["books"]) => void;
+  /** A profile opens a book: where to show it, and the file that place was reached in. `stored` is the library's place for them. */
+  open: (book: { profileId: string; bookId: string; fileId: string; stored: ReadingPositionRow | null }) => (ReadingPlace & { fileId: string }) | null;
   /** The reader turned a page of the open book. */
   move: (place: ReadingPlace) => void;
   /** The book was closed: its place is sent. */
@@ -83,9 +97,13 @@ export type ReadingPlaces = {
   /** How the profile's books look. `stored` is the library's look for them. */
   look: (profile: { profileId: string; stored: ReadingLook | null }) => ReadingLook;
   setLook: (profileId: string, look: ReadingLook) => void;
-  /** Sends the signed-in account's places and looks that are not in the library yet. Never rejects: what failed goes out next time. */
+  /** The profile's bookmarks and highlights in the book, in no order. `stored` is every mark in the library. */
+  marks: (book: { profileId: string; bookId: string; stored: readonly ReadingMarkRow[] }) => ReadingMarkRow[];
+  /** A mark was made, got another colour, or was removed. */
+  changeMark: (row: ReadingMarkRow, change: MarkChange) => void;
+  /** Sends what the signed-in account's library does not have yet. Never rejects: what failed goes out next time. */
   flush: (reason: string) => Promise<void>;
-  /** The profile is gone: its unsent places and look are not sent. */
+  /** The profile is gone: its unsent places, look and marks are not sent. */
   drop: (userId: string, profileId: string) => void;
   /** Places being written to the disk or sent, for the quit that waits for them. */
   writes: { pending: () => number; idle: () => Promise<void> };
@@ -93,7 +111,9 @@ export type ReadingPlaces = {
 
 type KeptPosition = UnsentPosition & { userId: string };
 type KeptLook = ReadingLookRow & { userId: string };
-type KeptState = { device: string; unsent: KeptPosition[]; looks: KeptLook[] };
+type MarkChange = "new" | "changed" | "removed";
+type KeptMark = ReadingMarkRow & { userId: string; change: MarkChange };
+type KeptState = { device: string; unsent: KeptPosition[]; looks: KeptLook[]; marks: KeptMark[] };
 
 const isKept = (value: unknown): value is KeptPosition => {
   const kept = value as Partial<KeptPosition> | null;
@@ -112,7 +132,12 @@ const parseKept = (text: string): KeptState => {
       ? [{ userId: kept.userId, profileId: kept.profileId, ...readingLookOf(kept) }]
       : [],
   );
-  return { device: state.device, unsent: state.unsent, looks };
+  const marks = (Array.isArray(state.marks) ? (state.marks as (Partial<KeptMark> | null)[]) : []).flatMap((kept) => {
+    const row = readingMarkRowOf(kept);
+    const change = (["new", "changed", "removed"] as const).find((known) => known === kept?.change);
+    return row && change && typeof kept?.userId === "string" ? [{ userId: kept.userId, change, ...row }] : [];
+  });
+  return { device: state.device, unsent: state.unsent, looks, marks };
 };
 
 type BookOfProfile = { userId: string; profileId: string; bookId: string };
@@ -121,7 +146,7 @@ const sameBook = (a: BookOfProfile, b: BookOfProfile) => a.userId === b.userId &
 export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlaces => {
   const { storage, userId: signedIn, edit, log, fail } = options;
   const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-  let state: KeptState = { device: "", unsent: [], looks: [] };
+  let state: KeptState = { device: "", unsent: [], looks: [], marks: [] };
   let reading: (BookOfProfile & { fileId: string; base: number }) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -147,7 +172,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
   const flushes = new Set<Promise<void>>();
   let waiting: { userId: string; done: Promise<void> } | null = null;
 
-  const settle = (sent: ReadonlyMap<KeptPosition, ReadingPositionRow | null>, sentLooks: readonly KeptLook[]) => {
+  const settle = (sent: ReadonlyMap<KeptPosition, ReadingPositionRow | null>, sentLooks: readonly KeptLook[], sentMarks: ReadonlySet<KeptMark>) => {
     for (const [save, row] of sent) {
       state.unsent = state.unsent.filter((kept) => kept !== save);
       // A place that lost to another device's keeps its base: until the book is opened again this device only moves forward.
@@ -157,14 +182,31 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
       if (reading && sameBook(reading, save)) reading.base = row.seq;
     }
     state.looks = state.looks.filter((kept) => !sentLooks.includes(kept));
-    if (sent.size > 0 || sentLooks.length > 0) keep();
+    state.marks = state.marks.filter((kept) => !sentMarks.has(kept));
+    if (sent.size > 0 || sentLooks.length > 0 || sentMarks.size > 0) keep();
+  };
+
+  const adopt = (books: ReadingRecords["books"]) => {
+    const userId = signedIn();
+    const moved = (kept: BookOfProfile) => kept.userId === userId && (books.get(kept.bookId) ?? kept.bookId) !== kept.bookId;
+    const orphans = state.unsent.filter(moved);
+    for (const kept of orphans) {
+      const bookId = books.get(kept.bookId)!;
+      const other = state.unsent.find((entry) => sameBook(entry, { ...kept, bookId }));
+      if (other) state.unsent = state.unsent.filter((entry) => entry !== (other.savedAt > kept.savedAt ? kept : other));
+      kept.bookId = bookId;
+      // This device has not seen the ebook's place: it only moves it forward.
+      kept.base = 0;
+    }
+    if (reading && moved(reading)) reading = { ...reading, bookId: books.get(reading.bookId)!, base: 0 };
+    if (orphans.length > 0) keep();
   };
 
   const flush = (reason: string): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = null;
     const userId = signedIn();
-    if (!userId || ![...state.unsent, ...state.looks].some((kept) => kept.userId === userId)) return Promise.resolve();
+    if (!userId || ![...state.unsent, ...state.looks, ...state.marks].some((kept) => kept.userId === userId)) return Promise.resolve();
     if (waiting?.userId === userId) return waiting.done;
     const { promise, resolve } = Promise.withResolvers<void>();
     const mine = { userId, done: promise };
@@ -172,16 +214,18 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
     flushes.add(promise);
     let sent = new Map<KeptPosition, ReadingPositionRow | null>();
     let sentLooks: KeptLook[] = [];
+    let sentMarks = new Set<KeptMark>();
     const started = () => {
       if (waiting === mine) waiting = null;
     };
-    void edit(({ positions, looks, bookIds }) => {
+    void edit(({ books, positions, looks, marks }) => {
       started();
+      adopt(books);
       sent = new Map();
       const ops: DodoLibraryOp[] = [];
       for (const kept of state.unsent) {
         if (kept.userId !== userId) continue;
-        if (!bookIds.has(kept.bookId)) {
+        if (!books.has(kept.bookId)) {
           sent.set(kept, null);
           continue;
         }
@@ -196,12 +240,22 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
         const stored = looks.find(({ profileId }) => profileId === row.profileId);
         if (!stored || !sameLook(stored, row)) ops.push({ type: "reading_look.set", payload: row });
       }
+      sentMarks = new Set(state.marks.filter((kept) => kept.userId === userId));
+      const storedMarks = new Map(marks.map((row) => [row.id, row]));
+      for (const { userId: _, change, ...row } of sentMarks) {
+        if (!books.has(row.bookId)) continue;
+        const stored = storedMarks.get(row.id);
+        if (change === "removed") {
+          if (stored) ops.push({ type: "reading_mark.delete", payload: { id: row.id } });
+          // One that is gone was removed on another device meanwhile.
+        } else if (stored ? stored.colour !== row.colour : change === "new") ops.push({ type: "reading_mark.set", payload: row });
+      }
       return ops;
     })
       .then(
         () => {
-          log(`[places] ${reason}: ${sent.size} places and ${sentLooks.length} looks sent`);
-          settle(sent, sentLooks);
+          log(`[places] ${reason}: ${sent.size} places, ${sentLooks.length} looks and ${sentMarks.size} marks sent`);
+          settle(sent, sentLooks, sentMarks);
         },
         (error: unknown) => fail(`[places] ${reason}: not sent, kept for the next time: ${errorText(error)}`)
       )
@@ -225,6 +279,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
       state.device = options.newDeviceId();
       keep();
     },
+    adopt,
     open: ({ profileId, bookId, fileId, stored }) => {
       const userId = signedIn();
       if (!userId) return null;
@@ -240,7 +295,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
         keep();
       }
       // The exact spot belongs to one file: in another file of the same book only the share read holds.
-      return shown && { cfi: shown.fileId === fileId ? shown.cfi : "", fraction: shown.fraction };
+      return shown && { fileId: shown.fileId, cfi: shown.fileId === fileId ? shown.cfi : "", fraction: shown.fraction };
     },
     move: ({ cfi, fraction }) => {
       if (!reading) return;
@@ -265,13 +320,36 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
       keep();
       timer ??= setTimeout(() => void flush("reading"), options.publishEveryMs);
     },
+    marks: ({ profileId, bookId, stored }) => {
+      const userId = signedIn();
+      const mine = (row: ReadingMarkRow) => row.profileId === profileId && row.bookId === bookId;
+      const rows = new Map(stored.filter(mine).map((row) => [row.id, row]));
+      for (const kept of state.marks) {
+        if (kept.userId !== userId || !mine(kept)) continue;
+        const { userId: _, change, ...row } = kept;
+        if (change === "removed") rows.delete(row.id);
+        else if (change === "new" || rows.has(row.id)) rows.set(row.id, row);
+      }
+      return [...rows.values()];
+    },
+    changeMark: (row, change) => {
+      const userId = signedIn();
+      if (!userId) return;
+      const earlier = state.marks.find((kept) => kept.userId === userId && kept.id === row.id);
+      // A new mark that got another colour before it was sent is still a new one.
+      const kept: KeptMark = { ...row, userId, change: change === "changed" && earlier ? earlier.change : change };
+      state.marks = [...state.marks.filter((entry) => entry !== earlier), kept];
+      keep();
+      timer ??= setTimeout(() => void flush("reading"), options.publishEveryMs);
+    },
     flush,
     drop: (userId, profileId) => {
       if (reading?.userId === userId && reading.profileId === profileId) reading = null;
       const theirs = (kept: { userId: string; profileId: string }) => kept.userId === userId && kept.profileId === profileId;
-      if (![...state.unsent, ...state.looks].some(theirs)) return;
+      if (![...state.unsent, ...state.looks, ...state.marks].some(theirs)) return;
       state.unsent = state.unsent.filter((kept) => !theirs(kept));
       state.looks = state.looks.filter((kept) => !theirs(kept));
+      state.marks = state.marks.filter((kept) => !theirs(kept));
       keep();
     },
     writes: {

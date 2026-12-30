@@ -49,6 +49,8 @@ export type NativeActionSource = {
 export type NativeMediaSessionBinderOptions = {
   /** Read at action time, so handlers always see the latest player closures. */
   handlers: () => MediaSessionHandlers;
+  /** Next and previous move inside what plays (a book's chapters): no new player follows, so no card waits for one. */
+  samePlayer?: boolean;
   log?: (message: string, detail?: Record<string, unknown>) => void;
   /** Runs `fn` after `ms`; returns its cancel. Defaults to `setTimeout`. */
   schedule?: (fn: () => void, ms: number) => () => void;
@@ -161,11 +163,11 @@ export const createMediaSessionBinderFor = (
         else handlers.pause();
         return;
       case "nexttrack":
-        switchAt = now();
+        if (!options.samePlayer) switchAt = now();
         handlers.next?.();
         return;
       case "previoustrack":
-        switchAt = now();
+        if (!options.samePlayer) switchAt = now();
         handlers.previous?.();
         return;
       case "seekto":

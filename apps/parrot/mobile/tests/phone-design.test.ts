@@ -18,7 +18,8 @@ vi.mock("@space/mobile-shell/i18n/deviceLanguage", () => ({ pickStartLanguage: (
 
 import { buildParrotPlaylists, emptyHistory, PARROT_LIKED_PLAYLIST_ID as LIKED_PLAYLIST_ID, withParrotLikedPlaylist } from "@space/parrot-core";
 import { historyStep } from "../src/lib/history";
-import { shellTree, PARROT_TRANSLATIONS } from "../src/lib/i18n";
+import { shellTree } from "@space/mobile-upload/import-words";
+import { PARROT_TRANSLATIONS } from "../src/lib/i18n";
 
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-PHONE-DESIGN-001] ${step}`, JSON.stringify(detail));
 

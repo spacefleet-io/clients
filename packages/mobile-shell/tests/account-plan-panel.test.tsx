@@ -46,9 +46,12 @@ vi.mock("../src/theme", () => {
   return { useMobileShellTheme: () => ({ colors }) };
 });
 vi.mock("lucide-react-native", () => ({ ChevronDown: "ChevronDown", ChevronUp: "ChevronUp" }));
+vi.mock("../src/components/mobile-sky-cover", () => ({ useSkyScroll: () => ({}) }));
 vi.mock("../src/components/mobile-founder", () => ({ MobileFounderBadge: "MobileFounderBadge" }));
 
 import { MobileAccountPlanPanel, type MobileAccountPlanPanelProps } from "../src/components/mobile-account-plan-panel";
+
+import { PageShownContext } from "../src/pageShown";
 
 const Group = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <>
@@ -140,6 +143,34 @@ describe("the phones' plan panel", () => {
     expect(api.getSubscription).toHaveBeenCalledTimes(2);
     expect(r.root.findAll((node) => (node.type as unknown) === "Pressable")).toHaveLength(0);
     expect(planTexts(r)).toContain("Active");
+  });
+
+  it("reads the figures again when its page comes back on screen, and keeps them when that read fails", async () => {
+    const paid = { plan: "tier2", storageLimitGb: 1000, storageUsedGb: 3, storageAddonCount: 0, access: { state: "paid" } } as SubscriptionSummary;
+    api.getSubscription.mockResolvedValue(paid);
+    api.getAccountStorage.mockResolvedValue(STORAGE);
+    const page = (shown: boolean) => (
+      <PageShownContext.Provider value={shown}>
+        <MobileAccountPlanPanel token="tok" Group={Group} />
+      </PageShownContext.Provider>
+    );
+    const show = (shown: boolean) => act(async () => (renderer ? renderer.update(page(shown)) : void (renderer = create(page(shown)))));
+    const used = () => texts(renderer!.root.find((node) => node.props.testID === "account-storage")).join(" ");
+    await show(true);
+    expect(used()).toContain("Used 3.0 GB");
+
+    api.getAccountStorage.mockResolvedValue({ ...STORAGE, usedBytes: 5_000_000_000 });
+    await show(false);
+    expect(api.getAccountStorage, "nothing is read for a page nobody sees").toHaveBeenCalledTimes(1);
+    await show(true);
+    expect(used()).toContain("Used 5.0 GB");
+
+    api.getAccountStorage.mockRejectedValue(new Error("offline"));
+    await show(false);
+    await show(true);
+    expect(api.getAccountStorage).toHaveBeenCalledTimes(3);
+    expect(used()).toContain("Used 5.0 GB");
+    expect(renderer!.root.findAll((node) => (node.type as unknown) === "Pressable")).toHaveLength(0);
   });
 
   describe("what each title takes", () => {

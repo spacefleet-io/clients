@@ -66,13 +66,14 @@ const setup = () => {
   const logs: string[] = [];
   const timers: Array<{ at: number; fn: () => void; cancelled: boolean }> = [];
   /** A binder over the shared native module, as each mount of the player screen creates; logs carry its name. */
-  const mount = (name: string) => {
+  const mount = (name: string, samePlayer = false) => {
     const handlers = handlersMock();
     const binder = createMediaSessionBinderFor(
       fake.native,
       fake.events,
       {
         handlers: () => handlers,
+        samePlayer,
         log: (message, detail) => logs.push(`${name} ${message} ${JSON.stringify(detail ?? {})}`),
         schedule: (fn, ms) => {
           const timer = { at: clock + ms, fn, cancelled: false };
@@ -265,6 +266,18 @@ describe("createMediaSessionBinderFor", () => {
     binder.update(episode({ status: "none" }));
     dump();
     expect(fake.calls.map((call) => call.op)).toEqual(["update", "update", "release"]);
+  });
+
+  it("releases at once on a none after next when the same player plays on (a book's chapters)", () => {
+    const { fake, mount, advance, dump } = setup();
+    const { binder, handlers } = mount("book", true);
+    binder.update(episode());
+    fake.emit({ action: "nexttrack" });
+    binder.update(episode({ status: "none" }));
+    advance(60_000);
+    dump();
+    expect(handlers.next).toHaveBeenCalledOnce();
+    expect(fake.calls.map((call) => call.op)).toEqual(["update", "release"]);
   });
 
   it("releases at once on stop, on a none without a switch, and on release during a hold", () => {

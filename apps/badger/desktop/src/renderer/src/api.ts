@@ -4,6 +4,7 @@ import {
   getApiBaseUrl,
   getLibraryMeta as sharedGetLibraryMeta,
   getLibraryMetaForKeyStep as sharedGetLibraryMetaForKeyStep,
+  getLibraryMetaForLaunch as sharedGetLibraryMetaForLaunch,
   login as sharedLogin,
   setApiBaseUrl,
   setApiClientType,
@@ -183,6 +184,9 @@ export const completeProviderSignIn = async (code: string, clientVerifier: strin
  */
 export const getLibraryMeta = (token: string) =>
   sharedGetLibraryMeta(token, DEFAULT_SPACE_APP_ID, READ_OP_STREAM_VERSION); // op-stream: read
+
+export const getLibraryMetaForLaunch = (token: string) =>
+  sharedGetLibraryMetaForLaunch(token, DEFAULT_SPACE_APP_ID, { readOpStreamVersion: READ_OP_STREAM_VERSION }); // op-stream: read
 
 export const getLibraryMetaForKeyStep = (token: string, onRead?: KeyStepMetaOptions["onRead"]) =>
   sharedGetLibraryMetaForKeyStep(token, DEFAULT_SPACE_APP_ID, { readOpStreamVersion: READ_OP_STREAM_VERSION, onRead }); // op-stream: read

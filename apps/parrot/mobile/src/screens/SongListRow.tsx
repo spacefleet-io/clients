@@ -13,7 +13,8 @@ import { togglePlayback } from "../state/usePlayerState";
 import { ParrotEqualizer } from "./equalizer";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStack } from "./routes";
-import type { KeepState, KeptView } from "./kept";
+import type { KeepState } from "@space/mobile-shell/components";
+import type { KeptView } from "./kept";
 
 /** A name on a song's line under its title; `onPress` opens its page (PAR-NAV-05). */
 export type SongRowName = { text: string; onPress?: () => void; testID?: string };
@@ -162,7 +163,7 @@ export const SongListRow = ({
 export const MissingSongRow = ({ number, title, durationMs }: { number: number; title: string; durationMs: number | null }) => (
   <View testID="song-row-missing" accessibilityState={{ disabled: true }} accessibilityLabel={title} style={[styles.row, styles.missing]}>
     <View style={styles.lead}>
-      <Text style={styles.number}>{number}</Text>
+      <Text style={styles.number}>{number || ""}</Text>
     </View>
     <View style={{ flex: 1 }}>
       <Text style={styles.title} numberOfLines={1}>

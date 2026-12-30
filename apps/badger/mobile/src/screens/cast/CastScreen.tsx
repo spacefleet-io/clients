@@ -25,7 +25,7 @@ import { BottomSheet } from "../../components/BottomSheet";
 import { usePickerSheet } from "../../components/usePickerSheet";
 import { formatClock, formatTimeLeft } from "@space/shared/format";
 import { castMediaHandlers, castMediaState } from "../../lib/playback/osMediaSession";
-import { useOsMediaSession } from "../../lib/playback/useOsMediaSession";
+import { useOsMediaSession } from "@space/mobile-media-session/react";
 import { castPadTap } from "../../lib/cast/castGestures";
 import { useCastPlayback } from "./useCastPlayback";
 
@@ -135,7 +135,7 @@ export const CastScreen = () => {
   }, []);
 
   const osMediaState = useMemo(() => castMediaState(view), [view]);
-  useOsMediaSession(osMediaState, castMediaHandlers({ setPlaying, seekTo, stop: leave }), Platform.OS === "android");
+  useOsMediaSession(osMediaState, castMediaHandlers({ setPlaying, seekTo, stop: leave }), { enabled: Platform.OS === "android" });
 
   const casting = view.phase === "casting" || view.phase === "ended";
   const fraction = view.durationSeconds > 0 ? Math.min(1, view.positionSeconds / view.durationSeconds) : 0;

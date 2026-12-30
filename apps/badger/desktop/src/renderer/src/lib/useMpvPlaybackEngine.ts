@@ -11,6 +11,7 @@ import { createTimePosTrace } from "@/lib/timePosTrace";
 import {
   autoPlayAllowed,
   createMpvPauseReports,
+  createStreamAskAfterMpvPlay,
   isUserPause,
   markSentPauseSeen,
   shouldForceResumeExternalPlayback,
@@ -1572,24 +1573,40 @@ export const useMpvPlaybackEngine = ({
   // end of the file is not the user's (it would block the premature-EOF
   // recovery's play).
   // ACCT-STREAM-08: play pressed in mpv itself (Space, OSC, media keys) after a user pause that gave the stream place
-  // back: mpv is paused again at once and the place is asked for first; Cancel at the limit stays paused.
-  const streamResumeAskingRef = useRef(false);
+  // back: mpv is paused again at once and the place is asked for first; Cancel at the limit stays paused, and so does
+  // a pause the user makes meanwhile (MPV-PAUSE-01).
+  const streamAsk = useMemo(
+    () =>
+      createStreamAskAfterMpvPlay({
+        readPause: () => getProperty(sendExternalRequest, "pause"),
+        sendPause: sendPauseCommand,
+        appPlayed: () => lastSentPauseRef.current?.value === false,
+        lastUserPauseAt: () => userPausedAtRef.current,
+        resumeStreamSlot: resumeDesktopStreamSlot,
+      }),
+    [sendExternalRequest, sendPauseCommand],
+  );
   const askStreamAfterMpvPlay = async () => {
-    if (streamResumeAskingRef.current) return;
-    streamResumeAskingRef.current = true;
-    try {
-      mpvLog.info("mpv resumed after a user pause that gave the stream place back — pausing until the place is given");
-      await sendPauseCommand(true);
-      const answer = await resumeDesktopStreamSlot();
-      mpvLog.info({ answer }, "stream place after mpv play");
-      if (answer === "cancel") return;
-      userPausedRef.current = false;
-      notePlayRequest();
-      await sendPauseCommand(false);
-      setIsPlaying(true);
-    } finally {
-      streamResumeAskingRef.current = false;
+    if (streamAsk.asking()) {
+      mpvLog.info("mpv resumed while the stream place is asked for — checking for a press in mpv");
+      await streamAsk.mpvPlayed();
+      return;
     }
+    mpvLog.info("mpv resumed after a user pause that gave the stream place back — pausing until the place is given");
+    const askedAt = Date.now();
+    const outcome = await streamAsk.run();
+    mpvLog.info({ outcome, elapsedMs: Date.now() - askedAt }, "stream place after mpv play");
+    if (outcome === "cancel") return;
+    if (outcome === "user-paused") {
+      userPausedRef.current = true;
+      noteUserPause();
+      setIsPlaying(false);
+      void pauseDesktopStreamSlot();
+      return;
+    }
+    userPausedRef.current = false;
+    notePlayRequest();
+    setIsPlaying(true);
   };
   const noteMpvPause = (next: unknown, eof: unknown) => {
     const previous = mpvPauseReports.note(next);

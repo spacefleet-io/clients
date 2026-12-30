@@ -39,7 +39,7 @@ export const importStopError = (error: unknown, appClosing: boolean): string =>
  * back as "already there"); an import that ended with some files not added tries only those files.
  */
 export const retrySources = (job: ImportJob): string[] =>
-  job.status.phase === "failed" ? job.sources : job.failures.map((failure) => failure.file);
+  job.status.phase === "failed" ? job.sources : [...new Set(job.failures.flatMap(({ file, sources }) => sources ?? [file]))];
 
 /**
  * UX-JOBS-03: the job as the window gets it, saying whether every file "Import again" would read is gone from where

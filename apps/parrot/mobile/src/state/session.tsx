@@ -1,6 +1,5 @@
 // The signed-in state every screen reads: the session, the library key, and the open library.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AppState } from "react-native";
 import type { ShellAuthSession } from "@space/mobile-shell/services/auth";
 import type { AccountAccess } from "@space/shared/accountAccess";
 import { getApiBaseUrl, getLibraryMetaForLaunch, type LibraryMeta } from "@space/shared/api";
@@ -10,7 +9,6 @@ import { keptLibraryKeyIsStale, keptLibraryKeyVerdict } from "@space/mobile-shel
 import { usePhoneAccountSession, type SignInNotice } from "@space/mobile-shell/phone-app/account-session";
 import { keptKeyOwnerStore, libraryKeyStore, sessionStore, setupStore } from "../lib/stores";
 import { autoConvertOriginals, autoFetchAlbumCovers, autoFetchArtistPictures, autoFetchLyrics, autoRefreshCopyChanges, catchUpLibrary, deleteLeftovers, lyricsPending, onLibraryChanged, openLibrary, openLibraryCopy, profileLibraryMoves, queueAutoLyrics, removeLibrary, saveLibraryEdits } from "../lib/library";
-import { followLibrarySnapshots } from "../lib/libraryStream";
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { aboveTicketFloor, lookupClient, startLookup, stopLookup } from "../lib/lookup";
 import { loadPhoneGenreCatalog, resetPhoneGenreIndex } from "../lib/genres";
@@ -26,6 +24,7 @@ import { applyAccountLanguage, forgetAccountLanguage, reconcileAfterSignIn } fro
 import { startPhoneDailyCleanup } from "@space/mobile-shell/dailyCleanup";
 import { publishSiblingStatus } from "@space/mobile-shell/sibling";
 import { AppRefreshProvider } from "@space/mobile-shell/pull-to-refresh";
+import { followLibraryInFront } from "@space/mobile-shell/phone-app/library-follow";
 import { runAppRefresh, type AppRefreshPart } from "@space/mobile-shell/phone-app/refresh";
 import { colors } from "../theme";
 
@@ -526,32 +525,23 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     if (!session || !libraryKey || !libraryOpen) return;
     const { token } = session;
     let live = true;
-    let stop: (() => void) | null = null;
-    const follow = () => {
-      stop ??= followLibrarySnapshots({
-        apiBaseUrl: getApiBaseUrl(),
-        token,
-        log: (event, details) => log.info(event, details),
-        onSnapshot: (snapshotVersion) => {
-          void catchUpLibrary(snapshotVersion).then(
-            (version) => {
-              if (version !== null && live) setLibrary({ status: "ready", error: null, version });
-            },
-            (error: unknown) => log.warn("library.catch_up_failed", { message: error instanceof Error ? error.message : String(error) })
-          );
-        },
-      });
-    };
-    const pause = () => {
-      stop?.();
-      stop = null;
-    };
-    if (AppState.currentState !== "background") follow();
-    const subscription = AppState.addEventListener("change", (state) => (state === "active" ? follow() : state === "background" ? pause() : undefined));
+    const stop = followLibraryInFront({
+      apiBaseUrl: getApiBaseUrl(),
+      token,
+      appId: "parrot",
+      log: (event, details) => log.info(event, details),
+      onSnapshot: (snapshotVersion) => {
+        void catchUpLibrary(snapshotVersion).then(
+          (version) => {
+            if (version !== null && live) setLibrary({ status: "ready", error: null, version });
+          },
+          (error: unknown) => log.warn("library.catch_up_failed", { message: error instanceof Error ? error.message : String(error) })
+        );
+      },
+    });
     return () => {
       live = false;
-      subscription.remove();
-      pause();
+      stop();
     };
   }, [session, libraryKey, libraryOpen]);
 

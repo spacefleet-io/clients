@@ -4,9 +4,12 @@
  * @req DODO-FMT-01[dodo]
  * @req DODO-FMT-04[dodo]
  * @req DODO-FMT-05[dodo]
+ * @req DODO-SYNC-03[dodo]
+ * @req DODO-SYNC-07[dodo]
  * @why Dodo reads a book's title, authors, series and cover from the file itself, refuses a file locked by its shop
  *   naming who locked it (DODO-FMT-03), and an EPUB is untrusted: a damaged or lying file is refused, not trusted.
- * @covers packages/dodo-core/src/epub.ts, packages/dodo-core/src/zip.ts, packages/dodo-core/src/bookOps.ts
+ *   Chapters that start elsewhere than the reader shows them send a listener to the wrong page.
+ * @covers packages/dodo-core/src/epub.ts, packages/dodo-core/src/chapters.ts, packages/dodo-core/src/bookInfo.ts, packages/dodo-core/src/zip.ts, packages/dodo-core/src/bookOps.ts
  */
 import { describe, expect, test } from "bun:test";
 import { importFailureReason } from "@space/shared/importFailure";
@@ -17,8 +20,8 @@ import type { BookFileSource } from "../src/zip";
 
 const COVER = new Uint8Array([0xff, 0xd8, 1, 2, 3]);
 const CONTAINER = `<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`;
-const opf = (metadata: string, manifest = "") =>
-  `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><metadata>${metadata}</metadata><manifest>${manifest}</manifest></package>`;
+const opf = (metadata: string, manifest = "", spine = "") =>
+  `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><metadata>${metadata}</metadata><manifest>${manifest}</manifest>${spine}</package>`;
 
 const epub = (metadata: string, manifest = "", more: Zippable = {}) =>
   zipSync({ mimetype: strToU8("application/epub+zip"), "META-INF/container.xml": strToU8(CONTAINER), "OEBPS/content.opf": strToU8(opf(metadata, manifest)), ...more });
@@ -92,7 +95,7 @@ describe("what an EPUB says about itself", () => {
   test("a file that says nothing is still a book, titled by its file name", async () => {
     const info = await infoOf("");
     expect(info).toMatchObject({ title: null, authors: [], sortAuthor: "", series: null });
-    const ops = newBookOps({ info, kind: "book", file: { name: "My.Notes.epub", format: "epub", sizeBytes: 1, sha256: "ab", chunks: [] }, cover: null, now: 1, hasSeries: () => false });
+    const ops = newBookOps({ info, kind: "book", file: { name: "My.Notes.epub", format: "epub", sizeBytes: 1, sha256: "ab", chapters: null, chunks: [] }, audio: null, cover: null, now: 1, hasSeries: () => false });
     expect(ops.map((op) => op.type)).toEqual(["book.upsert", "book_file.upsert"]);
     expect(ops[0]!.payload).toMatchObject({ title: "My.Notes", sortTitle: "My.Notes" });
   });
@@ -154,5 +157,56 @@ describe("a damaged or lying file @req DODO-FMT-05[dodo]", () => {
   test("a cover over the limit is refused before it is unpacked", async () => {
     const book = await openEpub(source(epub("", `<item id="cover" href="c.jpg" media-type="image/jpeg"/>`, { "OEBPS/c.jpg": COVER })));
     expect(book.readCover(4)).rejects.toThrow("too big");
+  });
+});
+
+describe("the chapters an EPUB lists", () => {
+  const COVER_PAGE = "<html><body><p>A long page the reader skips</p></body></html>";
+  const ONE = `<html><head><title>x</title></head><body><section>\n<h1 id="i"><a name="i-too"/>One</h1><p>${"word ".repeat(40)}</p><h2 id='caf\u00e9'>Tea</h2><p>é</p></section></body></html>`;
+  const TWO = `<html><body><img src="t.png"/><h1 id="ii">Two</h1></body></html>`;
+  const size = (page: string) => strToU8(page).length;
+  const within = (page: string, mark: string) => {
+    const body = page.indexOf("<body>") + 6;
+    return size(page.slice(body, page.indexOf(mark))) / size(page.slice(body));
+  };
+  const TOTAL = size(ONE) + size(TWO);
+  const chaptersOf = async (contents: Record<string, string>) => {
+    const items = [["nav", "nav.xhtml", `application/xhtml+xml" properties="nav`], ["ncx", "toc.ncx", "application/x-dtbncx+xml"], ["c", "text/cover.xhtml", "application/xhtml+xml"], ["one", "text/one.xhtml", "application/xhtml+xml"], ["two", "text/two.xhtml", "application/xhtml+xml"]];
+    const pages = { "text/cover.xhtml": COVER_PAGE, "text/one.xhtml": ONE, "text/two.xhtml": TWO, ...contents };
+    const manifest = items.filter(([, href]) => href! in pages).map(([id, href, type]) => `<item id="${id}" href="${href}" media-type="${type}"/>`).join("");
+    const spine = `<spine toc="ncx"><itemref idref="c" linear="no"/><itemref idref="one"/><itemref idref="two"/></spine>`;
+    const file = zipSync({
+      "META-INF/container.xml": strToU8(CONTAINER),
+      "OEBPS/content.opf": strToU8(opf("<dc:title>Tales</dc:title>", manifest, spine)),
+      ...Object.fromEntries(Object.entries(pages).map(([name, page]) => [`OEBPS/${name}`, strToU8(page)])),
+    });
+    const book = await openEpub(source(file));
+    expect(book.info.title).toBe("Tales");
+    return (await book.readChapters()).map(({ title, start }) => [title, Number(start.toFixed(6))]);
+  };
+  const at = (share: number) => Number(share.toFixed(6));
+  const nav = (list: string) => `<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="landmarks"><ol><li><a href="text/two.xhtml">Start</a></li></ol></nav><div><nav epub:type="toc">${list}</nav></div></body></html>`;
+  const ncx = `<ncx><navMap><navPoint><navLabel><text>First</text></navLabel><content src="text/one.xhtml"/><navPoint><navLabel><text>Second</text></navLabel><content src="text/two.xhtml#ii"/></navPoint></navPoint></navMap></ncx>`;
+
+  test("start where the reader shows them, whatever their level, a page out of the reading order left out", async () => {
+    const list = `<ol><li><a href="text/cover.xhtml">Cover</a></li><li><span>Part</span><ol>
+      <li><a href="text/one.xhtml#i"><b>I.</b> The <i>First</i> &amp; Best</a></li><li><a href="text/one.xhtml#caf%C3%A9">Tea</a></li></ol></li>
+      <li><a href="text/two.xhtml#gone">Two</a></li><li><a href="text/none.xhtml">Nowhere</a></li></ol>`;
+    expect(await chaptersOf({ "nav.xhtml": nav(list) })).toEqual([
+      ["I. The First & Best", 0],
+      ["Tea", at((within(ONE, "<h2") * size(ONE)) / TOTAL)],
+      ["Two", at(size(ONE) / TOTAL)],
+    ]);
+  });
+
+  test("come from the older list when there is no other, or the other is damaged", async () => {
+    const expected = [["First", 0], ["Second", at((size(ONE) + within(TWO, "<h1") * size(TWO)) / TOTAL)]];
+    expect(await chaptersOf({ "toc.ncx": ncx })).toEqual(expected);
+    expect(await chaptersOf({ "toc.ncx": ncx, "nav.xhtml": "<html><body><nav" })).toEqual(expected);
+  });
+
+  test("are none for a book whose list is damaged or missing, and the book still opens", async () => {
+    expect(await chaptersOf({ "toc.ncx": "<ncx><navMap" })).toEqual([]);
+    expect(await chaptersOf({})).toEqual([]);
   });
 });

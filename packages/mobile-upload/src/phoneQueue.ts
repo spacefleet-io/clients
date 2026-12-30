@@ -22,7 +22,7 @@ const phone = {
   },
 };
 
-export type PhoneUploadQueueOptions<Meta, Sent> = Pick<UploadQueueOptions<Meta, Sent>, "owner" | "handlers" | "classify" | "log"> & {
+export type PhoneUploadQueueOptions<Meta, Sent> = Pick<UploadQueueOptions<Meta, Sent>, "owner" | "handlers" | "filesOf" | "classify" | "log"> & {
   /** The words of the progress notification, in the app's language. */
   describe: (progress: UploadProgress) => UploadNotice;
 };

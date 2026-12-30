@@ -57,7 +57,7 @@ vi.mock("react-native", async () => {
 });
 vi.mock("lucide-react-native", () => ({ ArrowUpDown: () => null, Ellipsis: () => null, ListFilter: () => null, Pencil: () => null, Trash2: () => null }));
 vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ i18n: { language: "en" }, t: (key: string) => key }) }));
-vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: () => null, useSkyScroll: () => ({}) }));
+vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: () => null, MobileKeepButton: () => null, useSkyScroll: () => ({}) }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ guardRenderItem: (_: string, render: unknown) => render }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", version: 1 }, localChanges: 0 }) }));
 // Every list read answers an empty list: a deleted playlist and an empty one read the same songs. The existence read
@@ -98,7 +98,7 @@ vi.mock("../src/state/playlistEditor", () => ({
 }));
 vi.mock("../src/state/playlistTags", () => ({ PlaylistTagChips: () => null }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: () => null }));
-vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeepButton: () => null, KeptLine: () => null }));
+vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeptLine: () => null }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, usePageTop: () => 100 }));
 vi.mock("../src/screens/sky", async () => {
   const react = await vi.importActual<typeof ReactModule>("react");

@@ -15,7 +15,7 @@ import { resetClientStorage } from "@/lib/clientReset";
 import { logoutStep } from "@/lib/logoutStep";
 import { setMetadataUrlOverride, startMetadataTicketsAfterKeyStep, stopMetadataTickets } from "@/lib/metadataTickets";
 import { isLibraryKeyAcknowledged, onLibraryKeyAcknowledged } from "@/lib/onboarding";
-import { isSessionRejected } from "@space/shared/api";
+import { isSessionRejected, LAUNCH_REQUEST_TIMEOUT_MS } from "@space/shared/api";
 import { clearLastAuthenticatedRoute } from "@/lib/routePersistence";
 import { persistSessionToMain } from "@/lib/sessionMirror";
 import { AUTH_TOKEN_KEY as TOKEN_KEY } from "../../shared/sessionKeys";
@@ -114,7 +114,8 @@ export type AuthContextValue = {
   /**
    * LIB-LOAD-01: the app opens on the saved session, before the server answered. This resolves once the start's version
    * and account checks have, with false when the server refused this session. A refused app version still resolves true:
-   * `systemIssue`, known by then, is what refuses its changes.
+   * `systemIssue`, known by then, is what refuses its changes. A server silent past the launch limit no longer holds it
+   * (OFFL-NET-01): it resolves true, and a refusal that comes later still signs out or sets `systemIssue`.
    */
   sessionStands: (token: string) => Promise<boolean>;
 };
@@ -141,6 +142,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [launchCheck] = useState(() => Promise.withResolvers<void>());
   const launchCheckedRef = useRef(false);
   const refusedTokenRef = useRef<string | null>(null);
+  /** The token whose account check at start has no answer yet. */
+  const uncheckedTokenRef = useRef<string | null>(null);
   const sessionStands = useCallback(
     async (checkedToken: string) => {
       await launchCheck.promise;
@@ -149,15 +152,39 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     [launchCheck]
   );
 
+  /** Ends a session the server refused, and keeps this computer's library for the next sign-in. */
+  const endRefusedSession = (refused: string) => {
+    refusedTokenRef.current = refused;
+    uncheckedTokenRef.current = null;
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    void stopMetadataTickets();
+    void persistSessionToMain();
+    // The sign-in waits for the version check, asked again by the signed-out start this sets off.
+    setLoading(true);
+    setToken(null);
+    setUser(null);
+  };
+
   useEffect(() => {
     let replaced = false;
     const startedAt = performance.now();
-    const finish = (account: "none" | "confirmed" | "refused" | "unanswered") => {
-      if (replaced) return;
-      launchLog.info({ account, elapsedMs: Math.round(performance.now() - startedAt) }, "version and account checks answered");
+    const release = () => {
+      clearTimeout(limit);
       setLoading(false);
       launchCheckedRef.current = true;
       launchCheck.resolve();
+    };
+    // OFFL-NET-01: a network that accepts and never answers must not hold the app. The checks stay out, and their late
+    // answers count as usual.
+    const limit = setTimeout(() => {
+      launchLog.warn({ limitMs: LAUNCH_REQUEST_TIMEOUT_MS }, "no answer to the version and account checks yet: the app opens without them");
+      release();
+    }, LAUNCH_REQUEST_TIMEOUT_MS);
+    const finish = (account: "none" | "confirmed" | "refused" | "unanswered") => {
+      if (replaced) return;
+      launchLog.info({ account, elapsedMs: Math.round(performance.now() - startedAt) }, "version and account checks answered");
+      release();
     };
     const load = async () => {
       const configuredApiBase = await window.sf?.apiHost?.get?.().catch(() => null);
@@ -182,27 +209,25 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
 
       let account: "confirmed" | "refused" | "unanswered" = "confirmed";
+      const before = userRef.current;
+      uncheckedTokenRef.current = token;
       try {
         const result = await getMe(token);
         if (replaced) return;
-        // `access` rides on the user object; fall back to the top-level copy of older APIs.
-        setUser({ ...result.user, access: result.user.access ?? result.access });
+        // Past the limit the app is in use: a user changed there meanwhile is newer than this answer.
+        if (!launchCheckedRef.current || userRef.current === before) {
+          // `access` rides on the user object; fall back to the top-level copy of older APIs.
+          setUser({ ...result.user, access: result.user.access ?? result.access });
+        }
       } catch (error) {
         account = "unanswered";
         // A sign-out in progress ends this session itself, and needs the stored user until it is done.
         if (isSessionRejected(error) && !replaced && !logoutInFlight.current) {
           account = "refused";
-          refusedTokenRef.current = token;
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(USER_KEY);
-          void stopMetadataTickets();
-          void persistSessionToMain();
-          // The sign-in waits for the version check, asked again by the signed-out start this sets off.
-          setLoading(true);
-          setToken(null);
-          setUser(null);
+          endRefusedSession(token);
         }
       }
+      if (uncheckedTokenRef.current === token) uncheckedTokenRef.current = null;
       await contractChecked;
       finish(account);
     };
@@ -210,6 +235,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     void load();
     return () => {
       replaced = true;
+      clearTimeout(limit);
     };
   }, [token]);
 
@@ -478,6 +504,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (running) {
       logoutLog.info({ reason }, "logout joins the one in progress");
       return running;
+    }
+    // The same refusal, heard past the start's limit while the account check is still out: end it the same way.
+    if (reason === "sessionRejected" && token && uncheckedTokenRef.current === token) {
+      logoutLog.info({ reason }, "session refused before the start's account check answered");
+      endRefusedSession(token);
+      return Promise.resolve();
     }
     // A late refusal of the session a finished sign-out already ended (a probe still holding the revoked token): this
     // window holds no session, so there is nothing to sign out. Running again would reset the storage with no user to

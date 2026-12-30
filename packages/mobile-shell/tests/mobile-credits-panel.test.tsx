@@ -7,7 +7,7 @@
  *   notice) is unchanged. META-SRC-09: the list comes from the metadata service, kept on the device, with a neutral
  *   line before the app was ever online.
  */
-// @req UX-SET-02[badger-mobile] @req UX-SET-02[badger-tv] @req UX-SET-02[parrot]
+// @req UX-SET-02[badger-mobile] @req UX-SET-02[badger-tv] @req UX-SET-02[parrot] @req UX-SET-02[dodo]
 // @req META-SRC-09[badger-mobile,badger-tv,parrot]
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -56,7 +56,7 @@ const mount = async (element: React.ReactElement) => {
 };
 
 describe("MobileCreditsPanel", () => {
-  it.each(["badger", "parrot"] as const)("is a closed About row that opens in place on the service's list (%s)", async (product) => {
+  it.each(["badger", "parrot", "dodo"] as const)("is a closed About row that opens in place on the service's list (%s)", async (product) => {
     const source: CreditsSource = { load: async () => answer, store: null };
     const renderer = await mount(<MobileCreditsPanel language="de" product={product} source={source} openLinks={false} />);
     const [toggle] = byTestId(renderer, "settings-credits-toggle");

@@ -26,6 +26,7 @@ class UploadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        starting = false
         val shown = intent?.let { build(this, it) }
         if (shown == null) {
             stopSelf()
@@ -39,6 +40,12 @@ class UploadService : Service() {
             Log.w(TAG, "upload.service_refused", error)
             timeUsedUp = true
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!wanted) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            // By number: a start asked for meanwhile keeps the service.
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (wake == null) {
@@ -71,6 +78,22 @@ class UploadService : Service() {
         /** Android ended the service itself: a notification posted now would have no service left to take it away. */
         @Volatile
         var timeUsedUp = false
+
+        // Both are read and written on the main thread only.
+        private var wanted = false
+        private var starting = false
+
+        fun start(context: Context, intent: Intent) {
+            context.startForegroundService(intent)
+            wanted = true
+            starting = true
+        }
+
+        /** Android kills the app when a service is stopped between its start and its notification: that one stops itself. */
+        fun stop(context: Context) {
+            wanted = false
+            if (!starting) context.stopService(Intent(context, UploadService::class.java))
+        }
 
         fun intent(context: Context, channel: String, title: String, text: String, percent: Int): Intent =
             Intent(context, UploadService::class.java)

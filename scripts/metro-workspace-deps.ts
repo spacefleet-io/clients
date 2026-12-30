@@ -1,10 +1,11 @@
 /**
- * Static check shared by the React Native apps' Metro tests (Badger and Parrot phone).
+ * Static check shared by the React Native apps' Metro tests (Badger, Dodo and Parrot phone).
  *
- * Both apps' metro.config.js block every workspace package's own node_modules (a second React or React Native copy in
+ * The apps' metro.config.js block every workspace package's own node_modules (a second React or React Native copy in
  * one bundle crashes at launch), so a third-party runtime dependency of a workspace package the app bundles must be
  * installed in the app's own node_modules or hoisted to the repo root. Bun's isolated linker installs it only under the
- * workspace package, so the app must declare it itself.
+ * workspace package, so the app must declare it itself. For the same reason Metro finds a workspace package another one
+ * imports only when metro.config.js names it, even though the app itself never imports it.
  *
  * Only code Metro bundles counts: the walk starts at the `@space/*` entry points the app's own source imports (the
  * exact subpath, so `@space/ingest-core/subtitleLanguageDetection` never pulls in the ingest's Node code) and follows
@@ -24,7 +25,11 @@ type PackageJson = { exports?: unknown; main?: string; dependencies?: Record<str
 
 const packageName = (specifier: string): string => specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
 
-const importSpecifiers = (file: string): string[] => [...fs.readFileSync(file, "utf-8").matchAll(IMPORT_SPECIFIER)].map(([, s]) => s!);
+/** `import type … from "x"` and `export type … from "x"`: gone before Metro resolves anything. */
+const TYPE_ONLY_IMPORT = /\b(?:import|export)\s+type\s+[^;"']*?\bfrom\s*["'][^"']+["']/g;
+
+const importSpecifiers = (file: string): string[] =>
+  [...fs.readFileSync(file, "utf-8").replace(TYPE_ONLY_IMPORT, "").matchAll(IMPORT_SPECIFIER)].map(([, s]) => s!);
 
 /** The app's own bundled source files: its root entry files and everything under its folders but tests and native projects. */
 function appSourceFiles(dir: string, root = true): string[] {
@@ -37,7 +42,7 @@ function appSourceFiles(dir: string, root = true): string[] {
 
 /**
  * The source files a `@space/*` specifier (`@space/x` or `@space/x/sub`) enters a workspace package through, or null
- * when the package declares no TypeScript/JavaScript entry for it (then every dependency of the package counts).
+ * when the package declares no entry for it (then every dependency of the package counts).
  */
 function entryFiles(pkgDir: string, pkg: PackageJson, specifier: string): string[] | null {
   const targets = (value: unknown): string[] =>
@@ -55,13 +60,13 @@ function entryFiles(pkgDir: string, pkg: PackageJson, specifier: string): string
       found = pattern ? targets(map[pattern]).map((target) => target.replace("*", star)) : [];
     }
   } else found = subpath === "." ? targets(exportsField) : [subpath];
-  const files = found.filter((entry) => SOURCE_FILE.test(entry)).map((entry) => path.resolve(pkgDir, entry));
-  return files.length > 0 ? files : null;
+  // A picture is an entry too, and imports nothing.
+  return found.length > 0 ? found.filter((entry) => SOURCE_FILE.test(entry)).map((entry) => path.resolve(pkgDir, entry)) : null;
 }
 
 /**
- * Third-party runtime dependencies (`<workspace pkg> -> <dep>`) of the workspace packages an app bundles that Metro
- * cannot resolve from the app's node_modules or the repo root's. Only `@space/*` packages in `workspaceDeps` (the
+ * Runtime dependencies (`<workspace pkg> -> <dep>`) of the workspace packages an app bundles that Metro cannot resolve:
+ * a third-party one from the app's node_modules or the repo root's, a workspace one from metro.config.js. Only `@space/*` packages in `workspaceDeps` (the
  * app's runtime dependencies) are entered from the app's source; others are reached through their imports.
  */
 export function unresolvableWorkspaceRuntimeDeps(mobileRoot: string, repoRoot: string, workspaceDeps: string[], log: (line: string) => void = () => {}): string[] {
@@ -76,6 +81,8 @@ export function unresolvableWorkspaceRuntimeDeps(mobileRoot: string, repoRoot: s
 
   // Per bundled workspace package: the bare packages its reachable files import (null: no entry to walk, all count).
   const bundledImports = new Map<string, Set<string> | null>();
+  const metroConfig = fs.readFileSync(path.join(mobileRoot, "metro.config.js"), "utf-8");
+  const unnamed: [string, string][] = [];
   const seenSpecifiers = new Set<string>();
   const seenFiles = new Set<string>();
   const specifiers = appSourceFiles(mobileRoot)
@@ -108,6 +115,8 @@ export function unresolvableWorkspaceRuntimeDeps(mobileRoot: string, repoRoot: s
           if (resolved) queue.push(resolved);
         } else if (imported.startsWith("@space/")) {
           specifiers.push(imported);
+          const dep = packageName(imported);
+          if (dep !== name && !metroConfig.includes(`'${dep}'`)) unnamed.push([name, dep]);
         } else {
           bundledImports.get(name)?.add(packageName(imported));
         }
@@ -115,7 +124,9 @@ export function unresolvableWorkspaceRuntimeDeps(mobileRoot: string, repoRoot: s
     }
   }
 
-  const missing: string[] = [];
+  const isInstalled = (dep: string) =>
+    [path.join(mobileRoot, "node_modules"), path.join(repoRoot, "node_modules")].some((root) => fs.existsSync(path.join(root, dep, "package.json")));
+  const missing = [...unnamed].filter(([, dep]) => !isInstalled(dep)).map((pair) => pair.join(" -> "));
   for (const [name, bundled] of bundledImports) {
     for (const thirdParty of Object.keys(readPkg(name)!.dependencies ?? {})) {
       if (thirdParty.startsWith("@space/")) continue;
@@ -123,9 +134,7 @@ export function unresolvableWorkspaceRuntimeDeps(mobileRoot: string, repoRoot: s
         log(`pkg=${name} dep=${thirdParty} skipped: not imported from any app-bundled entry`);
         continue;
       }
-      const resolvable = [path.join(mobileRoot, "node_modules"), path.join(repoRoot, "node_modules")].some((root) =>
-        fs.existsSync(path.join(root, thirdParty, "package.json")),
-      );
+      const resolvable = isInstalled(thirdParty);
       log(`pkg=${name} dep=${thirdParty} resolvable=${resolvable}`);
       if (!resolvable) missing.push(`${name} -> ${thirdParty}`);
     }

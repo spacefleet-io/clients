@@ -2,7 +2,7 @@
  * Stream slots (ACCT-STREAM-01..04): the wire contract between the API's playback stream routes
  * and every player. The API imports these constants too, so the limits and codes have one source.
  *
- * - ACCT-STREAM-01: a profile plays at most 1 stream at a time in Badger, 3 in Parrot. The API refuses the
+ * - ACCT-STREAM-01: a profile plays at most 1 stream at a time in Badger, 3 in Parrot, 1 in Dodo. The API refuses the
  *   next one before playback starts (`POST /playback/streams` → 409 `stream_limit`, listing every live stream).
  * - ACCT-STREAM-02: at the limit the new device lists the devices playing and the user picks the one to stop
  *   (`streamSlotPrompt`); start again with `takeover: true` + `takeoverStreamId`, the stopped device learns it on its
@@ -14,7 +14,7 @@
  *   so a crashed device frees its slot within about a minute.
  */
 
-export const STREAM_APPS = ["badger", "parrot"] as const;
+export const STREAM_APPS = ["badger", "parrot", "dodo"] as const;
 export type StreamApp = (typeof STREAM_APPS)[number];
 
 export const STREAM_KINDS = ["play", "cast"] as const;
@@ -24,7 +24,7 @@ export type StreamKind = (typeof STREAM_KINDS)[number];
  * ACCT-STREAM-01: live streams a single profile may hold per app, by default. The API seeds each account type's number
  * with it and falls back to it when a type has none; an admin may change either (ACCT-STREAM-07).
  */
-export const STREAM_LIMITS: Readonly<Record<StreamApp, number>> = { badger: 1, parrot: 3 };
+export const STREAM_LIMITS: Readonly<Record<StreamApp, number>> = { badger: 1, parrot: 3, dodo: 1 };
 
 /** ACCT-STREAM-04: how often a playing device heartbeats. */
 export const STREAM_HEARTBEAT_INTERVAL_SECONDS = 20;

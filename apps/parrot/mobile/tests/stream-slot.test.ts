@@ -64,9 +64,9 @@ vi.mock("@space/mobile-media-proxy", () => ({
     registerChunkedFile: async (file: { id: string }) => `http://127.0.0.1:9999/${file.id}`,
     onDownload: () => () => undefined,
   },
-  resolveGatewayCandidates: async () => {
+  accountProxyConfig: async () => {
     if (ctl.offline) throw new Error("NETWORK_DOWN");
-    return ["http://gateway.test"];
+    return { clientKind: "storage-tunnel" };
   },
 }));
 vi.mock("@space/mobile-audio-playback", () => ({

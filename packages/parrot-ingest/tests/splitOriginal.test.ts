@@ -8,9 +8,10 @@ import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import type { FileSource } from "@space/library-import/audioFile";
 import { concat, latin1, toSyncsafe, u32be, u32le } from "@space/parrot-core/containerBytes";
 import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, PARROT_PAYLOAD_PIECE_BYTES, parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
-import { readParrotTrackInfoFrom, splitParrotOriginalFrom, type ParrotFileSource } from "../src/song";
+import { readParrotTrackInfoFrom, splitParrotOriginalFrom } from "../src/song";
 import { readParrotTrackInfo } from "../src/readTrack";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
@@ -87,7 +88,7 @@ const bigPicture = () => {
 /** `bytes` as a phone reads a picked file: a part at a time, never whole. Counts what was asked. */
 const partsOf = (bytes: Uint8Array) => {
   const asked = { reads: 0, bytes: 0 };
-  const source: ParrotFileSource = {
+  const source: FileSource = {
     size: bytes.length,
     read: async (offset, length) => {
       asked.reads += 1;
@@ -304,8 +305,8 @@ describe("a song's file split into header, sound and tags", () => {
 
   it("a file whose end can no longer be read fails instead of being stored with a hole", async () => {
     const bytes = new Uint8Array(await fs.readFile(path.join(root, "pictured.flac")));
-    const source: ParrotFileSource = { size: bytes.length + 5000, read: async (offset, length) => bytes.slice(offset, offset + length) };
-    await expect(splitParrotOriginalFrom(source, "ogg")).rejects.toThrow("PARROT_FILE_READ_SHORT");
+    const source: FileSource = { size: bytes.length + 5000, read: async (offset, length) => bytes.slice(offset, offset + length) };
+    await expect(splitParrotOriginalFrom(source, "ogg")).rejects.toThrow("FILE_READ_SHORT");
   });
 
   it("an MP4 index ends up before the sound, whatever its place in the file", async () => {

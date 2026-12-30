@@ -9,6 +9,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from "react-native";
+import { PageShownContext } from "../pageShown";
 import { useSkyScroll } from "./mobile-sky-cover";
 
 export type MobileTabPagerProps = {
@@ -79,7 +80,9 @@ export const MobileTabPager = ({ tabIds, activeTab, onTabChange, pageStyle, chil
     >
       {tabIds.map((id) => (
         <View key={id} testID={`tab-page-${id}`} style={[styles.page, pageStyle, { width: pageWidth }]}>
-          {idle || mounted.has(id) || id === activeTab ? children(id) : null}
+          {idle || mounted.has(id) || id === activeTab ? (
+            <PageShownContext.Provider value={id === activeTab}>{children(id)}</PageShownContext.Provider>
+          ) : null}
         </View>
       ))}
     </ScrollView>

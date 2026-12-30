@@ -47,7 +47,7 @@ import {
 } from "../lib/playback/skipMarkers";
 import { formatEpisodeLabel } from "../lib/playback/nextEpisode";
 import { localPlaybackMediaState } from "../lib/playback/osMediaSession";
-import { useOsMediaSession } from "../lib/playback/useOsMediaSession";
+import { useOsMediaSession } from "@space/mobile-media-session/react";
 import { streamSlots, streamUserPause } from "../lib/playback/streamSlot";
 import { useKeptArtworkUrl } from "@space/shared/useArtworkState";
 import { useMediaImageSource } from "../lib/useMediaImage";
@@ -983,7 +983,7 @@ const PlayerScreenInner = ({
         void MpvControl.seek(seconds, "absolute").catch(() => undefined);
       },
     },
-    !IS_TV,
+    { enabled: !IS_TV },
   );
 
   // --- "Play on TV" (UX-TV-02, TV only) ------------------------------------------------------

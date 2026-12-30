@@ -216,8 +216,8 @@ export const TvSongRow = memo(
     testID,
     focusable = true,
   }: {
-    /** The track number (album pages); ignored when `cover` is given. */
-    lead?: string | number | null;
+    /** The track number (album pages); 0 and null, an unknown number, show nothing. Ignored when `cover` is given. */
+    lead?: number | null;
     cover?: ReactNode;
     title: string;
     subtitle?: string;
@@ -252,7 +252,7 @@ export const TvSongRow = memo(
           <View style={styles.songCover}>{cover}</View>
         ) : (
           <View style={styles.songNumber}>
-            {playing ? <TvPlayingBars animated={playing.animated} color={accent} /> : <Text style={styles.songNumberText}>{lead ?? "·"}</Text>}
+            {playing ? <TvPlayingBars animated={playing.animated} color={accent} /> : <Text style={styles.songNumberText}>{lead || ""}</Text>}
           </View>
         )}
         <View style={styles.songText}>

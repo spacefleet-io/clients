@@ -28,6 +28,7 @@ import androidx.media3.session.MediaSessionService
 class AudioPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var networkWatch: ConnectivityManager.NetworkCallback? = null
+    private lateinit var sound: ExoPlayer
 
     override fun onCreate() {
         super.onCreate()
@@ -60,7 +61,15 @@ class AudioPlaybackService : MediaSessionService() {
             )
         }
         session = builder.build()
+        sound = player
+        running = this
         watchNetwork(player)
+    }
+
+    /** The player of recorded books (DODO-LISTEN-02), which the session shows from the first one on. */
+    private fun recordingPlayer(): RecordingPlayer = recordings ?: RecordingPlayer(sound).also {
+        recordings = it
+        session?.player = it
     }
 
     /**
@@ -124,12 +133,23 @@ class AudioPlaybackService : MediaSessionService() {
             release()
         }
         session = null
+        running = null
+        recordings = null
         super.onDestroy()
     }
 
-    private companion object {
-        const val SEEK_STEP_MS = 10_000L
-        const val SETTLE_RETRY_DELAY_MS = 2_000L
-        const val TAG = "AudioPlayback"
+    companion object {
+        private const val SEEK_STEP_MS = 10_000L
+        private const val SETTLE_RETRY_DELAY_MS = 2_000L
+        private const val TAG = "AudioPlayback"
+
+        private var running: AudioPlaybackService? = null
+
+        /** Set once the running service has played a recording; main thread only. */
+        var recordings: RecordingPlayer? = null
+            private set
+
+        /** Needs a running service, which a connected controller has. */
+        fun openRecordings(): RecordingPlayer = checkNotNull(running) { "the audio service is not running" }.recordingPlayer()
     }
 }

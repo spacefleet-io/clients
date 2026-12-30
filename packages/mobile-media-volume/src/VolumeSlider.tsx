@@ -12,6 +12,8 @@ export type VolumeSliderProps = {
   onChange: (level: number, phase: "drag" | "end") => void;
   colors: VolumeSliderColors;
   accessibilityLabel: string;
+  /** What a screen reader says of the value; its percent by default. */
+  valueText?: string;
   /** Fraction moved by one accessibility increment (default 1/15, Android's media volume step on most phones). */
   step?: number;
   style?: StyleProp<ViewStyle>;
@@ -20,7 +22,7 @@ export type VolumeSliderProps = {
 
 const THUMB = 18;
 
-export const VolumeSlider = ({ value, onChange, colors, accessibilityLabel, step = 1 / 15, style, testID }: VolumeSliderProps) => {
+export const VolumeSlider = ({ value, onChange, colors, accessibilityLabel, valueText, step = 1 / 15, style, testID }: VolumeSliderProps) => {
   const [width, setWidth] = useState(0);
   const widthRef = useRef(0);
   const startX = useRef(0);
@@ -55,7 +57,7 @@ export const VolumeSlider = ({ value, onChange, colors, accessibilityLabel, step
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={accessibilityLabel}
-      accessibilityValue={{ min: 0, max: 100, now: percentOf(value), text: `${percentOf(value)} %` }}
+      accessibilityValue={{ min: 0, max: 100, now: percentOf(value), text: valueText ?? `${percentOf(value)} %` }}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={(event) =>
         onChange(stepLevel(value, event.nativeEvent.actionName === "increment" ? 1 : -1, step), "end")

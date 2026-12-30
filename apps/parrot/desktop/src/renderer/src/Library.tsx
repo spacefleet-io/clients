@@ -80,7 +80,8 @@ import {
   useParrotSongFilterOptions,
 } from "@space/ui/parrot/library-toolbar";
 import { useParrotPageSongLists } from "@space/ui/parrot/page-song-columns";
-import { ParrotKeepButton, ParrotKeepChoiceDialog, ParrotKeptLine, ParrotKeptMark, type ParrotKeepState } from "@space/ui/parrot/offline";
+import { KeepButton, type KeepState, KeptLine } from "@space/ui/keep-offline";
+import { ParrotKeepChoiceDialog, ParrotKeptMark } from "@space/ui/parrot/offline";
 import {
   ParrotEditArtistDialog,
   ParrotEditMetadataDialog,
@@ -181,7 +182,7 @@ import ImportQuotaCheck from "./ImportQuotaCheck";
 import ImportReview, { coverFrameLabels } from "./ImportReview";
 import Plans from "./Plans";
 import Player from "./Player";
-import { StreamSlotPrompt } from "./StreamSlotPrompt";
+import { DesktopStreamSlotPrompt } from "@space/ui/desktop-stream-slot-prompt";
 import { useSignOutWithKeyCheck } from "./SignOutKeyCheck";
 import PairDevice from "./PairDevice";
 import { startLoudnessPass } from "./loudness";
@@ -643,7 +644,7 @@ export default function Library({ t, state, onState }: Props) {
   const keptSongs = useMemo(() => new Map((kept?.songs ?? []).map((song) => [song.trackId, song.onDevice])), [kept]);
   const keptEntries = useMemo(() => new Map((kept?.entries ?? []).map((entry) => [`${entry.kind}:${entry.id}`, entry])), [kept]);
   const keptEntry = (kind: KeptKind, id: string) => keptEntries.get(`${kind}:${id}`);
-  const keepState = (kind: KeptKind, id: string): ParrotKeepState => {
+  const keepState = (kind: KeptKind, id: string): KeepState => {
     const entry = keptEntry(kind, id);
     if (entry) return entry.done < entry.total ? "downloading" : "kept";
     // A song a kept album or playlist holds shows where it is (PAR-OFFL-01).
@@ -661,7 +662,7 @@ export default function Library({ t, state, onState }: Props) {
     else setKept(await window.parrot.keep(kind, id, null));
   };
   const keepButton = (kind: KeptKind, id: string, size: "sm" | "md" = "md", testId?: string) => (
-    <ParrotKeepButton
+    <KeepButton
       state={keepState(kind, id)}
       held={kind === "song" && !keptEntry(kind, id) && keptSongs.has(id)}
       labels={{ keep: t("kept.keep"), remove: t("kept.remove"), held: t("kept.held") }}
@@ -673,7 +674,7 @@ export default function Library({ t, state, onState }: Props) {
   const keptLine = (kind: KeptKind, id: string) => {
     const entry = keptEntry(kind, id);
     if (!entry) return null;
-    return <ParrotKeptLine text={entry.done < entry.total ? t("kept.downloading", { done: entry.done, total: entry.total }) : t("kept.line", { size: formatLocalizedStorage(entry.bytes, language) })} />;
+    return <KeptLine text={entry.done < entry.total ? t("kept.downloading", { done: entry.done, total: entry.total }) : t("kept.line", { size: formatLocalizedStorage(entry.bytes, language) })} />;
   };
 
   const albums = library?.albums ?? [];
@@ -2125,7 +2126,7 @@ export default function Library({ t, state, onState }: Props) {
         videoSrc={tourDropVideo}
         onPickFiles={() => pickAndScan("files")}
       />
-      <StreamSlotPrompt language={language} closeLabel={t("close")} />
+      <DesktopStreamSlotPrompt bridge={window.parrot} language={language} closeLabel={t("close")} />
       {feedbackOpen && (
         <RenderBoundary name="feedback" variant="overlay">
           <DesktopFeedbackDialog language={language} send={(input) => window.parrot.sendFeedback(input)} onClose={() => setFeedbackOpen(false)} />

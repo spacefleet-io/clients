@@ -2,7 +2,7 @@
 /**
  * @test-id DESKTOP-LIBRARY-LAUNCH-001
  * @level integration (jsdom, the real LibraryProvider over a fake library bridge)
- * @req LIB-LOAD-01[badger-desktop] PRIV-KEY-01[badger-desktop]
+ * @req LIB-LOAD-01[badger-desktop] PRIV-KEY-01[badger-desktop] OFFL-NET-01[badger-desktop]
  *
  * The launch shows this computer's library while the server is still silent, then lets the server's answer decide: a
  * key that is no longer the account's takes the titles away, everything else opens the library for changes. A title is
@@ -19,14 +19,17 @@ const log = (label: string, data?: unknown) => console.info(`[library-launch:${l
 type Meta = { exists: boolean; keyProbe: string | null; bootstrapRequired?: boolean };
 const server = vi.hoisted(() => ({
   answer: Promise.withResolvers<unknown>(),
+  /** What a read with no time limit gets, once the launch read gave up. */
+  later: Promise.withResolvers<unknown>(),
   session: Promise.withResolvers<boolean>(),
   versionIssue: null as string | null,
   keyCleared: 0,
 }));
 
-vi.mock("@/api", () => ({
-  ApiError: class ApiError extends Error {},
-  getLibraryMeta: () => server.answer.promise,
+vi.mock("@/api", async () => ({
+  ApiError: (await import("@space/shared/api")).ApiError,
+  getLibraryMetaForLaunch: () => server.answer.promise,
+  getLibraryMeta: () => server.later.promise,
   getMe: () => Promise.resolve({}),
   getMetadataDetails: () => Promise.resolve(null),
   deleteStorageObjects: () => Promise.resolve(),
@@ -70,7 +73,8 @@ vi.mock("@space/library-db-definition/artworkCopy", async (original) => ({
   scheduleArtworkMigration: () => Promise.resolve(),
 }));
 
-import { LibraryProvider, useLibrary, useLibraryShell } from "../src/renderer/src/lib/libraryContext";
+import { ApiError } from "@space/shared/api";
+import { LibraryProvider, OFFLINE_MODE_FALLBACK_MESSAGE, useLibrary, useLibraryShell } from "../src/renderer/src/lib/libraryContext";
 
 type Held = { titles: string[]; published: boolean };
 /** This computer's library and its bridge: `local` null = none here yet. Every call is kept in order. */
@@ -150,10 +154,13 @@ const serverAnswers = async (meta: Meta | Error, sessionStands = true) => {
   await settle();
 };
 const shown = () => library.media.map((item) => item.title);
+/** The launch read gave up on a server that accepted the connection and said nothing. */
+const SILENT = new ApiError(0, { error: "timeout" });
 const OWN: Meta = { exists: true, keyProbe: "probe-of-this-key" };
 
 beforeEach(() => {
   server.answer = Promise.withResolvers();
+  server.later = Promise.withResolvers();
   server.session = Promise.withResolvers();
   server.versionIssue = null;
   server.keyCleared = 0;
@@ -187,6 +194,28 @@ describe("launch with a library on this computer", () => {
     expect(calls.filter((call) => call === "open" || call === "setProgress")).toEqual(["open", "setProgress"]);
     expect(library.datasetStatus.playback).toBe(true);
     expect(server.keyCleared).toBe(0);
+  });
+
+  it("opens offline once the server stayed silent too long, then goes online by itself when it answers", async () => {
+    const { calls } = bridgeOver({ titles: ["Metropolis"], published: true }, ["Metropolis", "Added Elsewhere"]);
+    await launch();
+    const change = library.setProgress("Metropolis", 10);
+    await serverAnswers(SILENT);
+    await act(async () => void (await change));
+    log("gave-up", { calls, shown: shown(), error: library.error });
+    expect([shown(), library.loading, library.datasetStatus.playback]).toEqual([["Metropolis"], false, true]);
+    expect(library.error).toBe(OFFLINE_MODE_FALLBACK_MESSAGE);
+    expect(calls).toContain("setProgress");
+    expect(calls).not.toContain("open");
+    expect(server.keyCleared).toBe(0);
+
+    server.answer = Promise.withResolvers();
+    server.answer.resolve(OWN);
+    server.later.resolve(OWN);
+    await settle();
+    await settle();
+    log("late-answer", { calls, shown: shown(), error: library.error });
+    expect([shown(), library.error]).toEqual([["Metropolis", "Added Elsewhere"], null]);
   });
 
   it("opens the library for changes only once the account and version checks answered", async () => {
@@ -258,6 +287,17 @@ describe("launch with a library on this computer", () => {
     log("never-uploaded", { calls: firstUpload.calls, shown: shown() });
     expect([shown(), server.keyCleared]).toEqual([["Metropolis"], 0]);
     expect(firstUpload.calls).toContain("open");
+  });
+
+  it("keeps waiting for a slow server when this computer has no titles, instead of opening an empty library", async () => {
+    const { calls } = bridgeOver(null, ["Added Elsewhere"]);
+    await launch();
+    await serverAnswers(SILENT);
+    expect([library.loading, shell.loading, library.error]).toEqual([true, true, null]);
+    expect(calls).not.toContain("openLocal");
+    server.later.resolve(OWN);
+    await settle();
+    expect([library.loading, shown()]).toEqual([false, ["Added Elsewhere"]]);
   });
 
   it("does not show an empty library as empty before the server answered", async () => {

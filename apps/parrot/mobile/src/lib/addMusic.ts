@@ -30,7 +30,6 @@ import {
   parrotTrackIds,
   readParrotTrackInfoFrom,
   splitParrotOriginalFrom,
-  type ParrotFileSource,
   type ParrotImportEdit,
   type ParrotPayloadPart,
   type ParrotStoredOriginal,
@@ -184,7 +183,7 @@ export const createAddMusicHandlers = (deps: AddMusicDeps): UploadHandlers<AddMu
     };
 
     const storeOriginal = async (): Promise<ParrotStoredOriginal> => {
-      const source: ParrotFileSource = { size, read: (offset, length) => deps.readRange(uri, offset, length) };
+      const source = { size, read: (offset: number, length: number) => deps.readRange(uri, offset, length) };
       const split = (await deps.splitOriginals()) ? await splitParrotOriginalFrom(source, info.format.container) : null;
       if (split?.kind !== "split") {
         if (split) log("add_music.stored_whole", { fileId, reason: split.reason });

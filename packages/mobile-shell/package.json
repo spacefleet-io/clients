@@ -21,6 +21,7 @@
     "./phone-app/library-claim": "./src/phone-app/library-claim.ts",
     "./phone-app/library-copy": "./src/phone-app/library-copy.ts",
     "./phone-app/library-covers": "./src/phone-app/library-covers.ts",
+    "./phone-app/library-follow": "./src/phone-app/library-follow.ts",
     "./phone-app/library-key": "./src/phone-app/library-key.tsx",
     "./phone-app/library-saves": "./src/phone-app/library-saves.ts",
     "./phone-app/page-back": "./src/phone-app/page-back.tsx",

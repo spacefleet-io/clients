@@ -150,6 +150,16 @@ describe("trying an import again", () => {
     expect(imports.retry(id)).toEqual({ started: false, reason: "gone" });
   });
 
+  it("reads the whole of what a file belongs to, once", () => {
+    const imports = list();
+    imports.start([dir]);
+    const { id } = imports.current!;
+    const failures = ["1.mp3", "2.mp3"].map((name) => ({ file: join(dir, name), error: "boom", sources: [dir] }));
+    imports.set(at({ phase: "done", failed: 2 }), failures);
+    expect(imports.retry(id)).toEqual({ started: true });
+    expect(scans).toEqual([[dir]]);
+  });
+
   it("asks for the folder when its files are gone, and imports the one picked", async () => {
     const imports = list();
     imports.start(["/nowhere/books"]);

@@ -1,13 +1,15 @@
 /**
- * Follows the account's Parrot library on the API's `/library/db/stream` (Server-Sent Events, LIB-SYNC-05/09) while the
- * app is open, so a change saved on another device opens here within seconds (PAR-SYNC-01). Each message is the
- * library's status; Parrot opens snapshots only, so the newest snapshot's version is what it reads. The first message
- * of every connection is the current status, which also covers what changed while the stream was down. The API ends
- * the stream every few minutes and the phone may lose it; it connects again after a short wait.
+ * Follows an account's library on the API's `/library/db/stream` (Server-Sent Events, LIB-SYNC-05/09), for the apps that
+ * open whole snapshots and have no `EventSource`: Parrot's and Dodo's phone apps, and Dodo's main process on a computer.
+ * A change saved on another device is then opened within seconds (PAR-SYNC-01). Each message is the library's status, of
+ * which the newest snapshot's version is what they read. The first message of every connection is the current status,
+ * which also covers what changed while the stream was down. The API ends the stream every few minutes and the device may
+ * lose it; it connects again after a short wait.
  *
- * React Native has no `EventSource`: its `XMLHttpRequest` hands over the body as it arrives (readyState 3), which is
- * all a stream of `data:` lines needs.
+ * React Native's `XMLHttpRequest` hands over the body as it arrives (readyState 3), which is all a stream of `data:`
+ * lines needs.
  */
+import type { SpaceAppId } from "./appScope";
 
 type Log = (event: string, payload: Record<string, unknown>) => void;
 
@@ -61,6 +63,7 @@ export const readStreamEvents = (text: string): { messages: string[]; rest: stri
 export const followLibrarySnapshots = (input: {
   apiBaseUrl: string;
   token: string;
+  appId: SpaceAppId;
   onSnapshot: (snapshotVersion: number) => void;
   request?: () => StreamRequest;
   setTimer?: (run: () => void, ms: number) => unknown;
@@ -71,7 +74,7 @@ export const followLibrarySnapshots = (input: {
   const request = input.request ?? (() => new XMLHttpRequest() as unknown as StreamRequest);
   const setTimer = input.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = input.clearTimer ?? ((timer) => clearTimeout(timer as Parameters<typeof clearTimeout>[0]));
-  const url = `${input.apiBaseUrl.replace(/\/+$/u, "")}/library/db/stream?token=${encodeURIComponent(input.token)}&app=parrot`;
+  const url = `${input.apiBaseUrl.replace(/\/+$/u, "")}/library/db/stream?token=${encodeURIComponent(input.token)}&app=${input.appId}`;
   let stopped = false;
   let failures = 0;
   let current: StreamRequest | null = null;
@@ -82,7 +85,7 @@ export const followLibrarySnapshots = (input: {
     current = null;
     const delay = streamRetryDelay(failures);
     failures += 1;
-    log("parrot.library.stream.retry", { reason, delayMs: delay });
+    log("library.stream.retry", { reason, delayMs: delay });
     timer = setTimer(() => {
       timer = null;
       connect();
@@ -122,7 +125,7 @@ export const followLibrarySnapshots = (input: {
     xhr.setRequestHeader("Accept", "text/event-stream");
     xhr.setRequestHeader("Cache-Control", "no-cache");
     xhr.send();
-    log("parrot.library.stream.connect", {});
+    log("library.stream.connect", {});
   };
 
   connect();
@@ -134,4 +137,42 @@ export const followLibrarySnapshots = (input: {
     current = null;
     open?.abort();
   };
+};
+
+/** The stream over `fetch`, where there is no `XMLHttpRequest`. */
+export const fetchStreamRequest = (): StreamRequest => {
+  const stop = new AbortController();
+  const headers: Record<string, string> = {};
+  let target = "";
+  const read = async () => {
+    const response = await fetch(target, { headers, signal: stop.signal });
+    request.status = response.status;
+    if (response.ok && response.body) {
+      const decoder = new TextDecoder();
+      const reader = response.body.getReader();
+      request.readyState = 3;
+      for (let piece = await reader.read(); !piece.done; piece = await reader.read()) {
+        request.responseText += decoder.decode(piece.value, { stream: true });
+        request.onreadystatechange?.();
+      }
+    } else await response.body?.cancel();
+    request.readyState = 4;
+    request.onreadystatechange?.();
+  };
+  const request: StreamRequest = {
+    open: (_method, url) => {
+      target = url;
+    },
+    setRequestHeader: (name, value) => {
+      headers[name] = value;
+    },
+    send: () => void read().catch(() => request.onerror?.()),
+    abort: () => stop.abort(),
+    readyState: 0,
+    status: 0,
+    responseText: "",
+    onreadystatechange: null,
+    onerror: null,
+  };
+  return request;
 };

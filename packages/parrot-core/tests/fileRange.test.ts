@@ -2,12 +2,12 @@
  * @test-id PARROT-CORE-FILERANGE-001
  * @level unit
  * @why The desktop's loopback server and the web player's service worker answer the audio element's `Range:`
- *   requests from these two functions (PAR-PLAY-01, PLAT-WEB-08). A wrong range answer stalls or garbles a song
+ *   requests through this function (PAR-PLAY-01, PLAT-WEB-08). A wrong range answer stalls or garbles a song
  *   mid-play, and a seek that loads chunks it does not need wastes the user's bandwidth.
  * @covers packages/parrot-core/src/fileRange.ts
  */
 import { describe, expect, it } from "bun:test";
-import { parseByteRange, readParrotFileRange, type ParrotChunkRef } from "../src/fileRange";
+import { readParrotFileRange, type ParrotChunkRef } from "../src/fileRange";
 
 const SIZE = 10;
 // A 25-byte file in chunks of 10, 10 and 5 bytes; byte i holds the value i.
@@ -23,30 +23,6 @@ const collect = async (parts: AsyncGenerator<Uint8Array>) => {
   for await (const part of parts) out.push(...part);
   return out;
 };
-
-describe("parseByteRange", () => {
-  it("serves the whole file without a header", () => {
-    expect(parseByteRange(null, 25)).toEqual({ start: 0, end: 24 });
-  });
-
-  it("reads open, closed and suffix ranges, clamping the end to the file", () => {
-    expect(parseByteRange("bytes=5-", 25)).toEqual({ start: 5, end: 24 });
-    expect(parseByteRange("bytes=5-9", 25)).toEqual({ start: 5, end: 9 });
-    expect(parseByteRange("bytes=20-99", 25)).toEqual({ start: 20, end: 24 });
-    expect(parseByteRange("bytes=-5", 25)).toEqual({ start: 20, end: 24 });
-    expect(parseByteRange("bytes=-99", 25)).toEqual({ start: 0, end: 24 });
-  });
-
-  it("refuses ranges it cannot serve", () => {
-    expect(parseByteRange("bytes=25-", 25)).toBeNull();
-    expect(parseByteRange("bytes=9-5", 25)).toBeNull();
-    expect(parseByteRange("bytes=-", 25)).toBeNull();
-    expect(parseByteRange("bytes=-0", 25)).toBeNull();
-    expect(parseByteRange("bytes=0-1,4-5", 25)).toBeNull();
-    expect(parseByteRange("items=0-1", 25)).toBeNull();
-    expect(parseByteRange(null, 0)).toBeNull();
-  });
-});
 
 describe("readParrotFileRange", () => {
   it("returns exactly the asked bytes across chunk borders, loading only the chunks they cover", async () => {

@@ -78,7 +78,7 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
         workers.shutdown()
         recordWriter.shutdown()
         sealed.clear()
-        if (serviceShown) context.stopService(Intent(context, UploadService::class.java))
+        onUiThread { if (serviceShown) UploadService.stop(context) }
         super.invalidate()
     }
 
@@ -310,7 +310,7 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
         if (serviceShown && context.lifecycleState != LifecycleState.RESUMED) return@onUiThread
         try {
             UploadService.timeUsedUp = false
-            context.startForegroundService(intent)
+            UploadService.start(context, intent)
             if (serviceShown) return@onUiThread
             serviceShown = true
             // React Native stops JS timers in the background unless a headless task runs; JS ends it in `hideUploading`.
@@ -323,7 +323,7 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
 
     @ReactMethod
     fun hideUploading() = onUiThread {
-        if (serviceShown) context.stopService(Intent(context, UploadService::class.java))
+        if (serviceShown) UploadService.stop(context)
         serviceShown = false
     }
 

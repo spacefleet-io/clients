@@ -308,6 +308,12 @@
       "confirmTitle": "¿Quitar todo lo guardado sin conexión?",
       "confirmBody": "Se quitarán todos los álbumes, playlists y canciones guardados sin conexión en este teléfono. Puedes volver a guardarlos sin conexión más tarde.",
       "empty": "Todavía no hay nada guardado sin conexión en este teléfono. Toca Guardar sin conexión en un álbum, una playlist o una canción para escucharlo sin conexión."
+    },
+    "dodo": {
+      "entryDescription": "Consulta lo que está guardado en este teléfono para leer sin conexión y libera espacio",
+      "confirmTitle": "¿Quitar todo lo guardado sin conexión?",
+      "confirmBody": "Se quitarán todos los libros guardados en este teléfono. Siguen en tu biblioteca y puedes volver a guardarlos sin conexión más tarde.",
+      "empty": "Todavía no hay nada guardado sin conexión en este teléfono. Abre un libro, o toca Guardar sin conexión en un libro o una serie, para leerlo sin conexión."
     }
   },
   "downloads": {
@@ -1430,5 +1436,11 @@
     "askTitle": "¿Permitir que {{app}} use tu cuenta de SpaceFleet?",
     "askBody": "{{app}} en este teléfono iniciará sesión como {{email}}, con su propia copia de la clave de tu mediateca. Puedes cerrar su sesión cuando quieras en Dispositivos.",
     "allow": "Permitir"
+  },
+  "keep": {
+    "save": "Guardar sin conexión",
+    "remove": "Quitar de este teléfono",
+    "line": "Guardado en este teléfono · {{size}}",
+    "downloading": "Descargando {{done}} de {{total}}"
   }
 }

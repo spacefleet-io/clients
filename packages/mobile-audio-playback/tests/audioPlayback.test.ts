@@ -38,6 +38,10 @@ const nativeModule = {
   previous: record("previous"),
   seekTo: record("seekTo"),
   getState: record("getState"),
+  setRecording: record("setRecording"),
+  seekToItem: record("seekToItem"),
+  setRate: record("setRate"),
+  setVolume: record("setVolume"),
   getUpNext: async () => ["b", "c"],
   getQueue: async () => ({ ids: ["a", "b", "c"], order: [2, 0, 1], index: 0 }),
   stop: record("stop"),
@@ -55,6 +59,7 @@ const nativeModule = {
 
 const mockReactNative = (withNative: boolean) =>
   vi.doMock("react-native", () => ({
+    Platform: { OS: "ios" },
     NativeModules: withNative ? { AudioPlayback: nativeModule } : {},
     DeviceEventEmitter: {
       addListener: (name: string, fn: (s: AudioPlaybackState) => void) => {

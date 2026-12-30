@@ -87,6 +87,39 @@ final class AudioPlaybackModule: RCTEventEmitter {
     }
   }
 
+  /// `recordingJson` is `AudioRecording` in `src/index.ts`.
+  @objc(setRecording:part:positionMs:rate:volume:resolve:reject:)
+  func setRecording(
+    _ recordingJson: String, part: Double, positionMs: Double, rate: Double, volume: Double,
+    resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock
+  ) {
+    guard let json = (try? JSONSerialization.jsonObject(with: Data(recordingJson.utf8))) as? [String: Any] else {
+      AudioLog.error("audio.call_failed method=setRecording reason=not_an_object")
+      reject("audio_playback_failed", "recording must be an object", nil)
+      return
+    }
+    stateAfter(resolve) {
+      $0.setRecording(json, part: Int(part), positionMs: positionMs, rate: Float(rate), volume: Float(volume))
+    }
+  }
+
+  @objc(seekToItem:positionMs:resolve:reject:)
+  func seekToItem(
+    _ index: Double, positionMs: Double, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock
+  ) {
+    stateAfter(resolve) { $0.seekToItem(Int(index), positionMs: positionMs) }
+  }
+
+  @objc(setRate:resolve:reject:)
+  func setRate(_ rate: Double, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    stateAfter(resolve) { $0.setRate(Float(rate)) }
+  }
+
+  @objc(setVolume:resolve:reject:)
+  func setVolume(_ volume: Double, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    stateAfter(resolve) { $0.setVolume(Float(volume)) }
+  }
+
   @objc(play:reject:)
   func play(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
     stateAfter(resolve) { $0.play() }

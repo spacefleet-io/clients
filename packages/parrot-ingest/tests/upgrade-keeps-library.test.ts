@@ -10,7 +10,7 @@
  *   the layout songs stored whole use (schema 10; a schema-11 file stays at 11, API-VER-01) with every row intact. A
  *   file from a NEWER build is refused with `ParrotLibraryTooNewError` and its bytes stay untouched.
  * @covers packages/parrot-ingest/src/library.ts
- * @covers packages/parrot-ingest/src/kept.ts
+ * @covers packages/library-db-runtime/src/libraryCopy.ts
  * @covers packages/parrot-library-db-definition/src/migrations.ts
  * @req LIB-FMT-02 (Parrot equivalent: no Parrot-specific layout rule exists yet)
  * @req PAR-OFFL-03[parrot]
@@ -27,7 +27,7 @@ import {
   PARROT_LIBRARY_WHOLE_FILES_SCHEMA_VERSION,
   ParrotLibraryTooNewError,
 } from "@space/parrot-library-db-definition";
-import { openParrotLibraryCopy, saveParrotLibraryCopy } from "../src/kept";
+import { openLibraryCopy, saveLibraryCopy } from "@space/library-db-runtime/libraryCopy";
 import {
   getParrotFile,
   getParrotLyrics,
@@ -269,11 +269,11 @@ describe("Parrot library across an app update", () => {
     const oldBytes = new Uint8Array(old.serialize());
     old.close();
     // Build N kept it (what `keepLibraryCopy` in apps/parrot/desktop/src/main/index.ts does), snapshot version 41.
-    await saveParrotLibraryCopy(dir, key, oldBytes, 41);
+    await saveLibraryCopy(dir, key, oldBytes, 41);
     log("phase kept-by-old-build", { files: await fs.readdir(dir), bytes: oldBytes.length });
 
     // Build N+1 starts with no connection: the offline branch of `loadLibrary`.
-    const copy = await openParrotLibraryCopy(dir, key);
+    const copy = await openLibraryCopy(dir, key);
     log("phase opened-copy", { version: copy?.version, bytes: copy?.dbBytes.length });
     expect(copy?.version).toBe(41);
     expect(sha(copy!.dbBytes)).toBe(sha(oldBytes));
@@ -298,7 +298,7 @@ describe("Parrot library across an app update", () => {
     newer.exec(`PRAGMA user_version = ${PARROT_LIBRARY_SCHEMA_VERSION + 1}`);
     const newerBytes = new Uint8Array(newer.serialize());
     newer.close();
-    await saveParrotLibraryCopy(dir, key, newerBytes, 99);
+    await saveLibraryCopy(dir, key, newerBytes, 99);
     const sealedBefore = sha(new Uint8Array(await fs.readFile(path.join(dir, "library.sealed"))));
 
     let refused: unknown = null;
@@ -313,7 +313,7 @@ describe("Parrot library across an app update", () => {
 
     // Nothing was written back: the kept copy is the newer build's, so updating again opens it.
     const sealedAfter = sha(new Uint8Array(await fs.readFile(path.join(dir, "library.sealed"))));
-    const copy = await openParrotLibraryCopy(dir, key);
+    const copy = await openLibraryCopy(dir, key);
     log("phase kept-copy-untouched", { sealedBefore, sealedAfter, sameBytes: copy ? sha(copy.dbBytes) === sha(newerBytes) : null });
     expect(sealedAfter).toBe(sealedBefore);
     expect(sha(copy!.dbBytes)).toBe(sha(newerBytes));

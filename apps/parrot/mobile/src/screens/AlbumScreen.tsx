@@ -138,7 +138,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
         { id: "sort", label: t("shell.library.sort"), icon: ArrowUpDown, onSelect: () => setSorting(true), testID: "album-menu-sort" },
         {
           id: "keep",
-          label: keptNow ? t("parrot.kept.remove") : t("parrot.kept.keep"),
+          label: keptNow ? t("keep.remove") : t("keep.save"),
           icon: keptNow ? CircleCheck : ArrowDownToLine,
           onSelect: () => editor.toggleKeep("album", albumId),
           testID: keptNow ? "album-menu-unkeep" : "album-menu-keep",
@@ -226,7 +226,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
         const { track: item, index } = row;
         return (
           <SongListRow
-            lead={item.number ?? "·"}
+            lead={item.number || ""}
             title={item.title}
             names={
               item.artistName && item.artistName !== artistName

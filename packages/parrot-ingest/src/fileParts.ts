@@ -1,66 +1,25 @@
 // A song read a part at a time (PAR-UP-17). A phone cannot hold a picked file whole: an album in FLAC or WAV is larger
 // than its memory. The names, the header and the tags sit in a few parts of the file, so only those are read; the sound
 // is named by its place in the file and goes from there straight to encryption.
-import { parseBlob } from "music-metadata";
+import { blockReader, readAudioTags, type FileSource } from "@space/library-import/audioFile";
 import { splitParrotOriginal, type ParrotSplitOriginal } from "@space/parrot-core";
 import { ascii, id3v2Length, view } from "@space/parrot-core/containerBytes";
 import { parrotAudioFormatFor } from "./audioFormats";
 import { parrotTrackInfoOf, type ParrotTrackInfo } from "./trackInfo";
-
-/** A file read by its parts: `read` gives the `length` bytes at `offset`. */
-export type ParrotFileSource = { size: number; read: (offset: number, length: number) => Promise<Uint8Array> };
-
-/** Small reads (tag headers, atom headers) are served from one block of this size, so they cost one real read. */
-const BLOCK_BYTES = 256 * 1024;
-/** The most asked of the file at once. */
-const READ_BYTES = 1024 * 1024;
-
-/** `source` with its last block kept, and an error instead of missing bytes. */
-const blockReader = (source: ParrotFileSource) => {
-  let start = 0;
-  let block: Uint8Array = new Uint8Array(0);
-  const exactly = async (offset: number, length: number) => {
-    const bytes = await source.read(offset, length);
-    if (bytes.length !== length) throw new Error(`PARROT_FILE_READ_SHORT: ${bytes.length} of ${length} bytes at ${offset}`);
-    return bytes;
-  };
-  /** Bytes `[from, to)`, inside the file; a view of the kept block when they fit in one. */
-  return async (from: number, to: number): Promise<Uint8Array> => {
-    if (from >= start && to <= start + block.length) return block.subarray(from - start, to - start);
-    if (to - from <= BLOCK_BYTES) {
-      block = await exactly(from, Math.min(BLOCK_BYTES, source.size - from));
-      start = from;
-      return block.subarray(0, to - from);
-    }
-    const out = new Uint8Array(to - from);
-    for (let at = from; at < to; at += READ_BYTES) out.set(await exactly(at, Math.min(READ_BYTES, to - at)), at - from);
-    return out;
-  };
-};
 
 /** The names and facts of the song in `source`: `readParrotTrackInfo` for a file read by its parts. */
 export const readParrotTrackInfoFrom = async (input: {
   /** How the app names the file: its address on a phone. */
   file: string;
   fileName: string;
-  source: ParrotFileSource;
+  source: FileSource;
   folder: string | null;
   folderAbove: string | null;
   lrc: string | null;
 }): Promise<ParrotTrackInfo> => {
   const format = parrotAudioFormatFor(input.fileName);
   if (!format) throw new Error(`not an audio file Parrot imports: ${JSON.stringify(input.fileName)}`);
-  const { size } = input.source;
-  const read = blockReader(input.source);
-  // What the tag reader uses of a Blob. React Native's own Blob cannot hold bytes, nor read a part of a file.
-  const blob = {
-    size,
-    type: format.mime,
-    slice: (from: number, to: number) => ({
-      arrayBuffer: async () => (await read(from, Math.min(to, size))).slice().buffer,
-    }),
-  };
-  const metadata = await parseBlob(blob as unknown as Blob, { duration: true });
+  const metadata = await readAudioTags(input.source, format.mime, { duration: true });
   const { file, fileName, folder, folderAbove, lrc } = input;
   return parrotTrackInfoOf({ file, fileName, format, metadata, folder, folderAbove, lrc });
 };
@@ -77,7 +36,7 @@ export type ParrotSplitParts = (Omit<Split, "payload"> & { payload: ParrotPayloa
  * size in which only the parts it looks at are filled: everything but the sound. An Ogg file is filled whole, because
  * its pages may be numbered again.
  */
-export const splitParrotOriginalFrom = async (source: ParrotFileSource, container: string): Promise<ParrotSplitParts> => {
+export const splitParrotOriginalFrom = async (source: FileSource, container: string): Promise<ParrotSplitParts> => {
   const { size } = source;
   const read = blockReader(source);
   const bytes = new Uint8Array(size);

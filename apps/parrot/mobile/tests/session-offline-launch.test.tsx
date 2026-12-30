@@ -223,7 +223,7 @@ vi.mock("../src/lib/library", () => {
     lyricsPending: { hasWanted: () => false, want: () => undefined, clear: () => undefined },
   };
 });
-vi.mock("../src/lib/libraryStream", () => ({ followLibrarySnapshots: () => () => undefined }));
+vi.mock("@space/mobile-shell/phone-app/library-follow", () => ({ followLibraryInFront: () => () => undefined }));
 vi.mock("../src/lib/lookup", () => ({
   lookupClient: async () => ({}),
   stopLookup: () => undefined,

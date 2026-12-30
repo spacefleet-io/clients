@@ -77,8 +77,57 @@ const VERSION_3 = [
 )`,
 ];
 
+const VERSION_4 = [
+  // The bookmarks and highlights of each profile (DODO-READ-07). Only a highlight has a colour.
+  `CREATE TABLE reading_marks (
+  id TEXT PRIMARY KEY NOT NULL,
+  profile_id TEXT NOT NULL,
+  book_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  cfi TEXT NOT NULL,
+  fraction REAL NOT NULL,
+  text TEXT NOT NULL,
+  chapter TEXT,
+  colour TEXT,
+  created_at INTEGER NOT NULL
+)`,
+  `CREATE INDEX reading_marks_book_id_idx ON reading_marks (book_id)`,
+];
+
+const VERSION_5 = [
+  // What a recording adds to its book's file (DODO-META-02): JSON lists, always read and written whole.
+  `CREATE TABLE audiobooks (
+  book_file_id TEXT PRIMARY KEY NOT NULL,
+  narrators TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  parts TEXT NOT NULL,
+  chapters TEXT NOT NULL
+)`,
+];
+
+const VERSION_6 = [
+  // The ebook a recording belongs to (DODO-SYNC-01); null on every book that stands on its own.
+  `ALTER TABLE books ADD COLUMN joined_to TEXT`,
+  `CREATE INDEX books_joined_to_idx ON books (joined_to)`,
+];
+
+const VERSION_7 = [
+  // The user said these two are not one book (DODO-SYNC-01): Dodo does not ask again.
+  `CREATE TABLE books_apart (
+  recording_id TEXT NOT NULL,
+  ebook_id TEXT NOT NULL,
+  PRIMARY KEY (recording_id, ebook_id)
+)`,
+];
+
+const VERSION_8 = [
+  // Where the chapters of a book to read start (DODO-SYNC-03): a JSON list, always read and written whole.
+  `ALTER TABLE book_files ADD COLUMN chapters TEXT`,
+];
+
 /** `DODO_LIBRARY_MIGRATIONS[n - 1]` takes a file from version n-1 to n. */
-const DODO_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [VERSION_1, VERSION_2, VERSION_3];
+const DODO_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8];
 
 export const DODO_LIBRARY_SCHEMA_VERSION = DODO_LIBRARY_MIGRATIONS.length;
 
