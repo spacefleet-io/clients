@@ -61,7 +61,7 @@ describe("Settings > About credits", () => {
 
   // Chris 2026-11-11: the About section in all apps should be a collapsable menu that is closed by default. The
   // attribution stays in the page, unchanged, one click away.
-  it.each(["badger", "parrot", "dodo"] as const)("@req UX-SET-02 @req UX-SET-02[dodo] sits under an About header, closed by default, opening on click (%s)", async (product) => {
+  it.each(["badger", "parrot"] as const)("@req UX-SET-02 sits under an About header, closed by default, opening on click (%s)", async (product) => {
     const view = render(<CreditsPanel language="fr" product={product} source={{ load: async () => answer("fr"), store: null }} />);
     const toggle = view.getByTestId("settings-credits-toggle");
     const body = view.getByTestId("settings-credits-body");

@@ -33,7 +33,6 @@ import type {
   VerifyEmailResult,
 } from "../account";
 import { isAllowedExternalUrl } from "../externalUrl";
-import { createFailRead } from "../failRead";
 import { createDesktopPairingClient, pairingRefusalOf, resolveDeviceName, type DesktopPairingClientDeps } from "../pairing/main";
 import { pairingModeOf, type PairedKeyCheck, type PairingHandOver, type PairingMode, type PairingPollResult, type PairingStartResult } from "../pairing/types";
 import { createPasswordResetActions } from "../passwordReset";
@@ -118,7 +117,6 @@ export const registerSignInIpc = (
   deps: SignInIpcDeps,
 ): { finishPairedSignIn: (handOver: PairingHandOver) => Promise<PairedKeyCheck> } => {
   const { log, fail } = deps;
-  const failRead = createFailRead({ log, fail });
   // A session the API just handed over (sign-in or a verified new account): another account's local data goes first.
   const acceptSession = async (session: { token: string; user: AccountUser }): Promise<AccountUser> => {
     const user = { id: session.user.id, email: session.user.email };
@@ -320,7 +318,7 @@ export const registerSignInIpc = (
     try {
       return { ok: true, language: accountLanguageOf((await getMe(token)).user) };
     } catch (error) {
-      failRead("account_language.read_failed", error);
+      fail(`account_language.read_failed ${JSON.stringify({ error: errorText(error) })}`);
       return { ok: false };
     }
   });
@@ -344,7 +342,7 @@ export const registerSignInIpc = (
     try {
       return { ok: true, newsOptIn: (await getMe(token)).user.newsOptIn === true };
     } catch (error) {
-      failRead("news_opt_in.read_failed", error);
+      fail(`news_opt_in.read_failed ${JSON.stringify({ error: errorText(error) })}`);
       return { ok: false };
     }
   });
@@ -369,7 +367,7 @@ export const registerSignInIpc = (
       log(`founder.status ${JSON.stringify(status)}`);
       return { ok: true, status };
     } catch (error) {
-      failRead("founder.status_failed", error);
+      fail(`founder.status_failed ${JSON.stringify({ error: errorText(error) })}`);
       return { ok: false };
     }
   });

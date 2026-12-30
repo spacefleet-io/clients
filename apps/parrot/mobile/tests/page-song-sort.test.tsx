@@ -151,7 +151,6 @@ vi.mock("@space/mobile-shell/components", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
   return {
     MobileIconButton: (props: { children?: React.ReactNode }) => react.createElement("MobileIconButton", props, props.children),
-    MobileKeepButton: () => null,
     useSkyScroll: () => ({}),
   };
 });
@@ -217,6 +216,7 @@ vi.mock("../src/screens/equalizer", () => ({ PlayingBadge: () => null }));
 vi.mock("../src/screens/kept", () => ({
   useKept: () => ({ state: () => "off", entry: () => undefined }),
   useOfflineReach: () => null,
+  KeepButton: () => null,
   KeptLine: () => null,
 }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, usePageTop: () => 100 }));

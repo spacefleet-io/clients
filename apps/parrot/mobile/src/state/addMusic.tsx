@@ -1,9 +1,11 @@
 // Adding music (PAR-UP-17) for the pages of the signed-in phone: opens the account's uploads at sign-in and carries on
 // with what was left unfinished, whatever page is shown.
 import React, { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
+import { onReachable } from "@space/mobile-media-proxy/reachability";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
-import { useResumeUploads, useSharedFiles, useUploads } from "@space/mobile-upload";
+import { onFilesShared } from "@space/mobile-upload";
 import { openAddMusicAccount, type AddMusicAccount, type AddMusicUploads } from "../lib/addMusicAccount";
 import { openLibraryForSongs, type AddMusicFlowState } from "../lib/addMusicFlow";
 import { createMissingLibrary } from "../lib/library";
@@ -19,6 +21,7 @@ const AddMusicContext = createContext<AddMusicAccount | null>(null);
 export const useAddMusic = () => useContext(AddMusicContext);
 
 const IDLE: AddMusicFlowState = { step: "idle", problem: null };
+const NO_UPLOADS: AddMusicUploads = { batches: [] };
 const never = () => () => {};
 
 /** What is picked, being read or reviewed. */
@@ -28,20 +31,37 @@ export const useAddMusicFlow = (): AddMusicFlowState => {
 };
 
 /** The imports being sent, and those that ended since the app started. */
-export const useAddMusicUploads = (): AddMusicUploads => useUploads(useAddMusic()?.uploads);
+export const useAddMusicUploads = (): AddMusicUploads => {
+  const uploads = useAddMusic()?.uploads;
+  return useSyncExternalStore(uploads?.subscribe ?? never, uploads?.get ?? (() => NO_UPLOADS));
+};
 
 /**
  * Takes the songs another app shares to Parrot, those that started the app included. Songs shared before the sign-in
  * stay with the system part of the app until an account opens.
  */
-export const useSharedMusic = (on: { opened: () => void; failed: () => void }) =>
-  useSharedFiles(useAddMusic()?.takeShared, {
-    opened: on.opened,
-    failed: (error) => {
-      log.warn("add_music.share_unreadable", { error: String(error) });
-      on.failed();
-    },
+export const useSharedMusic = (on: { opened: () => void; failed: () => void }) => {
+  const account = useAddMusic();
+  const latest = useRef(on);
+  useEffect(() => {
+    latest.current = on;
   });
+  useEffect(() => {
+    if (!account) return;
+    const take = () =>
+      void account.takeShared().then(
+        (came) => {
+          if (came) latest.current.opened();
+        },
+        (error: unknown) => {
+          log.warn("add_music.share_unreadable", { error: String(error) });
+          latest.current.failed();
+        }
+      );
+    take();
+    return onFilesShared(take);
+  }, [account]);
+};
 
 export const AddMusicProvider = ({ children }: { children: React.ReactNode }) => {
   const { t } = useTranslation();
@@ -82,7 +102,13 @@ export const AddMusicProvider = ({ children }: { children: React.ReactNode }) =>
       onImportEnded: reload,
     });
     setAccount(opened);
+    const unsubscribeReachable = onReachable(opened.resume);
+    const front = AppState.addEventListener("change", (state) => {
+      if (state === "active") opened.resume();
+    });
     return () => {
+      unsubscribeReachable();
+      front.remove();
       opened.stop();
       setAccount(null);
     };
@@ -90,8 +116,8 @@ export const AddMusicProvider = ({ children }: { children: React.ReactNode }) =>
 
   useEffect(() => {
     for (const listener of [...statusListeners.current]) listener(library.status);
-  }, [library.status]);
-  useResumeUploads(account?.resume, library.status === "ready");
+    if (library.status === "ready") account?.resume();
+  }, [library.status, account]);
 
   return <AddMusicContext.Provider value={account}>{children}</AddMusicContext.Provider>;
 };

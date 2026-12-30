@@ -49,13 +49,10 @@ const snapshot = (label: string) => {
 beforeEach(() => {
   kit.reset();
   vi.useFakeTimers();
-  // Each shooting star draws a delay of 0 to 6 s: a draw under 1 ms starts it during `mount`. The middle draw is 3 s.
-  vi.spyOn(Math, "random").mockReturnValue(0.5);
 });
 afterEach(() => {
   unmount();
   vi.useRealTimers();
-  vi.restoreAllMocks();
 });
 
 describe("createUserInputSignal", () => {

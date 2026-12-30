@@ -3,7 +3,6 @@
  * @test-id UI-ARTWORK-IMAGE-001
  * @level unit
  * @req UX-WAIT-03
- * @req DODO-LIB-05[dodo]
  * @req UX-WAIT-08[badger-desktop,badger-web-player]
  * @why Chris 2026-11-16: a poster still loading showed as a plain black box, which "looks like something is broken and
  *   doesn't say something is happening". The web player and desktop tile shows a small spinner while it waits, fades
@@ -124,15 +123,5 @@ describe("[@bugfix][@regression-proof] ArtworkImage replacing a picture on scree
     await act(async () => painted());
     expect(step("swapped")).toMatchObject({ phase: "loaded", imgs: [["blob:new", "Heat", true]] });
     expect(imgs()[0], "the drawn element is the one kept").toBe(next);
-  });
-
-  it("crops the picture to fill the tile, unless it is asked whole", () => {
-    const fit = (whole?: boolean) => {
-      act(() => root.render(<ArtworkImage source={{ kind: "url", url: "blob:heat" }} alt="" whole={whole} />));
-      const { classList } = container.querySelector("img")!;
-      return ["object-cover", "object-contain"].filter((name) => classList.contains(name));
-    };
-    expect(fit()).toEqual(["object-cover"]);
-    expect(fit(true)).toEqual(["object-contain"]);
   });
 });

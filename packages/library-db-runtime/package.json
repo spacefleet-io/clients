@@ -15,7 +15,6 @@
     "./libraryAccount": "./src/libraryAccount.ts",
     "./api": "./src/api.ts",
     "./snapshotTransport": "./src/snapshotTransport.ts",
-    "./libraryCopy": "./src/libraryCopy.ts",
     "./resealSnapshot": "./src/resealSnapshot.ts",
     "./walCheckpointer": "./src/walCheckpointer.ts",
     "./bunSqlite": "./src/bunSqlite.ts",

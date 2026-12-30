@@ -26,6 +26,8 @@ export const createDesktopKeeping = async (input: {
   genreIndex?: () => ParrotGenreIndex | null;
   /** Called when the kept list or a download changed (main sends it to the window). */
   onChange: (status: KeptStatus) => void;
+  /** Called when the kept list goes from empty to not empty or back (main keeps or drops its library copy). */
+  onKeptAny?: (any: boolean) => void;
   now?: () => number;
   log: (line: string) => void;
 }): Promise<DesktopKeeping> => {
@@ -59,6 +61,7 @@ export const createDesktopKeeping = async (input: {
       return db ? parrotKeepLibrary(db, input.genreIndex?.() ?? null) : null;
     },
     onChange: input.onChange,
+    onKeptAny: input.onKeptAny,
     now: input.now,
     log: input.log,
   });

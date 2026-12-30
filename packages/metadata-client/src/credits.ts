@@ -4,10 +4,7 @@
  * credits still show offline; before any answer it shows a neutral line instead. No ticket: the list is public and
  * the same for everyone.
  */
-const CREDITS_PRODUCTS = ["badger", "parrot", "dodo"] as const;
-export type CreditsProduct = (typeof CREDITS_PRODUCTS)[number];
-
-const isCreditsProduct = (value: unknown): value is CreditsProduct => (CREDITS_PRODUCTS as readonly unknown[]).includes(value);
+export type CreditsProduct = "badger" | "parrot";
 
 /** One credited source, as the metadata service sends it. `logo` is a `data:` image; `notice` the text shown beside it. */
 export type SourceCredit = {
@@ -68,7 +65,7 @@ const parseEntry = (value: unknown): SourceCredit | null => {
 export const parseSourceCredits = (value: unknown): SourceCredits | null => {
   if (!value || typeof value !== "object") return null;
   const answer = value as Record<string, unknown>;
-  if (!isCreditsProduct(answer.product) || !text(answer.language) || !text(answer.separator) || !Array.isArray(answer.entries)) return null;
+  if ((answer.product !== "badger" && answer.product !== "parrot") || !text(answer.language) || !text(answer.separator) || !Array.isArray(answer.entries)) return null;
   const entries = answer.entries.map(parseEntry);
   if (entries.some((entry) => entry === null)) return null;
   return { product: answer.product, language: answer.language, separator: answer.separator, entries: entries as SourceCredit[] };

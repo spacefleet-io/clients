@@ -13,7 +13,7 @@
 import { listProfiles } from "@space/shared/api";
 import { reportShownError, withStep } from "@space/error-report/caught";
 import { mainProfileId } from "@space/shared/profiles";
-import { accountProxyConfig, MediaProxy, type StartProxyConfig } from "@space/mobile-media-proxy";
+import { MediaProxy, resolveGatewayCandidates } from "@space/mobile-media-proxy";
 import { AudioPlayback, type AudioPlaybackState, type AudioQueueInsert, type AudioQueueItem } from "@space/mobile-audio-playback";
 import {
   createParrotCopyPicker,
@@ -154,12 +154,12 @@ const sessionProfileId = async (token: string) => {
   return main;
 };
 
-type ReachedAccount = { config: StartProxyConfig };
+type ReachedAccount = { profileId: string; gatewayBaseUrls: string[] };
 
-/** What the proxy needs to play from the account, or the error when it cannot be reached (the phone is offline). */
+/** The profile and storage gateways to play from, or the error when the account cannot be reached (the phone is offline). */
 const reachAccount = async (token: string): Promise<ReachedAccount | { error: string }> => {
   try {
-    return { config: await accountProxyConfig({ token, appId: "parrot", profileId: () => sessionProfileId(token) }) };
+    return { profileId: await sessionProfileId(token), gatewayBaseUrls: await resolveGatewayCandidates(token, null) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
@@ -176,7 +176,13 @@ const ensureProxy = async (token: string, libraryKey: string, reached?: ReachedA
     await withStep("proxy_start", MediaProxy.start({ libraryKeyBase64: libraryKey, config: { clientKind: "offline" } }));
     return "offline";
   }
-  await withStep("proxy_start", MediaProxy.start({ libraryKeyBase64: libraryKey, config: online.config }));
+  await withStep(
+    "proxy_start",
+    MediaProxy.start({
+      libraryKeyBase64: libraryKey,
+      config: { clientKind: "storage-tunnel", gatewayBaseUrls: online.gatewayBaseUrls, authToken: token, appId: "parrot", profileId: online.profileId },
+    }),
+  );
   watchCopies();
   // The same config reuses the running proxy; another one (a new token) rebuilds it on a new port and forgets its
   // files, so every play registers its queue again.

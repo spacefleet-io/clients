@@ -109,6 +109,9 @@
       "likedEmpty": "Aucun titre aimé pour l'instant"
     },
     "kept": {
+      "keep": "Conserver hors ligne",
+      "remove": "Retirer de ce téléphone",
+      "line": "Gardé sur ce téléphone · {{size}}",
       "chooseBody": "Ces morceaux sont stockés dans plusieurs formats. Choisissez celui à garder sur ce téléphone.",
       "downloadingSong": "Téléchargement…",
       "failed": "Impossible de garder cet élément sur votre téléphone. Réessayez."

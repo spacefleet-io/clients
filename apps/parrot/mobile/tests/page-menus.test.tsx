@@ -79,7 +79,7 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: (...args: unknown[]) => void fake.navigated.push(args), goBack: () => void (fake.wentBack += 1) }),
 }));
 vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
-vi.mock("@space/mobile-shell/components", () => ({ SkyCover: "SkyCover", MobileSkeletonPulse: "Shimmer", MobileIconButton: "MobileIconButton", MobileKeepButton: "MobileKeepButton", MOBILE_ICON_BUTTON_SIZE: 48, useSkyScroll: () => ({}) }));
+vi.mock("@space/mobile-shell/components", () => ({ SkyCover: "SkyCover", MobileSkeletonPulse: "Shimmer", MobileIconButton: "MobileIconButton", MOBILE_ICON_BUTTON_SIZE: 48, useSkyScroll: () => ({}) }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ guardRenderItem: (_name: string, render: unknown) => render }));
 vi.mock("@space/mobile-audio-playback", () => ({
   AudioPlayback: { canShowOutputSwitcher: async () => false },
@@ -122,7 +122,7 @@ vi.mock("../src/state/playlistEditor", () => ({
   }),
 }));
 vi.mock("../src/state/playlistTags", () => ({ PlaylistTagChips: "PlaylistTagChips" }));
-vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeptLine: "KeptLine" }));
+vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeepButton: "KeepButton", KeptLine: "KeptLine" }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky", PLAYER_TINT: "tint" }));
 // The player screen's seek drag state (PAR-PLAY-13) shows the playing position: nothing is dragged here.
 vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt", WaveSeek: "WaveSeek", useWaveSeekScrub: () => ({ shown: (progress: number) => progress }) }));

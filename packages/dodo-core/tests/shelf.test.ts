@@ -8,7 +8,7 @@
  * @covers packages/dodo-core/src/shelf.ts
  */
 import { describe, expect, test } from "bun:test";
-import { countBooks, DEFAULT_SHELF_SORT, filterShelf, NO_SHELF_FILTERS, parseShelfSort, shelfFilterChoices, shelfOf, sortShelf, type ShelfBook, type ShelfItem } from "../src/shelf";
+import { countBooks, DEFAULT_SHELF_SORT, filterShelf, parseShelfSort, shelfFilterChoices, shelfOf, sortShelf, type ShelfBook, type ShelfItem } from "../src/shelf";
 
 const EMMA = { id: "se-emma", title: "Emma", sortTitle: "Emma" };
 
@@ -25,10 +25,6 @@ const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
   publishedYear: null,
   coverKey: null,
   thumbKey: null,
-  format: "epub",
-  recordingId: null,
-  apartFrom: [],
-  coverIsSquare: false,
   createdAt: 1,
   ...more,
 });
@@ -84,7 +80,7 @@ describe("DODO-CORE-SHELF-001 the shelf", () => {
       book("Vol 1", { series: EMMA, seriesPosition: 1, language: "fr" }),
       book("Vol 2", { series: EMMA, seriesPosition: 2 }),
     ]);
-    const filtered = (authors: string[], languages: string[]) => names(filterShelf(items, { ...NO_SHELF_FILTERS, authors, languages }));
+    const filtered = (authors: string[], languages: string[]) => names(filterShelf(items, { authors, languages }));
     expect(filtered([], [])).toHaveLength(4);
     expect(filtered(["Jules Verne", "Jane Austen"], ["en"])).toEqual(["English Verne", "Austen", "[Vol 1 Vol 2]"]);
     expect(filtered(["Jane Austen"], ["fr"])).toEqual([]);
@@ -93,17 +89,8 @@ describe("DODO-CORE-SHELF-001 the shelf", () => {
 
   test("offers each author and language once, most books first, a region folded into its language", () => {
     const books = [book("A", { authors: ["Jane Austen", "Jules Verne"], language: "en-GB" }), book("B", { language: "en" }), book("C", { language: null, authors: [] })];
-    expect(shelfFilterChoices(books, "en")).toEqual({ authors: ["Jules Verne", "Jane Austen"], languages: ["en"], audiobook: false });
-    expect(names(filterShelf(shelfOf(books), { ...NO_SHELF_FILTERS, languages: ["en"] }))).toEqual(["A", "B"]);
-  });
-
-  test("shows the books that have an audiobook, once only some of them do", () => {
-    const spoken = book("Spoken", { recordingId: "Spoken" });
-    const volumes = [book("Vol 1", { series: EMMA, seriesPosition: 1 }), book("Vol 2", { series: EMMA, seriesPosition: 2, recordingId: "read" })];
-    const books = [spoken, book("Text"), ...volumes];
-    expect(shelfFilterChoices(books, "en").audiobook).toBe(true);
-    expect(shelfFilterChoices([spoken], "en").audiobook).toBe(false);
-    expect(names(filterShelf(shelfOf(books), { ...NO_SHELF_FILTERS, audiobook: true }))).toEqual(["Spoken", "[Vol 1 Vol 2]"]);
+    expect(shelfFilterChoices(books, "en")).toEqual({ authors: ["Jules Verne", "Jane Austen"], languages: ["en"] });
+    expect(names(filterShelf(shelfOf(books), { authors: [], languages: ["en"] }))).toEqual(["A", "B"]);
   });
 
   test("reads back a kept sort, and starts with the default when it cannot", () => {

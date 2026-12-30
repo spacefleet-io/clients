@@ -23,7 +23,6 @@ const store = vi.hoisted(() => ({
 vi.mock("@/api", () => ({
   ApiError: class ApiError extends Error {},
   getLibraryMeta: () => Promise.resolve({ exists: true, keyProbe: "probe" }),
-  getLibraryMetaForLaunch: () => Promise.resolve({ exists: true, keyProbe: "probe" }),
   getMe: () => Promise.resolve({}),
   getMetadataDetails: () => Promise.resolve(null),
   deleteStorageObjects: () => Promise.resolve(),

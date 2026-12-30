@@ -53,12 +53,7 @@ export type ImportJob<Status extends ImportStatus = ImportStatus> = {
   finishedAt: number | null;
   status: Status;
   /** Files that could not be read and files whose upload failed, with the reason; `status.failed` counts them. */
-  failures: Array<{
-    file: string;
-    error: string;
-    /** What "Import again" reads for it, when that is not the file alone. */
-    sources?: string[];
-  }>;
+  failures: Array<{ file: string; error: string }>;
   /**
    * UX-JOBS-03: on an import that stopped or left files out, true when none of what "Import again" would read is
    * still where it was; main checks each time it sends the list.

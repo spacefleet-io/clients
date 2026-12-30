@@ -81,12 +81,11 @@ import { createParrotKeyChange } from "./keyChange";
 import { deleteStorageObjects, downloadStorageObjectViaTunnel, uploadStorageObjectViaTunnel, watchLibraryTunnelWarnings } from "@space/library-db-runtime/api";
 import { decryptBase64ToBytes } from "@space/library-db-runtime/crypto";
 import type { PairedSignIn } from "@space/desktop-shell/account";
-import { createLibraryKeys, createSessionCheck, registerSignInIpc } from "@space/desktop-shell/account-main";
+import { createLibraryKeys, registerSignInIpc } from "@space/desktop-shell/account-main";
 import { isClientUiLanguage, pickStartLanguage } from "@space/shared/i18n";
 import {
   billingFailure,
   createBilling,
-  createFailRead,
   createReturnLinks,
   createSetupSaver,
   createStartAtLogin,
@@ -216,6 +215,8 @@ import {
   uploadParrotFile,
   createParrotChunkLoader,
   createParrotKeptFiles,
+  openParrotLibraryCopy,
+  saveParrotLibraryCopy,
   serializeParrotLibrary,
   type ParrotKeptFiles,
   parrotEditedReader,
@@ -278,12 +279,11 @@ import { diffParrotLibrary, parrotLibraryPatchSize } from "../shared/libraryPatc
 import { startParrotPlaybackServer, type ParrotPlaybackServer } from "./playbackServer";
 import { openParrotStore, type ParrotStore } from "./store";
 import { createDesktopKeeping, type DesktopKeeping } from "./kept";
-import { createFirstOpen, createLibraryCopy } from "./libraryStart";
 import { createOriginalConversion } from "./originalConversion";
 import { createSongStartHold } from "@space/parrot-core/songStartHold";
 import { createDesktopLightCopyEncoder } from "./lightCopy";
 import { createParrotPairingApprover } from "./pairingApprove";
-import { createDesktopStreamSlots, parseStreamSlotAnswer } from "@space/stream-slots/desktop";
+import { createDesktopStreamSlots, parseStreamSlotAnswer } from "./streamSlot";
 import { createParrotReviewSession, readParrotImportQuota, type ParrotReviewSession } from "@space/parrot-ingest/review-session";
 import {
   importResumeRecord,
@@ -309,7 +309,6 @@ import { backgroundJob } from "./reportContext";
 import { rendererConsoleLine } from "./rendererConsole";
 import { bpmKeepLine } from "./bpmLog";
 import { DIALOG_STRINGS } from "./dialogStrings";
-import { failedPublish } from "./failedPublish";
 import { createLoudnessGate } from "./loudnessGate";
 import { createQuitGuard, createSaveChain, QUIT_SAVE_TIMEOUT_MS } from "@space/desktop-shell/save-chain";
 
@@ -395,8 +394,6 @@ const fail = (line: string) => {
   // REL-LOG-06: reported on its own while error reports are on (a no-op while off).
   reportLogLine("error", "main", line);
 };
-/** A failed read of the server nobody asked for: reported, unless the computer had no network. */
-const failRead = createFailRead({ log, fail });
 
 log(`[parrot] start v${app.getVersion()} ${process.platform}-${process.arch} api=${apiBaseUrl} devBuild=${isDevBuild} userData=${userDataDir}`);
 // STOR-UNIT-01: storage figures follow this computer's file manager (1024 on Windows and KDE, 1000 elsewhere); the
@@ -554,8 +551,7 @@ const setLibrary = (next: { db: ParrotLibraryDb; version: number | null } | null
 const offlineDir = join(userDataDir, "offline");
 let keptFiles: ParrotKeptFiles | null = null;
 let keeping: DesktopKeeping | null = null;
-/** The library as last read or published, sealed: the next start opens on it (OFFL-NET-01). */
-const libraryCopy = createLibraryCopy({ dir: offlineDir, log: (line) => log(line), fail: (line) => fail(line) });
+let sessionChecked: Promise<void> | null = null;
 const importAbort = new AbortController();
 
 /** Reads one sealed chunk for an export: kept on this computer, else downloaded, retried a few times (OFFL-FILE-01). */
@@ -641,7 +637,6 @@ const resetToSignIn = (reason: SignedOutReason) => {
   // ACCT-PAIR-07: signed out, Badger on this computer is offered nothing.
   void siblingHost.setAccount(null);
   closeLibrary();
-  void libraryCopy.remove();
   stopLookup();
   // A new account starts from a first check, which only records where the copies stand (PAR-COPY-01).
   rmSync(copyChangesCheckFile, { force: true });
@@ -661,7 +656,7 @@ const mainProfileId = (): Promise<string | null> => {
   if (mainProfile?.token !== token) {
     const id = listProfiles(token).then(({ profiles }) => pickMainProfileId(profiles));
     id.then((found) => log(`[profile] playback profile ${found ?? "none"}`)).catch((error) => {
-      failRead("[profile] could not list the profiles", error);
+      fail(`[profile] could not list the profiles: ${errorText(error)}`);
       mainProfile = null;
     });
     mainProfile = { token, id };
@@ -691,7 +686,6 @@ const setViewingProfile = (profile: unknown) => {
 
 /** ACCT-STREAM-01..04: the profile's streams, asked for before a song starts; the window draws the question. */
 const streamSlots = createDesktopStreamSlots({
-  app: "parrot",
   apiBaseUrl,
   token: () => store.token(),
   profileId: mainProfileId,
@@ -885,6 +879,7 @@ const startLightCopyBackfill = () => {
     (result) => {
       // Some failed: the next start tries them again.
       if (result.made === 0 || !library || store.user?.id !== user.id) return;
+      keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
       void keeping?.reconcile();
     },
     (error: unknown) => {
@@ -925,19 +920,16 @@ const ensurePlayback = (): Promise<ParrotPlaybackServer> => {
 };
 
 /**
- * Checks the saved session once per start; true when the window must read its state again. A server that does not
- * answer keeps it: past a short wait the window opens on what this computer kept, and the answer may still come (OFFL-NET-01).
+ * Checks the saved session once per start. A server that does not answer keeps it (Parrot works offline later).
  * UX-I18N-07: the account's one language wins over this computer's, so a change made on another device shows here.
  * PRIV-KEY-01: a kept key that is no longer the account's (the vault was erased from any app or device) is forgotten,
  * and setup goes back to the key step, which offers the new key or a fresh one, never the erased one.
  */
-const checkSession = async (): Promise<boolean> => {
+const checkSession = async () => {
   const token = store.token();
-  if (!store.user || !token) return false;
+  if (!store.user || !token) return;
   try {
     const { user } = await getMe(token);
-    // The answer may come long after the window opened: another account may be signed in by now.
-    if (store.token() !== token) return false;
     log(`[auth] session ok for user ${user.id}`);
     const account = accountLanguageOf(user);
     if (account && account !== store.setup.language) {
@@ -946,23 +938,20 @@ const checkSession = async (): Promise<boolean> => {
       appTray.refresh();
       installApplicationMenu();
     }
-    const key = store.libraryKey();
     await libraryKeys.forgetStale(token);
-    return store.token() === token && store.libraryKey() !== key;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401 && store.token() === token) {
+    if (error instanceof ApiError && error.status === 401) {
       log("[auth] the saved session was refused (401): back to sign-in");
       resetToSignIn("sessionRejected");
-      return true;
+      return;
     }
-    failRead("[auth] could not check the saved session, keeping it", error);
-    return false;
+    fail(`[auth] could not check the saved session, keeping it: ${errorText(error)}`);
   }
 };
-const sessionCheck = createSessionCheck({ check: checkSession, showAgain: () => mainWindow?.webContents.reload() });
 
 const currentState = async (): Promise<ParrotState> => {
-  await sessionCheck.ready();
+  sessionChecked ??= checkSession();
+  await sessionChecked;
   const signedIn = Boolean(store.user && store.token());
   return {
     setup: store.setup,
@@ -1011,29 +1000,14 @@ const setBackgroundWork = (kind: ParrotBackgroundWork["kind"], progress: { done:
   mainWindow?.webContents.send(PARROT_IPC.backgroundWorkEvent, [...backgroundWork.values()]);
 };
 
-/** The library stays on this computer (sealed), so the next start opens it with no answer from the server (PAR-OFFL-03). */
+/** With something kept, the library itself is kept too (sealed), so it opens with no connection (PAR-OFFL-03). */
 const keepLibraryCopy = (dbBytes: Uint8Array, version: number | null) => {
   const key = store.libraryKey();
-  if (store.token() && key) void libraryCopy.keep(key, dbBytes, version);
-};
-
-/** Shows the copy kept on this computer when no library is open yet; false when there is none to show. */
-const openKeptLibrary = async (): Promise<boolean> => {
-  const token = store.token();
-  const key = store.libraryKey();
-  if (!token || !key) return false;
-  const copy = await libraryCopy.open(key);
-  if (store.token() !== token || store.libraryKey() !== key) return false;
-  if (library) return true;
-  if (!copy) return false;
-  try {
-    setLibrary({ db: openParrotLibrary(copy.dbBytes), version: copy.version });
-  } catch (error) {
-    fail(`[kept] the library kept on this computer does not open: ${errorText(error)}`);
-    return false;
-  }
-  log(`[kept] opened the kept library v${copy.version ?? "none"}`);
-  return true;
+  if (!key || !keeping?.status().entries.length) return;
+  void saveParrotLibraryCopy(offlineDir, key, dbBytes, version).then(
+    () => log(`[kept] library v${version ?? "none"} kept for offline use`),
+    (error: unknown) => fail(`[kept] could not keep the library for offline use: ${errorText(error)}`)
+  );
 };
 
 const loadLibrary = async (): Promise<ParrotLibraryResult> => {
@@ -1041,22 +1015,21 @@ const loadLibrary = async (): Promise<ParrotLibraryResult> => {
   const key = store.libraryKey();
   if (!token || !key) return { ok: false, error: "not signed in" };
   const started = Date.now();
-  const before = library;
   try {
     const snapshot = await fetchLibrarySnapshot({ token, keyBase64: key, appId: PARROT_APP_ID });
-    if (store.token() !== token || store.libraryKey() !== key) return { ok: false, error: "not signed in" };
-    // A slow answer may be older than what was published from this window while it was on its way.
-    const overtaken = library !== before && (library?.version ?? 0) > (snapshot?.snapshotVersion ?? 0);
-    if (overtaken) log(`[library] v${snapshot?.snapshotVersion ?? "none"} came after v${library?.version} was shown: not used`);
-    else setLibrary({ db: openParrotLibrary(snapshot?.dbBytes ?? null), version: snapshot?.snapshotVersion ?? null });
-    if (snapshot && !overtaken) {
+    setLibrary({ db: openParrotLibrary(snapshot?.dbBytes ?? null), version: snapshot?.snapshotVersion ?? null });
+    if (snapshot) {
       keepLibraryCopy(snapshot.dbBytes, snapshot.snapshotVersion);
       startLightCopyBackfill();
     }
   } catch (error) {
-    failRead("[library] could not load the library", error);
-    if (store.token() !== token || store.libraryKey() !== key) return { ok: false, error: "not signed in" };
-    if (!library && !(await openKeptLibrary())) return { ok: false, error: errorText(error) };
+    fail(`[library] could not load the library: ${errorText(error)}`);
+    if (!library) {
+      const copy = await openParrotLibraryCopy(offlineDir, key);
+      if (!copy) return { ok: false, error: errorText(error) };
+      log(`[kept] offline: opened the kept library v${copy.version ?? "none"}`);
+      setLibrary({ db: openParrotLibrary(copy.dbBytes), version: copy.version });
+    }
   }
   // The tickets are asked for once the library loads after sign-in, never by a first lookup (META-ANON-02).
   startLookup();
@@ -1134,16 +1107,6 @@ const libraryResult = async (): Promise<ParrotLibraryResult & { ok: true }> => {
   shownLibrary = result.library;
   return result;
 };
-
-/** The window's first read: this computer's copy at once, the server's library behind it (OFFL-NET-01). */
-const openFirstLibrary = createFirstOpen<ParrotLibraryResult>({
-  openCopy: openKeptLibrary,
-  load: loadLibrary,
-  shown: libraryResult,
-  version: () => library?.version ?? null,
-  changed: () => mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent),
-  fail,
-});
 
 /** The library as last handed to the window: what an import's publish is told against (#2509). */
 let shownLibrary: ParrotLibrary | null = null;
@@ -1226,7 +1189,10 @@ const editPlaylists = (edits: unknown): Promise<ParrotLibraryResult> => {
     const scope = viewingScope;
     const build = (db: ParrotLibraryDb) => parrotPlaylistEditOps(listParrotPlaylistLibrary(db, scope), edits, { now: Date.now(), newId: randomUUID, scope });
     const result = await publishLibraryChange("playlists", `${edits.length} edit(s)`, opened, build(opened), build, token, key);
-    if (result.ok) void keeping?.reconcile();
+    if (result.ok && library) {
+      keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
+      void keeping?.reconcile();
+    }
     return result;
   };
   return librarySaves.run(run, Array.isArray(edits) ? edits.length : 1);
@@ -1261,7 +1227,9 @@ const saveHome = (raw: unknown): Promise<ParrotLibraryResult> => {
     ].filter(Boolean).join(", ");
     log(`[home-sync] ${ops.length ? `saving ${ops.length} change(s)` : "not saving"}: ${what}, profile ${scope.profileId ?? "main"}`);
     if (ops.length === 0) return libraryResult();
-    return publishLibraryChange("home", what, opened, ops, build, token, key);
+    const result = await publishLibraryChange("home", what, opened, ops, build, token, key);
+    if (result.ok && library) keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
+    return result;
   };
   return librarySaves.run(run);
 };
@@ -1286,7 +1254,7 @@ const followRemoteLibrary = async (why: string) => {
     const result = await librarySaves.run(loadLibrary);
     if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
   } catch (error) {
-    failRead(`[library] ${why}: could not check for a newer library`, error);
+    fail(`[library] ${why}: could not check for a newer library: ${errorText(error)}`);
   }
 };
 
@@ -1372,7 +1340,7 @@ const refreshAlbumSongs = async (albumId: unknown): Promise<ParrotAlbumRefreshRe
         if (kept.length === 0) return true;
         const result = await publishLibraryChange("album-refresh", `album ${albumId} song list`, opened, kept, (db) => rebaseParrotAlbumSongListOps(libraryQuery(db), ops), token, key);
         if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
-        else log(`[album-refresh] ${albumId}: publish failed: ${result.error}`);
+        else fail(`[album-refresh] ${albumId}: publish failed: ${result.error}`);
         return result.ok;
       });
     });
@@ -1418,10 +1386,13 @@ const publishLibraryChange = (
       // A reload during the save replaced the library: read it again rather than keep the older copy.
       if (library?.db !== opened) return loadLibrary();
       setLibrary({ db: state.db, version });
-      keepLibraryCopy(serializeParrotLibrary(state.db), version);
       return libraryResult();
     } catch (error) {
-      return failedPublish({ failRead, reload: loadLibrary }, { label, what, error });
+      fail(`[${label}] could not publish ${what}: ${errorText(error)}`);
+      // The local copy may hold what the server never got: go back to the server's library.
+      const reloaded = await loadLibrary();
+      if (!reloaded.ok) fail(`[${label}] could not reload the library after the failed publish: ${reloaded.error}`);
+      return { ok: false, error: errorText(error) };
     } finally {
       // The library a replay ended on, when the window does not read it.
       if (state.db !== library?.db) libraryDbs.retire(state.db);
@@ -2948,7 +2919,7 @@ const forgetLibraryKeyHere = async () => {
   readingChunkLoader.clear();
   await coverLoader.clear();
   await keeping?.clear();
-  await libraryCopy.remove();
+  for (const name of ["library.sealed", "library.json"]) rmSync(join(offlineDir, name), { force: true });
   await store.updateSetup({ done: false, step: "libraryKey" });
 };
 
@@ -3023,9 +2994,10 @@ const keyChange = createParrotKeyChange({
     keyProbe: createKeyProbe,
   }),
   onState: (state) => mainWindow?.webContents.send(PARROT_IPC.keyChangeStateEvent, state),
-  // The rotation revoked every session: keep the new key, back to sign-in, which drops the copy kept under the old one.
+  // The rotation revoked every session: keep the new key, drop the copy kept under the old one, back to sign-in.
   onSwitched: async (newKeyBase64) => {
     await keepLibraryKey(newKeyBase64);
+    for (const name of ["library.sealed", "library.json"]) rmSync(join(offlineDir, name), { force: true });
     resetToSignIn("sessionRejected");
   },
   log,
@@ -3159,7 +3131,7 @@ const registerIpc = () => {
     },
     signIn: async (user, token) => {
       await store.signIn(user, token);
-      sessionCheck.skip();
+      sessionChecked = Promise.resolve();
       parrotJobs.sessionChanged();
       publishSiblingAccount();
     },
@@ -3274,10 +3246,7 @@ const registerIpc = () => {
   ipcMain.handle(PARROT_IPC.cancelExport, (_event, id: unknown) => exportJobs.cancel(String(id)));
   ipcMain.handle(PARROT_IPC.dismissExportJob, (_event, id: unknown) => exportJobs.dismiss(String(id)));
   ipcMain.handle(PARROT_IPC.getBackgroundWork, () => [...backgroundWork.values()]);
-  ipcMain.handle(PARROT_IPC.getLibrary, (_event, refresh: boolean) => {
-    if (refresh) return loadLibrary();
-    return library ? libraryResult() : openFirstLibrary(store.token() ?? "");
-  });
+  ipcMain.handle(PARROT_IPC.getLibrary, (_event, refresh: boolean) => (refresh || !library ? loadLibrary() : libraryResult()));
   ipcMain.handle(PARROT_IPC.wantLyrics, (_event, trackId: unknown) => wantLyrics(trackId));
   ipcMain.handle(PARROT_IPC.getLyrics, (_event, trackId: string) => {
     if (!library) return null;
@@ -3558,6 +3527,10 @@ void app.whenReady().then(async () => {
     library: () => library?.db ?? null,
     genreIndex: () => loadedGenreIndex,
     onChange: (status) => mainWindow?.webContents.send(PARROT_IPC.keptEvent, shownKeptStatus(status)),
+    onKeptAny: (any) => {
+      if (any && library) keepLibraryCopy(serializeParrotLibrary(library.db), library.version);
+      if (!any) for (const name of ["library.sealed", "library.json"]) rmSync(join(offlineDir, name), { force: true });
+    },
     log,
   });
   // PAR-PL-05: a Linux or macOS shutdown with edits still being saved is delayed until they are saved. On Linux,

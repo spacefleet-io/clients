@@ -2,8 +2,7 @@
 // Media3 ExoPlayer in a MediaSessionService; iPhone (ios/AudioPlayback): an AVQueuePlayer with the same queue rules,
 // even volume and limiter. Music keeps playing in the background with notification / lock-screen and headset controls
 // (PAR-PLAY-03). Items are URLs the player can stream with byte ranges (the loopback media proxy).
-import { AppRegistry, DeviceEventEmitter, NativeModules, Platform, type EmitterSubscription } from "react-native";
-import { createJsKeeper, KEEP_JS_TASK } from "./keepJsRunning";
+import { DeviceEventEmitter, NativeModules, type EmitterSubscription } from "react-native";
 
 export { OpusCopyUnsupportedError, withOpusCopy, type OpusCopy, type OpusCopyRequest } from "./opusCopy";
 
@@ -70,29 +69,6 @@ export type AudioQueueInsert = "next" | "end";
  */
 export type AudioQueueSnapshot = { ids: string[]; order: number[]; index: number };
 
-/** One stored file of a recording; `startMs` is where it starts in the whole recording. */
-export type AudioRecordingPart = {
-  id: string;
-  url: string;
-  mimeType: string;
-  startMs: number;
-};
-/** A chapter as the system's card shows it, which may start or end in the middle of a file. */
-export type AudioRecordingChapter = {
-  title: string;
-  startMs: number;
-};
-/** A recorded book (DODO-LISTEN-02). Both lists hold at least one entry: a recording without chapters is one chapter. */
-export type AudioRecording = {
-  parts: AudioRecordingPart[];
-  chapters: AudioRecordingChapter[];
-  durationMs: number;
-  album: string;
-  artist?: string;
-  /** A local `file://` picture. */
-  artworkUri?: string;
-};
-
 type NativeAudioPlayback = {
   setQueue: (itemsJson: string, startIndex: number, startPositionMs: number, orderJson: string) => Promise<AudioPlaybackState>;
   addItems: (itemsJson: string, where: AudioQueueInsert) => Promise<AudioPlaybackState>;
@@ -101,10 +77,6 @@ type NativeAudioPlayback = {
   next: () => Promise<AudioPlaybackState>;
   previous: () => Promise<AudioPlaybackState>;
   seekTo: (positionMs: number) => Promise<AudioPlaybackState>;
-  setRecording: (recordingJson: string, part: number, positionMs: number, rate: number, volume: number) => Promise<AudioPlaybackState>;
-  seekToItem: (index: number, positionMs: number) => Promise<AudioPlaybackState>;
-  setRate: (rate: number) => Promise<AudioPlaybackState>;
-  setVolume: (volume: number) => Promise<AudioPlaybackState>;
   getState: () => Promise<AudioPlaybackState>;
   getUpNext: () => Promise<string[]>;
   getQueue: () => Promise<AudioQueueSnapshot>;
@@ -143,19 +115,6 @@ export const AudioPlayback = {
   next: () => requireNative().next(),
   previous: () => requireNative().previous(),
   seekTo: (positionMs: number) => requireNative().seekTo(Math.max(0, Math.round(positionMs))),
-  /**
-   * Plays a recording from a moment of one of its files, as speech. The system's card, the headphones and a car then go
-   * by its chapters, while `AudioPlaybackState` stays about the file playing (`index`, `positionMs`) and comes every
-   * second as well. An app plays songs or recordings, not both in turn.
-   */
-  setRecording: (recording: AudioRecording, from: { part: number; positionMs: number }, sound: { rate: number; volume: number }) =>
-    requireNative().setRecording(JSON.stringify(recording), from.part, Math.round(from.positionMs), sound.rate, sound.volume),
-  /** Goes to a moment of another file of the recording, playing or paused as it was. */
-  seekToItem: (index: number, positionMs: number) => requireNative().seekToItem(index, Math.round(positionMs)),
-  /** The recording's speed, its pitch kept. */
-  setRate: (rate: number) => requireNative().setRate(rate),
-  /** From 0 to 1, apart from the phone's volume (a sleep timer's fade). */
-  setVolume: (volume: number) => requireNative().setVolume(volume),
   getState: () => requireNative().getState(),
   /** The ids of the songs that play after the current one, in the player's order (shuffled, wrapping with repeat all). */
   getUpNext: () => requireNative().getUpNext(),
@@ -179,15 +138,7 @@ export const AudioPlayback = {
   /** Keeps the screen awake (no screensaver, no sleep) while the app shows and `enabled` holds; resolves false when it
    * could not (no native module, no activity). */
   setKeepScreenOn: (enabled: boolean) => (native ? native.setKeepScreenOn(enabled) : Promise.resolve(false)),
-  /** Every player change (play, pause, track, buffering, error). Positions between changes come from `getState`, and
-   * for a recording every second. */
+  /** Every player change (play, pause, track, buffering, error). Positions between changes come from `getState`. */
   onState: (listener: (state: AudioPlaybackState) => void): EmitterSubscription =>
     DeviceEventEmitter.addListener("AudioPlaybackState", listener),
 };
-
-if (Platform.OS === "android" && native) {
-  const { keepJsRunning } = NativeModules.AudioPlayback as { keepJsRunning: (task: string) => void };
-  const keeper = createJsKeeper(() => keepJsRunning(KEEP_JS_TASK));
-  AppRegistry.registerHeadlessTask(KEEP_JS_TASK, () => keeper.task);
-  AudioPlayback.onState(keeper.heard);
-}

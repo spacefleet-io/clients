@@ -40,21 +40,21 @@ export const useCoverUri = (objectKey: string | null | undefined) => {
   return { uri: late ? late.uri : kept, fade: !!late, pending: Boolean(objectKey && source && !kept && !late), retry };
 };
 
-type FadeInCoverProps = { uri: string; fade: boolean; /** Show it whole instead of cropping it to fill its frame. */ whole?: boolean; onError: () => void; onShown?: () => void; testID?: string };
+type FadeInCoverProps = { uri: string; fade: boolean; onError: () => void; onShown?: () => void; testID?: string };
 
 /**
  * A cover over the drawing: transparent until its picture has loaded, then faded in (or shown at once, `fade` off).
  * `onShown` says the picture has loaded, so the shimmer under it can go. The fade runs from script, so React holds the
  * final opacity: a native fade can report it finished and leave the picture transparent (`mobile-artwork-image.tsx`).
  */
-export const FadeInCover = ({ uri, fade, whole = false, onError, onShown, testID }: FadeInCoverProps) => {
+export const FadeInCover = ({ uri, fade, onError, onShown, testID }: FadeInCoverProps) => {
   const opacity = useRef(new Animated.Value(fade ? 0 : 1)).current;
   return (
     <Animated.Image
       testID={testID}
       source={{ uri }}
       style={[StyleSheet.absoluteFill, { opacity }]}
-      resizeMode={whole ? "contain" : "cover"}
+      resizeMode="cover"
       onLoad={() => {
         if (fade) Animated.timing(opacity, { toValue: 1, duration: COVER_FADE_MS, useNativeDriver: false }).start();
         onShown?.();

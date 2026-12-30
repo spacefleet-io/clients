@@ -12,8 +12,9 @@ import {
   downloadStorageObjectViaTunnel,
   getLibraryMeta,
   listStorageObjectsByApp,
+  uploadStorageObjectViaTunnel,
 } from "@space/shared/api";
-import { storeSealedPicture, storeSealedPiece, type SealedPieceOptions } from "@space/mobile-upload/storage";
+import { encryptBytesToBytes } from "@space/mobile-shell/libraryEnvelope";
 import { parrotLibraryMigrationStatements } from "@space/parrot-library-db-definition/migrations";
 import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotLibraryOp, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
 import { createPhoneOpsSaver, type PhoneLibraryState } from "./saveEdits";
@@ -165,8 +166,6 @@ const log = (event: string, payload: Record<string, unknown>) => console.log(eve
 
 /** The cover keys of the open library's albums, read once per opened snapshot. */
 let coverKeys: Promise<Map<string, ParrotCoverKeys>> | null = null;
-
-const CLIENT_VERSION = "parrot-mobile";
 
 const copy = createPhoneLibraryCopy({
   app: "parrot",
@@ -632,12 +631,17 @@ export const editDetails = (target: ParrotEditTarget, cover: ParrotEditCover | n
       scope: activeViewingScope(),
       query: () => libraryQuery,
       makeCoverCopies: phoneCoverCopies,
-      storeCover: (bytes) =>
-        storeSealedPicture({ token, clientVersion: CLIENT_VERSION }, libraryKey, {
-          id: crypto.randomUUID(),
-          bytes,
-          beforeSend: () => phoneSongStartHold.whenFree("edited_cover"),
-        }),
+      storeCover: async (bytes) => {
+        const sealed = await encryptBytesToBytes(libraryKey, bytes);
+        await phoneSongStartHold.whenFree("edited_cover");
+        return uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, sealed, {
+          objectNamespace: "library",
+          contentType: "application/octet-stream",
+          clientType: "mobile",
+          clientVersion: "parrot-mobile",
+          counting: { role: "artwork" },
+        });
+      },
       publish: async (ops, build) => {
         version = await saver.publish(`edit ${target.kind} ${target.id}`, ops, () => build(null));
         return { ok: true };
@@ -764,10 +768,14 @@ export const autoFetchLyrics = (args: {
 /** Seals one picture copy (cover or artist photo) with the library key and stores it; resolves to its object key. */
 export const storeSealedCopy = async (bytes: Uint8Array): Promise<string> => {
   const { token, libraryKey } = copy.openSession();
-  return storeSealedPicture({ token, clientVersion: CLIENT_VERSION }, libraryKey, {
-    id: crypto.randomUUID(),
-    bytes,
-    beforeSend: () => phoneSongStartHold.whenFree("picture_copy"),
+  const sealed = await encryptBytesToBytes(libraryKey, bytes);
+  await phoneSongStartHold.whenFree("picture_copy");
+  return uploadStorageObjectViaTunnel(token, `assets/${crypto.randomUUID()}`, sealed, {
+    objectNamespace: "library",
+    contentType: "application/octet-stream",
+    clientType: "mobile",
+    clientVersion: "parrot-mobile",
+    counting: { role: "artwork" },
   });
 };
 
@@ -950,12 +958,20 @@ export const autoRefreshCopyChanges = async (args: {
   });
 };
 
-/** Stores one sealed piece of a song. */
-export const uploadSongPiece = async (
+/** Stores one sealed piece of a song; `declaredBytes` is what it counts for in the account's storage (STOR-USE-02). */
+export const uploadSongPiece = (
   rawKey: string,
   sealed: Uint8Array | TunnelUploadSource,
-  options: SealedPieceOptions
-): Promise<string> => storeSealedPiece({ token: copy.openSession().token, clientVersion: CLIENT_VERSION }, rawKey, sealed, options);
+  { placementId, declaredBytes }: { placementId: string; declaredBytes: number }
+): Promise<string> =>
+  uploadStorageObjectViaTunnel(copy.openSession().token, rawKey, sealed, {
+    objectNamespace: "media",
+    contentType: "application/octet-stream",
+    clientType: "mobile",
+    clientVersion: "parrot-mobile",
+    placementId,
+    counting: { role: "source", declaredBytes },
+  });
 
 /**
  * Saves the ops `rebase` plans as the account's next library, in the save queue; planned again on a library another
@@ -1036,7 +1052,7 @@ export const autoConvertOriginals = async (args: {
   return runParrotOriginalConversion({
     query: () => libraryQuery,
     download: (objectKey) =>
-      downloadStorageObjectViaTunnel(copy.openSession().token, objectKey, { clientType: "mobile", clientVersion: CLIENT_VERSION, purpose: "export" }),
+      downloadStorageObjectViaTunnel(copy.openSession().token, objectKey, { clientType: "mobile", clientVersion: "parrot-mobile", purpose: "export" }),
     open: (sealed) => openSfv1(copy.openSession().libraryKey, sealed),
     seal: (plain) => sealSfv1(copy.openSession().libraryKey, plain),
     upload: uploadSongPiece,

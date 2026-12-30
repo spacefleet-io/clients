@@ -6,8 +6,7 @@
  *   node_modules. Missing one means a clean checkout's debug build red-screens at launch with "Unable to resolve
  *   module", while a machine with a leftover hand-made link still works.
  * @regression-proof @bugfix drizzle-orm (used by @space/parrot-library-db-definition and @space/library-db-definition)
- *   was only installed under those packages, so Parrot's debug build only ran after a local-only symlink. Then
- *   @space/library-import, reached only through @space/parrot-ingest, was missing from metro.config.js: no build bundled.
+ *   was only installed under those packages, so Parrot's debug build only ran after a local-only symlink.
  */
 import { describe, expect, it } from "vitest";
 import fs from "fs";
@@ -27,7 +26,7 @@ describe("parrot metro workspace resolution", () => {
   });
 
   // @req REL-ENV-25[parrot]
-  it("the runtime deps of workspace packages resolve", () => {
+  it("third-party runtime deps of workspace packages resolve from the app's node_modules", () => {
     const missing = unresolvableWorkspaceRuntimeDeps(mobileRoot, repoRoot, workspaceDeps, (line) =>
       console.info(`[parrot-metro-resolution:third-party] ${line}`),
     );
