@@ -86,8 +86,6 @@ export type UploadQueueOptions<Meta, Sent> = {
   store: UploadStore;
   network: { get: () => UploadNetwork; subscribe: (listener: () => void) => () => void };
   handlers: UploadHandlers<Meta, Sent>;
-  /** Every file on disk an item needs, `file` alone by default: an app may send several as one. */
-  filesOf?: (item: UploadItem<Meta, Sent>) => UploadFile[];
   /** Gives back a file the queue no longer needs (a private copy, a saved permission). */
   releaseFile: (file: UploadFile) => Promise<void>;
   classify?: (error: unknown) => UploadFailure;
@@ -102,7 +100,6 @@ type Stored<Meta, Sent> = { kind: "batch"; value: Batch } | { kind: "item"; valu
 export const createUploadQueue = <Meta, Sent>(options: UploadQueueOptions<Meta, Sent>) => {
   type Item = UploadItem<Meta, Sent>;
   const { owner, store, network, handlers, releaseFile } = options;
-  const filesOf = options.filesOf ?? ((item: Item) => [item.file]);
   const classify = options.classify ?? classifyUploadError;
   const log = options.log ?? (() => {});
 
@@ -146,9 +143,7 @@ export const createUploadQueue = <Meta, Sent>(options: UploadQueueOptions<Meta, 
     });
 
   const itemsOf = (batch: Batch) => batch.itemIds.flatMap((id) => items.get(id) ?? []);
-  const release = (item: Item) => {
-    for (const file of filesOf(item)) void releaseFile(file).catch((error) => log("upload.release_failed", { id: item.id, error: String(error) }));
-  };
+  const release = (item: Item) => void releaseFile(item.file).catch((error) => log("upload.release_failed", { id: item.id, error: String(error) }));
 
   const waitsForWifi = (batch: Batch) =>
     network.get().mobileData && !batch.allowMobileData && itemsOf(batch).reduce((sum, item) => sum + item.bytes, 0) > MOBILE_DATA_LIMIT_BYTES;
@@ -374,7 +369,7 @@ export const createUploadQueue = <Meta, Sent>(options: UploadQueueOptions<Meta, 
     for (const record of stored) {
       if (record.kind !== "item") continue;
       if (!known.has(record.value.batchId)) await inOrder(() => store.remove(`item-${record.value.id}`));
-      else if (record.value.state !== "done") needed.push(...filesOf(record.value));
+      else if (record.value.state !== "done") needed.push(record.value.file);
     }
     if (stopped) return needed;
     const mine = stored.flatMap((record) => (record.kind === "batch" && record.value.owner === owner ? [record.value] : []));
@@ -467,32 +462,3 @@ export const createUploadQueue = <Meta, Sent>(options: UploadQueueOptions<Meta, 
 };
 
 export type UploadQueue<Meta, Sent> = ReturnType<typeof createUploadQueue<Meta, Sent>>;
-
-export type WatchedUploads<Meta, Sent> = {
-  get: () => UploadSnapshot<Meta, Sent>;
-  subscribe: (listener: () => void) => () => void;
-};
-
-/** The queue as a screen reads it. `onImportEnded` runs once when an import seen under way ends. */
-export const watchUploads = <Meta, Sent>(queue: Pick<UploadQueue<Meta, Sent>, "snapshot" | "subscribe">, onImportEnded: () => void): WatchedUploads<Meta, Sent> => {
-  let uploads = queue.snapshot();
-  const listeners = new Set<() => void>();
-  const underWay = new Set<string>();
-  queue.subscribe((next) => {
-    uploads = next;
-    let ended = false;
-    for (const batch of next.batches) {
-      if (!batch.ended) underWay.add(batch.id);
-      else if (underWay.delete(batch.id)) ended = true;
-    }
-    for (const listener of [...listeners]) listener();
-    if (ended) onImportEnded();
-  });
-  return {
-    get: () => uploads,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
-};

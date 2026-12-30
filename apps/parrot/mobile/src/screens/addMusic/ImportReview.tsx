@@ -5,7 +5,6 @@ import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View }
 import { usePreventRemove } from "@react-navigation/native";
 import { MobileButton } from "@space/mobile-shell/components";
 import { requestNotificationPermission } from "@space/mobile-shell/notification-permission";
-import { dotted, PillButton } from "@space/mobile-upload/import-card";
 import { useParrotImportReview, type ParrotImportCard, type ParrotImportReview } from "@space/parrot-ingest/review";
 import { evaluateImportQuota } from "@space/shared/importQuota";
 import type { AddMusicReview } from "../../lib/addMusicReview";
@@ -16,7 +15,7 @@ import { colors, spacing } from "../../theme";
 import { PageBackButton, usePageTop } from "../pageBack";
 import { AlbumDetail } from "./AlbumDetail";
 import { LyricsFiles, LyricsSongSheet } from "./LyricsFiles";
-import { Badge, ReviewCover, reviewStyles, TickBox, useAddMusicWords } from "./parts";
+import { Badge, dotted, PillButton, ReviewCover, reviewStyles, TickBox, useAddMusicWords } from "./parts";
 import { QuotaQuestion } from "./QuotaGate";
 
 const NO_SONGS: Awaited<ReturnType<typeof listSongs>> = [];

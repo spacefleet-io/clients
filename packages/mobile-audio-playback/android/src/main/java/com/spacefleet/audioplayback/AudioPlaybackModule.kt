@@ -22,8 +22,6 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableMap
-import com.facebook.react.jstasks.HeadlessJsTaskConfig
-import com.facebook.react.jstasks.HeadlessJsTaskContext
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executor
@@ -41,16 +39,13 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            // A recording's session tells its chapters; its player tells the files (setRecording).
-            if (AudioPlaybackService.recordings != null) return
-            Log.i(TAG, "audio.state ${snapshot(player).toHashMap()}")
-            tell(player)
+            val state = snapshot(player)
+            Log.i(TAG, "audio.state ${state.toHashMap()}")
+            reactApplicationContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit(STATE_EVENT, snapshot(player))
         }
     }
-
-    private fun tell(player: Player) = reactApplicationContext
-        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit(STATE_EVENT, snapshot(player))
 
     override fun getName() = NAME
 
@@ -75,65 +70,6 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
             }, mainExecutor)
         }
     }
-
-    /** As [withController], with the player that holds the files: a recording's session holds its chapters. */
-    private fun withPlayer(promise: Promise, block: (Player) -> Any?) =
-        withController(promise) { controller -> block(AudioPlaybackService.recordings?.sound ?: controller) }
-
-    /**
-     * Plays a recorded book as speech from `positionMs` of its file `part` (DODO-LISTEN-02); `recordingJson` is
-     * `AudioRecording` in `src/index.ts`. The session then shows the chapters ([RecordingPlayer]), and JS hears where the
-     * sound is every second.
-     */
-    @ReactMethod
-    fun setRecording(recordingJson: String, part: Double, positionMs: Double, rate: Double, volume: Double, promise: Promise) {
-        val json = JSONObject(recordingJson)
-        val parts = json.getJSONArray("parts").objects()
-        val chapters = json.getJSONArray("chapters").objects()
-        val recording = Recording(
-            partStartsMs = parts.map { it.getDouble("startMs").toLong() },
-            chapterStartsMs = chapters.map { it.getDouble("startMs").toLong() },
-            durationMs = json.getDouble("durationMs").toLong(),
-        )
-        val files = parts.map {
-            MediaItem.Builder().setMediaId(it.getString("id")).setUri(it.getString("url")).setMimeType(it.getString("mimeType")).build()
-        }
-        val book = MediaMetadata.Builder()
-            .setAlbumTitle(json.getString("album"))
-            .setArtist(json.optString("artist").ifEmpty { null })
-            .setArtworkUri(json.optString("artworkUri").ifEmpty { null }?.let(Uri::parse))
-            .build()
-        val cards = chapters.mapIndexed { index, chapter ->
-            MediaItem.Builder()
-                .setMediaId("chapter-$index")
-                .setMediaMetadata(book.buildUpon().setTitle(chapter.getString("title")).build())
-                .build()
-        }
-        Log.i(TAG, "audio.recording.set files=${files.size} chapters=${cards.size} part=$part position_ms=$positionMs rate=$rate")
-        withController(promise) {
-            val player = AudioPlaybackService.openRecordings()
-            player.heard = { isTick ->
-                if (!isTick) Log.i(TAG, "audio.state ${snapshot(player.sound).toHashMap()}")
-                tell(player.sound)
-            }
-            player.open(recording, cards, files, Recording.Point(part.toInt(), positionMs.toLong()), rate.toFloat(), volume.toFloat())
-            snapshot(player.sound)
-        }
-    }
-
-    private fun JSONArray.objects(): List<JSONObject> = List(length(), ::getJSONObject)
-
-    /** Goes to a moment of another file of the recording. */
-    @ReactMethod
-    fun seekToItem(index: Double, positionMs: Double, promise: Promise) =
-        withPlayer(promise) { it.seekTo(index.toInt(), positionMs.toLong()); snapshot(it) }
-
-    @ReactMethod
-    fun setRate(rate: Double, promise: Promise) = withPlayer(promise) { it.setPlaybackSpeed(rate.toFloat()); snapshot(it) }
-
-    /** The player's own volume, from 0 to 1, apart from the phone's. */
-    @ReactMethod
-    fun setVolume(volume: Double, promise: Promise) = withPlayer(promise) { it.volume = volume.toFloat(); snapshot(it) }
 
     /**
      * `itemsJson`: `[{id, url, mimeType?, title, artist?, album?, artworkUri?}]`. Replaces the queue and plays from
@@ -237,10 +173,10 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
     }
 
     @ReactMethod
-    fun play(promise: Promise) = withPlayer(promise) { it.play(); snapshot(it) }
+    fun play(promise: Promise) = withController(promise) { it.play(); snapshot(it) }
 
     @ReactMethod
-    fun pause(promise: Promise) = withPlayer(promise) { it.pause(); snapshot(it) }
+    fun pause(promise: Promise) = withController(promise) { it.pause(); snapshot(it) }
 
     @ReactMethod
     fun next(promise: Promise) = withController(promise) { it.seekToNextMediaItem(); snapshot(it) }
@@ -250,10 +186,10 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
     fun previous(promise: Promise) = withController(promise) { it.seekToPrevious(); snapshot(it) }
 
     @ReactMethod
-    fun seekTo(positionMs: Double, promise: Promise) = withPlayer(promise) { it.seekTo(positionMs.toLong()); snapshot(it) }
+    fun seekTo(positionMs: Double, promise: Promise) = withController(promise) { it.seekTo(positionMs.toLong()); snapshot(it) }
 
     @ReactMethod
-    fun getState(promise: Promise) = withPlayer(promise) { snapshot(it) }
+    fun getState(promise: Promise) = withController(promise) { snapshot(it) }
 
     /**
      * The ids of the songs that play after the current one, in the player's own order: the shuffled order with shuffle
@@ -378,23 +314,9 @@ class AudioPlaybackModule(context: ReactApplicationContext) : ReactContextBaseJa
     /** Clears the queue and stops the service (sign out). */
     @ReactMethod
     fun stop(promise: Promise) = withController(promise) { controller ->
-        val recordings = AudioPlaybackService.recordings
-        if (recordings == null) {
-            controller.stop()
-            controller.clearMediaItems()
-        } else {
-            recordings.close()
-        }
-        snapshot(recordings?.sound ?: controller)
-    }
-
-    /** Runs the JS task that keeps JS timers going in the background; JS ends it (`src/keepJsRunning.ts`). */
-    @ReactMethod
-    fun keepJsRunning(task: String) {
-        main.post {
-            HeadlessJsTaskContext.getInstance(reactApplicationContext)
-                .startTask(HeadlessJsTaskConfig(task, Arguments.createMap(), 0, /* isAllowedInForeground= */ true))
-        }
+        controller.stop()
+        controller.clearMediaItems()
+        snapshot(controller)
     }
 
     @ReactMethod

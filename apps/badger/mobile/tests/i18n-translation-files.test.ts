@@ -217,17 +217,9 @@ const BARE_LIBRARY_FR = SHARED_BARE_LIBRARY.fr;
  * title page's "Back to Library" name the page, not the collection; the library's loading text is Parrot's ("Loading
  * library…", UX-WAIT-04, Chris 2026-11-19). They are the only keys allowed the bare word.
  */
-const badgerBareLibrary = bareLibraryOutside(
+const bareLibrary = bareLibraryOutside(
   new Set(["nav.library", "nav.loadingLibrary", "home.emptyLibrary.eyebrow", "tvShell.empty.eyebrow", "tvShell.details.backToLibrary"])
 );
-/**
- * The translation files are shared with Dodo, whose own messages (under a `dodo` key) Badger never shows. UX-NAME-03 is
- * Badger's rule only: Dodo calls the user's collection their "library".
- */
-const bareLibrary = (re: RegExp) => {
-  const isBare = badgerBareLibrary(re);
-  return (entry: [string, string]): boolean => !entry[0].split(".").includes("dodo") && isBare(entry);
-};
 /** Android resource folder suffix per language: the default `values` folder is English. */
 const ANDROID_SUFFIX: Record<string, string> = { en: "", fr: "-fr", nl: "-nl", de: "-de", es: "-es" };
 const NATIVE_LANGUAGES = ["en", "fr", "nl", "de", "es"] as const;

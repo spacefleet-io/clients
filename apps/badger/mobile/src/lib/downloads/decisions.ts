@@ -5,8 +5,7 @@
  */
 import { translate } from "@space/mobile-shell/i18n";
 import { formatLocalizedStorage } from "@space/shared/format";
-import type { DownloadItem } from "@space/mobile-media-proxy/downloads";
-import type { NetworkType } from "@space/shared/reachability";
+import type { DownloadItem, NetworkType } from "@space/mobile-media-proxy/downloads";
 
 /** Never fill the phone: always leave this much free after the download. */
 export const SPACE_RESERVE_BYTES = 100 * 1024 * 1024;

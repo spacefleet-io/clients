@@ -92,7 +92,7 @@ vi.mock("@space/mobile-shell/bottom-sheet", async () => {
     useMobileDismissPan: () => () => ({}),
   };
 });
-vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: "MobileIconButton", MobileKeepButton: () => null, useSkyScroll: () => ({}) }));
+vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: "MobileIconButton", useSkyScroll: () => ({}) }));
 vi.mock("@space/mobile-shell/render-boundary", () => ({ guardRenderItem: (_: string, render: unknown) => render }));
 vi.mock("../src/theme", () => ({ colors: { textMuted: "#888", accent: "#0f0", accentText: "#000", text: "#fff", border: "#333", danger: "danger" }, spacing: { xs: 2, sm: 4, md: 8, lg: 16, xl: 24 } }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", version: 1 }, localChanges: 0 }) }));
@@ -131,7 +131,7 @@ vi.mock("../src/state/playlistEditor", () => ({
 }));
 vi.mock("../src/state/playlistTags", () => ({ PlaylistTagChips: () => null }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: () => null }));
-vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeptLine: () => null }));
+vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeepButton: () => null, KeptLine: () => null }));
 vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, usePageTop: () => 100 }));
 vi.mock("../src/screens/sky", async () => {
   const react = await vi.importActual<typeof import("react")>("react");

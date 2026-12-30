@@ -96,19 +96,4 @@ describe("@req PRIV-KEY-01 createLibraryKeys", () => {
     await current.keys.forgetStale("session");
     expect(current.deps.forgetKeyHere).not.toHaveBeenCalled();
   });
-
-  it("keeps the key here when another account signed in, or the key changed, before a slow answer came", async () => {
-    for (const later of [{ token: "another session" }, { kept: Buffer.alloc(32, 9).toString("base64") }]) {
-      const now = { token: "session", kept: KEY, ...later };
-      const { deps } = setup({ probe: "new probe", opens: false });
-      let shown = { token: "session", kept: KEY };
-      const keys = createLibraryKeys({ ...deps, token: () => shown.token, keptKey: () => shown.kept });
-      const checked = keys.forgetStale("session");
-      shown = now;
-      await checked;
-      expect(deps.decryptProbe).toHaveBeenCalledTimes(1);
-      expect(deps.forgetKeyHere).not.toHaveBeenCalled();
-      deps.decryptProbe.mockClear();
-    }
-  });
 });

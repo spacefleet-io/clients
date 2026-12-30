@@ -56,7 +56,6 @@ export const createFakeServer = () => {
       books: all("SELECT * FROM books ORDER BY title"),
       series: all("SELECT * FROM series"),
       files: all("SELECT * FROM book_files"),
-      audiobooks: all("SELECT * FROM audiobooks"),
       chunks: all("SELECT * FROM book_file_chunks ORDER BY book_file_id, idx"),
     };
     db.close();

@@ -128,7 +128,7 @@ export const useArtistPage = (artistId: string, openedName: string): ArtistPage 
         ...shared.map((action) => ({ id: action.id, label: action.label, icon: SHEET_ICONS[action.id]!, onSelect: action.onSelect, testID: `artist-menu-${action.id}` })),
         {
           id: "keep",
-          label: allKept ? t("keep.remove") : t("keep.save"),
+          label: allKept ? t("parrot.kept.remove") : t("parrot.kept.keep"),
           icon: allKept ? CircleCheck : ArrowDownToLine,
           onSelect: toggleKeep,
           testID: allKept ? "artist-menu-unkeep" : "artist-menu-keep",

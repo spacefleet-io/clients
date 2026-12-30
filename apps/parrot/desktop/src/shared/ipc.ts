@@ -196,8 +196,7 @@ export type ParrotLibrary = {
   listeningHistory: ListeningHistory | null;
 };
 
-/** `unreachable`: the save got no answer from the server (no network), which is not a fault to report (REL-LOG-06). */
-export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string; unreachable?: boolean };
+export type ParrotLibraryResult = { ok: true; library: ParrotLibrary } | { ok: false; error: string };
 /** A song's loudness measured from its decoded audio (PAR-PLAY-03 item 2): ReplayGain 2.0 gain in dB and sample peak. */
 export type ParrotMeasuredLoudness = { trackId: string; gainDb: number; peak: number };
 /** PAR-FIELD-02: a song's tempo measured from its decoded audio, null when no beat was found. */

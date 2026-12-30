@@ -11,14 +11,20 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isReachFailure } from "../src/api";
+vi.mock("react-native", () => ({
+  NativeModules: {},
+  AppState: { addEventListener: () => ({ remove: () => undefined }) },
+  DeviceEventEmitter: { addListener: () => ({ remove: () => undefined }) },
+}));
+
+import { isReachFailure } from "@space/shared/api";
+import type { DeviceNetwork } from "../src/downloads";
 import {
   REACH_MIN_SPACING_MS,
   REACH_PROBE_DELAYS_MS,
   REACH_PROBE_TIMEOUT_MS,
   REACH_SETTLE_MS,
   createReachability,
-  type DeviceNetwork,
   type Reach,
   type Reachability,
 } from "../src/reachability";

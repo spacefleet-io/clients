@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createUploadQueue, type UploadHandlers, type UploadNetwork, type UploadQueue, type UploadQueueOptions, UploadRestartError } from "../src/queue";
+import { createUploadQueue, type UploadHandlers, type UploadNetwork, type UploadQueue, UploadRestartError } from "../src/queue";
 
 type Meta = { title: string };
 type Sent = { keys: string[] };
@@ -29,10 +29,9 @@ const world = () => {
   let network = wifi;
   const listeners = new Set<() => void>();
   const released: string[] = [];
-  const open = (over: Partial<UploadHandlers<Meta, Sent>> = {}, owner = "ada", filesOf?: UploadQueueOptions<Meta, Sent>["filesOf"]) =>
+  const open = (over: Partial<UploadHandlers<Meta, Sent>> = {}, owner = "ada") =>
     createUploadQueue<Meta, Sent>({
       owner,
-      filesOf,
       store: disk,
       network: { get: () => network, subscribe: (fn) => (listeners.add(fn), () => listeners.delete(fn)) },
       releaseFile: async (file) => void released.push(file.uri),
@@ -336,26 +335,6 @@ describe("upload queue @req INGS-RESUME-01", () => {
     expect(w.disk.files.size).toBe(0);
     expect(w.released).toHaveLength(3);
     expect(queue.snapshot().batches).toEqual([]);
-  });
-});
-
-describe("an import of several files as one @req INGS-RESUME-01", () => {
-  const filesOf: UploadQueueOptions<Meta, Sent>["filesOf"] = ({ file }) => [file, { ...file, uri: `${file.uri}/part2` }];
-
-  it("keeps access to every file until it is sent, over a restart, then gives each back", async () => {
-    const w = world();
-    const first = w.open({}, "ada", filesOf);
-    await first.load();
-    await first.add({ items: files(1) });
-    await settle(150);
-    first.stop();
-    expect(w.released).toEqual([]);
-
-    const second = w.open({}, "ada", filesOf);
-    expect((await second.load()).map(({ uri }) => uri)).toEqual(["content://0", "content://0/part2"]);
-    await settle();
-    expect(w.server.published).toEqual(["song0"]);
-    expect(w.released).toEqual(["content://0", "content://0/part2"]);
   });
 });
 

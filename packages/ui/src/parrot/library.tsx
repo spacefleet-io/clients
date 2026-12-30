@@ -656,7 +656,7 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                   data-row-index={at}
                   data-testid="library-missing-track"
                 >
-                  <span role="gridcell" className="flex h-8 w-8 items-center justify-center text-xs tabular-nums text-muted-foreground">{listed.number || ""}</span>
+                  <span role="gridcell" className="flex h-8 w-8 items-center justify-center text-xs tabular-nums text-muted-foreground">{listed.number}</span>
                   <span role="gridcell" className="min-w-0">
                     <span className="block truncate font-medium" title={listed.title}>
                       {listed.title}
@@ -736,7 +736,7 @@ export function ParrotSongList<T extends ParrotSongListTrack>({ tracks, playingI
                     onClick={activate}
                     data-testid="song-play"
                   >
-                    {isCurrent && playing ? <ParrotEqualizer animated /> : lead ? <span data-testid="song-number">{lead.number(track) || ""}</span> : <Play className="h-4 w-4 fill-current" />}
+                    {isCurrent && playing ? <ParrotEqualizer animated /> : lead ? <span data-testid="song-number">{lead.number(track) ?? ""}</span> : <Play className="h-4 w-4 fill-current" />}
                   </button>
                 </span>
                 <span role="gridcell" className={cn("min-w-0", lead && "flex items-center gap-3", away && UNAVAILABLE_CLASS)}>

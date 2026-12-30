@@ -20,7 +20,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { streamSlotText, type StreamSlotAnswer, type StreamSlotGateState } from "@space/stream-slots";
 import type { ParrotState } from "../src/shared/ipc";
-import { createDesktopStreamSlots, parseStreamSlotAnswer } from "@space/stream-slots/desktop";
+import { createDesktopStreamSlots, parseStreamSlotAnswer } from "../src/main/streamSlot";
 import Library from "../src/renderer/src/Library";
 import { translator } from "../src/renderer/src/i18n";
 import { streamBridgeStub, type StreamBridgeStub } from "./streamBridge";
@@ -86,7 +86,6 @@ describe("Parrot desktop: the main-side stream place", () => {
   const states: StreamSlotGateState[] = [];
   const make = (api: FakeApi, kept: string[] = []) =>
     createDesktopStreamSlots({
-      app: "parrot",
       apiBaseUrl: API,
       token: () => "tok-1",
       profileId: async () => "p-kid",

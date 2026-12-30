@@ -492,9 +492,9 @@ const SongKeepRow = ({ kept, trackId, onPress }: { kept: KeptView; trackId: stri
   const detail = state === "downloading" ? t("parrot.kept.downloadingSong") : undefined;
   if (held) return <SheetRow testID="song-kept-held" icon={CircleCheck} label={t("shell.kept.held")} detail={detail} onPress={onPress} />;
   return own ? (
-    <SheetRow testID="song-unkeep" icon={CircleCheck} label={t("keep.remove")} detail={detail} onPress={onPress} />
+    <SheetRow testID="song-unkeep" icon={CircleCheck} label={t("parrot.kept.remove")} detail={detail} onPress={onPress} />
   ) : (
-    <SheetRow testID="song-keep" icon={ArrowDownToLine} label={t("keep.save")} onPress={onPress} />
+    <SheetRow testID="song-keep" icon={ArrowDownToLine} label={t("parrot.kept.keep")} onPress={onPress} />
   );
 };
 

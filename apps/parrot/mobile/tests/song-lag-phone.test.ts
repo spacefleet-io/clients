@@ -14,7 +14,7 @@ import type { SongLagSource } from "@space/parrot-core/songLag";
 import { createSongStartHold } from "@space/parrot-core/songStartHold";
 import { createPhoneSongLag, type PhoneLagState } from "../src/lib/songLagPhone";
 
-vi.mock("react-native", () => ({ Platform: { OS: "ios" }, NativeModules: {}, DeviceEventEmitter: { addListener: () => ({ remove: () => undefined }) } }));
+vi.mock("react-native", () => ({ NativeModules: {}, DeviceEventEmitter: { addListener: () => ({ remove: () => undefined }) } }));
 
 const SUITE = "[PARROT-MOBILE-SONG-LAG-001]";
 

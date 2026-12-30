@@ -520,29 +520,6 @@ describe("BadgerLibraryDbService.runBatch — coalesces snapshot publishes", () 
     }
   });
 
-  // MPV-PREV-04: the commit kicks the seek-bar preview run without awaiting it. The run inherits the batch's async
-  // context and records its sheets minutes after the batch ended: that write must reach the desktop like any other.
-  it("@bugfix @regression-proof work kicked inside a batch publishes its writes once the batch is over", async () => {
-    const label = "detached-work-after-batch";
-    const { service } = setUp();
-    const batchOver = Promise.withResolvers<void>();
-    let detached: Promise<unknown> = Promise.resolve();
-
-    await service.runBatch("commit:detached", async () => {
-      await service.call("linkFileToMedia", ["m1", "/x.mkv", null, null]);
-      detached = batchOver.promise.then(async () => {
-        await service.call("addMediaFormat", ["m1"]);
-        await service.runBatch("detached-batch", () => service.call("markMediaPlayable", ["m1"]));
-      });
-    });
-    batchOver.resolve();
-    await detached;
-
-    const reasons = publishedEvents.filter((e) => e.event === "library.updated").map((e) => e.payload.reason);
-    console.info(`[${SUITE}:${label}] reasons=${JSON.stringify(reasons)}`);
-    expect(reasons).toEqual(["commit:detached", "addMediaFormat", "detached-batch"]);
-  });
-
   it("a runBatch that nests inside another runBatch emits only one terminal publish (composes)", async () => {
     const label = "nested-batch-composes";
     console.info(`[${SUITE}:${label}] start`);

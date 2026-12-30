@@ -4,12 +4,11 @@
  * delay the account's.
  * @req LIB-LOAD-01[badger-desktop]: a saved session opens the app before either answered, and the library waits for both
  * before it opens for changes (a build the server refuses must not write). A session the server refuses is signed out.
- * @req OFFL-NET-01[badger-desktop]: a server that stays silent stops holding the app, and its late answer still counts.
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, LAUNCH_REQUEST_TIMEOUT_MS } from "@space/shared/api";
+import { ApiError } from "@space/shared/api";
 import { resetClientStorage } from "@/lib/clientReset";
 import { AuthProvider, useAuth, type AuthContextValue } from "../src/renderer/src/auth";
 
@@ -191,78 +190,6 @@ describe("AuthProvider start", () => {
       await act(async () => answer({ user: { id: "u1", email: "a@b.c", displayName: "Old name" } }));
       await settle();
       expect(auth?.user?.displayName).toBe("New name");
-    });
-  });
-
-  describe("on a server that accepts and never answers", () => {
-    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-    const mountSilent = async () => {
-      vi.useFakeTimers();
-      root = createRoot(document.createElement("div"));
-      await act(async () => root?.render(<AuthProvider><Capture /></AuthProvider>));
-      await pass(LAUNCH_REQUEST_TIMEOUT_MS - 1);
-    };
-    let account: PromiseWithResolvers<unknown>;
-    beforeEach(() => {
-      vi.mocked(resetClientStorage).mockClear();
-      account = Promise.withResolvers();
-      api.getMe.mockImplementation(() => account.promise);
-    });
-    afterEach(() => void vi.useRealTimers());
-    const savedSession = () => {
-      localStorage.setItem("sf_client_token", "tok-1");
-      localStorage.setItem("sf_client_user", JSON.stringify({ id: "u1", email: "saved@b.c" }));
-    };
-
-    it("lets the library open after the limit, and takes the late answers", async () => {
-      savedSession();
-      await mountSilent();
-      const stands = vi.fn();
-      void auth?.sessionStands("tok-1").then(stands);
-      await pass(0);
-      expect(stands).not.toHaveBeenCalled();
-      await pass(1);
-      expect(stands).toHaveBeenCalledWith(true);
-      expect([auth?.token, auth?.user?.email]).toEqual(["tok-1", "saved@b.c"]);
-
-      account.resolve({ user: { id: "u1", email: "fresh@b.c" } });
-      answerContract("too-old");
-      await pass(0);
-      expect([auth?.user?.email, auth?.systemIssue]).toEqual(["fresh@b.c", "update_required"]);
-    });
-
-    it("signs out on a late refusal, whoever hears it first, without erasing this computer's library", async () => {
-      for (const first of ["account check", "library"]) {
-        savedSession();
-        account = Promise.withResolvers();
-        await mountSilent();
-        await pass(1);
-        if (first === "library") await act(async () => void (await auth?.logout("sessionRejected")));
-        else account.reject(new ApiError(401, { error: "unauthorized" }));
-        await pass(0);
-        console.info(`[${SUITE}:late-refusal] first=${first} token=${auth?.token}`);
-        expect([auth?.token, auth?.user, localStorage.getItem("sf_client_token")]).toEqual([null, null, null]);
-        expect(await auth?.sessionStands("tok-1")).toBe(false);
-        expect(resetClientStorage).not.toHaveBeenCalled();
-        act(() => root?.unmount());
-      }
-    });
-
-    it("keeps a change made in the app over an older late answer", async () => {
-      savedSession();
-      await mountSilent();
-      await pass(1);
-      await act(async () => auth?.setUser({ ...auth.user!, displayName: "New name" }));
-      account.resolve({ user: { id: "u1", email: "saved@b.c", displayName: "Old name" } });
-      await pass(0);
-      expect(auth?.user?.displayName).toBe("New name");
-    });
-
-    it("shows the sign-in to someone signed out", async () => {
-      await mountSilent();
-      expect(auth?.loading).toBe(true);
-      await pass(1);
-      expect(auth?.loading).toBe(false);
     });
   });
 

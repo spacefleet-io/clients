@@ -39,19 +39,6 @@ test("the chunks come back in order and open to the file, whichever ends first",
   expect(opened.equals(Buffer.from(file))).toBe(true);
 });
 
-test("a piece read in its turn is stored like one already there, and one cut short fails the file", async () => {
-  const later = (length: number) => cutIntoPieces(file, 100).map((piece) => ({ length: piece.length, read: async () => piece.subarray(0, length) }));
-  const stored: Uint8Array[] = [];
-  const keep = async (key: string, sealed: Uint8Array) => {
-    stored[Number(key.split("/")[1])] = decryptMediaObject(sealed, libraryKey.toString("base64"));
-    return key;
-  };
-  const chunks = await uploadOf(keep, { pieces: later(100) });
-  expect(chunks.at(-1)).toMatchObject({ plainOffset: 1000, plainSize: 50 });
-  expect(Buffer.concat(stored).equals(Buffer.from(file))).toBe(true);
-  await expect(uploadOf(keep, { pieces: later(60) })).rejects.toThrow("holds 60 of its 100 bytes");
-});
-
 test("a chunk that fails fails the file once the others in flight have ended, and no new one starts", async () => {
   let started = 0;
   let inFlight = 0;

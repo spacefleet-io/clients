@@ -3,11 +3,8 @@ import { useEffect, useRef } from "react";
 /** Inputs where space presses rather than types: the clickable and the range ones. Every other type takes it as a character. */
 const PRESSED_INPUT_TYPES: Record<string, true> = { button: true, submit: true, reset: true, image: true, checkbox: true, radio: true, range: true, color: true, file: true };
 
-/**
- * Inside these, space belongs to the widget: picking a menu item, an option, or a button of an open dialog. A player
- * that is itself a dialog, as Dodo's reader, says so with `data-play-pause`.
- */
-const SPACE_OWNERS = "[role=dialog]:not([data-play-pause]),[role=alertdialog],[role=menu],[role=menubar],[role=listbox],[role=combobox],[role=textbox],[role=searchbox],[role=spinbutton]";
+/** Inside these, space belongs to the widget: picking a menu item, an option, or a button of an open dialog. */
+const SPACE_OWNERS = "[role=dialog],[role=alertdialog],[role=menu],[role=menubar],[role=listbox],[role=combobox],[role=textbox],[role=searchbox],[role=spinbutton]";
 
 /** True when space typed at `target` has its own meaning there: a character in a field or a choice in a dialog or menu. */
 export function spaceBelongsTo(target: EventTarget | null): boolean {

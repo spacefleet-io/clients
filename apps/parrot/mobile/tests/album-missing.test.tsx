@@ -11,7 +11,6 @@
  *   #6909 (UX-CRASH-02): an album deleted here or on another device left its page open with nothing under the title;
  *   the page now hands "gone" to SubjectGoneBack (notice + back, PARROT-MOBILE-NO-BLANK-SCREEN-001) when the library
  *   answers no album and none of its songs, and never for a failed read (that keeps its error and Retry).
- *   #8838 (PAR-LIB-11): a song whose track number is unknown is stored as 0; its row shows no number, never "0".
  */
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -21,8 +20,6 @@ const log = (phase: string, detail: unknown = {}) => console.info(`[PARROT-MOBIL
 
 const fake = vi.hoisted(() => ({
   calls: [] as string[],
-  // The first song's track number; null and 0 both mean unknown.
-  number: 2 as number | null,
   tracklist: null as null | Array<{ disc: number; number: number; title: string; durationMs: number | null }>,
   // A read's answer replaced by the test (the album gone, a failed read); empty = the album with its two songs.
   answers: {} as Record<string, { data: unknown; error: string | null }>,
@@ -78,7 +75,7 @@ vi.mock("../src/lib/library", () => ({
 vi.mock("../src/state/useQuery", () => ({
   useQuery: (read: () => string) => {
     const songs = [
-      { id: "t2", title: "Apogee", albumId: "al-lo", artistId: "ar-n", artistName: "Nova", disc: 1, number: fake.number, durationMs: 200_000 },
+      { id: "t2", title: "Apogee", albumId: "al-lo", artistId: "ar-n", artistName: "Nova", disc: 1, number: 2, durationMs: 200_000 },
       { id: "t3", title: "Perigee", albumId: "al-lo", artistId: "ar-n", artistName: "Nova", disc: 1, number: 3, durationMs: 210_000 },
     ];
     const tag = read();
@@ -174,17 +171,6 @@ describe("PARROT-MOBILE-ALBUM-MISSING-001 album page missing songs", () => {
       expect(row.props.onPress).toBeUndefined();
     }
     expect(missing[0]!.props).toMatchObject({ number: 1, durationMs: 180_000 });
-  });
-
-  it("shows no number for a song whose track number is unknown, owned or missing", () => {
-    fake.tracklist = null;
-    const leads = [2, 0, null].map((number) => {
-      fake.number = number;
-      return renderRows().rows[0]!.props.lead;
-    });
-    fake.number = 2;
-    log("leads", leads);
-    expect(leads).toEqual([2, "", ""]);
   });
 
   it("plays, shuffles and hearts only the owned songs; a tapped song plays from its place among them", () => {

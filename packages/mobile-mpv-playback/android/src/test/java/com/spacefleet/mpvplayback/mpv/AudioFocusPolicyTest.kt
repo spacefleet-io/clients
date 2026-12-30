@@ -1,15 +1,15 @@
-package com.spacefleet.mediasession
+package com.spacefleet.mpvplayback.mpv
 
-import com.spacefleet.mediasession.AudioFocusPolicy.Change
-import com.spacefleet.mediasession.AudioFocusPolicy.Effect
+import com.spacefleet.mpvplayback.mpv.AudioFocusPolicy.Change
+import com.spacefleet.mpvplayback.mpv.AudioFocusPolicy.Effect
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
  * @req PLAY-FOCUS-01[badger-mobile]
  *
- * Drives [AudioFocusPolicy] the way [MediaAudioFocus] does: the effects it returns are carried out, and a PAUSE/RESUME
- * comes back as the player's own change, like on the device.
+ * Drives [AudioFocusPolicy] the way [MpvAudioFocus] does: the effects it returns are carried out, and a PAUSE/RESUME
+ * comes back as mpv's `pause` property change, like on the device.
  */
 class AudioFocusPolicyTest {
   private val policy = AudioFocusPolicy()
@@ -33,7 +33,7 @@ class AudioFocusPolicyTest {
 
   private fun startPlaying(): List<Effect> {
     run(policy.onPauseChanged(false))
-    return run(policy.onLoaded())
+    return run(policy.onFileLoaded())
   }
 
   private fun check(message: String, expected: Any?, actual: Any?) {
@@ -58,7 +58,7 @@ class AudioFocusPolicyTest {
   @Test
   fun `a refused request pauses`() {
     run(policy.onPauseChanged(false))
-    val effects = run(policy.onLoaded(), grant = false)
+    val effects = run(policy.onFileLoaded(), grant = false)
     check("refused", listOf(Effect.REGISTER_NOISY, Effect.REQUEST_FOCUS, Effect.PAUSE, Effect.UNREGISTER_NOISY), effects)
     check("paused", true, policy.paused)
   }
@@ -134,8 +134,8 @@ class AudioFocusPolicyTest {
   @Test
   fun `the next episode keeps focus and release gives it back`() {
     startPlaying()
-    check("end of file", listOf(Effect.UNREGISTER_NOISY), run(policy.onEnded()))
-    check("next file", listOf(Effect.REGISTER_NOISY), run(policy.onLoaded()))
+    check("end of file", listOf(Effect.UNREGISTER_NOISY), run(policy.onFileEnded()))
+    check("next file", listOf(Effect.REGISTER_NOISY), run(policy.onFileLoaded()))
     check("release", listOf(Effect.UNREGISTER_NOISY, Effect.ABANDON_FOCUS), run(policy.onRelease()))
     check("released twice", emptyList<Effect>(), run(policy.onRelease()))
   }

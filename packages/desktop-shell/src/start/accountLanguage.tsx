@@ -41,8 +41,7 @@ export const reconcileAfterSignIn = async (bridge: AccountLanguageBridge, device
   try {
     const read = await bridge.getAccountLanguage();
     if (!read.ok) {
-      // Main already logged why, and reported it when it is a fault (REL-LOG-06).
-      console.info("account_language.reconcile_skipped", JSON.stringify({ reason: "account_unreadable", device }));
+      console.warn("account_language.reconcile_skipped", JSON.stringify({ reason: "account_unreadable", device }));
       return;
     }
     await reconcileAccountLanguage({

@@ -133,6 +133,8 @@ export const createParrotKeeping = async (input: {
   library: () => KeepLibrary | null;
   /** Called when the kept list or a download changed. */
   onChange: (status: KeptStatus) => void;
+  /** Called when the kept list goes from empty to not empty or back (the app keeps or drops its library copy). */
+  onKeptAny?: (any: boolean) => void;
   now?: () => number;
   log: (line: string) => void;
 }): Promise<ParrotKeeping> => {
@@ -166,8 +168,10 @@ export const createParrotKeeping = async (input: {
   const changed = () => input.onChange(status());
 
   const save = async (next: KeptState) => {
+    const hadAny = state.entries.length > 0;
     state = next;
     await input.storage.write(JSON.stringify(state));
+    if (hadAny !== state.entries.length > 0) input.onKeptAny?.(state.entries.length > 0);
   };
 
   const runOnce = async (byHand: boolean) => {
@@ -269,11 +273,13 @@ export const createParrotKeeping = async (input: {
     },
     notify: changed,
     clear: async () => {
+      const hadAny = state.entries.length > 0;
       state = EMPTY_KEPT_STATE;
       await files.clear();
       await input.storage.remove();
       log("[kept] kept list and kept files removed");
       changed();
+      if (hadAny) input.onKeptAny?.(false);
     },
   };
 };

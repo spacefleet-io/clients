@@ -157,7 +157,7 @@ export const TvAlbumPage = ({ source, shown }: { source: TvAlbumSource; shown: b
                 <TvSongRow
                   testID={`tv-album-song-${item.index}`}
                   height={playlist ? ROW + 6 : ROW}
-                  lead={item.track.number}
+                  lead={item.track.number ?? item.index + 1}
                   cover={
                     playlist ? <ParrotArt seed={item.track.albumId} size={ROW_COVER * scale} radius={4 * scale} coverKey={parrotCoverThumbKey(item.track as ParrotCoverKeys)} /> : undefined
                   }

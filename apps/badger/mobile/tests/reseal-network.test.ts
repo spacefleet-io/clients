@@ -7,7 +7,7 @@
  *   when the user turns on "Use mobile data"; leaving the screen (abort) never leaves it hanging.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NetworkType } from "@space/shared/reachability";
+import type { NetworkType } from "@space/mobile-media-proxy/downloads";
 import { createResealNetworkGate, RESEAL_NETWORK_POLL_MS } from "../src/lib/resealNetwork";
 
 vi.mock("@space/mobile-media-proxy/downloads", () => ({ downloadsNativeAvailable: () => false, nativeGetStatus: vi.fn() }));

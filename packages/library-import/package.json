@@ -8,7 +8,6 @@
     "test": "bun test"
   },
   "exports": {
-    "./audioFile": "./src/audioFile.ts",
     "./chunkSlots": "./src/chunkSlots.ts",
     "./covers": "./src/covers.ts",
     "./findFiles": "./src/findFiles.ts",
@@ -26,7 +25,6 @@
     "@space/runtime-jobs-engine": "workspace:*",
     "@space/shared": "workspace:*",
     "jpeg-js": "^0.4.4",
-    "music-metadata": "^13.7.0",
     "pngjs": "^7.0.0"
   }
 }
