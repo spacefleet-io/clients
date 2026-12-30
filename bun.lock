@@ -231,7 +231,7 @@
     },
     "apps/parrot/desktop": {
       "name": "@space/parrot-desktop",
-      "version": "0.1.189",
+      "version": "0.1.190",
       "devDependencies": {
         "@playwright/test": "~1.66.1",
         "@rolldown/plugin-babel": "^0.3.2",
